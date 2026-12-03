@@ -28,7 +28,7 @@
     },
     {
       "descriptor": "src/msplatform/components/single_reflection_oa_tof/config/project.json",
-      "sha256": "38A25A884C1427D372AC4BA16DE7CAF9C76D17507C5D17D14BEFC394E82E6377"
+      "sha256": "CCE425A8648980527B718C985273FFE7FA1ECB3B92009F3FCC55E98A0D096FDD"
     },
     {
       "descriptor": "src/msplatform/components/transverse_helical_filament_wehnelt_electron_gun/config/project.json",
@@ -738,7 +738,7 @@
           "function": "mass_analysis",
           "modes": [
             "current_design",
-            "recorded_release_cross_solver_diagnostics",
+            "oa_exported_cross_solver_reanalysis",
             "design_candidate",
             "ideal_source_comparison"
           ],

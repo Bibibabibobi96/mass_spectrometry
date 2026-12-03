@@ -20,6 +20,7 @@ from msplatform.io.manifest_records import (
 
 ArtifactResolver = Callable[[Mapping[str, Any], Path | None], Path]
 ARTIFACT_KINDS = frozenset({
+    "oa_saved_particle_trajectory", "oa_saved_axis_field", "vector_field_sample_comparison",
     "historical_detector_export", "cad_geometry", "geometry_artifact", "prepared_model",
     "simion_layout_template",
     "field_bundle", "field_solution", "scalar_field_samples", "axis_response_samples", "gas_field", "trajectory_result",

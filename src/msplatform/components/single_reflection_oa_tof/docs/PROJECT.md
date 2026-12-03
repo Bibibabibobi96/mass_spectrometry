@@ -1,5 +1,13 @@
 # 单次反射正交加速飞行时间质量分析器当前状态
 
+## 已记录跨求解器诊断的现行入口
+
+`msplatform oa-cross-solver-reanalysis` 仅消费明确绑定的合格已记录观测，不调用商业求解器。
+`msplatform oa-saved-trajectory`、`msplatform oa-saved-axis-field --backend comsol|simion` 和
+`msplatform oa-saved-vector-field` 分别冷读已存轨迹、轴场与同点矢量场；矢量比较要求同一 Store 的
+合格轨迹，SIMION 选择 0–2 µs 及加速器 PA 域内点，COMSOL 在相同坐标取值。冷读不重算或保存原模型。
+具体参数与证据边界见[分析说明](ANALYSIS.md#历史发布与跨求解器)。以下带日期的记录描述当时状态，不作为现行入口。
+
 ## 理想接受度的结果表
 
 理想接受度计算由 `applications.oa_ideal_source.execute` 发布 Store 结果。方程、密度曲线和粒子数据分别使用具名 Parquet 表。可从运行清单中选择所需的表，导出到 Store 外。

@@ -1,4 +1,4 @@
--- SIMION adapter for the cross-solver diagnostics workflow.
+-- SIMION adapter for saved axis-field sampling.
 local output_path = assert(os.getenv('OATOF_SIMION_FIELD_CSV'),
   'OATOF_SIMION_FIELD_CSV is not set')
 local report_path = assert(os.getenv('OATOF_SIMION_FIELD_REPORT'),
@@ -17,7 +17,7 @@ local accelerator_z_max = required_number('OATOF_ACCELERATOR_SAMPLE_Z_MAX_MM')
 local reflectron_z_min = required_number('OATOF_REFLECTRON_SAMPLE_Z_MIN_MM')
 local reflectron_z_max = required_number('OATOF_REFLECTRON_SAMPLE_Z_MAX_MM')
 
-local iob_path = os.getenv('OATOF_FORMAL_IOB_PATH') or 'oatof_ideal_grounded.iob'
+local iob_path = assert(os.getenv('OATOF_FORMAL_IOB_PATH'), 'OATOF_FORMAL_IOB_PATH is not set')
 simion.command('"' .. iob_path .. '"')
 local wb = simion.wb
 assert(#wb.instances == 4, 'formal IOB must contain exactly four PA instances')

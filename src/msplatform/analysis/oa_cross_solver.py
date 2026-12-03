@@ -1,84 +1,111 @@
-"""Compare representative COMSOL and SIMION particle trajectories.
-
-The comparison reports both same-time position differences and same-z transverse
-differences.  The latter separates a different longitudinal phase/TOF from a
-different geometric ray path.
-"""
-
+"""OA axis-field and paired trajectory comparison mathematics."""
 from __future__ import annotations
-
-import argparse
-import json
-import re
 from typing import Any, Mapping, Sequence
-from pathlib import Path
-
-import matplotlib
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-
-from msplatform.results.paired_source_mapping import read_paired_source_mapping
-
-DEFAULT_CONTRACT = Path(__file__).resolve().parents[2] / "components/single_reflection_oa_tof/config" / "resolved_geometry.json"
+from msplatform.analysis.field_comparison import merge_complete_samples, normalized_rms_difference_pct
 
 
-TRACE_PATTERN = re.compile(
-    r"^TRACE: (?P<particle_id>\d+),(?P<time_us>[-+0-9.eE]+),"
-    r"(?P<x_mm>[-+0-9.eE]+),(?P<y_mm>[-+0-9.eE]+),"
-    r"(?P<z_mm>[-+0-9.eE]+),(?P<vx_mm_us>[-+0-9.eE]+),"
-    r"(?P<vy_mm_us>[-+0-9.eE]+),(?P<vz_mm_us>[-+0-9.eE]+),"
-    r"(?P<instance>\d+),(?P<event>\w+)$"
-)
-CROSSING_PATTERN = re.compile(
-    r"^TRACE: detector_crossing ion=(?P<particle_id>\d+) "
-    r"t=(?P<time_us>[-+0-9.eE]+) x=(?P<x_mm>[-+0-9.eE]+) "
-    r"y=(?P<y_mm>[-+0-9.eE]+) z=(?P<z_mm>[-+0-9.eE]+) "
-    r"r=(?P<radius_mm>[-+0-9.eE]+) zmax=(?P<zmax_mm>[-+0-9.eE]+)$"
-)
+def region_metrics(frame: pd.DataFrame) -> dict[str, float | int | None]:
+    comsol = frame["COMSOL_Ez_V_per_m"].to_numpy()
+    simion = frame["SIMION_Ez_V_per_m"].to_numpy()
+    difference = simion - comsol
+    normalized = normalized_rms_difference_pct(comsol, simion)
+    near_zero = np.abs(comsol) <= normalized["numerical_zero_floor_V_per_m"]
+    return {
+        "points": int(len(frame)),
+        "comsol_mean_Ez_V_per_m": float(np.mean(comsol)),
+        "simion_mean_Ez_V_per_m": float(np.mean(simion)),
+        "mean_difference_V_per_m": float(np.mean(difference)),
+        "rms_difference_V_per_m": float(np.sqrt(np.mean(difference**2))),
+        "maximum_absolute_difference_V_per_m": float(np.max(np.abs(difference))),
+        "relative_to_comsol_rms_pct": normalized[
+            "relative_to_reference_rms_pct"
+        ],
+        "symmetric_normalized_rms_difference_pct": normalized[
+            "symmetric_scale_pct"
+        ],
+        "near_zero_reference_points": int(np.count_nonzero(near_zero)),
+        "numerical_zero_floor_V_per_m": normalized[
+            "numerical_zero_floor_V_per_m"
+        ],
+    }
 
 
-def parse_simion_log(path: Path, particle_ids: set[int]) -> pd.DataFrame:
-    rows: list[dict[str, float | int | str]] = []
-    crossings: list[dict[str, float | int | str]] = []
-    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-        match = TRACE_PATTERN.match(line)
-        if match and int(match["particle_id"]) in particle_ids:
-            row: dict[str, float | int | str] = {
-                key: float(value)
-                for key, value in match.groupdict().items()
-                if key not in {"particle_id", "instance", "event"}
-            }
-            row.update(
-                particle_id=int(match["particle_id"]),
-                instance=int(match["instance"]),
-                event=match["event"],
+def compute_axis_field_comparison(comsol: pd.DataFrame, simion: pd.DataFrame, geometry: dict) -> tuple[pd.DataFrame, dict]:
+    required = {"region", "sample_index", "x_mm", "y_mm", "z_mm", "Ez_V_per_m"}
+    for label, frame in (("COMSOL", comsol), ("SIMION", simion)):
+        missing = required - set(frame.columns)
+        if missing:
+            raise ValueError(f"{label} field CSV misses columns: {sorted(missing)}")
+    merged = merge_complete_samples(
+        comsol,
+        simion,
+        keys=["region", "sample_index"],
+        left_label="COMSOL",
+        right_label="SIMION",
+        suffixes=("_COMSOL", "_SIMION"),
+    )
+    for coordinate in ("x_mm", "y_mm", "z_mm"):
+        error = np.max(
+            np.abs(
+                merged[f"{coordinate}_COMSOL"].to_numpy()
+                - merged[f"{coordinate}_SIMION"].to_numpy()
             )
-            rows.append(row)
-            continue
-        match = CROSSING_PATTERN.match(line)
-        if match and int(match["particle_id"]) in particle_ids:
-            crossings.append(
-                {
-                    "particle_id": int(match["particle_id"]),
-                    "time_us": float(match["time_us"]),
-                    "x_mm": float(match["x_mm"]),
-                    "y_mm": float(match["y_mm"]),
-                    "z_mm": float(match["z_mm"]),
-                    "vx_mm_us": np.nan,
-                    "vy_mm_us": np.nan,
-                    "vz_mm_us": np.nan,
-                    "instance": 4,
-                    "event": "detector_crossing",
-                    "zmax_mm": float(match["zmax_mm"]),
-                }
-            )
-    if not rows or not crossings:
-        raise ValueError(f"Missing selected TRACE rows or detector crossings in {path}")
-    frame = pd.concat([pd.DataFrame(rows), pd.DataFrame(crossings)], ignore_index=True)
-    return frame.sort_values(["particle_id", "time_us"]).reset_index(drop=True)
+        )
+        if error > 1.0e-8:
+            raise ValueError(f"Field sample {coordinate} mismatch: {error} mm")
+    merged = merged.rename(
+        columns={
+            "x_mm_COMSOL": "x_mm",
+            "y_mm_COMSOL": "y_mm",
+            "z_mm_COMSOL": "z_mm",
+            "Ez_V_per_m_COMSOL": "COMSOL_Ez_V_per_m",
+            "Ez_V_per_m_SIMION": "SIMION_Ez_V_per_m",
+        }
+    )
+    merged["SIMION_minus_COMSOL_Ez_V_per_m"] = (
+        merged["SIMION_Ez_V_per_m"] - merged["COMSOL_Ez_V_per_m"]
+    )
+    merged["relative_difference_pct"] = np.nan
+    for _, indices in merged.groupby("region", sort=False).groups.items():
+        comsol_values = merged.loc[indices, "COMSOL_Ez_V_per_m"].to_numpy()
+        simion_values = merged.loc[indices, "SIMION_Ez_V_per_m"].to_numpy()
+        normalized = normalized_rms_difference_pct(comsol_values, simion_values)
+        floor = normalized["numerical_zero_floor_V_per_m"]
+        valid = np.abs(comsol_values) > floor
+        relative = np.full(comsol_values.shape, np.nan)
+        relative[valid] = (
+            100.0
+            * (simion_values[valid] - comsol_values[valid])
+            / comsol_values[valid]
+        )
+        merged.loc[indices, "relative_difference_pct"] = relative
+
+    metrics = {
+        region: region_metrics(frame)
+        for region, frame in merged.groupby("region", sort=False)
+    }
+    reflectron = merged[merged["region"] == "reflectron"]
+    reflectron_boundaries_mm = np.asarray(
+        [
+            geometry["L_flight"],
+            geometry["L_flight"] + geometry["L_stage1"],
+            geometry["L_flight"] + geometry["L_reflectron"],
+        ]
+    )
+    boundary_distance = np.min(
+        np.abs(
+            reflectron["z_mm"].to_numpy()[:, None]
+            - reflectron_boundaries_mm[None, :]
+        ),
+        axis=1,
+    )
+    reflectron_interior = reflectron[boundary_distance > 0.30]
+    metrics["reflectron_interior"] = region_metrics(reflectron_interior)
+    metrics["reflectron_interior"]["excluded_boundary_distance_mm"] = 0.30
+
+    return merged, metrics
 
 
 def _phase_labels(
@@ -146,24 +173,10 @@ def _same_z_transverse(
     return np.concatenate(output_z), np.concatenate(output_dx), np.concatenate(output_dy)
 
 
-def compare_particle_trajectories(comsol_path: Path, simion_log: Path, *,
-                                  arrivals_reference: Mapping[str, Any], arrivals_base: Path,
-                                  particle_ids: Sequence[int], output: Path,
-                                  contract_path: Path = DEFAULT_CONTRACT) -> dict[str, Any]:
-    """Compare trajectories using one verified current paired observation product.
-
-    The recorded initial coordinates seed the existing plot's zero-time initial
-    row; this visualization convention does not certify a native birth clock.
-    """
-    contract = json.loads(contract_path.read_text(encoding="utf-8"))
-    geometry = contract["geometry_mm"]
-
+def compute_trajectory_comparison(comsol: pd.DataFrame, simion: pd.DataFrame, arrivals: pd.DataFrame, *,
+                                 arrivals_reference: Mapping[str, Any], particle_ids: Sequence[int],
+                                 geometry: dict) -> tuple[dict, pd.DataFrame, list]:
     particle_ids = list(particle_ids)
-    selected = set(particle_ids)
-    comsol = pd.read_csv(comsol_path)
-    simion = parse_simion_log(simion_log, selected)
-    arrivals = read_paired_source_mapping(arrivals_base, arrivals_reference,
-        expected_labels=("COMSOL", "SIMION")).to_pandas().set_index("particle_id")
     initial_columns = {"initial_x_mm", "initial_y_mm", "initial_z_mm"}
     if not initial_columns <= set(arrivals.columns):
         raise ValueError(f"Paired observation product misses {sorted(initial_columns)}")
@@ -190,11 +203,7 @@ def compare_particle_trajectories(comsol_path: Path, simion_log: Path, *,
     metrics: dict[str, object] = {"status": "PASS", "particles": {},
                                   "arrivals_product": dict(arrivals_reference)}
     merged_outputs: list[pd.DataFrame] = []
-    figure, axes = plt.subplots(
-        3, len(particle_ids), figsize=(5.2 * len(particle_ids), 11), squeeze=False,
-        constrained_layout=True,
-    )
-
+    plot_data = []
     for column, particle_id in enumerate(particle_ids):
         c = comsol[comsol["particle_id"] == particle_id].sort_values("time_us")
         s = simion[simion["particle_id"] == particle_id].sort_values("time_us")
@@ -276,54 +285,36 @@ def compare_particle_trajectories(comsol_path: Path, simion_log: Path, *,
             "milestones": milestones,
         }
 
-        axes[0, column].plot(c_dynamic["time_us"], c_dynamic["z_mm"], label="COMSOL")
-        axes[0, column].scatter(s["time_us"], s["z_mm"], s=10, label="SIMION")
-        axes[0, column].set(title=f"Particle {particle_id}: longitudinal phase", xlabel="Time [us]", ylabel="z [mm]")
-        axes[1, column].plot(c_dynamic["z_mm"], c_dynamic["x_mm"], label="COMSOL")
-        axes[1, column].scatter(s["z_mm"], s["x_mm"], s=10, label="SIMION")
-        axes[1, column].set(title="Geometric ray path", xlabel="z [mm]", ylabel="x [mm]")
-        axes[2, column].plot(dynamic["time_us"], 1.0e3 * dynamic["delta_z_mm"], label="delta z")
-        axes[2, column].plot(
-            dynamic["time_us"], 1.0e3 * np.sqrt(dynamic["delta_x_mm"] ** 2 + dynamic["delta_y_mm"] ** 2),
-            label="transverse delta",
-        )
-        axes[2, column].set(title="SIMION - COMSOL at same time", xlabel="Time [us]", ylabel="Difference [um]")
-        for row in range(3):
-            axes[row, column].grid(True, alpha=0.3)
-            axes[row, column].legend()
+        plot_data.append((particle_id, c_dynamic, s, dynamic))
 
-    output.mkdir(parents=True, exist_ok=True)
-    pd.concat(merged_outputs, ignore_index=True).to_csv(
-        output / "trajectory_comparison_samples.csv", index=False
-    )
-    (output / "trajectory_metrics.json").write_text(
-        json.dumps(metrics, indent=2), encoding="utf-8"
-    )
-    figure.savefig(
-        output / "representative_trajectory_comparison.png", dpi=220,
-        facecolor="white",
-    )
-    plt.close(figure)
-    return metrics
+    return metrics, pd.concat(merged_outputs, ignore_index=True), plot_data
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("comsol", type=Path)
-    parser.add_argument("simion_log", type=Path)
-    parser.add_argument("--arrivals", type=Path, required=True,
-                        help="comparison_metrics.json containing the current paired product reference")
-    parser.add_argument("--particle-ids", default="18,52,97")
-    parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--contract", type=Path, default=DEFAULT_CONTRACT)
-    args = parser.parse_args()
-    report = json.loads(args.arrivals.read_text(encoding="utf-8"))
-    compare_particle_trajectories(args.comsol, args.simion_log,
-        arrivals_reference=report["source_mapping_product"], arrivals_base=args.arrivals.parent,
-        particle_ids=[int(value) for value in args.particle_ids.split(",")], output=args.output,
-        contract_path=args.contract)
-    print("TRAJECTORY_COMPARISON_STATUS=PASS")
-
-
-if __name__ == "__main__":
-    main()
+def comparison_metrics(actual_us: np.ndarray, predicted_us: np.ndarray) -> dict[str, float]:
+    error_us = actual_us - predicted_us
+    actual_centered = actual_us - np.mean(actual_us)
+    predicted_centered = predicted_us - np.mean(predicted_us)
+    correlation = float(np.corrcoef(actual_us, predicted_us)[0, 1])
+    slope, intercept = np.polyfit(predicted_us, actual_us, 1)
+    calibrated_residual = actual_us - (intercept + slope * predicted_us)
+    return {
+        "actual_mean_us": float(np.mean(actual_us)),
+        "predicted_mean_us": float(np.mean(predicted_us)),
+        "bias_actual_minus_prediction_ns": float(np.mean(error_us) * 1.0e3),
+        "absolute_rmse_ns": float(np.sqrt(np.mean(error_us**2)) * 1.0e3),
+        "maximum_absolute_error_ns": float(np.max(np.abs(error_us)) * 1.0e3),
+        "actual_sample_std_ns": float(np.std(actual_us, ddof=1) * 1.0e3),
+        "predicted_sample_std_ns": float(np.std(predicted_us, ddof=1) * 1.0e3),
+        "centered_rmse_ns": float(
+            np.sqrt(np.mean((actual_centered - predicted_centered) ** 2)) * 1.0e3
+        ),
+        "particlewise_correlation": correlation,
+        "best_fit_slope": float(slope),
+        "best_fit_residual_std_ns": float(
+            np.std(calibrated_residual, ddof=1) * 1.0e3
+        ),
+        "actual_min_us": float(np.min(actual_us)),
+        "actual_max_us": float(np.max(actual_us)),
+        "predicted_min_us": float(np.min(predicted_us)),
+        "predicted_max_us": float(np.max(predicted_us)),
+    }

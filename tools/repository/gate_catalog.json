@@ -5733,6 +5733,14 @@
       "repository_gate_group": "regression",
       "project_id": "single_reflection_oa_tof_mass_analyzer",
       "matches": [
+        {
+          "regex": "^src/msplatform/(?:(?:applications|inputs|results)/oa_saved_(?:axis_field|vector_field|trajectory)\\.py|adapters/(?:comsol|simion)/oa_axis_sampling\\.py|adapters/comsol/matlab/export_(?:axis_field_profiles|selected_particle_trajectories|accelerator_vector_field_samples)\\.m|adapters/simion/resources/export_(?:axis_field_profiles|accelerator_vector_field_samples)\\.lua)$",
+          "reason": "oa_saved_field_sampling_changed"
+        },
+        {
+          "regex": "^src/msplatform/(?:(?:compute|applications)/oa_cross_solver_reanalysis|(?:inputs|results)/oa_export_comparison|results/oa_cross_solver_history)\\.py$",
+          "reason": "oa_recorded_field_comparison_changed"
+        },
         {"exact": "src/msplatform/results/pa_producer_handoffs.py", "reason": "pa_producer_result_reader_changed"},
         {
           "regex": "^src/msplatform/(?:analysis|applications|inputs)/oa_longitudinal_closure\\.py$",
@@ -5979,6 +5987,25 @@
         "scope": "tests/components/single_reflection_oa_tof_mass_analyzer/",
         "module_parameter": "SelectedTestModules",
         "dependencies": [
+          {
+            "matches": [{"regex": "^src/msplatform/(?:(?:applications|inputs|results)/oa_saved_(?:axis_field|vector_field|trajectory)\\.py|adapters/(?:comsol|simion)/oa_axis_sampling\\.py|adapters/comsol/matlab/export_(?:axis_field_profiles|selected_particle_trajectories|accelerator_vector_field_samples)\\.m|adapters/simion/resources/export_(?:axis_field_profiles|accelerator_vector_field_samples)\\.lua)$", "reason": "oa_saved_field_sampling_changed"}],
+            "modules": [
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_oa_axis_sampling.py",
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_oa_comsol_axis_sampling.py",
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_oa_saved_axis_field.py",
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_oa_saved_trajectory.py",
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_oa_saved_vector_field.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"regex": "^src/msplatform/(?:(?:compute|applications)/oa_cross_solver_reanalysis|(?:inputs|results)/oa_export_comparison|results/oa_cross_solver_history)\\.py$", "reason": "oa_recorded_field_comparison_changed"}],
+            "modules": [
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_field_comparison_contracts.py",
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_formal_diagnostics_store.py"
+            ],
+            "dependency_profile": "locked"
+          },
           {
             "matches": [{"exact": "src/msplatform/results/pa_producer_handoffs.py", "reason": "pa_producer_result_reader_changed"}],
             "modules": ["tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_managed_candidate_pa.py"],

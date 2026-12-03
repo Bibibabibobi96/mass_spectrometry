@@ -1,4 +1,4 @@
--- SIMION adapter for the cross-solver diagnostics workflow.
+-- SIMION adapter for saved accelerator vector-field sampling.
 local input_path = assert(os.getenv('OATOF_ACCELERATOR_SAMPLE_CSV'))
 local output_path = assert(os.getenv('OATOF_SIMION_VECTOR_FIELD_CSV'))
 local report_path = assert(os.getenv('OATOF_SIMION_VECTOR_FIELD_REPORT'))

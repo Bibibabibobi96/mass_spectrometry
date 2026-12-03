@@ -11,6 +11,10 @@ from .reference_trace import (
 )
 
 if TYPE_CHECKING:
+    from msplatform.compute.oa_cross_solver_reanalysis import OaCrossSolverReanalysisRequest
+    from msplatform.inputs.oa_export_comparison import OaAxisFieldComparisonRequest, OaTrajectoryComparisonRequest
+    from msplatform.inputs.oa_saved_axis_field import OaSavedAxisFieldRequest, OaSavedVectorFieldRequest
+    from msplatform.inputs.oa_saved_trajectory import OaSavedTrajectoryRequest
     from msplatform.inputs.oa_longitudinal_closure import OaLongitudinalClosureRequest
     from msplatform.inputs.rf_phase_diagnostics import RFPhaseDiagnosticsRequest
     from msplatform.inputs.rf_mass_filter_l1 import IdealRFMassFilterAnalysisRequest, IdealRFMassFilterRequest
@@ -66,6 +70,8 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
                        | RecordedPrismDistanceObservationsRequest
                        | IonProcessorExtractionResponseRequest
                        | OaWorkingPointComparisonRequest | OaConnectorResidualPairRequest | OaConnectorResidualTripletRequest
+                       | OaAxisFieldComparisonRequest | OaTrajectoryComparisonRequest | OaCrossSolverReanalysisRequest
+                       | OaSavedAxisFieldRequest | OaSavedVectorFieldRequest | OaSavedTrajectoryRequest
                        | OaSavedTransverseFieldRequest | IonProcessorNativeRequest | IonProcessorRecordedAnalysisRequest
                        | IonProcessorWholeUnitReplayRequest | OaTruncationRequest
                        | IonProcessorGuiPrepareRequest | IonProcessorGuiFinalizeRequest
@@ -180,6 +186,29 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
         return run_reference_trace(request, **execution_options)
     if isinstance(request, ReferenceFieldRequest):
         return prepare_reference_field(request, **execution_options)
+    from msplatform.inputs.oa_saved_axis_field import OaSavedAxisFieldRequest, OaSavedVectorFieldRequest
+    if isinstance(request, OaSavedAxisFieldRequest):
+        from msplatform.applications.oa_saved_axis_field import sample_saved_axis_field
+
+        return sample_saved_axis_field(request, **execution_options)
+    if isinstance(request, OaSavedVectorFieldRequest):
+        from msplatform.applications.oa_saved_vector_field import observe_saved_vector_fields
+
+        return observe_saved_vector_fields(request, **execution_options)
+    from msplatform.inputs.oa_saved_trajectory import OaSavedTrajectoryRequest
+    if isinstance(request, OaSavedTrajectoryRequest):
+        from msplatform.applications.oa_saved_trajectory import extract_saved_trajectory
+        return extract_saved_trajectory(request, **execution_options)
+    from .oa_cross_solver_reanalysis import OaCrossSolverReanalysisRequest, reanalyze_oa_cross_solver
+    if isinstance(request, OaCrossSolverReanalysisRequest):
+        return reanalyze_oa_cross_solver(request, **execution_options)
+    from msplatform.inputs.oa_export_comparison import OaAxisFieldComparisonRequest, OaTrajectoryComparisonRequest
+    if isinstance(request, OaAxisFieldComparisonRequest):
+        from msplatform.applications.oa_cross_solver_reanalysis import compare_field_profiles
+        return compare_field_profiles(request, **execution_options)
+    if isinstance(request, OaTrajectoryComparisonRequest):
+        from msplatform.applications.oa_cross_solver_reanalysis import compare_particle_trajectories
+        return compare_particle_trajectories(request, **execution_options)
     from msplatform.inputs.oa_saved_transverse_field import OaSavedTransverseFieldRequest
     if isinstance(request, OaSavedTransverseFieldRequest):
         from msplatform.applications.oa_saved_transverse_field import sample_saved_transverse_field

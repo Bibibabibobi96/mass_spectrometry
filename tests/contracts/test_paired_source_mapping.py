@@ -13,8 +13,10 @@ import pyarrow.parquet as pq
 
 from msplatform.io.manifest_records import file_record
 from msplatform.results.paired_source_mapping import read_paired_source_mapping, write_paired_source_mapping
-from msplatform.workflows.oa_tof_design.single_reflection_analysis import analyze_comparison
-from msplatform.workflows.oa_tof_design.compare_particle_trajectories import compare_particle_trajectories
+from msplatform.applications.oa_cross_solver_reanalysis import compare_particle_trajectories
+from msplatform.inputs.oa_export_comparison import OaTrajectoryComparisonRequest
+from msplatform.results.oa_export_comparison import TRAJECTORY_KIND, read_report_comparison_table
+from msplatform.storage import ArtifactStore
 
 
 IDS = [9007199254740993, 17, 9223372036854775807]
@@ -28,6 +30,16 @@ def observed_rows():
 
 
 class PairedSourceMappingTests(unittest.TestCase):
+    def test_retired_trajectory_entry_cannot_run(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            result = subprocess.run([sys.executable, "-I", "-m",
+                "msplatform.workflows.oa_tof_design.compare_particle_trajectories"],
+                cwd=root, capture_output=True, text=True, timeout=30)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("No module named", result.stderr)
+            self.assertEqual(list(root.iterdir()), [])
+
     def test_exact_int64_projection_labels_identity_and_no_fallback(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -76,24 +88,19 @@ class PairedSourceMappingTests(unittest.TestCase):
                                                 provenance=provenance)
             self.assertFalse(list(root.iterdir()))
 
-    def test_actual_producer_library_and_cli_publish_validation_from_same_product(self):
+    def test_paired_mapping_library_and_cli_publish_validation_from_same_product(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            left, right = root / "left.csv", root / "right.csv"
-            frame = observed_rows().rename(columns={"particle_id": "Ion", "COMSOL_tof_us": "TofUs",
-                "initial_x_mm": "X0Mm", "initial_y_mm": "Y0Mm", "initial_z_mm": "Z0Mm",
-                "initial_energy_eV": "EnergyEv"})
-            frame = frame[["Ion", "TofUs", "X0Mm", "Y0Mm", "Z0Mm", "EnergyEv"]]
-            frame.to_csv(left, index=False)
-            frame.to_csv(right, index=False)
-            before = {path: path.read_bytes() for path in (left, right)}
-            output = root / "paired"
-            report = analyze_comparison(left, right, output, 524., "COMSOL", "SIMION",
-                                        paired_particle_ids_required=True)
-            reference = report["source_mapping_product"]
-            self.assertEqual(read_paired_source_mapping(output, reference)["particle_id"].to_pylist(), IDS)
-            self.assertFalse((output / "source_mapping_particles.csv").exists())
-            self.assertTrue((output / "source_mapping_comparison.png").read_bytes().startswith(b"\x89PNG"))
+            pairing = root / "pairing"
+            pairing.mkdir()
+            reference = write_paired_source_mapping(pairing, observed_rows(), left_label="COMSOL", right_label="SIMION",
+                provenance={"sample_relationship": "paired_fixed_particles"})
+            report_path = pairing / "comparison_metrics.json"
+            report_path.write_text(json.dumps({"source_mapping_product": reference}), encoding="utf-8")
+            before = {path: path.read_bytes() for path in (report_path, pairing / reference["path"])}
+            self.assertEqual(read_paired_source_mapping(pairing, reference)["particle_id"].to_pylist(), IDS)
+            self.assertFalse((pairing / "source_mapping_particles.csv").exists())
+            store = ArtifactStore(root / "comparison-store")
             trajectory, log, contract = root / "trajectory.csv", root / "trace.log", root / "geometry.json"
             trajectory.write_text("particle_id,time_us,x_mm,y_mm,z_mm\n" + "".join(
                 f"{IDS[0]},{t},0,0,{z}\n" for t, z in ((0, 0), (1, 10), (2, 100), (3, 200), (4, 100), (5, 0))), encoding="utf-8")
@@ -101,16 +108,34 @@ class PairedSourceMappingTests(unittest.TestCase):
                 for t, z in ((1, 10), (2, 100), (3, 200), (4, 100))) +
                 f"\nTRACE: detector_crossing ion={IDS[0]} t=5 x=0 y=0 z=0 r=0 zmax=200\n", encoding="utf-8")
             contract.write_text(json.dumps({"geometry_mm": {"accelerator_grid2_z": 10., "L_flight": 100., "detector_z": 0.}}), encoding="utf-8")
-            library = compare_particle_trajectories(trajectory, log, arrivals_reference=reference,
-                arrivals_base=output, particle_ids=[IDS[0]], output=root / "library", contract_path=contract)
-            self.assertEqual(library["arrivals_product"], reference)
+            request = OaTrajectoryComparisonRequest(*(file_record(path) for path in
+                (trajectory, log, contract, report_path)), (IDS[0],))
+            library = compare_particle_trajectories(request, artifact_store=store,
+                budget_bytes=16777216)
+            library_report=Path(library['reports']['selected_trajectories'])
+            library_metrics=json.loads(library_report.read_text())
+            self.assertEqual(library_metrics["arrivals_product"], reference)
             completed = subprocess.run([sys.executable, "-I", "-m",
-                "msplatform.workflows.oa_tof_design.compare_particle_trajectories", str(trajectory), str(log),
-                "--arrivals", str(output / "comparison_metrics.json"), "--particle-ids", str(IDS[0]),
-                "--contract", str(contract), "--output", str(root / "cli")], cwd=root,
+                "msplatform.cli", "oa-trajectory-compare", "--comsol", str(trajectory), "--simion", str(log),
+                "--arrivals", str(report_path), "--particle-ids", str(IDS[0]),
+                "--contract", str(contract), "--artifact-root", str(store.root), "--reserve-bytes", "16777216"], cwd=root,
                 capture_output=True, text=True, timeout=60)
             self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
-            self.assertEqual(json.loads((root / "cli/trajectory_metrics.json").read_text()), library)
-            self.assertEqual((root / "cli/representative_trajectory_comparison.png").read_bytes(),
-                             (root / "library/representative_trajectory_comparison.png").read_bytes())
+            cli_publication=json.loads(completed.stdout)
+            cli_report=Path(cli_publication['reports']['selected_trajectories'])
+            cli_metrics=json.loads(cli_report.read_text())
+            self.assertEqual(cli_metrics, library_metrics)
+            cli_table=read_report_comparison_table(cli_report,expected_kind=TRAJECTORY_KIND)
+            self.assertEqual(set(cli_table['particle_id'].to_pylist()),{IDS[0]})
+            self.assertFalse((cli_report.parent/'trajectory_comparison_samples.csv').exists())
+            self.assertEqual((cli_report.parent/"representative_trajectory_comparison.png").read_bytes(),
+                             (library_report.parent/"representative_trajectory_comparison.png").read_bytes())
+            for source in (report_path, pairing / reference["path"]):
+                alias = root / (source.name + ".alias.csv")
+                alias.hardlink_to(source)
+                rejected = subprocess.run([sys.executable, "-I", "-m", "msplatform.cli", "results", "export-csv",
+                    "--kind", "oa-trajectory-samples", "--reference", str(cli_report), "--artifact-root", str(store.root),
+                    "--output", str(alias)], cwd=root, capture_output=True, text=True, timeout=60)
+                self.assertNotEqual(rejected.returncode, 0, rejected.stdout + rejected.stderr)
+                self.assertEqual(source.read_bytes(), before[source])
             self.assertEqual(before, {path: path.read_bytes() for path in before})

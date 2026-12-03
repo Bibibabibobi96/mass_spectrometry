@@ -47,7 +47,7 @@
       "function": "mass_analysis",
       "modes": [
         "current_design",
-        "recorded_release_cross_solver_diagnostics",
+        "oa_exported_cross_solver_reanalysis",
         "design_candidate",
         "ideal_source_comparison"
       ],

@@ -1,234 +1,185 @@
+"""Read-only comparisons of manifest-bound inert exported data, never native replay."""
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
 from unittest import mock
 
+import pandas as pd
+
 from msplatform.adapters.simion.native_completion import retention_api
-from msplatform.contracts.machine_contracts import load_json, sha256
-from msplatform.execution.context import ExecutionContext
+from msplatform.compute.oa_cross_solver_reanalysis import OaCrossSolverReanalysisRequest, reanalyze_oa_cross_solver
 from msplatform.execution.manifest_publication import publish_run_manifest
-from msplatform.execution.resources import resource_path
 from msplatform.execution.run_session import RunSession
+from msplatform.io.manifest_records import file_record
+from msplatform.results.paired_source_mapping import write_paired_source_mapping
 from msplatform.storage import ArtifactStore
-from msplatform.workflows.oa_recorded_release_diagnostics import (
-    _run_python, _run_simion, run_cross_solver_diagnostics,
-)
 
-PROJECT = "single_reflection_oa_tof_mass_analyzer"
+PROJECT = 'single_reflection_oa_tof_mass_analyzer'
 ROOT = Path(__file__).resolve().parents[4]
-SCIENCE = ROOT / "src/msplatform/components/single_reflection_oa_tof"
 
 
+def exported_data_fixture(root, *, formal=False):
+    """Use explicit synthetic recorded rows to exercise real current serialization/math."""
+    flight=root/'20260729_112246__sim__cross__fixture'
+    (flight/'logs').mkdir(parents=True)
+    trace=flight/'logs/simion_stdout.log'
+    trace.write_text(''.join(f'TRACE: {pid},{time},0,0,{z},0,0,1,3,fly\n' for pid in (18,52,97)
+        for time,z in ((1,10),(2,700),(3,10),(4,-10)))+''.join(
+        f'TRACE: detector_crossing ion={pid} t=5 x=0 y=0 z=0 r=0 zmax=700\n' for pid in (18,52,97)),encoding='utf8')
+    def config(directory,mode,inputs):
+        path=directory/'run_config.json'
+        path.write_text(json.dumps(dict(schema_version=2,run_id=directory.name,project=PROJECT,mode=mode,
+            inputs={name:str(value) for name,value in inputs.items()},
+            artifact_retention=dict(policy_version=1,**{'class':'compact'},reason=None))),encoding='utf8')
+        return path
+    publish_run_manifest(config(flight,'formal',{}),'success',output_paths=[trace],retention_api=retention_api)
+    contract=root/'resolved_geometry.json'
+    contract.write_bytes((ROOT/'src/msplatform/components/single_reflection_oa_tof/config/resolved_geometry.json').read_bytes())
+    geometry=json.loads(contract.read_text())['geometry_mm']
+    source=json.loads(contract.read_text())['particle_source']
+    diagnostic=root/'20261129_120000__analysis__cross__fixture'
+    data=diagnostic/'results';data.mkdir(parents=True)
+    rows=[('accelerator_source',1,source['center_z_mm']),('accelerator_full',1,geometry['accelerator_repeller_z']+.3),('reflectron',1,geometry['L_flight']+.5)]
+    for label in ('comsol','simion'):
+        (data/(label+'_axis_field.csv')).write_text('region,sample_index,x_mm,y_mm,z_mm,Ez_V_per_m\n'+''.join(
+            f'{region},{index},0,0,{z},10\n' for region,index,z in rows),encoding='utf8')
+        (data/(label+'_accelerator_vector_field.csv')).write_text('particle_id,time_us,x_mm,y_mm,z_mm,Ex_V_per_m,Ey_V_per_m,Ez_V_per_m\n'+''.join(
+            f'{pid},1,0,0,10,1,2,3\n' for pid in (18,52,97)),encoding='utf8')
+    (data/'comsol_selected_trajectories.csv').write_text('particle_id,time_us,x_mm,y_mm,z_mm\n'+''.join(
+        f'{pid},{time},0,0,{z}\n' for pid in (18,52,97) for time,z in ((0,-10),(1,10),(2,700),(3,10),(4,-10),(5,0))),encoding='utf8')
+    pairing=data/'particle_pairing';pairing.mkdir()
+    observations=pd.DataFrame(dict(particle_id=[18,52,97],initial_x_mm=[0.,0.,0.],initial_y_mm=[0.,0.,0.],
+        initial_z_mm=[-10.,-9.,-11.],initial_energy_eV=[5.,5.,5.],COMSOL_tof_us=[5.,5.01,5.02],
+        SIMION_tof_us=[5.,5.01,5.02],SIMION_minus_COMSOL_tof_ns=[0.,0.,0.]))
+    if formal:
+        observations.to_csv(pairing/'source_mapping_particles.csv', index=False)
+    else:
+        reference=write_paired_source_mapping(pairing,observations,left_label='COMSOL',right_label='SIMION',
+            provenance=dict(sample_relationship='paired_fixed_particles',scope='synthetic recorded observation fixture'))
+        (pairing/'comparison_metrics.json').write_text(json.dumps(dict(source_mapping_product=reference)),encoding='utf8')
+    summary=diagnostic/'summary.json'
+    summary.write_text(json.dumps(dict(schema_version=1,role=('oatof_formal_cross_solver_diagnostics_summary' if formal else 'oatof_recorded_release_cross_solver_diagnostics_summary'),
+        status='success',particle_ids=[18,52,97],solver_rerun=False,
+        **({'source_formal_run_id':flight.name,'formal_modified':False} if formal else
+           {'source_recorded_release_run_id':flight.name,'recorded_release_modified':False}))),encoding='utf8')
+    inputs=(dict(formal_source_manifest=flight/'run_manifest.json',formal_simion_trace_log=trace,resolved_geometry=contract) if formal else
+            dict(manifest=flight/'run_manifest.json',trace=trace,resolved=contract))
+    outputs=[summary,*[path for path in data.rglob('*') if path.is_file()]]
+    mode = 'formal_cross_solver_diagnostics' if formal else 'recorded_release_cross_solver_diagnostics'
+    config_path=config(diagnostic,mode,inputs)
+    if formal:
+        payload=json.loads(config_path.read_text()); payload['parameters']={'particle_ids':[18,52,97],'solver_rerun':False}
+        config_path.write_text(json.dumps(payload),encoding='utf8')
+    publish_run_manifest(config_path,'success',output_paths=outputs,retention_api=retention_api)
+    return OaCrossSolverReanalysisRequest(file_record(diagnostic/'run_manifest.json'),file_record(flight/'run_manifest.json'),(18,52,97)),diagnostic,flight,contract
+
+
+@unittest.skipUnless(__import__('os').name=='nt','Windows immutable historical input guards')
 class FormalDiagnosticsStoreTests(unittest.TestCase):
-    def make_fixture(self, root: Path):
-        project = root / "component"
-        formal = project / "formal"
-        for relative in ("comsol", "simion", "results"):
-            (formal / relative).mkdir(parents=True)
-        payloads = {
-            "model": formal / "comsol/model.mph",
-            "iob": formal / "simion/model.iob",
-            "comsol_csv": formal / "results/comsol.csv",
-            "simion_csv": formal / "results/simion.csv",
-        }
-        for name, path in payloads.items():
-            path.write_bytes(("inert formal " + name).encode())
-        # Actual recorded-row fixtures now exercise the real paired producer.
-        for name in ("comsol_csv", "simion_csv"):
-            payloads[name].write_text("Ion,TofUs,X0Mm,Y0Mm,Z0Mm,EnergyEv\n"
-                "18,5.0,0,0,0,5\n52,5.01,0,0,1,5\n97,5.02,0,0,-1,5\n", encoding="utf-8")
-        records = {name: {"path": str(path.relative_to(formal)).replace(os.sep, "/"),
-                          "bytes": path.stat().st_size, "sha256": sha256(path)}
-                   for name, path in payloads.items()}
-        (formal / "asset_manifest.json").write_text(json.dumps({"schema_version": 1,
-            "role": "formal_asset_manifest", "project": PROJECT, "release_id": "fixture-release",
-            "assets": records}), encoding="utf-8")
-        run_id = "20260729_112246__sim__cross__fixture"
-        source = project / "runs" / run_id
-        (source / "logs").mkdir(parents=True)
-        trace = source / "logs/simion_stdout.log"
-        lines = []
-        for pid in (18, 52, 97):
-            for time, z in ((1, 10), (2, 100), (3, 200), (4, 100)):
-                lines.append(f"TRACE: {pid},{time},0,0,{z},0,0,1,3,fly")
-            lines.append(f"TRACE: detector_crossing ion={pid} t=5 x=0 y=0 z=0 r=0 zmax=200")
-        trace.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        (source / "inputs").mkdir()
-        config = source / "run_config.json"
-        config.write_text(json.dumps({"schema_version": 2, "run_id": run_id, "project": PROJECT,
-            "mode": "formal", "inputs": {}, "artifact_retention": {"policy_version": 1,
-            "class": "compact", "reason": None}}), encoding="utf-8")
-        publish_run_manifest(config, "success", output_paths=[trace], retention_api=retention_api)
-        resolved = json.loads((SCIENCE / "config/resolved_geometry.json").read_text())
-        validation = {"run_id": run_id,
-            "comsol": {"formal_mph_artifact_relative_path": "formal/comsol/model.mph",
-                "formal_mph_sha256": records["model"]["sha256"],
-                "particle_csv_artifact_relative_path": "formal/results/comsol.csv",
-                "particle_csv_sha256": records["comsol_csv"]["sha256"]},
-            "simion": {"iob_artifact_relative_path": "formal/simion/model.iob",
-                "iob_sha256": records["iob"]["sha256"],
-                "particle_csv_artifact_relative_path": "formal/results/simion.csv",
-                "particle_csv_sha256": records["simion_csv"]["sha256"]}}
-        science = root / "science"
-        (science / "config").mkdir(parents=True)
-        (science / "config/resolved_geometry.json").write_text(json.dumps(resolved), encoding="utf-8")
-        (science / "config/formal_validation.json").write_text(json.dumps(validation), encoding="utf-8")
-        limits = {"wall_clock_seconds": 120, "transient_run_directory_bytes": 100_000_000,
-            "process_tree_working_set_bytes": 2_000_000_000,
-            "minimum_system_available_memory_bytes": 100_000_000,
-            "compact_final_retained_bytes": 80_000_000, "automatic_retry_count": 0}
-        policy = root / "stage.json"
-        policy.write_text(json.dumps({"schema_version": 1, "role": "execution_stage_policy",
-            "stages": {"recorded_release_cross_solver_diagnostics": {"limits": limits,
-                "artifact_retention": {"policy_version": 1, "class": "solver_review",
-                                       "reason": "inert saved-asset fixture"}}}}), encoding="utf-8")
-        context = ExecutionContext(workspace=root, python_executable=Path(sys.executable),
-            powershell_executable=Path(shutil.which("pwsh") or sys.executable),
-            tools={"comsol_launcher": Path(sys.executable), "matlab_root": Path(sys.executable).parent},
-            host_state_path=root / "host.sqlite", policy_path=resource_path("host_resource_policy.json"),
-            stage_policy_path=policy)
-        host_environment = mock.patch.dict(os.environ, {
-            "MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH": str(context.host_state_path),
-            "MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN": ""}, clear=False)
-        host_environment.start()
-        self.addCleanup(host_environment.stop)
-        return project, science, context
-
-    def test_formal_asset_tamper_is_rejected_before_native_execution(self):
-        with tempfile.TemporaryDirectory(prefix="oa-formal-tamper-") as temporary:
-            root = Path(temporary)
-            project, science, context = self.make_fixture(root)
-            (project / "formal/comsol/model.mph").write_bytes(b"changed")
-            store = ArtifactStore(root / "store", high_water_bytes=500_000_000,
-                                  low_water_bytes=400_000_000, safety_bytes=0)
-            with mock.patch.object(RunSession, "run_process") as native, \
-                    self.assertRaisesRegex(ValueError, "byte count|identity differs"):
-                run_cross_solver_diagnostics(context, artifact_store=store,
-                    artifact_project_root=project, science_root=science,
-                    run_id="20261129_120100__analysis__cross__tamper",
-                    simion_executable=Path(sys.executable), committed_new_bytes=100_000_000)
+    def test_exported_data_comparison_publication_preserves_sources_without_native(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary)
+            request,diagnostic,flight,contract=exported_data_fixture(root)
+            before={path:path.read_bytes() for path in root.rglob('*') if path.is_file()}
+            store=ArtifactStore(root/'store',high_water_bytes=100_000_000,low_water_bytes=80_000_000,safety_bytes=0)
+            copied=shutil.copyfile
+            protected=[]
+            def copy_while_guarded(source,target,*args,**kwargs):
+                if Path(source) in (contract,flight/'logs/simion_stdout.log'):
+                    with self.assertRaises(PermissionError):Path(source).unlink()
+                    protected.append(Path(source).name)
+                return copied(source,target,*args,**kwargs)
+            with mock.patch.object(RunSession,'run_process') as native, \
+                    mock.patch('msplatform.applications.oa_cross_solver_reanalysis.shutil.copyfile',side_effect=copy_while_guarded):
+                result=reanalyze_oa_cross_solver(request,artifact_store=store,budget_bytes=25_000_000)
             native.assert_not_called()
+            self.assertEqual(set(protected),{'resolved_geometry.json','simion_stdout.log'})
+            run=Path(result['store_run_path'])
+            self.assertEqual(before,{path:path.read_bytes() for path in before})
+            self.assertFalse(json.loads((run/'summary.json').read_text())['native_execution'])
+            axis=json.loads((run/'results/axis_field/axis_field_metrics.json').read_text())
+            self.assertEqual(axis['status'],'PASS')
+            self.assertEqual(axis['regions']['accelerator_source']['rms_difference_V_per_m'],0.)
+            vector=json.loads((run/'results/accelerator_vector_field/accelerator_vector_field_metrics.json').read_text())
+            self.assertEqual(vector['sample_points'],3)
+            self.assertFalse((run/'results/accelerator_vector_field/accelerator_vector_field_comparison.csv').exists())
+            self.assertTrue((run/'results/accelerator_vector_field/accelerator_vector_field_comparison.parquet').is_file())
+            for name in ('axis_field/axis_field_comparison.png','accelerator_vector_field/accelerator_vector_field_comparison.png',
+                         'selected_trajectories/representative_trajectory_comparison.png'):
+                self.assertGreater((run/'results'/name).stat().st_size,1000)
+            trajectory=json.loads((run/'results/selected_trajectories/trajectory_metrics.json').read_text())
+            self.assertEqual(set(trajectory['particles']),{'18','52','97'})
+            self.assertFalse(any(path.suffix in ('.iob','.mph','.pa0') for path in run.rglob('*')))
 
-    def test_native_report_declared_before_failed_export(self):
-        with tempfile.TemporaryDirectory(prefix="oa-export-failure-") as temporary:
-            root = Path(temporary)
-            script, iob, report = (root / name for name in ("export.lua", "model.iob", "report.txt"))
-            script.write_text("inert fixture", encoding="utf-8")
-            iob.write_text("inert fixture", encoding="utf-8")
-            session = mock.Mock(simion_executable=sys.executable)
-            failure = RuntimeError("actual native child failure")
+    def test_formal_history_is_read_only_and_rejects_bad_authority(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary)
+            request,diagnostic,flight,contract=exported_data_fixture(root/'first',formal=True)
+            other,*_=exported_data_fixture(root/'second',formal=True)
+            source=diagnostic/'results/particle_pairing/source_mapping_particles.csv'
+            before=source.read_bytes()
+            store=ArtifactStore(root/'store')
+            with mock.patch.object(RunSession,'run_process') as native:
+                from msplatform.execution.native_source_guard import guard_historical_run
+                from msplatform.results.oa_cross_solver_history import select_exported_history
+                with guard_historical_run(request.diagnostic_manifest, expected_project=PROJECT, expected_mode='formal_cross_solver_diagnostics') as diagnostic_run, guard_historical_run(request.flight_manifest, expected_project=PROJECT, expected_mode='formal') as flight_run:
+                    records, reference=select_exported_history(diagnostic_run,flight_run,flight_manifest=request.flight_manifest,particle_ids=request.particle_ids)
+                    self.assertEqual(reference['format'],'historical_formal_source_mapping_csv_v1')
+                    self.assertEqual(Path(records['particle_pairing/source_mapping_particles.csv']['path']),source)
+                self.assertEqual(source.read_bytes(),before)
+                for invalid in (OaCrossSolverReanalysisRequest(request.diagnostic_manifest,other.flight_manifest,request.particle_ids),
+                                OaCrossSolverReanalysisRequest(request.diagnostic_manifest,request.flight_manifest,(19,))):
+                    with self.assertRaises(ValueError):
+                        reanalyze_oa_cross_solver(invalid,artifact_store=store,budget_bytes=25_000_000)
+                source.write_text('tampered',encoding='utf8')
+                with self.assertRaises((ValueError,OSError)):
+                    reanalyze_oa_cross_solver(request,artifact_store=store,budget_bytes=25_000_000)
+                native.assert_not_called()
 
-            def fail(*args, **kwargs):
-                session.declare_file.assert_called_once_with(report, "required_evidence")
-                report.write_text("STATUS=FAIL\n", encoding="utf-8")
-                raise failure
+    def test_unrelated_sealed_flight_is_not_used_as_a_trace_fallback(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary)
+            request,*_=exported_data_fixture(root/'first')
+            other,*_=exported_data_fixture(root/'second')
+            wrong=OaCrossSolverReanalysisRequest(request.diagnostic_manifest,other.flight_manifest,request.particle_ids)
+            store=ArtifactStore(root/'store')
+            with mock.patch.object(RunSession,'run_process') as native,self.assertRaisesRegex(ValueError,'supplied original flight'):
+                reanalyze_oa_cross_solver(wrong,artifact_store=store,budget_bytes=25_000_000)
+            native.assert_not_called()
+            with store._db() as db:self.assertEqual(db.execute('SELECT COUNT(*) FROM runs').fetchone()[0],0)
 
-            session.run_process.side_effect = fail
-            with self.assertRaises(RuntimeError) as raised:
-                _run_simion(session, operation="simion_vector_export", script=script,
-                    environment={"OATOF_FORMAL_IOB_PATH": str(iob)},
-                    output=root / "samples.csv", report=report, limits={})
-            self.assertIs(raised.exception, failure)
-            self.assertEqual(report.read_text(), "STATUS=FAIL\n")
+    def test_missing_trace_or_changed_contract_fails_closed_without_replay(self):
+        for problem in ('missing_trace','changed_contract','changed_export'):
+            with self.subTest(problem=problem),tempfile.TemporaryDirectory() as temporary:
+                root=Path(temporary)
+                request,diagnostic,flight,contract=exported_data_fixture(root)
+                if problem=='missing_trace':(flight/'logs/simion_stdout.log').unlink()
+                elif problem=='changed_contract':contract.write_text('{}')
+                else:(diagnostic/'results/comsol_axis_field.csv').write_text('changed')
+                store=ArtifactStore(root/'store')
+                with mock.patch.object(RunSession,'run_process') as native,self.assertRaises((ValueError,AssertionError,OSError)):
+                    reanalyze_oa_cross_solver(request,artifact_store=store,budget_bytes=25_000_000)
+                native.assert_not_called()
+                with store._db() as db:self.assertEqual(db.execute('SELECT COUNT(*) FROM runs').fetchone()[0],0)
 
-    def test_partial_analysis_outputs_declared_without_masking_child_failure(self):
-        with tempfile.TemporaryDirectory(prefix="oa-analysis-failure-") as temporary:
-            root = Path(temporary)
-            output = root / "analysis"
-            source = root / "source.csv"
-            source.write_text("native sample evidence", encoding="utf-8")
-            session = mock.Mock(file_roles={})
-            failure = RuntimeError("actual analysis child failure")
-            partial = output / "partial_metrics.json"
-
-            def fail(*args, **kwargs):
-                output.mkdir()
-                partial.write_text('{"status":"incomplete"}', encoding="utf-8")
-                raise failure
-
-            session.run_process.side_effect = fail
-            with self.assertRaises(RuntimeError) as raised:
-                _run_python(session, "vector_analysis", "msplatform.compute.vector_field_samples",
-                    [], {}, [source], output=output)
-            self.assertIs(raised.exception, failure)
-            session.declare_file.assert_called_once_with(partial, "required_evidence")
-            self.assertEqual(source.read_text(), "native sample evidence")
-            self.assertIn("incomplete", partial.read_text())
-
-    @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows managed Store fixture")
-    def test_saved_asset_exports_comparisons_and_store_publication(self):
-        with tempfile.TemporaryDirectory(prefix="oa-formal-store-") as temporary:
-            root = Path(temporary)
-            project, science, context = self.make_fixture(root)
-            store = ArtifactStore(root / "store", high_water_bytes=500_000_000,
-                                  low_water_bytes=400_000_000, safety_bytes=0)
-            before = {path: path.read_bytes() for path in project.rglob("*") if path.is_file()}
-            original = RunSession.run_process
-            native_script = r'''import json,sys
-from pathlib import Path
-r=Path(sys.argv[1]); operation=sys.argv[2]; contract=json.loads(Path(sys.argv[3]).read_text())
-d=r/'results'; l=r/'logs'; d.mkdir(exist_ok=True); l.mkdir(exist_ok=True)
-if operation.startswith('comsol_'):
- if operation == 'comsol_axis_export':
-  g=contract['geometry_mm']; s=contract['particle_source']; zf=g['L_flight']
-  rows=[('accelerator_source',1,0,s['center_z_mm']),('accelerator_full',1,0,g['accelerator_repeller_z']+0.3),('reflectron',1,0,zf+0.5)]
-  (d/'comsol_axis_field.csv').write_text('region,sample_index,x_mm,y_mm,z_mm,potential_V,Ez_V_per_m\n'+''.join(f'{a},{b},0,0,{z},1,10\n' for a,b,_,z in rows))
- elif operation == 'comsol_trajectory_export':
-  (d/'comsol_selected_trajectories.csv').write_text('particle_id,time_us,x_mm,y_mm,z_mm\n'+''.join(f'{i},{t},0,0,{z}\n' for i in (18,52,97) for t,z in ((0,0),(1,10),(2,100),(3,200),(4,100),(5,0))))
- else:
-  source=d/'simion_accelerator_vector_field.csv'
-  (d/'comsol_accelerator_vector_field.csv').write_bytes(source.read_bytes())
- (l/(operation+'.bootstrap.log')).write_text('STATUS=PASS\n')
- (l/(operation+'.launcher.json')).write_text('{}')
-elif operation == 'simion_axis_export':
- source=d/'comsol_axis_field.csv'
- lines=source.read_text().splitlines(); rows=[line.split(',') for line in lines[1:]]
- (d/'simion_axis_field.csv').write_text('region,sample_index,x_mm,y_mm,z_mm,Ez_V_per_m\n'+''.join(','.join(row[:5]+[row[6]])+'\n' for row in rows))
- (l/'simion_axis_field.txt').write_text('STATUS=PASS\n')
-else:
- (d/'simion_accelerator_vector_field.csv').write_text('particle_id,time_us,x_mm,y_mm,z_mm,Ex_V_per_m,Ey_V_per_m,Ez_V_per_m\n'+''.join(f'{i},1,0,0,10,1,2,3\n' for i in (18,52,97)))
- (l/'simion_accelerator_vector_field.txt').write_text('STATUS=PASS\n')
-'''
-            def transport(session, operation, **kwargs):
-                if operation in {"particle_pairing", "axis_analysis", "vector_analysis", "trajectory_analysis"}:
-                    return original(session, operation, **kwargs)
-                return original(session, operation, executable=Path(sys.executable),
-                    arguments=["-c", native_script, str(session.run_dir), operation,
-                               str(session.input_dir / "resolved_geometry.json")],
-                    role="GATE", stage="inert_saved_asset", limits=kwargs["limits"],
-                    immutable_input_records=kwargs["immutable_input_records"])
-            with mock.patch.object(RunSession, "run_process", transport), \
-                    mock.patch("msplatform.workflows.oa_recorded_release_diagnostics.require_launcher_completion"):
-                result = run_cross_solver_diagnostics(context, artifact_store=store,
-                    artifact_project_root=project, science_root=science,
-                    run_id="20261129_120000__analysis__cross__fixture",
-                    simion_executable=Path(sys.executable), committed_new_bytes=100_000_000)
-            run = Path(result["run_directory"])
-            summary = load_json(run / "summary.json")
-            self.assertEqual(summary["particle_ids"], [18, 52, 97])
-            self.assertFalse(summary["solver_rerun"])
-            self.assertFalse(summary["recorded_release_modified"])
-            pairing = run / "results/particle_pairing"
-            paired = load_json(pairing / "comparison_metrics.json")["source_mapping_product"]
-            from msplatform.results.paired_source_mapping import read_paired_source_mapping
-            self.assertEqual(read_paired_source_mapping(pairing, paired)["particle_id"].to_pylist(), [18, 52, 97])
-            self.assertFalse((pairing / "source_mapping_particles.csv").exists())
-            self.assertEqual(load_json(run / "results/axis_field/axis_field_metrics.json")["status"], "PASS")
-            self.assertEqual(load_json(run / "results/accelerator_vector_field/accelerator_vector_field_metrics.json")["sample_points"], 3)
-            self.assertEqual(load_json(run / "results/selected_trajectories/trajectory_metrics.json")["status"], "PASS")
-            self.assertEqual(store.asset_status(result["store_stage_asset_id"])["state"], "ready")
-            self.assertEqual(store.run_status(result["store_run_id"])["execution_status"], "succeeded")
-            self.assertEqual(before, {path: path.read_bytes() for path in before})
-            manifest = load_json(run / "run_manifest.json")
-            self.assertEqual(manifest["mode"], "recorded_release_cross_solver_diagnostics")
-            self.assertIn("recorded_release_simion_runtime_receipt", manifest["inputs"])
+    def test_request_has_no_old_root_selector_and_native_entries_are_absent(self):
+        with tempfile.TemporaryDirectory() as external:
+            retired = subprocess.run([sys.executable, '-I', '-m', 'msplatform.workflows.oa_recorded_release_diagnostics', '--help'],
+                cwd=external, capture_output=True, text=True, timeout=20, check=False)
+            self.assertNotEqual(retired.returncode, 0)
+            self.assertIn('No module named', retired.stderr)
+        self.assertFalse((ROOT/'src/msplatform/workflows/resources/run_cross_solver_diagnostics.ps1').exists())
+        with tempfile.TemporaryDirectory() as temporary:
+            request,*_=exported_data_fixture(Path(temporary))
+            for ids in ((True,),(),(18,18),(-1,)):
+                with self.assertRaises(ValueError):
+                    OaCrossSolverReanalysisRequest(request.diagnostic_manifest,request.flight_manifest,ids)
 
 
-if __name__ == "__main__":
-    unittest.main()
+if __name__=='__main__':unittest.main()

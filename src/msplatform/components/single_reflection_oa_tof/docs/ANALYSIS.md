@@ -347,10 +347,18 @@ configuration与reference；显式`--configuration`可以是同字节副本，�
 
 历史资产可通过 `msplatform.execution.owner.publish_historical_release_evidence` 以显式 manifest、项目和所需资产角色登记至 ArtifactStore；`read_historical_release_evidence` 重读并验证来源。该证据只记录历史身份，不授予新的科学资格，也不改写历史配置。几何合同与参考分析分别使用 `verify_geometry_contract.ps1` 和 `verify_reference_analysis.ps1`，后者需要显式指定工作区、资产根和科学项目根。
 
-跨求解器诊断入口为
-[`run_cross_solver_diagnostics.ps1`](../../../workflows/resources/run_cross_solver_diagnostics.ps1)。
-它只读当前Formal资产，通过 `msplatform.workflows.oa_recorded_release_diagnostics` 在 ArtifactStore 受管运行中冻结身份后调用相同求解器适配器；本目录算法不直接启动商业软件。
-诊断PASS只说明saved-asset导出、配对、分析和Store发布成功，不代表场或轨迹等价。
+已记录观测的重分析使用 `msplatform oa-cross-solver-reanalysis`，显式传入
+`--diagnostic-manifest`、`--flight-manifest`、一个或多个 `--particle-id`、`--artifact-root` 和
+`--reserve-bytes`。它验证已封存的场、配对观测和轨迹来源后发布比较，不启动商业求解器；缺件或身份不符时拒绝。
+
+需要从已存原生解重新读取时，分别使用以下独立入口，均显式指定 `--asset-manifest`、
+`--host-context` 和 `--artifact-root`。宿主上下文须包含适用的执行策略与资源配置。
+
+- `msplatform oa-saved-trajectory --flight-manifest <flight> --asset-manifest <assets> --particle-id <id> --host-context <context> --artifact-root <store>`：冷读选定粒子的已存 COMSOL 轨迹；可重复 `--particle-id`。
+- `msplatform oa-saved-axis-field --backend comsol --flight-manifest <flight> --diagnostic-manifest <diagnostic> --asset-manifest <assets> --host-context <context> --artifact-root <store>`：从已存 COMSOL 解读取三段轴场。`--backend simion` 使用显式资产清单和相同的宿主／Store 参数。
+- `msplatform oa-saved-vector-field --flight-manifest <flight> --asset-manifest <assets> --diagnostic-manifest <diagnostic> --trajectory-manifest <trajectory> --host-context <context> --artifact-root <store>`：读取同一 Store 中合格的已存轨迹。SIMION 选择 0–2 µs 且位于加速器 PA 域内的点，COMSOL 在精确相同的点取值。
+
+这些冷读不重新求解或保存原模型；读取操作仍需要对应原生软件。比较结果的证据范围以其清单和实际诊断为准，不能仅凭发布成功断言两端场或轨迹等价。
 
 ## 门禁与维护
 

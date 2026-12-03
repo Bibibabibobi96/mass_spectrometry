@@ -748,6 +748,86 @@ def _run_oa_truncation(args) -> int:
     return 0
 
 
+def _run_oa_cross_solver_reanalysis(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.compute.oa_cross_solver_reanalysis import OaCrossSolverReanalysisRequest
+    from msplatform.io.manifest_records import file_record
+    from msplatform.storage import ArtifactStore
+
+    request = OaCrossSolverReanalysisRequest(
+        file_record(args.diagnostic_manifest.resolve(strict=True), "required_evidence"),
+        file_record(args.flight_manifest.resolve(strict=True), "required_evidence"), tuple(args.particle_id),
+    )
+    result = calculate(request, artifact_store=ArtifactStore(args.artifact_root.absolute()), budget_bytes=args.reserve_bytes)
+    print(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2, default=str))
+    return 0
+
+
+def _run_oa_export_comparison(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.inputs.oa_export_comparison import OaAxisFieldComparisonRequest, OaTrajectoryComparisonRequest
+    from msplatform.io.manifest_records import file_record
+    from msplatform.storage import ArtifactStore
+
+    sources = {name: file_record(getattr(args, name).resolve(strict=True), "required_evidence")
+               for name in ("comsol", "simion", "contract")}
+    if args.command == "oa-axis-field-compare":
+        request = OaAxisFieldComparisonRequest(**sources)
+    else:
+        ids = tuple(int(value) for value in args.particle_ids.split(","))
+        request = OaTrajectoryComparisonRequest(**sources, particle_ids=ids,
+            arrivals_report=file_record(args.arrivals.resolve(strict=True), "required_evidence"))
+    result = calculate(request, artifact_store=ArtifactStore(args.artifact_root.absolute()), budget_bytes=args.reserve_bytes)
+    print(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2, default=str))
+    return 0
+
+
+def _run_oa_saved_axis_field(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.execution.context import execution_context_from_record
+    from msplatform.inputs.oa_saved_axis_field import OaSavedAxisFieldRequest
+    from msplatform.io.manifest_records import file_record
+    from msplatform.storage import ArtifactStore
+
+    sources = {field: file_record(path.resolve(strict=True)) for field in ('flight_manifest', 'diagnostic_manifest')
+               if (path := getattr(args, field)) is not None}
+    request = OaSavedAxisFieldRequest(args.backend, file_record(args.asset_manifest.resolve(strict=True)), **sources)
+    result = calculate(request, context=execution_context_from_record(args.host_context),
+                       artifact_store=ArtifactStore(args.artifact_root.absolute()))
+    print(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2))
+    return 0
+
+
+def _run_oa_saved_vector_field(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.execution.context import execution_context_from_record
+    from msplatform.inputs.oa_saved_axis_field import OaSavedVectorFieldRequest
+    from msplatform.io.manifest_records import file_record
+    from msplatform.storage import ArtifactStore
+
+    request = OaSavedVectorFieldRequest(*(file_record(path.resolve(strict=True)) for path in
+        (args.asset_manifest, args.flight_manifest, args.diagnostic_manifest, args.trajectory_manifest)))
+    result = calculate(request, context=execution_context_from_record(args.host_context),
+                       artifact_store=ArtifactStore(args.artifact_root.absolute()))
+    print(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2))
+    return 0
+
+
+def _run_oa_saved_trajectory(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.execution.context import execution_context_from_record
+    from msplatform.inputs.oa_saved_trajectory import OaSavedTrajectoryRequest
+    from msplatform.io.manifest_records import file_record
+    from msplatform.storage import ArtifactStore
+
+    request = OaSavedTrajectoryRequest(file_record(args.flight_manifest.resolve(strict=True)),
+                                       tuple(args.particle_id), file_record(args.asset_manifest.resolve(strict=True)))
+    result = calculate(request, context=execution_context_from_record(args.host_context),
+                       artifact_store=ArtifactStore(args.artifact_root.absolute()))
+    print(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2))
+    return 0
+
+
 def _run_oa_transverse_field(args) -> int:
     from msplatform.applications.oa_accelerator_field import analyze_transverse_field
 
@@ -928,6 +1008,40 @@ def _build_parser() -> argparse.ArgumentParser:
     recorded.add_argument("--reserve-bytes", type=int, required=True)
     recorded.set_defaults(handler=_run_ion_processor_analysis)
     _add_oa_three_zone_design_parsers(commands)
+    cross = commands.add_parser("oa-cross-solver-reanalysis", help="compare sealed OA field and trajectory exports without native execution")
+    for field in ("diagnostic-manifest", "flight-manifest", "artifact-root"):
+        cross.add_argument("--" + field, type=Path, required=True)
+    cross.add_argument("--particle-id", type=int, action="append", required=True)
+    cross.add_argument("--reserve-bytes", type=int, required=True)
+    cross.set_defaults(handler=_run_oa_cross_solver_reanalysis)
+
+    for name in ("oa-axis-field-compare", "oa-trajectory-compare"):
+        export = commands.add_parser(name, help="compare explicitly selected OA exports without a native run")
+        for field in ("comsol", "simion", "artifact-root", "contract"):
+            export.add_argument("--" + field, type=Path, required=True)
+        export.add_argument("--reserve-bytes", type=int, required=True)
+        if name == "oa-trajectory-compare":
+            export.add_argument("--arrivals", type=Path, required=True)
+            export.add_argument("--particle-ids", required=True, help="comma-separated particle IDs")
+        export.set_defaults(handler=_run_oa_export_comparison)
+
+    axis = commands.add_parser("oa-saved-axis-field", help="sample the axis field of an explicitly selected archived solution")
+    axis.add_argument("--backend", choices=("comsol", "simion"), required=True)
+    for field in ("asset-manifest", "host-context", "artifact-root"):
+        axis.add_argument("--" + field, type=Path, required=True)
+    axis.add_argument("--flight-manifest", type=Path)
+    axis.add_argument("--diagnostic-manifest", type=Path)
+    axis.set_defaults(handler=_run_oa_saved_axis_field)
+    vector = commands.add_parser("oa-saved-vector-field", help="compare saved accelerator fields along an explicitly selected trajectory")
+    for field in ("flight-manifest", "asset-manifest", "diagnostic-manifest", "trajectory-manifest", "host-context", "artifact-root"):
+        vector.add_argument("--" + field, type=Path, required=True)
+    vector.set_defaults(handler=_run_oa_saved_vector_field)
+    trajectory = commands.add_parser("oa-saved-trajectory", help="read selected particles from an explicit archived OA model")
+    for field in ("flight-manifest", "asset-manifest", "host-context", "artifact-root"):
+        trajectory.add_argument("--" + field, type=Path, required=True)
+    trajectory.add_argument("--particle-id", type=int, action="append", required=True)
+    trajectory.set_defaults(handler=_run_oa_saved_trajectory)
+
     transverse_field = commands.add_parser("oa-transverse-field", help="compare transverse OA field samples with their baseline")
     for field in ("input", "baseline", "output-dir"):
         transverse_field.add_argument("--" + field, type=Path, required=True)

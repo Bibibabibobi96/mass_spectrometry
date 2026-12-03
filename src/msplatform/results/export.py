@@ -12,7 +12,7 @@ import tempfile
 from msplatform.io.manifest_records import file_record, guarded_input_records, validate_file_record
 
 
-CSV_KINDS = ("oa-truncation", "oa-two-zone-particles", "ip-prism-field-theory", "ip-prism-transport-snapshots", "ip-prism-focus", "ip-prism-aperture", "ip-prism-distance-observations", "ip-geometry-comparison", "ip-extraction-response", "ip-post-extraction",
+CSV_KINDS = ("oa-saved-axis-field", "oa-axis-field", "oa-trajectory-samples", "oa-truncation", "oa-two-zone-particles", "ip-prism-field-theory", "ip-prism-transport-snapshots", "ip-prism-focus", "ip-prism-aperture", "ip-prism-distance-observations", "ip-geometry-comparison", "ip-extraction-response", "ip-post-extraction",
              "oa-transverse-field-curve", "ip-diagnostics", "rf-mass-response", "rf-analytic-events", "oa-ideal-acceptance", "ip-field-samples", "ip-force-budget")
 _NAMED_TABLES = frozenset({"ip-prism-field-theory", "ip-prism-transport-snapshots", "ip-prism-focus", "ip-prism-aperture", "ip-prism-distance-observations", "ip-geometry-comparison", "ip-extraction-response", "ip-post-extraction", "ip-diagnostics", "oa-ideal-acceptance", "ip-force-budget"})
 _BATCH_SIZE = 4096
@@ -67,7 +67,18 @@ def _claim_publication(held: ExitStack, reference: Path, publication: Path, arti
 
 @contextmanager
 def _open_export_batches(kind: str, record: dict, table_name: str | None):
-    if kind == "oa-truncation":
+    if kind == "oa-saved-axis-field":
+        from msplatform.results.oa_saved_axis_field import read_saved_axis_field
+
+        table = read_saved_axis_field({'manifest': record, 'product_id': 'axis_field'})
+        yield table.schema, table.to_batches(max_chunksize=_BATCH_SIZE)
+    elif kind in {"oa-axis-field", "oa-trajectory-samples"}:
+        from msplatform.results.oa_export_comparison import open_report_comparison_batches
+
+        product = "oa_axis_field_comparison" if kind == "oa-axis-field" else "oa_trajectory_comparison_samples"
+        with open_report_comparison_batches(Path(record['path']), expected_kind=product) as tables:
+            yield tables
+    elif kind == "oa-truncation":
         from msplatform.results.oa_truncation import open_truncation_metrics
 
         with open_truncation_metrics(record, batch_size=_BATCH_SIZE) as source:

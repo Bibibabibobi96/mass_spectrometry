@@ -86,14 +86,10 @@
       "scientific_status": "not_evaluated"
     },
     {
-      "profile_id": "recorded_release_cross_solver_diagnostics",
+      "profile_id": "oa_exported_cross_solver_reanalysis",
       "capability_id": "single_reflection_mass_analysis",
-      "mode": "recorded_release_cross_solver_diagnostics",
+      "mode": "oa_exported_cross_solver_reanalysis",
       "supported_objectives": [
-        "mass_resolving_power",
-        "transmission_fraction",
-        "tof_centroid",
-        "detector_landing",
         "field_comparison",
         "trajectory_comparison"
       ],
@@ -113,66 +109,54 @@
         "validation_report"
       ],
       "required_bindings": [
-        "store_root",
-        "host_context",
+        "diagnostic_manifest",
+        "flight_manifest",
+        "artifact_root",
         "reserve_bytes"
       ],
       "steps": [
         {
-          "step_id": "geometry_contract_verification",
+          "step_id": "compare_recorded_fields_and_trajectories",
           "kind": "analyze",
-          "shell": "powershell",
-          "entrypoint": "src/msplatform/workflows/resources/verify_geometry_contract.ps1",
+          "shell": "python",
+          "entrypoint": "src/msplatform/cli.py",
           "run_id_template": null,
-          "arguments": []
-        },
-        {
-          "step_id": "recorded_release_cross_solver_diagnostics",
-          "kind": "analyze",
-          "shell": "powershell",
-          "entrypoint": "src/msplatform/workflows/resources/run_cross_solver_diagnostics.ps1",
-          "run_id_template": "{timestamp}__analysis__cross__recorded-release-diagnostics",
           "arguments": [
-            "-RunId",
-            "{run_id}",
-            "-StoreRoot",
-            "{store_root}",
-            "-HostContext",
-            "{host_context}",
-            "-ReserveBytes",
-            "{reserve_bytes}"
+            "oa-cross-solver-reanalysis",
+            "--diagnostic-manifest",
+            "{diagnostic_manifest}",
+            "--flight-manifest",
+            "{flight_manifest}",
+            "--artifact-root",
+            "{artifact_root}",
+            "--reserve-bytes",
+            "{reserve_bytes}",
+            "--particle-id",
+            "18",
+            "--particle-id",
+            "52",
+            "--particle-id",
+            "97"
           ]
         }
       ],
       "limitations": [
-        "Checks the existing geometry contract and runs the separately identified Store-managed cross-solver diagnostic.",
-        "Publishes diagnostic evidence only; does not modify recorded release assets, assign scientific qualification, or synthesize geometry.",
-        "Reference analysis is a separate explicit-root verification; diagnostic success does not establish field or trajectory equivalence."
+        "The registered observation uses explicitly selected source manifests and the recorded particle IDs 18, 52 and 97.",
+        "Reads exported observations without commercial software and publishes descriptive comparison in the selected ArtifactStore."
       ],
       "binding_types": {
-        "store_root": "directory",
-        "host_context": "file",
+        "diagnostic_manifest": "file",
+        "flight_manifest": "file",
+        "artifact_root": "directory",
         "reserve_bytes": "integer"
       },
-      "purpose": "recorded_release_diagnostics",
+      "purpose": "recorded_observation_comparison",
       "action": "analyze",
       "tools": [
-        "comsol",
-        "matlab",
-        "simion",
         "python"
       ],
-      "model": "既有几何合同检查与跨求解器诊断",
-      "scientific_status": "not_evaluated",
-      "fixed_inputs": {
-        "baseline": "config/baseline.json",
-        "resolved_geometry": "config/resolved_geometry.json",
-        "recorded_release_assets": "config/formal_assets.json",
-        "recorded_release_validation": "config/formal_validation.json",
-        "simion_stable_entry": "config/simion_stable_entry.json",
-        "solver_numerics": "config/solver_numerics.json",
-        "science_mode": "config/modes/current_design.json"
-      }
+      "model": "已记录场和轨迹的比较",
+      "scientific_status": "not_evaluated"
     }
   ]
 }

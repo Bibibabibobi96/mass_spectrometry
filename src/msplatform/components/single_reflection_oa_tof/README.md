@@ -53,7 +53,10 @@
 | 预注册设计与传输比较 | [`oa_tof_design/run_campaign.py`](../../workflows/oa_tof_design/run_campaign.py) | 新表用 v2 及独立 `--selection-id`，显式选择实验或 `--all`；原 v1 表按历史合同读取 |
 | 历史资产证据 | `msplatform.execution.owner.publish_historical_release_evidence` | 显式选择历史资产记录并发布至 ArtifactStore；不授予新科学资格 |
 | 历史质量谱重分析 | `msplatform.workflows.historical_mass_analysis.analyze_recorded_mass_spectrum` | 仅读取已成功封存的历史来源，通过 ArtifactStore 发布分析 |
-| 已记录release跨求解器诊断 | [`run_cross_solver_diagnostics.ps1`](../../workflows/resources/run_cross_solver_diagnostics.ps1) / `msplatform.workflows.oa_recorded_release_diagnostics` | 只读冻结场与轨迹，saved-asset 导出和比较经 ArtifactStore 发布 diagnostic 结果 |
+| 已记录跨求解器重分析 | `msplatform oa-cross-solver-reanalysis` | 显式选择合格诊断及原飞行清单和粒子 ID，复用已记录观测，不启动商业求解器 |
+| 已存粒子轨迹冷读 | `msplatform oa-saved-trajectory` | 显式历史飞行、资产清单与粒子 ID；只读取已存解并发布 Store 结果 |
+| 已存轴场冷读 | `msplatform oa-saved-axis-field --backend comsol\|simion` | 显式选择后端与资产；COMSOL 同时需要原飞行和诊断清单 |
+| 已存矢量场同点比较 | `msplatform oa-saved-vector-field` | 消费同一 Store 的合格已存轨迹；SIMION 选择 0–2 µs 及加速器 PA 域内点，COMSOL 读取同点 |
 | 加速器横向场均匀性 | `msplatform oa-sample-saved-transverse-field --model-reference FILE --execution-environment FILE --workspace PATH --environment-profile NAME --artifact-root STORE` | 读取显式已发布的两区保存模型及其冻结物理合同，在现有 Store 发布横向场诊断 |
 | oaTOF径向紧凑化 | [`radial_compaction.py`](../../workflows/oa_candidate/radial_compaction.py) | 默认[`campaign合同`](config/radial_compaction_campaign.json)，新建可显式`--campaign`；续跑用新run ID与`--resume-from`，范围见[项目状态](docs/PROJECT.md)；SIMION-only Candidate，不自动推广Formal |
 | 反射器电压场补偿 | `msplatform.workflows.reflectron_compensation.run_compensation_study` | 显式轴响应、固定端点和同母群三臂；经公共Recipe与ArtifactStore运行；真实原生全链尚待验证 |
