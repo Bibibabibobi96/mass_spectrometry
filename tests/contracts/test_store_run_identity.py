@@ -1,4 +1,4 @@
-"""Atomic persistent native run identity on the existing Store catalog."""
+"""Atomic persistent run identities on the existing Store catalog."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
 from pathlib import Path
@@ -14,6 +14,37 @@ from msplatform.storage.store import ArtifactStore
 
 
 class StoreRunIdentityTests(unittest.TestCase):
+    def test_explicit_ordinary_run_has_one_writer_and_no_orphaned_workspace(self):
+        with tempfile.TemporaryDirectory(prefix="ordinary-run-id-") as directory:
+            store = ArtifactStore(Path(directory) / "store")
+            run_id = "1234567890abcdef1234567890abcdef"
+            barrier = Barrier(2)
+
+            def register():
+                candidate = ArtifactStore(store.root)
+                barrier.wait(timeout=5)
+                try:
+                    return candidate, candidate.begin_run(run_id=run_id)
+                except FileExistsError:
+                    return None
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                winners = [result for result in pool.map(lambda _: register(), range(2)) if result is not None]
+            self.assertEqual(len(winners), 1)
+            winner, (identity, work) = winners[0]
+            self.assertEqual(identity, run_id)
+            self.assertEqual(list((store.root / "work").iterdir()), [work])
+            with winner.run_writer(run_id):
+                winner.mark_running(run_id)
+                (work / "evidence").write_bytes(b"first and only execution")
+                winner.publish_run(work, run_id=run_id)
+            with self.assertRaises(FileExistsError):
+                store.begin_run(run_id=run_id)
+            with self.assertRaisesRegex(ValueError, "hexadecimal"):
+                store.begin_run(run_id="invalid")
+            self.assertEqual(list((store.root / "work").iterdir()), [])
+            self.assertEqual((store.inspect_run(run_id) / "evidence").read_bytes(), b"first and only execution")
+
     def test_upgrade_waits_for_gc_before_opening_write_transaction(self):
         from msplatform.storage import store as store_module
         with tempfile.TemporaryDirectory(prefix='store-lock-order-') as directory:

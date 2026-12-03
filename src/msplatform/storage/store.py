@@ -633,13 +633,23 @@ class ArtifactStore:
             self._recover_controls(bound_ids)
         return bool(changed)
 
-    def begin_run(self) -> tuple[str, Path]:
+    def begin_run(self, *, run_id: str | None = None) -> tuple[str, Path]:
         """Register a queued run and its private workspace before admission."""
+        if run_id is None:
+            run_id = uuid4().hex
+        if not isinstance(run_id, str) or re.fullmatch(r"[0-9a-f]{32}", run_id) is None:
+            raise ValueError("run_id must be a lowercase hexadecimal Store identity")
         work = self.new_work()
-        run_id = uuid4().hex
         relative = (Path("runs") / datetime.now(timezone.utc).strftime("%Y/%m") / run_id).as_posix()
-        with self._transaction() as db:
-            db.execute("INSERT INTO run_execution VALUES(?,?,?,?,NULL)", (run_id, relative, work.name, "queued"))
+        try:
+            with self._transaction() as db:
+                result = db.execute("INSERT INTO run_execution VALUES(?,?,?,?,NULL) ON CONFLICT(id) DO NOTHING",
+                                    (run_id, relative, work.name, "queued"))
+                if result.rowcount == 0:
+                    raise FileExistsError(f"Store run identity is already registered: {run_id}")
+        except BaseException:
+            self.discard_work(work)
+            raise
         return run_id, work
 
     def _change_status(self, run_id: str, status: str, reason: str | None, allowed: tuple[str, ...]) -> None:
