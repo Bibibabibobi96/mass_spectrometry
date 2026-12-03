@@ -8198,7 +8198,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
     @staticmethod
     def paired_pulse_analysis_probe_fixture(root: Path) -> dict:
         from tests.workflows.frontend.test_comsol_prepulse_replay import ComsolPrePulseReplayTests
-        from tests.workflows.paired_accelerator.test_paired_accelerator_pulse_comparison import PairedPulseComparisonTests
+        from tests.assembly.paired_accelerator.test_paired_accelerator_pulse_comparison import PairedPulseComparisonTests
         source = root / 'paired-pulse-fixture'
         source.mkdir()
         collection, geometry, release, metadata, decision = ComsolPrePulseReplayTests()._write_source(source)

@@ -15,7 +15,7 @@ from msplatform.contracts.particle_physics import AMU_KG, kinetic_energy_ev
 from msplatform.io.strict_json import StrictJsonError
 from msplatform.execution.manifest_publication import build_run_manifest
 from msplatform.execution.retention import file_record
-from tests.workflows.paired_accelerator.test_support import paired_fixtures as runtime
+from tests.assembly.paired_accelerator.test_support import paired_fixtures as runtime
 from msplatform.adapters.comsol import paired_static_model as paired_accelerator_model
 from msplatform.particle_release.source_rows import GLOBAL_COLUMNS
 from msplatform.workflows.paired_accelerator_pulse.prepare import prepare

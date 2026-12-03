@@ -7,7 +7,7 @@ import unittest
 from msplatform.adapters.comsol.paired_static_model_source import guard_paired_saved_model
 from msplatform.io.manifest_records import file_record
 from msplatform.storage.store import ArtifactStore
-from tests.workflows.paired_accelerator.test_support import paired_fixtures as fixtures
+from tests.assembly.paired_accelerator.test_support import paired_fixtures as fixtures
 
 class PairedSavedModelGuardTests(unittest.TestCase):
     def test_manifest_bound_historical_and_current_source_layouts_fail_closed(self):

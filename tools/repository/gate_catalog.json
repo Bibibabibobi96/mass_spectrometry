@@ -4500,7 +4500,7 @@
               }
             ],
             "modules": [
-              "tests/workflows/paired_accelerator/test_paired_accelerator_pulse_preparation.py"
+              "tests/assembly/paired_accelerator/test_paired_accelerator_pulse_preparation.py"
             ],
             "dependency_profile": "locked"
           },

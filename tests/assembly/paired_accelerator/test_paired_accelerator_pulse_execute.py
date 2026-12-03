@@ -10,7 +10,7 @@ import sys
 import tempfile
 import unittest
 
-from tests.workflows.paired_accelerator import test_paired_accelerator_pulse_preparation as preparation_tests
+from tests.assembly.paired_accelerator import test_paired_accelerator_pulse_preparation as preparation_tests
 
 ROOT = Path(__file__).resolve().parents[3]
 OWNER = ROOT / 'src/msplatform/workflows/resources/paired_accelerator_pulse_controller.ps1'
@@ -384,7 +384,7 @@ foreach($scenario in @('new','saved','missing_plan')){
 }
 $cases|ConvertTo-Json -Compress
 '''
-        from tests.workflows.paired_accelerator import test_paired_accelerator_pulse_runtime as runtime_tests
+        from tests.assembly.paired_accelerator import test_paired_accelerator_pulse_runtime as runtime_tests
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             plan, _, _ = runtime_tests.fixture(root)
