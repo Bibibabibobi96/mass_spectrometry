@@ -1,16 +1,20 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-from msplatform.workflows.mr_design.mirror_real_field_period import (
-    analyze_log,
+from msplatform.components.multi_reflection_tof.mirror_period_comparison import (
+    compare_period_events,
     fixed_grid_point_qualification,
     load_exact_k_point,
-    write_fly2,
 )
+
+
+from msplatform.adapters.simion.mirror_period_observations import read_period_events
 
 
 class MirrorRealFieldPeriodTest(unittest.TestCase):
@@ -39,6 +43,26 @@ class MirrorRealFieldPeriodTest(unittest.TestCase):
         self.assertEqual(loaded["point"], point)
         self.assertEqual(loaded["l0"], l0)
 
+    def test_strict_frozen_manifest_rejects_duplicate_identity_without_writes(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = root / "run_manifest.json"
+            original = b'{"project":"wrong","project":"multi_reflection_tof","status":"success"}'
+            manifest.write_bytes(original)
+            with self.assertRaisesRegex(ValueError, "duplicate"):
+                load_exact_k_point(root)
+            self.assertEqual(manifest.read_bytes(), original)
+            self.assertEqual(list(root.iterdir()), [manifest])
+
+    def test_retired_native_entry_cannot_execute(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            process = subprocess.run(
+                [sys.executable, "-m", "msplatform.workflows.mr_design.mirror_real_field_period", "--help"],
+                cwd=directory, timeout=30, capture_output=True, text=True, check=False,
+            )
+        self.assertNotEqual(process.returncode, 0)
+        self.assertIn("No module named", process.stderr)
+
     def _contract(self) -> dict:
         particles = []
         energies = [99.0, 100.0, 101.0, 199.0, 200.0, 201.0, 299.0, 300.0, 301.0]
@@ -58,14 +82,6 @@ class MirrorRealFieldPeriodTest(unittest.TestCase):
             "theory_normalized_period_slopes_per_v": [0.0, 0.0, 0.0],
         }
 
-    def test_writes_exact_named_particle_count(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            output = Path(directory) / "probe.fly2"
-            write_fly2(self._contract(), output)
-            text = output.read_text(encoding="utf-8")
-            self.assertEqual(text.count("standard_beam"), 9)
-            self.assertIn("center = vector(0, 280, 0)", text)
-
     def test_reduces_three_local_slopes(self) -> None:
         contract = self._contract()
         lines = []
@@ -81,7 +97,7 @@ class MirrorRealFieldPeriodTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             log = Path(directory) / "flight.log"
             log.write_text("\n".join(lines), encoding="utf-8")
-            result = analyze_log(contract, log)
+            result = compare_period_events(contract, read_period_events(log, particle_count=len(contract["particles"])))
         self.assertEqual(len(result["simion_normalized_period_slopes_per_v"]), 3)
         self.assertGreater(result["simion_normalized_period_slopes_per_v"][0], 0.0)
 
@@ -98,7 +114,7 @@ class MirrorRealFieldPeriodTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             log = Path(directory) / "flight.log"
             log.write_text("\n".join(lines), encoding="utf-8")
-            result = analyze_log(contract, log)
+            result = compare_period_events(contract, read_period_events(log, particle_count=len(contract["particles"])))
         self.assertEqual(len(result["particles"]), 9)
 
     def test_rejects_missing_particle(self) -> None:
@@ -107,7 +123,18 @@ class MirrorRealFieldPeriodTest(unittest.TestCase):
             log = Path(directory) / "flight.log"
             log.write_text("status,Fly'm complete. Splats: 9\n", encoding="utf-8")
             with self.assertRaises(Exception):
-                analyze_log(contract, log)
+                compare_period_events(contract, read_period_events(log, particle_count=len(contract["particles"])))
+
+    def test_duplicate_native_events_are_rejected(self) -> None:
+        line = ("MRTOF_MIRROR_PERIOD ion=1 target_energy_ev=99 period_us=10 turns=2 "
+                "x_mm=0 y_mm=280 z_mm=0 vx_mm_us=0 vy_mm_us=0 vz_mm_us=1")
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "flight.log"
+            original = f"{line}\n{line}\nstatus,Fly completed. 9 splats\n".encode()
+            log.write_bytes(original)
+            with self.assertRaisesRegex(ValueError, "duplicate"):
+                read_period_events(log, particle_count=9)
+            self.assertEqual(log.read_bytes(), original)
 
     def test_fixed_grid_point_qualification_is_not_collapsed_to_secant_diagnostic(self) -> None:
         qualification = "secant_model_proposal_fixed_grid_validation_only__not_accepted"

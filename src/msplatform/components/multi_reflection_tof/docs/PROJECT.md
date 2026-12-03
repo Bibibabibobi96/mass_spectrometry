@@ -563,6 +563,12 @@ LF／CRLF两臂均通过真实handoff→materializer入口，母群字节及身�
 因此保留该独立准备CLI，职责是把受限修正提议物化为待验证点；它不启动求解或授予工作点资格。
 仅在这三条receipt消费路径共同迁移或退役后，才能移除该生产者。
 
+镜周期诊断的数值比较与冻结探针解释归组件 `mirror_period_comparison.py`，
+SIMION 原生日志解码归适配器 `mirror_period_observations.py`；两者只读已有输入，不启动飞行。
+原独立 prepare/analyze CLI 及无生产消费者的 FLY2 writer 已删除，无兼容入口。
+`results/mirror_real_field_period_comparison.json` 仍是历史记录名；工作点校验、条件和
+Stripe handoff 继续按原 manifest/哈希读取，不重写结果或因此授予工作点资格。
+
 固定网格电压修正要求来源显式声明既有gamma operator，并与实际one-point／chord输入身份一致；
 未知、缺失、部分native或矛盾身份不再默认按sampled解释。PowerShell端点选择消费同一Python校验器，
 合法native／sampled及原权威gamma保留；旧证据不足时须从原冻结测量输入重建修正分析，不自动求场或改父记录。
