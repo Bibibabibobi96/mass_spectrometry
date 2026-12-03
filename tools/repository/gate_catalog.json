@@ -6370,6 +6370,7 @@
           "exact": "src/msplatform/components/rf_multipole/finite_extraction.py",
           "reason": "installed_rf_finite_extraction_changed"
         },
+        {"regex": "^src/msplatform/(?:(?:applications|results|visualization)/rf_response_comparison\\.py|components/rf_multipole/mass_(?:response_comparison|filter_reference)\\.py|execution/portable_run_inputs\\.py)$", "reason": "rf_mass_response_actual_consumer_changed"},
         {
           "regex": "^src/msplatform/(?:(?:applications|results)/rf_numerical_convergence\\.py|components/rf_multipole/numerical_convergence\\.py|execution/resources/analysis_run_lifecycle\\.ps1)$",
           "reason": "installed_rf_convergence_comparison_changed"
@@ -6660,14 +6661,13 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:applications|results|visualization)/rf_response_comparison\\.py$|^src/msplatform/components/rf_multipole/mass_response_comparison\\.py$|^src/msplatform/execution/portable_run_inputs\\.py$",
+                "regex": "^src/msplatform/(?:(?:applications|results|visualization)/rf_response_comparison\\.py|components/rf_multipole/mass_(?:response_comparison|filter_reference)\\.py|execution/portable_run_inputs\\.py)$",
                 "reason": "installed_rf_mass_response_comparison_changed"
               }
             ],
             "modules": [
-              "tests/components/rf_multipole_ion_optics/analysis/test_phase4_design_consumer.py",
-              "tests/components/rf_multipole_ion_optics/analysis/test_frozen_particle_policy_package.py",
-              "tests/components/rf_multipole_ion_optics/analysis/test_comsol_mass_filter_contract.py"
+              "tests/components/rf_multipole_ion_optics/analysis/test_mass_filter_response_comparison.py",
+              "tests/components/rf_multipole_ion_optics/analysis/test_same_solver_numerical_convergence.py"
             ],
             "dependency_profile": "locked"
           },
