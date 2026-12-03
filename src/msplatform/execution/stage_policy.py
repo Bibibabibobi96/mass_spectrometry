@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 import copy
-import json
 from typing import Any
 
 from .context import ExecutionContext
 from msplatform.io.manifest_records import file_record, verify_record
+from msplatform.io.strict_json import load_json_object
 from msplatform.execution.artifact_retention import validate_retention
 from msplatform.execution.artifact_retention import load_policy
 
@@ -38,9 +38,9 @@ def read_stage_policy(context: ExecutionContext, action: str, *,
     if context.stage_policy_path is None:
         raise ValueError("This action requires explicit execution policy stage_policy_path")
     record = file_record(context.stage_policy_path, "required_evidence")
-    document = json.loads(context.stage_policy_path.read_text(encoding="utf-8-sig"))
+    document = load_json_object(context.stage_policy_path)
     verify_record("execution stage policy", record)
-    if (not isinstance(document, dict) or set(document) != {"schema_version", "role", "stages"}
+    if (set(document) != {"schema_version", "role", "stages"}
             or type(document["schema_version"]) is not int or document["schema_version"] != 1
             or document["role"] != "execution_stage_policy" or not isinstance(document["stages"], dict)):
         raise ValueError("Unsupported execution stage policy")

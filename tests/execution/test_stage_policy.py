@@ -60,3 +60,18 @@ class StagePolicyTests(unittest.TestCase):
         self.write_policy(self.document)
         with self.assertRaisesRegex(ValueError, 'omits limits/retention'):
             read_stage_policy(self.context, 'missing')
+
+    def test_conflicting_limits_and_nonfinite_runtime_values_are_rejected(self):
+        canonical = json.dumps(self.document)
+        duplicate = canonical.replace('"wall_clock_seconds": 60',
+                                      '"wall_clock_seconds": 1, "wall_clock_seconds": 60', 1)
+        nonfinite = deepcopy(self.document)
+        nonfinite['stages']['transport']['runtime'] = {'solver_limit': float('nan')}
+        for raw, error in ((duplicate, 'duplicate JSON key'),
+                           (json.dumps(nonfinite), 'non-finite JSON number')):
+            with self.subTest(error=error):
+                original = raw.encode('utf-8-sig')
+                self.policy.write_bytes(original)
+                with self.assertRaisesRegex(ValueError, error):
+                    read_stage_policy(self.context, 'transport')
+                self.assertEqual(self.policy.read_bytes(), original)
