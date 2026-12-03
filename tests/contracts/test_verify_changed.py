@@ -1366,9 +1366,14 @@ exit 0
         routed_integrations = sorted(
             route["command"]["script"]
             for route in self.routes
-            if route["command"].get("script", "").startswith("tools/repository/")
+            if route["stage"] == "instrument_assembly"
         )
         self.assertEqual(routed_integrations, integration_gates)
+        for route in self.routes:
+            script = route["command"].get("script")
+            if script and script.startswith("tools/repository/"):
+                with self.subTest(stage=route["stage"], script=script):
+                    self.assertTrue((REPO_ROOT / script).is_file(), script)
 
     def test_multipole_variants_have_separate_routes_and_one_project_registration(self) -> None:
         stages = {f"rf_multipole_{variant}_static" for variant in ("quadrupole", "hexapole", "octupole")}

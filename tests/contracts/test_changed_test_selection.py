@@ -90,8 +90,11 @@ class ChangedTestSelectionTests(unittest.TestCase):
             single = "single_reflection_oa_tof_mass_analyzer"
             environment = os.environ.copy()
             environment.pop("PYTHONPATH", None)
-            for project, owner_script in (("ion_processor", "ip_verify.ps1"),
-                                          (single, "oatof_verify.ps1")):
+            catalog = json.loads((root / "tools/repository/gate_catalog.json").read_text(encoding="utf-8"))
+            for project, stage in (("ion_processor", "ion_processor_static"),
+                                   (single, "single_reflection_oa_tof_mass_analyzer_static")):
+                owner_script = next(route["command"]["script"] for route in catalog["routes"] if route["stage"] == stage)
+                self.assertTrue((root / owner_script).is_file(), owner_script)
                 tests = root / "tests/components" / project
                 shutil.rmtree(tests)
                 tests.mkdir(parents=True)
@@ -102,7 +105,7 @@ class ChangedTestSelectionTests(unittest.TestCase):
                             f"    def test_probe(self): self.assertFalse({fails!r}, 'PROJECT_OWNER_PROBE')\n",
                             encoding="utf-8")
                         arguments = ["pwsh", "-NoProfile", "-File",
-                                     str(root / "src/msplatform/workflows/resources" / owner_script),
+                                     str(root / owner_script),
                                      "-PythonExe", sys.executable]
                         if project == single:
                             arguments += ["-SelectedTestModules", f"tests.components.{project}.test_probe",
