@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 from msplatform.execution.resources import resource_path
 from msplatform.execution.inputs import python_import_roots
-from msplatform.results import ip_continuation
+from msplatform.results import ip_continuation, ip_frozen_runtime as runtime_records
 from msplatform.io import manifest_records
 import tempfile
 import unittest
@@ -245,7 +245,7 @@ class BatchingTests(unittest.TestCase):
         processor = self.run / "simion/processor.lua"
         frozen_runtime = self.run / "simion/runtime.lua"
         frozen_runtime.write_bytes(processor.read_bytes())
-        retain = batching.frozen_runtime_profile(self.run)["retain_batch_trajectories"]
+        retain = runtime_records.read_frozen_runtime_profile(self.run)["retain_batch_trajectories"]
         before = set(self.run.rglob("*"))
         early = batching.dispatch_request_for_field(
             self.run, self.config, "A" * 64, retain, processor_program=frozen_runtime
@@ -282,26 +282,65 @@ class BatchingTests(unittest.TestCase):
                         processor_program=self.run / "simion/processor.lua")
             finally:
                 path.write_bytes(original)
+    def test_frozen_runtime_owner_and_real_gui_consumer_preserve_source_bytes(self) -> None:
+        from msplatform.workflows.ion_processor import gui_replay
+        self.assertEqual(runtime_records.read_frozen_runtime_profile.__module__, 'msplatform.results.ip_frozen_runtime')
+        self.assertEqual(Path(runtime_records.__file__).resolve().parent.name, 'results')
+        self.assertFalse(hasattr(batching, 'frozen_runtime_profile'))
+        self.assertFalse(hasattr(batching, '_archive_policy'))
+        current=self.run/'inputs/runtime_profiles.json'
+        original=current.read_bytes()
+        expected=json.loads(original)['profiles'][0]
+        with patch.object(batching, '_read', side_effect=AssertionError('GUI used technical batching reader')):
+            actual=gui_replay._gui_profile(self.run)
+        self.assertEqual(actual,dict(expected,gui_committed_new_bytes=expected['gui_preparation_committed_new_bytes']))
+        self.assertEqual(current.read_bytes(),original)
+        legacy=self.run/'inputs/execution_profiles.json'
+        registry=json.loads(original);registry['role']='ion_processor_execution_profiles'
+        legacy.write_text(json.dumps(registry),encoding='utf-8')
+        before={p:p.read_bytes() for p in (current,legacy)}
+        with self.assertRaisesRegex(ValueError,'ambiguous'):
+            gui_replay._gui_profile(self.run)
+        self.assertEqual(before,{p:p.read_bytes() for p in (current,legacy)})
+        current.unlink();historical=legacy.read_bytes()
+        self.assertEqual(gui_replay._gui_profile(self.run),actual)
+        self.assertEqual(legacy.read_bytes(),historical)
+        with self.assertRaises(FileNotFoundError):
+            runtime_records.read_frozen_runtime_profile(self.run)
+
+    def test_frozen_runtime_rejects_duplicate_authority_keys(self) -> None:
+        from msplatform.results.ip_frozen_runtime import read_frozen_runtime_profile
+
+        current = self.run / "inputs/runtime_profiles.json"
+        original = current.read_text(encoding="utf-8")
+        invalid = original.replace('"schema_version": 1', '"schema_version": 2, "schema_version": 1', 1)
+        self.assertNotEqual(invalid, original)
+        current.write_text(invalid, encoding="utf-8")
+        payload = current.read_bytes()
+        with self.assertRaisesRegex(ValueError, "duplicate JSON key"):
+            read_frozen_runtime_profile(self.run)
+        self.assertEqual(current.read_bytes(), payload)
+
     def test_runtime_budget_identity_is_explicit_and_legacy_is_replay_only(self) -> None:
         current = self.run / "inputs/runtime_profiles.json"
         registry = functional.read_json(current)
         expected = registry["profiles"][0]
-        self.assertEqual(batching.frozen_runtime_profile(self.run), expected)
+        self.assertEqual(runtime_records.read_frozen_runtime_profile(self.run), expected)
         legacy = self.run / "inputs/execution_profiles.json"
         registry["role"] = "ion_processor_execution_profiles"
         functional.write_json(legacy, registry)
         with self.assertRaisesRegex(ValueError, "ambiguous"):
-            batching.frozen_runtime_profile(self.run, allow_legacy=True)
+            runtime_records.read_frozen_runtime_profile(self.run, allow_legacy=True)
         current.unlink()
         with self.assertRaises(FileNotFoundError):
-            batching.frozen_runtime_profile(self.run)
+            runtime_records.read_frozen_runtime_profile(self.run)
         original = legacy.read_bytes()
-        self.assertEqual(batching.frozen_runtime_profile(self.run, allow_legacy=True), expected)
+        self.assertEqual(runtime_records.read_frozen_runtime_profile(self.run, allow_legacy=True), expected)
         self.assertEqual(legacy.read_bytes(), original)
         registry["role"] = "project_execution_profiles"
         functional.write_json(legacy, registry)
         with self.assertRaisesRegex(ValueError, "identity differs"):
-            batching.frozen_runtime_profile(self.run, allow_legacy=True)
+            runtime_records.read_frozen_runtime_profile(self.run, allow_legacy=True)
 
     def publishable_config(self) -> None:
         functional.write_json(self.run/"run_config.json", dict(

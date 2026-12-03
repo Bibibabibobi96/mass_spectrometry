@@ -7264,6 +7264,7 @@
       "repository_gate_group": "regression",
       "project_id": "ion_processor",
       "matches": [
+        {"exact": "src/msplatform/results/ip_frozen_runtime.py", "reason": "ion_processor_frozen_runtime_changed"},
         {
           "regex": "^src/msplatform/(?:analysis/ip_extraction_force_budget|results/ip_force_budget)\\.py$",
           "reason": "ion_processor_force_budget_changed"
@@ -7441,6 +7442,11 @@
         "scope": "tests/components/ion_processor/",
         "module_parameter": "SelectedTestModules",
         "dependencies": [
+          {
+            "matches": [{"exact": "src/msplatform/results/ip_frozen_runtime.py", "reason": "ion_processor_frozen_runtime_changed"}],
+            "modules": ["tests/components/ion_processor/test_batching.py", "tests/components/ion_processor/test_gui_replay.py"],
+            "dependency_profile": "locked"
+          },
           {
             "matches": [{"regex": "^src/msplatform/(?:analysis/ip_extraction_force_budget|results/ip_force_budget)\\.py$", "reason": "ion_processor_force_budget_consumers_changed"}],
             "modules": ["tests/components/ion_processor/test_extraction_force_budget.py", "tests/components/ion_processor/test_geometry_comparison.py"],

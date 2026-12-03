@@ -11,7 +11,7 @@ import shutil
 import sys
 from typing import Any, Mapping, Sequence
 
-from msplatform.backends.simion.ip_batching import frozen_runtime_profile
+from msplatform.results.ip_frozen_runtime import read_frozen_runtime_profile
 from msplatform.backends.simion.ip_gui_replay import (
     finalize_replay,
     prepare_replay,
@@ -50,7 +50,7 @@ def _completion_policy():
 
 
 def _gui_profile(run: Path) -> dict[str, Any]:
-    profile = frozen_runtime_profile(run, allow_legacy=True)
+    profile = read_frozen_runtime_profile(run, allow_legacy=True)
     memory = profile.get("native_field_query_memory_bytes")
     if type(memory) is not int or memory <= 0:
         raise ValueError("Native query memory declaration must be positive integer bytes")

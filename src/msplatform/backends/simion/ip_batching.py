@@ -32,7 +32,7 @@ from msplatform.execution import simion_dispatch as resource_scheduler
 from msplatform.adapters.simion.particle_source_wire import project_direct_velocity, render_standard_beams, render_source_states
 from msplatform.results.ip_source import frozen_release_states
 from msplatform.components.ion_processor.coordinates import to_project_position, to_project_vector
-from msplatform.results import ip_continuation
+from msplatform.results import ip_continuation, ip_frozen_runtime as runtime_records
 from msplatform.results.ip_continuation import continuation_ancestry, continuation_protection_paths
 from msplatform.adapters.simion.lua_serialization import lua_literal
 from msplatform.components.ion_processor.force_protocol import STEP_COLUMNS, IMPULSE_COLUMNS
@@ -45,25 +45,6 @@ def _read(path: Path) -> dict:
 def _write(path: Path, value: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(value, indent=2, allow_nan=False)+"\n", encoding="utf-8")
-
-
-def frozen_runtime_profile(run: Path, *, allow_legacy: bool = False) -> dict:
-    """Select one private budget; legacy names are read only for historical replay."""
-    path = run / "inputs/runtime_profiles.json"
-    legacy = run / "inputs/execution_profiles.json"
-    if path.is_file() and legacy.is_file():
-        raise ValueError("ambiguous frozen runtime profile contracts")
-    role = "ion_processor_runtime_profiles"
-    if not path.is_file() and allow_legacy:
-        path, role = legacy, "ion_processor_execution_profiles"
-    registry = _read(path)
-    if (registry.get("schema_version") != 1 or registry.get("role") != role
-            or registry.get("project_id") != "ion_processor"):
-        raise ValueError("frozen runtime profile identity differs")
-    matches = [item for item in registry["profiles"] if item["profile_id"] == "native_functional"]
-    if len(matches) != 1:
-        raise ValueError("exactly one frozen native_functional runtime profile is required")
-    return matches[0]
 
 
 def publish_manifest(run: Path, status: str) -> dict:
@@ -139,8 +120,8 @@ def _validate_continuation_science(run: Path, predecessor: Path) -> tuple[dict, 
         previous = bound("simion/" + name)
         if file_sha256(previous) != file_sha256(run / "simion" / name):
             raise ValueError("IP predecessor native input differs: " + name)
-    old_profile = frozen_runtime_profile(predecessor, allow_legacy=True)
-    new_profile = frozen_runtime_profile(run)
+    old_profile = runtime_records.read_frozen_runtime_profile(predecessor, allow_legacy=True)
+    new_profile = runtime_records.read_frozen_runtime_profile(run)
     if old_profile["retain_batch_trajectories"] != new_profile["retain_batch_trajectories"]:
         raise ValueError("IP predecessor trajectory output policy differs")
     return manifest, current
@@ -397,8 +378,8 @@ def restore_reusable_batches(run: Path) -> dict:
 def prepare_request(run: Path, native_pa0_record: dict | None = None) -> dict:
     """Describe the real one-instance native loading identity without CPU limits."""
     c = _read(run/"inputs/resolved_model.json")
-    _archive_policy(run)
-    profile = frozen_runtime_profile(run)
+    runtime_records.archive_merged_worker_csv_enabled(run)
+    profile = runtime_records.read_frozen_runtime_profile(run)
     retain = profile["retain_batch_trajectories"]
     if not isinstance(retain, bool):
         raise ValueError("retain_batch_trajectories must be boolean")
@@ -452,7 +433,7 @@ def materialize_batches(run: Path, batch_plan: Path) -> dict:
     """Create isolated sibling workbenches; keep IOB relative PA references valid."""
     run = run.resolve()
     c = _read(run/"inputs/resolved_model.json")
-    retain = frozen_runtime_profile(run)["retain_batch_trajectories"]
+    retain = runtime_records.read_frozen_runtime_profile(run)["retain_batch_trajectories"]
     if not isinstance(retain, bool):
         raise ValueError("retain_batch_trajectories must be boolean")
     plan = _read(batch_plan)
@@ -546,13 +527,6 @@ def _csv(path: Path, fields: list[str], rows: list[dict]) -> None:
         writer=csv.DictWriter(stream,fieldnames=fields);writer.writeheader();writer.writerows(rows)
 
 
-def _archive_policy(run: Path) -> bool:
-    enabled = frozen_runtime_profile(run)["archive_merged_worker_csv"]
-    if not isinstance(enabled, bool):
-        raise ValueError("archive_merged_worker_csv must be boolean")
-    return enabled
-
-
 def _verify_worker_archive(archive: Path, records: list[dict]) -> None:
     """Read every archived byte and verify CRC plus original SHA/size identities."""
     with zipfile.ZipFile(archive) as bundle:
@@ -618,7 +592,7 @@ def _archive_merged_worker_csv(run: Path, batch: dict) -> dict:
 
 def merge_batches(run: Path, batch_plan: Path) -> dict:
     """Validate full native batch closure, then use public offset rebasing once."""
-    archive_workers = _archive_policy(run)
+    archive_workers = runtime_records.archive_merged_worker_csv_enabled(run)
     c, plan = _read(run/"inputs/resolved_model.json"), _read(batch_plan)
     original_ids = c["injected_source"]["particle_ids"] if "injected_source" in c else None
     partial_path = run/"inputs/partial_batch_replay/simion_whole_unit_replay_plan.json"
