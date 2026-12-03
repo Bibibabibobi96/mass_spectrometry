@@ -786,10 +786,12 @@ def _build_parser() -> argparse.ArgumentParser:
     paired.add_argument("--run-id", required=True)
     paired.add_argument("--reserve-bytes", type=int, required=True)
     geometry = commands.add_parser("ip-geometry-compare", help="compare explicitly selected recorded IP geometries")
-    geometry.add_argument("--request", type=Path, required=True)
-    geometry.add_argument("--artifact-root", type=Path, required=True)
-    geometry.add_argument("--reserve-bytes", type=int, required=True)
-    geometry.set_defaults(handler=_run_ip_geometry_comparison)
+    response = commands.add_parser("ip-extraction-response", help="compare recorded IP length and lift-voltage response")
+    for comparison in (geometry, response):
+        comparison.add_argument("--request", type=Path, required=True)
+        comparison.add_argument("--artifact-root", type=Path, required=True)
+        comparison.add_argument("--reserve-bytes", type=int, required=True)
+        comparison.set_defaults(handler=_run_ip_recorded_comparison)
     ion_processor = commands.add_parser("ion-processor-native-functional",
         help="run or recover the standalone IP native functional Store stage")
     ion_processor.add_argument("ip_action", choices=("run", "recover-stage", "recover-publication"))
@@ -865,12 +867,16 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _run_ip_geometry_comparison(args) -> int:
+def _run_ip_recorded_comparison(args) -> int:
     from msplatform.compute.api import calculate
-    from msplatform.inputs.ip_geometry_comparison import read_geometry_comparison_request
     from msplatform.storage import ArtifactStore
 
-    request = read_geometry_comparison_request(args.request)
+    if args.command == "ip-geometry-compare":
+        from msplatform.inputs.ip_geometry_comparison import read_geometry_comparison_request
+        request = read_geometry_comparison_request(args.request)
+    else:
+        from msplatform.inputs.ip_extraction_response import read_extraction_response_request
+        request = read_extraction_response_request(args.request)
     result = calculate(request, artifact_store=ArtifactStore(args.artifact_root.absolute()), budget_bytes=args.reserve_bytes)
     print(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2, default=str))
     return 0

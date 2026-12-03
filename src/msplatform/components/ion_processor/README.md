@@ -25,6 +25,8 @@
 源码修改另做相称软件验证，不接受设计变量、真实上游状态或私有预算的隐式绑定；
 完整配置边界见[公共执行登记](config/execution_profiles.json)，科学资格仍按PROJECT判断。
 
+`msplatform ip-extraction-response --request <request.json> --artifact-root <store> --reserve-bytes <bytes>` 比较四份同源记录中的长度与 Lift 电压效应。请求显式指定两个因子的水平、参考记录和粒子数。结果发布到同一 Store，CSV 通过 `msplatform results export-csv --kind ip-extraction-response` 按表导出。
+
 ## 所有权
 
 `config/`拥有科学与数值权威；`msplatform.workflows.ion_processor`拥有运行准备、分析和诊断。

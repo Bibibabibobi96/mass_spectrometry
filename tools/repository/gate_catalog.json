@@ -7209,6 +7209,10 @@
       "project_id": "ion_processor",
       "matches": [
         {
+          "regex": "^src/msplatform/(?:(?:inputs|results)/ip_extraction_response|applications/ip_recorded_comparison)\\.py$",
+          "reason": "ion_processor_extraction_response_changed"
+        },
+        {
           "prefix": "tests/components/ion_processor/",
           "reason": "ion_processor_tests_changed"
         },

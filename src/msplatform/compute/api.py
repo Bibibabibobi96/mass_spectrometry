@@ -11,6 +11,7 @@ from .reference_trace import (
 )
 
 if TYPE_CHECKING:
+    from msplatform.inputs.ip_extraction_response import IonProcessorExtractionResponseRequest
     from msplatform.inputs.ip_geometry_comparison import IonProcessorGeometryComparisonRequest
     from msplatform.inputs.ion_processor_records import IonProcessorRecordedAnalysisRequest
     from msplatform.inputs.oa_connector_residual import OaConnectorResidualPairRequest, OaConnectorResidualTripletRequest
@@ -46,6 +47,7 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
                        | OaThreeZoneOracleRequest
                        | OaIdealSourceRequest | OaTwoZoneBenchmarkRequest | OaThreeZoneResponseRequest
                        | OaThreeZoneSearchRequest | OaThreeZoneRobustnessRequest | IonProcessorGeometryComparisonRequest
+                       | IonProcessorExtractionResponseRequest
                        | OaWorkingPointComparisonRequest | OaConnectorResidualPairRequest | OaConnectorResidualTripletRequest
                        | OaSavedTransverseFieldRequest | IonProcessorRecordedAnalysisRequest,
               **execution_options: Any) -> OaDesignProduct | ReferenceFieldReference | OpenedArtifact | dict:
@@ -59,6 +61,10 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
     if isinstance(request, IonProcessorGeometryComparisonRequest):
         from msplatform.applications.ip_geometry_comparison import compare_ion_processor_geometry
         return compare_ion_processor_geometry(request, **execution_options)
+    from msplatform.inputs.ip_extraction_response import IonProcessorExtractionResponseRequest
+    if isinstance(request, IonProcessorExtractionResponseRequest):
+        from msplatform.applications.ip_recorded_comparison import calculate_extraction_response
+        return calculate_extraction_response(request, **execution_options)
     if isinstance(request, ReferenceTraceRequest):
         return run_reference_trace(request, **execution_options)
     if isinstance(request, ReferenceFieldRequest):
