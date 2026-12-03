@@ -57,7 +57,9 @@ class InterfaceInstalledBootstrapTests(unittest.TestCase):
             (cls.installed / resource).write_text(
                 f"throw '{sentinel}'\n", encoding="utf-8"
             )
-            shutil.copyfile(RESOURCES / name, cls.callers / name)
+            source = (REPO / "src/msplatform/adapters/simion/resources" / name
+                      if name == "build_simion_layout_placeholder.ps1" else RESOURCES / name)
+            shutil.copyfile(source, cls.callers / name)
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -132,6 +134,16 @@ class InterfaceInstalledBootstrapTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0, output)
                 self.assertIn(sentinel, output)
                 self.assertNotIn("same-name package preempted installation", output)
+
+    def test_retired_layout_resource_cannot_launch(self) -> None:
+        name = "build_simion_layout_placeholder.ps1"
+        self.assertTrue((self.installed / "adapters/simion/resources" / name).is_file())
+        old = RESOURCES / name
+        self.assertFalse(old.exists())
+        result = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-File", str(old)],
+                                cwd=self.callers, capture_output=True, text=True, encoding="utf-8", timeout=15)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("MULTIPOLE_LAYOUT_PLACEHOLDER=PASS", result.stdout + result.stderr)
 
     def test_python_selection_is_mandatory(self) -> None:
         for name in RUNNERS:

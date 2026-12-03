@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[4] / "src" / "msplatform" / "components" / "rf_multipole"
 REPO = ROOT.parents[3]
 GEM = REPO / "src/msplatform/adapters/simion/resources/multipole_layout_placeholder.gem"
-BUILDER = REPO / "src/msplatform/workflows/resources/build_simion_layout_placeholder.ps1"
+BUILDER = REPO / "src/msplatform/adapters/simion/resources/build_simion_layout_placeholder.ps1"
 REGISTER = REPO / "src/msplatform/workflows/resources/register_simion_layout_template.ps1"
 INSPECTOR = REPO / "src/msplatform/adapters/simion/resources/inspect_simion_layout_template.lua"
 RUNNER = REPO / "src/msplatform/workflows/resources/run_simion_finite_3d_transport.ps1"
@@ -25,7 +25,11 @@ class SimionLayoutTemplateContractTests(unittest.TestCase):
             self.assertNotIn(forbidden, source.lower())
 
     def test_builder_only_prepares_gui_source(self) -> None:
+        self.assertFalse((REPO / "src/msplatform/workflows/resources/build_simion_layout_placeholder.ps1").exists())
         source = BUILDER.read_text(encoding="utf-8-sig")
+        for dependency in ("execution/resources/require_powershell7.ps1", "execution/resources/workspace_paths.ps1"):
+            self.assertIn(dependency, source)
+            self.assertTrue((REPO / "src/msplatform" / dependency).is_file())
         for token in (
             "multipole_layout_placeholder.gem",
             "quad_monolithic.pa0",

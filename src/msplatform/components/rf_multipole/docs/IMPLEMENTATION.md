@@ -294,7 +294,7 @@ RMS、输出能量统计、成对差和指标JSON均由Python分析器从canonic
 
 四、六、八极杆共用一个不含器件物理的SIMION单PA Workbench模板：
 
-- 构建占位：[`build_simion_layout_placeholder.ps1`](../../../workflows/resources/build_simion_layout_placeholder.ps1)
+- 手工 GUI 种子：[构建 SIMION 占位文件](../../../adapters/simion/resources/build_simion_layout_placeholder.ps1)只生成几何种子和来源清单。求场和 Fly 需要独立登记的工作台。
 - GUI登记：[`register_simion_layout_template.ps1`](../../../workflows/resources/register_simion_layout_template.ps1)
 - 当前登记：[`simion_layout_template.json`](../config/simion_layout_template.json)
 
