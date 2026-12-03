@@ -7,6 +7,9 @@ import math
 import unittest
 from unittest import mock
 from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
 
 from msplatform.components import shape_query as query
 
@@ -160,16 +163,33 @@ class ShapeQueryTests(unittest.TestCase):
         other['shape']={'kind':'unknown'}
         self.assertEqual(query.query_members([member,other],world.coordinates_mm,frame_id='world')['status'],'unsupported')
 
-    def test_shared_mr_polygon_membership_preserves_existing_wrapper(self):
-        from msplatform.assembly.geometry_primitives import polygon_membership as _polygon_membership
-        from msplatform.analysis.mr_observations import _polygon_contains, _strict_polygon_hole
-        poly=[[0,0],[4,0],[4,1],[1,1],[1,4],[0,4]]
-        for point in ((.5,3),(3,3),(1,3),(0,0)):
-            self.assertEqual(_polygon_membership(point,poly),query.polygon_membership(point,poly))
-        self.assertTrue(_polygon_contains((1.01,3),poly,.02))
-        self.assertFalse(_polygon_contains((1.01,3),poly,.005))
-        self.assertTrue(_strict_polygon_hole((.5,3),poly,.01))
-        self.assertFalse(_strict_polygon_hole((1,3),poly,.01))
+    def test_concave_polygon_membership_and_boundary_distance(self):
+        polygon = [[0, 0], [4, 0], [4, 1], [1, 1], [1, 4], [0, 4]]
+        self.assertEqual(query.polygon_membership((.5, 3), polygon), (True, .5))
+        self.assertEqual(query.polygon_membership((3, 3), polygon), (False, 2.))
+        self.assertEqual(query.polygon_membership((1, 3), polygon), (False, 0.))
+        self.assertTrue(query.polygon_contains((1.01, 3), polygon, .02))
+        self.assertFalse(query.polygon_contains((1.01, 3), polygon, .005))
+        self.assertTrue(query.strict_polygon_hole((.5, 3), polygon, .01))
+        self.assertFalse(query.strict_polygon_hole((1, 3), polygon, .01))
+
+    def test_component_polygon_query_imports_without_assembly(self):
+        source = """import importlib.abc
+import sys
+class NoAssembly(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname == 'msplatform.assembly' or fullname.startswith('msplatform.assembly.'):
+            raise AssertionError(fullname)
+sys.meta_path.insert(0, NoAssembly())
+from msplatform.components.shape_query import polygon_membership, strict_polygon_hole
+polygon = [[0, 0], [2, 0], [2, 2], [0, 2]]
+assert polygon_membership((1, 1), polygon) == (True, 1.)
+assert not strict_polygon_hole((0, 1), polygon, .01)
+"""
+        with TemporaryDirectory(prefix="component_polygon_import_") as directory:
+            tested = subprocess.run((sys.executable, "-I", "-c", source), cwd=directory,
+                                    capture_output=True, text=True, timeout=30, check=False)
+        self.assertEqual(tested.returncode, 0, tested.stdout + tested.stderr)
 
     def test_ip_x_cylinder_endcaps_pose_and_bore(self):
         from msplatform.contracts.rigid_transform import FramedPosition, RigidTransform

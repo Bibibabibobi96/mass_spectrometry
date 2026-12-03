@@ -23,7 +23,7 @@ from msplatform.backends.simion.mr_geometry import (
     _polygon_bands,
     validate_generation_grid_pitch,
 )
-from msplatform.analysis.mr_observations import _polygon_contains, _strict_polygon_hole
+from msplatform.components.shape_query import polygon_contains, strict_polygon_hole
 from msplatform.backends.simion.oa_compiler import compile_independent_accelerators
 from msplatform.backends.simion.rf_compiler import compile_independent_multipoles
 from msplatform.backends.simion.physical_samples import box_sample, sample_node
@@ -293,9 +293,9 @@ def _polygon_mirror_witness(solid: Mapping[str, Any], domain: Mapping[str, Any],
             except ValueError:
                 continue
             if not solid['x'][0] < snapped[0] < solid['x'][1]: continue
-            if not _strict_polygon_hole((snapped[1],snapped[2]),solid['polygon_yz_mm'],0.): continue
+            if not strict_polygon_hole((snapped[1],snapped[2]),solid['polygon_yz_mm'],0.): continue
             if any(hole['x'][0] <= snapped[0] <= hole['x'][1]
-                   and _polygon_contains((snapped[1],snapped[2]),hole['polygon_yz_mm'],0.) for hole in solid['holes']):
+                   and polygon_contains((snapped[1],snapped[2]),hole['polygon_yz_mm'],0.) for hole in solid['holes']):
                 continue
             if not _outside_member_bounds(snapped,members,skip=('mirror_electrodes',index)): continue
             return gu

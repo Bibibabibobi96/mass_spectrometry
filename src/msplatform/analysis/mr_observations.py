@@ -17,7 +17,7 @@ from msplatform.io.scientific_csv import iter_csv_rows
 from msplatform.io.file_identity import file_sha256
 from msplatform.contracts.particle_physics import AMU_KG as ATOMIC_MASS_KG, ELEMENTARY_CHARGE_C
 from msplatform.contracts.trajectory_recording import resolve_trajectory_recording
-from msplatform.assembly.geometry_primitives import polygon_membership as _polygon_membership
+from msplatform.components.shape_query import polygon_contains, strict_polygon_hole
 
 
 EVENT = re.compile(r"^MRTOF_EVENT\s+(?P<kind>\w+)\s+(?P<fields>.*)$")
@@ -722,17 +722,6 @@ def _prism_phase_space_diagnostic(
     }
 
 
-def _polygon_contains(point: tuple[float, float], polygon: list[list[float]], tolerance: float) -> bool:
-    """Return whether a y-z point is inside or within tolerance of a polygon."""
-    inside, distance = _polygon_membership(point, polygon)
-    return inside or distance <= tolerance
-
-
-def _strict_polygon_hole(point: tuple[float, float], polygon: list[list[float]], tolerance: float) -> bool:
-    inside, distance = _polygon_membership(point, polygon)
-    return inside and distance > tolerance
-
-
 def _box_contains(point: tuple[float, float, float], box: list[float], tolerance: float) -> bool:
     return all(
         float(box[index]) - tolerance <= point[index] <= float(box[index + 3]) + tolerance
@@ -752,7 +741,7 @@ def _extruded_polygon_contains(
 ) -> bool:
     return (
         float(x_range[0]) - tolerance <= point[0] <= float(x_range[1]) + tolerance
-        and _polygon_contains((point[1], point[2]), polygon, tolerance)
+        and polygon_contains((point[1], point[2]), polygon, tolerance)
     )
 
 
@@ -883,11 +872,11 @@ def collision_diagnostics(
                 continue
             if any(
                 float(solid["x"][0]) + tolerance < point[0] < float(solid["x"][1]) - tolerance
-                and _strict_polygon_hole((point[1], point[2]), hole, tolerance)
+                and strict_polygon_hole((point[1], point[2]), hole, tolerance)
                    for hole in solid.get("polygon_holes", [])):
                 continue
             if any(hole["x"][0] + tolerance < point[0] < hole["x"][1] - tolerance
-                   and _strict_polygon_hole((point[1], point[2]), hole["polygon_yz_mm"], tolerance)
+                   and strict_polygon_hole((point[1], point[2]), hole["polygon_yz_mm"], tolerance)
                    for hole in solid.get("extruded_holes", [])):
                 continue
             matches.append(solid)
