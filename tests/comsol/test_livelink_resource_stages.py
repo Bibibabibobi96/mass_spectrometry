@@ -57,6 +57,22 @@ function Start-ComsolLauncherProcess {
     $global:FakeLaunchCount++
     $global:FakeServerLive=$true
     Write-Event 'launch'
+    if ($env:STAGE_BOOTSTRAP_PROJECTION) {
+        $directory = ($env:MATLABPATH -split ';', 2)[0]
+        $startup = Join-Path $directory 'comsolstartup.m'
+        if ((Split-Path -Parent $directory) -ne $env:MASS_SPECTROMETRY_EXECUTION_ROOT -or
+            ([IO.File]::ReadAllText($startup)) -ne '% frozen startup test') { throw 'Incorrect bootstrap projection' }
+        if ($IsWindows) {
+            $unprotected = $false
+            try {
+                $writer = [IO.File]::Open($startup, 'Open', 'Write', 'ReadWrite')
+                $writer.Dispose()
+                $unprotected = $true
+            } catch [IO.IOException] { }
+            if ($unprotected) { throw 'Projected bootstrap remained writable during launch' }
+        }
+        Write-Event 'bootstrap_projection_ready'
+    }
     if ($env:STAGE_SCENARIO -eq 'assembly_arguments' -or $env:STAGE_STORAGE) {
         Write-Event ('launcher_arguments:' + (ConvertTo-Json -InputObject @($Arguments) -Compress))
     }
@@ -132,7 +148,7 @@ class LiveLinkResourceStageTests(unittest.TestCase):
     def run_scenario(
         self, scenario: str, *, supplied_budget: int = 0, assembly_mode: str | None = None,
         crash_scenario: str | None = None, observation_scenario: str | None = None,
-        completion: bool = False, release: str = '', storage: str = '',
+        completion: bool = False, release: str = '', storage: str = '', bootstrap_projection: bool = False,
     ) -> tuple[int, list[str], str]:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -326,6 +342,13 @@ try { & $path @arguments } finally {
                                STAGE_ASSEMBLY_MODE=assembly_mode or '',
                                CRASH_SCENARIO=crash_scenario or '', OBSERVATION_SCENARIO=observation_scenario or '')
             environment.update(STAGE_COMPLETION='1' if completion else '0', STAGE_RELEASE=release, STAGE_STORAGE=storage)
+            if bootstrap_projection:
+                execution_root = root / 'short launch files'
+                execution_root.mkdir()
+                startup = comsol.parent / 'matlab/comsolstartup.m'
+                startup.write_bytes(b'% frozen startup test')
+                environment.update(STAGE_BOOTSTRAP_PROJECTION='1', MASS_SPECTROMETRY_RUN_EXECUTION_DIRECTORY=str(root),
+                                   MASS_SPECTROMETRY_EXECUTION_ROOT=str(execution_root))
             if crash_scenario:
                 environment["FAKE_LAUNCHER"] = str(shutil.which("pwsh"))
             if scenario == 'prelaunch_failure':
@@ -341,6 +364,9 @@ try { & $path @arguments } finally {
             self.assertIn(probe, completed.stdout, output)
             self.assertIn(probe, completed.stderr, output)
             entries = events.read_text(encoding="utf-8-sig").splitlines() if events.exists() else []
+            if bootstrap_projection:
+                self.assertEqual(list(execution_root.iterdir()), [])
+                self.assertEqual(startup.read_bytes(), b'% frozen startup test')
             if completion:
                 self.assertTrue((root / 'completion.json').is_file(), output)
                 receipt = json.loads((root / 'completion.json').read_text(encoding='utf-8'))
@@ -427,6 +453,15 @@ try { & $path @arguments } finally {
         self.assertEqual(code, 0, output)
         self.assertEqual(entries.count('launch'), 1)
         self.assertEqual(entries[-1], 'exit')
+
+    def test_managed_bootstrap_projection_preserves_source_and_cleans_up(self) -> None:
+        for scenario in ('success', 'task_failure'):
+            with self.subTest(scenario=scenario):
+                code, entries, output = self.run_scenario(scenario, bootstrap_projection=True, completion=True)
+                self.assertEqual(code == 0, scenario == 'success', output)
+                self.assertIn('COMSOL_BOOTSTRAP_PROJECTION=short_physical', output)
+                self.assertEqual(entries.count('bootstrap_projection_ready'), 1)
+                self.assertEqual(entries[-1], 'exit')
 
     def test_owned_storage_preflight_collision_stops_before_native(self) -> None:
         code, entries, output = self.run_scenario('success', storage='collision', completion=True)

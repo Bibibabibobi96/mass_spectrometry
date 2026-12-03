@@ -178,7 +178,33 @@ if (-not (Test-Path -LiteralPath $reportDir)) {
 }
 
 $oldMatlabPath = $env:MATLABPATH
+$bootstrapProjection = $null
+$bootstrapProjectionHandle = $null
 try {
+    # MATLAB's which() follows the run junction before COMSOL's init calls cd().
+    # Give the bootstrap one real short directory while keeping the frozen source
+    # and all scientific inputs and outputs in the owning run package.
+    if ($env:MASS_SPECTROMETRY_RUN_EXECUTION_DIRECTORY -and
+        [IO.Path]::GetFullPath($env:MASS_SPECTROMETRY_RUN_EXECUTION_DIRECTORY) -eq $WorkingDirectory) {
+        $executionRoot = $env:MASS_SPECTROMETRY_EXECUTION_ROOT
+        if (-not $executionRoot -or -not [IO.Path]::IsPathFullyQualified($executionRoot) -or
+            -not (Test-Path -LiteralPath $executionRoot -PathType Container)) {
+            throw 'The managed COMSOL bootstrap requires its existing short execution root.'
+        }
+        $startup = Join-Path $bootstrapDir 'comsolstartup.m'
+        $projectionDirectory = Join-Path $executionRoot ('comsol_boot_' + [guid]::NewGuid().ToString('N'))
+        $null = New-Item -ItemType Directory -Path $projectionDirectory
+        $bootstrapProjection = $projectionDirectory
+        $projectedStartup = Join-Path $bootstrapProjection 'comsolstartup.m'
+        [IO.File]::Copy($startup, $projectedStartup)
+        $bootstrapProjectionHandle = [IO.File]::Open($projectedStartup, 'Open', 'Read', 'Read')
+        $digest = (Get-FileHash -LiteralPath $startup -Algorithm SHA256).Hash
+        if ((Get-FileHash -LiteralPath $projectedStartup -Algorithm SHA256).Hash -ne $digest) {
+            throw 'The short COMSOL bootstrap differs from its selected source.'
+        }
+        $bootstrapDir = $bootstrapProjection
+        Write-Output "COMSOL_BOOTSTRAP_PROJECTION=short_physical SHA256=$digest"
+    }
     $env:MATLABPATH = if ($oldMatlabPath) { "$bootstrapDir;$oldMatlabPath" } else { $bootstrapDir }
     $env:COMSOL_MATLAB_TASK = $task
     $env:COMSOL_BOOTSTRAP_REPORT = $report
@@ -393,6 +419,18 @@ finally {
     $env:MATLABPATH = $oldMatlabPath
     Remove-Item Env:COMSOL_MATLAB_TASK -ErrorAction SilentlyContinue
     Remove-Item Env:COMSOL_BOOTSTRAP_REPORT -ErrorAction SilentlyContinue
+    if ($bootstrapProjectionHandle) { $bootstrapProjectionHandle.Dispose() }
+    if ($bootstrapProjection) {
+        $unconfirmed = @($launcherCompletions | Where-Object { -not $_.observation.exit_confirmed })
+        if ($unconfirmed.Count) {
+            Write-Warning "COMSOL_BOOTSTRAP_PROJECTION_RETAINED=$bootstrapProjection REASON=process_exit_unconfirmed"
+        } else {
+            try {
+                [IO.File]::Delete((Join-Path $bootstrapProjection 'comsolstartup.m'))
+                if ([IO.Directory]::Exists($bootstrapProjection)) { [IO.Directory]::Delete($bootstrapProjection) }
+            } catch { Write-Warning "COMSOL_BOOTSTRAP_PROJECTION_RETAINED=$bootstrapProjection ERROR=$($_.Exception.Message)" }
+        }
+    }
 }
 
 throw "LiveLink task did not create its report after $StartupAttempts clean startup attempts: $report"
