@@ -1,20 +1,20 @@
-"""Recorded z=0 crossing ensemble and bounded common-time packet; no propagation."""
+"""Publish guarded recorded IP exit-packet diagnostics."""
 from pathlib import Path
-from msplatform.results.ip_particle_state import particle_state_path, read_particle_state, project_event_rows
-
 import csv
 import hashlib
 import json
-import math
-from typing import NamedTuple
-from bisect import bisect_left
 import matplotlib
 matplotlib.use('Agg')
 from matplotlib import pyplot as plt
 import numpy as np
-
+from msplatform.analysis.ip_post_extraction_diagnostics import VARS, numeric, statistics, common_packet
 from msplatform.contracts.particle_physics import kinetic_energy_ev
-VARS=('x_mm','y_mm','z_mm','vx_mm_us','vy_mm_us','vz_mm_us')
+from msplatform.io.file_identity import guarded_file_identity
+from msplatform.io.manifest_records import file_record
+from msplatform.results.ip_continuation import native_data_directory, analysis_source_record
+from msplatform.results.ip_particle_state import particle_state_path, read_particle_state, project_event_rows
+from msplatform.results.ip_post_extraction import KIND, write_post_extraction_tables
+
 def sha(p):
     with p.open('rb') as stream:return hashlib.file_digest(stream,'sha256').hexdigest()
 
@@ -22,59 +22,18 @@ def sha(p):
 PRODUCER_SOURCE_PATH = Path(__file__).resolve()
 PRODUCER_SOURCE_SHA256 = sha(PRODUCER_SOURCE_PATH)
 
+
+def _cohort(statistics):
+    return {key: statistics[key] for key in ('source_count', 'extracted_count', 'packet_status',
+        'mother_particle_count', 'mother_scope')}
+
 def table(path):
     with path.open(encoding='utf-8-sig',newline='') as stream:
         for raw in csv.DictReader(stream):
             assert None not in raw and all(v is not None for v in raw.values())
             yield raw
-def numeric(raw):
-    row={k:float(raw[k]) for k in ('t_us',*VARS)}
-    assert all(math.isfinite(v) for v in row.values())
-    return dict(particle_id=int(raw['particle_id']),**row)
-def statistics(values):
-    a=np.asarray(values,dtype=float)
-    return dict(n=len(a),mean=float(a.mean()),std_population=float(a.std()),min=float(a.min()),max=float(a.max()),median=float(np.median(a)))
-def write_csv(path,rows,fields=None):
-    with path.open('w',newline='',encoding='utf-8') as stream:
-        writer=csv.DictWriter(stream,fieldnames=fields or list(rows[0]));writer.writeheader();writer.writerows(rows)
-
-class PacketObservation(NamedTuple):
-    """Bounded common-time states, selected instrument time, availability and derivation."""
-    states: list[dict]
-    time_us: float | None
-    status: str
-    selection: dict
-
-
-def common_packet(tracks: dict, crossings: dict, limit: float) -> PacketObservation:
-    """Select the latest pre-arrival observation from this run's cadence, not a clock constant."""
-    intervals=[]
-    for pid,track in tracks.items():
-        times=sorted(track)
-        if len(times)>1:
-            gap=times[-1]-times[-2]
-            if 0<gap<=limit:intervals.append(gap)
-    if not intervals:return PacketObservation([],None,'No valid recorded sampling intervals',{})
-    interval=float(np.median(intervals))
-    first=min(r['t_us'] for r in crossings.values())
-    lower=max(min(track) if track else math.inf for track in tracks.values())
-    if not lower<first:return PacketObservation([],None,'No common recorded interval before the first arrival',{})
-    # Half one actual sample interval before first arrival; clamp into shared recorded support.
-    tref=max(first-.5*interval,.5*(lower+first))
-    packet=[]
-    for pid,track in sorted(tracks.items()):
-        track=dict(track);track[crossings[pid]['t_us']]=crossings[pid]
-        times=sorted(track);index=bisect_left(times,tref)
-        if index==0 or index==len(times):return PacketObservation([],tref,f'Missing common-time bracket for ion {pid}',{})
-        a,b=track[times[index-1]],track[times[index]]
-        gap=b['t_us']-a['t_us']
-        if not 0<gap<=limit+1e-12:return PacketObservation([],tref,f'Common-time gap exceeds contract for ion {pid}',{})
-        u=(tref-a['t_us'])/gap
-        packet.append(dict(particle_id=pid,t_us=tref,**{k:a[k]+u*(b[k]-a[k]) for k in VARS},bracket_start_us=a['t_us'],bracket_end_us=b['t_us'],bracket_gap_us=gap,upper_is_acceptance=b['t_us']==crossings[pid]['t_us']))
-    return PacketObservation(packet,tref,'available',dict(algorithm='first_arrival_minus_half_measured_record_interval_v1',first_arrival_us=first,measured_record_interval_us=interval,common_support_start_us=lower,first_arrival_margin_us=first-tref))
-
 @plt.rc_context({"font.family":"DejaVu Sans","font.size":10,"svg.fonttype":"none"})
-def export_post_extraction(run: Path, output_directory: Path) -> dict:
+def _export_post_extraction(run: Path, output_directory: Path, *, canonical_state: Path, sample_path: Path, sample_record: dict, mother_particle_ids) -> dict:
     """Export recorded exit-plane and automatic common-time evidence to fresh files.
 
     Positions are project mm, velocities mm/us and times absolute us. No propagation
@@ -83,14 +42,17 @@ def export_post_extraction(run: Path, output_directory: Path) -> dict:
     """
     RUN=Path(run).resolve();OUT=Path(output_directory).resolve()
     OUT.mkdir(parents=True,exist_ok=True)
-    names=['post_extraction_packet.png','post_extraction_packet.svg','post_extraction_packet.metadata.json','post_extraction_statistics.json','post_extraction_plane_states.csv','post_extraction_common_time_states.csv']
+    names=['post_extraction_packet.png','post_extraction_packet.svg','post_extraction_packet.metadata.json','post_extraction_statistics.json',
+           'post_extraction_plane_states.parquet','post_extraction_common_time_states.parquet',
+           'post_extraction_plane_states.csv','post_extraction_common_time_states.csv']
     if any((OUT/name).exists() for name in names):raise FileExistsError('Fresh diagnostic output required; refusing to replace evidence')
-    paths=[RUN/p for p in ('inputs/resolved_model.json','inputs/diagnostics.json','simion/samples.csv')]
-    paths.append(particle_state_path(RUN))
-    hashes={str(p):sha(p) for p in paths}
+    paths=[RUN/'inputs/resolved_model.json', RUN/'inputs/diagnostics.json', sample_path]
+    canonical = Path(canonical_state)
+    paths.append(canonical)
+    hashes={str(p): (str(sample_record['sha256']).lower() if p == sample_path else sha(p)) for p in paths}
     config=json.loads(paths[0].read_text(encoding="utf-8-sig"));contract=json.loads(paths[1].read_text(encoding="utf-8-sig"))
     mass=config['source']['species']['mass_amu'];crossings={};terminal={};sources=set()
-    for raw in project_event_rows(read_particle_state(particle_state_path(RUN)), config):
+    for raw in project_event_rows(read_particle_state(canonical), config):
         pid=int(raw['particle_id'])
         if raw['event']=='source':sources.add(pid)
         if raw['event']=='terminal':terminal[pid]=(raw['reason'],numeric(raw))
@@ -98,6 +60,22 @@ def export_post_extraction(run: Path, output_directory: Path) -> dict:
             assert pid not in crossings
             crossings[pid]=numeric(raw)
     ids=sorted(crossings);assert set(terminal)==sources and set(ids)<=sources
+    if mother_particle_ids is None:
+        mother = None if 'injected_source' in config else sorted(sources)
+    else:
+        mother = list(mother_particle_ids)
+        if any(type(pid) is not int for pid in mother) or len(mother) != len(set(mother)) or not sources <= set(mother):
+            raise ValueError('full mother cohort differs from admitted source IDs')
+        mother = sorted(mother)
+        if 'injected_source' in config:
+            expected = config['injected_source'].get('mother_particle_count')
+            if type(expected) is not int or expected != len(mother):
+                raise ValueError('full mother cohort count differs from frozen IP admission')
+        elif set(mother) != sources:
+            raise ValueError('independent source mother cohort differs from source IDs')
+    mother_scope = dict(mother_particle_count=len(mother) if mother is not None else None,
+        not_admitted_particle_ids=sorted(set(mother)-sources) if mother is not None else None,
+        mother_scope='explicit_full_mother' if mother is not None else 'unavailable_upstream_mother_not_supplied')
     omitted=sorted(sources-set(ids))
     count=len(ids);source_count=len(sources)
     if not ids:
@@ -107,11 +85,12 @@ def export_post_extraction(run: Path, output_directory: Path) -> dict:
         for ext in ('png','svg'):
             path=OUT/f'post_extraction_packet.{ext}';fig.savefig(path,dpi=210);outputs.append(dict(path=str(path),sha256=sha(path)))
         plt.close(fig)
-        status=dict(status='no_extracted_ions',packet_status='no_extracted_ions',source_count=source_count,extracted_count=0,source_run=str(RUN))
+        status=dict(status='no_extracted_ions',packet_status='no_extracted_ions',source_count=source_count,extracted_count=0,source_run=str(RUN),**mother_scope)
+        refs, context = write_post_extraction_tables(OUT, plane_states=[], common_time_states=[], config=config,
+            contract=contract, sources=sources, extracted=ids, statistics=status)
+        status.update(schema_version=2, kind=KIND, tables=refs, table_context=context)
         (OUT/'post_extraction_statistics.json').write_text(json.dumps(status,indent=2)+'\n', encoding="utf-8")
-        write_csv(OUT/'post_extraction_plane_states.csv',[],['particle_id','t_us',*VARS,'Ex_eV','Ey_eV','Ez_eV','Etotal_eV'])
-        write_csv(OUT/'post_extraction_common_time_states.csv',[],['particle_id','t_us',*VARS,'bracket_start_us','bracket_end_us','bracket_gap_us','upper_is_acceptance'])
-        metadata=dict(role='post_extraction_recorded_state_diagnostics',source_run=str(RUN),source_records=[dict(path=str(p),sha256=hashes[str(p)]) for p in paths],outputs=outputs,producer=dict(path=str(PRODUCER_SOURCE_PATH),sha256=PRODUCER_SOURCE_SHA256),cohort=status,new_simulation=False,qualification='diagnostic_only')
+        metadata=dict(schema_version=2,role='post_extraction_recorded_state_diagnostics',source_run=str(RUN),source_records=[dict(path=str(p),sha256=hashes[str(p)]) for p in paths],outputs=outputs,producer=dict(path=str(PRODUCER_SOURCE_PATH),sha256=PRODUCER_SOURCE_SHA256),cohort=_cohort(status),statistics=file_record(OUT/'post_extraction_statistics.json',recorded_path='post_extraction_statistics.json'),new_simulation=False,qualification='diagnostic_only')
         (OUT/'post_extraction_packet.metadata.json').write_text(json.dumps(metadata,indent=2)+'\n', encoding="utf-8")
         print('No extracted ions: explicit diagnostic figure generated.');return status
     for pid,row in crossings.items():
@@ -119,7 +98,7 @@ def export_post_extraction(run: Path, output_directory: Path) -> dict:
         assert row==end and abs(row['z_mm'])<1e-10 and row['vz_mm_us']<0
     pulse=config['native_timing']['pulse_start_us']
     tracks={pid:{} for pid in ids};sample_rows=0
-    for raw in table(RUN/'simion/samples.csv'):
+    for raw in table(sample_path):
         sample_rows+=1;pid=int(raw['particle_id']);t=float(raw['t_us'])
         if pid in tracks and pulse<=t<=crossings[pid]['t_us']:
             row=numeric(raw);tracks[pid][t]=row
@@ -141,11 +120,10 @@ def export_post_extraction(run: Path, output_directory: Path) -> dict:
                interpolation=dict(maximum_gap_us=max((r['bracket_gap_us'] for r in packet),default=None),acceptance_event_upper_brackets=sum(r['upper_is_acceptance'] for r in packet)),
                sample_csv_rows_read=sample_rows,energy_definition='Ei = 0.5 * mass * vi^2; axis energies are nonnegative and retain any bulk drift. Acceleration is -z.',
                scope='Extracted ions conditional on this run source. Common time is automatically selected before the first z=0 arrival. No packet is propagated past termination.')
-    for name,rows in [('post_extraction_plane_states.csv',exit_rows),('post_extraction_common_time_states.csv',packet)]:
-        path=OUT/name
-        if path.exists():raise FileExistsError(path)
-        fields=['particle_id','t_us',*VARS,'bracket_start_us','bracket_end_us','bracket_gap_us','upper_is_acceptance'] if not rows else None
-        write_csv(path,rows,fields)
+    stats.update(mother_scope)
+    refs, context = write_post_extraction_tables(OUT, plane_states=exit_rows, common_time_states=packet, config=config,
+        contract=contract, sources=sources, extracted=ids, statistics=stats)
+    stats.update(schema_version=2, kind=KIND, tables=refs, table_context=context)
     (OUT/'post_extraction_statistics.json').write_text(json.dumps(stats,indent=2)+'\n', encoding="utf-8")
     fig=plt.figure(figsize=(18,14.5))
     grid=fig.add_gridspec(3,3,left=.065,right=.965,top=.89,bottom=.12,hspace=.5,wspace=.32)
@@ -195,7 +173,18 @@ def export_post_extraction(run: Path, output_directory: Path) -> dict:
         if path.exists():raise FileExistsError(path)
         fig.savefig(path,dpi=210,facecolor='white');outputs.append(dict(path=str(path),sha256=sha(path)))
     plt.close(fig)
-    metadata=dict(role='post_extraction_recorded_state_diagnostics',source_run=str(RUN),source_records=[dict(path=str(p),sha256=hashes[str(p)]) for p in paths],outputs=outputs,producer=dict(path=str(PRODUCER_SOURCE_PATH),sha256=PRODUCER_SOURCE_SHA256),cohort=stats,new_simulation=False,qualification='diagnostic_only',crossing_scope='Runtime recorded crossing interpolation at z=0; not every integration-step bracket is retained in samples.csv',common_time_scope='Automatic common time from this run first arrival and recorded cadence; no post-terminal samples used')
+    metadata=dict(schema_version=2,role='post_extraction_recorded_state_diagnostics',source_run=str(RUN),source_records=[dict(path=str(p),sha256=hashes[str(p)]) for p in paths],outputs=outputs,producer=dict(path=str(PRODUCER_SOURCE_PATH),sha256=PRODUCER_SOURCE_SHA256),cohort=_cohort(stats),statistics=file_record(OUT/'post_extraction_statistics.json',recorded_path='post_extraction_statistics.json'),new_simulation=False,qualification='diagnostic_only',crossing_scope='Runtime recorded crossing interpolation at z=0; not every integration-step bracket is retained in samples.csv',common_time_scope='Automatic common time from this run first arrival and recorded cadence; no post-terminal samples used')
     (OUT/'post_extraction_packet.metadata.json').write_text(json.dumps(metadata,indent=2)+'\n', encoding="utf-8")
     print(json.dumps(stats),flush=True)
     return stats
+
+
+def export_post_extraction(run: Path, output_directory: Path, *, canonical_state: Path | None = None, mother_particle_ids=None) -> dict:
+    """Use the authenticated complete-unit sample source for this full analysis."""
+    run = Path(run).resolve()
+    sample_path = (native_data_directory(run) / "samples.csv").resolve(strict=True)
+    sample_record = analysis_source_record(run, sample_path)
+    canonical = (particle_state_path(run) if canonical_state is None else Path(canonical_state)).resolve(strict=True)
+    with guarded_file_identity(sample_path, expected_bytes=sample_record["bytes"], expected_sha256=sample_record["sha256"]):
+        return _export_post_extraction(run, output_directory, canonical_state=canonical,
+                                       sample_path=sample_path, sample_record=sample_record, mother_particle_ids=mother_particle_ids)

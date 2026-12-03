@@ -33,7 +33,7 @@ from msplatform.components.ion_processor.coordinates import to_project_position
 # Top-level imports are deliberate: prepare() freezes loaded repository modules
 # before Fly, so these mandatory default producers travel with the same run.
 from msplatform.workflows.ion_processor.section_diagnostics import export_sections
-from msplatform.workflows.ion_processor.post_extraction_diagnostics import export_post_extraction
+from msplatform.applications.ip_post_extraction_diagnostics import export_post_extraction
 
 PRODUCER_SOURCE_PATH = Path(__file__).resolve()
 PRODUCER_SOURCE_SHA256 = file_sha256(PRODUCER_SOURCE_PATH)
@@ -599,7 +599,7 @@ def export_diagnostics(run: Path, output_directory: Path | None = None) -> dict:
     packet_status = packet_statistics.get("packet_status", packet_statistics.get("status"))
     if not isinstance(packet_status, str) or not packet_status:
         raise ValueError("post-extraction diagnostics must declare meaningful availability status")
-    for filename in ("post_extraction_plane_states.csv", "post_extraction_common_time_states.csv"):
+    for filename in ("post_extraction_plane_states.parquet", "post_extraction_common_time_states.parquet"):
         if not (results / filename).is_file():
             raise ValueError(f"required post-extraction table missing: {filename}")
     summary=dict(schema_version=1,role="ion_processor_diagnostics_summary",post_extraction_status=packet_status,source_particle_count=len(data["sources"]),figure_roles=output_roles,all_recorded_particle_ids=True,snapshot_count=len(data["snapshots"]),census_rows=len(census_rows),loss_count=len(losses),qualification="diagnostic_only_no_physics_or_GUI_pass",maximum_used_interpolation_gap_us=metadata["maximum_used_interpolation_gap_us"])

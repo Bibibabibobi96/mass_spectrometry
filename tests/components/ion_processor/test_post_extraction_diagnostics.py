@@ -2,11 +2,16 @@
 import itertools
 import csv
 import json
+import shutil
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
-from msplatform.workflows.ion_processor import post_extraction_diagnostics as m
+from msplatform.applications import ip_post_extraction_diagnostics as m
+from msplatform.analysis import ip_post_extraction_diagnostics as pure
+from msplatform.results.ip_post_extraction import read_ip_post_extraction_table
+from msplatform.io.manifest_records import file_record
 
 def row(pid,t):
     return dict(particle_id=pid,t_us=t,x_mm=.1*pid,y_mm=170,z_mm=1-t,vx_mm_us=0,vy_mm_us=0,vz_mm_us=-1)
@@ -17,22 +22,22 @@ class AutomaticTimeTests(unittest.TestCase):
         crossings={1:row(1,1+shift),2:row(2,1.003+shift)}
         return tracks,crossings
     def test_time_translation(self):
-        a=m.common_packet(*self.fixture(),.02)
-        b=m.common_packet(*self.fixture(shift=200),.02)
+        a=pure.common_packet(*self.fixture(),.02)
+        b=pure.common_packet(*self.fixture(shift=200),.02)
         self.assertEqual(len(a[0]),2);self.assertEqual(len(b[0]),2)
         self.assertAlmostEqual(b[1]-a[1],200,places=10)
         self.assertEqual(a[2],'available');self.assertEqual(b[2],'available')
     def test_cadence_changes_observation_time(self):
-        a=m.common_packet(*self.fixture(spacing=.005),.02)
-        b=m.common_packet(*self.fixture(spacing=.002),.02)
+        a=pure.common_packet(*self.fixture(spacing=.005),.02)
+        b=pure.common_packet(*self.fixture(spacing=.002),.02)
         self.assertAlmostEqual(a[3]['first_arrival_margin_us'],.0025)
         self.assertAlmostEqual(b[3]['first_arrival_margin_us'],.001)
         self.assertNotEqual(a[1],b[1])
     def test_missing_records_are_explicit(self):
-        result=m.common_packet({1:{}},{1:row(1,1)},.02)
+        result=pure.common_packet({1:{}},{1:row(1,1)},.02)
         self.assertFalse(result[0]);self.assertIsNone(result[1]);self.assertIn('No valid',result[2])
     def test_wide_gap_refuses_fabricated_packet(self):
-        result=m.common_packet(*self.fixture(spacing=.5),.02)
+        result=pure.common_packet(*self.fixture(spacing=.5),.02)
         self.assertFalse(result[0]);self.assertNotEqual(result[2],'available')
     def test_exports_preserve_sources_and_return_written_statistics(self):
         for extracted, historical in itertools.product((False, True), repeat=2):
@@ -97,8 +102,10 @@ class AutomaticTimeTests(unittest.TestCase):
                         self.assertAlmostEqual(result['observed_crossing']['vz_mm_us']['mean'], -1.)
                         self.assertAlmostEqual(result['observed_crossing']['z_mm']['mean'], 0.)
                         self.assertAlmostEqual(result['observed_crossing']['y_mm']['mean'], 170.)
-                    for name in ('post_extraction_common_time_states.csv','post_extraction_plane_states.csv'):
-                        self.assertEqual(len((out/name).read_text().splitlines()),2 if extracted else 1)
+                    for name in ('common_time_states','plane_states'):
+                        current=read_ip_post_extraction_table(file_record(out/'post_extraction_statistics.json'),name)
+                        self.assertEqual(current.num_rows,int(extracted))
+                        self.assertFalse((out/('post_extraction_'+name+'.csv')).exists())
                     metadata=json.loads((out/'post_extraction_packet.metadata.json').read_text())
                     self.assertEqual(metadata['cohort']['extracted_count'],int(extracted))
                     consumed = {Path(record['path']).name for record in metadata['source_records']}
@@ -107,6 +114,58 @@ class AutomaticTimeTests(unittest.TestCase):
                     self.assertNotIn('events.csv', consumed)
                     self.assertEqual(metadata['producer']['path'],str(m.PRODUCER_SOURCE_PATH))
                     self.assertEqual(metadata['producer']['sha256'],m.PRODUCER_SOURCE_SHA256)
+                    if extracted and not historical:
+                        replay=Path(temporary)/'replay';shutil.copytree(run,replay)
+                        origin=Path(temporary)/'origin'/'simion';origin.mkdir(parents=True)
+                        samples=origin/'samples.csv';shutil.copyfile(run/'simion/samples.csv',samples)
+                        events=origin/'events.csv';events.write_text('fixture,not consumed\n',encoding='utf-8')
+                        plan=dict(role='simion_whole_unit_replay_plan',status='ready',
+                                  reusable_unit_count=1,replay_unit_count=0,
+                                  units=[dict(key='complete_population',action='reuse',terminal_outputs=[file_record(events),file_record(samples)])])
+                        plan_path=replay/'inputs/simion_whole_unit_replay_plan.json'
+                        plan_path.write_text(json.dumps(plan),encoding='utf-8')
+                        (replay/'simion/samples.csv').write_text('stale partial output\n',encoding='utf-8')
+                        actual_table=m.table
+                        def held_table(path):
+                            self.assertEqual(path,samples)
+                            with self.assertRaises(PermissionError):path.unlink()
+                            yield from actual_table(path)
+                        replay_out=Path(temporary)/'replay-out'
+                        with patch.object(m,'table',side_effect=held_table):
+                            replay_result=m.export_post_extraction(replay,replay_out)
+                        self.assertEqual(replay_result,result)
+                        replay_config=replay/'inputs/resolved_model.json'
+                        saved_config=replay_config.read_bytes()
+                        injected=json.loads(saved_config);injected['injected_source']={'mother_particle_count':2}
+                        replay_config.write_text(json.dumps(injected),encoding='utf-8')
+                        full=m.export_post_extraction(replay,Path(temporary)/'mother-out',mother_particle_ids=[1,99])
+                        self.assertEqual(full['mother_particle_count'],2)
+                        self.assertEqual(full['not_admitted_particle_ids'],[99])
+                        with self.assertRaisesRegex(ValueError,'mother cohort'):
+                            m.export_post_extraction(replay,Path(temporary)/'bad-mother-out',mother_particle_ids=[1,1])
+                        with self.assertRaisesRegex(ValueError,'mother cohort count'):
+                            m.export_post_extraction(replay,Path(temporary)/'short-mother-out',mother_particle_ids=[1])
+                        unavailable=m.export_post_extraction(replay,Path(temporary)/'unknown-mother-out')
+                        self.assertIsNone(unavailable['mother_particle_count'])
+                        self.assertEqual(unavailable['mother_scope'],'unavailable_upstream_mother_not_supplied')
+                        replay_config.write_bytes(saved_config)
+                        for name in ('post_extraction_plane_states.parquet','post_extraction_common_time_states.parquet'):
+                            self.assertEqual((replay_out/name).read_bytes(),(out/name).read_bytes())
+                        replay_meta=json.loads((replay_out/'post_extraction_packet.metadata.json').read_text())
+                        sample_records=[record for record in replay_meta['source_records'] if Path(record['path']).name=='samples.csv']
+                        self.assertEqual(len(sample_records),1)
+                        self.assertEqual(Path(sample_records[0]['path']),samples)
+                        self.assertEqual(sample_records[0]['sha256'].upper(),file_record(samples)['sha256'])
+                        original=samples.read_bytes();samples.write_bytes(original.replace(b'0.995',b'0.994'))
+                        with self.assertRaises(ValueError):
+                            m.export_post_extraction(replay,Path(temporary)/'tampered-out')
+                        samples.write_bytes(original);samples.unlink()
+                        with self.assertRaises(FileNotFoundError):
+                            m.export_post_extraction(replay,Path(temporary)/'missing-out')
+                        samples.write_bytes(original);plan['replay_unit_count']=1
+                        plan_path.write_text(json.dumps(plan),encoding='utf-8')
+                        with self.assertRaisesRegex(ValueError,'complete population'):
+                            m.export_post_extraction(replay,Path(temporary)/'partial-out')
                     with self.assertRaises(FileExistsError):m.export_post_extraction(run,out)
 
 if __name__=='__main__':unittest.main(verbosity=2)

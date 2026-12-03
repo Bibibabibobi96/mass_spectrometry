@@ -402,7 +402,7 @@ class DiagnosticsTests(unittest.TestCase):
                 (out/f"post_extraction_packet.{ext}").write_text(template,encoding="utf-8")
             (out/"post_extraction_statistics.json").write_text('{"packet_status":"synthetic"}',encoding="utf-8")
             for name in ("plane","common_time"):
-                (out/f"post_extraction_{name}_states.csv").write_text("particle_id\n",encoding="utf-8")
+                (out/f"post_extraction_{name}_states.parquet").touch()
             return {"packet_status":"synthetic"}
         module="msplatform.workflows.ion_processor.diagnostics"
         with patch(module+".export_sections",side_effect=sections),patch(module+".export_post_extraction",side_effect=packet):

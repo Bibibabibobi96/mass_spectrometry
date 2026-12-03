@@ -20,7 +20,7 @@ class DefaultDiagnosticsIntegrationTests(unittest.TestCase):
     def packet(self,run,out):
         for ext in ('png','svg','metadata.json'):(out/f'post_extraction_packet.{ext}').write_text('{}',encoding='utf-8')
         (out/'post_extraction_statistics.json').write_text(json.dumps({'status':'diagnostic_only','packet_status':'no_extracted_ions'}),encoding='utf-8')
-        for name in ('plane','common_time'):(out/f'post_extraction_{name}_states.csv').write_text('particle_id\n',encoding='utf-8')
+        for name in ('plane','common_time'):(out/f'post_extraction_{name}_states.parquet').touch()
         return {'status':'diagnostic_only','packet_status':'no_extracted_ions'}
     def test_one_entry_and_physical_status(self):
         measured=self.run/'results/summary.json';measured.write_text('{"functional_status":"functional_incomplete"}',encoding='utf-8');before=measured.read_bytes()

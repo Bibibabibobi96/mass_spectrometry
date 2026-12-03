@@ -12,8 +12,8 @@ import tempfile
 from msplatform.io.manifest_records import file_record, guarded_input_records, validate_file_record
 
 
-CSV_KINDS = ("oa-truncation", "ip-prism-field-theory", "ip-geometry-comparison")
-_NAMED_TABLES = frozenset({"ip-prism-field-theory", "ip-geometry-comparison"})
+CSV_KINDS = ("oa-truncation", "ip-prism-field-theory", "ip-geometry-comparison", "ip-post-extraction")
+_NAMED_TABLES = frozenset({"ip-prism-field-theory", "ip-geometry-comparison", "ip-post-extraction"})
 _BATCH_SIZE = 4096
 
 
@@ -76,6 +76,11 @@ def _open_export_batches(kind: str, record: dict, table_name: str | None):
 
         with open_geometry_comparison_table(record, table_name, batch_size=_BATCH_SIZE) as source:
             yield source
+    elif kind == "ip-post-extraction":
+        from msplatform.results.ip_post_extraction import open_ip_post_extraction_table
+
+        with open_ip_post_extraction_table(record, table_name, batch_size=_BATCH_SIZE) as source:
+            yield source
     else:
         from msplatform.results.ip_prism_records import open_field_theory_table
 
@@ -110,7 +115,7 @@ def export_csv(kind: str, reference: Path | Mapping, output: Path, *,
     if kind not in CSV_KINDS:
         raise ValueError(f"Unsupported CSV result kind: {kind}")
     if (table is not None) != (kind in _NAMED_TABLES):
-        raise ValueError("--table is required for IP–prism table exports and unsupported for other result kinds")
+        raise ValueError("--table must select a table exported by the chosen result kind")
     record = (dict(validate_file_record(reference, "CSV result reference")) if isinstance(reference, Mapping)
               else file_record(Path(reference).resolve(strict=True)))
     selected = Path(record["path"]).resolve(strict=True)
