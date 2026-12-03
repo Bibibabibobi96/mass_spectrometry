@@ -161,7 +161,7 @@ class AssemblyTests(unittest.TestCase):
             self.write(name + ".json", value)
             for name, value in (("source", self.source), ("trajectory", self.trajectory), ("request", self.request))
         ]
-        with patch("msplatform.backends.simion.ip_geometry._analyzer_geometry_lines",
+        with patch("msplatform.backends.simion.ip_mr_geometry._analyzer_geometry_lines",
                    return_value=["e(2) { box3d(1,2,3,4,5,6) }"]):
             return prepare_ion_processor_assembly(self.source, self.trajectory, self.request,
                 connection=resolve_ip_mr_connection(self.request["composition_plan"]),
@@ -370,7 +370,7 @@ class AssemblyTests(unittest.TestCase):
         import shutil
 
         request = self.materializable_request()
-        with patch("msplatform.backends.simion.ip_geometry._analyzer_geometry_lines",
+        with patch("msplatform.backends.simion.assembled_field_plan._analyzer_geometry_lines",
                    return_value=["e(2) { box3d(1,2,3,4,5,6) }"]):
             plan = provider.compile_request(request)
         self.assertEqual(plan["window_labels"], ["ion_processor_local"])
@@ -411,7 +411,7 @@ class AssemblyTests(unittest.TestCase):
         request = self.materializable_request()
         path = Path(request["replacement_assembly_manifest"])
         manifest = json.loads(path.read_text())
-        with patch("msplatform.backends.simion.ip_geometry._analyzer_geometry_lines",
+        with patch("msplatform.backends.simion.assembled_field_plan._analyzer_geometry_lines",
                    return_value=["e(2) { box3d(1,2,3,4,5,6) }"]):
             legacy = provider.compile_request(request)
             manifest.update(project="instrument_assembly", mode="accelerator_interface_preparation")
@@ -444,7 +444,7 @@ class AssemblyTests(unittest.TestCase):
         request = self.materializable_request()
         numerical = Path(request["numerical_contract_path"])
         contract = json.loads(numerical.read_text())
-        with patch("msplatform.backends.simion.ip_geometry._analyzer_geometry_lines",
+        with patch("msplatform.backends.simion.assembled_field_plan._analyzer_geometry_lines",
                    return_value=["e(2) { box3d(1,2,3,4,5,6) }"]):
             baseline = provider.compile_request(request)
             contract["simion"]["numerical_profiles"]["native_static_field"]["refine"]["skipped_point"] = False

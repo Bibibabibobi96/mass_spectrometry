@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from msplatform.backends.simion.ip_assembly_geometry import render_selected_ip_body
-from msplatform.backends.simion.ip_geometry import render_projection_electrodes
+from msplatform.adapters.simion.ip_geometry import render_projection_electrodes
 from msplatform.components.ion_processor.native_geometry import represent_selected_ip_design
 from msplatform.components.ion_processor.native_geometry import select_physical_design
 from msplatform.components.ion_processor.provider import resolve_component

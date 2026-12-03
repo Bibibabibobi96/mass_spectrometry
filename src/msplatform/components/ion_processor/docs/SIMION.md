@@ -22,7 +22,7 @@
 不据此使用新版本独有接口。原有Fast Adjust、HS1、RF和飞行积分入口不变。
 `msplatform.components.ion_processor.electrode_contours`编译显式`baseline.electrode_contours`，
 同组件的`convex_geometry`提供凸体边界与截面，`native_geometry`拥有15电极中性CSG唯一实现；GEM字符串渲染由
-`msplatform.backends.simion.ip_geometry`承担。默认几何图按真实多边形减孔绘制，不以AABB替代金属。
+`msplatform.adapters.simion.ip_geometry`承担。默认几何图按真实多边形减孔绘制，不以AABB替代金属。
 几何改变必须重新求解全部15个响应，不能复用旧几何PA。
 - 现行已记录几何对比使用 `ip-geometry-compare --request <JSON> --artifact-root <STORE> --reserve-bytes <N>`；输入为明确绑定 manifest 的 typed request，七类表只发布到所选 Store。历史 study 声明仅由记录 reader 冷读，不能作为现行作者或启动原生运行。
 不启动求解器；物理判据失败但具有完整真实终态的组仍保留并参与比较。

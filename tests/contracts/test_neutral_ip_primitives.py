@@ -7,7 +7,7 @@ from msplatform.components.geometry_members import assembly_geometry_members
 from msplatform.components.shape_query import shape_bounds
 from msplatform.contracts.rigid_transform import RigidTransform
 from msplatform.backends.simion import assembly_geometry as target
-from msplatform.backends.simion.ip_geometry import _primitive
+from msplatform.adapters.simion.ip_geometry import _primitive
 from msplatform.backends.simion.operations import compile_geometry
 
 REPO=Path(__file__).resolve().parents[2]

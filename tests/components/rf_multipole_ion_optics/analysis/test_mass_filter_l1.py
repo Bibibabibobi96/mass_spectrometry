@@ -297,7 +297,7 @@ class MassFilterL1Tests(unittest.TestCase):
             self.assertIn(module, selected)
             self.assertIn('msplatform/particle_release/numpy_box_cone.py', selected)
             self.assertIn(resource, selected)
-            self.assertNotIn('msplatform/backends/simion/ip_geometry.py', selected)
+            self.assertNotIn('msplatform/adapters/simion/ip_geometry.py', selected)
             executor = Path(selected[resource]['path'])
             driver = root / 'probe.ps1'
             driver.write_text("""param($Executor,$Package,$Python,$Forbidden)

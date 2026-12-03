@@ -102,14 +102,14 @@ def _ip_source_layout(source: dict[str, Any]) -> dict[str, Any]:
 def _static_gem(geometry: dict, authority: dict, grid: dict, *, boundary_mode: str):
     if authority.get("assembly", {}).get("accelerator_provider") != IP_PROVIDER:
         return build_static_c0_gem(geometry, authority, grid, boundary_mode=boundary_mode)
-    from msplatform.backends.simion.ip_geometry import render_assembled_ip_gem as _gem
+    from msplatform.adapters.simion.ip_geometry import render_assembled_ip_gem as _gem
     rows = authority["component_voltages_v"]
     ip = [row["voltage_v"] for row in rows if row["component_namespace"] == "ion_processor"]
     detector = [row["voltage_v"] for row in rows if row["component_namespace"] == "detector"]
     if len(ip) != 15 or len(detector) != 1:
         raise ValueError("IP static emission requires all provider15 and detector voltages")
     return (_gem(geometry, geometry["ion_processor_electrodes"], ip,
-                 authority["analyzer_electrode_voltages_v"], detector[0], dict(grid, boundary_mode=boundary_mode)),
+                 authority["analyzer_electrode_voltages_v"], detector[0], dict(grid, boundary_mode=boundary_mode), analyzer_geometry_lines=_analyzer_geometry_lines(geometry)),
             dict(accelerator_provider=IP_PROVIDER, boundary_mode=boundary_mode))
 
 
@@ -547,7 +547,7 @@ def _new_collision_plan(source: dict[str, Any], geometry: dict[str, Any]) -> dic
 
 def _compile_ip_fine_extension(request: dict[str, Any]) -> dict[str, Any]:
     """Reuse one ordinary operator, rebuilding only its extended IP fine domain."""
-    from msplatform.backends.simion.ip_geometry import render_assembled_ip_gem as _gem
+    from msplatform.adapters.simion.ip_geometry import render_assembled_ip_gem as _gem
     from msplatform.components.multi_reflection_tof.native_field_science import extend_fine_z_domain
     from msplatform.backends.simion.mr_geometry import ordinary_pa_file_bytes
     required = {"schema_version", "role", "source_binding_path", "source_field_manifest",
@@ -614,7 +614,7 @@ def _compile_ip_fine_extension(request: dict[str, Any]) -> dict[str, Any]:
     rows = source["authority"]["component_voltages_v"]
     plan["ip_collision_build"]["gem"] = _gem(source["geometry"], source["geometry"]["ion_processor_electrodes"],
         [r["voltage_v"] for r in rows if r["component_namespace"] == "ion_processor"],
-        source["authority"]["analyzer_electrode_voltages_v"], 0, fine, occupancy=True)
+        source["authority"]["analyzer_electrode_voltages_v"], 0, fine, analyzer_geometry_lines=_analyzer_geometry_lines(source["geometry"]), occupancy=True)
     plan["local_domain_update"] = dict(schema_version=1, role="mrtof_ip_fine_domain_update",
         update=copy.deepcopy(request["ion_processor_local_domain_update"]),
         reused_levels=copy.deepcopy(request["reuse_source_levels"]),
@@ -905,7 +905,7 @@ def compile_request(request: dict[str, Any]) -> dict[str, Any]:
     }
     ancestry_bindings = [source]
     if _ip_metadata(source):
-        from msplatform.backends.simion import ip_geometry
+        from msplatform.adapters.simion import ip_geometry
 
         inputs["ion_processor_emitter"] = str(Path(ip_geometry.__file__).resolve())
         inputs["gem_primitives"] = str(Path(gem_primitives.__file__).resolve())

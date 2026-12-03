@@ -4737,7 +4737,7 @@
           "reason": "installed_mr_assembled_field_plan_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/ip_geometry.py",
+          "exact": "src/msplatform/adapters/simion/ip_geometry.py",
           "reason": "installed_mr_ip_geometry_changed"
         },
         {
@@ -7293,7 +7293,7 @@
           "reason": "ip_joint_geometry_consumer_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/ip_geometry.py",
+          "exact": "src/msplatform/adapters/simion/ip_geometry.py",
           "reason": "ip_joint_geometry_consumer_changed"
         },
         {

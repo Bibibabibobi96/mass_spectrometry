@@ -5,15 +5,10 @@ serialization only; it does not solve fields or place assembled components.
 """
 from __future__ import annotations
 
-import copy
-import hashlib
-import json
-import math
 import re
 
 from msplatform.components.ion_processor.convex_geometry import convex_planes
 from msplatform.adapters.simion.gem_primitives import centered_box3d, format_number
-from msplatform.backends.simion.mr_geometry import _analyzer_geometry_lines
 
 
 
@@ -108,9 +103,12 @@ def render_assembled_ip_gem(
     detector_voltage: float,
     plan: dict,
     *,
+    analyzer_geometry_lines: list[str],
     occupancy: bool = False,
 ) -> str:
     """Render one complete IP/MR assembly without solving or reusing fields."""
+    if not isinstance(analyzer_geometry_lines,list) or not analyzer_geometry_lines or any(not isinstance(line,str) for line in analyzer_geometry_lines):
+        raise ValueError("assembled IP GEM requires explicit analyzer geometry lines")
     box = plan["box_mm"]
     lines = [
         "; Fresh IP replacement assembly; Refine required; no reused OA fields.",
@@ -121,7 +119,7 @@ def render_assembled_ip_gem(
         + ",surface=fractional)",
         "locate(" + ",".join(format_number(-v) for v in box[:3]) + ") {",
     ]
-    for line in _analyzer_geometry_lines(geometry):
+    for line in analyzer_geometry_lines:
         lines.append(
             re.sub(r"\be\((\d+)\)", lambda m: "e(" + format(analyzer_voltages[int(m[1]) - 1], ".17g") + ")", line)
         )

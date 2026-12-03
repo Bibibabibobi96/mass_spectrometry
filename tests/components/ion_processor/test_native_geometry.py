@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from msplatform.components.ion_processor.native_geometry import native_projection
-from msplatform.backends.simion.ip_geometry import render_gem, render_projection_electrodes
+from msplatform.adapters.simion.ip_geometry import render_gem, render_projection_electrodes
 
 
 PROJECT = Path(__file__).resolve().parents[3] / "src/msplatform/components/ion_processor"
@@ -50,6 +50,65 @@ class NativeGeometryTests(unittest.TestCase):
         self.numerics = json.loads((PROJECT / "config/numerics.json").read_text(encoding="utf-8"))
         self.p = native_projection(self.baseline, self.numerics)
         self.by_id = {row["electrode_id"]: row for row in self.p["electrodes"]}
+
+    def test_standalone_preparation_never_loads_mr_or_assembly_geometry(self) -> None:
+        import subprocess
+        import sys
+        code = """import importlib.abc,sys
+class BlockMR(importlib.abc.MetaPathFinder):
+ def find_spec(self, fullname, path=None, target=None):
+  roots = ('msplatform.adapters.simion.mr_geometry', 'msplatform.backends.simion.mr_geometry', 'msplatform.components.multi_reflection_tof',
+           'msplatform.assembly')
+  if any(fullname == root or fullname.startswith(root+'.') for root in roots):
+   raise AssertionError('standalone IP imported assembly or MR authority: '+fullname)
+sys.meta_path.insert(0,BlockMR())
+from tests.components.ion_processor.test_functional import load_config
+from msplatform.workflows.ion_processor.preparation import compile_source
+from msplatform.adapters.simion.ip_geometry import render_gem
+result=compile_source(load_config())
+assert render_gem(result['config']['native_projection']).startswith('; Simplified native electrodes;')
+print('STANDALONE_IP_NO_ASSEMBLY_OR_MR=PASS')
+"""
+        result=subprocess.run([sys.executable,'-B','-c',code],cwd=Path(__file__).resolve().parents[3],
+                              capture_output=True,text=True,timeout=60)
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        self.assertIn('STANDALONE_IP_NO_ASSEMBLY_OR_MR=PASS',result.stdout)
+
+    def test_combined_renderer_requires_explicit_same_geometry_and_preserves_wire(self) -> None:
+        from msplatform.adapters.simion.ip_geometry import render_assembled_ip_gem
+        geometry=dict(detector=dict(box=[0,0,0,1,1,1]))
+        plan=dict(box_mm=[0,0,0,2,2,2], dimensions=[3,3,3],pitch_mm=[1,1,1],boundary_mode='open')
+        lines=['  e(1) { box3d(0,0,0,1,1,1) }']
+        text=render_assembled_ip_gem(geometry,[],[],[7.25],3,plan,analyzer_geometry_lines=lines)
+        self.assertEqual(text, '; Fresh IP replacement assembly; Refine required; no reused OA fields.\n'
+            'pa_define(3,3,3,planar,x,electrostatic,,1,1,1,surface=fractional)\n'
+            'locate(0,0,0) {\n  e(7.25) { box3d(0,0,0,1,1,1) }\n'
+            'e(3) { centered_box3D(0.5,0.5,0.5,1,1,1) }\n}\n')
+        for bad in (None,[],[None]):
+            with self.assertRaises(ValueError):
+                render_assembled_ip_gem(geometry,[],[],[7.25],3,plan,analyzer_geometry_lines=bad)
+        occupancy=render_assembled_ip_gem(geometry,[],[],[7.25],3,plan,
+            analyzer_geometry_lines=lines,occupancy=True)
+        self.assertEqual(occupancy,re.sub(r'\be\([^)]*\)','e(1)',text))
+
+    def test_migrated_leaf_is_installed_owner_and_old_leaf_cannot_import(self) -> None:
+        import subprocess
+        import sys
+        code = """from pathlib import Path
+from msplatform.adapters.simion import ip_geometry
+assert Path(ip_geometry.__file__).resolve().as_posix().endswith('/msplatform/adapters/simion/ip_geometry.py')
+try:
+ import msplatform.backends.simion.ip_geometry
+except ModuleNotFoundError as error:
+ assert error.name in {'msplatform.backends', 'msplatform.backends.simion', 'msplatform.backends.simion.ip_geometry'}
+else:
+ raise AssertionError('retired IP geometry leaf is importable')
+print('IP_GEOMETRY_OWNER_AND_RETIREMENT=PASS')
+"""
+        result=subprocess.run([sys.executable,'-I','-B','-c',code],cwd=Path(__file__).resolve().parents[3],
+                              capture_output=True,text=True,timeout=30)
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        self.assertIn('IP_GEOMETRY_OWNER_AND_RETIREMENT=PASS',result.stdout)
 
     def test_recorded_schema_v1_coupled_aperture_preserves_projection_without_mutation(self) -> None:
         historical = copy.deepcopy(self.baseline)

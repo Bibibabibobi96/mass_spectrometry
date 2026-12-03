@@ -517,7 +517,7 @@ class IdealSourceComparisonTests(unittest.TestCase):
             self.assertIn("msplatform/assembly/models/oa_tof/accelerator_reflectron.py", selected)
             self.assertIn("msplatform/components/single_reflection_tof/reflectron_theory.py", selected)
             self.assertNotIn("msplatform/components/single_reflection_oa_tof/oatof_oaaccelerator_coupling.py", selected)
-            self.assertNotIn("msplatform/backends/simion/ip_geometry.py", selected)
+            self.assertNotIn("msplatform/adapters/simion/ip_geometry.py", selected)
             executor = Path(selected[resource]["path"])
             driver = root / "probe.ps1"
             driver.write_text("""param($Executor,$Package,$Python,$Forbidden)

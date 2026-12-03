@@ -71,7 +71,7 @@ def _world_primitive(shape: Mapping[str, Any], transform: RigidTransform, roundi
                         for term in _extrude_polygon_bands(x, band)), lower, upper
     if kind in {'ip_box', 'ip_cylinder_x'}:
         from msplatform.components.shape_query import shape_bounds
-        from .ip_geometry import _primitive
+        from msplatform.adapters.simion.ip_geometry import _primitive
         local = {'shape': kind[3:], **{key: value for key, value in shape.items() if key != 'kind'}}
         local_lo, local_hi = shape_bounds(local)
         center = [(a+b)/2 for a,b in zip(local_lo,local_hi,strict=True)]

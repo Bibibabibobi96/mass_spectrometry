@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from msplatform.components.ion_processor.assembly_geometry import transform_shape
 from msplatform.backends.simion.assembled_field_plan import _bounds
-from msplatform.backends.simion.ip_geometry import _assembled_primitive as _primitive
+from msplatform.adapters.simion.ip_geometry import _assembled_primitive as _primitive
 from msplatform.components.ion_processor.convex_geometry import contains_shape
 from msplatform.results.ip_prism_records import validate_recorded_aperture_specification
 

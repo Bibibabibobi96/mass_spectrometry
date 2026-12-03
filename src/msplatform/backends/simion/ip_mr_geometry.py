@@ -11,9 +11,10 @@ from msplatform.assembly.ip_mr_connection import resolve_ip_mr_transform
 from msplatform.execution.retention import verify_record
 from msplatform.components.ion_processor.assembly_interface import resolve_assembly_interface as ip_interface
 from msplatform.components.ion_processor.native_geometry import native_projection
-from msplatform.backends.simion.ip_geometry import render_gem
+from msplatform.adapters.simion.ip_geometry import render_gem
+from msplatform.backends.simion.mr_geometry import _analyzer_geometry_lines
 from msplatform.components.multi_reflection_tof.assembly_interface import resolve_assembly_interface as mr_interface
-from msplatform.backends.simion.ip_geometry import render_assembled_ip_gem as _gem, _assembled_primitive as _primitive
+from msplatform.adapters.simion.ip_geometry import render_assembled_ip_gem as _gem, _assembled_primitive as _primitive
 from msplatform.backends.simion.assembled_field_plan import _bounds, _grid_plan
 from msplatform.assembly.geometry_primitives import _finite, _point
 from msplatform.components.ion_processor.assembly_geometry import _transform_projection, derive_lift_seed
@@ -341,7 +342,7 @@ def prepare_ion_processor_assembly(
         directory.mkdir()
         _write(directory / "numerical_plan.json", plan)
         (directory / "assembly.gem").write_text(
-            _gem(geometry, electrodes, volts, references["analyzer_electrode_voltages_v"], detector_voltage, plan),
+            _gem(geometry, electrodes, volts, references["analyzer_electrode_voltages_v"], detector_voltage, plan, analyzer_geometry_lines=_analyzer_geometry_lines(geometry)),
             encoding="utf-8",
             newline="\n",
         )
@@ -370,6 +371,7 @@ def prepare_ion_processor_assembly(
             references["analyzer_electrode_voltages_v"],
             detector_voltage,
             parent,
+            analyzer_geometry_lines=_analyzer_geometry_lines(geometry),
             occupancy=True,
         ),
         encoding="utf-8",

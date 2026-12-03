@@ -2228,7 +2228,7 @@ for name in ('build_and_export_paired_accelerator_field.m', 'oatof_build_acceler
     assert native_resource_path(name).read_bytes() == text.encode('utf-8')
     assert text.startswith('function') and 'mfilename' not in text
 from msplatform.components.ion_processor.native_geometry import native_projection
-from msplatform.backends.simion.ip_geometry import render_gem as render_ip_gem
+from msplatform.adapters.simion.ip_geometry import render_gem as render_ip_gem
 
 # COOLING_DIAGNOSTICS_INSTALLED_BEGIN
 from msplatform.analysis import cooling_diagnostics as cooling_diagnostics
@@ -2285,11 +2285,11 @@ assert not (ip_output/'simion/processor.iob').exists() and not list((ip_output/'
 assert not (ip_output/'simion/iob_seed').exists()
 # Explicit selected CSG is preserved across representation grids in the installed API.
 from msplatform.components.ion_processor import native_geometry as ip_design_owner
-from msplatform.backends.simion import ip_geometry as ip_geometry_owner
+from msplatform.adapters.simion import ip_geometry as ip_geometry_owner
 ip_purelib = pathlib.Path(sysconfig.get_path('purelib')).resolve()
 assert pathlib.Path(ip_preparation.__file__).resolve() == ip_purelib/'msplatform/workflows/ion_processor/preparation.py'
 assert pathlib.Path(ip_design_owner.__file__).resolve() == ip_purelib/'msplatform/components/ion_processor/native_geometry.py'
-assert pathlib.Path(ip_geometry_owner.__file__).resolve() == ip_purelib/'msplatform/backends/simion/ip_geometry.py'
+assert pathlib.Path(ip_geometry_owner.__file__).resolve() == ip_purelib/'msplatform/adapters/simion/ip_geometry.py'
 ip_choice = {name: ip['preparation_config']['numerics'][name] for name in ('native_grid_mm', 'native_aux_segments')}
 ip_selected_config = copy.deepcopy(ip['preparation_config'])
 ip_selected_config['baseline']['physical_design_selection'] = ip_choice
@@ -8543,7 +8543,7 @@ print('INSTALLED_REFERENCE_ORIGINS=PASS', flush=True)
             materialize_gas_runtime(field,root/'fixture-uniform.lua',root/'fixture-uniform-manifest.json',manifest_metadata=runtime_metadata)
             dual_cone['uniform_lua'] = (root/'fixture-uniform.lua').read_text(encoding='utf-8')
             from msplatform.components.ion_processor.native_geometry import native_projection
-            from msplatform.backends.simion.ip_geometry import render_gem as render_ip_gem
+            from msplatform.adapters.simion.ip_geometry import render_gem as render_ip_gem
             ip_config = REPO_ROOT / 'src/msplatform/components/ion_processor/config'
             ip = {name: json.loads((ip_config/(name+'.json')).read_text(encoding='utf-8'))
                   for name in ('baseline', 'numerics', 'source', 'native_operating_point', 'acceptance', 'gas_environment')}

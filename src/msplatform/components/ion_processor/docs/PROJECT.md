@@ -184,7 +184,7 @@ HS1截面仍为未标定示例值。原解析规定电场已退役，活动生�
 纯几何、轮廓、凸体算法与机械接口的唯一实现位于`msplatform.components.ion_processor`，
 
 The retained IP design and guide projection are solver-independent. SIMION rendering
-is owned by `msplatform.backends.simion.ip_geometry`. The dedicated cooled feature
+is owned by `msplatform.adapters.simion.ip_geometry`. The dedicated cooled feature
 was withdrawn by the user in P4 V8.5; it is no longer an executable variant.
 Original IP HP/LP geometry, all fifteen electrodes, HS1 and historical run data remain.
 

@@ -25,7 +25,7 @@ from msplatform.components.ion_processor.native_geometry import native_projectio
 from msplatform.components.ion_processor.timing import derive_native_timing
 from msplatform.components.ion_processor.coordinates import transform_from_config, to_project_position, to_project_vector
 from msplatform.adapters.simion.particle_source_wire import project_direct_velocity, render_standard_beams, render_source_states
-from msplatform.backends.simion.ip_geometry import render_gem
+from msplatform.adapters.simion.ip_geometry import render_gem
 from msplatform.components.ion_processor import observation_contracts
 from msplatform.components.ion_processor.native_geometry import represent_selected_ip_design
 from msplatform.adapters.simion.collision_hs1 import adapt_hs1_for_repeat_fly
