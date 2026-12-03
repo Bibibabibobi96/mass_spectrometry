@@ -18,11 +18,12 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from msplatform.adapters.comsol.static_field_source import read_scalar_export
 from msplatform.components.multi_reflection_tof.native_field_science import _pure_axis_authority
 from msplatform.backends.comsol.static_field_binding import (
     load_binding, verify_joint_asset_records,
     _resolve_voltage_responses, validate_response_candidate,
-    _load_materialized_response, _load_export,
+    _load_materialized_response, _record as _matched_export_record, _read as _read_export_document,
     main as binding_main,
     _load_native_level, native_numerics_match,
 )
@@ -33,6 +34,10 @@ from msplatform.adapters.simion.scalar_binding_transport import (
 
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
+
+
+def _read_fixture_export(manifest, sources):
+    return read_scalar_export(manifest, sources, record=_matched_export_record, read=_read_export_document)
 
 
 class ScalarAdapterResourceTest(unittest.TestCase):
@@ -1512,7 +1517,7 @@ class NativeCollisionReferenceTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path, descriptor, native, export = self.fixture(Path(directory))
             path.write_text(json.dumps(descriptor))
-            with patch("msplatform.backends.comsol.static_field_binding._load_export",
+            with patch("msplatform.adapters.comsol.static_field_source.read_scalar_export",
                        return_value=export):
                 result = load_binding(path)
             self.assertEqual([i["role"] for i in result["instances"]],
@@ -1555,7 +1560,7 @@ class NativeCollisionReferenceTest(unittest.TestCase):
                 else:
                     reference["unexpected"] = True
                 path.write_text(json.dumps(descriptor))
-                with patch("msplatform.backends.comsol.static_field_binding._load_export",
+                with patch("msplatform.adapters.comsol.static_field_source.read_scalar_export",
                            return_value=export), self.assertRaises((ValueError, AssertionError)):
                     load_binding(path)
 
@@ -1866,7 +1871,7 @@ class SealedExportSourcesTest(unittest.TestCase):
             manifest.write_text(json.dumps({"status": "success", "outputs": [], "inputs": {
                 role: {"path": value, "bytes": Path(value).stat().st_size, "sha256": "sealed-not-rehashed"}
                 for role, value in sources.items()}}), encoding="utf-8")
-            result = _load_export(manifest, sources)
+            result = _read_fixture_export(manifest, sources)
             self.assertEqual(result["sources"], sources)
             self.assertEqual(result["records"]["scalar_pa"]["sha256"], "sealed-not-rehashed")
             original_manifest = manifest.read_text(encoding="utf-8")
@@ -1882,15 +1887,15 @@ class SealedExportSourcesTest(unittest.TestCase):
             descriptors = {**sources, **{role: {"path": str(Path(sources[role]).relative_to(root)),
                                                "manifest": str(external_manifest.relative_to(root))}
                                         for role in ("scalar_pa", "valid_pa")}}
-            self.assertEqual(_load_export(manifest, descriptors)["sources"], sources)
+            self.assertEqual(_read_fixture_export(manifest, descriptors)["sources"], sources)
             for spec in ({"path": sources["scalar_pa"]}, {**descriptors["scalar_pa"], "extra": 1},
                          {"path": sources["scalar_pa"], "manifest": None}):
                 with self.subTest(spec=spec), self.assertRaisesRegex(ValueError, "descriptor requires"):
-                    _load_export(manifest, {**descriptors, "scalar_pa": spec})
+                    _read_fixture_export(manifest, {**descriptors, "scalar_pa": spec})
             unsealed_owner = root / "unsealed_manifest.json"
             unsealed_owner.write_text(original_manifest, encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "unique sealed record"):
-                _load_export(manifest, {**descriptors, "scalar_pa": {
+                _read_fixture_export(manifest, {**descriptors, "scalar_pa": {
                     "path": sources["scalar_pa"], "manifest": str(unsealed_owner)}})
             bad_owner = json.loads(original_manifest)
             for failure in ("status", "unsealed_asset"):
@@ -1903,30 +1908,30 @@ class SealedExportSourcesTest(unittest.TestCase):
                 projection["inputs"]["export_provider_manifest"]["bytes"] = external_manifest.stat().st_size
                 manifest.write_text(json.dumps(projection), encoding="utf-8")
                 with self.subTest(failure=failure), self.assertRaises(ValueError):
-                    _load_export(manifest, descriptors)
+                    _read_fixture_export(manifest, descriptors)
             external_manifest.write_text(original_manifest, encoding="utf-8")
             projection["inputs"]["export_provider_manifest"]["bytes"] = external_manifest.stat().st_size
             manifest.write_text(json.dumps(projection), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "five named export"):
-                _load_export(manifest, {**descriptors, "scalar_pa": {
+                _read_fixture_export(manifest, {**descriptors, "scalar_pa": {
                     **descriptors["scalar_pa"], "path": sources["valid_pa"]}})
             manifest.write_text(original_manifest, encoding="utf-8")
             relative = {role: str(Path(value).relative_to(root)) for role, value in sources.items()}
-            self.assertEqual(_load_export(manifest, relative)["sources"], sources)
+            self.assertEqual(_read_fixture_export(manifest, relative)["sources"], sources)
             swapped = {**sources, "scalar_pa": sources["valid_pa"], "valid_pa": sources["scalar_pa"]}
             for invalid in ({k: v for k, v in sources.items() if k != "valid_pa"},
                             {**sources, "extra": sources["scalar_pa"]}, swapped,
                             {**sources, "scalar_pa": None}):
                 with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "five named export"):
-                    _load_export(manifest, invalid)
+                    _read_fixture_export(manifest, invalid)
             unsealed = root / "unsealed" / "field_v.pa"
             unsealed.parent.mkdir()
             unsealed.write_text("{}", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "unique sealed record"):
-                _load_export(manifest, {**sources, "scalar_pa": str(unsealed)})
+                _read_fixture_export(manifest, {**sources, "scalar_pa": str(unsealed)})
             Path(sources["valid_pa"]).write_text("changed", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "changed size"):
-                _load_export(manifest, sources)
+                _read_fixture_export(manifest, sources)
 
 
 class RefinementWindowTest(unittest.TestCase):

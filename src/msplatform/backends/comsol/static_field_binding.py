@@ -312,40 +312,6 @@ def native_numerics_match(binding: Mapping[str, Any], numerical_contract_path: s
                for level in (binding, *binding["refinement_windows"]))
 
 
-def _load_export(manifest: Path, export_sources: dict[str, str | dict[str, str]] | None = None) -> dict[str, Any]:
-    """Read one sealed scalar export's small metadata and inherited asset records."""
-    filenames = dict((
-        ("voltage_authority", "frozen_input.json"), ("geometry_authority", "resolved_geometry.json"),
-        ("scalar_pa", "field_v.pa"), ("valid_pa", "field_valid.pa"), ("export_result", "result.json")))
-    if export_sources is None:
-        sources = {name: manifest.parent / "inputs" / filename for name, filename in filenames.items()}
-        asset_manifests = {name: manifest for name in sources}
-    else:
-        if not isinstance(export_sources, dict) or set(export_sources) != set(filenames):
-            raise ValueError("export_sources requires all five named export paths with their role filenames")
-        sources, asset_manifests = {}, {}
-        for name, spec in export_sources.items():
-            if isinstance(spec, dict):
-                if set(spec) != {"path", "manifest"} or any(not isinstance(v, str) or not v for v in spec.values()):
-                    raise ValueError("export source descriptor requires path/manifest only")
-                p, owner = spec["path"], Path(spec["manifest"])
-                owner = owner if owner.is_absolute() else manifest.parent / owner
-                _record(manifest, owner)
-            else:
-                p, owner = spec, manifest
-            if not isinstance(p, str) or not p or Path(p).name != filenames[name]:
-                raise ValueError("export_sources requires all five named export paths with their role filenames")
-            sources[name] = Path(p) if Path(p).is_absolute() else manifest.parent / p
-            asset_manifests[name] = owner
-    records = {name: _record(asset_manifests[name], p) for name, p in sources.items()}
-    authority, geometry, grid = (_read(sources[n]) for n in ("voltage_authority", "geometry_authority", "export_result"))
-    if grid.get("status") != "success" or grid.get("field_units") != "V":
-        raise ValueError("static binding requires a successful scalar-V export")
-    _scalar_policy.validate_scalar_grid_pitch_mm(grid)
-    return dict(sources={n: str(p.resolve()) for n, p in sources.items()}, records=records,
-                authority=authority, geometry=geometry, grid=grid)
-
-
 def _validate_active_box_mm(box: Any, grid: dict[str, Any]) -> list[list[float]]:
     """Require a finite 3-D takeover box with full native gradient support halo."""
     if not isinstance(box, list) or len(box) != 3 or any(
@@ -1246,7 +1212,7 @@ def load_binding(path: Path, *, _allow_responses: bool = True) -> dict[str, Any]
             "schema_version", "baseline_binding", "voltage_responses",
             "target_stripe_voltages_v", "target_ps_voltages_v") if key in binding})
         return _resolve_voltage_responses(resolved, path)
-    export = _load_export(Path(binding["export_manifest"]), binding.get("export_sources"))
+    export = _comsol_source.read_scalar_export(Path(binding["export_manifest"]), binding.get("export_sources"), record=_record, read=_read)
     authority, geometry, grid = (export[n] for n in ("authority", "geometry", "grid"))
     if "native_collision_binding" in binding:
         if "assembly_manifest" in binding or "collision_manifest" in binding:
@@ -1345,7 +1311,7 @@ def _load_scalar_refinement_windows(binding: dict[str, Any], authority: dict, ge
                 raise ValueError("refinement window names must be nonempty and unique")
             if not isinstance(window["export_manifest"], str) or not window["export_manifest"]:
                 raise ValueError("refinement window requires an export_manifest path")
-            local = _load_export(Path(window["export_manifest"]), window.get("export_sources"))
+            local = _comsol_source.read_scalar_export(Path(window["export_manifest"]), window.get("export_sources"), record=_record, read=_read)
             if local["authority"] != authority or local["geometry"] != geometry:
                 raise ValueError(f"refinement window {name} voltage authority or geometry differs from base")
             active_box = _validate_active_box_mm(window["active_box_mm"], local["grid"])
