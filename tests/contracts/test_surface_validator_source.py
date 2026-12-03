@@ -1,7 +1,7 @@
 """Actual geometry owner refuses an unbound validator before native planning."""
 import tempfile, unittest
 from pathlib import Path
-from msplatform.backends.simion.compiler import CompiledSimionGeometry
+from msplatform.adapters.simion.model_types import CompiledSimionGeometry
 from msplatform.adapters.simion.geometry_execution import execute_geometry
 from msplatform.io.manifest_records import file_record
 

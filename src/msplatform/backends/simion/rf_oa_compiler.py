@@ -8,7 +8,7 @@ import math
 from collections.abc import Mapping
 
 from msplatform.assembly.model import Assembly
-from msplatform.backends.simion.compiler import CompiledSimionGeometry
+from msplatform.adapters.simion import model_types
 from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.adapters.simion.gem_primitives import format_number, grounded_pa_face_lines
 from msplatform.adapters.simion.gem_domain import _numerical_box
@@ -75,7 +75,7 @@ def _local_point(gu, pose, box, cells):
     return [sum(pose.rotation[i][j] * (world[i] - pose.translation_mm[i]) for i in range(3)) for j in range(3)]
 
 
-def compile_rf_oa_geometry(assembly: Assembly, *, numerics: Mapping) -> CompiledSimionGeometry:
+def compile_rf_oa_geometry(assembly: Assembly, *, numerics: Mapping) -> model_types.CompiledSimionGeometry:
     """Compile selected whole components; field coupling and tracing remain unproven."""
     if not isinstance(assembly, Assembly):
         raise ValueError("RF–OA geometry requires a canonical Assembly")
@@ -235,4 +235,4 @@ def compile_rf_oa_geometry(assembly: Assembly, *, numerics: Mapping) -> Compiled
         electrode_bindings={rf: rf_map, oa: oa_map},
         raw_physical_samples={"parent": samples},
     )
-    return CompiledSimionGeometry({"parent": "\n".join(lines)}, frontend, (), identities, components)
+    return model_types.CompiledSimionGeometry({"parent": "\n".join(lines)}, frontend, (), identities, components)

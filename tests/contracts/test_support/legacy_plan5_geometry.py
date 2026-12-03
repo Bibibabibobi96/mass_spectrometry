@@ -3,7 +3,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from msplatform.backends.simion.compiler import CompiledSimionGeometry
+from msplatform.adapters.simion.model_types import CompiledSimionGeometry
 
 
 def load_legacy_geometry():

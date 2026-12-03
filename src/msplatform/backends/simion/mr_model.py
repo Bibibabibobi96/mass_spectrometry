@@ -10,7 +10,7 @@ from typing import Any
 from msplatform.components.multi_reflection_tof.drive import scientific_group_voltages
 from msplatform.io.file_identity import canonical_json_sha256
 from .artifacts import CompiledPreparedModel
-from .compiler import CompiledSimionGeometry
+from msplatform.adapters.simion import model_types
 
 
 def _validated_mr_voltages(authority: Mapping[str, Any], resolved: dict, mapping: Mapping) -> dict:
@@ -21,12 +21,12 @@ def _validated_mr_voltages(authority: Mapping[str, Any], resolved: dict, mapping
     return values
 
 
-def compile_oa_mr_model(compiled: CompiledSimionGeometry, components: Mapping[str, dict], *,
+def compile_oa_mr_model(compiled: model_types.CompiledSimionGeometry, components: Mapping[str, dict], *,
                         drive: Mapping[str, Any], physics: Mapping[str, Any]) -> CompiledPreparedModel:
     """Bind explicit OA waveform and MR physical voltages to three actual assets."""
     from .model import RF_PHYSICS, _exact, _validate_oa_drive
 
-    if not isinstance(compiled, CompiledSimionGeometry):
+    if not isinstance(compiled, model_types.CompiledSimionGeometry):
         raise TypeError('OA–MR requires compiled SIMION geometry')
     geo = compiled.frontend_geometry
     if geo.get('role') != 'simion_oa_mr_complete_geometry' or dict(physics) != RF_PHYSICS:

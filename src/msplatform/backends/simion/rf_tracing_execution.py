@@ -6,7 +6,8 @@ from collections.abc import Mapping
 from typing import Any
 from msplatform.contracts.gas import BoxDomain
 from msplatform.contracts.rigid_transform import RigidTransform
-from .artifacts import NativeStagePlan, CompiledPreparedModel
+from msplatform.adapters.simion import model_types
+from .artifacts import CompiledPreparedModel
 from .model import model_geometry, resolve_ip_schedule_authorities
 from msplatform.adapters.simion.model_execution import _clock_reference
 from .native_plans import plan_geometry_build
@@ -147,7 +148,7 @@ def execute_neutral_sampled_tracing(session: Any, *, source: Any, model: Compile
 
 def plan_neutral_sampled_tracing_workbench(compiled: Any, *, admission: Mapping[str, Any],
         run_directory: Path, program: str, native_source_rows: list[Mapping[str, Any]],
-        native_path_resource: Path) -> NativeStagePlan:
+        native_path_resource: Path) -> model_types.NativeStagePlan:
     """Build the same background/world priority slots with a fresh flight Program."""
     import json
     from msplatform.adapters.simion.lua_serialization import lua_value
@@ -199,7 +200,7 @@ def plan_neutral_sampled_tracing_workbench(compiled: Any, *, admission: Mapping[
         outputs=[str(output), *bootstraps] if mode=='build' else [], success_marker=marker)
         for name, mode, marker in [('build_tracing_iob', 'build', 'NEUTRAL_SAMPLED_TRACING_IOB=PASS'),
             ('verify_tracing_iob', 'verify', 'NEUTRAL_SAMPLED_TRACING_IOB_REOPEN=PASS')])
-    return NativeStagePlan(materials, (dict(source_record=seed_record, destination=str(seed)),), ops,
+    return model_types.NativeStagePlan(materials, (dict(source_record=seed_record, destination=str(seed)),), ops,
                            (str(output), *bootstraps))
 
 
@@ -281,7 +282,7 @@ def plan_rf_tracing_workbench(compiled,*,carriers,run_directory,program,native_s
         outputs=[str(output),*bootstraps] if mode=='build' else [],success_marker=marker)
         for name,mode,marker in [('build_tracing_iob','build',marker_prefix+'_TRACING_IOB=PASS'),
                                 ('verify_tracing_iob','verify',marker_prefix+'_TRACING_IOB_REOPEN=PASS')])
-    return NativeStagePlan(materials,projection.input_copies,operations,(str(output),*bootstraps))
+    return model_types.NativeStagePlan(materials,projection.input_copies,operations,(str(output),*bootstraps))
 
 
 
@@ -438,7 +439,7 @@ def plan_ip_mr_tracing_workbench(compiled: Any, *, admission: Mapping[str, Any],
                                 run_directory: Path, program: str,
                                 program_metadata: Mapping[str, Any],
                                 native_source_rows: list[Mapping[str, Any]],
-                                native_path_resource: Path) -> NativeStagePlan:
+                                native_path_resource: Path) -> model_types.NativeStagePlan:
     """Project the verified five-slot sampled bundle into the existing writer."""
     import copy
     import json
@@ -506,7 +507,7 @@ def plan_ip_mr_tracing_workbench(compiled: Any, *, admission: Mapping[str, Any],
         outputs=[str(output), *bootstraps] if mode == 'build' else [], success_marker=marker)
         for name, mode, marker in [('build_tracing_iob', 'build', 'IP_MR_SAMPLED_TRACING_IOB=PASS'),
                                     ('verify_tracing_iob', 'verify', 'IP_MR_SAMPLED_TRACING_IOB_REOPEN=PASS')])
-    return NativeStagePlan(materializations,
+    return model_types.NativeStagePlan(materializations,
                            (dict(source_record=seed_record, destination=str(seed)), *external_copies),
                            operations, (str(output), *bootstraps))
 
@@ -567,4 +568,4 @@ def _plan_neutral_multi_tracing_workbench(compiled, *, admission, run_directory,
     spec=dict(schema_version=1,role='neutral_multi_sampled_tracing_iob',field_representation='neutral_multi_sampled_basis_with_collision_geometry',scalar_binding=str(binding),collision_roles=dict(background='background',domains=[row['role'] for row in instances[1:]]),instances=instances,seed_iob=str(seed),output_iob=str(output),response_fields=[],bootstrap_paths=list(bootstraps))
     materials={str(spec_path):'return '+lua_value(spec)+'\n',str(binding):json.dumps(basis,ensure_ascii=False,allow_nan=False,indent=2)+'\n',str(output.with_suffix('.lua')):program,str(output.with_suffix('.fly2')):render_restart_fly2(native_source_rows)}
     wrapper=native_resource_path('build_tracing_iob.lua');ops=tuple(dict(operation_id=name,role='SIMION',stage='prepare',arguments=['--nogui','--noprompt','lua',str(wrapper),str(spec_path),mode,str(native_path_resource)],outputs=[str(output),*bootstraps] if mode=='build' else [],success_marker=marker) for name,mode,marker in [('build_tracing_iob','build','NEUTRAL_SAMPLED_TRACING_IOB=PASS'),('verify_tracing_iob','verify','NEUTRAL_SAMPLED_TRACING_IOB_REOPEN=PASS')])
-    return NativeStagePlan(materials,(dict(source_record=seed_record,destination=str(seed)),),ops,(str(output),*bootstraps))
+    return model_types.NativeStagePlan(materials,(dict(source_record=seed_record,destination=str(seed)),),ops,(str(output),*bootstraps))

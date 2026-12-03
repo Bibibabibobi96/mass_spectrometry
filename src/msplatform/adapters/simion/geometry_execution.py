@@ -11,7 +11,7 @@ from msplatform.io.manifest_records import file_record
 from msplatform.execution.resources import resource_path
 from msplatform.execution.run_session import RunSession
 
-from msplatform.backends.simion.compiler import CompiledSimionGeometry
+from msplatform.adapters.simion import model_types
 from msplatform.backends.simion.native_plans import plan_geometry_build
 from msplatform.adapters.simion.native_io import apply_native_io_mode
 from msplatform.adapters.simion.resources import native_resource_path
@@ -23,7 +23,7 @@ GEOMETRY_RESOURCES = (
 )
 
 
-def execute_geometry(session: RunSession, *, compiled: CompiledSimionGeometry,
+def execute_geometry(session: RunSession, *, compiled: model_types.CompiledSimionGeometry,
                      seed_record: Mapping[str, Any], limits: Mapping[str, Any],
                      allow_asynchronous_io: bool | None = None,
                      surface_validator_record: Mapping[str, Any] | None = None,
@@ -36,7 +36,7 @@ def execute_geometry(session: RunSession, *, compiled: CompiledSimionGeometry,
     """
     from msplatform.io.manifest_records import verify_record
 
-    if not isinstance(compiled, CompiledSimionGeometry):
+    if not isinstance(compiled, model_types.CompiledSimionGeometry):
         raise TypeError("SIMION geometry requires a compiled scientific geometry")
     verify_record("geometry structural seed", dict(seed_record))
     independent_rf = compiled.frontend_geometry.get("role") in {"simion_independent_rf_geometry", "simion_independent_oa_geometry", "simion_rf_ip_geometry", "simion_oa_mr_complete_geometry", "simion_ip_mr_complete_geometry", "simion_rf_oa_geometry", "simion_neutral_world_collision_geometry", "simion_neutral_multi_domain_collision_geometry"}

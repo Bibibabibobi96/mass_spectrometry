@@ -9,7 +9,7 @@ from typing import Any, Mapping, Sequence
 from msplatform.components.geometry_members import assembly_geometry_members
 from msplatform.io.manifest_records import verify_record
 from msplatform.io.file_identity import canonical_json_sha256
-from .compiler import CompiledSimionGeometry
+from msplatform.adapters.simion import model_types
 from .native_plans import rigid_iob_placement
 
 
@@ -18,7 +18,7 @@ def _record_json(name: str, record: Mapping[str, Any]) -> dict:
     return json.loads(Path(record['path']).read_text(encoding='utf8'))
 
 
-def compile_ip_mr_priority(geometry: CompiledSimionGeometry, *, instances: Sequence[Mapping[str, Any]],
+def compile_ip_mr_priority(geometry: model_types.CompiledSimionGeometry, *, instances: Sequence[Mapping[str, Any]],
         roles: Mapping[str, str], background_bounds_mm: Sequence[Sequence[float]], boxes_record: Mapping[str, Any],
         clearance_record: Mapping[str, Any], source_record: Mapping[str, Any]) -> dict[str, Any]:
     """Bind explicit instance slots and the source/box-specific clearance records.
@@ -26,7 +26,7 @@ def compile_ip_mr_priority(geometry: CompiledSimionGeometry, *, instances: Seque
     Lengths are millimetres. This does not validate PA payloads, scalar halo,
     native priority semantics, collision occupancy or scientific qualification.
     """
-    if not isinstance(geometry,CompiledSimionGeometry) or geometry.frontend_geometry.get('role')!='simion_ip_mr_complete_geometry':
+    if not isinstance(geometry,model_types.CompiledSimionGeometry) or geometry.frontend_geometry.get('role')!='simion_ip_mr_complete_geometry':
         raise ValueError('complete selected IP–MR geometry required')
     required={'background','rf','ip','analyzer','detector'}
     if not isinstance(roles,Mapping) or set(roles)!=required or len(set(roles.values()))!=5 or any(not isinstance(v,str) or not v for v in roles.values()):
@@ -128,7 +128,7 @@ def render_ip_mr_instance_adjust(policy: Mapping[str, Any]) -> str:
 
 
 
-def project_ip_mr_collision_iob(geometry: CompiledSimionGeometry, *, instances: Sequence[Mapping[str, Any]],
+def project_ip_mr_collision_iob(geometry: model_types.CompiledSimionGeometry, *, instances: Sequence[Mapping[str, Any]],
         roles: Mapping[str, str], background_bounds_mm: Sequence[Sequence[float]], boxes_record: Mapping[str, Any],
         clearance_record: Mapping[str, Any], source_record: Mapping[str, Any],
         asset_records: Mapping[str, Mapping[str, Mapping[str, Any]]], seed_record: Mapping[str, Any],

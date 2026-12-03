@@ -12,7 +12,8 @@ from typing import TYPE_CHECKING, Any
 from msplatform.assembly.model import Assembly
 from msplatform.contracts.machine_contracts import ContractError
 from msplatform.results import artifacts as artifact_reader
-from .compiler import CompiledSimionGeometry, compile_geometry as compile_simion_geometry
+from msplatform.adapters.simion import model_types
+from .compiler import compile_geometry as compile_simion_geometry
 from .rf_compiler import compile_independent_multipoles
 from .oa_compiler import compile_independent_accelerators
 
@@ -115,7 +116,7 @@ def _native_store_scope(context, artifact_store, *, task_key, budget, sources=()
             yield store
 
 
-def build_geometry(compiled: CompiledSimionGeometry, *, context: ExecutionContext,
+def build_geometry(compiled: model_types.CompiledSimionGeometry, *, context: ExecutionContext,
                    artifact_store=None) -> OpenedArtifact:
     """Materialize actual unsolved geometry through the one public execution owner.
 
@@ -134,7 +135,7 @@ def build_geometry(compiled: CompiledSimionGeometry, *, context: ExecutionContex
     from msplatform.execution.owner import current_managed_native_store, run_managed_stage
     from msplatform.execution.stage_policy import read_stage_policy
 
-    if not isinstance(compiled, CompiledSimionGeometry):
+    if not isinstance(compiled, model_types.CompiledSimionGeometry):
         raise ContractError("build_geometry requires compiled SIMION geometry")
     _reject_legacy_composite_execution(compiled.frontend_geometry)
     if context is None or "simion" not in context.tools or not context.tools["simion"].is_file():
@@ -145,7 +146,7 @@ def build_geometry(compiled: CompiledSimionGeometry, *, context: ExecutionContex
             or ("simion_allow_asynchronous_io" in runtime
                 and type(runtime["simion_allow_asynchronous_io"]) is not bool)):
         raise ContractError("SIMION geometry runtime only accepts explicit boolean simion_allow_asynchronous_io")
-    snapshot = CompiledSimionGeometry(**asdict(compiled))
+    snapshot = model_types.CompiledSimionGeometry(**asdict(compiled))
     provider_sources = {}
     if snapshot.frontend_geometry.get('role') == 'simion_neutral_multi_domain_collision_geometry':
         from .generic_geometry import multi_domain_source_paths, seal_multi_domain_geometry_for_publication
@@ -205,7 +206,7 @@ def prepare_model(geometry: OpenedArtifact | Mapping[str, Any], *, drive: Mappin
     from functools import partial
     import json
     from uuid import uuid4
-    from msplatform.backends.simion.compiler import CompiledSimionGeometry
+    from msplatform.adapters.simion import model_types
     from msplatform.backends.simion.model import project_resolved_drive, compile_prepared_model
     from msplatform.adapters.simion.model_execution import execute_model
     from msplatform.adapters.simion.resources import structural_seed_path
@@ -230,7 +231,7 @@ def prepare_model(geometry: OpenedArtifact | Mapping[str, Any], *, drive: Mappin
         raise ContractError("SIMION model runtime only accepts explicit boolean simion_allow_asynchronous_io")
     values = json.loads(source.data_path("compiled_geometry").read_text(encoding="utf-8-sig"))
     values["downstream_specs"] = tuple(values["downstream_specs"])
-    compiled = CompiledSimionGeometry(**values)
+    compiled = model_types.CompiledSimionGeometry(**values)
     _reject_legacy_composite_execution(compiled.frontend_geometry)
     if compiled.frontend_geometry.get("role") == "simion_rf_oa_geometry":
         raise ContractError("joint geometry has no supported prepared model yet")
@@ -986,7 +987,7 @@ def _trace(fields: OpenedArtifact | Mapping[str, Any],
     return artifact_reader.open_artifact({"manifest": result["manifest"], "product_id": "trajectory"}, expected_kind="trajectory_result")
 
 
-def compile_geometry(assembly: Assembly, *, numerics: Mapping[str, Any]) -> CompiledSimionGeometry:
+def compile_geometry(assembly: Assembly, *, numerics: Mapping[str, Any]) -> model_types.CompiledSimionGeometry:
     """Compile native geometry specifications only; no source, writes, solve or Fly."""
     if not isinstance(assembly, Assembly):
         raise ContractError("SIMION geometry compilation requires an explicitly assembled design")

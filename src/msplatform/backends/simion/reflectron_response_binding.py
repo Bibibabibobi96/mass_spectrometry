@@ -106,7 +106,7 @@ def plan_response_axis_sampling(
     The returned records are dependencies, not a lease. The existing managed
     stage owner must protect them and the field manifest until publication.
     """
-    from .artifacts import NativeStagePlan
+    from msplatform.adapters.simion import model_types
     from .native_plans import _native_ascii, _operation
     from msplatform.adapters.simion.lua_serialization import lua_value
 
@@ -124,7 +124,7 @@ def plan_response_axis_sampling(
         maximum_x_mm=maximum_x_mm, grid=dict(expected_grid), symmetry=binding['symmetry'])) + '\n'
     operation = _operation('sample_reflectron_responses', 'prepare',
         ['lua', str(exporter), str(spec)], [str(output)], 'AXIS_BASIS_EXPORT=PASS')
-    return binding, NativeStagePlan({str(spec): contents}, (), (operation,), (str(output),))
+    return binding, model_types.NativeStagePlan({str(spec): contents}, (), (operation,), (str(output),))
 
 
 def sample_response_axis(

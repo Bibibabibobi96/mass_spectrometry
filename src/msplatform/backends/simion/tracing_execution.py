@@ -14,7 +14,7 @@ from msplatform.execution.executable_identity import windows_binary_version
 from msplatform.contracts.particle_physics import kinetic_energy_ev
 from msplatform.contracts.particle_state import validate_component_particle_state_rows
 from msplatform.contracts.rigid_transform import PhaseSpaceState, RigidTransform, relative_transform
-from .artifacts import NativeStagePlan
+from msplatform.adapters.simion import model_types
 from .model import require_prepared_model, model_geometry
 from msplatform.particle_release.source_rows import project_source_states
 from msplatform.adapters.simion.lua_serialization import lua_value
@@ -592,7 +592,7 @@ def plan_tracing_execution(model, *, particles, clock_records: Mapping, propagat
 
 def plan_tracing_workbench(compiled, *, field_design, components_resolved, carriers,
                              response_fields, field_workbench_record, run_directory,
-                             program, native_source_rows, native_path_resource, ip_mr_admission=None, neutral_admission=None, program_metadata=None, world_projection=None, canonical_run_directory=None) -> NativeStagePlan:
+                             program, native_source_rows, native_path_resource, ip_mr_admission=None, neutral_admission=None, program_metadata=None, world_projection=None, canonical_run_directory=None) -> model_types.NativeStagePlan:
     """Reuse the sole full solved-slot projection, changing only control transport.
 
     The verified structural seed supplies private bootstrap slots; published
@@ -654,7 +654,7 @@ def plan_tracing_workbench(compiled, *, field_design, components_resolved, carri
         outputs=[str(output)] if mode=='build' else [],success_marker=marker)
         for name,mode,marker in [('build_tracing_iob','build','SINGLE_REFLECTION_IOB=PASS'),
                                  ('verify_tracing_iob','verify','SINGLE_REFLECTION_IOB_REOPEN=PASS')])
-    return NativeStagePlan(materializations,projection.input_copies,operations,(str(output),))
+    return model_types.NativeStagePlan(materializations,projection.input_copies,operations,(str(output),))
 
 
 def _render_tracing_controls(model, plan: dict, *, field_design: dict, stored_bank: dict,

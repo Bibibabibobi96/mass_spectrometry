@@ -7,8 +7,7 @@ import math
 from pathlib import Path
 from typing import Any, Mapping
 
-from .artifacts import NativeStagePlan
-from .compiler import CompiledSimionGeometry
+from msplatform.adapters.simion import model_types
 from .fields import prepare_field_design
 from .field_identity import frontend_field_identity, working_point_member_id, _require_sha256, render_audit_spec
 from msplatform.adapters.simion.resources import native_resource_path, STRUCTURAL_SEEDS
@@ -85,7 +84,7 @@ def preflight_frontend_resources(design: dict, limits: dict, *, reused_member_id
         cache_policy="each_domain_publishes_only_common_standalone_fields__not_a_rebuild_decision")
 
 
-def plan_analytic_ground_carriers(model, *, boundary_conditions: Mapping, run_directory: Path, native_path_resource: Path) -> NativeStagePlan:
+def plan_analytic_ground_carriers(model, *, boundary_conditions: Mapping, run_directory: Path, native_path_resource: Path) -> model_types.NativeStagePlan:
     """Plan private geometry regeneration and independently verified zero-ground PAs."""
     from .model import model_geometry, require_prepared_model
 
@@ -134,7 +133,7 @@ def plan_analytic_ground_carriers(model, *, boundary_conditions: Mapping, run_di
                 str(path_resource), '-', str(authority)], [str(output), str(output.with_suffix('.pa-surf'))]
                 if mode == 'build' else [], 'ANALYTIC_ZERO_GROUND_'+mode.upper()+'=PASS'))
         outputs.extend((str(output), str(output.with_suffix('.pa-surf'))))
-    return NativeStagePlan(materializations, (), tuple(operations), tuple(outputs))
+    return model_types.NativeStagePlan(materializations, (), tuple(operations), tuple(outputs))
 
 
 def rigid_iob_placement(transform, *, origin_mm=(0., 0., 0.)):
@@ -181,7 +180,7 @@ def _native_ascii(path: Path) -> Path:
 
 
 def plan_split_scalar_world_build(projection: Mapping[str, Any], *, run_directory: Path,
-                                  seed_record: Mapping[str, Any], native_path_resource: Path, canonical_run_directory: Path | None = None) -> NativeStagePlan:
+                                  seed_record: Mapping[str, Any], native_path_resource: Path, canonical_run_directory: Path | None = None) -> model_types.NativeStagePlan:
     """Plan existing native background build/reopen and five-slot world IOB."""
     root = _native_ascii(run_directory)
     path_resource = _native_ascii(native_path_resource)
@@ -220,13 +219,13 @@ def plan_split_scalar_world_build(projection: Mapping[str, Any], *, run_director
         _operation("collision_iob_verify", "prepare", ["lua",str(native_resource_path("build_geometry_iob.lua")),str(spec),"verify_geometry",str(path_resource)],
                    [], "SPLIT_SCALAR_WORLD_PRIORITY=PASS"),
     )
-    return NativeStagePlan(materializations,(dict(source_record=dict(seed_record),destination=str(seed)),),operations,
+    return model_types.NativeStagePlan(materializations,(dict(source_record=dict(seed_record),destination=str(seed)),),operations,
         tuple(path for row in operations for path in row["outputs"]))
 
 
 def plan_split_scalar_world_tracing(projection: Mapping[str, Any], *, world_iob_record: Mapping[str, Any],
                                      program: str, native_source_rows: list[dict], run_directory: Path,
-                                     native_path_resource: Path, canonical_run_directory: Path | None = None) -> NativeStagePlan:
+                                     native_path_resource: Path, canonical_run_directory: Path | None = None) -> model_types.NativeStagePlan:
     """Plan a source-bearing copy of the verified five-slot world workbench."""
     root = _native_ascii(run_directory)
     path_resource = _native_ascii(native_path_resource)
@@ -265,10 +264,10 @@ def plan_split_scalar_world_tracing(projection: Mapping[str, Any], *, world_iob_
         for name, mode, marker in (("build_tracing_iob", "build", "SPLIT_SCALAR_WORLD_TRACING=PASS"),
                                   ("verify_tracing_iob", "verify", "SPLIT_SCALAR_WORLD_TRACING_REOPEN=PASS")))
     copies = (dict(source_record=dict(path=str(seed_source), bytes=seed_size, sha256=seed_digest), destination=str(structural_seed)),)
-    return NativeStagePlan(materializations, copies, operations, (str(output),))
+    return model_types.NativeStagePlan(materializations, copies, operations, (str(output),))
 
-def plan_geometry_build(compiled: CompiledSimionGeometry, *, run_directory: Path,
-                        seed_record: Mapping[str, Any], native_path_resource: Path) -> NativeStagePlan:
+def plan_geometry_build(compiled: model_types.CompiledSimionGeometry, *, run_directory: Path,
+                        seed_record: Mapping[str, Any], native_path_resource: Path) -> model_types.NativeStagePlan:
     """Plan actual raw builds and source-free IOB save/reopen, without writing.
 
     The supplied structural seed is copied by the admitted owner. Only the
@@ -356,7 +355,7 @@ def plan_geometry_build(compiled: CompiledSimionGeometry, *, run_directory: Path
             str(spec_path),mode,str(path_resource)], [str(iob),str(iob.with_suffix(".fly2"))] if mode=="build_geometry" else [],
             "SINGLE_REFLECTION_GEOMETRY_IOB"+("_REOPEN" if mode=="verify_geometry" else "")+"=PASS"))
     outputs = tuple(dict.fromkeys(path for op in operations for path in op["outputs"]))
-    return NativeStagePlan(materializations,(dict(source_record=dict(seed_record),destination=str(seed)),),
+    return model_types.NativeStagePlan(materializations,(dict(source_record=dict(seed_record),destination=str(seed)),),
                            tuple(operations),outputs)
 
 
@@ -391,7 +390,7 @@ def _plan_neutral_multi_build(compiled, root, seed_record, path_resource):
     for mode in ('build_geometry','verify_geometry'):
         operations.append(_operation(mode,'prepare',['lua',str(native_resource_path('build_geometry_iob.lua')),str(spec),mode,str(path_resource)],[str(iob),str(iob.with_suffix('.fly2'))] if mode=='build_geometry' else [],'NEUTRAL_MULTI_GEOMETRY_IOB'+('_REOPEN' if mode=='verify_geometry' else '')+'=PASS'))
     outputs=tuple(dict.fromkeys(path for operation in operations for path in operation['outputs']))
-    return NativeStagePlan(materializations,(dict(source_record=dict(seed_record),destination=str(seed)),),tuple(operations),outputs)
+    return model_types.NativeStagePlan(materializations,(dict(source_record=dict(seed_record),destination=str(seed)),),tuple(operations),outputs)
 
 def _plan_neutral_world_build(compiled, root, seed_record, path_resource):
     """Build and cold-reopen one explicitly positioned raw collision PA."""
@@ -428,7 +427,7 @@ def _plan_neutral_world_build(compiled, root, seed_record, path_resource):
     for mode in ('build_geometry','verify_geometry'):
         operations.append(_operation(mode,'prepare',['lua',str(native_resource_path('build_geometry_iob.lua')),str(spec),mode,str(path_resource)],[str(iob),str(iob.with_suffix('.fly2'))] if mode=='build_geometry' else [],'NEUTRAL_WORLD_GEOMETRY_IOB'+('_REOPEN' if mode=='verify_geometry' else '')+'=PASS'))
     outputs=tuple(dict.fromkeys(path for operation in operations for path in operation['outputs']))
-    return NativeStagePlan(materializations,(dict(source_record=dict(seed_record),destination=str(seed)),),tuple(operations),outputs)
+    return model_types.NativeStagePlan(materializations,(dict(source_record=dict(seed_record),destination=str(seed)),),tuple(operations),outputs)
 
 
 def _plan_joint_geometry_build(compiled, root, seed_record, path_resource):
@@ -545,7 +544,7 @@ def _plan_joint_geometry_build(compiled, root, seed_record, path_resource):
             str(spec),mode,str(path_resource)], [str(iob),str(iob.with_suffix(".fly2"))] if mode=="build_geometry" else [],
             marker+("_REOPEN" if mode=="verify_geometry" else "")+"=PASS"))
     outputs = tuple(dict.fromkeys(path for operation in operations for path in operation["outputs"]))
-    return NativeStagePlan(materializations,(dict(source_record=dict(seed_record),destination=str(seed)),),tuple(operations),outputs)
+    return model_types.NativeStagePlan(materializations,(dict(source_record=dict(seed_record),destination=str(seed)),),tuple(operations),outputs)
 
 def _plan_rf_geometry_build(compiled, root, seed_record, path_resource):
     """Use the same native owner and IOB transport for independent RF arrays."""
@@ -600,11 +599,11 @@ def _plan_rf_geometry_build(compiled, root, seed_record, path_resource):
             str(spec),mode,str(path_resource)], [str(iob),str(iob.with_suffix('.fly2'))] if mode=='build_geometry' else [],
             ('INDEPENDENT_OA_GEOMETRY_IOB' if geometry['role']=='simion_independent_oa_geometry' else 'INDEPENDENT_RF_GEOMETRY_IOB')+('_REOPEN' if mode=='verify_geometry' else '')+'=PASS'))
     outputs = tuple(dict.fromkeys(path for op in operations for path in op['outputs']))
-    return NativeStagePlan(materializations,(dict(source_record=dict(seed_record),destination=str(seed)),),tuple(operations),outputs)
+    return model_types.NativeStagePlan(materializations,(dict(source_record=dict(seed_record),destination=str(seed)),),tuple(operations),outputs)
 
 
 def plan_model_preparation(model, *, geometry_assets: Mapping[str, dict], run_directory: Path,
-                           seed_record: Mapping[str, Any], native_path_resource: Path) -> NativeStagePlan:
+                           seed_record: Mapping[str, Any], native_path_resource: Path) -> model_types.NativeStagePlan:
     """Declare owned raw-geometry copies and two unsolved model operations.
 
     The existing geometry compiler's IOB projection is reused, not its GEM2PA
@@ -682,7 +681,7 @@ def plan_model_preparation(model, *, geometry_assets: Mapping[str, dict], run_di
         action='explicit_geometry_payload_callback', outputs=[row['destination'] for row in copies])
     operations = (materialization, *native_operations)
     declared = tuple(dict.fromkeys(path for operation in operations for path in operation['outputs']))
-    return NativeStagePlan(materializations, tuple([*projection.input_copies, *copies]), operations, declared)
+    return model_types.NativeStagePlan(materializations, tuple([*projection.input_copies, *copies]), operations, declared)
 
 
 def plan_solve_fields(model, components_resolved=None, *, drive=None, numerics: dict) -> dict:
@@ -694,7 +693,7 @@ def plan_solve_fields(model, components_resolved=None, *, drive=None, numerics: 
     from .artifacts import CompiledPreparedModel
     from .model import model_geometry, require_prepared_model
 
-    if isinstance(model, CompiledSimionGeometry):
+    if isinstance(model, model_types.CompiledSimionGeometry):
         return plan_legacy_solve_fields(model, components_resolved, drive=drive, numerics=numerics)
     if not isinstance(model, CompiledPreparedModel) or components_resolved is not None or drive is not None:
         raise ValueError('model field planning rejects a competing provider/drive')
@@ -731,7 +730,7 @@ def plan_solve_fields(model, components_resolved=None, *, drive=None, numerics: 
     return result
 
 
-def plan_legacy_solve_fields(compiled: CompiledSimionGeometry, components_resolved: Mapping[str, dict], *,
+def plan_legacy_solve_fields(compiled: model_types.CompiledSimionGeometry, components_resolved: Mapping[str, dict], *,
                       drive: dict, numerics: dict) -> dict:
     """Resolve actual voltage math/order; cache ownership remains with execution."""
     from .frontend import native_frontend_instances
@@ -746,7 +745,7 @@ def plan_legacy_solve_fields(compiled: CompiledSimionGeometry, components_resolv
     return _field_plan(compiled, design)
 
 
-def _field_plan(compiled: CompiledSimionGeometry, design: dict) -> dict:
+def _field_plan(compiled: model_types.CompiledSimionGeometry, design: dict) -> dict:
     from .field_validation import require_supported_split_interfaces
     require_supported_split_interfaces(compiled.frontend_geometry, design)
     members=[]
@@ -790,7 +789,7 @@ def plan_operating_member(plan: dict, *, domain_id: str, member_id: str,
                           working_directory: Path, payload_directory: Path,
                           resource_paths: Mapping[str, Path],
                           published_parent: dict | None = None,
-                          raw_geometry_path: Path | None = None) -> tuple[NativeStagePlan, dict]:
+                          raw_geometry_path: Path | None = None) -> tuple[model_types.NativeStagePlan, dict]:
     """Plan one real cache-miss member in the existing transaction's directories.
 
     Resource paths and admitted tool identities are explicit. This does not
@@ -843,22 +842,22 @@ def plan_operating_member(plan: dict, *, domain_id: str, member_id: str,
         _operation("audit_"+domain_id+"_"+member_id,"prepare",
             ["lua",str(resources["verifier"]),str(audit_spec),str(audit_output)],[str(audit_output)],"FRONTEND_WORKING_FIELDS_AUDIT=PASS"),
     )
-    return NativeStagePlan({str(audit_spec):render_audit_spec(audit_plan,raw,payload)},(),operations,
+    return model_types.NativeStagePlan({str(audit_spec):render_audit_spec(audit_plan,raw,payload)},(),operations,
                            (str(working),str(exported),str(audit_output))),identity
 
 
-def plan_downstream_solve(compiled: CompiledSimionGeometry, *, raw_geometry_assets: Mapping[str, dict],
+def plan_downstream_solve(compiled: model_types.CompiledSimionGeometry, *, raw_geometry_assets: Mapping[str, dict],
                           working_directory: Path, convergence_v: Mapping[str, float],
-                          exporter_resource: Path, verifier_resource: Path) -> NativeStagePlan:
+                          exporter_resource: Path, verifier_resource: Path) -> model_types.NativeStagePlan:
     """Return the original native plan; its worker also consumes the same asset bindings."""
     return _plan_downstream_solve_with_assets(compiled, raw_geometry_assets=raw_geometry_assets,
         working_directory=working_directory, convergence_v=convergence_v,
         exporter_resource=exporter_resource, verifier_resource=verifier_resource)[0]
 
 
-def _plan_downstream_solve_with_assets(compiled: CompiledSimionGeometry, *, raw_geometry_assets: Mapping[str, dict],
+def _plan_downstream_solve_with_assets(compiled: model_types.CompiledSimionGeometry, *, raw_geometry_assets: Mapping[str, dict],
                           working_directory: Path, convergence_v: Mapping[str, float],
-                          exporter_resource: Path, verifier_resource: Path) -> tuple[NativeStagePlan, tuple[dict, ...]]:
+                          exporter_resource: Path, verifier_resource: Path) -> tuple[model_types.NativeStagePlan, tuple[dict, ...]]:
     """Solve fresh private downstream families; never rebuild or mutate geometry.
 
     Fractional tube/detector surfaces stay with their complete native families.
@@ -942,13 +941,13 @@ def _plan_downstream_solve_with_assets(compiled: CompiledSimionGeometry, *, raw_
     operations.append(_operation("audit_downstream","prepare",["lua",str(verifier),str(audit_spec)],
         [str(audit_output)],"DOWNSTREAM_NATIVE_AUDIT=PASS"))
     outputs=tuple(dict.fromkeys(p for op in operations for p in op["outputs"]))
-    return NativeStagePlan(materializations,tuple(copies),tuple(operations),outputs), tuple(assets)
+    return model_types.NativeStagePlan(materializations,tuple(copies),tuple(operations),outputs), tuple(assets)
 
 
-def plan_field_workbench(compiled: CompiledSimionGeometry, *, field_design: dict,
+def plan_field_workbench(compiled: model_types.CompiledSimionGeometry, *, field_design: dict,
                          components_resolved: Mapping[str, dict], carriers: Mapping[str, dict],
                          response_fields: list[dict], run_directory: Path,
-                         seed_record: Mapping[str, Any], native_path_resource: Path) -> NativeStagePlan:
+                         seed_record: Mapping[str, Any], native_path_resource: Path) -> model_types.NativeStagePlan:
     """Declare a zero-beam solved container and its independent full field audit.
 
     The admitted owner must verify/protect every carrier representation, including
@@ -1013,5 +1012,5 @@ def plan_field_workbench(compiled: CompiledSimionGeometry, *, field_design: dict
         [str(output), str(output.with_suffix('.fly2'))] if mode == 'build_fields' else [],
         'SINGLE_REFLECTION_FIELD_IOB' + ('_REOPEN' if mode == 'verify_fields' else '') + '=PASS')
         for mode in ('build_fields', 'verify_fields'))
-    return NativeStagePlan(materializations, projection.input_copies, operations,
+    return model_types.NativeStagePlan(materializations, projection.input_copies, operations,
                            tuple(path for operation in operations for path in operation['outputs']))

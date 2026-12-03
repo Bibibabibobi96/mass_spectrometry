@@ -12,7 +12,7 @@ from msplatform.components.shape_query import oa_witness_contains as _inside, oa
 from msplatform.components.orthogonal_accelerator.two_zone_geometry import ShieldedRectangularEnclosure
 from .bare_three_zone_component import render_bare_three_zone_electrode_body
 from msplatform.io.file_identity import canonical_json_sha256
-from .compiler import CompiledSimionGeometry
+from msplatform.adapters.simion import model_types
 from msplatform.contracts.transport_interface import normalize_cell_mm_xyz
 from .physical_samples import sample_node
 from msplatform.adapters.simion.rf_electrode_mapping import SIMION_MAX_ADJUSTABLE_ELECTRODE_ID
@@ -244,4 +244,4 @@ def compile_independent_accelerators(assembly, *, numerics):
         identities[name] = dict(resolved_content_sha256=canonical_json_sha256(design).lower(),component_interface_sha256=canonical_json_sha256(plan['components'][name]).lower())
     frontend = dict(role='simion_independent_oa_geometry',composition_plan=plan,numerical_domains=domains,
                     electrode_bindings=bindings,raw_physical_samples=witnesses)
-    return CompiledSimionGeometry(gems,frontend,(),identities,copy.deepcopy(dict(components)))
+    return model_types.CompiledSimionGeometry(gems,frontend,(),identities,copy.deepcopy(dict(components)))

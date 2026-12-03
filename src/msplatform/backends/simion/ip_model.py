@@ -9,20 +9,20 @@ from typing import Any
 
 from .artifacts import CompiledPreparedModel
 from msplatform.io.file_identity import canonical_json_sha256
-from .compiler import CompiledSimionGeometry
+from msplatform.adapters.simion import model_types
 from .model import (RF_IP_PHYSICS, _exact, _validate_groups, _validate_timing,
                     _validated_ip_schedule, scientific_multipole_drive)
 from .mr_model import _validated_mr_voltages
 
 
-def compile_ip_mr_model(compiled: CompiledSimionGeometry, components: Mapping[str, dict], *,
+def compile_ip_mr_model(compiled: model_types.CompiledSimionGeometry, components: Mapping[str, dict], *,
                         drive: Mapping[str, Any], physics: Mapping[str, Any]) -> CompiledPreparedModel:
     """Bind exact physical authorities and an explicit requested future BVP.
 
     Grounded PA faces are the caller's requested common-domain policy. The
     three local geometry assets do not establish or realize a coupled field.
     """
-    if not isinstance(compiled, CompiledSimionGeometry):
+    if not isinstance(compiled, model_types.CompiledSimionGeometry):
         raise TypeError('IP–MR requires compiled SIMION geometry')
     geo=compiled.frontend_geometry
     if geo.get('role')!='simion_ip_mr_complete_geometry' or not isinstance(physics,Mapping) or dict(physics)!=RF_IP_PHYSICS:

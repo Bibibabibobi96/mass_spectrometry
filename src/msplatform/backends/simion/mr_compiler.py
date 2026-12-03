@@ -16,7 +16,7 @@ from msplatform.assembly.resolve_assembly import compile_assembly_layout
 from msplatform.components.orthogonal_accelerator.geometry_members import (
     iter_geometry_members,
 )
-from msplatform.backends.simion.compiler import CompiledSimionGeometry
+from msplatform.adapters.simion import model_types
 from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.backends.simion.mr_geometry import (
     _analyzer_geometry_lines,
@@ -380,7 +380,7 @@ def _ip_asset(assembly: Assembly, instance_id: str, domain: Mapping[str, Any],
 
 def compile_complete_mr_geometry(
     assembly: Assembly, *, numerics: Mapping[str, Any]
-) -> CompiledSimionGeometry:
+) -> model_types.CompiledSimionGeometry:
     """Compile selected canonical OA+MR physical content with explicit local grids.
 
     Numerical domains have keys ``oa``, ``analyzer`` and ``detector``, each
@@ -624,6 +624,6 @@ def compile_complete_mr_geometry(
         snapshot=dict(composition_plan=plan,components_resolved=components,components_source=assembly.components_source)
         frontend['physical_members'][rf_id]=[row for row in assembly_geometry_members(snapshot) if row['instance_id']==rf_id]
         frontend['raw_physical_samples'][rf_id]=rf_geometry.frontend_geometry['raw_physical_samples'][rf_id]
-    return CompiledSimionGeometry(
+    return model_types.CompiledSimionGeometry(
         assets, frontend, (), identities, copy.deepcopy(components)
     )

@@ -10,7 +10,7 @@ from msplatform.components.orthogonal_accelerator.geometry_members import iter_g
 from msplatform.components.orthogonal_accelerator.provider import resolve_component as resolve_oa
 from msplatform.components.single_reflection_tof.provider import resolve_component as resolve_tof
 from msplatform.io.file_identity import canonical_json_sha256
-from .compiler import CompiledSimionGeometry
+from msplatform.adapters.simion import model_types
 from .downstream import compile_downstream_specs, split_downstream_targets
 from .frontend import split_frontend_instances
 from msplatform.adapters.simion.gem_domain import _numerical_box, render_frontend_domain
@@ -157,4 +157,4 @@ def compile_split_geometry(assembly, *, numerics):
         downstream_pa_instances=[dict(copy.deepcopy(spec["native_instance"]),
             grid_numerics=copy.deepcopy(numerics["geometry_build"][spec["role"]])) for spec in specs],
         downstream_build_contract=view, raw_physical_samples={"parent": [*_samples(members, mapping, domain), *rf_samples]})
-    return CompiledSimionGeometry({"parent": gem}, geometry, specs, identities, copy.deepcopy(dict(components)))
+    return model_types.CompiledSimionGeometry({"parent": gem}, geometry, specs, identities, copy.deepcopy(dict(components)))

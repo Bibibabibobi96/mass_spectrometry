@@ -9,7 +9,7 @@ from typing import Any
 from msplatform.assembly.resolve_assembly import compile_assembly_layout
 from msplatform.components.rf_multipole.electrode_topology import build_electrode_topology
 from msplatform.io.file_identity import canonical_json_sha256
-from .compiler import CompiledSimionGeometry
+from msplatform.adapters.simion import model_types
 from msplatform.contracts.transport_interface import normalize_cell_mm_xyz
 from msplatform.adapters.simion.rf_electrode_mapping import build_simion_electrode_map
 from msplatform.adapters.simion.rf_geometry import render_standalone_physical_gem
@@ -17,7 +17,7 @@ from .physical_samples import standalone_rf_samples
 
 
 def compile_independent_multipoles(assembly: Mapping[str, Any], *,
-                                   numerics: Mapping[str, Any]) -> CompiledSimionGeometry:
+                                   numerics: Mapping[str, Any]) -> model_types.CompiledSimionGeometry:
     """Compile independent RF PA specifications without TOF, source, writes or native actions."""
     if not isinstance(assembly, Mapping) or set(assembly) != {"composition_plan", "components_resolved"}:
         raise ValueError("independent RF compilation requires the complete Assembly snapshot")
@@ -70,4 +70,4 @@ def compile_independent_multipoles(assembly: Mapping[str, Any], *,
     frontend = dict(role="simion_independent_rf_geometry", composition_plan=plan,
                     numerical_domains=compiled_domains, electrode_bindings=bindings,
                     raw_physical_samples=samples)
-    return CompiledSimionGeometry(gems, frontend, (), identities, copy.deepcopy(dict(components)))
+    return model_types.CompiledSimionGeometry(gems, frontend, (), identities, copy.deepcopy(dict(components)))

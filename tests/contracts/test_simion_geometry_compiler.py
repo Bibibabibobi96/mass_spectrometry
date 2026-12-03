@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from msplatform.backends.simion import CompiledSimionGeometry
+from msplatform.adapters.simion.model_types import CompiledSimionGeometry
 from msplatform.backends.simion.compiler import compile_geometry
 from msplatform.adapters.simion.resources import gem_template_path
 

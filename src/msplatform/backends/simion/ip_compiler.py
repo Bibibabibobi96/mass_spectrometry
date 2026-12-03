@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from msplatform.assembly.model import Assembly
-from msplatform.backends.simion.compiler import CompiledSimionGeometry
+from msplatform.adapters.simion import model_types
 from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.adapters.simion.gem_primitives import format_number, grounded_pa_face_lines
 from msplatform.backends.simion.geometry import MULTIPOLE_ROTATION
@@ -118,7 +118,7 @@ def _ip_physical_samples(ip_design: dict, ip_map: dict, ip_translation: tuple, b
         samples.append(dict(label="ip_"+electrode["name"], gu=found, electrode_id=ip_map[electrode["name"]], metal=True))
     return samples
 
-def compile_ip_assembly_geometry(assembly: Assembly, *, numerics: Mapping[str, Any]) -> CompiledSimionGeometry:
+def compile_ip_assembly_geometry(assembly: Assembly, *, numerics: Mapping[str, Any]) -> model_types.CompiledSimionGeometry:
     """Compile one RF and one complete IP with explicit parent-domain numerics.
 
     Only identity IP orientation and the existing RF-to-IP native orientation
@@ -194,4 +194,4 @@ def compile_ip_assembly_geometry(assembly: Assembly, *, numerics: Mapping[str, A
                         bounds_mm=box, instance_origin_mm={a: box[a+"_min"] for a in "xyz"})},
                     boundary=numerics["boundary"], representation=numerics["representation"],
                     electrode_bindings={rf: rf_map, ip: ip_map}, raw_physical_samples={"parent": samples})
-    return CompiledSimionGeometry({"parent": "\n".join(lines)}, geometry, (), identities, components)
+    return model_types.CompiledSimionGeometry({"parent": "\n".join(lines)}, geometry, (), identities, components)

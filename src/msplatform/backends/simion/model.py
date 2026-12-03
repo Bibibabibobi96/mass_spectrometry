@@ -17,7 +17,7 @@ from msplatform.contracts.clock import ClockIdentity, validate_drive_clock
 from msplatform.contracts.pulse import validate_pulse_timing
 from msplatform.io.file_identity import canonical_json_sha256
 from .artifacts import CompiledPreparedModel
-from .compiler import CompiledSimionGeometry
+from msplatform.adapters.simion import model_types
 from .electrode_contract import scientific_multipole_drive
 from msplatform.adapters.simion.lua_serialization import lua_value
 
@@ -40,8 +40,8 @@ def _finite(value: Any, label: str) -> float:
     return float(value)
 
 
-def _authorities(compiled: CompiledSimionGeometry, components: Mapping[str, dict]) -> tuple:
-    if not isinstance(compiled, CompiledSimionGeometry):
+def _authorities(compiled: model_types.CompiledSimionGeometry, components: Mapping[str, dict]) -> tuple:
+    if not isinstance(compiled, model_types.CompiledSimionGeometry):
         raise TypeError('prepared model requires compiled SIMION geometry')
     geometry = compiled.frontend_geometry
     plan = geometry['composition_plan']
@@ -76,7 +76,7 @@ def _authorities(compiled: CompiledSimionGeometry, components: Mapping[str, dict
     raise ValueError('legacy composite prepared-model production is retired; use independent components')
 
 
-def project_resolved_drive(compiled: CompiledSimionGeometry, components_resolved: Mapping[str, dict], *,
+def project_resolved_drive(compiled: model_types.CompiledSimionGeometry, components_resolved: Mapping[str, dict], *,
                            clock: Mapping[str, Any], pulse: Mapping[str, Any] | None = None) -> dict:
     """Expand defaults from the same actual providers; timing/clock stay explicit.
 
@@ -211,7 +211,7 @@ def _validated_ip_schedule(schedule, clock, compiled, components, selected, ip):
                 native_timing=timing, clock=copy.deepcopy(schedule['clock']))
 
 
-def _compile_rf_ip_model(compiled: CompiledSimionGeometry, components: Mapping[str, dict], *,
+def _compile_rf_ip_model(compiled: model_types.CompiledSimionGeometry, components: Mapping[str, dict], *,
                          drive: Mapping[str, Any], physics: Mapping[str, Any]) -> CompiledPreparedModel:
     """Bind one explicit joint schedule to the exact public zero-epoch clock."""
     geometry = compiled.frontend_geometry
@@ -436,7 +436,7 @@ def _compile_split_model(compiled, components, *, drive, physics):
     document["model_identity_sha256"] = canonical_json_sha256(document).lower()
     return CompiledPreparedModel(json.dumps(document, sort_keys=True, separators=(",", ":"), allow_nan=False))
 
-def compile_prepared_model(compiled: CompiledSimionGeometry, components_resolved: Mapping[str, dict], *,
+def compile_prepared_model(compiled: model_types.CompiledSimionGeometry, components_resolved: Mapping[str, dict], *,
                            drive: Mapping[str, Any], physics: Mapping[str, Any]) -> CompiledPreparedModel:
     """Return a complete physical-drive snapshot, not a solved/published artifact."""
     if compiled.frontend_geometry.get("role") == "simion_split_oa_tof_geometry":
@@ -514,7 +514,7 @@ def render_model_configuration(model: CompiledPreparedModel) -> str:
     return 'return ' + lua_value(configuration) + '\n'
 
 
-def model_geometry(model: CompiledPreparedModel, *, downstream_drive: bool = False) -> CompiledSimionGeometry:
+def model_geometry(model: CompiledPreparedModel, *, downstream_drive: bool = False) -> model_types.CompiledSimionGeometry:
     """Restore the typed geometry view from the verified portable JSON snapshot."""
     document = require_prepared_model(model)
     if downstream_drive and document['geometry']['frontend_geometry'].get('role') == 'simion_ip_mr_complete_geometry':
@@ -529,4 +529,4 @@ def model_geometry(model: CompiledPreparedModel, *, downstream_drive: bool = Fal
         raise ValueError('independent OA fields/tracing require a separately validated field protocol')
     values = document['downstream_geometry' if downstream_drive else 'geometry']
     values['downstream_specs'] = tuple(values['downstream_specs'])
-    return CompiledSimionGeometry(**values)
+    return model_types.CompiledSimionGeometry(**values)

@@ -11,10 +11,10 @@ from typing import Any
 from msplatform.components.geometry_members import assembly_geometry_members
 from msplatform.components.shape_query import query_members
 from .assembly_geometry import _render_assembly_members_gem
-from .compiler import CompiledSimionGeometry
+from msplatform.adapters.simion import model_types
 
 
-def compile_generic_collision_geometry(assembly: Any, *, numerics: Mapping[str, Any]) -> CompiledSimionGeometry:
+def compile_generic_collision_geometry(assembly: Any, *, numerics: Mapping[str, Any]) -> model_types.CompiledSimionGeometry:
     """Compile one source-validated world grid; no native operation or field solve."""
     required = {'representation', 'domain', 'pitch_mm', 'boundary', 'metal_witnesses', 'void_witnesses'}
     if not isinstance(numerics, Mapping) or set(numerics) != required or numerics['representation'] != 'neutral_world_collision':
@@ -80,7 +80,7 @@ def _compile_generic_from_members(snapshot, *, numerics, members):
                  'interface': snapshot['composition_plan']['components'][name]}
         identities[name] = {'content_sha256': hashlib.sha256(json.dumps(value, sort_keys=True,
             separators=(',', ':'), ensure_ascii=False, allow_nan=False).encode('utf-8')).hexdigest()}
-    return CompiledSimionGeometry(frontend_gems={'world': rendered['gem']}, frontend_geometry=geometry,
+    return model_types.CompiledSimionGeometry(frontend_gems={'world': rendered['gem']}, frontend_geometry=geometry,
         downstream_specs=(), provider_content_identities=identities, components_resolved=snapshot['components_resolved'])
 
 
@@ -127,7 +127,7 @@ def validate_published_neutral_geometry(compiled):
         raise ValueError('published neutral member projection differs from compiled geometry')
 
 
-def compile_generic_multi_domain_geometry(assembly: Any, *, numerics: Mapping[str, Any]) -> CompiledSimionGeometry:
+def compile_generic_multi_domain_geometry(assembly: Any, *, numerics: Mapping[str, Any]) -> model_types.CompiledSimionGeometry:
     """Compile complete disjoint instance domains."""
     if not isinstance(numerics, Mapping) or set(numerics) != {'representation', 'domains'} or numerics['representation'] != 'neutral_multi_domain_collision':
         raise ValueError('explicit multi-domain collision declaration required')
@@ -195,7 +195,7 @@ def _compile_multi_from_members(snapshot, *, numerics, members):
             raise ValueError('overlapping multi-domain collision boxes require unsupported priority proof: '+left+', '+right)
     # Every member belongs to its fully contained instance domain; disjoint boxes exclude foreign metal.
     first = result
-    return CompiledSimionGeometry(frontend_gems=compiled,
+    return model_types.CompiledSimionGeometry(frontend_gems=compiled,
         frontend_geometry=dict(role='simion_neutral_multi_domain_collision_geometry', schema_version=1,
                                source_snapshot=snapshot, domains=projections,
                                domain_order=sorted(names), priority_scope='disjoint_domains_only'),
