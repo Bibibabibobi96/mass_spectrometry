@@ -14,7 +14,7 @@ from msplatform.backends.simion.native_plans import (
     operating_member_identity, plan_operating_member,
 )
 from msplatform.adapters.simion.resources import native_resource_path
-from tests.workflows.single_reflection.test_support.legacy_fields import load_audit_plan
+from tests.assembly.single_reflection.test_support.legacy_fields import load_audit_plan
 
 
 ROOT = Path(__file__).resolve().parents[3]

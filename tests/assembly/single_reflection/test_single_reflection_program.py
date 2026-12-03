@@ -25,7 +25,7 @@ from msplatform.backends.simion.tracing_program import (
 from msplatform.adapters.simion.lua_serialization import lua_value as _lua_value
 from msplatform.backends.simion.tof_geometry import derive_simion_geometry
 from msplatform.backends.simion.frontend import native_frontend_instances
-from tests.workflows.single_reflection.test_support.legacy_transport import load_transport_case, rename_recipe_instances
+from tests.assembly.single_reflection.test_support.legacy_transport import load_transport_case, rename_recipe_instances
 
 ROOT = Path(__file__).resolve().parents[3]
 LUA = Path(shutil.which("lua") or shutil.which("lua5.1") or "C:/Program Files/SIMION-2020/lua.exe")

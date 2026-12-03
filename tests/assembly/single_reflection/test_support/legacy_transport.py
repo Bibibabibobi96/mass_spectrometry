@@ -10,7 +10,7 @@ PAYLOAD_SHA256 = 'ca8861f2f1ab29264b676bad1325357025810e98d08e96de3b5e038280dbc1
 
 def load_transport_case(name):
     """Decode one recorded case; callers receive independent mutable test inputs."""
-    path = Path(__file__).resolve().parents[1] / 'fixtures/legacy_transport.json'
+    path = Path(__file__).resolve().parents[3] / 'fixtures/single_reflection_historical/legacy_transport.json'
     record = json.loads(path.read_text(encoding='utf-8'))
     if record['schema_version'] != 1 or record['role'] != 'historical_single_reflection_transport_witness':
         raise ValueError('unsupported historical transport witness')

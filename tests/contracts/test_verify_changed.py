@@ -1422,14 +1422,14 @@ exit 0
     def test_tracing_backend_dependency_uses_actual_selected_consumers_without_duplicates(self):
         source = 'src/msplatform/backends/simion/native_plans.py'
         route = next(row for row in self.routes if row['stage'] == 'instrument_assembly')
-        roots = ('tests/assembly', 'tests/workflows', 'tests/execution')
+        roots = ('tests/assembly', 'tests/execution')
         full = {'.'.join(path.relative_to(REPO_ROOT).with_suffix('').parts)
                 for root in roots for path in (REPO_ROOT / root).rglob('test_*.py')}
         expected = {module for module in full
                     if (module.rsplit('.', 1)[-1].startswith('test_single_reflection_') and
                         not module.endswith('test_single_reflection_checkpoint_diagnostics')) or
                     module.rsplit('.', 1)[-1] in ('test_dependencies', 'test_native_path_consumers')}
-        expected.add('tests.workflows.single_reflection.test_native_field_verifier')
+        expected.add('tests.assembly.single_reflection.test_native_field_verifier')
         source_expected = expected | {'tests.assembly.rf_oa_compiler.test_rf_oa_compiler'}
         cases = [(('-ChangedPath', source), source_expected)]
         for parent, name in (
@@ -1485,7 +1485,7 @@ exit 0
         with tempfile.TemporaryDirectory(prefix='native_plan_selection_') as directory:
             root = Path(directory)
             paths = {path.relative_to(REPO_ROOT).as_posix()
-                     for test_root in ('tests/assembly', 'tests/workflows', 'tests/execution')
+                     for test_root in ('tests/assembly', 'tests/execution')
                      for path in (REPO_ROOT / test_root).rglob('test_*.py')}
             for relative in paths | {source}:
                 target = root / relative
@@ -1497,7 +1497,7 @@ $ErrorActionPreference='Stop'
 . {quote(REPO_ROOT / 'tools/repository/gate_catalog_support.ps1')}
 $route=(Get-Content {quote(ROUTE_TABLE)} -Raw|ConvertFrom-Json -Depth 64).routes|Where-Object stage -eq instrument_assembly
 $root={quote(root)};$source={quote(source)}
-$parameters=@{{Route=$route;KnownTestRoots=@('tests/assembly/','tests/workflows/','tests/execution/');RepoRoot=$root}}
+$parameters=@{{Route=$route;KnownTestRoots=@('tests/assembly/','tests/execution/');RepoRoot=$root}}
 $result=@{{known=@((Get-GateChangedTests @parameters -ChangedPaths @($source)).Modules)}}
 $result.unknown=$null-eq(Get-GateChangedTests @parameters -ChangedPaths @('src/msplatform/workflows/future.py'))
 Remove-Item -LiteralPath (Join-Path $root $source)
@@ -2134,7 +2134,7 @@ exit ([int]$env:CI_FIXTURE_EXIT)
         rf = "tests.components.rf_multipole_ion_optics.analysis."
         single = "tests.components.single_reflection_oa_tof_mass_analyzer.analysis."
         expected = {
-            "instrument_assembly": ["tests.workflows.single_reflection.test_single_reflection_owner_recovery"],
+            "instrument_assembly": ["tests.assembly.single_reflection.test_single_reflection_owner_recovery"],
             "rf_multipole_quadrupole_static": [rf + name for name in (
                 "test_comsol_owner_finalization", "test_owner_finalization_recovery", "test_simion_powershell_owner")],
             "single_reflection_oa_tof_mass_analyzer_static": [single + "test_managed_candidate_pa"],

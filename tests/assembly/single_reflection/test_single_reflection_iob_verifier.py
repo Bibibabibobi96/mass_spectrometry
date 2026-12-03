@@ -12,7 +12,7 @@ import unittest
 from msplatform.execution.resources import resource_path
 from msplatform.adapters.simion.lua_serialization import lua_value as _lua_value
 from msplatform.backends.simion.field_validation import interface_field_probes, native_priority_occupancy_probes
-from tests.workflows.single_reflection.test_support.legacy_transport import load_transport_case
+from tests.assembly.single_reflection.test_support.legacy_transport import load_transport_case
 
 ROOT = Path(__file__).resolve().parents[3]
 LUA = Path(shutil.which("lua") or shutil.which("lua5.1") or "C:/Program Files/SIMION-2020/lua.exe")

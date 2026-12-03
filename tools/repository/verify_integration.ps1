@@ -35,7 +35,7 @@ try {
     Push-Location $repoRoot
     try {
         if (-not $PreflightValidated) {
-            & $PythonExe -m ruff check src/msplatform tests/assembly tests/workflows tests/execution
+            & $PythonExe -m ruff check src/msplatform tests/assembly tests/execution
             if ($LASTEXITCODE -ne 0) { throw 'Instrument assembly Ruff gate failed.' }
         }
         if ($PreflightOnly) {
@@ -43,7 +43,7 @@ try {
             return
         }
         $discovered = @(
-            foreach ($root in @('tests/assembly', 'tests/workflows', 'tests/execution')) {
+            foreach ($root in @('tests/assembly', 'tests/execution')) {
                 Get-ChildItem -LiteralPath (Join-Path $repoRoot $root) -Filter 'test_*.py' -File -Recurse |
                     ForEach-Object {
                         $_.FullName.Substring($repoRoot.Length + 1, $_.FullName.Length - $repoRoot.Length - 4).Replace('\', '.')

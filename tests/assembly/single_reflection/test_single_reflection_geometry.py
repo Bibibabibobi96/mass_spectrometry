@@ -19,8 +19,8 @@ from msplatform.adapters.simion.gem_domain import _numerical_box, render_fronten
 from msplatform.components.geometry_members import assembly_geometry_members
 from msplatform.components.shape_query import query_members
 from msplatform.contracts.rigid_transform import RigidTransform, FramedPosition
-from tests.workflows.single_reflection.test_support.legacy_fields import load_field_case
-from tests.workflows.single_reflection.test_support.legacy_transport import load_transport_case
+from tests.assembly.single_reflection.test_support.legacy_fields import load_field_case
+from tests.assembly.single_reflection.test_support.legacy_transport import load_transport_case
 
 
 def current_rf_chain(names=('q_z', 'q_a', 'q_m'), *, reverse=False):

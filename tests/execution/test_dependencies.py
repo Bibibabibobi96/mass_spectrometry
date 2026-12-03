@@ -343,7 +343,7 @@ assert not (root / 'src/msplatform/workflows/multipole_ip/prepare.py').exists()
                 self.assertNotEqual(tracing_applicability(plan), before)
 
     def test_shared_dependency_fixture_expands_each_current_consumer_seed_closure(self) -> None:
-        from tests.workflows.single_reflection.test_support.single_reflection_execute_fixture import declared_dependency_paths
+        from tests.assembly.single_reflection.test_support.single_reflection_execute_fixture import declared_dependency_paths
         contract = load(INVENTORY)
         originals = {path.relative_to(REPO_ROOT).as_posix() for path in (REPO_ROOT / 'src/msplatform/contracts/schemas').glob('*.schema.json')}
         self.assertTrue(originals)

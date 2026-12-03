@@ -124,7 +124,7 @@ class ChangedTestSelectionTests(unittest.TestCase):
     def test_integration_owner_reports_failure_and_per_test_duration(self) -> None:
         with tempfile.TemporaryDirectory(prefix="integration_gate_fixture_") as directory:
             root = Path(directory)
-            for subdir in ("tools/repository", "tests/execution", "tests/assembly", "tests/workflows"):
+            for subdir in ("tools/repository", "tests/execution", "tests/assembly"):
                 (root / subdir).mkdir(parents=True)
             shutil.copyfile(REPO_ROOT / "tools/repository/verify_integration.ps1", root / "tools/repository/verify_integration.ps1")
             for name in ("require_powershell7.ps1", "gate_unittest.py"):
@@ -156,7 +156,7 @@ class ChangedTestSelectionTests(unittest.TestCase):
             root = Path(directory)
             common = root / "tools/repository"
             tests = root / "tests/execution"
-            for path in (common, tests, root / "tests/assembly", root / "tests/workflows",
+            for path in (common, tests, root / "tests/assembly",
                          root / "temporary", root / "ruff", root / "src/msplatform/components"):
                 path.mkdir(parents=True)
             for name in ("verify.ps1", "parallel_gate_support.ps1",
@@ -276,7 +276,7 @@ class ChangedTestSelectionTests(unittest.TestCase):
         (root / "tests/__init__.py").write_text("", encoding="utf-8")
         (tests / "__init__.py").write_text("", encoding="utf-8")
         (root / "src/msplatform/components").mkdir(parents=True)
-        for test_root in ("tests/assembly", "tests/workflows", "tests/execution"):
+        for test_root in ("tests/assembly", "tests/execution"):
             (root / test_root).mkdir(parents=True)
         for name in ("verify.ps1", "parallel_gate_support.ps1", "gate_catalog_support.ps1",
                      "require_powershell7.ps1", "gate_unittest.py"):
@@ -2060,7 +2060,7 @@ Invoke-GateCatalogCommand -Command $command -RepoRoot $PWD.Path -PythonExe __PYT
                 all_modules.update(modules)
 
     def test_integration_ip_provider_tests_keep_only_real_fixture_consumers(self) -> None:
-        integration = ["tests/workflows/single_reflection/test_single_reflection_owner_recovery.py"]
+        integration = ["tests/assembly/single_reflection/test_single_reflection_owner_recovery.py"]
         ip = "tests/components/ion_processor/"
         production = "src/msplatform/components/ion_processor/"
         consumers = integration + [
@@ -2096,7 +2096,7 @@ Invoke-GateCatalogCommand -Command $command -RepoRoot $PWD.Path -PythonExe __PYT
                         continue
                     self.assertIsNotNone(selection, "Shared fixture must retain the full owner")
                     full_owner = [path.relative_to(REPO_ROOT).as_posix()
-                                  for root in ("tests/assembly", "tests/workflows", "tests/execution")
+                                  for root in ("tests/assembly", "tests/execution")
                                   for path in (REPO_ROOT / root).rglob("test_*.py")]
                     self.assertCountEqual(selection["Modules"], full_owner)
                     self.assertTrue(selection["Expanded"])

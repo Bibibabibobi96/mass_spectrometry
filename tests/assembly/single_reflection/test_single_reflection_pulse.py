@@ -10,7 +10,7 @@ import subprocess
 import sys
 import unittest
 
-from tests.workflows.single_reflection.test_support.legacy_transport import load_transport_case
+from tests.assembly.single_reflection.test_support.legacy_transport import load_transport_case
 from msplatform.analysis.pulse_selection import ROLE, select_discovery_pulse
 from msplatform.components.single_reflection_oa_tof.accelerator_geometry import resolve_accelerator_geometry
 

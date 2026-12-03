@@ -381,7 +381,7 @@ asset manifest必须分别绑定各变体的输入、资产、来源和具体科
 |命名|生命周期|规则|
 |---|---|---|
 |`scan_*` / `tmp_*`|一次性探索|结论归档后删除源码；未引用的临时产物可清理，失败/根因证据必须迁入artifacts并写manifest|
-|`test_*`|长期验证|保留可重复判据；测试按职责放根`tests/components/`、`tests/assembly/`、`tests/workflows/`、`tests/execution/`及`tests/simion/`、`tests/comsol/`等目录|
+|`test_*`|长期验证|保留可重复判据；测试按职责放根`tests/components/`、`tests/assembly/`、`tests/execution/`及`tests/simion/`、`tests/comsol/`等目录|
 |`ms_*` / `phase*`|正式生产|长期维护；被新正式入口取代后才能删除|
 |`verify_*`|门禁|必须给出明确 PASS/FAIL，不能只输出人工猜测所需数据|
 

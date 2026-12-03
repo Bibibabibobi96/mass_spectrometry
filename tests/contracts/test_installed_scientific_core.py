@@ -8220,7 +8220,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
 
     @staticmethod
     def paired_pulse_analysis_probe_fixture(root: Path) -> dict:
-        from tests.workflows.frontend.test_comsol_prepulse_replay import ComsolPrePulseReplayTests
+        from tests.assembly.frontend.test_comsol_prepulse_replay import ComsolPrePulseReplayTests
         from tests.assembly.paired_accelerator.test_paired_accelerator_pulse_comparison import PairedPulseComparisonTests
         source = root / 'paired-pulse-fixture'
         source.mkdir()
@@ -8821,7 +8821,7 @@ print('INSTALLED_REFERENCE_ORIGINS=PASS', flush=True)
             # Generate the existing public-tracing fixture from its actual author tests
             # before either source tree is moved offline; installed children only read JSON.
             for relative in ('tests/contracts/test_simion_tracing_execution.py',
-                             'tests/workflows/single_reflection/test_single_reflection_program.py'):
+                             'tests/assembly/single_reflection/test_single_reflection_program.py'):
                 self.assertEqual((source / relative).read_bytes(), (REPO_ROOT / relative).read_bytes())
             from tests.contracts.test_simion_tracing_execution import PublicObservationTests
             observation_case = PublicObservationTests()
@@ -8903,7 +8903,7 @@ print('INSTALLED_REFERENCE_ORIGINS=PASS', flush=True)
                     'tests/contracts/test_carrier_rf_pulse_scalar_binding.py',
                     'tests/contracts/test_simion_tracing_execution.py',
                     'tests/contracts/test_public_recorded_birth.py',
-                    'tests/workflows/single_reflection/test_single_reflection_geometry.py',
+                    'tests/assembly/single_reflection/test_single_reflection_geometry.py',
                     'tests/contracts/test_support/installed_observation_probe.py',
                     'tests/contracts/test_support/rf_ip_inert_field.py',
                     'tests/contracts/test_support/rf_ip_inert_leaf.py',
@@ -8924,7 +8924,7 @@ print('INSTALLED_REFERENCE_ORIGINS=PASS', flush=True)
                     'tests/assembly/rf_ip/test_ip_compiler.py',
                     'tests/components/ion_processor/test_functional.py',
                     'tests/contracts/test_simion_tracing_execution.py',
-                    'tests/workflows/single_reflection/test_single_reflection_program.py',
+                    'tests/assembly/single_reflection/test_single_reflection_program.py',
                     'tests/contracts/test_installed_scientific_core.py',
                     'recipes/reference/uniform_e.toml'))
                 source_files.extend(path for path in (actual_source / 'src').rglob('*') if path.is_file())

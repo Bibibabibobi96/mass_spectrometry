@@ -655,7 +655,7 @@ class TracingExecutionPlanTests(unittest.TestCase):
 
 class PublicObservationTests(unittest.TestCase):
     def setUp(self):
-        from tests.workflows.single_reflection.test_single_reflection_program import field_observation_spec
+        from tests.assembly.single_reflection.test_single_reflection_program import field_observation_spec
         self.case = TracingExecutionPlanTests()
         self.case.setUp()
         self.spec = field_observation_spec(anchor=self.case.packet['rows'][0]['particle_id'],

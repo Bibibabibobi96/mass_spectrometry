@@ -4076,15 +4076,11 @@
         },
         {
           "prefix": "tests/assembly/",
-          "reason": "assembly_workflow_tests_changed"
-        },
-        {
-          "prefix": "tests/workflows/",
-          "reason": "assembly_workflow_tests_changed"
+          "reason": "assembly_and_execution_tests_changed"
         },
         {
           "prefix": "tests/execution/",
-          "reason": "assembly_workflow_tests_changed"
+          "reason": "assembly_and_execution_tests_changed"
         },
         {
           "exact": "src/msplatform/execution/native_source_guard.py",
@@ -4164,7 +4160,6 @@
       "test_selection": {
         "roots": [
           "tests/assembly/",
-          "tests/workflows/",
           "tests/execution/"
         ],
         "scope": "tests/",
@@ -4310,7 +4305,7 @@
               }
             ],
             "modules": [
-              "tests/workflows/single_reflection/test_single_reflection_geometry.py",
+              "tests/assembly/single_reflection/test_single_reflection_geometry.py",
               "tests/execution/test_dependencies.py"
             ],
             "dependency_profile": "locked"
@@ -4329,33 +4324,33 @@
             "modules": [
               "tests/execution/test_dependencies.py",
               "tests/execution/test_native_path_consumers.py",
-              "tests/workflows/single_reflection/test_single_reflection_downstream_fields.py",
-              "tests/workflows/single_reflection/test_single_reflection_fields.py",
-              "tests/workflows/single_reflection/test_single_reflection_geometry.py",
-              "tests/workflows/single_reflection/test_single_reflection_interface_fields.py",
-              "tests/workflows/single_reflection/test_single_reflection_iob_verifier.py",
-              "tests/workflows/single_reflection/test_native_field_verifier.py",
-              "tests/workflows/single_reflection/test_single_reflection_owner_recovery.py",
-              "tests/workflows/single_reflection/test_single_reflection_program.py",
-              "tests/workflows/single_reflection/test_single_reflection_pulse.py",
-              "tests/workflows/single_reflection/test_single_reflection_zero_gap.py"
+              "tests/assembly/single_reflection/test_single_reflection_downstream_fields.py",
+              "tests/assembly/single_reflection/test_single_reflection_fields.py",
+              "tests/assembly/single_reflection/test_single_reflection_geometry.py",
+              "tests/assembly/single_reflection/test_single_reflection_interface_fields.py",
+              "tests/assembly/single_reflection/test_single_reflection_iob_verifier.py",
+              "tests/assembly/single_reflection/test_native_field_verifier.py",
+              "tests/assembly/single_reflection/test_single_reflection_owner_recovery.py",
+              "tests/assembly/single_reflection/test_single_reflection_program.py",
+              "tests/assembly/single_reflection/test_single_reflection_pulse.py",
+              "tests/assembly/single_reflection/test_single_reflection_zero_gap.py"
             ],
             "dependency_profile": "locked"
           },
           {
             "matches": [
               {
-                "exact": "tests/workflows/single_reflection/fixtures/legacy_field_geometry.json",
+                "exact": "tests/fixtures/single_reflection_historical/legacy_field_geometry.json",
                 "reason": "legacy_field_witness_changed"
               },
               {
-                "exact": "tests/workflows/single_reflection/test_support/legacy_fields.py",
+                "exact": "tests/assembly/single_reflection/test_support/legacy_fields.py",
                 "reason": "legacy_field_witness_changed"
               }
             ],
             "modules": [
-              "tests/workflows/single_reflection/test_native_field_verifier.py",
-              "tests/workflows/single_reflection/test_single_reflection_fields.py"
+              "tests/assembly/single_reflection/test_native_field_verifier.py",
+              "tests/assembly/single_reflection/test_single_reflection_fields.py"
             ],
             "dependency_profile": "locked"
           },
@@ -4379,7 +4374,7 @@
               }
             ],
             "modules": [
-              "tests/workflows/single_reflection/test_single_reflection_owner_recovery.py"
+              "tests/assembly/single_reflection/test_single_reflection_owner_recovery.py"
             ],
             "dependency_profile": "locked"
           },
@@ -4456,7 +4451,7 @@
               }
             ],
             "modules": [
-              "tests/workflows/single_reflection/test_single_reflection_program.py"
+              "tests/assembly/single_reflection/test_single_reflection_program.py"
             ],
             "dependency_profile": "locked"
           },

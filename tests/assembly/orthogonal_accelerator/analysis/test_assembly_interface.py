@@ -249,7 +249,7 @@ assert result['ports']['axial_exit']['center_mm']==[0.0,0.0,0.0]
 
     def test_actual_frontend_adapter_does_not_render_unused_local_pa(self) -> None:
         from msplatform.backends.simion.bare_frontend_geometry import _canonical_component
-        from tests.workflows.frontend.frontend_fixtures import canonical_frontend_fixture
+        from tests.assembly.frontend.frontend_fixtures import canonical_frontend_fixture
         _, _, component = canonical_frontend_fixture()
         with patch("msplatform.backends.simion.two_zone_candidate.render_closed_two_zone_local_pa",
                    side_effect=AssertionError("assembly must not render a discarded local PA")):
