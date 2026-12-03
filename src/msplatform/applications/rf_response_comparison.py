@@ -18,7 +18,9 @@ from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.execution.stage_policy import read_stage_policy
 from msplatform.io.file_identity import guarded_file_identity
 from msplatform.io.manifest_records import file_record, record_path
-from msplatform.results.rf_response_comparison import SOURCE_ROLES, read_comparison_sources, write_comparison
+from msplatform.results.rf_response_comparison import (
+    RESPONSE_FILENAME, RESPONSE_REPORT_FILENAME, SOURCE_ROLES, read_comparison_sources, write_response_samples,
+)
 from msplatform.visualization.rf_response_comparison import plot_comparison
 
 
@@ -35,18 +37,24 @@ def _hold_sources(held, manifests):
 
 def compare_recorded_responses(comsol_manifest: Path, simion_manifest: Path, l1_manifest: Path) -> tuple:
     """Cold-read exact published/portable light records, then evaluate the original science."""
-    manifests = (comsol_manifest, simion_manifest, l1_manifest)
+    rows, metrics, _samples = _compare_recorded((comsol_manifest, simion_manifest, l1_manifest))
+    return rows, metrics
+
+
+def _compare_recorded(manifests):
     with ExitStack() as held:
         _hold_sources(held, manifests)
         selected = read_comparison_sources(*manifests)
-        return evaluate_response_comparison(**{name: selected[name] for name in (
+        rows, metrics = evaluate_response_comparison(**{name: selected[name] for name in (
             'responses', 'baseline', 'mode', 'source_metrics', 'comsol_source_particles', 'simion_source_particles')})
+        return rows, metrics, selected['responses']
 
 
 def _action(session, *, records, source_assets, package, limits):
     current_managed_native_store()['required_source_assets'].update(source_assets)
     implementations = resolve_python_module_sources((__name__,
-        'msplatform.results.rf_response_comparison', 'msplatform.components.rf_multipole.mass_response_comparison',
+        'msplatform.results.rf_response_comparison',
+        'msplatform.components.rf_multipole.mass_response_comparison',
         'msplatform.visualization.rf_response_comparison', 'msplatform.execution.portable_run_inputs',
         'msplatform.io.manifest_records',
         'msplatform.components.rf_multipole.mass_filter_reference', 'msplatform.analysis.mass_response'))
@@ -66,20 +74,24 @@ def _action(session, *, records, source_assets, package, limits):
             for solver, record in zip(('COMSOL', 'SIMION', 'L1'), records)]
         closures = copy_portable_run_inputs(session, specs, package=package, limits=limits)
         manifests = [Path(closures[name]['manifest']) for name in ('comsol', 'simion', 'l1')]
-        rows, metrics = compare_recorded_responses(*manifests)
+        _paired_rows, metrics, responses = _compare_recorded(manifests)
         config = json.loads(session.run_config.read_text(encoding='utf-8-sig'))
         config.update(schema_version=2, role='rf_quadrupole_mass_filter_response_comparison_run_config',
             parameters={name+'_run_id': json.loads(path.read_text(encoding='utf-8-sig'))['run_id']
                         for name, path in zip(('comsol', 'simion', 'l1'), manifests)})
         write_json_atomic(session.run_config, config)
         comparison, report, figure = [session.declare_file(session.result_dir/name, 'required_evidence')
-            for name in ('mass-response__l0-l1-simion-comsol.csv', 'mass-response__comparison-metrics.json',
+            for name in (RESPONSE_FILENAME, RESPONSE_REPORT_FILENAME,
                          'mass-response__l0-l1-simion-comsol.png')]
-        write_comparison(comparison, rows)
-        report.write_text(json.dumps(metrics, indent=2)+'\n', encoding='utf-8')
-        plot_comparison(figure, metrics['sampled_response_analysis'],
+        product = write_response_samples(comparison, responses)
+        analyses = metrics['sampled_response_analysis']
+        scalar_analyses = {solver: {key: value for key, value in analysis.items()
+            if key not in ('mass_samples_Th', 'transmission_fraction_samples')} for solver, analysis in analyses.items()}
+        write_json_atomic(report, dict(metrics, schema_version=2, sampled_response_analysis=scalar_analyses,
+                                       response_product=product))
+        plot_comparison(figure, analyses,
             (metrics['theory']['low_mass_Th'], metrics['theory']['high_mass_Th']))
-        summary = dict(schema_version=1, role='rf_quadrupole_mass_filter_response_comparison_summary',
+        summary = dict(schema_version=2, role='rf_quadrupole_mass_filter_response_comparison_summary',
             status='success', execution_status='success', decision_status=metrics['decision_status'],
             mode='mass_filter_reference', comparison='results/'+comparison.name, metrics='results/'+report.name,
             figure='results/'+figure.name, claim_limit=metrics['claim_limit'])

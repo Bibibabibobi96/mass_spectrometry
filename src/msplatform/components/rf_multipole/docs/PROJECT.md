@@ -604,7 +604,8 @@ RF+DC已有理论和有限几何功能响应，网格、跨求解器一致性及
 `msplatform rf-response-comparison` 接收显式选定的 COMSOL、SIMION 和 L1 Store manifest。
 `applications.rf_response_comparison` 核对原件，冻结实际运行代码和已验证的轻量来源，由公共执行和 Store 发布并恢复。
 `components.rf_multipole.mass_response_comparison` 计算原七点／29点响应与资格，
-`results.rf_response_comparison` 读取响应与身份并写指标表。图、指标和表仍作为独立产物发布。
+`results.rf_response_comparison` 读取显式已发布 CSV 来源与身份，并将三个独立网格统一写入唯一的 `mass-response-samples.parquet`（COMSOL 7点、SIMION 7点、L1完整29点）。
+指标JSON只保留标量与该表引用，默认不再输出比较CSV或JSON样本数组；PNG保留原科学曲线，显式CSV导出使用 `results export-csv --kind rf-mass-response`。
 源身份或母群不一致时拒绝生成结果。同求解器数值比较使用同一份便携输入复制与验证实现。
 Its selected-source inventory now contains the canonical provider, required schemas
 and explicit RF family JSON, without the former common/project Python copies.

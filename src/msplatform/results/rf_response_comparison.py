@@ -1,12 +1,18 @@
 """Decode mass responses and authenticate their explicit published light evidence."""
 from __future__ import annotations
+from collections.abc import Iterable
 import csv
 import json
 import math
 from pathlib import Path
 from typing import Any
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+from msplatform.io.strict_json import load_json_object
 from msplatform.io.manifest_records import (
-    record_path, require_completed_terminal_publication, validate_source_run_identity, verify_record,
+    file_record, guarded_input_records, record_path, require_completed_terminal_publication, validate_source_run_identity, verify_record,
 )
 
 
@@ -25,6 +31,20 @@ SOURCE_ROLES = {
         inputs=('baseline', 'resolved_design', 'mode', 'source', 'runner', 'l0_reference'),
         outputs=dict(response='mass-response__finite-length.csv', metrics='mass-filter__functional-metrics.json', summary='summary.json')),
 }
+
+RESPONSE_FILENAME = 'mass-response-samples.parquet'
+RESPONSE_REPORT_FILENAME = 'mass-response__comparison-metrics.json'
+RESPONSE_KIND = 'rf_mass_response_samples'
+_RESPONSE_FIELDS = pa.schema([
+    pa.field('solver', pa.string(), nullable=False),
+    pa.field('mass_Th', pa.float64(), nullable=False),
+    pa.field('particles', pa.int64(), nullable=False),
+    pa.field('transmitted', pa.int64(), nullable=False),
+    pa.field('transmission_fraction', pa.float64(), nullable=False),
+])
+_RESPONSE_METADATA = {b'msplatform': json.dumps(dict(schema_version=1, kind=RESPONSE_KIND,
+    units=dict(mass_Th='Th', particles='1', transmitted='1', transmission_fraction='1'),
+    grid='independent_by_solver'), sort_keys=True).encode()}
 
 
 def read_published_source(path: Path, solver: str) -> dict:
@@ -133,9 +153,63 @@ def load_metrics(path: Path, expected_role: str) -> dict[str, Any]:
     return metrics
 
 
-def write_comparison(path: Path, rows: list[dict[str, Any]]) -> None:
-    """Write the stable comparison table."""
-    with path.open("w", newline="", encoding="utf-8") as stream:
-        writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
-        writer.writeheader()
-        writer.writerows(rows)
+def _validate_response_samples(rows: Iterable[dict[str, Any]]) -> None:
+    expected_order = {solver: index for index, solver in enumerate(SOURCE_ROLES)}
+    seen = set()
+    previous = (-1, 0.0)
+    for row in rows:
+        solver = row['solver']
+        if solver not in expected_order:
+            raise ValueError('RF response samples have an unknown solver')
+        mass, particles, transmitted, fraction = (row[name] for name in _RESPONSE_FIELDS.names[1:])
+        key = (expected_order[solver], mass)
+        if (key <= previous or not math.isfinite(mass) or mass <= 0 or particles <= 0
+                or not 0 <= transmitted <= particles or not 0 <= fraction <= 1
+                or not math.isclose(fraction, transmitted / particles, rel_tol=0.0, abs_tol=1e-12)):
+            raise ValueError('RF response sample values or solver grid order differ')
+        seen.add(solver)
+        previous = key
+    if seen != set(SOURCE_ROLES):
+        raise ValueError('RF response samples must include all three solver grids')
+
+
+def write_response_samples(path: Path, responses: dict[str, dict[float, dict[str, Any]]]) -> dict:
+    """Publish the three complete and independently sampled response grids once."""
+    if path.name != RESPONSE_FILENAME or set(responses) != set(SOURCE_ROLES):
+        raise ValueError('RF response sample path or solver identities differ')
+    rows = [dict(solver=solver, mass_Th=mass, particles=int(sample['particles']),
+                transmitted=int(sample['transmitted']), transmission_fraction=float(sample['transmission_fraction']))
+            for solver in SOURCE_ROLES for mass, sample in responses[solver].items()]
+    _validate_response_samples(rows)
+    schema = _RESPONSE_FIELDS.with_metadata(_RESPONSE_METADATA)
+    pq.write_table(pa.Table.from_pylist(rows, schema=schema), path)
+    return dict(file_record(path, recorded_path=Path(RESPONSE_FILENAME)), kind=RESPONSE_KIND,
+                schema_version=1, status='complete', rows=len(rows))
+
+
+def read_response_samples(directory: Path, reference: dict[str, Any]) -> pa.Table:
+    """Read and validate the sole authoritative current response sample product."""
+    if (reference.get('path') != RESPONSE_FILENAME or reference.get('kind') != RESPONSE_KIND
+            or type(reference.get('schema_version')) is not int or reference['schema_version'] != 1
+            or reference.get('status') != 'complete' or type(reference.get('rows')) is not int):
+        raise ValueError('Invalid RF response samples reference')
+    path = directory / RESPONSE_FILENAME
+    record = dict(reference, path=str(path))
+    with guarded_input_records((record,)):
+        table = pq.read_table(path)
+        if (not table.schema.equals(_RESPONSE_FIELDS.with_metadata(_RESPONSE_METADATA), check_metadata=True)
+                or table.num_rows != reference['rows'] or any(column.null_count for column in table.columns)):
+            raise ValueError('RF response sample table schema, units or rows differ')
+        _validate_response_samples(row for batch in table.to_batches(max_chunksize=4096) for row in batch.to_pylist())
+    return table
+
+
+def read_report_response_samples(path: Path) -> pa.Table:
+    report = load_json_object(path)
+    product = report.get("response_product")
+    if (path.name != RESPONSE_REPORT_FILENAME or path.parent.name != "results"
+            or report.get("role") != "rf_quadrupole_mass_filter_response_comparison"
+            or type(report.get("schema_version")) is not int or report["schema_version"] != 2
+            or not isinstance(product, dict)):
+        raise ValueError("Expected published RF response comparison metrics with its response product")
+    return read_response_samples(path.parent, product)

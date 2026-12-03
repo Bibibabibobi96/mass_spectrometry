@@ -5,7 +5,7 @@ from msplatform.analysis.mass_response import prepare_response_analysis
 from msplatform.components.rf_multipole.mass_filter_reference import theory_masses
 
 def evaluate_response_comparison(
-    responses: dict[str, dict[float, dict[str, str]]], baseline: dict, mode: dict,
+    responses: dict[str, dict[float, dict[str, Any]]], baseline: dict, mode: dict,
     source_metrics: dict[str, dict[str, Any]], comsol_source_particles: int,
     simion_source_particles: int,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:

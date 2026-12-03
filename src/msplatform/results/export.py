@@ -13,7 +13,7 @@ from msplatform.io.manifest_records import file_record, guarded_input_records, v
 
 
 CSV_KINDS = ("oa-truncation", "ip-prism-field-theory", "ip-geometry-comparison", "ip-post-extraction",
-             "oa-transverse-field-curve", "ip-diagnostics")
+             "oa-transverse-field-curve", "ip-diagnostics", "rf-mass-response")
 _NAMED_TABLES = frozenset({"ip-prism-field-theory", "ip-geometry-comparison", "ip-post-extraction", "ip-diagnostics"})
 _BATCH_SIZE = 4096
 
@@ -92,6 +92,11 @@ def _open_export_batches(kind: str, record: dict, table_name: str | None):
 
         with open_ip_diagnostic_table(record, table_name, batch_size=_BATCH_SIZE) as source:
             yield source
+    elif kind == "rf-mass-response":
+        from msplatform.results.rf_response_comparison import read_report_response_samples
+
+        table = read_report_response_samples(Path(record['path']))
+        yield table.schema, table.to_batches(max_chunksize=_BATCH_SIZE)
     else:
         from msplatform.results.ip_prism_records import open_field_theory_table
 

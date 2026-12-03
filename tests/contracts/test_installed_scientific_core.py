@@ -5299,8 +5299,10 @@ for rf_response_name,rf_response_record in rf_response_fixture['inputs'].items()
     rf_response_path.write_bytes(rf_response_bytes);rf_response_inputs[rf_response_name]=rf_response_path
 rf_response_source_metrics={name:json.loads(rf_response_inputs[name.lower()+'_metrics'].read_text(encoding='utf-8'))
                             for name in ('COMSOL','SIMION','L1')}
+rf_response_sources={name:rf_response.read_response(rf_response_inputs[name.lower()+'_response'])
+                     for name in ('COMSOL','SIMION','L1')}
 rf_response_rows,rf_response_metrics=evaluate_response_comparison(
-    {name:rf_response.read_response(rf_response_inputs[name.lower()+'_response']) for name in ('COMSOL','SIMION','L1')},
+    rf_response_sources,
     json.loads(rf_response_inputs['baseline'].read_text(encoding='utf-8')),
     json.loads(rf_response_inputs['mode'].read_text(encoding='utf-8')),rf_response_source_metrics,1000,1000)
 assert rf_response_rows==rf_response_fixture['expected_rows']
@@ -5308,23 +5310,49 @@ assert rf_response_metrics==rf_response_fixture['expected_metrics']
 assert rf_response_metrics['decision_status']=='NOT_EVALUATED'
 assert {name:row['sample_count'] for name,row in rf_response_metrics['sampled_response_analysis'].items()}=={'COMSOL':7,'SIMION':7,'L1':29}
 assert all(not row['resolution_claim_allowed'] for row in rf_response_metrics['sampled_response_analysis'].values())
-rf_response_csv=rf_response_root/'comparison.csv';rf_response_png=rf_response_root/'comparison.png'
-rf_response.write_comparison(rf_response_csv,rf_response_rows)
+rf_response_results=rf_response_root/'results';rf_response_results.mkdir()
+rf_response_png=rf_response_results/'comparison.png'
+rf_response_product=rf_response.write_response_samples(rf_response_results/rf_response.RESPONSE_FILENAME,rf_response_sources)
+rf_response_samples=rf_response.read_response_samples(rf_response_results,rf_response_product).to_pandas()
+assert len(rf_response_samples)==43
+for rf_response_name,rf_response_analysis in rf_response_metrics['sampled_response_analysis'].items():
+    rf_response_grid=rf_response_samples[rf_response_samples.solver==rf_response_name]
+    assert rf_response_grid.mass_Th.tolist()==rf_response_analysis['mass_samples_Th']
+    assert rf_response_grid.transmission_fraction.tolist()==rf_response_analysis['transmission_fraction_samples']
 rf_response_plot(rf_response_png,rf_response_metrics['sampled_response_analysis'],
     (rf_response_metrics['theory']['low_mass_Th'],rf_response_metrics['theory']['high_mass_Th']))
-assert rf_response_csv.read_bytes()==bytes.fromhex(rf_response_fixture['expected_csv_hex'])
 assert rf_response_png.is_file() and rf_response_png.stat().st_size>0
 for rf_response_name,rf_response_path in rf_response_inputs.items():
     assert rf_response_path.read_bytes()==bytes.fromhex(rf_response_fixture['inputs'][rf_response_name]['bytes_hex'])
 from msplatform.cli import _rf_analysis_actions
 assert _rf_analysis_actions()['rf-response-comparison'][0] is rf_response_app.run_response_comparison
 rf_response_cli=subprocess.run([sys.executable,'-I','-B','-X','utf8','-m','msplatform',
-    'rf-response-comparison','--help'],cwd=rf_response_root,capture_output=True,text=True,encoding='utf-8',check=False)
+    'rf-response-comparison','--help'],cwd=rf_response_root,capture_output=True,text=True,encoding='utf-8',timeout=30,check=False)
 assert rf_response_cli.returncode==0,rf_response_cli.stdout+rf_response_cli.stderr
 assert all('--'+name+'-manifest' in rf_response_cli.stdout for name in ('comsol','simion','l1'))
+rf_response_report=rf_response_results/rf_response.RESPONSE_REPORT_FILENAME
+rf_response_report.write_text(json.dumps(dict(role=rf_response_metrics['role'],schema_version=2,
+    response_product=rf_response_product)),encoding='utf-8')
+rf_response_csv=root/('response-export-'+sys.argv[2]+'.csv')
+assert not list(rf_response_results.glob('*.csv'))
+rf_response_export=subprocess.run([sys.executable,'-I','-B','-X','utf8','-m','msplatform','results','export-csv',
+    '--kind','rf-mass-response','--reference',str(rf_response_report),'--output',str(rf_response_csv)],
+    cwd=rf_response_root,capture_output=True,text=True,encoding='utf-8',timeout=30,check=False)
+assert rf_response_export.returncode==0,rf_response_export.stdout+rf_response_export.stderr
+with rf_response_csv.open(encoding='utf-8',newline='') as rf_response_export_stream:
+    import csv as rf_response_csv_module
+    rf_response_export_rows=list(rf_response_csv_module.DictReader(rf_response_export_stream))
+assert len(rf_response_export_rows)==43
+for rf_response_index,rf_response_export_row in enumerate(rf_response_export_rows):
+    rf_response_native_row=rf_response_samples.iloc[rf_response_index]
+    assert rf_response_export_row['solver']==rf_response_native_row.solver
+    assert float(rf_response_export_row['mass_Th'])==rf_response_native_row.mass_Th
+    assert int(rf_response_export_row['particles'])==rf_response_native_row.particles
+    assert int(rf_response_export_row['transmitted'])==rf_response_native_row.transmitted
+    assert float(rf_response_export_row['transmission_fraction'])==rf_response_native_row.transmission_fraction
 rf_response_retired=subprocess.run([sys.executable,'-I','-B','-X','utf8','-m',
     'msplatform.workflows.rf_mass_filter.response_comparison','--help'],
-    cwd=rf_response_root,capture_output=True,text=True,encoding='utf-8',check=False)
+    cwd=rf_response_root,capture_output=True,text=True,encoding='utf-8',timeout=30,check=False)
 assert rf_response_retired.returncode != 0 and 'No module named' in rf_response_retired.stderr
 missing_rejected.append('rf_response_comparison')
 print('INSTALLED_RF_RESPONSE_COMPARISON=PASS')
@@ -7618,7 +7646,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
                     module_bytes=len(module_bytes),
                     module_sha256=hashlib.sha256(module_bytes).hexdigest())
 
-    def rf_response_comparison_probe_fixture(self, root: Path) -> dict:
+    def rf_response_comparison_probe_fixture(self) -> dict:
         """Serialize the original eight-test fixture and unchanged comparison body result."""
         from msplatform.results import rf_response_comparison as response_comparison
         from tests.components.rf_multipole_ion_optics.analysis.test_mass_filter_response_comparison import (
@@ -7632,8 +7660,6 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
                 original.comsol, original.simion, original.l1, original.baseline, original.mode,
                 original.source_metrics, 1000, 1000,
             )
-            expected = root / 'rf-response-comparison-original.csv'
-            response_comparison.write_comparison(expected, expected_rows)
             selected = dict(comsol_response=original.comsol, simion_response=original.simion,
                             l1_response=original.l1, baseline=original.baseline, mode=original.mode)
             records = {}
@@ -7648,7 +7674,6 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
                 records[name.lower() + '_metrics'] = dict(bytes_hex=value.hex(), bytes=len(value),
                                                         sha256=hashlib.sha256(value).hexdigest())
             return dict(inputs=records, expected_rows=expected_rows, expected_metrics=expected_metrics,
-                        expected_csv_hex=expected.read_bytes().hex(),
                         module_sha256=hashlib.sha256(Path(response_comparison.__file__).read_bytes()).hexdigest())
         finally:
             original.doCleanups()
@@ -8667,7 +8692,7 @@ print('INSTALLED_REFERENCE_ORIGINS=PASS', flush=True)
                                               tof_budget=self.tof_budget_probe_fixture(),
                                               rf_finite_extraction=self.rf_finite_extraction_probe_fixture(),
                                               rf_l1_managed=self.rf_l1_managed_probe_fixture(root),
-                                              rf_response_comparison=self.rf_response_comparison_probe_fixture(root),
+                                              rf_response_comparison=self.rf_response_comparison_probe_fixture(),
                                               rf_convergence=rfconv_fixture, ip_reader=ipread_oracle,
                                               reflectron_fit={**json.loads((REPO_ROOT / 'tests/components/single_reflection_oa_tof_mass_analyzer/fixtures/reflectron_fit_capture.json').read_text(encoding='utf-8')),
                                                   'analysis_sha256': hashlib.sha256((REPO_ROOT / 'src/msplatform/analysis/reflectron_voltage_fit.py').read_bytes()).hexdigest()},
