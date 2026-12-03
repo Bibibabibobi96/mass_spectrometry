@@ -145,7 +145,7 @@ class ComsolWorkflowArchitectureContractTests(unittest.TestCase):
         specialized_consumers = (
             REPO_ROOT / "src/msplatform/workflows/resources/run_comsol.ps1",
             REPO_ROOT / "src/msplatform/workflows/resources/run_mass_filter_comsol.ps1",
-            REPO_ROOT / "src/msplatform/workflows/resources/run_comparison.ps1",
+            REPO_ROOT / "src/msplatform/applications/rf_numerical_convergence.py",
         )
         for consumer in specialized_consumers:
             source = _read(consumer)

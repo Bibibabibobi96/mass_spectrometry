@@ -9,6 +9,17 @@
 
 仓库外交接位于 `C:/Users/Liao/mass_spectrometry/artifacts/architecture-d-20261202`。原 `changed-d904-to-9a61e17df.log` 是显式基线范围的 FAIL，保留其原始日志、失败 JSON 和诊断树。该结果包含阶段和 parent/subtest 嵌套，不能用日志记录数表示唯一检查数。当前只做已知失败的定向复验；普通双发行、最终门禁和真实 native 证据待最终候选。
 
+### D4 RF 同求解器数值比较
+
+`msplatform rf-numerical-convergence` 使用同一个受管 Store 和普通进程观察，保留原科学比较和独立逐 ID census。
+详细判据只在规范报告中，摘要声明决策与结果路径。四个科学输入各只冻结一次。
+原轻量记录由同一 `execution/resources` helper 冻结并可独立冷读。旧比较 Python、PowerShell 执行入口删除。
+隔离阶段检出四项通过（40.375 s），含实际离仓 CLI 发布、科学失败发布、缺父及封存中断的两次恢复。
+另四个唯一软件方法最终通过。首轮其中一项误用了尚未进入阶段提交的独立质量过滤测试断言，恢复该断言的基线范围后原项通过。
+单文件 Changed 计划选择实际四极 Core 及其前置，没有运行其它阶段。
+根第一次复验的未声明角色错误在 `managed-rf-convergence-current/` 保留。修正进入本提交前测试，无商业求解。
+证据 `stage-rf-convergence/`、`managed-rf-convergence-v2/` 与 `agent5-rf-numerical-release.json`。
+
 ### D4 OA 已记录探测结果的截断诊断
 
 `msplatform oa-truncation` 用显式两表、解析几何及当前截断设置走原阈值与峰形算法。

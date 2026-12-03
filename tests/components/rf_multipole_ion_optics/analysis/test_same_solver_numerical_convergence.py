@@ -14,7 +14,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 from msplatform.storage import ArtifactStore
-from msplatform.workflows import rf_native_transport as transport
+from msplatform.applications import rf_transport_analysis as analysis
+from msplatform.applications import rf_numerical_convergence as convergence
+from msplatform.execution.context import load_environment
+from msplatform.execution.owner import recover_store_stage
 from tests.components.rf_multipole_ion_optics.analysis.test_comsol_analysis_recovery import (
     private_host_environment,
 )
@@ -29,7 +32,7 @@ from msplatform.workflows.rf_interface_readiness.particle_source_policy import (
 from msplatform.components.rf_multipole.particle_source_binding import (
     resolve_binding,
 )
-from msplatform.workflows.rf_convergence_comparison import (
+from msplatform.results.rf_numerical_convergence import (
     normalized_frozen_python_identity,
 )
 
@@ -37,9 +40,27 @@ from msplatform.workflows.rf_convergence_comparison import (
 PROJECT_ROOT = Path(__file__).resolve().parents[4] / "src" / "msplatform" / "components" / "rf_multipole"
 REPO_ROOT = PROJECT_ROOT.parents[3]
 ANALYZER = (
-    REPO_ROOT / "src/msplatform/workflows/rf_convergence_comparison.py"
+    REPO_ROOT / "src/msplatform/components/rf_multipole/numerical_convergence.py"
 )
 CONTRACT = PROJECT_ROOT / "variants" / "quadrupole" / "config" / "same_solver_numerical_convergence.json"
+# Test-only serializer; production has a single Store application, no analysis -m.
+RECORDED_COMPARISON_DRIVER = r"""
+import argparse,csv,json
+from pathlib import Path
+from msplatform.applications.rf_numerical_convergence import compare_recorded_runs
+p=argparse.ArgumentParser()
+for name in ('baseline-manifest','refined-manifest','contract','particle-count-policy','output','census-output'):
+ p.add_argument('--'+name,type=Path,required=True)
+for name in ('comsol-numerics','simion-numerics'):p.add_argument('--'+name,type=Path)
+a=p.parse_args()
+product=compare_recorded_runs(a.baseline_manifest,a.refined_manifest,a.contract,a.particle_count_policy,comsol_numerics=a.comsol_numerics,simion_numerics=a.simion_numerics)
+a.output.parent.mkdir(parents=True,exist_ok=True)
+a.output.write_text(json.dumps(product['result'],indent=2)+'\n',encoding='utf-8')
+with a.census_output.open('w',encoding='utf-8',newline='') as stream:
+ writer=csv.DictWriter(stream,fieldnames=product['census_fields']);writer.writeheader();writer.writerows(product['census_rows'])
+print(json.dumps(product['result'],indent=2))
+"""
+
 PARTICLE_COUNT_POLICY = (
     REPO_ROOT / "src" / "msplatform" / "contracts" / "particle_count_policy.json"
 )
@@ -78,6 +99,18 @@ STATE_FIELDS = [
     "velocity_y_m_s",
     "rf_phase_rad",
 ]
+
+
+def _store_manifest(store: ArtifactStore, run_id: str | None) -> Path | None:
+    if not run_id:
+        return None
+    with store._db() as db:
+        table = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='native_run_ids'").fetchone()
+        row = (db.execute("SELECT asset_id FROM native_run_ids WHERE run_id=?", (run_id,)).fetchone()
+               if table else None)
+    if row is None:
+        return None
+    return store.asset_status(row[0])["path"] / "runs" / run_id / "run_manifest.json"
 
 
 def sha256(path: Path) -> str:
@@ -185,7 +218,7 @@ class SameSolverNumericalConvergenceTests(unittest.TestCase):
             ". (Join-Path $env:RF_REPO "
             "'src/msplatform/execution/resources/run_artifact_support.ps1');"
             ". (Join-Path $env:RF_REPO "
-            "'src/msplatform/workflows/resources/analysis_run_lifecycle.ps1');"
+            "'src/msplatform/execution/resources/analysis_run_lifecycle.ps1');"
             "$inputRoles=ConvertFrom-Json $env:RF_INPUT_ROLES;"
             "$outputRoles=ConvertFrom-Json "
             "$env:RF_OUTPUT_ROLES -AsHashtable;"
@@ -746,7 +779,6 @@ class SameSolverNumericalConvergenceTests(unittest.TestCase):
         self,
         *,
         solver: str,
-        frozen_package: bool = False,
         baseline_steps: int,
         refined_steps: int,
         baseline_handoffs: set[int] | None = None,
@@ -801,8 +833,7 @@ class SameSolverNumericalConvergenceTests(unittest.TestCase):
         census = root / "particle_census.csv"
         command = [
                 sys.executable,
-                "-m",
-                "msplatform.workflows.rf_convergence_comparison",
+                "-I", "-c", RECORDED_COMPARISON_DRIVER,
                 "--baseline-manifest",
                 str(baseline),
                 "--refined-manifest",
@@ -820,33 +851,6 @@ class SameSolverNumericalConvergenceTests(unittest.TestCase):
                 "--census-output",
                 str(census),
             ]
-        if frozen_package:
-            arguments_path = root / "analysis_arguments.json"
-            arguments_path.write_text(json.dumps(command[3:]), encoding="utf-8")
-            literal = lambda value: "'" + str(value).replace("'", "''") + "'"
-            script = f"""
-$ErrorActionPreference='Stop'
-$repoRoot={literal(REPO_ROOT)};$python={literal(sys.executable)}
-. (Join-Path $repoRoot 'src/msplatform/execution/resources/run_artifact_support.ps1')
-. (Join-Path $repoRoot 'src/msplatform/execution/resources/frozen_python_package.ps1')
-$t=$null;$e=$null
-$entry=Join-Path $repoRoot 'src/msplatform/workflows/resources/run_comparison.ps1'
-$ast=[Management.Automation.Language.Parser]::ParseFile($entry,[ref]$t,[ref]$e)
-if($e.Count){{throw 'Actual comparison runner did not parse'}}
-$selection=$ast.Find({{param($n)$n-is[Management.Automation.Language.AssignmentStatementAst]-and$n.Left.Extent.Text-eq'$runtimeFiles'}},$true)
-Invoke-Expression $selection.Extent.Text
-$package=New-FrozenPythonPackage -Python $python -SourceRoot $repoRoot -CodeRoot {literal(root / 'frozen')} -RelativePaths $runtimeFiles
-Assert-FrozenPythonPackage -Package $package
-. (Get-FrozenPythonPackageFile -Package $package -RelativePath 'src/msplatform/execution/resources/frozen_python_package.ps1')
-$arguments=@(Get-Content -Raw -LiteralPath {literal(arguments_path)}|ConvertFrom-Json)
-$execution=Invoke-IsolatedFrozenPythonModule -Python $python -Package $package `
- -Module 'msplatform.workflows.rf_convergence_comparison' `
- -Arguments $arguments -DistributionNames @('numpy') `
- -RequiredModuleNames @('msplatform.analysis.particle_state_comparison') `
- -ForbiddenRoots @($repoRoot)
-if(-not$execution.module_invoked){{throw 'Actual frozen evaluator did not run'}}
-"""
-            command = ['pwsh', '-NoProfile', '-NonInteractive', '-Command', script]
         result = subprocess.run(
             command,
             cwd=REPO_ROOT,
@@ -860,7 +864,6 @@ if(-not$execution.module_invoked){{throw 'Actual frozen evaluator did not run'}}
     def test_registered_simion_40_to_80_passes(self) -> None:
         result, output, census = self.run_case(
             solver="SIMION",
-            frozen_package=True,
             baseline_steps=40,
             refined_steps=80,
         )
@@ -1045,7 +1048,7 @@ if(-not$execution.module_invoked){{throw 'Actual frozen evaluator did not run'}}
             tools=dict(python=sys.executable, powershell=shutil.which("pwsh")),
             policy=dict(host_state_path=str(root / "host.sqlite3")),
             profiles=dict(test=dict(stage_policy_path=str(stages))))), encoding="utf-8")
-        context = transport.load_environment(deployment, workspace=root / "workspace", profile="test")
+        context = load_environment(deployment, workspace=root / "workspace", profile="test")
         for name, steps, tof_scale in (("baseline", 40, 1.0), ("refined", 80, refined_tof_scale)):
             with store.inplace_asset("native_stage", "convergence-fixture:" + name,
                                      retention="preserve", run_id=name) as (_asset, destination, _claim, seal):
@@ -1056,9 +1059,10 @@ if(-not$execution.module_invoked){{throw 'Actual frozen evaluator did not run'}}
         return store, context
 
     def run_store_comparison(self, store, context, run_id: str, *, refined: str = "refined"):
-        return transport.run_workflow("convergence-comparison", [
-            "-Solver", "SIMION", "-BaselineRunId", "baseline", "-RefinedRunId", refined,
-            "-RunId", run_id], context=context, artifact_store=store)
+        return convergence.run_numerical_convergence("simion", _store_manifest(store, "baseline"),
+            _store_manifest(store, refined) or store.root/"missing/run_manifest.json",
+            run_id=run_id, context=context, artifact_store=store)
+
 
     def store_run(self, store: ArtifactStore, run_id: str):
         with store._db() as db:
@@ -1071,7 +1075,16 @@ if(-not$execution.module_invoked){{throw 'Actual frozen evaluator did not run'}}
             root = Path(temporary)
             store, context = self.make_store_comparison_fixture(root)
             run_id = "20261129_120000__analysis__python__rf-store-convergence"
-            result = self.run_store_comparison(store, context, run_id)
+            output = root / "convergence-result.json"
+            invocation = subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", "-m", "msplatform",
+                "rf-numerical-convergence", "--solver", "simion", "--run-id", run_id,
+                "--baseline-manifest", str(_store_manifest(store, "baseline")),
+                "--refined-manifest", str(_store_manifest(store, "refined")),
+                "--execution-environment", str(root / "environment.json"), "--environment-profile", "test",
+                "--workspace", str(context.workspace), "--artifact-root", str(store.root), "--output", str(output)],
+                cwd=root, capture_output=True, text=True, encoding="utf-8", timeout=340, check=False)
+            self.assertEqual(invocation.returncode, 0, invocation.stdout + invocation.stderr)
+            result = json.loads(output.read_text(encoding="utf-8"))
             asset, run = self.store_run(store, run_id)
             self.assertEqual((result["status"], store.asset_status(asset)["state"]), ("success", "ready"))
             summary = json.loads((run / "summary.json").read_text(encoding="utf-8-sig"))
@@ -1080,7 +1093,11 @@ if(-not$execution.module_invoked){{throw 'Actual frozen evaluator did not run'}}
             self.assertEqual(config["parameters"]["baseline_run_id"], "baseline")
             manifest = json.loads((run / "run_manifest.json").read_text(encoding="utf-8-sig"))
             self.assertTrue(Path(manifest["inputs"]["baseline_manifest"]["path"]).is_file())
-            self.assertTrue(transport._store_manifest(store, "baseline").is_file())
+            self.assertTrue(_store_manifest(store, "baseline").is_file())
+            self.assertTrue((run / summary["comparison"]).is_file())
+            self.assertTrue((run / summary["census"]).is_file())
+            self.assertNotIn("metrics", summary)
+            self.assertFalse(any((run / "inputs/implementation").glob("*.json")))
 
     @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows Store worker required")
     def test_store_worker_scientific_fail_is_not_execution_success(self) -> None:
@@ -1100,10 +1117,9 @@ if(-not$execution.module_invoked){{throw 'Actual frozen evaluator did not run'}}
             root = Path(temporary)
             store, context = self.make_store_comparison_fixture(root)
             failed_id = "20261129_120002__analysis__python__rf-store-convergence-error"
-            result = self.run_store_comparison(store, context, failed_id, refined="missing")
-            _asset, failed_run = self.store_run(store, failed_id)
-            self.assertEqual(result["status"], "failed")
-            self.assertTrue(json.loads((failed_run / "summary.json").read_text(encoding="utf-8-sig"))["failure_reason"])
+            with self.assertRaises((ValueError, FileNotFoundError)):
+                self.run_store_comparison(store, context, failed_id, refined="missing")
+            self.assertIsNone(_store_manifest(store, failed_id))
             run_id = "20261129_120003__analysis__python__rf-store-convergence-recovery"
             actual = store.inplace_asset
             @contextmanager
@@ -1116,42 +1132,25 @@ if(-not$execution.module_invoked){{throw 'Actual frozen evaluator did not run'}}
                 with self.assertRaisesRegex(OSError, "injected comparison Store seal failure"):
                     self.run_store_comparison(store, context, run_id)
             asset, run = self.store_run(store, run_id)
-            before = (run / "results/store_worker_completion.json").read_bytes()
-            recovered = transport.resume(run_id, asset, context=context, artifact_store=store)
-            repeated = transport.resume(run_id, asset, context=context, artifact_store=store)
-            self.assertEqual((recovered["replayed"], repeated["replayed"]), (True, False))
-            self.assertEqual(before, (run / "results/store_worker_completion.json").read_bytes())
+            completion = run / "results/execution_completion.json"
+            comparison = run / "results/same_solver_numerical_convergence.json"
+            before = {path: path.read_bytes() for path in (completion, comparison)}
+            recovered = recover_store_stage(context, artifact_store=store, stage_asset_id=asset,
+                project="rf_multipole_ion_optics", modes={"same_solver_numerical_convergence"})
+            repeated = recover_store_stage(context, artifact_store=store, stage_asset_id=asset,
+                project="rf_multipole_ion_optics", modes={"same_solver_numerical_convergence"})
+            self.assertEqual((recovered["stage_recovered"], repeated["stage_recovered"]), (True, False))
+            self.assertEqual(before, {path: path.read_bytes() for path in before})
 
     def test_managed_runner_separates_execution_and_decision(self) -> None:
-        runner = (
-            REPO_ROOT
-            / "src/msplatform/workflows/resources/run_comparison.ps1"
-        ).read_text(encoding="utf-8")
-        self.assertIn("--require-status success", runner)
-        self.assertIn("Write-RfStoreWorkerCompletion", runner)
-        self.assertNotIn("Complete-FailedRun", runner)
-        self.assertIn("New-RfStoreWorkerPackage", runner)
-        self.assertIn("decision_status=$decisionStatus", runner)
-        success_manifest = runner.index("-Status $completionStatus")
-        decision_failure = runner.index("if ($decisionStatus -ne 'PASS')")
-        self.assertLess(success_manifest, decision_failure)
-        self.assertIn("Copy-VerifiedRunInput", runner)
-        self.assertIn("New-FrozenPythonPackage", runner)
-        self.assertIn("Invoke-IsolatedFrozenPythonModule", runner)
-        self.assertIn("-ForbiddenRoots @($repoRoot,$projectRoot)", runner)
-        self.assertIn(
-            "'--comsol-numerics',$frozenComsolNumerics",
-            runner,
-        )
-        self.assertIn(
-            "'--simion-numerics',$frozenSimionNumerics",
-            runner,
-        )
-        self.assertIn("Copy-PortableRunManifestClosure", runner)
-        self.assertIn("-RequiredInputRoles $requiredInputRoles", runner)
-        self.assertIn("-RequiredOutputRoles $requiredOutputRoles", runner)
-        self.assertNotIn("Source success manifest verification failed", runner)
-        self.assertIn("Portable source closure verification failed", runner)
+        from msplatform.applications import rf_numerical_convergence as application
+        source = Path(application.__file__).read_text(encoding="utf-8")
+        self.assertIn("run_managed_stage", source)
+        self.assertIn("decision_status=report[\"status\"]", source)
+        self.assertIn("guard_store_manifests", source)
+        self.assertIn("Copy-PortableRunManifestClosure", source)
+        self.assertFalse((REPO_ROOT/"src/msplatform/workflows/resources/run_comparison.ps1").exists())
+        self.assertFalse((REPO_ROOT/"src/msplatform/workflows/rf_convergence_comparison.py").exists())
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 is required")
     def test_portable_source_closure_survives_live_run_removal(self) -> None:
@@ -1353,8 +1352,7 @@ if(-not$execution.module_invoked){{throw 'Actual frozen evaluator did not run'}}
         census = root / "portable_census.csv"
         analysis_arguments = [
             sys.executable,
-            "-m",
-            "msplatform.workflows.rf_convergence_comparison",
+            "-I", "-c", RECORDED_COMPARISON_DRIVER,
             "--baseline-manifest",
             str(manifests[0]),
             "--refined-manifest",
@@ -1549,7 +1547,7 @@ if(-not$execution.module_invoked){{throw 'Actual frozen evaluator did not run'}}
 
     def test_analyzer_reuses_neutral_particle_state_core(self) -> None:
         analyzer = (
-            REPO_ROOT / "src/msplatform/workflows/rf_convergence_comparison.py"
+            REPO_ROOT / "src/msplatform/components/rf_multipole/numerical_convergence.py"
         ).read_text(encoding="utf-8")
         self.assertIn("msplatform.analysis.particle_state_comparison", analyzer)
         self.assertNotIn("def load_event_table", analyzer)
@@ -1583,7 +1581,7 @@ class MassResponseStoreWorkerTests(unittest.TestCase):
             tools=dict(python=sys.executable, powershell=shutil.which("pwsh")),
             policy=dict(host_state_path=str(root / "host.sqlite3")),
             profiles=dict(test=dict(stage_policy_path=str(stages))))), encoding="utf-8")
-        context = transport.load_environment(deployment, workspace=root / "workspace", profile="test")
+        context = load_environment(deployment, workspace=root / "workspace", profile="test")
         mode_path = PROJECT_ROOT / "config/modes/quadrupole_mass_filter_reference.json"
         mode = json.loads(mode_path.read_text(encoding="utf-8"))
         solver_masses = [float(value) for value in mode["mass_scan_spec"]["paired_source_masses_Th"]]
@@ -1596,7 +1594,7 @@ class MassResponseStoreWorkerTests(unittest.TestCase):
             "comsol_solver_numerics": PROJECT_ROOT / "variants/quadrupole/config/comsol_solver_numerics.json",
             "numerical_contract": PROJECT_ROOT / "variants/quadrupole/config/simion_solver_numerics.json",
             "source": PROJECT_ROOT / "variants/quadrupole/config/official_particle_source.json",
-            "runner": REPO_ROOT / "src/msplatform/workflows/rf_mass_filter/finite_length.py",
+            "runner": REPO_ROOT / "src/msplatform/applications/rf_mass_filter_l1.py",
             "l0_reference": PROJECT_ROOT / "variants/quadrupole/config/baseline.json",
         }
         common_inputs = {
@@ -1665,9 +1663,10 @@ class MassResponseStoreWorkerTests(unittest.TestCase):
         return store, context
 
     def run_comparison(self, store, context, run_id: str, *, simion: str = "simion"):
-        return transport.run_workflow("response-comparison", ["-ComsolRunId", "comsol",
-            "-SimionRunId", simion, "-L1RunId", "l1", "-RunId", run_id],
-            context=context, artifact_store=store)
+        return analysis.compare_rf_responses(_store_manifest(store, "comsol"),
+            _store_manifest(store, simion), _store_manifest(store, "l1"),
+            run_id=run_id, context=context, artifact_store=store)
+
 
     def test_three_store_sources_execute_real_response_worker(self):
         with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, private_host_environment()):
@@ -1686,7 +1685,7 @@ class MassResponseStoreWorkerTests(unittest.TestCase):
                 source_assets = {source: db.execute("SELECT asset_id FROM native_run_ids WHERE run_id=?",
                     (source,)).fetchone()[0] for source in ("comsol", "simion", "l1")}
             for source, source_asset in source_assets.items():
-                self.assertFalse((transport._store_manifest(store, source).parent / ".run_terminal_publication.lock").exists())
+                self.assertFalse((_store_manifest(store, source).parent / ".run_terminal_publication.lock").exists())
                 with store.claim_verified(source_asset):
                     pass
 

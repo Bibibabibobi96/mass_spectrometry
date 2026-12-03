@@ -405,9 +405,11 @@ def _run_oa_recorded_aperture(args) -> int:
 
 
 def _rf_analysis_actions():
+    from msplatform.applications.rf_numerical_convergence import run_numerical_convergence
     from msplatform.applications import rf_transport_analysis as analysis
 
     return {
+        "rf-numerical-convergence": (run_numerical_convergence, ("baseline-manifest", "refined-manifest")),
         "rf-cross-solver": (analysis.compare_rf_cross_solver, ("comsol-manifest", "simion-manifest")),
     }
 
@@ -434,6 +436,8 @@ def _run_rf_analysis(args) -> int:
             if isinstance(path, Path) and (output == path.resolve() or (
                     output.exists() and path.exists() and output.samefile(path))):
                 raise ValueError(f"RF analysis output aliases a declared input: {path}")
+            if isinstance(path, Path) and path.name == "run_manifest.json" and output.is_relative_to(path.resolve().parent):
+                raise ValueError(f"RF analysis output is inside a recorded source run: {path.parent}")
     context, store = _rf_cli_context(args)
     result = function(**inputs, context=context, artifact_store=store, run_id=args.run_id)
     if args.output is not None:
@@ -475,6 +479,7 @@ def _add_rf_analysis_parsers(commands):
         parser.add_argument("--run-id", required=True)
         parser.add_argument("--output", type=Path)
         parser.set_defaults(handler=_run_rf_analysis)
+    actions["rf-numerical-convergence"].add_argument("--solver", choices=("simion", "comsol"), required=True)
     cross = actions["rf-cross-solver"]
     cross.add_argument("--mode", choices=("transport_no_collision", "transport_interface_readiness"), required=True)
     cross.add_argument("--particle-table", type=Path)

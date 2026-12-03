@@ -6371,7 +6371,7 @@
           "reason": "installed_rf_finite_extraction_changed"
         },
         {
-          "exact": "src/msplatform/workflows/rf_convergence_comparison.py",
+          "regex": "^src/msplatform/(?:(?:applications|results)/rf_numerical_convergence\\.py|components/rf_multipole/numerical_convergence\\.py|execution/resources/analysis_run_lifecycle\\.ps1)$",
           "reason": "installed_rf_convergence_comparison_changed"
         },
         {
@@ -6674,7 +6674,7 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/workflows/rf_convergence_comparison.py",
+                "regex": "^src/msplatform/(?:(?:applications|results)/rf_numerical_convergence\\.py|components/rf_multipole/numerical_convergence\\.py|execution/resources/analysis_run_lifecycle\\.ps1)$",
                 "reason": "installed_rf_paired_convergence_changed"
               },
               {

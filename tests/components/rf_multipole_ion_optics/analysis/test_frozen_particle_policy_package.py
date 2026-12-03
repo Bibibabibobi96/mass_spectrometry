@@ -187,9 +187,12 @@ foreach($label in @('relative','missing')){{
             self.assertEqual((code_root / "owned_cwd.py").read_bytes(), original_module)
 
     def test_same_solver_and_mass_filter_select_real_rf_adapter_closure(self):
+        source = (REPO_ROOT/"src/msplatform/applications/rf_numerical_convergence.py").read_text(encoding="utf-8")
+        self.assertIn("resolve_python_module_sources", source)
+        self.assertIn("msplatform.adapters.simion.rf_ion11_source", source)
+        self.assertFalse((REPO_ROOT/"src/msplatform/workflows/resources/run_comparison.ps1").exists())
         with tempfile.TemporaryDirectory() as directory:
             for index, (relative, variable) in enumerate((
-                    ('src/msplatform/workflows/resources/run_comparison.ps1', '$runtimeFiles'),
                     ('src/msplatform/workflows/resources/run_mass_filter_simion.ps1', '$analysisFiles'))):
                 with self.subTest(runner=relative):
                     script = f"""

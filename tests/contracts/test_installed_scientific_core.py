@@ -4957,7 +4957,7 @@ print('INSTALLED_SELECTED_FROZEN_EXECUTOR=PASS')
 
 # RF_IP_INSTALL_PROBE_BEGIN
 rfconv_probe = fixture['rf_convergence']
-rfconv_child = r"""import contextlib,hashlib,importlib.abc,importlib.util,io,json,os,pathlib,runpy,sys,sysconfig
+rfconv_child = r"""import csv,importlib.abc,json,os,pathlib,sys,sysconfig
 q=json.load(sys.stdin)
 blocked=[pathlib.Path(p).resolve() for p in q['blocked']]
 def deny(event,args):
@@ -4969,12 +4969,16 @@ class DenyRepo(importlib.abc.MetaPathFinder):
  def find_spec(self,fullname,path=None,target=None):
   if fullname.split('.')[0] in {'common','projects','integrations'}:raise AssertionError('author import '+fullname)
 sys.meta_path.insert(0,DenyRepo())
-name='msplatform.workflows.rf_convergence_comparison'
-if importlib.util.find_spec(name) is None:raise ModuleNotFoundError(f"No module named {name!r}",name=name)
-sys.argv=[name,*q['args']]
-with contextlib.redirect_stdout(io.StringIO()):actual=runpy.run_module(name,run_name='__main__',alter_sys=True)
+from msplatform.applications import rf_numerical_convergence
 root=pathlib.Path(sysconfig.get_path('purelib')).resolve()
-assert pathlib.Path(actual['__file__']).resolve()==root/'msplatform/workflows/rf_convergence_comparison.py'
+assert pathlib.Path(rf_numerical_convergence.__file__).resolve()==root/'msplatform/applications/rf_numerical_convergence.py'
+first,second=map(pathlib.Path,q['manifests'])
+data={name:pathlib.Path(path) for name,path in q['data'].items()}
+compared=rf_numerical_convergence.compare_recorded_runs(first,second,data['contract'],data['policy'],
+ comsol_numerics=data['comsol_numerics'],simion_numerics=data['simion_numerics'])
+pathlib.Path(q['output']).write_text(json.dumps(compared['result']),encoding='utf-8')
+with pathlib.Path(q['census']).open('w',encoding='utf-8',newline='') as stream:
+ writer=csv.DictWriter(stream,fieldnames=compared['census_fields']);writer.writeheader();writer.writerows(compared['census_rows'])
 for name in ('msplatform.components.rf_multipole.paired_particle_source_bundle','msplatform.components.rf_multipole.particle_source_binding'):
  assert pathlib.Path(sys.modules[name].__file__).resolve()==root.joinpath(*name.split('.')).with_suffix('.py')
 from msplatform.components.rf_multipole.particle_source_binding import resolve_binding
@@ -5008,12 +5012,10 @@ for rfconv_solver in ('SIMION','COMSOL'):
     rfconv_run_root=root/('rfconv-installed-'+sys.argv[2]+'-'+rfconv_solver);rfconv_run_root.mkdir()
     rfconv_out=rfconv_run_root/'result.json';rfconv_census=rfconv_run_root/'census.csv'
     rfconv_manifests=rfconv_probe['manifests'][rfconv_solver];rfconv_data=rfconv_probe['data']
-    rfconv_args=['--baseline-manifest',rfconv_manifests[0],'--refined-manifest',rfconv_manifests[1],
-        '--contract',rfconv_data['contract'],'--comsol-numerics',rfconv_data['comsol_numerics'],
-        '--simion-numerics',rfconv_data['simion_numerics'],'--particle-count-policy',rfconv_data['policy'],
-        '--output',str(rfconv_out),'--census-output',str(rfconv_census)]
+    rfconv_request=dict(manifests=rfconv_manifests,data=rfconv_data,output=str(rfconv_out),census=str(rfconv_census),
+        blocked=[str(p) for p in blocked_source_roots],manifest=rfconv_manifests[0],solver=rfconv_solver,policy=rfconv_data['policy'])
     rfconv_run=subprocess.run([sys.executable,'-I','-B','-c',rfconv_child],cwd=rfconv_run_root,
-        input=json.dumps(dict(args=rfconv_args,blocked=[str(p) for p in blocked_source_roots],manifest=rfconv_manifests[0],solver=rfconv_solver,policy=rfconv_data['policy'])),
+        input=json.dumps(rfconv_request),
         capture_output=True,text=True,encoding='utf-8',timeout=60,check=False)
     assert rfconv_run.returncode==0,rfconv_run.stdout+rfconv_run.stderr
     rfconv_actual=json.loads(rfconv_out.read_text(encoding='utf-8'));rfconv_expected=copy.deepcopy(rfconv_probe['oracle']['results'][rfconv_solver]['json'])
@@ -5034,22 +5036,19 @@ rfconv_expected_integrity_errors={f"ValueError: manifest input {name} byte count
 try:
     rfconv_consumed.write_bytes(rfconv_bytes+b'\n')
     rfconv_bad=subprocess.run([sys.executable,'-I','-B','-c',rfconv_child],cwd=rfconv_run_root,
-        input=json.dumps(dict(args=rfconv_args,blocked=[str(p) for p in blocked_source_roots],manifest=rfconv_manifests[0],solver=rfconv_solver,policy=rfconv_data['policy'])),
+        input=json.dumps(rfconv_request),
         capture_output=True,text=True,encoding='utf-8',timeout=60,check=False)
     assert rfconv_bad.returncode!=0,rfconv_bad.stdout+rfconv_bad.stderr
     assert rfconv_bad.stderr.rstrip().splitlines()[-1] in rfconv_expected_integrity_errors,rfconv_bad.stdout+rfconv_bad.stderr
 finally:rfconv_consumed.write_bytes(rfconv_bytes)
 assert rfconv_consumed.read_bytes()==rfconv_bytes
-rfconv_module=pathlib.Path(sysconfig.get_path('purelib'))/'msplatform/workflows/rf_convergence_comparison.py'
-rfconv_module_bytes=rfconv_module.read_bytes();rfconv_held=rfconv_module.with_suffix('.rfconv-held')
-assert not rfconv_held.exists();rfconv_module.rename(rfconv_held)
-try:
-    rfconv_absent=subprocess.run([sys.executable,'-I','-B','-c',rfconv_child],cwd=rfconv_run_root,
-        input=json.dumps(dict(args=rfconv_args,blocked=[str(p) for p in blocked_source_roots],manifest=rfconv_manifests[0],solver=rfconv_solver,policy=rfconv_data['policy'])),
-        capture_output=True,text=True,encoding='utf-8',timeout=60,check=False)
-    assert rfconv_absent.returncode!=0 and rfconv_absent.stderr.rstrip().splitlines()[-1]=="ModuleNotFoundError: No module named 'msplatform.workflows.rf_convergence_comparison'",rfconv_absent.stdout+rfconv_absent.stderr
-finally:rfconv_held.rename(rfconv_module)
-assert rfconv_module.read_bytes()==rfconv_module_bytes
+rfconv_package=pathlib.Path(sysconfig.get_path('purelib'))/'msplatform'
+assert not (rfconv_package/'workflows/resources/run_comparison.ps1').exists()
+assert not (rfconv_package/'workflows/resources/analysis_run_lifecycle.ps1').exists()
+assert (rfconv_package/'execution/resources/analysis_run_lifecycle.ps1').is_file()
+rfconv_absent=subprocess.run([sys.executable,'-I','-B','-m','msplatform.workflows.rf_convergence_comparison','--help'],
+    cwd=rfconv_run_root,capture_output=True,text=True,encoding='utf-8',timeout=60,check=False)
+assert rfconv_absent.returncode and 'No module named' in rfconv_absent.stderr,rfconv_absent.stdout+rfconv_absent.stderr
 print('INSTALLED_RF_CONVERGENCE=PASS')
 ipread_probe=fixture['ip_reader']
 ipread_child=r"""import importlib,importlib.abc,json,os,pathlib,sys,sysconfig
@@ -8450,7 +8449,7 @@ print('INSTALLED_REFERENCE_ORIGINS=PASS', flush=True)
                             RF_MANIFEST=str(rfconv_source), RF_DESTINATION=str(rfconv_target),
                             RF_INPUT_ROLES=json.dumps(rfconv_inputs), RF_OUTPUT_ROLES=json.dumps(rfconv_outputs))
                         rfconv_command = (". (Join-Path $env:RF_REPO 'src/msplatform/execution/resources/run_artifact_support.ps1');"
-                            ". (Join-Path $env:RF_REPO 'src/msplatform/workflows/resources/analysis_run_lifecycle.ps1');"
+                            ". (Join-Path $env:RF_REPO 'src/msplatform/execution/resources/analysis_run_lifecycle.ps1');"
                             "$i=ConvertFrom-Json $env:RF_INPUT_ROLES;$o=ConvertFrom-Json $env:RF_OUTPUT_ROLES -AsHashtable;"
                             "$c=Copy-PortableRunManifestClosure -SourceManifest $env:RF_MANIFEST -Destination $env:RF_DESTINATION "
                             "-RequiredInputRoles $i -RequiredOutputRoles $o -BundleMetadataInputRole 'particle_bundle_metadata';$c.manifest")

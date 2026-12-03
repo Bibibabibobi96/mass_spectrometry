@@ -31,7 +31,7 @@ $artifactRoot = [IO.Path]::GetFullPath($ArtifactRootPath)
 $sourceRoot = $repoRoot
 $projectRoot = Join-Path $packageRoot 'components/rf_multipole'
 . (Join-Path $packageRoot 'execution/resources/run_artifact_support.ps1')
-. (Join-Path $packageRoot 'workflows/resources/analysis_run_lifecycle.ps1')
+. (Join-Path $packageRoot 'execution/resources/analysis_run_lifecycle.ps1')
 . (Join-Path $packageRoot 'execution/resources/frozen_python_package.ps1')
 . (Join-Path $packageRoot 'workflows/resources/rf_publication.ps1')
 . (Join-Path $packageRoot 'workflows/resources/rf_store_worker.ps1')
@@ -217,7 +217,7 @@ try {
     }
 
     $frozenAnalysisSupport = Copy-VerifiedRunInput `
-        -Source (Join-Path $PSScriptRoot 'analysis_run_lifecycle.ps1') `
+        -Source (Join-Path $packageRoot 'execution/resources/analysis_run_lifecycle.ps1') `
         -Destination (Join-Path $inputDir 'analysis_run_lifecycle.ps1')
     $frozenPythonSupport = Copy-VerifiedRunInput `
         -Source (Join-Path $packageRoot 'execution/resources/frozen_python_package.ps1') `

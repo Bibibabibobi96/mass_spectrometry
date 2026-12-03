@@ -340,10 +340,11 @@ Get-Content $specification.stdout|Write-Output
             "Copy-PortableRunManifestClosure",
             comparison_runner,
         )
-        same_runner = _read(SAME_SOLVER_WORKFLOW / "run_comparison.ps1")
-        self.assertNotRegex(_parameter_block(same_runner), r"(?i)\$Mode\b")
-        self.assertIn("New-FrozenPythonPackage", same_runner)
-        self.assertIn("Invoke-IsolatedFrozenPythonModule", same_runner)
+        same_owner = _read(REPO_ROOT/"src/msplatform/applications/rf_numerical_convergence.py")
+        self.assertIn("run_managed_stage", same_owner)
+        self.assertIn("read_comparison_inputs", same_owner)
+        self.assertNotIn("workflows.rf_convergence_comparison", same_owner)
+        self.assertFalse((SAME_SOLVER_WORKFLOW/"run_comparison.ps1").exists())
 
     def test_dedicated_runners_have_no_mode_switch_or_inline_lua_core(self) -> None:
         for runner_path in DEDICATED_RUNNERS:
@@ -738,8 +739,9 @@ Get-Content $specification.stdout|Write-Output
         self.assertEqual(simion_numerics["simion_cell_mm"], gem_cell)
 
     def test_remaining_rf_standalone_workers_use_store_lifecycle(self) -> None:
+        from msplatform.applications.rf_numerical_convergence import run_numerical_convergence
+        self.assertEqual(run_numerical_convergence.__module__, "msplatform.applications.rf_numerical_convergence")
         for relative in (
-            "run_comparison.ps1",
             "run_mass_filter_comsol.ps1",
             "compare_responses.ps1",
         ):
