@@ -151,7 +151,7 @@ workflow调用；保留依据是[预注册pilot合同](../docs/publication/paper
 - `paper1_focusability.py`：C1 detector-blind条件源模型以及C2局部受限白化投影；时序预脉冲记录必须显式选择一个锚点样本，且只允许作为状态输入，不可混入检测器结果。
 - `paper1_j2_real_field_selection.py`：J2真实场公平选择的纯分析入口。它只以冻结C1条件源协方差和具有内容哈希的真实场局部灵敏度收据，对同一候选池分别计算未加权与源白化分数；拒绝来源、状态尺度或候选池身份不一致，且绝不读取探测器、峰宽或传输结果。
 - `paper1_j2_candidate_pool.py`：J2真实场的公共候选池编译器。它在预注册边界内扰动三区grid2/末端几何、电极及反射器控制，并从每个候选的平面和电势重新导出区长、场强和焦点漂移；候选池本身不评分、不运行SIMION，也不接触检测器结果。
-- `paper1_j2_real_field_sensitivity.py`：把同一数值身份下、同一局部初态的`+/-`真实场到达时间中心差分压缩为六维灵敏度收据。它只接受预注册步长和候选池身份，拒绝FWHM、传输、尾部及锁定结果字段。
+- `assembly.models.oa_tof.real_field_sensitivity.evaluate_paired_field_sensitivity` 计算同一数值身份下配对到达时间的六维中心差分，保持预注册步长和观测哈希。后续研究许可由独立记录提供。
 - `analyze_paper1_c1_source.py`：冻结单一预脉冲源的C1诊断入口；验证母cohort收据与状态SHA，按粒子ID哈希登记四个cohort，并且仅以development/validation选择条件模型。它必须标记`DEVELOPMENT_ONLY`或`PROSPECTIVE`，不生成C1 PASS结论。
 - `analyze_paper1_c1_stage.py`：仅汇总两份已冻结、detector-blind的C1源诊断，核验各自母cohort、四个ID cohort和残差模态稳定性；只在两份输入均为`PROSPECTIVE`时关闭C1输入门禁，历史`DEVELOPMENT_ONLY`输入必为`INCONCLUSIVE_REVISE`。
 - `msplatform oa-connector-residual --request FILE --artifact-root STORE --reserve-bytes BYTES` 从显式成功运行读取两臂或 `0/51.2/102.4 mm` 三臂的连接器残差。三臂必须使用同一预脉冲采样模式，保持 RF、场、数值和源身份。报告发布到同一 Store，样本不足记为 `INCONCLUSIVE_REVISE`。研究继续权限由独立的研究决定提供。

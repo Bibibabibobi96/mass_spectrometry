@@ -18,3 +18,8 @@ PROJECT_PHASE_SPACE_COLUMNS = ("x_mm", "y_mm", "z_mm", "vx_mm_us", "vy_mm_us", "
 
 # Timed project-world native observation states, including the measured potential.
 PROJECT_TIMED_STATE_FIELDS = ("t_us", *PROJECT_PHASE_SPACE_COLUMNS, "potential_v")
+
+# Project-position source/derivative coordinates: mm and m/s, in this exact order.
+POSITION_MM_VELOCITY_M_PER_S_FIELDS = (
+    "x_mm", "y_mm", "z_mm", "vx_m_per_s", "vy_m_per_s", "vz_m_per_s",
+)

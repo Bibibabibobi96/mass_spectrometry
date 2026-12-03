@@ -1,7 +1,7 @@
-"""Reduce controlled real-field central differences to a J2 sensitivity receipt.
+"""Evaluate controlled real-field paired central differences.
 
-This module is the narrow bridge between future paired SIMION local-response
-runs and the detector-blind J2 selector.  It accepts only pre-registered
+This scientific kernel reduces supplied paired observations without launching a
+solver or granting research authorization. It accepts only explicitly declared
 ``+/-`` arrival-time observations for each canonical source-state coordinate;
 it neither fits a source model nor reads FWHM, transmission, tails, modes, or
 locked outcomes.
@@ -14,7 +14,7 @@ import json
 import math
 from typing import Any, Mapping
 
-from msplatform.workflows.oa_tof_design.paper1_j2_real_field_selection import STATE_NAMES
+from msplatform.contracts.particle_events import POSITION_MM_VELOCITY_M_PER_S_FIELDS as STATE_NAMES
 
 
 def _canonical_sha256(value: object) -> str:
@@ -35,8 +35,8 @@ def _finite_vector(value: object, *, label: str, positive: bool = False) -> list
     return result
 
 
-def build_j2_real_field_sensitivity_receipt(observations: Mapping[str, Any]) -> dict[str, Any]:
-    """Return canonical six-state gradients from paired central differences."""
+def evaluate_paired_field_sensitivity(observations: Mapping[str, Any]) -> dict[str, Any]:
+    """Return six-state gradients and observation identities, without an evidence role."""
 
     required = {"role", "source_id", "candidate_pool_sha256", "state_names", "state_steps", "numeric_identity_sha256", "candidates"}
     if set(observations) != required or observations.get("role") != "oatof_paper1_real_field_central_difference_observations":
@@ -64,7 +64,6 @@ def build_j2_real_field_sensitivity_receipt(observations: Mapping[str, Any]) -> 
         reduced.append({"candidate_id": candidate_id, "time_gradient_us_per_state": [(plus[index] - minus[index]) / (2.0 * steps[index]) for index in range(len(STATE_NAMES))]})
     observation_identity = _canonical_sha256(observations)
     return {
-        "role": "oatof_paper1_real_field_sensitivity_receipt",
         "source_id": source_id,
         "candidate_pool_sha256": pool_sha,
         "state_names": list(STATE_NAMES),

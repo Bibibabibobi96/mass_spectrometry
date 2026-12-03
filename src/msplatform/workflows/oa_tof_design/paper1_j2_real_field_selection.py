@@ -20,9 +20,7 @@ from typing import Any, Mapping, Sequence
 import numpy as np
 
 
-STATE_NAMES = (
-    "x_mm", "y_mm", "z_mm", "vx_m_per_s", "vy_m_per_s", "vz_m_per_s",
-)
+from msplatform.assembly.models.oa_tof.real_field_sensitivity import STATE_NAMES
 
 
 def _load(path: Path, *, label: str) -> dict[str, Any]:
