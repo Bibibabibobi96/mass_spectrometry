@@ -11,6 +11,7 @@ from .reference_trace import (
 )
 
 if TYPE_CHECKING:
+    from msplatform.inputs.oa_three_zone_oracle import OaThreeZoneOracleRequest
     from msplatform.results.artifacts import OpenedArtifact
     from .cad import CadExportRequest, CadInspectionRequest
     from .gas_flow import GasFlowRequest
@@ -32,13 +33,18 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
                        | GasFlowRequest | DetectorAnalysisRequest | WehneltBuildRequest
                        | CadExportRequest | CadInspectionRequest | SimionDetectorAnalysisRequest
                        | PairedStaticFieldRequest | TrajectoryAnalysisRequest | TrajectoryComparisonRequest
-                       | OaTwoZoneComsolRequest | OaTwoZoneSimionEvaluationRequest | SavedOaModelCadRequest,
+                       | OaTwoZoneComsolRequest | OaTwoZoneSimionEvaluationRequest | SavedOaModelCadRequest
+                       | OaThreeZoneOracleRequest,
               **execution_options: Any) -> OaDesignProduct | ReferenceFieldReference | OpenedArtifact | dict:
     """Run a domain request without a research container or study directory."""
     if isinstance(request, ReferenceTraceRequest):
         return run_reference_trace(request, **execution_options)
     if isinstance(request, ReferenceFieldRequest):
         return prepare_reference_field(request, **execution_options)
+    from msplatform.inputs.oa_three_zone_oracle import OaThreeZoneOracleRequest
+    if isinstance(request, OaThreeZoneOracleRequest):
+        from msplatform.applications.oa_three_zone_oracle import evaluate_three_zone_oracle
+        return evaluate_three_zone_oracle(request, **execution_options)
     from .trajectory_analysis import (
         TrajectoryAnalysisRequest, TrajectoryComparisonRequest,
         calculate_trajectory_analysis, calculate_trajectory_comparison,

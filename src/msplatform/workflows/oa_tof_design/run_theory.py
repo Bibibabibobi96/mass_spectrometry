@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from msplatform.inputs.oa_three_zone_theory import load_three_zone_theory_campaign
+
 import argparse
 import json
 import sys
@@ -10,7 +12,6 @@ from pathlib import Path
 from msplatform.execution.artifact_naming import validate_run_id
 from msplatform.workflows.oa_tof_design.three_zone_theory_experiment import (
     execute_stage,
-    load_campaign,
     render_campaign_authorities,
     resolve_stage_plan,
 )
@@ -81,15 +82,18 @@ def main() -> int:
             parser.error("--refresh-authorities only updates project config/experiments authoring contracts")
         rendered = render_campaign_authorities(campaign_path)
         campaign_path.write_text(rendered, encoding="utf-8", newline="\n")
-        campaign = load_campaign(campaign_path)
+        campaign = load_three_zone_theory_campaign(campaign_path)
         print(f"THREE_ZONE_AUTHORITIES=REFRESHED ID={campaign['campaign_id']} STAGE_EXECUTED=false")
         return 0
     if arguments.validate:
-        campaign = load_campaign(campaign_path)
+        campaign = load_three_zone_theory_campaign(campaign_path)
         if arguments.predecessor_receipt or arguments.output_dir or arguments.manual_conclusion:
             parser.error("--validate accepts no predecessor, output, or conclusion")
         print(f"THREE_ZONE_CAMPAIGN=PASS ID={campaign['campaign_id']}")
         return 0
+
+    if arguments.execute and arguments.stage == "T1":
+        parser.error("T1 execution retired; use msplatform oa-three-zone-oracle with an explicit oracle input")
 
     if arguments.stage is None:
         parser.error("--plan and --execute require --stage")

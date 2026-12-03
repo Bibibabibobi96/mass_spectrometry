@@ -534,10 +534,27 @@ def _run_oa_truncation(args) -> int:
     return 0
 
 
+def _run_oa_three_zone_oracle(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.inputs.oa_three_zone_oracle import OaThreeZoneOracleRequest
+    from msplatform.storage import ArtifactStore
+
+    options = {} if args.budget_bytes is None else {"budget_bytes": args.budget_bytes}
+    request = OaThreeZoneOracleRequest(args.input, **options)
+    result = calculate(request, artifact_store=ArtifactStore(args.artifact_root.absolute()))
+    print(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2))
+    return 0 if result["scientific_status"] == "PASS" else 1
+
+
 def _build_parser() -> argparse.ArgumentParser:
     """Build the single installed CLI and its actual capability subcommands."""
     parser = argparse.ArgumentParser(prog="msplatform")
     commands = parser.add_subparsers(dest="command", required=True)
+    oracle = commands.add_parser("oa-three-zone-oracle", help="evaluate one solver-free OA three-zone theory oracle")
+    oracle.add_argument("--input", type=Path, required=True)
+    oracle.add_argument("--artifact-root", type=Path, required=True)
+    oracle.add_argument("--budget-bytes", type=int)
+    oracle.set_defaults(handler=_run_oa_three_zone_oracle)
     truncation = commands.add_parser("oa-truncation", help="compare truncation in two recorded OA detector tables")
     for field in ("left", "right", "settings", "output"):
         truncation.add_argument("--" + field, type=Path, required=True)

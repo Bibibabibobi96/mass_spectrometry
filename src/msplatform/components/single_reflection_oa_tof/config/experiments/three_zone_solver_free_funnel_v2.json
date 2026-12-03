@@ -77,13 +77,13 @@
     },
     "three_zone_experiment": {
       "path": "src/msplatform/workflows/oa_tof_design/three_zone_theory_experiment.py",
-      "bytes": 34294,
-      "sha256": "D60EDA48A7C369E407E0C3E4975877D44EE6E0AF752EB7866F98AB47F99AD63F"
+      "bytes": 24645,
+      "sha256": "294214689F6DE5E7ADA003B5E817050DA8CD5C0B495D1BD24ABA8EEDA30203D1"
     },
     "three_zone_cli": {
       "path": "src/msplatform/workflows/oa_tof_design/run_theory.py",
-      "bytes": 5120,
-      "sha256": "B361E74AF511FD078509BD9683B738458BAB9B7971916BD1D9D4DA67EB22F3C9"
+      "bytes": 5388,
+      "sha256": "EDC43A51AE1B034A1B2179D939D98DD4D749E435C5A04AE31B681990A183FA7B"
     },
     "accelerator_two_zone_theory": {
       "path": "src/msplatform/components/orthogonal_accelerator/accelerator_time_focus.py",
@@ -99,6 +99,11 @@
       "path": "src/msplatform/components/orthogonal_accelerator/two_zone_geometry.py",
       "bytes": 18558,
       "sha256": "06DF14E81A12B7CAC1D72C77B79EC08AFCCC9B08D423644437B032880AC18D92"
+    },
+    "three_zone_oracle": {
+      "path": "src/msplatform/assembly/models/oa_tof/three_zone_oracle.py",
+      "bytes": 4944,
+      "sha256": "3D030161E7D465A61AE5D1BD9A656439E449AEB62B4D7A98E7B42326D8A5FAFD"
     }
   },
   "identity": {

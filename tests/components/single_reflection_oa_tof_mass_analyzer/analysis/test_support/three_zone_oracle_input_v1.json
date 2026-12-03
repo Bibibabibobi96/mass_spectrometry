@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "role": "oa_three_zone_oracle_input",
+  "source": {
+    "charge_sign": 1,
+    "mass_to_charge_th": 100.0,
+    "center_extraction_position_mm": 1.498375640839315,
+    "center_velocity_m_per_s": -2.9323518410018137,
+    "velocity_slope_m_per_s_per_mm": 228.80604377795845
+  },
+  "reflectron": {
+    "stage1_length_mm": 120.0,
+    "stage2_length_mm": 96.1563,
+    "upstream_drift_mm": 600.0,
+    "downstream_drift_mm": 600.0
+  },
+  "outer": {
+    "zone1_length_mm": 3.25,
+    "downstream_length_mm": 17.0,
+    "split_fraction": 0.3,
+    "zone1_voltage_drop_v": 250.0,
+    "nominal_energy_per_charge_v": 2000.0
+  },
+  "inner": {
+    "stage1_voltage_drop_v": 1701.7426470171715,
+    "stage2_field_v_per_mm": 9.880402594968652,
+    "eta": -1.0391326394747527
+  },
+  "expected": {
+    "focus_drift_after_exit_mm": 42.742615461548496,
+    "field1_v_per_mm": 76.92307692307692,
+    "field2_v_per_mm": 48.15003152685739,
+    "field3_v_per_mm": 136.1087818397458,
+    "field_ratio_2_over_3": 0.35376138759032566,
+    "accelerator_field_contrast": 2.8267641271185107
+  },
+  "expected_derivatives": {
+    "d1": 0.0,
+    "d2": 2.541098841762901e-21,
+    "d3": -1.9025154088719637e-23,
+    "d4": 2.4892814297124147e-10
+  },
+  "relative_tolerance": 1e-10
+}

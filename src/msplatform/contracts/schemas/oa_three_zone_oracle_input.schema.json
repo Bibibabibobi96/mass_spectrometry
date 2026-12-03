@@ -1,0 +1,188 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://msplatform.local/schemas/oa_three_zone_oracle_input.schema.json",
+  "title": "Explicit three-zone OA\u2013TOF analytic oracle input",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "role",
+    "source",
+    "reflectron",
+    "outer",
+    "inner",
+    "expected",
+    "expected_derivatives",
+    "relative_tolerance"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "type": "integer"
+    },
+    "role": {
+      "const": "oa_three_zone_oracle_input"
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "charge_sign",
+        "mass_to_charge_th",
+        "center_extraction_position_mm",
+        "center_velocity_m_per_s",
+        "velocity_slope_m_per_s_per_mm"
+      ],
+      "properties": {
+        "charge_sign": {
+          "const": 1,
+          "type": "integer"
+        },
+        "mass_to_charge_th": {
+          "type": "number"
+        },
+        "center_extraction_position_mm": {
+          "type": "number"
+        },
+        "center_velocity_m_per_s": {
+          "type": "number"
+        },
+        "velocity_slope_m_per_s_per_mm": {
+          "type": "number"
+        }
+      }
+    },
+    "reflectron": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stage1_length_mm",
+        "stage2_length_mm",
+        "upstream_drift_mm",
+        "downstream_drift_mm"
+      ],
+      "properties": {
+        "stage1_length_mm": {
+          "type": "number"
+        },
+        "stage2_length_mm": {
+          "type": "number"
+        },
+        "upstream_drift_mm": {
+          "type": "number"
+        },
+        "downstream_drift_mm": {
+          "type": "number"
+        }
+      }
+    },
+    "outer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "zone1_length_mm",
+        "downstream_length_mm",
+        "split_fraction",
+        "zone1_voltage_drop_v",
+        "nominal_energy_per_charge_v"
+      ],
+      "properties": {
+        "zone1_length_mm": {
+          "type": "number"
+        },
+        "downstream_length_mm": {
+          "type": "number"
+        },
+        "split_fraction": {
+          "type": "number"
+        },
+        "zone1_voltage_drop_v": {
+          "type": "number"
+        },
+        "nominal_energy_per_charge_v": {
+          "type": "number"
+        }
+      }
+    },
+    "inner": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stage1_voltage_drop_v",
+        "stage2_field_v_per_mm",
+        "eta"
+      ],
+      "properties": {
+        "stage1_voltage_drop_v": {
+          "type": "number"
+        },
+        "stage2_field_v_per_mm": {
+          "type": "number"
+        },
+        "eta": {
+          "type": "number"
+        }
+      }
+    },
+    "expected": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "focus_drift_after_exit_mm",
+        "field1_v_per_mm",
+        "field2_v_per_mm",
+        "field3_v_per_mm",
+        "field_ratio_2_over_3",
+        "accelerator_field_contrast"
+      ],
+      "properties": {
+        "focus_drift_after_exit_mm": {
+          "type": "number"
+        },
+        "field1_v_per_mm": {
+          "type": "number"
+        },
+        "field2_v_per_mm": {
+          "type": "number"
+        },
+        "field3_v_per_mm": {
+          "type": "number"
+        },
+        "field_ratio_2_over_3": {
+          "type": "number"
+        },
+        "accelerator_field_contrast": {
+          "type": "number"
+        }
+      }
+    },
+    "expected_derivatives": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "d1",
+        "d2",
+        "d3",
+        "d4"
+      ],
+      "properties": {
+        "d1": {
+          "type": "number"
+        },
+        "d2": {
+          "type": "number"
+        },
+        "d3": {
+          "type": "number"
+        },
+        "d4": {
+          "type": "number"
+        }
+      }
+    },
+    "relative_tolerance": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    }
+  }
+}

@@ -5626,6 +5626,10 @@
       "project_id": "single_reflection_oa_tof_mass_analyzer",
       "matches": [
         {
+          "regex": "^src/msplatform/(?:(?:applications|inputs)/oa_three_zone_oracle\\.py|assembly/models/oa_tof/three_zone_oracle\\.py|contracts/schemas/oa_three_zone_oracle_input\\.schema\\.json)$",
+          "reason": "oa_analytic_three_zone_oracle_changed"
+        },
+        {
           "regex": "^src/msplatform/(?:(?:compute|applications)/(?:oa_two_zone_(?:comsol|simion)|oa_saved_model_cad)|adapters/comsol/oa_two_zone_model|adapters/simion/oa_two_zone_evaluation|results/oa_two_zone_products)\\.py$",
           "reason": "independent_oa_two_zone_calculation_changed"
         },
@@ -5838,6 +5842,11 @@
         "scope": "tests/components/single_reflection_oa_tof_mass_analyzer/",
         "module_parameter": "SelectedTestModules",
         "dependencies": [
+          {
+            "matches": [{"regex": "^src/msplatform/(?:(?:applications|inputs)/oa_three_zone_oracle\\.py|assembly/models/oa_tof/three_zone_oracle\\.py|contracts/schemas/oa_three_zone_oracle_input\\.schema\\.json)$", "reason": "oa_analytic_three_zone_oracle_changed"}],
+            "modules": ["tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_three_zone_theory_experiment.py"],
+            "dependency_profile": "locked"
+          },
           {
             "matches": [{"regex": "^src/msplatform/(?:(?:compute|applications)/oa_two_zone_comsol|adapters/comsol/oa_two_zone_model|results/oa_two_zone_products|execution/completion)\\.py$", "reason": "standalone_oa_comsol_publication_changed"}],
             "modules": [

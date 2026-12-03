@@ -8,89 +8,41 @@ or CAD and it never promotes project lifecycle state.
 
 from __future__ import annotations
 
+from msplatform.inputs.oa_three_zone_theory import (
+    CAMPAIGN_SCHEMA, ACCELERATOR_AUTHORITY_PATHS, TOF_AUTHORITY_PATHS,
+    DESIGN_AUTHORITY_PATHS, theory_authority_path, load_three_zone_theory_campaign,
+)
+
 import itertools
 import json
 import math
 import re
-from importlib.resources import files
-from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-import numpy as np
-
 from msplatform.io.file_identity import file_sha256
 from msplatform.io.file_identity import repository_text_sha256
 from msplatform.contracts.machine_contracts import load_json, validate_schema
-from msplatform.workflows.oa_tof_design.experiment_campaign import (
-    _canonical_sha as canonical_sha256,
-)
-from msplatform.components.orthogonal_accelerator.three_zone_ideal_theory import (
-    AffineSource,
-    OuterGeometry,
-    derive_three_zone_state,
-)
-from msplatform.components.single_reflection_oa_tof.three_zone_ideal_theory import (
-    InnerSolution,
-    ReflectronGeometry,
-    compute_time_derivatives,
-    exact_total_normalized_time,
-)
+from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.workflows.oa_tof_design.three_zone_theory_numeric_execution import (
     execute_numeric_stage,
 )
 
 
-CAMPAIGN_SCHEMA = "oatof_three_zone_solver_free_funnel.schema.json"
 PLAN_SCHEMA = "oatof_three_zone_resolved_plan.schema.json"
 REPORT_SCHEMA = "oatof_three_zone_stage_report.schema.json"
 RECEIPT_SCHEMA = "oatof_three_zone_stage_receipt.schema.json"
 STAGE_ORDER = ("T0", "T1", "T2", "G1", "T3", "T4a", "T4b", "T4c", "G2", "T5")
-ACCELERATOR_AUTHORITY_PATHS = {
-    "accelerator_two_zone_theory": "src/msplatform/components/orthogonal_accelerator/accelerator_time_focus.py",
-    "accelerator_three_zone_theory": "src/msplatform/components/orthogonal_accelerator/three_zone_ideal_theory.py",
-    "accelerator_geometry": "src/msplatform/components/orthogonal_accelerator/two_zone_geometry.py",
-}
-TOF_AUTHORITY_PATHS = {
-    "three_zone_theory": "src/msplatform/components/single_reflection_oa_tof/three_zone_ideal_theory.py",
-    "three_zone_root_solver": "src/msplatform/components/single_reflection_oa_tof/three_zone_ideal_root_solver.py",
-}
-DESIGN_AUTHORITY_PATHS = {
-    "baseline": "src/msplatform/components/single_reflection_oa_tof/config/baseline.json",
-    "resolved_geometry": "src/msplatform/components/single_reflection_oa_tof/config/resolved_geometry.json",
-    "analysis_contract": "src/msplatform/components/single_reflection_oa_tof/config/analysis_contract.json",
-    "two_zone_theory": "src/msplatform/assembly/models/oa_tof/accelerator_reflectron.py",
-    "reflectron_theory": "src/msplatform/components/single_reflection_tof/reflectron_theory.py",
-    "three_zone_numeric_execution": "src/msplatform/workflows/oa_tof_design/three_zone_theory_numeric_execution.py",
-    "three_zone_experiment": "src/msplatform/workflows/oa_tof_design/three_zone_theory_experiment.py",
-    "three_zone_cli": "src/msplatform/workflows/oa_tof_design/run_theory.py",
-}
 
 
 def _content_sha256(document: Mapping[str, Any], identity_field: str) -> str:
     payload = {key: value for key, value in document.items() if key != identity_field}
-    return canonical_sha256(payload)
+    return canonical_json_sha256(payload)
 
 
-def _repository_authority_path(relative_path: str, label: str) -> Path:
-    relative = Path(relative_path)
-    if relative.parts[:2] != ("src", "msplatform") or ".." in relative.parts:
-        raise ValueError(f"{label} authority must be a package-relative source")
-    path = Path(str(files("msplatform").joinpath(*relative.parts[2:]))).resolve()
-    if not path.is_file():
-        raise ValueError(f"{label} authority is missing: {path}")
-    return path
 
 
-def _bound_file(record: Mapping[str, Any], label: str) -> Path:
-    path = _repository_authority_path(str(record["path"]), label)
-    canonical = path.read_bytes().replace(b"\r\n", b"\n").replace(b"\r", b"\n")
-    if len(canonical) != int(record["bytes"]):
-        raise ValueError(f"{label} authority byte count differs")
-    if repository_text_sha256(path) != str(record["sha256"]).upper():
-        raise ValueError(f"{label} authority SHA-256 differs")
-    return path
 
 
 def render_campaign_authorities(campaign_path: Path) -> str:
@@ -122,10 +74,10 @@ def render_campaign_authorities(campaign_path: Path) -> str:
         # This explicit authoring migration never rewrites frozen run evidence.
         authorities[label] = {"path": path}
     for label, path in DESIGN_AUTHORITY_PATHS.items():
-        if label in authorities:
+        if label in authorities or label == "three_zone_oracle":
             authorities[label] = {"path": path}
     for label, record in authorities.items():
-        path = _repository_authority_path(record["path"], label)
+        path = theory_authority_path(record["path"], label)
         canonical = path.read_bytes().replace(b"\r\n", b"\n").replace(b"\r", b"\n")
         record.update(bytes=len(canonical), sha256=repository_text_sha256(path))
     # Replace only the authority object; preserve the author's scientific
@@ -139,32 +91,6 @@ def render_campaign_authorities(campaign_path: Path) -> str:
     return source[:marker.end()] + rendered + source[marker.end()+length:]
 
 
-def load_campaign(campaign_path: Path) -> dict[str, Any]:
-    """Load a campaign and fail closed on schema or authority drift."""
-
-    campaign = load_json(campaign_path)
-    validate_schema(campaign, CAMPAIGN_SCHEMA)
-    if campaign["status"] != "authorized":
-        raise ValueError("three-zone theory campaign is not an authorized execution contract")
-    if campaign["stage_execution_mode"] != "single_stage_only":
-        raise ValueError("three-zone theory campaign must remain single-stage-only")
-    if campaign["solver_execution_allowed"]:
-        raise ValueError("solver execution cannot be enabled in this workflow")
-    for label, expected_path in ACCELERATOR_AUTHORITY_PATHS.items():
-        record = campaign["authorities"].get(label)
-        if record is None or record.get("path") != expected_path:
-            raise ValueError(f"missing or invalid accelerator provider authority: {label}")
-    for label, expected_path in TOF_AUTHORITY_PATHS.items():
-        record = campaign["authorities"].get(label)
-        if record is None or record.get("path") != expected_path:
-            raise ValueError(f"missing or invalid TOF implementation authority: {label}")
-    for label, expected_path in DESIGN_AUTHORITY_PATHS.items():
-        record = campaign["authorities"].get(label)
-        if record is not None and record.get("path") != expected_path:
-            raise ValueError(f"missing or invalid design implementation authority: {label}")
-    for label, record in campaign["authorities"].items():
-        _bound_file(record, label)
-    return campaign
 
 
 def _decimal_grid(specification: Mapping[str, float]) -> list[float]:
@@ -480,7 +406,7 @@ def resolve_stage_plan(
 
     if stage_id not in STAGE_ORDER:
         raise ValueError(f"unknown stage_id {stage_id!r}")
-    campaign = load_campaign(campaign_path)
+    campaign = load_three_zone_theory_campaign(campaign_path)
     predecessor, predecessor_reference = _load_predecessor(
         predecessor_receipt_path, campaign, stage_id
     )
@@ -555,137 +481,6 @@ def verify_resolved_plan(plan: Mapping[str, Any]) -> None:
             raise ValueError(f"row SHA-256 differs for {row['row_id']}")
 
 
-def _source(campaign: Mapping[str, Any]) -> AffineSource:
-    frozen = campaign["frozen_source"]
-    if int(frozen["charge_sign"]) != 1:
-        raise ValueError("v1 theory campaign requires positive unit charge")
-    return AffineSource.from_velocity(
-        mass_to_charge_th=frozen["mass_to_charge_th"],
-        center_extraction_position_mm=frozen["center_x_mm"],
-        center_velocity_m_per_s=frozen["center_velocity_m_per_s"],
-        velocity_slope_m_per_s_per_mm=frozen["velocity_slope_m_per_s_per_mm"],
-    )
-
-
-def _reflectron(campaign: Mapping[str, Any]) -> ReflectronGeometry:
-    return ReflectronGeometry(**campaign["reflectron_geometry"])
-
-
-def _outer_model(campaign: Mapping[str, Any], values: Mapping[str, float]) -> OuterGeometry:
-    return OuterGeometry(
-        zone1_length_mm=values["d1_mm"],
-        downstream_length_mm=values["l23_mm"],
-        split_fraction=values["lambda"],
-        zone1_voltage_drop_v=values["delta_v1_v"],
-        nominal_energy_per_charge_v=campaign["frozen_source"]["nominal_energy_per_charge_v"],
-    )
-
-
-def _execute_t1(campaign: Mapping[str, Any]) -> tuple[bool, dict[str, Any]]:
-    source = _source(campaign)
-    reflectron = _reflectron(campaign)
-    fixture = campaign["fixtures"]["low_contrast_anchor"]
-    outer = _outer_model(campaign, fixture["outer"])
-    inner = InnerSolution(
-        stage1_voltage_drop_v=fixture["inner"]["u_r1_v"],
-        stage2_field_v_per_mm=fixture["inner"]["f_r2_v_per_mm"],
-        eta=fixture["inner"]["eta"],
-    )
-    state = derive_three_zone_state(source, outer, inner.eta)
-    derivatives = compute_time_derivatives(source, state, reflectron, inner)
-    observed = {
-        "focus_drift_after_exit_mm": derivatives.focus_drift_after_exit_mm,
-        "field1_v_per_mm": state.field1_v_per_mm,
-        "field2_v_per_mm": state.field2_v_per_mm,
-        "field3_v_per_mm": state.field3_v_per_mm,
-        "field_ratio_2_over_3": state.field_ratio_2_over_3,
-        "accelerator_field_contrast": max(
-            state.field_ratio_2_over_3, 1.0 / state.field_ratio_2_over_3
-        ),
-    }
-    tolerance = float(campaign["scientific_gates"]["eta_zero_oracle_relative_tolerance"])
-    fixture_passed = all(
-        math.isclose(observed[name], expected, rel_tol=tolerance, abs_tol=tolerance)
-        for name, expected in fixture["expected"].items()
-    )
-    derivative_observed = {
-        "d1": derivatives.d1,
-        "d2": derivatives.d2,
-        "d3": derivatives.d3,
-        "d4": derivatives.d4,
-    }
-    derivative_fixture_passed = all(
-        math.isclose(
-            derivative_observed[name],
-            expected,
-            rel_tol=tolerance,
-            abs_tol=tolerance,
-        )
-        for name, expected in fixture["expected_derivatives"].items()
-    )
-    eta_zero_inner = InnerSolution(
-        stage1_voltage_drop_v=inner.stage1_voltage_drop_v,
-        stage2_field_v_per_mm=inner.stage2_field_v_per_mm,
-        eta=0.0,
-    )
-    left_outer = OuterGeometry(
-        outer.zone1_length_mm,
-        outer.downstream_length_mm,
-        0.3,
-        outer.zone1_voltage_drop_v,
-        outer.nominal_energy_per_charge_v,
-    )
-    right_outer = OuterGeometry(
-        outer.zone1_length_mm,
-        outer.downstream_length_mm,
-        0.7,
-        outer.zone1_voltage_drop_v,
-        outer.nominal_energy_per_charge_v,
-    )
-    left_state = derive_three_zone_state(source, left_outer, 0.0)
-    right_state = derive_three_zone_state(source, right_outer, 0.0)
-    left_derivative = compute_time_derivatives(source, left_state, reflectron, eta_zero_inner)
-    right_derivative = compute_time_derivatives(source, right_state, reflectron, eta_zero_inner)
-    positions = np.linspace(source.center_extraction_position_mm - 1.1, source.center_extraction_position_mm + 1.1, 101)
-    left_time = exact_total_normalized_time(
-        source, left_state, reflectron, eta_zero_inner, positions,
-        left_derivative.focus_drift_after_exit_mm,
-    )
-    right_time = exact_total_normalized_time(
-        source, right_state, reflectron, eta_zero_inner, positions,
-        right_derivative.focus_drift_after_exit_mm,
-    )
-    eta_zero_error = float(np.max(np.abs(np.asarray(left_time) - np.asarray(right_time))))
-    eta_zero_passed = eta_zero_error <= tolerance
-    focus_policy_passed = math.isclose(
-        reflectron.upstream_drift_mm + derivatives.focus_drift_after_exit_mm,
-        642.7426154615485,
-        rel_tol=0.0,
-        abs_tol=1.0e-10,
-    )
-    passed = (
-        fixture_passed
-        and derivative_fixture_passed
-        and eta_zero_passed
-        and focus_policy_passed
-    )
-    return passed, {
-        "fixture_expected": fixture["expected"],
-        "fixture_observed": observed,
-        "derivative_fixture_expected": fixture["expected_derivatives"],
-        "derivative_fixture_observed": derivative_observed,
-        "analytic_derivatives": asdict(derivatives),
-        "eta_zero_max_pointwise_normalized_time_error": eta_zero_error,
-        "focus_to_reflectron_mm": reflectron.upstream_drift_mm,
-        "exit_to_reflectron_mm": reflectron.upstream_drift_mm
-        + derivatives.focus_drift_after_exit_mm,
-        "fixture_passed": fixture_passed,
-        "derivative_fixture_passed": derivative_fixture_passed,
-        "eta_zero_passed": eta_zero_passed,
-        "focus_translation_policy_passed": focus_policy_passed,
-    }
-
-
 def _bound_predecessor_document(plan: Mapping[str, Any]) -> dict[str, Any] | None:
     reference = plan.get("predecessor")
     if reference is None:
@@ -712,7 +507,7 @@ def execute_stage(
     """Execute one supported stage and atomically publish report then receipt."""
 
     verify_resolved_plan(plan)
-    campaign = load_campaign(campaign_path)
+    campaign = load_three_zone_theory_campaign(campaign_path)
     if file_sha256(campaign_path) != plan["campaign_sha256"]:
         raise ValueError("campaign changed after plan resolution")
     stage_id = str(plan["stage_id"])
@@ -730,9 +525,7 @@ def execute_stage(
         conclusion = "CONTRACT_READY_FOR_ORACLE"
         next_stage_authorized = True
     elif stage_id == "T1":
-        passed, results = _execute_t1(campaign)
-        conclusion = "THEORY_ORACLE_SUPPORTED" if passed else "THEORY_ORACLE_FAILED"
-        next_stage_authorized = passed
+        raise ValueError("T1 execution retired; use the independent oa-three-zone-oracle calculation")
     elif stage_id in {"G1", "G2"}:
         if manual_conclusion not in conclusions:
             raise ValueError(f"{stage_id} requires one declared manual conclusion")

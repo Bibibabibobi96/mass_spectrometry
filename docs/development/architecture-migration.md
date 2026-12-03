@@ -31,7 +31,7 @@
 | DA01 | 部分核验 | C0 实测和历史 observer 原件可复查。C-F02、03、04、07、08 有定向纠正 | C-F01 商业闭环、C-F05 最终文档和 C-F06 IP 原生边界；完成 C 原 CA 对照 | [C 记录][c-delivery]、`c0-field-validation/`（C 根）、`gate-d5-repository-followup/` |
 | DA02 | 部分核验 | AMU/e 跨语言同源，N₂ 以 0.364 nm 现行科学输入冻结；三类粒子保持身份与有符号电荷 | 同版发行和支持域原生复验。历史 0.370 nm 保留在原记录 | [C 记录][c-delivery]、[D 详细记录][d-detail]、`direct-native-input-contracts/` |
 | DA03 | 部分核验 | Component 预检、STEP 准入，以及不支持输入可明确拒绝 | 固定候选实查各域实现、主机可用性和验证范围 | `native-assembly-current-contract/`、[D 详细记录][d-detail] |
-| DA04 | 部分核验 | OA 二区公共解析场与 DOP853 可同独立运动学对账 | 同版安装复验；T1 焦距原失败、边缘场与商业精度另计 | [D 详细记录][d-detail]、`oa-longitudinal-theory-owner/`、`oa-three-zone-oracle-owner/` |
+| DA04 | 部分核验 | OA 二区公共解析场与 DOP853 可同独立运动学对账。独立 T1 的公用 API/CLI 发布原焦距失败，旧 T1 执行被拒绝 | 同版普通安装与边缘场、商业精度另计 | [D 详细记录][d-detail]、`oa-longitudinal-theory-owner/`、`stage-oa-three-zone-oracle/` |
 | DA05 | 部分核验 | 独立 OA/TOF/RF 的几何、接口和真实 STEP 已定向检验 | 同版装配场与连续原生追踪；分体 scalar-world 的未支持边界保留 | `native-assembly-current-contract/`、`current-oa-tof-native-v4/` |
 | DA06 | 部分核验 | 已迁移多条 CAD、COMSOL 和 SIMION 技术消费者，已列明的旧模块实际删除 | 清查所有活动 Python、内嵌脚本、Lua/MATLAB 及普通安装资源中的实际归属 | `simion-native-compiler-cut/`、[D 详细记录][d-detail] |
 | DA07 | 部分核验 | [已发布代码][d-code]有参考、OA、RF、CAD、气场等公开入口，部分仍调用旧执行。MR 具名场和固定网格接管有本机诊断树证据 | 退出活动父容器和同义入口，核对最终安装的真实分派 | [RF 发布][d-rf]、`d4-canonical-rf-mr-managed-v4/freeze.json`、`mr-fixed-grid-closure/manifest.json`（本机在途） |
@@ -58,7 +58,7 @@
 1. **活动旧架构与依赖。** 按真实消费者核 Python、PowerShell 内嵌、MATLAB/Lua、命令参数、配置/注册、打包和现行说明。MR condition/campaign、剩余工作点和筛选、OA 理论与 Paper 1 发布、RF 余下科学操作是具体待办。逐链保留唯一科学实现，禁止在新名称下延续旧执行容器。
 2. **默认数据。** 核 IP 工程截面与 vendor wire、RF L1 真实检查点及 OA 余下默认表。一份规范载荷、一份明确身份。MR–IP 七种诊断表已做定向验证，普通两种安装仍待同版验收。独立图、不同语义产品、原生 wire 和有证据的恢复资料分项记录。历史原数据只读。
 3. **真实原生与 CAD。** `current-oa-tof-native-v4` 在本机固定诊断提交 `cd7bc3502243f393eae425b0604c7015e8708e91` 运行当前三粒子作者文档。显式 B 场在 `validate` 返回 2。读只差异九处为原 composition plan v6、现行 v8 及模型身份，历史归属校验保持。须取得当前匹配场，再做完整连续 Fly、发布冷读、OA 商业求解及真实 CAD 重开。RF L2 合成场及惰性子进程证据为软件范围。
-4. **未通过的科学检查。** T1 低对比 anchor 的焦距差 `6.9568×10⁻⁹ mm` 超过原 `1×10⁻¹⁰ mm` 容差。新旧计算结果一致，报告和凭据继续失败，后续阶段仍被阻止。核查原依据后决定整改，原容差与原件保留。
+4. **未通过的科学检查。** T1 低对比 anchor 的焦距差 `6.9568×10⁻⁹ mm` 超过原 `1×10⁻¹⁰ mm` 容差。现行 `msplatform oa-three-zone-oracle --input FILE --artifact-root STORE` 完成计算并发布科学 `FAIL`，退出 1。旧 T1 拒绝，其他理论步骤及上游条件仍待清退或迁移。原容差与原件保留。
 5. **最终发布门槛。** 固定干净提交并核验双发行实跑、旧入口负例、新入口正例、资源清单、来源保护、适用 Changed、原生和 CLOC。提交完整 SHA 与证据给 Dot，等同一 SHA 明确放行后才启动 Repository。
 
 ### 证据状态口径
@@ -73,7 +73,7 @@
 | 链 | 现行职责 | 退役证据与当前余项 |
 |---|---|---|
 | 参考／原生追踪 | `compute.reference_trace`、`inputs.native_trace_request`、`applications.native_tracing` 与同一 Store | 旧参考/原生入口已逐步切换。最终双发行排查旧标识及连续原生见 DA06、DA10 |
-| OA/TOF | 独立 Component/Assembly，二区场、飞行、已存模型 CAD 各从实际公共计算进入 | 旧聚合生产已拆，原生及剩余理论现行证据见 DA04、DA07、DA17，历史回执为只读 |
+| OA/TOF | 独立 Component/Assembly，二区场、飞行、已存模型 CAD 各从实际公共计算进入。独立理论校验由现行请求与 Store 发布 | 原生及 T0/G1/G2/T2–T5 等剩余理论路径见 DA04、DA07、DA17；原始历史回执只读 |
 | MR | 具名工作点、场、确定性束团及冷读应用共用执行/Store。工作点控制器的科学请求由组件解析，执行层承接内部标准输入输出 | `mr-controller-wire-cut/` 核对冻结来源和旧模块拒绝。固定网格上游见 `mr-fixed-grid-closure/` 和 `mr-source-publication-cut/`；其余 condition/campaign 待退 |
 | IP/双锥／配对场 | 真实技术资源、规范观测、合格已存场及独立计算 | 原生 wire、结果角色与跨能力复用按 DA12、DA22 对账 |
 | RF | 现行求解输入、适配器、结果读取、比较和分析各承担真实职责 | `stage-rf-response/`、`agent5-rf-native-response-products-release.json`。L1 检查点和其他活动生产继续审计 |

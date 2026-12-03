@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from msplatform.inputs.oa_three_zone_theory import load_three_zone_theory_campaign
+from msplatform.io.file_identity import canonical_json_sha256
+
 import copy
 import hashlib
 import json
@@ -17,9 +20,7 @@ from msplatform.workflows.oa_tof_design.three_zone_theory_numeric_execution impo
     _evaluate_outer,
 )
 from msplatform.workflows.oa_tof_design.three_zone_theory_experiment import (
-    canonical_sha256,
     execute_stage,
-    load_campaign,
     render_campaign_authorities,
     resolve_stage_plan,
     verify_resolved_plan,
@@ -97,7 +98,7 @@ class ThreeZoneCampaignContractTests(unittest.TestCase):
         import math
         from dataclasses import asdict
         from msplatform.contracts.particle_physics import thomson_to_kg_per_c
-        from msplatform.workflows.oa_tof_design.three_zone_theory_experiment import _source
+        from msplatform.workflows.oa_tof_design.three_zone_theory_numeric_execution import _source
 
         before = copy.deepcopy(self.campaign)
         source = _source(json.loads(json.dumps(self.campaign)))
@@ -241,6 +242,7 @@ class ThreeZoneCampaignContractTests(unittest.TestCase):
 
     def test_authority_hash_drift_fails_campaign_load_closed(self) -> None:
         required = {
+            "three_zone_oracle",
             "three_zone_funnel_schema",
             "three_zone_resolved_plan_schema",
             "three_zone_stage_receipt_schema",
@@ -254,7 +256,7 @@ class ThreeZoneCampaignContractTests(unittest.TestCase):
             "accelerator_three_zone_theory",
             "accelerator_geometry",
         }
-        validated = load_campaign(CAMPAIGN_PATH)
+        validated = load_three_zone_theory_campaign(CAMPAIGN_PATH)
         self.assertLessEqual(required, set(validated["authorities"]))
         for name in required:
             digest = validated["authorities"][name]["sha256"]
@@ -269,10 +271,10 @@ class ThreeZoneCampaignContractTests(unittest.TestCase):
                 json.dumps(drifted, indent=2) + "\n", encoding="utf-8"
             )
             with self.assertRaisesRegex(ValueError, "authority SHA-256 differs"):
-                load_campaign(campaign_path)
+                load_three_zone_theory_campaign(campaign_path)
 
     def test_live_campaign_refresh_preserves_science_and_is_idempotent(self) -> None:
-        original = load_campaign(CAMPAIGN_PATH)
+        original = load_three_zone_theory_campaign(CAMPAIGN_PATH)
         rendered = render_campaign_authorities(CAMPAIGN_PATH)
         refreshed = json.loads(rendered)
         self.assertEqual(refreshed, original)
@@ -287,7 +289,7 @@ class ThreeZoneCampaignContractTests(unittest.TestCase):
         self.assertEqual(historical["campaign_id"], "three_zone_solver_free_funnel_v1")
         recorded_cli = copy.deepcopy(historical["authorities"]["three_zone_cli"])
         with self.assertRaises(ValueError):
-            load_campaign(path)
+            load_three_zone_theory_campaign(path)
         self.assertEqual(path.read_bytes(), before)
         self.assertEqual(json.loads(path.read_bytes())["authorities"]["three_zone_cli"], recorded_cli)
 
@@ -302,12 +304,59 @@ class ThreeZoneCampaignContractTests(unittest.TestCase):
                 path = Path(directory) / "candidate.json"
                 path.write_text(json.dumps(candidate), encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, "provider authority|SHA-256 differs"):
-                    load_campaign(path)
+                    load_three_zone_theory_campaign(path)
                 refreshed = json.loads(render_campaign_authorities(path))
                 self.assertEqual(
                     {key: value for key, value in candidate.items() if key != "authorities"},
                     {key: value for key, value in refreshed.items() if key != "authorities"},
                 )
+
+    def test_joint_oracle_is_direct_pure_and_fixture_failure_remains_explicit(self) -> None:
+        from msplatform.assembly.models.oa_tof.three_zone_oracle import validate_three_zone_oracle
+        from msplatform.components.orthogonal_accelerator.three_zone_ideal_theory import AffineSource, OuterGeometry
+        from msplatform.components.single_reflection_oa_tof.three_zone_ideal_theory import ReflectronGeometry, InnerSolution
+        frozen = self.campaign['frozen_source']
+        anchor = self.campaign['fixtures']['low_contrast_anchor']
+        source = AffineSource.from_velocity(mass_to_charge_th=frozen['mass_to_charge_th'],
+            center_extraction_position_mm=frozen['center_x_mm'],
+            center_velocity_m_per_s=frozen['center_velocity_m_per_s'],
+            velocity_slope_m_per_s_per_mm=frozen['velocity_slope_m_per_s_per_mm'])
+        outer = anchor['outer']
+        geometry = OuterGeometry(outer['d1_mm'], outer['l23_mm'], outer['lambda'],
+                                 outer['delta_v1_v'], frozen['nominal_energy_per_charge_v'])
+        inner = InnerSolution(anchor['inner']['u_r1_v'], anchor['inner']['f_r2_v_per_mm'], anchor['inner']['eta'])
+        before = copy.deepcopy(self.campaign)
+        options = dict(expected=anchor['expected'], expected_derivatives=anchor['expected_derivatives'],
+                       relative_tolerance=self.campaign['scientific_gates']['eta_zero_oracle_relative_tolerance'])
+        passed, observed = validate_three_zone_oracle(source, ReflectronGeometry(**self.campaign['reflectron_geometry']),
+                                                      geometry, inner, **options)
+        # The unchanged archived anchor currently fails its original focus
+        # tolerance. Extraction must retain that scientific failure explicitly.
+        self.assertFalse(passed)
+        self.assertFalse(observed['fixture_passed'])
+        self.assertTrue(observed['derivative_fixture_passed'])
+        self.assertTrue(observed['eta_zero_passed'])
+        self.assertFalse(observed['focus_translation_policy_passed'])
+        failed, negative = validate_three_zone_oracle(source, ReflectronGeometry(**self.campaign['reflectron_geometry']),
+            geometry, inner, **dict(options, expected_derivatives=dict(anchor['expected_derivatives'], d1=1.)))
+        self.assertFalse(failed)
+        self.assertFalse(negative['derivative_fixture_passed'])
+        self.assertEqual(negative['fixture_passed'], observed['fixture_passed'])
+        self.assertEqual(self.campaign, before)
+
+    def test_joint_oracle_source_is_required_and_frozen(self) -> None:
+        for action in ('missing', 'path', 'digest'):
+            with self.subTest(action=action), tempfile.TemporaryDirectory() as temporary:
+                candidate = copy.deepcopy(self.campaign)
+                if action == 'missing':
+                    del candidate['authorities']['three_zone_oracle']
+                elif action == 'path':
+                    candidate['authorities']['three_zone_oracle']['path'] = 'src/msplatform/workflows/oa_tof_design/three_zone_theory_experiment.py'
+                else:
+                    candidate['authorities']['three_zone_oracle']['sha256'] = '0'*64
+                path = Path(temporary)/'author.json'; path.write_text(json.dumps(candidate), encoding='utf-8')
+                with self.assertRaises(ValueError):
+                    load_three_zone_theory_campaign(path)
 
     def test_plan_and_individual_row_hash_tampering_fail_closed(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -335,7 +384,7 @@ class ThreeZoneCampaignContractTests(unittest.TestCase):
                 for key, value in row_tamper.items()
                 if key != "plan_sha256"
             }
-            row_tamper["plan_sha256"] = canonical_sha256(unsigned_plan)
+            row_tamper["plan_sha256"] = canonical_json_sha256(unsigned_plan)
             with self.assertRaisesRegex(ValueError, "row SHA-256 differs"):
                 verify_resolved_plan(row_tamper)
 
@@ -556,8 +605,21 @@ class ThreeZoneCampaignContractTests(unittest.TestCase):
                 "T1",
                 predecessor_receipt_path=t0_receipt,
             )
-            report, _ = execute_stage(CAMPAIGN_PATH, plan, temp_root / "t1_run")
-            self.assertTrue(report["results"]["derivative_fixture_passed"])
+            with self.assertRaisesRegex(ValueError, "T1 execution retired"):
+                execute_stage(CAMPAIGN_PATH, plan, temp_root / "t1_run")
+            self.assertFalse((temp_root / "t1_run").exists())
+            from msplatform.applications.oa_three_zone_oracle import evaluate_three_zone_oracle
+            from msplatform.inputs.oa_three_zone_oracle import OaThreeZoneOracleRequest
+            from msplatform.storage import ArtifactStore
+            store = ArtifactStore(temp_root / 'store', safety_bytes=0,
+                high_water_bytes=100_000_000, low_water_bytes=80_000_000)
+            source = Path(__file__).parent/'test_support/three_zone_oracle_input_v1.json'
+            result = evaluate_three_zone_oracle(OaThreeZoneOracleRequest(source), artifact_store=store)
+            report = json.loads(Path(result['report_path']).read_text())
+            self.assertTrue(report['facts']['derivative_fixture_passed'])
+            self.assertEqual(report['status'], 'FAIL')
+            self.assertEqual(report['scientific_assessment'], 'THEORY_ORACLE_FAILED')
+            self.assertEqual(store.run_status(result['run_id'])['execution_status'], 'succeeded')
 
     def test_stage_execution_never_overwrites_an_existing_output_directory(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
