@@ -18,7 +18,7 @@ from msplatform.contracts.transport_interface import normalize_cell_mm_xyz
 from .oa_compiler import _samples
 from msplatform.adapters.simion.accelerator_renderer import render_accelerator_local_geometry
 from msplatform.adapters.simion.rf_electrode_mapping import SIMION_MAX_ADJUSTABLE_ELECTRODE_ID
-from .tof_geometry import resolve_split_physical_geometry
+from msplatform.adapters.simion.tof_geometry import resolve_split_physical_geometry
 
 
 def compile_split_geometry(assembly, *, numerics):

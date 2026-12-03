@@ -3,7 +3,7 @@ from __future__ import annotations
 import copy
 import math
 from msplatform.adapters.simion.resources import gem_template_text
-from .tof_geometry import resolve_physical_geometry, resolve_split_physical_geometry, derive_simion_instances
+from msplatform.adapters.simion.tof_geometry import resolve_physical_geometry, resolve_split_physical_geometry, derive_simion_instances
 
 def _validate_provider_inputs(g: dict, b: dict, m: dict, rings: dict, v: dict) -> None:
     """Apply the three provider builders' numeric preconditions before staging."""

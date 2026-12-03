@@ -23,7 +23,7 @@ from msplatform.backends.simion.tracing_program import (
     DOWNSTREAM_STATIC_ASSET_ROLE, DOWNSTREAM_STATIC_ASSET_REPRESENTATION,
 )
 from msplatform.adapters.simion.lua_serialization import lua_value as _lua_value
-from msplatform.backends.simion.tof_geometry import derive_simion_geometry
+from msplatform.adapters.simion.tof_geometry import derive_simion_geometry
 from msplatform.backends.simion.frontend import native_frontend_instances
 from tests.assembly.single_reflection.test_support.legacy_transport import load_transport_case, rename_recipe_instances
 
@@ -941,7 +941,7 @@ print('MULTIPLE_INDEPENDENT_RF_PROGRAM=PASS COUNT='..#drives)
         self.oatof["coordinate_convention"]["reflectron_axis"]=[7.,-9.]
         self.oatof["coordinate_convention"]["detector_x"]=81.
         self.oatof["simion_detector_marker"]["active_plane_z_mm"]=12.5
-        from msplatform.backends.simion.tof_geometry import resolve_physical_geometry
+        from msplatform.adapters.simion.tof_geometry import resolve_physical_geometry
         detector_body = resolve_physical_geometry(self.oatof)["simion"]["detector_body"]
         next(row for row in self.geometry["downstream_pa_instances"] if row["role"] == "detector")["physical_detector"] = detector_body
         provider=derive_simion_geometry(geometry=self.oatof["geometry_mm"],coordinate=self.oatof["coordinate_convention"],

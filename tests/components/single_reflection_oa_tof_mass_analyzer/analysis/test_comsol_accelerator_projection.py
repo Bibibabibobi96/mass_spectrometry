@@ -5,8 +5,8 @@ import copy
 from pathlib import Path
 import unittest
 
-from msplatform.workflows.oa_tof_design.resolve_geometry import resolve_contract
-from msplatform.backends.simion.tof_geometry import resolve_physical_geometry
+from msplatform.applications.oa_design import resolve_contract
+from msplatform.adapters.simion.tof_geometry import resolve_physical_geometry
 from msplatform.components.single_reflection_oa_tof.accelerator_geometry import resolve_accelerator_geometry
 from msplatform.components.single_reflection_oa_tof.accelerator_electrical import resolve_accelerator_electrical_design
 from tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_accelerator_electrical import three_zone_fixture, two_zone_fixture

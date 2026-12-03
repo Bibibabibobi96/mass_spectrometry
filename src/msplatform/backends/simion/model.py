@@ -364,7 +364,7 @@ def _finish_static_world_model(compiled, components, *, drive, physics):
 def _compile_split_model(compiled, components, *, drive, physics):
     """Authenticate split geometry and retain distinct scientific drive groups."""
     from .split_compiler import compile_split_geometry
-    from .tof_geometry import resolve_split_physical_geometry
+    from msplatform.adapters.simion.tof_geometry import resolve_split_physical_geometry
     geometry = compiled.frontend_geometry
     oa, tof = geometry["oa_instance_id"], geometry["tof_instance_id"]
     domain = geometry["numerical_domains"]["parent"]

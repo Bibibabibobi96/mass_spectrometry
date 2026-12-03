@@ -19,14 +19,14 @@ from msplatform.workflows.oa_tof_design.sync_geometry_contract import (
 from msplatform.backends.simion.oatof_inputs import render_fly2, render_resolved_lua
 from msplatform.backends.simion import oatof_inputs
 from msplatform.contracts.machine_contracts import sha256
-from msplatform.backends.simion.tof_geometry import derive_simion_geometry, resolve_physical_geometry
+from msplatform.adapters.simion.tof_geometry import derive_simion_geometry, resolve_physical_geometry
 from msplatform.components.single_reflection_oa_tof.geometry_contract import serialized, validate_resolved_contract
-from msplatform.workflows.oa_tof_design.resolve_geometry import (
+from msplatform.applications.oa_design import (
     BASELINE_PATH,
     MODE_PATH,
     NUMERICS_PATH,
     resolve_contract,
-    resolve_contract_documents,
+    resolve_oatof_contract_documents as resolve_contract_documents,
 )
 
 

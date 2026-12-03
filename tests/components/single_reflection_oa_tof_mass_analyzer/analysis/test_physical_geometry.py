@@ -16,9 +16,9 @@ import tempfile
 import unittest
 
 from msplatform.components.single_reflection_oa_tof.geometry_contract import resolve_electrode_geometry
-from msplatform.workflows.oa_tof_design.resolve_geometry import PROJECT_ROOT, resolve_contract
+from msplatform.applications.oa_design import PROJECT_ROOT, resolve_contract
 from msplatform.backends.simion.oatof_inputs import lua_value, render_resolved_lua
-from msplatform.backends.simion.tof_geometry import resolve_physical_geometry
+from msplatform.adapters.simion.tof_geometry import resolve_physical_geometry
 
 from msplatform.adapters.simion.resources import gem_template_path, gem_template_text, native_resource_path
 
@@ -291,7 +291,7 @@ class NeutralElectrodeGeometryTests(unittest.TestCase):
         for key in list(resolved):
             if key.startswith("simion") or key in {"solver_numerics", "comsol_runtime"}:
                 del resolved[key]
-        with patch("msplatform.backends.simion.tof_geometry.resolve_physical_geometry",
+        with patch("msplatform.adapters.simion.tof_geometry.resolve_physical_geometry",
                    side_effect=AssertionError("neutral must not enter native adapter")):
             self.assertEqual(resolve_electrode_geometry(resolved), expected)
         bodies = {body["role"]: body for body in expected["electrodes"]}

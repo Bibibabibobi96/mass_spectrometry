@@ -519,8 +519,8 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
             return None
         # Only the existing pure design document resolver may cross this interim adapter location.
         if source_module == "msplatform.compute.oa_design" and target in {
-                "msplatform.backends.simion.tof_geometry",
-                "msplatform.backends.simion.tof_geometry.resolve_oatof_contract_documents"}:
+                "msplatform.adapters.simion.tof_geometry",
+                "msplatform.adapters.simion.tof_geometry.resolve_oatof_contract_documents"}:
             return None
         if source_module == "msplatform.compute.oa_simion_inputs" and target in {
                 "msplatform.backends.simion.oatof_inputs",

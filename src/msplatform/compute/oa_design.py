@@ -6,7 +6,7 @@ from hashlib import sha256
 from typing import Any
 
 from msplatform.components.single_reflection_oa_tof.design_compilation import compile_design_overrides
-from msplatform.backends.simion.tof_geometry import resolve_oatof_contract_documents
+from msplatform.applications.oa_design import resolve_oatof_contract_documents
 from msplatform.components.single_reflection_oa_tof.geometry_contract import serialized
 
 

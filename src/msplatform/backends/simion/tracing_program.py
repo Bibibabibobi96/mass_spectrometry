@@ -55,7 +55,7 @@ def validate_pure_lua_component_source(source: str, name: str) -> str:
         )
     return source
 from msplatform.components.single_reflection_oa_tof.accelerator_electrical import resolve_accelerator_electrical_design
-from msplatform.backends.simion.tof_geometry import derive_simion_geometry, resolve_physical_geometry
+from msplatform.adapters.simion.tof_geometry import derive_simion_geometry, resolve_physical_geometry
 
 _DIAGNOSTIC_RETURN_PLANE_Z_MM = 20.5
 _SUCCESSOR_DIAGNOSTICS = {"post_pulse_observation_window_us": 90.0, "log_stride": 1000}
@@ -1197,7 +1197,7 @@ def _native_field_analyzer_config(multipoles: dict[str, dict], design: dict, geo
             else physical["shield_outer_z_max"]))
     detector_body = downstream["detector"].get("physical_detector")
     if split:
-        from msplatform.backends.simion.tof_geometry import resolve_split_physical_geometry
+        from msplatform.adapters.simion.tof_geometry import resolve_split_physical_geometry
         detector_body = resolve_split_physical_geometry(geometry['downstream_build_contract'])['simion']['detector_body']
     if detector_body is None:
         raise ValueError("canonical physical detector body is required")

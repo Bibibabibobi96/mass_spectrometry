@@ -471,7 +471,7 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
         from unittest.mock import patch
         from msplatform.compute.api import calculate
         from msplatform.compute.oa_design import OaDesignRequest
-        from msplatform.workflows.oa_tof_design.resolve_geometry import resolve_contract_documents
+        from msplatform.applications.oa_design import resolve_oatof_contract_documents as resolve_contract_documents
         baseline = load_json(PROJECT_ROOT / "config/baseline.json")
         catalog = load_json(PROJECT_ROOT / "config/design_variables.json")
         mode = load_json(PROJECT_ROOT / "config/modes/current_design.json")

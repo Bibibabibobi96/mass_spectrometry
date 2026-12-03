@@ -141,7 +141,7 @@ class ManagedCandidatePaTests(unittest.TestCase):
                     if small_reflectron:
                         # A supported private 2+3 ring design keeps every response
                         # and real worker while reducing repeated fixture work.
-                        from msplatform.workflows.oa_tof_design.resolve_geometry import resolve_contract
+                        from msplatform.applications.oa_design import resolve_contract
                         baseline = json.loads((project / "config/baseline.json").read_text(encoding="utf-8"))
                         baseline["rings"].update(stage1_count=2, stage2_count=3)
                         (inputs / "baseline.json").write_text(json.dumps(baseline), encoding="utf-8")

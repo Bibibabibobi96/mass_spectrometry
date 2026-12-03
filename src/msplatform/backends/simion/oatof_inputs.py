@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 
-from msplatform.backends.simion.tof_geometry import resolve_physical_geometry
+from msplatform.adapters.simion.tof_geometry import resolve_physical_geometry
 from msplatform.components.single_reflection_oa_tof import geometry_contract
 
 

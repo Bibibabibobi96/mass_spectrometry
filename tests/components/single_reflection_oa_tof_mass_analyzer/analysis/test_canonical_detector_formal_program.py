@@ -7,9 +7,9 @@ import subprocess
 import tempfile
 import unittest
 
-from msplatform.workflows.oa_tof_design.resolve_geometry import resolve_contract
+from msplatform.applications.oa_design import resolve_contract
 from msplatform.backends.simion.oatof_inputs import generated_adjustables, render_resolved_lua
-from msplatform.backends.simion.tof_geometry import resolve_physical_geometry
+from msplatform.adapters.simion.tof_geometry import resolve_physical_geometry
 from msplatform.workflows.oa_tof_design.sync_geometry_contract import render_program
 
 LUA = (os.environ["SIMION_LUA_EXE"] if "SIMION_LUA_EXE" in os.environ else

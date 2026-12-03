@@ -6022,7 +6022,7 @@
           "reason": "installed_tof_design_workflow_changed"
         },
         {
-          "regex": "^src/msplatform/(?:compute/(?:api|oa_design|oa_acceptance|oa_simion_inputs)|workflows/oa_candidate/(?:compile_candidate_design|prepare_candidate_consumers))\\.py$",
+          "regex": "^src/msplatform/(?:compute/(?:api|oa_design|oa_acceptance|oa_simion_inputs)|applications/oa_design|adapters/simion/tof_geometry|workflows/oa_candidate/(?:compile_candidate_design|prepare_candidate_consumers))\\.py$",
           "reason": "direct_oa_compute_and_retired_design_entry_changed"
         },
         {

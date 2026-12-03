@@ -9,7 +9,7 @@ from msplatform.components.single_reflection_oa_tof.accelerator_geometry import 
 from msplatform.components.single_reflection_oa_tof.electrode_topology import (
     build_electrode_topology, resolve_frontend_field_domain,
 )
-from msplatform.backends.simion.tof_geometry import resolve_physical_geometry
+from msplatform.adapters.simion.tof_geometry import resolve_physical_geometry
 from tests.assembly.single_reflection_oa_tof_mass_analyzer.analysis.test_assembly_interface import (
     candidate_300mm_fixture, projected_candidate,
 )
@@ -31,7 +31,7 @@ class ElectrodeTopologyTests(unittest.TestCase):
                     else:
                         changed[key] = {"not_a_backend_contract": True, "local_electrode_id": 997}
             with self.subTest(mode=mode), patch(
-                "msplatform.backends.simion.tof_geometry.resolve_physical_geometry",
+                "msplatform.adapters.simion.tof_geometry.resolve_physical_geometry",
                 side_effect=AssertionError("neutral topology must not call native adapter"),
             ):
                 self.assertEqual(build_electrode_topology(changed, projection=projection), expected)
@@ -126,7 +126,7 @@ class ElectrodeTopologyTests(unittest.TestCase):
 
     def test_provider_rejects_missing_opening_wrong_body_and_legacy_capability(self):
         from msplatform.components.single_reflection_oa_tof.accelerator_geometry import resolve_accelerator_geometry
-        from msplatform.workflows.oa_tof_design.resolve_geometry import resolve_contract
+        from msplatform.applications.oa_design import resolve_contract
 
         resolved = candidate_300mm_fixture()
         projection = projected_candidate()

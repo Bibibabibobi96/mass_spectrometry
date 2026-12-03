@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 from msplatform.io.file_identity import file_sha256
 
-from msplatform.backends.simion.tof_geometry import derive_simion_geometry, resolve_physical_geometry
+from msplatform.adapters.simion.tof_geometry import derive_simion_geometry, resolve_physical_geometry
 from msplatform.backends.simion.simion_component_pa_plan import (
     compile_component_pa_plan, sum_component_commitments,
 )
@@ -79,7 +79,7 @@ class ComponentPaPlanTests(unittest.TestCase):
         self.assertEqual(self.plan(), self.plan(changed))
 
     def test_operating_values_are_provider_projection_outside_cache_identity(self):
-        from msplatform.backends.simion.tof_geometry import resolve_physical_geometry
+        from msplatform.adapters.simion.tof_geometry import resolve_physical_geometry
         physical = resolve_physical_geometry(self.contract)
         plan = {item["role"]: item for item in self.plan()["components"]}
         expected = physical["accelerator"]["electrical"]["operating_voltages_v"]

@@ -7,7 +7,7 @@ inputs only; no execution workflow or qualification run consumes them.
 from __future__ import annotations
 from msplatform.components.orthogonal_accelerator.two_zone_geometry import load_geometry_profile as _load_oa_geometry_profile
 
-from msplatform.backends.simion.tof_geometry import (
+from msplatform.adapters.simion.tof_geometry import (
     derive_simion_geometry, resolve_physical_geometry,
 )
 

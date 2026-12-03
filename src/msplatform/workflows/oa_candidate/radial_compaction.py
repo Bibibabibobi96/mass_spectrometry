@@ -56,7 +56,7 @@ from msplatform.workflows.oa_candidate.candidate_source_closure import (
     verify_candidate_source_closure,
 )
 from msplatform.components.single_reflection_oa_tof.geometry_contract import serialized
-from msplatform.workflows.oa_tof_design.resolve_geometry import resolve_contract_documents
+from msplatform.applications.oa_design import resolve_oatof_contract_documents
 from msplatform.backends.simion.simion_component_pa_plan import COMPONENTS, compile_component_pa_plan, sum_component_commitments
 from msplatform.workflows.oa_tof_design.sync_geometry_contract import package_repository_view
 from msplatform.workflows.oa_tof_design import radial_analysis as analysis
@@ -554,7 +554,7 @@ def _compile_case_contract(
         numerics["simion"]["geometry_build"]["reflectron"]["cell_axial_mm"] = float(
             case["reflectron_cell_axial_mm"]
         )
-    resolved = resolve_contract_documents(candidate, mode, numerics, input_identity={
+    resolved = resolve_oatof_contract_documents(candidate, mode, numerics, input_identity={
         "baseline": "run_input:candidate_baseline.json",
         "baseline_sha256": hashlib.sha256(serialized(candidate).encode("utf-8")).hexdigest().upper(),
         "mode": "run_input:candidate_science_mode.json", "mode_sha256": mode_sha256,

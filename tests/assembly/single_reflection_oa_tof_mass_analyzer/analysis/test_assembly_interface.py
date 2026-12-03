@@ -5,7 +5,7 @@ import copy
 import unittest
 
 from msplatform.contracts.machine_contracts import validate_schema
-from msplatform.workflows.oa_tof_design.resolve_geometry import resolve_contract
+from msplatform.applications.oa_design import resolve_contract
 from msplatform.adapters.simion.accelerator_renderer import render_accelerator_local_geometry
 from msplatform.components.single_reflection_oa_tof.accelerator_geometry import (
     ResolvedAcceleratorGeometry, resolve_accelerator_geometry,

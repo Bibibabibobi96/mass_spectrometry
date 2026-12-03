@@ -65,7 +65,7 @@ $gateTimer = [Diagnostics.Stopwatch]::StartNew()
 if (-not $PreflightValidated) {
 . (Join-Path $repoRoot 'src/msplatform/workflows/resources/oatof_lifecycle_preflight.ps1')
 
-& $python -m msplatform.workflows.oa_tof_design.resolve_geometry --check
+& $python -m msplatform.applications.oa_design --check
 if ($LASTEXITCODE -ne 0) { throw 'Resolved-geometry gate failed.' }
 & $python -m msplatform.workflows.oa_tof_design.sync_geometry_contract --check
 if ($LASTEXITCODE -ne 0) { throw 'Generated-input freshness gate failed.' }
