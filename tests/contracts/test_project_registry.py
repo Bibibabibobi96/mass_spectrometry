@@ -228,21 +228,23 @@ class ProjectRegistryTests(unittest.TestCase):
             validate_schema(descriptor, "project.schema.json")
 
     def test_execution_runtime_binding_schema_rejects_invalid_declarations(self) -> None:
-        original = load_json(REPO_ROOT / "src/msplatform/components/rf_multipole/config/execution_profiles.json")
-        valid = original["profiles"][0]["runtime_binding"]
+        original = load_json(REPO_ROOT / "src/msplatform/components/multi_reflection_tof/config/execution_profiles.json")
+        profile_index = next(index for index, row in enumerate(original["profiles"])
+                             if row["profile_id"] == "native_condition")
+        valid = original["profiles"][profile_index]["runtime_binding"]
         invalid = [None, {}, {**valid, "callable": "other_function"}, {**valid, "required_bindings": []},
-                   {**valid, "required_bindings": ["runtime_profile_id", "runtime_profile_id"]}]
+                   {**valid, "required_bindings": ["condition_path", "condition_path"]}]
         invalid.extend({**valid, "entrypoint": entrypoint} for entrypoint in (
             "../other_project/runtime.py", "/external.py", "C:/external.py", "runtime/not-python.json",
         ))
         for declaration in invalid:
             document = copy.deepcopy(original)
-            document["profiles"][0]["runtime_binding"] = declaration
+            document["profiles"][profile_index]["runtime_binding"] = declaration
             with self.subTest(declaration=declaration), self.assertRaises(ContractError):
                 validate_schema(document, "execution_profiles.schema.json")
 
     def test_project_registration_rejects_missing_runtime_resolver_and_unknown_selectors(self) -> None:
-        project_root = REPO_ROOT / "src/msplatform/components/rf_multipole"
+        project_root = REPO_ROOT / "src/msplatform/components/multi_reflection_tof"
         descriptor_path = project_root / "config/project.json"
         descriptor = load_json(descriptor_path)
         execution_path = project_root / "config/execution_profiles.json"
@@ -251,7 +253,8 @@ class ProjectRegistryTests(unittest.TestCase):
             ("required_bindings", ["not_a_profile_binding"], "must be required bindings"),
         ):
             execution = load_json(execution_path)
-            execution["profiles"][0]["runtime_binding"][field] = value
+            profile = next(row for row in execution["profiles"] if row["profile_id"] == "native_condition")
+            profile["runtime_binding"][field] = value
 
             def changed_load(path):
                 return execution if Path(path) == execution_path else load_json(path)

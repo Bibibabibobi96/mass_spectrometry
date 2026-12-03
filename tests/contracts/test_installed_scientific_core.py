@@ -7075,6 +7075,10 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
         from types import SimpleNamespace
         from unittest.mock import patch
 
+        from msplatform.applications import rf_mass_filter_l1
+        from msplatform.compute.api import calculate
+        from msplatform.inputs.rf_mass_filter_l1 import IdealRFMassFilterRequest
+
         tree = ast.parse(INSTALLED_PROBE)
         timing = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
                       and node.name == 'section_timing')
@@ -7098,34 +7102,38 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
         primary.add_note('Synthetic diagnostic sentinel; not a measured OS failure')
         def fail_before_hook(*args, **kwargs):
             raise primary
-        selected = SimpleNamespace(_invoke_frozen_stage=object(), run=fail_before_hook)
         seen = {}
         namespace = dict(contextmanager=contextmanager, time=time, json=json, sys=sys, rf_l1_case='controlled',
-            rf_l1_patch=patch, rf_l1=selected, rf_l1_seen=seen, rf_l1_store=object(),
+            rf_l1_patch=patch, rf_l1=rf_mass_filter_l1, rf_l1_seen=seen, rf_l1_store=object(),
+            installed_calculate=calculate, IdealRFMassFilterRequest=IdealRFMassFilterRequest,
             rf_l1_observe=lambda *args, **kwargs: None,
             rf_l1_kernel=SimpleNamespace(simulate_mass=object()), rf_l1_context=object(),
             rf_l1_paths={key: Path(key+'.json') for key in ('baseline','resolved','mode','source')},
             rf_l1_id='controlled-handler-only')
-        with self.assertRaises(RuntimeError) as caught:
+        with patch.object(rf_mass_filter_l1, 'execute_l1_scan', side_effect=fail_before_hook) as execute:
+            execute.return_value = None
+            with self.assertRaises(RuntimeError) as caught:
+                exec(code, namespace)
+            self.assertIs(caught.exception, primary)
+            self.assertEqual(primary.__notes__, ['Synthetic diagnostic sentinel; not a measured OS failure'])
+            self.assertNotIn('session', seen)
+            # A missing hook without a primary RuntimeError is still a real failure.
+            execute.side_effect = None
+            with self.assertRaisesRegex(KeyError, 'session'):
+                exec(code, namespace)
+            # The existing post-hook capture and positive control flow stay intact.
+            marker = object()
+            seen['session'] = marker
+            execute.side_effect = fail_before_hook
             exec(code, namespace)
-        self.assertIs(caught.exception, primary)
-        self.assertEqual(primary.__notes__, ['Synthetic diagnostic sentinel; not a measured OS failure'])
-        self.assertNotIn('session', seen)
-        # A missing hook without a primary RuntimeError is still a real failure.
-        selected.run = lambda *args, **kwargs: None
-        with self.assertRaisesRegex(KeyError, 'session'):
+            self.assertIs(namespace['rf_l1_error'], primary)
+            self.assertIs(namespace['session'], marker)
+            execute.side_effect = None
             exec(code, namespace)
-        # The existing post-hook capture and positive control flow stay intact.
-        marker = object()
-        seen['session'] = marker
-        selected.run = fail_before_hook
-        exec(code, namespace)
-        self.assertIs(namespace['rf_l1_error'], primary)
-        self.assertIs(namespace['session'], marker)
-        selected.run = lambda *args, **kwargs: None
-        exec(code, namespace)
-        self.assertIsNone(namespace['rf_l1_error'])
-        self.assertIs(namespace['session'], marker)
+            self.assertIsNone(namespace['rf_l1_error'])
+            self.assertIs(namespace['session'], marker)
+            self.assertEqual(execute.call_count, 4)
+            self.assertTrue(all(isinstance(call.args[0], IdealRFMassFilterRequest) for call in execute.call_args_list))
 
     def test_command_transport_preserves_non_utf8_diagnostics_and_failure_exit(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
