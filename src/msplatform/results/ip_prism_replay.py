@@ -3,7 +3,7 @@ from pathlib import Path
 import csv
 import math
 from msplatform.contracts.machine_contracts import load_json as read_json
-from msplatform.execution.recorded_file_removal import write_json_atomic as write_json
+from msplatform.io.manifest_records import record_path, verify_record
 
 def read_source(path: Path, census_path: Path) -> tuple[list, list]:
     """Keep all transferred IDs and the original full mother census."""
@@ -28,8 +28,6 @@ def read_source(path: Path, census_path: Path) -> tuple[list, list]:
 
 def _replay_payload_inventory(owner: Path, field: Path) -> list[dict]:
     """Locate exact manifest-bound PA/surface; snapshot checks their copied bytes."""
-    from msplatform.io.manifest_records import record_path
-
     manifest = read_json(owner/"run_manifest.json")
     records = [*manifest["inputs"].values(), *manifest["outputs"]]
     inventory = []
@@ -49,7 +47,6 @@ def _replay_payload_inventory(owner: Path, field: Path) -> list[dict]:
 def analyze_replay_package(run: Path) -> dict:
     """Report assembled private workbenches without claiming replay validation."""
     study = read_json(run/"inputs/replay_plan.json")
-    from msplatform.execution.retention import verify_record
     for record in read_json(run/"inputs/replay_companion_identity.json")["records"]:
         verify_record("preserved replay companion", record)
     materialization = read_json(run/"results/private_field_materialization.json")
@@ -69,7 +66,5 @@ def analyze_replay_package(run: Path) -> dict:
         if (len(occupancy) != len(expected) or {int(r["particle_id"]) for r in occupancy} != expected
                 or any(r["electrode"] != "0" for r in occupancy)):
             raise ValueError("assembled replay source occupancy does not close in vacuum")
-    result = dict(schema_version=1, role="ip_prism_replay_assembly_summary", status="success", cases=study["cases"],
-                  gui_executed=False, refine_executed=False, fly_executed=False, default_replay_verification="pending")
-    write_json(run/"summary.json", result)
-    return result
+    return dict(schema_version=1, role="ip_prism_replay_assembly_summary", status="success", cases=study["cases"],
+                gui_executed=False, refine_executed=False, fly_executed=False, default_replay_verification="pending")

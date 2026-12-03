@@ -2,7 +2,7 @@
 from __future__ import annotations
 from pathlib import Path
 from msplatform.io.strict_json import load_json_object as read_json
-from msplatform.io.manifest_records import file_record
+from msplatform.io.manifest_records import file_record, record_path, verify_record
 from msplatform.results.mr_reference import verified_reference
 
 def read_completed_local_observations(source_run: Path):
@@ -21,8 +21,6 @@ def read_completed_local_observations(source_run: Path):
     def reference(relative: str) -> Path:
         if not failed_native:
             return verified_reference(source_run, relative)
-        from msplatform.io.manifest_records import record_path
-        from msplatform.execution.retention import verify_record
         desired=(source_run/relative).resolve()
         desired.relative_to(source_run)
         records=[*manifest.get("inputs",{}).values(), *manifest.get("outputs",[])]
@@ -35,8 +33,6 @@ def read_completed_local_observations(source_run: Path):
 
     stage_receipt=None
     if failed_native:
-        from msplatform.io.manifest_records import record_path
-        from msplatform.execution.retention import verify_record
         project="multi_reflection_tof"
         if manifest.get("project")!=project or record_path(manifest["run_config"],base_dir=source_run)!=(source_run/"run_config.json"):
             raise ValueError("Failed native producer project/config binding mismatch")
@@ -73,7 +69,6 @@ def read_completed_local_observations(source_run: Path):
                 or not isinstance(count,int) or count<1):
             raise ValueError("Failed producer lacks completed native resource evidence")
         consumed[str(usage_path)]=file_record(usage_path)
-        from msplatform.io.manifest_records import record_path
         logs=sorted({record_path(r,base_dir=source_run) for r in manifest.get("outputs",[])
                      if record_path(r,base_dir=source_run).parent==source_run/"logs"
                      and record_path(r,base_dir=source_run).name.startswith("fly_batch_")

@@ -149,8 +149,10 @@ class RecordedContourAnalysisTests(unittest.TestCase):
         def small_rows(path,**kwargs):
             self.assertNotEqual(Path(path).name,"samples.csv")
             return original(path,**kwargs)
-        with patch(loader,side_effect=small_rows):
+        original_bytes = {p.relative_to(source): p.read_bytes() for p in source.rglob('*') if p.is_file()}
+        with patch(loader,side_effect=small_rows), patch('msplatform.execution.retention.verify_record', side_effect=AssertionError('execution verifier used')):
             rebound,consumed,qualification,_,reference=read_completed_local_observations(source)
+        self.assertEqual(original_bytes, {p.relative_to(source): p.read_bytes() for p in source.rglob('*') if p.is_file()})
         receipt=dict(stage_qualification=qualification)
         self.assertEqual(receipt["stage_qualification"]["producer_status"],"failed")
         self.assertEqual(receipt["stage_qualification"]["cohort_closure"][0]["terminal_count"],2)
@@ -404,7 +406,11 @@ class ReplayPackageTests(unittest.TestCase):
             (folder/"local.iob").write_bytes(b"vendor assembly test placeholder")
             (folder/"source_occupancy.csv").write_text("particle_id,electrode\n1,0\n")
             (folder/"axis_field.csv").write_text("z_mm,potential_v\n0,0\n")
-            result=analyze_replay_package(run)
+            before = {p.relative_to(run): p.read_bytes() for p in run.rglob('*') if p.is_file()}
+            with patch('msplatform.execution.retention.verify_record', side_effect=AssertionError('execution verifier used')):
+                result=analyze_replay_package(run)
+            self.assertEqual(before, {p.relative_to(run): p.read_bytes() for p in run.rglob('*') if p.is_file()})
+            self.assertFalse((run/'summary.json').exists())
             self.assertEqual(result["default_replay_verification"],"pending")
             (folder/"source_occupancy.csv").write_text("particle_id,electrode\n1,1\n")
             with self.assertRaisesRegex(ValueError,"occupancy"):

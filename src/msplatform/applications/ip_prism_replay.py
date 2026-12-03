@@ -260,6 +260,7 @@ def _assemble_action(session: RunSession, *, contract_path: Path, code_records: 
             role="SIMION", stage="workflow", limits=None,
             immutable_input_records=immutable)
         summary = analyze_replay_package(run)
+        write_json(run/"summary.json", summary)
         outputs = _declare_payload(session)
         return dict(status="success", summary=summary, output_paths=outputs,
             required_output_paths=[run/"summary.json", *[Path(c["directory"])/"local.iob" for c in resolved["cases"]]],
