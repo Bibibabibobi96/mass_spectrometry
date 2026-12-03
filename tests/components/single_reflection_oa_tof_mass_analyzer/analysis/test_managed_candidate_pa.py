@@ -460,70 +460,77 @@ write_json_atomic(run/'run_config.json',config)
         return fixture, artifacts, first, successor, stopped, producer_run_config
 
     def test_handoff_freezing_preserves_raw_owner_result_and_binds_receipt_projection(self):
-        from functools import partial
-        from msplatform.execution.artifact_naming import validate_run_id
-        from msplatform.execution.retention import file_record, verify_record
-        from msplatform.results.pa_producer_handoffs import load_pa_producer_handoffs
-        read_handoffs = partial(load_pa_producer_handoffs,
-            record_validator=verify_record, run_id_validator=validate_run_id)
+        for version in (1, 2):
+            from functools import partial
+            from msplatform.execution.artifact_naming import validate_run_id
+            from msplatform.execution.retention import file_record, verify_record
+            from msplatform.results.pa_producer_handoffs import load_pa_producer_handoffs
+            read_handoffs = partial(load_pa_producer_handoffs,
+                record_validator=verify_record, run_id_validator=validate_run_id)
 
-        fixture, artifacts, first, successor, stopped, producer_run_config = self._store_handoff_fixture()
-        predecessor = producer_run_config.parent
-        owner_result = fixture.root / "owner_result.json"
-        owner_result.write_text(json.dumps(dict(schema_version=1, role="run_artifact_workflow_result", stage="complete",
-            run_directory=str(predecessor), terminal_published=True, capacity_finalized=True, lease_released=True,
-            stopped_payload_receipt=stopped)), encoding="utf-8")
-        session = dict(role="store_native_stage_capacity", status="active", artifact_root=str(successor.parent))
-        pair = (first.transaction_directory / "transaction.json", owner_result)
-        allowed = {first.cache_key, "B" * 64}
-        handoff_plan = plan_pa_producer_handoffs([pair, pair], expected_cache_keys=allowed, artifact_root=artifacts, select_transaction=select_pa_producer_transaction)
-        self.assertEqual(len(handoff_plan["sources"]), 1)
-        self.assertEqual(len(handoff_plan["source_records"]), 3)
-        self.assertIn(str(predecessor), handoff_plan["protected_paths"])
-        other_result = fixture.root / "other_owner_result.json"
-        other_result.write_bytes(owner_result.read_bytes())
-        with self.assertRaisesRegex(ValueError, "conflicting inputs"):
-            plan_pa_producer_handoffs([pair, (pair[0], other_result)], expected_cache_keys=allowed, artifact_root=artifacts, select_transaction=select_pa_producer_transaction)
-        with self.assertRaisesRegex(ValueError, "absent from the compiled"):
-            plan_pa_producer_handoffs([pair], expected_cache_keys={"B" * 64}, artifact_root=artifacts, select_transaction=select_pa_producer_transaction)
-        with self.assertRaisesRegex(ValueError, "allowed keys differ"):
-            freeze_pa_producer_handoffs(successor.parent, handoff_plan,
-                expected_cache_keys={first.cache_key}, store_capacity=session, select_transaction=select_pa_producer_transaction)
-        original_result = owner_result.read_bytes()
-        owner_result.write_bytes(original_result + b"\n")
-        with self.assertRaisesRegex(AssertionError, "byte count changed"):
-            freeze_pa_producer_handoffs(successor.parent, handoff_plan, expected_cache_keys=allowed, store_capacity=session, select_transaction=select_pa_producer_transaction)
-        self.assertFalse((successor.parent / "inputs/pa_producer_handoffs").exists())
-        owner_result.write_bytes(original_result)
-        bound = freeze_pa_producer_handoffs(successor.parent, handoff_plan,
-            expected_cache_keys=allowed, store_capacity=session, select_transaction=select_pa_producer_transaction)
-        index = Path(bound["path"])
-        mapping = json.loads(index.read_text(encoding="utf-8"))
-        entry = mapping["entries"][first.cache_key]
-        self.assertEqual(mapping["declared_cache_keys"], sorted(allowed))
-        self.assertEqual({Path(row["path"]) for row in bound["frozen_input_records"]},
-                         {path for path in index.parent.rglob("*") if path.is_file()})
-        self.assertEqual(read_handoffs(index, successor.parent,
-            expected_cache_keys={"B" * 64}, store_capacity=session), {})
-        self.assertEqual(Path(entry["owner_result"]["path"]).read_bytes(), owner_result.read_bytes())
-        selected = read_handoffs(index, successor.parent, expected_cache_keys={first.cache_key}, store_capacity=session)
-        self.assertFalse(selected[first.cache_key]["response_build_complete"])
-        self.assertTrue(selected[first.cache_key]["has_sealed_inventory"])
-        with self.assertRaisesRegex(ValueError, "active Store stage"):
-            read_handoffs(index, successor.parent, expected_cache_keys={first.cache_key},
-                store_capacity={**session, "status": "stopped"})
-        request_path = Path(entry["request"]["path"])
-        frozen_request = json.loads(request_path.read_text(encoding="utf-8"))
-        projection = Path(frozen_request["stopped_receipt"]["path"])
-        projection.write_text(json.dumps({**stopped, "run_status": "failed"}), encoding="utf-8")
-        frozen_request["stopped_receipt"] = file_record(projection)
-        request_path.write_text(json.dumps(frozen_request), encoding="utf-8")
-        entry["request"] = file_record(request_path)
-        index.write_text(json.dumps(mapping), encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "exact projection"):
-            read_handoffs(index, successor.parent, expected_cache_keys={first.cache_key}, store_capacity=session)
-        with self.assertRaisesRegex(ValueError, "exact projection"):
-            read_handoffs(index, successor.parent, expected_cache_keys={"B" * 64}, store_capacity=session)
+            fixture, artifacts, first, successor, stopped, producer_run_config = self._store_handoff_fixture()
+            predecessor = producer_run_config.parent
+            owner_result = fixture.root / "owner_result.json"
+            owner_result.write_text(json.dumps(dict(schema_version=version, role="run_artifact_workflow_result" if version == 1 else "managed_stage_result", stage="complete",
+                run_directory=str(predecessor), terminal_published=True, capacity_finalized=True, lease_released=True,
+                stopped_payload_receipt=stopped)), encoding="utf-8")
+            session = dict(role="store_native_stage_capacity", status="active", artifact_root=str(successor.parent))
+            pair = (first.transaction_directory / "transaction.json", owner_result)
+            allowed = {first.cache_key, "B" * 64}
+            handoff_plan = plan_pa_producer_handoffs([pair, pair], expected_cache_keys=allowed, artifact_root=artifacts, select_transaction=select_pa_producer_transaction)
+            self.assertEqual(len(handoff_plan["sources"]), 1)
+            self.assertEqual(len(handoff_plan["source_records"]), 3)
+            self.assertIn(str(predecessor), handoff_plan["protected_paths"])
+            other_result = fixture.root / "other_owner_result.json"
+            other_result.write_bytes(owner_result.read_bytes())
+            with self.assertRaisesRegex(ValueError, "conflicting inputs"):
+                plan_pa_producer_handoffs([pair, (pair[0], other_result)], expected_cache_keys=allowed, artifact_root=artifacts, select_transaction=select_pa_producer_transaction)
+            with self.assertRaisesRegex(ValueError, "absent from the compiled"):
+                plan_pa_producer_handoffs([pair], expected_cache_keys={"B" * 64}, artifact_root=artifacts, select_transaction=select_pa_producer_transaction)
+            with self.assertRaisesRegex(ValueError, "allowed keys differ"):
+                freeze_pa_producer_handoffs(successor.parent, handoff_plan,
+                    expected_cache_keys={first.cache_key}, store_capacity=session, select_transaction=select_pa_producer_transaction)
+            original_result = owner_result.read_bytes()
+            mixed = json.loads(original_result)
+            mixed['schema_version'] = 3 - version
+            owner_result.write_text(json.dumps(mixed), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'stage wire role or version'):
+                plan_pa_producer_handoffs([pair], expected_cache_keys=allowed, artifact_root=artifacts, select_transaction=select_pa_producer_transaction)
+            owner_result.write_bytes(original_result)
+            owner_result.write_bytes(original_result + b"\n")
+            with self.assertRaisesRegex(AssertionError, "byte count changed"):
+                freeze_pa_producer_handoffs(successor.parent, handoff_plan, expected_cache_keys=allowed, store_capacity=session, select_transaction=select_pa_producer_transaction)
+            self.assertFalse((successor.parent / "inputs/pa_producer_handoffs").exists())
+            owner_result.write_bytes(original_result)
+            bound = freeze_pa_producer_handoffs(successor.parent, handoff_plan,
+                expected_cache_keys=allowed, store_capacity=session, select_transaction=select_pa_producer_transaction)
+            index = Path(bound["path"])
+            mapping = json.loads(index.read_text(encoding="utf-8"))
+            entry = mapping["entries"][first.cache_key]
+            self.assertEqual(mapping["declared_cache_keys"], sorted(allowed))
+            self.assertEqual({Path(row["path"]) for row in bound["frozen_input_records"]},
+                             {path for path in index.parent.rglob("*") if path.is_file()})
+            self.assertEqual(read_handoffs(index, successor.parent,
+                expected_cache_keys={"B" * 64}, store_capacity=session), {})
+            self.assertEqual(Path(entry["owner_result"]["path"]).read_bytes(), owner_result.read_bytes())
+            selected = read_handoffs(index, successor.parent, expected_cache_keys={first.cache_key}, store_capacity=session)
+            self.assertFalse(selected[first.cache_key]["response_build_complete"])
+            self.assertTrue(selected[first.cache_key]["has_sealed_inventory"])
+            with self.assertRaisesRegex(ValueError, "active Store stage"):
+                read_handoffs(index, successor.parent, expected_cache_keys={first.cache_key},
+                    store_capacity={**session, "status": "stopped"})
+            request_path = Path(entry["request"]["path"])
+            frozen_request = json.loads(request_path.read_text(encoding="utf-8"))
+            projection = Path(frozen_request["stopped_receipt"]["path"])
+            projection.write_text(json.dumps({**stopped, "run_status": "failed"}), encoding="utf-8")
+            frozen_request["stopped_receipt"] = file_record(projection)
+            request_path.write_text(json.dumps(frozen_request), encoding="utf-8")
+            entry["request"] = file_record(request_path)
+            index.write_text(json.dumps(mapping), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "exact projection"):
+                read_handoffs(index, successor.parent, expected_cache_keys={first.cache_key}, store_capacity=session)
+            with self.assertRaisesRegex(ValueError, "exact projection"):
+                read_handoffs(index, successor.parent, expected_cache_keys={"B" * 64}, store_capacity=session)
 
     def test_handoff_freeze_rejects_source_change_between_precheck_and_copy(self):
         from unittest import mock

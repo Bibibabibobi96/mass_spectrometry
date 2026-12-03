@@ -1,4 +1,5 @@
 """Independent RF/OA field/source binding and structural IOB projection; no independent run owner."""
+from msplatform.contracts.stage_wire import stage_wire_version
 from pathlib import Path
 import json
 from collections.abc import Mapping
@@ -65,7 +66,8 @@ def admit_neutral_sampled_tracing_fields(reference: Mapping[str, Any]) -> dict[s
     request_path = record_path(request_record, base_dir=source.manifest_location.parent)
     request = json.loads(request_path.read_text(encoding='utf-8-sig'))
     payload = request['payload']
-    if request.get('role') != 'run_artifact_workflow_request' or payload.get('action') != 'solve_fields':
+    stage_wire_version(request, "request")
+    if payload.get('action') != 'solve_fields':
         raise ValueError('neutral sampled field producer request differs')
     planned = verify_neutral_sampled_inputs(payload['model'], selection=payload['scalar_field_basis'])
     if json.loads(source.data_path('sampled_basis').read_text(encoding='utf-8-sig')) != planned['binding']:

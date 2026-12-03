@@ -1,5 +1,6 @@
 """Source admission for neutral-world sampled collision field publication."""
 from __future__ import annotations
+from msplatform.contracts.stage_wire import stage_wire_version
 import copy
 from pathlib import Path
 from collections.abc import Mapping
@@ -35,7 +36,8 @@ def _resolve_neutral_sampled_inputs(model_reference: Mapping[str, Any], *, selec
     verify_record('prepared model execution request',request,base_dir=owner.manifest_location.parent)
     request_path=record_path(request,base_dir=owner.manifest_location.parent)
     payload=_read(request_path)
-    if payload.get('role')!='run_artifact_workflow_request' or payload['payload'].get('action')!='prepare_model':
+    stage_wire_version(payload, "request")
+    if payload['payload'].get('action')!='prepare_model':
         raise ValueError('prepared model source request differs')
     geometry_ref=payload['payload']['geometry']
     original=geometry_ref['manifest'];frozen=data_record(owner,'source_manifest')

@@ -121,90 +121,96 @@ class GasModelResumeTests(unittest.TestCase):
     def test_failed_export_model_requires_positive_writer_and_source_identity(self):
         from msplatform.adapters.comsol.gas_flow import read_gas_model
 
-        request = gas_flow_request.resolve_gas_flow_request(*input_paths())
-        for scenario in (
-            "valid_failed_export",
-            "missing_model_membership",
-            "unknown_writer",
-            "changed_contract",
-            "incomplete_publication",
-            "missing_identity",
-        ):
-            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as directory:
-                root = Path(directory)
-                model = root / "retained.mph"
-                model.write_bytes(b"INERT_RETAINED_MODEL_NO_CSV")
-                model_record = file_record(model, "solver_native_binary")
-                completion = dict(
-                    schema_version=1,
-                    role="run_artifact_workflow_completion",
-                    project=gas_flow.PROJECT,
-                    run_id="inert-failed-export",
-                    mode="axisymmetric_gas_flow_screening",
-                    status="failed",
-                    writer_completion=dict(
-                        operations=[
-                            dict(
-                                operation_id="solve_gas_flow",
-                                resource_release_id="release1",
-                                observation=dict(
-                                    exit_confirmed=scenario != "unknown_writer",
-                                    returncode=1,
-                                    process_id=123,
-                                    process_started_at_utc_ticks=12345,
-                                ),
-                            )
-                        ],
-                        resource_releases=[
-                            dict(
-                                release_id="release1",
-                                completion_receipt=dict(
-                                    host_release=dict(
-                                        inherited=False,
-                                        token="inert-token",
-                                        error=None,
-                                        result=dict(status="released", token="inert-token"),
-                                    )
-                                ),
-                            )
-                        ],
-                    ),
-                )
-                completion_path = root / "completion.json"
-                completion_path.write_text(json.dumps(completion), encoding="utf-8")
-                completion_record = file_record(completion_path, "required_evidence")
-                manifest = dict(
-                    schema_version=2,
-                    role="simulation_run_manifest",
-                    project=gas_flow.PROJECT,
-                    run_id="inert-failed-export",
-                    mode="axisymmetric_gas_flow_screening",
-                    status="failed",
-                    inputs=request["inputs"],
-                    outputs=[completion_record] + ([] if scenario == "missing_model_membership" else [model_record]),
-                )
-                manifest_path = root / "run_manifest.json"
-                manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
-                reference = dict(
-                    manifest=file_record(manifest_path, "required_evidence"),
-                    model=model_record,
-                    completion=completion_record,
-                )
-                expected = {key: dict(value) for key, value in request["inputs"].items()}
-                if scenario == "changed_contract":
-                    expected["science"]["sha256"] = "0" * 64
-                if scenario == "incomplete_publication":
-                    (root / ".run_terminal_publication.json").write_text("{}", encoding="utf-8")
-                if scenario == "missing_identity":
-                    del reference["completion"]
-                if scenario == "valid_failed_export":
-                    actual = read_gas_model(reference, expected)
-                    self.assertEqual(actual["model"], model_record)
-                    self.assertFalse(any(root.glob("*.csv")))
-                    self.assertEqual(model.read_bytes(), b"INERT_RETAINED_MODEL_NO_CSV")
-                else:
-                    with self.assertRaises(ValueError):
-                        read_gas_model(reference, expected)
+        for version in (1, 2):
+            request = gas_flow_request.resolve_gas_flow_request(*input_paths())
+            for scenario in (
+                "valid_failed_export",
+                "missing_model_membership",
+                "unknown_writer",
+                "changed_contract",
+                "incomplete_publication",
+                "missing_identity",
+                "mixed_wire",
+            ):
+                with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    model = root / "retained.mph"
+                    model.write_bytes(b"INERT_RETAINED_MODEL_NO_CSV")
+                    model_record = file_record(model, "solver_native_binary")
+                    completion = dict(
+                        schema_version=version,
+                        role="run_artifact_workflow_completion" if version == 1 else "managed_stage_completion",
+                        project=gas_flow.PROJECT,
+                        run_id="inert-failed-export",
+                        mode="axisymmetric_gas_flow_screening",
+                        status="failed",
+                        writer_completion=dict(
+                            operations=[
+                                dict(
+                                    operation_id="solve_gas_flow",
+                                    resource_release_id="release1",
+                                    observation=dict(
+                                        exit_confirmed=scenario != "unknown_writer",
+                                        returncode=1,
+                                        process_id=123,
+                                        process_started_at_utc_ticks=12345,
+                                    ),
+                                )
+                            ],
+                            resource_releases=[
+                                dict(
+                                    release_id="release1",
+                                    completion_receipt=dict(
+                                        host_release=dict(
+                                            inherited=False,
+                                            token="inert-token",
+                                            error=None,
+                                            result=dict(status="released", token="inert-token"),
+                                        )
+                                    ),
+                                )
+                            ],
+                        ),
+                    )
+                    if version == 2:
+                        completion['runtime'] = {}
+                    if scenario == 'mixed_wire':
+                        completion['role'] = 'managed_stage_completion' if version == 1 else 'run_artifact_workflow_completion'
+                    completion_path = root / "completion.json"
+                    completion_path.write_text(json.dumps(completion), encoding="utf-8")
+                    completion_record = file_record(completion_path, "required_evidence")
+                    manifest = dict(
+                        schema_version=2,
+                        role="simulation_run_manifest",
+                        project=gas_flow.PROJECT,
+                        run_id="inert-failed-export",
+                        mode="axisymmetric_gas_flow_screening",
+                        status="failed",
+                        inputs=request["inputs"],
+                        outputs=[completion_record] + ([] if scenario == "missing_model_membership" else [model_record]),
+                    )
+                    manifest_path = root / "run_manifest.json"
+                    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+                    reference = dict(
+                        manifest=file_record(manifest_path, "required_evidence"),
+                        model=model_record,
+                        completion=completion_record,
+                    )
+                    expected = {key: dict(value) for key, value in request["inputs"].items()}
+                    if scenario == "changed_contract":
+                        expected["science"]["sha256"] = "0" * 64
+                    if scenario == "incomplete_publication":
+                        (root / ".run_terminal_publication.json").write_text("{}", encoding="utf-8")
+                    if scenario == "missing_identity":
+                        del reference["completion"]
+                    if scenario == "valid_failed_export":
+                        actual = read_gas_model(reference, expected)
+                        self.assertEqual(actual["model"], model_record)
+                        self.assertFalse(any(root.glob("*.csv")))
+                        self.assertEqual(model.read_bytes(), b"INERT_RETAINED_MODEL_NO_CSV")
+                    else:
+                        with self.assertRaises(ValueError):
+                            read_gas_model(reference, expected)
 
 
 class GasFieldReaderTests(unittest.TestCase):

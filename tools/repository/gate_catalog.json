@@ -701,6 +701,7 @@
       "dependency_profile": "locked",
       "repository_gate_group": "regression",
       "matches": [
+        {"exact": "src/msplatform/adapters/comsol/gas_flow.py", "reason": "comsol_gas_model_evidence_reader_changed"},
         {
           "prefix": "recipes/reference/",
           "reason": "reference_recipe_changed"
@@ -1087,6 +1088,11 @@
           "tests/contracts/"
         ],
         "dependencies": [
+          {
+            "matches": [{"exact": "src/msplatform/adapters/comsol/gas_flow.py", "reason": "comsol_gas_model_evidence_reader_changed"}],
+            "modules": ["tests/contracts/test_comsol_gas_flow.py"],
+            "dependency_profile": "locked"
+          },
           {
             "matches": [
               {
@@ -5727,6 +5733,7 @@
       "repository_gate_group": "regression",
       "project_id": "single_reflection_oa_tof_mass_analyzer",
       "matches": [
+        {"exact": "src/msplatform/results/pa_producer_handoffs.py", "reason": "pa_producer_result_reader_changed"},
         {
           "regex": "^src/msplatform/(?:analysis|applications|inputs)/oa_longitudinal_closure\\.py$",
           "reason": "oa_longitudinal_closure_source_changed"
@@ -5972,6 +5979,11 @@
         "scope": "tests/components/single_reflection_oa_tof_mass_analyzer/",
         "module_parameter": "SelectedTestModules",
         "dependencies": [
+          {
+            "matches": [{"exact": "src/msplatform/results/pa_producer_handoffs.py", "reason": "pa_producer_result_reader_changed"}],
+            "modules": ["tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_managed_candidate_pa.py"],
+            "dependency_profile": "locked"
+          },
           {
             "matches": [{"regex": "^src/msplatform/(?:analysis|applications|inputs)/oa_longitudinal_closure\\.py$", "reason": "oa_longitudinal_closure_source_changed"}],
             "modules": ["tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_oa_longitudinal_closure.py"],

@@ -1,5 +1,6 @@
 """Admit explicit IP–MR scalar samples; no field, flight or qualification is created."""
 from __future__ import annotations
+from msplatform.contracts.stage_wire import stage_wire_version
 
 import copy
 from collections.abc import Mapping
@@ -30,7 +31,8 @@ def resolve_ip_mr_scalar_basis(*, model: Any, assembly: Assembly,
     path = record_path(record, base_dir=manifest_path.parent)
     verify_record('geometry execution request', record, base_dir=manifest_path.parent)
     frozen = _read(path)
-    if frozen.get('role') != 'run_artifact_workflow_request' or frozen['payload'].get('action') != 'build_comsol_geometry':
+    stage_wire_version(frozen, "request")
+    if frozen['payload'].get('action') != 'build_comsol_geometry':
         raise ValueError('geometry producer action differs')
     projection = _read(record_path(product['data']['projection'], base_dir=manifest_path.parent))
     payload = frozen['payload']

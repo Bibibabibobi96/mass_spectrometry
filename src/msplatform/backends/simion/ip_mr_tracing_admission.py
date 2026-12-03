@@ -1,4 +1,5 @@
 """Read-only admission of the published IP–MR sampled-field tracing inputs."""
+from msplatform.contracts.stage_wire import stage_wire_version
 import copy
 import json
 from collections.abc import Mapping
@@ -78,7 +79,8 @@ def admit_ip_mr_tracing_fields(reference: Mapping[str, Any] | OpenedArtifact) ->
     verify_record('sampled field execution request', request_record, base_dir=source.manifest_location.parent)
     request_path = record_path(request_record, base_dir=source.manifest_location.parent)
     request = json.loads(request_path.read_text(encoding='utf-8-sig'))
-    if request.get('role') != 'run_artifact_workflow_request' or request['payload'].get('action') != 'solve_fields':
+    stage_wire_version(request, "request")
+    if request['payload'].get('action') != 'solve_fields':
         raise ValueError('sampled field producer request differs')
     prepared = open_artifact(request['payload']['model'], expected_kind='prepared_model')
     for key in ('compiled_model', 'clock_authority', 'instrument_epoch'):

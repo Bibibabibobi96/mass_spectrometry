@@ -1,5 +1,6 @@
 """Admit OFF/ON COMSOL world samples for a split OA–TOF model."""
 from __future__ import annotations
+from msplatform.contracts.stage_wire import stage_wire_version
 
 import copy
 import math
@@ -56,7 +57,8 @@ def resolve_split_scalar_basis(*, model, geometry_artifact, samples, refinement_
     request_path = record_path(record, base_dir=manifest.parent)
     frozen = _read(request_path)
     projection = _read(record_path(product["data"]["projection"], base_dir=manifest.parent))
-    if frozen.get("role") != "run_artifact_workflow_request" or frozen["payload"].get("action") != "build_comsol_geometry":
+    stage_wire_version(frozen, "request")
+    if frozen["payload"].get("action") != "build_comsol_geometry":
         raise ValueError("COMSOL geometry source action differs")
     snapshot = frozen["payload"]["assembly"]
     from msplatform import assembly as assembly_api

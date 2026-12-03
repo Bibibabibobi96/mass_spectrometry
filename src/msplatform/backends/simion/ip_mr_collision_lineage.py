@@ -1,5 +1,6 @@
 """Bind source-free collision conversion to one published geometry producer."""
 from __future__ import annotations
+from msplatform.contracts.stage_wire import stage_wire_version
 
 import copy
 from dataclasses import asdict
@@ -89,7 +90,8 @@ def _verified_collision_sources(model, geometry_reference, *, neutral):
     completion_record=dict(matches[0],path=str(completion_path))
     verify_record('geometry producer completion',completion_record)
     completion=json.loads(completion_path.read_text(encoding='utf-8-sig'))
-    if (completion.get('role')!='run_artifact_workflow_completion' or completion.get('status')!='success'
+    stage_wire_version(completion, "completion")
+    if (completion.get('status')!='success'
             or completion.get('run_id')!=source.producer['run_id']):
         raise ValueError('successful matching geometry completion required')
     writer=completion['writer_completion']

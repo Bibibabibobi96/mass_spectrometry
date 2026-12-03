@@ -1,6 +1,7 @@
 """Admit explicit linear scalar samples for a registered Assembly; no tracing."""
 
 from __future__ import annotations
+from msplatform.contracts.stage_wire import stage_wire_version
 import copy
 import math
 from collections.abc import Mapping
@@ -291,9 +292,9 @@ def admit_linear_samples(
         components_resolved=assembly.components_resolved,
         components_source=assembly.components_source,
     )
+    stage_wire_version(frozen, "request")
     if (
-        frozen.get("role") != "run_artifact_workflow_request"
-        or frozen["payload"].get("action") != "build_comsol_geometry"
+        frozen["payload"].get("action") != "build_comsol_geometry"
         or frozen["payload"]["assembly"] != snapshot
         or frozen["payload"]["projection"] != projection
         or project_assembly_geometry(snapshot, outer_box_mm=projection["outer_box_mm"])

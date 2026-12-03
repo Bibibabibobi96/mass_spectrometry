@@ -1,5 +1,6 @@
 """Admit IP–MR sampled fields and publish through the existing Store action."""
 from __future__ import annotations
+from msplatform.contracts.stage_wire import stage_wire_version
 
 import copy
 import json
@@ -29,7 +30,8 @@ def prepare_ip_mr_field_inputs(model_reference: Mapping[str, Any], *, scalar_fie
     verify_record('prepared model execution request',request_record,base_dir=model_manifest.parent)
     model_request=dict(request_record,path=str(record_path(request_record,base_dir=model_manifest.parent)))
     request=_read(Path(model_request['path']))
-    if request.get('role')!='run_artifact_workflow_request' or request['payload'].get('action')!='prepare_model':
+    stage_wire_version(request, "request")
+    if request['payload'].get('action')!='prepare_model':
         raise ValueError('prepared model source request differs')
     geometry_reference=request['payload']['geometry']
     original=geometry_reference['manifest'];frozen=data_record(source.artifact,'source_manifest')
@@ -54,7 +56,8 @@ def prepare_ip_mr_field_inputs(model_reference: Mapping[str, Any], *, scalar_fie
     request_record=producer['inputs']['execution_request']
     verify_record('COMSOL geometry execution request',request_record,base_dir=location.parent)
     request=_read(record_path(request_record,base_dir=location.parent))
-    if request.get('role')!='run_artifact_workflow_request' or request['payload'].get('action')!='build_comsol_geometry':
+    stage_wire_version(request, "request")
+    if request['payload'].get('action')!='build_comsol_geometry':
         raise ValueError('COMSOL geometry source request differs')
     snapshot=request['payload']['assembly'];layout=snapshot['composition_plan']
     provider_ids={'rf_multipole_ion_optics':'rf_multipole',
@@ -289,7 +292,8 @@ def prepare_reused_ip_mr_collisions(model_reference, *, scalar_field_basis, prio
         verify_record('collision producer request',producer_request,base_dir=source.manifest_location.parent)
         request_path=record_path(producer_request,base_dir=source.manifest_location.parent)
         request=_read(request_path)
-        if request.get('role')!='run_artifact_workflow_request' or request['payload'].get('action')!='solve_fields':
+        stage_wire_version(request, "request")
+        if request['payload'].get('action')!='solve_fields':
             raise ValueError('collision producer workflow request differs')
     if producer.metadata.get('collision_producer_reference') is not None:
         raise ValueError('collision producer must be the original native producer')

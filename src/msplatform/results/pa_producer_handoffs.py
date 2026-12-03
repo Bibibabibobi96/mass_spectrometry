@@ -1,5 +1,6 @@
 """Read frozen PA producer handoffs and their public terminal evidence."""
 from __future__ import annotations
+from msplatform.contracts.stage_wire import stage_wire_version
 
 from pathlib import Path
 
@@ -42,8 +43,8 @@ def load_pa_producer_handoffs(path: Path, run_root: Path, *, expected_cache_keys
         transaction_record = evidence["transaction_record"]
         predecessor = (Path(transaction_record["producer"]["run_config_path"]).resolve().parent if "store_key" not in transaction_record
                        else Path(owner_result.get("run_directory", "")).resolve())
-        if (owner_result.get("schema_version") != 1 or owner_result.get("role") != "run_artifact_workflow_result"
-                or owner_result.get("stage") != "complete"
+        stage_wire_version(owner_result, "result")
+        if (owner_result.get("stage") != "complete"
                 or any(owner_result.get(flag) is not True for flag in ("terminal_published", "capacity_finalized", "lease_released"))
                 or Path(owner_result.get("run_directory", "")).resolve() != predecessor
                 or owner_result.get("stopped_payload_receipt") != evidence["stopped_receipt"]
@@ -164,8 +165,8 @@ def plan_pa_producer_handoffs(pairs: list[tuple[Path, Path]], *, expected_cache_
         result = load_json(result_path)
         predecessor = (Path(transaction["producer"]["run_config_path"]).resolve().parent if "store_key" not in transaction
                        else Path(result.get("run_directory", "")).resolve())
+        stage_wire_version(result, "result")
         if (transaction["status"] not in {"building", "prepared"}
-                or result.get("schema_version") != 1 or result.get("role") != "run_artifact_workflow_result"
                 or result.get("stage") != "complete" or not isinstance(result.get("stopped_payload_receipt"), dict)
                 or Path(result.get("run_directory", "")).resolve() != predecessor
                 or any(result.get(flag) is not True for flag in ("terminal_published", "capacity_finalized", "lease_released"))):

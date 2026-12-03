@@ -63,7 +63,8 @@ class CarrierRfPulseScalarAdmissionTests(unittest.TestCase):
         return {'manifest':file_record(run/'run_manifest.json'),'product_id':product_id}
 
     def make_geometry(self):
-        payload={'role':'run_artifact_workflow_request','payload':{'action':'build_comsol_geometry','assembly':self.snapshot,'projection':self.projection}}
+        version=getattr(self,'wire_version',1)
+        payload={'schema_version':version,'role':'run_artifact_workflow_request' if version==1 else 'managed_stage_request', **({'package':{},'prepared':{}} if version==1 else {'stage':{},'action':{}}), 'payload':{'action':'build_comsol_geometry','assembly':self.snapshot,'projection':self.projection}}
         return self.publish('geometry','geometry_artifact',{'projection':self.projection},{'backend':'comsol','scope':'geometry_only','native_reopen_verified':True},{'execution_request':payload})
 
     def make_sample(self,name):
@@ -85,6 +86,27 @@ class CarrierRfPulseScalarAdmissionTests(unittest.TestCase):
         return result
     def resolve(self):
         return resolve_carrier_rf_pulse_scalar_basis(model=self.model,geometry=self.geometry,field_design=self.design,flight=self.flight,geometry_artifact=self.geometry_ref,samples=self.sample_refs)
+
+    def test_frozen_geometry_requests_accept_exact_versions_and_reject_mixed_wire(self):
+        for version in (1, 2):
+            with self.subTest(version=version):
+                fixture = type(self)(methodName='runTest')
+                fixture.wire_version = version
+                fixture.setUp()
+                self.addCleanup(fixture.doCleanups)
+                resolved = fixture.resolve()
+                self.assertIsNotNone(resolved)
+                # Re-freeze the same source with an invalid cross-version role.
+                wrong = dict(schema_version=version,
+                    role='managed_stage_request' if version == 1 else 'run_artifact_workflow_request',
+                    **({'package': {}, 'prepared': {}} if version == 1 else {'stage': {}, 'action': {}}),
+                    payload=dict(action='build_comsol_geometry', assembly=fixture.snapshot, projection=fixture.projection))
+                fixture.geometry_ref = fixture.publish('mixed-wire', 'geometry_artifact',
+                    {'projection': fixture.projection},
+                    {'backend': 'comsol', 'scope': 'geometry_only', 'native_reopen_verified': True},
+                    {'execution_request': wrong})
+                with self.assertRaisesRegex(ValueError, 'stage wire role or version'):
+                    fixture.resolve()
 
     def test_real_compiled_model_and_published_artifacts(self):
         actual=self.resolve();self.assertEqual(set(actual['bases']),{'carrier','rf_reference','pulse_delta'});self.assertEqual(actual['scope'],'identity_admission_only_not_coverage_or_qualification');self.assertNotEqual(actual['bases']['carrier']['grid']['origin_mm'],actual['bases']['rf_reference']['grid']['origin_mm']);self.assertEqual(actual['carrier_exterior_voltage_v'],7.)
@@ -191,13 +213,13 @@ class CarrierRfPulseScalarAdmissionTests(unittest.TestCase):
     def test_different_physical_pose_is_rejected(self):
         changed=copy.deepcopy(self.snapshot)
         changed['composition_plan']['recipe']['instances'][0]['transform']['translation_mm'][0]+=1.
-        other=self.publish('different-pose','geometry_artifact',{'projection':self.projection},{'backend':'comsol','scope':'geometry_only','native_reopen_verified':True},{'execution_request':{'role':'run_artifact_workflow_request','payload':{'action':'build_comsol_geometry','assembly':changed,'projection':self.projection}}})
+        other=self.publish('different-pose','geometry_artifact',{'projection':self.projection},{'backend':'comsol','scope':'geometry_only','native_reopen_verified':True},{'execution_request':{'schema_version':1,'role':'run_artifact_workflow_request','package':{},'prepared':{},'payload':{'action':'build_comsol_geometry','assembly':changed,'projection':self.projection}}})
         self.geometry_ref=other
         with self.assertRaises(ValueError):self.resolve()
 
     def test_different_component_source_is_rejected(self):
         changed=copy.deepcopy(self.snapshot);changed['components_source']['multipole']['geometry_mm']['inscribed_radius_r0']+=1.
-        other=self.publish('different-source','geometry_artifact',{'projection':self.projection},{'backend':'comsol','scope':'geometry_only','native_reopen_verified':True},{'execution_request':{'role':'run_artifact_workflow_request','payload':{'action':'build_comsol_geometry','assembly':changed,'projection':self.projection}}})
+        other=self.publish('different-source','geometry_artifact',{'projection':self.projection},{'backend':'comsol','scope':'geometry_only','native_reopen_verified':True},{'execution_request':{'schema_version':1,'role':'run_artifact_workflow_request','package':{},'prepared':{},'payload':{'action':'build_comsol_geometry','assembly':changed,'projection':self.projection}}})
         self.geometry_ref=other
         with self.assertRaisesRegex(ValueError, 'RF resolved design or interface differs from explicit source'):
             self.resolve()

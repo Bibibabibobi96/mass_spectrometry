@@ -1,6 +1,7 @@
 """Explicit axisymmetric empty-enclosure High Mach gas-flow operation."""
 
 from __future__ import annotations
+from msplatform.contracts.stage_wire import stage_wire_version
 import json
 import base64
 import hashlib
@@ -309,10 +310,9 @@ def read_gas_model(reference: Mapping[str, Any], expected_contracts: Mapping[str
         raise ValueError("Gas model writer completion is not a published producer output")
     verify_record("gas model writer completion", completion_record)
     completion = json.loads(Path(completion_record["path"]).read_text(encoding="utf-8-sig"))
+    stage_wire_version(completion, "completion")
     if (
-        completion.get("role") != "run_artifact_workflow_completion"
-        or completion.get("schema_version") != 1
-        or any(completion.get(name) != manifest.get(name) for name in ("project", "run_id", "status"))
+        any(completion.get(name) != manifest.get(name) for name in ("project", "run_id", "status"))
     ):
         raise ValueError("Gas model writer completion differs from its producer")
     writer = completion.get("writer_completion", {})

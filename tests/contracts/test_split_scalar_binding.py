@@ -110,7 +110,7 @@ class SplitScalarBindingTests(unittest.TestCase):
         snapshot["components_source"]["tof"]["geometry_mm"]["detector_radius"] += 1
         self.geometry = self.helper.publish("forged", "geometry_artifact", {"projection": self.helper.projection},
             {"backend": "comsol", "scope": "geometry_only", "native_reopen_verified": True},
-            {"execution_request": {"role": "run_artifact_workflow_request", "payload": {
+            {"execution_request": {"schema_version": 1, "role": "run_artifact_workflow_request", "package": {}, "prepared": {}, "payload": {
                 "action": "build_comsol_geometry", "assembly": snapshot, "projection": self.helper.projection}}})
         with self.assertRaises(ValueError):
             self.resolve()

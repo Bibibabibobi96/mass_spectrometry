@@ -4,6 +4,7 @@ Admission establishes source identities and geometry/drive agreement. It does
 not establish interpolation coverage, coupling, convergence or flight validity.
 """
 from __future__ import annotations
+from msplatform.contracts.stage_wire import stage_wire_version
 
 import copy
 import math
@@ -71,7 +72,8 @@ def resolve_carrier_rf_pulse_scalar_basis(*, model: Any, geometry: Mapping[str, 
     verify_record('geometry execution request', record, base_dir=geo_manifest.parent)
     frozen = _read(path)
     payload = frozen['payload']
-    if frozen.get('role') != 'run_artifact_workflow_request' or payload.get('action') != 'build_comsol_geometry':
+    stage_wire_version(frozen, "request")
+    if payload.get('action') != 'build_comsol_geometry':
         raise ValueError('geometry producer action differs')
     snapshot = payload['assembly']; projection = _read(record_path(geo['data']['projection'], base_dir=geo_manifest.parent))
     if snapshot['components_resolved'] != document['components_resolved'] or snapshot['composition_plan'] != geometry['composition_plan']:
