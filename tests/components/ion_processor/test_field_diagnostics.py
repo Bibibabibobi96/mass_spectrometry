@@ -1,7 +1,6 @@
 """Synthetic diagnostics contracts; no native solver or physical evidence is produced."""
 from __future__ import annotations
 from msplatform.components.ion_processor import observation_contracts
-from msplatform.workflows.ion_processor import preparation
 from msplatform.adapters.simion.resources import native_resource_path
 
 import copy
@@ -12,6 +11,7 @@ from pathlib import Path
 from msplatform.execution.resources import resource_path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -19,7 +19,8 @@ from unittest import mock
 import numpy as np
 
 from msplatform.analysis import ip_field_diagnostics as diagnostics
-from msplatform.workflows.ion_processor.preparation import lua_literal
+from msplatform.applications import ip_diagnostics as application
+from msplatform.adapters.simion.lua_serialization import lua_literal
 from msplatform.components.ion_processor.timing import derive_native_timing
 from msplatform.components.ion_processor.native_geometry import native_projection
 
@@ -46,6 +47,19 @@ class FieldDiagnosticsTests(unittest.TestCase):
 
     def transformed_config(self) -> dict:
         return {"coordinate_transform": json.loads((PROJECT/"config/coordinate_transform.json").read_text())}
+
+    def test_explicit_native_sample_admission_needs_no_files(self) -> None:
+        config = dict(maximum_samples=1000, stages=[dict(stage_id='fixture')],
+                      sections=[dict(section_id='fixture')])
+        rows = [{**row, 'electrode': str(row['electrode'])} for row in quadratic_rows()]
+        with mock.patch.object(Path, 'open', side_effect=AssertionError('analysis opened file')):
+            admitted = diagnostics.parse_field_samples(rows, config)
+        self.assertEqual(admitted, quadratic_rows())
+        for bad in ([*rows, rows[0]], [{**rows[0], 'potential_v': 'nan'}]):
+            with self.assertRaises(ValueError):
+                diagnostics.parse_field_samples(bad, config)
+        self.assertFalse(hasattr(diagnostics, 'export_field_diagnostics'))
+        self.assertFalse(hasattr(diagnostics, 'read_field_samples'))
 
     def test_project_samples_rotate_all_vectors_without_changing_scalars(self) -> None:
         row = {**quadratic_rows()[0], "x_mm":170, "y_mm":9.8, "z_mm":2,
@@ -112,7 +126,7 @@ class FieldDiagnosticsTests(unittest.TestCase):
             run=Path(temporary);(run/"inputs").mkdir()
             (run/"inputs/source_context.json").write_text(json.dumps({"git_sha":"a"*40,"worktree_dirty":True,"worktree_porcelain":"M tracked.py"}),encoding="utf-8")
             with mock.patch.object(subprocess,"run",side_effect=AssertionError("Git must not be invoked")):
-                context=diagnostics.source_context(run)
+                context=application.source_context(run)
             self.assertEqual(context["origin"],"frozen_inputs_source_context")
             self.assertEqual(context["git_sha"],"a"*40)
             self.assertTrue(context["worktree_dirty"])
@@ -128,7 +142,7 @@ class FieldDiagnosticsTests(unittest.TestCase):
                                           "worktree_porcelain": "unavailable"}), encoding="utf-8")
             before = source.read_bytes()
             with mock.patch.object(subprocess, "run", side_effect=AssertionError("Git must not be invoked")) as invoke:
-                context = diagnostics.source_context(run)
+                context = application.source_context(run)
             self.assertEqual(source.read_bytes(), before)
             self.assertEqual(context["origin"], "frozen_inputs_source_context")
             self.assertEqual(context["git_sha"], "unavailable")
@@ -147,7 +161,7 @@ class FieldDiagnosticsTests(unittest.TestCase):
                                           "worktree_porcelain": "unavailable"}), encoding="utf-8")
             before = source.read_bytes()
             with mock.patch.object(subprocess, "run", side_effect=AssertionError("Git must not be invoked")) as invoke:
-                context = diagnostics.source_context(run)
+                context = application.source_context(run)
             self.assertEqual(source.read_bytes(), before)
             self.assertEqual(context["git_sha"], "a" * 40)
             self.assertTrue(context["available"])
@@ -159,7 +173,7 @@ class FieldDiagnosticsTests(unittest.TestCase):
     def test_unavailable_live_git_is_explicit_without_failing_export_context(self) -> None:
         with tempfile.TemporaryDirectory(prefix="native_field_no_git_") as temporary:
             with mock.patch.object(subprocess,"run",side_effect=AssertionError("Git must not be invoked")) as invoke:
-                context=diagnostics.source_context(Path(temporary))
+                context=application.source_context(Path(temporary))
             self.assertFalse(context["available"])
             self.assertIsNone(context["git_sha"])
             self.assertIsNone(context["worktree_dirty"])
@@ -168,14 +182,14 @@ class FieldDiagnosticsTests(unittest.TestCase):
     def test_producer_identity_distinguishes_actual_missing_and_different_frozen_code(self) -> None:
         with tempfile.TemporaryDirectory(prefix="native_field_producer_identity_") as temporary:
             run=Path(temporary)
-            identity=diagnostics.producer_identity(run)
+            identity=application.producer_identity(run)
             self.assertEqual(identity["actual_source_sha256"],diagnostics.PRODUCER_SOURCE_SHA256)
             self.assertIsNone(identity["matches_frozen"])
             frozen=run/identity["frozen_source_path"];frozen.parent.mkdir(parents=True)
             frozen.write_text("-- deliberately different inert frozen source\n",encoding="utf-8")
-            self.assertFalse(diagnostics.producer_identity(run)["matches_frozen"])
+            self.assertFalse(application.producer_identity(run)["matches_frozen"])
             frozen.write_bytes(diagnostics.PRODUCER_SOURCE_PATH.read_bytes())
-            self.assertTrue(diagnostics.producer_identity(run)["matches_frozen"])
+            self.assertTrue(application.producer_identity(run)["matches_frozen"])
 
     def test_quadratic_fit_recovers_common_mode_curvatures_and_mixed_term(self) -> None:
         result=diagnostics.fit_transverse_quadratic(quadratic_rows(),.5)
@@ -260,7 +274,7 @@ assert(loadfile(arg[1]))()
             result=subprocess.run([executable,str(folder/"fixture.lua"),str(folder/"probe_native_field.lua")],
                                   cwd=folder,capture_output=True,text=True,encoding="utf-8",timeout=30,check=False)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
-            rows=diagnostics.read_field_samples(folder/"native_field_samples.csv",d)
+            rows=application.read_field_samples(folder/"native_field_samples.csv",d)
             rf_row=next(row for row in rows if row["stage_id"]=="capture_rf_only_peak")
             expected_amplitude=3*config["baseline"]["electric"]["rf_peak_to_peak_v"]/2
             self.assertAlmostEqual(rf_row["ex_v_per_mm"],-expected_amplitude/config["numerics"]["native_grid_mm"])
@@ -301,7 +315,18 @@ assert(loadfile(arg[1]))()
             (run/"inputs/source_context.json").write_text(json.dumps({"git_sha":"b"*40,"worktree_dirty":False}),encoding="utf-8")
             with (run/"simion/native_field_samples.csv").open("w",encoding="utf-8",newline="") as handle:
                 writer=csv.DictWriter(handle,fieldnames=list(rows[0]));writer.writeheader();writer.writerows(rows)
-            metadata=diagnostics.export_field_diagnostics(run)
+            source = run/'simion/native_field_samples.csv'
+            original_source = source.read_bytes()
+            invalid_output = run/'invalid_field_output'
+            source.write_bytes(original_source + original_source.splitlines(keepends=True)[1])
+            with self.assertRaisesRegex(ValueError, 'duplicate'):
+                application.export_field_diagnostics(run, invalid_output)
+            self.assertFalse(invalid_output.exists())
+            source.write_bytes(original_source)
+            original_inputs = {path: path.read_bytes() for path in (run/'inputs').iterdir()}
+            metadata=application.export_field_diagnostics(run)
+            self.assertEqual(source.read_bytes(), original_source)
+            self.assertEqual(original_inputs, {path: path.read_bytes() for path in (run/'inputs').iterdir()})
             self.assertEqual(metadata["sample_count"],len(rows))
             self.assertEqual(metadata["native_timing"], c["native_timing"])
             self.assertEqual(len(metadata["fits"]),6)
@@ -315,7 +340,7 @@ assert(loadfile(arg[1]))()
             self.assertEqual(metadata["symmetric_color_limits_v"][d["stages"][0]["stage_id"]],
                              metadata["symmetric_color_limits_v"][d["stages"][1]["stage_id"]])
             with self.assertRaises(FileExistsError):
-                diagnostics.export_field_diagnostics(run)
+                application.export_field_diagnostics(run)
             project_run=run/"project_frame_fixture"
             (project_run/"inputs").mkdir(parents=True);(project_run/"simion").mkdir()
             transformed={**c, **self.transformed_config()}
@@ -324,22 +349,32 @@ assert(loadfile(arg[1]))()
             for relative in ("inputs/source_context.json","simion/native_field_samples.csv"):
                 shutil.copyfile(run/relative,project_run/relative)
             original=(project_run/"simion/native_field_samples.csv").read_bytes()
-            project_metadata=diagnostics.export_field_diagnostics(project_run)
+            project_metadata=application.export_field_diagnostics(project_run)
             self.assertEqual(len(project_metadata["outputs"]),9)
             self.assertEqual(project_metadata["raw_sample_frame_id"],c["baseline"]["clock"]["frame_id"])
             self.assertEqual(project_metadata["frame_id"],transformed["coordinate_transform"]["to_frame_id"])
             self.assertEqual(project_metadata["fit_coordinate_system"]["variables"],["local_y_mm","local_z_mm"])
-            project_path=project_run/"results/native_field_samples_project.csv"
-            with project_path.open(newline="") as stream:
-                exported=list(csv.DictReader(stream))
+            from msplatform.results.ip_field_diagnostics import open_project_field_samples
+            from msplatform.io.manifest_records import file_record
+            import pyarrow as pa
+            project_path=project_run/'results/native_field_samples_project.parquet'
+            summary_path=project_run/'results/field_diagnostics.json'
+            with open_project_field_samples(file_record(summary_path),batch_size=37) as (schema,batches):
+                batch_list=list(batches)
+                self.assertGreater(len(batch_list),1)
+                exported=pa.Table.from_batches(batch_list,schema=schema).to_pylist()
+            self.assertEqual(list(exported[0]),list(rows[0]))
+            expected=diagnostics.project_field_rows(rows,transformed)
+            self.assertEqual(exported,expected)
+            self.assertFalse((project_run/'results/native_field_samples_project.csv').exists())
             self.assertEqual(len(exported),len(rows))
             self.assertAlmostEqual(float(exported[0]["z_mm"]),9.8-rows[0]["y_mm"])
             self.assertAlmostEqual(float(exported[0]["ez_v_per_mm"]),-rows[0]["ey_v_per_mm"])
             self.assertEqual((project_run/"simion/native_field_samples.csv").read_bytes(),original)
             # A read-only derivative writes outside the source run. Both the
-            # transformed CSV and figures must point to those actual outputs.
+            # transformed table and figures must point to those actual outputs.
             outside=run/"external_field_figures"
-            external_metadata=diagnostics.export_field_diagnostics(project_run,outside)
+            external_metadata=application.export_field_diagnostics(project_run,outside)
             self.assertEqual(len(external_metadata["outputs"]),9)
             for record in external_metadata["outputs"]:
                 output_path=Path(record["path"])
@@ -347,8 +382,49 @@ assert(loadfile(arg[1]))()
                 self.assertTrue(output_path.is_relative_to(outside))
                 self.assertTrue(output_path.is_file())
             self.assertEqual((project_run/"simion/native_field_samples.csv").read_bytes(),original)
-            record=next(record for record in project_metadata["outputs"] if record["path"].endswith(".csv"))
+            record=next(record for record in project_metadata["outputs"] if record["path"].endswith(".parquet"))
             self.assertEqual(record["sha256"],diagnostics.file_sha256(project_path))
+            original_table=project_path.read_bytes()
+            project_path.write_bytes(original_table+b'changed')
+            with self.assertRaises((ValueError,AssertionError)):
+                with open_project_field_samples(file_record(summary_path),batch_size=37) as (_,batches):
+                    list(batches)
+            project_path.write_bytes(original_table)
+            original_summary=summary_path.read_bytes()
+            bad=json.loads(original_summary)
+            bad['project_samples']['file']['path']='../native_field_samples_project.parquet'
+            summary_path.write_text(json.dumps(bad),encoding='utf-8')
+            with self.assertRaisesRegex(ValueError,'path'):
+                with open_project_field_samples(file_record(summary_path),batch_size=37):
+                    pass
+            summary_path.write_bytes(original_summary)
+            with self.assertRaises(ValueError):
+                with open_project_field_samples(file_record(summary_path),'wrong',batch_size=37):
+                    pass
+            csv_destination = run / "explicit_project_samples.csv"
+            command = (
+                sys.executable, "-I", "-m", "msplatform", "results", "export-csv",
+                "--kind", "ip-field-samples", "--reference", str(summary_path),
+                "--output", str(csv_destination),
+            )
+            result = subprocess.run(command, cwd=run, capture_output=True, text=True, check=False, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            from pyarrow import csv as arrow_csv
+            exported_csv = arrow_csv.read_csv(
+                csv_destination,
+                convert_options=arrow_csv.ConvertOptions(
+                    column_types={field.name: field.type for field in schema},
+                ),
+            )
+            self.assertEqual(exported_csv.to_pylist(), expected)
+            original_export = csv_destination.read_bytes()
+            rejected = subprocess.run(command, cwd=run, capture_output=True, text=True, check=False, timeout=30)
+            self.assertNotEqual(rejected.returncode, 0)
+            self.assertEqual(csv_destination.read_bytes(), original_export)
+            self.assertEqual(summary_path.read_bytes(), original_summary)
+            self.assertEqual(project_path.read_bytes(), original_table)
+            self.assertEqual((project_run/'simion/native_field_samples.csv').read_bytes(),original)
+
 
 
 if __name__=="__main__":

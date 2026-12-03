@@ -1513,7 +1513,7 @@ $results|ConvertTo-Json -Depth 8 -Compress
                         if path == rf_paths[0]:
                             ip = stages["ion_processor_static"]
                             self.assertEqual(ip["command"]["script"],
-                                "src/msplatform/workflows/resources/ip_verify.ps1")
+                                "tools/repository/ip_verify.ps1")
                             ip_gate = (REPO_ROOT / ip["command"]["script"]).read_text(encoding="utf-8")
                             self.assertIn("tools.repository.gate_unittest discover", ip_gate)
                             self.assertTrue((REPO_ROOT / "tests/components/ion_processor/test_functional.py").is_file())

@@ -45,7 +45,7 @@ def analyze(run: Path, *, output_directory: Path | None = None) -> dict[str, Any
         from msplatform.applications.ip_diagnostics import export_diagnostics
         export_diagnostics(run,output_directory=output,canonical_state=state_path)
     if (run/"inputs/field_diagnostics.json").is_file():
-        from msplatform.analysis.ip_field_diagnostics import export_field_diagnostics
+        from msplatform.applications.ip_diagnostics import export_field_diagnostics
         export_field_diagnostics(run,output_directory=output)
     if "extraction_force_audit" in config:
         from msplatform.analysis.ip_extraction_force_budget import export_force_budget

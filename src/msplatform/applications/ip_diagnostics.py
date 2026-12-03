@@ -1,6 +1,8 @@
 """Publish IP diagnostics from authenticated recorded observations."""
 from __future__ import annotations
 from contextlib import ExitStack
+import csv
+import math
 import json
 from pathlib import Path
 from typing import Any
@@ -184,3 +186,161 @@ def export_diagnostics(run: Path, output_directory: Path | None = None, *, canon
     summary.update(classification_semantics=CLASSIFICATION_SEMANTICS, exit_efficiencies=data["exit_efficiencies"])
     (results/"diagnostics_summary.json").write_text(json.dumps(summary,indent=2)+"\n",encoding="utf-8")
     return summary
+
+def source_context(run: Path) -> dict[str, Any]:
+    """Read frozen repository context, or explicitly report it unavailable."""
+    path = run/"inputs/source_context.json"
+    if path.exists():
+        value = json.loads(path.read_text(encoding="utf-8"))
+        if "git_sha" not in value or "worktree_dirty" not in value:
+            raise ValueError("frozen source_context lacks Git identity fields")
+        if value["git_sha"] == "unavailable" or value.get("worktree_porcelain") == "unavailable":
+            return {**value, "frozen_worktree_dirty": value["worktree_dirty"], "worktree_dirty": None,
+                    "origin": "frozen_inputs_source_context",
+                    "available": bool(value["git_sha"]) and value["git_sha"] != "unavailable"}
+        return {**value, "origin": "frozen_inputs_source_context", "available": bool(value["git_sha"])}
+    return {"origin": "frozen_context_unavailable", "available": False, "git_sha": None,
+            "worktree_dirty": None, "unavailable_reason": "no frozen source context"}
+
+
+def producer_identity(run: Path) -> dict[str, Any]:
+    """Separate actually imported producer identity from its frozen run copy."""
+    from msplatform.analysis.ip_field_diagnostics import PRODUCER_SOURCE_PATH, PRODUCER_SOURCE_SHA256
+    relative = Path("inputs/code/src/msplatform/analysis/ip_field_diagnostics.py")
+    frozen = run/relative
+    frozen_hash = file_sha256(frozen) if frozen.is_file() else None
+    return {"actual_source_path": str(PRODUCER_SOURCE_PATH), "actual_source_sha256": PRODUCER_SOURCE_SHA256,
+            "actual_source_capture": "module_import", "frozen_source_path": relative.as_posix(),
+            "frozen_source_sha256": frozen_hash,
+            "matches_frozen": frozen_hash == PRODUCER_SOURCE_SHA256 if frozen_hash is not None else None}
+
+
+
+def read_field_samples(path: Path, config: dict) -> list[dict]:
+    """Read exact native wire columns, then apply the pure scientific admission."""
+    from msplatform.analysis.ip_field_diagnostics import NUMERIC_COLUMNS, parse_field_samples
+    with path.open(encoding='utf-8-sig', newline='') as handle:
+        reader = csv.DictReader(handle)
+        expected = {'stage_id', 'section_id', 'sample_kind', 'electrode', *NUMERIC_COLUMNS}
+        if set(reader.fieldnames or []) != expected:
+            raise ValueError('native field sample columns differ')
+        raw = list(reader)
+    return parse_field_samples(raw, config)
+
+
+
+def export_field_diagnostics(run: Path, output_directory: Path | None = None) -> dict[str, Any]:
+    """Export diagnostic PNG/SVG/JSON from frozen native CSV and config, no solver.
+
+    The caller owns run lifecycle and must include outputs in its final manifest.
+    Existing diagnostic metadata is refused to avoid overwriting published plots.
+    """
+    from msplatform.analysis.ip_field_diagnostics import (
+        project_field_rows, build_line_figure, build_transfer_line_figure,
+        build_section_figure, fit_transverse_quadratic)
+    from msplatform.components.ion_processor.coordinates import transform_from_config, to_project_vector
+    c = json.loads((run/"inputs/resolved_model.json").read_text(encoding="utf-8"))
+    config = c["field_diagnostics"]
+    observation_contracts.validate_field_diagnostics_config(config)
+    output = run/"results" if output_directory is None else Path(output_directory).resolve()
+    metadata_path = output/"field_diagnostics.json"
+    if metadata_path.exists():
+        raise FileExistsError("native field diagnostics already exported; use a new run")
+    from msplatform.results.ip_continuation import analysis_source_record, native_field_sample_path
+    source = native_field_sample_path(run)
+    rows = read_field_samples(source, config)
+    output.mkdir(parents=True, exist_ok=True)
+    fits = []
+    rf_stages = {r["stage_id"] for r in config["stages"] if r["component"] == "rf_only_peak"}
+    components = {stage["stage_id"]: stage["component"] for stage in config["stages"]}
+    component_limits, arrow_scales = {}, {}
+    for component in set(components.values()):
+        subset = [r for r in rows if r["sample_kind"] == "cross_section" and not r["electrode"] and components[r["stage_id"]] == component]
+        maximum = max((abs(r["potential_v"]) for r in subset), default=0)
+        component_limits[component] = maximum if maximum > 0 else 1.0
+        field_max = max((math.hypot(r["ey_v_per_mm"], r["ez_v_per_mm"]) for r in subset), default=0)
+        arrow_scales[component] = field_max if field_max > 0 else 1.0
+    outputs = []
+    plot_rows, plot_config = rows, config
+    if "coordinate_transform" in c:
+        plot_rows = project_field_rows(rows, c)
+        plot_config = {**config, "_project_coordinates": True, "_transform_config": c}
+        from msplatform.results.ip_field_diagnostics import write_project_field_samples
+        project_samples = write_project_field_samples(output, plot_rows, transform_from_config(c).to_frame_id)
+        outputs.append({'path': str((output/project_samples['file']['path']).relative_to(run))
+                        if output.is_relative_to(run) else str(output/project_samples['file']['path']),
+                        'sha256': project_samples['file']['sha256']})
+
+    def save(figure: Any, name: str) -> None:
+        from matplotlib import pyplot as plt
+        for extension in ("png", "svg"):
+            path = output/(name+"."+extension)
+            figure.savefig(path, format=extension, dpi=config["dpi"], facecolor="white")
+            outputs.append({"path": str(path.relative_to(run)) if path.is_relative_to(run) else str(path), "sha256": file_sha256(path)})
+        plt.close(figure)
+
+    for kind in ("axial", "orthogonal"):
+        figure, _ = build_line_figure(plot_rows, plot_config, kind)
+        save(figure, "native-field__"+kind)
+    if {"capture_dc", "transfer_dc"} <= {stage["stage_id"] for stage in config["stages"]}:
+        figure, _ = build_transfer_line_figure(plot_rows, plot_config, c["baseline"])
+        save(figure, "native-field__axial-transfer")
+    scales = {}
+    for stage in config["stages"]:
+        stage_id = stage["stage_id"]
+        group = [r for r in rows if r["stage_id"] == stage_id and r["sample_kind"] == "cross_section"]
+        limit = component_limits[stage["component"]]
+        scales[stage_id] = [-limit, limit]
+        figure, _ = build_section_figure(plot_rows, plot_config, c["native_projection"], stage_id, limit, arrow_scales[stage["component"]])
+        save(figure, "native-field__"+stage_id)
+        if stage_id in rf_stages:
+            for section in config["sections"]:
+                subset = [r for r in group if r["section_id"] == section["section_id"]]
+                fits.append({"stage_id": stage_id, "section_id": section["section_id"],
+                             **fit_transverse_quadratic(subset, config["fit_radius_scale"]*c["baseline"]["geometry"]["r0_mm"])})
+    context = source_context(run)
+    face_y = c["baseline"]["geometry"]["extraction_end_y_mm"]
+    face_samples = [{key: row[key] for key in ("t_us","x_mm","y_mm","z_mm","potential_v","ey_v_per_mm","electrode")}
+                    for row in rows if row["stage_id"] == "pulse_total" and row["sample_kind"] == "orthogonal"
+                    and abs(row["y_mm"]-face_y) <= 1e-9]
+    metadata = {"schema_version": 1, "role": "native_field_diagnostics", "run_id": run.name,
+                "qualification": "native_PA_sampling_and_local_fit_not_convergence_or_performance",
+                "git_sha": context["git_sha"], "worktree_dirty": context["worktree_dirty"],
+                "source_context": context, "producer": producer_identity(run),
+                "frame_id": transform_from_config(c).to_frame_id,
+                "local_frame_id": c["baseline"]["clock"]["frame_id"],
+                "raw_sample_frame_id": c["baseline"]["clock"]["frame_id"],
+                "project_transform": c.get("coordinate_transform"),
+                "plot_frame_id": transform_from_config(c).to_frame_id,
+                "fit_coordinate_system": {"frame_id": c["baseline"]["clock"]["frame_id"],
+                                          "variables": ["local_y_mm", "local_z_mm"],
+                                          "project_basis_mapping": {"local_y": list(to_project_vector(c,(0,1,0))),
+                                                                    "local_z": list(to_project_vector(c,(0,0,1)))},
+                                          "coefficient_axis_mapping": {"linear_y_v_per_mm": "local_y",
+                                                                       "linear_z_v_per_mm": "local_z",
+                                                                       "curvature_yy_v_per_mm2": "local_y,local_y",
+                                                                       "mixed_yz_v_per_mm2": "local_y,local_z",
+                                                                       "curvature_zz_v_per_mm2": "local_z,local_z"},
+                                          "coefficient_names_use_local_axes": True},
+                "units": {"position": "mm", "time": "us", "potential": "V", "electric_field": "V/mm"},
+                "sample_count": len(rows), "electrode_samples_masked": sum(r["electrode"] for r in rows),
+                "raw_samples_sha256": analysis_source_record(run, source)["sha256"],
+                "resolved_config_sha256": file_sha256(run/"inputs/resolved_model.json"),
+                "native_field_identity": c["native_field"], "sampling_and_plot_config": config,
+                "native_timing": c.get("native_timing", {"policy":"legacy_requested_quench", "scope":"historical frozen native query; no zero alignment retroactively applied"}),
+                "field_units_conversion": "field_vc negative gradient V/GU divided by grid_mm; sign retained",
+                "transformations": "nearest-node electrode mask; cross-section crop to configured radius scale; declared rigid position/vector transform for project plots/CSV; no smoothing/interpolation/extrapolation; unweighted quadratic vacuum fit in local_y-local_z circle",
+                "color_comparison_groups": "shared limits across all stages with the same native field component: dc, rf_only_peak, total",
+                "quiver_scales_v_per_mm": arrow_scales,
+                "postpulse_measurement_face": {"frame_id": c["baseline"]["clock"]["frame_id"], "requested_local_y_mm": face_y, "requested_y_mm": face_y,
+                                               "status": "exact_raw_samples" if face_samples else "not_sampled_no_interpolation",
+                                               "samples": face_samples},
+                "transfer_viewport": {"axis": "project_y" if "coordinate_transform" in c else "local_x", "stages": ["capture_dc","transfer_dc"],
+                                      "x_min_mm": c["baseline"]["geometry"]["guide_length_mm"],
+                                      "x_max_mm": c["baseline"]["geometry"]["guide_length_mm"]+c["baseline"]["geometry"]["hp_length_mm"]+15,
+                                      "display_only": True, "potential_rebased": False},
+                "fits": fits, "symmetric_color_limits_v": scales, "outputs": outputs}
+    if 'coordinate_transform' in c:
+        metadata['project_samples'] = project_samples
+    metadata_path.write_text(json.dumps(metadata, indent=2, allow_nan=False)+"\n", encoding="utf-8")
+    return metadata

@@ -7261,6 +7261,10 @@
       "project_id": "ion_processor",
       "matches": [
         {
+          "regex": "^src/msplatform/(?:analysis|results)/ip_field_diagnostics\\.py$",
+          "reason": "ion_processor_field_diagnostic_changed"
+        },
+        {
           "regex": "^src/msplatform/(?:(?:inputs|results)/ip_extraction_response|applications/ip_recorded_comparison)\\.py$",
           "reason": "ion_processor_extraction_response_changed"
         },
@@ -7419,10 +7423,22 @@
       ],
       "command": {
         "runner": "powershell",
-        "script": "src/msplatform/workflows/resources/ip_verify.ps1",
+        "script": "tools/repository/ip_verify.ps1",
         "parameters": {
           "PythonExe": "{python}"
         }
+      },
+      "test_selection": {
+        "roots": ["tests/components/ion_processor/"],
+        "scope": "tests/components/ion_processor/",
+        "module_parameter": "SelectedTestModules",
+        "dependencies": [
+          {
+            "matches": [{"regex": "^src/msplatform/(?:analysis|results)/ip_field_diagnostics\\.py$", "reason": "ion_processor_field_table_consumers_changed"}],
+            "modules": ["tests/components/ion_processor/test_field_diagnostics.py"],
+            "dependency_profile": "locked"
+          }
+        ]
       },
       "owner": "ion_processor"
     },

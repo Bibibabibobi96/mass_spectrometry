@@ -111,7 +111,7 @@ Pull与LP shield的狭缝是实体cutout，狭缝几何本身不是独立单位�
 ## 执行与验收边界
 
 生产入口为`python -m msplatform.cli ion-processor-native-functional run`，科学准备与分析继续由现有`msplatform.workflows.ion_processor.functional`承担；
-`ip_functional.ps1`仅是Store stage调用的原生科学资源。`src/msplatform/workflows/resources/ip_verify.ps1`执行轻量unittest。
+`ip_functional.ps1`仅是Store stage调用的原生科学资源。`tools/repository/ip_verify.ps1`执行轻量unittest。
 注册profile先验证输入、显式deployment和ArtifactStore，再启动真实SIMION。
 不得通过旧oaTOF或多极杆入口偷偷覆盖科学参数。终态发布run_config、summary和manifest，
 保留canonical粒子事件、必要日志与轻量图。

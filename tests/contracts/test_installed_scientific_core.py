@@ -893,10 +893,11 @@ with section_timing('ip_force_budget', sys.argv[2]):
 # IP_FORCE_INSTALLED_END
 # IP_FIELD_INSTALLED_BEGIN
 with section_timing('ip_field_diagnostics', sys.argv[2]):
-    from msplatform.workflows.ion_processor import field_diagnostics as ipd_owner
+    from msplatform.analysis import ip_field_diagnostics as ipd_owner
+    from msplatform.applications import ip_diagnostics as ipd_application
     from msplatform.results import ip_continuation as ipd_reader
     ipd_path=pathlib.Path(ipd_owner.__file__).resolve()
-    assert ipd_path==rfe_purelib/'msplatform/workflows/ion_processor/field_diagnostics.py'
+    assert ipd_path==rfe_purelib/'msplatform/analysis/ip_field_diagnostics.py'
     assert pathlib.Path(ipd_reader.__file__).resolve()==rfe_purelib/'msplatform/results/ip_continuation.py'
     ipd_arm=root/('ip-field-'+sys.argv[2]);ipd_arm.mkdir()
     ipd_run=ipd_arm/'run';ipd_run.mkdir();(ipd_run/'results').mkdir()
@@ -911,11 +912,11 @@ with section_timing('ip_field_diagnostics', sys.argv[2]):
         ipd_input_hashes[ipd_rel]=hashlib.sha256(ipd_bytes).hexdigest()
     assert ipd_reader.native_data_directory(ipd_run)==ipd_run/'simion'
     assert ipd_reader.native_field_sample_path(ipd_run)==ipd_run/'simion/native_field_samples.csv'
-    ipd_result=ipd_owner.export_field_diagnostics(ipd_run)
+    ipd_result=ipd_application.export_field_diagnostics(ipd_run)
     ipd_meta=json.loads((ipd_run/'results/field_diagnostics.json').read_text(encoding='utf-8'));assert ipd_result==ipd_meta
     ipd_producer=ipd_meta.pop('producer');assert pathlib.Path(ipd_producer['actual_source_path']).resolve()==ipd_path
     assert ipd_producer['actual_source_sha256']==hashlib.sha256(ipd_path.read_bytes()).hexdigest().upper()
-    assert ipd_producer['actual_source_capture']=='module_import' and ipd_producer['frozen_source_path']=='inputs/code/src/msplatform/workflows/ion_processor/field_diagnostics.py'
+    assert ipd_producer['actual_source_capture']=='module_import' and ipd_producer['frozen_source_path']=='inputs/code/src/msplatform/analysis/ip_field_diagnostics.py'
     assert ipd_producer['frozen_source_sha256'] is None and ipd_producer['matches_frozen'] is None
     assert ipd_meta.pop('resolved_config_sha256')==ipd_input_hashes['inputs/resolved_model.json'].upper()
     assert ipd_meta['raw_samples_sha256']==ipd_input_hashes['simion/native_field_samples.csv'].upper()
@@ -990,7 +991,7 @@ with section_timing('ip_field_diagnostics', sys.argv[2]):
     print('IP_FIELD_FIGURES_EQUAL='+json.dumps({k:ipd_images[k]==v for k,v in ipd_old['image_sha256'].items()}),flush=True)
     for ipd_rel,ipd_sha in ipd_input_hashes.items(): assert hashlib.sha256((ipd_run/ipd_rel).read_bytes()).hexdigest()==ipd_sha
     assert {p.relative_to(ipd_run).as_posix() for p in ipd_run.rglob('*') if p.is_file()}==set(ipd_input_hashes)|set(ipd_images)|{'results/field_diagnostics.json'}
-    try: ipd_owner.export_field_diagnostics(ipd_run)
+    try: ipd_application.export_field_diagnostics(ipd_run)
     except FileExistsError as ipd_error:
         assert dict(type=f'{type(ipd_error).__module__}.{type(ipd_error).__qualname__}',message=str(ipd_error))==ipd_old['repeat_refusal']
     else: raise AssertionError('field diagnostics accepted an existing output')

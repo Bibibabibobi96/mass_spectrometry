@@ -2154,7 +2154,7 @@ exit ([int]$env:CI_FIXTURE_EXIT)
                 ip = next(row for row in request["stages"] if row["name"] == "ion_processor_static")
                 self.assertTrue(ip["selected"])
                 self.assertEqual(ip["command"]["script"],
-                                 "src/msplatform/workflows/resources/ip_verify.ps1")
+                                 "tools/repository/ip_verify.ps1")
                 self.assertFalse({"SelectedTestModules", "ChangedTestModules"} & ip["command"]["parameters"].keys())
 
         request, _ = self.plan("-ChangedPath", "tests/contracts/test_support/unknown_fixture.py")
