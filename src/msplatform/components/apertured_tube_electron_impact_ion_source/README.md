@@ -16,7 +16,7 @@
 
 机器身份、能力边界和 `prototype` 成熟度由 [`config/project.json`](config/project.json)声明；物理输入只在 [`config/baseline.json`](config/baseline.json)维护，数值与证据模式只在 [`config/numerical_modes.json`](config/numerical_modes.json)维护。安装包解析器 `msplatform.components.apertured_tube_electron_impact_ion_source.resolve_contract` 生成 MATLAB 唯一允许读取的 [`config/resolved_model.json`](config/resolved_model.json)。当前 `build_only_smoke` fixture 不具 Candidate 证据资格。
 
-静态验收入口为 `src/msplatform/workflows/resources/ei_verify.ps1`；公共 Python 入口是
+静态验收入口为仓库工具 [`ei_verify.ps1`](../../../../tools/repository/ei_verify.ps1)。公共 Python 入口是
 `msplatform.backends.comsol.build_ei_model(baseline, modes, mode_id='build_only_smoke', context=environment)`。调用方传入上述两份可编辑文档及由 `execution.load_environment` 加载的环境；工程 profile 必须声明 `build_ei_model`，工具必须显式给出 `comsol_launcher` 和 `matlab_root`。该操作通过规范 LiveLink 启动器保存未求解模型，并在独立进程冷重开验证；能力查询只验证同一请求，不启动 COMSOL。
 
 ## 目录职责
@@ -28,7 +28,7 @@ src/msplatform/components/apertured_tube_electron_impact_ion_source/
 └─ docs/PROJECT.md         # 当前物理、资格、证据和开放任务
 src/msplatform/backends/comsol/
                             # 唯一公开操作与 MATLAB/COMSOL 实现
-src/msplatform/workflows/resources/ei_verify.ps1
+tools/repository/ei_verify.ps1
                             # 组件静态验收入口
 tests/components/apertured_tube_electron_impact_ion_source/
                             # Python 与 MATLAB 长期验证及 fixtures

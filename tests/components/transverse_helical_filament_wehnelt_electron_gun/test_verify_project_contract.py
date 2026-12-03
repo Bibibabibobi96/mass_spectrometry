@@ -3,7 +3,7 @@ import unittest
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-VERIFIER = REPO_ROOT / "src/msplatform/workflows/resources/wehnelt_verify.ps1"
+VERIFIER = REPO_ROOT / "tools/repository/wehnelt_verify.ps1"
 
 
 class VerifyProjectContractTests(unittest.TestCase):

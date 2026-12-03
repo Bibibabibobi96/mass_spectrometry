@@ -7,7 +7,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $componentRoot = 'src/msplatform/components/transverse_helical_filament_wehnelt_electron_gun'
-$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..\..')).Path
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $executionResources = Join-Path $repoRoot 'src/msplatform/execution/resources'
 . (Join-Path $executionResources 'require_powershell7.ps1')
 if (-not $PythonExe) {

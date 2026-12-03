@@ -17,4 +17,4 @@ class RegistryProfileTests(unittest.TestCase):
         execution = json.loads((PROJECT_ROOT/project["contracts"]["execution"]).read_text(encoding="utf-8"))
         self.assertEqual(execution["profiles"], [])
         self.assertEqual(project["capabilities"][0]["modes"], ["build_only_smoke"])
-        self.assertTrue((REPO_ROOT/"src/msplatform/workflows/resources/ei_verify.ps1").is_file())
+        self.assertTrue((REPO_ROOT/"tools/repository/ei_verify.ps1").is_file())

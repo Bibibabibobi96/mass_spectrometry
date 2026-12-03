@@ -9,6 +9,12 @@
 
 仓库外交接位于 `C:/Users/Liao/mass_spectrometry/artifacts/architecture-d-20261202`。原 `changed-d904-to-9a61e17df.log` 是显式基线范围的 FAIL，保留其原始日志、失败 JSON 和诊断树。该结果包含阶段和 parent/subtest 嵌套，不能用日志记录数表示唯一检查数。当前只做已知失败的定向复验；普通双发行、最终门禁和真实 native 证据待最终候选。
 
+### D5 EI 与 Wehnelt 仓库工具
+
+EI 和 Wehnelt 的静态门禁从安装资源移至 `tools/repository`。两条命令保留原科学解析、项目内测试发现与失败传播。
+旧路径物理删除。受控 PowerShell 正负例以及变更选测证据见 `stage-ei-wehnelt-gates/` 和 `ei-wehnelt-repository-gates/`。
+未运行 Repository 或商业计算。
+
 ### D4 OA 截断诊断规范表
 
 `oa-truncation` 发布单份 18 列 typed Parquet，摘要版本 3 引用该表，保留原科学阈值与两个图。

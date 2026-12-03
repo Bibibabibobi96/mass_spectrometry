@@ -63,9 +63,12 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
         for project, script_name in self.gate_scripts.items():
             target = self.root / "src/msplatform/components" / project
             target.mkdir(parents=True, exist_ok=True)
-            source_path = REPO / "src/msplatform/workflows/resources" / script_name
+            relative = "tools/repository" if project in RUFF_PROJECTS[:2] else "src/msplatform/workflows/resources"
+            source_path = REPO / relative / script_name
             source = source_path.read_text(encoding="utf-8")
-            shutil.copyfile(source_path, resources / script_name)
+            destination = self.root / relative / script_name
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source_path, destination)
             for resolver in ("resolve_contract", "resolve_geometry", "geometry"):
                 (target / (resolver + ".py")).write_text(module, encoding="utf-8")
             required = re.search(r"\$required(?:Project|Component)Files = @\((.*?)\n    \)", source, re.S)
@@ -99,8 +102,9 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
     def run_gate(self, project, *arguments, fail="", automatic_lua=False, lua_directory=None, lua_temporary=None):
         if project == OA and not automatic_lua:
             arguments = (*arguments, "-LuaExe", str(self.root/"lua_probe.ps1"))
+        relative = "tools/repository" if project in RUFF_PROJECTS[:2] else "src/msplatform/workflows/resources"
         return subprocess.run(
-            [PWSH, "-NoProfile", "-File", str(self.root / "src/msplatform/workflows/resources" / self.gate_scripts[project]),
+            [PWSH, "-NoProfile", "-File", str(self.root / relative / self.gate_scripts[project]),
              "-PythonExe", sys.executable, *arguments], cwd=self.root,
             env=dict(os.environ, GATE_CALLS=str(self.log), GATE_FAIL=fail,
                      ProgramFiles=str(self.root / "no_vendor"),
@@ -108,6 +112,36 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
                      TEMP=str(lua_temporary) if lua_temporary else os.environ.get("TEMP", ""),
                      PATH=(str(lua_directory) + os.pathsep + os.environ.get("PATH", "")) if lua_directory else os.environ.get("PATH", "")),
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+
+    def test_relocated_ei_wehnelt_keep_discovery_ruff_failures_and_reject_old_entry(self):
+        for project in RUFF_PROJECTS[:2]:
+            with self.subTest(project=project):
+                self.log.unlink(missing_ok=True)
+                direct = self.run_gate(project, "-RuffHandledByParent")
+                self.assertEqual(direct.returncode, 0, direct.stdout + direct.stderr)
+                self.assertIn(f"PROJECT_GATE=PASS PROJECT={project} LEVEL=Static", direct.stdout)
+                calls = self.calls()
+                self.assertEqual([row[1:] for row in calls if row[0] == "gate_unittest"],
+                                 [["discover", "-s", f"tests/components/{project}", "-p", "test_*.py"]])
+                self.assertFalse(any(row[0] == "ruff" for row in calls))
+                for failed_stage, message in (("gate_unittest", "GATE_FIXTURE_EXIT=7"),
+                                              ("ruff", "Ruff checks failed")):
+                    self.log.unlink()
+                    failed = self.run_gate(project, fail=failed_stage)
+                    self.assertNotEqual(failed.returncode, 0)
+                    self.assertIn(message, failed.stderr)
+                    self.assertNotIn("PROJECT_GATE=PASS", failed.stdout)
+                self.log.unlink()
+                rejected = self.run_gate(project, "-Level", "Candidate")
+                self.assertNotEqual(rejected.returncode, 0)
+                self.assertIn("Level", rejected.stderr)
+                self.assertEqual(self.calls(), [])
+                old = REPO / "src/msplatform/workflows/resources" / self.gate_scripts[project]
+                self.assertFalse(old.exists())
+                absent = subprocess.run([PWSH, "-NoProfile", "-File", str(old)],
+                                        cwd=self.root, capture_output=True, text=True, timeout=30)
+                self.assertNotEqual(absent.returncode, 0)
+                self.assertEqual(self.calls(), [])
 
     def calls(self):
         return [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []

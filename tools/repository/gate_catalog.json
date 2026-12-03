@@ -7402,6 +7402,10 @@
       "project_id": "transverse_helical_filament_wehnelt_electron_gun",
       "matches": [
         {
+          "exact": "tools/repository/wehnelt_verify.ps1",
+          "reason": "wehnelt_verify_dispatch_changed"
+        },
+        {
           "prefix": "tests/components/transverse_helical_filament_wehnelt_electron_gun/",
           "reason": "wehnelt_tests_changed"
         },
@@ -7436,7 +7440,7 @@
       ],
       "command": {
         "runner": "powershell",
-        "script": "src/msplatform/workflows/resources/wehnelt_verify.ps1",
+        "script": "tools/repository/wehnelt_verify.ps1",
         "parameters": {
           "PythonExe": "{python}",
           "RuffHandledByParent": true
@@ -7454,6 +7458,10 @@
       "repository_gate_group": "regression",
       "project_id": "apertured_tube_electron_impact_ion_source",
       "matches": [
+        {
+          "exact": "tools/repository/ei_verify.ps1",
+          "reason": "ei_verify_dispatch_changed"
+        },
         {
           "prefix": "tests/components/apertured_tube_electron_impact_ion_source/",
           "reason": "electron_impact_tests_changed"
@@ -7477,7 +7485,7 @@
       ],
       "command": {
         "runner": "powershell",
-        "script": "src/msplatform/workflows/resources/ei_verify.ps1",
+        "script": "tools/repository/ei_verify.ps1",
         "parameters": {
           "PythonExe": "{python}",
           "RuffHandledByParent": true
