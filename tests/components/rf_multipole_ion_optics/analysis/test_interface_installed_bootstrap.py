@@ -12,12 +12,12 @@ import unittest
 REPO = Path(__file__).resolve().parents[4]
 RESOURCES = REPO / "src/msplatform/workflows/resources"
 RUNNERS = {
-    "run_comsol.ps1": (
+    "rf_interface_comsol_stage.ps1": (
         "execution/resources/run_artifact_support.ps1",
         "COMSOL_INSTALLED_RESOURCE_BOUNDARY",
     ),
-    "run_simion.ps1": (
-        "workflows/resources/rf_store_worker.ps1",
+    "rf_interface_simion_stage.ps1": (
+        "execution/resources/rf_store_worker.ps1",
         "SIMION_INSTALLED_RESOURCE_BOUNDARY",
     ),
     "build_simion_layout_placeholder.ps1": (
@@ -57,8 +57,8 @@ class InterfaceInstalledBootstrapTests(unittest.TestCase):
             (cls.installed / resource).write_text(
                 f"throw '{sentinel}'\n", encoding="utf-8"
             )
-            source = (REPO / "src/msplatform/adapters/simion/resources" / name
-                      if name == "build_simion_layout_placeholder.ps1" else RESOURCES / name)
+            source = (REPO / "src/msplatform/adapters/simion/resources" / name if name == "build_simion_layout_placeholder.ps1"
+                      else REPO / "src/msplatform/applications/resources" / name)
             shutil.copyfile(source, cls.callers / name)
 
     @classmethod
@@ -96,7 +96,7 @@ class InterfaceInstalledBootstrapTests(unittest.TestCase):
                     )
                 else:
                     command.extend(
-                        ["-ArtifactRootPath", str(self.root / "artifacts"), "-StoreWorkerRequest", "unused"]
+                        ["-ArtifactRootPath", str(self.root / "artifacts"), "-StoreWorkerRequest", "unused", "-RunId", "fixture"]
                     )
                     scientific = [
                         "ScientificModePath",
@@ -108,7 +108,7 @@ class InterfaceInstalledBootstrapTests(unittest.TestCase):
                         "SolverNumericsContractPath",
                         "OperatingPoint",
                     ]
-                    if name == "run_comsol.ps1":
+                    if name == "rf_interface_comsol_stage.ps1":
                         scientific.extend(
                             [
                                 "OfficialSolverNumericsContractPath",
@@ -117,7 +117,7 @@ class InterfaceInstalledBootstrapTests(unittest.TestCase):
                             ]
                         )
                     else:
-                        scientific.extend(["LayoutTemplateRegistryPath", "HistoricalWorkspaceRoot"])
+                        scientific.extend(["LayoutTemplateReferencePath"])
                     for parameter in scientific:
                         command.extend([f"-{parameter}", "unused"])
                 result = subprocess.run(
@@ -135,15 +135,25 @@ class InterfaceInstalledBootstrapTests(unittest.TestCase):
                 self.assertIn(sentinel, output)
                 self.assertNotIn("same-name package preempted installation", output)
 
+    def test_retired_generic_workers_are_absent(self) -> None:
+        for solver in ('comsol', 'simion'):
+            path = RESOURCES / ('run_' + solver + '.ps1')
+            self.assertFalse(path.exists())
+            result = subprocess.run(['pwsh', '-NoProfile', '-NonInteractive', '-File', str(path)],
+                cwd=self.callers, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15)
+            self.assertNotEqual(result.returncode, 0)
+        leaf = self.installed / 'adapters/comsol/launcher/rf_interface_task.ps1'
+        self.assertTrue(leaf.is_file())
+
     def test_retired_layout_resource_cannot_launch(self) -> None:
-        name = "build_simion_layout_placeholder.ps1"
-        self.assertTrue((self.installed / "adapters/simion/resources" / name).is_file())
-        old = RESOURCES / name
+        name='build_simion_layout_placeholder.ps1'
+        self.assertTrue((self.installed/'adapters/simion/resources'/name).is_file())
+        old=RESOURCES/name
         self.assertFalse(old.exists())
-        result = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-File", str(old)],
-                                cwd=self.callers, capture_output=True, text=True, encoding="utf-8", timeout=15)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertNotIn("MULTIPOLE_LAYOUT_PLACEHOLDER=PASS", result.stdout + result.stderr)
+        result=subprocess.run(['pwsh','-NoProfile','-NonInteractive','-File',str(old)],
+            cwd=self.callers,capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=15)
+        self.assertNotEqual(result.returncode,0)
+        self.assertNotIn('MULTIPOLE_LAYOUT_PLACEHOLDER=PASS',result.stdout+result.stderr)
 
     def test_python_selection_is_mandatory(self) -> None:
         for name in RUNNERS:
@@ -162,7 +172,7 @@ class InterfaceInstalledBootstrapTests(unittest.TestCase):
                         ["-OutputDir", "unused", "-SourceGemPath", "unused"]
                     )
                 else:
-                    command.extend(["-ArtifactRootPath", "unused", "-StoreWorkerRequest", "unused"])
+                    command.extend(["-ArtifactRootPath", "unused", "-StoreWorkerRequest", "unused", "-RunId", "fixture"])
                     scientific = [
                         "ScientificModePath",
                         "InterfaceContractPath",
@@ -173,7 +183,7 @@ class InterfaceInstalledBootstrapTests(unittest.TestCase):
                         "SolverNumericsContractPath",
                         "OperatingPoint",
                     ]
-                    if name == "run_comsol.ps1":
+                    if name == "rf_interface_comsol_stage.ps1":
                         scientific.extend(
                             [
                                 "OfficialSolverNumericsContractPath",
@@ -182,7 +192,7 @@ class InterfaceInstalledBootstrapTests(unittest.TestCase):
                             ]
                         )
                     else:
-                        scientific.extend(["LayoutTemplateRegistryPath", "HistoricalWorkspaceRoot"])
+                        scientific.extend(["LayoutTemplateReferencePath"])
                     for parameter in scientific:
                         command.extend([f"-{parameter}", "unused"])
                 result = subprocess.run(
@@ -198,7 +208,8 @@ class InterfaceInstalledBootstrapTests(unittest.TestCase):
                 )
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(
-                    "Explicit PythonExe or SIMULATION_PYTHON_EXE is required",
+                    ("Explicit PythonExe or SIMULATION_PYTHON_EXE is required"
+                     if name == "build_simion_layout_placeholder.ps1" else "PythonExe"),
                     result.stdout + result.stderr,
                 )
 

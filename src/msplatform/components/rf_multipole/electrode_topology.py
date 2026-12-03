@@ -102,3 +102,25 @@ def build_electrode_topology(resolved: Mapping[str, Any]) -> tuple[dict[str, Any
     elif geometry["enclosure"]["model"] != "bare" or static != {"role": "bare_multipole_static_electrodes"}:
         raise ValueError("a bare multipole cannot declare enclosure voltages or missing shell bodies")
     return tuple(groups.values())
+
+
+def scientific_multipole_rod_pieces(resolved: dict) -> list[dict]:
+    """Read actual provider members with scientific identity, without native IDs.
+
+    Returned dictionaries are independent of the input. No geometry or drive
+    formula is evaluated, and enclosure members are not misreported as rods.
+    """
+    pieces = []
+    for group in build_electrode_topology(resolved):
+        if group['voltage_source']['kind'] != 'rf_drive':
+            continue
+        for pointer in group['member_refs']:
+            member = resolved
+            for token in pointer.split('/')[1:]:
+                member = member[int(token)] if isinstance(member, list) else member[token]
+            piece = dict(member)
+            piece.pop('electrode_id', None)
+            piece.update(electrode_group_id=group['electrode_group_id'], segment_id=member.get('segment_id', 1),
+                         parent_rod_id=member.get('parent_rod_id', member.get('rod_id')))
+            pieces.append(piece)
+    return pieces

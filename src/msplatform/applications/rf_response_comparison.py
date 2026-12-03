@@ -19,7 +19,7 @@ from msplatform.execution.stage_policy import read_stage_policy
 from msplatform.io.file_identity import guarded_file_identity
 from msplatform.io.manifest_records import file_record, record_path
 from msplatform.results.rf_response_comparison import (
-    RESPONSE_FILENAME, RESPONSE_REPORT_FILENAME, SOURCE_ROLES, read_comparison_sources, write_response_samples,
+    RESPONSE_FILENAME, RESPONSE_REPORT_FILENAME, read_comparison_sources, write_response_samples,
 )
 from msplatform.visualization.rf_response_comparison import plot_comparison
 
@@ -53,7 +53,7 @@ def _compare_recorded(manifests):
 def _action(session, *, records, source_assets, package, limits):
     current_managed_native_store()['required_source_assets'].update(source_assets)
     implementations = resolve_python_module_sources((__name__,
-        'msplatform.results.rf_response_comparison',
+        'msplatform.results.rf_response_comparison', 'msplatform.results.rf_mass_filter_response',
         'msplatform.components.rf_multipole.mass_response_comparison',
         'msplatform.visualization.rf_response_comparison', 'msplatform.execution.portable_run_inputs',
         'msplatform.io.manifest_records',
@@ -69,8 +69,9 @@ def _action(session, *, records, source_assets, package, limits):
         for index, path in enumerate(code):
             record = freeze_file(path, directory/f'{index:03d}_{path.name}', retention_role='required_evidence')
             session.add_input(f'executed_implementation_{index:03d}', record)
-        specs = [dict(name=solver.lower(), manifest=record, required_inputs=list(SOURCE_ROLES[solver]['inputs']),
-            required_outputs=SOURCE_ROLES[solver]['outputs'], bundle_metadata_input_role='')
+        admitted = read_comparison_sources(*(record_path(record) for record in records))['sources']
+        specs = [dict(name=solver.lower(), manifest=record, required_inputs=list(admitted[solver]['input_names']),
+            required_outputs=admitted[solver]['output_names'], bundle_metadata_input_role='')
             for solver, record in zip(('COMSOL', 'SIMION', 'L1'), records)]
         closures = copy_portable_run_inputs(session, specs, package=package, limits=limits)
         manifests = [Path(closures[name]['manifest']) for name in ('comsol', 'simion', 'l1')]

@@ -13,8 +13,8 @@ from typing import Any, Iterable, Iterator
 from msplatform.io.file_identity import file_sha256
 
 
-def write_json_atomic(path: Path, value: dict[str, Any], *, allow_nan: bool = True) -> None:
-    """Atomically publish JSON; callers may require finite numbers with allow_nan=False."""
+def write_json_atomic(path: Path, value: dict[str, Any], *, allow_nan: bool = True, replace: bool = True) -> None:
+    """Atomically publish JSON, optionally requiring a new destination."""
     path.parent.mkdir(parents=True, exist_ok=True)
     handle, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
     try:
@@ -23,6 +23,9 @@ def write_json_atomic(path: Path, value: dict[str, Any], *, allow_nan: bool = Tr
             stream.write("\n")
             stream.flush()
             os.fsync(stream.fileno())
+        if not replace:
+            os.link(temporary, path)
+            return
         # Windows sharing/lock conflicts and access denial can be short-lived
         # during concurrent readers or filesystem filtering.  This bounded
         # 0.75-second retry window does not reinterpret persistent denial as

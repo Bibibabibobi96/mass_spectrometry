@@ -8,12 +8,13 @@ import unittest
 from pathlib import Path
 
 from msplatform.analysis.analyze_round_rod_screen import analyze
-from msplatform.workflows.rf_design_profiles import resolve_design_profile
+from msplatform.inputs.rf_design import resolve_design_profile
 from msplatform.adapters.simion.rf_geometry import render_gem
 
 
 ROOT = Path(__file__).parents[4]
-MULTIPOLE = ROOT / "src/msplatform/workflows/resources"
+FINITE_RUNNERS = {"run_finite_3d_transport.ps1": ROOT / "src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1",
+                  "run_simion_finite_3d_transport.ps1": ROOT / "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1"}
 
 
 class ResolvedDesignConsumerContractTest(unittest.TestCase):
@@ -36,7 +37,7 @@ class ResolvedDesignConsumerContractTest(unittest.TestCase):
             "run_finite_3d_transport.ps1",
             "run_simion_finite_3d_transport.ps1",
         ):
-            source = (MULTIPOLE / name).read_text(encoding="utf-8")
+            source = FINITE_RUNNERS[name].read_text(encoding="utf-8")
             self.assertIn("ProjectId", source)
             self.assertIn("DesignProfileId", source)
             self.assertIn("msplatform.components.rf_multipole.design_request_files", source)
@@ -64,7 +65,7 @@ class ResolvedDesignConsumerContractTest(unittest.TestCase):
 
     def test_comsol_and_simion_consume_all_canonical_drive_fields(self) -> None:
         comsol = (ROOT / "src/msplatform/adapters/comsol/matlab/solve_finite_3d_transport.m").read_text(encoding="utf-8")
-        simion = (ROOT / "src/msplatform/workflows/resources/run_simion_finite_3d_transport.ps1").read_text(
+        simion = (ROOT / "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1").read_text(
             encoding="utf-8"
         )
         for field in (
@@ -99,7 +100,7 @@ class ResolvedDesignConsumerContractTest(unittest.TestCase):
             },
         )
         comsol = (ROOT / "src/msplatform/adapters/comsol/matlab/solve_finite_3d_transport.m").read_text(encoding="utf-8")
-        simion = (ROOT / "src/msplatform/workflows/resources/run_simion_finite_3d_transport.ps1").read_text(
+        simion = (ROOT / "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1").read_text(
             encoding="utf-8"
         )
         for field in (
@@ -144,45 +145,23 @@ class ResolvedDesignConsumerContractTest(unittest.TestCase):
             self.assertNotIn("rod_radius_mm", candidate)
             self.assertIn("parasitic_harmonic_score", candidate)
 
-    def test_l2_runner_compiles_one_governed_profile_and_never_selects_geometry(self) -> None:
-        runner = (ROOT / "src/msplatform/workflows/resources/run_round_rod_field_screen.ps1").read_text(
-            encoding="utf-8"
-        )
-        solver = (ROOT / "src/msplatform/adapters/comsol/matlab/solve_round_rod_field_screen.m").read_text(
-            encoding="utf-8"
-        )
-        for token in (
-            "ProjectId",
-            "DesignProfileId",
-            "msplatform.workflows.rf_design_profiles",
-            "msplatform.components.rf_multipole.design_request_files",
-            "Resolve-RunArtifactRoot",
-            "--artifact-root $workspacePaths.artifact_root",
-            "multipole_resolved_design",
-            "parent_resolved_design_sha256",
-            "particle_tracing = $false",
-        ):
-            self.assertIn(token, runner)
-        self.assertNotIn("--artifact-projects-root", runner)
-        self.assertNotIn("particle_tracking", runner)
-        for legacy in (
-            "ProjectRoot",
-            "resolve_family_operating_contract",
-            "family_operating_contract",
-            "selected_candidate",
-            "MULTIPOLE_BASELINE",
-            "MULTIPOLE_FAMILY_OPERATING",
-        ):
-            self.assertNotIn(legacy, runner)
-            self.assertNotIn(legacy, solver)
-        self.assertIn("MULTIPOLE_RESOLVED_DESIGN", solver)
-        self.assertIn("multipole_resolved_design_do_not_edit", solver)
+    def test_l2_field_screen_uses_explicit_current_owner_and_retired_script_absent(self) -> None:
+        from msplatform.applications.rf_round_rod_field import solve_round_rod_field
+        from msplatform.inputs.rf_round_rod_field import RoundRodFieldRequest
+        from msplatform.adapters.comsol.resources import native_resource_path
+        self.assertTrue(callable(solve_round_rod_field))
+        self.assertTrue(callable(RoundRodFieldRequest))
+        self.assertFalse((ROOT / "src/msplatform/workflows/resources/run_round_rod_field_screen.ps1").exists())
+        solver=native_resource_path("solve_round_rod_field_screen.m").read_text(encoding="utf-8")
+        self.assertIn("MULTIPOLE_RESOLVED_DESIGN",solver)
+        self.assertIn("multipole_resolved_design_do_not_edit",solver)
+        self.assertNotIn("selected_candidate",solver)
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
     def test_run_config_manifest_parent_hash_is_explicit(self) -> None:
         for name in ("run_finite_3d_transport.ps1", "run_simion_finite_3d_transport.ps1"):
             with self.subTest(runner=name):
-                entry = MULTIPOLE / name
+                entry = FINITE_RUNNERS[name]
                 script = r"""$ErrorActionPreference='Stop'
 $ast=[Management.Automation.Language.Parser]::ParseFile('@@ENTRY@@',[ref]$null,[ref]$null)
 $tables=@($ast.FindAll({param($n)
@@ -204,7 +183,7 @@ if($actual.parent_resolved_design_sha256-cne$resolvedHash-or$actual.particle_sou
             "run_finite_3d_transport.ps1",
             "run_simion_finite_3d_transport.ps1",
         ):
-            source = (MULTIPOLE / name).read_text(encoding="utf-8")
+            source = FINITE_RUNNERS[name].read_text(encoding="utf-8")
             parameter_block = source[: source.index(")\n\nSet-StrictMode")]
             self.assertLess(
                 parameter_block.index("[string]$EvidenceContractPath"),

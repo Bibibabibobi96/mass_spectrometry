@@ -10,7 +10,7 @@ from pathlib import Path
 
 from msplatform.adapters.simion.native_completion import retention_api
 from msplatform.adapters.simion.rf_ion11_source import read_ion11_source_states
-from msplatform.analysis.particle_state_comparison import load_event_table, write_census
+from msplatform.analysis.particle_state_comparison import load_event_table
 from msplatform.components.rf_multipole.event_table import (
     read_canonical_rf_source_expectations, validate_rf_event_rows,
 )
@@ -30,6 +30,7 @@ from msplatform.io.manifest_records import file_record
 from msplatform.results.rf_cross_solver import (
     config_input_path, load_json_object, read_comparison_source, validate_recorded_event_columns,
 )
+from msplatform.results.rf_cross_solver_census import write_cross_solver_census
 
 
 def _sources(records):
@@ -65,7 +66,7 @@ def _cross_solver_action(session, *, mode, records, source_assets, mode_path, po
     from msplatform.components.rf_multipole.paired_particle_source_bundle import validate_bundle
     implementations = tuple(dict.fromkeys(Path(inspect.getsourcefile(function)).resolve() for function in (
         evaluate_cross_solver, load_event_table, read_comparison_source,
-        validate_rf_event_rows, resolve_binding, validate_bundle, ion11_reader)))
+        validate_rf_event_rows, resolve_binding, validate_bundle, ion11_reader, write_cross_solver_census)))
     if mode == 'transport_interface_readiness':
         dependencies = resolve_python_module_sources((
             'msplatform.contracts.particle_physics', 'msplatform.contracts.particle_events',
@@ -139,15 +140,16 @@ def _cross_solver_action(session, *, mode, records, source_assets, mode_path, po
             comsol_source_run_id=configs['COMSOL']['run_id'], simion_source_run_id=configs['SIMION']['run_id'], particle_count=count))
         write_json_atomic(session.run_config, config)
         comparison = session.result_dir/('no_collision_cross_solver.json' if mode == 'transport_no_collision' else 'interface_readiness_cross_solver.json')
-        census_path = session.result_dir/('no_collision_particle_event_census.csv' if mode == 'transport_no_collision' else 'interface_particle_event_census.csv')
+        census_path = session.result_dir/'cross_solver_handoff_census.parquet'
         write_json_atomic(comparison, result)
-        write_census(census_path, census, left_label='comsol', right_label='simion')
+        census_product = write_cross_solver_census(session.result_dir, census, mode=mode)
         for output in (comparison, census_path):
             session.declare_file(output, classify_file(output))
     status = 'success' if result['status'] == 'PASS' else 'failed'
     summary = dict(schema_version=2, role=role+'_summary', status=status,
         execution_status='success', decision_status=result['status'],
-        comparison=str(comparison.relative_to(session.artifact_run_dir)), census=str(census_path.relative_to(session.artifact_run_dir)))
+        comparison=str(comparison.relative_to(session.artifact_run_dir)), census=str(census_path.relative_to(session.artifact_run_dir)),
+        census_product=census_product)
     return dict(status=status, summary=summary, output_paths=[comparison, census_path],
         required_output_paths=[comparison, census_path], retention_preserve_paths=[], manifest_extra_fields={})
 

@@ -18,14 +18,14 @@ from msplatform.components.rf_multipole.family_contract import (
     from_quadrupole_contract,
     load_family_contract,
 )
-from msplatform.workflows.rf_design_profiles import resolve_design_profile
+from msplatform.inputs.rf_design import resolve_design_profile
 from msplatform.analysis.mass_response import aggregate_response, evaluate_functional_contrast, load_terminal_statuses
 from msplatform.components.rf_multipole.ideal_transport import source_particles
 from msplatform.particle_release.paired_mass_scan import build_paired_particle_rows
 
 
 REPO_ROOT = Path(__file__).parents[4]
-SIMION_RUNNER = REPO_ROOT / "src/msplatform/workflows/resources/run_simion_finite_3d_transport.ps1"
+SIMION_RUNNER = REPO_ROOT / "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1"
 SIMION_PROGRAM = REPO_ROOT / "src/msplatform/adapters/simion/resources/simion_transport.lua"
 PROJECTS = tuple(
     ("rf_multipole_ion_optics", "workflows/no_collision_transport", f"{variant}_{profile}")
@@ -82,7 +82,7 @@ class MultipoleFamilyContractTests(unittest.TestCase):
         self.assertNotIn("common/simion/rf_drive.lua", program)
 
         for project_id, entry_directory, _ in PROJECTS:
-            entry_root = REPO_ROOT / "src/msplatform/workflows/resources"
+            entry_root = REPO_ROOT / "src/msplatform/adapters/simion/resources"
             launcher_name = "run_simion_finite_3d_transport.ps1"
             launcher = (entry_root / launcher_name).read_text(encoding="utf-8-sig")
             self.assertIn("rf_store_worker.ps1", launcher)

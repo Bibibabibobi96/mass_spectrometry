@@ -4,12 +4,14 @@ import unittest
 from unittest.mock import patch
 import tempfile
 from pathlib import Path
+import json
 
-from msplatform.workflows.rf_source_model_comparison import (
-    _require_equal_identity,
+from msplatform.analysis.particles.rf_source_comparison import require_equal_identity as _require_equal_identity
+from msplatform.results.rf_source_comparison import _verify_success_manifest
+from msplatform.io.manifest_records import file_record
+from msplatform.applications.rf_source_comparison import (
     _source_distribution,
     analyze_source_models,
-    main,
     markdown_report,
 )
 
@@ -48,6 +50,20 @@ def arm(authority: str, *, source_ids: list[int] | None = None) -> dict:
 
 
 class SourceModelComparisonTests(unittest.TestCase):
+    def test_source_manifest_verifies_records_and_rejects_tamper(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            config = root / 'run_config.json'; config.write_text('{}', encoding='utf8')
+            source = root / 'source.csv'; source.write_text('particle_id\n1\n', encoding='utf8')
+            output = root / 'output.csv'; output.write_text('particle_id\n1\n', encoding='utf8')
+            manifest = root / 'run_manifest.json'
+            manifest.write_text(json.dumps({'status':'success', 'run_config':file_record(config),
+                'inputs':{'particle_source':file_record(source)}, 'outputs':[file_record(output)]}), encoding='utf8')
+            self.assertEqual(_verify_success_manifest(manifest)['status'], 'success')
+            source.write_text('particle_id\n2\n', encoding='utf8')
+            with self.assertRaises((ValueError, AssertionError)):
+                _verify_success_manifest(manifest)
+
     def test_source_distribution_reports_empirical_axial_phase_space(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -84,28 +100,14 @@ class SourceModelComparisonTests(unittest.TestCase):
         baseline, candidate = arm("A" * 64), arm("B" * 64)
         candidate["summary"] = {**candidate["summary"], "transmission": 0.75, "mean_elapsed_time_us": 42.0}
         candidate["resource_metrics"] = {**candidate["resource_metrics"], "wall_clock_seconds": 12.5}
-        with patch("msplatform.workflows.rf_source_model_comparison._arm", side_effect=[baseline, candidate]):
+        with patch("msplatform.applications.rf_source_comparison._arm", side_effect=[baseline, candidate]):
             document = analyze_source_models(__import__("pathlib").Path("baseline"), __import__("pathlib").Path("candidate"))
         self.assertAlmostEqual(document["candidate_minus_baseline"]["transport_exit_metrics"]["transmission"], 0.25)
         self.assertAlmostEqual(document["candidate_minus_baseline"]["resource_metrics"]["wall_clock_seconds"], 2.5)
         self.assertIn("墙钟时间", markdown_report(document))
         self.assertIn("z–vz Pearson r", markdown_report(document))
 
-    def test_generic_series_cli_uses_declared_baseline_and_standard_outputs(self) -> None:
-        baseline, candidate = arm("A" * 64), arm("B" * 64)
-        baseline["label"], candidate["label"] = "planar", "volume"
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            output, markdown = root / "metrics.json", root / "report.md"
-            arguments = [
-                "analyze_source_model_comparison", "--series", "planar", "planar.json",
-                "--series", "volume", "volume.json", "--baseline-label", "planar",
-                "--output", str(output), "--markdown", str(markdown),
-            ]
-            with patch("msplatform.workflows.rf_source_model_comparison._arm", side_effect=[baseline, candidate]), patch("sys.argv", arguments):
-                self.assertEqual(main(), 0)
-            self.assertTrue(output.is_file())
-            self.assertIn("planar", markdown.read_text(encoding="utf-8"))
+
 
 
 if __name__ == "__main__":

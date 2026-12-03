@@ -26,7 +26,7 @@ from tests.components.rf_multipole_ion_optics.analysis.test_mass_filter_response
 )
 from msplatform.contracts.particle_count_policy import POLICY_PATH
 
-from msplatform.workflows.rf_interface_readiness.particle_source_policy import (
+from msplatform.applications.rf_paired_source import (
     generate_interface_bundle as generate_bundle,
 )
 from msplatform.components.rf_multipole.particle_source_binding import (
@@ -166,6 +166,72 @@ def resolved_path_is_within(
 
 class SameSolverNumericalConvergenceTests(unittest.TestCase):
     particles = 100
+
+    def test_typed_particle_event_census_roundtrip_and_export(self):
+        from msplatform.results.export import export_csv
+        from msplatform.results.rf_particle_event_census import (
+            FIELDS, FLAGS, RESIDUAL_UNITS, write_particle_event_census,
+            read_particle_event_census,
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            results = root / 'published' / 'results'
+            results.mkdir(parents=True)
+            paired = dict(particle_id=1, **{name: 1 for name in FLAGS}, handoff_pair_status='paired',
+                          **{name: float(index) / 10 for index, name in enumerate(RESIDUAL_UNITS, 1)})
+            missing = dict(particle_id=2, **{name: 0 for name in FLAGS}, handoff_pair_status='neither',
+                           **{name: '' for name in RESIDUAL_UNITS})
+            reference = write_particle_event_census(results, FIELDS, [paired, missing])
+            table = read_particle_event_census(results, reference)
+            self.assertEqual(table.column_names, list(FIELDS))
+            self.assertEqual(table.num_rows, 2)
+            self.assertEqual(table.column('handoff_pair_status').to_pylist(), ['paired', 'neither'])
+            self.assertEqual(table.column('position_residual_mm').to_pylist(), [0.1, None])
+            exported = root / 'outside.csv'
+            report = results / 'summary.json'
+            report.write_text(json.dumps(dict(role='rf_quadrupole_same_solver_numerical_convergence_summary',
+                                              census_product=reference)), encoding='utf-8')
+            export_csv("rf-event-census", report, exported)
+            with exported.open(encoding='utf-8', newline='') as handle:
+                rows = list(csv.DictReader(handle))
+            self.assertEqual(rows[1]['position_residual_mm'], '')
+            self.assertEqual(rows[0]['baseline_source'], '1')
+            with self.assertRaisesRegex(ValueError, 'outside'):
+                export_csv("rf-event-census", report, results/'forbidden.csv')
+            with self.assertRaises(FileExistsError):
+                export_csv("rf-event-census", report, exported)
+            payload = results / reference['path']
+            data = payload.read_bytes()
+            payload.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+            with self.assertRaises((ValueError, AssertionError)):
+                read_particle_event_census(results, reference)
+
+    def test_typed_census_matches_actual_comparison_rows(self):
+        from msplatform.results.export import export_csv
+        from msplatform.results.rf_particle_event_census import write_particle_event_census
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            all_ids = set(range(1, self.particles + 1))
+            baseline = self.make_run(root, 'baseline', solver='SIMION', steps=40,
+                bundle_root=self.primary_bundle, handoff_ids=all_ids)
+            refined = self.make_run(root, 'refined', solver='SIMION', steps=80,
+                bundle_root=self.primary_bundle, handoff_ids=all_ids - {1})
+            compared = convergence.compare_recorded_runs(baseline, refined, CONTRACT, PARTICLE_COUNT_POLICY,
+                comsol_numerics=PROJECT_ROOT/'variants/quadrupole/config/comsol_solver_numerics.json',
+                simion_numerics=PROJECT_ROOT/'variants/quadrupole/config/simion_solver_numerics.json')
+            results = root/'published/results'
+            results.mkdir(parents=True)
+            reference = write_particle_event_census(results, compared['census_fields'], compared['census_rows'])
+            report = results.parent / 'summary.json'
+            report.write_text(json.dumps(dict(role='rf_quadrupole_same_solver_numerical_convergence_summary',
+                                              census_product=reference)), encoding='utf-8')
+            exported = Path(export_csv("rf-event-census", report, root/'export.csv')["path"])
+            original = root/'original.csv'
+            with original.open('w', encoding='utf-8', newline='') as handle:
+                writer = csv.DictWriter(handle, fieldnames=compared['census_fields'])
+                writer.writeheader()
+                writer.writerows(compared['census_rows'])
+            self.assertEqual(exported.read_bytes(), original.read_bytes())
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -1096,6 +1162,11 @@ class SameSolverNumericalConvergenceTests(unittest.TestCase):
             self.assertTrue(_store_manifest(store, "baseline").is_file())
             self.assertTrue((run / summary["comparison"]).is_file())
             self.assertTrue((run / summary["census"]).is_file())
+            from msplatform.results.rf_particle_event_census import read_particle_event_census
+            self.assertEqual(summary["census"], "results/particle_event_census.parquet")
+            census = read_particle_event_census(run / "results", summary["census_product"])
+            self.assertEqual(census.num_rows, self.particles)
+            self.assertFalse((run / "results/particle_event_census.csv").exists())
             self.assertNotIn("metrics", summary)
             self.assertFalse(any((run / "inputs/implementation").glob("*.json")))
 
@@ -1566,7 +1637,9 @@ class SameSolverNumericalConvergenceTests(unittest.TestCase):
 
 @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows Store worker required")
 class MassResponseStoreWorkerTests(unittest.TestCase):
-    def make_fixture(self, root: Path):
+    def make_fixture(self, root: Path, *, typed_solvers: frozenset[str] = frozenset()):
+        from msplatform.results import rf_mass_filter_response
+
         store = ArtifactStore(root / "store")
         stages = root / "stages.json"
         stages.write_text(json.dumps(dict(schema_version=1, role="execution_stage_policy", stages={
@@ -1595,7 +1668,7 @@ class MassResponseStoreWorkerTests(unittest.TestCase):
             "comsol_solver_numerics": PROJECT_ROOT / "variants/quadrupole/config/comsol_solver_numerics.json",
             "numerical_contract": PROJECT_ROOT / "variants/quadrupole/config/simion_solver_numerics.json",
             "source": PROJECT_ROOT / "variants/quadrupole/config/official_particle_source.json",
-            "runner": REPO_ROOT / "src/msplatform/workflows/rf_mass_filter/finite_length.py",
+            "runner": REPO_ROOT / "src/msplatform/applications/rf_mass_filter_l1.py",
             "l0_reference": PROJECT_ROOT / "variants/quadrupole/config/baseline.json",
         }
         common_inputs = {
@@ -1639,12 +1712,23 @@ class MassResponseStoreWorkerTests(unittest.TestCase):
                                    particles=100 if solver == "L1" else 1000)
                     metrics = results_dir / {"COMSOL": "mass-filter__comsol-functional-metrics.json",
                         "SIMION": "mass-filter__simion-functional-metrics.json", "L1": "mass-filter__functional-metrics.json"}[solver]
-                    metrics.write_text(json.dumps(dict(
+                    metric_values = dict(schema_version=1,
                         role={"COMSOL": "rf_quadrupole_comsol_mass_filter_functional_metrics",
                               "SIMION": "rf_quadrupole_simion_mass_filter_functional_metrics",
                               "L1": "quadrupole_mass_filter_l1_metrics"}[solver],
                         status="PASS", **({
-                        "particle_count_per_mass": 100} if solver == "L1" else {"particles_per_mass": 1000}))), encoding="utf-8")
+                        "particle_count_per_mass": 100} if solver == "L1" else {"particles_per_mass": 1000}))
+                    if solver in typed_solvers:
+                        samples = [dict(mass_Th=mass, particles=int(row["particles"]), transmitted=int(row["transmitted"]),
+                            transmission_fraction=float(row["transmission_fraction"]))
+                            for mass, row in rf_mass_filter_response.read_recorded_response_csv(response).items()]
+                        table = results_dir / rf_mass_filter_response.FILENAMES[solver]
+                        reference = rf_mass_filter_response.write_response_samples(table, samples, solver=solver)
+                        response.unlink()
+                        response = table
+                        metric_values.update(schema_version=2, response_samples=reference,
+                            sampled_response_analysis={"sample_count": len(samples)})
+                    metrics.write_text(json.dumps(metric_values), encoding="utf-8")
                     summary = results_dir / "summary.json"
                     summary.write_text(json.dumps(dict(role="quadrupole_mass_filter_l1_run_summary" if solver == "L1" else "mass_filter_source_summary",
                         status="success")), encoding="utf-8")
@@ -1666,7 +1750,7 @@ class MassResponseStoreWorkerTests(unittest.TestCase):
     def test_three_store_sources_execute_real_response_worker(self):
         with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, private_host_environment()):
             root = Path(temporary)
-            store, context = self.make_fixture(root)
+            store, context = self.make_fixture(root, typed_solvers=frozenset({"COMSOL", "SIMION"}))
             run_id = "20261129_140000__analysis__python__rf-store-response"
             output = root / "response-result.json"
             invocation = subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", "-m", "msplatform",
@@ -1686,6 +1770,22 @@ class MassResponseStoreWorkerTests(unittest.TestCase):
             summary = json.loads((run / "summary.json").read_text(encoding="utf-8-sig"))
             self.assertEqual(summary["decision_status"], "NOT_EVALUATED")
             self.assertTrue((run / "results/mass-response__l0-l1-simion-comsol.png").is_file())
+            from msplatform.results.rf_response_comparison import RESPONSE_FILENAME, RESPONSE_REPORT_FILENAME, read_response_samples
+            report_path = run / "results" / RESPONSE_REPORT_FILENAME
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            samples = read_response_samples(report_path.parent, report["response_product"])
+            self.assertEqual(samples.num_rows, 43)
+            self.assertTrue(all("mass_samples_Th" not in solver and "transmission_fraction_samples" not in solver
+                for solver in report["sampled_response_analysis"].values()))
+            self.assertTrue((report_path.parent / RESPONSE_FILENAME).is_file())
+            self.assertFalse(any(report_path.parent.glob("*.csv")))
+            exported = root / "response.csv"
+            export = subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", "-m", "msplatform", "results", "export-csv",
+                "--kind", "rf-mass-response", "--reference", str(report_path), "--output", str(exported),
+                "--artifact-root", str(store.root)], cwd=root, capture_output=True, text=True, encoding="utf-8",
+                timeout=60, check=False)
+            self.assertEqual(export.returncode, 0, export.stdout + export.stderr)
+            self.assertEqual(len(exported.read_text(encoding="utf-8").splitlines()), 44)
             completion = json.loads((run / "results/execution_completion.json").read_text(encoding="utf-8"))
             self.assertEqual([operation["operation_id"] for operation in completion["writer_completion"]["operations"]],
                 ["portable-source-records"])

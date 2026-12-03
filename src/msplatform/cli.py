@@ -64,67 +64,54 @@ def _add_rf_stationary_parser(root_commands):
 
 
 def _add_rf_mass_filter_parser(commands):
-    parser = commands.add_parser("rf-mass-filter-l1", help="run or recover the managed ideal-field L1 workflow")
+    parser = commands.add_parser("rf-mass-filter-l1", help="calculate or analyze the ideal-field L1 response")
     parser.add_argument("--baseline", type=Path)
     parser.add_argument("--resolved-design", type=Path)
     parser.add_argument("--mode", type=Path)
     parser.add_argument("--source", type=Path)
     parser.add_argument("--run-id")
     parser.add_argument("--check-contract", action="store_true")
-    parser.add_argument("--resume-finalization", action="store_true")
     parser.add_argument("--analyze-only", action="store_true")
     parser.add_argument("--parent-manifest", type=Path)
-    parser.add_argument("--asset-id")
     parser.add_argument("--workspace", type=Path)
     parser.add_argument("--execution-environment", type=Path)
     parser.add_argument("--engineering-profile")
     parser.add_argument("--artifact-root", type=Path)
+    parser.set_defaults(handler=_run_rf_mass_filter_l1)
     return parser
 
 
 def _run_rf_mass_filter_l1(args):
-    from msplatform.workflows.rf_mass_filter import research
-    parser = _build_parser()
-    if args.resume_finalization and args.analyze_only:
-        parser.error("--resume-finalization cannot be combined with --analyze-only")
-    if args.resume_finalization:
-        if not args.asset_id:
-            parser.error("--resume-finalization requires --asset-id")
-        if args.check_contract or args.parent_manifest is not None or any(value is not None for value in (args.baseline, args.resolved_design, args.mode, args.source)):
-            parser.error("--resume-finalization does not accept scientific inputs or --check-contract")
-    elif args.analyze_only:
-        if args.check_contract or args.asset_id is not None or args.parent_manifest is None or any(value is not None for value in (args.baseline, args.resolved_design, args.mode, args.source)):
-            parser.error("--analyze-only requires --parent-manifest and no scientific, contract or Result options")
+    from msplatform.inputs.rf_mass_filter_l1 import (
+        DEFAULT_BASELINE, DEFAULT_MODE, DEFAULT_RESOLVED, DEFAULT_SOURCE,
+        IdealRFMassFilterAnalysisRequest, IdealRFMassFilterRequest,
+    )
+
+    explicit = (args.baseline, args.resolved_design, args.mode, args.source)
+    if args.analyze_only:
+        if args.check_contract or args.parent_manifest is None or any(path is not None for path in explicit):
+            raise ValueError("--analyze-only requires --parent-manifest and excludes direct scientific inputs")
+        request = IdealRFMassFilterAnalysisRequest(args.parent_manifest)
     else:
-        if args.asset_id is not None or args.parent_manifest is not None:
-            parser.error("--asset-id and --parent-manifest require their explicit recovery/analysis modes")
-        args.baseline = args.baseline or research.DEFAULT_BASELINE
-        args.resolved_design = args.resolved_design or research.DEFAULT_RESOLVED
-        args.mode = args.mode or research.DEFAULT_MODE
-        args.source = args.source or research.DEFAULT_SOURCE
+        if args.parent_manifest is not None:
+            raise ValueError("--parent-manifest requires --analyze-only")
+        defaults = (DEFAULT_BASELINE, DEFAULT_RESOLVED, DEFAULT_MODE, DEFAULT_SOURCE)
+        request = IdealRFMassFilterRequest(*(path or default for path, default in zip(explicit, defaults)))
     if args.check_contract:
-        research.finite_length.validate_l1_contract(research.load_json(args.baseline), research.load_json(args.mode), research.load_json(args.source))
+        from msplatform.compute.rf_mass_filter_l1 import preflight_ideal_rf_mass_filter
+
+        preflight_ideal_rf_mass_filter(request)
         print("QUADRUPOLE_MASS_FILTER_L1_CONTRACT=PASS")
         return 0
     if not args.run_id or args.workspace is None or args.execution_environment is None or not args.engineering_profile or args.artifact_root is None:
-        parser.error("execution requires --run-id, --workspace, --artifact-root, --execution-environment and --engineering-profile")
+        raise ValueError("execution requires --run-id, --workspace, --artifact-root, --execution-environment and --engineering-profile")
+    from msplatform.compute.api import calculate
     from msplatform.execution.context import load_environment
-    from msplatform.storage.store import ArtifactStore
+    from msplatform.storage import ArtifactStore
+
     context = load_environment(args.execution_environment, workspace=args.workspace, profile=args.engineering_profile)
-    store = ArtifactStore(args.artifact_root)
-    if args.resume_finalization:
-        result = research.resume(args.run_id, args.asset_id, context=context, artifact_store=store)
-        print(f"QUADRUPOLE_MASS_FILTER_L1_FINALIZATION={result['status'].upper()} RUN={Path(result['run_directory']).name}")
-        if result["status"] not in {"ready", "failed"}:
-            raise ValueError("research recovery returned a nonterminal Store state")
-        return 0 if result["status"] == "ready" else 1
-    if args.analyze_only:
-        destination = research.analyze(args.parent_manifest, args.run_id, context=context, artifact_store=store)
-        print(f"QUADRUPOLE_MASS_FILTER_L1_ANALYSIS=PASS RUN={destination.name}")
-        return 0
-    destination = research.run(args.baseline, args.resolved_design, args.mode, args.source, args.run_id, context=context, artifact_store=store)
-    print(f"QUADRUPOLE_MASS_FILTER_L1=PASS RUN={destination.name}")
-    return 0
+    return _report_native_stage_result(calculate(request, context=context, run_id=args.run_id,
+                                                  artifact_store=ArtifactStore(args.artifact_root)))
 
 
 def _report_native_stage_result(output):
@@ -433,6 +420,107 @@ def _run_oa_recorded_aperture(args) -> int:
     return 0
 
 
+def _run_rf_transport_request(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.inputs.rf_transport import FiniteRFTransportRequest, RFInterfaceTransportRequest, RFMassFilterRequest
+    from msplatform.execution.context import load_environment
+    from msplatform.execution.recorded_file_removal import write_json_atomic
+    from msplatform.io.strict_json import load_json_object
+    from msplatform.storage import ArtifactStore
+
+    requests = {
+        "rf-finite-transport": (FiniteRFTransportRequest, (
+            "resolved_runtime_profile", "evidence_contract", "particle_source", "source_family")),
+        "rf-interface-transport": (RFInterfaceTransportRequest, (
+            "scientific_mode", "interface_contract", "particle_table", "particle_bundle_metadata", "source_family",
+            "particle_distribution", "solver_numerics_contract", "official_solver_numerics_contract", "limits")),
+        "rf-mass-filter": (RFMassFilterRequest, ("source_ion", "solver_numerics_contract")),
+    }
+    request_type, specific = requests[args.command]
+    output = args.output.resolve() if args.output is not None else None
+    if output is not None:
+        if args.output.is_symlink() or output.exists():
+            raise FileExistsError(f"RF report refuses to overwrite: {args.output}")
+        if output.is_relative_to(args.artifact_root.resolve()) or any(
+            (parent / ".msplatform-store").is_file() or (parent / "run_manifest.json").is_file()
+            for parent in output.parents
+        ):
+            raise ValueError("RF report must be outside published directories and ArtifactStore roots")
+    document = load_json_object(args.request)
+    try:
+        for field in (*specific, "layout_template_reference", "continuation_predecessor", "native_field_manifest"):
+            if document.get(field) is not None:
+                document[field] = Path(document[field])
+        request = request_type(**document)
+    except TypeError as error:
+        raise ValueError(f"invalid inputs for {args.command}: {error}") from error
+    context = load_environment(args.execution_environment, workspace=args.workspace, profile=args.environment_profile)
+    result = calculate(request, context=context, artifact_store=ArtifactStore(args.artifact_root.absolute()),
+                       run_id=args.run_id, simion_exe=args.simion_exe)
+    if output is not None:
+        write_json_atomic(output, result, replace=False)
+    return _report_native_stage_result(result)
+
+
+def _run_simion_layout_registration(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.compute.simion_layout_registration import SimionLayoutPlaceholderRequest, SimionLayoutRegistrationRequest
+    from msplatform.execution.context import execution_context_from_record
+    from msplatform.storage import ArtifactStore
+
+    request = (SimionLayoutPlaceholderRequest(args.layout_kind) if args.command == "prepare-simion-layout-seed"
+        else SimionLayoutRegistrationRequest(args.source_iob, args.source_con, args.source_artifact_project_root,
+                                            args.confirm_gui_created_and_reopened, args.layout_kind))
+    result = calculate(request, context=execution_context_from_record(args.host_context),
+        artifact_store=ArtifactStore(args.artifact_root.absolute()),
+        run_id=args.run_id, committed_new_bytes=args.reserve_bytes)
+    return _report_native_stage_result(result)
+
+
+def _add_simion_layout_registration_parser(commands):
+    layout = commands.add_parser("register-simion-layout", help="register and inspect an explicitly GUI-created layout")
+    for field in ("source-iob", "source-con", "source-artifact-project-root"):
+        layout.add_argument("--" + field, type=Path, required=True)
+    layout.add_argument("--layout-kind", choices=("rf_multipole_single_pa", "oa_tof_four_slot"), required=True)
+    layout.add_argument("--confirm-gui-created-and-reopened", action="store_true", required=True)
+    seed = commands.add_parser("prepare-simion-layout-seed", help="prepare four native placeholders for OA GUI layout")
+    seed.add_argument("--layout-kind", choices=("oa_tof_four_slot",), required=True)
+    for action in (layout, seed):
+        for field in ("host-context", "artifact-root"):
+            action.add_argument("--" + field, type=Path, required=True)
+        action.add_argument("--run-id", required=True)
+        action.add_argument("--reserve-bytes", type=int, required=True)
+        action.set_defaults(handler=_run_simion_layout_registration)
+
+
+def _add_rf_transport_request_parsers(commands):
+    for name in ("rf-finite-transport", "rf-interface-transport", "rf-mass-filter"):
+        action = commands.add_parser(name, help=name.replace("-", " "))
+        for field in ("request", "execution-environment", "workspace", "artifact-root"):
+            action.add_argument("--" + field, type=Path, required=True)
+        action.add_argument("--environment-profile", required=True)
+        action.add_argument("--run-id", required=True)
+        action.add_argument("--simion-exe", type=Path)
+        action.add_argument("--output", type=Path)
+        action.set_defaults(handler=_run_rf_transport_request)
+
+
+def _run_rf_recorded_comparison(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.inputs.rf_recorded_comparison import RFRecordedComparisonRequest
+    from msplatform.io.manifest_records import file_record
+    from msplatform.storage import ArtifactStore
+
+    sources = tuple((label, file_record(Path(manifest).resolve(strict=True), "required_evidence"))
+                    for label, manifest in args.source)
+    request = RFRecordedComparisonRequest(args.comparison, sources, args.baseline_label,
+                                         bin_count=args.bin_count, dpi=args.dpi, output_label=args.output_label)
+    result = calculate(request, artifact_store=ArtifactStore(args.artifact_root.absolute()),
+                       budget_bytes=args.reserve_bytes)
+    print(json.dumps(result, allow_nan=False))
+    return 0
+
+
 def _rf_analysis_actions():
     from msplatform.applications.rf_numerical_convergence import run_numerical_convergence
     from msplatform.applications.rf_response_comparison import run_response_comparison
@@ -442,6 +530,8 @@ def _rf_analysis_actions():
         "rf-numerical-convergence": (run_numerical_convergence, ("baseline-manifest", "refined-manifest")),
         "rf-response-comparison": (run_response_comparison, ("comsol-manifest", "simion-manifest", "l1-manifest")),
         "rf-cross-solver": (analysis.compare_rf_cross_solver, ("comsol-manifest", "simion-manifest")),
+        "rf-reanalyze-finite": (analysis.reanalyze_finite_transport, ("parent-manifest", "budget")),
+        "rf-reanalyze-interface": (analysis.reanalyze_interface_transport, ("parent-manifest", "limits")),
     }
 
 
@@ -517,7 +607,56 @@ def _run_rf_interface_assessment(args) -> int:
     return 0
 
 
+def _run_rf_mass_filter_theory(args) -> int:
+    from msplatform.components.rf_multipole.mass_filter_reference import validate_mass_filter_reference
+    from msplatform.io.manifest_records import file_record, guarded_input_records
+    from msplatform.io.strict_json import load_json_object
+
+    records = [file_record(path, "required_evidence") for path in (args.baseline, args.mode)]
+    with guarded_input_records(records) as verify_inputs:
+        baseline = load_json_object(args.baseline)
+        verify_inputs()
+        mode = load_json_object(args.mode)
+        verify_inputs()
+        result = validate_mass_filter_reference(baseline, mode)
+    print(json.dumps(result, indent=2, sort_keys=True, allow_nan=False))
+    print("QUADRUPOLE_L0_REFERENCE=PASS")
+    return 0
+
+
+def _run_rf_analytic_transport(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.inputs.rf_analytic_transport import RFIdealTransportRequest, RFRoundRodTransportRequest
+    from msplatform.io.manifest_records import file_record
+
+    if args.command == "rf-round-rod-transport":
+        screen = file_record(args.field_screen_manifest.resolve(strict=True), "required_evidence")
+        request = RFRoundRodTransportRequest(args.design_profile_id, screen)
+    else:
+        request = RFIdealTransportRequest(args.design_profile_id)
+    context, store = _rf_cli_context(args)
+    return _report_native_stage_result(calculate(request, context=context, artifact_store=store,
+        run_id=args.run_id, committed_new_bytes=args.reserve_bytes))
+
+
+def _run_rf_round_rod_field(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.execution.context import execution_context_from_record
+    from msplatform.inputs.rf_round_rod_field import RoundRodFieldRequest
+    from msplatform.storage import ArtifactStore
+
+    request = RoundRodFieldRequest(args.design_profile_id, args.field_screen.absolute())
+    result = calculate(request, context=execution_context_from_record(args.host_context),
+                       artifact_store=ArtifactStore(args.artifact_root.absolute()), run_id=args.run_id)
+    return _report_native_stage_result(result)
+
+
 def _add_rf_analysis_parsers(commands):
+    theory = commands.add_parser("rf-mass-filter-theory", help="evaluate the ideal quadrupole mass-filter reference")
+    theory.add_argument("--baseline", type=Path, required=True)
+    theory.add_argument("--mode", type=Path, required=True)
+    theory.set_defaults(handler=_run_rf_mass_filter_theory)
+
     actions = {}
     for name, (_, fields) in _rf_analysis_actions().items():
         parser = actions[name] = commands.add_parser(name, help=name.replace("-", " "))
@@ -534,12 +673,43 @@ def _add_rf_analysis_parsers(commands):
     cross.add_argument("--frequency-hz", type=float)
     cross.add_argument("--phase-rad", type=float, default=0.0)
 
+    actions["rf-reanalyze-finite"].add_argument("--reextract-from-model", action="store_true")
+    actions["rf-reanalyze-interface"].add_argument("--stopped-receipt", type=Path)
+
+    ideal = commands.add_parser("rf-ideal-transport", help="calculate transport in an explicit ideal RF design")
+    screen = commands.add_parser("rf-round-rod-field", help="solve a declared two-dimensional RF round-rod field")
+    for field in ("field-screen", "host-context", "artifact-root"):
+        screen.add_argument("--" + field, type=Path, required=True)
+    for field in ("design-profile-id", "run-id"):
+        screen.add_argument("--" + field, required=True)
+    screen.set_defaults(handler=_run_rf_round_rod_field)
+    round_rod = commands.add_parser("rf-round-rod-transport", help="calculate transport using a recorded RF screen")
+    round_rod.add_argument("--field-screen-manifest", type=Path, required=True)
+    for action in (ideal, round_rod):
+        for field in ("execution-environment", "workspace", "artifact-root"):
+            action.add_argument("--" + field, type=Path, required=True)
+        for field in ("design-profile-id", "run-id", "environment-profile"):
+            action.add_argument("--" + field, required=True)
+        action.add_argument("--reserve-bytes", type=int, required=True)
+        action.set_defaults(handler=_run_rf_analytic_transport)
+
     phase = commands.add_parser("rf-phase-diagnostics", help="compare phase and position of two recorded RF tracks")
     for field in ("comsol-trajectory", "simion-trajectory", "resolved-design", "interface", "artifact-root"):
         phase.add_argument("--" + field, type=Path, required=True)
     phase.add_argument("--output-label", required=True)
     phase.add_argument("--reserve-bytes", type=int, required=True)
     phase.set_defaults(handler=_run_rf_phase_diagnostics)
+
+    recorded = commands.add_parser("rf-recorded-comparison", help="compare explicitly selected recorded RF runs")
+    recorded.add_argument("--comparison", choices=("exit_state", "source_model"), required=True)
+    recorded.add_argument("--source", nargs=2, action="append", metavar=("LABEL", "MANIFEST"), required=True)
+    recorded.add_argument("--baseline-label", required=True)
+    recorded.add_argument("--artifact-root", type=Path, required=True)
+    recorded.add_argument("--reserve-bytes", type=int, required=True)
+    recorded.add_argument("--bin-count", type=int, default=24)
+    recorded.add_argument("--dpi", type=int, default=200)
+    recorded.add_argument("--output-label", default="comparison")
+    recorded.set_defaults(handler=_run_rf_recorded_comparison)
 
     integration = commands.add_parser("rf-interface-assessment", help="compare recorded RF and OA interface evidence")
     for field in ("component-regression", "interface-comparison", "field-convergence", "phase-diagnostics",
@@ -951,6 +1121,8 @@ def _build_parser() -> argparse.ArgumentParser:
         aperture.set_defaults(handler=_run_oa_recorded_aperture)
     _add_rf_stationary_parser(commands)
     _add_rf_mass_filter_parser(commands)
+    _add_rf_transport_request_parsers(commands)
+    _add_simion_layout_registration_parser(commands)
     _add_oa_two_zone_parser(commands)
     return parser
 
@@ -1034,8 +1206,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_paired_static_field(args)
         if args.command == "rf-stationary":
             return _run_rf_stationary(args)
-        if args.command == "rf-mass-filter-l1":
-            return _run_rf_mass_filter_l1(args)
         if args.command == "oa-two-zone":
             return _run_oa_two_zone(args)
         context = None

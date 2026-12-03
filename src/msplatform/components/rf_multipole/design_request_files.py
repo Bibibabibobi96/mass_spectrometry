@@ -225,6 +225,96 @@ def apply_typed_operating_mode(
     return request
 
 
+
+def compile_applied_design_values(
+    request: Mapping[str, Any], *, expected_identity: Mapping[str, Any],
+    base_request_path: Path, design_variables_path: Path, optimization_envelope_path: Path,
+    values: Mapping[str, int | float], variable_limits: list[dict[str, Any]],
+    source_root: Path, source_files: Mapping[str, Path] | None = None,
+) -> dict[str, Any]:
+    """Apply explicit bounded values through the existing RF physics compiler.
+
+    This is scientific input compilation. Its bounds do not authorize a solver,
+    run identity, resource budget, search or sequence of requests.
+    """
+    from msplatform.io.strict_json import load_json_object
+
+    if not isinstance(values, Mapping) or not values:
+        raise MultipoleDesignCompileError('applied design requires a nonempty explicit value map')
+    if not isinstance(variable_limits, list) or any(not isinstance(item, dict) or set(item) != {'variable_id','unit','minimum','maximum'} for item in variable_limits):
+        raise MultipoleDesignCompileError('applied design limits require explicit variable, unit, minimum and maximum')
+    limit_by_id = {item['variable_id']: item for item in variable_limits}
+    if len(limit_by_id) != len(variable_limits) or set(limit_by_id) != set(values):
+        raise MultipoleDesignCompileError('applied values and variable limits must identify each variable exactly once')
+    catalog = load_json_object(Path(design_variables_path))
+    envelope = load_json_object(Path(optimization_envelope_path))
+    try:
+        validate_schema(catalog, 'design_variable_catalog.schema.json')
+        validate_schema(envelope, 'optimization_envelope.schema.json')
+    except ContractError as error:
+        raise MultipoleDesignCompileError(str(error)) from error
+    for document in (catalog,envelope):
+        if document['project_id'] != expected_identity['project_id'] or document['family_id'] != expected_identity['family_id']:
+            raise MultipoleDesignCompileError('design-variable authority identity differs')
+    if envelope['status'] == 'retired':
+        raise MultipoleDesignCompileError('retired optimization envelope cannot define applied values')
+    if envelope['reference']['design_request_sha256'] != file_sha256(base_request_path):
+        raise MultipoleDesignCompileError('optimization envelope base request SHA-256 differs')
+    catalog_items = {item['variable_id']: item for item in catalog['variables']}
+    if len(catalog_items) != len(catalog['variables']):
+        raise MultipoleDesignCompileError('design-variable catalog identifiers must be unique')
+    bounded = {pointer for constraint in envelope['constraints'] if constraint['kind']=='bounded_variable'
+               for pointer in constraint['request_json_pointers']}
+    applied_request = copy.deepcopy(dict(request))
+    applied = {}
+    for variable_id,value in values.items():
+        item = catalog_items.get(variable_id)
+        if item is None:
+            raise MultipoleDesignCompileError(f'unknown design variable: {variable_id}')
+        if item['json_pointer'] not in bounded:
+            raise MultipoleDesignCompileError(f'design variable is outside the optimization envelope: {variable_id}')
+        limits = limit_by_id[variable_id]
+        if limits['unit'] != item['unit']:
+            raise MultipoleDesignCompileError(f'design-variable unit differs: {variable_id}')
+        for bound in ('minimum','maximum'):
+            number = limits[bound]
+            if isinstance(number,bool) or not isinstance(number,(int,float)) or not math.isfinite(number):
+                raise MultipoleDesignCompileError('design-variable limits must be finite numbers')
+        if limits['minimum'] > limits['maximum'] or limits['minimum'] < item['minimum'] or limits['maximum'] > item['maximum']:
+            raise MultipoleDesignCompileError(f'design-variable range exceeds catalog bounds: {variable_id}')
+        if isinstance(value,bool) or not isinstance(value,(int,float)) or not math.isfinite(value):
+            raise MultipoleDesignCompileError(f'design-variable value must be finite: {variable_id}')
+        if item['kind']=='integer' and type(value) is not int:
+            raise MultipoleDesignCompileError(f'integer design variable is not integer: {variable_id}')
+        if not limits['minimum'] <= value <= limits['maximum']:
+            raise MultipoleDesignCompileError(f'design-variable value is outside its narrow range: {variable_id}')
+        pointer = item['json_pointer']
+        tokens = [token.replace('~1','/').replace('~0','~') for token in pointer[1:].split('/')]
+        parent = applied_request
+        for token in tokens[:-1]:
+            if not isinstance(parent,dict) or token not in parent:
+                raise MultipoleDesignCompileError(f'catalog pointer is missing from the base request: {pointer}')
+            parent = parent[token]
+        if not isinstance(parent,dict) or tokens[-1] not in parent:
+            raise MultipoleDesignCompileError(f'catalog pointer is missing from the base request: {pointer}')
+        parent[tokens[-1]] = value
+        if pointer_value(applied_request,pointer) != value:
+            raise MultipoleDesignCompileError('design-variable application did not round-trip')
+        applied[variable_id] = dict(value=value,unit=item['unit'],json_pointer=pointer)
+    if applied_request['identity'] != expected_identity:
+        raise MultipoleDesignCompileError('applied request base design identity differs')
+    sources = dict(source_files or {})
+    sources.update(base_design_request=Path(base_request_path),design_variables=Path(design_variables_path),
+                   optimization_envelope=Path(optimization_envelope_path))
+    resolved = compile_design_request(applied_request,expected_identity=expected_identity,source_files=sources,source_root=source_root)
+    request_sha256 = canonical_sha256(applied_request)
+    if resolved['request']['sha256'] != request_sha256:
+        raise MultipoleDesignCompileError('compiled applied design request SHA-256 differs')
+    return dict(request=applied_request,resolved_design=resolved,request_sha256=request_sha256,
+                catalog_sha256=file_sha256(design_variables_path),optimization_envelope_sha256=file_sha256(optimization_envelope_path),
+                variable_limits=copy.deepcopy(variable_limits),applied_values=applied)
+
+
 def compile_governed_design_request_file(
     request_path: Path,
     design_variables_path: Path,

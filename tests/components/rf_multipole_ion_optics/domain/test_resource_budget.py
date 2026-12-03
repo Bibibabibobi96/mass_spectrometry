@@ -12,9 +12,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from msplatform.workflows.rf_resource_budget import validate_pilot_budget, validate_analysis_budget, validate_resource_limits
+from msplatform.applications.rf_resource_budget import validate_pilot_budget
+from msplatform.inputs.rf_budget import validate_analysis_budget, validate_resource_limits
 from tests.components.rf_multipole_ion_optics.analysis.test_comsol_analysis_recovery import engineering_budget
-from msplatform.workflows.rf_runtime_profiles import resolve_runtime_profile
+from msplatform.inputs.rf_runtime import resolve_runtime_profile
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 PROJECT_ID = "rf_multipole_ion_optics"
@@ -168,13 +169,19 @@ def _run_finite_store_preflight(root: Path, workflow: str, solver: str,
         MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID="",
         MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE="",
     )
+    request = root/f"{workflow}-request.json"
+    fields = dict(solver=solver, resolved_runtime_profile=str(resolved))
+    if solver == "simion":
+        fields["layout_template_reference"] = str(root/"unread-layout-reference.json")
+    # Deliberately keep these exact retired raw option names: the typed public
+    # request rejects them rather than allowing a second numerical authority.
+    fields.update(dict(zip(extra[::2], extra[1::2])))
+    request.write_text(json.dumps(fields), encoding="utf-8")
     result = subprocess.run([
-        sys.executable, "-m", "msplatform.workflows.rf_native_transport", workflow,
+        sys.executable, "-m", "msplatform.cli", "rf-finite-transport", "--request", str(request),
         "--workspace", str(root / "workspace"),
         "--execution-environment", str(environment_path),
-        "--environment-profile", "test", "--artifact-root", str(store_root),
-        "-ResolvedRuntimeProfilePath", str(resolved), "-RunId", run_id,
-        *(["-HistoricalWorkspaceRoot", str(root)] if solver == "simion" else []), *extra,
+        "--environment-profile", "test", "--artifact-root", str(store_root), "--run-id", run_id,
     ], cwd=REPO_ROOT, env=environment, capture_output=True, text=True,
         encoding="utf-8", errors="replace", timeout=30, check=False)
     return result, store_root
@@ -229,9 +236,8 @@ class AnalysisBudgetTests(unittest.TestCase):
 
     def test_old_one_particle_source_analysis_uses_only_frozen_scope_without_sampling_or_defaults(self):
         budget = engineering_budget(retention_class='compact', transient=33554432)
-        with mock.patch('msplatform.workflows.rf_resource_budget.resolve_runtime_profile', side_effect=AssertionError('today profile')), \
-             mock.patch('msplatform.workflows.rf_resource_budget.resolve_runtime_selection', side_effect=AssertionError('today campaign')), \
-             mock.patch('msplatform.workflows.rf_resource_budget._particle_count', side_effect=AssertionError('rescan source')):
+        with mock.patch('msplatform.applications.rf_resource_budget.resolve_runtime_profile', side_effect=AssertionError('today profile')), \
+             mock.patch('msplatform.applications.rf_resource_budget._particle_count', side_effect=AssertionError('rescan source')):
             value = validate_analysis_budget(budget, **self.arguments())
         self.assertEqual(value['limits']['transient_run_directory_bytes'], 33554432)
         self.assertEqual(value['limits']['automatic_retry_count'], 0)
@@ -256,7 +262,7 @@ class AnalysisBudgetTests(unittest.TestCase):
                     design_profile_id='frozen-design', particle_source_profile_id='frozen-source',
                     comsol_solver_numerics_profile_id='frozen-comsol', simion_solver_numerics=binding,
                     solver='comsol', retention_class='solver_review')])
-                with mock.patch('msplatform.workflows.rf_resource_budget.resolve_runtime_profile', side_effect=AssertionError('today profile')):
+                with mock.patch('msplatform.applications.rf_resource_budget.resolve_runtime_profile', side_effect=AssertionError('today profile')):
                     result = validate_analysis_budget(engineering_budget(retention_class='compact'), **arguments)
                 self.assertEqual(result['runtime_profile_id'], 'frozen-runtime')
 
@@ -293,9 +299,8 @@ class ResourceBudgetTests(unittest.TestCase):
             project_id=PROJECT_ID, solver="simion", runtime_profile_id=runtime["runtime_profile_id"],
             design_profile_id=runtime["design_profile_id"], particle_source_path=Path(runtime["particle_source"]["path"]),
             retention_class="compact", resolved_runtime=runtime)
-        with mock.patch("msplatform.workflows.rf_resource_budget._load", side_effect=lambda _: runtime["engineering_budget"]["inline_contract"]), \
-             mock.patch("msplatform.workflows.rf_resource_budget.resolve_runtime_profile", side_effect=AssertionError("re-resolved defaults")), \
-             mock.patch("msplatform.workflows.rf_resource_budget.resolve_runtime_selection", side_effect=AssertionError("re-resolved campaign")):
+        with mock.patch("msplatform.applications.rf_resource_budget._load", side_effect=lambda _: runtime["engineering_budget"]["inline_contract"]), \
+             mock.patch("msplatform.applications.rf_resource_budget.resolve_runtime_profile", side_effect=AssertionError("re-resolved defaults")):
             result = validate_pilot_budget(**options)
             self.assertEqual(result["solver_numerics"], runtime["solver_numerics"]["simion"]["values"])
             runtime["engineering_budget"]["inline_contract"]["pilot_authorization"]["authorized"] = False
@@ -330,13 +335,13 @@ class ResourceBudgetTests(unittest.TestCase):
                 retention_class="compact",
             )
             with (
-                mock.patch("msplatform.workflows.rf_resource_budget.resolve_runtime_profile", return_value=runtime),
+                mock.patch("msplatform.applications.rf_resource_budget.resolve_runtime_profile", return_value=runtime),
                 mock.patch(
                     "msplatform.particle_release.mt19937_disk_cone_rf_phase.generate_mt19937_disk_cone_rf_phase_states",
                     side_effect=AssertionError("budget sampled"),
                 ),
                 mock.patch(
-                    "msplatform.workflows.rf_resource_budget._particle_count",
+                    "msplatform.applications.rf_resource_budget._particle_count",
                     side_effect=AssertionError("budget read nonexistent CSV"),
                 ),
             ):
@@ -771,7 +776,7 @@ Assert-RepositoryDispatchLimits -Limits @{duration=7;bytes=[int64]3221225472} -P
         # process/transaction boundaries are inert instrumentation, not native facts.
         runner = (
             REPO_ROOT
-            / "src/msplatform/workflows/resources/run_finite_3d_transport.ps1"
+            / "src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1"
         )
         script = r"""
 $ErrorActionPreference='Stop'
@@ -2144,13 +2149,14 @@ Write-Output 'TERMINATION_FAILURE=PASS'
     def test_preflight_temp_cleanup_runs_after_success_and_failure(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             for name in ("run_finite_3d_transport.ps1", "run_simion_finite_3d_transport.ps1"):
-                runner = REPO_ROOT / "src/msplatform/workflows/resources" / name
+                runner = {"run_finite_3d_transport.ps1": REPO_ROOT / "src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1",
+                          "run_simion_finite_3d_transport.ps1": REPO_ROOT / "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1"}[name]
                 command = (
                     f"$path='{runner}';$budgetPreflight='{Path(directory) / 'budget.json'}';"
                     + r"""
 $ast=[Management.Automation.Language.Parser]::ParseFile($path,[ref]$null,[ref]$null)
 $blocks=@($ast.FindAll({param($node) $node -is [Management.Automation.Language.TryStatementAst] -and $node.Finally -and $node.Finally.Extent.Text.Contains('Remove-Item -LiteralPath $budgetPreflight')},$true))
-if($blocks.Count-ne1-or-not$blocks[0].Body.Extent.Text.Contains('msplatform.workflows.rf_resource_budget')){throw 'TEMP cleanup does not belong to the compiler preflight'}
+if($blocks.Count-ne1-or-not$blocks[0].Body.Extent.Text.Contains('msplatform.applications.rf_resource_budget')){throw 'TEMP cleanup does not belong to the compiler preflight'}
 foreach($fail in @($false,$true)){
  Set-Content -LiteralPath $budgetPreflight -Value '{}'
  $script=[scriptblock]::Create('try {if($fail){throw "fixture"}} finally '+$blocks[0].Finally.Extent.Text)
@@ -2189,7 +2195,7 @@ foreach($fail in @($false,$true)){
                     _assert_empty_store(store_root)
 
     def test_comsol_runner_fails_closed_on_stop_stage_disagreement(self) -> None:
-        runner = (REPO_ROOT / "src/msplatform/workflows/resources/run_finite_3d_transport.ps1").read_text(encoding="utf-8")
+        runner = (REPO_ROOT / "src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1").read_text(encoding="utf-8")
         start = runner.index("  if($resolvedBudget.PSObject.Properties.Name-notcontains'stop_stage')")
         end = runner.index("  $authorizedNumerics=$resolvedBudget.solver_numerics", start)
         stop_stage_gate = runner[start:end]
@@ -2245,11 +2251,11 @@ foreach($fail in @($false,$true)){
         def validate_with(candidate: dict) -> dict:
             with (
                 mock.patch(
-                    "msplatform.workflows.rf_resource_budget._load",
+                    "msplatform.applications.rf_resource_budget._load",
                     return_value=candidate,
                 ),
                 mock.patch(
-                    "msplatform.workflows.rf_resource_budget.resolve_runtime_profile",
+                    "msplatform.applications.rf_resource_budget.resolve_runtime_profile",
                     return_value=hybrid_runtime,
                 ),
             ):
@@ -2271,11 +2277,11 @@ foreach($fail in @($false,$true)){
         del runtime_without_stop_stage["stop_stage"]
         with (
             mock.patch(
-                "msplatform.workflows.rf_resource_budget.resolve_runtime_profile",
+                "msplatform.applications.rf_resource_budget.resolve_runtime_profile",
                 return_value=runtime_without_stop_stage,
             ),
             mock.patch(
-                "msplatform.workflows.rf_resource_budget._load",
+                "msplatform.applications.rf_resource_budget._load",
                 return_value=authorized_fixture,
             ),
             self.assertRaisesRegex(ValueError, "stop stage is missing or unsupported"),
@@ -2316,7 +2322,7 @@ foreach($fail in @($false,$true)){
 
         def validate_with(candidate: dict, run_id: str | None) -> dict:
             with mock.patch(
-                "msplatform.workflows.rf_resource_budget._load",
+                "msplatform.applications.rf_resource_budget._load",
                 return_value=candidate,
             ):
                 return validate_pilot_budget(
@@ -2362,7 +2368,7 @@ foreach($fail in @($false,$true)){
 
         def validate_with(candidate: dict, solver: str = "simion") -> dict:
             with mock.patch(
-                "msplatform.workflows.rf_resource_budget._load",
+                "msplatform.applications.rf_resource_budget._load",
                 return_value=candidate,
             ):
                 return validate_pilot_budget(
@@ -3191,7 +3197,7 @@ if(-not(Update-RepositoryProcessObservation -Observation $metrics -Sample $sampl
                         root, workflow, solver, runtime, *extra,
                     )
                     self.assertNotEqual(completed.returncode, 0)
-                    self.assertIn("not authorized", completed.stdout + completed.stderr)
+                    self.assertIn("unexpected keyword", completed.stdout + completed.stderr)
                     _assert_empty_store(store_root)
 
 

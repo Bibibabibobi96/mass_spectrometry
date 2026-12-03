@@ -12,14 +12,15 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parents[4] / "src" / "msplatform" / "components" / "rf_multipole"
 REPO_ROOT = PROJECT_ROOT.parents[3]
 INTERFACE_RUNNER = (
-    REPO_ROOT / "src/msplatform/workflows/resources/run_simion.ps1"
+    REPO_ROOT / "src/msplatform/applications/resources/rf_interface_simion_stage.ps1"
 )
 MASS_FILTER_RUNNER = (
-    REPO_ROOT / "src/msplatform/workflows/resources/run_mass_filter_simion.ps1"
+    REPO_ROOT / "src/msplatform/applications/resources/rf_mass_filter_simion_stage.ps1"
 )
 MASS_FILTER_WORKFLOW = REPO_ROOT / "src/msplatform/workflows/rf_mass_filter"
 SAME_SOLVER_WORKFLOW = REPO_ROOT / "src/msplatform/workflows/resources"
-SIMION_CONFIG_CORE = REPO_ROOT / "src/msplatform/workflows/resources/simion_run_config.ps1"
+SIMION_CONFIG_CORE = REPO_ROOT / "src/msplatform/applications/resources/rf_simion_run_inputs.ps1"
+SIMION_LUA_CONFIG = REPO_ROOT / "src/msplatform/adapters/simion/resources/rf_run_config.ps1"
 SIMION_EXECUTION_SUPPORT = (
     REPO_ROOT / "src/msplatform/adapters/simion/resources/simion_execution.ps1"
 )
@@ -39,11 +40,11 @@ SIMION_GEM = REPO_ROOT / "src/msplatform/adapters/simion/resources/quad_monolith
 PAIRED_BUNDLE_CORE = REPO_ROOT / "src/msplatform/components/rf_multipole/paired_particle_source_bundle.py"
 INTERFACE_SOURCE_POLICY = (
     REPO_ROOT
-    / "src/msplatform/workflows/rf_interface_readiness/particle_source_policy.py"
+    / "src/msplatform/components/rf_multipole/interface_particle_source.py"
 )
 INTERFACE_SOURCE_CLI = (
     REPO_ROOT
-    / "src/msplatform/workflows/rf_interface_readiness/generate_particle_table.py"
+    / "src/msplatform/applications/rf_paired_source.py"
 )
 
 DEDICATED_RUNNERS = (INTERFACE_RUNNER, MASS_FILTER_RUNNER)
@@ -70,7 +71,7 @@ PHYSICAL_PROFILE_SWITCHES = {
 }
 NUMERICAL_OVERRIDE_SWITCHES = {"rfstepsperperiod", "trajectoryquality"}
 DEDICATED_SIMION_PROFILE_IDS = {
-    "quadrupole_transport_interface_readiness_candidate",
+    "quadrupole_transport_interface_readiness",
     "quadrupole_mass_filter_simion_functional_reference",
 }
 CONFIG_CORE_FUNCTIONS = {
@@ -154,11 +155,11 @@ class WorkflowArchitectureContractTests(unittest.TestCase):
             command = f"""
 . '{execution_path}'
 $specification = New-RfSimionFlyProcessSpecification `
-    -Name 'contract_wave' -SimionExe '{pwsh}' -CandidateDir '{working_directory}' `
+    -Name 'contract_wave' -SimionExe '{pwsh}' -RunDirectory '{working_directory}' `
     -IobPath 'candidate.iob' -Fly2Path 'particles.fly2' -RunConfigLua 'isolated_config.lua' `
     -IobReport 'iob_report.json' -LogDir '{working_directory}' `
     -TrajectoryQuality 20 -RfStepsPerPeriod 40 -RfDriveKernelPath 'frozen_rf_kernel.lua'
-$specification.argument_list = @('-NoProfile', '-NonInteractive', '-Command', 'Write-Output $env:MULTIPOLE_SIMION_RUN_CONFIG_LUA; Write-Output $env:MULTIPOLE_SIMION_RF_DRIVE_KERNEL_LUA')
+$specification.argument_list = @('-NoProfile', '-NonInteractive', '-Command', 'Write-Output $env:MULTIPOLE_SIMION_RUN_CONFIG_LUA; Write-Output $env:MULTIPOLE_SIMION_RF_DRIVE_KERNEL_LUA; Write-Output (Get-Location).Path')
 $child=Start-Process -FilePath $specification.file_path -ArgumentList $specification.argument_list `
  -WorkingDirectory $specification.working_directory -Environment $specification.environment `
  -WindowStyle Hidden -Wait -PassThru -RedirectStandardOutput $specification.stdout -RedirectStandardError $specification.stderr
@@ -175,6 +176,7 @@ Get-Content $specification.stdout|Write-Output
             )
             self.assertIn("isolated_config.lua", completed.stdout)
             self.assertIn("frozen_rf_kernel.lua", completed.stdout)
+            self.assertIn(str(temporary_path), completed.stdout)
             result = json.loads(completed.stdout.strip().splitlines()[-1])
             self.assertEqual(result["specification"]["name"], "contract_wave")
             self.assertEqual(result["exit_code"], 0)
@@ -213,13 +215,13 @@ Get-Content $specification.stdout|Write-Output
     def test_workflow_locations_and_dependency_direction_are_blocking(self) -> None:
         expected_entries = {
             "quadrupole_transport_runtime_functional": {
-                "src/msplatform/workflows/rf_native_transport.py",
+                "src/msplatform/cli.py",
             },
-            "quadrupole_transport_interface_readiness_candidate": {
-                "src/msplatform/workflows/rf_native_transport.py",
+            "quadrupole_transport_interface_readiness": {
+                "src/msplatform/cli.py",
             },
             "quadrupole_mass_filter_simion_functional_reference": {
-                "src/msplatform/workflows/rf_native_transport.py",
+                "src/msplatform/cli.py",
             },
         }
         profiles = {
@@ -317,15 +319,17 @@ Get-Content $specification.stdout|Write-Output
                 )
 
     def test_batch3_workflows_keep_scientific_boundaries(self) -> None:
-        comsol_evaluator = _read(MASS_FILTER_WORKFLOW / "evaluate_comsol.py")
-        simion_evaluator = _read(MASS_FILTER_WORKFLOW / "evaluate_simion.py")
+        import inspect
+        from msplatform.components.rf_multipole.mass_filter_functional import evaluate_comsol_response, evaluate_simion_response
+        comsol_evaluator = inspect.getsource(evaluate_comsol_response)
+        simion_evaluator = inspect.getsource(evaluate_simion_response)
         comparison_evaluator = _read(
             REPO_ROOT / "src/msplatform/components/rf_multipole/mass_response_comparison.py"
         )
         self.assertNotIn("evaluate_simion", comsol_evaluator)
         self.assertNotIn("theory_masses", comsol_evaluator)
         self.assertNotIn("simion", comsol_evaluator.lower())
-        self.assertIn("msplatform.components.rf_multipole.mass_filter_reference import theory_masses", simion_evaluator)
+        self.assertIn("theory_masses(baseline, mode)", simion_evaluator)
         self.assertIn("msplatform.components.rf_multipole.mass_filter_reference import theory_masses", comparison_evaluator)
         comparison_owner = _read(REPO_ROOT/"src/msplatform/applications/rf_response_comparison.py")
         self.assertIn("comsol_manifest: Path, simion_manifest: Path, l1_manifest: Path", comparison_owner)
@@ -369,7 +373,7 @@ Get-Content $specification.stdout|Write-Output
             "shared SIMION config core must not dispatch scientific workflows",
         )
 
-    def test_particle_bundle_policy_is_owned_only_by_interface_workflow(self) -> None:
+    def test_particle_bundle_physics_is_component_owned_and_publication_is_application_owned(self) -> None:
         core = _read(PAIRED_BUNDLE_CORE)
         policy = _read(INTERFACE_SOURCE_POLICY)
         cli = _read(INTERFACE_SOURCE_CLI)
@@ -393,7 +397,7 @@ Get-Content $specification.stdout|Write-Output
             '"value": 5.0',
         ):
             self.assertIn(required, policy)
-        self.assertIn("particle_source_policy import", cli)
+        self.assertIn("interface_particle_source import", cli)
         self.assertNotIn("generate_single_table", cli)
         for legacy_option in ("--operating-point", "--particles", "--output", "--metadata"):
             self.assertNotIn(legacy_option, cli)
@@ -404,13 +408,13 @@ Get-Content $specification.stdout|Write-Output
             self.assertIn("components.rf_multipole.paired_particle_source_bundle import", source)
             self.assertNotIn(".workflows.", source)
         for runner in (
-            REPO_ROOT / "src/msplatform/workflows/resources/run_comsol.ps1",
+            REPO_ROOT / "src/msplatform/applications/resources/rf_interface_comsol_stage.ps1",
             INTERFACE_RUNNER,
         ):
             source = _read(runner)
-            self.assertIn("particle_source_policy.py", source)
+            self.assertIn("interface_particle_source.py", source)
             self.assertIn("paired_particle_source_bundle.py", source)
-            self.assertIn("generate_particle_table", source)
+            self.assertIn("applications.rf_paired_source", source)
             self.assertIn("--validate-bundle", source)
 
     def test_host_budget_role_exception_preserves_business_branch_rejection(self) -> None:
@@ -434,7 +438,9 @@ Get-Content $specification.stdout|Write-Output
         execution_support = _read(SIMION_EXECUTION_SUPPORT)
         artifact_support = _read(RUN_ARTIFACT_SUPPORT)
 
-        self.assertEqual(_powershell_functions(config_core), CONFIG_CORE_FUNCTIONS)
+        lua_functions = {"Assert-RfSimionLuaConfigContract", "ConvertTo-RfSimionLuaLongString", "ConvertTo-RfSimionLuaConfig"}
+        self.assertEqual(_powershell_functions(config_core), CONFIG_CORE_FUNCTIONS - lua_functions)
+        self.assertEqual(_powershell_functions(_read(SIMION_LUA_CONFIG)), lua_functions)
         self.assertEqual(
             _powershell_functions(execution_support),
             EXECUTION_SUPPORT_FUNCTIONS,
@@ -488,7 +494,7 @@ Get-Content $specification.stdout|Write-Output
             for support_path in (
                 "run_artifact_support.ps1",
                 "simion_layout_template_support.ps1",
-                "simion_run_config.ps1",
+                "rf_simion_run_inputs.ps1",
                 "simion_execution.ps1",
             ):
                 self.assertIn(support_path, source)
@@ -496,7 +502,7 @@ Get-Content $specification.stdout|Write-Output
                 "New-RfSimionCoreRunConfig",
                 "ConvertTo-RfSimionLuaConfig",
                 "Invoke-RfSimionAdaptiveBatchWave",
-                "Resolve-MultipoleSimionLayoutTemplate",
+                "Copy-RegisteredMultipoleSimionLayout",
                 "Copy-VerifiedRunInput",
                 "Write-RunDirectoryChecksumInventory",
             ):
@@ -515,7 +521,7 @@ Get-Content $specification.stdout|Write-Output
             )
 
     def test_runners_call_one_shared_full_lua_config_core(self) -> None:
-        core = _read(SIMION_CONFIG_CORE)
+        core = _read(SIMION_CONFIG_CORE) + _read(SIMION_LUA_CONFIG)
         required_calls = {
             "New-RfSimionCoreRunConfig",
             "ConvertTo-RfSimionLuaConfig",
@@ -603,55 +609,17 @@ Get-Content $specification.stdout|Write-Output
         }
         self.assertEqual(set(dedicated), DEDICATED_SIMION_PROFILE_IDS)
         for profile in dedicated.values():
-            self.assertIn(
-                "simion_solver_numerics_contract_path",
-                profile["required_bindings"],
-            )
-            simion_steps = [
-                step
-                for step in profile["steps"]
-                if step.get("kind") == "run"
-                and step.get("entrypoint", "")
-                == "src/msplatform/workflows/rf_native_transport.py"
-                and step.get("arguments", [])[-1:] in (["interface-simion"], ["mass-filter-simion"])
-            ]
+            binding = ("simion_interface_request_path" if profile["purpose"] == "interface_readiness"
+                       else "mass_filter_request_path")
+            self.assertIn(binding, profile["required_bindings"])
+            simion_steps = [step for step in profile["steps"] if step.get("kind") == "run"
+                and step.get("step_id") in {"simion_run", "simion_mass_response"}]
             self.assertEqual(len(simion_steps), 1)
-            simion_arguments = simion_steps[0]["arguments"]
-            argument_values = dict(zip(simion_arguments[::2], simion_arguments[1::2]))
-            self.assertEqual(
-                argument_values["-SolverNumericsContractPath"],
-                "{simion_solver_numerics_contract_path}",
-            )
-            self.assertTrue(
-                set(argument_values).isdisjoint(
-                    {"-RfStepsPerPeriod", "-TrajectoryQuality"}
-                ),
-                "ordinary profiles must take numerics only from the bound contract",
-            )
-            for step in profile["steps"]:
-                arguments = step.get("arguments", [])
-                switches = {
-                    argument[1:].replace("-", "").lower()
-                    for argument in arguments
-                    if isinstance(argument, str) and argument.startswith("-")
-                }
-                self.assertTrue(
-                    switches.isdisjoint(
-                        PHYSICAL_PROFILE_SWITCHES | NUMERICAL_OVERRIDE_SWITCHES
-                    ),
-                    f"{profile['profile_id']} repeats governed physical/numerical values",
-                )
-
-        interface = dedicated["quadrupole_transport_interface_readiness_candidate"]
-        self.assertIn("operating_point_id", interface["required_bindings"])
-        for step in interface["steps"]:
-            if step.get("kind") == "run":
-                arguments = step.get("arguments", [])
-                argument_values = dict(zip(arguments[::2], arguments[1::2]))
-                self.assertEqual(
-                    argument_values["-OperatingPoint"],
-                    "{operating_point_id}",
-                )
+            arguments = simion_steps[0]["arguments"]
+            self.assertEqual(simion_steps[0]["entrypoint"], "src/msplatform/cli.py")
+            self.assertIn(arguments[0], {"rf-interface-transport", "rf-mass-filter"})
+            self.assertEqual(arguments[arguments.index("--request")+1], "{"+binding+"}")
+            self.assertFalse(any(flag in arguments for flag in ("-RfStepsPerPeriod", "-TrajectoryQuality")))
 
     def test_shared_geometry_and_scientific_contracts_do_not_drift(self) -> None:
         official = json.loads(OFFICIAL_RESOLVED.read_text(encoding="utf-8"))
@@ -732,13 +700,14 @@ Get-Content $specification.stdout|Write-Output
         self.assertEqual(simion_numerics["simion_cell_mm"], gem_cell)
 
     def test_remaining_rf_standalone_workers_use_store_lifecycle(self) -> None:
+        from msplatform.applications.rf_cross_solver import execute_cross_solver
+        self.assertEqual(execute_cross_solver.__module__, "msplatform.applications.rf_cross_solver")
         from msplatform.applications.rf_numerical_convergence import run_numerical_convergence
         self.assertEqual(run_numerical_convergence.__module__, "msplatform.applications.rf_numerical_convergence")
         for relative in (
-            "run_mass_filter_comsol.ps1",
-            "compare_responses.ps1",
+            "src/msplatform/applications/resources/rf_mass_filter_comsol_stage.ps1",
         ):
-            source = _read(REPO_ROOT / "src/msplatform/workflows/resources" / relative)
+            source = _read(REPO_ROOT / relative)
             self.assertIn("New-RfStoreWorkerPackage", source)
             self.assertIn("Write-RfStoreWorkerCompletion", source)
             for retired in (

@@ -1,7 +1,6 @@
 """Decode mass responses and authenticate their explicit published light evidence."""
 from __future__ import annotations
 from collections.abc import Iterable
-import csv
 import json
 import math
 from pathlib import Path
@@ -10,9 +9,13 @@ from typing import Any
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from msplatform.io.strict_json import load_json_object
 from msplatform.io.manifest_records import (
-    file_record, guarded_input_records, record_path, require_completed_terminal_publication, validate_source_run_identity, verify_record,
+    file_record, guarded_input_records, record_path, require_completed_terminal_publication,
+    validate_source_run_identity, verify_record,
+)
+from msplatform.io.strict_json import load_json_object
+from msplatform.results.rf_mass_filter_response import (
+    FILENAMES as SOLVER_RESPONSE_FILENAMES, read_recorded_response_csv, read_response_reference,
 )
 
 
@@ -31,7 +34,6 @@ SOURCE_ROLES = {
         inputs=('baseline', 'resolved_design', 'mode', 'source', 'runner', 'l0_reference'),
         outputs=dict(response='mass-response__finite-length.csv', metrics='mass-filter__functional-metrics.json', summary='summary.json')),
 }
-
 RESPONSE_FILENAME = 'mass-response-samples.parquet'
 RESPONSE_REPORT_FILENAME = 'mass-response__comparison-metrics.json'
 RESPONSE_KIND = 'rf_mass_response_samples'
@@ -59,12 +61,27 @@ def read_published_source(path: Path, solver: str) -> dict:
     verify_record('mass-response source config', manifest['run_config'])
     config = json.loads(record_path(manifest['run_config']).read_text(encoding='utf-8-sig'))
     roles = SOURCE_ROLES[solver]
-    if (config.get('role') != roles['config']
-            or any(config.get(name) != manifest.get(name) for name in ('run_id', 'project', 'mode'))):
+    if any(config.get(name) != manifest.get(name) for name in ('run_id', 'project', 'mode')):
+        raise ValueError('Mass-response source run identities differ')
+    input_names = roles['inputs']
+    output_names = dict(roles['outputs'])
+    managed_l1_version = None
+    if solver == 'L1' and 'role' not in config:
+        parameters = config.get('parameters', {})
+        frozen = config.get('frozen_python_analysis', {})
+        managed_l1_version = parameters.get('frozen_request_schema_version', frozen.get('request_schema_version'))
+        if (type(config.get('schema_version')) is not int or config['schema_version'] != 2
+                or parameters.get('model_level') != 'L1' or parameters.get('lifecycle_stage') != 'complete'
+                or type(managed_l1_version) is not int or managed_l1_version not in (2, 3)
+                or frozen.get('request_schema_version') != managed_l1_version):
+            raise ValueError('Managed L1 source does not identify a complete frozen response stage')
+        input_names = ('baseline', 'mode', 'resolved_design', 'source', 'analysis_package', 'analysis_request')
+        output_names['analysis_receipt'] = 'analysis_execution.json'
+    elif config.get('role') != roles['config']:
         raise ValueError('Mass-response source run identities differ')
     records = [manifest['run_config']]
     inputs, outputs = {}, {}
-    for role in roles['inputs']:
+    for role in input_names:
         record = manifest['inputs'][role]
         verify_record('mass-response source input ' + role, record)
         target = record_path(record)
@@ -72,23 +89,87 @@ def read_published_source(path: Path, solver: str) -> dict:
             raise ValueError('Mass-response source config input binding differs: ' + role)
         inputs[role] = target
         records.append(record)
-    for role, filename in roles['outputs'].items():
-        matches = [row for row in manifest['outputs'] if Path(row['path']).name.lower() == filename.lower()]
-        if len(matches) != 1:
-            raise ValueError('Mass-response source output is not unique: ' + role)
-        verify_record('mass-response source output ' + role, matches[0])
-        outputs[role] = record_path(matches[0])
-        records.append(matches[0])
+    metrics_record = _source_output(manifest, 'metrics', output_names['metrics'])
+    metrics = load_metrics(record_path(metrics_record), roles['metrics'])
+    version = metrics.get('schema_version')
+    if type(version) is not int or version not in (1, 2):
+        raise ValueError('RF source metrics schema is unsupported')
+    if solver == 'L1' and version != (2 if managed_l1_version == 3 else 1):
+        raise ValueError('L1 response product does not match the recorded execution format')
+    legacy_filename = output_names['response']
+    current_filename = SOLVER_RESPONSE_FILENAMES.get(solver)
+    if version == 2:
+        if current_filename is None:
+            raise ValueError('RF source response schema is unsupported for this solver')
+        output_names['response'] = current_filename
+        obsolete = legacy_filename
+    else:
+        if 'response_samples' in metrics:
+            raise ValueError('Historical RF metrics carry an unexpected current product reference')
+        obsolete = current_filename
+    if obsolete and any(Path(row['path']).name.lower() == obsolete.lower() for row in manifest['outputs']):
+        raise ValueError('RF source advertises both response representations')
+    for role, filename in output_names.items():
+        record = metrics_record if role == 'metrics' else _source_output(manifest, role, filename)
+        outputs[role] = record_path(record)
+        records.append(record)
+    if version == 2:
+        reference = metrics.get('response_samples')
+        analysis = metrics.get('sampled_response_analysis')
+        if (not isinstance(reference, dict) or not isinstance(reference.get('file'), dict)
+                or reference['file'].get('path') != current_filename
+                or outputs['response'].parent != outputs['metrics'].parent
+                or not isinstance(analysis, dict) or type(analysis.get('sample_count')) is not int
+                or analysis['sample_count'] != reference.get('row_count')
+                or {'mass_samples_Th', 'transmission_fraction_samples'} & analysis.keys()):
+            raise ValueError('RF source metrics do not bind the selected table')
+        response = {row['mass_Th']: row for row in read_response_reference(outputs['response'].parent, reference, solver=solver)}
+    else:
+        response = read_recorded_response_csv(outputs['response'])
     if solver == 'L1':
         summary = json.loads(outputs['summary'].read_text(encoding='utf-8-sig'))
         if summary.get('role') != 'quadrupole_mass_filter_l1_run_summary' or summary.get('status') != 'success':
             raise ValueError('L1 source summary identity or status differs')
+        if managed_l1_version is not None:
+            if summary.get('functional_gate') != metrics['status']:
+                raise ValueError('L1 scalar metrics disagree with the completed source summary')
+            _validate_l1_worker_receipt(manifest, inputs, outputs, managed_l1_version, records)
     if 'portable_closure' in manifest:
         record = manifest['portable_closure']['source_run_identity']
         verify_record('portable source-run identity', record)
         validate_source_run_identity(record_path(record), manifest, config)
         records.append(record)
-    return dict(manifest=manifest, config=config, inputs=inputs, outputs=outputs, records=records)
+    return dict(manifest=manifest, config=config, inputs=inputs, outputs=outputs, input_names=input_names,
+                output_names=output_names, records=records, response=response, metrics=metrics)
+
+
+def _source_output(manifest: dict, role: str, filename: str) -> dict:
+    matches = [row for row in manifest['outputs'] if Path(row['path']).name.lower() == filename.lower()]
+    if len(matches) != 1:
+        raise ValueError('Mass-response source output is not unique: ' + role)
+    verify_record('mass-response source output ' + role, matches[0])
+    return matches[0]
+
+
+def _validate_l1_worker_receipt(manifest: dict, inputs: dict, outputs: dict, version: int, records: list) -> None:
+    request = load_json_object(inputs['analysis_request'])
+    package = load_json_object(inputs['analysis_package'])
+    receipt = load_json_object(outputs['analysis_receipt'])
+    if (request.get('schema_version') != version or request.get('role') != 'rf_mass_filter_l1_frozen_request'
+            or request.get('module') not in ('msplatform.execution._rf_mass_filter_l1_worker',
+                                         'msplatform.applications._rf_mass_filter_l1_worker')
+            or package.get('schema_version') != version or package.get('role') != 'rf_mass_filter_l1_frozen_package'
+            or receipt.get('schema_version') != version or receipt.get('role') != 'rf_mass_filter_l1_execution_receipt'
+            or receipt.get('stage') != 'analysis' or receipt.get('status') != 'success'
+            or str(receipt.get('package_sha256')).upper() != manifest['inputs']['analysis_package']['sha256'].upper()
+            or str(receipt.get('request_sha256')).upper() != manifest['inputs']['analysis_request']['sha256'].upper()):
+        raise ValueError('L1 source analysis receipt does not bind the recorded worker, request and package')
+    if 'portable_closure' not in manifest:
+        checkpoint = manifest['inputs'].get('response_for_analysis')
+        if (not isinstance(checkpoint, dict) or record_path(checkpoint) != outputs['response']
+                or checkpoint.get('sha256') != file_record(outputs['response'])['sha256']):
+            raise ValueError('L1 analysis did not consume the exact published response checkpoint')
+        records.append(checkpoint)
 
 
 def read_comparison_sources(comsol_manifest: Path, simion_manifest: Path, l1_manifest: Path) -> dict:
@@ -105,42 +186,11 @@ def read_comparison_sources(comsol_manifest: Path, simion_manifest: Path, l1_man
         counts[solver] = sum(bool(line.strip()) for line in sources[solver]['inputs']['source_ion11'].read_text(encoding='utf-8-sig').splitlines())
     if counts['COMSOL'] <= 0 or counts['COMSOL'] != counts['SIMION']:
         raise ValueError('COMSOL and SIMION portable source ION11 row counts differ')
-    return dict(sources=sources, responses={name: read_response(value['outputs']['response']) for name, value in sources.items()},
+    return dict(sources=sources, responses={name: value['response'] for name, value in sources.items()},
         baseline=json.loads(sources['COMSOL']['inputs']['baseline'].read_text(encoding='utf-8-sig')),
         mode=json.loads(sources['COMSOL']['inputs']['mode'].read_text(encoding='utf-8-sig')),
-        source_metrics={name: load_metrics(value['outputs']['metrics'], SOURCE_ROLES[name]['metrics']) for name, value in sources.items()},
+        source_metrics={name: value['metrics'] for name, value in sources.items()},
         comsol_source_particles=counts['COMSOL'], simion_source_particles=counts['SIMION'])
-
-def read_response(path: Path) -> dict[float, dict[str, str]]:
-    """Read one mass response and reject duplicate masses."""
-    with path.open(encoding="utf-8-sig", newline="") as stream:
-        rows = list(csv.DictReader(stream))
-    response = {float(row["mass_Th"]): row for row in rows}
-    if not response or len(response) != len(rows):
-        raise ValueError(f"mass response is empty or contains duplicates: {path}")
-    for mass, row in response.items():
-        transmission = float(row["transmission_fraction"])
-        particles = int(row["particles"])
-        transmitted = int(row["transmitted"])
-        if (
-            not math.isfinite(mass)
-            or not math.isfinite(transmission)
-            or not 0.0 <= transmission <= 1.0
-            or particles <= 0
-            or not 0 <= transmitted <= particles
-        ):
-            raise ValueError(f"mass response contains an invalid value: {path}")
-        if not math.isclose(
-            transmission,
-            transmitted / particles,
-            rel_tol=0.0,
-            abs_tol=1e-12,
-        ):
-            raise ValueError(
-                f"mass response transmission fraction is inconsistent: {path}"
-            )
-    return response
-
 
 def load_metrics(path: Path, expected_role: str) -> dict[str, Any]:
     """Load one solver-specific metrics record."""

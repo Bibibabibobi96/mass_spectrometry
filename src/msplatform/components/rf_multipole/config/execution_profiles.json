@@ -37,32 +37,24 @@
       ],
       "required_bindings": [
         "runtime_profile_id",
-        "evidence_contract_path",
+        "comsol_transport_request_path",
+        "simion_transport_request_path",
         "workspace",
         "execution_environment",
         "environment_profile",
         "artifact_root"
       ],
-      "runtime_binding": {
-        "entrypoint": "msplatform/workflows/rf_runtime_profiles.py",
-        "required_bindings": [
-          "runtime_profile_id"
-        ]
-      },
       "steps": [
         {
           "step_id": "comsol_run",
           "kind": "run",
           "shell": "python",
-          "entrypoint": "src/msplatform/workflows/rf_native_transport.py",
+          "entrypoint": "src/msplatform/cli.py",
           "run_id_template": "{timestamp}__sim__comsol__rf-transport__no-collision",
           "arguments": [
-            "-ResolvedRuntimeProfilePath",
-            "{resolved_runtime_profile_path}",
-            "-EvidenceContractPath",
-            "{evidence_contract_path}",
-            "-RunId",
-            "{comsol_run_id}",
+            "rf-finite-transport",
+            "--request",
+            "{comsol_transport_request_path}",
             "--workspace",
             "{workspace}",
             "--execution-environment",
@@ -71,24 +63,20 @@
             "{environment_profile}",
             "--artifact-root",
             "{artifact_root}",
-            "finite-comsol"
+            "--run-id",
+            "{comsol_run_id}"
           ]
         },
         {
           "step_id": "simion_run",
           "kind": "run",
           "shell": "python",
-          "entrypoint": "src/msplatform/workflows/rf_native_transport.py",
+          "entrypoint": "src/msplatform/cli.py",
           "run_id_template": "{timestamp}__sim__simion__rf-transport__no-collision",
           "arguments": [
-            "-ResolvedRuntimeProfilePath",
-            "{resolved_runtime_profile_path}",
-            "-EvidenceContractPath",
-            "{evidence_contract_path}",
-            "-RunId",
-            "{simion_run_id}",
-            "-ReferenceComsolRunId",
-            "{comsol_run_id}",
+            "rf-finite-transport",
+            "--request",
+            "{simion_transport_request_path}",
             "--workspace",
             "{workspace}",
             "--execution-environment",
@@ -97,17 +85,19 @@
             "{environment_profile}",
             "--artifact-root",
             "{artifact_root}",
-            "finite-simion"
+            "--run-id",
+            "{simion_run_id}"
           ]
         }
       ],
       "limitations": [
         "The named runtime profile binds its structural design, source and solver numerics; no free particle-source override is accepted.",
-        "Execution is a functional plan only and does not inherit numerical convergence, Candidate or Formal qualification."
+        "This functional calculation does not establish numerical convergence."
       ],
       "binding_types": {
         "runtime_profile_id": "string",
-        "evidence_contract_path": "file",
+        "comsol_transport_request_path": "file",
+        "simion_transport_request_path": "file",
         "workspace": "directory",
         "execution_environment": "file",
         "environment_profile": "string",
@@ -125,7 +115,7 @@
       "scientific_status": "not_evaluated"
     },
     {
-      "profile_id": "quadrupole_transport_interface_readiness_candidate",
+      "profile_id": "quadrupole_transport_interface_readiness",
       "capability_id": "quadrupole_ion_transport",
       "mode": "quadrupole_transport_interface_readiness",
       "supported_objectives": [
@@ -164,14 +154,10 @@
         "interface_state"
       ],
       "required_bindings": [
-        "comsol_particle_source_path",
-        "simion_particle_source_path",
-        "particle_bundle_metadata_path",
-        "particle_source_family_path",
-        "particle_distribution_path",
-        "simion_solver_numerics_contract_path",
-        "operating_point_id",
-        "comsol_execution_limits_path",
+        "comsol_interface_request_path",
+        "simion_interface_request_path",
+        "comsol_manifest_path",
+        "simion_manifest_path",
         "workspace",
         "execution_environment",
         "environment_profile",
@@ -182,27 +168,12 @@
           "step_id": "comsol_run",
           "kind": "run",
           "shell": "python",
-          "entrypoint": "src/msplatform/workflows/rf_native_transport.py",
+          "entrypoint": "src/msplatform/cli.py",
           "run_id_template": "{timestamp}__sim__comsol__rf-transport__interface-readiness",
           "arguments": [
-            "-RunId",
-            "{comsol_run_id}",
-            "-ParticleTablePath",
-            "{comsol_particle_source_path}",
-            "-ParticleBundleMetadataPath",
-            "{particle_bundle_metadata_path}",
-            "-SourceFamilyPath",
-            "{particle_source_family_path}",
-            "-ParticleDistributionPath",
-            "{particle_distribution_path}",
-            "-SolverNumericsContractPath",
-            "src/msplatform/components/rf_multipole/variants/quadrupole/config/comsol_solver_numerics.json",
-            "-SolverNumericsProfileId",
-            "baseline",
-            "-OperatingPoint",
-            "{operating_point_id}",
-            "-LimitsPath",
-            "{comsol_execution_limits_path}",
+            "rf-interface-transport",
+            "--request",
+            "{comsol_interface_request_path}",
             "--workspace",
             "{workspace}",
             "--execution-environment",
@@ -211,30 +182,20 @@
             "{environment_profile}",
             "--artifact-root",
             "{artifact_root}",
-            "interface-comsol"
+            "--run-id",
+            "{comsol_run_id}"
           ]
         },
         {
           "step_id": "simion_run",
           "kind": "run",
           "shell": "python",
-          "entrypoint": "src/msplatform/workflows/rf_native_transport.py",
+          "entrypoint": "src/msplatform/cli.py",
           "run_id_template": "{timestamp}__sim__simion__rf-transport__interface-readiness",
           "arguments": [
-            "-RunId",
-            "{simion_run_id}",
-            "-ParticleTablePath",
-            "{simion_particle_source_path}",
-            "-ParticleBundleMetadataPath",
-            "{particle_bundle_metadata_path}",
-            "-SourceFamilyPath",
-            "{particle_source_family_path}",
-            "-ParticleDistributionPath",
-            "{particle_distribution_path}",
-            "-SolverNumericsContractPath",
-            "{simion_solver_numerics_contract_path}",
-            "-OperatingPoint",
-            "{operating_point_id}",
+            "rf-interface-transport",
+            "--request",
+            "{simion_interface_request_path}",
             "--workspace",
             "{workspace}",
             "--execution-environment",
@@ -243,7 +204,8 @@
             "{environment_profile}",
             "--artifact-root",
             "{artifact_root}",
-            "interface-simion"
+            "--run-id",
+            "{simion_run_id}"
           ]
         },
         {
@@ -278,14 +240,8 @@
         "Current strict interface comparison is an allowed candidate FAIL, not a formal capability"
       ],
       "binding_types": {
-        "comsol_particle_source_path": "file",
-        "simion_particle_source_path": "file",
-        "particle_bundle_metadata_path": "file",
-        "particle_source_family_path": "file",
-        "particle_distribution_path": "file",
-        "simion_solver_numerics_contract_path": "file",
-        "operating_point_id": "string",
-        "comsol_execution_limits_path": "file",
+        "comsol_interface_request_path": "file",
+        "simion_interface_request_path": "file",
         "comsol_manifest_path": "file",
         "simion_manifest_path": "file",
         "workspace": "directory",
@@ -332,8 +288,7 @@
         "validation_report"
       ],
       "required_bindings": [
-        "mass_filter_base_source_ion11_path",
-        "simion_solver_numerics_contract_path",
+        "mass_filter_request_path",
         "workspace",
         "execution_environment",
         "environment_profile",
@@ -344,15 +299,12 @@
           "step_id": "simion_mass_response",
           "kind": "run",
           "shell": "python",
-          "entrypoint": "src/msplatform/workflows/rf_native_transport.py",
+          "entrypoint": "src/msplatform/cli.py",
           "run_id_template": "{timestamp}__sim__simion__mass-filter__n700",
           "arguments": [
-            "-SourceIonPath",
-            "{mass_filter_base_source_ion11_path}",
-            "-SolverNumericsContractPath",
-            "{simion_solver_numerics_contract_path}",
-            "-RunId",
-            "{simion_mass_response_run_id}",
+            "rf-mass-filter",
+            "--request",
+            "{mass_filter_request_path}",
             "--workspace",
             "{workspace}",
             "--execution-environment",
@@ -361,17 +313,17 @@
             "{environment_profile}",
             "--artifact-root",
             "{artifact_root}",
-            "mass-filter-simion"
+            "--run-id",
+            "{simion_mass_response_run_id}"
           ]
         }
       ],
       "limitations": [
         "The SIMION functional scan includes the finite reference geometry but is not a cross-solver comparison",
-        "The seven-point N=100-per-mass response is the functional check tier and does not qualify resolving power or Candidate maturity"
+        "The seven-point N=100-per-mass response is a functional check. Resolving power requires its own evidence."
       ],
       "binding_types": {
-        "mass_filter_base_source_ion11_path": "file",
-        "simion_solver_numerics_contract_path": "file",
+        "mass_filter_request_path": "file",
         "workspace": "directory",
         "execution_environment": "file",
         "environment_profile": "string",
@@ -387,7 +339,7 @@
       "scientific_status": "not_evaluated"
     },
     {
-      "profile_id": "hexapole_simion_transport_campaign_engineering",
+      "profile_id": "hexapole_finite_transport",
       "capability_id": "hexapole_finite_3d_transport",
       "mode": "hexapole_finite_3d_no_collision",
       "supported_objectives": [
@@ -437,34 +389,26 @@
         "interface_state"
       ],
       "required_bindings": [
-        "campaign_path",
-        "experiment_id",
+        "request",
+        "authorized_run_id",
         "workspace",
         "execution_environment",
         "environment_profile",
         "artifact_root"
       ],
-      "runtime_binding": {
-        "entrypoint": "msplatform/workflows/rf_runtime_profiles.py",
-        "required_bindings": [
-          "campaign_path",
-          "experiment_id"
-        ]
-      },
       "steps": [
         {
-          "step_id": "simion_campaign_run",
+          "step_id": "finite_transport",
           "kind": "run",
           "shell": "python",
-          "entrypoint": "src/msplatform/workflows/rf_native_transport.py",
+          "entrypoint": "src/msplatform/cli.py",
           "run_id_template": "{authorized_run_id}",
           "arguments": [
-            "-CampaignPath",
-            "{campaign_path}",
-            "-ExperimentId",
-            "{experiment_id}",
-            "-ResolvedRuntimeProfilePath",
-            "{resolved_runtime_profile_path}",
+            "rf-finite-transport",
+            "--request",
+            "{request}",
+            "--run-id",
+            "{authorized_run_id}",
             "--workspace",
             "{workspace}",
             "--execution-environment",
@@ -472,18 +416,18 @@
             "--environment-profile",
             "{environment_profile}",
             "--artifact-root",
-            "{artifact_root}",
-            "campaign"
+            "{artifact_root}"
           ]
         }
       ],
       "limitations": [
         "Only explicitly preregistered SIMION engineering rows may run through this profile.",
-        "A successful run does not establish numerical convergence, cross-solver equivalence or Candidate maturity."
+        "A successful run records execution of the selected model. Numerical convergence and cross-solver equivalence require independent evidence."
       ],
       "binding_types": {
         "campaign_path": "file",
         "experiment_id": "string",
+        "layout_template_reference_path": "file",
         "workspace": "directory",
         "execution_environment": "file",
         "environment_profile": "string",
@@ -499,7 +443,7 @@
       "scientific_status": "not_evaluated"
     },
     {
-      "profile_id": "octupole_simion_transport_campaign_engineering",
+      "profile_id": "octupole_finite_transport",
       "capability_id": "octupole_finite_3d_transport",
       "mode": "octupole_finite_3d_no_collision",
       "supported_objectives": [
@@ -550,34 +494,26 @@
         "interface_state"
       ],
       "required_bindings": [
-        "campaign_path",
-        "experiment_id",
+        "request",
+        "authorized_run_id",
         "workspace",
         "execution_environment",
         "environment_profile",
         "artifact_root"
       ],
-      "runtime_binding": {
-        "entrypoint": "msplatform/workflows/rf_runtime_profiles.py",
-        "required_bindings": [
-          "campaign_path",
-          "experiment_id"
-        ]
-      },
       "steps": [
         {
-          "step_id": "simion_campaign_run",
+          "step_id": "finite_transport",
           "kind": "run",
           "shell": "python",
-          "entrypoint": "src/msplatform/workflows/rf_native_transport.py",
+          "entrypoint": "src/msplatform/cli.py",
           "run_id_template": "{authorized_run_id}",
           "arguments": [
-            "-CampaignPath",
-            "{campaign_path}",
-            "-ExperimentId",
-            "{experiment_id}",
-            "-ResolvedRuntimeProfilePath",
-            "{resolved_runtime_profile_path}",
+            "rf-finite-transport",
+            "--request",
+            "{request}",
+            "--run-id",
+            "{authorized_run_id}",
             "--workspace",
             "{workspace}",
             "--execution-environment",
@@ -585,18 +521,18 @@
             "--environment-profile",
             "{environment_profile}",
             "--artifact-root",
-            "{artifact_root}",
-            "campaign"
+            "{artifact_root}"
           ]
         }
       ],
       "limitations": [
         "Only explicitly preregistered SIMION/COMSOL engineering rows may run through this existing campaign entry; COMSOL candidate geometry is limited to vacuum_z_min.",
-        "A successful run does not establish numerical convergence, cross-solver equivalence or Candidate maturity."
+        "A successful run records execution of the selected model. Numerical convergence and cross-solver equivalence require independent evidence."
       ],
       "binding_types": {
         "campaign_path": "file",
         "experiment_id": "string",
+        "layout_template_reference_path": "file",
         "workspace": "directory",
         "execution_environment": "file",
         "environment_profile": "string",

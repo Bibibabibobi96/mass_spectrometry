@@ -86,7 +86,7 @@ class ComsolOwnerFinalizationTests(unittest.TestCase):
                            cwd=root, check=True, capture_output=True, timeout=120)
             python = venv / "Scripts/python.exe"
             runtime_path = root / "resolved_runtime.json"
-            from msplatform.workflows.rf_runtime_profiles import resolve_runtime_profile
+            from msplatform.inputs.rf_runtime import resolve_runtime_profile
             runtime_path.write_text(json.dumps(resolve_runtime_profile(
                 source, "rf_multipole_ion_optics", "quadrupole_no_acceleration_full_length")), encoding="utf-8")
             stages = root / "stages.json"
@@ -119,18 +119,15 @@ function Invoke-ResourceBudgetedProcess {
                 with self.subTest(family=family_enabled):
                     boundary = root / ("family_boundary.json" if family_enabled else "plain_boundary.json")
                     run_id = "20261031_09000" + str(int(family_enabled)) + "__test__comsol__p4-normal"
-                    command = [str(python), "-m", "msplatform.workflows.rf_native_transport", "finite-comsol",
-                               "--workspace", str(root / "workspace"), "--execution-environment", str(deployment),
-                               "--environment-profile", "test", "--artifact-root", str(store_root),
-                               "-ResolvedRuntimeProfilePath", str(runtime_path)]
+                    request = root/("family-request.json" if family_enabled else "plain-request.json")
+                    fields = dict(solver="comsol", resolved_runtime_profile=str(runtime_path))
                     if family_enabled:
-                        command += ["-ProjectId", "rf_multipole_ion_optics",
-                                    "-DesignProfileId", "quadrupole_no_acceleration_full_length",
-                                    "-ParticleSourcePath", str(original_source), "-EngineeringBudgetPath", str(budget),
-                                    "-SourceFamilyPath", str(family), "-OperatingPointId", "fixture",
-                                    "-WorkingRegionMaximumElementSizeMm", "0.5"]
-                    command += ["-RuntimeProfileId", "quadrupole_no_acceleration_full_length",
-                                "-RunId", run_id, "-PythonExe", str(python)]
+                        fields.update(particle_source=str(original_source), source_family=str(family), operating_point_id="fixture")
+                    request.write_text(json.dumps(fields), encoding="utf-8")
+                    command = [str(python), "-m", "msplatform.cli", "rf-finite-transport",
+                               "--request", str(request), "--run-id", run_id,
+                               "--workspace", str(root / "workspace"), "--execution-environment", str(deployment),
+                               "--environment-profile", "test", "--artifact-root", str(store_root)]
                     environment = dict(os.environ, MASS_SPECTROMETRY_ARTIFACT_ROOT=str(artifacts),
                                        MASS_SPECTROMETRY_EXECUTION_ROOT=str(root / "exec"),
                                        MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH=str(root / "host.sqlite3"),

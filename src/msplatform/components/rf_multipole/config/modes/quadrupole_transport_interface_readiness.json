@@ -1,7 +1,7 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "mode": "transport_interface_readiness",
-  "status": "candidate_not_yet_cross_solver_closed",
+  "status": "cross_solver_qualification_pending",
   "description": "Collision-free RF transport with solver-independent phase-space export at component reference planes",
   "physics": {
     "collision_model": "none",
@@ -19,7 +19,7 @@
     "crossing_interpolation_required": true,
     "mesh_and_time_step_convergence_required": true
   },
-  "candidate_acceptance_targets": {
+  "interface_acceptance_targets": {
     "minimum_transmission": 0.8,
     "maximum_allowed_radius_fraction_r0": 1.0,
     "cross_solver_transmission_absolute_difference": 0.05,

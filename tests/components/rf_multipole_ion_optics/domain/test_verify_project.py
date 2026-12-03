@@ -25,23 +25,30 @@ class VerifyProjectTests(unittest.TestCase):
         self.root = Path(temporary.name)
         self.project = self.root / PROJECT
         self.project.mkdir(parents=True)
-        self.workflow_resources = self.root / "src/msplatform/workflows/resources"
-        self.workflow_resources.mkdir(parents=True)
-        shutil.copyfile(REPO / "src/msplatform/workflows/resources/verify_project.ps1", self.workflow_resources / "verify_project.ps1")
+        for resource_directory in ("applications/resources", "adapters/comsol/launcher",
+                                   "adapters/simion/resources"):
+            (self.root / "src/msplatform" / resource_directory).mkdir(parents=True)
+        self.gate = self.root / "tools/repository/verify_rf_multipole.ps1"
+        self.gate.parent.mkdir(parents=True)
+        shutil.copyfile(REPO / "tools/repository/verify_rf_multipole.ps1", self.gate)
         self.test_root = self.root / "tests/components/rf_multipole_ion_optics"
         particle_fixture = self.project / "variants/quadrupole/config"
         (particle_fixture / "particles").mkdir(parents=True)
-        for relative in ("particles/official_fixed_100.ion", "particles/official_fixed_100_canonical.csv", "resolved_design_official.json"):
+        for relative in ("particles/official_fixed_100.ion", "particles/official_fixed_100_canonical.csv",
+                         "resolved_design_official.json", "baseline.json"):
             shutil.copyfile(REPO / PROJECT / "variants/quadrupole/config" / relative, particle_fixture / relative)
+        mode = Path("config/modes/quadrupole_mass_filter_reference.json")
+        (self.project / mode).parent.mkdir(parents=True)
+        shutil.copyfile(REPO / PROJECT / mode, self.project / mode)
         self.log = self.root / "python_calls.jsonl"
         # Python algorithms and host admission have their own owner tests. This
         # facade exercises the real PS driver, discovery and actual PS parser.
         module = "import json,os,sys\nfrom pathlib import Path\n"
         module += "with Path(os.environ['RF_GATE_CALLS']).open('a') as f: f.write(json.dumps(sys.argv)+'\\n')\n"
         module += "raise SystemExit(7 if os.environ.get('RF_GATE_FAIL') in sys.argv else 0)\n"
-        for name in ("workflows/rf_publication", "analysis/sync_simion_geometry",
+        for name in ("applications/rf_design_publication", "adapters/simion/rf_reference_geometry",
                      "components/rf_multipole/official_particle_table", "analysis/entry_aperture_l0",
-                     "workflows/rf_mass_filter/theory", "cli"):
+                     "cli", "__main__"):
             target = self.root / "src/msplatform" / (name + ".py")
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(module, encoding="utf-8")
@@ -49,28 +56,29 @@ class VerifyProjectTests(unittest.TestCase):
             while package != self.root / "src":
                 init = package / "__init__.py"
                 init.touch()
-                if package in (self.root / "src/msplatform", self.root / "src/msplatform/workflows"):
+                if package == self.root / "src/msplatform":
                     init.write_text(f"__path__.append({str(REPO / 'src/msplatform' / package.relative_to(self.root / 'src/msplatform'))!r})\n", encoding="utf-8")
                 package = package.parent
         repository_tools = self.root / "tools/repository"
-        repository_tools.mkdir(parents=True)
+        repository_tools.mkdir(parents=True, exist_ok=True)
         (repository_tools / "gate_unittest.py").write_text(module, encoding="utf-8")
         resources = self.root / "src/msplatform/execution/resources"
         resources.mkdir(parents=True)
         for name in ("require_powershell7.ps1", "host_execution_lease.ps1", "host_resource_policy.json", "workspace_paths.ps1"):
             shutil.copyfile(REPO / "src/msplatform/execution/resources" / name, resources / name)
         shutil.copytree(REPO / "src/msplatform/execution", resources.parent, dirs_exist_ok=True)
+        self.syntax_file_count = 2 + len(list(resources.glob("rf_*.ps1")))
         for folder in ("analysis", "hexapole", "octupole"):
             tests = self.test_root / folder
             tests.mkdir(parents=True)
             (tests / "test_variant.py").write_text("# inert discovery fixture\n", encoding="utf-8")
-        self.syntax = self.workflow_resources / "shared.ps1"
+        self.syntax = self.root / "src/msplatform/applications/resources/rf_interface_simion_stage.ps1"
         self.syntax.write_text("$valid = 1\n", encoding="utf-8")
 
     def run_gate(self, *arguments, fail="", selected=None):
         env = dict(os.environ, RF_GATE_CALLS=str(self.log), RF_GATE_FAIL=fail,
                    PYTHONPATH=str(self.root) + os.pathsep + os.environ.get("PYTHONPATH", ""), PYTHONNOUSERSITE="1")
-        entry = str(self.workflow_resources / "verify_project.ps1")
+        entry = str(self.gate)
         command = [PWSH, "-NoProfile", "-File", entry, "-PythonExe", sys.executable, *arguments]
         if selected is not None:
             def quote(value):
@@ -82,6 +90,14 @@ class VerifyProjectTests(unittest.TestCase):
         return subprocess.run(command, cwd=self.root,
                               env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
 
+    def test_retired_hosted_gate_path_is_not_executable(self):
+        old = REPO / "src/msplatform/workflows/resources/verify_project.ps1"
+        self.assertFalse(old.exists())
+        result = subprocess.run([PWSH, "-NoProfile", "-File", str(old)],
+                                cwd=self.root, capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.log.exists())
+
     def test_partition_preflight_and_selected_workers_do_not_repeat_prerequisites(self):
         modules = [f"tests.components.rf_multipole_ion_optics.{folder}.test_variant"
                    for folder in ("analysis", "new_area")]
@@ -92,6 +108,8 @@ class VerifyProjectTests(unittest.TestCase):
                                   "-FreshnessPrevalidated", "-PowerShellSyntaxPrevalidated", "-PreflightOnly")
         self.assertEqual(preflight.returncode, 0, preflight.stdout + preflight.stderr)
         self.assertIn("PYTHON_TESTS=DEFERRED", preflight.stdout)
+        preflight_calls = [json.loads(line) for line in self.log.read_text().splitlines()]
+        self.assertTrue(any(row[1:2] == ["rf-mass-filter-theory"] for row in preflight_calls), preflight_calls)
         for module in modules:
             worker = self.run_gate("-Level", "Static", "-StructuralVariant", "quadrupole",
                                    "-PreflightValidated", selected=[module])
@@ -99,7 +117,7 @@ class VerifyProjectTests(unittest.TestCase):
         calls = [json.loads(line) for line in self.log.read_text().splitlines()]
         test_calls = [row[1:] for row in calls if row[0].endswith("gate_unittest.py")]
         self.assertEqual(test_calls, [[module] for module in modules])
-        self.assertEqual(len(calls), 3, calls)  # One instrumented preflight command, two test workers.
+        self.assertEqual(len(calls), 5, calls)  # L0, L1, aperture preflight; two selected test workers.
 
     def test_partition_refuses_mixed_foreign_duplicate_and_failed_selected_tests(self):
         module = "tests.components.rf_multipole_ion_optics.analysis.test_variant"
@@ -148,14 +166,14 @@ class VerifyProjectTests(unittest.TestCase):
         self.assertEqual([row[1:] for row in test_calls], [
             [f"tests.components.rf_multipole_ion_optics.{folder}.test_variant"]
             for folder in ("analysis", "hexapole", "octupole")])
-        freshness = results[0].stdout
         for variant in ("quadrupole", "hexapole", "octupole"):
-            self.assertIn(f"VARIANT_PUBLICATION=PASS STRUCTURAL_VARIANT={variant}", freshness)
-        for profile in ("official", "mass_filter"):
-            self.assertIn(f"RESOLVED_DESIGN=PASS PROFILE={profile}", freshness)
+            self.assertTrue(any(row[1:] == ["--structural-variant", variant, "--check"] for row in calls), calls)
+        publication_calls = [row[1:] for row in calls if row[0].endswith("rf_design_publication.py")]
+        self.assertIn(["--check"], publication_calls)
+        self.assertIn(["--profile", "mass_filter", "--check"], publication_calls)
 
     def test_official_and_interface_share_publication_and_reject_changed_bytes(self):
-        from msplatform.workflows import rf_publication
+        from msplatform.applications import rf_design_publication as rf_publication
 
         source_project = REPO / PROJECT
         profiles = rf_publication.profile_paths(source_project)
@@ -173,17 +191,22 @@ class VerifyProjectTests(unittest.TestCase):
                 publication.write_text("{}\n", encoding="utf-8", newline="\n")
                 with self.assertRaisesRegex(SystemExit, "STALE=publication.json"):
                     rf_publication.main(project_root=self.root, repository_root=REPO, profiles=selected_profiles)
+        with patch.object(sys, "argv", ["rf_design_publication", "--profile", "official", "--write"]):
+            rf_publication.main(project_root=self.root, repository_root=REPO, profiles=selected_profiles)
+        self.assertEqual(publication.read_text(encoding="utf-8"), expected)
 
     def test_standalone_static_and_legacy_freshness_flag_still_parse(self):
         for arguments in ((), ("-FreshnessPrevalidated",)):
             result = self.run_gate("-Level", "Static", "-StructuralVariant", "hexapole", *arguments)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertEqual(result.stdout.count("MULTIPOLE_POWERSHELL_SYNTAX=PASS FILES=2"), 1)
+            self.assertEqual(result.stdout.count(
+                f"MULTIPOLE_POWERSHELL_SYNTAX=PASS FILES={self.syntax_file_count}"), 1)
 
     def test_unsupported_qualification_rejects_before_software_checks(self):
         result = self.run_gate('-Level', 'Formal', '-StructuralVariant', 'hexapole')
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('FORMAL_UNQUALIFIED STRUCTURAL_VARIANT=hexapole', result.stderr)
+        self.assertIn('Freshness', result.stderr)
+        self.assertIn('Static', result.stderr)
         self.assertFalse(self.log.exists(), 'Unsupported qualification ran Python software checks')
         self.assertNotIn('MULTIPOLE_POWERSHELL_SYNTAX=', result.stdout)
 

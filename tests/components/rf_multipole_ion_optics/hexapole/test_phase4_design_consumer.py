@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-from msplatform.workflows.rf_design_profiles import resolve_design_profile
+from msplatform.inputs.rf_design import resolve_design_profile
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[4] / "src" / "msplatform" / "components" / "rf_multipole"

@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from msplatform.workflows.rf_runtime_profiles import resolve_runtime_profile
+from msplatform.inputs.rf_runtime import resolve_runtime_profile
 from msplatform.contracts.particle_count_policy import validate_prefix_particle_sources
 
 

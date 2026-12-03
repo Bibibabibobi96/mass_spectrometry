@@ -39,6 +39,13 @@ def build_simion_electrode_map(
     if "grounded_shell" in keys:
         default["grounded_shell"] = max(default.values()) + 1
     mapping = default if requested_native_ids is None else dict(requested_native_ids)
+    return bind_admitted_electrode_groups(topology, mapping)
+
+
+def bind_admitted_electrode_groups(topology, requested_native_ids):
+    """Bind only already admitted scientific groups to explicit native slots."""
+    keys = [row["electrode_group_id"] for row in topology]
+    mapping = dict(requested_native_ids)
     if set(mapping) != set(keys):
         raise ValueError("SIMION map must cover every scientific electrode without extras")
     if (any(type(value) is not int or not 1 <= value <= SIMION_MAX_ADJUSTABLE_ELECTRODE_ID

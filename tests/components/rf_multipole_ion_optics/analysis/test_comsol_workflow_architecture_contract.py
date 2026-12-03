@@ -13,7 +13,7 @@ from tests.components.rf_multipole_ion_optics.test_support.capacity_fixture impo
 from pathlib import Path
 
 from msplatform.execution.capacity_ledger import initialize_capacity_ledger
-from msplatform.workflows.rf_runtime_profiles import resolve_runtime_profile
+from msplatform.inputs.rf_runtime import resolve_runtime_profile
 from msplatform.components.rf_multipole.validate_release_construction_gate import (
     _expected_release_state,
 )
@@ -28,7 +28,7 @@ MULTIPOLE_TRANSPORT_NUMERICS = (
 RUNTIME_PROFILES = PROJECT_ROOT / "config" / "runtime_profiles.json"
 MODE = PROJECT_ROOT / "config" / "modes" / "quadrupole_transport_interface_readiness.json"
 PROFILES = PROJECT_ROOT / "config" / "execution_profiles.json"
-RUNNER = REPO_ROOT / "src/msplatform/workflows/resources/run_comsol.ps1"
+RUNNER = REPO_ROOT / "src/msplatform/applications/resources/rf_interface_comsol_stage.ps1"
 TASK = (
     REPO_ROOT / "src/msplatform/adapters/comsol/matlab/interface_readiness/run_nocollision_candidate.m"
 )
@@ -44,7 +44,7 @@ DEDICATED_ENTRY = (
 SHARED_SOLVER = (
     REPO_ROOT / "src/msplatform/adapters/comsol/matlab/solve_deterministic_rf_quadrupole_particles.m"
 )
-NUMERICS_SUPPORT = REPO_ROOT / "src/msplatform/workflows/resources/comsol_solver_numerics.ps1"
+NUMERICS_SUPPORT = REPO_ROOT / "src/msplatform/applications/resources/rf_comsol_numerics.ps1"
 RUN_ARTIFACT_SUPPORT = REPO_ROOT / "src" / "msplatform" / "execution" / "resources" / "run_artifact_support.ps1"
 SHARED_LIVELINK_LAUNCHER = REPO_ROOT / "src/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1"
 RUN_PYTHON = Path(sys.executable).resolve()
@@ -89,11 +89,11 @@ class ComsolWorkflowArchitectureContractTests(unittest.TestCase):
         )
         contract = json.loads(NUMERICS.read_text(encoding="utf-8"))
         self.assertEqual(contract["role"], "rf_quadrupole_comsol_solver_numerics")
-        self.assertEqual(contract["schema_version"], 1)
+        self.assertEqual(contract["schema_version"], 2)
         self.assertEqual(
-            contract["contract_id"], "rf_quadrupole.comsol_solver_numerics.v1"
+            contract["contract_id"], "rf_quadrupole.comsol_solver_numerics.v2"
         )
-        self.assertEqual(contract["status"], "current_candidate_solver_numerics")
+        self.assertEqual(contract["status"], "current_solver_numerics")
         self.assertIs(contract["current"], True)
         self.assertEqual(contract["logical_sha256"], _logical_sha256(contract))
         self.assertIn(contract["logical_sha256"], _read(NUMERICS_SUPPORT))
@@ -143,8 +143,8 @@ class ComsolWorkflowArchitectureContractTests(unittest.TestCase):
             set(multipole_contract["profiles"])
         )
         specialized_consumers = (
-            REPO_ROOT / "src/msplatform/workflows/resources/run_comsol.ps1",
-            REPO_ROOT / "src/msplatform/workflows/resources/run_mass_filter_comsol.ps1",
+            REPO_ROOT / "src/msplatform/applications/resources/rf_interface_comsol_stage.ps1",
+            REPO_ROOT / "src/msplatform/applications/resources/rf_mass_filter_comsol_stage.ps1",
             REPO_ROOT / "src/msplatform/applications/rf_numerical_convergence.py",
         )
         for consumer in specialized_consumers:
@@ -196,21 +196,35 @@ class ComsolWorkflowArchitectureContractTests(unittest.TestCase):
         self.assertNotRegex(source, r"(?i)(?:mesh|steps|time)\w*\s*=\s*(?:1|80|160)\b")
 
     def test_active_profile_binds_numerics_identity_and_path_only(self) -> None:
+        from unittest.mock import patch
+
+        from msplatform.applications import rf_transport
+        from msplatform.inputs.rf_transport import RFInterfaceTransportRequest
+
         profiles = json.loads(PROFILES.read_text(encoding="utf-8"))["profiles"]
         interface = next(
             item
             for item in profiles
-            if item["profile_id"] == "quadrupole_transport_interface_readiness_candidate"
+            if item["profile_id"] == "quadrupole_transport_interface_readiness"
         )
         comsol_step = next(
             step for step in interface["steps"] if step["step_id"] == "comsol_run"
         )
-        arguments = dict(
-            zip(comsol_step["arguments"][::2], comsol_step["arguments"][1::2])
-        )
+        self.assertEqual(comsol_step["entrypoint"], "src/msplatform/cli.py")
+        self.assertEqual(comsol_step["arguments"][:3], ["rf-interface-transport", "--request", "{comsol_interface_request_path}"])
+        numerics = Path("src/msplatform/components/rf_multipole/variants/quadrupole/config/comsol_solver_numerics.json")
+        request = RFInterfaceTransportRequest("comsol", MODE, Path("interface.json"), Path("particles.csv"),
+            Path("bundle.json"), Path("family.json"), Path("distribution.json"), numerics, "100Da",
+            official_solver_numerics_contract=numerics, solver_numerics_profile_id="baseline", limits=Path("limits.json"))
+        with patch.object(rf_transport, "_run_native") as native:
+            rf_transport.execute_interface_transport(request, context=None, artifact_store=None,
+                run_id="20261203_031011__test__python__rf-profile")
+        solver, native_arguments = native.call_args.args
+        self.assertEqual(solver, "interface-comsol")
+        arguments = dict(zip(native_arguments[::2], native_arguments[1::2]))
         self.assertEqual(
             arguments["-SolverNumericsContractPath"],
-            "src/msplatform/components/rf_multipole/variants/quadrupole/config/comsol_solver_numerics.json",
+            str(numerics),
         )
         self.assertEqual(arguments["-SolverNumericsProfileId"], "baseline")
         self.assertNotIn("-Mode", arguments)
@@ -228,7 +242,7 @@ class ComsolWorkflowArchitectureContractTests(unittest.TestCase):
             for item in json.loads(PROFILES.read_text(encoding="utf-8"))["profiles"]
         }
         expected = {
-            "quadrupole_transport_interface_readiness_candidate": "transport_interface_readiness",
+            "quadrupole_transport_interface_readiness": "transport_interface_readiness",
         }
         for profile_id, mode in expected.items():
             step = next(
@@ -236,27 +250,28 @@ class ComsolWorkflowArchitectureContractTests(unittest.TestCase):
                 for item in profiles[profile_id]["steps"]
                 if item["step_id"] == "cross_solver_comparison"
             )
-            self.assertEqual(step["entrypoint"], "src/msplatform/workflows/rf_native_transport.py")
-            self.assertEqual(step["arguments"][-1], "cross-solver")
-            arguments = dict(zip(step["arguments"][::2], step["arguments"][1::2]))
-            self.assertEqual(arguments["-Mode"], mode)
-            self.assertEqual(arguments["-ComsolRunId"], "{comsol_run_id}")
-            self.assertEqual(arguments["-SimionRunId"], "{simion_run_id}")
+            self.assertEqual(step["entrypoint"], "src/msplatform/cli.py")
+            self.assertEqual(step["arguments"][0], "rf-cross-solver")
+            arguments = dict(zip(step["arguments"][1::2], step["arguments"][2::2]))
+            self.assertEqual(arguments["--mode"], mode)
+            self.assertEqual(arguments["--comsol-manifest"], "{comsol_manifest_path}")
+            self.assertEqual(arguments["--simion-manifest"], "{simion_manifest_path}")
 
         functional = profiles["quadrupole_transport_runtime_functional"]
         self.assertEqual(functional["action"], "run")
         self.assertNotIn("qualification_support", functional)
         self.assertEqual(
             functional["required_bindings"],
-            ["runtime_profile_id", "evidence_contract_path", "workspace", "execution_environment",
+            ["runtime_profile_id", "comsol_transport_request_path", "simion_transport_request_path", "workspace", "execution_environment",
              "environment_profile", "artifact_root"],
         )
         self.assertFalse(any(step["kind"] == "analyze" for step in functional["steps"]))
         for step in functional["steps"]:
             if step["kind"] == "run":
-                arguments = dict(zip(step["arguments"][::2], step["arguments"][1::2]))
-                self.assertEqual(arguments["-ResolvedRuntimeProfilePath"], "{resolved_runtime_profile_path}")
-                self.assertEqual(arguments["-EvidenceContractPath"], "{evidence_contract_path}")
+                arguments = dict(zip(step["arguments"][1::2], step["arguments"][2::2]))
+                self.assertEqual(step["arguments"][0], "rf-finite-transport")
+                solver = step["step_id"].split("_")[0]
+                self.assertEqual(arguments["--request"], "{"+solver+"_transport_request_path}")
 
     def test_interface_entry_is_dedicated_and_shared_solver_has_no_workflow_branch(self) -> None:
         task = _read(TASK)
@@ -552,7 +567,7 @@ if(-not$nativeOperations[0].observation.exit_confirmed){throw 'A stopped native 
         with tempfile.TemporaryDirectory(prefix="rf-host-unknown-") as directory:
             environment = os.environ.copy()
             environment.update(RF_CLOSURE_ROOT=directory, RF_TRANSPORT_RUNNER=str(
-                PROJECT_ROOT.parents[3] / "src/msplatform/workflows/resources/run_simion_finite_3d_transport.ps1"))
+                PROJECT_ROOT.parents[3] / "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1"))
             result = _run_pwsh(command, environment)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             transport = json.loads((Path(directory) / "summary.json").read_text(encoding="utf-8-sig"))
@@ -606,7 +621,7 @@ ConvertTo-Json -InputObject @($results|Where-Object{$_-is[Collections.IDictionar
         with tempfile.TemporaryDirectory(prefix="rf-closure-") as directory:
             environment = os.environ.copy()
             environment["RF_TRANSPORT_RUNNER"] = str(PROJECT_ROOT.parents[3] /
-                "src/msplatform/workflows/resources/run_simion_finite_3d_transport.ps1")
+                "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1")
             environment["RF_CLOSURE_ROOT"] = directory
             result = _run_pwsh(command, environment)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -898,7 +913,9 @@ $results | ConvertTo-Json -Depth 32 -Compress
     def test_forged_identity_hash_mesh_and_time_cannot_self_authorize(self) -> None:
         mutations: list[dict[str, object]] = []
         for path, value in (
-            (("schema_version",), 2),
+            (("schema_version",), 1),
+            (("schema_version",), 2.0),
+            (("status",), "current_candidate_solver_numerics"),
             (("role",), "forged_role"),
             (("contract_id",), "forged.contract.v1"),
             (("status",), "forged_status"),
@@ -950,7 +967,6 @@ $results | ConvertTo-Json -Depth 32 -Compress
                 process_tree_working_set_bytes=2147483648,
                 minimum_system_available_memory_bytes=1073741824)), encoding="utf-8")
             run_id = "20261031_110000__test__comsol__invalid-numerics"
-            result_path = root / "result.json"
             environment = os.environ.copy()
             for name in ("MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN",
                          "MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID",
@@ -978,19 +994,17 @@ $results | ConvertTo-Json -Depth 32 -Compress
                 tools=dict(python=str(selected_python), powershell=shutil.which("pwsh")),
                 policy=dict(host_state_path=str(root / "host.sqlite3")),
                 profiles=dict(test=dict(stage_policy_path=str(stages))))), encoding="utf-8")
-            command = [str(selected_python), "-m", "msplatform.workflows.rf_native_transport", "interface-comsol",
+            request = root/"invalid-interface-request.json"
+            request.write_text(json.dumps(dict(solver="comsol", scientific_mode=str(MODE),
+                interface_contract=str(PROJECT_ROOT/"variants/quadrupole/config/interface_contract.json"),
+                official_solver_numerics_contract=str(NUMERICS), particle_table=str(invalid_path),
+                particle_bundle_metadata=str(invalid_path), source_family=str(invalid_path),
+                particle_distribution=str(invalid_path), solver_numerics_contract=str(invalid_path),
+                solver_numerics_profile_id="baseline", operating_point="forged", limits=str(limits))))
+            command = [str(selected_python), "-m", "msplatform.cli", "rf-interface-transport",
+                "--request", str(request), "--run-id", run_id,
                 "--workspace", str(root / "workspace"), "--execution-environment", str(deployment),
-                "--environment-profile", "test", "--artifact-root", str(store_root),
-                "-WorkspaceRoot", str(fixture_source), "-ArtifactRootPath", str(artifacts),
-                "-ScientificModePath", str(MODE),
-                "-InterfaceContractPath", str(PROJECT_ROOT/"variants/quadrupole/config/interface_contract.json"),
-                "-OfficialSolverNumericsContractPath", str(NUMERICS),
-                "-RunId", run_id, "-ParticleTablePath", str(invalid_path),
-                "-ParticleBundleMetadataPath", str(invalid_path),
-                "-SourceFamilyPath", str(invalid_path), "-ParticleDistributionPath", str(invalid_path),
-                "-SolverNumericsContractPath", str(invalid_path), "-SolverNumericsProfileId", "baseline",
-                "-OperatingPoint", "forged", "-PythonExe", str(selected_python),
-                "-LimitsPath", str(limits), "-ResultPath", str(result_path)]
+                "--environment-profile", "test", "--artifact-root", str(store_root)]
             outcome = subprocess.run(command, cwd=REPO_ROOT, env=environment,
                 capture_output=True, text=True, encoding="utf-8", timeout=120)
             self.assertNotEqual(outcome.returncode, 0)

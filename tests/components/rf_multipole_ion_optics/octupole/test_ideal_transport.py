@@ -18,7 +18,7 @@ from msplatform.components.rf_multipole.design_request_files import (
     MultipoleDesignCompileError,
     compile_design_request,
 )
-from msplatform.workflows.rf_design_profiles import resolve_design_profile
+from msplatform.inputs.rf_design import resolve_design_profile
 from msplatform.components.rf_multipole.family_contract import l1_l2_transport_contract_from_resolved_design
 
 

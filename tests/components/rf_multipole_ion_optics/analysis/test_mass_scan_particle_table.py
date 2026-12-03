@@ -5,9 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from msplatform.workflows.rf_mass_filter import (
-    prepare_simion_scan as MODULE,
-)
+from msplatform.applications.rf_mass_scan_source import generate_simion_scan
 from msplatform.particle_release import paired_mass_scan
 from msplatform.analysis.mass_response import load_ion_masses
 
@@ -24,7 +22,7 @@ class MassScanParticleTableTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             table = Path(directory) / "scan.ion"
             metadata = Path(directory) / "scan.json"
-            result = MODULE.generate(source, mode, table, metadata)
+            result = generate_simion_scan(source, mode, table, metadata)
             rows = list(csv.reader(table.read_text(encoding="utf-8").splitlines()))
             self.assertEqual(result["particles"], 700)
             self.assertEqual(result["charge_state"], 1)
@@ -37,7 +35,7 @@ class MassScanParticleTableTests(unittest.TestCase):
 
     def test_mass_list_rejects_duplicates(self) -> None:
         with self.assertRaisesRegex(ValueError, "strictly increasing"):
-            MODULE.validate_masses([96.0, 100.0, 100.0])
+            paired_mass_scan.validate_masses([96.0, 100.0, 100.0])
 
     def test_readers_and_both_generators_reject_unsupported_ion_species(self) -> None:
         source = REPO_ROOT / "src/msplatform/components/rf_multipole/variants/quadrupole/config/particles/official_fixed_100.ion"

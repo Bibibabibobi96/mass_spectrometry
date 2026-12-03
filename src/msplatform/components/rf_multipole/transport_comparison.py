@@ -10,6 +10,18 @@ from msplatform.analysis.particle_state_comparison import (
 def _within(value: float | None, maximum: float) -> bool:
     return value is not None and value <= maximum
 
+
+def validate_transport_mode(mode: dict, expected_mode: str) -> None:
+    """Admit the current RF author revision; archived author bytes are read-only."""
+    if (not isinstance(mode, dict) or type(mode.get("schema_version")) is not int
+            or mode["schema_version"] != 2 or mode.get("mode") != expected_mode
+            or expected_mode not in {"transport_no_collision", "transport_interface_readiness"}
+            or mode.get("status") != "cross_solver_qualification_pending"
+            or "candidate_acceptance_targets" in mode):
+        raise ValueError("Current RF transport mode author schema2 required")
+    if expected_mode == "transport_interface_readiness" and not isinstance(mode.get("interface_acceptance_targets"), dict):
+        raise ValueError("Current interface_acceptance_targets are required")
+
 def _no_collision_gates(
     *, mode: dict[str, Any], resolved: dict[str, Any], policy: dict[str, Any],
     particle_count: int, paired: int, comsol: dict[str, Any], simion: dict[str, Any],
@@ -40,7 +52,7 @@ def _interface_gates(
     minimum = int(mode["numerics"]["minimum_diagnostic_particles"])
     if not eligible:
         return minimum, {}
-    targets = mode["candidate_acceptance_targets"]
+    targets = mode["interface_acceptance_targets"]
     return minimum, {
         "minimum_transmission_comsol": float(comsol["transmission"]) >= targets["minimum_transmission"],
         "minimum_transmission_simion": float(simion["transmission"]) >= targets["minimum_transmission"],
@@ -57,6 +69,7 @@ def evaluate_cross_solver(left, right, mode: dict, particle_count: int, *, resol
     scientific_mode = mode.get("mode")
     if scientific_mode not in {"transport_no_collision", "transport_interface_readiness"}:
         raise ValueError("unsupported cross-solver mode contract")
+    validate_transport_mode(mode, scientific_mode)
     if type(particle_count) is not int or particle_count <= 0:
         raise ValueError("particle source is empty")
     if scientific_mode == "transport_no_collision":
@@ -83,7 +96,7 @@ def evaluate_cross_solver(left, right, mode: dict, particle_count: int, *, resol
             simion=simion, comparison=comparison, eligible=eligible)
         role = "rf_quadrupole_interface_readiness_cross_solver_result"
         extra = {"minimum_diagnostic_particles": minimum,
-                 "target_policy": mode["candidate_acceptance_targets"].get("policy")}
+                 "target_policy": mode["interface_acceptance_targets"].get("policy")}
     status = "NOT_EVALUATED" if not eligible else "PASS" if all(gates.values()) else "FAIL"
     result = dict(schema_version=3, role=role, mode=scientific_mode, status=status,
         execution_status="success", claim_status=mode.get("status"), particles=particle_count,

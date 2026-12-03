@@ -13,6 +13,11 @@ from .reference_trace import (
 if TYPE_CHECKING:
     from msplatform.inputs.oa_longitudinal_closure import OaLongitudinalClosureRequest
     from msplatform.inputs.rf_phase_diagnostics import RFPhaseDiagnosticsRequest
+    from msplatform.inputs.rf_mass_filter_l1 import IdealRFMassFilterAnalysisRequest, IdealRFMassFilterRequest
+    from msplatform.inputs.rf_analytic_transport import RFIdealTransportRequest, RFRoundRodTransportRequest
+    from msplatform.inputs.rf_round_rod_field import RoundRodFieldRequest
+    from msplatform.inputs.rf_recorded_comparison import RFRecordedComparisonRequest
+    from msplatform.inputs.rf_transport import FiniteRFTransportRequest, RFInterfaceTransportRequest, RFMassFilterRequest
     from msplatform.inputs.ip_extraction_response import IonProcessorExtractionResponseRequest
     from msplatform.inputs.ip_prism_aperture import RecordedPrismApertureRequest
     from msplatform.inputs.ip_prism_distance_observations import RecordedPrismDistanceObservationsRequest
@@ -32,6 +37,7 @@ if TYPE_CHECKING:
     from msplatform.inputs.oa_truncation import OaTruncationRequest
     from msplatform.inputs.oa_three_zone_oracle import OaThreeZoneOracleRequest
     from msplatform.results.artifacts import OpenedArtifact
+    from .simion_layout_registration import SimionLayoutPlaceholderRequest, SimionLayoutRegistrationRequest
     from .cad import CadExportRequest, CadInspectionRequest
     from .gas_flow import GasFlowRequest
     from .oa_acceptance import TransportAcceptanceRequest
@@ -63,13 +69,57 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
                        | OaSavedTransverseFieldRequest | IonProcessorNativeRequest | IonProcessorRecordedAnalysisRequest
                        | IonProcessorWholeUnitReplayRequest | OaTruncationRequest
                        | IonProcessorGuiPrepareRequest | IonProcessorGuiFinalizeRequest
-                       | RFPhaseDiagnosticsRequest | OaLongitudinalClosureRequest,
+                       | RFPhaseDiagnosticsRequest | RFRecordedComparisonRequest | OaLongitudinalClosureRequest
+                       | FiniteRFTransportRequest | RFInterfaceTransportRequest | RFMassFilterRequest
+                       | IdealRFMassFilterAnalysisRequest | IdealRFMassFilterRequest
+                       | RFIdealTransportRequest | RFRoundRodTransportRequest | RoundRodFieldRequest
+                       | SimionLayoutRegistrationRequest | SimionLayoutPlaceholderRequest,
               **execution_options: Any) -> OaDesignProduct | ReferenceFieldReference | OpenedArtifact | dict:
     """Run a domain request without a research container or study directory."""
     from msplatform.inputs.rf_phase_diagnostics import RFPhaseDiagnosticsRequest
     if isinstance(request, RFPhaseDiagnosticsRequest):
         from msplatform.applications.rf_phase_diagnostics import diagnose_phase
         return diagnose_phase(request, **execution_options)
+    from msplatform.inputs.rf_transport import FiniteRFTransportRequest, RFInterfaceTransportRequest, RFMassFilterRequest
+    from .rf_transport import (
+        calculate_finite_rf_transport, calculate_rf_interface_transport, calculate_rf_mass_filter,
+    )
+    if isinstance(request, FiniteRFTransportRequest):
+        return calculate_finite_rf_transport(request, **execution_options)
+    if isinstance(request, RFInterfaceTransportRequest):
+        return calculate_rf_interface_transport(request, **execution_options)
+    if isinstance(request, RFMassFilterRequest):
+        return calculate_rf_mass_filter(request, **execution_options)
+    from msplatform.inputs.rf_mass_filter_l1 import IdealRFMassFilterAnalysisRequest, IdealRFMassFilterRequest
+    from .rf_mass_filter_l1 import calculate_ideal_rf_mass_filter, calculate_ideal_rf_mass_filter_analysis
+    if isinstance(request, IdealRFMassFilterRequest):
+        return calculate_ideal_rf_mass_filter(request, **execution_options)
+    if isinstance(request, IdealRFMassFilterAnalysisRequest):
+        return calculate_ideal_rf_mass_filter_analysis(request, **execution_options)
+    from msplatform.inputs.rf_analytic_transport import RFIdealTransportRequest, RFRoundRodTransportRequest
+    if isinstance(request, RFIdealTransportRequest):
+        from msplatform.applications.rf_analytic_transport import run_ideal_transport
+        return run_ideal_transport(design_profile_id=request.design_profile_id, **execution_options)
+    if isinstance(request, RFRoundRodTransportRequest):
+        from msplatform.applications.rf_analytic_transport import run_round_rod_transport
+        return run_round_rod_transport(design_profile_id=request.design_profile_id,
+                                       field_screen_manifest=request.field_screen_manifest, **execution_options)
+    from msplatform.inputs.rf_round_rod_field import RoundRodFieldRequest
+    if isinstance(request, RoundRodFieldRequest):
+        from msplatform.applications.rf_round_rod_field import solve_round_rod_field
+        return solve_round_rod_field(request, **execution_options)
+    from .simion_layout_registration import (
+        SimionLayoutPlaceholderRequest, SimionLayoutRegistrationRequest,
+        prepare_simion_layout_placeholders, register_simion_layout,
+    )
+    if isinstance(request, SimionLayoutRegistrationRequest):
+        return register_simion_layout(request, **execution_options)
+    if isinstance(request, SimionLayoutPlaceholderRequest):
+        return prepare_simion_layout_placeholders(request, **execution_options)
+    from msplatform.inputs.rf_recorded_comparison import RFRecordedComparisonRequest
+    if isinstance(request, RFRecordedComparisonRequest):
+        from msplatform.applications.rf_recorded_comparison import execute_recorded_comparison
+        return execute_recorded_comparison(request, **execution_options)
     from msplatform.inputs.oa_longitudinal_closure import OaLongitudinalClosureRequest
     if isinstance(request, OaLongitudinalClosureRequest):
         from msplatform.applications.oa_longitudinal_closure import calculate_longitudinal_closure

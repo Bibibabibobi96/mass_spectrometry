@@ -53,16 +53,15 @@ PA 验证及模板复制，但继续比较本次实际 Fly 布局与参数。原
 持到消费者收尾，不发布第二份 cache，不改变 fractional surface、Refine 停止条件或现有物理资格。
 两入口冻结同一个公共 `rf_drive.lua`，检查与 Fly 都显式传递该 kernel；相位由冻结 resolved 的 `phase_rad`
 经同一 core config 传入 Lua 和分析，不再读取不存在的 `phase_deg` 或二次换算。
-三个入口均由 `python -m msplatform.workflows.rf_native_transport <finite-simion|interface-simion|mass-filter-simion>`
-启动，并显式提供 `--workspace`、`--execution-environment`、`--environment-profile`、`--artifact-root`。Python
-ArtifactStore 独占 run 创建、输入保护、manifest 与发布；原 PowerShell 脚本只作为内部科学 worker，不再直接公开调用。
-Store 发布中断后以 `resume --asset-id <资产ID> -RunId <原runID>` 及同一部署上下文恢复，零科学 worker 重放；
-旧 `-ResumeFinalization`、run 外 Result 和容量会话不再是活动接口，旧 PowerShell capacity/package/failure writer 已删除。
+三个命令均接受 `--request` 指定的 [请求 JSON](../../../compute/rf_transport.py)，其中 `solver` 为 `simion`，
+`layout_template_reference` 指向同一 Store 发布的布局引用 JSON。显式提供 `--run-id`、`--workspace`、
+`--execution-environment`、`--environment-profile`、`--artifact-root`。ArtifactStore 管理运行、输入保护与发布。
+发布中断由 `msplatform recover-store-stage` 按原项目、模式及阶段资产 ID 恢复，零科学 worker 重放。
 显式前驱仍用于以新 run 补缺批，二者不能混同。continuation 与 prepared-field 只由 `rf_store_worker.ps1` 的 Store 函数提供，
 `simion_execution.ps1` 不再保留旧容量会话版本或转发入口。
 真实 SIMION 求解资格不因 Store 接线或恢复测试而改变；未知 writer/release 继续失败关闭，不能推定成功。
 
-长期 N1 checkpoint smoke 已迁移到 `msplatform.workflows.rf_field_checkpoint_smoke`：Python Store 独占 producer/
+长期 N1 checkpoint smoke 已迁移到 `msplatform.applications.rf_field_checkpoint.run_field_checkpoint_diagnostic`：Python Store 独占 producer/
 consumer package、预留、manifest、发布与恢复，内部 `rf_field_checkpoint_smoke.ps1` 只执行原科学操作。consumer
 持 Store claim、精确模板/Program/config 句柄和 checkpoint PA guard，并建立自己的布局及原生坐标源；不重 Refine、
 不改父 manifest。普通软件测试仅运行明确 inert 的 Store/恢复 fixture；真实 SIMION 仍需 Windows 显式
@@ -71,9 +70,9 @@ consumer package、预留、manifest、发布与恢复，内部 `rf_field_checkp
 
 | 科学问题 | 入口 |
 |---|---|
-| 接口就绪输运 | [Store 入口](../../../workflows/rf_native_transport.py) 的 `interface-simion` |
-| 四／六／八极无碰撞传输 | [Store 入口](../../../workflows/rf_native_transport.py) 的 `finite-simion` |
-| RF+DC质量过滤 | [Store 入口](../../../workflows/rf_native_transport.py) 的 `mass-filter-simion` |
+| 接口就绪输运 | `msplatform rf-interface-transport` |
+| 四／六／八极无碰撞传输 | `msplatform rf-finite-transport` |
+| RF+DC质量过滤 | `msplatform rf-mass-filter` |
 | IOB结构检查 | `../simion/workbench/inspect_builtin_quad_reference.lua` |
 
 接口入口只接受配对bundle中的canonical表示；质量过滤入口只接受显式基础ION11并生成逐质量配对表。
@@ -81,14 +80,14 @@ consumer package、预留、manifest、发布与恢复，内部 `rf_field_checkp
 也不得选择矩形`official_transport` integration oracle。
 
 接口就绪与质量过滤入口向公共 SIMION 调度器提交粒子总数和冻结数值身份；资源识别、并发与回收
-由[公共实现](../../../../../docs/SIMION_BACKEND.md)维护，项目不保存第二套调度参数。
+由[公共实现](../../../../../docs/SIMION_ADAPTER.md)维护，项目不保存第二套调度参数。
 
 ## 输出与来源纪律
 
 新运行输出canonical粒子事件表、稀疏轨迹、summary及run manifest。源事件、杆端、出口孔穿越、
 规范交接、近接口统计和terminal事件均保持粒子ID、三维位置/速度、能量、RF相位和终止原因。
 terminal只表示数值标记、撞壁、超时等终态分类，不是近接口统计面的别名。接口运行必须逐ID证明canonical与ION11
-两种表示等价；质量过滤响应稳定文件名为`mass-response__simion.csv`。
+两种表示等价；质量过滤响应规范表为`mass-response__simion.parquet`，摘要仅保存标量结论和该表的身份引用；旧CSV仅用于精确历史读取。
 
 IOB加载门禁必须检查：
 

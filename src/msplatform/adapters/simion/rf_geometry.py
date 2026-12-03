@@ -15,6 +15,9 @@ from msplatform.contracts.transport_interface import normalize_cell_mm_xyz
 
 _GLOBAL_X_ROTATION_AXIS_SELECTOR = 1
 
+# GEM locate(translation,1,90,90,0): RF local +z becomes frontend +x.
+RF_Z_TO_FRONTEND_X_ROTATION = ((0., 0., 1.), (1., 0., 0.), (0., 1., 0.))
+
 
 def render_grouped_rod_array_gem(
     array: dict[str, Any],
@@ -380,6 +383,7 @@ def render_physical_gem(
     resolved: dict[str, Any], cell_mm_xyz: dict[str, float] | float,
     *, electrode_ids: dict[int, int] | None = None,
     electrode_group_native_ids: Mapping[str, int] | None = None,
+    admitted_topology=None,
 ) -> str:
     """Project frozen provider bodies in their native local millimetre frame.
 
@@ -389,7 +393,7 @@ def render_physical_gem(
     if electrode_group_native_ids is not None:
         if electrode_ids is not None:
             raise ValueError("electrode_ids and electrode_group_native_ids are mutually exclusive")
-        return _render_scientific_body(resolved, cell_mm_xyz, electrode_group_native_ids)
+        return _render_scientific_body(resolved, cell_mm_xyz, electrode_group_native_ids, admitted_topology=admitted_topology)
     return _render_native_gem(resolved, cell_mm_xyz, standalone=False, electrode_ids=electrode_ids)
 
 
@@ -413,14 +417,20 @@ def _render_enclosure_body(bodies: list[dict[str, Any]], ground_id: int, dz: flo
 def _render_scientific_body(
     resolved: dict[str, Any], cell_mm_xyz: dict[str, float] | float,
     electrode_group_native_ids: Mapping[str, int],
+    *, admitted_topology=None,
 ) -> str:
     """Read real members from the provider and reuse the native shape emitters."""
     from msplatform.components.rf_multipole.electrode_topology import build_electrode_topology
     from msplatform.adapters.simion.rf_electrode_mapping import build_simion_electrode_map
 
     cell = normalize_cell_mm_xyz(cell_mm_xyz)
-    topology = build_electrode_topology(resolved)
-    mapping = build_simion_electrode_map(resolved, topology, requested_native_ids=electrode_group_native_ids)
+    if admitted_topology is None:
+        topology = build_electrode_topology(resolved)
+        mapping = build_simion_electrode_map(resolved, topology, requested_native_ids=electrode_group_native_ids)
+    else:
+        from msplatform.adapters.simion.rf_electrode_mapping import bind_admitted_electrode_groups
+        topology = admitted_topology
+        mapping = bind_admitted_electrode_groups(topology, electrode_group_native_ids)
     lines = []
     for group in topology:
         members = []

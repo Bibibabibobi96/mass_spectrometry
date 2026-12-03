@@ -308,6 +308,94 @@ def _require_distinct_paths(paths: dict[str, Path]) -> None:
         resolved[identity] = label
 
 
+def read_phase_matched_source(
+    source_record: dict,
+    proof_record: dict,
+    baseline_record: dict,
+    *,
+    n1000_reference_record: dict | None = None,
+    expected_frequency_hz: float | None = None,
+    reference_relationship: str | None = None,
+) -> dict[str, Any]:
+    """Authenticate an existing derived source without writing or resampling it.
+
+    FileRecords bind the concrete derived bytes and their original authority.
+    Reusing the derivation kernel verifies every particle, rather than trusting
+    a receipt's self-reported phase or energy verdict.
+    """
+    from msplatform.io.manifest_records import guarded_input_records, record_path
+    from msplatform.io.strict_json import load_json_object
+
+    records = [source_record, proof_record, baseline_record]
+    if n1000_reference_record is not None:
+        records.append(n1000_reference_record)
+    with guarded_input_records(records) as verify:
+        source = record_path(source_record)
+        baseline = record_path(baseline_record)
+        proof = load_json_object(record_path(proof_record))
+        validate_phase_matched_source_metadata(proof)
+        if proof["schema_version"] == 1 and "kinetic_energy_scaling" in proof:
+            raise ValueError("phase-only proof cannot authorize an energy transform")
+        if expected_frequency_hz is not None and proof["candidate_frequency_Hz"] != _validate_frequency(
+            expected_frequency_hz, "expected_frequency_hz"
+        ):
+            raise ValueError("matched-source frequency differs from the resolved RF drive")
+        if proof["baseline_source_sha256"] != file_sha256(baseline) or proof["derived_source_sha256"] != file_sha256(
+            source
+        ):
+            raise ValueError("matched-source proof differs from its source or baseline identity")
+        rows = _load_rows_from_bytes(baseline.read_bytes(), "baseline source")
+        if proof["particle_count"] != len(rows):
+            raise ValueError("matched-source proof particle count differs")
+        energy = proof.get("kinetic_energy_scaling", {}).get("target_kinetic_energy_eV")
+        derived, phase, energy_proof = _derive_rows(
+            rows, proof["baseline_frequency_Hz"], proof["candidate_frequency_Hz"], energy
+        )
+        if source.read_bytes() != _render_rows(derived):
+            raise ValueError("matched source differs from the deterministic all-particle derivation")
+        if proof["rf_phase_invariance"] != phase or proof.get("kinetic_energy_scaling") != energy_proof:
+            raise ValueError("matched-source proof differs from the recomputed phase or energy verification")
+        if reference_relationship not in (None, 'prefix', 'same_source', 'same_particle_ids'):
+            raise ValueError('unknown matched-source reference relationship')
+        if n1000_reference_record is None:
+            if len(rows) in (100,5000) or reference_relationship is not None:
+                raise ValueError('matched source requires its exact N=1000 reference')
+        else:
+            reference = record_path(n1000_reference_record)
+            reference_rows = _load_rows_from_bytes(reference.read_bytes(), 'N=1000 reference')
+            if len(reference_rows) != 1000:
+                raise ValueError('matched-source reference must contain exactly N=1000 particles')
+            relationship = 'prefix' if len(rows)==100 and reference_relationship is None else reference_relationship
+            if len(rows)==100 and relationship=='prefix':
+                validate_prefix_particle_sources(baseline,reference)
+                if proof['particle_count_policy']['n1000_reference_sha256'] != file_sha256(reference):
+                    raise ValueError('matched-source N=1000 reference identity differs')
+                projected,_,_ = _derive_rows(reference_rows,proof['baseline_frequency_Hz'],proof['candidate_frequency_Hz'],energy)
+                if source.read_bytes() != _render_rows(projected[:100]):
+                    raise ValueError('matched source is not the N=1000 projection prefix')
+            elif len(rows)==5000 and relationship=='prefix':
+                original_lines=baseline.read_text(encoding='utf-8-sig').splitlines()
+                reference_lines=reference.read_text(encoding='utf-8-sig').splitlines()
+                if original_lines[:len(reference_lines)] != reference_lines:
+                    raise ValueError('N=5000 matched source does not preserve its N=1000 reference prefix')
+                projected,_,_ = _derive_rows(reference_rows,proof['baseline_frequency_Hz'],proof['candidate_frequency_Hz'],energy)
+                if _render_rows(derived[:1000]) != _render_rows(projected):
+                    raise ValueError('derived N=5000 source does not preserve its N=1000 projection prefix')
+            elif len(rows)==1000 and relationship=='same_source':
+                if file_sha256(baseline) != file_sha256(reference):
+                    raise ValueError('matched-source authority differs from its same-source reference')
+            elif len(rows)==1000 and relationship=='same_particle_ids':
+                if tuple(int(row['particle_id']) for row in rows) != tuple(int(row['particle_id']) for row in reference_rows):
+                    raise ValueError('matched-source authority differs in particle-ID cohort')
+            else:
+                raise ValueError('matched-source count requires its explicit eligible reference relationship')
+            proof['reference_verification']=dict(relationship=relationship,reference_source_sha256=file_sha256(reference),
+                authority_particle_count=len(rows),reference_particle_count=1000)
+        verify()
+        return proof
+
+
+
 def derive_phase_matched_source(
     source_path: Path,
     output_csv_path: Path,

@@ -7,12 +7,8 @@ import unittest
 from pathlib import Path
 
 from msplatform.particle_release.paired_mass_scan import generate_paired_case_tables
-from msplatform.workflows.rf_mass_filter import (
-    evaluate_comsol as module,
-)
-from msplatform.workflows.rf_mass_filter import (
-    prepare_comsol_scan,
-)
+from msplatform.applications.rf_mass_filter_evaluation import analyze_comsol_scan
+from msplatform.applications.rf_mass_scan_source import generate_comsol_cases
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[4] / "src" / "msplatform" / "components" / "rf_multipole"
@@ -23,7 +19,7 @@ class ComsolMassFilterContractTests(unittest.TestCase):
     def test_case_mapping_reaches_actual_manifest_output_array(self) -> None:
         import subprocess
 
-        runner = REPO_ROOT / "src/msplatform/workflows/resources/run_mass_filter_comsol.ps1"
+        runner = REPO_ROOT / "src/msplatform/applications/resources/rf_mass_filter_comsol_stage.ps1"
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             script = root / "case_outputs.ps1"
@@ -89,12 +85,12 @@ if($outputs.Count-ne8){throw 'Existing three outputs and mapping must remain for
                 summary = root / f"mass_{mass:g}.json"
                 summary.write_text(json.dumps({
                     "mode": "mass_filter_reference", "mass_Th": mass, "particles": 100,
-                    "hits": round(25 * transmission), "transmission": transmission,
+                    "hits": round(100 * transmission), "transmission": transmission,
                 }), encoding="utf-8")
                 cases.append({"solver_summary": str(summary)})
             scan = root / "scan.json"
             scan.write_text(json.dumps({"cases": cases}), encoding="utf-8")
-            response, metrics = module.analyze(scan, mode_path)
+            response, metrics = analyze_comsol_scan(scan, mode_path)
             self.assertEqual(
                 [row["mass_Th"] for row in response],
                 mode["mass_scan_spec"]["paired_source_masses_Th"],
@@ -109,7 +105,7 @@ if($outputs.Count-ne8){throw 'Existing three outputs and mapping must remain for
             last_summary["transmission"] = 1.01
             summary.write_text(json.dumps(last_summary), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "within \\[0, 1\\]"):
-                module.analyze(scan, mode_path)
+                analyze_comsol_scan(scan, mode_path)
 
     def test_comsol_case_preparation_derives_n1000_from_source(self) -> None:
         source_100 = (
@@ -125,7 +121,7 @@ if($outputs.Count-ne8){throw 'Existing three outputs and mapping must remain for
                 source_100.read_text(encoding="utf-8") * 10,
                 encoding="utf-8",
             )
-            metadata = prepare_comsol_scan.generate(
+            metadata = generate_comsol_cases(
                 source_1000,
                 mode,
                 root / "cases",
@@ -164,10 +160,10 @@ if($outputs.Count-ne8){throw 'Existing three outputs and mapping must remain for
             REPO_ROOT / "src/msplatform/adapters/comsol/matlab/solve_deterministic_rf_quadrupole_particles.m"
         ).read_text(encoding="utf-8")
         interface_runner = (
-            REPO_ROOT / "src/msplatform/workflows/resources/run_comsol.ps1"
+            REPO_ROOT / "src/msplatform/applications/resources/rf_interface_comsol_stage.ps1"
         ).read_text(encoding="utf-8")
         mass_runner = (
-            REPO_ROOT / "src/msplatform/workflows/resources/run_mass_filter_comsol.ps1"
+            REPO_ROOT / "src/msplatform/applications/resources/rf_mass_filter_comsol_stage.ps1"
         ).read_text(encoding="utf-8")
         self.assertIn("solver_raw_metadata.json", builder)
         self.assertNotIn("solver_summary.json", builder)
@@ -184,10 +180,10 @@ if($outputs.Count-ne8){throw 'Existing three outputs and mapping must remain for
 
     def test_comsol_runners_freeze_the_governed_resolved_design(self) -> None:
         transport_runner = (
-            REPO_ROOT / "src/msplatform/workflows/resources/run_comsol.ps1"
+            REPO_ROOT / "src/msplatform/applications/resources/rf_interface_comsol_stage.ps1"
         ).read_text(encoding="utf-8")
         mass_runner = (
-            REPO_ROOT / "src/msplatform/workflows/resources/run_mass_filter_comsol.ps1"
+            REPO_ROOT / "src/msplatform/applications/resources/rf_mass_filter_comsol_stage.ps1"
         ).read_text(encoding="utf-8")
         for runner in (transport_runner, mass_runner):
             self.assertIn("resolved_design", runner)
@@ -198,14 +194,14 @@ if($outputs.Count-ne8){throw 'Existing three outputs and mapping must remain for
 
     def test_mass_filter_functional_pass_has_no_total_grade_field(self) -> None:
         runner = (
-            REPO_ROOT / "src/msplatform/workflows/resources/run_mass_filter_comsol.ps1"
+            REPO_ROOT / "src/msplatform/applications/resources/rf_mass_filter_comsol_stage.ps1"
         ).read_text(encoding="utf-8")
         self.assertNotIn("formal_gate_passed", runner)
         self.assertIn("functional_gate=$metricDocument.status", runner)
 
     def test_comsol_mass_runner_has_no_cross_source_dependency(self) -> None:
         runner = (
-            REPO_ROOT / "src/msplatform/workflows/resources/run_mass_filter_comsol.ps1"
+            REPO_ROOT / "src/msplatform/applications/resources/rf_mass_filter_comsol_stage.ps1"
         ).read_text(encoding="utf-8")
         parameter_block = runner[: runner.index("Set-StrictMode")]
         self.assertIn("[string]$SourceIonPath", parameter_block)
@@ -221,40 +217,25 @@ if($outputs.Count-ne8){throw 'Existing three outputs and mapping must remain for
             "mass-response__l0-l1-simion-comsol",
         ):
             self.assertNotIn(forbidden, runner)
-        evaluator = (
-            REPO_ROOT / "src/msplatform/workflows/rf_mass_filter/evaluate_comsol.py"
-        ).read_text(encoding="utf-8")
+        import inspect
+        from msplatform.components.rf_multipole.mass_filter_functional import evaluate_comsol_response
+        evaluator = inspect.getsource(evaluate_comsol_response)
         self.assertNotIn("evaluate_simion", evaluator)
         self.assertNotIn("theory_masses", evaluator)
         self.assertNotIn("simion", evaluator.lower())
 
-    def test_mass_comparison_requires_all_source_run_ids(self) -> None:
-        runner = (
-            REPO_ROOT / "src/msplatform/workflows/resources/compare_responses.ps1"
-        ).read_text(encoding="utf-8")
-        parameter_block = runner[: runner.index("Set-StrictMode")]
-        for required in ("ComsolRunId", "SimionRunId", "L1RunId"):
-            self.assertIn(
-                f"[Parameter(Mandatory = $true)][string]${required}",
-                parameter_block,
-            )
-        self.assertNotIn("$Mode", parameter_block)
-        self.assertIn("Copy-PortableRunManifestClosure", runner)
-        self.assertIn("Invoke-IsolatedFrozenPythonModule", runner)
-        self.assertIn("$comsolSourceParticles", runner)
-        self.assertIn("$simionSourceParticles", runner)
-        self.assertIn(
-            "'--comsol-source-particles',$comsolSourceParticles",
-            runner,
-        )
-        self.assertIn(
-            "'--simion-source-particles',$simionSourceParticles",
-            runner,
-        )
+    def test_mass_comparison_requires_three_explicit_published_manifests(self) -> None:
+        import inspect
+        from msplatform.applications.rf_response_comparison import run_response_comparison
+        parameters=inspect.signature(run_response_comparison).parameters
+        for name in ('comsol_manifest','simion_manifest','l1_manifest'):
+            self.assertEqual(parameters[name].default,inspect.Parameter.empty)
+        self.assertNotIn('mode',parameters)
+        self.assertFalse((REPO_ROOT/'src/msplatform/workflows/resources/compare_responses.ps1').exists())
 
     def test_project_comsol_runner_and_builder_retain_only_specialized_modes(self) -> None:
         runner = (
-            REPO_ROOT / "src/msplatform/workflows/resources/run_comsol.ps1"
+            REPO_ROOT / "src/msplatform/applications/resources/rf_interface_comsol_stage.ps1"
         ).read_text(encoding="utf-8")
         builder = (
             PROJECT_ROOT.parents[3] / "src/msplatform/adapters/comsol/matlab/solve_deterministic_rf_quadrupole_particles.m"

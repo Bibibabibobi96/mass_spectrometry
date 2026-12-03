@@ -114,7 +114,7 @@ function Remove-RfSimionLayoutSeedCompanion {
 
 function Invoke-RfSimionPreparationProcess {
     param([Parameter(Mandatory)][string]$Name,[Parameter(Mandatory)][string]$SimionExe,
-          [Parameter(Mandatory)][string[]]$ArgumentList,[Parameter(Mandatory)][string]$CandidateDir,
+          [Parameter(Mandatory)][string[]]$ArgumentList,[Parameter(Mandatory)][string]$RunDirectory,
           [Parameter(Mandatory)][string]$RunDir,[Parameter(Mandatory)][string]$Stdout,[Parameter(Mandatory)][string]$Stderr,
           [hashtable]$Environment=@{},[AllowEmptyCollection()][Collections.Generic.List[object]]$NativeOperations=$null,
           [switch]$AllowNonzeroExit)
@@ -124,7 +124,7 @@ function Invoke-RfSimionPreparationProcess {
     Write-Host "RF_NATIVE_OPERATION=START NAME=$Name"
     try{
         $result=Invoke-ResourceBudgetedProcess -Limits $null -RunDir $RunDir -UsagePath (Join-Path $RunDir ('results/'+$Name+'_resource_usage.json')) `
-            -FilePath $SimionExe -ArgumentList $ArgumentList -WorkingDirectory $CandidateDir `
+            -FilePath $SimionExe -ArgumentList $ArgumentList -WorkingDirectory $RunDirectory `
             -RedirectStandardOutput $Stdout -RedirectStandardError $Stderr -Environment $Environment
     }catch{
         # A root handle alone cannot attest unknown descendants. The existing
@@ -150,24 +150,24 @@ function Initialize-RfSimionPaBasis {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)][string]$SimionExe,
-        [Parameter(Mandatory = $true)][string]$CandidateDir,
+        [Parameter(Mandatory = $true)][string]$RunDirectory,
         $HostLease = $null,
         [AllowEmptyCollection()][Collections.Generic.List[object]]$NativeOperations=$null
     )
 
-    Push-Location $CandidateDir
+    Push-Location $RunDirectory
     try {
         $arguments=Get-RfSimionPaBasisArguments
-        $run=Split-Path -Parent $CandidateDir;$logs=Join-Path $run 'logs'
+        $run=Split-Path -Parent $RunDirectory;$logs=Join-Path $run 'logs'
         $null=Invoke-RfSimionPreparationProcess -Name gem2pa -SimionExe $SimionExe -ArgumentList $arguments.gem2pa `
-            -CandidateDir $CandidateDir -RunDir $run -Stdout (Join-Path $logs 'simion_gem2pa_stdout.txt') `
+            -RunDirectory $RunDirectory -RunDir $run -Stdout (Join-Path $logs 'simion_gem2pa_stdout.txt') `
             -Stderr (Join-Path $logs 'simion_gem2pa_stderr.txt') -NativeOperations $NativeOperations
         if ($null -ne $HostLease) {
             $HostLease = Update-HostResourceStage -Lease $HostLease -Stage pa_refine `
               -Budget (Get-HostResourceBudget -Role SIMION -Stage pa_refine) -RetainedMemoryBytes 0
         } else { Assert-HostResourceHeavyStage }
         $null=Invoke-RfSimionPreparationProcess -Name refine -SimionExe $SimionExe -ArgumentList $arguments.refine `
-            -CandidateDir $CandidateDir -RunDir $run -Stdout (Join-Path $logs 'simion_refine_stdout.txt') `
+            -RunDirectory $RunDirectory -RunDir $run -Stdout (Join-Path $logs 'simion_refine_stdout.txt') `
             -Stderr (Join-Path $logs 'simion_refine_stderr.txt') -NativeOperations $NativeOperations
         if ($null -ne $HostLease) {
             $HostLease = Update-HostResourceStage -Lease $HostLease -Stage prepare `
@@ -182,7 +182,7 @@ function Initialize-RfSimionPreparedBatch {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)][string]$SimionExe,
-        [Parameter(Mandatory = $true)][string]$CandidateDir,
+        [Parameter(Mandatory = $true)][string]$RunDirectory,
         [Parameter(Mandatory = $true)][string]$IobPath,
         [Parameter(Mandatory = $true)][string]$Fly2Path,
         [Parameter(Mandatory = $true)][string]$IobBuilderScript,
@@ -202,7 +202,7 @@ function Initialize-RfSimionPreparedBatch {
     $iobExitCodePath = Join-Path $LogDir 'simion_iob_exit_code.txt'
     $stdoutPath = Join-Path $LogDir 'simion_stdout.txt'
     $stderrPath = Join-Path $LogDir 'simion_stderr.txt'
-    Push-Location $CandidateDir
+    Push-Location $RunDirectory
     try {
         $companion=$null
         if($ControllerPath-and-not(Test-Path -LiteralPath ([IO.Path]::ChangeExtension($IobPath,'.pa0')))){
@@ -213,9 +213,9 @@ function Initialize-RfSimionPreparedBatch {
         if($ControllerPath){$buildArguments+=@($ControllerPath)}
         $environment=@{MULTIPOLE_SIMION_RUN_CONFIG_LUA=$RunConfigLua;MULTIPOLE_SIMION_RF_DRIVE_KERNEL_LUA=$RfDriveKernelPath;
             RFQUAD_SIMION_REFERENCE_REPORT=$IobReport;RFQUAD_SIMION_REFERENCE_IOB=$IobPath}
-        $run=Split-Path -Parent $CandidateDir
+        $run=Split-Path -Parent $RunDirectory
         $built=Invoke-RfSimionPreparationProcess -Name build_runtime_iob -SimionExe $SimionExe -ArgumentList $buildArguments `
-            -CandidateDir $CandidateDir -RunDir $run -Stdout (Join-Path $LogDir 'simion_iob_build_stdout.txt') `
+            -RunDirectory $RunDirectory -RunDir $run -Stdout (Join-Path $LogDir 'simion_iob_build_stdout.txt') `
             -Stderr (Join-Path $LogDir 'simion_iob_build_stderr.txt') -Environment $environment -NativeOperations $NativeOperations
         if($null-ne$companion){
             Remove-RfSimionLayoutSeedCompanion -Companion $companion -BuildObservation @{exit_confirmed=$true;returncode=$built.exit_code}
@@ -225,7 +225,7 @@ function Initialize-RfSimionPreparedBatch {
         'NOT_STARTED' | Set-Content -LiteralPath $iobExitCodePath -Encoding ASCII
         $inspectArguments = @('--nogui','--noprompt','lua',$InspectScript)
         $inspectProcess=Invoke-RfSimionPreparationProcess -Name inspect_runtime_iob -SimionExe $SimionExe -ArgumentList $inspectArguments `
-            -CandidateDir $CandidateDir -RunDir $run -Stdout $iobStdoutPath -Stderr $iobStderrPath `
+            -RunDirectory $RunDirectory -RunDir $run -Stdout $iobStdoutPath -Stderr $iobStderrPath `
             -Environment $environment -NativeOperations $NativeOperations -AllowNonzeroExit
         [string]$inspectProcess.exit_code |
             Set-Content -LiteralPath $iobExitCodePath -Encoding ASCII
@@ -248,7 +248,7 @@ function New-RfSimionFlyProcessSpecification {
     param(
         [Parameter(Mandatory = $true)][string]$Name,
         [Parameter(Mandatory = $true)][string]$SimionExe,
-        [Parameter(Mandatory = $true)][string]$CandidateDir,
+        [Parameter(Mandatory = $true)][string]$RunDirectory,
         [Parameter(Mandatory = $true)][string]$IobPath,
         [Parameter(Mandatory = $true)][string]$Fly2Path,
         [Parameter(Mandatory = $true)][string]$RunConfigLua,
@@ -265,7 +265,7 @@ function New-RfSimionFlyProcessSpecification {
     [pscustomobject]@{
         name = $Name
         file_path = $SimionExe
-        working_directory = $CandidateDir
+        working_directory = $RunDirectory
         argument_list = @(
             '--nogui','--noprompt','fly',
             '--trajectory-quality',[string]$TrajectoryQuality,
@@ -289,7 +289,7 @@ function New-RfSimionFlyProcessSpecification {
 function Get-RfSimionFlyArgumentIdentity {
     param([Parameter(Mandatory)]$CoreConfig)
     # Keep actual native switches while removing owner-specific locations.
-    $native=New-RfSimionFlyProcessSpecification -Name '@case' -SimionExe '@simion' -CandidateDir '@directory' `
+    $native=New-RfSimionFlyProcessSpecification -Name '@case' -SimionExe '@simion' -RunDirectory '@directory' `
         -IobPath '@iob' -Fly2Path '@fly2' -RunConfigLua '@config' -IobReport '@report' -LogDir '.' `
         -TrajectoryQuality ([int]$CoreConfig.trajectory_quality) -RfStepsPerPeriod ([int]$CoreConfig.rf_steps_per_period) -RfDriveKernelPath '@kernel'
     return @($native.argument_list)
@@ -300,7 +300,7 @@ function Invoke-RfSimionParticleBatchWave {
     param(
         [AllowNull()]$HostLease,
         [Parameter(Mandatory = $true)][string]$SimionExe,
-        [Parameter(Mandatory = $true)][string]$CandidateDir,
+        [Parameter(Mandatory = $true)][string]$RunDirectory,
         [Parameter(Mandatory = $true)][string]$IobPath,
         [Parameter(Mandatory = $true)][string]$RootFly2Path,
         [Parameter(Mandatory = $true)][string]$IobBuilderScript,
@@ -343,8 +343,8 @@ function Invoke-RfSimionParticleBatchWave {
         }
     }
     if (-not $Prepared -and $pendingRuns.Count) {
-        Initialize-RfSimionPaBasis -SimionExe $SimionExe -CandidateDir $CandidateDir -HostLease $HostLease | Write-Host
-        Initialize-RfSimionPreparedBatch -SimionExe $SimionExe -CandidateDir $CandidateDir `
+        Initialize-RfSimionPaBasis -SimionExe $SimionExe -RunDirectory $RunDirectory -HostLease $HostLease | Write-Host
+        Initialize-RfSimionPreparedBatch -SimionExe $SimionExe -RunDirectory $RunDirectory `
             -IobPath $IobPath -Fly2Path $RootFly2Path -IobBuilderScript $IobBuilderScript `
             -ProgramSourcePath $ProgramSourcePath -RunConfigLua $RootRunConfigLua `
             -InspectScript $InspectScript -IobReport $IobReport -LogDir $LogDir -RfDriveKernelPath $RfDriveKernelPath | Write-Host
@@ -361,7 +361,7 @@ function Invoke-RfSimionParticleBatchWave {
         $batchState.runs=@($preparedBatches)
         $specifications = @($preparedBatches | Where-Object{$ContinuationUnits.Count-eq0-or-not$ContinuationUnits.ContainsKey(('{0}.batch_{1:D2}'-f$CaseName,[int]$_.batch.index))} | ForEach-Object {
             $specification=New-RfSimionFlyProcessSpecification -Name ([string]$_.name) `
-                -SimionExe $SimionExe -CandidateDir $CandidateDir -IobPath ([string]$_.config.iob) `
+                -SimionExe $SimionExe -RunDirectory $RunDirectory -IobPath ([string]$_.config.iob) `
                 -Fly2Path ([string]$_.config.fly2) -RunConfigLua ([string]$_.lua) -IobReport $IobReport `
                 -LogDir ([string]$_.log_dir) -TrajectoryQuality ([int]$_.config.trajectory_quality) `
                 -RfStepsPerPeriod ([int]$_.config.rf_steps_per_period) -RfDriveKernelPath $RfDriveKernelPath
@@ -481,8 +481,8 @@ function Invoke-RfSimionAdaptiveBatchWave {
     $observed = $missing.Count-gt0-and[string]$DispatchPlan.estimation.kind -eq 'initial_observation'
     if ($observed) {
         if(-not$arguments.ContainsKey('Prepared')-or-not[bool]$arguments.Prepared){
-        Initialize-RfSimionPaBasis -SimionExe $arguments.SimionExe -CandidateDir $arguments.CandidateDir -HostLease $arguments.HostLease | Write-Host
-        Initialize-RfSimionPreparedBatch -SimionExe $arguments.SimionExe -CandidateDir $arguments.CandidateDir `
+        Initialize-RfSimionPaBasis -SimionExe $arguments.SimionExe -RunDirectory $arguments.RunDirectory -HostLease $arguments.HostLease | Write-Host
+        Initialize-RfSimionPreparedBatch -SimionExe $arguments.SimionExe -RunDirectory $arguments.RunDirectory `
             -IobPath $arguments.IobPath -Fly2Path $arguments.RootFly2Path -IobBuilderScript $arguments.IobBuilderScript `
             -ProgramSourcePath $arguments.ProgramSourcePath -RunConfigLua $arguments.RootRunConfigLua `
             -InspectScript $arguments.InspectScript -IobReport $arguments.IobReport -LogDir $arguments.LogDir -RfDriveKernelPath $arguments.RfDriveKernelPath | Write-Host
@@ -491,7 +491,7 @@ function Invoke-RfSimionAdaptiveBatchWave {
             -Budget (Get-HostResourceBudget -Role SIMION -Stage flight) -RetainedMemoryBytes 0
         $first = if($continuing){@($missing|Sort-Object -Descending -Property @{Expression={[int]$_.batch.particle_id_max-[int]$_.batch.particle_id_min+1}})[0]}else{$arguments.BatchRuns[0]}
         $spec = New-RfSimionFlyProcessSpecification -Name $first.name `
-            -SimionExe $arguments.SimionExe -CandidateDir $arguments.CandidateDir -IobPath $first.config.iob `
+            -SimionExe $arguments.SimionExe -RunDirectory $arguments.RunDirectory -IobPath $first.config.iob `
             -Fly2Path $first.config.fly2 -RunConfigLua $first.lua -IobReport $arguments.IobReport -LogDir $first.log_dir `
             -TrajectoryQuality $first.config.trajectory_quality -RfStepsPerPeriod $first.config.rf_steps_per_period -RfDriveKernelPath $arguments.RfDriveKernelPath
         if($first.PSObject.Properties.Name-contains'batch'-or($first-is[Collections.IDictionary]-and$first.Contains('batch'))){

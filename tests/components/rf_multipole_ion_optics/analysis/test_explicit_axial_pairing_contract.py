@@ -4,7 +4,7 @@ import json
 import unittest
 from pathlib import Path
 
-from msplatform.workflows.rf_runtime_profiles import resolve_runtime_profile
+from msplatform.inputs.rf_runtime import resolve_runtime_profile
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[4] / "src" / "msplatform" / "components" / "rf_multipole"
@@ -49,7 +49,7 @@ class ExplicitAxialPairingContractTests(unittest.TestCase):
 
     def test_no_collision_workflow_cannot_select_explicit_axial_profile(self) -> None:
         entry = (
-            REPO_ROOT / "src/msplatform/workflows/resources/run_finite_3d_transport.ps1"
+            REPO_ROOT / "src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1"
         ).read_text(encoding="utf-8")
         self.assertNotIn("AxialAccelerationContractPath", entry)
         self.assertNotIn("explicit_axial_reference", entry)

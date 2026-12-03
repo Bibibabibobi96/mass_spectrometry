@@ -10,7 +10,6 @@ from unittest.mock import patch
 from msplatform.cli import main
 from msplatform.storage import ArtifactStore
 from msplatform.workflows import rf_stationary
-from msplatform.workflows.rf_mass_filter import research
 
 
 class NativeToolsCliTests(unittest.TestCase):
@@ -50,8 +49,6 @@ class NativeToolsCliTests(unittest.TestCase):
         stage.assert_not_called()
         self.assertFalse(hasattr(rf_stationary, "main"))
         self.assertFalse(hasattr(rf_stationary, "_build_parser"))
-        self.assertFalse(hasattr(research, "main"))
-        self.assertFalse(hasattr(research, "_build_parser"))
 
     def test_tracing_controls_use_strict_json_and_reach_public_dispatch(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -86,17 +83,18 @@ class NativeToolsCliTests(unittest.TestCase):
                 "summary": {"execution_status": "interrupted"}}), redirect_stdout(io.StringIO()):
             self.assertEqual(main(["run", "recipe.toml", "--artifact-root", "store"]), 1)
 
-    def test_research_finalization_does_not_turn_original_failure_green(self):
+    def test_store_recovery_status_is_returned_and_l1_specific_recovery_is_absent(self):
         with tempfile.TemporaryDirectory() as directory:
-            args = ["rf-mass-filter-l1", "--resume-finalization", "--run-id", "original",
-                    "--asset-id", "asset", "--workspace", directory, "--artifact-root", directory,
-                    "--execution-environment", "environment.json", "--engineering-profile", "small"]
-            for state, expected in (("failed", 1), ("ready", 0)):
-                with self.subTest(state=state), patch("msplatform.execution.context.load_environment"), \
-                     patch.object(research, "resume", return_value={
-                         "status": state, "run_directory": str(Path(directory) / "original")}), \
-                     redirect_stdout(io.StringIO()):
+            args = ["recover-store-stage", "--store-run-id", "original", "--artifact-root", directory,
+                    "--project", "rf_multipole_ion_optics", "--mode", "mass_filter_reference"]
+            for state, expected in (("failed", 1), ("succeeded", 0)):
+                with self.subTest(state=state), patch("msplatform.execution.owner.recover_store_stage", return_value={
+                        "stage": None, "run": {"execution_status": state}}) as recovery, redirect_stdout(io.StringIO()):
                     self.assertEqual(main(args), expected)
+                self.assertEqual(recovery.call_args.kwargs["store_run_id"], "original")
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as rejected:
+                main(["rf-mass-filter-l1", "--resume-finalization"])
+            self.assertEqual(rejected.exception.code, 2)
 
     def test_unified_cli_executes_real_contract_and_old_alias_is_absent(self):
         output = io.StringIO()

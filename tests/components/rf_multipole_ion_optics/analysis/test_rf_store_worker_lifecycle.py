@@ -12,7 +12,10 @@ import unittest
 from unittest.mock import patch
 
 from msplatform.storage import ArtifactStore
-from msplatform.workflows import rf_native_transport as transport
+from msplatform.applications import rf_transport as transport
+from msplatform.applications import rf_transport_analysis as recorded
+from msplatform.execution.context import load_environment
+from msplatform.execution.owner import recover_store_stage
 
 
 @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows process ownership required")
@@ -28,7 +31,7 @@ class RfStoreWorkerFixture(unittest.TestCase):
             profiles=dict(test=dict(stage_policy_path=str(self.root / "stages.json"))))), encoding="utf-8")
         (self.root / "stages.json").write_text(json.dumps(dict(schema_version=1,
             role="execution_stage_policy", stages={})), encoding="utf-8")
-        self.context = transport.load_environment(self.environment, workspace=self.root / "workspace", profile="test")
+        self.context = load_environment(self.environment, workspace=self.root / "workspace", profile="test")
         self.runtime = self.root / "runtime.json"
         self.runtime.write_text(json.dumps(dict(engineering_budget=dict(inline_contract=dict(
             pilot_authorization=dict(limits=dict(
@@ -62,7 +65,7 @@ if($Fail){exit 1}
         support = self.root / "inputs"
         support.mkdir()
         source = Path(transport.__file__).resolve().parents[1]
-        shutil.copy2(source / "workflows/resources/rf_store_worker.ps1", support / "store_support.ps1")
+        shutil.copy2(source / "execution/resources/rf_store_worker.ps1", support / "store_support.ps1")
         self.worker.write_text(self.worker.read_text(encoding="utf-8")
             .replace("__STORE_SUPPORT__", str(support / "store_support.ps1").replace("'", "''")),
             encoding="utf-8")
@@ -74,7 +77,24 @@ if($Fail){exit 1}
         return ["-ProjectId", "rf_multipole_ion_optics", "-ResolvedRuntimeProfilePath", str(self.runtime), *extra]
 
     def run_worker(self, run_id, *extra):
-        return transport.run_workflow("finite-comsol", self.arguments("-RunId", run_id, *extra),
+        from msplatform.inputs.rf_runtime import resolve_runtime_profile
+        from msplatform.io.manifest_records import file_record
+        repo = Path(__file__).resolve().parents[4]
+        runtime = resolve_runtime_profile(repo, "rf_multipole_ion_optics", "quadrupole_no_acceleration_full_length")
+        runtime["retention_class"] = "compact"
+        budget = runtime["engineering_budget"]["inline_contract"]
+        budget["pilot_authorization"]["authorized"] = True
+        budget["pilot_authorization"]["scope"].update(allowed_solvers=["comsol"], authorized_run_id=run_id)
+        # The real scientific source is admitted; only the transport worker is inert.
+        budget["pilot_authorization"]["limits"] = dict(
+            wall_clock_seconds_by_solver=dict(comsol=120, simion=120), transient_run_directory_bytes=268435456,
+            process_tree_working_set_bytes=2147483648, minimum_system_available_memory_bytes=1048576,
+            compact_final_retained_bytes=67108864, automatic_retry_count=0)
+        authority = self.root / "worker-budget.json"
+        authority.write_text(json.dumps(budget), encoding="utf-8")
+        runtime["engineering_budget"].update(path=str(authority), sha256=file_record(authority)["sha256"])
+        self.runtime.write_text(json.dumps(runtime), encoding="utf-8")
+        return transport._run_native("finite-comsol", self.arguments("-RunId", run_id, *extra),
             context=self.context, artifact_store=self.store, script_path=self.worker)
 
     def asset_for(self, run_id):
@@ -110,12 +130,10 @@ class RfStoreWorkerLifecycleTests(RfStoreWorkerFixture):
         limits.write_text(json.dumps(dict(wall_clock_seconds=60, transient_run_directory_bytes=16777216,
             process_tree_working_set_bytes=2147483648, minimum_system_available_memory_bytes=1073741824)), encoding="utf-8")
         run_id = "20261128_120007__analysis__python__interface"
-        arguments = ["-RunId", run_id, "-LimitsPath", str(limits), "-ParentManifestPath", str(manifest),
-                     "-StoppedReceiptPath", str(stopped)]
         with (patch("msplatform.execution.historical_capacity_evidence.read_historical_capacity_owner",
                     side_effect=AssertionError("retired lifecycle owner was called")),
-              patch.object(transport, "guard_historical_run", side_effect=real_guard) as guard,
-              patch.object(transport, "run_managed_stage", return_value={"status": "success"}) as owner):
+              patch.object(recorded, "guard_historical_run", side_effect=real_guard) as guard,
+              patch.object(recorded, "run_managed_stage", return_value={"status": "success"}) as owner):
             def verify_owner(_context, **kwargs):
                 self.assertEqual(kwargs["run_id"], run_id)
                 with self.assertRaises(PermissionError):
@@ -124,14 +142,14 @@ class RfStoreWorkerLifecycleTests(RfStoreWorkerFixture):
                     config.unlink()
                 return {"status": "success"}
             owner.side_effect = verify_owner
-            result = transport.run_workflow("interface-comsol", arguments,
+            result = recorded.reanalyze_interface_transport(manifest, limits, run_id=run_id, stopped_receipt=stopped,
                 context=self.context, artifact_store=self.store)
             self.assertEqual(result["status"], "success")
             self.assertEqual(guard.call_count, 1)
             stopped.write_text(json.dumps(dict(json.loads(original_stopped),
                 run_directory=str(self.root / "different-owner"))), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "checkpoint source stopped payload receipt differs"):
-                transport.run_workflow("interface-comsol", arguments,
+                recorded.reanalyze_interface_transport(manifest, limits, run_id=run_id, stopped_receipt=stopped,
                     context=self.context, artifact_store=self.store)
             self.assertEqual(owner.call_count, 1)
         stopped.write_bytes(original_stopped)
@@ -145,17 +163,18 @@ class RfStoreWorkerLifecycleTests(RfStoreWorkerFixture):
     def test_interface_analysis_retention_is_compact_and_native_retention_is_review(self):
         limits = self.root / "limits.json"
         limits.write_text("{}", encoding="utf-8")
-        parent = self.root / "parent.json"
-        parent.write_text("{}", encoding="utf-8")
-        common = ["-LimitsPath", str(limits)]
-        retention, commitments = transport._retention("interface-comsol",
-            [*common, "-ParentManifestPath", str(parent)], self.context)
-        self.assertEqual(retention, dict(policy_version=1, **{"class": "compact"}, reason=None))
-        self.assertEqual(commitments[-1]["path"], str(limits))
-        native, native_commitments = transport._retention("interface-comsol", common, self.context)
+        with patch.object(recorded, "_selected_run"), \
+                patch.object(recorded, "_limits_from_interface", return_value={"transient_run_directory_bytes": 1}), \
+                patch.object(recorded, "_analyse", return_value={"status": "fixture"}) as owner:
+            recorded.reanalyze_interface_transport(self.root/"parent.json", limits,
+                context=self.context, artifact_store=self.store,
+                run_id="20261202_120000__analysis__python__recorded")
+            self.assertEqual(owner.call_args.kwargs["retention"],
+                dict(policy_version=1, **{"class": "compact"}, reason=None))
+        native, commitments = transport._retention("interface-comsol", ["-LimitsPath", str(limits)], self.context)
         self.assertEqual(native["class"], "solver_review")
         self.assertIsNotNone(native["reason"])
-        self.assertEqual(native_commitments[-1]["path"], str(limits))
+        self.assertEqual(commitments[-1]["path"], str(limits))
 
     def test_success_binds_real_process_and_releases_store_controls(self):
         run_id = "20261128_120000__sim__comsol__rf-store-success"
@@ -171,25 +190,9 @@ class RfStoreWorkerLifecycleTests(RfStoreWorkerFixture):
             require_project="rf_multipole_ion_optics", require_run_id=run_id,
             require_local_run_config=True)
 
-    def test_public_python_cli_executes_selected_worker_and_publishes(self):
-        import subprocess
-        package = self.root / "selected" / "msplatform"
-        shutil.copytree(Path(transport.__file__).resolve().parents[1], package)
-        selected_worker = package / "workflows/resources/run_finite_3d_transport.ps1"
-        shutil.copy2(self.worker, selected_worker)
-        run_id = "20261128_120005__sim__comsol__rf-store-real-cli"
-        environment = dict(os.environ, PYTHONPATH=str(package.parent), PYTHONIOENCODING="utf-8",
-            MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN="", MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID="",
-            MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE="")
-        completed = subprocess.run([sys.executable, "-m", "msplatform.workflows.rf_native_transport",
-            "finite-comsol", "--workspace", str(self.root / "workspace"),
-            "--execution-environment", str(self.environment), "--environment-profile", "test",
-            "--artifact-root", str(self.store.root), *self.arguments("-RunId", run_id)],
-            cwd=self.root, env=environment, capture_output=True, text=True, encoding="utf-8",
-            errors="replace", timeout=120, check=False)
-        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
-        _asset, run = self.asset_for(run_id)
-        self.assertTrue((run / "run_manifest.json").is_file())
+    def test_old_executable_module_is_absent(self):
+        from importlib.util import find_spec
+        self.assertIsNone(find_spec("msplatform.workflows.rf_native_transport"))
 
     def test_source_input_cannot_be_written_by_worker(self):
         source = self.root / "source.json"
@@ -231,46 +234,59 @@ class RfStoreWorkerLifecycleTests(RfStoreWorkerFixture):
         asset, run = self.asset_for(run_id)
         self.assertEqual(self.store.asset_status(asset)["state"], "publishing")
         before = (run / "results/execution_completion.json").read_bytes()
-        recovered = transport.resume(run_id, asset, context=self.context, artifact_store=self.store)
-        repeated = transport.resume(run_id, asset, context=self.context, artifact_store=self.store)
-        self.assertEqual((recovered["replayed"], repeated["replayed"]), (True, False))
+        recovered = recover_store_stage(self.context, stage_asset_id=asset, artifact_store=self.store,
+            project="rf_multipole_ion_optics", modes={"resolved_design_transport"})
+        repeated = recover_store_stage(self.context, stage_asset_id=asset, artifact_store=self.store,
+            project="rf_multipole_ion_optics", modes={"resolved_design_transport"})
+        self.assertEqual((recovered["stage_recovered"], repeated["stage_recovered"]), (True, False))
         self.assertEqual(before, (run / "results/execution_completion.json").read_bytes())
 
-    def test_simion_template_history_root_is_explicit(self):
-        workflows = ("finite-simion", "interface-simion", "mass-filter-simion")
-        for workflow in workflows:
-            with self.subTest(workflow=workflow, supplied=False), \
-                    patch.object(transport, "run_managed_stage") as owner:
-                with self.assertRaisesRegex(ValueError, "explicit -HistoricalWorkspaceRoot"):
-                    transport.run_workflow(workflow, ["-RunId", "20261128_120100__sim__simion__history-root"],
-                        context=self.context, artifact_store=self.store, script_path=self.worker)
-                owner.assert_not_called()
-        limits = {"transient_run_directory_bytes": 1}
-        retention = dict(policy_version=1, **{"class": "compact"}, reason=None)
-        with patch.object(transport, "_retention", return_value=(retention, [])), \
-                patch.object(transport, "_stage_policy", return_value=({"limits": limits}, {})), \
-                patch.object(transport, "_limits_from_runtime",
-                             return_value=(limits, dict(class_id=None, budget=None, runtime=None))), \
-                patch.object(transport, "_validate_finite_budget"), \
-                patch.object(transport, "run_managed_stage", return_value={"status": "success"}) as owner:
-            for workflow in workflows:
-                with self.subTest(workflow=workflow, supplied=True):
-                    result = transport.run_workflow(workflow,
-                        ["-RunId", "20261128_120100__sim__simion__history-root",
-                         "-HistoricalWorkspaceRoot", str(self.root)],
-                        context=self.context, artifact_store=self.store, script_path=self.worker)
-                    self.assertEqual(result["status"], "success")
-                    arguments = owner.call_args.kwargs["payload"]["arguments"]
-                    self.assertEqual(arguments[arguments.index("-HistoricalWorkspaceRoot") + 1], str(self.root))
+    def test_simion_workers_require_current_layout_product_reference(self):
         resources = Path(transport.__file__).resolve().parents[1] / "workflows/resources"
-        for name in ("run_simion.ps1", "run_simion_finite_3d_transport.ps1", "run_mass_filter_simion.ps1"):
-            source = (resources / name).read_text(encoding="utf-8")
-            parameters = source.split("Set-StrictMode", 1)[0]
-            self.assertRegex(parameters,
-                r"\[Parameter\(Mandatory=\$true[^]]*\)\](?:\s*\[[^]]+\])*\s*\[string\]\$HistoricalWorkspaceRoot")
-            self.assertIn("-HistoricalWorkspaceRoot $HistoricalWorkspaceRoot", source)
-            self.assertNotIn("-HistoricalWorkspaceRoot (Split-Path", source)
+        for name in ("applications/resources/rf_interface_simion_stage.ps1",
+                     "adapters/simion/resources/run_simion_finite_3d_transport.ps1",
+                     "applications/resources/rf_mass_filter_simion_stage.ps1"):
+            with self.subTest(worker=name):
+                path = resources.parent.parent / name
+                source = path.read_text(encoding="utf-8")
+                parameters = source.split("Set-StrictMode", 1)[0]
+                self.assertRegex(parameters,
+                    r"\[Parameter\(Mandatory=\$true[^]]*\)\](?:\s*\[[^]]+\])*\s*\[string\]\$LayoutTemplateReferencePath")
+                self.assertIn("-ReferencePath $LayoutTemplateReferencePath", source)
+                self.assertNotIn("$HistoricalWorkspaceRoot", source)
+                self.assertNotIn("$LayoutTemplateRegistryPath", source)
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
+class FiniteWorkerParameterTests(unittest.TestCase):
+    def test_retired_campaign_flags_are_rejected_before_body_and_current_parameter_sets_bind(self):
+        """Only the actual parameter binder executes; the body is an explicit software sentinel."""
+        import subprocess
+        from msplatform.inputs.rf_transport import FiniteRFTransportRequest
+        package=Path(transport.__file__).resolve().parents[1]
+        for solver in ("comsol","simion"):
+            worker=package/transport._NATIVE_WORKERS["finite-"+solver]["script"]
+            header=worker.read_text(encoding="utf-8").split("\n\nSet-StrictMode",1)[0]
+            args=["-ProjectId","fixture","-RuntimeProfileId","fixture","-DesignProfileId","fixture",
+                  "-ParticleSourcePath","fixture","-EngineeringBudgetPath","fixture","-StoreWorkerRequest","fixture"]
+            if solver=="simion":args += ["-CellMm","0.4","-LayoutTemplateReferencePath","fixture"]
+            variants=[args]
+            if solver=="comsol":variants.append(["-AnalyzeOnly","-ParentManifestPath","fixture","-EngineeringBudgetPath","fixture","-StoreWorkerRequest","fixture"])
+            with self.subTest(solver=solver),tempfile.TemporaryDirectory() as directory:
+                root=Path(directory);sentinel=root/"body-entered.txt";stub=root/"parameter-only.ps1"
+                stub.write_text(header+"\nSet-Content -LiteralPath '"+str(sentinel).replace("'","''")+"' -Value 'SOFTWARE_PARAMETER_BODY_ONLY'\n",encoding="utf-8")
+                for valid in variants:
+                    accepted=subprocess.run([shutil.which("pwsh"),"-NoProfile","-NonInteractive","-File",str(stub),*valid],cwd=root,capture_output=True,text=True,encoding="utf-8",timeout=20)
+                    self.assertEqual(accepted.returncode,0,accepted.stdout+accepted.stderr)
+                    self.assertTrue(sentinel.is_file());sentinel.unlink()
+                    rejected=subprocess.run([shutil.which("pwsh"),"-NoProfile","-NonInteractive","-File",str(stub),*valid,"-CampaignPath","old.json","-ExperimentId","old-row"],cwd=root,capture_output=True,text=True,encoding="utf-8",timeout=20)
+                    self.assertNotEqual(rejected.returncode,0)
+                    self.assertIn("CampaignPath",rejected.stderr)
+                    self.assertFalse(sentinel.exists())
+                for old in ("campaign_path","experiment_id"):
+                    with self.assertRaises(TypeError):
+                        FiniteRFTransportRequest(solver,Path("runtime"),Path("layout") if solver=="simion" else None,**{old:"obsolete"})

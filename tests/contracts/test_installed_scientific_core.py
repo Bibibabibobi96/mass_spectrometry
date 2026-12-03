@@ -1917,10 +1917,12 @@ assert callable(corridor_field.compile_request)
 from msplatform.adapters.comsol import rf_stationary_field
 assert callable(rf_stationary_field.run_field_operations)
 from msplatform.workflows import rf_stationary
-from msplatform.workflows.rf_mass_filter import research as rf_filter_research
 from msplatform import cli as installed_cli
 assert not hasattr(rf_stationary, 'main') and not hasattr(rf_stationary, '_build_parser')
-assert not hasattr(rf_filter_research, 'main') and not hasattr(rf_filter_research, '_build_parser')
+rf_retired_name = 'msplatform.workflows.rf_mass_filter.research'
+rf_old = subprocess.run([sys.executable, '-I', '-m', rf_retired_name, '--help'],
+                        cwd=root, capture_output=True, text=True, timeout=30)
+assert rf_old.returncode != 0 and 'No module named' in rf_old.stderr and rf_retired_name in rf_old.stderr
 rf_parser_args = ['rf-stationary', 'solve-comsol']
 for flag in ('budget', 'run-id', 'source-id', 'workspace', 'python', 'powershell', 'host-state', 'policy',
              'artifact-root', 'resolved-runtime', 'preregistration', 'science-task', 'sampling-plan',
@@ -5423,8 +5425,11 @@ print('INSTALLED_RF_RESPONSE_COMPARISON=PASS')
 
 # RF_MANAGED_L1_INSTALLED_BEGIN
 from unittest.mock import patch as rf_l1_patch
-from msplatform.workflows.rf_mass_filter import finite_length as rf_l1
+from msplatform.applications import rf_mass_filter_l1 as rf_l1
+from msplatform.analysis import rf_mass_filter_l1 as rf_l1_analysis
+from msplatform.inputs.rf_mass_filter_l1 import IdealRFMassFilterRequest
 from msplatform.components.rf_multipole import finite_length_transport as rf_l1_kernel
+from msplatform.results.rf_mass_filter_response import read_response_reference as rf_l1_read_response
 from msplatform.execution.context import load_environment as rf_l1_load_environment
 from msplatform.execution.capacity_policy import capture_capacity_policy as rf_l1_capture_capacity
 from msplatform.execution.completion import no_particle_batch_completion_api as rf_l1_completion
@@ -5435,7 +5440,7 @@ from msplatform.storage import ArtifactStore as rf_l1_store_type
 for rf_l1_module in (rf_l1,rf_l1_kernel):
     assert pathlib.Path(rf_l1_module.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')).resolve())
 rf_l1_fixture=fixture['rf_l1_managed']
-assert hashlib.sha256(pathlib.Path(rf_l1.__file__).read_bytes()).hexdigest()==rf_l1_fixture['oracle_module_sha256']
+assert hashlib.sha256(pathlib.Path(rf_l1_analysis.__file__).read_bytes()).hexdigest()==rf_l1_fixture['oracle_module_sha256']
 rf_l1_science=root/('rf-l1-science-'+sys.argv[2]);rf_l1_science.mkdir()
 rf_l1_paths={}
 for rf_l1_name,rf_l1_record in rf_l1_fixture['inputs'].items():
@@ -5514,9 +5519,8 @@ try:
             with rf_l1_patch.object(rf_l1,'_invoke_frozen_stage',side_effect=rf_l1_observe),\
                  rf_l1_patch.object(rf_l1_kernel,'simulate_mass',side_effect=RuntimeError('INSTALLED_LIVE_PARENT_KERNEL_USED')):
                 with section_timing('rf_owner',rf_l1_case):
-                    rf_l1_result=rf_l1.run(rf_l1_context,baseline_path=rf_l1_paths['baseline'],resolved_path=rf_l1_paths['resolved'],
-                        mode_path=rf_l1_paths['mode'],source_path=rf_l1_paths['source'],run_id=rf_l1_id,
-                        artifact_store=rf_l1_store)
+                    rf_l1_request=IdealRFMassFilterRequest(*(rf_l1_paths[key] for key in ('baseline','resolved','mode','source')))
+                    rf_l1_result=installed_calculate(rf_l1_request,context=rf_l1_context,run_id=rf_l1_id,artifact_store=rf_l1_store)
         except (RuntimeError, PermissionError) as error:
             if 'session' not in rf_l1_seen:
                 raise
@@ -5588,16 +5592,19 @@ try:
                 observation=op['observation']
                 assert observation['exit_confirmed'] and observation['returncode']==0
                 assert observation['process_id']>0 and observation['process_started_at_utc_ticks']>0
-            assert ((session.artifact_run_dir/'results')/'mass-response__finite-length.csv').read_bytes()==bytes.fromhex(rf_l1_fixture['expected_csv_hex'])
-            rf_l1_metrics=json.loads(((session.artifact_run_dir/'results')/'mass-filter__functional-metrics.json').read_text(encoding='utf-8'))
+            rf_l1_results=session.artifact_run_dir/'results'
+            assert not (rf_l1_results/'mass-response__finite-length.csv').exists()
+            rf_l1_metrics=json.loads((rf_l1_results/'mass-filter__functional-metrics.json').read_text(encoding='utf-8'))
+            assert rf_l1_metrics['schema_version']==2
+            assert rf_l1_read_response(rf_l1_results,rf_l1_metrics['response_samples'],solver='L1')==rf_l1_fixture['expected_samples']
             for key,value in rf_l1_fixture['expected_metrics'].items():assert rf_l1_metrics[key]==value,key
             package=json.loads(rf_l1_seen['package'])['package']
             for row in package['files']:
                 assert hashlib.sha256(rf_l1_owned_path(row['path']).read_bytes()).hexdigest().upper()==row['sha256']
             assert any(row['relative_path']=='msplatform/execution/resources/frozen_python_package.ps1' for row in package['files'])
             request=json.loads(rf_l1_seen['request'])
-            assert request['schema_version']==2
-            assert pathlib.Path(request['forbidden_roots'][0]).resolve()==pathlib.Path(rf_l1.__file__).resolve().parents[2]
+            assert request['schema_version']==3
+            assert pathlib.Path(request['forbidden_roots'][0]).resolve()==rf_l1._source_package_root()
             rf_l1_verify('installed RF manifest',result['manifest'])
             manifest=json.loads(pathlib.Path(result['manifest']['path']).read_text(encoding='utf-8'))
             for row in manifest['outputs']:rf_l1_verify('installed RF output',row)
@@ -5608,9 +5615,9 @@ try:
                 assert release['result']=={'status':'released','token':release['token']}
             for stage in ('simulation','analysis'):
                 receipt=json.loads(((session.artifact_run_dir/'results')/(stage+'_execution.json')).read_text(encoding='utf-8'))
-                assert receipt['schema_version']==2 and receipt['status']=='success'
+                assert receipt['schema_version']==3 and receipt['status']=='success'
                 rf_l1_module_origins={row['name']:pathlib.Path(row['origin']) for row in receipt['environment']['frozen_modules']}
-                assert 'msplatform.workflows.rf_mass_filter.finite_length' in rf_l1_module_origins
+                assert 'msplatform.applications._rf_mass_filter_l1_worker' in rf_l1_module_origins
                 assert 'msplatform.components.rf_multipole.finite_length_transport' in rf_l1_module_origins
                 for row in receipt['environment']['frozen_modules']:
                     assert rf_l1_owned_path(row['origin']).is_relative_to(session.artifact_run_dir/'inputs'/'analysis_code')
@@ -7773,7 +7780,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
             original.doCleanups()
 
     def rf_l1_managed_probe_fixture(self, root: Path) -> dict:
-        from msplatform.workflows.rf_mass_filter import finite_length
+        from msplatform.analysis import rf_mass_filter_l1 as finite_length
         project = REPO_ROOT / "src/msplatform/components/rf_multipole"
         selected = dict(baseline=project / "variants/quadrupole/config/baseline.json",
                         resolved=project / "variants/quadrupole/config/resolved_design_mass_filter.json",
@@ -7786,12 +7793,12 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
         values = {name: json.loads(bytes.fromhex(row["bytes_hex"])) for name, row in records.items()}
         rows = finite_length.scan_response(values["baseline"], values["resolved"], values["mode"], values["source"])
         assert len(rows) == 29 and all(row["particles"] == 100 for row in rows)
-        expected = root / "rf-l1-original-science.csv"
-        finite_length.write_response_csv(expected, rows)
         derived = finite_length.validate_l1_contract(values["baseline"], values["mode"], values["source"])
+        metrics = finite_length.evaluate_response(rows, derived, values["mode"])
+        del metrics["sampled_response_analysis"]["mass_samples_Th"]
+        del metrics["sampled_response_analysis"]["transmission_fraction_samples"]
         policy = (REPO_ROOT / "src/msplatform/execution/resources/host_resource_policy.json").read_bytes()
-        return dict(inputs=records, expected_csv_hex=expected.read_bytes().hex(),
-                    expected_metrics=finite_length.evaluate_response(rows, derived, values["mode"]),
+        return dict(inputs=records, expected_samples=rows, expected_metrics=metrics,
                     host_policy_hex=policy.hex(), host_policy_sha256=hashlib.sha256(policy).hexdigest(),
                     oracle_module_sha256=hashlib.sha256(Path(finite_length.__file__).read_bytes()).hexdigest(),
                     host_state_path=os.environ.get("MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH", str(root / "rf-l1-host.sqlite3")),

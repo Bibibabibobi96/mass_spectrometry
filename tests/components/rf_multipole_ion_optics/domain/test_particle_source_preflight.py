@@ -31,8 +31,8 @@ from msplatform.components.rf_multipole.source_validation import (
 )
 from msplatform.applications.rf_simion_source import render_canonical_source
 from msplatform.particle_release import mt19937_disk_cone_rf_phase as release_sampler
-from msplatform.workflows.rf_runtime_profiles import resolve_runtime_profile
-from msplatform.workflows.rf_resource_budget import validate_pilot_budget
+from msplatform.inputs.rf_runtime import resolve_runtime_profile
+from msplatform.applications.rf_resource_budget import validate_pilot_budget
 from msplatform.particle_release.release import materialize_release_from_file as materialize
 from tests.components.rf_multipole_ion_optics.domain.test_compile_design_request import design_request
 
@@ -502,7 +502,7 @@ print('DETACHED_RELEASE=PASS SAMPLES=1')
             )
         self.assertEqual(result["operating_point_binding"]["operating_point_id"], "five_ev")
 
-    def test_campaign_energy_override_validates_derived_5ev_source(self) -> None:
+    def test_explicit_energy_constraint_validates_derived_5ev_source(self) -> None:
         def five_ev(rows: list[dict[str, object]]) -> None:
             for row in rows:
                 row["vz_m_s"] = self.speed * math.sqrt(5.0 / 2.0)
@@ -517,7 +517,7 @@ print('DETACHED_RELEASE=PASS SAMPLES=1')
         self.assertEqual(result["energy_model"]["kinetic_energy_eV"], 5.0)
         self.assertEqual(
             result["energy_model_authority"],
-            "campaign_particle_source_derivation",
+            "explicit_kinetic_energy_constraint",
         )
 
     def test_operating_point_binding_fails_closed(self) -> None:

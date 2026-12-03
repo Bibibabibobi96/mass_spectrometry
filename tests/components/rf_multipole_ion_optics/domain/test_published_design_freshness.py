@@ -20,7 +20,7 @@ class PublishedDesignFreshnessTests(unittest.TestCase):
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 . (Join-Path $Repo 'src/msplatform/execution/resources/run_artifact_support.ps1')
 . (Join-Path $Repo 'src/msplatform/execution/resources/frozen_python_package.ps1')
-. (Join-Path $Repo 'src/msplatform/workflows/resources/rf_publication.ps1')
+. (Join-Path $Repo 'src/msplatform/applications/resources/rf_design_publication.ps1')
 $snapshot=Join-Path $Root 'snapshot'
 $facts=New-RfPublishedDesignFreshnessPackage -Python $Python -SourceRoot $Repo -SnapshotRoot $snapshot -Profile $Profile
 if($facts.profile-cne$Profile-or-not(Test-Path $facts.resolved_path)){throw 'Lost selected checked publication'}
@@ -40,9 +40,9 @@ $sourcePackage=New-FrozenPythonPackage -Python $python -SourceRoot $source -Code
 Assert-FrozenPythonPackage -Package $sourcePackage
 . (Get-FrozenPythonPackageFile -Package $sourcePackage -RelativePath 'src/msplatform/execution/resources/frozen_python_package.ps1')
 $sourceCheck=Invoke-IsolatedFrozenPythonModule -Python $Python -Package $sourcePackage `
- -Module 'msplatform.workflows.rf_publication' `
+ -Module 'msplatform.applications.rf_design_publication' `
  -Arguments @('--project-root',(Join-Path $Root 'source_good/src/msplatform/components/rf_multipole'),'--repository-root',(Join-Path $Root 'source_good'),'--profile',$Profile,'--check') -DistributionNames @('jsonschema','referencing') `
- -RequiredModuleNames @('msplatform.workflows.rf_publication') -ForbiddenRoots @($source)
+ -RequiredModuleNames @('msplatform.applications.rf_design_publication') -ForbiddenRoots @($source)
 $resolvedRelative=[IO.Path]::GetRelativePath($snapshot,$facts.resolved_path)
 $sourceFacts=@{profile=$Profile;package=$sourcePackage;execution=$sourceCheck;
  resolved_path=Get-FrozenPythonPackageFile -Package $sourcePackage -RelativePath $resolvedRelative}
@@ -57,8 +57,8 @@ if(-not$failed){throw 'Stale selected publication was accepted'}
 # A subsequent live/default change cannot rebind the completed frozen check.
 [IO.File]::WriteAllText((Join-Path $source $request[0].relative_path),'{}')
 $recheck=Invoke-IsolatedFrozenPythonModule -Python $Python -Package $sourceFacts.package `
- -Module 'msplatform.workflows.rf_publication' `
- -Arguments @('--project-root',(Join-Path $Root 'source_good/src/msplatform/components/rf_multipole'),'--repository-root',(Join-Path $Root 'source_good'),'--profile',$Profile,'--check') -RequiredModuleNames @('msplatform.workflows.rf_publication') `
+ -Module 'msplatform.applications.rf_design_publication' `
+ -Arguments @('--project-root',(Join-Path $Root 'source_good/src/msplatform/components/rf_multipole'),'--repository-root',(Join-Path $Root 'source_good'),'--profile',$Profile,'--check') -RequiredModuleNames @('msplatform.applications.rf_design_publication') `
  -ForbiddenRoots @($Repo,$source)
 if($recheck.module_stdout-notlike'*RESOLVED_DESIGN=PASS*'){throw 'Frozen check read later defaults'}
 @{profile=$Profile;files=$facts.package.files.Count;resolved=$resolvedRelative;stale_rejected=$failed}|ConvertTo-Json -Compress
@@ -73,10 +73,9 @@ if($recheck.module_stdout-notlike'*RESOLVED_DESIGN=PASS*'){throw 'Frozen check r
                 self.assertTrue(facts["stale_rejected"])
 
     def test_consumers_use_only_their_checked_snapshot_and_propagate_failure(self):
-        resources = REPO / "src/msplatform/workflows/resources"
-        paths = ((resources / "run_comsol.ps1", "interface"),
-                 (resources / "run_simion.ps1", "interface"),
-                 (resources / "run_mass_filter_simion.ps1", "mass_filter"))
+        paths = ((REPO / "src/msplatform/applications/resources/rf_interface_comsol_stage.ps1", "interface"),
+                 (REPO / "src/msplatform/applications/resources/rf_interface_simion_stage.ps1", "interface"),
+                 (REPO / "src/msplatform/applications/resources/rf_mass_filter_simion_stage.ps1", "mass_filter"))
         for relative, profile in paths:
             source = relative.read_text(encoding="utf-8")
             start = source.index("    $publishedDesignFreshness = New-RfPublishedDesignFreshnessPackage")

@@ -1,5 +1,6 @@
 """Small Store-owned RF L1 lifecycle; synthetic kernel, no scientific qualification."""
 import json
+import csv
 import os
 from pathlib import Path
 import shutil
@@ -11,8 +12,21 @@ from unittest.mock import patch
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.resources import resource_path
 from msplatform.storage.store import ArtifactStore
-from msplatform.workflows.rf_mass_filter import finite_length, research
+from msplatform.applications import rf_mass_filter_l1 as application
+from msplatform.inputs import rf_mass_filter_l1 as inputs
+from msplatform.compute.rf_mass_filter_l1 import calculate_ideal_rf_mass_filter, calculate_ideal_rf_mass_filter_analysis
+from msplatform.execution.owner import recover_store_stage
 from tests.components.rf_multipole_ion_optics.analysis import test_mass_filter_l1 as l1_fixture
+
+
+def _scan(context, *, baseline_path, resolved_path, mode_path, source_path, run_id, artifact_store):
+    return calculate_ideal_rf_mass_filter(inputs.IdealRFMassFilterRequest(
+        baseline_path, resolved_path, mode_path, source_path), context=context, run_id=run_id, artifact_store=artifact_store)
+
+
+def _analyze(context, *, parent_manifest_path, run_id, artifact_store):
+    return calculate_ideal_rf_mass_filter_analysis(inputs.IdealRFMassFilterAnalysisRequest(parent_manifest_path),
+        context=context, run_id=run_id, artifact_store=artifact_store)
 
 
 @unittest.skipUnless(os.name == 'nt' and shutil.which('pwsh'), 'Windows process ownership required')
@@ -35,11 +49,11 @@ class RfL1StoreLifecycleTests(unittest.TestCase):
                 policy_path=resource_path('host_resource_policy.json'), stage_policy_path=policy)
             run_id = '20261127_160011__test__python__rf-functional-fail'
             with patch.dict(os.environ, {'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN': ''}), \
-                 patch.object(finite_length, '_source_package_root', return_value=provider):
+                 patch.object(application, '_source_package_root', return_value=provider):
                 with self.assertRaisesRegex(RuntimeError, 'functional gate failed'):
-                    finite_length.run(context, baseline_path=research.DEFAULT_BASELINE,
-                        resolved_path=research.DEFAULT_RESOLVED, mode_path=research.DEFAULT_MODE,
-                        source_path=research.DEFAULT_SOURCE, run_id=run_id, artifact_store=store)
+                    _scan(context, baseline_path=inputs.DEFAULT_BASELINE,
+                        resolved_path=inputs.DEFAULT_RESOLVED, mode_path=inputs.DEFAULT_MODE,
+                        source_path=inputs.DEFAULT_SOURCE, run_id=run_id, artifact_store=store)
             with store._db() as db:
                 asset = db.execute('SELECT asset_id FROM native_run_ids WHERE run_id=?', (run_id,)).fetchone()[0]
             run = store.asset_status(asset)['path'] / 'runs' / run_id
@@ -74,9 +88,9 @@ class RfL1StoreLifecycleTests(unittest.TestCase):
             run_id = '20261127_160007__test__python__rf-input-fail'
             with patch.object(inputs, 'freeze_file', side_effect=fail_selected):
                 with self.assertRaises(OSError) as caught:
-                    finite_length.run(context, baseline_path=research.DEFAULT_BASELINE,
-                        resolved_path=research.DEFAULT_RESOLVED, mode_path=research.DEFAULT_MODE,
-                        source_path=research.DEFAULT_SOURCE, run_id=run_id, artifact_store=store)
+                    _scan(context, baseline_path=inputs.DEFAULT_BASELINE,
+                        resolved_path=inputs.DEFAULT_RESOLVED, mode_path=inputs.DEFAULT_MODE,
+                        source_path=inputs.DEFAULT_SOURCE, run_id=run_id, artifact_store=store)
             self.assertIs(caught.exception, original)
             with store._db() as db:
                 asset = db.execute('SELECT asset_id FROM native_run_ids WHERE run_id=?', (run_id,)).fetchone()[0]
@@ -106,11 +120,11 @@ class RfL1StoreLifecycleTests(unittest.TestCase):
                 policy_path=resource_path('host_resource_policy.json'), stage_policy_path=policy)
             run_id = '20261127_160010__test__python__rf-worker-fail'
             with patch.dict(os.environ, {'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN': ''}), \
-                 patch.object(finite_length, '_source_package_root', return_value=provider):
+                 patch.object(application, '_source_package_root', return_value=provider):
                 with self.assertRaises(ProcessExecutionError) as caught:
-                    finite_length.run(context, baseline_path=research.DEFAULT_BASELINE,
-                        resolved_path=research.DEFAULT_RESOLVED, mode_path=research.DEFAULT_MODE,
-                        source_path=research.DEFAULT_SOURCE, run_id=run_id, artifact_store=store)
+                    _scan(context, baseline_path=inputs.DEFAULT_BASELINE,
+                        resolved_path=inputs.DEFAULT_RESOLVED, mode_path=inputs.DEFAULT_MODE,
+                        source_path=inputs.DEFAULT_SOURCE, run_id=run_id, artifact_store=store)
             error = caught.exception
             self.assertTrue(error.observed_process_exit_confirmed)
             self.assertNotEqual(error.observed_process_returncode, 0)
@@ -129,8 +143,8 @@ class RfL1StoreLifecycleTests(unittest.TestCase):
             root = Path(directory)
             store = ArtifactStore(root / 'store')
             authors = []
-            for index, source in enumerate((research.DEFAULT_BASELINE, research.DEFAULT_RESOLVED,
-                                            research.DEFAULT_MODE, research.DEFAULT_SOURCE)):
+            for index, source in enumerate((inputs.DEFAULT_BASELINE, inputs.DEFAULT_RESOLVED,
+                                            inputs.DEFAULT_MODE, inputs.DEFAULT_SOURCE)):
                 target = root / f'author{index}.json'
                 target.write_bytes(source.read_bytes())
                 authors.append(target)
@@ -155,9 +169,9 @@ class RfL1StoreLifecycleTests(unittest.TestCase):
                 raise failure
             arguments = dict(baseline_path=authors[0], resolved_path=authors[1], mode_path=authors[2],
                              source_path=authors[3], run_id=run_id, artifact_store=store)
-            with patch.object(finite_length, '_prepare_frozen_request', side_effect=fail_after_inputs):
+            with patch.object(application, '_prepare_frozen_request', side_effect=fail_after_inputs):
                 with self.assertRaises(OSError) as caught:
-                    finite_length.run(context, **arguments)
+                    _scan(context, **arguments)
             self.assertIs(caught.exception, failure)
             self.assertEqual([path.read_bytes() for path in authors], before)
             with store._db() as db:
@@ -166,7 +180,7 @@ class RfL1StoreLifecycleTests(unittest.TestCase):
             manifest = store.asset_status(asset_id)['path'] / 'runs' / run_id / 'run_manifest.json'
             self.assertEqual(json.loads(manifest.read_text(encoding='utf-8'))['status'], 'failed')
             with self.assertRaises(FileExistsError):
-                finite_length.run(context, **arguments)
+                _scan(context, **arguments)
 
     def test_failed_stage_publication_can_resume_without_new_action(self):
         from contextlib import contextmanager
@@ -194,19 +208,19 @@ class RfL1StoreLifecycleTests(unittest.TestCase):
                     yield asset, path, claim, fail_seal
             original = OSError('original preparation failure')
             with patch.object(store, 'inplace_asset', side_effect=interrupted), \
-                 patch.object(finite_length, '_prepare_frozen_request', side_effect=original):
+                 patch.object(application, '_prepare_frozen_request', side_effect=original):
                 with self.assertRaises(OSError) as caught:
-                    finite_length.run(context, baseline_path=research.DEFAULT_BASELINE,
-                        resolved_path=research.DEFAULT_RESOLVED, mode_path=research.DEFAULT_MODE,
-                        source_path=research.DEFAULT_SOURCE, run_id=run_id, artifact_store=store)
+                    _scan(context, baseline_path=inputs.DEFAULT_BASELINE,
+                        resolved_path=inputs.DEFAULT_RESOLVED, mode_path=inputs.DEFAULT_MODE,
+                        source_path=inputs.DEFAULT_SOURCE, run_id=run_id, artifact_store=store)
             self.assertIs(caught.exception, original)
             with store._db() as db:
                 asset = db.execute('SELECT asset_id FROM native_run_ids WHERE run_id=?', (run_id,)).fetchone()[0]
             self.assertEqual(store.asset_status(asset)['state'], 'publishing')
-            recovered = research.resume(run_id, asset, context=context, artifact_store=store)
-            self.assertEqual((recovered['status'], recovered['replayed']), ('failed', True))
-            repeated = research.resume(run_id, asset, context=context, artifact_store=store)
-            self.assertEqual((repeated['status'], repeated['replayed']), ('failed', False))
+            recovered = recover_store_stage(context, artifact_store=store, stage_asset_id=asset, project='rf_multipole_ion_optics', modes={'mass_filter_reference'})
+            self.assertEqual((recovered['stage']['state'], recovered['stage_recovered']), ('failed', True))
+            repeated = recover_store_stage(context, artifact_store=store, stage_asset_id=asset, project='rf_multipole_ion_optics', modes={'mass_filter_reference'})
+            self.assertEqual((repeated['stage']['state'], repeated['stage_recovered']), ('failed', False))
 
 
     def test_ready_resume_revalidates_store_payload_without_republication(self):
@@ -216,14 +230,20 @@ class RfL1StoreLifecycleTests(unittest.TestCase):
             with store.inplace_asset('native_stage', 'resume-test') as (asset, path, _claim, seal):
                 run = path / 'runs' / run_id
                 run.mkdir(parents=True)
-                (run / 'run_manifest.json').write_text('{}', encoding='utf-8')
+                (run / 'run_manifest.json').write_text(json.dumps(dict(role='simulation_run_manifest',
+                    project='rf_multipole_ion_optics',mode='mass_filter_reference',run_id=run_id,status='success')), encoding='utf-8')
+                (run/'inputs').mkdir();(run/'results').mkdir()
+                (run/'inputs/execution_request.json').write_text(json.dumps(dict(package=dict(run_id=run_id),
+                    paths=dict(artifact_root=str(store.root)),expected_operation_ids=[])), encoding='utf-8')
+                (run/'results/execution_completion.json').write_text(json.dumps(dict(run_id=run_id,status='success',
+                    writer_completion=dict(operations=[],resource_releases=[]))), encoding='utf-8')
                 (run / 'data').write_bytes(b'sealed')
                 seal()
-            result = research.resume(run_id, asset, context=None, artifact_store=store)
-            self.assertEqual((result['status'], result['replayed']), ('ready', False))
+            result = recover_store_stage(None, artifact_store=store, stage_asset_id=asset, project='rf_multipole_ion_optics', modes={'mass_filter_reference'})
+            self.assertEqual((result['stage']['state'], result['stage_recovered']), ('ready', False))
             (run / 'data').write_bytes(b'changed')
             with self.assertRaises(ValueError):
-                research.resume(run_id, asset, context=None, artifact_store=store)
+                recover_store_stage(None, artifact_store=store, stage_asset_id=asset, project='rf_multipole_ion_optics', modes={'mass_filter_reference'})
 
     def test_historical_parent_handles_remain_held(self):
         from msplatform.execution.manifest_publication import build_run_manifest
@@ -251,14 +271,14 @@ class RfL1StoreLifecycleTests(unittest.TestCase):
             manifest = run / 'run_manifest.json'
             manifest.write_text(json.dumps(document), encoding='utf-8')
             store = ArtifactStore(root / 'store')
-            with finite_length._guard_analysis_parent(store, manifest) as (parent, required):
+            with application._guard_analysis_parent(store, manifest) as (parent, required):
                 self.assertEqual(parent['parent_run_id'], run.name)
                 self.assertEqual(required, ())
                 with self.assertRaises(PermissionError):
                     response.unlink()
             response.unlink()
             with self.assertRaises((OSError, ValueError)):
-                with finite_length._guard_analysis_parent(store, manifest):
+                with application._guard_analysis_parent(store, manifest):
                     self.fail('missing historical response was accepted')
 
     def test_store_parent_claim_prevents_collection_while_reading(self):
@@ -286,7 +306,7 @@ class RfL1StoreLifecycleTests(unittest.TestCase):
                 manifest = run / 'run_manifest.json'
                 manifest.write_text(json.dumps(build_run_manifest(config, 'success', output_paths=[response, summary])), encoding='utf-8')
                 seal()
-            with finite_length._guard_analysis_parent(store, manifest) as (parent, required):
+            with application._guard_analysis_parent(store, manifest) as (parent, required):
                 self.assertEqual((parent['parent_run_id'], required), (run_id, (asset,)))
                 self.assertEqual(store.collect(1_000_000)['released_bytes'], 0)
                 with self.assertRaises(PermissionError):
@@ -301,13 +321,21 @@ class RfL1StoreLifecycleTests(unittest.TestCase):
             (run / 'results').mkdir()
             paths = {}
             for name, source in zip(('baseline', 'resolved_design', 'mode', 'source'),
-                                    (research.DEFAULT_BASELINE, research.DEFAULT_RESOLVED,
-                                     research.DEFAULT_MODE, research.DEFAULT_SOURCE), strict=True):
+                                    (inputs.DEFAULT_BASELINE, inputs.DEFAULT_RESOLVED,
+                                     inputs.DEFAULT_MODE, inputs.DEFAULT_SOURCE), strict=True):
                 target = run / 'inputs' / (name + '.json')
                 target.write_bytes(source.read_bytes())
                 paths[name] = str(target)
             response = run / 'results/mass-response__finite-length.csv'
-            response.write_bytes(b'inert response')
+            mode=json.loads(Path(paths['mode']).read_text())
+            grid=mode['functional_screen']['mass_scan_Th']
+            masses=[float(grid['min'])+index*float(grid['step']) for index in range(round((float(grid['max'])-float(grid['min']))/float(grid['step']))+1)]
+            count=int(mode['functional_screen']['particle_count'])
+            with response.open('w',newline='') as stream:
+                writer=csv.DictWriter(stream,fieldnames=['mass_Th','particles','transmitted','transmission_fraction'])
+                writer.writeheader()
+                writer.writerows(dict(mass_Th=mass,particles=count,transmitted=count if 99.5<=mass<=103.5 else 0,
+                                      transmission_fraction=float(99.5<=mass<=103.5)) for mass in masses)
             copied = run / 'inputs/response.csv'
             copied.write_bytes(response.read_bytes())
             paths['response_for_analysis'] = str(copied)
@@ -340,10 +368,9 @@ class RfL1StoreLifecycleTests(unittest.TestCase):
             store = ArtifactStore(root / 'store')
             failure = OSError('injected analysis failure')
             run_id = '20261127_160009__analysis__python__rf-failed'
-            with patch.object(finite_length, '_prepare_frozen_request', return_value=(root / 'unused', [])), \
-                 patch.object(finite_length, '_invoke_frozen_stage', side_effect=failure):
+            with patch.object(application, '_invoke_frozen_stage', side_effect=failure):
                 with self.assertRaises(OSError) as caught:
-                    finite_length.analyze(context, parent_manifest_path=manifest, run_id=run_id, artifact_store=store)
+                    _analyze(context, parent_manifest_path=manifest, run_id=run_id, artifact_store=store)
             self.assertIs(caught.exception, failure)
             self.assertEqual({path: path.read_bytes() for path in before}, before)
             with store._db() as db:
@@ -352,6 +379,14 @@ class RfL1StoreLifecycleTests(unittest.TestCase):
             evidence = json.loads((failed_run / 'results/failure_context.json').read_text(encoding='utf-8'))
             self.assertEqual((evidence['failure_stage'], evidence['simulation_calls']), ('analysis_execution', 0))
             self.assertFalse((failed_run / 'results/simulation_execution.json').exists())
+            self.assertFalse((failed_run / 'results/mass-filter__functional-metrics.json').exists())
+            # The real schema3 freeze and typed checkpoint survive the injected
+            # analyzer error; the stopped owner proves analysis-only reuse.
+            with application._guard_analysis_parent(store, failed_run / 'run_manifest.json') as (reusable, _):
+                self.assertTrue(reusable['checkpoint_only'])
+                self.assertEqual(reusable['response_format'], 'parquet')
+                self.assertNotIn('response_report', reusable['records'])
+            self.assertEqual({path: path.read_bytes() for path in before}, before)
 
     def test_run_analyze_and_missing_parent_reject(self):
         with tempfile.TemporaryDirectory(prefix='rf-l1-store-') as directory:
@@ -372,25 +407,25 @@ class RfL1StoreLifecycleTests(unittest.TestCase):
             store = ArtifactStore(root / 'l1-store')
             inherited = {'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN': '', 'MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID': '',
                          'MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE': ''}
-            with patch.dict(os.environ, inherited), patch.object(finite_length, '_source_package_root', return_value=provider):
-                parent = finite_length.run(context, baseline_path=research.DEFAULT_BASELINE,
-                    resolved_path=research.DEFAULT_RESOLVED, mode_path=research.DEFAULT_MODE, source_path=research.DEFAULT_SOURCE,
+            with patch.dict(os.environ, inherited), patch.object(application, '_source_package_root', return_value=provider):
+                parent = _scan(context, baseline_path=inputs.DEFAULT_BASELINE,
+                    resolved_path=inputs.DEFAULT_RESOLVED, mode_path=inputs.DEFAULT_MODE, source_path=inputs.DEFAULT_SOURCE,
                     run_id='20261127_160000__test__python__rf-parent', artifact_store=store)
                 parent_manifest = Path(parent['manifest']['path'])
-                child = finite_length.analyze(context, parent_manifest_path=parent_manifest,
+                child = _analyze(context, parent_manifest_path=parent_manifest,
                     run_id='20261127_160001__analysis__python__rf-child', artifact_store=store)
             self.assertEqual((parent['status'], child['status']), ('success', 'success'))
             parent_path = Path(parent['run_directory'])
             child_path = Path(child['run_directory'])
-            self.assertEqual((parent_path / 'results/mass-response__finite-length.csv').read_bytes(),
-                             (child_path / 'results/mass-response__finite-length.csv').read_bytes())
+            self.assertEqual((parent_path / 'results/mass-response__finite-length.parquet').read_bytes(),
+                             (child_path / 'results/mass-response__finite-length.parquet').read_bytes())
             metrics = json.loads((parent_path / 'results/mass-filter__functional-metrics.json').read_text(encoding='utf-8'))
             self.assertEqual(metrics['sampled_response_analysis']['interpolated_main_peak_fwhm_Th'], 4.5)
             completion = json.loads((child_path / 'results/execution_completion.json').read_text(encoding='utf-8'))
             self.assertEqual([row['operation_id'] for row in completion['writer_completion']['operations']], ['analysis'])
             self.assertFalse((root / 'workspace/artifacts/capacity_ledger.json').exists())
-            source = parent_path / 'results/mass-response__finite-length.csv'
+            source = parent_path / 'results/mass-response__finite-length.parquet'
             source.unlink()
             with self.assertRaises((OSError, ValueError)):
-                with finite_length._guard_analysis_parent(store, parent_manifest):
+                with application._guard_analysis_parent(store, parent_manifest):
                     self.fail('missing parent response was accepted')

@@ -17,8 +17,9 @@ from msplatform.applications.rf_simion_source import render_canonical_source
 from msplatform.execution.resource_profile import publish_resource_profile
 
 
-RUNNER = Path(__file__).resolve().parents[4] / "src/msplatform/workflows/resources/run_simion_finite_3d_transport.ps1"
+RUNNER = Path(__file__).resolve().parents[4] / "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1"
 REPO_ROOT = Path(__file__).parents[4]
+FINITE_RUNNERS = {"run_finite_3d_transport.ps1": REPO_ROOT / "src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1", RUNNER.name: RUNNER}
 
 
 def _short_windows_path(path: Path) -> Path:
@@ -36,6 +37,40 @@ def _short_windows_path(path: Path) -> Path:
 
 
 class SimionRunnerContractTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('pwsh'), 'PowerShell 7 required')
+    def test_applied_design_sidecar_preserves_author_input_and_rejects_old_or_wrong_identity(self):
+        source = RUNNER.read_text(encoding='utf-8-sig')
+        start = source.index('  $appliedDesignRequest=$null')
+        block = source[start:source.index("  $particleSource=", start)]
+        author = dict(identity=dict(project_id='rf_multipole_ion_optics'),
+                      drive=dict(rf_amplitude_V=153.799712, frequency_Hz=1210000.))
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for label, fields, accepted in (
+                ('current', dict(applied_design_request=author, applied_design_request_sha256='a'*64), True),
+                ('mismatch', dict(applied_design_request=author, applied_design_request_sha256='b'*64), False),
+                ('retired', dict(candidate_request=author, candidate_request_sha256='a'*64), False),
+            ):
+                target = root/label
+                target.mkdir()
+                snapshot = target/'runtime.json'
+                snapshot.write_text(json.dumps(dict(design_profile_resolution=fields)), encoding='utf-8')
+                script = ("$ErrorActionPreference='Stop';Set-StrictMode -Version Latest;"
+                    + f"$inputDir='{target}';$resolvedRuntimeDocument=Get-Content -Raw '{snapshot}'|ConvertFrom-Json;"
+                    + "$design=@{request=@{sha256=('a'*64)}};" + block
+                    + ";Write-Output 'NEXT_NATIVE_PHASE'")
+                result = subprocess.run(['pwsh', '-NoProfile', '-NonInteractive', '-Command', script],
+                    cwd=target, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=30)
+                self.assertEqual(result.returncode == 0, accepted, result.stdout+result.stderr)
+                self.assertEqual('NEXT_NATIVE_PHASE' in result.stdout, accepted)
+                self.assertFalse((target/'multipole_candidate_design_request.json').exists())
+                if accepted:
+                    self.assertEqual(json.loads((target/'multipole_applied_design_request.json').read_text(encoding='utf-8-sig')), author)
+                if label == 'retired':
+                    self.assertFalse((target/'multipole_applied_design_request.json').exists())
+        self.assertIn('$runInputs.applied_design_request=$appliedDesignRequest', source)
+        self.assertNotIn('$runInputs.candidate_design_request', source)
+
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
     def test_finite_public_owner_uses_actual_host_facts_and_never_double_releases(self):
         source = RUNNER.read_text(encoding="utf-8-sig")
@@ -196,7 +231,7 @@ $codeRoot='{escaped_repo}';$python='{escaped_python}';$manifestRepoRoot=$codeRoo
 . (Join-Path $codeRoot 'src/msplatform/execution/resources/run_artifact_support.ps1')
 $tokens=$null;$parseErrors=$null
 $runnerAst=[Management.Automation.Language.Parser]::ParseFile(
- (Join-Path $codeRoot 'src/msplatform/workflows/resources/run_simion_finite_3d_transport.ps1'),[ref]$tokens,[ref]$parseErrors)
+ (Join-Path $codeRoot 'src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1'),[ref]$tokens,[ref]$parseErrors)
 if($parseErrors.Count){{throw 'Production runner does not parse'}}
 $scientificTry=@($runnerAst.EndBlock.Statements|Where-Object {{
  $_-is[Management.Automation.Language.TryStatementAst]-and$_.Body.Extent.Text.Contains("`$scientificStatus='success'")
@@ -358,7 +393,7 @@ ConvertTo-Json -InputObject $script:calls -Depth 6
                 root = _short_windows_path(Path(directory))
                 def quoted(path: Path) -> str:
                     return "'" + str(path).replace("'", "''") + "'"
-                entry = RUNNER.parent / runner_name
+                entry = FINITE_RUNNERS[runner_name]
                 script = r"""$ErrorActionPreference='Stop'
 $repoRoot=@@REPO@@;$inputDir=@@INPUT@@;$python=@@PYTHON@@
 . (Join-Path $repoRoot 'src/msplatform/execution/resources/run_artifact_support.ps1')
@@ -409,7 +444,7 @@ $null=Get-HostResourceBudget -Role GATE -Stage snapshot-probe
                 for relative in expected | core_files:
                     payload = root / "code" / relative
                     self.assertIn("inputs/code/" + relative, capacities)
-                    self.assertEqual(payload.read_bytes(), (REPO_ROOT / relative).read_bytes())
+                    self.assertEqual(payload.read_bytes(), (REPO_ROOT / relative).read_bytes(), relative)
                     self.assertEqual(hashlib.sha256(payload.read_bytes()).hexdigest().upper(), by_path[relative]["sha256"])
                 roots_json = json.dumps(python_import_roots(root / "code"))
                 policy_path = root / "code/src/msplatform/execution/resources/host_resource_policy.json"
@@ -426,7 +461,7 @@ import csv, json, pathlib, sys
 sys.path[:0] = json.loads(sys.argv[2])
 from msplatform.analysis import particle_census as c
 from msplatform.components.rf_multipole.event_table import PARTICLE_STATE_COLUMNS
-from msplatform.backends.simion.rf_observations import validate_exit_observations
+from msplatform.applications.rf_observations import validate_exit_observations
 assert pathlib.Path(c.__file__).resolve().is_relative_to(pathlib.Path(sys.argv[1]).resolve())
 source, state = pathlib.Path("mother.csv"), pathlib.Path("terminal.csv")
 source.write_text("particle_id,birth_time_s\\n31,0\\n7,0\\n")
@@ -457,11 +492,11 @@ print(json.dumps(dict(mother=result["mother_particle_ids"], non_exit=result["non
                 design_program = """
 import json, pathlib, runpy, sys
 sys.path[:0] = json.loads(sys.argv[2])
-import msplatform.workflows.rf_design_profiles as design_profile
+import msplatform.applications.rf_profile_authoring as design_profile
 assert pathlib.Path(design_profile.__file__).resolve().is_relative_to(pathlib.Path(sys.argv[1]).resolve())
 sys.argv = ['design_profile', '--repo-root', sys.argv[1], '--project-id', 'rf_multipole_ion_optics',
             '--design-profile-id', 'octupole_no_acceleration_full_length', '--output', sys.argv[3]]
-runpy.run_module('msplatform.workflows.rf_design_profiles', run_name='__main__')
+runpy.run_module('msplatform.applications.rf_profile_authoring', run_name='__main__')
 """
                 design_command = [sys.executable, "-B", "-I", "-c", design_program, str(root / "code"),
                                   roots_json, str(root / "design-resolution.json")]
@@ -513,7 +548,7 @@ Invoke-IsolatedFrozenPythonModule -Python @@PYTHON@@ -Package $package -Module m
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
     def test_frozen_comsol_runner_receives_resolved_python_environment(self) -> None:
-        entry = REPO_ROOT / "src/msplatform/workflows/resources/run_finite_3d_transport.ps1"
+        entry = REPO_ROOT / "src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1"
         with tempfile.TemporaryDirectory() as directory:
             fixture = Path(directory)
             launcher = fixture / "src/msplatform/adapters/comsol/launcher"
@@ -566,19 +601,29 @@ Invoke-IsolatedFrozenPythonModule -Python @@PYTHON@@ -Package $package -Module m
                                     cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    def test_runner_freezes_resolved_campaign_selection_before_solver_launch(self) -> None:
+    def test_runner_freezes_explicit_runtime_before_solver_launch(self) -> None:
         source = RUNNER.read_text(encoding="utf-8-sig")
-        self.assertIn("[string]$ResolvedRuntimeProfilePath=''", source)
-        self.assertIn(
-            "Campaign transport requires the resolved runtime-profile snapshot.",
-            source,
-        )
-        self.assertIn("resolved_runtime_profile.json", source)
-        self.assertIn("campaign_sha256=[string]$campaignSelection.sha256", source)
-        self.assertLess(
-            source.index("Campaign authority changed before it was frozen."),
-            source.index("Invoke-SimionStep 'gem2pa'"),
-        )
+        start = source.index("  $resolvedRuntimeProfile=$null")
+        block = source[start:source.index("  $numericsRegistry=$null", start)]
+        self.assertNotIn("campaignSelection", source)
+        self.assertLess(source.index("Resolved runtime-profile snapshot changed before it was frozen."),
+                        source.index("Invoke-SimionStep 'gem2pa'"))
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            original = b'{"role":"multipole_resolved_runtime_profile"}\n'
+            for changed in (False, True):
+                snapshot = root/'runtime.json'; snapshot.write_bytes(original)
+                script = ("$ErrorActionPreference='Stop';Set-StrictMode -Version Latest;"
+                    + f"$inputDir='{root}';$resolvedRuntimeInput='{snapshot}';"
+                    + "$resolvedRuntimeInputSha=(Get-FileHash $resolvedRuntimeInput).Hash;"
+                    + ("[IO.File]::AppendAllText($resolvedRuntimeInput,' ');" if changed else "")
+                    + "function Copy-VerifiedRunInput {param($Source,$Destination);Copy-Item -LiteralPath $Source -Destination $Destination;return $Destination};"
+                    + block + ";Write-Output 'NEXT_NATIVE_PHASE'")
+                result = subprocess.run(['pwsh','-NoProfile','-NonInteractive','-Command',script],
+                    cwd=root,capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=30)
+                self.assertEqual(result.returncode == 0, not changed, result.stdout+result.stderr)
+                self.assertEqual('NEXT_NATIVE_PHASE' in result.stdout, not changed)
+                self.assertEqual((root/'resolved_runtime_profile.json').read_bytes(), original)
 
     def test_unsupported_fractional_cache_policy_fails_before_native_work(self) -> None:
         source = RUNNER.read_text(encoding="utf-8-sig")
@@ -602,13 +647,13 @@ Invoke-IsolatedFrozenPythonModule -Python @@PYTHON@@ -Package $package -Module m
             "run_finite_3d_transport.ps1",
             "run_simion_finite_3d_transport.ps1",
         ):
-            source = (RUNNER.parent / name).read_text(encoding="utf-8-sig")
+            source = (FINITE_RUNNERS[name]).read_text(encoding="utf-8-sig")
             self.assertIn("$($DesignProfileId.Replace('_','-'))__resolved-l3", source)
             self.assertNotIn("$DesignProfileId__resolved-l3", source)
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
     def test_shared_host_lease_reports_one_manifest_bound_terminal_outcome(self) -> None:
-        entry = REPO_ROOT / "src/msplatform/workflows/resources/run_finite_3d_transport.ps1"
+        entry = REPO_ROOT / "src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1"
         script = r"""$ErrorActionPreference='Stop'
 $ast=[Management.Automation.Language.Parser]::ParseFile('@@ENTRY@@',[ref]$null,[ref]$null)
 $ast.FindAll({param($n) $n-is[Management.Automation.Language.FunctionDefinitionAst]},$true)|ForEach-Object{Invoke-Expression $_.Extent.Text}
@@ -1037,12 +1082,40 @@ $rectangular=$false;$segmentedRodGeometry=($null-ne$design.segmentation.segmente
 
     def test_volume_source_skips_planar_phase_reserialization(self) -> None:
         runner = RUNNER.read_text(encoding="utf-8")
-        self.assertIn("$hasVolumeSnapshotReceipt=", runner)
-        self.assertEqual(
-            runner.count("-not$hasVolumeSnapshotReceipt-and$resolvedRuntimeDocument"),
-            2,
-        )
-        self.assertIn("Re-serializing it through the planar phase matcher", runner)
+        start = runner.index("  $phaseInputs=$null")
+        block = runner[start:runner.index("  $sourceFamily=$null", start)]
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            original = b'particle_id,birth_time_s,z_mm\n1,0.000002,17.25\n'
+            source = root/'source.csv'; source.write_bytes(original)
+            receipt = root/'receipt.json'; receipt.write_text('{"role":"volume_snapshot"}\n',encoding='utf-8')
+            import hashlib
+            receipt_hash = hashlib.sha256(receipt.read_bytes()).hexdigest()
+            for kind in ('volume','matched','bad_volume'):
+                output = root/kind; output.mkdir()
+                binding = ({'volume_snapshot_receipt':dict(path=str(receipt),sha256=receipt_hash if kind=='volume' else '0'*64)}
+                           if kind != 'matched' else {'matched_source':{'source':str(source)}})
+                script = ("$ErrorActionPreference='Stop';Set-StrictMode -Version Latest;"
+                    + f"$inputDir='{output}';$particleSourceInput='{source}';$particleSource=Join-Path $inputDir 'source.csv';"
+                    + "$hasReleaseSpec=$false;$volumeSnapshotReceipt=$null;$script:planarCalls=0;"
+                    + "$resolvedRuntimeDocument='"+json.dumps({'particle_source':binding})+"'|ConvertFrom-Json;"
+                    + "function Copy-RfMatchedSourceInputs {param($Binding,$InputDirectory);$script:planarCalls++;return @{source=$Binding.source;preflight_arguments=@('--phase-proof','explicit-proof')}};"
+                    + block + ";@{calls=$script:planarCalls;phase=($null-ne$phaseInputs);receipt=$volumeSnapshotReceipt}|ConvertTo-Json -Compress")
+                result = subprocess.run(['pwsh','-NoProfile','-NonInteractive','-Command',script],
+                    cwd=root,capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=30)
+                if kind == 'bad_volume':
+                    self.assertNotEqual(result.returncode,0)
+                    self.assertIn('differs from its frozen hash',result.stderr)
+                    self.assertFalse((output/'particle_source_volume_snapshot_receipt.json').exists())
+                else:
+                    self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+                    facts=json.loads(result.stdout)
+                    self.assertEqual(facts['calls'],1 if kind=='matched' else 0)
+                    self.assertEqual(facts['phase'],kind=='matched')
+                    if kind=='volume':
+                        self.assertEqual((output/'source.csv').read_bytes(),original)
+                        self.assertEqual(Path(facts['receipt']).read_bytes(),receipt.read_bytes())
+                self.assertEqual(source.read_bytes(),original)
 
     def test_build_and_fly_are_serialized_without_nested_reentry(self) -> None:
         source = RUNNER.read_text(encoding="utf-8")
@@ -1126,7 +1199,7 @@ exit 0
             "EndplateAcceleration",
         ):
             self.assertNotIn(legacy, source)
-        self.assertIn("msplatform.workflows.rf_design_profiles", source)
+        self.assertIn("msplatform.applications.rf_profile_authoring", source)
         self.assertIn("msplatform.components.rf_multipole.design_request_files", source)
         self.assertIn("msplatform.components.rf_multipole.source_validation", source)
 
@@ -1135,7 +1208,7 @@ exit 0
             "run_finite_3d_transport.ps1",
             "run_simion_finite_3d_transport.ps1",
         ):
-            source = (RUNNER.parent / runner_name).read_text(encoding="utf-8")
+            source = (FINITE_RUNNERS[runner_name]).read_text(encoding="utf-8")
             self.assertIn("$profile.profile.mode_id", source)
             self.assertIn("$profile.paths.operating_mode_registry", source)
             self.assertIn("--operating-mode-registry", source)
@@ -1153,10 +1226,10 @@ exit 0
         self.assertIn(
             "src/msplatform/adapters/simion/resources/simion_layout_template_support.ps1", source
         )
-        self.assertIn("Resolve-MultipoleSimionLayoutTemplate", source)
-        self.assertIn("msplatform.backends.simion.rf_layout_template", template_support)
+        self.assertIn("Copy-RegisteredMultipoleSimionLayout", source)
+        self.assertIn("msplatform.applications.simion_layout_materialization", template_support)
         self.assertIn("build_simion_runtime_iob.lua", source)
-        self.assertIn("simion_layout_template_registry", source)
+        self.assertIn("simion_layout_template_reference", source)
         self.assertIn("simion_layout_template_con", source)
         self.assertNotIn("C:\\Program Files\\SIMION-2020", source)
 
@@ -1210,7 +1283,7 @@ exit 0
                     "-DesignProfileId", "probe", "-ParticleSourcePath", "probe",
                     "-EngineeringBudgetPath", "probe", "-CellMm", "0.000001",
                     "-MaximumTimeUs", "0.000001", "-TrajectoryQuality", "10001",
-                    "-StoreWorkerRequest", "probe", "-HistoricalWorkspaceRoot", "probe",
+                    "-StoreWorkerRequest", "probe", "-LayoutTemplateReferencePath", "probe",
                 ],
                 cwd=REPO_ROOT,
                 check=False,
@@ -1415,30 +1488,32 @@ exit 0
         self.assertIn("--output $stateReport|Out-Null", source)
         self.assertIn("return Get-Content -LiteralPath $caseSummary", source)
 
-    def test_reference_comsol_run_is_verified_before_simion(self) -> None:
+    def test_simion_is_independent_and_explicit_comparison_source_is_verified(self) -> None:
+        from msplatform.io.manifest_records import file_record
+        from msplatform.execution.manifest_verification import verify_run_manifest
+        from msplatform.results.rf_cross_solver import read_comparison_source
         source = RUNNER.read_text(encoding="utf-8")
-        for token in (
-            "msplatform.execution.manifest_verification",
-            "--require-status success",
-            "--require-local-run-config",
-            "--require-run-id $ReferenceComsolRunId",
-            "--require-project $ProjectId",
-            "--require-mode resolved_design_transport",
-            "--require-design-profile-id $DesignProfileId",
-            "--require-parent-resolved-design-sha256 $resolvedHash",
-            "--require-particle-source-sha256",
-            "reference_comsol_run_manifest.json",
-            "reference_comsol_run_manifest_sha256",
-            "reference_comsol_source_run_id",
-        ):
-            self.assertIn(token, source)
-        self.assertLess(
-            source.index("msplatform.execution.manifest_verification"),
-            source.index("Invoke-SimionStep 'gem2pa'"),
-        )
+        self.assertNotIn("ReferenceComsolRunId", source)
+        self.assertNotIn("reference_comsol_run_manifest", source)
+        # COMSOL remains an explicit recorded comparison source, never a SIMION prerequisite.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary); (root/'results').mkdir()
+            config = root/'run_config.json'
+            identity = dict(run_id='recorded-comsol',project='rf_multipole_ion_optics',mode='resolved_design_transport')
+            config.write_text(json.dumps(identity),encoding='utf-8')
+            state = root/'results/particle_state.csv'; state.write_text('particle_id,event\n1,handoff\n',encoding='utf-8')
+            manifest = root/'run_manifest.json'
+            manifest.write_text(json.dumps(dict(identity,status='success',run_config=file_record(config),inputs={},outputs=[file_record(state)])),encoding='utf-8')
+            record = read_comparison_source(manifest,verify_manifest=verify_run_manifest)
+            self.assertEqual(record['state'],state)
+            original = manifest.read_bytes()
+            state.write_text('particle_id,event\n2,handoff\n',encoding='utf-8')
+            with self.assertRaises((ValueError,AssertionError)):
+                read_comparison_source(manifest,verify_manifest=verify_run_manifest)
+            self.assertEqual(manifest.read_bytes(),original)
 
     def test_project_wrappers_are_thin_profile_consumers(self) -> None:
-        wrapper_path = REPO_ROOT / "src/msplatform/workflows/resources/run_simion_finite_3d_transport.ps1"
+        wrapper_path = REPO_ROOT / "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1"
         wrapper = wrapper_path.read_text(encoding="utf-8-sig")
         self.assertIn("RuntimeProfileId", wrapper)
         self.assertIn("ParameterSetName='Profile'", wrapper)
@@ -1588,7 +1663,6 @@ exit 0
     def test_parallel_batching_is_single_wave_and_revalidates_the_merged_state(self) -> None:
         runner = RUNNER.read_text(encoding="utf-8")
         support = (REPO_ROOT / "src/msplatform/execution/resources/simion_dispatch_support.ps1").read_text(encoding="utf-8")
-        self.assertIn("msplatform.adapters.simion.particle_batch_io", runner)
         self.assertIn("msplatform.execution.partitioning", runner)
         self.assertIn("SIMION shared single-wave batch plan differs from the canonical source.", runner)
         self.assertIn("--particle-id-min", runner)
@@ -1625,7 +1699,7 @@ exit 0
         source = RUNNER.read_text(encoding="utf-8-sig")
         self.assertIn("[ValidateSet('transport')][string]$StopStage", source)
         self.assertNotIn("StopStage-eq'field_solve'", source)
-        from msplatform.workflows.rf_native_transport import _finite_arguments
+        from msplatform.applications.rf_transport import _finite_arguments
         with tempfile.TemporaryDirectory() as directory:
             runtime = Path(directory) / "runtime.json"
             runtime.write_text(json.dumps(dict(

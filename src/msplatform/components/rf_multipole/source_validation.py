@@ -198,6 +198,10 @@ def load_validated_source(
     expected_source_family_sha256: str | None = None,
     expected_kinetic_energy_ev: float | None = None,
     volume_snapshot_receipt_path: Path | None = None,
+    phase_proof_path: Path | None = None,
+    phase_baseline_path: Path | None = None,
+    phase_reference_path: Path | None = None,
+    phase_reference_relationship: str | None = None,
     release_spec_path: Path | None = None,
     release_receipt_path: Path | None = None,
     solver: str | None = None,
@@ -208,6 +212,25 @@ def load_validated_source(
     if resolved.get("role") != "multipole_resolved_design_do_not_edit":
         raise ValueError("particle source requires a multipole resolved design")
     comsol_domain = _comsol_source_domain(resolved) if solver == "comsol" else None
+    phase_proof = None
+    if (phase_proof_path is None) != (phase_baseline_path is None):
+        raise ValueError('matched source requires both phase proof and baseline')
+    if phase_reference_path is not None and phase_proof_path is None:
+        raise ValueError('phase reference requires a matched-source proof')
+    if phase_reference_relationship is not None and phase_reference_path is None:
+        raise ValueError('phase reference relationship requires a reference source')
+    if phase_proof_path is not None:
+        if any(value is not None for value in (volume_snapshot_receipt_path, release_spec_path,
+                                               release_receipt_path, expected_kinetic_energy_ev)):
+            raise ValueError('matched-source proof cannot be combined with volume, release or an energy override')
+        from msplatform.components.rf_multipole.phase_matched_source import read_phase_matched_source
+        from msplatform.io.manifest_records import file_record
+        phase_proof = read_phase_matched_source(file_record(path), file_record(phase_proof_path),
+            file_record(phase_baseline_path),
+            n1000_reference_record=file_record(phase_reference_path) if phase_reference_path is not None else None,
+            reference_relationship=phase_reference_relationship,
+            expected_frequency_hz=resolved['drive']['frequency_Hz'])
+        expected_kinetic_energy_ev = phase_proof.get('kinetic_energy_scaling', {}).get('target_kinetic_energy_eV')
     if (release_spec_path is None) != (release_receipt_path is None):
         raise ValueError("release source requires both frozen spec and receipt")
     release = None
@@ -374,7 +397,9 @@ def load_validated_source(
         "energy_model_authority": (
             "continuous_axial_volume_source_receipt"
             if volume_receipt is not None
-            else "campaign_particle_source_derivation"
+            else "phase_matched_source_proof"
+            if phase_proof is not None
+            else "explicit_kinetic_energy_constraint"
             if expected_kinetic_energy_ev is not None
             else "resolved_design_or_operating_point"
         ),
@@ -393,6 +418,19 @@ def load_validated_source(
         },
         "energy_validation_tolerance_eV": ENERGY_BOUND_TOLERANCE_EV,
     }
+    if phase_proof is not None:
+        metadata['phase_matched_source'] = {
+            'proof_sha256': hashlib.sha256(phase_proof_path.read_bytes()).hexdigest().upper(),
+            'baseline_source_sha256': phase_proof['baseline_source_sha256'],
+            'derived_source_sha256': phase_proof['derived_source_sha256'],
+            'baseline_frequency_Hz': phase_proof['baseline_frequency_Hz'],
+            'candidate_frequency_Hz': phase_proof['candidate_frequency_Hz'],
+            'target_kinetic_energy_eV': expected_kinetic_energy_ev,
+            'rf_phase_invariance': phase_proof['rf_phase_invariance'],
+            'n1000_reference_sha256': phase_proof['particle_count_policy'].get('n1000_reference_sha256'),
+        }
+        if 'reference_verification' in phase_proof:
+            metadata['phase_matched_source']['reference_verification'] = phase_proof['reference_verification']
     if comsol_domain is not None:
         metadata["comsol_domain_validation"] = dict(status="inside_declared_numerical_domain", particle_count=len(rows), **comsol_domain)
     return metadata, rows
@@ -417,6 +455,10 @@ def main() -> int:
     parser.add_argument("--expected-source-family-sha256")
     parser.add_argument("--expected-kinetic-energy-ev", type=float)
     parser.add_argument("--volume-snapshot-receipt", type=Path)
+    parser.add_argument("--phase-proof", type=Path)
+    parser.add_argument("--phase-baseline", type=Path)
+    parser.add_argument("--phase-reference", type=Path)
+    parser.add_argument("--phase-reference-relationship", choices=("prefix", "same_source", "same_particle_ids"))
     parser.add_argument("--release-spec", type=Path)
     parser.add_argument("--release-receipt", type=Path)
     parser.add_argument("--materialize-release", action="store_true")
@@ -434,24 +476,38 @@ def main() -> int:
                 args.expected_source_family_sha256,
                 args.expected_kinetic_energy_ev,
                 args.volume_snapshot_receipt,
+                args.phase_proof,
+                args.phase_baseline,
+                args.phase_reference,
+                args.phase_reference_relationship,
             )
         ):
             parser.error("release spec cannot be combined with another source authority or transform")
         materialize_source_release(args.release_spec, args.source, args.release_receipt, resolved)
-    metadata = validate_source(
-        args.source,
-        resolved,
-        solver=args.solver,
-        source_family_path=args.source_family,
-        operating_point_id=args.operating_point,
-        expected_source_family_sha256=args.expected_source_family_sha256,
-        expected_kinetic_energy_ev=args.expected_kinetic_energy_ev,
-        volume_snapshot_receipt_path=args.volume_snapshot_receipt,
-        release_spec_path=args.release_spec,
-        release_receipt_path=args.release_receipt,
-    )
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+    from msplatform.io.manifest_records import file_record, guarded_input_records
+    read_paths = [args.source, args.resolved_design, args.source_family, args.volume_snapshot_receipt,
+                  args.release_spec, args.release_receipt, args.phase_proof, args.phase_baseline,
+                  args.phase_reference]
+    with guarded_input_records([file_record(path) for path in read_paths if path is not None],
+                               output_paths=(args.output,)):
+        metadata = validate_source(
+            args.source,
+            resolved,
+            solver=args.solver,
+            source_family_path=args.source_family,
+            operating_point_id=args.operating_point,
+            expected_source_family_sha256=args.expected_source_family_sha256,
+            expected_kinetic_energy_ev=args.expected_kinetic_energy_ev,
+            volume_snapshot_receipt_path=args.volume_snapshot_receipt,
+            phase_proof_path=args.phase_proof,
+            phase_baseline_path=args.phase_baseline,
+            phase_reference_path=args.phase_reference,
+            phase_reference_relationship=args.phase_reference_relationship,
+            release_spec_path=args.release_spec,
+            release_receipt_path=args.release_receipt,
+        )
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
     print(f"MULTIPOLE_CANONICAL_SOURCE=PASS PARTICLES={metadata['particle_count']} SHA256={metadata['source_sha256']}")
     return 0
 

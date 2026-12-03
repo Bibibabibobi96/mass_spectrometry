@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-from msplatform.workflows.rf_design_profiles import resolve_design_profile
+from msplatform.inputs.rf_design import resolve_design_profile
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[4] / "src" / "msplatform" / "components" / "rf_multipole"
@@ -37,7 +37,7 @@ class Phase4DesignConsumerTests(unittest.TestCase):
     def test_managed_plotters_bind_explicit_png_and_state_identity(self) -> None:
         managed = (
             REPO_ROOT
-            / "src/msplatform/workflows/rf_mass_filter/response_comparison.py",
+            / "src/msplatform/visualization/rf_response_comparison.py",
             REPO_ROOT / "src/msplatform/analysis" / "compare_rf_input_energy.py",
         )
         for path in managed:
@@ -48,6 +48,7 @@ class Phase4DesignConsumerTests(unittest.TestCase):
         for path in managed:
             if path.name in {
                 "response_comparison.py",
+                "rf_response_comparison.py",
                 "compare_rf_input_energy.py",
             }:
                 continue
@@ -73,7 +74,7 @@ class Phase4DesignConsumerTests(unittest.TestCase):
 
     def test_legacy_contract_modules_no_longer_compute_device_geometry(self) -> None:
         for path in (
-            REPO_ROOT / "src/msplatform/workflows/rf_publication.py",
+            REPO_ROOT / "src/msplatform/applications/rf_design_publication.py",
             REPO_ROOT / "src/msplatform/components/rf_multipole/resolved_design_access.py",
         ):
             source = path.read_text(encoding="utf-8")
@@ -111,10 +112,10 @@ class Phase4DesignConsumerTests(unittest.TestCase):
             REPO_ROOT / "src/msplatform/adapters/comsol/matlab/solve_deterministic_rf_quadrupole_particles.m"
         ).read_text(encoding="utf-8")
         simion = (
-            REPO_ROOT / "src/msplatform/workflows/resources/run_simion.ps1"
+            REPO_ROOT / "src/msplatform/applications/resources/rf_interface_simion_stage.ps1"
         ).read_text(encoding="utf-8")
         simion_core = (
-            REPO_ROOT / "src/msplatform/workflows/resources/simion_run_config.ps1"
+            REPO_ROOT / "src/msplatform/applications/resources/rf_simion_run_inputs.ps1"
         ).read_text(encoding="utf-8")
         for source in (matlab,):
             self.assertIn("resolved.drive", source)

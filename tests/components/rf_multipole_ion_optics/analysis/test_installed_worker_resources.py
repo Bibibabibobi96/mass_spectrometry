@@ -57,16 +57,17 @@ class InstalledWorkerResourceTests(unittest.TestCase):
         self.temporary.cleanup()
 
     def test_finite_analysis_uses_installed_worker_and_frozen_resources(self):
+        self.assertFalse((self.package/"workflows/rf_native_transport.py").exists())
         _parent, manifest = parent_fixture(self.root)
         budget = self.root / "analysis-budget.json"
         budget.write_text(json.dumps(engineering_budget(retention_class="compact")), encoding="utf-8")
         store_root = self.root / "store"
         run_id = "20261128_160000__analysis__python__installed-finite"
-        completed = subprocess.run([self.python, "-m", "msplatform.workflows.rf_native_transport", "finite-comsol",
+        completed = subprocess.run([self.python, "-m", "msplatform.cli", "rf-reanalyze-finite",
             "--workspace", str(self.root / "workspace"), "--execution-environment", str(self.deployment),
             "--environment-profile", "test", "--artifact-root", str(store_root),
-            "-AnalyzeOnly", "-ParentManifestPath", str(manifest), "-EngineeringBudgetPath", str(budget),
-            "-RunId", run_id], cwd=self.root, env=self.environment, capture_output=True,
+            "--parent-manifest", str(manifest), "--budget", str(budget),
+            "--run-id", run_id], cwd=self.root, env=self.environment, capture_output=True,
             text=True, encoding="utf-8", errors="replace", timeout=300, check=False)
         self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
         store = ArtifactStore(store_root)
@@ -78,7 +79,7 @@ class InstalledWorkerResourceTests(unittest.TestCase):
         self.assertEqual([row["operation_id"] for row in completion["writer_completion"]["operations"]],
                          ["python-analysis-metrics", "python-analysis-exit_plot"])
         inventory = json.loads((run / "inputs/code_inventory.json").read_text(encoding="utf-8-sig"))
-        self.assertIn("src/msplatform/workflows/resources/run_finite_3d_transport.ps1",
+        self.assertIn("src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1",
                       {row["path"] for row in inventory["files"]})
         self.assertTrue((run / "inputs/code/src/msplatform/execution/resources/frozen_python_package.ps1").is_file())
 
@@ -147,11 +148,13 @@ if($process.ExitCode-ne0){exit $process.ExitCode}
                 else:
                     self.environment.pop("RF_INERT_MASS_FILTER_FAIL", None)
                 run_id = f"20261129_13000{0 if not fail else 1}__sim__comsol__installed-mass-{label}"
-                completed = subprocess.run([self.python, "-m", "msplatform.workflows.rf_native_transport", "mass-filter-comsol",
-                    "--workspace", str(self.root / "workspace"), "--execution-environment", str(self.deployment),
-                    "--environment-profile", "test", "--artifact-root", str(store_root),
-                    "-SourceIonPath", str(source), "-SolverNumericsContractPath", str(numerics),
-                    "-SolverNumericsProfileId", "baseline", "-RunId", run_id], cwd=self.root,
+                request = self.root/f"mass-{label}-request.json"
+                request.write_text(json.dumps(dict(solver="comsol", source_ion=str(source),
+                    solver_numerics_contract=str(numerics), solver_numerics_profile_id="baseline")))
+                completed = subprocess.run([self.python, "-m", "msplatform.cli", "rf-mass-filter",
+                    "--request", str(request), "--workspace", str(self.root / "workspace"),
+                    "--execution-environment", str(self.deployment), "--environment-profile", "test",
+                    "--artifact-root", str(store_root), "--run-id", run_id], cwd=self.root,
                     env=self.environment, capture_output=True, text=True, encoding="utf-8", errors="replace",
                     timeout=300, check=False)
                 self.assertEqual(completed.returncode, 1 if fail else 0, completed.stdout + completed.stderr)
@@ -169,17 +172,19 @@ if($process.ExitCode-ne0){exit $process.ExitCode}
                     metrics = json.loads((run / "results/mass-filter__comsol-functional-metrics.json").read_text(encoding="utf-8-sig"))
                     self.assertEqual(metrics["status"], "PASS")
 
-    def test_campaign_dry_run_resolves_installed_resources_without_checkout(self):
-        campaign = REPO / "src/msplatform/components/rf_multipole/config/campaigns/20260914__host_dispatch_acceptance.json"
-        worker = self.package / "workflows/resources/run_simion_transport_campaign.ps1"
-        completed = subprocess.run([shutil.which("pwsh"), "-NoProfile", "-NonInteractive", "-File", str(worker),
-            "-CampaignPath", str(campaign), "-ExperimentId", "quad_dispatch_acceptance", "-DryRun",
-            "-RepoRoot", str(self.package.parent), "-WorkspaceRoot", str(self.root / "workspace"),
-            "-PythonExe", str(self.python)], cwd=self.root, env=self.environment,
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180, check=False)
-        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
-        self.assertIn("MULTIPOLE_CAMPAIGN=DRY_RUN", completed.stdout)
-        self.assertIn("quad_dispatch_acceptance", completed.stdout)
+    def test_explicit_author_resolves_installed_inputs_without_checkout_or_launcher(self):
+        profile = "octupole_no_acceleration_full_length"
+        code = ("from pathlib import Path; import json, sys; "
+                "from msplatform.inputs.rf_runtime import resolve_runtime_profile; "
+                "print(json.dumps(resolve_runtime_profile(Path(sys.argv[1]), 'rf_multipole_ion_optics', sys.argv[2])))")
+        completed=subprocess.run([self.python,"-I","-c",code,str(self.package.parent),profile],cwd=self.root,
+            env=self.environment,capture_output=True,text=True,encoding="utf-8",errors="replace",timeout=30)
+        self.assertEqual(completed.returncode,0,completed.stdout+completed.stderr)
+        resolved=json.loads(completed.stdout)
+        self.assertEqual((resolved["role"],resolved["runtime_profile_id"]),("multipole_resolved_runtime_profile",profile))
+        self.assertTrue(Path(resolved["particle_source"]["path"]).is_relative_to(self.package))
+        self.assertFalse((self.package/"applications/rf_campaign.py").exists())
+        self.assertFalse((self.package/"workflows/resources/run_simion_transport_campaign.ps1").exists())
 
 
 if __name__ == "__main__":

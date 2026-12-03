@@ -1,180 +1,158 @@
+"""Analytic RF application and evidence boundaries without a managed or native run."""
 from __future__ import annotations
 
+import csv
 import json
+from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
-from msplatform.execution.retention import file_record
-from msplatform.workflows import rf_transport_artifacts as artifacts
-from msplatform.workflows.rf_round_rod_transport import execute as execute_round_rod
-from msplatform.workflows import rf_round_rod_transport as run_round_rod_transport
+from msplatform.applications import rf_analytic_transport as app
+from msplatform.components.rf_multipole import ideal_transport
+from msplatform.io.manifest_records import file_record
+from msplatform.results import rf_analytic_transport as product
+from msplatform.results import rf_round_rod_screen as screen
+from msplatform.results.export import export_csv
 
 
-ROOT = Path(__file__).parents[4]
-PROJECT = ROOT / "src/msplatform/components/rf_multipole"
-MODE = PROJECT / "config/modes/hexapole_transport_no_collision.json"
+class AnalyticSession:
+    """Inert Store session seam; executes the real scientific publication action."""
+    def __init__(self, root):
+        self.input_dir = root / 'inputs'
+        self.result_dir = root / 'results'
+        self.result_dir.mkdir(parents=True)
+        self.inputs = {}
 
+    def declare_file(self, path, role):
+        return path
 
-def _transport_run(run_id: str, outputs: tuple[str, ...]):
-    return artifacts.transport_run(
-        PROJECT, run_id, mode="transport_no_collision", run_config_role="fixture_config",
-        design_profile_id="hexapole_no_acceleration_full_length",
-        summary_role="fixture_summary", parameters={"model_level": "L1"},
-        identity_inputs={"implementation": MODE}, output_names=outputs,
-    )
+    def add_input(self, name, record):
+        self.inputs[name] = record
 
 
 class TransportRunArtifactsTest(unittest.TestCase):
-    def test_l1_l2_rejects_unsupported_designs_before_creating_run(self) -> None:
-        profiles = {
-            "quadrupole_no_acceleration_full_length": "L1/L2 transport only supports",
-            "hexapole_segmented_rod_axial_acceleration": "L1/L2 transport only supports",
-            "octupole_exit_aperture_plate_acceleration": "design profile is not unique",
-            "octupole_through_exit_no_acceleration": "design profile is not unique",
-            "octupole_through_entrance_exit_no_acceleration": "design profile is not unique",
-        }
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            with patch.object(artifacts, "ARTIFACT_PROJECTS_ROOT", root):
-                for profile, reason in profiles.items():
-                    with self.subTest(profile=profile):
-                        with self.assertRaisesRegex(ValueError, reason):
-                            with artifacts.transport_run(
-                                PROJECT, "20260729_120001__test__python__unsupported-design",
-                                mode="transport_no_collision", run_config_role="fixture_config",
-                                design_profile_id=profile, summary_role="fixture_summary",
-                                parameters={}, identity_inputs={}, output_names=(),
-                            ):
-                                self.fail("unsupported design reached a run context")
-                        self.assertEqual(list(root.iterdir()), [])
+    def test_l1_l2_rejects_unsupported_designs_before_store(self):
+        with patch.object(app, 'run_managed_stage', side_effect=AssertionError('Store reached')):
+            for profile in ('quadrupole_no_acceleration_full_length', 'hexapole_segmented_rod_axial_acceleration'):
+                with self.subTest(profile=profile), self.assertRaisesRegex(ValueError, 'L1/L2 transport only supports'):
+                    app.run_ideal_transport(design_profile_id=profile, context=None, run_id='unused',
+                                            committed_new_bytes=0, artifact_store=object())
 
-    def test_round_rod_screen_rejects_another_structure_with_same_project_owner(self) -> None:
-        project_id = "rf_multipole_ion_optics"
-        run_id = "20260729_120001__test__python__field-screen-identity"
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            source = root / project_id / "runs" / run_id
-            (source / "inputs").mkdir(parents=True)
-            identity = {"project_id": project_id, "family_id": project_id, "radial_order_n": 3, "electrode_count": 6}
-            design = source / "inputs/multipole_resolved_design.json"
-            design.write_text(json.dumps({"identity": identity}))
-            config = source / "run_config.json"
-            config.write_text(json.dumps({"run_id": run_id, "project": project_id, "mode": "round_rod_field_screen"}))
-            (source / "run_manifest.json").write_text(json.dumps({"status": "success", "run_id": run_id, "project": project_id,
-                "mode": "round_rod_field_screen", "run_config": file_record(config), "outputs": [file_record(design)]}))
-            expected = {**identity, "radial_order_n": 4, "electrode_count": 8}
-            with patch.object(run_round_rod_transport, "ARTIFACT_PROJECTS_ROOT", root):
-                with self.assertRaisesRegex(ValueError, "structural identity"):
-                    run_round_rod_transport._load_source(project_id, run_id, expected_design={"identity": expected})
+    def test_success_freezes_inputs_and_uses_original_science_and_writer(self):
+        selection = app._selection('hexapole_no_acceleration_full_length')
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            session = AnalyticSession(root / 'consumer')
+            evaluated = []
+            original = ideal_transport.evaluate_contract
+            def evaluate(contract):
+                value = original(contract)
+                evaluated.append(value)
+                return value
+            with patch.object(ideal_transport, 'evaluate_contract', side_effect=evaluate):
+                result = app._action(session, selection=selection, implementation={})
+            metrics, rows = evaluated[0]
+            reference = product.write_results(metrics, rows, root / 'control')
+            for name in ('ideal_transport_metrics.json', 'particle_events.parquet'):
+                self.assertEqual((session.result_dir / name).read_bytes(), (root / 'control' / name).read_bytes())
+            table = product.read_events(session.result_dir, result['summary']['particle_events_product'])
+            self.assertEqual(table.num_rows, len(rows))
+            report = session.result_dir.parent / 'summary.json'
+            report.write_text(json.dumps(result['summary']), encoding='utf-8')
+            exported = Path(export_csv("rf-analytic-events", report, root/'export.csv')["path"])
+            original = root/'original.csv'
+            with original.open('w', encoding='utf8', newline='') as stream:
+                writer = csv.DictWriter(stream, fieldnames=product.FIELDS)
+                writer.writeheader()
+                writer.writerows({key: row[key] for key in product.FIELDS} for row in rows)
+            self.assertEqual(exported.read_bytes(), original.read_bytes())
+            self.assertFalse((session.result_dir/'particle_events.csv').exists())
+            with self.assertRaisesRegex(ValueError, 'outside'):
+                export_csv("rf-analytic-events", report, session.result_dir/'forbidden.csv')
+            corrupted = root/'control'/reference['path']
+            data = corrupted.read_bytes()
+            corrupted.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+            with self.assertRaises((ValueError, AssertionError)):
+                product.read_events(root/'control', reference)
+            self.assertEqual(result['status'], 'success')
+            self.assertEqual(result['summary']['rf_transmission'], metrics['cases']['rf_on']['transmission_fraction'])
+            self.assertEqual(json.loads(Path(session.inputs['resolved_design']['path']).read_text()), selection['resolved_design'])
 
-    def test_success_freezes_inputs_and_terminalizes_manifest(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            with patch.object(artifacts, "ARTIFACT_PROJECTS_ROOT", root / "artifacts/components"):
-                with _transport_run("20260729_120000__test__python__transport-success", ("metrics.json",)) as run:
-                    provisional = json.loads((run.run_dir / "run_manifest.json").read_text(encoding="utf-8"))
-                    self.assertEqual(provisional["status"], "interrupted")
-                    run.outputs[0].write_text('{"status":"PASS"}\n', encoding="utf-8")
-                    run.complete({"project_id": "rf_multipole_ion_optics"})
-            manifest = json.loads((run.run_dir / "run_manifest.json").read_text(encoding="utf-8"))
-            config = json.loads((run.run_dir / "run_config.json").read_text(encoding="utf-8"))
-            self.assertEqual(manifest["status"], "success")
-            self.assertEqual(config["inputs"]["mode"], str(run.run_dir / "inputs/transport_no_collision.json"))
-            self.assertEqual([Path(item["path"]).name for item in manifest["outputs"]], ["metrics.json", "summary.json"])
+    def test_one_common_stage_route_has_no_native_operation_or_private_terminal_owner(self):
+        store = object()
+        scope = dict(store=store, retain_source_assets=False)
+        with patch.object(app, 'current_managed_native_store', return_value=scope), \
+                patch.object(app, 'run_managed_stage', return_value={'status': 'success'}) as managed:
+            result = app.run_ideal_transport(design_profile_id='hexapole_no_acceleration_full_length',
+                context=None, run_id='20261203_120000__test__python__analytic-l1', committed_new_bytes=1024, artifact_store=store)
+        self.assertEqual(result['status'], 'success')
+        self.assertEqual(managed.call_count, 1)
+        arguments = managed.call_args.kwargs
+        self.assertEqual(arguments['expected_operation_ids'], ())
+        self.assertEqual(arguments['descriptor']['mode'], 'transport_no_collision')
+        self.assertTrue(all('workflows' not in row['path'] for row in arguments['commitment_inputs']))
 
-    def test_ideal_transport_cli_uses_explicit_roots_outside_checkout(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            package_root = root / "installed"
-            shutil.copytree(
-                ROOT / "src/msplatform", package_root / "msplatform",
-                ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
-            )
-            outside = root / "outside"
-            outside.mkdir()
-            artifact_root = root / "artifacts"
-            run_id = "20260729_120002__test__python__installed-ideal-transport"
-            child = r"""
-import os
-import sys
+    def test_scientific_failure_preserves_outputs_for_common_terminal_owner(self):
+        selection = app._selection('hexapole_no_acceleration_full_length')
+        with tempfile.TemporaryDirectory() as temporary:
+            session = AnalyticSession(Path(temporary))
+            original = ideal_transport.evaluate_contract
+            def failed(contract):
+                metrics, rows = original(contract)
+                return dict(metrics, status='FAIL'), rows
+            with patch.object(ideal_transport, 'evaluate_contract', side_effect=failed):
+                result = app._action(session, selection=selection, implementation={})
+            self.assertEqual(result['status'], 'failed')
+            self.assertTrue(all(Path(path).is_file() for path in result['required_output_paths']))
+            self.assertFalse((session.result_dir.parent / 'run_manifest.json').exists())
+
+    def test_round_rod_screen_rejects_another_structure_with_same_project_owner(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary) / 'source'
+            (source / 'inputs').mkdir(parents=True)
+            design = source / 'inputs/multipole_resolved_design.json'
+            design.write_text(json.dumps({'identity': {'project_id': 'rf_multipole_ion_optics', 'radial_order_n': 3}}))
+            config = source / 'run_config.json'
+            identity = dict(run_id='source', project='rf_multipole_ion_optics', mode='round_rod_field_screen')
+            config.write_text(json.dumps(identity))
+            manifest = source / 'run_manifest.json'
+            manifest.write_text(json.dumps(dict(identity, status='success', run_config=file_record(config), outputs=[file_record(design)])))
+            with self.assertRaisesRegex(ValueError, 'structural identity'):
+                screen.load_source(manifest, expected_design={'identity': {'project_id': 'rf_multipole_ion_optics', 'radial_order_n': 4}})
+
+    def test_ideal_transport_api_uses_selected_installed_resources_outside_checkout(self):
+        repo = Path(__file__).parents[4]
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            package = root / 'installed'
+            shutil.copytree(repo / 'src/msplatform', package / 'msplatform', ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
+            child = r'''
+import os,sys
 from pathlib import Path
 from unittest.mock import patch
-
-package_root = Path(sys.argv[1]).resolve()
-author_source = Path(sys.argv[2]).resolve()
-def reject_author_source(event, args):
-    if event == "open" and args and isinstance(args[0], (str, bytes)):
-        path = Path(os.fsdecode(args[0])).resolve()
-        if path.is_relative_to(author_source):
-            raise AssertionError(f"ideal transport accessed author source: {path}")
-sys.addaudithook(reject_author_source)
-sys.path.insert(0, str(package_root))
-from msplatform.execution import host_resource_python
-from msplatform.workflows import rf_ideal_transport
-sys.argv = [
-    "msplatform.workflows.rf_ideal_transport",
-    "--workspace-root", str(package_root),
-    "--artifact-root", sys.argv[3],
-    "--component-root", str(package_root / "msplatform/components/rf_multipole"),
-    "--run-id", sys.argv[4],
-    "--design-profile-id", "hexapole_no_acceleration_full_length",
-]
-with patch.object(host_resource_python, "ensure_heavy_entry"):
-    rf_ideal_transport.main()
-print(f"RF_IDEAL_TRANSPORT_ORIGIN={Path(rf_ideal_transport.__file__).resolve()}")
-"""
-            result = subprocess.run(
-                [sys.executable, "-I", "-B", "-c", child,
-                 str(package_root), str(ROOT / "src"), str(artifact_root), run_id],
-                cwd=outside, capture_output=True, text=True, encoding="utf-8",
-                errors="replace", timeout=60, check=False,
-            )
+package=Path(sys.argv[1]); author=Path(sys.argv[2])
+def deny(event,args):
+    if event=='open' and args and isinstance(args[0],(str,bytes)):
+        if Path(os.fsdecode(args[0])).resolve().is_relative_to(author):raise AssertionError('author source opened')
+sys.addaudithook(deny)
+sys.path.insert(0,str(package))
+from msplatform.applications import rf_analytic_transport as app
+assert Path(app.__file__).is_relative_to(package)
+with patch.object(app,'_run',side_effect=lambda **kw: kw['selection']):
+    result=app.run_ideal_transport(design_profile_id='hexapole_no_acceleration_full_length',context=None,run_id='unused',committed_new_bytes=0)
+assert result['resolved_design']['identity']['radial_order_n']==3
+for name in ('rf_ideal_transport','rf_round_rod_transport','rf_transport_artifacts'):
+    import importlib.util
+    assert importlib.util.find_spec('msplatform.workflows.'+name) is None
+'''
+            result = subprocess.run([sys.executable, '-I', '-B', '-c', child, str(package), str(repo / 'src')],
+                                    cwd=root, capture_output=True, text=True, timeout=30)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn("IDEAL_MULTIPOLE_L1=PASS", result.stdout)
-            self.assertIn(
-                f"RF_IDEAL_TRANSPORT_ORIGIN={package_root / 'msplatform/workflows/rf_ideal_transport.py'}",
-                result.stdout,
-            )
-            run = artifact_root / "components/rf_multipole_ion_optics/runs" / run_id
-            config = json.loads((run / "run_config.json").read_text(encoding="utf-8"))
-            manifest = json.loads((run / "run_manifest.json").read_text(encoding="utf-8"))
-            self.assertEqual(config["project_root"], str(package_root / "msplatform/components/rf_multipole"))
-            self.assertEqual(config["parameters"], {
-                "model_level": "L1", "collision_model": "disabled",
-                "space_charge_model": "disabled", "magnetic_field_model": "disabled",
-                "solver_field_used": False,
-            })
-            self.assertEqual(manifest["status"], "success")
-            self.assertEqual(
-                json.loads((run / "results/ideal_transport_metrics.json").read_text(encoding="utf-8"))["status"],
-                "PASS",
-            )
-
-    def test_exception_replaces_interrupted_state_with_failed_partial_evidence(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            with patch.object(artifacts, "ARTIFACT_PROJECTS_ROOT", root / "artifacts/components"):
-                with self.assertRaisesRegex(RuntimeError, "scientific failure"):
-                    with _transport_run(
-                        "20260729_120001__test__python__transport-failure", ("partial.json", "absent.json")
-                    ) as run:
-                        run.outputs[0].write_text("{}\n", encoding="utf-8")
-                        raise RuntimeError("scientific failure")
-            manifest = json.loads((run.run_dir / "run_manifest.json").read_text(encoding="utf-8"))
-            summary = json.loads((run.run_dir / "summary.json").read_text(encoding="utf-8"))
-            self.assertEqual((manifest["status"], summary["reason"]), ("failed", "scientific failure"))
-            self.assertEqual([Path(item["path"]).name for item in manifest["outputs"]], ["summary.json", "partial.json"])
-
-    def test_round_rod_runner_rejects_destination_identity_before_source_access(self) -> None:
-        with self.assertRaisesRegex(ValueError, "run_id"):
-            execute_round_rod(Path("missing-project"), "missing-source", "invalid-run-id",
-                              design_profile_id="hexapole_no_acceleration_full_length")
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     unittest.main()

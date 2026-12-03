@@ -1,7 +1,7 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "mode": "transport_no_collision",
-  "status": "candidate_cross_solver_mode",
+  "status": "cross_solver_qualification_pending",
   "description": "RF-only radial confinement and axial transmission; no mass-filter DC component and no collision or drag model",
   "rf": {
     "frequency_Hz": 1100000.0,

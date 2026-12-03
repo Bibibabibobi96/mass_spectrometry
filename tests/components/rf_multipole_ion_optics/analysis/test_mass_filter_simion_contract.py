@@ -24,7 +24,7 @@ class MassFilterSimionContractTests(unittest.TestCase):
         pwsh = shutil.which("pwsh")
         if pwsh is None:
             self.skipTest("PowerShell 7 is required for runner syntax validation")
-        runner = REPO_ROOT / "src/msplatform/workflows/resources/run_mass_filter_simion.ps1"
+        runner = REPO_ROOT / "src/msplatform/applications/resources/rf_mass_filter_simion_stage.ps1"
         escaped_runner = str(runner).replace("'", "''")
         command = (
             "$tokens=$null; $errors=$null; "
@@ -67,7 +67,7 @@ class MassFilterSimionContractTests(unittest.TestCase):
 
     def test_mass_filter_has_a_dedicated_fixed_purpose_runner(self) -> None:
         runner_path = (
-            REPO_ROOT / "src/msplatform/workflows/resources/run_mass_filter_simion.ps1"
+            REPO_ROOT / "src/msplatform/applications/resources/rf_mass_filter_simion_stage.ps1"
         )
         runner = runner_path.read_text(encoding="utf-8")
         parameter_block = runner[: runner.index("Set-StrictMode")]
@@ -90,11 +90,11 @@ class MassFilterSimionContractTests(unittest.TestCase):
 
     def test_mass_runner_uses_one_paired_ion11_analysis_pipeline(self) -> None:
         runner = (
-            REPO_ROOT / "src/msplatform/workflows/resources/run_mass_filter_simion.ps1"
+            REPO_ROOT / "src/msplatform/applications/resources/rf_mass_filter_simion_stage.ps1"
         ).read_text(encoding="utf-8")
-        self.assertIn("msplatform.workflows.rf_mass_filter.prepare_simion_scan", runner)
+        self.assertIn("msplatform.applications._rf_mass_scan_source_worker simion", runner)
         self.assertIn("msplatform.applications.rf_simion_source", runner)
-        self.assertIn("msplatform.workflows.rf_mass_filter.evaluate_simion", runner)
+        self.assertIn("msplatform.applications._rf_simion_mass_filter_evaluation_worker", runner)
         self.assertIn("--source-format ion11", runner)
         self.assertIn("$numericalContract.baseline_rf_steps_per_period", runner)
         self.assertIn("New-RfSimionCoreRunConfig", runner)
@@ -102,14 +102,14 @@ class MassFilterSimionContractTests(unittest.TestCase):
         self.assertIn("Invoke-RfSimionAdaptiveBatchWave", runner)
         self.assertNotIn("$resolved.mode", runner)
         self.assertEqual(
-            runner.count("$massResponseCsv = Join-Path $resultDir 'mass-response__simion.csv'"),
+            runner.count("$massResponseTable = Join-Path $resultDir 'mass-response__simion.parquet'"),
             1,
         )
-        self.assertIn("mass_response = 'results/mass-response__simion.csv'", runner)
+        self.assertIn("mass_response = 'results/mass-response__simion.parquet'", runner)
 
     def test_physical_failure_is_not_an_execution_failure(self) -> None:
         runner = (
-            REPO_ROOT / "src/msplatform/workflows/resources/run_mass_filter_simion.ps1"
+            REPO_ROOT / "src/msplatform/applications/resources/rf_mass_filter_simion_stage.ps1"
         ).read_text(encoding="utf-8")
         self.assertIn("$physicalDecision = [string]$massMetrics.status", runner)
         self.assertIn("status = 'success'", runner)

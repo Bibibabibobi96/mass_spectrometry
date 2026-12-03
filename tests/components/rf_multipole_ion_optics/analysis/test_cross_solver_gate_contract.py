@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from msplatform.contracts.particle_count_policy import POLICY_PATH
 
-from msplatform.workflows.rf_interface_readiness.particle_source_policy import (
+from msplatform.applications.rf_paired_source import (
     generate_interface_bundle as generate_bundle,
 )
 from msplatform.components.rf_multipole.particle_source_binding import (
@@ -23,8 +23,8 @@ REPO_ROOT = PROJECT_ROOT.parents[3]
 CROSS_ROOT = REPO_ROOT / "src/msplatform/workflows/resources"
 IDENTITY_HELPER = REPO_ROOT / "src/msplatform/workflows/resources/particle_table_identity.ps1"
 CROSS_RUNNER = CROSS_ROOT / "compare_cross_solver.ps1"
-COMSOL_RUNNER = REPO_ROOT / "src/msplatform/workflows/resources/run_comsol.ps1"
-PROJECT_GATE = REPO_ROOT / "src/msplatform/workflows/resources/verify_project.ps1"
+COMSOL_RUNNER = REPO_ROOT / "src/msplatform/applications/resources/rf_interface_comsol_stage.ps1"
+PROJECT_GATE = REPO_ROOT / "tools/repository/verify_rf_multipole.ps1"
 LIFECYCLE_SUPPORT = REPO_ROOT / "src/msplatform/workflows/resources/cross_solver_analysis_lifecycle.ps1"
 
 
@@ -479,12 +479,12 @@ class CandidateGateParameterContractTests(unittest.TestCase):
             root = Path(directory)
             project = root / "src/msplatform/components/rf_multipole"
             project.mkdir(parents=True)
-            gate = root / "src/msplatform/workflows/resources/verify_project.ps1"
+            gate = root / "tools/repository/verify_rf_multipole.ps1"
             gate.parent.mkdir(parents=True)
             gate.write_bytes(PROJECT_GATE.read_bytes())
             quote = lambda value: "'" + str(value).replace("'", "''") + "'"
             test_runner = root / "tools/repository/gate_unittest.py"
-            test_runner.parent.mkdir(parents=True)
+            test_runner.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(REPO_ROOT / "tools/repository/gate_unittest.py", test_runner)
             resources = root / "src/msplatform/execution/resources"
             resources.mkdir(parents=True)
@@ -515,8 +515,10 @@ class CandidateGateParameterContractTests(unittest.TestCase):
                     f"        self.assertNotEqual(os.environ.get('RF_GATE_FAIL_TEST'), {module!r}, 'RF_GATE_TEST_FAILURE')\n",
                     encoding="utf-8",
                 )
+            workflow_resources = root / "src/msplatform/workflows/resources"
+            workflow_resources.mkdir(parents=True)
             if failure == "syntax" or level == "Core":
-                (gate.parent / "invalid_fixture.ps1").write_text("function Broken {\n", encoding="utf-8")
+                (workflow_resources / "invalid_fixture.ps1").write_text("function Broken {\n", encoding="utf-8")
             shim_script = root / "python_probe.ps1"
             shim = root / "python_probe.cmd"
             shim.write_text(f"@echo off\r\n\"{shutil.which('pwsh')}\" -NoProfile -File \"{shim_script}\" %*\r\n", encoding="utf-8", newline="")
@@ -559,7 +561,6 @@ class CandidateGateParameterContractTests(unittest.TestCase):
                     "executed": events_path.read_text(encoding="utf-8").splitlines() if events_path.exists() else []}
 
     def test_project_gate_core_keeps_physical_contracts_but_not_full_regressions(self) -> None:
-        workflow = "msplatform.workflows.rf_mass_filter."
         for changed, failure in ((False, ""), (True, ""), (True, "test")):
             with self.subTest(changed=changed, failure=failure):
                 observed = self.invoke_project_gate_fixture("Core", changed=changed, failure=failure)
@@ -583,7 +584,8 @@ class CandidateGateParameterContractTests(unittest.TestCase):
                      str(config / "particles/official_fixed_100.ion"), "--check-canonical",
                      str(config / "particles/official_fixed_100_canonical.csv"), "--resolved-design",
                      str(config / "resolved_design_official.json")],
-                    ["-m", workflow + "theory", "--check-mode"],
+                    ["-m", "msplatform", "rf-mass-filter-theory", "--baseline", str(config / "baseline.json"),
+                     "--mode", str(project / "config/modes/quadrupole_mass_filter_reference.json")],
                     ["-m", "msplatform.cli", "rf-mass-filter-l1", "--check-contract"],
                     [str(project.parents[3] / "src/msplatform/analysis/entry_aperture_l0.py"), "--check"],
                 ], msg=result.stdout + result.stderr + "\nRECORDED_COMMANDS=" + repr(commands))

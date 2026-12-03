@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from msplatform.contracts.transport_interface import transport_numerical_domain, transport_observations
 
 __all__ = ["InterfaceGeometryError", "build_axial_interface_layout", "build_enclosure_layout",
-           "transport_observations", "transport_numerical_domain"]
+           "transport_observations", "transport_numerical_domain", "mechanical_exit_observation_geometry"]
 
 
 
@@ -144,3 +144,27 @@ def build_enclosure_layout(geometry: Mapping[str, Any]) -> dict[str, Any]:
     if len(cap_faces) == 2 and cap_faces["entrance"][1] > cap_faces["exit"][0]:
         raise InterfaceGeometryError("entrance and exit endcaps overlap axially")
     return dict(bodies=bodies, ports=ports)
+
+
+def mechanical_exit_observation_geometry(resolved: Mapping[str, Any], *, design_profile_id: str,
+                                         cell_z_mm: float) -> tuple[dict, dict] | None:
+    """Resolve the actual exit/bore and retained one-cell guard/two-cell extension."""
+    from msplatform.contracts.machine_contracts import ContractError
+    from .assembly_interface import build_assembly_interface
+
+    if resolved["geometry_mm"]["enclosure"]["model"] == "rectangular_reference_enclosure_v1":
+        return None
+    interface = build_assembly_interface(resolved, geometry_profile_id=design_profile_id)
+    port = interface["ports"]["mechanical_exit"]
+    surface = float(port["center_mm"][2])
+    section = port["cross_section"]
+    aperture = float(section["radius_mm"]) if section["shape"] == "circle" else None
+    if not math.isfinite(cell_z_mm) or cell_z_mm <= 0:
+        raise ContractError("positive finite exit observation axial cell required")
+    observations = transport_observations(resolved)
+    last_observation = max(surface, float(observations["handoff_plane_z_mm"]), float(observations["census_plane_z_mm"]))
+    domain_end = float(transport_numerical_domain(resolved)["z_max_mm"])
+    if domain_end < last_observation + 2*cell_z_mm - 1e-12:
+        raise ContractError("real exit observation requires two axial cells beyond the last declared observation")
+    return interface, dict(mechanical_exit_z_mm=surface, aperture_radius_mm=aperture,
+        numerical_guard_z_mm=last_observation+cell_z_mm, numerical_domain_end_z_mm=domain_end, cell_z_mm=cell_z_mm)

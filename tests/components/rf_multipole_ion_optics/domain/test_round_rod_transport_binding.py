@@ -5,11 +5,12 @@ import math
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from msplatform.execution.retention import file_record
-from msplatform.workflows.rf_design_profiles import resolve_design_profile
-from msplatform.workflows import rf_round_rod_transport as run_round_rod_transport
+from msplatform.inputs.rf_design import resolve_design_profile
+from msplatform.results import rf_round_rod_screen as run_round_rod_transport
 
 ROOT = Path(__file__).resolve().parents[4]
 PROJECT = ROOT / 'src/msplatform/components/rf_multipole'
@@ -57,8 +58,8 @@ class RoundRodBindingTest(unittest.TestCase):
             manifest = {'status': 'success', 'run_id': run_id, 'project': project, 'mode': 'round_rod_field_screen',
                         'run_config': file_record(config), 'outputs': [file_record(path) for path in (design_path, contract_path, samples)]}
             (source / 'run_manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
-            with patch.object(run_round_rod_transport, 'ARTIFACT_PROJECTS_ROOT', root):
-                _, _, rows = run_round_rod_transport._load_source(project, run_id, expected_design=design)
+            with self.subTest(source="explicit_manifest"):
+                _, _, rows = run_round_rod_transport.load_source(source / 'run_manifest.json', expected_design=design)
                 self.assertEqual(rows[0]['rod_radius_ratio'], '0.5')
                 for key in ('rod_radius_mm', 'rod_center_radius_mm', 'adjacent_surface_gap_mm', 'x_mm', 'y_mm', 'theta_rad', 'sample_radius_mm', 'potential_V'):
                     damaged = [dict(row) for row in rows]
@@ -84,17 +85,178 @@ class RoundRodBindingTest(unittest.TestCase):
                     run_round_rod_transport._verify_frozen_source(frozen, source, manifest)
                 samples.write_text('tampered', encoding='utf-8')
                 with self.assertRaises((ValueError, AssertionError)):
-                    run_round_rod_transport._load_source(project, run_id, expected_design=design)
+                    run_round_rod_transport.load_source(source / 'run_manifest.json', expected_design=design)
 
                 write_rows(rows)
-                result_dir = run_round_rod_transport.execute(
-                    PROJECT,
-                    run_id,
-                    "20260729_120002__test__python__explicit-installed-roots",
-                    design_profile_id="hexapole_no_acceleration_full_length",
-                    repository_root=ROOT,
-                    artifact_projects_root=root,
-                )
-                self.assertEqual(result_dir, root / project / "runs" / result_dir.name)
-                manifest = json.loads((result_dir / "run_manifest.json").read_text(encoding="utf-8-sig"))
-                self.assertEqual(manifest["status"], "success")
+                from msplatform.applications.rf_analytic_transport import _action, _selection
+                from tests.components.rf_multipole_ion_optics.domain.test_failed_run_manifest import AnalyticSession
+                session = AnalyticSession(root / 'consumer')
+                initial = json.loads((source / 'run_manifest.json').read_text(encoding='utf-8'))
+                result = _action(session, selection=_selection('hexapole_no_acceleration_full_length'),
+                                 implementation={}, source=(source, initial))
+                self.assertEqual(result['status'], 'success')
+                self.assertEqual(result['summary']['source_field_screen_run_id'], run_id)
+                self.assertTrue((session.result_dir / 'round_rod_transport_metrics.json').is_file())
+                from msplatform.results.rf_analytic_transport import read_events
+                events = read_events(session.result_dir, result['summary']['particle_events_product'])
+                self.assertEqual(events.num_rows, 200)
+                self.assertEqual(set(events.column('case_id').to_pylist()), {'round_rod_rf_on', 'zero_rf_control'})
+                self.assertFalse((session.result_dir / 'particle_events.csv').exists())
+                self.assertEqual(samples.read_bytes(), (session.input_dir / 'source/round_rod_potential_samples.csv').read_bytes())
+                from msplatform.applications import rf_analytic_transport as application
+                store = SimpleNamespace(root=root / 'store')
+                scope = dict(store=store, retain_source_assets=True, required_source_assets=set())
+                source_bytes = samples.read_bytes()
+                def bound_stage(*args, **kwargs):
+                    self.assertEqual(kwargs['descriptor']['mode'], 'round_rod_no_collision')
+                    self.assertEqual(kwargs['source_references'][0]['manifest_record'],
+                                     file_record(source / 'run_manifest.json'))
+                    with self.assertRaises(OSError):
+                        samples.write_bytes(b'changed source')
+                    return {'status': 'success'}
+                with patch.object(application, 'current_managed_native_store', return_value=scope), \
+                        patch.object(application, 'run_managed_stage', side_effect=bound_stage) as owner:
+                    result = application.run_round_rod_transport(
+                        design_profile_id='hexapole_no_acceleration_full_length',
+                        field_screen_manifest=file_record(source / 'run_manifest.json'),
+                        context=None, run_id='20261203_120000__test__python__bound-screen',
+                        committed_new_bytes=1024, artifact_store=store)
+                self.assertEqual(owner.call_count, 1)
+                self.assertEqual(result['status'], 'success')
+                self.assertEqual(samples.read_bytes(), source_bytes)
+
+
+class CurrentRoundRodScreenTests(unittest.TestCase):
+    def test_inert_field_action_full_grid_and_transport_source_contract(self):
+        from msplatform.applications import rf_round_rod_field as app
+        from tests.components.rf_multipole_ion_optics.domain.test_failed_run_manifest import AnalyticSession
+        selection=app._selection('hexapole_no_acceleration_full_length')
+        contract=json.loads((PROJECT/'variants/hexapole/config/round_rod_field_screen.json').read_text(encoding='utf-8'))
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary); session=AnalyticSession(root/'run');session.expected_operation_ids=('solve_field',)
+            author=root/'author.json';author.write_text(json.dumps(contract,indent=3)+'\n',encoding='utf-8'); author_record=file_record(author,'required_evidence');author_bytes=author.read_bytes()
+            session.log_dir=root/'run/logs';session.log_dir.mkdir()
+            def inert(session, *, design_path, contract_path, samples_path, limits):
+                # Software-only analytic potential; this is not a COMSOL observation.
+                design=json.loads(design_path.read_text(encoding='utf-8'));screen=json.loads(contract_path.read_text(encoding='utf-8'))
+                r0=screen['geometry_mm']['inscribed_radius_r0'];n=screen['multipole']['electrode_count']
+                names=['rod_radius_ratio','rod_radius_mm','rod_center_radius_mm','adjacent_surface_gap_mm','sample_radius_mm','theta_rad','x_mm','y_mm','potential_V']
+                with samples_path.open('w',newline='',encoding='utf-8') as stream:
+                    writer=csv.writer(stream);writer.writerow(names)
+                    for ratio in screen['geometry_mm']['rod_radius_ratio_sweep']:
+                        rod=ratio*r0;center=r0+rod;gap=2*center*math.sin(math.pi/n)-2*rod
+                        for fraction in screen['sampling']['radius_fraction_of_r0']:
+                            radius=r0*fraction
+                            for index in range(screen['sampling']['azimuth_samples_per_radius']):
+                                theta=2*math.pi*index/screen['sampling']['azimuth_samples_per_radius']
+                                writer.writerow([ratio,rod,center,gap,radius,theta,radius*math.cos(theta),radius*math.sin(theta),100*(radius/r0)**design['identity']['radial_order_n']*math.cos(design['identity']['radial_order_n']*theta)])
+                report=session.log_dir/'field.txt';report.write_text('STATUS=PASS\n');receipt=session.log_dir/'receipt.json';receipt.write_text('{}')
+                return report,receipt
+            with patch.object(app,'solve_screen',side_effect=inert):
+                result=app._action(session,selection=selection,contract=contract,limits={},implementation={},author_record=author_record,author_bytes=author_bytes)
+            self.assertEqual((session.input_dir/'round_rod_field_screen.json').read_bytes(),author_bytes)
+            self.assertEqual(result['status'],'success')
+            self.assertEqual(result['summary']['candidate_count'],len(contract['geometry_mm']['rod_radius_ratio_sweep']))
+            samples=session.result_dir/'round_rod_potential_samples.csv'
+            with samples.open(newline='',encoding='utf-8') as f: rows=list(csv.DictReader(f))
+            app._audit_full_grid(rows,contract)
+            with self.assertRaisesRegex(ValueError,'incomplete'):app._audit_full_grid(rows[:-1],contract)
+            with self.assertRaisesRegex(ValueError,'identity'):app._audit_full_grid(rows+[rows[0]],contract)
+            run_round_rod_transport._validated_selected_samples(rows,contract,selection['resolved_design'])
+            self.assertEqual((session.result_dir/'round_rod_field_screen_metrics.json').is_file(),True)
+            self.assertEqual(list(session.result_dir.glob('*.csv')),[samples])
+
+    def test_invalid_author_contract_fails_before_stage(self):
+        from msplatform.applications import rf_round_rod_field as app
+        from msplatform.inputs.rf_round_rod_field import RoundRodFieldRequest
+        selection=app._selection('hexapole_no_acceleration_full_length')
+        path=selection['project_root']/'variants/hexapole/config/round_rod_field_screen.json'
+        contract=json.loads(path.read_text(encoding='utf-8'));contract['field_solve']['rod_voltage_zero_to_peak_V']+=1
+        with patch.object(app,'run_managed_stage') as owner:
+            with self.assertRaisesRegex(ValueError,'contract must match'):
+                app.solve_round_rod_field(RoundRodFieldRequest('hexapole_no_acceleration_full_length',contract),context=None,artifact_store=None,run_id='unused')
+            owner.assert_not_called()
+
+    def test_author_file_mutation_and_wrong_path_refused_before_owner(self):
+        from msplatform.applications import rf_round_rod_field as app
+        from msplatform.inputs.rf_round_rod_field import RoundRodFieldRequest
+        with tempfile.TemporaryDirectory() as temporary:
+            path=Path(temporary)/'author.json';path.write_text('{}',encoding='utf-8')
+            with patch.object(app,'run_managed_stage') as owner:
+                with self.assertRaisesRegex(ValueError,'contract must match'):
+                    app.solve_round_rod_field(RoundRodFieldRequest('hexapole_no_acceleration_full_length',path),context=None,artifact_store=None,run_id='unused')
+                owner.assert_not_called()
+            with self.assertRaisesRegex(ValueError,'absolute'):
+                app.solve_round_rod_field(RoundRodFieldRequest('hexapole_no_acceleration_full_length',Path('relative.json')),context=None,artifact_store=None,run_id='unused')
+
+    def test_changed_author_bytes_refuse_before_owner(self):
+        from msplatform.applications import rf_round_rod_field as app
+        from msplatform.inputs.rf_round_rod_field import RoundRodFieldRequest
+        from msplatform.io.manifest_records import file_record as actual_record
+        with tempfile.TemporaryDirectory() as temporary:
+            path=Path(temporary)/'author.json'
+            path.write_bytes((PROJECT/'variants/hexapole/config/round_rod_field_screen.json').read_bytes())
+            original=path.read_bytes()
+            def capture(target, *args, **kwargs):
+                record=actual_record(target,*args,**kwargs)
+                if Path(target)==path:
+                    path.write_bytes(original.replace(b'100.0',b'101.0',1))
+                return record
+            with patch.object(app,'file_record',side_effect=capture),patch.object(app,'run_managed_stage') as owner:
+                with self.assertRaises((ValueError,AssertionError)):
+                    app.solve_round_rod_field(RoundRodFieldRequest('hexapole_no_acceleration_full_length',path),context=None,artifact_store=None,run_id='unused')
+                owner.assert_not_called()
+
+    def test_inert_process_managed_store_and_cold_screen(self):
+        import os
+        import shutil
+        import sys
+        from msplatform.applications import rf_round_rod_field as app
+        from msplatform.execution.resources import resource_path
+        selection=app._selection('hexapole_no_acceleration_full_length')
+        contract=json.loads((PROJECT/'variants/hexapole/config/round_rod_field_screen.json').read_text(encoding='utf-8'))
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary);workspace=root/'workspace';workspace.mkdir()
+            host=Path('C:/Users/Liao/mass_spectrometry/artifacts/platform/host_resources.sqlite3')
+            policy=root/'stage.json'
+            limits={'wall_clock_seconds':120,'transient_run_directory_bytes':20000000,'process_tree_working_set_bytes':2000000000,'minimum_system_available_memory_bytes':1,'compact_final_retained_bytes':10000000,'automatic_retry_count':0}
+            retention={'policy_version':1,'class':'solver_review','reason':'software fixture'}
+            policy.write_text(json.dumps({'schema_version':1,'role':'execution_stage_policy','stages':{'round_rod_field_screen':{'limits':limits,'artifact_retention':retention}}}),encoding='utf-8')
+            def inert(session, *, design_path, contract_path, samples_path, limits):
+                program = """import csv,json,math,sys
+contract=json.load(open(sys.argv[1],encoding='utf-8'));out=sys.argv[2];r0=contract['geometry_mm']['inscribed_radius_r0'];n=contract['multipole']['electrode_count'];order=contract['multipole']['radial_order_n'];count=contract['sampling']['azimuth_samples_per_radius']
+with open(out,'w',newline='',encoding='utf-8') as f:
+ w=csv.writer(f);w.writerow(['rod_radius_ratio','rod_radius_mm','rod_center_radius_mm','adjacent_surface_gap_mm','sample_radius_mm','theta_rad','x_mm','y_mm','potential_V'])
+ for ratio in contract['geometry_mm']['rod_radius_ratio_sweep']:
+  rod=ratio*r0;center=r0+rod;gap=2*center*math.sin(math.pi/n)-2*rod
+  for fraction in contract['sampling']['radius_fraction_of_r0']:
+   radius=r0*fraction
+   for i in range(count):
+    theta=2*math.pi*i/count;w.writerow([ratio,rod,center,gap,radius,theta,radius*math.cos(theta),radius*math.sin(theta),100*(radius/r0)**order*math.cos(order*theta)])
+"""
+                session.run_process('solve_field',executable=Path(sys.executable),arguments=['-c',program,str(contract_path),str(samples_path)],role='GATE',stage='software_tests',limits=None)
+                report=session.declare_file(session.log_dir/'inert.txt','required_evidence');report.write_text('inert test boundary')
+                receipt=session.declare_file(session.log_dir/'inert.json','required_evidence');receipt.write_text('{}')
+                return report,receipt
+            from contextlib import redirect_stdout
+            from msplatform.cli import main
+            author=root/'field_author.json';author.write_text(json.dumps(contract,indent=3)+'\n',encoding='utf-8');author_bytes=author.read_bytes()
+            host_context=root/'host_context.json'
+            host_context.write_text(json.dumps({'workspace':str(workspace),'python_executable':sys.executable,
+                'powershell_executable':shutil.which('pwsh'),'tools':{},'host_state_path':str(host),
+                'policy_path':str(resource_path('host_resource_policy.json')),'execution_root':str(root/'aliases'),
+                'stage_policy_path':str(policy)}),encoding='utf-8')
+            capture=io.StringIO()
+            argv=['rf-round-rod-field','--design-profile-id','hexapole_no_acceleration_full_length',
+                  '--field-screen',str(author),'--host-context',str(host_context),'--artifact-root',str(root/'store'),
+                  '--run-id','20261203_120001__test__python__round-rod-field']
+            with patch.dict(os.environ,{'MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH':str(host)}), patch.object(app,'solve_screen',side_effect=inert),redirect_stdout(capture):
+                self.assertEqual(main(argv),0)
+            result=json.loads(capture.getvalue())
+            self.assertEqual(result['status'],'success')
+            source,_,rows=run_round_rod_transport.load_source(Path(result['manifest']['path']),expected_design=selection['resolved_design'])
+            self.assertEqual(len(rows),2*256)
+            self.assertEqual(source.name,'20261203_120001__test__python__round-rod-field')
+            self.assertEqual((source/'inputs/round_rod_field_screen.json').read_bytes(),author_bytes)
+            self.assertEqual(author.read_bytes(),author_bytes)
+            self.assertFalse((ROOT/'src/msplatform/workflows/resources/run_round_rod_field_screen.ps1').exists())

@@ -576,8 +576,8 @@
           "reason": "rf_comsol_test_support_changed"
         },
         {
-          "exact": "src/msplatform/workflows/rf_campaign_analysis.py",
-          "reason": "rf_campaign_analysis_changed"
+          "exact": "src/msplatform/applications/rf_recorded_comparison.py",
+          "reason": "rf_recorded_comparison_changed"
         },
         {
           "prefix": "tests/components/rf_multipole_ion_optics/analysis/",
@@ -592,15 +592,15 @@
           "reason": "octupole_tests_changed"
         },
         {
-          "exact": "src/msplatform/workflows/rf_design_profiles.py",
+          "exact": "src/msplatform/inputs/rf_design.py",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "exact": "src/msplatform/workflows/rf_runtime_profiles.py",
+          "exact": "src/msplatform/inputs/rf_runtime.py",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "exact": "src/msplatform/workflows/rf_resource_budget.py",
+          "exact": "src/msplatform/applications/rf_resource_budget.py",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
@@ -686,7 +686,7 @@
       ],
       "command": {
         "runner": "powershell",
-        "script": "src/msplatform/workflows/resources/verify_project.ps1",
+        "script": "tools/repository/verify_rf_multipole.ps1",
         "parameters": {
           "Level": "Freshness",
           "PythonExe": "{python}",
@@ -3555,19 +3555,19 @@
           "reason": "rf_comsol_test_support_changed"
         },
         {
-          "exact": "src/msplatform/workflows/rf_campaign_analysis.py",
-          "reason": "rf_campaign_analysis_changed"
+          "exact": "src/msplatform/applications/rf_recorded_comparison.py",
+          "reason": "rf_recorded_comparison_changed"
         },
         {
-          "exact": "src/msplatform/workflows/rf_design_profiles.py",
+          "exact": "src/msplatform/inputs/rf_design.py",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "exact": "src/msplatform/workflows/rf_runtime_profiles.py",
+          "exact": "src/msplatform/inputs/rf_runtime.py",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "exact": "src/msplatform/workflows/rf_resource_budget.py",
+          "exact": "src/msplatform/applications/rf_resource_budget.py",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
@@ -3724,7 +3724,7 @@
           },
           {
             "matches": [{"regex": "^src/msplatform/(?:applications/rf_exit_diagnostic|analysis/particles/rf_exit_(?:figures|state)|results/rf_exit_state)\\.py$", "reason": "rf_exit_diagnostics_changed"}],
-            "modules": ["tests/components/rf_multipole_ion_optics/domain/test_exit_state_plot.py", "tests/components/rf_multipole_ion_optics/domain/test_transport_campaign.py"],
+            "modules": ["tests/components/rf_multipole_ion_optics/domain/test_exit_state_plot.py", "tests/components/rf_multipole_ion_optics/domain/test_recorded_run_status.py"],
             "dependency_profile": "locked"
           },
           {
@@ -3909,15 +3909,15 @@
           "reason": "integration_ip_provider_fixture_changed"
         },
         {
-          "exact": "src/msplatform/workflows/rf_design_profiles.py",
+          "exact": "src/msplatform/inputs/rf_design.py",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "exact": "src/msplatform/workflows/rf_runtime_profiles.py",
+          "exact": "src/msplatform/inputs/rf_runtime.py",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "exact": "src/msplatform/workflows/rf_resource_budget.py",
+          "exact": "src/msplatform/applications/rf_resource_budget.py",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
@@ -6340,11 +6340,12 @@
         "rf_multipole_generated_publications"
       ],
       "matches": [
+        {"regex": "^src/msplatform/(?:applications/rf_transport\\.py|inputs/rf_transport\\.py|compute/rf_transport\\.py|execution/resources/rf_store_worker\\.ps1|applications/resources/rf_(?:interface|mass_filter)_(?:simion|comsol)_stage\\.ps1|adapters/(?:comsol/launcher/run_finite_3d_transport|simion/resources/run_simion_finite_3d_transport)\\.ps1)$", "reason": "rf_transport_current_worker_changed"},
         {"regex": "^src/msplatform/(?:(?:applications/rf_(?:phase_diagnostics|interface_assessment)|inputs/rf_phase_diagnostics)|components/rf_multipole/integration_assessment|results/rf_phase_tracks|(?:analysis/particles|visualization)/rf_phase_differences)\\.py$", "reason": "rf_phase_diagnostic_actual_consumer_changed"},
         {"regex": "^src/msplatform/(?:applications/rf_simion_source|adapters/simion/rf_(?:source_projection|ion11_source))\\.py$", "reason": "rf_simion_source_actual_consumer_changed"},
         {
-          "exact": "src/msplatform/workflows/rf_campaign_analysis.py",
-          "reason": "rf_campaign_analysis_changed"
+          "exact": "src/msplatform/applications/rf_recorded_comparison.py",
+          "reason": "rf_recorded_comparison_changed"
         },
         {
           "exact": "tests/components/rf_multipole_ion_optics/domain/run_production_probe.ps1",
@@ -6359,7 +6360,7 @@
           "reason": "quadrupole_numerics_consumer_changed"
         },
         {
-          "exact": "src/msplatform/workflows/resources/verify_project.ps1",
+          "exact": "tools/repository/verify_rf_multipole.ps1",
           "reason": "rf_gate_actual_consumer_changed"
         },
         {
@@ -6367,15 +6368,15 @@
           "reason": "installed_run_artifact_support_changed"
         },
         {
-          "exact": "src/msplatform/workflows/rf_design_profiles.py",
+          "exact": "src/msplatform/inputs/rf_design.py",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "exact": "src/msplatform/workflows/rf_runtime_profiles.py",
+          "exact": "src/msplatform/inputs/rf_runtime.py",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "exact": "src/msplatform/workflows/rf_resource_budget.py",
+          "exact": "src/msplatform/applications/rf_resource_budget.py",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
@@ -6539,7 +6540,7 @@
           "reason": "installed_particle_batching_dependency_changed"
         },
         {
-          "prefix": "src/msplatform/workflows/rf_mass_filter/",
+          "regex": "^src/msplatform/(?:applications/(_)?rf_mass_filter_[a-z_]+|inputs/rf_mass_filter_l1|analysis/rf_mass_filter_l1|compute/rf_mass_filter_l1)\\.py$",
           "reason": "installed_rf_mass_filter_science_changed"
         },
         {
@@ -6578,7 +6579,7 @@
       ],
       "command": {
         "runner": "powershell",
-        "script": "src/msplatform/workflows/resources/verify_project.ps1",
+        "script": "tools/repository/verify_rf_multipole.ps1",
         "parameters": {
           "Level": "Core",
           "StructuralVariant": "quadrupole",
@@ -6588,7 +6589,7 @@
       },
       "repository_gate_command": {
         "runner": "powershell",
-        "script": "src/msplatform/workflows/resources/verify_project.ps1",
+        "script": "tools/repository/verify_rf_multipole.ps1",
         "parameters": {
           "Level": "Static",
           "StructuralVariant": "quadrupole",
@@ -6611,6 +6612,7 @@
         "scope": "tests/components/rf_multipole_ion_optics/",
         "preserve_command": true,
         "dependencies": [
+          {"matches": [{"regex": "^src/msplatform/(?:applications/rf_transport\\.py|inputs/rf_transport\\.py|compute/rf_transport\\.py|execution/resources/rf_store_worker\\.ps1|applications/resources/rf_(?:interface|mass_filter)_(?:simion|comsol)_stage\\.ps1|adapters/(?:comsol/launcher/run_finite_3d_transport|simion/resources/run_simion_finite_3d_transport)\\.ps1)$", "reason": "rf_transport_current_worker_changed"}], "modules": ["tests/components/rf_multipole_ion_optics/analysis/test_comsol_finite_request.py", "tests/components/rf_multipole_ion_optics/analysis/test_dual_backend_finite_workers.py", "tests/components/rf_multipole_ion_optics/analysis/test_installed_worker_resources.py", "tests/components/rf_multipole_ion_optics/analysis/test_rf_store_worker_lifecycle.py"], "dependency_profile": "locked"},
           {
             "matches": [
               {
@@ -6677,7 +6679,7 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/workflows/resources/verify_project.ps1",
+                "exact": "tools/repository/verify_rf_multipole.ps1",
                 "reason": "rf_gate_actual_consumer_changed"
               }
             ],
@@ -6797,7 +6799,7 @@
                 "reason": "installed_rf_mass_filter_science_changed"
               },
               {
-                "prefix": "src/msplatform/workflows/rf_mass_filter/",
+                "regex": "^src/msplatform/(?:applications/(_)?rf_mass_filter_[a-z_]+|inputs/rf_mass_filter_l1|analysis/rf_mass_filter_l1|compute/rf_mass_filter_l1)\\.py$",
                 "reason": "installed_rf_mass_filter_science_changed"
               }
             ],
@@ -6918,7 +6920,7 @@
           "test_compare_particle_state_evidence": 1.014345,
           "test_compare_rf_input_energy": 0.002732,
           "test_comsol_analysis_recovery": 160.225967,
-          "test_comsol_campaign_request": 3.273276,
+          "test_comsol_finite_request": 3.273276,
           "test_comsol_mass_filter_contract": 0.770951,
           "test_comsol_mesh_report": 5.598396,
           "test_comsol_owner_finalization": 102.165649,
@@ -6926,7 +6928,7 @@
           "test_comsol_workflow_architecture_contract": 45.704122,
           "test_comsol_workspace_context": 2.051141,
           "test_cross_solver_gate_contract": 29.64877,
-          "test_dual_backend_campaign": 44.07743,
+          "test_dual_backend_finite_workers": 44.07743,
           "test_explicit_axial_pairing_contract": 0.163551,
           "test_frozen_matlab_closure": 5.408926,
           "test_frozen_particle_policy_package": 43.681668,
@@ -6962,23 +6964,23 @@
       "repository_gate_group": "regression",
       "matches": [
         {
-          "exact": "src/msplatform/workflows/rf_campaign_analysis.py",
-          "reason": "rf_campaign_analysis_changed"
+          "exact": "src/msplatform/applications/rf_recorded_comparison.py",
+          "reason": "rf_recorded_comparison_changed"
         },
         {
           "exact": "tests/components/rf_multipole_ion_optics/domain/run_production_probe.ps1",
           "reason": "rf_production_probe_changed"
         },
         {
-          "exact": "src/msplatform/workflows/rf_design_profiles.py",
+          "exact": "src/msplatform/inputs/rf_design.py",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "exact": "src/msplatform/workflows/rf_runtime_profiles.py",
+          "exact": "src/msplatform/inputs/rf_runtime.py",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "exact": "src/msplatform/workflows/rf_resource_budget.py",
+          "exact": "src/msplatform/applications/rf_resource_budget.py",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
@@ -7088,7 +7090,7 @@
       ],
       "command": {
         "runner": "powershell",
-        "script": "src/msplatform/workflows/resources/verify_project.ps1",
+        "script": "tools/repository/verify_rf_multipole.ps1",
         "parameters": {
           "Level": "Static",
           "StructuralVariant": "hexapole",
@@ -7119,23 +7121,23 @@
       "repository_gate_group": "regression",
       "matches": [
         {
-          "exact": "src/msplatform/workflows/rf_campaign_analysis.py",
-          "reason": "rf_campaign_analysis_changed"
+          "exact": "src/msplatform/applications/rf_recorded_comparison.py",
+          "reason": "rf_recorded_comparison_changed"
         },
         {
           "exact": "tests/components/rf_multipole_ion_optics/domain/run_production_probe.ps1",
           "reason": "rf_production_probe_changed"
         },
         {
-          "exact": "src/msplatform/workflows/rf_design_profiles.py",
+          "exact": "src/msplatform/inputs/rf_design.py",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "exact": "src/msplatform/workflows/rf_runtime_profiles.py",
+          "exact": "src/msplatform/inputs/rf_runtime.py",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "exact": "src/msplatform/workflows/rf_resource_budget.py",
+          "exact": "src/msplatform/applications/rf_resource_budget.py",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
@@ -7245,7 +7247,7 @@
       ],
       "command": {
         "runner": "powershell",
-        "script": "src/msplatform/workflows/resources/verify_project.ps1",
+        "script": "tools/repository/verify_rf_multipole.ps1",
         "parameters": {
           "Level": "Static",
           "StructuralVariant": "octupole",

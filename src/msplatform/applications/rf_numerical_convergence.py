@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from contextlib import ExitStack
-import csv
 from functools import partial
 from importlib.resources import files
 import json
@@ -19,6 +18,7 @@ from msplatform.execution.stage_policy import read_stage_policy
 from msplatform.io.file_identity import guarded_file_identity
 from msplatform.io.manifest_records import file_record, record_path, require_completed_terminal_publication
 from msplatform.results.rf_numerical_convergence import read_comparison_inputs
+from msplatform.results.rf_particle_event_census import write_particle_event_census
 
 
 def compare_recorded_runs(baseline_manifest: Path, refined_manifest: Path, contract: Path,
@@ -57,6 +57,7 @@ def _action(session, *, solver, records, source_assets, contracts, package, limi
     current_managed_native_store()["required_source_assets"].update(source_assets)
     implementations = resolve_python_module_sources((
         "msplatform.applications.rf_numerical_convergence", "msplatform.results.rf_numerical_convergence",
+        "msplatform.results.rf_particle_event_census",
         "msplatform.execution.portable_run_inputs", "msplatform.io.manifest_records",
         "msplatform.components.rf_multipole.numerical_convergence", "msplatform.analysis.particle_state_comparison",
         "msplatform.components.rf_multipole.particle_source_binding",
@@ -90,16 +91,14 @@ def _action(session, *, solver, records, source_assets, contracts, package, limi
                             refined_run_id=json.loads(refined.read_text(encoding="utf-8-sig"))["run_id"]))
         write_json_atomic(session.run_config, config)
         comparison, census = (session.declare_file(session.result_dir/name, "required_evidence")
-            for name in ("same_solver_numerical_convergence.json", "particle_event_census.csv"))
+            for name in ("same_solver_numerical_convergence.json", "particle_event_census.parquet"))
         comparison.write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
-        with census.open("w", encoding="utf-8", newline="") as handle:
-            writer = csv.DictWriter(handle, fieldnames=compared["census_fields"])
-            writer.writeheader()
-            writer.writerows(compared["census_rows"])
+        census_product = write_particle_event_census(session.result_dir, compared["census_fields"], compared["census_rows"])
         summary = dict(schema_version=2, role="rf_quadrupole_same_solver_numerical_convergence_summary",
             status="success" if report["status"] == "PASS" else "failed", execution_status="success",
             decision_status=report["status"], solver=solver, numerical_parameter=report["numerical_parameter"],
-            comparison="results/same_solver_numerical_convergence.json", census="results/particle_event_census.csv")
+            comparison="results/same_solver_numerical_convergence.json", census="results/particle_event_census.parquet",
+            census_product=census_product)
         return dict(status=summary["status"], summary=summary, output_paths=[comparison, census],
             required_output_paths=[comparison, census], retention_preserve_paths=[], manifest_extra_fields={})
 

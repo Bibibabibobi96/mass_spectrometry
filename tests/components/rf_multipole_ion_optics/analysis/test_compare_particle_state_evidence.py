@@ -38,6 +38,58 @@ STATE_FIELDS = [
 
 
 class SplitParticleStateComparisonTests(unittest.TestCase):
+    def test_typed_cross_solver_census_matches_both_mode_wires(self):
+        from msplatform.analysis.particle_state_comparison import load_event_table, write_census
+        from msplatform.components.rf_multipole.transport_comparison import evaluate_cross_solver
+        from msplatform.results.export import export_csv
+        from msplatform.results.rf_cross_solver_census import (
+            FIELDS, write_cross_solver_census, read_cross_solver_census,
+        )
+        comsol, simion = self.root/'comsol.csv', self.root/'simion.csv'
+        self.write_state(comsol, 100, set(range(1, 81)))
+        self.write_state(simion, 100, set(range(2, 82)), source_ids=set(range(1, 102)))
+        for mode, mode_path in ((NO_COLLISION, self.no_collision_mode), (INTERFACE, self.interface_mode)):
+            with self.subTest(mode=mode):
+                result, rows = evaluate_cross_solver(load_event_table(comsol), load_event_table(simion),
+                    json.loads(mode_path.read_text(encoding='utf8')), 100,
+                    resolved=json.loads(self.resolved.read_text(encoding='utf8')) if mode == NO_COLLISION else None,
+                    policy=json.loads(PARTICLE_COUNT_POLICY.read_text(encoding='utf8')) if mode == NO_COLLISION else None)
+                self.assertEqual(result['status'], 'NOT_EVALUATED')
+                directory = self.root/mode/'results'
+                directory.mkdir(parents=True)
+                reference = write_cross_solver_census(directory, rows, mode=mode)
+                table = read_cross_solver_census(directory, reference)
+                self.assertEqual(table.column_names, list(FIELDS))
+                self.assertEqual(table.num_rows, 101)
+                self.assertEqual(table.column('particle_id').to_pylist()[-1], 101)
+                report = directory.parent / "summary.json"
+                role = ("rf_quadrupole_no_collision_cross_solver_summary" if mode == NO_COLLISION
+                        else "rf_quadrupole_interface_readiness_cross_solver_summary")
+                report.write_text(json.dumps(dict(role=role, census_product=reference)), encoding='utf-8')
+                exported = Path(export_csv("rf-handoff-census", report, self.root/(mode+'-export.csv'))["path"])
+                original = self.root/(mode+'-original.csv')
+                write_census(original, rows, left_label='comsol', right_label='simion')
+                self.assertEqual(exported.read_bytes(), original.read_bytes())
+                with self.assertRaisesRegex(ValueError, 'outside'):
+                    export_csv("rf-handoff-census", report, directory/'bad.csv')
+                path = directory/reference['path']
+                before = path.read_bytes()
+                path.write_bytes(before[:-1] + bytes([before[-1] ^ 1]))
+                with self.assertRaises((ValueError, AssertionError)):
+                    read_cross_solver_census(directory, reference)
+
+    def test_current_author_revision_refuses_old_and_mixed_controls(self) -> None:
+        from msplatform.components.rf_multipole.transport_comparison import validate_transport_mode
+        current = json.loads(self.interface_mode.read_text(encoding="utf-8"))
+        validate_transport_mode(current, "transport_interface_readiness")
+        for change in (
+            dict(schema_version=1), dict(schema_version=True), dict(schema_version=99),
+            dict(status="candidate_not_yet_cross_solver_closed"),
+            dict(candidate_acceptance_targets=current["interface_acceptance_targets"]),
+        ):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "schema2"):
+                validate_transport_mode(dict(current, **change), "transport_interface_readiness")
+
     def setUp(self) -> None:
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -56,7 +108,9 @@ class SplitParticleStateComparisonTests(unittest.TestCase):
         self.no_collision_mode.write_text(
             json.dumps(
                 {
+                    "schema_version": 2,
                     "mode": "transport_no_collision",
+                    "status": "cross_solver_qualification_pending",
                     "numerics": {
                         "minimum_expected_transmission": 0.8,
                         "cross_solver_transmission_absolute_tolerance": 0.1,
@@ -70,10 +124,11 @@ class SplitParticleStateComparisonTests(unittest.TestCase):
         self.interface_mode.write_text(
             json.dumps(
                 {
+                    "schema_version": 2,
                     "mode": "transport_interface_readiness",
-                    "status": "candidate_only",
+                    "status": "cross_solver_qualification_pending",
                     "numerics": {"minimum_diagnostic_particles": 100},
-                    "candidate_acceptance_targets": {
+                    "interface_acceptance_targets": {
                         "policy": "diagnostic_only",
                         "minimum_transmission": 0.8,
                         "cross_solver_transmission_absolute_difference": 0.05,
@@ -195,7 +250,16 @@ class SplitParticleStateComparisonTests(unittest.TestCase):
                 before = json.loads(json.dumps(recorded))
                 validate_comparison_result(recorded, recorded['role'], recorded['workflow'])
                 self.assertEqual(recorded, before)
-                mode_path = captured['no_collision_mode' if arm == 'no_collision' else 'interface_mode']
+                archived_mode = captured['no_collision_mode' if arm == 'no_collision' else 'interface_mode']
+                archived_bytes = archived_mode.read_bytes()
+                control = json.loads(archived_bytes)
+                control['schema_version'] = 2
+                control['status'] = 'cross_solver_qualification_pending'
+                if arm == 'interface':
+                    control['interface_acceptance_targets'] = control.pop('candidate_acceptance_targets')
+                mode_path = self.root/(arm+'-current-author-control.json')
+                mode_path.write_text(json.dumps(control), encoding='utf-8')
+                self.assertEqual(archived_mode.read_bytes(), archived_bytes)
                 left, right, particles = (captured[arm+':'+name] for name in ('comsol.csv','simion.csv','particles.dat'))
                 identities = dict(comsol_particle_state_sha256=file_sha256(left), simion_particle_state_sha256=file_sha256(right),
                     mode_contract_sha256=file_sha256(mode_path), particle_source_sha256=file_sha256(particles))
@@ -207,7 +271,9 @@ class SplitParticleStateComparisonTests(unittest.TestCase):
                     resolved=json.loads(captured['resolved'].read_bytes()) if arm == 'no_collision' else None,
                     policy=json.loads(captured['particle_count_policy'].read_bytes()) if arm == 'no_collision' else None,
                     inputs=identities)
-                expected = dict(recorded, schema_version=3, mode=recorded['workflow'])
+                expected = dict(recorded, schema_version=3, mode=recorded['workflow'],
+                    claim_status='cross_solver_qualification_pending',
+                    inputs=dict(recorded['inputs'],mode_contract_sha256=file_sha256(mode_path)))
                 del expected['workflow']
                 self.assertEqual(current, expected)
                 validate_comparison_result(current, current['role'], current['mode'])

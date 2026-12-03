@@ -1,0 +1,223 @@
+"""Transport the existing RF PowerShell wire under the shared managed owner."""
+from __future__ import annotations
+from contextlib import ExitStack
+import json
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any, Mapping, Sequence
+from msplatform.execution.owner import current_managed_native_store, validate_recorded_writer_completions, validate_writer_completion
+from msplatform.execution.process_observation import run_observed_process
+from msplatform.execution.recorded_file_removal import write_json_atomic
+from msplatform.execution.retention import classify_file
+from msplatform.execution.run_session import RunSession
+from msplatform.io.file_identity import guarded_file_identity
+from msplatform.io.manifest_records import file_record
+from msplatform.storage import ArtifactStore
+
+_FILE_OPTIONS = {
+    "-ResolvedRuntimeProfilePath", "-EvidenceContractPath", "-ParticleSourcePath", "-SourceFamilyPath",
+    "-ParticleTablePath", "-ParticleBundleMetadataPath", "-ParticleDistributionPath",
+    "-SolverNumericsContractPath", "-InterfaceContractPath", "-ScientificModePath",
+    "-LayoutTemplateReferencePath", "-SourceIonPath", "-LimitsPath", "-ParentManifestPath",
+    "-StoppedReceiptPath", "-ContinuationPredecessorManifestPath", "-NativeFieldRunPath",
+    "-BaselineManifestPath", "-RefinedManifestPath", "-ComsolManifestPath", "-SimionManifestPath", "-L1ManifestPath",
+    "-EngineeringBudgetPath", "-OfficialSolverNumericsContractPath", "-PlanPath", "-PreflightPath",
+}
+
+
+def _json(path: Path) -> dict[str, Any]:
+    value = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(value, dict):
+        raise ValueError(f"RF worker record must be a JSON object: {path}")
+    return value
+
+
+def _option(arguments: Sequence[str], name: str) -> str | None:
+    matches = [arguments[index + 1] for index, value in enumerate(arguments[:-1])
+               if value.lower() == name.lower()]
+    if len(matches) > 1:
+        raise ValueError(f"RF worker option is repeated: {name}")
+    return matches[0] if matches else None
+
+
+def _worker_paths(arguments: Sequence[str]) -> list[Path]:
+    paths = []
+    for option in _FILE_OPTIONS:
+        value = _option(arguments, option)
+        if not value:
+            continue
+        path = Path(value).absolute()
+        if option in {"-ContinuationPredecessorManifestPath", "-NativeFieldRunPath"} and path.is_dir():
+            path = path / "run_manifest.json"
+        paths.append(path)
+    return paths
+
+
+def _claim_store_sources(store: ArtifactStore, paths: Sequence[Path], stack: ExitStack) -> None:
+    scope = current_managed_native_store()
+    for path in paths:
+        resolved = path.resolve()
+        if not resolved.is_relative_to(store.root / "assets" / "native_stage"):
+            continue
+        if resolved.name != "run_manifest.json":
+            continue
+        parts = resolved.relative_to(store.root).parts
+        if len(parts) < 6:
+            raise ValueError("RF Store source identity differs")
+        asset_id = parts[3]
+        claimed = stack.enter_context(store.claim_verified(asset_id))
+        if not resolved.is_relative_to(claimed):
+            raise ValueError("RF Store source claim differs")
+        if scope is not None:
+            scope["required_source_assets"].add(asset_id)
+
+
+def _declare_current_files(session: RunSession) -> None:
+    for path in session.artifact_run_dir.rglob("*"):
+        if path.is_file() and not path.is_symlink() and str(path.resolve()) not in session.file_roles:
+            session.declare_file(path, classify_file(path))
+
+
+def _restore_owner_bindings(session: RunSession, original: Mapping[str, Any], request: Path) -> None:
+    current = _json(session.run_config)
+    for name in ("run_id", "project", "mode"):
+        if current.get(name) != original[name]:
+            raise ValueError(f"RF worker changed its managed {name}")
+    for name in ("artifact_retention", "paths"):
+        if name in current and current[name] != original.get(name):
+            raise ValueError(f"RF worker changed its managed {name}")
+        current[name] = original.get(name)
+    inputs = current.setdefault("inputs", {})
+    expected = {"execution_request": str(session.execution_request), "store_worker_request": str(request)}
+    for name, path in expected.items():
+        if name in inputs and Path(inputs[name]).resolve() != Path(path).resolve():
+            raise ValueError(f"RF worker changed managed input {name}")
+        inputs[name] = path
+    write_json_atomic(session.run_config, current)
+
+
+def _read_worker_completion(session: RunSession, receipt: Path, run_id: str) -> dict[str, Any]:
+    document = _json(receipt)
+    required = {"schema_version", "role", "run_id", "status", "summary", "output_paths",
+                "required_output_paths", "writer_completion", "writers_stopped", "exception"}
+    if (set(document) != required or document["schema_version"] != 1
+            or document["role"] != "rf_store_worker_completion" or document["run_id"] != run_id
+            or document["status"] not in {"success", "failed", "interrupted"} or document["writers_stopped"] is not True
+            or not isinstance(document["summary"], dict)):
+        raise ValueError("RF Store worker completion differs")
+    writer = document["writer_completion"]
+    operations = writer.get("operations", [])
+    validate_writer_completion(writers_stopped=True,
+        expected_operation_ids=tuple(row.get("operation_id") for row in operations),
+        operations=operations, resource_releases=writer.get("resource_releases", []), powershell_owner=True)
+    if document["status"] == "success" and document["exception"] is not None:
+        raise ValueError("Successful RF worker cannot retain an exception")
+    return document
+
+
+def _execute_worker(session: RunSession, *, script: Path, arguments: Sequence[str], run_id: str,
+                    input_paths: Sequence[Path]) -> dict[str, Any]:
+    package = dict(artifact_run_dir=str(session.artifact_run_dir), run_dir=str(session.run_dir),
+        run_directory=str(session.run_dir), input_dir=str(session.input_dir), result_dir=str(session.result_dir),
+        log_dir=str(session.log_dir), run_config=str(session.run_config),
+        summary=str(session.artifact_run_dir / "summary.json"), result_path=str(session.result_path),
+        request_path=str(session.execution_request), execution_request=str(session.execution_request),
+        path_context=dict(source_root=str(script.resolve().parents[2].parent), workspace=str(session.context.workspace),
+            python_executable=str(session.context.python_executable),
+            artifact_root=str(session.artifact_root), execution_root=str(session.context.execution_root),
+            host_resource_state_path=str(session.context.host_state_path)))
+    request = session.declare_file(session.input_dir / "store_worker_request.json", "required_evidence")
+    document = dict(schema_version=1, role="rf_store_worker_request", run_id=run_id,
+        project=session.project, mode=session.mode, result_path=str(session.result_path), package=package)
+    write_json_atomic(request, document)
+    request_record = file_record(request, "required_evidence")
+    session.add_input("store_worker_request", request_record)
+    original_config = _json(session.run_config)
+    receipt = session.declare_file(session.result_dir / "store_worker_completion.json", "required_evidence")
+    paths = [Path(__file__).resolve(), script.resolve(), request, *input_paths]
+    records = [file_record(path, "required_evidence") for path in dict.fromkeys(paths) if path.is_file()]
+    validate_recorded_writer_completions(input_paths)
+    failure = None
+    try:
+        with ExitStack() as sources:
+            _claim_store_sources(current_managed_native_store()["store"], input_paths, sources)
+            for record in records:
+                sources.enter_context(guarded_file_identity(Path(record["path"]),
+                    expected_bytes=record["bytes"], expected_sha256=record["sha256"]))
+            with tempfile.TemporaryDirectory(prefix="rf-store-worker-") as directory:
+                completed_process, _ = run_observed_process([str(session.context.powershell_executable),
+                    "-NoProfile", "-NonInteractive", "-File", str(script), *arguments,
+                    "-StoreWorkerRequest", str(request)], cwd=session.run_dir,
+                    stdout=Path(directory) / "stdout.log", stderr=Path(directory) / "stderr.log",
+                    environment_overrides=session.environment)
+                stdout = (Path(directory) / "stdout.log").read_text(encoding="utf-8", errors="replace")
+                stderr = (Path(directory) / "stderr.log").read_text(encoding="utf-8", errors="replace")
+            if stdout:
+                sys.stdout.write(stdout)
+            if stderr:
+                sys.stderr.write(stderr)
+            if completed_process.returncode:
+                raise RuntimeError(f"RF worker failed with exit {completed_process.returncode}")
+    except RuntimeError as error:
+        failure = error
+    try:
+        _restore_owner_bindings(session, original_config, request)
+        _declare_current_files(session)
+        completed = _read_worker_completion(session, receipt, run_id)
+        if failure is not None and completed["status"] == "success":
+            raise ValueError("RF worker failed after reporting success")
+    except BaseException:
+        if failure is None:
+            raise
+        completed = None
+    if completed is None:
+        if failure is None:
+            raise ValueError("RF worker returned without its terminal completion")
+        _declare_current_files(session)
+        failure.failure_output_paths = [path for path in session.artifact_run_dir.rglob("*")
+                                        if path.is_file() and not path.is_symlink()]
+        raise failure
+    outputs = [session.canonical_path(path) for path in completed["output_paths"]]
+    required = [session.canonical_path(path) for path in completed["required_output_paths"]]
+    return dict(status=completed["status"], summary=completed["summary"],
+        output_paths=[*outputs, receipt], required_output_paths=[*required, receipt],
+        retention_preserve_paths=[], manifest_extra_fields={})
+
+
+
+def _limits_from_budget(arguments: Sequence[str], solver: str) -> dict[str, Any]:
+    path = _option(arguments, "-EngineeringBudgetPath")
+    if path is None:
+        raise ValueError("RF finite analysis requires its explicit engineering budget")
+    budget = _json(Path(path))
+    try:
+        source = budget["pilot_authorization"]["limits"]
+        return dict(source, wall_clock_seconds=source["wall_clock_seconds_by_solver"][solver])
+    except (KeyError, TypeError) as error:
+        raise ValueError("RF finite analysis engineering budget differs") from error
+
+
+def _limits_from_interface(arguments: Sequence[str]) -> dict[str, Any]:
+    path = _option(arguments, "-LimitsPath")
+    if path is None:
+        raise ValueError("Store interface COMSOL requires its explicit LimitsPath")
+    limits = _json(Path(path))
+    required = {"wall_clock_seconds", "transient_run_directory_bytes",
+                "process_tree_working_set_bytes", "minimum_system_available_memory_bytes"}
+    if set(limits) != required or any(type(limits[name]) is not int or limits[name] <= 0 for name in required):
+        raise ValueError("RF interface Limits document differs")
+    return limits
+
+
+
+def _project_options(values: dict) -> list[str]:
+    arguments = []
+    for key, value in values.items():
+        if value is not None:
+            if type(value) is bool:
+                if value:
+                    arguments.append("-" + key)
+            else:
+                arguments.extend(("-" + key, str(value)))
+    return arguments

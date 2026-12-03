@@ -94,6 +94,12 @@ def generate_paired_particle_table(
     return metadata
 
 
+def paired_case_table_paths(output_directory: Path, masses_Th: list[float]) -> list[Path]:
+    """Plan the same canonical per-mass ION filenames before any write."""
+    return [output_directory / (f"mass_{mass:.12g}".replace(".", "p") + "_Th.ion")
+            for mass in validate_masses(masses_Th)]
+
+
 def generate_paired_case_tables(
     source_path: Path,
     output_directory: Path,
@@ -107,9 +113,7 @@ def generate_paired_case_tables(
     output_directory.mkdir(parents=True, exist_ok=True)
     cases: list[dict[str, Any]] = []
     masses = validate_masses(masses_Th)
-    for mass in masses:
-        token = f"{mass:.12g}".replace(".", "p")
-        destination = output_directory / f"mass_{token}_Th.ion"
+    for mass, destination in zip(masses, paired_case_table_paths(output_directory, masses), strict=True):
         mass_text = f"{mass:.12g}"
         rows = []
         for source in source_rows:

@@ -21,6 +21,7 @@ from msplatform.io.manifest_records import (
 ArtifactResolver = Callable[[Mapping[str, Any], Path | None], Path]
 ARTIFACT_KINDS = frozenset({
     "historical_detector_export", "cad_geometry", "geometry_artifact", "prepared_model",
+    "simion_layout_template",
     "field_bundle", "field_solution", "scalar_field_samples", "axis_response_samples", "gas_field", "trajectory_result",
     "oa_two_zone_saved_model", "oa_two_zone_simion_evaluation", "solidworks_saved_model_cad",
 })
@@ -192,6 +193,9 @@ def open_artifact(reference: Mapping[str, Any] | OpenedArtifact, *, expected_kin
     if expected_kind == "solidworks_saved_model_cad":
         from .oa_two_zone_products import validate_saved_model_cad
         validate_saved_model_cad(product, manifest["status"])
+    if expected_kind == "simion_layout_template":
+        from .simion_layout_registration import validate_layout_registration
+        validate_layout_registration(product, manifest["status"])
     if expected_kind == "historical_detector_export":
         metadata = product["metadata"]
         if (manifest.get("status") != "success"

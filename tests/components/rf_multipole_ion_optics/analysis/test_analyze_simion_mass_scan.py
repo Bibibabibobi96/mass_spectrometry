@@ -11,9 +11,8 @@ from unittest.mock import patch
 from msplatform.analysis.spectra.widths import half_height_width
 from msplatform.analysis import mass_response
 
-from msplatform.workflows.rf_mass_filter import (
-    evaluate_simion as MODULE,
-)
+from msplatform.applications import rf_mass_filter_evaluation as application
+from msplatform.components.rf_multipole.mass_filter_functional import evaluate_simion_response
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[4] / "src" / "msplatform" / "components" / "rf_multipole"
@@ -88,11 +87,11 @@ class AnalyzeSimionMassScanTests(unittest.TestCase):
             {"mass_Th": 101.5, "particles": 25, "transmitted": 25, "transmission_fraction": 1.0},
             {"mass_Th": 106.0, "particles": 25, "transmitted": 1, "transmission_fraction": 0.04},
         ]
-        baseline = MODULE.json.loads((PROJECT_ROOT / "variants" / "quadrupole" / "config" / "baseline.json").read_text(encoding="utf-8"))
-        mode = MODULE.json.loads(
+        baseline = json.loads((PROJECT_ROOT / "variants" / "quadrupole" / "config" / "baseline.json").read_text(encoding="utf-8"))
+        mode = json.loads(
             (PROJECT_ROOT / "config" / "modes" / "quadrupole_mass_filter_reference.json").read_text(encoding="utf-8")
         )
-        metrics = MODULE.evaluate(response, baseline, mode)
+        metrics = evaluate_simion_response(response, baseline, mode)
         self.assertEqual(metrics["status"], "PASS")
         self.assertAlmostEqual(metrics["center_to_endpoint_contrast"], 0.96)
         self.assertEqual(metrics["sampled_response_analysis"]["status"], "computed")
@@ -115,18 +114,26 @@ class AnalyzeSimionMassScanTests(unittest.TestCase):
                 writer = csv.writer(stream)
                 writer.writerow(["particle_id", "event", "status"])
                 writer.writerows(terminal_rows)
-            with patch.object(MODULE, "export_response_figure", wraps=MODULE.export_response_figure) as plot:
-                metrics = MODULE.analyze(states, particles, baseline, mode_path, root / "response.csv",
+            prepared = []
+            def prepare(*args):
+                result = evaluate_simion_response(*args)
+                prepared.append(result)
+                return result
+            with patch.object(application, "evaluate_simion_response", side_effect=prepare), \
+                    patch.object(application, "export_response_figure", wraps=application.export_response_figure) as plot:
+                metrics = application.write_simion_evaluation(states, particles, baseline, mode_path, root / "response.parquet",
                                          root / "metrics.json", root / "response.png")
             self.assertEqual(metrics["status"], "PASS")
-            self.assertIs(plot.call_args.args[4], metrics["sampled_response_analysis"])
+            self.assertIs(plot.call_args.args[4], prepared[0]["sampled_response_analysis"])
+            self.assertNotIn('mass_samples_Th', metrics['sampled_response_analysis'])
+            self.assertNotIn('transmission_fraction_samples', metrics['sampled_response_analysis'])
             self.assertEqual(json.loads((root / "metrics.json").read_text())["sampled_response_analysis"],
                              metrics["sampled_response_analysis"])
             self.assertTrue((root / "response.png").is_file())
 
     def test_particle_identity_mismatch_is_rejected(self) -> None:
         with self.assertRaisesRegex(ValueError, "particle IDs differ"):
-            MODULE.aggregate_response({1: 100.0}, {2: "transmitted"})
+            mass_response.aggregate_response({1: 100.0}, {2: "transmitted"})
 
 
 if __name__ == "__main__":

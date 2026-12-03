@@ -15,11 +15,11 @@ from unittest.mock import patch
 import numpy as np
 
 from msplatform.particle_release.numpy_box_cone import sample_numpy_box_cone_phase_space
-from msplatform.workflows.rf_mass_filter import (
-    research as RUNNER,
-)
-
-from msplatform.workflows.rf_mass_filter import finite_length as MODULE
+from msplatform.inputs import rf_mass_filter_l1 as INPUTS
+from msplatform.compute.rf_mass_filter_l1 import calculate_ideal_rf_mass_filter
+from msplatform.applications import rf_mass_filter_l1 as APPLICATION
+from msplatform.analysis import rf_mass_filter_l1 as MODULE
+from msplatform.results import rf_mass_filter_response as PRODUCT
 from msplatform.components.rf_multipole import finite_length_transport as KERNEL
 from msplatform.contracts.particle_physics import AMU_KG, ELEMENTARY_CHARGE_C
 
@@ -57,11 +57,12 @@ class MassFilterL1Tests(unittest.TestCase):
         inherited = dict(MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN='',
             MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID='', MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE='')
         with patch.dict(os.environ, inherited):
-            return RUNNER.run(
-                RUNNER.DEFAULT_BASELINE, RUNNER.DEFAULT_RESOLVED, RUNNER.DEFAULT_MODE,
-                RUNNER.DEFAULT_SOURCE, run_id, context=MassFilterL1Tests._context(artifact_root),
-                artifact_store=ArtifactStore(artifact_root.parents[2] / 'rf-l1-store'),
-            )
+            request = INPUTS.IdealRFMassFilterRequest(INPUTS.DEFAULT_BASELINE, INPUTS.DEFAULT_RESOLVED,
+                INPUTS.DEFAULT_MODE, INPUTS.DEFAULT_SOURCE)
+            result = calculate_ideal_rf_mass_filter(request, run_id=run_id,
+                context=MassFilterL1Tests._context(artifact_root),
+                artifact_store=ArtifactStore(artifact_root.parents[2] / 'rf-l1-store'))
+            return Path(result['run_directory'])
 
 
     @staticmethod
@@ -98,14 +99,13 @@ class MassFilterL1Tests(unittest.TestCase):
                            db.execute("SELECT 1 FROM assets WHERE state='publishing' LIMIT 1").fetchone() or \
                            db.execute("SELECT 1 FROM run_execution WHERE status='running' LIMIT 1").fetchone():
                             retain = True
-                for path in root.rglob('result.json'):
-                    if path.parent.parent.name != 'workflow_results':
-                        continue
+                from msplatform.contracts.stage_wire import require_current_stage_wire
+                for path in root.rglob('native-result-*.json'):
                     value = load_json(path)
-                    if value.get('role') == 'run_artifact_workflow_result':
-                        results.append(str(path))
-                        if value.get('resume_action') is not None or value.get('writers_confirmed') is not True:
-                            retain = True
+                    require_current_stage_wire(value, 'result')
+                    results.append(str(path))
+                    if value.get('resume_action') is not None or value.get('writers_confirmed') is not True:
+                        retain = True
                 for path in root.rglob('capacity_session.json'):
                     capacity = load_json(path)
                     if (path.parent.name == 'logs' and path.parent.parent.parent.name == 'runs'
@@ -158,7 +158,7 @@ class MassFilterL1Tests(unittest.TestCase):
     def _controlled_provider(artifact_root: Path, *, passed: bool = True) -> Path:
         """Freeze a real, explicit test-owned kernel before package preparation."""
         provider = artifact_root.parents[2] / 'controlled_provider/msplatform'
-        shutil.copytree(MODULE._source_package_root(), provider, ignore=shutil.ignore_patterns('__pycache__'))
+        shutil.copytree(APPLICATION._source_package_root(), provider, ignore=shutil.ignore_patterns('__pycache__'))
         kernel = provider / 'components/rf_multipole/finite_length_transport.py'
         kernel.write_text(
             '"""TEST-OWNED synthetic response; not a scientific kernel qualification."""\n'
@@ -187,19 +187,19 @@ class MassFilterL1Tests(unittest.TestCase):
         with self._workspace() as temporary:
             root = Path(temporary)
             expected_rows = MODULE.scan_response(self.baseline, self.resolved, self.mode, self.source)
-            expected = root / 'expected.csv'
-            MODULE.write_response_csv(expected, expected_rows)
+            expected = root / 'expected.parquet'
+            PRODUCT.write_response_samples(expected, expected_rows, solver='L1')
             artifact_root = root / 'artifacts/components/rf_multipole_ion_optics'
             run_id = '20261110_120013__test__python__l1-numeric'
             captured = {}
-            invoke = MODULE._invoke_frozen_stage
+            invoke = APPLICATION._invoke_frozen_stage
             def observe(session, request, stage, guards, limits):
                 captured['session'] = session
                 return invoke(session, request, stage, guards, limits)
-            with patch.object(MODULE, '_invoke_frozen_stage', side_effect=observe), \
+            with patch.object(APPLICATION, '_invoke_frozen_stage', side_effect=observe), \
                  patch.object(KERNEL, 'simulate_mass', side_effect=RuntimeError('LIVE_PRODUCER_USED')):
                 destination = self._run(artifact_root, run_id)
-            self.assertEqual((destination / 'results/mass-response__finite-length.csv').read_bytes(), expected.read_bytes())
+            self.assertEqual((destination / 'results/mass-response__finite-length.parquet').read_bytes(), expected.read_bytes())
             self.assertEqual(len(expected_rows), 29)
             self.assertTrue(all(row['particles'] == 100 for row in expected_rows))
             self.assertEqual([row['operation_id'] for row in captured['session'].operations],
@@ -224,10 +224,49 @@ class MassFilterL1Tests(unittest.TestCase):
                 ArtifactStore(workspace / 'artifacts')
             self.assertFalse((workspace / 'artifacts').exists())
             provider = self._controlled_provider(artifact_root)
-            with patch.object(MODULE, '_source_package_root', return_value=provider):
+            with patch.object(APPLICATION, '_source_package_root', return_value=provider):
                 destination = self._run(artifact_root, '20261110_120015__test__python__l1-workspace')
             self.assertTrue(destination.is_relative_to(workspace / 'rf-l1-store'))
             self.assertEqual(load_json(destination / 'run_config.json')['project_root'], str(workspace))
+
+    def test_typed_l1_request_binds_actual_action_and_contract_without_running_it(self):
+        from msplatform.compute.api import calculate
+        from dataclasses import FrozenInstanceError
+        from importlib.util import find_spec
+        from msplatform.execution.context import ExecutionContext
+        from msplatform.execution.resources import resource_path
+        from msplatform.storage import ArtifactStore
+        self.assertIsNone(find_spec('msplatform.workflows'))
+        request = INPUTS.IdealRFMassFilterRequest(INPUTS.DEFAULT_BASELINE, INPUTS.DEFAULT_RESOLVED,
+            INPUTS.DEFAULT_MODE, INPUTS.DEFAULT_SOURCE)
+        with self.assertRaises(FrozenInstanceError):
+            request.source_path = Path('changed')
+        with self.assertRaises(TypeError):
+            INPUTS.IdealRFMassFilterRequest('implicit',Path('design'),Path('mode'),Path('source'))
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            policy = root/'stages.json'
+            policy.write_text(json.dumps(dict(schema_version=1,role='execution_stage_policy',stages={
+                'rf_mass_filter_l1':dict(limits=dict(wall_clock_seconds=120,transient_run_directory_bytes=1024**3,
+                    process_tree_working_set_bytes=1024**3,minimum_system_available_memory_bytes=1024**2,
+                    compact_final_retained_bytes=1024**3,automatic_retry_count=0),
+                    artifact_retention=dict(policy_version=1,**{'class':'compact'},reason=None))})))
+            context = ExecutionContext(workspace=root,python_executable=Path(sys.executable),
+                powershell_executable=Path(sys.executable),tools={},host_state_path=root/'host.sqlite3',
+                policy_path=resource_path('host_resource_policy.json'),stage_policy_path=policy)
+            store = ArtifactStore(root/'store')
+            with patch('msplatform.execution.owner.run_managed_stage',return_value={'status':'success'}) as owner:
+                self.assertEqual(calculate(request,context=context,artifact_store=store,
+                    run_id='20261203_120001__test__python__typed-ideal-l1'), {'status':'success'})
+            actual = owner.call_args.kwargs
+            self.assertIs(actual['action'].func, APPLICATION._run_action)
+            self.assertEqual(Path(actual['action_record']['path']),Path(APPLICATION.__file__).resolve())
+            self.assertEqual(actual['expected_operation_ids'],['prepare','simulation','analysis'])
+            authorities = {Path(row['path']).resolve() for row in actual['commitment_inputs']}
+            self.assertIn(Path(INPUTS.__file__).resolve(),authorities)
+            from msplatform.compute import rf_mass_filter_l1 as compute
+            self.assertIn(Path(compute.__file__).resolve(),authorities)
+            self.assertFalse(list((store.root/'assets').rglob('run_manifest.json')))
 
     def test_contract_brackets_theory_passband(self) -> None:
         derived = MODULE.validate_l1_contract(self.baseline, self.mode, self.source)
@@ -287,7 +326,12 @@ class MassFilterL1Tests(unittest.TestCase):
                 path = root / (name + '.json')
                 path.write_text('{}', encoding='utf-8')
                 scientific[name] = file_record(path, 'required_evidence')
-            request, guards = MODULE._prepare_frozen_request(session, scientific)
+            request, guards = APPLICATION._prepare_frozen_request(session, scientific)
+            prepared = load_json(request)
+            self.assertEqual(prepared['module'], 'msplatform.applications._rf_mass_filter_l1_worker')
+            analysis_args = prepared['stages']['analysis']['arguments']
+            self.assertEqual(Path(analysis_args[analysis_args.index('--analyze-response')+1]),
+                             session.result_dir/'mass-response__finite-length.parquet')
             package_path = Path(records['analysis_package']['path'])
             document = load_json(package_path)
             package = document['package']
@@ -297,7 +341,11 @@ class MassFilterL1Tests(unittest.TestCase):
             self.assertIn(module, selected)
             self.assertIn('msplatform/particle_release/numpy_box_cone.py', selected)
             self.assertIn(resource, selected)
-            self.assertNotIn('msplatform/adapters/simion/ip_geometry.py', selected)
+            for implementation in ('inputs/rf_mass_filter_l1.py','compute/rf_mass_filter_l1.py',
+                                   'applications/rf_mass_filter_l1.py','applications/_rf_mass_filter_l1_worker.py'):
+                self.assertIn('msplatform/'+implementation, selected)
+            self.assertFalse(any(path.startswith('msplatform/workflows/rf_mass_filter/') for path in selected))
+            self.assertNotIn('msplatform/backends/simion/ip_geometry.py', selected)
             executor = Path(selected[resource]['path'])
             driver = root / 'probe.ps1'
             driver.write_text("""param($Executor,$Package,$Python,$Forbidden)
@@ -305,12 +353,13 @@ $ErrorActionPreference='Stop'
 . $Executor
 $p=Get-Content -LiteralPath $Package -Raw -Encoding UTF8 | ConvertFrom-Json
 $r=Invoke-IsolatedFrozenPythonModule -Python $Python -Package $p.package `
- -Module 'msplatform.workflows.rf_mass_filter.finite_length' -Arguments @('--help') `
+ -Module 'msplatform.applications._rf_mass_filter_l1_worker' -Arguments @('--help') `
  -RequiredModuleNames @('msplatform.components.rf_multipole.finite_length_transport','msplatform.particle_release.numpy_box_cone') `
+ -DistributionNames @('numpy','scipy','matplotlib','pyarrow') `
  -ForbiddenRoots @($Forbidden) -ProbeOnly
 $r | ConvertTo-Json -Depth 20 -Compress
 """, encoding='utf-8')
-            provider = MODULE._source_package_root()
+            provider = APPLICATION._source_package_root()
             command = [pwsh, '-NoProfile', '-NonInteractive', '-File', str(driver), str(executor),
                        str(package_path), sys.executable, str(provider.parent)]
             positive = subprocess.run(command, cwd=root, capture_output=True, text=True, encoding='utf-8', timeout=60)
@@ -323,11 +372,11 @@ $r | ConvertTo-Json -Depth 20 -Compress
             try:
                 executor.unlink()
                 with self.assertRaisesRegex(RuntimeError, 'Frozen Python dependency is missing'):
-                    MODULE._invoke_frozen_stage(session, request, 'prepare', guards, {})
+                    APPLICATION._invoke_frozen_stage(session, request, 'prepare', guards, {})
                 session.run_process.assert_not_called()
                 executor.write_bytes(bytes([original[0] ^ 1]) + original[1:])
                 with self.assertRaisesRegex(RuntimeError, 'Frozen Python dependency hash differs'):
-                    MODULE._invoke_frozen_stage(session, request, 'prepare', guards, {})
+                    APPLICATION._invoke_frozen_stage(session, request, 'prepare', guards, {})
                 session.run_process.assert_not_called()
             finally:
                 executor.write_bytes(original)
@@ -350,7 +399,7 @@ $r | ConvertTo-Json -Depth 20 -Compress
             provider = self._controlled_provider(artifact_root)
             run_id = '20261110_120010__test__python__l1-frozen'
             captured = {}
-            invoke = MODULE._invoke_frozen_stage
+            invoke = APPLICATION._invoke_frozen_stage
 
             def observe(session, request, stage, guards, limits):
                 package_path = session.input_dir / 'analysis_package.json'
@@ -377,8 +426,8 @@ $r | ConvertTo-Json -Depth 20 -Compress
             competing = root / 'competing/msplatform'
             competing.mkdir(parents=True)
             (competing / '__init__.py').write_text("raise RuntimeError('COMPETING_PACKAGE_USED')\n", encoding='utf-8')
-            with patch.object(MODULE, '_source_package_root', return_value=provider), \
-                 patch.object(MODULE, '_invoke_frozen_stage', side_effect=observe), \
+            with patch.object(APPLICATION, '_source_package_root', return_value=provider), \
+                 patch.object(APPLICATION, '_invoke_frozen_stage', side_effect=observe), \
                  patch.object(KERNEL, 'simulate_mass', side_effect=RuntimeError('LIVE_KERNEL_USED')):
                 destination = self._run(artifact_root, run_id)
             inputs, results = destination / 'inputs', destination / 'results'
@@ -396,7 +445,11 @@ $r | ConvertTo-Json -Depth 20 -Compress
                 self.assertTrue(origins[name].is_relative_to(inputs / "analysis_code"))
             actual = load_json(results / "mass-filter__functional-metrics.json")
             self.assertEqual(actual["status"], "PASS")
-            self.assertEqual(actual["sampled_response_analysis"], MODULE.evaluate_response(rows, derived, self.mode)["sampled_response_analysis"])
+            expected_analysis=MODULE.evaluate_response(rows, derived, self.mode)["sampled_response_analysis"]
+            for name in ('mass_samples_Th','transmission_fraction_samples'):
+                expected_analysis.pop(name)
+            self.assertEqual(actual["sampled_response_analysis"],expected_analysis)
+            self.assertEqual(PRODUCT.read_response_reference(results,actual['response_samples'],solver='L1'),rows)
             self.assertTrue((results / "mass-response__passband.png").is_file())
             files = package["package"]["files"]
             self.assertEqual(len({entry["relative_path"] for entry in files}), len(files))
@@ -408,9 +461,9 @@ $r | ConvertTo-Json -Depth 20 -Compress
                              ['prepare', 'simulation', 'analysis'])
             self.assertTrue(all(row['observation']['process_id'] > 0 for row in captured['session'].operations))
             self.assertTrue(load_json(results / 'simulation_execution.json')['environment']['module_invoked'])
-            expected_csv = root / 'expected.csv'
-            MODULE.write_response_csv(expected_csv, rows)
-            self.assertEqual((results / 'mass-response__finite-length.csv').read_bytes(), expected_csv.read_bytes())
+            expected_csv = root / 'expected.parquet'
+            PRODUCT.write_response_samples(expected_csv, rows, solver='L1')
+            self.assertEqual((results / 'mass-response__finite-length.parquet').read_bytes(), expected_csv.read_bytes())
 
             def rejected(case: str) -> None:
                 case_root = root / case
@@ -435,8 +488,8 @@ $r | ConvertTo-Json -Depth 20 -Compress
                             peak.unlink()
                     return invoke(session, request, stage, guards, limits)
                 try:
-                    with patch.object(MODULE, '_source_package_root', return_value=target_provider), \
-                         patch.object(MODULE, '_invoke_frozen_stage', side_effect=corrupt_before_producer):
+                    with patch.object(APPLICATION, '_source_package_root', return_value=target_provider), \
+                         patch.object(APPLICATION, '_invoke_frozen_stage', side_effect=corrupt_before_producer):
                         self._run(target_root, target_id)
                 finally:
                     if seen:

@@ -3,11 +3,17 @@
 有限输运和已记录比较的退出观测由 `applications.rf_exit_diagnostic` 发布。结果保存选中事件、母群与源 SHA，
 共享坐标和直方图边界沿原计算。显式无出口时只写 not_applicable 回执，原记录保持可复查。
 
+RF 设计与 runtime 作者解析由 `inputs.rf_design`、`inputs.rf_runtime` 唯一持有；公共计算接收完整命名单次输入。
+源派生、applied values、数值 FileRecord 和独立预算各自保持身份；旧研究选择入口不再解析或授权新任务。
+已发布状态由 `results.rf_run_status.read_run_status` 精确冷读，原历史原件及哈希不重写。
+既有 runtime／源／预算的软件证据按原日志追溯；当前代表例的商业、GUI 与固定候选验收仍按 D 验收导航。
+
+
 2026-12-01：RF release-construction、numerical qualification、follow-up及具名同源sampling实现归 `msplatform.components.rf_multipole`；通用observables／统计内核仍归公共层。真实PowerShell冻结路径、campaign和测试同步，无旧模块转发。89项首轮中的87项及两项旧引用修复后的22项定向测试通过，科学边界16/16通过；未改变科学合同或启动商业native。
 
 2026-12-01原生补充：RF离散物理见证现选择实际杆件／环壳中径向与轴向最小余量最大的已表示节点，不再使用第一个边缘节点。一次RF recorded-birth→OA→TOF普通安装小例在字段组合核验中失败关闭，未进入Fly；只读IOB诊断确认源节点为金属、但边缘点缺少完整相邻金属单元。修复不改变几何、驱动、母群或碰撞规则。相关22项软件回归通过；完整原生链仍须在修复后候选上复验。
 
-RF 的活动科学配置、结构变体、当前文档和理论现由 `msplatform.components.rf_multipole` 持有；Python 分析与研究入口分别归 `msplatform.analysis`、`msplatform.workflows`，MATLAB 与 SIMION 资源归对应 backend，长期回归归 `tests/components/rf_multipole_ion_optics`。旧 `projects/rf_multipole_ion_optics` 不再保存活动文件。迁移只改变实现与来源位置，不改变四／六／八极身份、裸杆边界、源 ID/时钟/6D、有限长模型或已有证据资格。共享 gate catalog 与生成 registry 的入口切换由集成所有者另行完成；本迁移不宣称 P4 或原生科学验收完成。
+RF 科学配置、结构变体和理论由 `msplatform.components.rf_multipole` 持有。公开 CLI 和计算 API 选择具名应用，分析和结果读取各用对应公共模块。MATLAB 与 SIMION 资源由相应适配器持有，回归测试位于 `tests/components/rf_multipole_ion_optics`。四／六／八极身份、裸杆边界、源 ID、时钟、6D 状态及有限长模型由各自合同定义。
 
 本轮退役收敛的三变体公开前置（发布、GEM 同步、L0/L1 合同及 65 个 PowerShell 文件语法）通过。完整 Static 在 2059.375 秒执行 353 个父测试／598 条记录，结果为 583 条成功、10 条失败、5 条错误，不能记为通过；其中迁移路径、runner 名称、隔离依赖及 Mathieu 环境问题对应的 12 个原失败父测试随后分别复验通过。`test_runner_host_permission_lifecycle_without_solver` 的两个 runner 子用例仍因 Host 准入停滞超时；不含 RF runner 的最小 Host 准入诊断也停滞，故保留为共享执行层待办而非 RF 功能失败。未执行原生 Refine/Fly，完整 Static 的最终全绿验收仍开放。
 
@@ -17,14 +23,20 @@ RF 的活动科学配置、结构变体、当前文档和理论现由 `msplatfor
 应用提供已经解析的数值域与电荷，SIMION 适配器写原 FLY2 和 Lua 格式。canonical N100、ION11 N100 及 21–40 ID 分批输出与原字节一致。
 新续跑核对三份现行生成器源代码记录，完整批次按同一科学身份复用。历史源记录保持可读，旧生成器及旧配置不能用于新续跑。
 
-五个活动 execution-profile 原生步骤及三个原 standalone RF worker 现统一进入 `msplatform.workflows.rf_native_transport`：finite COMSOL／SIMION、
-interface COMSOL／SIMION、SIMION／COMSOL mass-filter、同求解器数值比较和三源质量响应比较。
+有限三维传输、接口就绪和 RF+DC 质量过滤分别由 `msplatform rf-finite-transport`、`rf-interface-transport`、`rf-mass-filter` 执行。请求 JSON 指明 `solver`。
+同求解器数值比较和三源质量响应比较分别由 `msplatform rf-numerical-convergence` 和 `msplatform rf-response-comparison` 执行。
 Python ArtifactStore 是 package、容量承诺、输入保护、文件记录、manifest、发布与恢复的唯一 owner；`rf_store_worker.ps1` 只向现有科学 PowerShell worker 提供内部运输和完成事实。
 新 run config 不再写 `capacity_ledger_lifecycle`，SIMION/COMSOL worker 及 continuation 也不再运输该字段；
 `paths`、`artifact_retention`、来源保护和 Store capacity receipt 保持现有合同。历史 schema 1 记录仍只读。
 旧 `project_transport_launcher_support.ps1` 已删除，八 worker 不再调用 `New-RunPackage`、capacity session 或私有
-finalization／recovery。campaign 的只读状态、diff 和 dry-run 保留直接检查，实际执行经 `campaign` 子命令；
-campaign analysis 使用 `campaign-analysis`，跨求解器比较使用 `cross-solver`。这些变化不重写历史 owner 证据。
+finalization／recovery。状态读取、显式比较与单次科学输入预检分别消费各自的明确来源。
+已记录的出口／源模型诊断使用 `msplatform rf-recorded-comparison --comparison exit_state|source_model`，
+用重复的 `--source LABEL MANIFEST`、`--baseline-label` 显式选择同一 Store 已发布成功 run，
+并提供 `--artifact-root` 和 `--reserve-bytes`；不接受 plan、preflight 或直接输出目录。
+出口比较保留共同母群、源权威、出生时钟和 PA 基础身份；八极杆源模型比较保留相同设计、数值、终端、
+物种和粒子 ID，允许两种源的出生分布不同。结果沿公共 Store 发布摘要、报告及图，无默认 CSV、无求解重跑。
+该算后描述保留逐粒子相对出生的飞行时间，不宣称没有冻结权威的跨 run 绝对 epoch 资格。
+跨求解器比较使用 `msplatform rf-cross-solver`。
 legacy checkpoint 的 `ParentManifestPath + StoppedReceiptPath` 现由 `guard_historical_run` 持有 manifest、停止收据和
 run config 的精确只读身份，不再调用 `resolve_consumed_run_capacity_owner`；伪造或不匹配收据在进入科学 worker 前拒绝。
 同求解器比较、三源响应比较和 cross-solver 的 Store run ID 由 adapter 解析成显式 manifest path 并加入源保护；
@@ -37,9 +49,8 @@ interface 正常 native 保留 `solver_review`，AnalyzeOnly 后继显式使用 
 workspace `src`、PYTHONPATH fallback 或兼容性目录；仓库级项目注册表不再是有限输运前置依赖。
 
 迁移不改变 N700、原生出生/时钟、原场复用、完整批次恢复、`authorized_run_id`、科学输入或判据。独立 stationary
-field-only 和理想 L1 保持各自公开模块及恢复合同，不冒充上述原生 SIMION／输运链。理想 L1 的统一公共命令为
-`msplatform rf-mass-filter-l1`；`rf_mass_filter.research` 只保留科学输入、run/analyze/resume 职责，不再提供独立
-`main/_build_parser`，`verify_project.ps1` 已切换到统一命令。真实 COMSOL／SIMION、GUI/CAD
+field-only 和理想 L1 各有独立的公共计算入口。理想 L1 用 `msplatform rf-mass-filter-l1`，其显式扫描和仅分析请求均由
+`compute.calculate` 提交。终态恢复统一用 `msplatform recover-store-stage`，指定 RF 项目、`mass_filter_reference` 模式及准确身份。真实 COMSOL／SIMION、GUI/CAD
 和科学资格不由本次软件接线迁移授予。
 同求解器及 cross-solver 比较若科学 decision 非 PASS，Store 终态为 failed，同时保留 `execution_status=success`、
 完整比较输出和原 `decision_status`；不再让“已写 success receipt 后非零退出”被误归类为缺少科学结果的执行错误。
@@ -99,7 +110,7 @@ The project verifier now loads the installed execution lease resource with an ex
 
 SelectedTestModules now validates the current `tests.components.rf_multipole_ion_optics` root rather than the retired `tests.projects` namespace. The isolated verifier fixture carries the actual execution package, and the field-solve fixture supplies the workspace host-state context used by the real branch. Nine affected verifier/field-solve tests passed in 121.030 seconds, including valid changed modules, duplicate/foreign-module refusal and failure propagation. This is software-selection evidence only; no native run or qualification is added.
 
-The comparison, mass-filter and round-rod entries use the same explicit Python selection. Their artifact roots, and the finite transport/campaign forwarding roots, accept explicit path overrides or the public workspace context instead of deriving payloads from a checkout. The project launcher no longer prepends checkout `src` or inherits ambient `PYTHONPATH`; frozen-run import roots remain unchanged. `rf_round_rod_transport` exposes explicit repository and artifact-projects roots, and its real functional fixture passed with an isolated artifact root. Publication checks canonicalize installed source provenance, while resolved-design loading maps and revalidates the actual installed scientific resources. The ordinary-wheel publication, GEM synchronization and resolved-resource checks pass outside the checkout. Campaign design/runtime/source resolution and status now distinguish explicit source and installed package layouts, with the selected workspace passed to status rather than inferred from the code root. The real wheel-installed PowerShell campaign status entry passed all five rows as NOT_STARTED against an isolated artifact root. No solver, recovery, scientific parameter or qualification semantics changed.
+RF design publication uses `applications.rf_design_publication` with the selected immutable design inputs. Ideal transport and round-rod transport use the named `RFIdealTransportRequest` and `RFRoundRodTransportRequest` through the public calculation API and shared Store; measured-field transport requires the qualified field-screen manifest. `RoundRodFieldRequest` owns the explicit field-screen author input. RF recorded comparisons consume qualified published runs. Retired research author/configuration and status modules cannot start new calculations; exact frozen records remain readable only through result readers. Software publication and installed-resource checks do not establish native solver or scientific qualification.
 
 The finite COMSOL and SIMION frozen-source closures no longer copy the retired
 `common/contracts`, `common/paths` or `common/comsol` directories. They retain
@@ -116,7 +127,7 @@ historical grade-bearing records retain their original bytes and read-only verif
 
 ## Installed publication owner
 
-`msplatform.workflows.rf_publication` owns the complete request compiler, freshness
+`msplatform.applications.rf_design_publication` owns the complete request compiler, freshness
 checks and governance-authoring implementation. The common PowerShell freezer no
 longer imports or executes the project analysis resolver; it supplies the selected
 frozen project root and repository root explicitly. This project keeps its named
@@ -247,7 +258,7 @@ retained as a failed result, not reclassified as a pass. No solver or scientific
 相邻回归核对实际函数来源，并保持原两粒子完整固定输出；不再经旧科学兼容桥取得这些调用。
 粒子物理活动消费者、运行器冻结清单和来源探针现均直接绑定`msplatform.contracts.particle_physics`，旧公共桥已退役。
 机器合同校验直接使用安装实现；仓库根由公共路径owner提供，不进入canonical科学包。
-接地屏蔽孔径离散化直接消费`msplatform.backends.simion.aperture`，旧公共模块桥已删除；定向行为回归通过。
+接地屏蔽孔径离散化直接消费`msplatform.adapters.simion.aperture`，旧公共模块桥已删除；定向行为回归通过。
 本轮跨 RF、OA、布局适配和 MR 的 78 项行为测试通过（7.326 秒），
 其中布局及 MR 测试在拒绝旧桥导入时仍执行真实计算。这是软件迁移证据，未新增原生求解或科学资格。
 
@@ -322,7 +333,9 @@ qualified owner; neutral handoff states remain in `msplatform.contracts.particle
 `msplatform.adapters.simion.rf_ion11_source` owns ION11 decoding and its original 6D
 transform: WB positions map to RF `(z,-y,x+offset)`, velocities to `(vz,-vy,vx)`,
 with time and energy unchanged. The original angle arithmetic and energy helper
-are retained. The validation command is `python -m msplatform.applications.rf_event_validation`. `msplatform.results.rf_event_validation` reads the contract and event table. Output aliases of input sources are refused.
+are retained. The validation command is `python -m msplatform.applications.rf_event_validation`.
+The current validator reads the contract and event table through `msplatform.results.rf_event_validation`
+and refuses report output paths that alias the input files.
 Active PowerShell callers and frozen selectors use these installed owners; the
 three former RF protocol/adapter/CLI bridge files are removed. The original 32-case
 capture remains separate from candidate validation. Its portable witness compares
@@ -359,13 +372,13 @@ RF 软件回归的恢复夹具在使用私有主机资源库时隔离调用者�
 
 RF SIMION 继承 host grant 时仍核验原 token，但 completion 记录实际子任务退出结果（继承许可没有独立 release transaction）；许可事实未知时拒绝发布，重复收尾不再次释放。该接线修复不授予物理资格。
 
-finite COMSOL 正常无碰撞公开入口现为 `python -m msplatform.workflows.rf_native_transport finite-comsol`。
+有限域 COMSOL 无碰撞传输使用 `msplatform rf-finite-transport`，请求的 `solver` 为 `comsol`。
 Python ArtifactStore 在原生前建立 package、request、容量承诺与输入保护，内部 PowerShell worker 继续提供 COMSOL wrapper
-真实 PID／起时／退出和 host release receipt。Store 发布中断使用 `resume --asset-id <资产ID> -RunId <原runID>`，
+真实 PID／起时／退出和 host release receipt。Store 发布中断使用 `msplatform recover-store-stage` 和原阶段资产 ID，
 仅恢复 Store seal／publish，不重新解析科学输入或启动 worker；明确路径及限制见[COMSOL说明](COMSOL.md#finite-的-store-执行与已解数据分析)。
 源／求场／分析主错误与收尾错误分别保留；未知 writer／release 不释放保护。旧 run 若缺 Store 身份，
 不会用当前默认值补造恢复资格。薄软件回归不等于真实求解、GUI 或科学资格；其他 COMSOL workflow 不由此自动获得恢复能力。
-无碰撞 Store 入口可用 `-AnalyzeOnly -ParentManifestPath <原run_manifest.json> -EngineeringBudgetPath <分析自有预算>`创建新analysis owner。
+`msplatform rf-reanalyze-finite` 接收 `--parent-manifest` 和 `--budget`，创建后继分析运行。
 父run须有完整manifest绑定events、两组canonical state及冻结design/source/numerics/evidence；
 通过原owner共享reader和SourceReferences保护原CSV，新run执行同一metrics／出口图／证据评价及公共收尾函数。
 准入还绑定原native report、原public prepared entrypoint、comsol_task及其code_inventory。当前完整export记录
@@ -497,8 +510,8 @@ Refine 已完成而布局失败仍保留场；Program 或注册模板改变时�
 
 - 正式统计binding须在运行前冻结bootstrap、接受尺度、effect resolution与预算；缺失这些设置的旧run
   保持`POSTHOC_DESCRIPTIVE`，不能通过补写配置升级资格。
-- 项目descriptor的`candidate`生命周期及execution profile中的可申请证据级别，不等于某变体或功能已验收。
-  机械、GUI/CAD与本项目Formal尚未闭合；质量过滤、接口、三模式和组装结果不能互相代替。
+- 项目descriptor声明实际能力与缺口；运行终态、科学结论、发布和保留分别记录，不再按Candidate/Formal等级晋升。
+  机械、GUI/CAD与完整装配验收尚未闭合；质量过滤、接口、三模式和组装结果不能互相代替。
 - 当前传输base未启用碰撞、空间电荷或磁场，也未建立制造支撑、公差与机械装配资格。
   碰撞理论已收录，但不代表碰撞运行能力已建立。
 - 配置编译和纯回归只证明输入、投影及机制行为；没有真实求解、数值矩阵或GUI/CAD证据时不得宣称对应层级通过。
@@ -528,7 +541,7 @@ Refine 已完成而布局失败仍保留场；Program 或注册模板改变时�
 旧三模式、闭壳、单／双端贯通和出口孔板运行保持原输入、原owner与资格；它们是冻结旧几何证据，
 不自动成为schema 3裸杆或新壳体的求场、飞行、数值、制造或Formal验证。本次先闭合几何，未开展跨求解器差异研究。
 
-公共`msplatform.backends.simion.compile_geometry`现支持显式纯RF scope的独立GEM编译，覆盖四／六／八极、
+公共`msplatform.adapters.simion.geometry_compiler.compile_assembly_geometry`现支持显式纯RF scope的独立GEM编译，覆盖四／六／八极、
 多实例和保留完整父设计的局部scope。`component_domains`逐实例冻结三轴网格，科学组原生映射复用唯一topology；
 输出标记`simion_independent_rf_geometry`，无downstream specs。误交给公共原生构建时明确拒绝并导向既有项目工作流。
 这只证明普通安装后的纯编译与身份接线，不创建PA、不Refine／Fly，也不改变上述旧几何资格边界。
@@ -562,7 +575,7 @@ Refine 已完成而布局失败仍保留场；Program 或注册模板改变时�
 | 职责 | 入口 |
 |---|---|
 | 身份、结构变体与发现能力 | [project.json](../config/project.json) |
-| 变体极数、电极数与物理设计校验 | [家族合同](../family_contract.json)、[项目设计Schema](../config/contracts/design_profiles.schema.json)、[设计解析器](../../../workflows/rf_design_profiles.py) |
+| 变体极数、电极数与物理设计校验 | [家族合同](../family_contract.json)、[项目设计Schema](../config/contracts/design_profiles.schema.json)、[设计解析器](../../../inputs/rf_design.py) |
 | 具名设计与typed电气模式 | [design_profiles.json](../config/design_profiles.json)、[operating_modes.json](../config/operating_modes.json) |
 | 完整runtime与粒子源绑定 | [runtime_profiles.json](../config/runtime_profiles.json)、[particle_source_profiles.json](../config/particle_source_profiles.json) |
 | 三变体传输数值注册表 | [COMSOL](../config/comsol_solver_numerics.json)、[SIMION](../config/simion_solver_numerics.json) |
@@ -573,9 +586,8 @@ Refine 已完成而布局失败仍保留场；Program 或注册模板改变时�
 | 旧资格、原身份与冻结记录 | [历史索引](../../../../../docs/history/projects/rf_multipole_ion_optics/README.md) |
 
 活动runtime编译完整输入后执行；不能用命令行自由覆盖几何、RF/DC、源或已绑定数值语义。
-公共命令预览通过execution profile的`runtime_binding`调用本项目
-[`resolve_execution_binding`](../../../workflows/rf_runtime_profiles.py)，具名runtime与campaign均复用既有解析器；
-本项目提取实际结构及campaign的`authorized_run_id`，公共编译器负责身份、能力归属和受保护上下文校验。
+完整具名运行配置使用 [`inputs.rf_runtime`](../../../inputs/rf_runtime.py) 解析器；普通研究在启动前冻结所有单次请求。
+应用核对实际结构、工具、来源和 `authorized_run_id`，再提交对应计算。
 纯回归覆盖三种结构、campaign身份、未知与跨结构拒绝及真实CLI预览；`authorized=False`仍可预览，
 实际商业执行继续由`validate_pilot_budget`失败关闭，不改变上面的未授权结论。
 专用workflow的允许输入与探索数值范围见软件说明及其机器合同。模型参数、阈值和正式证据都不从本文推导。
@@ -595,8 +607,8 @@ RF+DC已有理论和有限几何功能响应，网格、跨求解器一致性及
 冻结旧非typed出口孔板设计曾因`axial-drive potential profile does not accelerate selected charge sign`
 被编译器拒绝。此负结果保留；内置孔板模式及其活动profile已退役，不能改物理符号或换成裸杆来制造通过。
 
-质量过滤L0数学实现归`msplatform.components.rf_multipole.mass_filter_theory`，具名参考政策归
-`msplatform.components.rf_multipole.mass_filter_reference`；[研究CLI](../../../workflows/rf_mass_filter/theory.py)只选择显式研究输入。其源由
+质量过滤 L0 数学由 `components.rf_multipole.mass_filter_theory` 实现，参考条件由
+`components.rf_multipole.mass_filter_reference` 验证。`msplatform rf-mass-filter-theory --baseline PATH --mode PATH` 接收显式输入。粒子源由
 [official_particle_source.json](../variants/quadrupole/config/official_particle_source.json)声明，确定性采样由
 [公共 particle_release](../../../../../docs/PARTICLE_RELEASE.md)提供。旧150 mm碰撞脚本不是活动合同。
 旧矩形PA导出／比较三脚本已退役，不恢复硬编码0.2 mm基线的GEM文本替换链。
@@ -604,8 +616,8 @@ RF+DC已有理论和有限几何功能响应，网格、跨求解器一致性及
 `msplatform rf-response-comparison` 接收显式选定的 COMSOL、SIMION 和 L1 Store manifest。
 `applications.rf_response_comparison` 核对原件，冻结实际运行代码和已验证的轻量来源，由公共执行和 Store 发布并恢复。
 `components.rf_multipole.mass_response_comparison` 计算原七点／29点响应与资格，
-`results.rf_response_comparison` 读取显式已发布 CSV 来源与身份，并将三个独立网格统一写入唯一的 `mass-response-samples.parquet`（COMSOL 7点、SIMION 7点、L1完整29点）。
-指标JSON只保留标量与该表引用，默认不再输出比较CSV或JSON样本数组；PNG保留原科学曲线，显式CSV导出使用 `results export-csv --kind rf-mass-response`。
+`results.rf_response_comparison` 核对显式选择的已发布响应，并将各求解器的完整独立网格统一写入 `mass-response-samples.parquet`。
+指标 JSON 保存标量与表引用，PNG 保留原曲线。按需 CSV 导出使用 `msplatform results export-csv --kind rf-mass-response`。
 源身份或母群不一致时拒绝生成结果。同求解器数值比较使用同一份便携输入复制与验证实现。
 Its selected-source inventory now contains the canonical provider, required schemas
 and explicit RF family JSON, without the former common/project Python copies.
@@ -638,11 +650,11 @@ COMSOL的canonical state逐质量统计现也纳入同一`analysis_runtime`包�
 结果。冻结后改动临时活动源码不改变结果，删除冻结模块即失败；该fixture的插值宽为1.75 Th，
 只验证分析接线，不代表真实COMSOL飞行或质量分辨能力。旧冻结run、receipt与已有资格不回写。
 
-L1 现由 `rf_mass_filter.finite_length`／`research` 在显式 `ExecutionContext` 与 `ArtifactStore` 下通过
+L1 由 `applications.rf_mass_filter_l1` 在显式 `ExecutionContext` 与 `ArtifactStore` 下通过
 `run_managed_stage` 冻结输入、登记 prepare→simulation→analysis 并发布三件套；不再建立旧
 `New-RunPackage`／capacity owner，也不由 `Complete-FailedRun` 收尾。分析后继以受保护的父 manifest 建立独立
 compact Store stage，恢复只重放 Store stage／父发布，不重跑科学动作。输入、分析准备、计算或分析失败保留原异常、
-阶段和部分冻结证据；成功发布与物理 FAIL 保持原功能口径，已发布终态不被异常收尾覆盖。完整 `run()` 回归保留
+阶段和部分冻结证据；功能失败保留失败状态，已发布终态不被异常收尾覆盖。既有完整回归使用
 N=100／29质量点，以合成响应验证实际冻结分析、PNG 与三件套发布，未改变积分器、源采样或科学输入。
 
 此前47项求解器无关回归覆盖手算曲线、平台／多峰、截断／全零、输入域、+1源边界与三个真实分析入口，
@@ -725,6 +737,7 @@ schema 3的同一提供者始终发布实际入口／出口：裸杆按杆端面
 原 CSV 的设计、母群、frame 和 clock 仍按原记录证据判断，缺证据时明确为 unspecified，
 相同 ID 不授予共同源、配对物理试验或科学资格。`msplatform rf-interface-assessment` 读取 `plane_metrics` 和
 `transverse_difference_onset`，校验两份现行 schema 3 比较身份，以及接口结果中声明的原模式 SHA。
+该评估以 `RFInterfaceAssessmentRequest` 消费显式来源记录（包括已发布相位诊断的结果记录），在给定 ArtifactStore 和预算内独立发布三份报告；不接受外部输出目录。原科学 PASS／FAIL 与 Store 运行完成分别记录，科学失败不删除合格上游或既有报告。
 结果仍保存边缘定位、接口误差预算和合并判定三份 JSON。两次实验保持各自的来源、数值判据和范围。
 
 长期验证入口为[`test_interface_integration_gate.py`](../../../../../tests/components/rf_multipole_ion_optics/analysis/test_interface_integration_gate.py)，
@@ -746,7 +759,7 @@ IP自身提供的裸八杆导引与本项目八极杆保持不同来源，不能
    损失约束、共同幸存者与相邻数值档，再选择具名campaign；本页不预选加速模式或最优参数。
 2. 连续量、逐粒子等价与统计资格须先冻结误差预算和bootstrap设置；资源受限模式使用有依据的新预算
    或替代离散策略，不改旧run的预算或资格。
-3. RF-only、RF+DC、轴向加速与各结构变体分别建立相称Candidate证据；机械、GUI/CAD与装配闭环后才讨论Formal。
+3. RF-only、RF+DC、轴向加速与各结构变体分别建立与声明结论相称的证据；机械、GUI/CAD与装配验收分别闭合。
 4. 碰撞冷却须由当前机械base建立独立物理合同与workflow；气压、分子流等新增物理按需求增加，本文不预建能力。
 5. 下游或整机性能研究由集成任务明确目标、指标和授权，功能贯通不自动扩展为优化或N=1000统计工作。
 
@@ -764,11 +777,11 @@ L1/L2 传输将身份输入冻结到本次 run；圆杆 L2 在冻结后核对场
 
 ### 接口正常链的冻结执行与收尾
 
-`rf_native_transport.py interface-comsol` 经 Python ArtifactStore 执行；正常入口显式接收 `-LimitsPath`（公共 native Limits 的 JSON），并冻结该输入及由现主机 policy 派生的实际预算。机器 profile 的 `comsol_execution_limits_path` 为必填，缺失时不能编译为可执行计划。源码根、产物根、执行根由显式部署和 Store path context 一次解析；持久配置保留清理执行 alias 后仍可消费的输入和包路径。
+`msplatform rf-interface-transport` 经 Python ArtifactStore 执行。请求的 `limits` 指向原生 Limits JSON，输入和实际由主机 policy 派生的预算均随运行冻结。机器 profile 必须提供 `comsol_execution_limits_path`。源码根、产物根、执行根由显式部署和 Store 路径上下文解析，持久配置保留清理执行 alias 后仍可读取的输入和包路径。
 
 发布设计的新鲜度检查由 `New-RfPublishedDesignFreshnessPackage` 从所选项目纯解析器冻结并执行。接口 COMSOL/SIMION 和质量过滤 SIMION 消费实际检查后的 resolved 文件，不在检查后回退当前默认值。COMSOL 后的 metrics 与粒子状态合同同样从冻结 Python 包执行；GUI 读取本次冻结 config 指定的设计和接口，loader 只接受现 resolved schema 3。
 
-Store 的 `resume --asset-id <资产ID> -RunId <原runID>` 仅继续 seal／publish，不重新求场或飞行。该模式只接受原 run 身份与显式部署上下文；科学参数不能被静默忽略。native/GUI 的实际 completion receipt 进入 worker 聚合，继承的同 token 去重，writer 未知仍保留保护。
+`msplatform recover-store-stage` 按原项目、模式与阶段资产 ID 继续 seal／publish。native/GUI 的实际 completion receipt 进入 worker 聚合，继承的相同 token 去重，writer 未知仍保留保护。
 
 确定性四极杆和有限三维 solver 使用同一项目终态分类器。全局时间窗结束且晚出生粒子尚未获得完整运输时长时记 `unknown`，无终止原因不等于 electrode loss；原接受面和几何拒绝事实不变。canonical 状态及 metrics 分开报告 accepted/lost/timeout/unknown，原母群分母、ID、出生/终态时钟及命中率保持不变。软件接线、原生求解、GUI验收与科学资格分别报告。
 
@@ -779,15 +792,14 @@ Store 的 `resume --asset-id <资产ID> -RunId <原runID>` 仅继续 seal／publ
 ## 机器能力与解析输入
 
 正常 wrapper、预算和 COMSOL prepare 共同消费本次 resolved runtime 与 input_definitions；授权及源身份仍在原边界校验。
-能力查询与执行编译见[公共合同](../../../../../tools/repository/README.md#执行dry-run)；READY 仅描述声明条件。
+应用显式设计变量后，运行冻结 `applied_design_request` 及其哈希，原始作者输入另保留来源记录。当前 COMSOL 和 SIMION 入口拒绝旧字段，历史运行仍可只读核对。
+能力查询见[公共合同](../../../../../tools/repository/README.md#能力查询与输入诊断)。查询只描述声明条件。
 
 ## 显式研究请求的位置
 
-普通只读 campaign 可由 `rf_native_transport.py campaign -CampaignPath <绝对JSON路径>` 接收；
-实际执行同样必须经该 Python Store 入口。单文件名仍选 config/campaigns 具名案例；其他相对路径以仓库根为基准。JSON 内资源继续用原项目／仓库基准，
-不按请求文件目录解释，也不允许引入外部代码。status、analysis preflight 与执行共用同一定位 API。
-正常入口保留读保护，冻结本次解析；输出仍由原 managed run owner 决定，不能覆盖正在读取的请求。
-标准案例、预注册、物理支持域与商业授权保持原合同；位置可读不等于获准运行。
+`msplatform rf-finite-transport --request <JSON>` 只提交明确的单次科学请求。
+具名 runtime 选择设计、源和数值，独立预算核对实际 solver、run ID 及冻结身份；位置可读不等于获准运行。
+研究的参数展开和科学选择保留在研究自身，不能让历史记录成为执行选择器或隐式运行授权。
 
 
 ### 接口保存原生解与收尾边界
@@ -801,15 +813,13 @@ Store 的 `resume --asset-id <资产ID> -RunId <原runID>` 仅继续 seal／publ
 
 ### 接口 Store 后继分析
 
-已经完成并保存的interface native transport可由 `interface-comsol` 创建后继分析run：
+已经完成并保存的接口原生运行可创建后继分析。
 
 ```powershell
-python -m msplatform.workflows.rf_native_transport interface-comsol `
-  --workspace <workspace> --execution-environment <environment.json> `
-  --environment-profile <profile> --artifact-root <artifact-store> `
-  -AnalyzeOnly -ParentManifestPath <原run_manifest.json绝对路径> `
-  -StoppedReceiptPath <原owner实际seal_stopped_payload收据绝对路径> `
-  -LimitsPath <本次分析Limits.json绝对路径> -RunId <新run身份>
+msplatform rf-reanalyze-interface --parent-manifest '<parent/run_manifest.json>' `
+  --stopped-receipt '<actual-stop-receipt.json>' --limits '<analysis-limits.json>' `
+  --workspace '<workspace>' --execution-environment '<environment.json>' `
+  --environment-profile '<profile>' --artifact-root '<artifact-store>' --run-id '<new-run-id>'
 ```
 
 此入口只消费显式父冻结科学输入，不接受新的科学参数、Gate或StartupAttempts。示例针对checkpoint父；已终态success／failed父沿原公共保护读取，不要求另造停止收据。StoppedReceiptPath可省略，只有checkpoint父必须显式提供实际收据，缺失仍由公共SourceReferences在建包前拒绝。原生任务PASS、实际launcher停止／release、保存模型事实与完整source/native映射须同时成立；进程退出或存在MPH均不能单独证明阶段完成。checkpoint来源由公共SourceReferences核对实际停止收据及ready/pinned owner后准入，非法收据不创建新run或遗留新lease。父manifest、receipt和载荷保持原字节，不改父终态。
@@ -999,7 +1009,7 @@ mass_filter_reference正式case数组与manifest Outputs包含每case实际deter
 official／interface 发布合同，interface profile 及其真实科学入口保留，mass-filter 与结构变体检查不变。
 分片权重来自已完成回归的逐模块实测，预测均衡不等于新的完整命令提速，最终耗时另行验收。
 
-`verify_project.ps1` 的 Changed 依赖包含跨求解器门禁的实际消费者测试，Core 保持并追加该模块。
+仓库工具 [`verify_rf_multipole.ps1`](../../../../../tools/repository/verify_rf_multipole.ps1) 在 Changed 中选取实际跨求解器门禁测试。
 该回归按完整输入参数验证发布、源与科学检查及失败传播；去除重复 interface 检查后不再要求旧调用次数。
 
 interface、mass-filter、same-solver 的7个 workflow 入口及发布新鲜度消费者改用公共
@@ -1041,7 +1051,7 @@ new RF field/tracking modes or close the full P4 acceptance and performance targ
 
 ## Independent RF PreparedModel
 
-The existing public `msplatform.backends.simion.prepare_model` now has an independent RF branch.
+The existing public `msplatform.adapters.simion.prepared_model.compile_prepared_model` now has an independent RF branch.
 Its drive requires `clock_authority` and `clock.phase_reference_instrument_time_us`, and may supply
 explicit `groups`; it has no pulse input. The current RF kernel retains the established zero phase
 reference time, with the physical phase in each provider's `phase_rad`. Physics is explicitly
@@ -1087,7 +1097,7 @@ scientific qualification is granted.
 
 ### P4 installed mechanical-exit preparation
 
-`msplatform.backends.simion.rf_observations` owns the native RF event columns and
+`msplatform.adapters.simion.rf_observations` owns the native RF event columns and
 mechanical-exit input/complete-mother validation. Active RF runners, IP admission,
 and the MP/IP workflow use this installed implementation; the root component_port
 bridge has retired. The native event-table CLI remains a separate migration item.
@@ -1180,9 +1190,10 @@ workflows and checkpoint consumers remain active for their complete migration.
 
 ### Installed batching dependency
 
-Batch partitioning uses `msplatform.execution.partitioning`. SIMION CSV and
-summary handling uses `msplatform.adapters.simion.particle_batch_io`, preserving
-global particle IDs and native emission order.
+Active batching callers now consume the sole installed
+`msplatform.adapters.simion.particle_batch_io` implementation. Existing batch
+plans, ID rebasing, emission ordering and project-owned scientific checks are
+unchanged. This migration provides no new native or scientific qualification.
 
 ## Independent RF tracing
 
@@ -1354,7 +1365,7 @@ CLOC 2.10, 756ea890 to this integration, reports code total +797, production +38
 with zero unclassified files; full per-language counts and filters are retained outside Git in
 `cloc-rf-main.txt` under the workspace takeover evidence directory.
 
-Independent installed RF tracking accepts the documented integer Program trajectory-quality range through the [shared Program validator](../../../../../docs/SIMION_BACKEND.md#program-owned-trajectory-quality), including zero and negative values. Existing positive defaults, source/mother identities, absolute clock and positive RF/time controls are unchanged. This is parameter-contract/software coverage; native Fly/accuracy is not newly qualified, and legacy CLI-only RF runners retain their existing separate policy.
+Independent installed RF tracking accepts the documented integer Program trajectory-quality range through the [shared Program validator](../../../../../docs/SIMION_ADAPTER.md#program-owned-trajectory-quality), including zero and negative values. Existing positive defaults, source/mother identities, absolute clock and positive RF/time controls are unchanged. This is parameter-contract/software coverage; native Fly/accuracy is not newly qualified, and legacy CLI-only RF runners retain their existing separate policy.
 
 
 ## Installed paired mass scans and sampled responses
@@ -1451,7 +1462,7 @@ The three affected RF/TOF modules passed in one private public-GATE invocation: 
 
 The ideal quadrupole Mathieu functions belong to `components.rf_multipole.mass_filter_theory`,
 and the original finite-length velocity-Verlet kernel to `components.rf_multipole.finite_length_transport`.
-The explicit named L1 source projection, scan and response policy belong to `workflows.rf_mass_filter`.
+The explicit L1 source projection and scan preparation belong to `applications.rf_mass_scan_source`; response analysis belongs to `analysis.rf_mass_filter_l1`.
 They retain original SciPy constants, positive singly charged scope, source RNG/phase order,
 hard-radius aperture and no-fringe ideal model. They differ from the high-order RK4 transport.
 Research JSON remains explicit; canonical APIs do not select project defaults.
@@ -1561,10 +1572,9 @@ justify a new provider-copy optimization; deeper process attribution is needed.
 The same-solver and cross-solver analyzers share the sole installed
 `msplatform.analysis.particle_state_comparison` implementation. Event IDs, complete
 mother population, paired residuals and CSV fields retain their existing definitions;
-Cross-solver comparison is submitted by `msplatform rf-cross-solver` from two explicit Store manifests.
-`msplatform.components.rf_multipole.transport_comparison` evaluates the recorded observations
+Cross-solver gate evaluation uses `msplatform.applications.rf_cross_solver`
 with thresholds from the explicit mode contract. Same-solver evaluation uses
-`msplatform.workflows.rf_convergence_comparison`; paired source generation,
+`msplatform.applications.rf_numerical_convergence`; paired source generation,
 validation and binding use the RF component's canonical implementations with an
 explicitly selected particle-count policy.
 Both frozen entrypoints select the canonical source package and use the existing
@@ -1598,7 +1608,7 @@ remain distinct; factoring the executor alone grants no scientific qualification
 ## Installed finite COMSOL extraction projection
 
 The three frozen-science projection functions have one implementation in
-`msplatform.backends.comsol.rf_finite_extraction`. Both initial finite transport
+`msplatform.components.rf_multipole.finite_extraction`. Both initial finite transport
 and saved-solution extraction call that selected canonical package. They retain
 explicit resolved design, numerics and source metadata, the original geometry and
 RF case/phase semantics, and all original validation/error ordering. The projector
@@ -1628,14 +1638,14 @@ resources selected by the production freezer, including its canonical MATLAB mes
 helpers. Its detached-execution and missing-frozen-input assertions remain in force;
 the fixture does not run COMSOL or establish a new native result.
 
-RF design-file compilation, typed electrical modes, runtime/design profile and resource-budget resolution now live only in `msplatform.components.rf_multipole.design_request_files` and the installed `rf_design_profiles`, `rf_runtime_profiles` and `rf_resource_budget` workflows. Their former project implementations are retired, and callers use those owners directly. The COMSOL finite metric derivation is solely `msplatform.analysis.rf_comsol_transport_metrics`; scientific fields, source identities, acceptance semantics and native behavior are unchanged. Focused validation passed 16 compiler, 28 runtime, 5 typed-mode, 68 budget and 7 metric tests plus Ruff. These are source-level software results, not ordinary-install, native or scientific qualification; the two finite runners remain the next migration responsibility.
+RF design-file compilation, typed electrical modes, runtime/design profile and resource-budget resolution now live only in `msplatform.components.rf_multipole.design_request_files` with author parsing in `inputs.rf_design` and `inputs.rf_runtime`, and budget admission in `applications.rf_resource_budget`. Their former project implementations are retired, and callers use those owners directly. The COMSOL finite metric derivation is solely `msplatform.analysis.rf_comsol_transport_metrics`; scientific fields, source identities, acceptance semantics and native behavior are unchanged. Focused validation passed 16 compiler, 28 runtime, 5 typed-mode, 68 budget and 7 metric tests plus Ruff. These are source-level software results, not ordinary-install, native or scientific qualification; the two finite runners remain the next migration responsibility.
 
 RF stationary BVP, deterministic common-point generation and CSV/authority validation now live only in
 `msplatform.components.rf_multipole.stationary_field_sampling`. The generic descriptive comparator remains
 `msplatform.analysis.field_comparison`; the RF-specific legacy diagnostic reader remains separate and applies
 no threshold. Explicit research sampling plans stay under `msplatform.components.rf_multipole/config/contracts/`.
-COMSOL's exporter and saved stationary reader live in `msplatform.backends.comsol/matlab`, and SIMION's no-save
-PA sampler lives in `msplatform.backends.simion/resources`. `msplatform.workflows.rf_stationary` owns saved
+COMSOL's exporter and saved stationary reader live in `msplatform/adapters/comsol/matlab`, and SIMION's no-save
+PA sampler lives in `msplatform/adapters/simion/resources`. `msplatform.applications.rf_stationary` owns saved
 export, PA sampling, preregistration validation and finalization recovery through the installed managed owner.
 The project Python implementation and old stationary PowerShell branches are retired without a compatibility
 bridge. Normal finite3D transport and its field checkpoints remain in the existing runners, whose frozen
@@ -1671,8 +1681,8 @@ metrics. The original parent MPH and active failed-run hold must remain protecte
 inferred from these software results.
 
 The public RF stationary COMSOL field stage now lives in
-`msplatform.backends.comsol.rf_stationary_field`, with generic preregistration, owner and recovery
-wiring in `msplatform.workflows.rf_stationary`. It does not edit or add a branch to the old
+`msplatform.adapters.comsol.rf_stationary_field`, with generic preregistration, owner and recovery
+wiring in `msplatform.applications.rf_stationary`. It does not edit or add a branch to the old
 PowerShell transport runner. The installed backend MATLAB retains the existing field-only physics;
 that branch now saves its MPH before returning. A second managed operation cold-loads the saved
 parent, requires nonempty differential/static solution identities and exports both cases with zero
@@ -1736,7 +1746,7 @@ numerical convergence, cross-solver equivalence, GUI or Formal qualification. Re
 `43990928916` independently passed the two latest stationary production changes at `8fd714bd`;
 repository integration was not selected.
 
-The finite COMSOL and SIMION PowerShell runners now execute from `msplatform.workflows.resources` without
+The finite COMSOL and SIMION PowerShell runners execute from the respective `adapters/comsol/launcher` and `adapters/simion/resources` directories without
 changing their script names, parameter contracts, run identity, recovery or finalization behavior. SIMION layout,
 field checkpoints, particle projection and native Lua are installed backend resources; device/source rules remain
 in the RF component, while metrics, evidence and figures use their analysis/workflow owners. Frozen closures now
@@ -1767,7 +1777,7 @@ Repository, commercial-solver or native-flight qualification.
 
 The finite3D MATLAB solver, rods/enclosure, mesh controls, release construction,
 extraction and cold-reopen resources now have their sole executable sources in
-`msplatform.backends.comsol.matlab`. The stationary `_science_sources` selector
+`msplatform/adapters/comsol/matlab`. The stationary `_science_sources` selector
 accepts only that installed implementation and freezes its backend closure; it no
 longer reads the RF project or `common/comsol`. Interface and mass-filter
 freezers reference the same backend paths. Scientific designs, source cohorts,

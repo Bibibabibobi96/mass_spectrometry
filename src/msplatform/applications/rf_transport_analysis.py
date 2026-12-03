@@ -1,5 +1,72 @@
-"""Compare explicitly recorded RF transport results."""
+"""Compare or reanalyse explicitly selected recorded RF results without new flights."""
+from __future__ import annotations
+
+from contextlib import ExitStack
+from functools import partial
+from importlib.resources import files
 from pathlib import Path
+
+from msplatform.execution.artifact_naming import validate_run_id
+from msplatform.execution.completion import no_particle_batch_completion_api
+from msplatform.execution.native_source_guard import guard_historical_run
+from msplatform.execution.owner import run_managed_stage
+from msplatform.execution.rf_worker import (
+    _execute_worker, _json, _worker_paths, _limits_from_budget, _limits_from_interface, _project_options,
+)
+from msplatform.io.manifest_records import file_record, require_completed_terminal_publication
+
+
+def _selected_run(path: Path) -> str:
+    if not isinstance(path, Path):
+        raise TypeError("RF analysis source requires an explicit manifest Path")
+    require_completed_terminal_publication(path)
+    manifest = _json(path)
+    if manifest.get("role") != "simulation_run_manifest" or manifest.get("project") != "rf_multipole_ion_optics":
+        raise ValueError("RF analysis source manifest identity differs")
+    source_id = manifest.get("run_id")
+    if not isinstance(source_id, str) or not source_id.strip() or Path(source_id).name != source_id:
+        raise ValueError("RF analysis source run identity differs")
+    return source_id
+
+
+def _analyse(script_name, action, mode, options, *, context, artifact_store, run_id,
+             limits, retention, source_mode=None, stopped_receipt=None):
+    validate_run_id(run_id)
+    options = dict(options)
+    recorded_interface = action == "rf_recorded_interface_analysis"
+    options.update(RunId=run_id, PythonExe=context.python_executable, ArtifactRootPath=artifact_store.root)
+    if recorded_interface:
+        options["WorkspaceRoot"] = context.workspace
+    arguments = _project_options(options)
+    commitments = [file_record(Path(__file__).resolve(), "required_evidence")]
+    commitments.extend(file_record(path, "required_evidence") for path in
+        (options.get("EngineeringBudgetPath"), options.get("LimitsPath")) if path is not None)
+    paths = _worker_paths(arguments)
+    paths.append(Path(__file__).resolve())
+    package = files("msplatform")
+    resources = "adapters/comsol/launcher" if action == "rf_recorded_finite_analysis" else "applications/resources"
+    script = Path(str(package.joinpath(resources, script_name))).resolve(strict=True)
+    if recorded_interface:
+        for relative in ('adapters/comsol/launcher/rf_interface_task.ps1',
+                         'applications/resources/rf_comsol_numerics.ps1'):
+            source = Path(str(package.joinpath(relative))).resolve(strict=True)
+            commitments.append(file_record(source, "required_evidence"))
+            paths.append(source)
+    with ExitStack() as guards:
+        parent = options.get("ParentManifestPath")
+        if parent is not None and stopped_receipt is not None and not parent.resolve().is_relative_to(artifact_store.root/"assets/native_stage"):
+            guards.enter_context(guard_historical_run(file_record(parent, "required_evidence"),
+                expected_project="rf_multipole_ion_optics", expected_mode=source_mode,
+                stopped_receipt_record=file_record(stopped_receipt, "required_evidence")))
+        return run_managed_stage(context, artifact_store=artifact_store,
+            descriptor={"project": "rf_multipole_ion_optics", "mode": mode, "software": ["Python 3.11"]},
+            run_id=run_id, payload={"calculation": action, "arguments": arguments},
+            committed_new_bytes=limits["transient_run_directory_bytes"], commitment_inputs=commitments,
+            retention=retention, expected_operation_ids=(), operation_dependencies={},
+            action=partial(_execute_worker, script=script, arguments=arguments, run_id=run_id, input_paths=paths),
+            action_record=file_record(Path(_execute_worker.__code__.co_filename).resolve(), "required_evidence"),
+            expected_relative_paths=("inputs/store_worker_request.json", "results/store_worker_completion.json"),
+            use_short_execution_path=True, completion_api=no_particle_batch_completion_api)
 
 
 def compare_rf_cross_solver(mode, comsol_manifest: Path, simion_manifest: Path, *, context, artifact_store,
@@ -9,3 +76,27 @@ def compare_rf_cross_solver(mode, comsol_manifest: Path, simion_manifest: Path, 
     return execute_cross_solver(mode, comsol_manifest, simion_manifest, context=context,
         artifact_store=artifact_store, run_id=run_id, particle_table=particle_table,
         frequency_hz=frequency_hz, phase_rad=phase_rad)
+
+
+def reanalyze_finite_transport(parent_manifest: Path, budget: Path, *, context, artifact_store,
+                              run_id, reextract_from_model=False):
+    if type(reextract_from_model) is not bool:
+        raise TypeError("reextract_from_model must be an explicit boolean")
+    _selected_run(parent_manifest)
+    options = dict(AnalyzeOnly=True, ParentManifestPath=parent_manifest, EngineeringBudgetPath=budget,
+                   ReextractFromModel=reextract_from_model)
+    limits = _limits_from_budget(_project_options(options), "comsol")
+    return _analyse("run_finite_3d_transport.ps1", "rf_recorded_finite_analysis", "resolved_design_transport",
+        options, context=context, artifact_store=artifact_store, run_id=run_id, limits=limits,
+        retention=dict(policy_version=1, **{"class": "compact"}, reason=None))
+
+
+def reanalyze_interface_transport(parent_manifest: Path, limits: Path, *, context, artifact_store,
+                                 run_id, stopped_receipt: Path | None = None):
+    _selected_run(parent_manifest)
+    options = dict(AnalyzeOnly=True, ParentManifestPath=parent_manifest, LimitsPath=limits, StoppedReceiptPath=stopped_receipt)
+    selected_limits = _limits_from_interface(_project_options(options))
+    return _analyse("rf_interface_comsol_stage.ps1", "rf_recorded_interface_analysis", "transport_interface_postprocess",
+        options, context=context, artifact_store=artifact_store, run_id=run_id, limits=selected_limits,
+        retention=dict(policy_version=1, **{"class": "compact"}, reason=None),
+        source_mode="transport_interface_readiness", stopped_receipt=stopped_receipt)

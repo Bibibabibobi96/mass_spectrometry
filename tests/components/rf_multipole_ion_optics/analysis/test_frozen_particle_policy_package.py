@@ -14,17 +14,15 @@ from msplatform.contracts.particle_count_policy import POLICY_PATH
 
 from msplatform.execution.inputs import enumerate_python_sources, python_import_roots
 
-from msplatform.workflows.rf_interface_readiness.particle_source_policy import (
-    generate_interface_bundle,
-)
+from msplatform.applications.rf_paired_source import generate_interface_bundle
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[4] / "src" / "msplatform" / "components" / "rf_multipole"
 REPO_ROOT = PROJECT_ROOT.parents[3]
 HELPER = PROJECT_ROOT.parents[3] / "src/msplatform/execution/resources/frozen_python_package.ps1"
 SUPPORT = REPO_ROOT / "src" / "msplatform" / "execution" / "resources" / "run_artifact_support.ps1"
-COMSOL_RUNNER = REPO_ROOT / "src/msplatform/workflows/resources/run_comsol.ps1"
-SIMION_RUNNER = REPO_ROOT / "src/msplatform/workflows/resources/run_simion.ps1"
+COMSOL_RUNNER = REPO_ROOT / "src/msplatform/applications/resources/rf_interface_comsol_stage.ps1"
+SIMION_RUNNER = REPO_ROOT / "src/msplatform/applications/resources/rf_interface_simion_stage.ps1"
 SOURCE_FAMILY = PROJECT_ROOT / "variants" / "quadrupole" / "config" / "interface_readiness_particle_source.json"
 DISTRIBUTION = PROJECT_ROOT / "variants" / "quadrupole" / "config" / "official_particle_source.json"
 RESOLVED = PROJECT_ROOT / "variants" / "quadrupole" / "config" / "resolved_design_official.json"
@@ -38,9 +36,9 @@ RELATIVE_PATHS += tuple(enumerate_python_sources(
     resource_suffixes=('.schema.json',)))
 REQUIRED_MODULES = (
     "msplatform",
-    "msplatform.workflows.rf_interface_readiness",
-    "msplatform.workflows.rf_interface_readiness.generate_particle_table",
-    "msplatform.workflows.rf_interface_readiness.particle_source_policy",
+    "msplatform.applications",
+    "msplatform.applications.rf_paired_source",
+    "msplatform.components.rf_multipole.interface_particle_source",
     "msplatform.components.rf_multipole.paired_particle_source_bundle",
     "msplatform.contracts.particle_physics",
     "msplatform.contracts.particle_count_policy",
@@ -65,17 +63,6 @@ def _mass_analysis_setup(runner: Path) -> str:
     """Exercise each production runner's analysis-only freeze/probe boundary."""
     source = runner.read_text(encoding="utf-8")
     probe_end = "-ForbiddenRoots @($repoRoot,$projectRoot) -ProbeOnly"
-    if runner.name == "compare_responses.ps1":
-        package_start = source.index("$runtimeRoot =")
-        package_end = source.index("$inputs =", package_start)
-        probe_start = source.index("$module =", package_end)
-        end = source.index(probe_end, probe_start) + len(probe_end)
-        return source[package_start:package_end] + source[probe_start:end] + "\n" + "\n".join((
-            "$frozenAnalysisPackage = $frozenPythonPackage",
-            "$analysisModule = $module",
-            "$analysisRequiredModules = $requiredModules",
-            "$analysisDistributions = $distributions",
-        ))
     start = source.index("$frozenPythonSupport =")
     end = source.index(probe_end, start) + len(probe_end)
     return source[start:end]
@@ -192,26 +179,37 @@ foreach($label in @('relative','missing')){{
         self.assertIn("msplatform.adapters.simion.rf_ion11_source", source)
         self.assertFalse((REPO_ROOT/"src/msplatform/workflows/resources/run_comparison.ps1").exists())
         with tempfile.TemporaryDirectory() as directory:
-            for index, (relative, variable) in enumerate((
-                    ('src/msplatform/workflows/resources/run_mass_filter_simion.ps1', '$analysisFiles'))):
+            root = Path(directory)
+            code_source = root / 'current'
+            source_package = REPO_ROOT / 'src/msplatform'
+            retired_roots = {'workflows', 'backends', 'exporters'}
+
+            def exclude_old_roots(path, names):
+                names_to_exclude = retired_roots if Path(path) == source_package else set()
+                return (names_to_exclude | {'__pycache__'}).intersection(names)
+
+            shutil.copytree(source_package, code_source / 'src/msplatform', ignore=exclude_old_roots)
+            for index, (solver, worker) in enumerate((
+                    ('simion', '_rf_simion_mass_filter_evaluation_worker'),
+                    ('comsol', '_rf_mass_filter_evaluation_worker'))):
+                relative = f'src/msplatform/applications/resources/rf_mass_filter_{solver}_stage.ps1'
                 with self.subTest(runner=relative):
                     script = f"""
 $ErrorActionPreference='Stop'
-$repoRoot={_ps(REPO_ROOT)};$python={_ps(sys.executable)}
-. {_ps(SUPPORT)}
-. {_ps(HELPER)}
+$repoRoot={_ps(code_source)};$python={_ps(sys.executable)}
+. {_ps(code_source / SUPPORT.relative_to(REPO_ROOT))}
+. {_ps(code_source / HELPER.relative_to(REPO_ROOT))}
 $t=$null;$e=$null
-$ast=[Management.Automation.Language.Parser]::ParseFile({_ps(REPO_ROOT / relative)},[ref]$t,[ref]$e)
+$ast=[Management.Automation.Language.Parser]::ParseFile({_ps(code_source / relative)},[ref]$t,[ref]$e)
 if($e.Count){{throw 'Actual runner did not parse'}}
-$node=$ast.Find({{param($n)$n-is[Management.Automation.Language.AssignmentStatementAst]-and$n.Left.Extent.Text-eq{_ps(variable)}}},$true)
+$node=$ast.Find({{param($n)$n-is[Management.Automation.Language.AssignmentStatementAst]-and$n.Left.Extent.Text-eq'$analysisFiles'}},$true)
 Invoke-Expression $node.Extent.Text
-$paths={variable}
-$package=New-FrozenPythonPackage -Python $python -SourceRoot $repoRoot -CodeRoot {_ps(Path(directory) / str(index))} -RelativePaths $paths
+$package=New-FrozenPythonPackage -Python $python -SourceRoot $repoRoot -CodeRoot {_ps(root / str(index))} -RelativePaths $analysisFiles
 $execution=Invoke-IsolatedFrozenPythonModule -Python $python -Package $package `
- -Module 'msplatform.applications.rf_event_validation' -Arguments @('--help') `
- -RequiredModuleNames @('msplatform.applications.rf_event_validation',
- 'msplatform.components.rf_multipole.event_table','msplatform.adapters.simion.rf_ion11_source','msplatform.contracts.particle_physics') `
- -ForbiddenRoots @($repoRoot)
+ -Module 'msplatform.applications.{worker}' -Arguments @('--help') `
+ -RequiredModuleNames @('msplatform.applications.{worker}','msplatform.applications.rf_mass_filter_evaluation',
+ 'msplatform.results.rf_mass_filter_response','msplatform.adapters.simion.rf_ion11_source') `
+ -ForbiddenRoots @($repoRoot,{_ps(REPO_ROOT)})
 @{{files=@($package.files.relative_path);executed=$execution.module_invoked}}|ConvertTo-Json -Depth 8 -Compress
 """
                     result = subprocess.run(['pwsh', '-NoProfile', '-Command', script], cwd=directory,
@@ -220,11 +218,12 @@ $execution=Invoke-IsolatedFrozenPythonModule -Python $python -Package $package `
                     document = json.loads(result.stdout[result.stdout.index('{'):])
                     self.assertTrue(document['executed'])
                     self.assertIn('src/msplatform/adapters/simion/rf_ion11_source.py', document['files'])
+                    self.assertFalse(any(Path(path).parts[2] in retired_roots for path in document['files']))
 
     def test_comsol_canonical_state_to_response_uses_one_frozen_analysis_package(self) -> None:
-        runner = REPO_ROOT / "src/msplatform/workflows/resources/run_mass_filter_comsol.ps1"
+        runner = REPO_ROOT / "src/msplatform/applications/resources/rf_mass_filter_comsol_stage.ps1"
         source = runner.read_text(encoding="utf-8")
-        start = source.index("  foreach($case in $cases){", source.index("Restore-RunEnvironment"))
+        start = source.index("  foreach($case in $cases){", source.index("Invoke-RfMassFilterComsolScan -PackageRoot"))
         analysis = source[start:source.index("  $metricDocument=", start)]
         setup = _mass_analysis_setup(runner)
         files = re.findall(r"^\s*'((?:projects|common|src)[/\\][^']+)'[,]?$", setup, re.MULTILINE)
@@ -239,6 +238,7 @@ $execution=Invoke-IsolatedFrozenPythonModule -Python $python -Package $package `
         files.update(enumerate_python_sources(REPO_ROOT, package_roots=['src/msplatform'],
                                               provider_root='src/msplatform', resource_suffixes=('.schema.json',)))
         files.add('src/msplatform/execution/resources/frozen_python_package.ps1')
+        files.add('src/msplatform/applications/resources/rf_comsol_numerics.ps1')
         state_relative = "src/msplatform/analysis/analyze_comsol_particle_state_metrics.py"
         helper_relative = "src/msplatform/execution/resources/frozen_python_package.ps1"
         mode_path = REPO_ROOT / "src/msplatform/components/rf_multipole/config/modes/quadrupole_mass_filter_reference.json"
@@ -249,7 +249,7 @@ $execution=Invoke-IsolatedFrozenPythonModule -Python $python -Package $package `
             root = Path(directory)
             active = root / "active_source"
             for relative in {*files, state_relative, helper_relative,
-                             'src/msplatform/workflows/resources/rf_publication.ps1'}:
+                             'src/msplatform/applications/resources/rf_design_publication.ps1'}:
                 destination = active / relative
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(REPO_ROOT / relative, destination)
@@ -297,11 +297,11 @@ $analysisBlock = [ScriptBlock]::Create(@'
 Set-Location -LiteralPath $repoRoot
 . $analysisBlock
 $before = [IO.File]::ReadAllText($metrics)
-$beforeResponse = [IO.File]::ReadAllText($response)
+$beforeResponse = [Convert]::ToBase64String([IO.File]::ReadAllBytes($response))
 $beforeStates = @($cases | ForEach-Object {{ [IO.File]::ReadAllText($_.solver_summary) }})
 [IO.File]::WriteAllText((Join-Path $repoRoot '{state_relative}'), "raise RuntimeError('LIVE_STATE_METRICS_USED')")
 . $analysisBlock
-$unchanged = $before -ceq [IO.File]::ReadAllText($metrics) -and $beforeResponse -ceq [IO.File]::ReadAllText($response)
+$unchanged = $before -ceq [IO.File]::ReadAllText($metrics) -and $beforeResponse -ceq [Convert]::ToBase64String([IO.File]::ReadAllBytes($response))
 for ($index=0; $index -lt $cases.Count; $index++) {{
     $unchanged = $unchanged -and $beforeStates[$index] -ceq [IO.File]::ReadAllText($cases[$index].solver_summary)
 }}
@@ -393,11 +393,11 @@ Invoke-Expression $declaration.Extent.Text
 $paths=Get-FrozenPythonPackageExecutionPaths -RelativePaths $frozenPythonRelativePaths
 $package=New-FrozenPythonPackage -Python $python -SourceRoot $repoRoot -CodeRoot {_ps(root / str(index))} -RelativePaths $frozenPythonRelativePaths
 $execution=Invoke-IsolatedFrozenPythonModule -Python $python -Package $package `
- -Module 'msplatform.workflows.rf_interface_readiness.generate_particle_table' `
+ -Module 'msplatform.applications.rf_paired_source' `
  -Arguments @('--particle-count-policy',(Get-FrozenPythonPackageFile -Package $package -RelativePath 'src/msplatform/contracts/particle_count_policy.json'),'--source-family',{_ps(SOURCE_FAMILY)},'--distribution',{_ps(DISTRIBUTION)},
  '--resolved-design',{_ps(RESOLVED)},'--particle-count','4','--bundle-output-dir',{_ps(root / ('bundle-' + str(index)))}) `
  -DistributionNames @('numpy') `
- -RequiredModuleNames @('msplatform.workflows.rf_interface_readiness.particle_source_policy') `
+ -RequiredModuleNames @('msplatform.components.rf_multipole.interface_particle_source') `
  -ForbiddenRoots @($repoRoot)
 $results+=@{{files=@($package.files.relative_path);paths=$paths;executed=$execution.module_invoked;
  bundle=(Get-Content -Raw -LiteralPath {_ps(root / ('bundle-' + str(index)) / 'paired_particle_bundle.json')}|ConvertFrom-Json)}}
@@ -526,9 +526,8 @@ New-FrozenPythonPackage -Python {_ps(sys.executable)} -SourceRoot {_ps(source)} 
             poison_module = (
                 poison_root
                 / "msplatform"
-                / "workflows"
-                / "rf_interface_readiness"
-                / "generate_particle_table.py"
+                / "applications"
+                / "rf_paired_source.py"
             )
             poison_module.parent.mkdir(parents=True)
             poison_module.write_text(
@@ -569,7 +568,7 @@ $package = New-FrozenPythonPackage -Python {_ps(sys.executable)} -SourceRoot {_p
         {relative_paths}
     )
 Remove-Item -LiteralPath {_ps(source_snapshot)} -Recurse
-$module = 'msplatform.workflows.rf_interface_readiness.generate_particle_table'
+$module = 'msplatform.applications.rf_paired_source'
 $arguments = @(
         {arguments}
     )
@@ -608,7 +607,7 @@ foreach ($entry in $originalFiles) {{
 }}
 }} finally {{ $package.files = $originalFiles }}
 $generator = Get-FrozenPythonPackageFile -Package $package -RelativePath `
-    'src/msplatform/workflows/rf_interface_readiness/generate_particle_table.py'
+    'src/msplatform/applications/rf_paired_source.py'
 [IO.File]::WriteAllText($generator,"raise RuntimeError('FROZEN_POISON_EXECUTED')`n")
 $generatorEntry = @($package.files | Where-Object {{ $_.path -ceq $generator }})[0]
 $generatorEntry.sha256 = Get-RunFileSha256 -Path $generator
@@ -695,13 +694,12 @@ $result | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath {_ps(result_path)}
 
 
     def test_mass_filter_analysis_packages_and_failure_boundaries(self) -> None:
-        workflow = REPO_ROOT / "src/msplatform/workflows/resources"
         mode_path = PROJECT_ROOT / "config" / "modes" / "quadrupole_mass_filter_reference.json"
         baseline_path = PROJECT_ROOT / "variants" / "quadrupole" / "config" / "baseline.json"
         mode = json.loads(mode_path.read_text(encoding="utf-8"))
         masses = mode["mass_scan_spec"]["paired_source_masses_Th"]
         center = min(masses, key=lambda mass: abs(mass - mode["mass_scan_spec"]["calibration_mass_Th"]))
-        simion_source = (workflow / "run_mass_filter_simion.ps1").read_text(encoding="utf-8")
+        simion_source = (REPO_ROOT / "src/msplatform/applications/resources/rf_mass_filter_simion_stage.ps1").read_text(encoding="utf-8")
         analysis_start = simion_source.index("$analysisExitCode = 0\n")
         decision = "$physicalDecision = [string]$massMetrics.status"
         analysis_end = simion_source.index(decision, analysis_start) + len(decision)
@@ -746,7 +744,7 @@ $decisions = [ordered]@{{}}
 $rejections = [ordered]@{{}}
 $startingDirectory = (Get-Location).Path
 """]
-            for runner_name in ("run_mass_filter_simion.ps1", "run_mass_filter_comsol.ps1", "compare_responses.ps1"):
+            for runner_name in ("rf_mass_filter_simion_stage.ps1", "rf_mass_filter_comsol_stage.ps1"):
                 input_directory = root / Path(runner_name).stem
                 input_directory.mkdir()
                 script.extend((
@@ -754,7 +752,7 @@ $startingDirectory = (Get-Location).Path
                     "$frozenInterface = Join-Path $inputDir 'interface_contract.json'",
                     "$frozenNumericalContract = Join-Path $inputDir 'simion_solver_numerics.json'",
                     "$SolverNumericsContractPath = " + _ps(REPO_ROOT / 'src/msplatform/components/rf_multipole/variants/quadrupole/config/simion_solver_numerics.json'),
-                    _mass_analysis_setup(workflow / runner_name),
+                    _mass_analysis_setup(REPO_ROOT / "src/msplatform/applications/resources" / runner_name),
                     """
 $execution = Invoke-IsolatedFrozenPythonModule `
     -Python $python -Package $frozenAnalysisPackage -Module $analysisModule `
@@ -763,7 +761,7 @@ $execution = Invoke-IsolatedFrozenPythonModule `
 """,
                     "$packages[" + _ps(runner_name) + "] = [ordered]@{package=$frozenAnalysisPackage;execution=$execution}",
                 ))
-                if runner_name != "run_mass_filter_simion.ps1":
+                if runner_name != "rf_mass_filter_simion_stage.ps1":
                     continue
                 script.append(f"""
 $particlePath = {_ps(particles)}
@@ -783,7 +781,7 @@ $analysisBlock = [ScriptBlock]::Create(@'
 {chr(39)}@)
 foreach ($status in @('PASS','FAIL')) {{
     $particleStateCsv = Join-Path $fixtureRoot "$status.csv"
-    $massResponseCsv = Join-Path $fixtureRoot "$status-response.csv"
+    $massResponseTable = Join-Path $fixtureRoot "$status-response.parquet"
     $massMetricsJson = Join-Path $fixtureRoot "$status-metrics.json"
     $massResponseFigure = Join-Path $fixtureRoot "$status-figure.png"
     . $analysisBlock
@@ -877,117 +875,30 @@ exit 0
                     self.assertTrue(record["execution"]["python_no_bytecode"])
 
 
-    def test_mass_response_comparison_executes_actual_frozen_cli_and_refuses_missing_owner(self) -> None:
-        from msplatform.workflows.rf_mass_filter import response_comparison as comparison
-        from tests.components.rf_multipole_ion_optics.analysis.test_mass_filter_response_comparison import (
-            MassFilterResponseComparisonTests,
-        )
-
-        fixture = MassFilterResponseComparisonTests()
-        self.addCleanup(fixture.doCleanups)
-        fixture.setUp()
-        expected_rows, expected_metrics = comparison.compare_responses(
-            fixture.comsol, fixture.simion, fixture.l1, fixture.baseline, fixture.mode,
-            fixture.source_metrics, 1000, 1000,
-        )
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory).resolve()
-            source_inputs = root / "source_inputs"
-            source_inputs.mkdir()
-            selected = {}
-            for name, source in (("comsol_response", fixture.comsol), ("simion_response", fixture.simion),
-                                 ("l1_response", fixture.l1), ("baseline", fixture.baseline), ("mode", fixture.mode)):
-                target = source_inputs / (name + source.suffix)
-                shutil.copyfile(source, target)
-                selected[name] = target
-            roles = {
-                "COMSOL": "rf_quadrupole_comsol_mass_filter_functional_metrics",
-                "SIMION": "rf_quadrupole_simion_mass_filter_functional_metrics",
-                "L1": "quadrupole_mass_filter_l1_metrics",
-            }
-            for name, values in fixture.source_metrics.items():
-                target = source_inputs / (name.lower() + "_metrics.json")
-                target.write_text(json.dumps(dict(values, role=roles[name])), encoding="utf-8")
-                selected[name.lower() + "_metrics"] = target
-            expected_csv = root / "expected.csv"
-            comparison.write_comparison(expected_csv, expected_rows)
-            output_csv, output_metrics, output_figure = (root / name for name in (
-                "comparison.csv", "metrics.json", "comparison.png"))
-            result_path = root / "execution.json"
-            arguments = []
-            for name, path in selected.items():
-                arguments.extend(("--" + name.replace("_", "-"), str(path)))
-            arguments.extend(("--comsol-source-particles", "1000", "--simion-source-particles", "1000",
-                              "--output", str(output_csv), "--metrics", str(output_metrics),
-                              "--figure", str(output_figure)))
-            input_directory = root / "frozen_inputs"
-            input_directory.mkdir()
-            setup = _mass_analysis_setup(REPO_ROOT / "src/msplatform/workflows/resources/compare_responses.ps1")
-            script = f"""
-Set-StrictMode -Version Latest
-$ErrorActionPreference='Stop'
-. {_ps(SUPPORT)}
-. {_ps(HELPER)}
-$repoRoot={_ps(REPO_ROOT)}
-$sourceRoot={_ps(REPO_ROOT)}
-$projectRoot={_ps(PROJECT_ROOT)}
-$python={_ps(Path(sys.executable).resolve())}
-$inputDir={_ps(input_directory)}
-{setup}
-$arguments=@({','.join(_ps(value) for value in arguments)})
-$execution=Invoke-IsolatedFrozenPythonModule -Python $python -Package $frozenAnalysisPackage `
- -Module $analysisModule -Arguments $arguments -DistributionNames $analysisDistributions `
- -RequiredModuleNames $analysisRequiredModules -ForbiddenRoots @($repoRoot,$projectRoot)
-$selectedPath=Get-FrozenPythonPackageFile -Package $frozenAnalysisPackage `
- -RelativePath 'src/msplatform/workflows/rf_mass_filter/response_comparison.py'
-$withheld=$selectedPath+'.withheld'
-$missing=$null
-try {{
- [IO.File]::Move($selectedPath,$withheld)
- try {{
-  Invoke-IsolatedFrozenPythonModule -Python $python -Package $frozenAnalysisPackage `
-   -Module $analysisModule -Arguments $arguments -DistributionNames $analysisDistributions `
-   -RequiredModuleNames $analysisRequiredModules -ForbiddenRoots @($repoRoot,$projectRoot)|Out-Null
- }} catch {{ $missing=$_.Exception.Message }}
-}} finally {{
- if([IO.File]::Exists($withheld)){{[IO.File]::Move($withheld,$selectedPath)}}
-}}
-$originalBytes=[IO.File]::ReadAllBytes($selectedPath)
-$tampered=$null
-try {{
- [IO.File]::AppendAllText($selectedPath,"`n# tampered")
- try {{
-  Invoke-IsolatedFrozenPythonModule -Python $python -Package $frozenAnalysisPackage `
-   -Module $analysisModule -Arguments $arguments -DistributionNames $analysisDistributions `
-   -RequiredModuleNames $analysisRequiredModules -ForbiddenRoots @($repoRoot,$projectRoot)|Out-Null
- }} catch {{ $tampered=$_.Exception.Message }}
-}} finally {{ [IO.File]::WriteAllBytes($selectedPath,$originalBytes) }}
-@{{execution=$execution;package=$frozenAnalysisPackage;selected_path=$selectedPath;missing=$missing;tampered=$tampered}}|ConvertTo-Json -Depth 20|Set-Content -LiteralPath {_ps(result_path)} -Encoding UTF8
-"""
-            completed = subprocess.run(
-                ["pwsh", "-NoProfile", "-NonInteractive", "-Command", script],
-                cwd=root, env=os.environ.copy(), capture_output=True, text=True,
-                encoding="utf-8", errors="replace", timeout=120, check=False,
-            )
-            self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
-            result = json.loads(result_path.read_text(encoding="utf-8-sig"))
-            self.assertEqual(output_csv.read_bytes(), expected_csv.read_bytes())
-            self.assertEqual(json.loads(output_metrics.read_text(encoding="utf-8")), expected_metrics)
-            self.assertTrue(output_figure.is_file())
-            origins = {row["name"]: Path(row["origin"]).resolve()
-                       for row in result["execution"]["frozen_modules"]}
-            selected_path = Path(result["selected_path"]).resolve()
-            self.assertEqual(origins["msplatform.workflows.rf_mass_filter.response_comparison"], selected_path)
-            self.assertTrue(selected_path.is_relative_to(input_directory))
-            self.assertEqual(selected_path.read_bytes(), Path(comparison.__file__).read_bytes())
-            self.assertTrue(result["execution"]["module_invoked"])
-            paths = [row["relative_path"].replace("\\", "/") for row in result["package"]["files"]]
-            self.assertFalse(any(path.startswith(("common/", "projects/")) for path in paths))
-            self.assertIn("src/msplatform/workflows/rf_mass_filter/response_comparison.py", paths)
-            self.assertIn("src/msplatform/components/rf_multipole/family_contract.json", paths)
-            self.assertIn("missing or outside", result["missing"])
-            self.assertIn("hash differs", result["tampered"])
-            self.assertFalse((selected_path.with_name(selected_path.name + ".withheld")).exists())
+    def test_mass_response_comparison_freezes_current_roles_without_legacy_cli(self) -> None:
+        from msplatform.execution.inputs import freeze_python_package
+        from msplatform.io.manifest_records import verify_record
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary)
+            paths=enumerate_python_sources(REPO_ROOT,package_roots=['src/msplatform'],provider_root='src/msplatform')
+            package=freeze_python_package(REPO_ROOT,root/'code',relative_paths=[*paths,
+                'src/msplatform/components/rf_multipole/family_contract.json'])
+            selected=next(row for row in package['files'] if row['relative_path']==
+                'src/msplatform/components/rf_multipole/mass_response_comparison.py')
+            path=Path(selected['path'])
+            code="import sys,pathlib;sys.path.insert(0,sys.argv[1]);import msplatform.components.rf_multipole.mass_response_comparison as m;assert pathlib.Path(m.__file__).is_relative_to(pathlib.Path(sys.argv[1]));assert callable(m.evaluate_response_comparison)"
+            command=[sys.executable,'-I','-B','-c',code,str(root/'code/src')]
+            positive=subprocess.run(command,cwd=root,capture_output=True,text=True,timeout=30)
+            self.assertEqual(positive.returncode,0,positive.stderr)
+            original=path.read_bytes()
+            path.write_bytes(original+b'\n# tampered')
+            with self.assertRaises(AssertionError):
+                verify_record('executed science',dict(path=str(path),bytes=len(original),sha256=selected['sha256']))
+            path.unlink()
+            negative=subprocess.run(command,cwd=root,capture_output=True,text=True,timeout=30)
+            self.assertNotEqual(negative.returncode,0)
+            self.assertIn('mass_response_comparison',negative.stderr)
+            self.assertFalse((root/'code/src/msplatform/workflows/rf_mass_filter/response_comparison.py').exists())
 
 
 if __name__ == "__main__":

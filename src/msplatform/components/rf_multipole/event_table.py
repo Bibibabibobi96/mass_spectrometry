@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import Any
 
 from msplatform.contracts.particle_physics import kinetic_energy_ev
+from msplatform.analysis.particle_census import partition_cohort
+from msplatform.contracts.machine_contracts import ContractError
 
 from msplatform.contracts.particle_events import PARTICLE_STATE_COLUMNS
 
@@ -135,3 +137,80 @@ def read_canonical_rf_source_expectations(path: Path, mass_amu: float | None = N
                 "kinetic_energy_eV": energy_ev,
             }
     return result
+
+
+def validate_mechanical_exit_sources(source_rows) -> dict[int, dict]:
+    """Admit unique complete original mother IDs before any exit-state decoding."""
+    source_ids = [int(row["particle_id"]) for row in source_rows]
+    try:
+        partition_cohort(source_ids, ((pid, "source") for pid in source_ids),
+                         categories=("source",), relative_weights=None)
+    except ValueError as exc:
+        raise ContractError("mechanical exit source requires unique original mother IDs") from exc
+    return dict(zip(source_ids, source_rows, strict=True))
+
+
+def validate_mechanical_exit_rows(rows, source, plan: dict) -> dict[str, Any]:
+    """Check real planes, birth clocks and actual step brackets for the complete mother."""
+    exits, terminals, brackets = {}, {}, {}
+    for row in rows:
+        particle = int(row["particle_id"])
+        if particle not in source:
+            raise ContractError("mechanical exit record contains an ID outside the original cohort")
+        values = {k: float(row[k]) for k in PARTICLE_STATE_COLUMNS if k not in {"particle_id", "event", "status", "terminal_reason"}}
+        if not all(math.isfinite(v) for v in values.values()):
+            raise ContractError("mechanical exit record contains nonfinite state")
+        birth = float(source[particle]["birth_time_s"])*1e6
+        if not math.isclose(values["time_us"]-values["elapsed_time_us"], birth, rel_tol=1e-10, abs_tol=1e-9):
+            raise ContractError("mechanical exit clock does not preserve the original birth")
+        if row["event"] in {"mechanical_exit_step_before", "mechanical_exit_step_after"}:
+            pair = brackets.setdefault(particle, {})
+            if row["event"] in pair:
+                raise ContractError("duplicate mechanical exit native bracket")
+            pair[row["event"]] = values
+        elif row["event"] == "mechanical_exit":
+            if particle in exits or row["status"] != "transmitted" or row["terminal_reason"] != "none":
+                raise ContractError("mechanical exit crossing identity/status is invalid")
+            if abs(values["axial_z_mm"]-plan["mechanical_exit_z_mm"]) > 1e-9 or values["velocity_axial_m_s"] <= 0:
+                raise ContractError("mechanical exit crossing is outside its real plane/direction")
+            if plan["aperture_radius_mm"] is not None and math.hypot(values["transverse_x_mm"], values["transverse_y_mm"]) > plan["aperture_radius_mm"]+1e-9:
+                raise ContractError("mechanical exit crossing is outside the physical bore")
+            exits[particle] = row
+        elif row["event"] == "terminal":
+            if particle in terminals:
+                raise ContractError("duplicate mechanical exit terminal")
+            terminals[particle] = row
+        else:
+            raise ContractError("unknown mechanical exit observation event")
+    if set(terminals) != set(source):
+        raise ContractError("mechanical exit observations do not close the complete mother cohort")
+    for particle, row in exits.items():
+        pair = brackets.get(particle, {})
+        if set(pair) != {"mechanical_exit_step_before", "mechanical_exit_step_after"}:
+            raise ContractError("mechanical exit lacks its actual native step bracket")
+        before, after = pair["mechanical_exit_step_before"], pair["mechanical_exit_step_after"]
+        plane = plan["mechanical_exit_z_mm"]
+        if not before["axial_z_mm"] < plane <= after["axial_z_mm"] or before["time_us"] >= after["time_us"]:
+            raise ContractError("mechanical exit native states do not bracket the forward crossing")
+        fraction = (plane-before["axial_z_mm"])/(after["axial_z_mm"]-before["axial_z_mm"])
+        for key in ("time_us", "transverse_x_mm", "transverse_y_mm", "velocity_axial_m_s", "velocity_x_m_s", "velocity_y_m_s", "kinetic_energy_eV"):
+            expected = before[key]+fraction*(after[key]-before[key])
+            # Each native endpoint and crossing is serialized with %.12g.
+            if not math.isclose(float(row[key]), expected, rel_tol=2e-11, abs_tol=1e-9):
+                raise ContractError(f"mechanical exit {key} differs from its native bracket interpolation")
+        if float(terminals[particle]["time_us"]) < float(row["time_us"]):
+            raise ContractError("real terminal precedes its mechanical exit crossing")
+    if set(brackets) != set(exits):
+        raise ContractError("mechanical exit native brackets do not match crossing IDs")
+    census = partition_cohort(sorted(source),
+        ((pid, "exit" if pid in exits else "non_exit_terminal") for pid in terminals),
+        categories=("exit", "non_exit_terminal"), relative_weights=None)
+    # Preserve the published census contract; non-exit is not a physical loss classification.
+    return dict(schema_version=1, role="multipole_mechanical_exit_census", status="PASS",
+                mother_count=census["mother_count"], exit_count=census["counts"]["exit"],
+                non_exit_count=census["counts"]["non_exit_terminal"],
+                mother_particle_ids=census["mother_particle_ids"],
+                exit_particle_ids=census["particle_ids_by_category"]["exit"],
+                non_exit_particle_ids=census["particle_ids_by_category"]["non_exit_terminal"],
+                terminal_reasons={str(particle): row["terminal_reason"] for particle, row in sorted(terminals.items())},
+                scope="actual native mechanical exit observations; old handoff/census statistics remain separate")

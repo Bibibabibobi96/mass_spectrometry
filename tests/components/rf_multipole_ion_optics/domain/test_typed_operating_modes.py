@@ -15,7 +15,7 @@ from msplatform.components.rf_multipole.design_request_files import (
     compile_governed_design_request_file,
     validate_resolved_design,
 )
-from msplatform.workflows.rf_design_profiles import resolve_design_profile
+from msplatform.inputs.rf_design import resolve_design_profile
 from tests.components.rf_multipole_ion_optics.domain.test_compile_design_request import (
     design_request,
     multipole_catalog,

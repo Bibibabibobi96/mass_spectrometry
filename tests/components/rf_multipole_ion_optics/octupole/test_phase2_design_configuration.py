@@ -8,9 +8,9 @@ from typing import Any
 
 from msplatform.io.file_identity import repository_text_sha256
 from msplatform.contracts.machine_contracts import validate_schema
-from msplatform.workflows.rf_design_profiles import resolve_design_profile
+from msplatform.inputs.rf_design import resolve_design_profile
 from msplatform.components.rf_multipole.assembly_interface import build_assembly_interface
-from msplatform.backends.simion.rf_observations import prepare_exit_observation_inputs
+from msplatform.applications.rf_observations import prepare_exit_observation_inputs
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[4] / "src" / "msplatform" / "components" / "rf_multipole"
