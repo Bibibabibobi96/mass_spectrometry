@@ -7,8 +7,8 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $projectId='multi_reflection_tof'
 $package=Get-Content -LiteralPath $PackagePath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
-$studyArguments=$package['arguments']
-$RunManifestPaths=@($studyArguments['RunManifestPaths'])
+$actionInputs=$package['parameters']
+$RunManifestPaths=@($actionInputs['RunManifestPaths'])
 $workspaceRoot=$package['workspace_root']
 $repoRoot=$workspaceRoot
 $artifactRoot=$package['artifact_root']
@@ -52,9 +52,7 @@ try{
   $failureStage='analyze'
   $result=Join-Path $resultDir 'single_center_timestep_convergence.json'
   $log=Join-Path $logDir 'single_center_timestep_convergence.log'
-  $arguments=@('-m','msplatform.workflows.mr_design.single_center_timestep_convergence')
-  foreach($run in $sourceRuns){$arguments+=@('--run',$run)}
-  $arguments+=@('--output',$result)
+  $arguments=@('-m','msplatform.applications.mr_timestep_convergence','--package',$PackagePath)
   Push-Location -LiteralPath $workspaceRoot
   try{
     & $python -I -B @arguments 2>&1|Tee-Object -FilePath $log

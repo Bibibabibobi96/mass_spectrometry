@@ -4708,6 +4708,8 @@
           "regex": "^src/msplatform/workflows/resources/run_(?:dual_stripe_operating_seed|mirror_exact_k_operating_point|two_prism_segmented_(?:continuation|coverage))\\.ps1$",
           "reason": "mr_selected_source_runner_changed"
         },
+        {"exact": "src/msplatform/applications/resources/single_center_timestep_convergence_action.ps1", "reason": "mr_timestep_current_runner_changed"},
+        {"regex": "^src/msplatform/(?:analysis/mr_timestep_convergence|applications/mr_timestep_convergence|results/mr_timestep_runs)\\.py$", "reason": "mr_timestep_current_science_or_result_changed"},
         {
           "exact": "src/msplatform/applications/resources/mr_mirror_geometry_action.ps1",
           "reason": "mr_mirror_current_runner_changed"
@@ -5307,6 +5309,17 @@
             "modules": [
               "tests/components/multi_reflection_tof/analysis/test_mirror_l0_l1_runner.py",
               "tests/components/multi_reflection_tof/analysis/test_prism_runner_contract_matrix.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {"exact": "src/msplatform/applications/resources/single_center_timestep_convergence_action.ps1", "reason": "mr_timestep_current_runner_changed"},
+              {"regex": "^src/msplatform/(?:analysis/mr_timestep_convergence|applications/mr_timestep_convergence|results/mr_timestep_runs)\\.py$", "reason": "mr_timestep_current_science_or_result_changed"}
+            ],
+            "modules": [
+              "tests/components/multi_reflection_tof/analysis/test_single_center_timestep_convergence.py",
+              "tests/components/multi_reflection_tof/analysis/test_mr_study_store.py"
             ],
             "dependency_profile": "locked"
           },

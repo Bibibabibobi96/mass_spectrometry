@@ -414,10 +414,11 @@ GUI 重载通过只证明装配可检查，不能代替场精度、飞行或性�
 绑定实际 FLY2、逐批收据、日志及原 ID 覆盖，合法恢复不改写冻结输入。历史 measured-source 文件只供精确
 只读分析，不得成为新 source 或启动旧生产链。
 
-[单中心步长对照](../../../workflows/mr_study_store.py)经
-`--study single_center_timestep_convergence`要求三份 success
+单中心步长对照使用 `msplatform mr-timestep-convergence --request <JSON> --artifact-root <Store> --host-context <JSON> --run-id <ID>`。
+请求显式列出三份 `run_manifests`；要求三份 success
 run 的几何、PA、电压、源、程序、脉冲和自然回程身份相同，仅最大 trajectory step 不同。
 分析报告目标 K、回程转折及 detector 的相空间差，不自行设置通过阈值。
+新产品状态为 `recorded_diagnostic`，不授予工作点或性能资格；原冻结记录的状态与字节保持。结果、失败和源码冻结使用同一个 Store 运行。
 静态入口 [mr_verify.ps1](../../../../../tools/repository/mr_verify.ps1) 不启动商业软件；真实 SIMION、
 GUI 重载及正式资格属于不同验证层，不能互相替代。
 

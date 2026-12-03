@@ -372,12 +372,13 @@ def _run_ip_gui_replay(args) -> int:
 def _run_mr_request(args) -> int:
     from msplatform.compute.api import calculate
     from msplatform.execution.context import execution_context_from_record
-    from msplatform.inputs.mr_operations import ManagedMrCadRequest, MirrorFamilyRequest
+    from msplatform.inputs.mr_operations import ManagedMrCadRequest, MirrorFamilyRequest, TimestepConvergenceRequest
     from msplatform.io.strict_json import load_json_object
     from msplatform.storage import ArtifactStore
 
     request_type, path_fields = {
         "mr-mirror-family": (MirrorFamilyRequest, ("contract",)),
+        "mr-timestep-convergence": (TimestepConvergenceRequest, ("run_manifests",)),
         "mr-cad-delivery": (ManagedMrCadRequest, (
             "field_run", "assembly_run", "reuse_cad_run", "original_stripe_run", "stripe_pose_run",
             "publish_cad_run", "english_overview", "overview_manifest", "machining_hole_audit_run",
@@ -388,7 +389,7 @@ def _run_mr_request(args) -> int:
     try:
         for field in path_fields:
             if inputs.get(field) is not None:
-                inputs[field] = Path(inputs[field])
+                inputs[field] = tuple(map(Path, inputs[field])) if field == "run_manifests" else Path(inputs[field])
         request = request_type(**inputs)
     except TypeError as error:
         raise ValueError(f"invalid inputs for {args.command}: {error}") from error
@@ -1207,6 +1208,7 @@ def _build_parser() -> argparse.ArgumentParser:
         action.set_defaults(handler=_run_ip_gui_replay)
     mr_commands = {
         "mr-mirror-family": "calculate an explicitly specified MR mirror family",
+        "mr-timestep-convergence": "compare three explicitly recorded MR timestep runs",
         "mr-cad-delivery": "deliver CAD from the explicitly selected MR field and assembly",
     }
     for name, description in mr_commands.items():

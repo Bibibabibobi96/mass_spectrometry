@@ -9,7 +9,7 @@ import unittest
 from msplatform.components.multi_reflection_tof.candidate_contract import (
     CandidateContractError,
 )
-from msplatform.workflows.mr_design.single_center_timestep_convergence import (
+from msplatform.applications.mr_timestep_convergence import (
     analyze_timestep_convergence,
 )
 
@@ -102,6 +102,33 @@ def _write_run(root: Path, name: str, step: float, shift: float = 0.0) -> Path:
 
 
 class SingleCenterTimestepConvergenceTest(unittest.TestCase):
+    def test_missing_public_source_refuses_before_submission(self):
+        from unittest.mock import patch
+        from msplatform.applications import mr_analysis
+        from msplatform.inputs.mr_operations import TimestepConvergenceRequest
+        with tempfile.TemporaryDirectory() as directory:
+            paths = tuple(Path(directory)/name/'run_manifest.json' for name in ('one','two','three'))
+            with patch.object(mr_analysis, '_submit') as submit, self.assertRaises(FileNotFoundError):
+                mr_analysis.timestep_convergence(TimestepConvergenceRequest(paths), context=object(), artifact_store=object())
+            submit.assert_not_called()
+
+    def test_old_study_and_unbound_output_entrypoints_are_absent(self):
+        import importlib.util
+        import subprocess
+        import sys
+        from msplatform.workflows import mr_study_store
+        self.assertIsNone(importlib.util.find_spec('msplatform.workflows.mr_design.single_center_timestep_convergence'))
+        with self.assertRaisesRegex(ValueError, 'Unsupported independent MR study'):
+            mr_study_store.run_mr_study(object(), artifact_store=object(),
+                study='single_center_timestep_convergence', request_path=Path('missing.json'))
+        with tempfile.TemporaryDirectory() as directory:
+            output=Path(directory)/'not-produced.json'
+            result=subprocess.run([sys.executable,'-I','-m','msplatform.applications.mr_timestep_convergence',
+                '--run',directory,'--output',str(output)],cwd=directory,capture_output=True,timeout=20)
+            self.assertNotEqual(result.returncode,0)
+            self.assertIn(b'--package', result.stderr)
+            self.assertFalse(output.exists())
+
     def test_reports_three_levels_and_signed_adjacent_differences(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -111,7 +138,7 @@ class SingleCenterTimestepConvergenceTest(unittest.TestCase):
                 _write_run(root, "middle", 0.0002, 0.0008),
             ]
             result = analyze_timestep_convergence(runs)
-            self.assertEqual(result["status"], "candidate_diagnostic")
+            self.assertEqual(result["status"], "recorded_diagnostic")
             self.assertIsNone(result["acceptance_threshold"])
             self.assertEqual(
                 [item["maximum_step_us"] for item in result["levels"]],

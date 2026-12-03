@@ -36,14 +36,12 @@ _RUN_ID_SUFFIXES = {
     "mirror_exact_k_operating_point": "mirror-exact-k-operating-point",
     "dual_stripe_operating_seed": "dual-stripe-operating-seed",
     "mirror_fixed_grid_voltage_correction": "mrtof-fixed-grid-voltage-correction",
-    "single_center_timestep_convergence": "mrtof-single-center-timestep-convergence",
     "freeze_bunch_pulse_schedule": "mrtof-bunch-pulse-schedule",
 }
 _MODES = {
     "mirror_exact_k_operating_point": "analytic_mirror_exact_k_operating_point",
     "dual_stripe_operating_seed": "dual_stripe_paper_theory_instance_seed",
     "mirror_fixed_grid_voltage_correction": "fixed_grid_multifidelity_voltage_correction",
-    "single_center_timestep_convergence": "single_center_timestep_convergence",
     "freeze_bunch_pulse_schedule": "bunch_global_pulse_schedule_freeze",
 }
 
@@ -107,7 +105,6 @@ def _validate_required_inputs(study: str, arguments: Mapping[str, Any]) -> None:
     required = {
         "mirror_exact_k_operating_point": ("MirrorRunManifest",),
         "mirror_fixed_grid_voltage_correction": ("CoarseRefinementRunPath", "FixedGridRunPath"),
-        "single_center_timestep_convergence": ("RunManifestPaths",),
         "freeze_bunch_pulse_schedule": ("BunchSourceRunManifest", "StaticPilotRunManifest",
                                          "PilotTrialReceiptPath", "PilotLogPath"),
     }.get(study, ())
@@ -125,10 +122,6 @@ def _validate_required_inputs(study: str, arguments: Mapping[str, Any]) -> None:
         if len(selected) != 1:
             raise ValueError("Dual-Stripe study requires exactly one scientific input")
         Path(selected[0]).resolve(strict=True)
-    if study == "single_center_timestep_convergence":
-        manifests = arguments["RunManifestPaths"]
-        if not isinstance(manifests, list) or len(manifests) != 3 or len({str(Path(path).resolve()) for path in manifests}) != 3:
-            raise ValueError("Single-centre convergence requires three distinct source manifests")
     if study == "mirror_fixed_grid_voltage_correction":
         if bool(arguments.get("SourceCorrectionRunPath")) != bool(arguments.get("SecantFixedGridRunPath")):
             raise ValueError("Fixed-grid source correction and secant runs must be supplied together")
@@ -178,13 +171,7 @@ def _source_records(stack: ExitStack, arguments: Mapping[str, Any]) -> list[dict
 def _study_source_records(stack: ExitStack, study: str,
                           arguments: Mapping[str, Any]) -> list[dict[str, Any]]:
     records = _source_records(stack, arguments)
-    if study == "single_center_timestep_convergence":
-        for value in arguments["RunManifestPaths"]:
-            manifest = Path(value)
-            for relative in ("summary.json", "results/two_prism_trial_materialization.json",
-                             "results/two_prism_trial_observation.json", "logs/native_two_prism_flight.log"):
-                records.append(guard_source_output(stack, manifest, relative))
-    elif study == "freeze_bunch_pulse_schedule":
+    if study == "freeze_bunch_pulse_schedule":
         source = Path(arguments["BunchSourceRunManifest"])
         pilot = Path(arguments["StaticPilotRunManifest"])
         records.append(guard_source_output(stack, source, "results/bunch_source_receipt.json"))

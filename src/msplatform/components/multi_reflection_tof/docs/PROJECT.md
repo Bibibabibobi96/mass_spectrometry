@@ -37,14 +37,20 @@ PowerShell success/failure, source write exclusion, independent logs, interrupte
 condition transport and the exact-K to Stripe manifest handoff; no native solver or scientific
 qualification follows.
 
-Fixed-grid voltage correction, single-centre timestep convergence and bunch-pulse schedule
+Single-centre timestep comparison enters `msplatform mr-timestep-convergence` with exactly three explicit
+successful recorded manifests and the selected Store/context. The shared managed owner preserves the
+original byte commitment, frozen manifests, implementation sources, failure summary and recovery.
+The current report is `recorded_diagnostic`, retaining all measured values and the undefined acceptance
+threshold; it does not qualify a workpoint. Its former Study selection and standalone output writer are retired.
+
+Fixed-grid voltage correction and bunch-pulse schedule
 freezing now use the same `mr_study_store` entry with their original scientific arguments. The
 Python owner guards the exact manifest-bound receipts, CSV/log observations and configuration
 inputs consumed by each study, and restores its own `execution_request`/capacity-policy bindings
 after an action rewrites scientific run inputs. Fixed-grid proposal-only outcomes remain visible
 as `scientific_status` while Store execution `status=success`; the detailed correction JSON is
 unchanged. Real solver-free fixtures publish N=100 pulse schedule success, reject a nonstatic
-pilot without replaying recovery, and compare three sealed timestep runs. The three former
+pilot without replaying recovery. The three former
 PowerShell owner entrypoints are removed; no native solver or new numerical qualification follows.
 
 IP/Prism 的出口状态→局部新 source→新 native plan/Fly 生产入口已在 D1 实际退役，不再经

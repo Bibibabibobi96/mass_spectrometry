@@ -60,7 +60,7 @@ CASES = {
                       "Enter-ArtifactWorkflowCapacitySession", "Complete-RunArtifactPowerShellOwner"),
     },
     "single_center_timestep": {
-        "path": "src/msplatform/workflows/resources/single_center_timestep_convergence_action.ps1",
+        "path": "src/msplatform/applications/resources/single_center_timestep_convergence_action.ps1",
         "session": False,
         "required": (
             "[Parameter(Mandatory)][string]$PackagePath",

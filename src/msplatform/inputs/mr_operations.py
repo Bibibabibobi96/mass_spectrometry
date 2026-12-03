@@ -29,3 +29,8 @@ class ManagedMrCadRequest:
 @dataclass(frozen=True)
 class MirrorFamilyRequest:
     contract: Path
+
+
+@dataclass(frozen=True)
+class TimestepConvergenceRequest:
+    run_manifests: tuple[Path, Path, Path]

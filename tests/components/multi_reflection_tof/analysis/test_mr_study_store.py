@@ -351,13 +351,43 @@ if($failed){exit 7}
         run_id = "20261129_020003__analysis__python__mrtof-single-center-timestep-convergence"
         self.request.write_text(json.dumps({"run_id": run_id,
             "arguments": {"RunManifestPaths": [str(path) for path in manifests]}}), encoding="utf-8")
-        result = mr_study_store.run_mr_study(self.context, artifact_store=self.store,
-            study="single_center_timestep_convergence", request_path=self.request)
+        from msplatform.inputs.mr_operations import TimestepConvergenceRequest
+        original = {p: p.read_bytes() for manifest in manifests for p in manifest.parent.rglob('*') if p.is_file()}
+        result = calculate(TimestepConvergenceRequest(tuple(manifests)), context=self.context,
+            artifact_store=self.store, run_id=run_id)
         analysis = json.loads((Path(result["run_directory"]) /
             "results/single_center_timestep_convergence.json").read_text(encoding="utf-8-sig"))
         self.assertEqual([level["maximum_step_us"] for level in analysis["levels"]],
             [0.002, 0.0002, 0.00002])
         self.assertIsNone(analysis["acceptance_threshold"])
+        self.assertEqual(original, {p: p.read_bytes() for p in original})
+        self.assertEqual((Path(result['run_directory'])/'inputs/source/applications/mr_timestep_convergence.py').read_bytes(),
+                         Path(__file__).resolve().parents[4].joinpath('src/msplatform/applications/mr_timestep_convergence.py').read_bytes())
+        from contextlib import redirect_stdout, redirect_stderr
+        from io import StringIO
+        from msplatform.cli import main
+        request = self.root/'timestep-current.json'
+        request.write_text(json.dumps(dict(run_manifests=list(map(str, manifests)))))
+        context = self.context
+        names = ('workspace','python_executable','powershell_executable','host_state_path','policy_path','execution_root','stage_policy_path')
+        host = {name: str(getattr(context,name)) for name in names}
+        host['tools'] = {name:str(path) for name,path in context.tools.items()}
+        host_path = self.root/'timestep-host.json';host_path.write_text(json.dumps(host))
+        cli_store = ArtifactStore(self.root/'timestep-cli-store')
+        args = ['mr-timestep-convergence','--request',str(request),'--artifact-root',str(cli_store.root),
+                '--host-context',str(host_path),'--run-id','20261204_120000__analysis__python__timestep-cli']
+        with redirect_stdout(StringIO()) as output:
+            self.assertEqual(main(args),0)
+        public = json.loads(output.getvalue())
+        public_analysis = json.loads((Path(public['run_directory'])/'results/single_center_timestep_convergence.json').read_text())
+        self.assertEqual(analysis, public_analysis)
+        self.assertEqual(original, {p: p.read_bytes() for p in original})
+        request.write_text(json.dumps(dict(run_manifests=[str(manifests[0])]*3)))
+        with redirect_stderr(StringIO()), self.assertRaises(SystemExit) as refused:
+            main(args)
+        self.assertEqual(refused.exception.code,2)
+        with cli_store._db() as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM runs').fetchone()[0],1)
 
     def test_retired_ip_relaunch_is_rejected_before_store_registration(self) -> None:
         self.contract.write_text(json.dumps({"role": "ip_prism_distance_experiment",
