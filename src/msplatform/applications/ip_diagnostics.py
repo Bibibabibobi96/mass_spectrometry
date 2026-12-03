@@ -275,14 +275,28 @@ def source_context(run: Path) -> dict[str, Any]:
 
 def producer_identity(run: Path) -> dict[str, Any]:
     """Separate actually imported producer identity from its frozen run copy."""
-    from msplatform.analysis.ip_field_diagnostics import PRODUCER_SOURCE_PATH, PRODUCER_SOURCE_SHA256
+    from msplatform.analysis.ip_field_diagnostics import PRODUCER_SOURCE_PATH as science_path, PRODUCER_SOURCE_SHA256 as science_sha
     relative = Path("inputs/code/src/msplatform/analysis/ip_field_diagnostics.py")
     frozen = run/relative
     frozen_hash = file_sha256(frozen) if frozen.is_file() else None
-    return {"actual_source_path": str(PRODUCER_SOURCE_PATH), "actual_source_sha256": PRODUCER_SOURCE_SHA256,
+    from msplatform.visualization import ip_field_diagnostics as visualization
+    visual_relative=Path('inputs/code/src/msplatform/visualization/ip_field_diagnostics.py')
+    visual_frozen=run/visual_relative
+    visual_hash=file_sha256(visual_frozen) if visual_frozen.is_file() else None
+    projection_relative=Path('inputs/code/src/msplatform/applications/ip_diagnostics.py')
+    projection_frozen=run/projection_relative
+    projection_hash=file_sha256(projection_frozen) if projection_frozen.is_file() else None
+    return {"actual_source_path": str(science_path), "actual_source_sha256": science_sha,
             "actual_source_capture": "module_import", "frozen_source_path": relative.as_posix(),
             "frozen_source_sha256": frozen_hash,
-            "matches_frozen": frozen_hash == PRODUCER_SOURCE_SHA256 if frozen_hash is not None else None}
+            "matches_frozen": frozen_hash == science_sha if frozen_hash is not None else None,
+            "visualization": dict(actual_source_path=str(visualization.PRODUCER_SOURCE_PATH),
+                actual_source_sha256=visualization.PRODUCER_SOURCE_SHA256,actual_source_capture='module_import',
+                frozen_source_path=visual_relative.as_posix(),frozen_source_sha256=visual_hash,
+                matches_frozen=visual_hash == visualization.PRODUCER_SOURCE_SHA256 if visual_hash is not None else None),
+            "projection": dict(actual_source_path=str(PRODUCER_SOURCE_PATH),actual_source_sha256=PRODUCER_SOURCE_SHA256,
+                actual_source_capture='module_import',frozen_source_path=projection_relative.as_posix(),
+                frozen_source_sha256=projection_hash,matches_frozen=projection_hash == PRODUCER_SOURCE_SHA256 if projection_hash is not None else None)}
 
 
 
@@ -299,15 +313,72 @@ def read_field_samples(path: Path, config: dict) -> list[dict]:
 
 
 
+def project_field_rows(rows: list[dict], config: dict) -> list[dict]:
+    """Rotate native sample positions and E vectors; potential/time/mask are scalars."""
+    from msplatform.components.ion_processor.coordinates import to_project_position, to_project_vector
+    transformed = []
+    for row in rows:
+        xyz = to_project_position(config, [row[key] for key in ("x_mm", "y_mm", "z_mm")])
+        field = to_project_vector(config, [row[key] for key in ("ex_v_per_mm", "ey_v_per_mm", "ez_v_per_mm")])
+        transformed.append({**row, **dict(zip(("x_mm", "y_mm", "z_mm"), xyz)),
+                            **dict(zip(("ex_v_per_mm", "ey_v_per_mm", "ez_v_per_mm"), field))})
+    return transformed
+
+
+def _field_section_parts(electrode: dict, x_mm: float) -> list[tuple[str, tuple]]:
+    """Return shared CSG sections in local (y,z), preserving actual polygons."""
+    from msplatform.components.ion_processor.section_geometry import parts
+    result = []
+    for kind,p in parts(electrode,"cross",x_mm,0):
+        if kind == "rect":
+            result.append((kind,(-p[3],-p[2],-p[1],-p[0])))
+        elif kind == "circle":
+            result.append((kind,(-p[1],-p[0],p[2])))
+        else:
+            result.append((kind,tuple((-v,-h) for h,v in p)))
+    return result
+
+
+
+def resolve_field_outlines(projection: dict, x_mm: float, transform_config: dict | None = None) -> list[dict]:
+    """Resolve existing Component CSG/coordinate facts before rendering."""
+    from msplatform.components.ion_processor.coordinates import to_project_position
+    from msplatform.components.ion_processor.section_geometry import section_centroid
+    outlines=[]
+    for electrode in projection['electrodes']:
+        for kind,p in _field_section_parts(electrode,x_mm):
+            if kind == 'rect':
+                y0,z0,y1,z1=p
+                if transform_config is not None:
+                    corners=[to_project_position(transform_config,(x_mm,y,z)) for y,z in ((y0,z0),(y1,z1))]
+                    y0,y1=sorted(point[2] for point in corners)
+                    z0,z1=sorted(point[0] for point in corners)
+                p=(y0,z0,y1,z1)
+                center=((y0+y1)/2,(z0+z1)/2)
+            elif kind == 'circle':
+                center=p[:2]
+                if transform_config is not None:
+                    position=to_project_position(transform_config,(x_mm,*center))
+                    center=(position[2],position[0])
+                p=(*center,p[2])
+            else:
+                vertices=p
+                if transform_config is not None:
+                    vertices=[to_project_position(transform_config,(x_mm,y,z)) for y,z in vertices]
+                    vertices=[(point[2],point[0]) for point in vertices]
+                p=vertices
+                center=section_centroid('polygon',vertices)
+            outlines.append(dict(kind=kind,points=p,center=center,electrode_id=electrode['electrode_id']))
+    return outlines
+
 def export_field_diagnostics(run: Path, output_directory: Path | None = None) -> dict[str, Any]:
     """Export diagnostic PNG/SVG/JSON from frozen native CSV and config, no solver.
 
     The caller owns run lifecycle and must include outputs in its final manifest.
     Existing diagnostic metadata is refused to avoid overwriting published plots.
     """
-    from msplatform.analysis.ip_field_diagnostics import (
-        project_field_rows, build_line_figure, build_transfer_line_figure,
-        build_section_figure, fit_transverse_quadratic)
+    from msplatform.analysis.ip_field_diagnostics import fit_transverse_quadratic
+    from msplatform.visualization.ip_field_diagnostics import build_line_figure, build_transfer_line_figure, build_section_figure
     from msplatform.components.ion_processor.coordinates import transform_from_config, to_project_vector
     c = json.loads((run/"inputs/resolved_model.json").read_text(encoding="utf-8"))
     config = c["field_diagnostics"]
@@ -334,7 +405,7 @@ def export_field_diagnostics(run: Path, output_directory: Path | None = None) ->
     plot_rows, plot_config = rows, config
     if "coordinate_transform" in c:
         plot_rows = project_field_rows(rows, c)
-        plot_config = {**config, "_project_coordinates": True, "_transform_config": c}
+        plot_config = {**config, "_project_coordinates": True}
         from msplatform.results.ip_field_diagnostics import write_project_field_samples
         project_samples = write_project_field_samples(output, plot_rows, transform_from_config(c).to_frame_id)
         outputs.append({'path': str((output/project_samples['file']['path']).relative_to(run))
@@ -349,11 +420,13 @@ def export_field_diagnostics(run: Path, output_directory: Path | None = None) ->
             outputs.append({"path": str(path.relative_to(run)) if path.is_relative_to(run) else str(path), "sha256": file_sha256(path)})
         plt.close(figure)
 
+    transfer_lower=c["baseline"]["geometry"]["guide_length_mm"]
+    transfer_upper=transfer_lower+c["baseline"]["geometry"]["hp_length_mm"]+15
     for kind in ("axial", "orthogonal"):
         figure, _ = build_line_figure(plot_rows, plot_config, kind)
         save(figure, "native-field__"+kind)
     if {"capture_dc", "transfer_dc"} <= {stage["stage_id"] for stage in config["stages"]}:
-        figure, _ = build_transfer_line_figure(plot_rows, plot_config, c["baseline"])
+        figure, _ = build_transfer_line_figure(plot_rows, plot_config, (transfer_lower,transfer_upper))
         save(figure, "native-field__axial-transfer")
     scales = {}
     for stage in config["stages"]:
@@ -361,7 +434,14 @@ def export_field_diagnostics(run: Path, output_directory: Path | None = None) ->
         group = [r for r in rows if r["stage_id"] == stage_id and r["sample_kind"] == "cross_section"]
         limit = component_limits[stage["component"]]
         scales[stage_id] = [-limit, limit]
-        figure, _ = build_section_figure(plot_rows, plot_config, c["native_projection"], stage_id, limit, arrow_scales[stage["component"]])
+        outlines={}
+        for section in config['sections']:
+            local_rows=[row for row in group if row['section_id']==section['section_id']]
+            if not local_rows:
+                raise ValueError('missing native cross section')
+            local=local_rows[0]
+            outlines[section['section_id']]=resolve_field_outlines(c['native_projection'],local['x_mm'],c if 'coordinate_transform' in c else None)
+        figure, _ = build_section_figure(plot_rows, plot_config, outlines, stage_id, limit, arrow_scales[stage["component"]])
         save(figure, "native-field__"+stage_id)
         if stage_id in rf_stages:
             for section in config["sections"]:
@@ -406,8 +486,8 @@ def export_field_diagnostics(run: Path, output_directory: Path | None = None) ->
                                                "status": "exact_raw_samples" if face_samples else "not_sampled_no_interpolation",
                                                "samples": face_samples},
                 "transfer_viewport": {"axis": "project_y" if "coordinate_transform" in c else "local_x", "stages": ["capture_dc","transfer_dc"],
-                                      "x_min_mm": c["baseline"]["geometry"]["guide_length_mm"],
-                                      "x_max_mm": c["baseline"]["geometry"]["guide_length_mm"]+c["baseline"]["geometry"]["hp_length_mm"]+15,
+                                      "x_min_mm": transfer_lower,
+                                      "x_max_mm": transfer_upper,
                                       "display_only": True, "potential_rebased": False},
                 "fits": fits, "symmetric_color_limits_v": scales, "outputs": outputs}
     if 'coordinate_transform' in c:

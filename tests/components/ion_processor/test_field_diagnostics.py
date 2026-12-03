@@ -19,6 +19,7 @@ from unittest import mock
 import numpy as np
 
 from msplatform.analysis import ip_field_diagnostics as diagnostics
+from msplatform.visualization import ip_field_diagnostics as figures
 from msplatform.applications import ip_diagnostics as application
 from msplatform.adapters.simion.lua_serialization import lua_literal
 from msplatform.components.ion_processor.timing import derive_native_timing
@@ -61,11 +62,68 @@ class FieldDiagnosticsTests(unittest.TestCase):
         self.assertFalse(hasattr(diagnostics, 'export_field_diagnostics'))
         self.assertFalse(hasattr(diagnostics, 'read_field_samples'))
 
+    def test_math_and_rendering_cold_import_without_component_authority(self) -> None:
+        import sys
+        code = """import importlib.abc,sys
+class BlockDomain(importlib.abc.MetaPathFinder):
+ def find_spec(self,fullname,path=None,target=None):
+  if fullname in ('msplatform.components','msplatform.assembly') or fullname.startswith(('msplatform.components.','msplatform.assembly.')):
+   raise AssertionError('math/visualization imported physical owner: '+fullname)
+sys.meta_path.insert(0,BlockDomain())
+from msplatform.analysis.ip_field_diagnostics import fit_transverse_quadratic
+from msplatform.visualization.ip_field_diagnostics import build_section_figure
+rows=[dict(stage_id='fixture',section_id='fixture',sample_kind='cross_section',electrode=0,t_us=0,x_mm=1,y_mm=y,z_mm=z,potential_v=y*y+z*z,ey_v_per_mm=-2*y,ez_v_per_mm=-2*z) for y in (-1,0,1) for z in (-1,0,1)]
+assert fit_transverse_quadratic(rows,2)['sample_count']==9
+config=dict(figure_width_mm=120,figure_height_mm=80,sections=[dict(section_id='fixture')],quiver_stride=1)
+figure,_=build_section_figure(rows,config,{'fixture':[]},'fixture',2)
+figure.canvas.draw()
+print('IP_FIELD_MATH_AND_VIZ_NO_COMPONENT=PASS')
+"""
+        with tempfile.TemporaryDirectory() as working_directory:
+            result=subprocess.run([sys.executable,'-I','-B','-c',code],cwd=working_directory,
+                                  capture_output=True,text=True,timeout=30)
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        self.assertIn('IP_FIELD_MATH_AND_VIZ_NO_COMPONENT=PASS',result.stdout)
+
+    def test_frozen_current_visualization_identity_is_bound_and_history_stays_read_only(self) -> None:
+        from msplatform.applications.ip_population_analysis import _validate_recorded_analysis_inputs
+        from msplatform.io.manifest_records import file_record
+        with tempfile.TemporaryDirectory() as temporary:
+            run=Path(temporary);(run/'inputs').mkdir();(run/'simion').mkdir()
+            (run/'inputs/resolved_model.json').write_text(json.dumps(dict(source=dict(particle_count=0))))
+            (run/'inputs/field_diagnostics.json').write_text('{}')
+            (run/'simion/native_field_samples.csv').write_bytes(b'exact frozen native wire')
+            science=run/'inputs/code/src/msplatform/analysis/ip_field_diagnostics.py'
+            science.parent.mkdir(parents=True);science.write_bytes(b'old frozen complete field producer source')
+            visual=run/'inputs/code/src/msplatform/visualization/ip_field_diagnostics.py'
+            visual.parent.mkdir(parents=True);visual.write_bytes(figures.PRODUCER_SOURCE_PATH.read_bytes())
+            projection=run/'inputs/code/src/msplatform/applications/ip_diagnostics.py'
+            projection.parent.mkdir(parents=True);projection.write_bytes(application.PRODUCER_SOURCE_PATH.read_bytes())
+            owner=run/'run_config.json';owner.write_text('{}')
+            paths=[run/'inputs/resolved_model.json',run/'inputs/field_diagnostics.json',run/'simion/native_field_samples.csv',science,visual,projection]
+            manifest=run/'run_manifest.json'
+            document=dict(run_config=file_record(owner),inputs={str(i):file_record(path) for i,path in enumerate(paths)},outputs=[])
+            manifest.write_text(json.dumps(document))
+            before={path:path.read_bytes() for path in [*paths,owner,manifest]}
+            _validate_recorded_analysis_inputs(run,[run])
+            self.assertEqual(before,{path:path.read_bytes() for path in before})
+            for producer in (visual,projection):
+                original=producer.read_bytes();producer.write_bytes(b'changed source')
+                with self.assertRaises((ValueError,AssertionError)):
+                    _validate_recorded_analysis_inputs(run,[run])
+                producer.write_bytes(original)
+            # Exact historical package lacks the new leaf; only its original
+            # producer is read for identity, never executed or rewritten.
+            visual.unlink();document['inputs'].pop('4');manifest.write_text(json.dumps(document))
+            historical={path:path.read_bytes() for path in [*(path for path in paths if path != visual),owner,manifest]}
+            _validate_recorded_analysis_inputs(run,[run])
+            self.assertEqual(historical,{path:path.read_bytes() for path in historical})
+
     def test_project_samples_rotate_all_vectors_without_changing_scalars(self) -> None:
         row = {**quadratic_rows()[0], "x_mm":170, "y_mm":9.8, "z_mm":2,
                "ex_v_per_mm":2, "ey_v_per_mm":3, "ez_v_per_mm":4}
         original = copy.deepcopy(row)
-        actual = diagnostics.project_field_rows([row], self.transformed_config())[0]
+        actual = application.project_field_rows([row], self.transformed_config())[0]
         self.assertEqual([actual[k] for k in ("x_mm","y_mm","z_mm")], [-2,170,0])
         self.assertEqual([actual[k] for k in ("ex_v_per_mm","ey_v_per_mm","ez_v_per_mm")], [-4,2,-3])
         self.assertEqual(actual["potential_v"], row["potential_v"])
@@ -78,8 +136,8 @@ class FieldDiagnosticsTests(unittest.TestCase):
         rows = [{**quadratic_rows()[0], "stage_id":config["stages"][0]["stage_id"],
                  "sample_kind":"orthogonal", "x_mm":170, "y_mm":y, "z_mm":0,
                  "ey_v_per_mm":y+1} for y in (0,1,2)]
-        project = diagnostics.project_field_rows(rows, self.transformed_config())
-        _, axes = diagnostics.build_line_figure(project, config, "orthogonal")
+        project = application.project_field_rows(rows, self.transformed_config())
+        _, axes = figures.build_line_figure(project, config, "orthogonal")
         np.testing.assert_allclose(axes[1].lines[0].get_xdata(), [7.8,8.8,9.8])
         np.testing.assert_allclose(axes[1].lines[0].get_ydata(), [-3,-2,-1])
         self.assertEqual(axes[1].get_xlabel(), "z (mm)")
@@ -88,10 +146,10 @@ class FieldDiagnosticsTests(unittest.TestCase):
     def test_project_sections_rotate_arrows_and_preserve_slot_subtraction(self) -> None:
         config = config_fixture(); config["sections"] = [{"section_id":"fixture","position_ref":"lp_center"}]
         config.update(_project_coordinates=True, _transform_config=self.transformed_config())
-        rows = diagnostics.project_field_rows(quadratic_rows(), self.transformed_config())
+        rows = application.project_field_rows(quadratic_rows(), self.transformed_config())
         electrode={"electrode_id":5,"solids":[{"shape":"box","min_mm":[0,2,-1],"max_mm":[10,2.5,1]}],
                    "cutouts":[{"shape":"box","min_mm":[0,1.8,-.4],"max_mm":[10,2.7,.4]}]}
-        _, axes = diagnostics.build_section_figure(rows,config,{"electrodes":[electrode]},"fixture",10)
+        _, axes = figures.build_section_figure(rows,config,{'fixture': application.resolve_field_outlines({'electrodes':[electrode]},1,self.transformed_config())},'fixture',10)
         ax = axes[0]
         self.assertEqual(ax.get_xlabel(), "z (mm)")
         self.assertEqual(ax.get_ylabel(), "x (mm)")
@@ -189,7 +247,23 @@ class FieldDiagnosticsTests(unittest.TestCase):
             frozen.write_text("-- deliberately different inert frozen source\n",encoding="utf-8")
             self.assertFalse(application.producer_identity(run)["matches_frozen"])
             frozen.write_bytes(diagnostics.PRODUCER_SOURCE_PATH.read_bytes())
-            self.assertTrue(application.producer_identity(run)["matches_frozen"])
+            identity=application.producer_identity(run)
+            self.assertTrue(identity['matches_frozen'])
+            self.assertIsNone(identity['visualization']['matches_frozen'])
+            visual=run/identity['visualization']['frozen_source_path']
+            visual.parent.mkdir(parents=True,exist_ok=True)
+            visual.write_bytes(b'old independent frozen rendering bytes')
+            self.assertFalse(application.producer_identity(run)['visualization']['matches_frozen'])
+            visual.write_bytes(figures.PRODUCER_SOURCE_PATH.read_bytes())
+            self.assertTrue(application.producer_identity(run)['visualization']['matches_frozen'])
+            identity=application.producer_identity(run)['projection']
+            self.assertEqual(identity['actual_source_sha256'],application.PRODUCER_SOURCE_SHA256)
+            self.assertIsNone(identity['matches_frozen'])
+            projection=run/identity['frozen_source_path'];projection.parent.mkdir(parents=True,exist_ok=True)
+            projection.write_bytes(b'precise old frozen projection implementation')
+            self.assertFalse(application.producer_identity(run)['projection']['matches_frozen'])
+            projection.write_bytes(application.PRODUCER_SOURCE_PATH.read_bytes())
+            self.assertTrue(application.producer_identity(run)['projection']['matches_frozen'])
 
     def test_quadratic_fit_recovers_common_mode_curvatures_and_mixed_term(self) -> None:
         result=diagnostics.fit_transverse_quadratic(quadratic_rows(),.5)
@@ -203,8 +277,8 @@ class FieldDiagnosticsTests(unittest.TestCase):
     def test_metal_outlines_subtract_actual_slot(self) -> None:
         electrode={"solids":[{"shape":"box","min_mm":[0,2,-1],"max_mm":[10,2.5,1]}],
                    "cutouts":[{"shape":"box","min_mm":[4,1.8,-.4],"max_mm":[6,2.7,.4]}]}
-        self.assertEqual(diagnostics.section_metal_rectangles(electrode,5),[(2,-1,2.5,-.4),(2,.4,2.5,1)])
-        self.assertEqual(diagnostics.section_metal_rectangles(electrode,3),[(2,-1,2.5,1)])
+        self.assertEqual(sorted(p for kind,p in application._field_section_parts(electrode,5) if kind == 'rect'),[(2,-1,2.5,-.4),(2,.4,2.5,1)])
+        self.assertEqual(sorted(p for kind,p in application._field_section_parts(electrode,3) if kind == 'rect'),[(2,-1,2.5,1)])
 
     def test_section_layout_uses_shared_scale_labels_and_equal_aspect(self) -> None:
         config=config_fixture();config["stages"]=config["stages"][:1]
@@ -212,7 +286,7 @@ class FieldDiagnosticsTests(unittest.TestCase):
                             {"section_id":"right","position_ref":"lp_center"}]
         rows=[{**row,"stage_id":config["stages"][0]["stage_id"],"section_id":section["section_id"]}
               for section in config["sections"] for row in quadratic_rows()]
-        figure,axes=diagnostics.build_section_figure(rows,config,{"electrodes":[]},config["stages"][0]["stage_id"],10)
+        figure,axes=figures.build_section_figure(rows,config,{section['section_id']:[] for section in config['sections']},config['stages'][0]['stage_id'],10)
         self.assertEqual(len(figure.axes),3)
         self.assertEqual(axes[0].collections[0].get_clim(),(-10,10))
         self.assertIs(axes[0].collections[0].norm,axes[1].collections[0].norm)
@@ -231,7 +305,7 @@ class FieldDiagnosticsTests(unittest.TestCase):
             for x in (0,30,90,145,180):
                 rows.append(dict(stage_id=stage,section_id="axis",sample_kind="axial",electrode=0,
                                  x_mm=x,potential_v=offset+.01*x,ex_v_per_mm=-.01))
-        figure,axes=diagnostics.build_transfer_line_figure(rows,config,{"geometry":{"guide_length_mm":30,"hp_length_mm":100}})
+        figure,axes=figures.build_transfer_line_figure(rows,config,(30,145))
         self.assertEqual(tuple(axes[0].get_xlim()),(30,145))
         self.assertEqual(len(axes[0].lines),2)
         np.testing.assert_allclose(axes[0].lines[0].get_ydata(),[-4.7,-4.1,-3.55])
@@ -364,7 +438,7 @@ assert(loadfile(arg[1]))()
                 self.assertGreater(len(batch_list),1)
                 exported=pa.Table.from_batches(batch_list,schema=schema).to_pylist()
             self.assertEqual(list(exported[0]),list(rows[0]))
-            expected=diagnostics.project_field_rows(rows,transformed)
+            expected=application.project_field_rows(rows,transformed)
             self.assertEqual(exported,expected)
             self.assertFalse((project_run/'results/native_field_samples_project.csv').exists())
             self.assertEqual(len(exported),len(rows))

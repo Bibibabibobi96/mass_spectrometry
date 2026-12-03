@@ -7276,6 +7276,7 @@
       "repository_gate_group": "regression",
       "project_id": "ion_processor",
       "matches": [
+        {"exact": "src/msplatform/visualization/ip_field_diagnostics.py", "reason": "ion_processor_field_visualization_changed"},
         {"exact": "src/msplatform/results/ip_frozen_runtime.py", "reason": "ion_processor_frozen_runtime_changed"},
         {
           "regex": "^src/msplatform/(?:analysis/ip_extraction_force_budget|results/ip_force_budget)\\.py$",
@@ -7465,8 +7466,8 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:analysis|results)/ip_field_diagnostics\\.py$", "reason": "ion_processor_field_table_consumers_changed"}],
-            "modules": ["tests/components/ion_processor/test_field_diagnostics.py"],
+            "matches": [{"regex": "^src/msplatform/(?:analysis|results)/ip_field_diagnostics\\.py$", "reason": "ion_processor_field_table_consumers_changed"}, {"exact": "src/msplatform/visualization/ip_field_diagnostics.py", "reason": "ion_processor_field_visualization_changed"}],
+            "modules": ["tests/components/ion_processor/test_field_diagnostics.py", "tests/components/ion_processor/test_section_diagnostics.py"],
             "dependency_profile": "locked"
           }
         ]

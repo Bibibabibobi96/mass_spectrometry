@@ -77,14 +77,15 @@ class EquatorialSectionTests(unittest.TestCase):
     def test_polygon_render_and_field_outlines_are_headless_and_not_bounds(self):
         from matplotlib import pyplot as plt
         from matplotlib.patches import Polygon
-        from msplatform.analysis.ip_field_diagnostics import add_electrode_outlines
+        from msplatform.visualization.ip_field_diagnostics import add_electrode_outlines
+        from msplatform.applications.ip_diagnostics import resolve_field_outlines
         electrode=dict(electrode_id=9,solids=[wedge()],cutouts=[])
         from msplatform.components.ion_processor import section_geometry
         context=SectionDiagnostics();context.geometry=section_geometry;context.ELECTRODES=[electrode];context.origin_z_mm=9.8
         figure,axes=plt.subplots(1,3)
         context.draw_geometry(axes[0],'cross',5)
         context.draw_e9_projection(axes[1])
-        add_electrode_outlines(axes[2],dict(electrodes=[electrode]),5)
+        add_electrode_outlines(axes[2],resolve_field_outlines(dict(electrodes=[electrode]),5))
         for ax in axes:
             self.assertTrue(all(isinstance(p,Polygon) for p in ax.patches))
             self.assertGreater(len(ax.patches),0)
@@ -95,14 +96,15 @@ class EquatorialSectionTests(unittest.TestCase):
 
     def test_polygon_cut_outlines_rotate_vertices_not_bounding_rectangles(self):
         from matplotlib import pyplot as plt
-        from msplatform.analysis.ip_field_diagnostics import add_electrode_outlines
+        from msplatform.visualization.ip_field_diagnostics import add_electrode_outlines
+        from msplatform.applications.ip_diagnostics import resolve_field_outlines
         config=dict(coordinate_transform=dict(schema_version=1,role='rigid_transform',
             from_frame_id='dual_pressure_ion_processor_local_v1',to_frame_id='fixture_world',
             rotation=[[0,0,-1],[1,0,0],[0,-1,0]],translation_mm=[0,0,9.8]))
         electrode=dict(electrode_id=9,solids=[wedge()],cutouts=[
             dict(shape='box',min_mm=[0,0,0],max_mm=[10,.5,2])])
         figure,ax=plt.subplots()
-        add_electrode_outlines(ax,dict(electrodes=[electrode]),5,config)
+        add_electrode_outlines(ax,resolve_field_outlines(dict(electrodes=[electrode]),5,config))
         self.assertAlmostEqual(sum(area(p.get_xy()) for p in ax.patches),1.125)
         self.assertEqual(len(ax.texts),len(ax.patches))
         figure.canvas.draw();plt.close(figure)
@@ -122,6 +124,12 @@ class FrozenSectionGeometryTests(unittest.TestCase):
         owner = closure / "src/msplatform/components/ion_processor/section_geometry.py"
         from msplatform.components.ion_processor import section_geometry
         self.assertEqual(owner.read_bytes(), Path(section_geometry.__file__).read_bytes())
+        from msplatform.visualization import ip_field_diagnostics as field_figures
+        visual=closure/'src/msplatform/visualization/ip_field_diagnostics.py'
+        self.assertEqual(visual.read_bytes(),Path(field_figures.__file__).read_bytes())
+        import json
+        frozen_inputs=json.loads((fixture.run/'run_config.json').read_text())['inputs']
+        self.assertIn(str(visual),frozen_inputs.values())
         from msplatform.analysis import ip_section_diagnostics as renderer
         self.assertFalse(hasattr(renderer, 'parts'))
         self.assertFalse(hasattr(renderer, 'section'))
@@ -130,6 +138,8 @@ import sys
 from msplatform.components.ion_processor import section_geometry as s
 assert Path(s.__file__).resolve().is_relative_to(Path.cwd())
 assert 'matplotlib' not in sys.modules
+from msplatform.visualization import ip_field_diagnostics as field_figures
+assert Path(field_figures.__file__).resolve().is_relative_to(Path.cwd())
 assert s.subtract((0,0,10,10),(3,2,7,8)) == [(0,0,3,10),(7,0,10,10),(3,0,7,2),(3,8,7,10)]
 """
         environment = {**os.environ, 'PYTHONPATH': os.pathsep.join(python_import_roots(closure)),

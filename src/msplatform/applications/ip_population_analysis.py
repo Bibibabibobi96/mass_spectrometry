@@ -161,6 +161,12 @@ def _validate_recorded_analysis_inputs(run, roots):
         frozen_producer = run/"inputs/code/src/msplatform/analysis/ip_field_diagnostics.py"
         if frozen_producer.is_file():
             bound(frozen_producer)
+        frozen_visualization = run/'inputs/code/src/msplatform/visualization/ip_field_diagnostics.py'
+        if frozen_visualization.is_file():
+            bound(frozen_visualization)
+        frozen_projection = run/'inputs/code/src/msplatform/applications/ip_diagnostics.py'
+        if frozen_projection.is_file():
+            bound(frozen_projection)
     if (run/"inputs/source_context.json").is_file() and any((run/"inputs"/(name+".json")).is_file()
                                                           for name in ("diagnostics", "field_diagnostics")):
         bound(run/"inputs/source_context.json")

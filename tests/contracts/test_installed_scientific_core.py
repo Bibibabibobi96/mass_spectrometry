@@ -917,6 +917,7 @@ with section_timing('ip_force_budget', sys.argv[2]):
 with section_timing('ip_field_diagnostics', sys.argv[2]):
     from msplatform.analysis import ip_field_diagnostics as ipd_owner
     from msplatform.applications import ip_diagnostics as ipd_application
+    from msplatform.visualization import ip_field_diagnostics as ipd_visualization
     from msplatform.results import ip_continuation as ipd_reader
     ipd_path=pathlib.Path(ipd_owner.__file__).resolve()
     assert ipd_path==rfe_purelib/'msplatform/analysis/ip_field_diagnostics.py'
@@ -940,6 +941,18 @@ with section_timing('ip_field_diagnostics', sys.argv[2]):
     assert ipd_producer['actual_source_sha256']==hashlib.sha256(ipd_path.read_bytes()).hexdigest().upper()
     assert ipd_producer['actual_source_capture']=='module_import' and ipd_producer['frozen_source_path']=='inputs/code/src/msplatform/analysis/ip_field_diagnostics.py'
     assert ipd_producer['frozen_source_sha256'] is None and ipd_producer['matches_frozen'] is None
+    for ipd_role,ipd_module,ipd_name in (
+        ('visualization',ipd_visualization,'visualization/ip_field_diagnostics.py'),
+        ('projection',ipd_application,'applications/ip_diagnostics.py'),
+    ):
+        ipd_code_path=rfe_purelib/'msplatform'/ipd_name
+        ipd_authority=ipd_producer[ipd_role]
+        assert pathlib.Path(ipd_module.__file__).resolve()==ipd_code_path
+        assert pathlib.Path(ipd_authority['actual_source_path']).resolve()==ipd_code_path
+        assert ipd_authority['actual_source_sha256']==hashlib.sha256(ipd_code_path.read_bytes()).hexdigest().upper()
+        assert ipd_authority['actual_source_capture']=='module_import'
+        assert ipd_authority['frozen_source_path']=='inputs/code/src/msplatform/'+ipd_name
+        assert ipd_authority['frozen_source_sha256'] is None and ipd_authority['matches_frozen'] is None
     assert ipd_meta.pop('resolved_config_sha256')==ipd_input_hashes['inputs/resolved_model.json'].upper()
     assert ipd_meta['raw_samples_sha256']==ipd_input_hashes['simion/native_field_samples.csv'].upper()
     assert pathlib.Path(ipd_meta['native_field_identity']['directory']).resolve()==(ipd_run/'simion').resolve()
