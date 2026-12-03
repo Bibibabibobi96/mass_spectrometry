@@ -1,6 +1,7 @@
-"""Typed OA truncation metrics and explicit exports of the recorded product."""
+"""Typed OA truncation metrics and authenticated table reads."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 import json
 import math
 from pathlib import Path
@@ -33,8 +34,8 @@ def metrics_schema() -> pa.Schema:
         metadata=_METADATA)
 
 
-def _validate_table(table: pa.Table) -> None:
-    if not table.schema.equals(metrics_schema(), check_metadata=True) or not table.num_rows:
+def _validate_table(table: pa.Table | pa.RecordBatch) -> None:
+    if not table.schema.equals(metrics_schema(), check_metadata=True):
         raise ValueError("OA truncation metric schema/metadata differs")
     for row in table.to_pylist():
         if any(value is None for value in row.values()):
@@ -55,7 +56,10 @@ def write_truncation_metrics(path: Path, frame: pd.DataFrame) -> dict:
         raise ValueError("OA truncation metric columns differ")
     table = pa.Table.from_pandas(frame, schema=metrics_schema(), preserve_index=False, safe=True)
     table = table.replace_schema_metadata(_METADATA)
-    _validate_table(table)
+    if not table.num_rows:
+        raise ValueError("OA truncation metrics must not be empty")
+    for batch in table.to_batches(max_chunksize=4096):
+        _validate_table(batch)
     with Path(path).open("xb") as stream:
         pq.write_table(table, stream)
     return dict(file_record(Path(path), "required_evidence"), rows=table.num_rows, format=FORMAT)
@@ -63,6 +67,13 @@ def write_truncation_metrics(path: Path, frame: pd.DataFrame) -> dict:
 
 def read_truncation_metrics(summary_record: dict) -> pd.DataFrame:
     """Read only the exact current summary and its authenticated typed payload."""
+    with open_truncation_metrics(summary_record, batch_size=4096) as (schema, batches):
+        return pa.Table.from_batches(batches, schema=schema).to_pandas()
+
+
+@contextmanager
+def open_truncation_metrics(summary_record: dict, *, batch_size: int):
+    """Yield every validated metric batch while holding its source records."""
     validate_file_record(summary_record, "truncation summary")
     with guarded_input_records([summary_record]):
         summary = json.loads(Path(summary_record["path"]).read_text(encoding="utf-8-sig"))
@@ -85,20 +96,16 @@ def read_truncation_metrics(summary_record: dict) -> pd.DataFrame:
         if (metrics.get("format") != FORMAT or type(metrics.get("rows")) is not int or metrics["rows"] < 1
                 or Path(metrics["path"]).resolve() != Path(summary_record["path"]).resolve().parent / "truncation_metrics.parquet"):
             raise ValueError("OA truncation metrics declaration differs")
-        with guarded_input_records([metrics]):
-            table = pq.read_table(metrics["path"])
-            _validate_table(table)
-            if table.num_rows != metrics["rows"]:
+        with guarded_input_records([metrics]), pq.ParquetFile(metrics["path"]) as parquet:
+            schema = metrics_schema()
+            if not parquet.schema_arrow.equals(schema, check_metadata=True):
+                raise ValueError("OA truncation metric schema/metadata differs")
+            if parquet.metadata.num_rows != metrics["rows"]:
                 raise ValueError("OA truncation metric row count differs")
-            return table.to_pandas()
 
+            def validated_batches():
+                for batch in parquet.iter_batches(batch_size=batch_size):
+                    _validate_table(batch)
+                    yield batch
 
-def export_truncation_metrics_csv(summary_record: dict, output_path: Path) -> dict:
-    """Export a verified product outside its publication, never overwriting a file."""
-    destination = Path(output_path).resolve()
-    if destination.is_relative_to(Path(summary_record["path"]).resolve().parent):
-        raise ValueError("CSV export must be outside the published truncation directory")
-    frame = read_truncation_metrics(summary_record)
-    with destination.open("x", encoding="utf-8", newline="") as stream:
-        frame.to_csv(stream, index=False)
-    return file_record(destination, "required_evidence")
+            yield schema, validated_batches()

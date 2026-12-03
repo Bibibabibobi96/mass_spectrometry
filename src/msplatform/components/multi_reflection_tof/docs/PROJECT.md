@@ -219,7 +219,7 @@ inputs. No native solver or full-chain acceptance follows from this ownership mi
 推导见[理论索引](theory/index.md)。完整接口迁移、已完成研究、实现修复及原始证据链接冻结在
 [文档收口里程碑](../../../../../docs/history/projects/parallel_mirror_dual_stripe_mr_tof/20261026__assembly-documentation-consolidation.md)，历史语气不作为当前执行指令。
 
-项目门禁由[verify_project.ps1](../../../workflows/resources/mr_verify.ps1)进入，逐测试输出耗时并保留失败传播；
+项目门禁由[mr_verify.ps1](../../../../../tools/repository/mr_verify.ps1)进入，逐测试输出耗时并保留失败传播；
 不同门禁等级和实际选择范围仍以该入口为准，不把软件门禁通过当作求解或科学资格。
 The complete-provider geometry regression now locates repository campaign inputs relative to its own test
 file, independently of the installed `msplatform` package location. CI run `43425201329` failed at that lookup;

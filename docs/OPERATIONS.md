@@ -11,9 +11,22 @@
 | 门禁或求解器等待资源 | [主机资源调度](#主机资源调度)，核对owner、阶段与日志 |
 | 文档链接、锚点、索引或历史检查失败 | [文档结构检查](#文档结构检查) |
 | 容量、产物目录或保留合同失败 | [artifact结构门禁](#artifact结构门禁)，按报告中的准确对象排查 |
+| 从规范结果导出 CSV | [按需导出科学表](#按需导出科学表) |
 | COMSOL无法连接或启动 | [统一COMSOL入口](#comsol-r2025b-执行入口)，按报告区分环境、连接和模型错误 |
 | 求解已完成但分析或发布失败 | [已有阶段恢复](DEVELOPMENT_STANDARDS.md#昂贵阶段复用与中断恢复)，先确认已有原始结果及身份 |
 | 提交、推送与交接 | [Git规则](#git-规则)、[任务完成定义](#任务完成定义) |
+
+## 按需导出科学表
+
+`msplatform results export-csv` 验证报告中绑定的规范表并创建一个新 CSV。目标应位于发布目录和 ArtifactStore 外。
+直接读取 Store 内的产品时使用 `--artifact-root` 指向其所有者。
+Python 调用 `msplatform.results.export.export_csv(kind, reference, output, table=..., artifact_root=...)`。
+CSV 使用 UTF-8，保持表列顺序，缺失值写为空单元格。只有全部批次和来源身份核验完成后，目标文件才可见。
+
+| `--kind` | `--reference` |
+|---|---|
+| `oa-truncation` | `truncation_summary.json` |
+| `ip-prism-field-theory` | `metadata.json`，并用 `--table` 指定表名 |
 
 ## 通用验证口径
 

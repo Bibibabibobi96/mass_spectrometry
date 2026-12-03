@@ -51,7 +51,7 @@
 | DA21 | 部分核验／有原失败 | 参数冻结、zip/乘积/显式对、MR Jacobian、气场前解等实际路径有证据 | 余下研究迁移、停止条件；T1 原失败保持并补原因证据 | `mr-fixed-grid-closure/`、`oa-ideal-source-probe-v2/`（Store 根）、`oa-three-zone-oracle-owner/` |
 | DA22 | 部分核验 | 显式合格场与生成请求均为当前计算形态；真实样本与先生成后衔接有定向 | 最终同版代表链的既有产物、生成、衔接与失败边界 | [D 详细记录][d-detail]、`managed-rf-round-rod-v1/`、`current-oa-tof-native-v4/` |
 | DA23 | 部分核验 | 缓存、局部重建、失败保留与历史重分析有定向事实。共享 Store 读取已封存的启动前检查点，篡改拒绝；L1 实际上游证据来自本机诊断树 | 同版缓存、失效、整批恢复及独立再分析 | `stage-stopped-checkpoint/`、`rf-l1-stop-v2/`、`current-rf-mass-response-v2/` |
-| DA24 | 部分核验 | OA 截断已发布单表。MR–IP 棱镜场诊断的七种表保留科学数值，旧模块禁用，离仓按表导出通过。代码基准的 RF 比较仍默认写 CSV；完整 RF 响应表、两种 census、OA bins 的单表证据来自本机诊断树或在途文件 | 固定候选核实全部默认 writer、历史原尺寸及恢复用途 | [OA 截断发布][d-truncation]、`stage-ip-prism-parquet/`、`d4-canonical-rf-mr-managed-v3/freeze.json`、`d4-canonical-rf-mr-managed-v4/freeze.json`、`oa-source-bin-parquet-owner/manifest.json` |
+| DA24 | 部分核验 | OA 截断和 MR–IP 棱镜场诊断通过公共按需 CSV 导出，默认仍为单份 Parquet。多批、空表、路径别名、坏哈希、覆盖和中断有定向证据。RF 响应、census、OA bins 等单表证据仍来自本机诊断树或在途文件 | 固定候选核实全部默认 writer、历史原尺寸、恢复用途和双发行实际导出 | `stage-public-csv-export/`、`stage-ip-prism-parquet/`、`d4-canonical-rf-mr-managed-v4/freeze.json`、`oa-source-bin-parquet-owner/manifest.json` |
 
 ### 尚未关闭的工作
 

@@ -414,7 +414,7 @@ GUI 重载通过只证明装配可检查，不能代替场精度、飞行或性�
 `--study single_center_timestep_convergence`要求三份 success
 run 的几何、PA、电压、源、程序、脉冲和自然回程身份相同，仅最大 trajectory step 不同。
 分析报告目标 K、回程转折及 detector 的相空间差，不自行设置通过阈值。
-静态入口 [verify_project.ps1](../../../workflows/resources/mr_verify.ps1) 不启动商业软件；真实 SIMION、
+静态入口 [mr_verify.ps1](../../../../../tools/repository/mr_verify.ps1) 不启动商业软件；真实 SIMION、
 GUI 重载及正式资格属于不同验证层，不能互相替代。
 
 ## 源与运行入口
@@ -476,8 +476,8 @@ continuation 只追踪冻结的单一事件签名，理论覆盖点不能直接�
 
 ### 控制器职责与普通S恢复策略
 
-[downstream_workpoint_iteration.py](../../../../../src/msplatform/workflows/mr_design/downstream_workpoint.py)拥有物理残差、模型和有界提议；
-[workpoint_controller.py](../../../../../src/msplatform/workflows/mr_design/workpoint_controller.py)统一计算电压档位、候选接受／回退、
+[downstream_workpoint.py](../../../../../src/msplatform/workflows/mr_design/downstream_workpoint.py)拥有物理残差、模型和有界提议；
+[workpoint_controller_state.py](../workpoint_controller_state.py)统一计算电压档位、候选接受／回退、
 档位复位及局部模型恢复状态转移。PowerShell负责身份验证、实际执行、冻结输入与检查点发布，不复制这些决策公式。
 `Complete-StagedTrial`及其决策／provider核验helper显式接收Context；合同、目标、proposal、handoff、
 run与artifact路径取自本次上下文，handoff复制后重绑冻结副本，不从同名脚本全局变量补取。

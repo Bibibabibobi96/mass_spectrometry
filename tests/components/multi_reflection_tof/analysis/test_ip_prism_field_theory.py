@@ -25,7 +25,8 @@ from msplatform.analysis import beam_linear_optics
 from msplatform.adapters.simion import pa_field_diagnostics
 from msplatform.adapters.simion.standalone_pa_composition import PaHeader
 from msplatform.io.manifest_records import file_record
-from msplatform.results.ip_prism_records import (read_field_theory_table, export_field_theory_csv,
+from msplatform.results.export import export_csv
+from msplatform.results.ip_prism_records import (read_field_theory_table,
     FIELD_THEORY_FIELDS, field_theory_table_schema)
 
 
@@ -220,11 +221,11 @@ class FieldTheoryTests(unittest.TestCase):
             self.assertFalse(list(output.glob("*.csv")))
             self.assertEqual(read_field_theory_table(metadata_record, "drift_path_field_probes").num_rows, 6)
             exported = Path(temp)/"probes-export.csv"
-            export_field_theory_csv(metadata_record, "drift_path_field_probes", exported)
+            export_csv("ip-prism-field-theory", metadata_record, exported, table="drift_path_field_probes")
             with exported.open() as stream:
                 self.assertEqual(len(list(csv.DictReader(stream))), 6)
-            with self.assertRaisesRegex(ValueError, "outside the field theory"):
-                export_field_theory_csv(metadata_record, "drift_path_field_probes", output/"mirror.csv")
+            with self.assertRaisesRegex(ValueError, "outside published"):
+                export_csv("ip-prism-field-theory", metadata_record, output/"mirror.csv", table="drift_path_field_probes")
             if not lens:
                 # The CLI consumes the same publication from outside the checkout.
                 cli_export = Path(temp)/"cli-export.csv"
@@ -318,6 +319,10 @@ class FieldTheoryProductTests(unittest.TestCase):
                 if count==0:
                     self.assertEqual(probes.num_rows,0)
                     self.assertEqual(read_field_theory_table(reference,"drift_decisions").num_rows,0)
+                    destination = Path(temp) / "empty.csv"
+                    export_csv("ip-prism-field-theory", reference, destination, table="drift_path_field_probes")
+                    with destination.open(encoding="utf-8", newline="") as stream:
+                        self.assertEqual(list(csv.reader(stream)), [probes.column_names])
                 else:
                     self.assertEqual(probes["status"].to_pylist(),["invalid"]*6)
                     self.assertEqual(probes["potential_v"].to_pylist(),[None]*6)
@@ -360,10 +365,14 @@ class FieldTheoryProductTests(unittest.TestCase):
                     read_field_theory_table(file_record(metadata),"drift_decisions")
             payload.write_bytes(original);metadata.write_text(json.dumps(document))
             reference=file_record(metadata)
-            outside=root/"decisions.csv";export_field_theory_csv(reference,"drift_decisions",outside)
-            with self.assertRaises(FileExistsError):export_field_theory_csv(reference,"drift_decisions",outside)
+            outside=root/"decisions.csv";export_csv("ip-prism-field-theory",reference,outside,table="drift_decisions")
+            incorrect = root / "incorrect.csv"
+            with self.assertRaises((ValueError, KeyError)):
+                export_csv("ip-prism-field-theory", reference, incorrect, table="not_declared")
+            self.assertFalse(incorrect.exists())
+            with self.assertRaises(FileExistsError):export_csv("ip-prism-field-theory",reference,outside,table="drift_decisions")
             alias=root/"alias.csv";os.link(payload,alias)
-            with self.assertRaises(FileExistsError):export_field_theory_csv(reference,"drift_decisions",alias)
+            with self.assertRaises(FileExistsError):export_csv("ip-prism-field-theory",reference,alias,table="drift_decisions")
             self.assertEqual(payload.read_bytes(),original)
 
 

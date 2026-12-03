@@ -1,0 +1,136 @@
+"""Export an authenticated published table without changing its source."""
+from __future__ import annotations
+
+from collections.abc import Mapping
+from contextlib import ExitStack, contextmanager
+import csv
+import math
+import os
+from pathlib import Path
+import tempfile
+
+from msplatform.io.manifest_records import file_record, guarded_input_records, validate_file_record
+
+
+CSV_KINDS = ("oa-truncation", "ip-prism-field-theory")
+_NAMED_TABLES = frozenset({"ip-prism-field-theory"})
+_BATCH_SIZE = 4096
+
+
+def _owning_store(path: Path) -> Path | None:
+    return next((directory for directory in path.parents
+                 if (directory / ".msplatform-store").is_file()), None)
+
+
+def _publication_directory(reference: Path) -> Path:
+    directory = reference.parent
+    fallback = directory.parent if directory.name == "results" else directory
+    return next((directory for directory in reference.parents
+                 if (directory / "run_manifest.json").is_file()), fallback)
+
+
+def _export_destination(output: Path, publication: Path) -> Path:
+    target = output.resolve()
+    if (target.is_relative_to(publication)
+            or _owning_store(target) is not None
+            or any((parent / "run_manifest.json").is_file() for parent in target.parents)):
+        raise ValueError("CSV export must be outside published directories and ArtifactStore roots")
+    if output.is_symlink() or target.exists():
+        raise FileExistsError(f"CSV export refuses to overwrite: {output}")
+    return target
+
+
+def _claim_publication(held: ExitStack, reference: Path, publication: Path, artifact_root: Path | None):
+    store_root = _owning_store(reference)
+    if artifact_root is None:
+        if store_root is not None:
+            raise ValueError("Select the owning --artifact-root to export from a Store run")
+        return None
+    requested_root = Path(artifact_root).resolve(strict=True)
+    if requested_root != store_root or not (requested_root / "catalog.sqlite").is_file():
+        raise ValueError("Result reference does not belong to the selected ArtifactStore")
+
+    from msplatform.execution.native_source_guard import guard_store_manifests
+    from msplatform.storage import ArtifactStore
+
+    store = ArtifactStore(requested_root)
+    manifest = publication / "run_manifest.json"
+    if publication.relative_to(requested_root).parts[:1] == ("runs",):
+        if store.inspect_run(publication.name) != publication:
+            raise ValueError("Published result run identity differs")
+        held.enter_context(guarded_input_records([file_record(manifest)]))
+        return store
+    held.enter_context(guard_store_manifests(store, (file_record(manifest),)))
+    return None
+
+
+@contextmanager
+def _open_export_batches(kind: str, record: dict, table_name: str | None):
+    if kind == "oa-truncation":
+        from msplatform.results.oa_truncation import open_truncation_metrics
+
+        with open_truncation_metrics(record, batch_size=_BATCH_SIZE) as source:
+            yield source
+    else:
+        from msplatform.results.ip_prism_records import open_field_theory_table
+
+        with open_field_theory_table(record, table_name, batch_size=_BATCH_SIZE) as source:
+            yield source
+
+
+def _csv_value(value):
+    if isinstance(value, float) and math.isnan(value):
+        return None
+    return value
+
+
+def _write_csv(path: Path, schema, batches) -> None:
+    with path.open("x", encoding="utf-8", newline="") as stream:
+        writer = csv.writer(stream, lineterminator="\r\n")
+        writer.writerow(schema.names)
+        for batch in batches:
+            # Dicts are limited to one validated Arrow batch; Arrow null is written as an empty cell.
+            writer.writerows([_csv_value(row[name]) for name in schema.names] for row in batch.to_pylist())
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def export_csv(kind: str, reference: Path | Mapping, output: Path, *,
+               table: str | None = None, artifact_root: Path | None = None) -> dict:
+    """Create one explicit CSV outside the source publication and return its file record.
+
+    A caller may bind a reference's existing size and hash with a FileRecord.
+    No target is visible until all batches and source identities validate.
+    """
+    if kind not in CSV_KINDS:
+        raise ValueError(f"Unsupported CSV result kind: {kind}")
+    if (table is not None) != (kind in _NAMED_TABLES):
+        raise ValueError("--table is required for IP–prism table exports and unsupported for other result kinds")
+    record = (dict(validate_file_record(reference, "CSV result reference")) if isinstance(reference, Mapping)
+              else file_record(Path(reference).resolve(strict=True)))
+    selected = Path(record["path"]).resolve(strict=True)
+    record["path"] = str(selected)
+    publication = _publication_directory(selected)
+    output = Path(output)
+    target = _export_destination(output, publication)
+    with ExitStack() as held:
+        regular_store = _claim_publication(held, selected, publication, artifact_root)
+        with (guarded_input_records((record,), output_paths=(target,)),
+              _open_export_batches(kind, record, table) as (schema, batches)):
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if _export_destination(output, publication) != target:
+                raise ValueError("CSV export destination changed")
+            directory = held.enter_context(tempfile.TemporaryDirectory(prefix=".msplatform-csv-", dir=target.parent))
+            temporary = Path(directory) / "export.csv"
+            _write_csv(temporary, schema, batches)
+        if regular_store is not None:
+            regular_store.inspect_run(publication.name)
+        result = file_record(temporary, "required_evidence", recorded_path=target)
+        result.pop("retention_role")
+        if _export_destination(output, publication) != target:
+            raise ValueError("CSV export destination changed")
+        if os.name == "nt":
+            os.rename(temporary, target)
+        else:
+            os.link(temporary, target)
+        return result

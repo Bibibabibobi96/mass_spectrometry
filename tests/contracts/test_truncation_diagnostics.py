@@ -1,9 +1,11 @@
 """Software-only direct paired truncation calculation and retired-entry checks."""
+import csv
 import copy
 import importlib.util
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -20,7 +22,8 @@ from msplatform.analysis.oa_truncation import _family_masks, _evaluate_policy
 from msplatform.applications.oa_truncation import analyze_truncation
 from msplatform.io.file_identity import file_sha256
 from msplatform.io.manifest_records import file_record
-from msplatform.results.oa_truncation import (read_truncation_metrics, export_truncation_metrics_csv,
+from msplatform.results.export import export_csv
+from msplatform.results.oa_truncation import (read_truncation_metrics,
     write_truncation_metrics, metrics_schema, COLUMNS)
 
 
@@ -62,12 +65,12 @@ class TruncationDiagnosticsTests(unittest.TestCase):
             self.assertEqual({p.name for p in output.iterdir()}, {'truncation_metrics.parquet',
                 'truncation_summary.json', 'truncation_sensitivity.png', 'truncation_peak_overlays.png'})
             summary_record = file_record(output/'truncation_summary.json')
-            exported = export_truncation_metrics_csv(summary_record, root/'export.csv')
+            exported = export_csv('oa-truncation', summary_record, root/'export.csv')
             self.assertEqual(pd.read_csv(exported['path'])['retained'].tolist(), [30] * 8)
-            with self.assertRaisesRegex(ValueError, 'outside the published'):
-                export_truncation_metrics_csv(summary_record, output/'mirror.csv')
+            with self.assertRaisesRegex(ValueError, 'outside published'):
+                export_csv('oa-truncation', summary_record, output/'mirror.csv')
             with self.assertRaises(FileExistsError):
-                export_truncation_metrics_csv(summary_record, root/'export.csv')
+                export_csv('oa-truncation', summary_record, root/'export.csv')
             with self.assertRaisesRegex(ValueError, 'distinct nonempty solver labels'):
                 analyze_truncation(left, right, settings, root/'rejected', 'same', 'same', geometry_path=geometry)
             with self.assertRaisesRegex(ValueError, 'nominal mass must be finite and positive'):
@@ -120,13 +123,16 @@ class TruncationDiagnosticsTests(unittest.TestCase):
 
 
 class TruncationProductReaderTests(unittest.TestCase):
-    def fixture(self, root):
+    def fixture(self, root, *, row_count=1):
         # Typed representation fixture only; not a new physics calculation.
         values = {name: 1. for name in COLUMNS}
         values.update(family="energy", acceptance_policy="shared_source_gate", solver="explicit",
                       cut="all", threshold=float("inf"), retained=30, matched_sample_size=30,
                       significant_kde_modes=1)
-        frame = pd.DataFrame([values], columns=COLUMNS)
+        rows = [values] if row_count == 1 else [
+            dict(values, solver=f'分析"{index}\r实验', retained=30 + index) for index in range(row_count)
+        ]
+        frame = pd.DataFrame(rows, columns=COLUMNS)
         metrics = write_truncation_metrics(root/"truncation_metrics.parquet", frame)
         source = root/"source.json"
         source.write_text("{}")
@@ -176,11 +182,98 @@ class TruncationProductReaderTests(unittest.TestCase):
             frame, _, summary = self.fixture(publication)
             records = {p.name: p.read_bytes() for p in publication.iterdir()}
             destination = root/"export.csv"
-            record = export_truncation_metrics_csv(file_record(summary), destination)
-            self.assertEqual(destination.read_bytes(), frame.to_csv(index=False).encode())
+            record = export_csv("oa-truncation", file_record(summary), destination)
+            self.assertEqual(destination.read_bytes(), frame.to_csv(index=False, lineterminator="\r\n").encode())
             self.assertEqual(record["sha256"], file_sha256(destination))
             alias = root/"alias.csv"
             os.link(publication/"truncation_metrics.parquet", alias)
             with self.assertRaises(FileExistsError):
-                export_truncation_metrics_csv(file_record(summary), alias)
+                export_csv("oa-truncation", file_record(summary), alias)
             self.assertEqual(records, {p.name: p.read_bytes() for p in publication.iterdir()})
+
+    def test_export_checks_every_batch_and_removes_interrupted_output(self):
+        from msplatform.results import export
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            publication = root / "publication"
+            publication.mkdir()
+            frame, _, summary = self.fixture(publication, row_count=5)
+            before = {path.name: path.read_bytes() for path in publication.iterdir()}
+            real_writer = export._write_csv
+            batch_sizes = []
+
+            def observed_writer(path, schema, batches):
+                def observe():
+                    for batch in batches:
+                        batch_sizes.append(batch.num_rows)
+                        yield batch
+                real_writer(path, schema, observe())
+
+            output = root / "metrics.csv"
+            with patch.object(export, "_BATCH_SIZE", 2), patch.object(export, "_write_csv", observed_writer):
+                exported = export_csv("oa-truncation", summary, output)
+            self.assertEqual(batch_sizes, [2, 2, 1])
+            self.assertEqual(set(exported), {"path", "bytes", "sha256", "exists"})
+            with output.open(encoding="utf-8", newline="") as stream:
+                reader = csv.DictReader(stream)
+                self.assertEqual(tuple(reader.fieldnames), COLUMNS)
+                rows = list(reader)
+            for name in COLUMNS:
+                self.assertEqual([row[name] for row in rows], [str(value) for value in frame[name]])
+            encoded = output.read_bytes()
+            with self.assertRaises(FileExistsError):
+                export_csv("oa-truncation", summary, output)
+            self.assertEqual(output.read_bytes(), encoded)
+
+            def interrupt_writer(path, schema, batches):
+                batches = iter(batches)
+
+                def interrupt():
+                    yield next(batches)
+                    raise KeyboardInterrupt
+
+                real_writer(path, schema, interrupt())
+
+            pending = root / "interrupted.csv"
+            with patch.object(export, "_BATCH_SIZE", 2), patch.object(export, "_write_csv", interrupt_writer):
+                with self.assertRaises(KeyboardInterrupt):
+                    export_csv("oa-truncation", summary, pending)
+            self.assertFalse(pending.exists())
+            self.assertFalse(list(root.glob(".msplatform-csv-*")))
+            bad = dict(file_record(summary), sha256="0" * 64)
+            with self.assertRaises((ValueError, AssertionError)):
+                export_csv("oa-truncation", bad, pending)
+            self.assertFalse(pending.exists())
+            self.assertEqual(before, {path.name: path.read_bytes() for path in publication.iterdir()})
+
+    def test_export_refuses_directory_alias_and_another_store(self):
+        from msplatform.storage import ArtifactStore
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            publication = root / "publication"
+            publication.mkdir()
+            _, _, summary = self.fixture(publication)
+            alias = root / "alias"
+            if os.name == "nt":
+                powershell = shutil.which("pwsh")
+                if powershell is None:
+                    self.skipTest("PowerShell required for Windows directory junction")
+                script = root / "junction.ps1"
+                script.write_text(
+                    "New-Item -ItemType Junction -Path $args[0] -Target $args[1] | Out-Null",
+                    encoding="utf-8",
+                )
+                subprocess.run([powershell, "-NoProfile", "-File", str(script), str(alias), str(publication)],
+                               cwd=root, check=True, capture_output=True, timeout=15)
+            else:
+                alias.symlink_to(publication, target_is_directory=True)
+            self.assertEqual(alias.resolve(), publication)
+            with self.assertRaisesRegex(ValueError, "outside published"):
+                export_csv("oa-truncation", summary, alias / "refused.csv")
+            self.assertFalse((publication / "refused.csv").exists())
+            other_store = ArtifactStore(root / "other-store")
+            with self.assertRaisesRegex(ValueError, "ArtifactStore roots"):
+                export_csv("oa-truncation", summary, other_store.root / "refused.csv")
+            self.assertFalse((other_store.root / "refused.csv").exists())

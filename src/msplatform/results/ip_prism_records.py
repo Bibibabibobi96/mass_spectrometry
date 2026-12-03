@@ -5,6 +5,7 @@ published-run authority; callers retain the existing sealed-source admission.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 import csv
 import hashlib
 import json
@@ -257,31 +258,31 @@ def field_theory_table_schema(table_name: str) -> pa.Schema:
         for name, dtype, nullable in FIELD_THEORY_FIELDS[table_name]], metadata=metadata)
 
 
-def _field_theory_value(value, dtype, nullable, name):
+def _diagnostic_value(value, dtype, nullable, name, *, label="field theory"):
     if value is None:
         if not nullable:
-            raise ValueError("missing required field theory value: " + name)
+            raise ValueError("missing required " + label + " value: " + name)
         return None
     if dtype == "string":
         if not isinstance(value, str):
-            raise ValueError("field theory text type differs: " + name)
+            raise ValueError(label + " text type differs: " + name)
         return value
     if dtype == "bool":
         if type(value) is not bool:
-            raise ValueError("field theory boolean type differs: " + name)
+            raise ValueError(label + " boolean type differs: " + name)
         return value
     if dtype == "list<int64>":
         if not isinstance(value, (list, tuple)):
-            raise ValueError("field theory ID collection differs: " + name)
-        return [_field_theory_value(item, "int64", False, name) for item in value]
+            raise ValueError(label + " ID collection differs: " + name)
+        return [_diagnostic_value(item, "int64", False, name, label=label) for item in value]
     if isinstance(value, bool) or not isinstance(value, Real):
-        raise ValueError("field theory numeric type differs: " + name)
+        raise ValueError(label + " numeric type differs: " + name)
     if dtype == "int64":
         if not isinstance(value, Integral) and (not math.isfinite(value) or value != int(value)):
-            raise ValueError("field theory integer differs: " + name)
+            raise ValueError(label + " integer differs: " + name)
         result = int(value)
         if not -(2**63) <= result < 2**63:
-            raise ValueError("field theory integer outside int64: " + name)
+            raise ValueError(label + " integer outside int64: " + name)
         return result
     # Preserve the actual numerical diagnostic, including nonfinite values if
     # emitted by original arithmetic; unavailable values are explicit None.
@@ -308,10 +309,11 @@ def write_field_theory_table(path: Path, table_name: str, rows: list[dict]) -> d
     for row in rows:
         if set(row) - columns:
             raise ValueError("unknown field theory scientific columns")
-        normalized.append({name: _field_theory_value(row.get(name), dtype, nullable, name)
+        normalized.append({name: _diagnostic_value(row.get(name), dtype, nullable, name)
                            for name, dtype, nullable in FIELD_THEORY_FIELDS[table_name]})
     table = pa.Table.from_pylist(normalized, schema=schema)
-    _validate_field_theory_table(table, table_name)
+    for batch in table.to_batches(max_chunksize=4096):
+        _validate_field_theory_table(batch, table_name)
     with Path(path).open("xb") as stream:
         pq.write_table(table, stream)
     return dict(file_record(Path(path), "required_evidence"), format=FIELD_THEORY_FORMAT,
@@ -320,7 +322,14 @@ def write_field_theory_table(path: Path, table_name: str, rows: list[dict]) -> d
 
 def read_field_theory_table(metadata_record: dict, table_name: str) -> pa.Table:
     """Authenticate current metadata and its uniquely declared table without PA reads."""
-    field_theory_table_schema(table_name)
+    with open_field_theory_table(metadata_record, table_name, batch_size=4096) as (schema, batches):
+        return pa.Table.from_batches(batches, schema=schema)
+
+
+@contextmanager
+def open_field_theory_table(metadata_record: dict, table_name: str, *, batch_size: int):
+    """Yield every validated field theory batch while holding its source records."""
+    schema = field_theory_table_schema(table_name)
     validate_file_record(metadata_record, "field theory metadata")
     with guarded_input_records([metadata_record]):
         document = json.loads(Path(metadata_record["path"]).read_text(encoding="utf-8-sig"))
@@ -387,27 +396,20 @@ def read_field_theory_table(metadata_record: dict, table_name: str) -> pa.Table:
         if table_name not in records:
             raise ValueError("optional lens table was not produced")
         record = records[table_name]
-        with guarded_input_records([record]):
-            table = pq.read_table(record["path"])
-            _validate_field_theory_table(table, table_name)
-            if table.num_rows != record["rows"]:
+        with guarded_input_records([record]), pq.ParquetFile(record["path"]) as parquet:
+            if not parquet.schema_arrow.equals(schema, check_metadata=True):
+                raise ValueError("field theory Arrow schema/metadata differs")
+            if parquet.metadata.num_rows != record["rows"]:
                 raise ValueError("field theory row count differs")
-            count_fields = [name for name in ("mother_count", "source_count") if name in table.column_names]
-            for row in table.select(["field_case_id", *count_fields]).to_pylist():
-                owner = owners.get(row["field_case_id"])
-                if owner is None or any(row[key] != owner[key] for key in count_fields):
-                    raise ValueError("field theory table contains foreign source identity/count")
-            return table
+            count_fields = [name for name in ("mother_count", "source_count") if name in schema.names]
 
+            def validated_batches():
+                for batch in parquet.iter_batches(batch_size=batch_size):
+                    _validate_field_theory_table(batch, table_name)
+                    for row in batch.select(["field_case_id", *count_fields]).to_pylist():
+                        owner = owners.get(row["field_case_id"])
+                        if owner is None or any(row[key] != owner[key] for key in count_fields):
+                            raise ValueError("field theory table contains foreign source identity/count")
+                    yield batch
 
-def export_field_theory_csv(metadata_record: dict, table_name: str, output_path: Path) -> dict:
-    """Export only a verified table outside the publication, without overwriting."""
-    destination = Path(output_path).resolve()
-    if destination.is_relative_to(Path(metadata_record["path"]).resolve().parent):
-        raise ValueError("CSV export must be outside the field theory publication")
-    table = read_field_theory_table(metadata_record, table_name)
-    with destination.open("x", encoding="utf-8", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=table.column_names, lineterminator="\n")
-        writer.writeheader()
-        writer.writerows(table.to_pylist())
-    return file_record(destination, "required_evidence")
+            yield schema, validated_batches()
