@@ -343,6 +343,10 @@ configuration与reference；显式`--configuration`可以是同字节副本，�
 全局极限。该模式暂不支持`--resume-from`，失败会输出具体阶段及完整日志，修正后用新run自动重算；
 原残差/束宽比较模式的断点复用行为不变。所有新增实现是维护中的正式分析功能，结果仍为理想场探索证据。
 
+有来源分箱的 OA 峰分析和历史 COMSOL 重分析均发布 `source_mapping_bins.parquet`，
+由同目录 `metrics.json` 的 `source_mapping_bin_product` 绑定。需要 CSV 时，使用
+`msplatform results export-csv --kind oa-source-bins --reference METRICS --artifact-root STORE --output FILE`。
+
 ## 历史发布与跨求解器
 
 历史资产可通过 `msplatform.execution.owner.publish_historical_release_evidence` 以显式 manifest、项目和所需资产角色登记至 ArtifactStore；`read_historical_release_evidence` 重读并验证来源。该证据只记录历史身份，不授予新的科学资格，也不改写历史配置。几何合同与参考分析分别使用 `verify_geometry_contract.ps1` 和 `verify_reference_analysis.ps1`，后者需要显式指定工作区、资产根和科学项目根。

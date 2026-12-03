@@ -12,7 +12,7 @@ import tempfile
 from msplatform.io.manifest_records import file_record, guarded_input_records, validate_file_record
 
 
-CSV_KINDS = ("oa-saved-axis-field", "oa-axis-field", "oa-trajectory-samples", "oa-truncation", "oa-two-zone-particles", "ip-prism-field-theory", "ip-prism-transport-snapshots", "ip-prism-focus", "ip-prism-aperture", "ip-prism-distance-observations", "ip-geometry-comparison", "ip-extraction-response", "ip-post-extraction",
+CSV_KINDS = ("oa-saved-axis-field", "oa-axis-field", "oa-trajectory-samples", "oa-source-bins", "oa-truncation", "oa-two-zone-particles", "ip-prism-field-theory", "ip-prism-transport-snapshots", "ip-prism-focus", "ip-prism-aperture", "ip-prism-distance-observations", "ip-geometry-comparison", "ip-extraction-response", "ip-post-extraction",
              "oa-transverse-field-curve", "ip-diagnostics", "rf-mass-response", "rf-analytic-events", "rf-stationary-samples", "oa-ideal-acceptance", "ip-field-samples", "ip-force-budget")
 _NAMED_TABLES = frozenset({"ip-prism-field-theory", "ip-prism-transport-snapshots", "ip-prism-focus", "ip-prism-aperture", "ip-prism-distance-observations", "ip-geometry-comparison", "ip-extraction-response", "ip-post-extraction", "ip-diagnostics", "oa-ideal-acceptance", "ip-force-budget"})
 _BATCH_SIZE = 4096
@@ -67,7 +67,12 @@ def _claim_publication(held: ExitStack, reference: Path, publication: Path, arti
 
 @contextmanager
 def _open_export_batches(kind: str, record: dict, table_name: str | None):
-    if kind == "oa-saved-axis-field":
+    if kind == "oa-source-bins":
+        from msplatform.results.peak_spectrum import read_report_source_mapping_bins
+
+        table = read_report_source_mapping_bins(Path(record['path']))
+        yield table.schema, table.to_batches(max_chunksize=_BATCH_SIZE)
+    elif kind == "oa-saved-axis-field":
         from msplatform.results.oa_saved_axis_field import read_saved_axis_field
 
         table = read_saved_axis_field({'manifest': record, 'product_id': 'axis_field'})

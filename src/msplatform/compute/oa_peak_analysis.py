@@ -25,7 +25,7 @@ from msplatform.analysis.single_reflection_plotting import (
     plot_single as _plot_single, plot_source_mapping as _plot_source_mapping)
 from msplatform.io.file_identity import file_sha256
 from msplatform.results import single_reflection_particle_table as particle_table
-from msplatform.results.peak_spectrum import write_peak_spectrum
+from msplatform.results.peak_spectrum import write_peak_spectrum, write_source_mapping_bins
 
 
 PROJECT_DIR = Path(str(files("msplatform.components.single_reflection_oa_tof"))).resolve()
@@ -159,20 +159,14 @@ def analyze_single(
         output_dir, spectra, analysis_metadata=metrics["analysis_metadata"])
     result["detected_observation_export"] = (particle_table.export_detected_observations(
         output_dir, frame, source_input=result["input"]) if export_detected_observations else None)
+    result["source_mapping_bin_product"] = (write_source_mapping_bins(output_dir, source_arrays)
+        if source_arrays is not None else None)
     write_json(output_dir / "metrics.json", result)
     _plot_single(
         frame, metrics, spectra, result["label"], output_dir / "peak_overview.png",
         result_schema_version=result_schema_version,
     )
     if source_arrays is not None:
-        pd.DataFrame(
-            {
-                "initial_z_bin_center_mm": source_arrays["z_bin_center_mm"],
-                "particle_count": source_arrays["z_bin_particle_count"],
-                "mean_tof_us": source_arrays["z_bin_mean_tof_us"],
-                "std_tof_ns": source_arrays["z_bin_std_tof_ns"],
-            }
-        ).to_csv(output_dir / "source_mapping_bins.csv", index=False)
         _plot_source_mapping(
             frame,
             source_arrays,

@@ -19,7 +19,34 @@ from tests.contracts.test_support.historical_mass_fixture import PROJECT
 
 
 class HistoricalComsolReportTests(unittest.TestCase):
-    def make_source(self, root):
+    @unittest.skipUnless(os.name == "nt", "Windows file identity guard")
+    def test_recorded_source_bins_share_one_typed_product(self):
+        import numpy as np
+        from msplatform.compute.oa_peak_analysis import analyze_single, read_particle_table, load_contract
+        from msplatform.analysis.single_reflection_peak_analysis import analyze_peak_frame
+        from msplatform.results.peak_spectrum import read_report_source_mapping_bins
+        original=Path(r'C:\Users\Liao\mass_spectrometry\artifacts\projects\single_reflection_oa_tof_mass_analyzer\runs\20260729_112246__sim__cross__vnext-n1000-r2\results\comsol_particles.csv')
+        if not original.is_file(): self.skipTest('historical observed particles unavailable')
+        saved=original.read_bytes()
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);subset=b'\n'.join(saved.splitlines()[:101])+b'\n';source=self.make_source(root,events_bytes=subset)
+            store=ArtifactStore(root/'store',high_water_bytes=100_000_000,low_water_bytes=80_000_000,safety_bytes=0)
+            run,published=publish_historical_comsol_report(file_record(source/'run_manifest.json'),mode='design_candidate',request_output='results/request.json',events_output='results/events.csv',analysis_contract_input='analysis_contract',geometry_input='geometry',store=store,reserve_bytes=20_000_000)
+            analyze_single(source/'results/events.csv',root/'single',524,label='sealed fixture',result_schema_version=4)
+            left=read_report_source_mapping_bins(published/'results/metrics.json')
+            right=read_report_source_mapping_bins(root/'single/metrics.json')
+            self.assertEqual(left.schema.names,right.schema.names)
+            frame,_=read_particle_table(source/'results/events.csv');_,settings=load_contract()
+            _,_,arrays=analyze_peak_frame(frame,524,settings,result_schema_version=4)
+            for name, key in [('initial_z_bin_center_mm','z_bin_center_mm'),('particle_count','z_bin_particle_count'),('mean_tof_us','z_bin_mean_tof_us'),('std_tof_ns','z_bin_std_tof_ns')]:
+                np.testing.assert_array_equal(left[name].to_numpy(),right[name].to_numpy())
+                np.testing.assert_array_equal(left[name].to_numpy(),arrays[key])
+            for output in (published/'results',root/'single'):
+                self.assertFalse((output/'source_mapping_bins.csv').exists())
+                self.assertTrue((output/'source_mapping_bins.parquet').is_file())
+            self.assertEqual(original.read_bytes(),saved)
+
+    def make_source(self, root, events_bytes=None):
         source = root / "20261101_100000__sim__comsol__fixture"
         (source / "inputs").mkdir(parents=True)
         (source / "results").mkdir()
@@ -28,7 +55,10 @@ class HistoricalComsolReportTests(unittest.TestCase):
         geometry.write_bytes((PROJECT / "config/resolved_geometry.json").read_bytes())
         contract.write_bytes((PROJECT / "config/analysis_contract.json").read_bytes())
         events = source / "results/events.csv"
-        events.write_text("Ion,TofUs\n" + "".join(f"{i},{70 + i * 0.00001}\n" for i in range(1,101)), encoding="utf-8")
+        if events_bytes is None:
+            events.write_text("Ion,TofUs\n" + "".join(f"{i},{70 + i * 0.00001}\n" for i in range(1,101)), encoding="utf-8")
+        else:
+            events.write_bytes(events_bytes)
         request = source / "results/request.json"
         request.write_text(json.dumps(dict(schema_version=1, role="oatof_comsol_detector_events_analysis_request",
             solver="COMSOL", label="sealed fixture", nominal_mass_Da=524, raw_events_csv=str(events),

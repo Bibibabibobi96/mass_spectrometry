@@ -1815,6 +1815,7 @@
             ],
             "modules": [
               "tests/contracts/test_peak_spectrum_product.py",
+              "tests/contracts/test_source_mapping_bin_product.py",
               "tests/contracts/test_native_detector_analysis.py",
               "tests/contracts/test_historical_comsol_report.py"
             ],
@@ -1881,13 +1882,14 @@
             "matches": [{"regex": "^src/msplatform/(?:results/single_reflection_particle_table|compute/oa_peak_analysis|workflows/historical_comsol_detector)\\.py$", "reason": "detected_observation_product_changed"}],
             "modules": [
               "tests/contracts/test_detected_observation_export.py",
+              "tests/contracts/test_source_mapping_bin_product.py",
               "tests/contracts/test_historical_comsol_report.py",
               "tests/contracts/test_installed_scientific_core.py"
             ],
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:results/paired_source_mapping|workflows/oa_tof_design/(?:single_reflection_analysis|compare_particle_trajectories)|workflows/oa_recorded_release_diagnostics)\\.py$", "reason": "paired_source_mapping_chain_changed"}],
+            "matches": [{"regex": "^src/msplatform/(?:results/paired_source_mapping|workflows/oa_tof_design/single_reflection_analysis|(?:applications|compute)/oa_cross_solver_reanalysis|(?:inputs|results)/oa_export_comparison)\\.py$", "reason": "paired_source_mapping_chain_changed"}],
             "modules": [
               "tests/contracts/test_paired_source_mapping.py",
               "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_peak_metrics.py",

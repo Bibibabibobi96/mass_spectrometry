@@ -20,7 +20,7 @@ from msplatform.execution.context import python_runtime_version
 from msplatform.execution.native_source_guard import guard_historical_run
 from msplatform.io.manifest_records import record_path
 from msplatform.results.single_reflection_particle_table import read_particle_table, export_detected_observations as _export_detected_observations
-from msplatform.results.peak_spectrum import write_peak_spectrum
+from msplatform.results.peak_spectrum import write_peak_spectrum, write_source_mapping_bins
 from msplatform.results.historical_comsol_request import load_request
 
 PROJECT = "single_reflection_oa_tof_mass_analyzer"
@@ -134,16 +134,13 @@ def _publish_source(source, manifest_record, *, request_output, events_output, a
                     if spectra is not None else None)
                 result["detected_observation_export"] = (_export_detected_observations(
                     output, frame, source_input=result["input"]) if export_detected_observations else None)
+                result["source_mapping_bin_product"] = (write_source_mapping_bins(output, source_arrays)
+                    if source_arrays is not None else None)
                 (output / "metrics.json").write_text(json.dumps(result, ensure_ascii=False, indent=2,
                     sort_keys=True, default=convert) + "\n", encoding="utf-8")
                 if spectra is not None:
                     plot_single(frame, metrics, spectra, request["label"], output / "peak_overview.png", result_schema_version=4)
                 if source_arrays is not None:
-                    pd.DataFrame({"initial_z_bin_center_mm": source_arrays["z_bin_center_mm"],
-                        "particle_count": source_arrays["z_bin_particle_count"],
-                        "mean_tof_us": source_arrays["z_bin_mean_tof_us"],
-                        "std_tof_ns": source_arrays["z_bin_std_tof_ns"]}).to_csv(
-                            output / "source_mapping_bins.csv", index=False)
                     plot_source_mapping(frame, source_arrays, metrics["source_mapping"], output / "initial_z_tof_mapping.png")
                 store.publish_run(work, run_id=run_id)
         except Exception as error:
