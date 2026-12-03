@@ -48,13 +48,13 @@ DOMAIN_IMPORTS = {
     "examples": SCIENTIFIC_DOMAINS | {"examples"},
     "adapters": {"adapters", "components", "contracts", "io"},
     "applications": SCIENTIFIC_DOMAINS | {
-        "applications", "adapters", "components", "execution", "inputs", "results", "storage",
+        "applications", "adapters", "components", "execution", "inputs", "results", "storage", "visualization",
     },
     "inputs": SCIENTIFIC_DOMAINS | {"inputs", "components"},
     "capabilities": SCIENTIFIC_DOMAINS | {"capabilities", "components", "backends", "execution", "examples", "applications"},
     "compute": {"compute", "analysis", "applications", "components", "contracts", "fields", "inputs",
                 "io", "recipes", "results", "storage", "tracing", "visualization"},
-    "visualization": {"visualization"},
+    "visualization": {"analysis", "visualization"},
 }
 HOST_MODULES = {"ctypes", "winreg", "subprocess", "multiprocessing"}
 PATH_LOADERS = {"importlib.util.spec_from_file_location", "importlib.machinery.SourceFileLoader",
@@ -1024,6 +1024,8 @@ lib.import_module('.helper', __package__)
             ("msplatform.applications.mr_cad_delivery", "from msplatform.inputs.mr_operations import ManagedMrCadRequest"),
             ("msplatform.applications.mr_cad_worker", "from msplatform.execution import process_transport"),
             ("msplatform.applications.model_execution", "from msplatform.execution import owner"),
+            ("msplatform.applications.ip_diagnostics", "from msplatform.visualization.ip_extraction_force_budget import build_force_budget_figure"),
+            ("msplatform.visualization.ip_extraction_force_budget", "from msplatform.analysis.ip_extraction_force_budget import TERMS"),
             ("msplatform.applications.simion", "from msplatform.execution import run_session"),
             ("msplatform.applications.simion_model_execution", "from msplatform.execution import run_session"),
             ("msplatform.applications.operations", "from msplatform.backends.simion import model"),
@@ -1070,6 +1072,8 @@ lib.import_module('.helper', __package__)
             ("msplatform.inputs.mr_operations", "from msplatform.applications.mr_cad_delivery import deliver_mr_cad"),
             ("msplatform.adapters.solidworks.mr_delivery", "from msplatform.execution import process_transport"),
             ("msplatform.applications.unreviewed", "import subprocess"),
+            ("msplatform.visualization.ip_extraction_force_budget", "from msplatform.applications.ip_diagnostics import export_force_budget"),
+            ("msplatform.analysis.ip_extraction_force_budget", "from msplatform.visualization.ip_extraction_force_budget import build_force_budget_figure"),
             (SOLIDWORKS_VIEWER_WORKER, "import ctypes"),
             (SOLIDWORKS_VIEWER_WORKER, "import multiprocessing"),
             (SOLIDWORKS_VIEWER_WORKER, "import sys; sys.path.append(author_checkout)"),

@@ -212,7 +212,9 @@ def _force_table(path: Path, fields: tuple[str, ...] | None = None):
 
 def prepare_recorded_force_budget(run: Path) -> dict:
     """Admit exact native force audit observations before pure computation."""
-    from msplatform.analysis.ip_extraction_force_budget import prepare_force_budget, STEP_COLUMNS, IMPULSE_COLUMNS
+    from msplatform.analysis.ip_extraction_force_budget import prepare_force_budget
+    from msplatform.components.ion_processor.force_geometry import extraction_surfaces
+    from msplatform.components.ion_processor.force_protocol import STEP_COLUMNS, IMPULSE_COLUMNS
     from msplatform.io.manifest_records import file_record, guarded_input_records
     run = Path(run).resolve()
     native = native_data_directory(run)
@@ -222,8 +224,12 @@ def prepare_recorded_force_budget(run: Path) -> dict:
         if not path.is_file():
             raise FileNotFoundError(f'required extraction force audit input missing: {path}')
     with guarded_input_records([file_record(path) for path in paths]):
-        return prepare_force_budget(_json(paths[0]), list(_force_table(paths[1])),
-            list(_force_table(paths[2], STEP_COLUMNS)), list(_force_table(paths[3], IMPULSE_COLUMNS)),
+        config = _json(paths[0])
+        return prepare_force_budget(list(_force_table(paths[1])), list(_force_table(paths[2], STEP_COLUMNS)),
+            list(_force_table(paths[3], IMPULSE_COLUMNS)), source_count=config["source"]["particle_count"],
+            surfaces=extraction_surfaces(config), window_start_us=config["native_timing"]["primary_quench_us"],
+            mass_amu=config["source"]["species"]["mass_amu"], charge_state=config["source"]["species"]["charge_state"],
+            frame_id=config["coordinate_transform"]["to_frame_id"],
             source_records=[analysis_source_record(run, path) for path in paths])
 
 
@@ -235,7 +241,8 @@ def export_force_budget(run: Path, *, output_directory: Path | None = None) -> d
     A separate analysis run may explicitly own output_directory while the source
     run remains immutable; source consumption verification belongs to that caller.
     """
-    from msplatform.analysis.ip_extraction_force_budget import build_force_budget_figure, PRODUCER_SHA256, PRODUCER_SOURCE_PATH
+    from msplatform.analysis.ip_extraction_force_budget import PRODUCER_SHA256, PRODUCER_SOURCE_PATH
+    from msplatform.visualization.ip_extraction_force_budget import build_force_budget_figure
     run = Path(run).resolve()
     output = Path(output_directory).resolve() if output_directory is not None else run/"results/extraction_force_budget"
     if output.exists():

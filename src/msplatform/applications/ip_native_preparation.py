@@ -282,6 +282,8 @@ def prepare(run: Path, project: Path, simion_dir: Path, native_field_run: Path |
     from msplatform.applications import ip_batch_dispatch as dispatch
     from msplatform.execution import resource_profile
     from msplatform.analysis import ip_extraction_force_budget as extraction_force_budget
+    from msplatform.components.ion_processor import force_geometry, force_protocol
+    from msplatform.visualization import ip_extraction_force_budget as force_visualization
     from msplatform.analysis.population_moments import population_pair_moments
     from msplatform.analysis.beam_focus_diagnostics import prepare_focus_diagnostics
     from msplatform.io.figure_export import export_figures
@@ -290,6 +292,9 @@ def prepare(run: Path, project: Path, simion_dir: Path, native_field_run: Path |
     assert resource_profile.PROFILE_ROLE == "simion_resource_profile"
     assert callable(dispatch.prepare_request)
     assert callable(extraction_force_budget.prepare_force_budget)
+    assert callable(force_geometry.extraction_surfaces)
+    assert force_protocol.STEP_COLUMNS and force_protocol.IMPULSE_COLUMNS
+    assert callable(force_visualization.build_force_budget_figure)
     assert callable(diagnostics.export_force_budget)
     assert callable(population_pair_moments)
     assert callable(prepare_focus_diagnostics)

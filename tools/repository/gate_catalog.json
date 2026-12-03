@@ -7332,7 +7332,7 @@
         {"exact": "src/msplatform/visualization/ip_field_diagnostics.py", "reason": "ion_processor_field_visualization_changed"},
         {"exact": "src/msplatform/results/ip_frozen_runtime.py", "reason": "ion_processor_frozen_runtime_changed"},
         {
-          "regex": "^src/msplatform/(?:analysis/ip_extraction_force_budget|results/ip_force_budget)\\.py$",
+          "regex": "^src/msplatform/(?:(?:analysis|visualization)/ip_extraction_force_budget|components/ion_processor/force_(?:geometry|protocol)|results/ip_force_budget)\\.py$",
           "reason": "ion_processor_force_budget_changed"
         },
         {
@@ -7524,7 +7524,7 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:analysis/ip_extraction_force_budget|results/ip_force_budget)\\.py$", "reason": "ion_processor_force_budget_consumers_changed"}],
+            "matches": [{"regex": "^src/msplatform/(?:(?:analysis|visualization)/ip_extraction_force_budget|components/ion_processor/force_(?:geometry|protocol)|results/ip_force_budget)\\.py$", "reason": "ion_processor_force_budget_consumers_changed"}],
             "modules": ["tests/components/ion_processor/test_extraction_force_budget.py", "tests/components/ion_processor/test_geometry_comparison.py"],
             "dependency_profile": "locked"
           },

@@ -34,7 +34,7 @@ from msplatform.adapters.simion import particle_batch_io as batch_csv
 from msplatform.applications.ip_batch_materialization import materialize_batches
 from msplatform.applications import ip_native_preparation as functional
 from msplatform.components.ion_processor.timing import derive_native_timing
-from msplatform.analysis.ip_extraction_force_budget import STEP_COLUMNS, IMPULSE_COLUMNS
+from msplatform.components.ion_processor.force_protocol import STEP_COLUMNS, IMPULSE_COLUMNS
 
 PROJECT=Path(__file__).resolve().parents[3]/"src/msplatform/components/ion_processor"
 
@@ -904,7 +904,7 @@ if($script:reads-ne$count-or$global:MassSpectrometryImmutablePaSourceGuards.Coun
                 seeds.append(dict(particle_id=local,global_particle_id=global_id,seed=41+global_id))
             batch_csv.write_native_particle_csv(folder/"events.csv",fields,rows)
             batch_csv.write_native_particle_csv(folder/"samples.csv",sample_fields,samples)
-            from msplatform.analysis.ip_extraction_force_budget import STEP_COLUMNS, IMPULSE_COLUMNS
+            from msplatform.components.ion_processor.force_protocol import STEP_COLUMNS, IMPULSE_COLUMNS
             batch_csv.write_native_particle_csv(folder/"extraction_steps.csv", list(STEP_COLUMNS), [])
             batch_csv.write_native_particle_csv(folder/"extraction_impulses.csv", list(IMPULSE_COLUMNS), [])
             batch_csv.write_native_particle_csv(folder/"collision_rng_seeds.csv",["particle_id","global_particle_id","seed"],seeds)

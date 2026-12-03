@@ -859,6 +859,8 @@ def ip_assert_old_table_hash(rows,fields,expected):
 with section_timing('ip_force_budget', sys.argv[2]):
     from msplatform.analysis import ip_extraction_force_budget as ipf_owner
     from msplatform.applications import ip_diagnostics as ipf_application
+    from msplatform.components.ion_processor import force_geometry as ipf_geometry, force_protocol as ipf_protocol
+    from msplatform.visualization import ip_extraction_force_budget as ipf_figure
     from msplatform.results.export import export_csv as ipf_export
     from msplatform.results.ip_force_budget import TABLES as ipf_tables, open_force_budget_table
     from msplatform.io.manifest_records import file_record as ipf_make_record
@@ -866,6 +868,10 @@ with section_timing('ip_force_budget', sys.argv[2]):
     from pyarrow import csv as ipf_arrow_csv
     ipf_path=pathlib.Path(ipf_owner.__file__).resolve()
     assert ipf_path==rfe_purelib/'msplatform/analysis/ip_extraction_force_budget.py'
+    assert pathlib.Path(ipf_geometry.__file__).resolve()==rfe_purelib/'msplatform/components/ion_processor/force_geometry.py'
+    assert pathlib.Path(ipf_protocol.__file__).resolve()==rfe_purelib/'msplatform/components/ion_processor/force_protocol.py'
+    assert pathlib.Path(ipf_figure.__file__).resolve()==rfe_purelib/'msplatform/visualization/ip_extraction_force_budget.py'
+    assert not hasattr(ipf_owner,'extraction_surfaces') and not hasattr(ipf_owner,'build_force_budget_figure')
     ipf_run=root/('ip-force-'+sys.argv[2]);ipf_run.mkdir();(ipf_run/'results').mkdir()
     ipf_old=fixture['ip_exporters_old_witness']['force_budget']
     for ipf_rel,ipf_record in ipf_old['inputs'].items():

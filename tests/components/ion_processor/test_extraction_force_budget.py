@@ -15,9 +15,11 @@ import numpy as np
 from msplatform.contracts.particle_physics import charge_to_mass_c_per_kg
 from msplatform.analysis import ip_extraction_force_budget as force_owner
 from msplatform.analysis.ip_extraction_force_budget import (
-    IMPULSE_COLUMNS, STEP_COLUMNS, build_force_budget_figure, covariance_budget,
-    extraction_surfaces, spatial_fractions,
+    covariance_budget, spatial_fractions,
 )
+from msplatform.components.ion_processor.force_geometry import extraction_surfaces
+from msplatform.components.ion_processor.force_protocol import STEP_COLUMNS, IMPULSE_COLUMNS
+from msplatform.visualization.ip_extraction_force_budget import build_force_budget_figure
 from msplatform.components.ion_processor.native_geometry import native_projection
 from msplatform.applications.ip_diagnostics import export_force_budget, prepare_recorded_force_budget as prepare_force_budget
 
@@ -111,8 +113,12 @@ class ForceBudgetTests(unittest.TestCase):
         steps = list(_force_table(native/'extraction_steps.csv', STEP_COLUMNS))
         impulses = list(_force_table(native/'extraction_impulses.csv', IMPULSE_COLUMNS))
         with patch.object(Path, 'open', side_effect=AssertionError('pure kernel opened file')):
-            actual = force_owner.prepare_force_budget(self.config, events, steps, impulses,
-                source_records=expected['source_records'])
+            actual = force_owner.prepare_force_budget(events, steps, impulses,
+                source_count=self.config['source']['particle_count'], surfaces=extraction_surfaces(self.config),
+                window_start_us=self.config['native_timing']['primary_quench_us'],
+                mass_amu=self.config['source']['species']['mass_amu'],
+                charge_state=self.config['source']['species']['charge_state'],
+                frame_id=self.config['coordinate_transform']['to_frame_id'], source_records=expected['source_records'])
         self.assertEqual(actual, expected)
 
     def test_reanalysis_exports_elsewhere_without_modifying_source_evidence(self) -> None:

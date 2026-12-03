@@ -32,6 +32,11 @@ from msplatform.applications.ip_native_preparation import prepare
 run.mkdir(); (run/'inputs').mkdir()
 (run/'run_config.json').write_text('{"schema_version":1}', encoding='utf-8')
 prepare(run, root/'src/msplatform/components/ion_processor', vendor)
+for relative in ('analysis/ip_extraction_force_budget.py', 'components/ion_processor/force_geometry.py',
+                 'components/ion_processor/force_protocol.py', 'visualization/ip_extraction_force_budget.py'):
+    original = root/'src/msplatform'/relative
+    frozen = run/'inputs/code/src/msplatform'/relative
+    assert frozen.read_bytes() == original.read_bytes(), relative
 assert all(not str(getattr(module, '__file__', '')).startswith(sys.argv[4])
            for name, module in sys.modules.items() if name.split('.')[0] in {'common', 'projects', 'msplatform'})
 print('FROZEN_PREPARE=PASS')
@@ -48,6 +53,9 @@ class FrozenPrepareResourceTests(unittest.TestCase):
             "msplatform.applications.ip_batch_continuation",
             "msplatform.applications.ip_batch_restore",
             "msplatform.analysis.ip_extraction_force_budget",
+            "msplatform.components.ion_processor.force_geometry",
+            "msplatform.components.ion_processor.force_protocol",
+            "msplatform.visualization.ip_extraction_force_budget",
             "msplatform.execution.retention",
             "msplatform.analysis.population_moments",
             "msplatform.analysis.beam_focus_diagnostics",

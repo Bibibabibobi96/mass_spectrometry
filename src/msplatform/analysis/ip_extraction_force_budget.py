@@ -11,16 +11,11 @@ from pathlib import Path
 from typing import Any, Iterable
 
 import numpy as np
-from matplotlib.backends.backend_agg import FigureCanvasAgg
-from matplotlib.figure import Figure
 
 from msplatform.io.file_identity import file_sha256
 from msplatform.contracts.particle_physics import charge_to_mass_c_per_kg
-from msplatform.components.ion_processor.coordinates import to_project_position, to_project_vector
-from msplatform.components.shape_query import shape_bounds
 
-from msplatform.components.ion_processor.force_protocol import AXES, STEP_COLUMNS, IMPULSE_COLUMNS
-REGIONS = ("upstream_E5", "E5_slab", "E5_to_E14_gap", "E14_slab", "downstream_E14")
+AXES = "xyz"
 TERMS = tuple(f"E{i}" for i in range(1, 16)) + ("collision", "field_residual")
 PRODUCER_SOURCE_PATH = Path(__file__).resolve()
 PRODUCER_SHA256 = file_sha256(PRODUCER_SOURCE_PATH)
@@ -44,27 +39,6 @@ def _vector(row: dict, template: str) -> np.ndarray:
     return np.array([_number(row[template.format(a=a)]) for a in AXES])
 
 
-def extraction_surfaces(config: dict) -> dict:
-    """Derive four axial envelope planes from frozen E5/E14 CSG, not contacts."""
-    direction = to_project_vector(config, (0, 1, 0))
-    if tuple(direction) != (0.0, 0.0, -1.0):
-        raise ValueError("force audit requires declared world -z extraction frame")
-    electrodes = {item["electrode_id"]: item for item in config["native_projection"]["electrodes"]}
-    slabs = []
-    for electrode_id in (5, 14):
-        bounds = [shape_bounds(shape) for shape in electrodes[electrode_id]["solids"]]
-        positive = [(low,high) for low,high in bounds if low[1] > 0]
-        if len(positive) != 1:
-            raise ValueError("ambiguous extraction-side E5/E14 slab geometry")
-        low,high = positive[0]
-        z = [to_project_position(config, corner)[2] for corner in
-             itertools.product(*zip(low, high, strict=True))]
-        slabs.append(dict(electrode_id=electrode_id, upstream_z_mm=max(z), downstream_z_mm=min(z)))
-    planes = [value for slab in slabs for value in (slab["upstream_z_mm"], slab["downstream_z_mm"])]
-    if any(left <= right for left, right in zip(planes, planes[1:])):
-        raise ValueError("E5/E14 surfaces are not ordered along -z extraction")
-    return dict(slabs=slabs, planes_z_mm=planes, region_labels=list(REGIONS),
-                interpretation="Axial CSG envelope slabs, not local metal faces or electrode contact tests; formed slopes and frozen cutouts remain geometric boundaries.")
 
 
 def spatial_fractions(start_z_mm: float, end_z_mm: float, planes_z_mm: list[float]) -> np.ndarray:
@@ -104,7 +78,7 @@ def _load_steps(rows: Iterable[dict], source_ids: set[int]) -> dict:
         pid, index = _index(row["particle_id"]), _index(row["step_index"])
         if pid not in source_ids or (pid, index) in steps:
             raise ValueError("unknown or duplicate audit step identity")
-        numeric = {key: _number(row[key]) for key in STEP_COLUMNS[2:]}
+        numeric = {key: _number(value) for key, value in row.items() if key not in {"particle_id", "step_index"}}
         if numeric["end_t_us"] < numeric["start_t_us"] or numeric["pressure_pa"] < 0:
             raise ValueError("invalid audit step time or pressure")
         start, end = _vector(numeric, "start_post_v{a}_mm_us"), _vector(numeric, "end_post_v{a}_mm_us")
@@ -281,23 +255,24 @@ def _aggregate(steps: dict, sources: dict, terminals: dict, exits: dict, surface
                                    **_flat_vector("delta_v", accum[electrode]),
                                    **_flat_vector("signed_5_minus_3_node_delta_v", quadrature[electrode]),
                                    **{f"fixed_path_response_{a}_m_s_per_v": float(unit[electrode, i]) for i, a in enumerate(AXES)}))
-        for region, increments in zip(REGIONS, regional, strict=True):
+        for region, increments in zip(surfaces["region_labels"], regional, strict=True):
             for term, vector in zip(TERMS, increments, strict=True):
                 spatial.append(dict(particle_id=pid, region=region, component=term, **_flat_vector("delta_v", vector)))
     names = ["initial", *TERMS]
-    region_names = ["initial", *(f"{region}:{term}" for region in REGIONS for term in TERMS)]
+    region_names = ["initial", *(f"{region}:{term}" for region in surfaces["region_labels"] for term in TERMS)]
     return dict(particles=particles, electrodes=electrodes, spatial=spatial, steps=details,
                 covariance=covariance_budget(np.asarray(all_terms), names, np.asarray(finals)),
                 spatial_covariance=covariance_budget(np.asarray(spatial_terms), region_names, np.asarray(finals)))
 
 
-def prepare_force_budget(config: dict, events: Iterable[dict], step_rows: Iterable[dict],
-                         impulse_rows: Iterable[dict], *, source_records: list[dict]) -> dict:
+def prepare_force_budget(events: Iterable[dict], step_rows: Iterable[dict],
+                         impulse_rows: Iterable[dict], *, source_count: int, surfaces: dict,
+                         window_start_us: float, mass_amu: float, charge_state: int,
+                         frame_id: str, source_records: list[dict]) -> dict:
     """Validate explicit raw audit observations and calculate unadjusted budgets."""
-    sources, terminals, exits = _census(events, config["source"]["particle_count"])
-    surfaces = extraction_surfaces(config)
+    sources, terminals, exits = _census(events, source_count)
     steps = _load_steps(step_rows, set(sources))
-    window_start = _number(config["native_timing"]["primary_quench_us"])
+    window_start = _number(window_start_us)
     recorded_ids = {pid for pid, _ in steps}
     expected_ids = {pid for pid, row in terminals.items() if _number(row["t_us"]) >= window_start}
     if recorded_ids != expected_ids:
@@ -305,8 +280,7 @@ def prepare_force_budget(config: dict, events: Iterable[dict], step_rows: Iterab
     for (pid, _), step in steps.items():
         if step["start_t_us"] < window_start:
             raise ValueError("audit step lies outside its particle extraction window")
-    species = config["source"]["species"]
-    factor = charge_to_mass_c_per_kg(species["mass_amu"], species["charge_state"]) * 1e-3
+    factor = charge_to_mass_c_per_kg(mass_amu, charge_state) * 1e-3
     _load_impulses(impulse_rows, steps, factor)
     result = _aggregate(steps, sources, terminals, exits, surfaces)
     result["variance_terms"] = variance_terms(result["covariance"])
@@ -314,51 +288,8 @@ def prepare_force_budget(config: dict, events: Iterable[dict], step_rows: Iterab
     result.update(source_count=len(sources), surfaces=surfaces,
                   audit_window_start_us=window_start,
                   source_records=source_records,
-                  frame_id=config["coordinate_transform"]["to_frame_id"],
+                  frame_id=frame_id,
                   losses=[dict(particle_id=pid, reason=row["reason"], t_us=_number(row["t_us"]),
                                event_csv_line=row["csv_line"], source="simion/events.csv")
                           for pid, row in sorted(terminals.items()) if row["reason"] != "acceptance_surface"])
     return result
-
-
-def build_force_budget_figure(data: dict) -> Figure:
-    """Render signed impulses, collision/closure, phase space and covariance with English labels."""
-    figure = Figure(figsize=(12, 10), layout="constrained")
-    FigureCanvasAgg(figure)
-    axes = figure.subplots(3, 2)
-    available = [row for row in data["particles"] if row["availability"] == "available"]
-    names = [*TERMS]
-    for column, axis_name in enumerate("xy"):
-        panel = axes[0, column]
-        for i, component in enumerate(names):
-            values = ([row[f"delta_v_{axis_name}_m_s"] for row in data["electrodes"] if f"E{row['electrode_id']}" == component]
-                      if i < 15 else [row[f"{component if i == 15 else 'field_residual'}_delta_v_{axis_name}_m_s"] for row in available])
-            if values:
-                panel.errorbar(i, np.mean(values), yerr=np.std(values), fmt="o" if i < 15 else "s", color="#0072B2" if i < 15 else "#D55E00", capsize=2)
-        panel.axhline(0, color="0.5", linewidth=.6)
-        panel.set(xticks=range(17), xticklabels=names, ylabel=f"Delta v{axis_name} (m/s)", title=f"Signed {axis_name} impulse: mean +/- population SD")
-        panel.tick_params(axis="x", labelrotation=65, labelsize=7)
-    for column, axis_name in enumerate("xy"):
-        panel = axes[1, column]
-        for prefix, label, marker, color in (("audit_start", "Audit start", "o", "#0072B2"), ("audit_last", "Actual last post-collision", "x", "#D55E00")):
-            velocity = "initial_v" if prefix == "audit_start" else "actual_last_v"
-            panel.scatter([r[f"{prefix}_{axis_name}_mm"] for r in available], [r[f"{velocity}_{axis_name}_m_s"] for r in available], label=label, marker=marker, color=color, s=16)
-        panel.set(xlabel=f"World {axis_name} (mm)", ylabel=f"v{axis_name} (m/s)", title=f"{axis_name} phase space; individual audit endpoints")
-        panel.legend(fontsize=8)
-    for axis_name, marker, color in zip(AXES, ("o", "s", "^"), ("#0072B2", "#D55E00", "#009E73"), strict=True):
-        axes[2, 0].scatter([r["particle_id"] for r in available], [r[f"field_residual_delta_v_{axis_name}_m_s"] for r in available], marker=marker, color=color, label=axis_name, s=14)
-    axes[2, 0].set(xlabel="Particle ID", ylabel="Actual electric - 15-electrode sum (m/s)", title="Unassigned field residual (never redistributed)")
-    axes[2, 0].legend()
-    covariance = data["covariance"]["matrix_m2_s2"]
-    if covariance is not None:
-        matrix = np.asarray(covariance).reshape(18, 3, 18, 3)[:, 0, :, 0]
-        maximum = max(float(np.max(np.abs(matrix))), np.finfo(float).tiny)
-        artist = axes[2, 1].imshow(matrix, vmin=-maximum, vmax=maximum, cmap="RdBu_r")
-        figure.colorbar(artist, ax=axes[2, 1], label="Cov(vx terms) (m2/s2)")
-        axes[2, 1].set(xticks=range(18), yticks=range(18), xticklabels=["initial", *names], yticklabels=["initial", *names], title="All signed vx covariance terms")
-        axes[2, 1].tick_params(axis="x", labelrotation=90, labelsize=6)
-        axes[2, 1].tick_params(axis="y", labelsize=6)
-    else:
-        axes[2, 1].text(.5, .5, "No recorded extraction audit states", ha="center", transform=axes[2, 1].transAxes)
-    figure.suptitle(f"Extraction force audit: recorded N={len(available)}/{data['source_count']}; losses retained\nActual callback endpoints; interpolated exit events are separate observations", fontsize=12)
-    return figure
