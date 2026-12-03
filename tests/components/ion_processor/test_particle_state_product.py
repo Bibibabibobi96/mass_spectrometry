@@ -88,7 +88,7 @@ class IPParticleStateTests(unittest.TestCase):
             read_particle_state(path)
 
     def test_gui_comparison_consumes_typed_and_exact_historical_products(self):
-        from msplatform.backends.simion.ip_gui_replay import _compare_tables
+        from msplatform.applications.ip_gui_replay import _compare_tables
         path = write_particle_state(self.run, [self.row], self.config)
         historical = self.write_legacy()
         self.assertTrue(_compare_tables(path, historical)["passed"])

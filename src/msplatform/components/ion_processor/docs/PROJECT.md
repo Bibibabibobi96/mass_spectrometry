@@ -21,7 +21,7 @@ Store-scope及错误文本问题阻断，因此本轮不声明Changed或全仓�
 
 ## C 生命周期切片：IP GUI replay Store
 
-GUI准备与终态分析由`python -m msplatform.workflows.ion_processor.gui_replay`显式消费ExecutionContext和ArtifactStore；
+GUI准备与终态分析由`msplatform ip-gui-replay-prepare` / `msplatform ip-gui-replay-finalize`显式消费ExecutionContext和ArtifactStore；
 旧两个PowerShell owner及`functional.py`的`prepare-replay/finalize-replay`旁路已删除。新workflow复用
 `standalone_native_store/run_managed_stage`，原生科学资源只保留GEM→Refine→IOB→场查询和原4 GiB查询准入，
 不再调用旧容量会话、run package、manifest writer或`run_capacity_lifecycle`收尾。

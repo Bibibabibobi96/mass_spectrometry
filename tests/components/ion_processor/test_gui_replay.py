@@ -1,4 +1,4 @@
-"""Fail-closed GUI replay entry and recovery adapter checks; no native solver."""
+"""Fail-closed typed GUI replay admission and retired-route checks; no native solver."""
 from __future__ import annotations
 
 import json
@@ -12,7 +12,8 @@ from unittest.mock import patch
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.resources import resource_path
 from msplatform.storage import ArtifactStore
-from msplatform.workflows.ion_processor import gui_replay
+from msplatform.applications import ip_gui_replay as gui_replay
+from msplatform.inputs.ip_gui_replay import IonProcessorGuiPrepareRequest, IonProcessorGuiFinalizeRequest
 
 
 PROJECT = Path(__file__).resolve().parents[3] / "src/msplatform/components/ion_processor"
@@ -38,16 +39,18 @@ class GuiReplayEntrypointTests(unittest.TestCase):
     def test_missing_manifest_rejected_before_store_or_source_mutation(self) -> None:
         with patch.object(gui_replay, "standalone_native_store") as owner:
             with self.assertRaises(FileNotFoundError):
-                gui_replay.prepare_gui_replay(context=self.context, artifact_store=self.store,
-                    run_id="20261128_120000__test__simion__gui-missing", baseline_run=self.source)
+                gui_replay.prepare_gui_replay(IonProcessorGuiPrepareRequest(self.source),
+                    context=self.context, artifact_store=self.store,
+                    run_id="20261128_120000__test__simion__gui-missing")
             owner.assert_not_called()
         self.assertEqual(list(self.source.iterdir()), [])
 
     def test_finalize_missing_plan_rejected_before_allocation(self) -> None:
         with patch.object(gui_replay, "standalone_native_store") as owner:
             with self.assertRaisesRegex(ValueError, "plan is missing"):
-                gui_replay.finalize_gui_replay(context=self.context, artifact_store=self.store,
-                    replay_run=self.source, run_id="20261128_120000__test__simion__gui-final")
+                gui_replay.finalize_gui_replay(IonProcessorGuiFinalizeRequest(self.source),
+                    context=self.context, artifact_store=self.store,
+                    run_id="20261128_120000__test__simion__gui-final")
             owner.assert_not_called()
         self.assertEqual(list(self.source.iterdir()), [])
 
@@ -59,9 +62,9 @@ class GuiReplayEntrypointTests(unittest.TestCase):
                 manifest.write_text(original, encoding="utf-8")
                 with patch.object(gui_replay, "standalone_native_store") as owner:
                     with self.assertRaisesRegex(ValueError, "terminal Ion Processor run"):
-                        gui_replay.prepare_gui_replay(context=self.context, artifact_store=self.store,
-                            run_id="20261128_120000__test__simion__gui-foreign",
-                            baseline_run=self.source)
+                        gui_replay.prepare_gui_replay(IonProcessorGuiPrepareRequest(self.source),
+                            context=self.context, artifact_store=self.store,
+                            run_id="20261128_120000__test__simion__gui-foreign")
                     owner.assert_not_called()
                 self.assertEqual(manifest.read_text(encoding="utf-8"), original)
                 self.assertEqual(list(self.source.iterdir()), [manifest])
@@ -73,40 +76,67 @@ class GuiReplayEntrypointTests(unittest.TestCase):
         self.assertNotIn("run_capacity_lifecycle", native)
         self.assertNotIn("run_artifact_support", native)
         self.assertNotIn("Enter-ArtifactWorkflowCapacitySession", native)
-        workflow = (PROJECT.parents[1] / "workflows/ion_processor/gui_replay.py").read_text(encoding="utf-8")
-        self.assertNotIn("run_capacity_lifecycle", workflow)
-        self.assertFalse((PROJECT.parents[1]/"workflows/ion_processor/functional.py").exists())
-        functional = (PROJECT.parents[1]/"applications/ip_native_preparation.py").read_text(encoding="utf-8")
-        self.assertNotIn('"prepare-replay"', functional)
-        self.assertNotIn('"finalize-replay"', functional)
+        self.assertFalse((PROJECT.parents[1] / "workflows/ion_processor/gui_replay.py").exists())
+        self.assertFalse((PROJECT.parents[1] / "backends/simion/ip_gui_replay.py").exists())
+        self.assertFalse(hasattr(gui_replay, "recover_gui_stage"))
+        self.assertFalse(hasattr(gui_replay, "recover_gui_publication"))
 
-    def test_recovery_adapters_preserve_common_fail_closed_behavior(self) -> None:
-        messages = ("active native binding prevents run publication recovery",
-                    "run writer lock evidence is unavailable",
-                    "interrupted publication payload is missing or modified",
-                    "native writer is still active", "native Store stage run identity is unavailable",
-                    "guarded file SHA-256 does not match")
-        for message in messages:
-            with self.subTest(message=message), patch.object(
-                    gui_replay, "recover_store_stage", side_effect=ValueError(message)) as recover:
-                with self.assertRaisesRegex(ValueError, message):
-                    gui_replay.recover_gui_publication(artifact_store=self.store, store_run_id="store-run")
-                recover.assert_called_once_with(None, artifact_store=self.store,
-                    store_run_id="store-run", project=gui_replay.PROJECT, modes={gui_replay.MODE})
-            with self.subTest(message=message), patch.object(
-                    gui_replay, "recover_store_stage", side_effect=ValueError(message)) as recover:
-                with self.assertRaisesRegex(ValueError, message):
-                    gui_replay.recover_gui_stage(artifact_store=self.store,
-                        native_stage_asset_id="native-stage", context=self.context)
-                recover.assert_called_once_with(self.context, artifact_store=self.store,
-                    stage_asset_id="native-stage", project=gui_replay.PROJECT, modes={gui_replay.MODE})
-        for function, options in ((gui_replay.recover_gui_publication,
-                                   dict(artifact_store=self.store, store_run_id="")),
-                                  (gui_replay.recover_gui_stage,
-                                   dict(artifact_store=self.store, native_stage_asset_id="",
-                                        context=self.context))):
-            with self.assertRaisesRegex(ValueError, "exact"):
-                function(**options)
+    def test_selected_code_is_held_and_frozen_with_exact_manifest_records(self) -> None:
+        from contextlib import ExitStack
+        from types import SimpleNamespace
+        from msplatform.io.manifest_records import file_record
+        target = Path(self.temporary.name) / "code-copy"
+        target.mkdir()
+        inputs = {}
+        canonical_paths = []
+        def canonical(path):
+            canonical_paths.append(path)
+            return path.resolve(strict=True)
+        session = SimpleNamespace(input_dir=target,
+            declare_file=lambda path, role: path, canonical_path=canonical,
+            add_input=lambda name, record: inputs.update({name: record}))
+        with ExitStack() as held:
+            records = gui_replay._guard_gui_code(held)
+            self.assertEqual(set(records), {"request", "native_wire", "table_reader", "comparison", "frozen_runtime"})
+            gui_replay._freeze_gui_code(session, records)
+            for name, record in records.items():
+                copied = inputs["gui_code_" + name]
+                self.assertEqual(file_record(Path(copied["path"]))["sha256"], record["sha256"])
+                self.assertEqual(copied["bytes"], record["bytes"])
+                self.assertEqual(Path(copied["path"]).read_bytes(), Path(record["path"]).read_bytes())
+            self.assertEqual(len(canonical_paths), 5)
+            inputs.clear()
+            with patch.object(gui_replay, "freeze_file", return_value={"bytes": -1, "sha256": "wrong"}):
+                with self.assertRaisesRegex(ValueError, "Frozen GUI code differs"):
+                    gui_replay._freeze_gui_code(session, records)
+            self.assertEqual(inputs, {})
+
+    def test_public_calculate_selects_the_actual_gui_application(self) -> None:
+        from msplatform.compute.api import calculate
+        for request, name in ((IonProcessorGuiPrepareRequest(self.source), "prepare_gui_replay"),
+                              (IonProcessorGuiFinalizeRequest(self.source), "finalize_gui_replay")):
+            with self.subTest(operation=name), patch.object(gui_replay, name,
+                    return_value={"status": "success"}) as operation:
+                self.assertEqual(calculate(request, context=self.context,
+                    artifact_store=self.store, run_id="controlled-no-launch"), {"status": "success"})
+                operation.assert_called_once_with(request, context=self.context,
+                    artifact_store=self.store, run_id="controlled-no-launch")
+
+    def test_typed_requests_refuse_ambiguous_values_before_admission(self) -> None:
+        for count in (0, 3, True, 1.0):
+            with self.subTest(count=count), self.assertRaises(ValueError):
+                IonProcessorGuiPrepareRequest(self.source, count)
+        for flag in (1, "true", None):
+            with self.subTest(flag=flag), self.assertRaises(TypeError):
+                IonProcessorGuiFinalizeRequest(self.source, flag)
+        self.assertEqual(IonProcessorGuiPrepareRequest(self.source).repeat_fly_count, 1)
+        self.assertIs(IonProcessorGuiFinalizeRequest(self.source).manual_gui_confirmed, False)
+        with patch.object(gui_replay, "standalone_native_store") as owner:
+            with self.assertRaisesRegex(TypeError, "IonProcessorGuiPrepareRequest"):
+                gui_replay.prepare_gui_replay({}, context=self.context, artifact_store=self.store, run_id="invalid")
+            with self.assertRaisesRegex(TypeError, "IonProcessorGuiFinalizeRequest"):
+                gui_replay.finalize_gui_replay({}, context=self.context, artifact_store=self.store, run_id="invalid")
+            owner.assert_not_called()
 
 
 if __name__ == "__main__":

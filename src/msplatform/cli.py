@@ -360,6 +360,21 @@ def _run_ion_processor(args) -> int:
     return _report_native_stage_result(result)
 
 
+def _run_ip_gui_replay(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.execution.context import execution_context_from_record
+    from msplatform.inputs.ip_gui_replay import IonProcessorGuiFinalizeRequest, IonProcessorGuiPrepareRequest
+    from msplatform.storage import ArtifactStore
+
+    if args.command == "ip-gui-replay-prepare":
+        request = IonProcessorGuiPrepareRequest(args.baseline_run, args.repeat_fly_count)
+    else:
+        request = IonProcessorGuiFinalizeRequest(args.replay_run, args.manual_gui_confirmed)
+    result = calculate(request, context=execution_context_from_record(args.host_context),
+                       artifact_store=ArtifactStore(args.artifact_root.absolute()), run_id=args.run_id)
+    return _report_native_stage_result(result)
+
+
 def _run_mr_event_report(args) -> int:
     from msplatform.applications.mr_event_report import write_recorded_event_report
 
@@ -859,6 +874,17 @@ def _build_parser() -> argparse.ArgumentParser:
         action.add_argument("--workspace", type=Path, required=True)
         action.add_argument("--artifact-root", type=Path, required=True)
         action.set_defaults(handler=_run_ion_processor)
+    gui_prepare = commands.add_parser("ip-gui-replay-prepare", help="prepare a native IP workbench for GUI replay")
+    gui_prepare.add_argument("--baseline-run", type=Path, required=True)
+    gui_prepare.add_argument("--repeat-fly-count", type=int, choices=(1, 2), default=1)
+    gui_finalize = commands.add_parser("ip-gui-replay-finalize", help="finalize a stopped IP GUI replay")
+    gui_finalize.add_argument("--replay-run", type=Path, required=True)
+    gui_finalize.add_argument("--manual-gui-confirmed", action="store_true")
+    for action in (gui_prepare, gui_finalize):
+        action.add_argument("--host-context", type=Path, required=True)
+        action.add_argument("--artifact-root", type=Path, required=True)
+        action.add_argument("--run-id", required=True)
+        action.set_defaults(handler=_run_ip_gui_replay)
     recover = commands.add_parser("recover-store-stage", help="finish an attributed terminal stage or Run publication")
     recover.add_argument("--artifact-root", type=Path, required=True)
     recover.add_argument("--project", required=True)

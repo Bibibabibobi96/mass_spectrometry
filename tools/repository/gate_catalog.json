@@ -7277,6 +7277,7 @@
       "project_id": "ion_processor",
       "matches": [
         {"regex": "^src/msplatform/(?:applications/(?:ion_processor|ip_native_preparation|ip_field_reference)|compute/ion_processor|adapters/simion/ip_evaluation)\\.py$|^src/msplatform/adapters/simion/resources/evaluate_ion_processor\\.ps1$", "reason": "ion_processor_native_calculation_changed"},
+        {"regex": "^src/msplatform/(?:inputs|applications|analysis|results|adapters/simion)/ip_gui_replay\\.py$|^src/msplatform/adapters/simion/resources/ip_gui_replay_native\\.ps1$", "reason": "ion_processor_gui_replay_changed"},
         {"exact": "src/msplatform/visualization/ip_field_diagnostics.py", "reason": "ion_processor_field_visualization_changed"},
         {"exact": "src/msplatform/results/ip_frozen_runtime.py", "reason": "ion_processor_frozen_runtime_changed"},
         {
@@ -7336,7 +7337,7 @@
           "reason": "ip_functional_event_validation_changed"
         },
         {
-          "regex": "^src/msplatform/(?:analysis/ip_(?:diagnostics|section_diagnostics)|applications/ip_(?:diagnostics|population_analysis|post_extraction_diagnostics)|compute/ion_processor|inputs/ion_processor_records|results/ip_(?:diagnostics|recorded_case|particle_state)|contracts/particle_events|backends/simion/ip_gui_replay|applications/ip_native_preparation)\\.py$",
+          "regex": "^src/msplatform/(?:analysis/ip_(?:diagnostics|section_diagnostics)|applications/ip_(?:diagnostics|population_analysis|post_extraction_diagnostics)|compute/ion_processor|inputs/ion_processor_records|results/ip_(?:diagnostics|recorded_case|particle_state)|contracts/particle_events|applications/ip_native_preparation)\\.py$",
           "reason": "ip_functional_canonical_product_changed"
         },
         {
@@ -7456,6 +7457,11 @@
         "scope": "tests/components/ion_processor/",
         "module_parameter": "SelectedTestModules",
         "dependencies": [
+          {
+            "matches": [{"regex": "^src/msplatform/(?:inputs|applications|analysis|results|adapters/simion)/ip_gui_replay\\.py$|^src/msplatform/adapters/simion/resources/ip_gui_replay_native\\.ps1$", "reason": "ion_processor_gui_replay_changed"}],
+            "modules": ["tests/components/ion_processor/test_gui_replay.py", "tests/components/ion_processor/test_gui_replay_plan.py", "tests/components/ion_processor/test_workbench_paths.py", "tests/components/ion_processor/test_execution_contract.py"],
+            "dependency_profile": "locked"
+          },
           {
             "matches": [{"regex": "^src/msplatform/(?:applications/(?:ion_processor|ip_native_preparation|ip_field_reference)|compute/ion_processor|adapters/simion/ip_evaluation)\\.py$|^src/msplatform/adapters/simion/resources/evaluate_ion_processor\\.ps1$", "reason": "ion_processor_native_calculation_changed"}],
             "modules": ["tests/components/ion_processor/test_native_calculation.py", "tests/components/ion_processor/test_execution_contract.py", "tests/components/ion_processor/test_frozen_prepare_resources.py"],

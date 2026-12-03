@@ -158,7 +158,7 @@ class WorkbenchPathTests(unittest.TestCase):
     def test_gui_builder_uses_owned_relative_pair_after_original_source_is_unavailable(self) -> None:
         import json
         from tests.components.ion_processor.test_gui_replay_plan import GuiReplayPlanTests
-        from msplatform.backends.simion.ip_gui_replay import prepare_replay
+        from msplatform.applications.ip_gui_replay import prepare_replay
         case = GuiReplayPlanTests()
         case.setUp()
         self.addCleanup(case.doCleanups)

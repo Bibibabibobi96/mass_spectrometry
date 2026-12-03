@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from msplatform.inputs.ip_prism_recorded import RecordedPrismFocusRequest
     from msplatform.inputs.ip_prism_replay import PrismReplayAssemblyRequest
     from msplatform.inputs.ip_geometry_comparison import IonProcessorGeometryComparisonRequest
+    from msplatform.inputs.ip_gui_replay import IonProcessorGuiFinalizeRequest, IonProcessorGuiPrepareRequest
     from msplatform.inputs.ion_processor_records import IonProcessorRecordedAnalysisRequest
     from .ion_processor import IonProcessorNativeRequest, IonProcessorWholeUnitReplayRequest
     from msplatform.inputs.oa_connector_residual import OaConnectorResidualPairRequest, OaConnectorResidualTripletRequest
@@ -61,6 +62,7 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
                        | OaWorkingPointComparisonRequest | OaConnectorResidualPairRequest | OaConnectorResidualTripletRequest
                        | OaSavedTransverseFieldRequest | IonProcessorNativeRequest | IonProcessorRecordedAnalysisRequest
                        | IonProcessorWholeUnitReplayRequest | OaTruncationRequest
+                       | IonProcessorGuiPrepareRequest | IonProcessorGuiFinalizeRequest
                        | RFPhaseDiagnosticsRequest | OaLongitudinalClosureRequest,
               **execution_options: Any) -> OaDesignProduct | ReferenceFieldReference | OpenedArtifact | dict:
     """Run a domain request without a research container or study directory."""
@@ -85,6 +87,13 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
         return calculate_ion_processor_native(request, **execution_options)
     if isinstance(request, IonProcessorWholeUnitReplayRequest):
         return replay_ion_processor_units(request, **execution_options)
+    from msplatform.inputs.ip_gui_replay import IonProcessorGuiFinalizeRequest, IonProcessorGuiPrepareRequest
+    if isinstance(request, IonProcessorGuiPrepareRequest):
+        from msplatform.applications.ip_gui_replay import prepare_gui_replay
+        return prepare_gui_replay(request, **execution_options)
+    if isinstance(request, IonProcessorGuiFinalizeRequest):
+        from msplatform.applications.ip_gui_replay import finalize_gui_replay
+        return finalize_gui_replay(request, **execution_options)
     if isinstance(request, IonProcessorRecordedAnalysisRequest):
         from .ion_processor import analyze_recorded_ion_processor
 

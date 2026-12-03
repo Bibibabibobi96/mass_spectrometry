@@ -2412,10 +2412,16 @@ try:
 finally: hidden_reference_module.rename(reference_module_path)
 for retired_module in ('workflows.ion_processor.field_reference', 'workflows.ion_processor.preparation',
                        'workflows.ion_processor.functional', 'workflows.ion_processor.native_functional',
-                       'backends.simion.ip_batching'):
+                       'workflows.ion_processor.gui_replay', 'backends.simion.ip_batching',
+                       'backends.simion.ip_gui_replay'):
     retired = subprocess.run([sys.executable,'-I','-m',f'msplatform.{retired_module}','--help'],
                             cwd=root, capture_output=True, text=True, timeout=30)
     assert retired.returncode != 0 and retired_module in retired.stderr
+from importlib import import_module
+for gui_module in ('inputs.ip_gui_replay', 'applications.ip_gui_replay', 'adapters.simion.ip_gui_replay',
+                   'analysis.ip_gui_replay', 'results.ip_gui_replay'):
+    imported = import_module(f'msplatform.{gui_module}')
+    assert pathlib.Path(imported.__file__).resolve().is_relative_to(ip_purelib / 'msplatform')
 from msplatform.components.ion_processor.timing import derive_native_timing
 from importlib.resources import files
 from msplatform.adapters.simion.resources import native_resource_path

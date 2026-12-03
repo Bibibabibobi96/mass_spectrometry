@@ -159,11 +159,11 @@ HP入口按论文2 mm钢孔解释为圆孔直径；LP outer以中心4 mm、端�
 
 ## GUI准备与批处理区别
 
-唯一生命周期入口为`python -m msplatform.workflows.ion_processor.gui_replay`。`prepare`从明确、完整核验的baseline创建独立
+唯一生命周期入口为`msplatform ip-gui-replay-prepare` / `msplatform ip-gui-replay-finalize`。`prepare`从明确、完整核验的baseline创建独立
 `solver_review` Store stage，要求显式execution environment、profile、workspace和`--artifact-root`；旧
 `ip_prepare_gui_replay.ps1`与`ip_finalize_gui_replay.ps1`已删除，无转发入口。Python组合现有
 `standalone_native_store`与`run_managed_stage`，`ip_gui_replay_native.ps1`只执行原生科学命令，不建立容量会话、run package或终态。
-`msplatform.backends.simion.ip_gui_replay`精确复制baseline冻结的GEM、source、HS1、RF、drive、builder和runtime；
+`applications.ip_gui_replay`精确复制baseline冻结的GEM、source、HS1、RF、drive、builder和runtime；
 不复制、哈希或向供应商重新打开baseline原生PA族。具名轻量消费投影仅核验实际所需的配置JSON、GEM、
 冻结程序/源、summary、events、samples及canonical状态；原manifest中的PA记录仅作历史来源，不声称重新核验。
 如baseline具有历史公共owner-retirement收据，先调用只读公共`verify_retirement`核验完整收尾及保留库存，再核验所需记录，
@@ -180,19 +180,18 @@ HP入口按论文2 mm钢孔解释为圆孔直径；LP outer以中心4 mm、端�
 编号响应与fractional surface身份单独记录；终态复制的是本次GUI副本自己的场族，不是baseline PA。
 
 ```powershell
-python -m msplatform.workflows.ion_processor.gui_replay prepare `
+python -m msplatform.cli ip-gui-replay-prepare `
   --run-id <准备run> --baseline-run <终态baseline> --repeat-fly-count 1 `
   --execution-environment <deployment.json> --environment-profile <profile> `
   --workspace <workspace> --artifact-root <store>
 # 将返回的replay_run_path复制到独立可写目录，在其中手动Load/Fly并关闭SIMION。
-python -m msplatform.workflows.ion_processor.gui_replay finalize `
+python -m msplatform.cli ip-gui-replay-finalize `
   --replay-run <可写副本> --run-id <新的终态run> --manual-gui-confirmed `
   --execution-environment <deployment.json> --environment-profile <profile> `
   --workspace <workspace> --artifact-root <store>
 ```
 
-只有真实手动GUI确认后才传`--manual-gui-confirmed`。发布中断时以原`--native-stage-asset-id`调用`recover-stage`，
-父run发布中断时以原`--store-run-id`调用`recover-publication`；二者只重放Store收尾，不重放准备、Refine、Fly或分析。
+只有真实手动GUI确认后才传`--manual-gui-confirmed`。发布中断时调用公共 `msplatform recover-store-stage`，给出原 Store、`--project ion_processor --mode native_gui_replay` 和原 `--stage-asset-id` 或 `--store-run-id`；只完成 Store 收尾，不重放准备、Refine、Fly或分析。
 活writer、active binding、缺件和篡改均失败关闭；已ready对象重复恢复保持幂等。
 
 默认runtime逐字节来自baseline，不消费工作树runtime；只有显式`--repeat-fly-count 2`才追加可追溯编排，
@@ -362,7 +361,7 @@ The post-extraction common time is selected from recorded crossings and sampling
 
 ### Frozen GUI replay dependencies
 
-`msplatform.backends.simion.ip_gui_replay` uses the existing run-owned workbench pair freezer. Its resolved
+`applications.ip_gui_replay` uses the existing run-owned workbench pair freezer. Its resolved
 `workbench_seed_path`, seed records and replay-plan records refer to the same
 `simion/iob_seed/1_instance_seed.iob` and adjacent placeholder. A redundant IOB copy outside
 that pair is no longer produced.
@@ -437,3 +436,5 @@ passed 67 tests with one existing environment skip; this verifies configuration
 resolution before native admission, not an actual SIMION launcher or flight.
 
 几何与记录分析的纯物理来源分别为 `components.ion_processor.native_geometry`、`observation_contracts` 和 `analysis.ip_*`；原生 prepare、批次与普通运行入口保持原有职责。结果 CSV 仅显式使用 `results export-csv --kind ip-geometry-comparison --table <TABLE>` 导出到 Store 和原来源之外。
+
+GUI 准备与终态比较保留其引用的 ready Store 基线资产；历史和失败终态仅按原证据资格只读核验，不将其提升为 ready 或新的物理通过。原生 GUI 手动 Load/Fly 仍需独立验收。

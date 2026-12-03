@@ -89,6 +89,32 @@ class ExecutionContractTests(unittest.TestCase):
                 cli.main(["ion-processor-native",*common])
             self.assertIn("store-1",errors.getvalue())
 
+    def test_gui_prepare_and_finalize_dispatch_with_explicit_context_and_store(self) -> None:
+        from msplatform import cli
+        from msplatform.inputs.ip_gui_replay import IonProcessorGuiFinalizeRequest, IonProcessorGuiPrepareRequest
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            run = root / "existing-run"
+            run.mkdir()
+            common = ["--run-id", "gui-1", "--host-context", str(root / "host.json"),
+                      "--artifact-root", str(root / "store")]
+            for command, path_flag, expected, endpoint, flags in (
+                ("ip-gui-replay-prepare", "--baseline-run", IonProcessorGuiPrepareRequest, "prepare_gui_replay",
+                 ["--repeat-fly-count", "2"]),
+                ("ip-gui-replay-finalize", "--replay-run", IonProcessorGuiFinalizeRequest, "finalize_gui_replay",
+                 ["--manual-gui-confirmed"]),
+            ):
+                with self.subTest(command=command), \
+                        patch("msplatform.execution.context.execution_context_from_record", return_value="context"), \
+                        patch(f"msplatform.applications.ip_gui_replay.{endpoint}", return_value={"status": "success"}) as submit:
+                    self.assertEqual(cli.main([command, path_flag, str(run), *flags, *common]), 0)
+                    submit.assert_called_once()
+                    self.assertIsInstance(submit.call_args.args[0], expected)
+                    self.assertEqual(submit.call_args.kwargs["run_id"], "gui-1")
+                    self.assertEqual(submit.call_args.kwargs["context"], "context")
+                    self.assertEqual(submit.call_args.kwargs["artifact_store"].root, root / "store")
+
 
 
 if __name__ == "__main__":
