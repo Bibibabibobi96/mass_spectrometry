@@ -20,7 +20,7 @@ from typing import Iterator
 
 from msplatform.backends.simion import oatof_inputs
 from msplatform.io.file_identity import file_sha256
-from msplatform.components.single_reflection_oa_tof.geometry_contract import serialized
+from msplatform.components.single_reflection_oa_tof.geometry_contract import serialized, validate_resolved_contract
 from msplatform.workflows.oa_tof_design.resolve_geometry import resolve_contract
 
 
@@ -57,8 +57,8 @@ def package_repository_view(source_ids: tuple[str, ...]) -> Iterator[Path]:
 
 def load_contract(contract_path: Path | None = None) -> dict:
     if contract_path is None:
-        return oatof_inputs.validate_resolved_contract(resolve_contract())
-    return oatof_inputs.validate_resolved_contract(json.loads(contract_path.read_text(encoding="utf-8")))
+        return validate_resolved_contract(resolve_contract())
+    return validate_resolved_contract(json.loads(contract_path.read_text(encoding="utf-8")))
 
 
 def render_program(contract: dict) -> str:

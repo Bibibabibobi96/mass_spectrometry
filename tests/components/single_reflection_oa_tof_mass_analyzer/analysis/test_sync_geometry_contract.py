@@ -20,7 +20,7 @@ from msplatform.backends.simion.oatof_inputs import render_fly2, render_resolved
 from msplatform.backends.simion import oatof_inputs
 from msplatform.contracts.machine_contracts import sha256
 from msplatform.backends.simion.tof_geometry import derive_simion_geometry, resolve_physical_geometry
-from msplatform.components.single_reflection_oa_tof.geometry_contract import serialized
+from msplatform.components.single_reflection_oa_tof.geometry_contract import serialized, validate_resolved_contract
 from msplatform.workflows.oa_tof_design.resolve_geometry import (
     BASELINE_PATH,
     MODE_PATH,
@@ -211,7 +211,7 @@ class SyncGeometryContractTests(unittest.TestCase):
             '{\n  a={\n    true,\n    nil,\n    1.5\n  },\n  ["not valid"]="text"\n}',
         )
         with self.assertRaisesRegex(ValueError, "unsupported oa-TOF resolved contract"):
-            oatof_inputs.validate_resolved_contract({})
+            validate_resolved_contract({})
 
     def test_fly2_seed_remains_a_run_instance_binding(self) -> None:
         contract = load_contract()

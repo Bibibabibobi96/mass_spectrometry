@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import json
-import math
 import re
 
 from msplatform.backends.simion.tof_geometry import resolve_physical_geometry
+from msplatform.components.single_reflection_oa_tof import geometry_contract
 
 
 BEGIN = "-- BEGIN GENERATED BASELINE ADJUSTABLES"
@@ -18,64 +18,6 @@ def number(value: float | int | bool) -> str:
     if isinstance(value, bool):
         return "1" if value else "0"
     return repr(float(value))
-
-
-def validate_resolved_contract(contract: dict) -> dict:
-    """Validate resolved OA-TOF geometry and return the same contract object."""
-    if contract.get("schema_version") != 1 or contract.get("role") != "oa_tof_resolved_contract_do_not_edit":
-        raise ValueError("unsupported oa-TOF resolved contract")
-    geometry = contract["geometry_mm"]
-    coordinate = contract.get("coordinate_convention", {})
-    if coordinate.get("frame_id") != "oatof_global":
-        raise ValueError("oa-TOF resolved coordinate frame must be oatof_global")
-    accelerator = contract["geometry_derivation"]["accelerator"]
-    checks = {
-        "accelerator grid1": (
-            geometry["accelerator_grid1_z"],
-            geometry["accelerator_repeller_z"] + accelerator["d1_mm"],
-        ),
-        "accelerator grid2": (
-            geometry["accelerator_grid2_z"],
-            geometry["accelerator_grid1_z"] + accelerator["d2_mm"],
-        ),
-        "focus plane": (
-            geometry["accelerator_focus_z"],
-            geometry["accelerator_grid2_z"]
-            + accelerator["focus_drift_after_grid2_mm"],
-        ),
-        "reflectron length": (
-            geometry["L_reflectron"],
-            geometry["L_stage1"] + geometry["L_stage2"],
-        ),
-    }
-    source = contract["particle_source"]
-    if source["center_z_rule"] == "accelerator_repeller_z + accelerator_stage1_length_mm/2":
-        expected_source_z = geometry["accelerator_repeller_z"] + accelerator["d1_mm"] / 2
-        theory = accelerator.get("finite_interval_theory")
-        if theory is not None and not math.isclose(
-            source["center_z_mm"], expected_source_z, rel_tol=0.0, abs_tol=1e-10
-        ):
-            finite_interval_source_z = (
-                theory["canonical_repeller_z_mm"] + theory["source_center_mm"]
-            )
-            if math.isclose(
-                source["center_z_mm"], finite_interval_source_z,
-                rel_tol=0.0, abs_tol=1e-10,
-            ):
-                expected_source_z = finite_interval_source_z
-    elif source["center_z_rule"] == (
-        "geometry_derivation.accelerator.finite_interval_theory."
-        "canonical_repeller_z_mm + source_center_mm"
-    ):
-        theory = accelerator["finite_interval_theory"]
-        expected_source_z = theory["canonical_repeller_z_mm"] + theory["source_center_mm"]
-    else:
-        raise ValueError(f"unsupported source center rule: {source['center_z_rule']}")
-    checks["source center z"] = (source["center_z_mm"], expected_source_z)
-    for label, (actual, expected) in checks.items():
-        if not math.isclose(actual, expected, rel_tol=0.0, abs_tol=1e-10):
-            raise ValueError(f"inconsistent {label}: {actual} != {expected}")
-    return contract
 
 
 def lua_value(value: object, indent: int = 0) -> str:
@@ -254,7 +196,7 @@ particles {{
 
 def render_static_input_package(contract: dict, *, particle_source_seed: int, program_template: str) -> dict[str, str]:
     """Render the three existing native wire inputs without files or a process."""
-    validate_resolved_contract(contract)
+    geometry_contract.validate_resolved_contract(contract)
     return {"resolved_lua": render_resolved_lua(contract),
             "program": render_program(contract, program_template),
             "fly2": render_fly2(contract, particle_source_seed=particle_source_seed)}
