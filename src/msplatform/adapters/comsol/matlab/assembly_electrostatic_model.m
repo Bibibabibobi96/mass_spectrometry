@@ -65,7 +65,12 @@ if strcmp(operation,'build')
     end
     assert(isempty(intersect(allFaces,selected.outer_faces)),'assembly:Exterior','Exterior overlaps electrode');
     outer=comp.selection.create('assembly_outer_boundary','Explicit');outer.geom('geom1',2);outer.set(selected.outer_faces);
-    feature=es.create('assembly_outer_potential','ElectricPotential',2);feature.selection.named('assembly_outer_boundary');feature.set('V0',sprintf('%.17g[V]',request.exterior.voltage_v));
+    if strcmp(request.exterior.kind,'potential')
+        feature=es.create('assembly_outer_potential','ElectricPotential',2);feature.selection.named('assembly_outer_boundary');feature.set('V0',sprintf('%.17g[V]',request.exterior.voltage_v));
+    else
+        assert(strcmp(request.exterior.kind,'zero_charge') && request.exterior.normal_displacement_c_m2==0,'assembly:Exterior','Unsupported exterior');
+        feature=es.create('assembly_outer_zero_charge','ZeroCharge',2);feature.selection.named('assembly_outer_boundary');
+    end
     allsel=comp.selection.create('assembly_electrode_faces','Explicit');allsel.geom('geom1',2);allsel.set(allFaces);
     mesh=comp.mesh.create('mesh1');mesh.feature('size').set('hauto',request.mesh.global_automatic_level);
     add_comsol_size_feature(mesh,'assembly_electrode_size','Assembly electrode boundary size','geom1',2,'assembly_electrode_faces',request.mesh.electrode_hmax_mm);
@@ -81,6 +86,11 @@ verify_assembly_electrostatic_bindings(model,selected,request,keys,values);
 result=struct('operation',operation,'scope','assembly_electrostatic_unsolved','model_path',outputPath, ...
     'group_keys',{keys},'group_faces',{selected.group_faces},'group_voltages_v',values, ...
     'vacuum_domains',selected.vacuum_domains,'outer_faces',selected.outer_faces, ...
-    'relative_permittivity',request.relative_permittivity,'exterior_voltage_v',request.exterior.voltage_v, ...
+    'relative_permittivity',request.relative_permittivity, ...
     'mesh',request.mesh,'compute_calls',0,'solution_count',0,'model_rewritten',strcmp(operation,'build'));
+if strcmp(request.exterior.kind,'potential')
+    result.exterior_voltage_v=request.exterior.voltage_v;
+else
+    result.exterior_kind='zero_charge';result.exterior_normal_displacement_c_m2=request.exterior.normal_displacement_c_m2;
+end
 end

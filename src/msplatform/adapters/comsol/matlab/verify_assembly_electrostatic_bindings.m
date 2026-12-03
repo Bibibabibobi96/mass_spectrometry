@@ -35,9 +35,16 @@ for k=1:numel(keys)
     assert(strcmp(char(feature.getString('V0')),sprintf('%.17g[V]',values(k))),'assembly:Voltage','Cold voltage differs');
     assert(same_entities(comp.selection(sprintf('assembly_group_%03d',k)).entities(),selected.group_faces{k}),'assembly:Groups','Cold group selection differs');
 end
-outerFeature=es.feature('assembly_outer_potential');
+if strcmp(request.exterior.kind,'potential')
+    outerFeature=es.feature('assembly_outer_potential');
+    assert(strcmp(char(outerFeature.getType()),'ElectricPotential'),'assembly:Exterior','Cold exterior type differs');
+    assert(strcmp(char(outerFeature.getString('V0')),sprintf('%.17g[V]',request.exterior.voltage_v)),'assembly:Exterior','Cold exterior differs');
+else
+    assert(strcmp(request.exterior.kind,'zero_charge') && request.exterior.normal_displacement_c_m2==0,'assembly:Exterior','Unsupported exterior');
+    outerFeature=es.feature('assembly_outer_zero_charge');
+    assert(strcmp(char(outerFeature.getType()),'ZeroCharge'),'assembly:Exterior','Cold exterior type differs');
+end
 assert(outerFeature.isActive() && strcmp(char(outerFeature.selection.named()),'assembly_outer_boundary') && same_entities(outerFeature.selection.entities(2),selected.outer_faces),'assembly:Exterior','Cold exterior feature selection differs');
-assert(strcmp(char(outerFeature.getString('V0')),sprintf('%.17g[V]',request.exterior.voltage_v)),'assembly:Exterior','Cold exterior differs');
 assert(same_entities(comp.selection('assembly_outer_boundary').entities(),selected.outer_faces),'assembly:Exterior','Cold exterior selection differs');
 allFaces=[];for k=1:numel(keys),allFaces=union(allFaces,selected.group_faces{k});end
 localSize=mesh.feature('assembly_electrode_size');localControls=read_comsol_mesh_size_controls(localSize);

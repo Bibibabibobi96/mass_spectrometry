@@ -43,7 +43,12 @@ def validate_request(projection: Mapping[str, Any], request: Mapping[str, Any]) 
         values[key]=_finite(row['voltage_v'],'group voltage')
     if set(values)!=set(expected):raise ValueError('group voltage identity differs')
     exterior=request['exterior']
-    if not isinstance(exterior,Mapping) or set(exterior)!={'kind','voltage_v'} or exterior['kind']!='potential':raise ValueError('explicit exterior potential required')
+    if not isinstance(exterior,Mapping):raise ValueError('explicit exterior condition required')
+    if set(exterior)=={'kind','voltage_v'} and exterior['kind']=='potential':
+        exterior_result=dict(kind='potential',voltage_v=_finite(exterior['voltage_v'],'exterior voltage'))
+    elif set(exterior)=={'kind','normal_displacement_c_m2'} and exterior['kind']=='zero_charge' and _finite(exterior['normal_displacement_c_m2'],'exterior displacement')==0:
+        exterior_result=dict(kind='zero_charge',normal_displacement_c_m2=0.0)
+    else:raise ValueError('explicit supported exterior condition required')
     if request['study'] != {'kind': 'stationary'}:raise ValueError('explicit stationary study required')
     mesh=request['mesh']
     if not isinstance(mesh,Mapping) or set(mesh)!={'global_automatic_level','electrode_hmax_mm'}:raise ValueError('explicit mesh controls required')
@@ -51,7 +56,7 @@ def validate_request(projection: Mapping[str, Any], request: Mapping[str, Any]) 
     if type(level) is not int or not 1<=level<=9:raise ValueError('invalid mesh automatic level')
     return dict(group_voltages=[dict(instance_id=a,electrode_group_id=b,voltage_v=values[(a,b)]) for a,b in expected],
         relative_permittivity=_finite(request['relative_permittivity'],'relative permittivity',positive=True),
-        exterior=dict(kind='potential',voltage_v=_finite(exterior['voltage_v'],'exterior voltage')),
+        exterior=exterior_result,
         mesh=dict(global_automatic_level=level,electrode_hmax_mm=_finite(mesh['electrode_hmax_mm'],'electrode hmax',positive=True)), study=dict(kind='stationary'))
 
 
@@ -108,9 +113,16 @@ def _check_report(row, mode, projection, request, model):
     keys=[g['instance_id']+'/'+g['electrode_group_id'] for g in projection['electrode_groups']]
     voltage_values=row.get('group_voltages_v')
     if len(keys)==1 and type(voltage_values) in (int,float):voltage_values=[voltage_values]
+    exterior=request['exterior']
+    if exterior['kind']=='potential':
+        value=row.get('exterior_voltage_v')
+        exterior_matches=type(value) in (int,float) and value==exterior['voltage_v']
+    else:
+        value=row.get('exterior_normal_displacement_c_m2')
+        exterior_matches=row.get('exterior_kind')=='zero_charge' and type(value) in (int,float) and value==0
     if (row.get('operation')!=mode or row.get('scope')!='assembly_electrostatic_unsolved' or
         row.get('group_keys')!=keys or voltage_values!=[r['voltage_v'] for r in request['group_voltages']] or
-        row.get('relative_permittivity')!=request['relative_permittivity'] or row.get('exterior_voltage_v')!=request['exterior']['voltage_v'] or
+        row.get('relative_permittivity')!=request['relative_permittivity'] or not exterior_matches or
         row.get('mesh')!=request['mesh'] or row.get('compute_calls')!=0 or row.get('solution_count')!=0 or
         row.get('model_rewritten') is not (mode=='build') or Path(row.get('model_path','')).resolve()!=model.resolve()):
         raise ValueError('COMSOL unsolved model report differs from frozen authority')

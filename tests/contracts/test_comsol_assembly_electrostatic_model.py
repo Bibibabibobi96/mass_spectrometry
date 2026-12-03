@@ -1,3 +1,4 @@
+import copy
 import json
 import unittest
 from pathlib import Path
@@ -8,7 +9,6 @@ HERE = Path(__file__).resolve().parent
 
 def _supported_geometry(root):
     """Small explicit artifact double with real Assembly and bound geometry provenance."""
-    import copy
     from types import SimpleNamespace
     from msplatform import assembly, components, examples
     from msplatform.adapters.comsol.geometry_execution import resolve_geometry_request
@@ -16,8 +16,8 @@ def _supported_geometry(root):
 
     example = examples.load_example('rf_split_oatof_native_small_v1')
     recipe = copy.deepcopy(example.recipe)
-    recipe["schema_version"] = 1
-    recipe.pop("containments", None)
+    if 'containments' in recipe:
+        recipe['containments'] = []
     recipe['instances'] = recipe['instances'][:1]
     recipe['connections'] = []
     instrument = assembly.assemble(recipe, {'multipole': components.resolve_component(example.component_requests['multipole'])})
@@ -57,7 +57,6 @@ class ExplicitRequestTests(unittest.TestCase):
         self.assertEqual([r['voltage_v'] for r in result['group_voltages']], [2, -3])
         self.assertEqual(result['study'], {'kind':'stationary'})
     def test_missing_duplicate_unknown_and_nonfinite_refuse(self):
-        import copy
         for mutation in ('missing', 'duplicate', 'unknown', 'nan', 'mesh', 'study'):
             value = copy.deepcopy(self.request)
             if mutation == 'missing': value['group_voltages'].pop()
@@ -81,6 +80,24 @@ class ExplicitRequestTests(unittest.TestCase):
         for key in ('compute_calls','solution_count','exterior_voltage_v'):
             bad=dict(row);bad[key]=1
             with self.subTest(key=key),self.assertRaises(ValueError): mod._check_report(bad,'build',self.projection,request,HERE/'model.mph')
+
+    def test_zero_displacement_requires_numeric_zero_and_actual_zero_charge_readback(self):
+        exterior = {'kind':'zero_charge','normal_displacement_c_m2':0}
+        request = mod.validate_request(self.projection,dict(self.request,exterior=exterior))
+        row={'operation':'reopen','scope':'assembly_electrostatic_unsolved','group_keys':['a/one','b/two'],
+             'group_voltages_v':[2,-3],'relative_permittivity':1,'exterior_kind':'zero_charge',
+             'exterior_normal_displacement_c_m2':0,'mesh':request['mesh'],'compute_calls':0,'solution_count':0,
+             'model_rewritten':False,'model_path':str(HERE/'model.mph'),'vacuum_domains':[1],
+             'outer_faces':[1],'group_faces':[[2],3]}
+        mod._check_report(row,'reopen',self.projection,request,HERE/'model.mph')
+        for value in (False, None, 1):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                mod._check_report(dict(row,exterior_normal_displacement_c_m2=value),'reopen',
+                                  self.projection,request,HERE/'model.mph')
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                mod.validate_request(self.projection,dict(request,exterior=dict(exterior,normal_displacement_c_m2=value)))
+        with self.assertRaises(ValueError):
+            mod._check_report(dict(row,exterior_kind='potential'),'reopen',self.projection,request,HERE/'model.mph')
     def test_invalid_groups_stop_before_managed_owner(self):
         import tempfile
         with tempfile.TemporaryDirectory() as temporary:
