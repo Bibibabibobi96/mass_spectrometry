@@ -1107,7 +1107,7 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
                     self.assertEqual(len(selected), 1)
                     command = selected[0]['command']
                     self.assertEqual(command['runner'], 'powershell')
-                    self.assertEqual(command['script'], 'src/msplatform/workflows/resources/mr_verify.ps1')
+                    self.assertEqual(command['script'], 'tools/repository/mr_verify.ps1')
                     self.assertEqual(command['parameters']['Level'], 'Core')
                     self.assertNotIn('SelectedTestModules', command['parameters'])
                     modules = command['parameters']['ChangedTestModules']
@@ -2674,8 +2674,9 @@ $reports|ConvertTo-Json -Depth 100|Set-Content -LiteralPath (Join-Path $Root 'pl
                 (RF, "test_changed_gate_probe.py", "rf_multipole_quadrupole_static"),
             )
             for prefix in (MR, RF):
-                owner_script = "mr_verify.ps1" if prefix == MR else "verify_project.ps1"
-                (root / "src/msplatform/workflows/resources" / owner_script).write_text(
+                owner_script = ("tools/repository/mr_verify.ps1" if prefix == MR
+                                else "src/msplatform/workflows/resources/verify_project.ps1")
+                (root / owner_script).write_text(
                     "param($Level,$PythonExe,$StructuralVariant,$FreshnessPrevalidated,$PowerShellSyntaxPrevalidated,$RegistryPrevalidated,"
                     "[string[]]$ChangedTestModules)\n"
                     "& $PythonExe -m unittest @ChangedTestModules\n"
@@ -2735,9 +2736,9 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
                 (MR, "multi_reflection_tof_static"),
                 (RF, "rf_multipole_quadrupole_static"),
             )):
-                owner_script = "mr_verify.ps1" if prefix == MR else "verify_project.ps1"
-                shutil.copyfile(REPO_ROOT / "src/msplatform/workflows/resources" / owner_script,
-                                root / "src/msplatform/workflows/resources" / owner_script)
+                owner_script = ("tools/repository/mr_verify.ps1" if prefix == MR
+                                else "src/msplatform/workflows/resources/verify_project.ps1")
+                shutil.copyfile(REPO_ROOT / owner_script, root / owner_script)
                 if prefix == MR:
                     # This test exercises the changed-module wiring, not the
                     # unrelated scientific Core suite, which its owner gate runs.

@@ -36,7 +36,7 @@
 | DA06 | 部分核验 | 已迁移多条 CAD、COMSOL 和 SIMION 技术消费者，已列明的旧模块实际删除 | 清查所有活动 Python、内嵌脚本、Lua/MATLAB 及普通安装资源中的实际归属 | `simion-native-compiler-cut/`、[D 详细记录][d-detail] |
 | DA07 | 部分核验 | [已发布代码][d-code]有参考、OA、RF、CAD、气场等公开入口，部分仍调用旧执行。MR 具名场和固定网格接管有本机诊断树证据 | 退出活动父容器和同义入口，核对最终安装的真实分派 | [RF 发布][d-rf]、`d4-canonical-rf-mr-managed-v4/freeze.json`、`mr-fixed-grid-closure/manifest.json`（本机在途） |
 | DA08 | 部分核验 | 两区 OA 及 MR 科学、PA 格式、结果和复用事实有分层证据 | 检查余下 OA/MR/RF 工作单元的共享合同和反向依赖，沿真实入口对账 | `native-request-layer-edges/`、`mr-workpoint-field-admission-cut/`、`mr-fixed-grid-closure/` |
-| DA09 | 部分核验 | 多条旧执行模块及脚本已实删并在针对性离仓测试中拒绝 | 固定候选双安装检查旧 Python、命令、资源和近似名称均无活动入口 | [RF 发布][d-rf]、[EI/Wehnelt 发布][d-tools]、`oa-repository-gates/` |
+| DA09 | 部分核验 | 多条旧执行模块及脚本已实删并在针对性离仓测试中拒绝。MR 项目验证器由仓库 tools 调用，包内脚本已退出 | 固定候选双安装检查旧 Python、命令、资源和近似名称均无活动入口 | [RF 发布][d-rf]、[EI/Wehnelt 发布][d-tools]、`stage-mr-repository-gate/` |
 | DA10 | 部分核验 | 通用重释 writer 与旧参数退出，保留原出生、粒子 ID 和合法原批复用 | 同版真实连续原生与双安装重释负例 | [接手提交][d-handoff]、[C 记录][c-delivery]、`current-oa-tof-native-v4/` |
 | DA11 | 部分核验 | `particle_release`、追踪动词、MATLAB RF 自有字段及探测器角色已有定向 | 所有现行自有名称逐域核对；只读冻结数据和第三方固定 ABI 精确列账 | [C 记录][c-delivery]、[D 详细记录][d-detail] |
 | DA12 | 部分核验 | 规范粒子、IP 工程观测、谱、配对观察与 RF 产品逐步类型化，SQLite 仍为索引及控制 | 最终核对原生 wire、出生/终态/采样完整性及局部观测的出入 | [OA 截断发布][d-truncation]、`d4-canonical-rf-mr-managed-v4/`、`agent5-rf-native-response-products-release.json` |

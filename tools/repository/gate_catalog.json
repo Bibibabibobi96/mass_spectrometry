@@ -4578,6 +4578,10 @@
       "project_id": "multi_reflection_tof",
       "matches": [
         {
+          "exact": "tools/repository/mr_verify.ps1",
+          "reason": "mr_repository_gate_dispatch_changed"
+        },
+        {
           "regex": "^src/msplatform/(?:applications/ip_prism_field_theory|results/ip_prism_records)\\.py$",
           "reason": "mr_ip_prism_field_theory_products_changed"
         },
@@ -4804,7 +4808,7 @@
       ],
       "command": {
         "runner": "powershell",
-        "script": "src/msplatform/workflows/resources/mr_verify.ps1",
+        "script": "tools/repository/mr_verify.ps1",
         "parameters": {
           "Level": "Core",
           "PythonExe": "{python}"
@@ -4812,7 +4816,7 @@
       },
       "repository_gate_command": {
         "runner": "powershell",
-        "script": "src/msplatform/workflows/resources/mr_verify.ps1",
+        "script": "tools/repository/mr_verify.ps1",
         "parameters": {
           "Level": "Static",
           "PythonExe": "{python}",
@@ -4927,6 +4931,11 @@
         "module_parameter": "ChangedTestModules",
         "preserve_command": true,
         "dependencies": [
+          {
+            "matches": [{"exact": "tools/repository/mr_verify.ps1", "reason": "mr_repository_gate_dispatch_changed"}],
+            "modules": ["tests/components/multi_reflection_tof/analysis/test_mr_repository_gate.py"],
+            "dependency_profile": "locked"
+          },
           {
             "matches": [{"regex": "^src/msplatform/(?:applications/ip_prism_field_theory|results/ip_prism_records)\\.py$", "reason": "mr_ip_prism_field_theory_products_changed"}],
             "modules": ["tests/components/multi_reflection_tof/analysis/test_ip_prism_field_theory.py"],

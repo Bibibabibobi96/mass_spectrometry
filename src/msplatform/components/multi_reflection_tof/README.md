@@ -8,7 +8,7 @@
 `msplatform.workflows.mr_design` 拥有研究执行算法，`msplatform.workflows.oa_mr` 和 `prepared_joint`
 继续拥有已迁移的跨器件工作流；原生资源分别归 SIMION/COMSOL backend。回归统一位于
 `tests/components/multi_reflection_tof/`，公开软件入口为
-`src/msplatform/workflows/resources/mr_verify.ps1`。不存在旧目录回退或第二 runner。
+`tools/repository/mr_verify.ps1`。不存在旧目录回退或第二 runner。
 原生condition/campaign直接注册`msplatform.workflows.mr_native_condition`的Python CLI，生命周期由其Store API承担；科学action不是公开生命周期入口，未迁移子链也不是另一套物理实现。
 
 返回[仓库导航](../../../../README.md)。
@@ -56,7 +56,7 @@ COMSOL 或其他求解器是否已有可执行入口，以 PROJECT 的当前说�
 execution profile。软件验证从仓库根使用`tools/repository/verify.ps1 -Scope Changed`，指定本项目完整软件范围时
 使用`tools/repository/verify.ps1 -Scope Owner -Owner multi_reflection_tof`；范围与失败策略见
 [统一验证入口](../../../../docs/REPOSITORY_OPERATIONS.md#门禁编排)，不启动商业求解器。
-[`src/msplatform/workflows/resources/mr_verify.ps1`](../../workflows/resources/mr_verify.ps1)承接目录选出的项目职责：内部`Core`保留固定合同并合并所选模块，
+[`tools/repository/mr_verify.ps1`](../../../../tools/repository/mr_verify.ps1)承接目录选出的项目职责：内部`Core`保留固定合同并合并所选模块，
 `Static`承接完整软件集合或显式分片。摘要只证明实际执行范围，不赋予求解或科学资格。
 
 The project software gate selects this checkout's `src` and repository root for its Python child,

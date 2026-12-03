@@ -63,7 +63,7 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
         for project, script_name in self.gate_scripts.items():
             target = self.root / "src/msplatform/components" / project
             target.mkdir(parents=True, exist_ok=True)
-            relative = "tools/repository" if project in RUFF_PROJECTS[:2] else "src/msplatform/workflows/resources"
+            relative = "tools/repository" if (project in RUFF_PROJECTS[:2] or project == MR) else "src/msplatform/workflows/resources"
             source_path = REPO / relative / script_name
             source = source_path.read_text(encoding="utf-8")
             destination = self.root / relative / script_name
@@ -102,7 +102,7 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
     def run_gate(self, project, *arguments, fail="", automatic_lua=False, lua_directory=None, lua_temporary=None):
         if project == OA and not automatic_lua:
             arguments = (*arguments, "-LuaExe", str(self.root/"lua_probe.ps1"))
-        relative = "tools/repository" if project in RUFF_PROJECTS[:2] else "src/msplatform/workflows/resources"
+        relative = "tools/repository" if (project in RUFF_PROJECTS[:2] or project == MR) else "src/msplatform/workflows/resources"
         return subprocess.run(
             [PWSH, "-NoProfile", "-File", str(self.root / relative / self.gate_scripts[project]),
              "-PythonExe", sys.executable, *arguments], cwd=self.root,
@@ -215,7 +215,7 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
         failed = self.run_gate(MR, "-PreflightOnly", fail="build_project_registry")
         self.assertNotEqual(failed.returncode, 0)
         self.assertIn("registration is stale or invalid", failed.stderr)
-        (self.root / "src/msplatform/workflows/resources/mr_verify.ps1").write_text("function incomplete {\n", encoding="utf-8")
+        (self.root / "tools/repository/mr_verify.ps1").write_text("function incomplete {\n", encoding="utf-8")
         syntax = self.run_gate(MR, "-PreflightOnly", "-RegistryPrevalidated")
         self.assertNotEqual(syntax.returncode, 0)
         self.assertIn("ParserError", syntax.stderr)

@@ -835,7 +835,7 @@ ConvertTo-Json -Compress -InputObject $paths
             "tests.components.multi_reflection_tof.analysis.test_two_prism_simion_trial",
             "tests.components.multi_reflection_tof.analysis.test_gap2_fixed_design"})
         self.assertEqual(len(params["ChangedTestModules"]), len(set(params["ChangedTestModules"])))
-        verify = (REPO_ROOT / "src/msplatform/workflows/resources/mr_verify.ps1").read_text(encoding="utf-8")
+        verify = (REPO_ROOT / "tools/repository/mr_verify.ps1").read_text(encoding="utf-8")
         self.assertIn("$coreTests = @($coreTests + $ChangedTestModules | Sort-Object -Unique)", verify)
         self.assertTrue(any(row["name"].startswith("instrument_assembly")
                             for row in request["stages"]))
@@ -1728,7 +1728,7 @@ $full.parameters.PSObject.Properties.Remove('PreflightOnly')
         self.assertNotIn("multi_reflection_tof_static__tests_", result.stdout)
 
     def test_mr_partition_preflight_cannot_claim_a_full_gate(self) -> None:
-        gate = REPO_ROOT / "src/msplatform/workflows/resources/mr_verify.ps1"
+        gate = REPO_ROOT / "tools/repository/mr_verify.ps1"
         module = "tests.components.multi_reflection_tof.analysis.test_drift_phase_contract"
         script = ("& '" + str(gate).replace("'", "''") + "' -Level Static -PythonExe '" +
                   sys.executable.replace("'", "''") + "' -SelectedTestModules @('" + module +
@@ -2552,7 +2552,7 @@ if(-not(Test-Path -LiteralPath {quote(unrelated)})){{throw 'Unrelated folder del
             }
             expected_ids = {prefix + module + '.' + method for method in required_methods[module]}
             self.assertTrue(expected_ids <= discovered_ids(suite), (module, expected_ids - discovered_ids(suite)))
-        verify=(REPO_ROOT/'src/msplatform/workflows/resources/mr_verify.ps1').read_text(encoding='utf-8')
+        verify=(REPO_ROOT/'tools/repository/mr_verify.ps1').read_text(encoding='utf-8')
         self.assertIn('$coreTests = @($coreTests + $ChangedTestModules | Sort-Object -Unique)',verify)
         self.assertIn('-m tools.repository.gate_unittest @coreTests',verify)
 
@@ -2618,7 +2618,7 @@ if(-not(Test-Path -LiteralPath {quote(unrelated)})){{throw 'Unrelated folder del
         command = rows[0]['command']
         self.assertEqual(command['runner'], 'powershell')
         self.assertEqual(command['script'],
-                         'src/msplatform/workflows/resources/mr_verify.ps1')
+                         'tools/repository/mr_verify.ps1')
         self.assertEqual(command['parameters']['Level'], 'Core')
         self.assertNotIn('SelectedTestModules', command['parameters'])
         prefix = 'tests.components.multi_reflection_tof.analysis.'
@@ -2664,7 +2664,7 @@ if(-not(Test-Path -LiteralPath {quote(unrelated)})){{throw 'Unrelated folder del
         command = rows[0]['command']
         self.assertEqual(command['runner'], 'powershell')
         self.assertEqual(command['script'],
-                         'src/msplatform/workflows/resources/mr_verify.ps1')
+                         'tools/repository/mr_verify.ps1')
         self.assertEqual(command['parameters']['Level'], 'Core')
         self.assertNotIn('SelectedTestModules', command['parameters'])
         self.assertEqual(command['parameters']['ChangedTestModules'], [
@@ -2695,7 +2695,7 @@ if(-not(Test-Path -LiteralPath {quote(unrelated)})){{throw 'Unrelated folder del
         command = rows[0]['command']
         self.assertEqual(command['runner'], 'powershell')
         self.assertEqual(command['script'],
-                         'src/msplatform/workflows/resources/mr_verify.ps1')
+                         'tools/repository/mr_verify.ps1')
         self.assertEqual(command['parameters']['Level'], 'Core')
         self.assertNotIn('SelectedTestModules', command['parameters'])
         prefix = 'tests.components.multi_reflection_tof.analysis.'
@@ -2735,7 +2735,7 @@ if(-not(Test-Path -LiteralPath {quote(unrelated)})){{throw 'Unrelated folder del
         command = mr_rows[0]["command"]
         self.assertEqual(command["runner"], "powershell")
         self.assertEqual(command["script"],
-                         "src/msplatform/workflows/resources/mr_verify.ps1")
+                         "tools/repository/mr_verify.ps1")
         self.assertEqual(command["parameters"]["Level"], "Core")
         self.assertNotIn("SelectedTestModules", command["parameters"])
         modules = command["parameters"]["ChangedTestModules"]

@@ -12,7 +12,7 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..\..')).Path
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $projectRoot = Join-Path $repoRoot 'src/msplatform/components/multi_reflection_tof'
 $testRoot = Join-Path $repoRoot 'tests/components/multi_reflection_tof'
 . (Join-Path $repoRoot 'src\msplatform\execution\resources\require_powershell7.ps1')
@@ -96,7 +96,7 @@ try {
 
   $parseErrors = @()
   $mrRunnerNames = @(
-    'mr_verify.ps1', 'native_candidate_condition_action.ps1', 'mirror_l0_l1_candidate_action.ps1',
+    'native_candidate_condition_action.ps1', 'mirror_l0_l1_candidate_action.ps1',
     'run_downstream_workpoint_iteration.ps1', 'run_native_corridor_bunch_screening.ps1',
     'two_prism_segmented_coverage_action.ps1',
     'mirror_fixed_grid_voltage_correction_action.ps1', 'run_downstream_fixed_grid_workpoint.ps1',
@@ -108,6 +108,7 @@ try {
     'freeze_bunch_pulse_schedule_action.ps1'
   )
   $runnerPaths = @(
+    Get-Item -LiteralPath $PSCommandPath
     Get-ChildItem -LiteralPath (Join-Path $repoRoot 'src/msplatform/workflows/resources') -Filter '*.ps1' -File |
       Where-Object { $_.Name -in $mrRunnerNames }
     Get-ChildItem -LiteralPath (Join-Path $repoRoot 'src/msplatform/adapters/simion/resources') -Filter 'run_native_*.ps1' -File |
