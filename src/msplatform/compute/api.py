@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from msplatform.inputs.oa_ideal_source import OaIdealSourceRequest
     from msplatform.inputs.oa_three_zone_response import OaThreeZoneResponseRequest
     from msplatform.inputs.oa_two_zone_benchmark import OaTwoZoneBenchmarkRequest
+    from msplatform.inputs.oa_working_point import OaWorkingPointComparisonRequest
     from msplatform.inputs.oa_three_zone_oracle import OaThreeZoneOracleRequest
     from msplatform.results.artifacts import OpenedArtifact
     from .cad import CadExportRequest, CadInspectionRequest
@@ -41,7 +42,8 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
                        | OaTwoZoneComsolRequest | OaTwoZoneSimionEvaluationRequest | SavedOaModelCadRequest
                        | OaThreeZoneOracleRequest
                        | OaIdealSourceRequest | OaTwoZoneBenchmarkRequest | OaThreeZoneResponseRequest
-                       | OaThreeZoneSearchRequest | OaThreeZoneRobustnessRequest | IonProcessorGeometryComparisonRequest,
+                       | OaThreeZoneSearchRequest | OaThreeZoneRobustnessRequest | IonProcessorGeometryComparisonRequest
+                       | OaWorkingPointComparisonRequest,
               **execution_options: Any) -> OaDesignProduct | ReferenceFieldReference | OpenedArtifact | dict:
     """Run a domain request without a research container or study directory."""
     from msplatform.inputs.ip_geometry_comparison import IonProcessorGeometryComparisonRequest
@@ -52,6 +54,11 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
         return run_reference_trace(request, **execution_options)
     if isinstance(request, ReferenceFieldRequest):
         return prepare_reference_field(request, **execution_options)
+    from msplatform.inputs.oa_working_point import OaWorkingPointComparisonRequest
+    if isinstance(request, OaWorkingPointComparisonRequest):
+        from msplatform.applications.oa_recorded_working_point import compare_recorded_working_points
+
+        return compare_recorded_working_points(request, **execution_options)
     from msplatform.inputs.oa_three_zone_oracle import OaThreeZoneOracleRequest
     if isinstance(request, OaThreeZoneOracleRequest):
         from msplatform.applications.oa_three_zone_oracle import evaluate_three_zone_oracle

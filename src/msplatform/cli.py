@@ -524,6 +524,22 @@ def _run_oa_truncation(args) -> int:
     return 0
 
 
+def _run_oa_working_point_comparison(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.inputs.oa_working_point import OaWorkingPointComparisonRequest
+    from msplatform.io.manifest_records import file_record
+    from msplatform.storage import ArtifactStore
+
+    request = OaWorkingPointComparisonRequest(
+        file_record(args.inherited_manifest.resolve(strict=True), "required_evidence"),
+        file_record(args.adjusted_manifest.resolve(strict=True), "required_evidence"),
+        args.gap_mm, mother_count=args.mother_count, seed=args.seed, resamples=args.resamples,
+    )
+    result = calculate(request, artifact_store=ArtifactStore(args.artifact_root.absolute()), budget_bytes=args.reserve_bytes)
+    print(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2))
+    return 0
+
+
 def _run_oa_three_zone_design(args) -> int:
     from msplatform.applications.oa_three_zone_design import (
         write_c3_control_family, write_c3_variant_design, write_ideal_resolved_design, write_working_point_design,
@@ -661,6 +677,15 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="msplatform")
     commands = parser.add_subparsers(dest="command", required=True)
     _add_oa_three_zone_design_parsers(commands)
+    working_point = commands.add_parser("oa-working-point-compare", help="compare two recorded OA working points")
+    for field in ("inherited-manifest", "adjusted-manifest", "artifact-root"):
+        working_point.add_argument("--" + field, type=Path, required=True)
+    working_point.add_argument("--gap-mm", type=float, required=True)
+    working_point.add_argument("--reserve-bytes", type=int, required=True)
+    working_point.add_argument("--mother-count", type=int, default=5000)
+    working_point.add_argument("--seed", type=int, default=20260827)
+    working_point.add_argument("--resamples", type=int, default=1000)
+    working_point.set_defaults(handler=_run_oa_working_point_comparison)
     ideal_source = commands.add_parser("oa-ideal-source", help="calculate one explicit OA ideal-field source configuration")
     preview_source = commands.add_parser("oa-ideal-source-preview", help="select OA ideal-field source inputs without running")
     for action in (ideal_source, preview_source):

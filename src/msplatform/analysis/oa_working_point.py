@@ -1,69 +1,54 @@
-"""Report the frozen-source connector-gap working-point mechanism experiment.
+"""Pulse-relative two-arm working-point metrics on recorded observations.
 
-Peak metrics are always calculated from every detector hit in each arm.  ID
-pairing is used only for the bootstrap uncertainty calculation; it is never a
-filter for either arm's peak width or transmission denominator.
+Each arm uses every detector hit; pairing only selects bootstrap correspondence.
+The signed gain uses the inherited arm as denominator, at the original 100 Th.
 """
 
-from __future__ import annotations
-
-import argparse
-import json
-from pathlib import Path
 from typing import Any
-
 import numpy as np
 import pandas as pd
-
-from msplatform.analysis.peak_metrics import (
-    AnalysisSettings,
-    _bootstrap_resolution_batch,
-    compute_peak_metrics,
-)
+from msplatform.analysis.peak_metrics import AnalysisSettings, _bootstrap_resolution_batch, compute_peak_metrics
 
 RESOLUTION_TIME_BASIS = "detector_time_minus_pulse_effective_time"
 
 
-def _hits(run_root: Path) -> pd.DataFrame:
+def detector_hits(summary: dict, table: pd.DataFrame) -> pd.DataFrame:
     """Load all hits and verify their canonical pulse-relative clock in us."""
 
-    summary = json.loads((run_root / "summary.json").read_text(encoding="utf-8"))
     if summary.get("resolution_time_basis") != RESOLUTION_TIME_BASIS:
-        raise ValueError(f"missing or unsupported resolution time basis: {run_root}")
+        raise ValueError("missing or unsupported resolution time basis: recorded arm")
     if summary.get("clock_basis") != "canonical_instrument_time_us":
-        raise ValueError(f"missing or unsupported instrument clock basis: {run_root}")
+        raise ValueError("missing or unsupported instrument clock basis: recorded arm")
     pulse = summary.get("pulse_effective_time_us")
     if pulse is None or not np.isfinite(float(pulse)):
-        raise ValueError(f"missing or nonfinite effective pulse time: {run_root}")
-    table = pd.read_csv(run_root / "results" / "single_flight_particle_checkpoints.csv")
+        raise ValueError("missing or nonfinite effective pulse time: recorded arm")
     required = {"event", "particle_id", "instrument_time_us", "pulse_effective_elapsed_us"}
     if not required.issubset(table.columns):
-        raise ValueError(f"missing detector clock or identity columns: {run_root}")
+        raise ValueError("missing detector clock or identity columns: recorded arm")
     result = table.loc[table["event"].eq("detector_crossing")].copy()
     if result.empty or result["particle_id"].isna().any() or result["particle_id"].duplicated().any():
-        raise ValueError(f"invalid detector-hit table: {run_root}")
+        raise ValueError("invalid detector-hit table: recorded arm")
     instrument = result["instrument_time_us"].to_numpy(dtype=float)
     elapsed = result["pulse_effective_elapsed_us"].to_numpy(dtype=float)
     if not np.all(np.isfinite(instrument)) or not np.all(np.isfinite(elapsed)) or np.any(elapsed <= 0):
-        raise ValueError(f"nonfinite or nonpositive detector clock: {run_root}")
+        raise ValueError("nonfinite or nonpositive detector clock: recorded arm")
     # Both columns are canonical derived values; only floating-point arithmetic
     # and text roundoff are allowed, not a physical time shift or a second epoch.
     scale = np.maximum.reduce([np.abs(instrument), np.abs(elapsed), np.full(elapsed.shape, abs(float(pulse)))])
     tolerance = 8 * np.finfo(float).eps * np.maximum(scale, 1.0)
     if np.any(np.abs(instrument - float(pulse) - elapsed) > tolerance):
-        raise ValueError(f"pulse-relative detector clock contradicts instrument epoch: {run_root}")
+        raise ValueError("pulse-relative detector clock contradicts instrument epoch: recorded arm")
     return result.sort_values("particle_id")
 
 
-def _arm_metrics(run_root: Path, mother_count: int) -> dict[str, Any]:
-    summary = json.loads((run_root / "summary.json").read_text(encoding="utf-8"))
-    hits = _hits(run_root)
+def working_point_arm_metrics(run_id: str, summary: dict, table: pd.DataFrame, mother_count: int) -> dict[str, Any]:
+    hits = detector_hits(summary, table)
     times = hits["pulse_effective_elapsed_us"].to_numpy(dtype=float)
     peak, _ = compute_peak_metrics(times, 100.0)
     quantiles = np.quantile(times, [0.05, 0.25, 0.5, 0.75, 0.95])
     census = {name: int(value) for name, value in summary["census"].items()}
     return {
-        "run_id": run_root.name,
+        "run_id": run_id,
         "resolution_time_basis": RESOLUTION_TIME_BASIS,
         "pulse_effective_time_us": float(summary["pulse_effective_time_us"]),
         "instrument_clock_peak_is_resolution_claim": False,
@@ -103,8 +88,12 @@ def _arm_metrics(run_root: Path, mother_count: int) -> dict[str, Any]:
     }
 
 
-def _paired_resolution_gain(
-    inherited_times: np.ndarray, adjusted_times: np.ndarray, *, seed: int, resamples: int,
+def paired_resolution_gain(
+    inherited_times: np.ndarray,
+    adjusted_times: np.ndarray,
+    *,
+    seed: int,
+    resamples: int,
 ) -> dict[str, Any]:
     """Return signed paired R gains using the unchanged canonical KDE kernel.
 
@@ -141,27 +130,41 @@ def _paired_resolution_gain(
         "resamples_requested": resamples,
         "resamples_valid": int(np.count_nonzero(valid)),
         "resamples_invalid": int(resamples - np.count_nonzero(valid)),
-        "resolution_change_pct": dict(zip(
-            ("lower_95", "median", "upper_95"), np.percentile(gains[valid], [2.5, 50, 97.5]).tolist(),
-        )),
-        "resolution_difference": dict(zip(
-            ("lower_95", "median", "upper_95"), np.percentile(differences[valid], [2.5, 50, 97.5]).tolist(),
-        )),
+        "resolution_change_pct": dict(
+            zip(
+                ("lower_95", "median", "upper_95"),
+                np.percentile(gains[valid], [2.5, 50, 97.5]).tolist(),
+            )
+        ),
+        "resolution_difference": dict(
+            zip(
+                ("lower_95", "median", "upper_95"),
+                np.percentile(differences[valid], [2.5, 50, 97.5]).tolist(),
+            )
+        ),
     }
 
 
-def _comparison(
-    inherited_root: Path, adjusted_root: Path, mother_count: int, seed: int, resamples: int = 1000,
+def compare_working_points(
+    inherited_arm: dict,
+    adjusted_arm: dict,
+    mother_count: int,
+    seed: int,
+    resamples: int = 1000,
 ) -> dict[str, Any]:
-    inherited_hits = _hits(inherited_root)
-    adjusted_hits = _hits(adjusted_root)
-    inherited = _arm_metrics(inherited_root, mother_count)
-    adjusted = _arm_metrics(adjusted_root, mother_count)
+    inherited_hits = detector_hits(inherited_arm["summary"], inherited_arm["table"])
+    adjusted_hits = detector_hits(adjusted_arm["summary"], adjusted_arm["table"])
+    inherited = working_point_arm_metrics(
+        inherited_arm["run_id"], inherited_arm["summary"], inherited_arm["table"], mother_count
+    )
+    adjusted = working_point_arm_metrics(
+        adjusted_arm["run_id"], adjusted_arm["summary"], adjusted_arm["table"], mother_count
+    )
     inherited_ids = set(inherited_hits["particle_id"])
     adjusted_ids = set(adjusted_hits["particle_id"])
     if inherited_ids != adjusted_ids:
         raise ValueError("paired bootstrap requires identical detector-hit IDs for this experiment")
-    bootstrap = _paired_resolution_gain(
+    bootstrap = paired_resolution_gain(
         inherited_hits["pulse_effective_elapsed_us"].to_numpy(dtype=float),
         adjusted_hits["pulse_effective_elapsed_us"].to_numpy(dtype=float),
         resamples=resamples,
@@ -181,37 +184,7 @@ def _comparison(
         "source_z_vz_adjusted": adjusted,
         "resolution_direction": direction,
         "resolution_change_pct": float(
-            100.0
-            * (adjusted["peak"]["mass_resolution"] / inherited["peak"]["mass_resolution"] - 1.0)
+            100.0 * (adjusted["peak"]["mass_resolution"] / inherited["peak"]["mass_resolution"] - 1.0)
         ),
         "paired_bootstrap": bootstrap,
     }
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--gap-mm", type=float, required=True)
-    parser.add_argument("--mother-count", type=int, default=5000)
-    parser.add_argument("--seed", type=int, default=20260827)
-    parser.add_argument("--resamples", type=int, default=1000)
-    parser.add_argument("--inherited", type=Path, required=True)
-    parser.add_argument("--adjusted", type=Path, required=True)
-    args = parser.parse_args()
-    if args.output.exists():
-        raise FileExistsError(f"report already exists; publish a new analysis run: {args.output}")
-    report = {
-        "schema_version": 2,
-        "role": "paper1_connector_gap_working_point_comparison",
-        "scope": "frozen collisionless independent-particle RF source to OA-TOF simulation",
-        "connector_gap_mm": args.gap_mm,
-        "resolution_time_basis": RESOLUTION_TIME_BASIS,
-        "comparison": _comparison(args.inherited, args.adjusted, args.mother_count, args.seed, args.resamples),
-    }
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    print(f"PAPER1_GAP_WORKING_POINT_REPORT=PASS OUTPUT={args.output}")
-
-
-if __name__ == "__main__":
-    main()
