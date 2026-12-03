@@ -4,7 +4,7 @@
 
 ## 当前批次 D 检查点
 
-- 任务分支 `task/architecture-migration-20261202`。当前阶段发布基准为 [`ebbe19c9`][d-comsol-frozen-bootstrap]，本地、跟踪引用与 GitHub 一致。MR 工况、OA 双端与 RF 原生入口的部分证据来自本机诊断树。CLOC 另按固定提交记录。
+- 任务分支 `task/architecture-migration-20261202`。当前阶段发布基准为 [`ce0860b1`][d-oa-saved-transverse]，本地、跟踪引用与 GitHub 一致。MR 工况、OA 双端与 RF 原生入口的部分证据来自本机诊断树。CLOC 另按固定提交记录。
 - D0 对照 [`d904f3a5`][d-base]，Kimi 交接 [`9a61e17d`][d-handoff]。完整 D-r4 的 D0–D6 和 DA01–DA24 继续执行。
 - **尚无 D 最终验收候选。Repository 尚未放行。** 已知缺口关闭后，固定干净 SHA，先完成两种普通发行离仓、实际调用链、必要原生证据和逐项对账，再由 Dot 独立审核。仅获准的同一 SHA 可运行 Repository，改代码后须重新送审。
 - 当前阻塞是 MR/OA 等旧执行职责和跨语言入口清退、最终规范载荷清单、当前模型匹配的真实连续 Fly、商业 OA 求解与 CAD 重开，以及同 SHA 的双发行与最终门禁。阶段证据按实际代码身份使用。
@@ -40,7 +40,7 @@
 | DA10 | 部分核验 | 通用重释 writer 与旧参数退出，保留原出生、粒子 ID 和合法原批复用 | 同版真实连续原生与双安装重释负例 | [接手提交][d-handoff]、[C 记录][c-delivery]、`current-oa-tof-native-v4/` |
 | DA11 | 部分核验 | `particle_release`、追踪动词、MATLAB RF 自有字段及探测器角色已有定向 | 所有现行自有名称逐域核对；只读冻结数据和第三方固定 ABI 精确列账 | [C 记录][c-delivery]、[D 详细记录][d-detail] |
 | DA12 | 部分核验 | 规范粒子、IP 工程观测、谱、配对观察与 RF 产品逐步类型化，SQLite 仍为索引及控制 | 最终核对原生 wire、出生/终态/采样完整性及局部观测的出入 | [OA 截断发布][d-truncation]、`d4-canonical-rf-mr-managed-v4/`、`agent5-rf-native-response-products-release.json` |
-| DA13 | 部分核验 | MR 实测轴向与 L1 响应数学、测量数组和谐振例一致，阶段 6+10 项通过。OA 工作点 8 项与连接器残差 14 项阶段检查通过，含离仓诊断及旧入口拒绝 | 真实 OA 旧档案的 manifest/config 输入路径合同仍不一致。剩余人工许可及已选设计消费待迁 | [MR L1 提交][d-mr-sampled-l1]、[OA 工作点提交][d-oa-recorded-point]、[OA 残差提交][d-oa-connector-residual]、`oa-connector-residual/real-source-admission.json` |
+| DA13 | 部分核验 | MR 实测轴向与 L1 响应数学、测量数组和谐振例一致。OA 工作点、残差和六维差分已有阶段证据。OA 保存模型横向场入口已接当前 Store，联合 13 项软件检查，MATLAB 静态检查无问题 | OA 原保存模型实际原生读取仍未验。真实 OA 旧档案 manifest/config 绑定不一致。剩余人工许可及已选设计消费待迁 | [OA 残差提交][d-oa-connector-residual]、[OA 差分提交][d-oa-sensitivity]、[OA 横向场提交][d-oa-saved-transverse]、`agent5-oa-saved-transverse-sampling/stage-targeted.log`、`oa-connector-residual/real-source-admission.json` |
 | DA14 | 部分核验 | Run 身份并发登记和 OA COMSOL 受管输出目录已发布。本机 MR 具名网格的真实 Store 与惰性子进程保留首个失败子运行，后继未启动。原工作点物理未合格与已证明中断继续区分 | 固定候选同版、驱动真实商业子进程、MR 资格与恢复的实际边界 | [登记提交][d-store]、[OA 目录边界][d-oa-results]、`oa-matlab-results-boundary/proof.json`、`d-mr-condition-public-stopped/`、`mr-workpoint-checkpoint-handoff/` |
 | DA15 | 最终未测 | 公共 CSV 发布提交的 Changed 选测中注册表通过、MR Core 60 项通过，其余阶段未执行。保留过往故障记录 | 同版 Changed 与获准后的 Repository。记录调用、唯一检查、重复、skip、wall 和环境 | `stage-public-csv-export/changed-plan-frozen.json`、`stage-public-csv-export/*-frozen.log`、`changed-d904-to-9a61e17df.log`、`9a49323f-isolated-repository/` |
 | DA16 | 双发行未闭合 | 阶段普通 wheel 在源码树外完成参考追踪、冷读、错误 Run ID 拒绝，10 项定向通过；本机诊断树补 30 项精确旧安装路径负例 | 固定干净 SHA 的普通 wheel、sdist 重建 wheel 实跑完整适用范围、资源缺件与旧入口负例 | [冷读提交][d-trace]、`stage-trace-inspection/offcheckout-proof.json`、`installed-retired-owner-readiness/manifest.json` |
@@ -171,6 +171,8 @@ B 在 C 包独立验收为带整改项接收。原宽 Changed、深路径失败�
 [d-mr-sampled-l1]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/e2d92170272f03fc14489ca6ea7856e46b89e202
 [d-rf-gui-seed]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/57913fab8d46c00bd7da5794699b965a4c1c7d37
 [d-oa-connector-residual]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/c20b55db499ec78d3284f20fcf663ac1a51df077
+[d-oa-sensitivity]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/4900afeefb280e1b3d6ccab81e7a26bc008b770e
+[d-oa-saved-transverse]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/ce0860b1d858d2f0264b53b1e709b7bb0dc47792
 [d-ip-post-extraction]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/032c58b02acfbfa293e2acd3e4297378eaadf159
 [d-comsol-frozen-bootstrap]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/ebbe19c9780773dd999486b45a40bc9f39da8146
 [d-comsol-zero-charge]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/11a1d31602c900322c72f2817c4f8df559ae8389
