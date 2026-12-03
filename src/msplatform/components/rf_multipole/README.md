@@ -101,7 +101,7 @@ remain necessary until those actual operations and fractional-field representati
 
 ```powershell
 msplatform rf-phase-diagnostics --comsol-trajectory <comsol.csv> --simion-trajectory <simion.csv> `
-    --resolved-design <resolved.json> --interface <interface.json> --output-directory <report-directory> --output-label <label>
+    --resolved-design <resolved.json> --interface <interface.json> --artifact-root <store> --reserve-bytes <bytes> --output-label <label>
 msplatform rf-interface-assessment --component-regression <rf-comparison.json> --interface-comparison <interface-comparison.json> `
     --field-convergence <convergence.json> --phase-diagnostics <phase.json> --internal-release <release.json> `
     --mode <original-mode.json> --integration-contract <contract.json> --output-directory <assessment-directory>

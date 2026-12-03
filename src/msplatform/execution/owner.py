@@ -77,6 +77,59 @@ def store_growth_accountant(store, reservation: str, budget: int, work: Path):
     return account
 
 
+def publish_recorded_analysis(store, *, budget_bytes: int, request: Mapping[str, Any],
+                              build: Callable[[Path], Any]) -> tuple[Any, str, Path]:
+    """Publish one guarded, budgeted analysis without native process ownership.
+
+    The application supplies its explicit input/code records and domain request
+    identity. Its callback writes only this run's outputs and returns domain
+    results; the existing Store remains the sole writer/publication authority.
+    """
+    from msplatform.io.manifest_records import guarded_input_records
+    from msplatform.storage import ArtifactStore
+
+    if not isinstance(store, ArtifactStore):
+        raise TypeError('recorded analysis requires an explicit ArtifactStore')
+    if type(budget_bytes) is not int or not 0 < budget_bytes <= 2**63 - 1:
+        raise ValueError('budget_bytes must be a positive integer')
+    document = copy.deepcopy(dict(request))
+    document['code'] = [*document['code'], file_record(Path(__file__).resolve(strict=True), 'required_evidence')]
+    primary = None
+    try:
+        with guarded_input_records([*document['inputs'].values(), *document['code']]) as verify:
+            run_id, work = store.begin_run()
+            with store.run_writer(run_id):
+                try:
+                    with store.reserve(budget_bytes) as reservation:
+                        store.mark_running(run_id)
+                        account = store_growth_accountant(store, reservation, budget_bytes, work)
+                        (work/'request.json').write_text(json.dumps(document, allow_nan=False, indent=2)+'\n', encoding='utf-8')
+                        verify()
+                        account(work)
+                        result = build(work)
+                        verify()
+                        account(work)
+                        _, published = store.publish_run(work, run_id=run_id)
+                    return result, run_id, published
+                except BaseException as failure:
+                    primary = failure
+                    try:
+                        status = store.run_status(run_id)['execution_status']
+                        if status == 'running':
+                            store.finish_run(run_id, 'cancelled' if isinstance(failure, KeyboardInterrupt) else 'failed', reason=str(failure))
+                        elif status == 'queued':
+                            store.set_queued_reason(run_id, str(failure))
+                    except BaseException as secondary:
+                        failure.add_note(f'Store failure status preservation failed: {secondary!r}')
+                    failure.add_note('Store run_id: '+run_id)
+                    raise
+    except BaseException as failure:
+        if primary is not None and failure is not primary:
+            primary.add_note(f'Store control release failed: {failure!r}')
+            raise primary
+        raise
+
+
 @contextmanager
 def standalone_native_store(store, *, task_key: str, budget: int, required_assets: tuple[str, ...] = ()):
     """Own one independent native task using the existing Store and host controls.

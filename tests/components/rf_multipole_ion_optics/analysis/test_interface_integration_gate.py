@@ -110,6 +110,8 @@ class TransportPhaseDiagnosticsTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory(prefix="rf_phase_")
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
+        from msplatform.storage import ArtifactStore
+        self.store = ArtifactStore(self.root/'store', safety_bytes=0, high_water_bytes=256*1024**2, low_water_bytes=128*1024**2)
         self.resolved, interface = load_contract()
         self.planes = diagnostic_planes(self.resolved, interface)
         self.end = max(self.planes.values()) + 1.
@@ -133,10 +135,16 @@ class TransportPhaseDiagnosticsTests(unittest.TestCase):
         inputs = dict(comsol_trajectory=file_record(self.comsol), simion_trajectory=file_record(self.simion),
                       resolved_design=file_record(DEFAULT_RESOLVED), interface=file_record(DEFAULT_INTERFACE))
         inputs.update(replacements)
-        return phase.diagnose_phase(**inputs, output_directory=self.root/"output", output_label="fixture")
+        from msplatform.inputs.rf_phase_diagnostics import RFPhaseDiagnosticsRequest
+        result = phase.diagnose_phase(RFPhaseDiagnosticsRequest(**inputs, output_label='fixture'),
+                                     artifact_store=self.store, budget_bytes=32*1024**2)
+        self.last_phase_result = result
+        return result
 
     def output_path(self):
-        return self.root/"output/transport_no_collision_phase_diagnostics_fixture.json"
+        if hasattr(self, 'last_phase_result'):
+            return Path(self.last_phase_result['summary_record']['path'])
+        return self.root/'no-published-phase-result/transport_no_collision_phase_diagnostics_fixture.json'
 
     def test_old_module_is_absent_and_application_has_no_second_cli(self):
         for module, app in (("msplatform.workflows.rf_transport_phase_diagnostics", phase),
@@ -151,8 +159,10 @@ class TransportPhaseDiagnosticsTests(unittest.TestCase):
     def test_changed_recorded_bytes_fail_before_any_output(self):
         record = file_record(self.comsol)
         self.comsol.write_bytes(self.comsol.read_bytes()+b"\n")
-        with self.assertRaises((ValueError, AssertionError)):
-            self.export(comsol_trajectory=record)
+        with patch.object(self.store, 'begin_run', side_effect=AssertionError('must not register a changed input')) as begin:
+            with self.assertRaises((ValueError, AssertionError)):
+                self.export(comsol_trajectory=record)
+            begin.assert_not_called()
         self.assertFalse(self.output_path().parent.exists())
 
     def test_output_cannot_replace_input_by_path_or_hardlink(self):
@@ -166,27 +176,42 @@ class TransportPhaseDiagnosticsTests(unittest.TestCase):
             else:
                 output.write_bytes(original)
                 record = file_record(output)
-            with self.subTest(hardlink=hardlink), self.assertRaisesRegex(ValueError, "aliases a declared input"):
-                self.export(comsol_trajectory=record)
+            with self.subTest(hardlink=hardlink), self.assertRaises(TypeError):
+                phase.diagnose_phase(record, file_record(self.simion), file_record(DEFAULT_RESOLVED),
+                    file_record(DEFAULT_INTERFACE), output_directory=output.parent, output_label='fixture')
             self.assertEqual(self.comsol.read_bytes(), original)
             self.assertEqual(output.read_bytes(), original)
             output.unlink()
 
-    def test_report_and_figure_cannot_share_a_file(self):
-        summary = self.output_path()
-        summary.parent.mkdir()
-        summary.write_bytes(b"unchanged")
-        figure = summary.with_suffix(".png")
-        os.link(summary, figure)
-        with self.assertRaisesRegex(ValueError, "report and figure must be different files"):
-            self.export()
-        self.assertEqual(summary.read_bytes(), b"unchanged")
-        self.assertEqual(figure.read_bytes(), b"unchanged")
+    def test_same_label_publishes_separate_runs_without_overwriting_prior_result(self):
+        first = self.export()
+        original = {Path(first[key]['path']): Path(first[key]['path']).read_bytes()
+                    for key in ('summary_record', 'figure_record')}
+        second = self.export()
+        self.assertEqual(self.store.inspect_run(first['store_run_id']), Path(first['store_run_path']))
+        self.assertNotEqual(first['store_run_id'], second['store_run_id'])
+        self.assertNotEqual(first['store_run_path'], second['store_run_path'])
+        self.assertEqual(original, {path: path.read_bytes() for path in original})
+
+    def test_plot_failure_keeps_failed_store_evidence_and_original_inputs(self):
+        original = {p: p.read_bytes() for p in (self.comsol, self.simion)}
+        ids = []
+        begin = self.store.begin_run
+        def capture():
+            value = begin(); ids.append(value[0]); return value
+        with patch.object(self.store, 'begin_run', side_effect=capture), \
+             patch.object(phase, 'plot_phase_differences', side_effect=OSError('inert plot target failure')):
+            with self.assertRaisesRegex(OSError, 'inert plot target failure'):
+                self.export()
+        self.assertEqual(self.store.run_status(ids[0])['execution_status'], 'failed')
+        self.assertEqual(original, {path: path.read_bytes() for path in original})
+        self.assertFalse(hasattr(self, 'last_phase_result'))
 
     def test_output_label_is_a_single_safe_name(self):
         for label in ("../source", "..", "", "unsafe/name", "unsafe\\name"):
             with self.subTest(label=label), self.assertRaisesRegex(ValueError, "safe single filename"):
-                phase.diagnose_phase({}, {}, {}, {}, output_directory=self.root/"absent", output_label=label)
+                from msplatform.inputs.rf_phase_diagnostics import RFPhaseDiagnosticsRequest
+                RFPhaseDiagnosticsRequest({}, {}, {}, {}, output_label=label)
         self.assertFalse((self.root/"absent").exists())
 
     def test_explicit_input_guards_remain_live_through_plotting(self):
@@ -258,10 +283,11 @@ class TransportPhaseDiagnosticsTests(unittest.TestCase):
         process = subprocess.run([sys.executable, "-B", "-m", "msplatform.cli", "rf-phase-diagnostics",
             "--comsol-trajectory", str(self.comsol), "--simion-trajectory", str(self.simion),
             "--resolved-design", str(DEFAULT_RESOLVED), "--interface", str(DEFAULT_INTERFACE),
-            "--output-directory", str(output.parent), "--output-label", "fixture"], cwd=self.root,
+            "--artifact-root", str(self.store.root), "--reserve-bytes", str(32*1024**2), "--output-label", "fixture"], cwd=self.root,
             capture_output=True, text=True, timeout=30, check=False)
         self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
         products = json.loads(process.stdout)
+        output = Path(products['summary_record']['path'])
         for key, path in (("summary_record", output), ("figure_record", output.with_suffix(".png"))):
             self.assertEqual(products[key], file_record(path))
         report = json.loads(output.read_text(encoding="utf-8"), parse_constant=lambda value: self.fail(value))

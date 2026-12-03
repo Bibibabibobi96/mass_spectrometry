@@ -22,7 +22,7 @@ from msplatform.analysis.peak_metrics import AnalysisSettings, compute_peak_metr
 from msplatform.analysis.oa_truncation import (
     _family_masks, _evaluate_policy, _common_intersection_masks,
 )
-from msplatform.io.manifest_records import file_record, guarded_input_records
+from msplatform.io.manifest_records import file_record
 from msplatform.io.strict_json import load_json_object
 from msplatform.results.single_reflection_particle_table import read_particle_table
 from msplatform.results.oa_truncation import write_truncation_metrics
@@ -62,16 +62,11 @@ def _paired_frames(left_path: Path, right_path: Path, *,
 
 def calculate_truncation(request, *, artifact_store, budget_bytes: int) -> dict[str, Any]:
     """Publish an explicit paired diagnostic in the caller's ArtifactStore."""
-    from msplatform.execution.owner import store_growth_accountant
+    from msplatform.execution.owner import publish_recorded_analysis
     from msplatform.inputs.oa_truncation import OaTruncationRequest
-    from msplatform.storage import ArtifactStore
 
     if not isinstance(request, OaTruncationRequest):
         raise TypeError("expected OaTruncationRequest")
-    if not isinstance(artifact_store, ArtifactStore):
-        raise TypeError("truncation requires an explicit ArtifactStore")
-    if type(budget_bytes) is not int or not 0 < budget_bytes <= 2**63 - 1:
-        raise ValueError("budget_bytes must be a positive integer")
     geometry = request.geometry if request.geometry is not None else PHYSICAL_CONTRACT
     inputs = {name: file_record(path.resolve(strict=True), "required_evidence") for name, path in
               (("left", request.left), ("right", request.right), ("settings", request.settings),
@@ -82,36 +77,17 @@ def calculate_truncation(request, *, artifact_store, budget_bytes: int) -> dict[
     code = [file_record(Path(module.__file__).resolve(strict=True), "required_evidence") for module in (
         sys.modules[__name__], truncation_analysis, peak_metrics, truncation_results,
         single_reflection_particle_table, truncation_input)]
-    with guarded_input_records([*inputs.values(), *code]) as verify:
-        run_id, work = artifact_store.begin_run()
-        with artifact_store.run_writer(run_id):
-            try:
-                with artifact_store.reserve(budget_bytes) as reservation:
-                    artifact_store.mark_running(run_id)
-                    account = store_growth_accountant(artifact_store, reservation, budget_bytes, work)
-                    (work / "request.json").write_text(json.dumps({
-                        "schema_version": 1, "role": "oa_truncation_request", "inputs": inputs,
-                        "left_label": request.left_label, "right_label": request.right_label,
-                        "nominal_mass_da": request.nominal_mass_da, "code": code,
-                    }, allow_nan=False, indent=2) + "\n", encoding="utf-8")
-                    verify()
-                    account(work)
-                    result = _write_truncation_outputs(inputs, output_dir=work, left_label=request.left_label,
-                        right_label=request.right_label, nominal_mass=request.nominal_mass_da)
-                    verify()
-                    account(work)
-                    _, published = artifact_store.publish_run(work, run_id=run_id)
-                return {"status": result["status"], "store_run_id": run_id,
-                        "store_run_path": str(published),
-                        "summary": file_record(published / "truncation_summary.json", "required_evidence")}
-            except BaseException as failure:
-                status = artifact_store.run_status(run_id)["execution_status"]
-                if status == "running":
-                    artifact_store.finish_run(run_id, "failed", reason=str(failure))
-                elif status == "queued":
-                    artifact_store.set_queued_reason(run_id, str(failure))
-                failure.add_note("Store run_id: " + run_id)
-                raise
+    result, run_id, published = publish_recorded_analysis(
+        artifact_store, budget_bytes=budget_bytes,
+        request={"schema_version": 1, "role": "oa_truncation_request", "inputs": inputs,
+                 "left_label": request.left_label, "right_label": request.right_label,
+                 "nominal_mass_da": request.nominal_mass_da, "code": code},
+        build=lambda work: _write_truncation_outputs(
+            inputs, output_dir=work, left_label=request.left_label,
+            right_label=request.right_label, nominal_mass=request.nominal_mass_da),
+    )
+    return {"status": result["status"], "store_run_id": run_id, "store_run_path": str(published),
+            "summary": file_record(published / "truncation_summary.json", "required_evidence")}
 
 
 def _write_truncation_outputs(inputs, *, output_dir, left_label, right_label, nominal_mass):

@@ -716,7 +716,7 @@ schema 3的同一提供者始终发布实际入口／出口：裸杆按杆端面
 ## 已记录轨迹相位诊断
 
 公开入口为 `msplatform rf-phase-diagnostics`，命令见[README](../README.md#工作流入口)。
-`applications.rf_phase_diagnostics` 读取四份显式文件记录并输出独立目录中的报告与图。两份轨迹以相同原始 ID 比较；有限状态、
+`inputs.rf_phase_diagnostics.RFPhaseDiagnosticsRequest` 绑定四份显式文件记录；`calculate` 交由 `applications.rf_phase_diagnostics` 在显式 ArtifactStore 和预算内发布报告与图。每次调用产生独立 Store run，不再接受外部输出目录；失败保留受管证据，不覆盖原成果或重跑求解器。两份轨迹以相同原始 ID 比较；有限状态、
 原记录顺序中的严格前向位置与递增时间、完整显示网格支持区间均须满足，重复或反向轨迹不排序去重，
 缺支持区间直接失败，不补造终止后位置。原采样步长、平面选择、相位公式和差异阈值保持；零方差相关
 发布null及状态，JSON禁止非有限数。

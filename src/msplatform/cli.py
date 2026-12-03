@@ -472,13 +472,19 @@ def _run_rf_analysis(args) -> int:
 
 
 def _run_rf_phase_diagnostics(args) -> int:
-    from msplatform.applications.rf_phase_diagnostics import diagnose_phase
+    from msplatform.compute.api import calculate
+    from msplatform.inputs.rf_phase_diagnostics import RFPhaseDiagnosticsRequest
     from msplatform.io.manifest_records import file_record
+    from msplatform.storage import ArtifactStore
 
     inputs = (args.comsol_trajectory, args.simion_trajectory, args.resolved_design, args.interface)
-    result = diagnose_phase(*(file_record(path.resolve(strict=True), "required_evidence") for path in inputs),
-                            output_directory=args.output_directory, output_label=args.output_label)
-    print(json.dumps({key: result[key] for key in ("summary_record", "figure_record")}, allow_nan=False))
+    request = RFPhaseDiagnosticsRequest(
+        *(file_record(path.resolve(strict=True), "required_evidence") for path in inputs),
+        output_label=args.output_label,
+    )
+    result = calculate(request, artifact_store=ArtifactStore(args.artifact_root.absolute()),
+                       budget_bytes=args.reserve_bytes)
+    print(json.dumps(result, allow_nan=False))
     return 0
 
 
@@ -513,9 +519,10 @@ def _add_rf_analysis_parsers(commands):
     cross.add_argument("--phase-rad", type=float, default=0.0)
 
     phase = commands.add_parser("rf-phase-diagnostics", help="compare phase and position of two recorded RF tracks")
-    for field in ("comsol-trajectory", "simion-trajectory", "resolved-design", "interface", "output-directory"):
+    for field in ("comsol-trajectory", "simion-trajectory", "resolved-design", "interface", "artifact-root"):
         phase.add_argument("--" + field, type=Path, required=True)
     phase.add_argument("--output-label", required=True)
+    phase.add_argument("--reserve-bytes", type=int, required=True)
     phase.set_defaults(handler=_run_rf_phase_diagnostics)
 
     integration = commands.add_parser("rf-interface-assessment", help="compare recorded RF and OA interface evidence")

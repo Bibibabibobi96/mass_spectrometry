@@ -6319,7 +6319,7 @@
         "rf_multipole_generated_publications"
       ],
       "matches": [
-        {"regex": "^src/msplatform/(?:applications/rf_(?:phase_diagnostics|interface_assessment)|components/rf_multipole/integration_assessment|results/rf_phase_tracks|(?:analysis/particles|visualization)/rf_phase_differences)\\.py$", "reason": "rf_phase_diagnostic_actual_consumer_changed"},
+        {"regex": "^src/msplatform/(?:(?:applications/rf_(?:phase_diagnostics|interface_assessment)|inputs/rf_phase_diagnostics)|components/rf_multipole/integration_assessment|results/rf_phase_tracks|(?:analysis/particles|visualization)/rf_phase_differences)\\.py$", "reason": "rf_phase_diagnostic_actual_consumer_changed"},
         {"regex": "^src/msplatform/(?:applications/rf_simion_source|adapters/simion/rf_(?:source_projection|ion11_source))\\.py$", "reason": "rf_simion_source_actual_consumer_changed"},
         {
           "exact": "src/msplatform/workflows/rf_campaign_analysis.py",
@@ -6593,7 +6593,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:applications/rf_(?:phase_diagnostics|interface_assessment)|components/rf_multipole/integration_assessment|results/rf_phase_tracks|(?:analysis/particles|visualization)/rf_phase_differences)\\.py$",
+                "regex": "^src/msplatform/(?:(?:applications/rf_(?:phase_diagnostics|interface_assessment)|inputs/rf_phase_diagnostics)|components/rf_multipole/integration_assessment|results/rf_phase_tracks|(?:analysis/particles|visualization)/rf_phase_differences)\\.py$",
                 "reason": "rf_phase_diagnostic_actual_consumer_changed"
               }
             ],
