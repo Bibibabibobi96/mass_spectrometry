@@ -440,7 +440,7 @@ class RuntimeReplayTests(unittest.TestCase):
             config["source"]["particle_count"] = 100
             config["execution_batch"] = {"particle_id_offset": 50, "particle_id_min": 51, "particle_id_max": 52, "retain_trajectories": mode != "csv-batch"}
         config["native_projection"] = native_projection(config["baseline"], config["numerics"])
-        from msplatform.workflows.ion_processor.preparation import derive_numerical_boundaries
+        from msplatform.components.ion_processor.observation_contracts import derive_numerical_boundaries
         config["numerical_boundaries"]=derive_numerical_boundaries(config["native_projection"])
         from msplatform.contracts.gas import BoxDomain
         from msplatform.components.ion_processor.gas_regions import project_ip_baseline, resolve_ip_environment

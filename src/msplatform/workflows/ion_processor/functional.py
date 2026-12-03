@@ -131,12 +131,13 @@ def prepare(run: Path, project: Path, simion_dir: Path, native_field_run: Path |
     write_json(inputs / "resolved_model.json", config)
     # These genuine downstream producers must join the root workflow snapshot;
     # scientific input compilation itself does not import plotting modules.
-    from msplatform.workflows.ion_processor import diagnostics, field_diagnostics
+    from msplatform.workflows.ion_processor import diagnostics
+    from msplatform.analysis import ip_field_diagnostics as field_diagnostics
     assert callable(diagnostics.export_diagnostics)
     assert callable(field_diagnostics.export_field_diagnostics)
     from msplatform.backends.simion import ip_batching as batching
     from msplatform.execution import resource_profile
-    from msplatform.workflows.ion_processor import extraction_force_budget
+    from msplatform.analysis import ip_extraction_force_budget as extraction_force_budget
     from msplatform.analysis.population_moments import population_pair_moments
     from msplatform.analysis.beam_focus_diagnostics import prepare_focus_diagnostics
     from msplatform.io.figure_export import export_figures
@@ -198,7 +199,7 @@ def prepare(run: Path, project: Path, simion_dir: Path, native_field_run: Path |
 def main() -> None:
     """Single workflow boundary for preparation and solver-output analysis."""
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action",choices=("prepare","adopt-native-field","analyze","prepare-dispatch","prepare-continuation","prepare-partial-continuation","restore-partial-batches","materialize-batches","merge-batches","publish-manifest","compare-extraction-study","compare-geometry-study"))
+    parser.add_argument("action",choices=("prepare","adopt-native-field","analyze","prepare-dispatch","prepare-continuation","prepare-partial-continuation","restore-partial-batches","materialize-batches","merge-batches","publish-manifest"))
     parser.add_argument("--run",required=True,type=Path)
     parser.add_argument("--simion-dir",type=Path)
     parser.add_argument("--baseline-run",type=Path)
@@ -210,14 +211,7 @@ def main() -> None:
     parser.add_argument("--configuration-directory",type=Path)
     parser.add_argument("--project-root",type=Path)
     args=parser.parse_args()
-    if args.action=="compare-geometry-study":
-        from msplatform.workflows.ion_processor.geometry_comparison import analyze_geometry_study
-        print(json.dumps(analyze_geometry_study(args.run)))
-    elif args.action=="compare-extraction-study":
-        from msplatform.workflows.ion_processor.extraction_phase_space_comparison import analyze_registered_study
-        result=analyze_registered_study(args.run)
-        print(json.dumps({key:result[key] for key in ("status","source_counts","extracted_counts")}))
-    elif args.action=="prepare":
+    if args.action=="prepare":
         if args.simion_dir is None: parser.error("prepare requires --simion-dir")
         project_root = args.project_root or Path(str(files(
             "msplatform.components.ion_processor")))

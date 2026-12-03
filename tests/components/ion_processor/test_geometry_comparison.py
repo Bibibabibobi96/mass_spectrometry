@@ -14,8 +14,15 @@ from matplotlib import pyplot as plt
 import numpy as np
 
 from msplatform.execution.retention import file_record
-from msplatform.workflows.ion_processor import geometry_comparison as geometry
-from msplatform.workflows.ion_processor import extraction_phase_space_comparison as recorded
+from msplatform.storage import ArtifactStore
+from msplatform.applications import ip_geometry_comparison as geometry
+from msplatform.analysis import ip_geometry_comparison as geometry_science
+from msplatform.analysis import ip_geometry_figures as geometry_figures
+from msplatform.results import ip_geometry_evidence as geometry_evidence
+from msplatform.inputs.ip_geometry_comparison import IonProcessorGeometryCase, IonProcessorGeometryComparisonRequest
+from msplatform.applications import ip_recorded_comparison as recorded
+from msplatform.results import ip_recorded_case as recorded_inputs
+from msplatform.analysis.ip_extraction_comparison import prepare_statistics
 
 
 def write_json(path: Path, value: dict) -> None:
@@ -58,7 +65,7 @@ def source_fixture(run: Path, mode: str, *, status: str = "success", exits: tupl
     write_json(run/"inputs/resolved_model.json", config)
     write_json(run/"inputs/diagnostics.json", config["diagnostics"])
     write_json(run/"summary.json", dict(role="ion_processor_functional_summary", status=status))
-    write_json(run/"run_config.json", dict(project=recorded.PROJECT))
+    write_json(run/"run_config.json", dict(project=recorded.PROJECT, mode="native_electrode_functional", run_id=run.name, inputs={}, test_only=True, qualification="INERT_METADATA_NO_NATIVE_MEASUREMENT"))
     events, snapshots, samples = [], [], []
     for pid in (1, 2, 3):
         state = dict(particle_id=pid, t_us=0., x_mm=pid/10, y_mm=pid/5, z_mm=10., vx_mm_us=pid/100,
@@ -77,8 +84,34 @@ def source_fixture(run: Path, mode: str, *, status: str = "success", exits: tupl
     write_csv(run/"results/diagnostic_losses.csv", [dict(particle_id=3, reason="solver_stop")])
     (run/"simion/runtime.lua").write_text("-- fixture runtime\n", encoding="utf-8")
     files = [p for p in run.rglob("*") if p.is_file() and p.name != "run_manifest.json"]
-    write_json(run/"run_manifest.json", dict(project=recorded.PROJECT, run_id=run.name, status=status,
+    write_json(run/"run_manifest.json", dict(schema_version=2, role="simulation_run_manifest", project=recorded.PROJECT, mode="native_electrode_functional", run_id=run.name, status=status, test_only=True, qualification="INERT_METADATA_NO_NATIVE_MEASUREMENT",
                run_config=file_record(run/"run_config.json"), inputs={}, outputs=[file_record(p) for p in files if p.name != "run_config.json"]))
+
+
+def request_for(criteria):
+    """Build the real typed request from explicitly selected fixture manifests."""
+    return IonProcessorGeometryComparisonRequest(
+        cases=tuple(IonProcessorGeometryCase(cell["case_id"], cell["label"],
+            file_record(Path(cell["run"])/"run_manifest.json"), cell["contour_mode"], cell["configuration_changes"])
+            for cell in criteria["cells"]), reference_case_id=criteria["reference_case_id"],
+        particle_count=criteria["particle_count"], extraction_planes_z_mm=tuple(criteria["extraction_planes_z_mm"]),
+        time_focus_diagnostics=criteria.get("time_focus_diagnostics"), aperture_acceptance=criteria.get("aperture_acceptance"))
+
+
+def inspect_cases(cases, declaration):
+    with tempfile.TemporaryDirectory(prefix="ip_recorded_geometry_wire_") as temporary:
+        path = Path(temporary)/"recorded.json"
+        write_json(path, declaration)
+        decoded = geometry_evidence.decode_recorded_geometry_declaration(file_record(path))
+        geometry.inspect_recorded_geometry_cases(cases, decoded)
+
+
+def build_geometry_figures(cases, *args):
+    return geometry_figures.build_geometry_figures(cases, *args, geometry.prepare_geometry_sections(cases))
+
+
+def build_electrode_comparison_figures(cases):
+    return geometry_figures.build_electrode_comparison_figures(cases, geometry.prepare_geometry_sections(cases))
 
 
 class GeometryComparisonTests(unittest.TestCase):
@@ -86,7 +119,7 @@ class GeometryComparisonTests(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory(prefix="ip_geometry_test_")
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
-        self.completed = patch.object(recorded, "require_completed_terminal_publication")
+        self.completed = patch.object(recorded_inputs, "require_completed_terminal_publication")
         self.completed.start()
         self.addCleanup(self.completed.stop)
 
@@ -94,7 +127,7 @@ class GeometryComparisonTests(unittest.TestCase):
         cases, cells = [], []
         modes = ["flat", "formed_extraction", "formed_extraction_continuous_aux"]
         if include_parabolic:
-            modes.append(geometry.PARABOLIC_MODE)
+            modes.append(geometry_evidence.PARABOLIC_MODE)
         for index, mode in enumerate(modes):
             run = self.root/f"case_{index}"
             source_fixture(run, mode)
@@ -107,7 +140,8 @@ class GeometryComparisonTests(unittest.TestCase):
 
     def current_study(self, cases, old):
         study = copy.deepcopy(old)
-        study.update(schema_version=2, reference_case_id="reference")
+        study.pop("schema_version", None);study.pop("role", None)
+        study.update(reference_case_id="reference")
         reference = cases[0]["config"]["baseline"]
         for index, (case, cell) in enumerate(zip(cases, study["cells"], strict=True)):
             cell.update(case_id="reference" if index == 0 else f"design_{index}", configuration_changes=[])
@@ -121,10 +155,10 @@ class GeometryComparisonTests(unittest.TestCase):
     def design_cases(self):
         cases, old = self.cases()
         for case in cases:
-            case["config"]["baseline"]["electrode_contours"] = dict(mode=geometry.PARABOLIC_MODE)
+            case["config"]["baseline"]["electrode_contours"] = dict(mode=geometry_evidence.PARABOLIC_MODE)
             case["config"]["native_operating_point"].update(lp_outer_relative_v=5, lp_inner_relative_v=-1)
         for cell in old["cells"]:
-            cell["contour_mode"] = geometry.PARABOLIC_MODE
+            cell["contour_mode"] = geometry_evidence.PARABOLIC_MODE
         study = self.current_study(cases, old)
         changes = study["cells"][1]["configuration_changes"]
         for key, before, after in (("lp_outer_relative_v",5,4),("lp_inner_relative_v",-1,-1.1)):
@@ -138,7 +172,7 @@ class GeometryComparisonTests(unittest.TestCase):
     def test_active_same_mode_voltage_and_absent_contour_field_are_exactly_declared(self):
         cases, study = self.design_cases()
         with patch.object(geometry,"recorded_native_projection",return_value=projection_fixture()), patch.object(geometry,"validate_numerical_boundaries"):
-            geometry.validate_geometry_cases(cases,study)
+            geometry.validate_geometry_cases(cases, request_for(study))
             for mutation in ("undeclared","wrong_before","duplicate","ancestor","source","numerics"):
                 bad, contract = copy.deepcopy(cases), copy.deepcopy(study)
                 if mutation == "undeclared": contract["cells"][1]["configuration_changes"].pop()
@@ -149,35 +183,37 @@ class GeometryComparisonTests(unittest.TestCase):
                 elif mutation == "source": bad[1]["states"][0]["vx_mm_us"] += 1
                 elif mutation == "numerics": bad[1]["config"]["numerics"]["native_grid_mm"] *= 2
                 with self.subTest(mutation=mutation), self.assertRaises(ValueError):
-                    geometry.validate_geometry_cases(bad,contract)
+                    geometry.validate_geometry_cases(bad, request_for(contract))
 
     def test_physical_selection_is_a_cross_case_invariant(self):
         cases, study = self.design_cases()
         with patch.object(geometry,"recorded_native_projection",return_value=projection_fixture()), patch.object(geometry,"validate_numerical_boundaries"):
             # Historical all-absent selection retains the old behavior.
-            geometry.validate_geometry_cases(cases, study)
+            geometry.validate_geometry_cases(cases, request_for(study))
             for case in cases:
                 case["config"]["physical_design_selection"] = {
                     "schema_version": 2, "role": "ip_selected_physical_design",
                     "baseline_sha256": "a"*64,
                     "selection": {"native_grid_mm": .1, "native_aux_segments": 60}}
-            geometry.validate_geometry_cases(cases, study)
+            geometry.validate_geometry_cases(cases, request_for(study))
             cases[1]["config"]["physical_design_selection"]["selection"]["native_aux_segments"] = 61
             with self.assertRaisesRegex(ValueError,"undeclared physical design selection"):
-                geometry.validate_geometry_cases(cases,study)
+                geometry.validate_geometry_cases(cases, request_for(study))
             del cases[1]["config"]["physical_design_selection"]
             with self.assertRaisesRegex(ValueError,"undeclared physical design selection"):
-                geometry.validate_geometry_cases(cases,study)
+                geometry.validate_geometry_cases(cases, request_for(study))
 
     def test_historical_author_is_explicitly_readonly(self):
-        cases, study = self.cases()
-        with self.assertRaisesRegex(ValueError,"unsupported"):
-            geometry.validate_geometry_cases(cases,study)
-        parent=self.root/"old_active"
-        write_json(parent/"inputs/study.json",study)
-        write_json(parent/"run_config.json",dict(project=recorded.PROJECT,inputs=dict(study_contract="inputs/study.json")))
-        with self.assertRaisesRegex(ValueError,"unsupported"):
-            geometry.analyze_geometry_study(parent)
+        _, declaration = self.cases()
+        parent = self.root/"old_active"
+        path = self.root/"recorded-declaration.json"
+        write_json(path, declaration)
+        decoded = geometry_evidence.decode_recorded_geometry_declaration(file_record(path))
+        self.assertEqual(decoded.document, declaration)
+        for old in (declaration, decoded):
+            with self.assertRaisesRegex(TypeError, "typed request"):
+                geometry.compare_ion_processor_geometry(old, artifact_store=ArtifactStore(self.root/"store"),budget_bytes=64*1024**2)
+        self.assertFalse(parent.exists())
 
     def test_controlled_geometry_rejects_changed_or_incomplete_source_weights(self):
         cases, study = self.design_cases()
@@ -187,7 +223,7 @@ class GeometryComparisonTests(unittest.TestCase):
                 changed = copy.deepcopy(cases)
                 changed[1]["particle_weights"] = weights
                 with self.subTest(weights=weights), self.assertRaisesRegex(ValueError, "particle weights"):
-                    geometry.validate_geometry_cases(changed, study)
+                    geometry.validate_geometry_cases(changed, request_for(study))
 
     def test_controlled_geometry_preserves_identical_mother_weights_in_any_id_order(self):
         cases, study = self.design_cases()
@@ -196,7 +232,7 @@ class GeometryComparisonTests(unittest.TestCase):
             case["particle_weights"] = dict(reversed(values) if index == 1 else values)
         before = copy.deepcopy(cases)
         with patch.object(geometry,"recorded_native_projection",return_value=projection_fixture()), patch.object(geometry,"validate_numerical_boundaries"):
-            geometry.validate_geometry_cases(cases, study)
+            geometry.validate_geometry_cases(cases, request_for(study))
         self.assertEqual(cases, before)
 
     def test_full_mother_and_common_exits_are_independent_of_own_exit_counts(self):
@@ -212,15 +248,15 @@ class GeometryComparisonTests(unittest.TestCase):
                 status=("extracted" if pid <= count else "lost") if stage == "exit_z0" else "alive")
                 for stage in case["stages"] for pid in range(1,101)]
         with patch.object(geometry,"recorded_native_projection",return_value=projection_fixture()), patch.object(geometry,"validate_numerical_boundaries"):
-            geometry.validate_geometry_cases(cases,study)
-            statistics, _, common = recorded.prepare_statistics(cases)
-            geometry.extend_statistics(cases,statistics,common)
+            geometry.validate_geometry_cases(cases, request_for(study))
+            statistics, _, common = prepare_statistics(cases)
+            geometry_science.extend_statistics(cases,statistics,common)
             self.assertEqual(common,list(range(1,35)))
             self.assertEqual([r["observed_count"] for r in statistics if r["cohort"] == "own_extracted_ids" and r["stage"] == "exit_z0"],[96,97,34])
             self.assertTrue(all(r["source_count"] == 100 for r in statistics))
             cases[2]["terminals"].pop(100)
             with self.assertRaisesRegex(ValueError,"complete mother"):
-                geometry.validate_geometry_cases(cases,study)
+                geometry.validate_geometry_cases(cases, request_for(study))
 
     def test_execution_difference_evidence_binds_runtime_and_preserves_failed_status(self):
         cases, _ = self.cases()
@@ -231,13 +267,13 @@ class GeometryComparisonTests(unittest.TestCase):
         manifest=json.loads((source/"run_manifest.json").read_text())
         manifest["status"]="failed"
         write_json(source/"run_manifest.json",manifest)
-        rows=geometry.comparison_execution_evidence(cases)
+        rows=geometry_evidence.comparison_execution_evidence(cases)
         self.assertEqual(rows[1]["source_run_status"],"failed")
         self.assertNotEqual(rows[0]["numerical_boundaries"],rows[1]["numerical_boundaries"])
         self.assertEqual(rows[0]["runtime"]["sha256"],file_record(Path(cases[0]["run"])/"simion/runtime.lua")["sha256"])
         (source/"simion/runtime.lua").write_text("-- changed\n",encoding="utf-8")
         with self.assertRaises(AssertionError):
-            geometry.comparison_execution_evidence(cases)
+            geometry_evidence.comparison_execution_evidence(cases)
 
     def test_declared_changes_reject_ambiguous_absence_and_protected_invariants(self):
         reference = dict(native_operating_point=dict(v=5), baseline=dict(electrode_contours=dict(mode="D")))
@@ -252,8 +288,8 @@ class GeometryComparisonTests(unittest.TestCase):
             dict(valid, after=dict(exists=True,value=float("nan"))),
         ):
             with self.subTest(change=change), self.assertRaises(ValueError):
-                geometry._declared_configuration(reference,[change])
-        removed = geometry._declared_configuration(reference,[dict(valid,after=dict(exists=False))])
+                geometry_science._declared_configuration(reference,[change])
+        removed = geometry_science._declared_configuration(reference,[dict(valid,after=dict(exists=False))])
         self.assertNotIn("v",removed["native_operating_point"])
         self.assertEqual(reference["native_operating_point"]["v"],5)
 
@@ -261,21 +297,21 @@ class GeometryComparisonTests(unittest.TestCase):
         cases, study = self.design_cases()
         cases.reverse();study["cells"].reverse()
         with patch.object(geometry,"recorded_native_projection",return_value=projection_fixture()), patch.object(geometry,"validate_numerical_boundaries"):
-            geometry.validate_geometry_cases(cases,study)
+            geometry.validate_geometry_cases(cases, request_for(study))
 
     def test_fourth_parabolic_geometry_is_optional_unique_and_renders(self) -> None:
         cases, study = self.cases(include_parabolic=True)
         with patch.object(geometry, "recorded_native_projection", return_value=projection_fixture()), patch.object(geometry, "validate_numerical_boundaries", return_value=None):
-            geometry.validate_geometry_cases(cases, study, recorded_author=True)
+            inspect_cases(cases, study)
             duplicate = copy.deepcopy(study)
             duplicate["cells"][3]["contour_mode"] = "formed_extraction_continuous_aux"
             with self.assertRaisesRegex(ValueError, "unique parabolic"):
-                geometry.validate_geometry_cases(cases, duplicate, recorded_author=True)
+                inspect_cases(cases, duplicate)
         spatial = [{**c, "states": recorded.prepare_spatial_crossings(c, study["extraction_planes_z_mm"]),
                     "stages": [f"z_{z:g}_mm" for z in study["extraction_planes_z_mm"]]} for c in cases]
-        statistics, _, common = recorded.prepare_statistics(spatial)
-        geometry.extend_statistics(spatial, statistics, common)
-        figures, metadata = geometry.build_geometry_figures(cases, statistics, study["extraction_planes_z_mm"], common)
+        statistics, _, common = prepare_statistics(spatial)
+        geometry_science.extend_statistics(spatial, statistics, common)
+        figures, metadata = build_geometry_figures(cases, statistics, study["extraction_planes_z_mm"], common)
         self.assertEqual(len(figures["geometry_exit_phase_space"].axes), 12)
         self.assertEqual(figures["geometry_plane_evolution"].axes[0].lines[3].get_linestyle(), "-.")
         self.assertIsNone(figures["geometry_plane_evolution"].axes[0].get_legend())
@@ -294,14 +330,14 @@ class GeometryComparisonTests(unittest.TestCase):
         cases, study = self.cases()
         with patch.object(geometry, "recorded_native_projection", return_value=projection_fixture()), \
              patch.object(geometry, "validate_numerical_boundaries") as validator:
-            geometry.validate_geometry_cases(cases, study, recorded_author=True)
+            inspect_cases(cases, study)
             self.assertEqual(validator.call_count, len(cases))
             for call, case in zip(validator.call_args_list, cases, strict=True):
                 self.assertEqual(call.args, (case["config"]["numerical_boundaries"], case["config"]["native_projection"]))
                 self.assertEqual(call.kwargs, dict(recorded=True))
             validator.side_effect = ValueError("numerical boundaries differ from authority")
             with self.assertRaisesRegex(ValueError, "numerical boundaries"):
-                geometry.validate_geometry_cases(cases, study, recorded_author=True)
+                inspect_cases(cases, study)
 
     def test_failed_run_opt_in_requires_physical_summary_and_full_terminal_census(self) -> None:
         run = self.root/"failed"
@@ -333,31 +369,31 @@ class GeometryComparisonTests(unittest.TestCase):
     def test_contour_only_contract_rejects_voltage_or_birth_change(self) -> None:
         cases, study = self.cases()
         with patch.object(geometry, "recorded_native_projection", return_value=projection_fixture()), patch.object(geometry, "validate_numerical_boundaries", return_value=None):
-            geometry.validate_geometry_cases(cases, study, recorded_author=True)
+            inspect_cases(cases, study)
             changed = copy.deepcopy(cases)
             changed[1]["config"]["baseline"]["electric"]["lift_v"] += 1
             with self.assertRaisesRegex(ValueError, "undeclared"):
-                geometry.validate_geometry_cases(changed, study, recorded_author=True)
+                inspect_cases(changed, study)
             changed = copy.deepcopy(cases)
             changed[1]["states"][0]["vx_mm_us"] += .001
             with self.assertRaisesRegex(ValueError, "birth states differ"):
-                geometry.validate_geometry_cases(changed, study, recorded_author=True)
+                inspect_cases(changed, study)
 
     def test_empty_common_is_explicit_and_retains_empty_cohort_metrics(self) -> None:
         cases, _ = self.cases()
         cases[1]["exits"] = {}
         with self.assertRaisesRegex(ValueError, "no common"):
-            recorded.prepare_statistics(cases)
-        stats, _, common = recorded.prepare_statistics(cases, allow_empty_common=True)
-        geometry.extend_statistics(cases, stats, common)
+            prepare_statistics(cases)
+        stats, _, common = prepare_statistics(cases, allow_empty_common=True)
+        geometry_science.extend_statistics(cases, stats, common)
         self.assertEqual(common, [])
         self.assertTrue(all(r["sigma_t_ns"] is None and r["cohort_count"] == 0 for r in stats if r["cohort"] == "common_extracted_ids"))
         self.assertTrue(any(r["source_count"] == 3 for r in stats))
 
     def test_population_time_width_and_y_emittance_use_all_tails(self) -> None:
         cases, _ = self.cases()
-        stats, _, common = recorded.prepare_statistics(cases)
-        geometry.extend_statistics(cases, stats, common)
+        stats, _, common = prepare_statistics(cases)
+        geometry_science.extend_statistics(cases, stats, common)
         exit_stat = next(r for r in stats if r["stage"] == "exit_z0" and r["cohort"] == "own_extracted_ids")
         self.assertAlmostEqual(exit_stat["sigma_t_ns"], .5)
         self.assertAlmostEqual(exit_stat["sigma_y_mm"], .1)
@@ -365,7 +401,7 @@ class GeometryComparisonTests(unittest.TestCase):
 
     def test_raw_loss_line_is_exact_and_every_mother_is_indexed(self) -> None:
         cases, _ = self.cases()
-        census, losses = geometry.loss_evidence(cases)
+        census, losses = geometry_evidence.loss_evidence(cases)
         self.assertEqual(len(census), 9)
         self.assertEqual(len(losses), 3)
         loss = losses[0]
@@ -387,7 +423,7 @@ class GeometryComparisonTests(unittest.TestCase):
             manifest["outputs"].append(file_record(path))
         write_json(source/"run_manifest.json",manifest)
         before={p.relative_to(source):p.read_bytes() for p in source.rglob('*') if p.is_file()}
-        target="msplatform.workflows.ion_processor.extraction_force_budget.export_force_budget"
+        target="msplatform.analysis.ip_extraction_force_budget.export_force_budget"
         with patch(target,return_value={"available_particle_count":2}) as export:
             result=geometry.export_recorded_force_budgets([case],output)
             export.assert_called_once_with(source,output_directory=output/"recovered_force_budget_00")
@@ -401,30 +437,37 @@ class GeometryComparisonTests(unittest.TestCase):
         study["aperture_acceptance"] = dict(drift_lengths_mm=[0.,1.], aperture_radii_mm=[.1,1.],center_x_mm=0.,center_y_mm=0.)
         study = self.current_study(cases, study)
         parent = self.root/"comparison"
-        write_json(parent/"inputs/study_contract.json", study)
-        write_json(parent/"run_config.json", dict(project=recorded.PROJECT, inputs=dict(study_contract="inputs/study_contract.json")))
         from msplatform.io.figure_export import export_figures
         with patch.object(geometry, "recorded_native_projection", return_value=projection_fixture()), patch.object(geometry, "validate_numerical_boundaries", return_value=None), patch.object(geometry,"export_figures",wraps=export_figures) as exported:
-            result = geometry.analyze_geometry_study(parent)
+            result = geometry.compare_ion_processor_geometry(request_for(study), artifact_store=ArtifactStore(self.root/"store"),budget_bytes=64*1024**2)
         exported.assert_called_once()
         self.assertEqual(exported.call_args.kwargs,dict(formats=("png","svg"),dpi=210,facecolor="white"))
         self.assertEqual(result["loss_records"], 3)
+        parent = Path(result["store_run_path"])
         output = parent/"results/geometry_comparison"
         self.assertEqual(len(list(output.glob("*.png"))), 8)
         self.assertEqual(len(list(output.glob("*.svg"))), 8)
-        self.assertTrue((output/"time_focus_reference_plane_predictions.csv").is_file())
-        self.assertTrue((output/"aperture_acceptance_particle_rows.csv").is_file())
+        time_focus = json.loads((output/"time_focus_diagnostics.json").read_text())
+        aperture = json.loads((output/"aperture_acceptance_diagnostics.json").read_text())
+        self.assertTrue(time_focus["reference_plane_predictions"])
+        self.assertTrue(aperture["particle_rows"])
+        for prefix in ("beam_focus", "time_focus", "aperture_acceptance"):
+            self.assertFalse(list(output.glob(f"{prefix}_*.csv")))
+            path = output/f"{prefix}_diagnostics.json"
+            self.assertEqual(result["diagnostics"][prefix],
+                             file_record(path, "required_evidence", recorded_path=path.relative_to(parent)))
         focus = json.loads((output/"beam_focus_diagnostics.json").read_text())
         self.assertEqual(focus["common_ids"], [1, 2])
         self.assertTrue(all(row["cohort_membership_constant"] for row in focus["sampled_minima"]
                             if row["cohort"] == "common_extracted_ids"))
-        self.assertEqual(len(result["sampled_envelope_minima"]), 27)
+        self.assertEqual(len(focus["sampled_minima"]), 27)
+        self.assertNotIn("sampled_envelope_minima", result)
         metadata = json.loads((output/"figure_manifest.json").read_text())
         self.assertEqual(len(metadata["figure_exports"]),16)
         self.assertEqual(metadata["formats"],["png","svg"])
         self.assertEqual(metadata["png_dpi"],210)
         for row in metadata["figure_exports"]:
-            self.assertEqual(row["bytes"],Path(row["path"]).stat().st_size)
+            self.assertEqual(row["bytes"],(parent/row["path"]).stat().st_size)
             self.assertEqual(row["savefig_dpi"],210)
             self.assertEqual(row["facecolor"],"white")
         for edges in metadata["histogram_bins"].values():
@@ -432,9 +475,9 @@ class GeometryComparisonTests(unittest.TestCase):
             self.assertTrue(np.all(np.diff(edges) > 0))
         spatial = [{**c, "states": recorded.prepare_spatial_crossings(c, study["extraction_planes_z_mm"]),
                     "stages": [f"z_{z:g}_mm" for z in study["extraction_planes_z_mm"]]} for c in cases]
-        stats, _, common = recorded.prepare_statistics(spatial)
-        geometry.extend_statistics(spatial, stats, common)
-        figures, _ = geometry.build_geometry_figures(cases, stats, study["extraction_planes_z_mm"], common)
+        stats, _, common = prepare_statistics(spatial)
+        geometry_science.extend_statistics(spatial, stats, common)
+        figures, _ = build_geometry_figures(cases, stats, study["extraction_planes_z_mm"], common)
         phase = figures["geometry_exit_phase_space"]
         for column in range(3):
             for row in range(1, 3):
@@ -442,9 +485,9 @@ class GeometryComparisonTests(unittest.TestCase):
                 self.assertEqual(phase.axes[column].get_ylim(), phase.axes[row*3+column].get_ylim())
         for figure in figures.values():
             plt.close(figure)
-        with self.assertRaises(FileExistsError):
+        with self.assertRaisesRegex(TypeError, "output_directory"):
             with patch.object(geometry, "recorded_native_projection", return_value=projection_fixture()), patch.object(geometry, "validate_numerical_boundaries", return_value=None):
-                geometry.analyze_geometry_study(parent)
+                geometry.compare_ion_processor_geometry(request_for(study), output_directory=parent,artifact_store=ArtifactStore(self.root/"store"),budget_bytes=64*1024**2)
 
     def test_actual_polygon_sections_and_auxiliary_crops_render_for_three_and_four_cases(self) -> None:
         from matplotlib.patches import Polygon
@@ -453,7 +496,7 @@ class GeometryComparisonTests(unittest.TestCase):
             electrode=next(e for e in cases[-1]["config"]["native_projection"]["electrodes"] if e["electrode_id"]==11)
             electrode["solids"][0]=dict(shape="convex_polyhedron",vertices_mm=[
                 [x,y,z] for x in (168.75,171.25) for y,z in ((-.15,1.4),(.15,1.4),(0,1.6))])
-            figures,metadata=geometry.build_electrode_comparison_figures(cases)
+            figures,metadata=build_electrode_comparison_figures(cases)
             cross=figures["geometry_main_sections"]
             self.assertEqual(len(cross.axes),count)
             self.assertTrue(any(isinstance(p,Polygon) for p in cross.axes[-1].patches))

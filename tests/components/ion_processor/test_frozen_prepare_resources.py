@@ -44,9 +44,9 @@ class FrozenPrepareResourceTests(unittest.TestCase):
         for name in (
             "msplatform.workflows.ion_processor.functional",
             "msplatform.workflows.ion_processor.diagnostics",
-            "msplatform.workflows.ion_processor.field_diagnostics",
+            "msplatform.analysis.ip_field_diagnostics",
             "msplatform.backends.simion.ip_batching",
-            "msplatform.workflows.ion_processor.extraction_force_budget",
+            "msplatform.analysis.ip_extraction_force_budget",
             "msplatform.execution.retention",
             "msplatform.analysis.population_moments",
             "msplatform.analysis.beam_focus_diagnostics",

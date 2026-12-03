@@ -1066,7 +1066,7 @@ with section_timing('ip_general_diagnostics', sys.argv[2]):
 with section_timing('ip_missing_owners', sys.argv[2]):
     for ipm_name in ('msplatform.workflows.ion_processor.analysis','msplatform.workflows.ion_processor.diagnostics',
                      'msplatform.workflows.ion_processor.section_diagnostics','msplatform.workflows.ion_processor.post_extraction_diagnostics',
-                     'msplatform.workflows.ion_processor.field_diagnostics','msplatform.workflows.ion_processor.extraction_force_budget',
+                     'msplatform.analysis.ip_field_diagnostics','msplatform.analysis.ip_extraction_force_budget',
                      'msplatform.results.ip_continuation'):
         ipm_file=rfe_purelib.joinpath(*ipm_name.split('.')).with_suffix('.py');ipm_original=ipm_file.read_bytes()
         ipm_held=ipm_file.with_suffix('.py.ip-held');assert not ipm_held.exists();ipm_file.rename(ipm_held)

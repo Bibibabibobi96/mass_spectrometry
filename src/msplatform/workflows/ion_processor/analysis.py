@@ -1,5 +1,6 @@
 """Analyze a frozen ion-processor run and publish its declared diagnostics."""
 from __future__ import annotations
+from msplatform.components.ion_processor import observation_contracts
 
 import csv
 import math
@@ -24,7 +25,7 @@ EVENTS = ["source", "hp_enter", "capture", "transfer", "pre_extraction", "extrac
 def analyze(run: Path) -> dict[str, Any]:
     """Validate all identities and publish measured functional acceptance."""
     c = read_json(run / "inputs/resolved_model.json")
-    profile = preparation.validate_source_profile(c)
+    profile = observation_contracts.validate_source_profile(c)
     transform = transform_from_config(c)
     transformed = "coordinate_transform" in c
     b, acceptance = c["baseline"], c["acceptance"]
@@ -74,7 +75,7 @@ def analyze(run: Path) -> dict[str, Any]:
                 raise ValueError(f"{direction} domain exit must be a terminal event")
             boundaries = c.get("numerical_boundaries")
             try:
-                preparation.validate_numerical_boundaries(boundaries or {}, c["native_projection"])
+                observation_contracts.validate_numerical_boundaries(boundaries or {}, c["native_projection"])
             except ValueError:
                 raise ValueError(f"{direction} domain exit lacks its derived numerical boundary")
             position = to_local_position(c, [float(event[k]) for k in ("x_mm", "y_mm", "z_mm")])
@@ -175,11 +176,11 @@ def analyze(run: Path) -> dict[str, Any]:
         from msplatform.workflows.ion_processor.diagnostics import export_diagnostics
         export_diagnostics(run)
     if (run / "inputs/field_diagnostics.json").is_file():
-        from msplatform.workflows.ion_processor.field_diagnostics import export_field_diagnostics
+        from msplatform.analysis.ip_field_diagnostics import export_field_diagnostics
         export_field_diagnostics(run)
     # New native runs always provide passive per-step force/collision evidence.
     # Historical sealed runs keep their own frozen analysis implementation.
     if "extraction_force_audit" in c:
-        from msplatform.workflows.ion_processor.extraction_force_budget import export_force_budget
+        from msplatform.analysis.ip_extraction_force_budget import export_force_budget
         export_force_budget(run)
     return summary

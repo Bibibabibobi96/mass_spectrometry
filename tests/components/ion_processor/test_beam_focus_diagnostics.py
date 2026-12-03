@@ -11,8 +11,9 @@ from msplatform.analysis import beam_focus_diagnostics as beam
 from msplatform.contracts.particle_state import write_component_particle_state_csv
 from msplatform.contracts.particle_physics import kinetic_energy_ev
 from msplatform.execution.retention import file_record
-from msplatform.workflows.ion_processor import extraction_phase_space_comparison as recorded
-from msplatform.workflows.ion_processor import geometry_comparison
+from msplatform.applications import ip_recorded_comparison as recorded
+from msplatform.results import ip_recorded_case as recorded_inputs
+from msplatform.applications import ip_geometry_comparison as geometry_comparison
 from tests.components.ion_processor.test_geometry_comparison import source_fixture, write_json, write_csv
 
 
@@ -22,7 +23,7 @@ class RecordedBeamBindingTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.run=Path(temporary.name)/"recorded"
         source_fixture(self.run,"flat")
-        completed=patch.object(recorded,"require_completed_terminal_publication")
+        completed=patch.object(recorded_inputs,"require_completed_terminal_publication")
         completed.start();self.addCleanup(completed.stop)
 
     def seal(self):
@@ -62,7 +63,7 @@ class RecordedBeamBindingTests(unittest.TestCase):
 
     def test_injected_weights_are_read_once_bound_and_preserve_lost_source_id(self):
         self.injected()
-        with patch.object(recorded,"load_component_particle_state_csv",wraps=recorded.load_component_particle_state_csv) as loader:
+        with patch.object(recorded_inputs,"load_component_particle_state_csv",wraps=recorded_inputs.load_component_particle_state_csv) as loader:
             case=recorded.load_recorded_case(self.run,"Injected",include_samples=True)
         loader.assert_called_once_with(self.run/"inputs/injected_states.csv")
         self.assertEqual(case["particle_weights"],{3:8.,1:.125,2:2.})

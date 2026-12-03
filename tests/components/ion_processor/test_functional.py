@@ -5,6 +5,7 @@ particle simulations or evidence for the device's physical performance.
 """
 
 from __future__ import annotations
+from msplatform.components.ion_processor import observation_contracts
 from msplatform.components.ion_processor.native_geometry import native_projection
 from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.workflows.ion_processor import analysis as ip_analysis
@@ -971,7 +972,7 @@ Invoke-RunToolRootContext -RepoRoot $Closure -Operation {
         """Use synthetic states to test a local numerical exit, never a metal hit."""
         projection = native_projection(self.config["baseline"], self.config["numerics"])
         self.config["native_projection"] = projection
-        self.config["numerical_boundaries"] = preparation.derive_numerical_boundaries(projection)
+        self.config["numerical_boundaries"] = observation_contracts.derive_numerical_boundaries(projection)
         transfer = self.config["baseline"]["schedule"]["transfer_end_us"]
         rows = [row for row in event_fixture(self.config)
                 if row["particle_id"] != 1 or row["t_us"] <= transfer]
@@ -1016,21 +1017,21 @@ Invoke-RunToolRootContext -RepoRoot $Closure -Operation {
         projection = native_projection(self.config["baseline"], self.config["numerics"])
         projection["maximum_mm"][0] = 210.5
         with self.assertRaisesRegex(ValueError, "after lens and inside PA"):
-            preparation.derive_numerical_boundaries(projection)
+            observation_contracts.derive_numerical_boundaries(projection)
 
     def test_observation_schema_requires_active_upstream_but_preserves_explicit_recorded_contract(self) -> None:
         projection = native_projection(self.config["baseline"], self.config["numerics"])
-        boundaries = preparation.derive_numerical_boundaries(projection)
+        boundaries = observation_contracts.derive_numerical_boundaries(projection)
         self.assertEqual(boundaries["upstream_exit_x_mm"], projection["origin_mm"][0]+projection["grid_mm"])
-        preparation.validate_numerical_boundaries(boundaries, projection)
+        observation_contracts.validate_numerical_boundaries(boundaries, projection)
         legacy = {key: boundaries[key] for key in ("downstream_exit_x_mm", "classification")}
         with self.assertRaisesRegex(ValueError, "derived authority"):
-            preparation.validate_numerical_boundaries(legacy, projection)
-        preparation.validate_numerical_boundaries(legacy, projection, recorded=True)
+            observation_contracts.validate_numerical_boundaries(legacy, projection)
+        observation_contracts.validate_numerical_boundaries(legacy, projection, recorded=True)
         for malformed in ({**legacy,"downstream_exit_x_mm":0}, {**legacy,"schema_version":1},
                           {**boundaries,"upstream_exit_x_mm":projection["origin_mm"][0]}):
             with self.subTest(malformed=malformed), self.assertRaisesRegex(ValueError,"derived authority"):
-                preparation.validate_numerical_boundaries(malformed, projection, recorded=True)
+                observation_contracts.validate_numerical_boundaries(malformed, projection, recorded=True)
 
     def test_prepare_refuses_birth_on_internal_upstream_observation(self) -> None:
         project, vendor = self.make_prepare_fixture()

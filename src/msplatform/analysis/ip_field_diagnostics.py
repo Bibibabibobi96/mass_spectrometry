@@ -1,6 +1,6 @@
 """Analyze read-only native PA samples; fits diagnose fields and never replace them."""
 from __future__ import annotations
-from msplatform.workflows.ion_processor import preparation
+from msplatform.components.ion_processor import observation_contracts
 
 import csv
 import json
@@ -41,7 +41,7 @@ def source_context(run: Path) -> dict[str, Any]:
 
 def producer_identity(run: Path) -> dict[str, Any]:
     """Separate actually imported producer identity from its frozen run copy."""
-    relative = Path("inputs/code/src/msplatform/workflows/ion_processor/field_diagnostics.py")
+    relative = Path("inputs/code/src/msplatform/analysis/ip_field_diagnostics.py")
     frozen = run/relative
     frozen_hash = file_sha256(frozen) if frozen.is_file() else None
     return {"actual_source_path": str(PRODUCER_SOURCE_PATH), "actual_source_sha256": PRODUCER_SOURCE_SHA256,
@@ -288,7 +288,7 @@ def export_field_diagnostics(run: Path, output_directory: Path | None = None) ->
     """
     c = json.loads((run/"inputs/resolved_model.json").read_text(encoding="utf-8"))
     config = c["field_diagnostics"]
-    preparation.validate_field_diagnostics_config(config)
+    observation_contracts.validate_field_diagnostics_config(config)
     output = run/"results" if output_directory is None else Path(output_directory).resolve()
     output.mkdir(parents=True, exist_ok=True)
     metadata_path = output/"field_diagnostics.json"

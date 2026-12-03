@@ -12,12 +12,13 @@ import unittest
 from unittest.mock import patch
 
 from matplotlib import pyplot as plt
-from msplatform.workflows.ion_processor.preparation import derive_numerical_boundaries
+from msplatform.components.ion_processor.observation_contracts import derive_numerical_boundaries
 from msplatform.components.ion_processor.native_geometry import native_projection
 
-from msplatform.workflows.ion_processor.extraction_phase_space_comparison import (
-    analyze_registered_study, export_comparison, build_comparison_figures, build_spatial_figures, factorial_effects, prepare_statistics, prepare_velocity_changes, validate_controlled_cases, prepare_spatial_crossings, prepare_spatial_crossings_from_samples,
-)
+from msplatform.applications.ip_recorded_comparison import validate_controlled_cases, prepare_spatial_crossings
+from msplatform.analysis.ip_extraction_comparison import factorial_effects, prepare_statistics, prepare_velocity_changes
+from msplatform.analysis.ip_extraction_figures import build_comparison_figures, build_spatial_figures
+from msplatform.analysis.ip_spatial_crossings import prepare_spatial_crossings_from_samples
 
 
 def cases_fixture() -> list[dict]:
@@ -43,7 +44,7 @@ def cases_fixture() -> list[dict]:
 class ExtractionPhaseSpaceComparisonTests(unittest.TestCase):
     def published_current_case(self, run):
         from tests.components.ion_processor.test_geometry_comparison import source_fixture
-        from msplatform.workflows.ion_processor import extraction_phase_space_comparison as recorded
+        from msplatform.applications import ip_recorded_comparison as recorded
         from msplatform.contracts.particle_events import PARTICLE_STATE_COLUMNS
         from msplatform.results.ip_particle_state import FORMAT, write_particle_state
         from msplatform.io.manifest_records import file_record
@@ -73,7 +74,7 @@ class ExtractionPhaseSpaceComparisonTests(unittest.TestCase):
         return historical, product
 
     def test_current_cold_states_match_historical_without_raw_dependency(self):
-        from msplatform.workflows.ion_processor import extraction_phase_space_comparison as recorded
+        from msplatform.applications import ip_recorded_comparison as recorded
         with tempfile.TemporaryDirectory() as temporary:
             run = Path(temporary)
             historical, product = self.published_current_case(run)
@@ -98,7 +99,7 @@ class ExtractionPhaseSpaceComparisonTests(unittest.TestCase):
                 recorded.load_recorded_case(run, "fixture", include_raw_event_evidence=True)
 
     def test_current_cold_states_reject_missing_tampered_unbound_or_conflicting_product(self):
-        from msplatform.workflows.ion_processor import extraction_phase_space_comparison as recorded
+        from msplatform.applications import ip_recorded_comparison as recorded
         for scenario in ("missing", "tampered", "unbound", "conflict", "ambiguous", "undeclared"):
             with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as temporary:
                 run = Path(temporary)
@@ -132,8 +133,8 @@ class ExtractionPhaseSpaceComparisonTests(unittest.TestCase):
                     recorded.load_recorded_case(run, "fixture")
 
     def test_current_forensic_request_retains_distinct_raw_terminal_identity(self):
-        from msplatform.workflows.ion_processor import extraction_phase_space_comparison as recorded
-        from msplatform.workflows.ion_processor.geometry_comparison import loss_evidence
+        from msplatform.applications import ip_recorded_comparison as recorded
+        from msplatform.results.ip_geometry_evidence import loss_evidence
         with tempfile.TemporaryDirectory() as temporary:
             run = Path(temporary)
             historical, _ = self.published_current_case(run)
@@ -148,7 +149,7 @@ class ExtractionPhaseSpaceComparisonTests(unittest.TestCase):
 
     def test_recorded_selected_geometry_retains_authority_and_rejects_tamper(self):
         from msplatform.components.ion_processor.native_geometry import select_physical_design
-        from msplatform.backends.simion.ip_geometry import represent_selected_ip_design
+        from msplatform.components.ion_processor.native_geometry import represent_selected_ip_design
         cases = cases_fixture()
         contract = dict(factor_A=dict(levels=[80., 61.5]), factor_B=dict(levels=[4000., 4480.]),
                         execution=dict(particle_count=3), stages=cases[0]['stages'])
@@ -178,49 +179,20 @@ class ExtractionPhaseSpaceComparisonTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_controlled_cases(changed, contract)
 
-    def test_registered_analysis_uses_explicit_sources_and_rejects_wrong_identity(self):
+    def test_existing_native_functional_entry_rejects_retired_comparison_actions(self):
+        root = Path(__file__).resolve().parents[3]
+        self.assertTrue((root/"src/msplatform/workflows/ion_processor/functional.py").is_file())
+        bootstrap = ("import sys,runpy;sys.path.insert(0,sys.argv[1]);"
+                     "sys.argv=sys.argv[2:];runpy.run_module('msplatform.workflows.ion_processor.functional',run_name='__main__')")
         with tempfile.TemporaryDirectory() as temporary:
-            run=Path(temporary)
-            cells=[dict(cell=str(i),run_id=f"fixture-{i}",lp_length_mm=a,lift_v=b)
-                   for i,(a,b) in enumerate(((80,4000),(61.5,4000),(80,4480),(61.5,4480)))]
-            study=dict(schema_version=1,role="ion_processor_extraction_control_study",cells=cells,
-                       factor_A=dict(field="baseline.geometry.lp_length_mm"),
-                       factor_B=dict(authority="baseline.electric.lift_v",derived_projection="native_operating_point.lift_v"))
-            source_map={row["cell"]:str(run/row["run_id"]) for row in cells}
-            config=dict(project="ion_processor",mode="extraction_controlled_phase_space",
-                        inputs=dict(study_contract=str(run/"study.json")),parameters=dict(planned_runs=source_map))
-            (run/"study.json").write_text(json.dumps(study))
-            (run/"run_config.json").write_text(json.dumps(config))
-            with patch("msplatform.workflows.ion_processor.extraction_phase_space_comparison.export_comparison",return_value={"role":"fixture"}) as export:
-                result=analyze_registered_study(run)
-                self.assertEqual(result["status"],"success")
-                self.assertEqual(set(export.call_args.args[0].values()),{Path(p) for p in source_map.values()})
-                self.assertTrue((run/"summary.json").exists())
-                config["parameters"]["planned_runs"]["0"]=str(run/"wrong-id")
-                (run/"run_config.json").write_text(json.dumps(config))
-                with self.assertRaisesRegex(ValueError,"registered run identity"):
-                    analyze_registered_study(run)
-            study["schema_version"]=2
-            (run/"study.json").write_text(json.dumps(study))
-            with self.assertRaisesRegex(ValueError,"unsupported"):
-                analyze_registered_study(run)
-
-    def test_registered_factors_cannot_mislabel_a_source(self):
-        case=dict(run="fixture",lp_length_mm=80,lift_v=4000)
-        study=dict(schema_version=1,role="ion_processor_extraction_control_study",analysis={},
-                   cells=[dict(run_id="fixture",lp_length_mm=61.5,lift_v=4000)])
-        with tempfile.TemporaryDirectory() as temporary, patch(
-                "msplatform.workflows.ion_processor.extraction_phase_space_comparison.load_recorded_case",return_value=case):
-            with self.assertRaisesRegex(ValueError,"registered cell"):
-                export_comparison({"test":Path("fixture")},Path(temporary)/"results",study)
-
-    def test_existing_functional_cli_routes_registered_analysis(self):
-        from msplatform.workflows.ion_processor import functional
-        result=dict(status="success",source_counts={},extracted_counts={})
-        with patch("sys.argv",["functional","compare-extraction-study","--run","fixture"]), patch(
-                "msplatform.workflows.ion_processor.extraction_phase_space_comparison.analyze_registered_study",return_value=result) as analyze, patch("builtins.print"):
-            functional.main()
-            analyze.assert_called_once_with(Path("fixture"))
+            for action in ("compare-extraction-study", "compare-geometry-study"):
+                result = subprocess.run([sys.executable, "-I", "-B", "-c", bootstrap,
+                    str(root/"src"), "functional", action, "--run", temporary],
+                    cwd=temporary, capture_output=True, text=True, encoding="utf-8", timeout=30)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("invalid choice", result.stderr)
+                self.assertIn(action, result.stderr)
+            self.assertEqual(list(Path(temporary).iterdir()), [])
 
     def test_spatial_crossings_respect_pulse_brackets_and_actual_exit(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -403,7 +375,7 @@ class SpatialCrossingSamplesTests(unittest.TestCase):
     def test_pure_module_import_does_not_load_workflow_or_plotting(self):
         code = (
             "import sys; "
-            "from msplatform.workflows.ion_processor.spatial_crossings "
+            "from msplatform.analysis.ip_spatial_crossings "
             "import prepare_spatial_crossings_from_samples; "
             "assert callable(prepare_spatial_crossings_from_samples); "
             "assert 'msplatform.workflows.ion_processor.functional' not in sys.modules; "
@@ -618,7 +590,7 @@ class SpatialCrossingSamplesTests(unittest.TestCase):
         self.assertEqual(zero["method"], "recorded_extraction_exit_event")
 
     def test_epoch_is_added_once_only_in_core_view_and_raw_interpolation_is_preserved(self):
-        from msplatform.workflows.ion_processor import spatial_crossings as adapter
+        from msplatform.analysis import ip_spatial_crossings as adapter
         case = case_fixture()
         case["config"]["baseline"]["clock"]["epoch_us"] = 1024.
         rows = [(2, sample(1, 10., 4., vx_mm_us=.49472944992699563)),

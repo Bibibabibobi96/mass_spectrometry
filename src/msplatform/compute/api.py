@@ -11,6 +11,7 @@ from .reference_trace import (
 )
 
 if TYPE_CHECKING:
+    from msplatform.inputs.ip_geometry_comparison import IonProcessorGeometryComparisonRequest
     from msplatform.inputs.oa_ideal_design import OaThreeZoneSearchRequest, OaThreeZoneRobustnessRequest
     from msplatform.inputs.oa_ideal_source import OaIdealSourceRequest
     from msplatform.inputs.oa_three_zone_response import OaThreeZoneResponseRequest
@@ -40,9 +41,13 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
                        | OaTwoZoneComsolRequest | OaTwoZoneSimionEvaluationRequest | SavedOaModelCadRequest
                        | OaThreeZoneOracleRequest
                        | OaIdealSourceRequest | OaTwoZoneBenchmarkRequest | OaThreeZoneResponseRequest
-                       | OaThreeZoneSearchRequest | OaThreeZoneRobustnessRequest,
+                       | OaThreeZoneSearchRequest | OaThreeZoneRobustnessRequest | IonProcessorGeometryComparisonRequest,
               **execution_options: Any) -> OaDesignProduct | ReferenceFieldReference | OpenedArtifact | dict:
     """Run a domain request without a research container or study directory."""
+    from msplatform.inputs.ip_geometry_comparison import IonProcessorGeometryComparisonRequest
+    if isinstance(request, IonProcessorGeometryComparisonRequest):
+        from msplatform.applications.ip_geometry_comparison import compare_ion_processor_geometry
+        return compare_ion_processor_geometry(request, **execution_options)
     if isinstance(request, ReferenceTraceRequest):
         return run_reference_trace(request, **execution_options)
     if isinstance(request, ReferenceFieldRequest):

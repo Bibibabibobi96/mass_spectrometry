@@ -29,7 +29,7 @@ from msplatform.execution.simion_dispatch import plan_simion_dispatch, plan_adap
 from msplatform.backends.simion import ip_batching as batching
 from msplatform.workflows.ion_processor import functional
 from msplatform.components.ion_processor.timing import derive_native_timing
-from msplatform.workflows.ion_processor.extraction_force_budget import STEP_COLUMNS, IMPULSE_COLUMNS
+from msplatform.components.ion_processor.force_protocol import STEP_COLUMNS, IMPULSE_COLUMNS
 
 PROJECT=Path(__file__).resolve().parents[3]/"src/msplatform/components/ion_processor"
 
@@ -606,7 +606,7 @@ if($script:reads-ne$count-or$global:MassSpectrometryImmutablePaSourceGuards.Coun
                 seeds.append(dict(particle_id=local,global_particle_id=global_id,seed=41+global_id))
             batching._csv(folder/"events.csv",fields,rows)
             batching._csv(folder/"samples.csv",sample_fields,samples)
-            from msplatform.workflows.ion_processor.extraction_force_budget import STEP_COLUMNS, IMPULSE_COLUMNS
+            from msplatform.components.ion_processor.force_protocol import STEP_COLUMNS, IMPULSE_COLUMNS
             batching._csv(folder/"extraction_steps.csv", list(STEP_COLUMNS), [])
             batching._csv(folder/"extraction_impulses.csv", list(IMPULSE_COLUMNS), [])
             batching._csv(folder/"collision_rng_seeds.csv",["particle_id","global_particle_id","seed"],seeds)

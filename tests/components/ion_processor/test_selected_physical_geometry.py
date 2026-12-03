@@ -2,9 +2,11 @@
 import copy
 import unittest
 
-from msplatform.backends.simion.ip_geometry import render_gem, represent_selected_ip_design
+from msplatform.backends.simion.ip_geometry import render_gem
+from msplatform.components.ion_processor.native_geometry import represent_selected_ip_design
 from msplatform.components.ion_processor.native_geometry import native_projection, select_physical_design
-from msplatform.workflows.ion_processor.preparation import compile_source, recorded_native_projection
+from msplatform.workflows.ion_processor.preparation import compile_source
+from msplatform.components.ion_processor.native_geometry import recorded_native_projection
 from tests.components.ion_processor.test_functional import load_config
 
 

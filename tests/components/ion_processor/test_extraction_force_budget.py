@@ -11,8 +11,8 @@ import unittest
 import numpy as np
 
 from msplatform.contracts.particle_physics import charge_to_mass_c_per_kg
-from msplatform.workflows.ion_processor import extraction_force_budget as force_owner
-from msplatform.workflows.ion_processor.extraction_force_budget import (
+from msplatform.analysis import ip_extraction_force_budget as force_owner
+from msplatform.analysis.ip_extraction_force_budget import (
     IMPULSE_COLUMNS, STEP_COLUMNS, build_force_budget_figure, covariance_budget,
     export_force_budget, extraction_surfaces, prepare_force_budget, spatial_fractions,
 )

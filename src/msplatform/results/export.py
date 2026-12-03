@@ -12,8 +12,8 @@ import tempfile
 from msplatform.io.manifest_records import file_record, guarded_input_records, validate_file_record
 
 
-CSV_KINDS = ("oa-truncation", "ip-prism-field-theory")
-_NAMED_TABLES = frozenset({"ip-prism-field-theory"})
+CSV_KINDS = ("oa-truncation", "ip-prism-field-theory", "ip-geometry-comparison")
+_NAMED_TABLES = frozenset({"ip-prism-field-theory", "ip-geometry-comparison"})
 _BATCH_SIZE = 4096
 
 
@@ -70,6 +70,11 @@ def _open_export_batches(kind: str, record: dict, table_name: str | None):
         from msplatform.results.oa_truncation import open_truncation_metrics
 
         with open_truncation_metrics(record, batch_size=_BATCH_SIZE) as source:
+            yield source
+    elif kind == "ip-geometry-comparison":
+        from msplatform.results.ip_geometry_comparison import open_geometry_comparison_table
+
+        with open_geometry_comparison_table(record, table_name, batch_size=_BATCH_SIZE) as source:
             yield source
     else:
         from msplatform.results.ip_prism_records import open_field_theory_table

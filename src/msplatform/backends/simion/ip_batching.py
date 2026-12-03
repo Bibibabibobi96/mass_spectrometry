@@ -35,7 +35,7 @@ from msplatform.components.ion_processor.coordinates import to_project_position,
 from msplatform.results import ip_continuation
 from msplatform.results.ip_continuation import continuation_ancestry, continuation_protection_paths
 from msplatform.adapters.simion.lua_serialization import lua_literal
-from msplatform.backends.simion.ip_force_protocol import STEP_COLUMNS, IMPULSE_COLUMNS
+from msplatform.components.ion_processor.force_protocol import STEP_COLUMNS, IMPULSE_COLUMNS
 
 
 def _read(path: Path) -> dict:

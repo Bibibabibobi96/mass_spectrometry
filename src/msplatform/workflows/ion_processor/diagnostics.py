@@ -1,5 +1,6 @@
 """Whole-cohort diagnostics from recorded states; never simulate missing motion."""
 from __future__ import annotations
+from msplatform.components.ion_processor import observation_contracts
 from msplatform.results.ip_particle_state import particle_state_path, read_particle_state, project_event_rows
 
 
@@ -128,7 +129,7 @@ def prepare_data(run: Path) -> dict[str, Any]:
     """Normalize actual samples/events and retain complete source/terminal IDs."""
     c = _json(run / "inputs/resolved_model.json")
     contract = _json(run / "inputs/diagnostics.json")
-    preparation.validate_diagnostics_config(contract)
+    observation_contracts.validate_diagnostics_config(contract)
     from msplatform.results.ip_continuation import native_data_directory
     native = native_data_directory(run)
     canonical = read_particle_state(particle_state_path(run))

@@ -1,6 +1,6 @@
 """Synthetic census/interpolation and headless rendering, not physical evidence."""
 from __future__ import annotations
-from msplatform.workflows.ion_processor.preparation import validate_diagnostics_config
+from msplatform.components.ion_processor.observation_contracts import validate_diagnostics_config
 
 import copy
 import csv

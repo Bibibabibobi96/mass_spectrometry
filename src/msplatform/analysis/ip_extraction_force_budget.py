@@ -21,7 +21,7 @@ from msplatform.contracts.particle_physics import charge_to_mass_c_per_kg
 from msplatform.components.ion_processor.coordinates import to_project_position, to_project_vector
 from msplatform.components.shape_query import shape_bounds
 
-from msplatform.backends.simion.ip_force_protocol import AXES, STEP_COLUMNS, IMPULSE_COLUMNS
+from msplatform.components.ion_processor.force_protocol import AXES, STEP_COLUMNS, IMPULSE_COLUMNS
 REGIONS = ("upstream_E5", "E5_slab", "E5_to_E14_gap", "E14_slab", "downstream_E14")
 TERMS = tuple(f"E{i}" for i in range(1, 16)) + ("collision", "field_residual")
 PRODUCER_SOURCE_PATH = Path(__file__).resolve()

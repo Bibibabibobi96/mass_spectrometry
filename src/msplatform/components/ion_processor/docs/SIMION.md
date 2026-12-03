@@ -24,7 +24,7 @@
 同组件的`convex_geometry`提供凸体边界与截面，`native_geometry`拥有15电极中性CSG唯一实现；GEM字符串渲染由
 `msplatform.backends.simion.ip_geometry`承担。默认几何图按真实多边形减孔绘制，不以AABB替代金属。
 几何改变必须重新求解全部15个响应，不能复用旧几何PA。
-跨组诊断通过现有functional入口`compare-geometry-study --run <analysis-run>`消费冻结三组或四组合同，
+- 现行已记录几何对比使用 `ip-geometry-compare --request <JSON> --artifact-root <STORE> --reserve-bytes <N>`；输入为明确绑定 manifest 的 typed request，七类表只发布到所选 Store。历史 study 声明仅由记录 reader 冷读，不能作为现行作者或启动原生运行。
 不启动求解器；物理判据失败但具有完整真实终态的组仍保留并参与比较。
 受力诊断用E5/E14真实CSG的轴向包络定义分区；成形斜面不能再按单个box读取，也不能把包络平面当金属碰撞面。
 历史已封存运行若缺该派生诊断，比较入口核验原始step/impulse记录后在新的分析run中补齐，
@@ -431,3 +431,5 @@ and Store deployment before its `ip_functional.ps1` science resource reads `runt
 and the selected configuration directory. Its production-source regression and the two affected modules
 passed 67 tests with one existing environment skip; this verifies configuration
 resolution before native admission, not an actual SIMION launcher or flight.
+
+几何与记录分析的纯物理来源分别为 `components.ion_processor.native_geometry`、`observation_contracts` 和 `analysis.ip_*`；原生 prepare、批次与普通运行入口保持原有职责。结果 CSV 仅显式使用 `results export-csv --kind ip-geometry-comparison --table <TABLE>` 导出到 Store 和原来源之外。

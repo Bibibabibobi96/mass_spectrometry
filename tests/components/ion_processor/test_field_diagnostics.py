@@ -1,5 +1,6 @@
 """Synthetic diagnostics contracts; no native solver or physical evidence is produced."""
 from __future__ import annotations
+from msplatform.components.ion_processor import observation_contracts
 from msplatform.workflows.ion_processor import preparation
 from msplatform.adapters.simion.resources import native_resource_path
 
@@ -17,7 +18,7 @@ from unittest import mock
 
 import numpy as np
 
-from msplatform.workflows.ion_processor import field_diagnostics as diagnostics
+from msplatform.analysis import ip_field_diagnostics as diagnostics
 from msplatform.workflows.ion_processor.preparation import lua_literal
 from msplatform.components.ion_processor.timing import derive_native_timing
 from msplatform.components.ion_processor.native_geometry import native_projection
@@ -91,7 +92,7 @@ class FieldDiagnosticsTests(unittest.TestCase):
         np.testing.assert_allclose(ax.collections[1].V,[r["ex_v_per_mm"] for r in ordered])
 
     def test_config_rejects_invalid_sampling_and_stage_references(self) -> None:
-        preparation.validate_field_diagnostics_config(config_fixture())
+        observation_contracts.validate_field_diagnostics_config(config_fixture())
         for mutate in (lambda c:c.update(epsilon_us=float("nan")),
                        lambda c:c.update(quiver_stride=0),
                        lambda c:c["stages"][0].update(time_ref="unknown"),
@@ -99,7 +100,7 @@ class FieldDiagnosticsTests(unittest.TestCase):
                        lambda c:c.update(fit_radius_scale=2)):
             config=config_fixture();mutate(config)
             with self.assertRaises(ValueError):
-                preparation.validate_field_diagnostics_config(config)
+                observation_contracts.validate_field_diagnostics_config(config)
 
     def test_field_conversion_retains_electric_field_sign(self) -> None:
         np.testing.assert_allclose(diagnostics.field_gu_to_v_per_mm(np.array([1,-2,3]),.1),[10,-20,30])

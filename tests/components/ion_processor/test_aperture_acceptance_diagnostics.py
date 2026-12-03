@@ -4,7 +4,7 @@ from __future__ import annotations
 import copy
 import unittest
 
-from msplatform.workflows.ion_processor.aperture_acceptance_diagnostics import (
+from msplatform.analysis.ip_aperture_acceptance import (
     build_aperture_figure,
     prepare_aperture_diagnostics,
 )

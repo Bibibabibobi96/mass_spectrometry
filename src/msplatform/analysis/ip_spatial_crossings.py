@@ -8,7 +8,7 @@ from msplatform.analysis.plane_crossings import CrossingSample, iter_bounded_pla
 from msplatform.contracts.particle_physics import kinetic_energy_ev
 from msplatform.contracts.rigid_transform import PhaseSpaceState, PlaneSurface
 
-VALUES = ("x_mm", "y_mm", "z_mm", "vx_mm_us", "vy_mm_us", "vz_mm_us")
+from msplatform.contracts.particle_events import PROJECT_PHASE_SPACE_COLUMNS as VALUES
 
 
 def _recorded_lifetime_ends(case: dict, pulse: float) -> tuple[dict, dict]:

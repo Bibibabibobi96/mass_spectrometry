@@ -77,7 +77,7 @@ class EquatorialSectionTests(unittest.TestCase):
     def test_polygon_render_and_field_outlines_are_headless_and_not_bounds(self):
         from matplotlib import pyplot as plt
         from matplotlib.patches import Polygon
-        from msplatform.workflows.ion_processor.field_diagnostics import add_electrode_outlines
+        from msplatform.analysis.ip_field_diagnostics import add_electrode_outlines
         electrode=dict(electrode_id=9,solids=[wedge()],cutouts=[])
         context=SectionDiagnostics();context.ELECTRODES=[electrode];context.origin_z_mm=9.8
         figure,axes=plt.subplots(1,3)
@@ -94,7 +94,7 @@ class EquatorialSectionTests(unittest.TestCase):
 
     def test_polygon_cut_outlines_rotate_vertices_not_bounding_rectangles(self):
         from matplotlib import pyplot as plt
-        from msplatform.workflows.ion_processor.field_diagnostics import add_electrode_outlines
+        from msplatform.analysis.ip_field_diagnostics import add_electrode_outlines
         config=dict(coordinate_transform=dict(schema_version=1,role='rigid_transform',
             from_frame_id='dual_pressure_ion_processor_local_v1',to_frame_id='fixture_world',
             rotation=[[0,0,-1],[1,0,0],[0,-1,0]],translation_mm=[0,0,9.8]))
