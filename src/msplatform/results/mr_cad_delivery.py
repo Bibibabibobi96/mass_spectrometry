@@ -11,23 +11,8 @@ from pathlib import Path
 import re
 import xml.etree.ElementTree as ET
 import zipfile
+from msplatform.contracts import mr_cad_delivery as delivery_contract
 
-def delivery_paths(result: dict,root: Path,*,original_curves: bool) -> list[Path]:
-    """One explicit external-delivery whitelist for CAD export and publication."""
-    include=[Path(p[k]) for p in result['parts'] for k in ('native','exchange')]
-    for assembly in [result]+result['subassemblies']:
-        include.extend(Path(assembly[k]) for k in ('assembly_native','assembly_exchange'))
-    include +=[root/n for n in ('cad_validation.json','cad_api_state.json','cad_parts_plan.json','bom.csv','DELIVERY_README.txt')]
-    include +=[root/'inputs'/n for n in ('resolved_geometry.json','frozen_input.json',
-        'assembly_materialization.json','field_manifest.json','assembly_manifest.json')]
-    prior=root/'inputs/reused_cad_manifest.json'
-    if prior.is_file():include.append(prior)
-    for name in ('original_machining_hole_inventory.json','machining_hole_audit_manifest.json'):
-        if (root/'inputs'/name).is_file():include.append(root/'inputs'/name)
-    if original_curves:
-        include +=[root/'inputs'/n for n in ('original_stripe_manifest.json','stripe_pose_manifest.json',
-            'stripe_curve_contract.json','stripe_native_audit.json','stripe_parent_pose.json','stripe_child_pose.json','stripe_frame.json')]
-    return include
 
 def docx_document_text(path: Path) -> str:
     """Read real WordprocessingML paragraphs/table cells; layout QA is separate."""
@@ -172,7 +157,7 @@ def publish_validated_delivery(source_run: Path,overview: Path,output: Path,
     for name in names:
         if not re.search(r'(?<![A-Za-z0-9_])'+re.escape(name)+r'(?![A-Za-z0-9_])',text):
             raise ValueError('English CAD overview is missing a delivered name: '+name)
-    paths=delivery_paths(validation,source_run,original_curves=True)
+    paths=delivery_contract.delivery_paths(validation,source_run,original_curves=True)
     expected={p.relative_to(source_run).as_posix():records.get(p.resolve()) for p in paths}
     if len(expected)!=len(paths) or any(r is None for r in expected.values()):raise ValueError('Delivery whitelist is not sealed')
     source_zip=source_run/'mrtof_cad_delivery.zip';sealed_bytes(source_zip)

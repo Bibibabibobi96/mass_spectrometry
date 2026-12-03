@@ -36,7 +36,7 @@ DOMAIN_IMPORTS = {
     # tracer; execution and workflow dependencies remain forbidden here.
     "tracing": {"tracing", "fields", "physics", "contracts", "analysis", "results"},
     "storage": {"storage"},
-    "cli": {"cli", "compute", "recipes", "tracing", "workflows", "backends", "results", "storage", "execution", "io"},
+    "cli": {"cli", "compute", "inputs", "recipes", "tracing", "workflows", "backends", "results", "storage", "execution", "io"},
     "__main__": {"cli"},
     "analysis": SCIENTIFIC_DOMAINS | {"gas"},
     "assembly": SCIENTIFIC_DOMAINS | {"components"},
@@ -47,10 +47,13 @@ DOMAIN_IMPORTS = {
     "workflows": SCIENTIFIC_DOMAINS | {"gas", "workflows", "components", "backends", "execution", "results"},
     "examples": SCIENTIFIC_DOMAINS | {"examples"},
     "adapters": {"adapters", "components", "contracts", "io"},
-    "applications": SCIENTIFIC_DOMAINS | {"applications", "adapters", "execution", "results"},
+    "applications": SCIENTIFIC_DOMAINS | {
+        "applications", "adapters", "components", "execution", "inputs", "results", "storage",
+    },
     "inputs": SCIENTIFIC_DOMAINS | {"inputs", "components"},
     "capabilities": SCIENTIFIC_DOMAINS | {"capabilities", "components", "backends", "execution", "examples", "applications"},
-    "compute": {"compute", "analysis", "components", "contracts", "fields", "io", "recipes", "results", "storage", "tracing", "visualization"},
+    "compute": {"compute", "analysis", "applications", "components", "contracts", "fields", "inputs",
+                "io", "recipes", "results", "storage", "tracing", "visualization"},
     "visualization": {"visualization"},
 }
 HOST_MODULES = {"ctypes", "winreg", "subprocess", "multiprocessing"}
@@ -251,10 +254,6 @@ def _namespace_error(module: str) -> str | None:
         return f"undeclared installed backend: {module}"
     if parts[1] == "adapters" and len(parts) > 2 and parts[2] not in {"cadquery", "solidworks", "comsol", "simion"}:
         return f"undeclared installed adapter: {module}"
-    if parts[1] == "applications" and len(parts) > 2 and parts[2] not in {
-            "model_execution", "simion", "simion_model_execution", "operations", "cad_execution", "assembly_fields", "rf_fields",
-            "ip_mr_fields", "oa_two_zone_comsol", "oa_two_zone_simion", "oa_saved_model_cad", "comsol_tracing", "tracing"} | OA_IDEAL_APPLICATIONS:
-        return f"undeclared installed application: {module}"
     return None
 
 
@@ -562,8 +561,7 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
     if (parts[0] in HOST_MODULES and source_domain != "execution"
             and source_module not in SOLIDWORKS_HOST_ADAPTERS
             and not (source_module == "msplatform.io.file_identity" and parts[0] == "ctypes")
-            and not ((source_domain == "applications" or source_module == SOLIDWORKS_VIEWER_WORKER)
-                     and parts[0] == "subprocess")):
+            and not (source_module == SOLIDWORKS_VIEWER_WORKER and parts[0] == "subprocess")):
         return f"{source_domain} imports host/process machinery: {target}"
     if parts[0] not in sys.stdlib_module_names | set(sys.builtin_module_names) | dependencies:
         return f"scientific core imports an undeclared dependency: {target}"
@@ -1022,6 +1020,9 @@ lib.import_module('.helper', __package__)
             (SOLIDWORKS_VIEWER_WORKER, "from msplatform.execution.recorded_file_removal import write_json_atomic"),
             ("msplatform.adapters.cadquery.step", "import cadquery; from OCP.Precision import Precision"),
             ("msplatform.adapters.solidworks.session", "import pythoncom"),
+            ("msplatform.compute.api", "from msplatform.applications.mr_cad_delivery import deliver_mr_cad"),
+            ("msplatform.applications.mr_cad_delivery", "from msplatform.inputs.mr_operations import ManagedMrCadRequest"),
+            ("msplatform.applications.mr_cad_worker", "from msplatform.execution import process_transport"),
             ("msplatform.applications.model_execution", "from msplatform.execution import owner"),
             ("msplatform.applications.simion", "from msplatform.execution import run_session"),
             ("msplatform.applications.simion_model_execution", "from msplatform.execution import run_session"),
@@ -1065,6 +1066,9 @@ lib.import_module('.helper', __package__)
             ("msplatform.contracts.clock", "import pythoncom"),
             ("msplatform.exporters.step", "from msplatform import applications"),
             ("msplatform.exporters.unreviewed", "import math"),
+            ("msplatform.applications.mr_cad_delivery", "from msplatform.compute.api import calculate"),
+            ("msplatform.inputs.mr_operations", "from msplatform.applications.mr_cad_delivery import deliver_mr_cad"),
+            ("msplatform.adapters.solidworks.mr_delivery", "from msplatform.execution import process_transport"),
             ("msplatform.applications.unreviewed", "import subprocess"),
             (SOLIDWORKS_VIEWER_WORKER, "import ctypes"),
             (SOLIDWORKS_VIEWER_WORKER, "import multiprocessing"),

@@ -3163,11 +3163,22 @@ from msplatform.components.multi_reflection_tof import cad_parts as mr_cad_api
 mr_cad_fixture=fixture['mr_cad_parts']
 mr_cad_path=pathlib.Path(mr_cad_api.__file__).resolve()
 assert mr_cad_path==pathlib.Path(sysconfig.get_path('purelib')).resolve()/'msplatform/components/multi_reflection_tof/cad_parts.py'
-from msplatform.compute import mr_cad_delivery as mr_cad_application
+from msplatform.applications import mr_cad_delivery as mr_cad_application
 from msplatform.results import mr_cad_delivery as mr_cad_product
 from msplatform.applications import cad_execution as cad_worker
 cad_pure = pathlib.Path(sysconfig.get_path('purelib')).resolve()
-assert pathlib.Path(mr_cad_application.__file__).resolve() == cad_pure/'msplatform/compute/mr_cad_delivery.py'
+assert pathlib.Path(mr_cad_application.__file__).resolve() == cad_pure/'msplatform/applications/mr_cad_delivery.py'
+assert (cad_pure/'msplatform/applications/resources/mr_cad_worker.ps1').is_file()
+assert not (cad_pure/'msplatform/workflows/resources/resolved_cad_export_action.ps1').exists()
+assert not (cad_pure/'msplatform/adapters/solidworks/resources/mr_cad_worker.ps1').exists()
+assert importlib.util.find_spec('msplatform.adapters.solidworks.mr_cad_worker') is None
+assert importlib.util.find_spec('msplatform.compute.mr_cad_delivery') is None
+mr_cad_cli = subprocess.run([sys.executable,'-I','-B','-m','msplatform','mr-cad-delivery','--help'],
+                            cwd=root, capture_output=True, timeout=30)
+assert mr_cad_cli.returncode == 0 and b'--request' in mr_cad_cli.stdout, mr_cad_cli.stderr
+mr_cad_old_cli = subprocess.run([sys.executable,'-I','-B','-m','msplatform.compute.mr_cad_delivery','--help'],
+                                cwd=root, capture_output=True, timeout=30)
+assert mr_cad_old_cli.returncode != 0 and b'No module named' in mr_cad_old_cli.stderr, mr_cad_old_cli.stderr
 assert pathlib.Path(mr_cad_product.__file__).resolve() == cad_pure/'msplatform/results/mr_cad_delivery.py'
 assert pathlib.Path(cad_worker.__file__).resolve() == cad_pure/'msplatform/applications/cad_execution.py'
 assert 'from msplatform.applications.cad_execution import export_worker' in cad_worker.WORKER_CODE

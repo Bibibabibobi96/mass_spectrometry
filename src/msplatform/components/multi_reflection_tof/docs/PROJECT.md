@@ -44,8 +44,8 @@ IP/Prism 的出口状态→局部新 source→新 native plan/Fly 生产入口�
 执行，完整批次和受支持恢复不回退到旧重释。D1 定向测试覆盖旧请求在 Store 登记前拒绝、历史分析和
 replay 正向路径；未启动商业求解器。
 
-Resolved engineering CAD now uses `mr_study_store --study resolved_cad_export`. No-run CheckOnly
-preserves the existing physical/exporter preflight; approved actual export or publication enters the
+Resolved engineering CAD now uses `msplatform mr-cad-delivery`. No-run CheckOnly
+preserves the existing physical/native-member preflight; approved actual export or publication enters the
 managed Store stage with solver-review retention. Build and publication keep their distinct modes,
 software metadata and byte commitments, while the existing SolidWorks host-stage budget and exclusive
 resource remain authoritative. The action preserves exact source/pose/reuse rules, live exporter and
@@ -160,7 +160,7 @@ retained as distinct source-epoch results, not combined into whole-P4 acceptance
 
 ## Installed resolved-CAD owner
 
-`compute.mr_cad_delivery` composes the resolved CAD calculation and
+`applications.mr_cad_delivery` admits the frozen assembly inputs and dispatches the calculation.
 `results.mr_cad_delivery` validates and publishes the selected files. The MR
 component owns exact pose composition. SolidWorks 2022 support is installed in
 `adapters.solidworks`. The project launcher verifies the selected calculation,

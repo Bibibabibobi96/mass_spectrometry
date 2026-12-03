@@ -1,72 +1,22 @@
-"""Compose frozen MR CAD inputs, existing SolidWorks projection and delivery publication."""
+"""SolidWorks creation/reopen and exact exchange outputs for admitted MR CAD facts."""
 from __future__ import annotations
-
-import argparse
 import csv
 import json
 from pathlib import Path
+from types import SimpleNamespace
 import zipfile
 
-from msplatform.components.multi_reflection_tof import cad_parts as mr_cad_parts
-from msplatform.components.multi_reflection_tof import cad_semantics
-from msplatform.adapters.solidworks import resolved_geometry
-from msplatform.results.mr_cad_delivery import (
-    delivery_paths, publish_validated_step_delivery, publish_validated_delivery,
-)
 
-def main() -> int:
-    """Consume the frozen current field and actual assembly, never live config."""
-    parser=argparse.ArgumentParser(description=__doc__)
-    for name in ('geometry','authority','materialization','output'):parser.add_argument('--'+name,type=Path,required=True)
-    parser.add_argument('--check-only',action='store_true');parser.add_argument('--smoke',action='store_true')
-    parser.add_argument('--smoke-part',help='Existing frozen part name; requires --smoke')
-    parser.add_argument('--reuse-saved-parts',action='store_true',help='Revalidate governed copied CAD parts; do not reconstruct')
-    parser.add_argument('--original-stripe-run',type=Path)
-    parser.add_argument('--stripe-pose-run',type=Path)
-    parser.add_argument('--exchange-format',choices=('step','parasolid'),default='step')
-    parser.add_argument('--publish-cad-run',type=Path)
-    parser.add_argument('--english-overview',type=Path)
-    parser.add_argument('--overview-manifest',type=Path)
-    parser.add_argument('--inspect-machining-holes',action='store_true')
-    parser.add_argument('--omit-mounting-holes',action='store_true')
-    parser.add_argument('--machining-hole-audit-run',type=Path)
-    parser.add_argument('--electrical-step-cad-run',type=Path,help='Export sealed native CAD by voltage in the global frame')
-    parser.add_argument('--individual-step-delivery-run',type=Path,help='Split all physical bodies and add a 47-product overview; reuse sealed native sample evidence')
-    parser.add_argument('--connected-step-contacts',action='store_true',help='Unite only the reported contacting same-potential mirror/OA parts; retain ideal sheets')
-    parser.add_argument('--frozen-mirror-pose',action='store_true',help='Apply the frozen convergence pose to sealed parallel mirror bodies; retain other exact geometry')
-    args=parser.parse_args();g=json.loads(args.geometry.read_text(encoding='utf-8-sig'))
-    if args.connected_step_contacts and not args.electrical_step_cad_run:
-        raise ValueError('Connected STEP contact repair is an electrical STEP export option')
-    if args.frozen_mirror_pose and (not args.electrical_step_cad_run or not args.individual_step_delivery_run or not args.connected_step_contacts):
-        raise ValueError('Frozen mirror pose requires sealed individual CAD and connected contact scope')
-    a=json.loads(args.authority.read_text(encoding='utf-8-sig'));m=json.loads(args.materialization.read_text(encoding='utf-8-sig'))
-    if m['analyzer_electrode_voltages_v']!=a['analyzer_electrode_voltages_v']:raise ValueError('Actual full20 authority differs')
-    if m['detector_box_mm']!=g['detector']['box']:raise ValueError('Actual detector pose differs')
-    for key in ('mirror_electrodes','mirror_ground_shields','mirror_e_closures','mirror_slot','mirror_inner_shield_slot',
-                'stripe_electrodes','stripe_slot','central_ground_electrodes','central_ground_slots',
-                'prism_electrodes','prism_ground_shields'):
-        if m['collision_geometry'][key]!=g[key]:raise ValueError('Actual assembly geometry differs: '+key)
-    if args.electrical_step_cad_run:
-        if args.publish_cad_run or args.reuse_saved_parts or args.original_stripe_run or args.omit_mounting_holes:
-            raise ValueError('Electrical STEP consumes sealed CAD without rebuilding parts')
-        frozen=dict(geometry=args.geometry,authority=args.authority,materialization=args.materialization)
-        groups=(cad_semantics.electrical_step_groups(args.electrical_step_cad_run,frozen,frozen_mirror_pose=True)
-                if args.frozen_mirror_pose else cad_semantics.electrical_step_groups(args.electrical_step_cad_run,frozen))
-        if args.individual_step_delivery_run:groups=cad_semantics.individual_step_groups(groups,args.individual_step_delivery_run)
-        if args.connected_step_contacts:
-            if not args.individual_step_delivery_run:
-                raise ValueError('Connected contact repair requires the sealed individual STEP source')
-            if not args.frozen_mirror_pose and any('polygon_yz_mm' in item for item in g['mirror_electrodes']):
-                raise ValueError('This contact repair must retain the supplied parallel-mirror geometry')
-            groups=cad_semantics.connected_step_groups(groups,args.individual_step_delivery_run)
-        if args.smoke:
-            groups=[group for group in groups if group['name']==args.smoke_part]
-            if len(groups)!=1:raise ValueError('Electrical STEP smoke requires one declared group name')
-        if args.check_only:
-            plan=dict(status='PASS',groups=[{k:v for k,v in x.items() if k not in ('rows','reuse_sealed_exchange')} for x in groups])
-            if args.connected_step_contacts:plan['mirror_geometry']='frozen_converging_rigid_mirror_pose' if args.frozen_mirror_pose else 'frozen_parallel_axis_aligned__zero_tilt'
-            if args.frozen_mirror_pose:plan['mirror_convergence_transform']=g['mirror_convergence_transform']
-            print(json.dumps(plan));return 0
+def export_delivery(facts: dict, output: Path) -> dict:
+    """Consume admitted members; this codec owns no source or Store selection."""
+    from msplatform.adapters.solidworks import resolved_geometry
+    from msplatform.contracts.mr_cad_delivery import delivery_paths
+
+    args=SimpleNamespace(**facts['options'],output=output)
+    g,a=facts['geometry'],facts['authority']
+    groups,parts=facts['groups'],facts['parts']
+    machining_inventory=facts['machining_inventory']
+    if groups is not None:
         result=resolved_geometry.export_parts([],args.output,electrical_groups=groups,reuse_native_samples=args.individual_step_delivery_run is not None)
         if args.individual_step_delivery_run:
             result['component_count']=sum(len(group['parts']) for group in groups if not group.get('overview_only'))
@@ -83,10 +33,6 @@ def main() -> int:
                 if group.get('overview_only'):continue
                 for part in group['parts']:writer.writerow([group['name']+'.step',group['voltage_v'],group['optional_boundary_reference'],part['name'],part['electrode_namespace'],part['electrode_id']])
         if not args.smoke:
-            if bool(args.english_overview)!=bool(args.overview_manifest):raise ValueError('Optional existing overview and manifest must be paired')
-            if args.english_overview:
-                publish_validated_delivery(args.electrical_step_cad_run,args.english_overview,args.output.parent,
-                    dict(geometry=args.geometry,authority=args.authority,materialization=args.materialization),args.overview_manifest,check_only=True)
             description=(
                 '# MR-TOF STEP Electrode Delivery\n\n'
                 'All STEP files use the same global assembly origin and axes: x transverse, y slow drift, z fast reflection. Units are millimetres. Import without translation or rotation; do not centre individual files.\n\n'
@@ -141,58 +87,13 @@ def main() -> int:
                     archive.write(mapping,mapping.name)
             with zipfile.ZipFile(root/'mrtof_step_delivery.zip') as archive:
                 if archive.testzip() is not None:raise RuntimeError('STEP delivery ZIP integrity failed')
-        print(json.dumps({k:v for k,v in result.items() if k!='electrical_groups'}));return 0
-    step_publication=bool(args.publish_cad_run and (args.publish_cad_run/'mrtof_step_delivery.zip').is_file())
-    if not step_publication and (bool(args.publish_cad_run)!=bool(args.english_overview) or bool(args.publish_cad_run)!=bool(args.overview_manifest)):
-        raise ValueError('Publication source, Word overview and document manifest must be supplied together')
-    if args.publish_cad_run:
-        if step_publication:
-            if args.english_overview or args.overview_manifest:raise ValueError('STEP-only publication does not consume a Word overview')
-            result=publish_validated_step_delivery(args.publish_cad_run,args.output.parent,
-                dict(geometry=args.geometry,authority=args.authority,materialization=args.materialization),check_only=args.check_only)
-            print(json.dumps(result));return 0
-        if args.smoke or args.reuse_saved_parts or args.original_stripe_run or args.stripe_pose_run:
-            raise ValueError('Publication cannot create or revalidate CAD')
-        result=publish_validated_delivery(args.publish_cad_run,args.english_overview,args.output.parent,
-            dict(geometry=args.geometry,authority=args.authority,materialization=args.materialization),
-            args.overview_manifest,check_only=args.check_only)
-        print(json.dumps(result));return 0
-    parts=mr_cad_parts.compile_parts(g,a)
-    if bool(args.original_stripe_run)!=bool(args.stripe_pose_run):raise ValueError('Original native and pose evidence must be paired')
-    if not args.smoke and not args.original_stripe_run:raise ValueError('Current complete delivery requires original native Stripe curves')
-    if args.original_stripe_run:
-        nr=args.original_stripe_run;pr=args.stripe_pose_run
-        parts=cad_semantics.original_stripe_instances(parts,g,json.loads((nr/'inputs/curve_contract.json').read_text()),
-            json.loads((nr/'results/native_geometry.json').read_text()),json.loads((pr/'results/native_geometry.json').read_text()),
-            json.loads((pr/'inputs/child_pose.json').read_text(encoding='utf8')),json.loads((pr/'inputs/current_frame.json').read_text()))
-    if args.smoke_part:
-        if not args.smoke:raise ValueError('Named part validation requires smoke scope')
-        parts=[p for p in parts if p['name']==args.smoke_part]
-        if len(parts)!=1:raise ValueError('Smoke part must name one frozen physical/reference component')
-    if args.inspect_machining_holes:
-        if args.smoke or not args.original_stripe_run or not args.reuse_saved_parts and not args.check_only:
-            raise ValueError('Machining inventory requires the five original owned native copies')
-        parts=[p for p in parts if p['geometry_kind']=='original_native_solid']
-        if len(parts)!=5:raise ValueError('Machining inventory requires exactly five audited physical instances')
-    if args.omit_mounting_holes and (args.inspect_machining_holes or not args.original_stripe_run):
-        raise ValueError('No-hole simulation variant requires original native evidence and modification scope')
-    if args.omit_mounting_holes:
-        for part in parts:
-            if part['geometry_kind']=='original_native_solid':part['cad_variant']='simulation__circular_mounting_holes_omitted'
-    machining_inventory=None
-    if args.machining_hole_audit_run:
-        if not args.omit_mounting_holes:raise ValueError('Machining audit reference requires no-hole variant')
-        audit=json.loads((args.machining_hole_audit_run/'machining_hole_inventory.json').read_text())
-        if audit.get('status')!='PASS' or audit.get('component_count')!=5:raise ValueError('Five original-hole reference instances required')
-        machining_inventory={p['name']:p for p in audit['parts']}
-    if args.check_only:
-        print(json.dumps(dict(status='PASS',part_count=len(parts),names=[p['name'] for p in parts])));return 0
+        return result
     result=resolved_geometry.export_parts(parts,args.output,smoke=args.smoke,reuse=args.reuse_saved_parts,exchange_format=args.exchange_format,
                         inspect_machining_holes=args.inspect_machining_holes,omit_holes=args.omit_mounting_holes,
                         machining_inventory=machining_inventory)
     if args.inspect_machining_holes:
         (args.output.parent/'machining_hole_inventory.json').write_text(json.dumps(result,indent=2)+'\n',encoding='utf-8')
-        print(json.dumps({k:v for k,v in result.items() if k!='parts'}));return 0
+        return result
     (args.output.parent/'cad_validation.json').write_text(json.dumps(result,indent=2)+'\n',encoding='utf-8')
     (args.output.parent/'cad_parts_plan.json').write_text(json.dumps(parts,indent=2)+'\n',encoding='utf-8')
     with (args.output.parent/'bom.csv').open('w',newline='',encoding='utf-8') as f:
@@ -224,6 +125,4 @@ def main() -> int:
             for f in include:
                 if not f.is_file():raise RuntimeError('Validated delivery dependency missing: '+str(f))
                 archive.write(f,f.relative_to(args.output.parent).as_posix())
-    print(json.dumps({k:v for k,v in result.items() if k!='parts'}));return 0
-
-if __name__=='__main__':raise SystemExit(main())
+    return result

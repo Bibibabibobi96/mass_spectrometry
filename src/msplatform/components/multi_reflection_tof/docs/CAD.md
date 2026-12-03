@@ -40,9 +40,9 @@ SolidWorks API使用米，项目使用毫米，转换只在边界施加一次；
 
 ## 唯一活动生成入口
 
-使用[`mr_study_store --study resolved_cad_export`](../../../workflows/mr_study_store.py)，其
-[应用接线](../../../../../src/msplatform/compute/mr_cad_delivery.py)组合现有组件CAD语义与
-SolidWorks adapter；同一`python -m msplatform.compute.mr_cad_delivery`承担CheckOnly与实际动作。
+使用 `msplatform mr-cad-delivery` 或
+[`ManagedMrCadRequest`](../../../inputs/mr_operations.py)。应用组合组件 CAD 语义与
+SolidWorks adapter，统一支持输入预检、实际导出和已验收交付物发布。
 [交付产品校验与发布](../../../../../src/msplatform/results/mr_cad_delivery.py)只读取封存证据、验证原字节并发布，
 不导入组件生成器、SolidWorks adapter或商业SDK。旧exporters模块已删除，无转发。
 完整 MR＋OA／探测器／C0 的纯部件计划由
@@ -69,24 +69,22 @@ Parasolid／STEP商业导出或冷读，不增加CAD／场／轨迹资格。
 
 ```powershell
 $cadArguments = @{
-    FieldRunPath = '<成功场run>'
-    AssemblyRunPath = '<对应实际飞行run>'
-    ReuseCadRunPath = '<已验收原生CAD run>'
-    OriginalStripeRunPath = '<原始准确曲线证据run>'
-    StripePoseRunPath = '<对应完整位姿证据run>'
-    OmitMountingHoles = $true
-    MachiningHoleAuditRunPath = '<成功原孔审查run>'
-    CheckOnly = $true
+    field_run = '<成功场run>'
+    assembly_run = '<对应实际飞行run>'
+    reuse_cad_run = '<已验收原生CAD run>'
+    original_stripe_run = '<原始准确曲线证据run>'
+    stripe_pose_run = '<对应完整位姿证据run>'
+    omit_mounting_holes = $true
+    machining_hole_audit_run = '<成功原孔审查run>'
+    check_only = $true
 }
-$cadRequest = @{run_id = '<新的build/cad运行标识>'; arguments = $cadArguments}
-$cadRequest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath <request.json> -Encoding utf8
-python -m msplatform.workflows.mr_study_store run --study resolved_cad_export `
-  --request <request.json> --store-root <ArtifactStore根> --workspace <工作区> `
-  --python-exe <Python 3.11> --powershell-exe <pwsh>
+$cadArguments | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath request.json -Encoding utf8
+msplatform mr-cad-delivery --request request.json --artifact-root '<ArtifactStore根>' `
+  --host-context '<host-context.json>' --run-id '<新的build/cad运行标识>'
 # 检查通过并获准商业执行后，重写同一请求：
-$cadArguments.CheckOnly = $false
-$cadArguments.Approved = $true
-$cadRequest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath <request.json> -Encoding utf8
+$cadArguments.check_only = $false
+$cadArguments.approved = $true
+$cadArguments | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath request.json -Encoding utf8
 # 重跑上述同一CLI。
 ```
 

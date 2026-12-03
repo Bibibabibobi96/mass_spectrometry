@@ -20,7 +20,8 @@ from xml.sax.saxutils import escape
 from msplatform.components.multi_reflection_tof.cad_parts import compile_parts, rectangle
 from msplatform.adapters.solidworks.resolved_geometry import (member, bounds_mm, reopen_owned_part, close_owned_parts, open_reference_document, save_step_document, save_exchange_document, inspect_exchange_geometry, omit_mounting_holes, mass_property_volume_levels, save_trimmed_curve_samples)
 from msplatform.components.multi_reflection_tof.cad_semantics import (verify_assembly_leaves, PROJECT_TRANSFORM, original_stripe_instances, verify_preserved_bspline_edges, electrical_step_groups, compare_trimmed_curve_samples, individual_step_groups, connected_step_groups)
-from msplatform.results.mr_cad_delivery import (delivery_paths, publish_validated_delivery)
+from msplatform.results.mr_cad_delivery import publish_validated_delivery
+from msplatform.contracts.mr_cad_delivery import delivery_paths
 
 
 def fixture():
@@ -42,8 +43,8 @@ def fixture():
     return g,a
 
 
-def publication_fixture(directory):
-    root=Path(directory)/'source';root.mkdir();(root/'inputs').mkdir();(root/'cad').mkdir()
+def publication_fixture(directory, source_name="source"):
+    root=Path(directory)/source_name;root.mkdir();(root/'inputs').mkdir();(root/'cad').mkdir()
     parts=[dict(name=f'part_{i:02}',native=str(root/'cad'/f'part_{i:02}.SLDPRT'),
         exchange=str(root/'cad'/f'part_{i:02}.x_t'),solid_count=int(i<45),sheet_count=int(i>=45),
         original_native_source='audited_fixture' if i<5 else None,
@@ -535,127 +536,7 @@ class CadPlanTests(unittest.TestCase):
 
 
 
-    def test_launcher_uses_explicit_installed_execution_context(self):
-        repo = Path(__file__).resolve().parents[4]
-        launcher = (repo/'src/msplatform/workflows/resources/resolved_cad_export_action.ps1').read_text(encoding='utf-8-sig')
-        self.assertIn('[Parameter(Mandatory)][string]$PackagePath', launcher)
-        for parameter in ('WorkspaceRoot', 'ArtifactRoot', 'PythonExe'):
-            self.assertNotIn(f'[Parameter(Mandatory)][string]${parameter}', launcher)
-        self.assertIn("$preflight=@('-I','-B','-m',$module", launcher)
-        self.assertIn("$arguments=@('-I','-B','-m',$module", launcher)
-        self.assertIn("Resolve-WorkspacePaths -SourceRoot $repoRoot -ArtifactRoot $allArtifacts", launcher)
-        self.assertIn("host_state_path=[string]$pathContext.host_resource_state_path", launcher)
-        for retired in ('SIMULATION_PYTHON_EXE', 'PYTHONPATH', 'Invoke-RunToolRootContext'):
-            self.assertNotIn(retired, launcher)
 
-    def test_selected_cad_parts_copy_and_live_source_guard_preserve_primary_failure(self):
-        # Execute the actual launcher audit blocks, with a real inert Python child.
-        # The package directories are test-owned; no CAD/owner receipt is invented.
-        from msplatform.components.multi_reflection_tof import cad_parts as mr_cad_parts
-        repo = Path(__file__).resolve().parents[4]
-        launcher = repo/'src/msplatform/workflows/resources/resolved_cad_export_action.ps1'
-        launcher_text = launcher.read_text(encoding='utf-8')
-        def selected_block(name):
-            begin, end = '# '+name+'_BEGIN', '# '+name+'_END'
-            self.assertEqual(launcher_text.count(begin), 1)
-            self.assertEqual(launcher_text.count(end), 1)
-            return launcher_text.split(begin, 1)[1].split(end, 1)[0]
-        preparation = selected_block('CAD_DELIVERY_SOURCE_AUDIT') + selected_block('CAD_PARTS_SOURCE_AUDIT')
-        execution = selected_block('CAD_PARTS_EXECUTION_AUDIT')
-        pwsh = shutil.which('pwsh')
-        self.assertIsNotNone(pwsh, 'PowerShell is required for the actual source-audit boundary')
-        module_bytes = Path(mr_cad_parts.__file__).read_bytes()
-        for case in ('success', 'before', 'during', 'child_failure', 'during_failure', 'missing', 'before_delivery', 'during_delivery_failure', 'missing_delivery'):
-            with self.subTest(case=case), tempfile.TemporaryDirectory() as temporary:
-                root = Path(temporary)
-                environment_root = root/'venv'
-                subprocess.run([sys.executable, '-m', 'venv', str(environment_root)], check=True,
-                               capture_output=True, text=True, timeout=60, cwd=root)
-                selected = environment_root/'Lib/site-packages/msplatform/components/multi_reflection_tof/cad_parts.py'
-                selected.parent.mkdir(parents=True)
-                for directory in (selected.parent, selected.parent.parent):
-                    (directory/'__init__.py').write_text('', encoding='utf-8')
-                selected.write_bytes(module_bytes)
-                from msplatform.results import mr_cad_delivery
-                delivery_bytes = Path(mr_cad_delivery.__file__).read_bytes()
-                selected_delivery = environment_root/'Lib/site-packages/msplatform/results/mr_cad_delivery.py'
-                selected_delivery.parent.mkdir(parents=True, exist_ok=True)
-                (selected_delivery.parent/'__init__.py').write_text('')
-                if case != 'missing_delivery':
-                    selected_delivery.write_bytes(delivery_bytes)
-                competitor = root/'competitor/msplatform/exporters'
-                competitor.mkdir(parents=True)
-                for directory in (competitor, competitor.parent):
-                    (directory/'__init__.py').write_text('', encoding='utf-8')
-                (competitor/'mr_cad_parts.py').write_text("raise RuntimeError('competing provider must not load')\n", encoding='utf-8')
-                if case == 'missing':
-                    selected.unlink()
-                package = root/'audit'; (package/'inputs').mkdir(parents=True); (package/'logs').mkdir()
-                header = r'''
-param([string]$PublicRoot,[string]$Python,[string]$Provider,[string]$PackageRoot,[string]$Case)
-Set-StrictMode -Version Latest
-$ErrorActionPreference='Stop'
-. (Join-Path $PublicRoot 'src/msplatform/execution/resources/run_artifact_support.ps1')
-$repoRoot=$Provider
-$python=$Python
-$cadExecutionSources=@()
-$package=[pscustomobject]@{input_dir=(Join-Path $PackageRoot 'inputs');log_dir=(Join-Path $PackageRoot 'logs')}
-try{
-'''
-                child = "import pathlib,sys; p=pathlib.Path(sys.argv[1]); print('inert stdout'); print('inert stderr',file=sys.stderr); "
-                if case in ('during', 'during_failure'):
-                    child += "p.write_bytes(p.read_bytes()+b'\\n# changed in owned fixture\\n'); "
-                if case == 'during_delivery_failure':
-                    child += "d=pathlib.Path(sys.argv[2]); d.write_bytes(d.read_bytes()+b'\\n# changed delivery\\n'); "
-                child += 'sys.exit('+('7' if case in ('child_failure', 'during_failure', 'during_delivery_failure') else '0')+')'
-                setup = "\nif($Case-eq'before'){[IO.File]::AppendAllText($cadPartsSelectedSource, \"`n# changed before use`n\")}\n"
-                setup += "\nif($Case-eq'before_delivery'){[IO.File]::AppendAllText($cadDeliverySelectedSource, '`n# changed delivery before use`n')}\n"
-                setup += "$cadExecutionSources=@(@{name='mr_cad_delivery';path=$cadDeliverySelectedSource;snapshot=$cadDeliverySnapshot})\n"
-                setup += '$arguments=@(\'-B\',\'-c\','+"'"+child.replace("'", "''")+"',"+'$cadPartsSelectedSource,$cadDeliverySelectedSource)\n'
-                footer = r'''
- [pscustomobject]@{status='success';source=$cadPartsSourceIdentity;snapshot=$cadPartsSnapshot}|ConvertTo-Json -Compress
-}catch{
- [pscustomobject]@{status='rejected';message=$_.Exception.Message;secondary=$_.Exception.Data['cad_parts_source_audit_error'];native_exit=$LASTEXITCODE}|ConvertTo-Json -Compress
-}
-exit 0
-'''
-                script = root/'actual-source-audit.ps1'
-                script.write_text(header+preparation+setup+execution+footer, encoding='utf-8')
-                environment = dict(os.environ, PYTHONPATH=str(competitor.parent.parent))
-                selected_python = environment_root/'Scripts/python.exe'
-                result = subprocess.run([pwsh, '-NoProfile', '-File', str(script), str(repo), str(selected_python),
-                    str(environment_root), str(package), case], cwd=root, env=environment,
-                    capture_output=True, text=True, encoding='utf-8', timeout=60)
-                self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
-                observed = json.loads(result.stdout)
-                if case == 'success':
-                    self.assertEqual(observed['status'], 'success')
-                    self.assertEqual(Path(observed['source']['path']), selected)
-                    self.assertEqual(observed['source']['bytes'], len(module_bytes))
-                    self.assertEqual(observed['source']['sha256'].lower(), hashlib.sha256(module_bytes).hexdigest())
-                    self.assertEqual(Path(observed['snapshot']).read_bytes(), module_bytes)
-                    self.assertEqual((package/'inputs/cad_delivery.py').read_bytes(), delivery_bytes)
-                elif case == 'missing_delivery':
-                    self.assertEqual(observed['status'], 'rejected')
-                    self.assertIn('Selected MR CAD delivery product source is unavailable', observed['message'])
-                elif case == 'before_delivery':
-                    self.assertEqual(observed['status'], 'rejected')
-                    self.assertIn('Selected CAD implementation source changed before execution: mr_cad_delivery', observed['message'])
-                elif case == 'missing':
-                    self.assertEqual(observed['status'], 'rejected')
-                    self.assertIn('Selected canonical CAD parts source is unavailable', observed['message'])
-                    self.assertFalse((package/'inputs/mr_cad_parts.py').exists())
-                elif case in ('child_failure', 'during_failure', 'during_delivery_failure'):
-                    self.assertEqual(observed['status'], 'rejected')
-                    self.assertIn('CAD export/publication failed', observed['message'])
-                    self.assertEqual(observed['native_exit'], 7)
-                    self.assertEqual(bool(observed['secondary']), case in ('during_failure', 'during_delivery_failure'))
-                else:
-                    self.assertEqual(observed['status'], 'rejected')
-                    self.assertIn('Selected CAD parts source changed', observed['message'])
-                if case not in ('before', 'missing', 'before_delivery', 'missing_delivery'):
-                    self.assertIn('inert stdout', (package/'logs/cad_stdout.log').read_text(encoding='utf-8-sig'))
-                    self.assertIn('inert stderr', (package/'logs/cad_stderr.log').read_text(encoding='utf-8-sig'))
 
 
 class ConnectedStepContactsTests(unittest.TestCase):
@@ -816,22 +697,23 @@ class ConnectedStepContactsTests(unittest.TestCase):
         target.Operations2.assert_not_called()
 
     def test_connected_repair_rejects_tilted_geometry(self):
-        from msplatform.compute import mr_cad_delivery as export_resolved_cad
+        from msplatform.applications import mr_cad_delivery as app
+        from msplatform.components.multi_reflection_tof import cad_semantics
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);g,a=fixture()
             g['mirror_electrodes'][0]['polygon_yz_mm']=[[0,0],[1,1],[1,2],[0,1]]
-            for key in ('mirror_slot','mirror_inner_shield_slot','stripe_slot'):
-                g[key]=[]
+            for key in ('mirror_slot','mirror_inner_shield_slot','stripe_slot'):g[key]=[]
             materialization=dict(analyzer_electrode_voltages_v=a['analyzer_electrode_voltages_v'],
                 detector_box_mm=g['detector']['box'],collision_geometry=g)
-            for name,value in [('geometry',g),('authority',a),('materialization',materialization)]:
-                (root/(name+'.json')).write_text(json.dumps(value))
-            argv=['export_resolved_cad','--geometry',str(root/'geometry.json'),'--authority',str(root/'authority.json'),
-                '--materialization',str(root/'materialization.json'),'--output',str(root/'cad'),
-                '--electrical-step-cad-run',str(root),'--individual-step-delivery-run',str(root),'--connected-step-contacts','--check-only']
-            with patch('sys.argv',argv),patch.object(export_resolved_cad.cad_semantics,'electrical_step_groups',return_value=[]),patch.object(export_resolved_cad.cad_semantics,'individual_step_groups',return_value=[]):
+            physical={}
+            for key,value in [('geometry',g),('authority',a),('materialization',materialization)]:
+                physical[key]=root/(key+'.json');physical[key].write_text(json.dumps(value))
+            arguments=dict(ElectricalStepCadRunPath=str(root),IndividualStepDeliveryRunPath=str(root),
+                ConnectedStepContacts=True,CheckOnly=True)
+            with patch.object(cad_semantics,'electrical_step_groups',return_value=[]), \
+                    patch.object(cad_semantics,'individual_step_groups',return_value=[]):
                 with self.assertRaisesRegex(ValueError,'parallel-mirror'):
-                    export_resolved_cad.main()
+                    app._admit_native_members(arguments,physical)
 
     def contact_fixture(self, root):
         potentials = {
@@ -893,8 +775,8 @@ class ConnectedStepContactsTests(unittest.TestCase):
 
 
 class CompletedStepPublicationTests(unittest.TestCase):
-    def make_source(self, directory):
-        root=Path(directory)/'source';root.mkdir();(root/'cad').mkdir();(root/'inputs').mkdir()
+    def make_source(self, directory, source_name="source"):
+        root=Path(directory)/source_name;root.mkdir();(root/'cad').mkdir();(root/'inputs').mkdir()
         physical={k:root/'inputs'/k for k in ('geometry','authority','materialization')}
         for path in physical.values():path.write_text('{}')
         physical['authority'].write_text(json.dumps(dict(analyzer_electrode_voltages_v=[0]*20)))
@@ -956,6 +838,235 @@ class CompletedStepPublicationTests(unittest.TestCase):
                     else:data['electrical_groups'][2]['parts'][0]['voltage_v']=1
                     path.write_text(json.dumps(data));self.seal(root,physical)
                 with self.assertRaises(ValueError):publish_validated_step_delivery(root,Path(directory)/'published',physical,check_only=True)
+
+
+class PublicationOwnerTests(unittest.TestCase):
+
+    def test_shared_frozen_assembly_join_preserves_original_physical_refusals(self):
+        from msplatform.assembly.models.mr_cad import require_mr_cad_physical_inputs
+        geometry,authority=fixture()
+        for key in ('mirror_slot','mirror_inner_shield_slot','stripe_slot'):geometry.setdefault(key,[])
+        materialization=dict(analyzer_electrode_voltages_v=copy.deepcopy(authority['analyzer_electrode_voltages_v']),
+            detector_box_mm=copy.deepcopy(geometry['detector']['box']),collision_geometry=copy.deepcopy(geometry))
+        require_mr_cad_physical_inputs(geometry,authority,materialization)
+        for kind,message in (('authority','Actual full20 authority differs'),('detector','Actual detector pose differs'),
+                             ('shape','Actual assembly geometry differs: prism_ground_shields')):
+            changed=copy.deepcopy(materialization)
+            if kind=='authority':changed['analyzer_electrode_voltages_v'][0]+=1
+            elif kind=='detector':changed['detector_box_mm'][0]+=1
+            else:changed['collision_geometry']['prism_ground_shields']=[{'changed':True}]
+            with self.subTest(kind=kind),self.assertRaisesRegex(ValueError,message):
+                require_mr_cad_physical_inputs(geometry,authority,changed)
+
+
+
+
+    def test_native_public_preflight_selects_exact_members_without_process(self):
+        from msplatform.applications import mr_cad_delivery as app
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);g,a=fixture()
+            for key in ('mirror_slot','mirror_inner_shield_slot','stripe_slot'):g[key]=[]
+            m=dict(analyzer_electrode_voltages_v=a['analyzer_electrode_voltages_v'],
+                detector_box_mm=g['detector']['box'],collision_geometry=g)
+            physical={}
+            for key,data in (('geometry',g),('authority',a),('materialization',m)):
+                physical[key]=root/(key+'.json');physical[key].write_text(json.dumps(data))
+            expected=compile_parts(g,a);name=expected[3]['name']
+            facts=app._admit_native_members(dict(Smoke=True,SmokePart=name,ExchangeFormat='parasolid',CheckOnly=True),physical)
+            self.assertEqual(facts['parts'],[expected[3]])
+            self.assertIsNone(facts['groups'])
+            self.assertEqual(facts['options']['exchange_format'],'parasolid')
+            with self.assertRaisesRegex(ValueError,'Smoke part must name'):
+                app._admit_native_members(dict(Smoke=True,SmokePart='unknown'),physical)
+            with self.assertRaisesRegex(ValueError,'Current complete delivery'):
+                app._admit_native_members({},physical)
+
+    def test_runtime_and_delivery_members_have_their_single_responsible_owners(self):
+        import ast
+        import importlib.util
+        from msplatform.applications import mr_cad_worker, mr_cad_delivery
+        from msplatform.adapters.solidworks import mr_delivery
+        from msplatform.contracts import mr_cad_delivery as member_contract
+        from msplatform.results import mr_cad_delivery as result
+        self.assertIsNone(importlib.util.find_spec('msplatform.adapters.solidworks.mr_cad_worker'))
+        worker = ast.parse(Path(mr_cad_worker.__file__).read_text(encoding='utf-8'))
+        self.assertFalse(any(isinstance(n, ast.Attribute) and n.attr == 'environ' for n in ast.walk(worker)))
+        self.assertIn('applications', Path(mr_cad_worker.__file__).parts)
+        broker = mr_cad_delivery._native_code_paths()['broker']
+        self.assertEqual(broker.parent.parent, Path(mr_cad_worker.__file__).parent)
+        for module in (mr_delivery, result):
+            tree = ast.parse(Path(module.__file__).read_text(encoding='utf-8'))
+            self.assertFalse(any(isinstance(n, ast.FunctionDef) and n.name == 'delivery_paths' for n in tree.body))
+        self.assertIs(result.delivery_contract, member_contract)
+        self.assertIn('contracts.mr_cad_delivery', Path(mr_delivery.__file__).read_text(encoding='utf-8'))
+
+    def test_retired_commands_and_unmanaged_worker_refuse_before_output(self):
+        repo=Path(__file__).resolve().parents[4]
+        self.assertFalse((repo/'src/msplatform/compute/mr_cad_delivery.py').exists())
+        self.assertFalse((repo/'src/msplatform/workflows/resources/resolved_cad_export_action.ps1').exists())
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);output=root/'must-not-exist'
+            bootstrap='import runpy,sys;sys.path.insert(0,sys.argv[1]);sys.argv=sys.argv[2:];runpy.run_module(sys.argv[0],run_name="__main__")'
+            for module,arguments in (
+                ('msplatform.adapters.solidworks.mr_cad_worker',['--request',str(root/'request.json')]),
+                ('msplatform.compute.mr_cad_delivery',['--geometry','missing','--authority','missing','--materialization','missing','--output',str(output)]),
+                ('msplatform.applications.mr_cad_worker',['--geometry','missing','--output',str(output)]),
+                ('msplatform.applications.mr_cad_worker',['--request',str(root/'request.json')])):
+                with self.subTest(module=module,arguments=arguments):
+                    result=subprocess.run([sys.executable,'-I','-B','-c',bootstrap,str(repo/'src'),module,*arguments],
+                        cwd=root,capture_output=True,text=True,encoding="utf-8",errors="replace",timeout=30)
+                    self.assertNotEqual(result.returncode,0)
+                    self.assertFalse(output.exists())
+            result=subprocess.run([shutil.which('pwsh'),'-NoProfile','-File',
+                str(repo/'src/msplatform/workflows/resources/resolved_cad_export_action.ps1'),'-PackagePath','missing'],
+                cwd=root,capture_output=True,text=True,encoding="utf-8",errors="replace",timeout=30)
+            self.assertNotEqual(result.returncode,0)
+
+    def _worker_request(self, root):
+        from msplatform.io.manifest_records import file_record
+        run=root/'assets/native_stage/test/id/runs/current';(run/'inputs').mkdir(parents=True)
+        facts=dict(geometry={},authority={},parts=[],groups=None,machining_inventory=None,options={})
+        request=run/'inputs/cad_native_request.json'
+        value=dict(schema_version=1,role='mr_cad_native_request',run_id=run.name,run_directory=str(run),
+            store_root=str(root),store_run_id='parent',operation_id='resolved_cad_export',facts=facts,code=[])
+        from msplatform.applications import mr_cad_worker
+        source=Path(mr_cad_worker.__file__);snapshot=run/'inputs/worker.py';snapshot.write_bytes(source.read_bytes())
+        value['code']=[dict(name='worker',source=file_record(source,'required_evidence'),snapshot=file_record(snapshot,'required_evidence'))]
+        request.write_text(json.dumps(value))
+        config=dict(run_id=run.name,project='multi_reflection_tof',mode='resolved_engineering_cad_export',
+            paths=dict(artifact_root=str(root)),inputs=dict(cad_native_request=str(request)),
+            parameters=dict(cad_native_request=file_record(request,'required_evidence')))
+        (run/'run_config.json').write_text(json.dumps(config))
+        stage=dict(schema_version=2,role='managed_stage_request',stage=dict(run_id=run.name,
+            project='multi_reflection_tof',mode=config['mode']),expected_operation_ids=['resolved_cad_export'])
+        (run/'inputs/execution_request.json').write_text(json.dumps(stage))
+        return run,request,value,config
+
+    def test_exact_native_request_binding_and_wrong_stage_refuse_without_writes(self):
+        from msplatform.applications import mr_cad_worker as worker
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);run,path,value,config=self._worker_request(root)
+            environment=dict(MASS_SPECTROMETRY_RUN_DIRECTORY=str(run),MASS_SPECTROMETRY_RUN_EXECUTION_DIRECTORY=str(run),MASS_SPECTROMETRY_ARTIFACT_ROOT=str(root))
+            with patch.dict(os.environ,environment), \
+                    patch.object(worker,'require_active_store_worker',return_value=dict(role='GATE',stage='cad_export')) as proof:
+                self.assertEqual(worker.admit_request(path,123,456),value)
+                self.assertEqual(proof.call_args.args,(root,'parent','resolved_cad_export',123,456))
+                proof.return_value=dict(role='GATE',stage='prepare')
+                with self.assertRaisesRegex(ValueError,'acquired host grant'):worker.admit_request(path,123,456)
+                proof.return_value=dict(role='SIMION',stage='cad_export')
+                with self.assertRaisesRegex(ValueError,'acquired host grant'):worker.admit_request(path,123,456)
+                proof.return_value=dict(role='GATE',stage='cad_export')
+                path.write_text(json.dumps({**value,'operation_id':'other'}))
+                with self.assertRaisesRegex(ValueError,'request identity'):worker.admit_request(path,123,456)
+                path.write_text(json.dumps({**value,'facts':{**value['facts'],'parts':[{'changed':True}]}}))
+                with self.assertRaises((ValueError,AssertionError)):worker.admit_request(path,123,456)
+                self.assertFalse((run/'cad').exists())
+                self.assertFalse((run/'summary.json').exists())
+
+    def test_common_worker_admission_preserves_operation_pid_birth_and_host_checks(self):
+        import sqlite3
+        from msplatform.execution import native_artifact_controls as controls
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);birth=639000000000000000
+            with sqlite3.connect(root/'catalog.sqlite') as database:
+                database.execute('CREATE TABLE native_bindings(run_id,operation_id,worker_pid,state,host_state_path,host_token,host_owner,worker_started)')
+                database.execute('INSERT INTO native_bindings VALUES(?,?,?,?,?,?,?,?)',
+                    ('parent','resolved_cad_export',123,'active',str(root/'host.sqlite'),'token','{"pid":1,"started":"1"}',birth))
+            database.close()
+            with patch.object(controls,'validate_host_binding',return_value={'record':{'role':'GATE','stage':'cad_export'}}), \
+                    patch.object(controls,'validate_host_worker') as proof:
+                self.assertEqual(controls.require_active_store_worker(root,'parent','resolved_cad_export',123,birth+7,label='CAD'),
+                    dict(role='GATE',stage='cad_export'))
+                self.assertEqual(proof.call_args.args[-1],birth)
+                with self.assertRaisesRegex(ValueError,'creation identity differs'):
+                    controls.require_active_store_worker(root,'parent','resolved_cad_export',123,birth+10,label='CAD')
+                for operation,pid in (('wrong',123),('resolved_cad_export',124)):
+                    with patch.object(controls.time,'monotonic',side_effect=[0,6]),self.assertRaisesRegex(ValueError,'exact active Store worker'):
+                        controls.require_active_store_worker(root,'parent',operation,pid,birth,label='CAD')
+                with patch.object(controls,'validate_host_binding',side_effect=ValueError('owner differs')), \
+                        self.assertRaisesRegex(ValueError,'owner differs'):
+                    controls.require_active_store_worker(root,'parent','resolved_cad_export',123,birth,label='CAD')
+
+    def _current_native_fixture(self):
+        from tests.components.multi_reflection_tof.analysis import test_mr_cad_delivery as setup
+        helper=setup.MrCadStoreTests();helper.setUp();self.addCleanup(helper.doCleanups)
+        request=helper.smoke_cad_request()
+        return helper,request.field_run,request.assembly_run,request.smoke_part
+
+    def test_public_native_check_only_uses_real_source_join_without_run_or_child(self):
+        from msplatform.applications import mr_cad_delivery as app
+        from msplatform.compute.api import calculate
+        from msplatform.execution.run_session import RunSession
+        from msplatform.inputs.mr_operations import ManagedMrCadRequest
+        helper,field,assembly,name=self._current_native_fixture()
+        request=ManagedMrCadRequest(field,assembly,check_only=True,smoke=True,smoke_part=name)
+        with patch.object(app,'run_managed_stage',side_effect=AssertionError('no Store Run')), \
+                patch.object(RunSession,'run_process',side_effect=AssertionError('no child')):
+            result=calculate(request,context=helper.context,artifact_store=helper.store,
+                run_id='20261203_030002__build__cad__physical-preflight')
+        self.assertFalse(result['store_run_created'])
+        with helper.store._db() as database:
+            self.assertEqual(database.execute('SELECT count(*) FROM runs').fetchone()[0],0)
+
+    def test_current_cad_managed_worker_freezes_sources_and_reports_actual_child(self):
+        # Real Store/process_owner/registered-worker path; only the commercial codec is inert.
+        from msplatform.execution.run_session import RunSession
+        from msplatform.inputs.mr_operations import ManagedMrCadRequest
+        from msplatform.compute.api import calculate
+        helper,field,assembly,name=self._current_native_fixture()
+        original_process=RunSession.run_process
+        bootstrap="""import json,pathlib,sys
+from msplatform.adapters.solidworks import mr_delivery
+from msplatform.applications import mr_cad_worker
+original=mr_delivery.export_delivery
+def inert(facts,output):
+    output.mkdir()
+    (output/'inert-observation.json').write_text(json.dumps(dict(names=[p['name'] for p in facts['parts']])))
+    return dict(component_count=len(facts['parts']),qualification='software_fixture_only',solidworks_revision='not_run')
+mr_delivery.export_delivery=inert
+raise SystemExit(mr_cad_worker.main(sys.argv[1:]))
+"""
+        def process(session,operation_id,**kwargs):
+            self.assertEqual(kwargs['stage'],'cad_export')
+            self.assertTrue(kwargs['arguments'][3].endswith('mr_cad_worker.ps1'))
+            request=Path(kwargs['arguments'][-1]);document=json.loads(request.read_text())
+            for row in document['code']:
+                self.assertEqual(Path(row['snapshot']['path']).read_bytes(),Path(row['source']['path']).read_bytes())
+                if os.name=='nt':
+                    with self.assertRaises(PermissionError):
+                        with Path(row['source']['path']).open('r+b'):pass
+            from msplatform.io.manifest_records import file_record
+            broker=Path(kwargs['arguments'][3]).read_text()
+            broker=broker.replace("'-m','msplatform.applications.mr_cad_worker'", "'-c','"+bootstrap.replace("'","''")+"'")
+            inert_script=helper.root/'inert-cad-broker.ps1';inert_script.write_text(broker)
+            kwargs['arguments'][3]=str(inert_script)
+            kwargs['immutable_input_records'].append(file_record(inert_script,'required_evidence'))
+            return original_process(session,operation_id,**kwargs)
+        request=ManagedMrCadRequest(field,assembly,approved=True,smoke=True,smoke_part=name)
+        with patch.object(RunSession,'run_process',new=process):
+            result=calculate(request,context=helper.context,artifact_store=helper.store,
+                run_id='20261203_030001__build__cad__controlled-worker')
+        run=Path(result['run_directory']);observed=json.loads((run/'cad/inert-observation.json').read_text())
+        self.assertEqual(observed['names'],[name])
+        self.assertEqual(json.loads((run/'summary.json').read_text())['qualification'],'software_fixture_only')
+        self.assertEqual(json.loads((run/'run_manifest.json').read_text())['status'],'success')
+        self.assertTrue(run.is_relative_to(helper.store.root))
+
+
+
+    def test_native_worker_preserves_original_codec_error_in_owned_summary(self):
+        from msplatform.applications import mr_cad_worker as worker
+        from msplatform.adapters.solidworks import mr_delivery
+        from msplatform.io.manifest_records import file_record
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);run,path,value,_config=self._worker_request(root)
+            value['code']=[dict(name='delivery',source=file_record(Path(mr_delivery.__file__),'required_evidence'))]
+            error=RuntimeError('ORIGINAL_CAD_CODEC_FAILURE')
+            with patch.object(worker,'await_managed_process_start'),patch.object(worker,'admit_request',return_value=value), \
+                    patch.object(mr_delivery,'export_delivery',side_effect=error),self.assertRaises(RuntimeError) as caught:
+                worker.main(['--request',str(path),'--owner-pid','123','--owner-started','456'])
+            self.assertIs(caught.exception,error)
+            self.assertEqual(json.loads((run/'summary.json').read_text())['reason'],'ORIGINAL_CAD_CODEC_FAILURE')
 
 
 if __name__=='__main__':unittest.main()

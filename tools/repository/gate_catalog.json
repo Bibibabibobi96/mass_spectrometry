@@ -4719,8 +4719,12 @@
           "reason": "installed_mr_prepared_field_changed"
         },
         {
-          "regex": "^src/msplatform/(?:(?:compute|results)/mr_cad_delivery|components/multi_reflection_tof/cad_(?:parts|pose|semantics)|adapters/solidworks/resolved_geometry)\\.py$",
+          "regex": "^src/msplatform/(?:(?:applications|results)/mr_cad_delivery|applications/mr_cad_worker|execution/stage_sources|contracts/mr_cad_delivery|inputs/mr_operations|assembly/models/mr_cad|components/multi_reflection_tof/cad_(?:parts|pose|semantics)|adapters/solidworks/(?:resolved_geometry|mr_delivery))\\.py$",
           "reason": "installed_complete_mr_oa_cad_parts_changed"
+        },
+        {
+          "exact": "src/msplatform/applications/resources/mr_cad_worker.ps1",
+          "reason": "mr_cad_native_worker_changed"
         },
         {
           "exact": "src/msplatform/components/multi_reflection_tof/mirror_l0.py",
@@ -5348,12 +5352,18 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:(?:compute|results)/mr_cad_delivery|components/multi_reflection_tof/cad_(?:parts|pose|semantics)|adapters/solidworks/resolved_geometry)\\.py$",
+                "regex": "^src/msplatform/(?:(?:applications|results)/mr_cad_delivery|applications/mr_cad_worker|execution/stage_sources|contracts/mr_cad_delivery|inputs/mr_operations|assembly/models/mr_cad|components/multi_reflection_tof/cad_(?:parts|pose|semantics)|adapters/solidworks/(?:resolved_geometry|mr_delivery))\\.py$",
                 "reason": "installed_complete_mr_oa_cad_parts_changed"
+              },
+              {
+                "exact": "src/msplatform/applications/resources/mr_cad_worker.ps1",
+                "reason": "mr_cad_native_worker_changed"
+
               }
             ],
             "modules": [
-              "tests/components/multi_reflection_tof/analysis/test_resolved_cad_export.py"
+              "tests/components/multi_reflection_tof/analysis/test_resolved_cad_export.py",
+              "tests/components/multi_reflection_tof/analysis/test_mr_cad_delivery.py"
             ],
             "dependency_profile": "locked"
           },

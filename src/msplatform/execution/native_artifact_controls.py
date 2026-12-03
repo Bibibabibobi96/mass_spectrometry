@@ -9,6 +9,7 @@ import json
 from contextlib import contextmanager
 from pathlib import Path
 import sqlite3
+import time
 from contextlib import closing
 from contextvars import ContextVar
 from typing import Any, Mapping
@@ -302,3 +303,34 @@ def _reconcile_group(store, binding_id: str, row, worker: dict, native: dict) ->
                        (pid, birth, binding_id, name))
     return store.complete_native_group_controls(binding_id, completion={"writers_stopped": True,
         "operations": operations, "not_started": pending, "resource_releases": release})
+
+
+def require_active_store_worker(store_root: Path, store_run_id: str, operation_id: str,
+                                process_id: int, started: int | None = None, *, label: str) -> dict:
+    """Read an existing Store/host writer registration without acquiring a grant."""
+    database = Path(store_root).resolve(strict=True) / "catalog.sqlite"
+    # The process owner records the worker before acknowledging launch. While
+    # registration is pending this worker cannot do any native work.
+    deadline = time.monotonic() + 5.0
+    while True:
+        with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
+            rows = db.execute(
+                """SELECT host_state_path, host_token, host_owner, worker_started
+                   FROM native_bindings WHERE run_id=? AND operation_id=? AND worker_pid=?
+                   AND state='active'""",
+                (store_run_id, operation_id, process_id),
+            ).fetchall()
+        if len(rows) > 1:
+            raise ValueError(f"ambiguous {label} active worker")
+        if rows:
+            break
+        if time.monotonic() >= deadline:
+            raise ValueError(f"{label} has no exact active Store worker")
+        time.sleep(0.03)
+    state, token, owner_json, birth = rows[0]
+    if started is not None and not _same_creation_time(str(birth), str(started)):
+        raise ValueError(f"{label} worker creation identity differs")
+    owner = json.loads(owner_json)
+    host = validate_host_binding(Path(state), token, owner)["record"]
+    validate_host_worker(Path(state), token, owner, process_id, birth)
+    return host

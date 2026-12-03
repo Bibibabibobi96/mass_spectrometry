@@ -95,6 +95,12 @@ def current_run_directories() -> tuple[Path, Path] | None:
     return _absolute(persistent, "artifact_run_dir"), _absolute(execution, "run_dir")
 
 
+def current_artifact_root() -> Path | None:
+    """Return the active execution owner's artifact root, if established."""
+    value = os.environ.get("MASS_SPECTROMETRY_ARTIFACT_ROOT")
+    return _absolute(value, "artifact_root") if value is not None else None
+
+
 def project_native_run_path(path: str | os.PathLike[str]) -> str:
     """Project explicit native-consumer paths using the current process context.
 

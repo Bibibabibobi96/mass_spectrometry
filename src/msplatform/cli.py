@@ -369,6 +369,32 @@ def _run_ip_gui_replay(args) -> int:
     return _report_native_stage_result(result)
 
 
+def _run_mr_cad_delivery(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.execution.context import execution_context_from_record
+    from msplatform.inputs.mr_operations import ManagedMrCadRequest
+    from msplatform.io.strict_json import load_json_object
+    from msplatform.storage import ArtifactStore
+
+    inputs = load_json_object(args.request)
+    path_fields = (
+        "field_run", "assembly_run", "reuse_cad_run", "original_stripe_run", "stripe_pose_run",
+        "publish_cad_run", "english_overview", "overview_manifest", "machining_hole_audit_run",
+        "electrical_step_cad_run", "individual_step_delivery_run",
+    )
+    try:
+        for field in path_fields:
+            if inputs.get(field) is not None:
+                inputs[field] = Path(inputs[field])
+        request = ManagedMrCadRequest(**inputs)
+    except TypeError as error:
+        raise ValueError(f"invalid inputs for mr-cad-delivery: {error}") from error
+    result = calculate(request, context=execution_context_from_record(args.host_context),
+                       artifact_store=ArtifactStore(args.artifact_root.absolute()),
+                       run_id=args.run_id, committed_new_bytes=args.reserve_bytes)
+    return _report_native_stage_result(result)
+
+
 def _run_mr_event_report(args) -> int:
     from msplatform.applications.mr_event_report import write_recorded_event_report
 
@@ -1176,6 +1202,13 @@ def _build_parser() -> argparse.ArgumentParser:
         action.add_argument("--artifact-root", type=Path, required=True)
         action.add_argument("--run-id", required=True)
         action.set_defaults(handler=_run_ip_gui_replay)
+    mr_cad = commands.add_parser("mr-cad-delivery", help="deliver CAD from the explicitly selected MR field and assembly")
+    mr_cad.add_argument("--request", type=Path, required=True)
+    mr_cad.add_argument("--artifact-root", type=Path, required=True)
+    mr_cad.add_argument("--host-context", type=Path, required=True)
+    mr_cad.add_argument("--run-id", required=True)
+    mr_cad.add_argument("--reserve-bytes", type=int)
+    mr_cad.set_defaults(handler=_run_mr_cad_delivery)
     recover = commands.add_parser("recover-store-stage", help="finish an attributed terminal stage or Run publication")
     recover.add_argument("--artifact-root", type=Path, required=True)
     recover.add_argument("--project", required=True)

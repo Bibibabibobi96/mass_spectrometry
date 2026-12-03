@@ -11,6 +11,7 @@ from .reference_trace import (
 )
 
 if TYPE_CHECKING:
+    from msplatform.inputs.mr_operations import ManagedMrCadRequest
     from msplatform.compute.oa_cross_solver_reanalysis import OaCrossSolverReanalysisRequest
     from msplatform.inputs.oa_export_comparison import OaAxisFieldComparisonRequest, OaTrajectoryComparisonRequest
     from msplatform.inputs.oa_saved_axis_field import OaSavedAxisFieldRequest, OaSavedVectorFieldRequest
@@ -60,7 +61,7 @@ if TYPE_CHECKING:
 def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldRequest
                        | TransportAcceptanceRequest | SimionInputsRequest | NativeTraceRequest
                        | GasFlowRequest | DetectorAnalysisRequest | WehneltBuildRequest
-                       | CadExportRequest | CadInspectionRequest | SimionDetectorAnalysisRequest
+                       | CadExportRequest | CadInspectionRequest | ManagedMrCadRequest | SimionDetectorAnalysisRequest
                        | PairedStaticFieldRequest | TrajectoryAnalysisRequest | TrajectoryComparisonRequest
                        | OaTwoZoneComsolRequest | OaTwoZoneSimionEvaluationRequest | SavedOaModelCadRequest
                        | OaThreeZoneOracleRequest
@@ -262,6 +263,10 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
         return calculate_trajectory_analysis(request)
     if isinstance(request, TrajectoryComparisonRequest):
         return calculate_trajectory_comparison(request)
+    from msplatform.inputs.mr_operations import ManagedMrCadRequest
+    if type(request) is ManagedMrCadRequest:
+        from msplatform.applications.mr_cad_delivery import deliver_mr_cad
+        return deliver_mr_cad(request, **execution_options)
     from .cad import CadExportRequest, CadInspectionRequest, inspect_cad, run_cad_export
     if isinstance(request, CadExportRequest):
         return run_cad_export(request, **execution_options)
