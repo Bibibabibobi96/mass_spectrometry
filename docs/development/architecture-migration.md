@@ -4,7 +4,7 @@
 
 ## 当前批次 D 检查点
 
-- 任务分支 `task/architecture-migration-20261202`。当前阶段代码基准为 [`189b3db0`][d-stage-policy-json]。完整五栅的原生工作点和两端追踪证据来自本机不同固定诊断树。
+- 任务分支 `task/architecture-migration-20261202`。当前阶段代码基准为 [`f4971235`][d-oa-ideal-tables]。完整五栅的原生工作点和两端追踪证据来自本机不同固定诊断树。
 - D0 对照 [`d904f3a5`][d-base]，Kimi 交接 [`9a61e17d`][d-handoff]。完整 D-r4 的 D0–D6 和 DA01–DA24 继续执行。
 - **尚无 D 最终验收候选。Repository 尚未放行。** 已知缺口关闭后，固定干净 SHA，先完成两种普通发行离仓、实际调用链、必要原生证据和逐项对账，再由 Dot 独立审核。仅获准的同一 SHA 可运行 Repository，改代码后须重新送审。
 - 当前阻塞是 MR/OA 等旧执行职责和跨语言入口清退、最终规范载荷清单、当前模型匹配的真实连续 Fly、商业 OA 求解与 CAD 重开，以及同 SHA 的双发行与最终门禁。阶段证据按实际代码身份使用。
@@ -47,11 +47,11 @@
 | DA17 | 商业同版未验 | 五栅 COMSOL 与 SIMION 分别独立求两工况并从公共入口追踪。两端均为 3 条 unknown 终态、0 穿栅、0 命中，粒子在 OA 槽于 21.23–23.60 µs、80.051 µs 脉冲前结束。跨诊断版本终止位置差 6.70–11.84 µm，终止时间差绝对值 2.02–3.97 ns。固定诊断树 `c3e7fa10` 的公开 OA STEP 在 SolidWorks 2022 SP5 真实冷开，6 个具名实体、位姿逐项一致，体积差绝对值最大 `9.09×10⁻¹³ mm³`。原件未改，模板设置恢复且进程正常退出 | 缺实际贯通与焦点证据，最终同一候选的两端原生和商业 CAD 待验。保留 v6 终态缺证及 v3／v4 输入保护原始证据 | `five-grid-comsol-public-trace-v4/freeze.json`、`five-grid-simion-public-trace-v7/freeze.json`、`five-grid-terminal-residuals-v7.json`、`five-grid-iob-source-byte-audit.json`、`cad-solidworks-v4-readback-comparison.json`、本机 `C:/Users/Liao/msd6/cad-solidworks-native-diagnostic-v4/evidence.json` |
 | DA18 | 部分核验 | 权威架构明确 SIMION 背景最低优先级，并区分局部取场窗与人工求解边界。文档检查 323 份、0 链接错误。已封存 OA 冷开日志核对 104 条断言、700 条观察。四槽实际选中 PA 的五个软件子场景通过 | 现行完整装配的原生覆盖及显式重叠 IP–MR 的冷开取场待验。固定发行复验当前文档和命令 | [优先级说明][d-simion-priority]、[取场窗说明][d-simion-window]、[实际 PA 校验][d-simion-probe]、`simion-pa-effective-priority/report.md` |
 | DA19 | 台账待终验 | 旧根、入口、实际新 owner 与保留原因有阶段记录。本机 RF 的 SIMION／COMSOL 质量过滤 worker 已从缺少三个旧根的视图冻结并离仓启动 | 一份固定 SHA 四列表，逐项对照真实调用与双安装正反例。MR 两个串行实际调度仍待退役 | [D 详细记录][d-detail]、`mr-fixed-grid-closure/`、`rf-mass-filter-no-legacy-package-closure.log` |
-| DA20 | 阶段同步 | 已发布阶段正常快进。当前严格工程策略提交的本地和 GitHub 代码 SHA 一致，CLOC 已核到该提交 | 最终生产、测试、安装、文档及 CLOC 用最终 SHA 对账 | [策略读取][d-stage-policy-json]、`cloc-d31db574-to-33c402a4.log`、`cloc-33c402a4-to-189b3db0.log` |
+| DA20 | 阶段同步 | 已发布阶段正常快进。当前 OA 理想接受度表提交的本地和 GitHub 代码 SHA 一致，CLOC 已核到该提交 | 最终生产、测试、安装、文档及 CLOC 用最终 SHA 对账 | [OA 理想接受度表][d-oa-ideal-tables]、`cloc-8f52b0b4-to-f4971235.log` |
 | DA21 | 部分核验／有原失败 | 参数冻结、zip/乘积/显式对、MR Jacobian、气场前解有定向证据。工作树 MR 中心复用唯一观测来源，准入核冻结数值配置及合同哈希，缺 tiers 或哈希不符在后续计算前拒绝 | 余下研究迁移、停止条件；原 OA 低对比解析失败保持并补原因证据 | `mr-fixed-grid-closure/`、`oa-ideal-source-probe-v2/`（Store 根）、`oa-three-zone-oracle-owner/`、`test_native_candidate_chain_runner.py` 定向用例 |
 | DA22 | 部分核验 | 显式合格场与生成请求均为当前计算形态；真实样本与先生成后衔接有定向 | 最终同版代表链的既有产物、生成、衔接与失败边界 | [D 详细记录][d-detail]、`managed-rf-round-rod-v1/`、`current-oa-tof-native-v4/` |
 | DA23 | 部分核验 | 五栅 SIMION v7 重提同一公开请求，三个几何、三个场和飞行共七个阶段均复用原资产，未派发新原生作业。本机 MR PA 家族封存与领用已有工作树实现。定向 15 项通过（10.907 s），覆盖同 Store 封存、只读领用、坏哈希和错场拒绝，使用受控软件进程 | MR 条件、工作点重开及 OA–MR 飞行仍须消费新家族引用并退掉旧 checkpoint 生产。旧链的 256 MiB 上限与 compact 回收仍存在。新 owner 需同版验证真实容量与重复读取成本；最终缓存、失效、整批恢复和独立再分析待验 | `five-grid-simion-v7-guarded-reuse.{py,stdout.json}`、`mr-native-family-owner-targeted.log`、`stage-stopped-checkpoint/`、`rf-l1-stop-v2/`、`current-rf-mass-response-v2/` |
-| DA24 | 部分核验 | RF 三源规范表全网格 7／7／29，离仓 43 行逐值导出一致。IP 提取场效应 11 张表、93 行导出一致。IP–棱镜具名分析发布规范表。OA 二区 N100 已发布 Parquet 和按需 CSV，逐值一致，真实格式守卫拒绝篡改。一次径向未命中的 99/100 留失败观测。IP 截面渲染消费同一张规范快照表，保护源文件及其哈希。三张原 PNG 与冻结基准逐字节一致 | OA 真正商业飞行、最终双发行、RF 上游与全部默认写出和恢复用途对账 | [RF 三源响应][d-rf-canonical-response]、[IP–棱镜具名发布][d-ip-prism-recorded]、[OA 二区规范表][d-oa-two-zone-table]、`oa-two-zone-typed-particles-stage.log`、`oa-two-zone-typed-particles-frozen-stage.log`、`oa-two-zone-typed-particles-changed.json`、[IP 截面提交][d-ip-section]、`ip-section-frozen-diagnostic-v2.log` |
+| DA24 | 部分核验 | RF 三源规范表全网格 7／7／29，离仓 43 行逐值导出一致。IP 提取场效应 11 张表、93 行一致。OA 二区软件夹具 N100 的 Parquet 与按需 CSV 一致。OA 理想接受度方程、密度、粒子以 Parquet 发布，同输入与种子的两次受管算例四表 667 行与原 CSV 逐值一致。公共 CLI 接受显式导出，拒绝错表与覆盖。IP 截面三张原 PNG 与冻结基准逐字节一致 | OA 真正商业飞行、最终双发行、RF 上游与全部默认写出和恢复用途对账。理想源比较与斜率研究的表另核 | [OA 理想接受度表][d-oa-ideal-tables]、`oa-ideal-raw-format-comparison.json`、`oa-ideal-same-store-cli-export/verification.json`、`oa-ideal-typed-result-stage-changed-selection.log`、[RF 三源响应][d-rf-canonical-response]、[OA 二区规范表][d-oa-two-zone-table]、[IP 截面提交][d-ip-section] |
 
 ### 尚未关闭的工作
 
@@ -102,15 +102,15 @@ MR 确定性束团与固定网格子任务通过父 Store 实际分派和发布�
 
 ### CLOC 同口径摘要
 
-CLOC 2.10，固定提交 [D 基线][d-base] → [当前策略读取提交][d-stage-policy-json]。全口径 `code` 列包含源脚本和数据，以下四类互斥。开发／门禁脚本沿用 `tools/repository/` 口径。完整语言、空行、注释和过滤见 `cloc-d904-to-d84371fa2.log`、`cloc-e81b18b3-to-a3a5b031.log`、`cloc-bcb59d69-to-80f198ed.log`、`cloc-7419286e-to-5dab301f.log`、`cloc-5dab301f-to-17798652.log`、`cloc-17798652-to-0da9fe03.log`、`cloc-ae7fc7b6-to-2d5411e4.log`、`cloc-2d5411e4-to-95a081a7.log`、`cloc-d31db574-to-33c402a4.log`、`cloc-33c402a4-to-189b3db0.log` 和 `cloc-dev-d904-to-e35a8d041/`。
+CLOC 2.10，固定提交 [D 基线][d-base] → [OA 理想接受度表][d-oa-ideal-tables]。全口径 `code` 列包含源脚本和数据，以下四类互斥。开发／门禁脚本沿用 `tools/repository/` 口径。完整语言、空行、注释和过滤见 `cloc-d904-to-d84371fa2.log`、`cloc-e81b18b3-to-a3a5b031.log`、`cloc-bcb59d69-to-80f198ed.log`、`cloc-7419286e-to-5dab301f.log`、`cloc-5dab301f-to-17798652.log`、`cloc-17798652-to-0da9fe03.log`、`cloc-ae7fc7b6-to-2d5411e4.log`、`cloc-2d5411e4-to-95a081a7.log`、`cloc-d31db574-to-33c402a4.log`、`cloc-33c402a4-to-189b3db0.log`、`cloc-8f52b0b4-to-f4971235.log` 和 `cloc-dev-d904-to-e35a8d041/`。
 
 | 范围 | CLOC 计数行 | 实计文件数 |
 |---|---:|---:|
-| 生产执行及科学源码 | 237,915 → 236,714（−1,201） | 1,081 → 1,233（+152） |
-| 测试源码 | 212,565 → 215,428（+2,863） | 949 → 992（+43） |
+| 生产执行及科学源码 | 237,915 → 236,782（−1,133） | 1,081 → 1,234（+153） |
+| 测试源码 | 212,565 → 215,495（+2,930） | 949 → 992（+43） |
 | 开发／门禁脚本 | 8,091 → 8,928（+837） | 23 → 28（+5） |
-| 配置／数据（含夹具、生成清单和其他数据） | 135,027 → 231,502（+96,475） | 321 → 342（+21） |
-| 全部 | 593,598 → 692,572（+98,974） | 2,374 → 2,595（+221） |
+| 配置／数据（含夹具、生成清单和其他数据） | 135,027 → 231,511（+96,484） | 321 → 342（+21） |
+| 全部 | 593,598 → 692,716（+99,118） | 2,374 → 2,596（+222） |
 
 JSON 单项 134,227 → 230,690 行（+96,463），其中含基线清单与历史几何、输运夹具。原分类器未分类为零。此快照只计指定提交和规范过滤内的文件，本文的 Markdown、在途工作区和历史运行产物不进入增量。
 
@@ -170,6 +170,7 @@ B 在 C 包独立验收为带整改项接收。原宽 Changed、深路径失败�
 [d-ip-prism-admission]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/95a081a7b2e279ecf0ec673c27b0e0c5d866fb2b
 [d-ip-prism-replay-reader]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/33c402a489a860582440a1c44665e7af99bf9c0f
 [d-stage-policy-json]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/189b3db0e2e2d043622d8a6fa8fa7e28ce852b43
+[d-oa-ideal-tables]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/f4971235aff53b74f04860b2628f0811185e935e
 [d-mr-mirror-period]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/2dfe0983cc2686eea6dfcc0cfd22448ab6e2aae9
 [d-mr-corridor-task]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/4f8eda69b932fc139a2c834cc2a14ebd43051c86
 [d-oa-nonlinear-admission]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/de28e6d47bfc2d9b061d62d1c76c8941eb58a786
