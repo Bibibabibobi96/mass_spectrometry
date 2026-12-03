@@ -1,23 +1,34 @@
 """D0 inventory completeness and direct-caller regression checks."""
 from __future__ import annotations
 
-from pathlib import Path
+from functools import cache
+from pathlib import Path, PurePosixPath
+import hashlib
+import json
+import subprocess
+from types import SimpleNamespace
+from unittest.mock import patch
 import tempfile
 import unittest
 
 from tools.repository.build_architecture_inventory import (
-    DEFAULT_OUTPUT,
+    D0_SHA256,
+    historical_d0_bytes,
     REQUIRED_FIELDS,
     build_inventory,
     python_consumers,
     selected_paths,
-    serialized,
 )
+
+
+@cache
+def _observed_repository_inventory():
+    return build_inventory()
 
 
 class ArchitectureInventoryTests(unittest.TestCase):
     def test_current_inventory_is_complete_fresh_and_has_actionable_owners(self) -> None:
-        document = build_inventory()
+        document = _observed_repository_inventory()
         self.assertGreater(document["scope"]["inventory_items"], 1000)
         self.assertEqual(set(document["items"][0]), REQUIRED_FIELDS)
         paths = [item["path"] for item in document["items"]]
@@ -25,11 +36,88 @@ class ArchitectureInventoryTests(unittest.TestCase):
         self.assertIn("tools/repository/build_architecture_inventory.py", paths)
         self.assertTrue(all(item["target"] and item["disposition"] for item in document["items"]))
         self.assertTrue(all(item["verification"]["status"] for item in document["items"]))
-        self.assertTrue(DEFAULT_OUTPUT.is_file())
-        self.assertEqual(DEFAULT_OUTPUT.read_text(encoding="utf-8"), serialized(document))
+        # Independently enumerate the required always-in-scope production paths.
+        root = Path(__file__).resolve().parents[2]
+        listing = subprocess.run(["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--",
+                                  "src/msplatform", "tools/repository", "recipes", "research", "presets", "config", "pyproject.toml"],
+                                 cwd=root, check=True, capture_output=True, timeout=60).stdout
+        code = {".py", ".ps1", ".lua", ".m", ".gem", ".fly2"}
+        expected = set()
+        for raw in listing.split(b"\0"):
+            if not raw:
+                continue
+            name = raw.decode("utf-8")
+            if not (root / name).is_file():
+                continue
+            suffix = PurePosixPath(name).suffix
+            if ((name.startswith(("src/msplatform/", "tools/repository/")) and suffix in code | {".json"})
+                    or (name.startswith(("recipes/", "research/", "presets/")) and suffix in {".json", ".toml"})
+                    or name in {"pyproject.toml", "config/project_registry.json"}):
+                expected.add(name)
+        self.assertTrue(expected <= set(paths), sorted(expected - set(paths)))
+        self.assertEqual(document["role"], "current_architecture_ownership_inventory")
+        self.assertEqual(document["source_observation"]["input_file_count"], document["scope"]["tracked_files_considered"])
+        self.assertEqual(len(document["source_observation"]["input_files_sha256"]), 64)
+
+    def test_original_d0_is_authenticated_at_its_fixed_git_commit(self) -> None:
+        raw = historical_d0_bytes()
+        self.assertEqual(hashlib.sha256(raw).hexdigest(), D0_SHA256)
+        document = json.loads(raw)
+        self.assertEqual(document["role"], "d0_architecture_ownership_inventory")
+        self.assertEqual(document["scope"]["inventory_items"], 1424)
+        self.assertEqual(document["source_observation"]["head_at_D0"], document["baseline_sha"])
+
+    def test_explicit_report_detects_changed_source_and_consumer_without_touching_d0(self) -> None:
+        import sys
+        from tools.repository import build_architecture_inventory as inventory
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            root, output = base / "repo", base / "report.json"
+            for name, value in {
+                "pyproject.toml": "[tool.setuptools]\n[tool.setuptools.package-data]\n",
+                "src/msplatform/provider.py": "def run(): return 1\n",
+                "src/msplatform/consumer.py": "from msplatform.provider import run\n",
+            }.items():
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(value, encoding="utf-8")
+            tracked = ["pyproject.toml", "src/msplatform/provider.py", "src/msplatform/consumer.py"]
+            def fake_git(command, **kwargs):
+                args = command[1:]
+                value = b"" if args[0] == "status" else b"a" * 40 + b"\n"
+                return SimpleNamespace(stdout=value)
+            def invoke(*args):
+                with patch.object(sys, "argv", ["inventory", *args]):
+                    return inventory.main()
+            actual_build = inventory.build_inventory
+            with patch.object(inventory, "REPO_ROOT", root), patch.object(inventory, "tracked_files", return_value=tracked), \
+                    patch.object(inventory, "build_inventory", side_effect=lambda: actual_build(root)), \
+                    patch.object(inventory.subprocess, "run", side_effect=fake_git):
+                invoke("--output", str(output))
+                original = output.read_bytes()
+                document = json.loads(original)
+                by_path = {row["path"]: row for row in document["items"]}
+                self.assertIn("src/msplatform/consumer.py", by_path["src/msplatform/provider.py"]["consumers"])
+                invoke("--check", "--output", str(output))
+                (root / "src/msplatform/consumer.py").write_text("value = 1\n", encoding="utf-8")
+                with self.assertRaisesRegex(SystemExit, "stale_or_missing"):
+                    invoke("--check", "--output", str(output))
+                self.assertEqual(output.read_bytes(), original)
+                with self.assertRaises(FileExistsError):
+                    invoke("--output", str(output))
+                self.assertEqual(output.read_bytes(), original)
+                with self.assertRaises(SystemExit):
+                    invoke("--output", str(root / "docs/development/architecture-migration-d0-inventory.json"))
+                with self.assertRaises(SystemExit):
+                    invoke()
+                observation = inventory.source_observation(root, tracked)
+                changed = dict(observation, input_files_sha256="0" * 64)
+                with patch.object(inventory, "source_observation", side_effect=[observation, changed]):
+                    with self.assertRaisesRegex(ValueError, "source changed during collection"):
+                        actual_build(root)
 
     def test_seed_retirement_and_constant_units_are_explicit(self) -> None:
-        items = {item["path"]: item for item in build_inventory()["items"]}
+        items = {item["path"]: item for item in _observed_repository_inventory()["items"]}
         tracing = items["src/msplatform/backends/simion/tracing_execution.py"]
         self.assertIn("deleted state_relaunch", tracing["disposition"])
         self.assertIn("retain continuous", tracing["disposition"])
@@ -58,7 +146,7 @@ class ArchitectureInventoryTests(unittest.TestCase):
             self.assertIn("tests/support/payload.py", selected_paths(root, tracked))
 
     def test_project_registry_has_real_python_powershell_and_compiler_consumers(self) -> None:
-        items = {item["path"]: item for item in build_inventory()["items"]}
+        items = {item["path"]: item for item in _observed_repository_inventory()["items"]}
         consumers = set(items["config/project_registry.json"]["consumers"])
         expected = {
             "src/msplatform/workflows/design_request.py",
@@ -72,7 +160,7 @@ class ArchitectureInventoryTests(unittest.TestCase):
         self.assertTrue(expected <= consumers, sorted(expected - consumers))
 
     def test_binary_package_members_and_historical_costs_are_explicit(self) -> None:
-        document = build_inventory()
+        document = _observed_repository_inventory()
         items = {item["path"]: item for item in document["items"]}
         binary = items["src/msplatform/adapters/simion/resources/1_instance_seed.iob"]
         self.assertIn("binary native resource", binary["responsibility"])

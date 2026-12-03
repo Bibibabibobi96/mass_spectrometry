@@ -1,8 +1,9 @@
-"""Build the D0 ownership inventory from tracked production inputs and callers."""
+"""Build a current ownership inventory and authenticate its fixed D0 evidence."""
 from __future__ import annotations
 
 import argparse
 import ast
+import hashlib
 from collections import defaultdict
 import json
 from pathlib import Path, PurePosixPath
@@ -12,7 +13,9 @@ from typing import Any
 
 from tools.repository.repository_root import REPO_ROOT
 
-DEFAULT_OUTPUT = REPO_ROOT / "docs/development/architecture-migration-d0-inventory.json"
+D0_INVENTORY = "docs/development/architecture-migration-d0-inventory.json"
+D0_COMMIT = "6457c4744909284b3c85a4cc6cac443d2d352bf5"
+D0_SHA256 = "ee8a45ae542f5e3b9b5a6f4fc80903bb3eb5a3d18f78837dc2d958cc46acfdb9"
 CODE_SUFFIXES = {".py", ".ps1", ".lua", ".m", ".gem", ".fly2"}
 AUTHOR_ROOTS = ("recipes/", "research/", "presets/")
 REQUIRED_FIELDS = {
@@ -35,6 +38,36 @@ def tracked_files(root: Path) -> list[str]:
     ], cwd=root, check=True, capture_output=True, timeout=60).stdout
     return sorted(item.decode("utf-8") for item in result.split(b"\0")
                   if item and (root / item.decode("utf-8")).is_file())
+
+
+def source_observation(root: Path, tracked: list[str]) -> dict[str, Any]:
+    """Identify the observed inputs, including uncommitted and untracked bytes."""
+    def git(*args: str) -> bytes:
+        return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, timeout=60).stdout
+    digest = hashlib.sha256()
+    for name in tracked:
+        encoded = name.encode("utf-8")
+        content_hash = hashlib.sha256((root / name).read_bytes()).digest()
+        digest.update(len(encoded).to_bytes(8, "big"))
+        digest.update(encoded)
+        digest.update(content_hash)
+    status = git("status", "--porcelain=v1", "-z", "--untracked-files=all", "--",
+                 "src", "tools", "tests", "recipes", "research", "presets", "config", "pyproject.toml")
+    return {"head_sha": git("rev-parse", "HEAD").decode().strip(),
+            "head_tree_sha": git("rev-parse", "HEAD^{tree}").decode().strip(),
+            "input_files_sha256": digest.hexdigest(),
+            "input_file_count": len(tracked),
+            "input_worktree_dirty": bool(status),
+            "input_status_sha256": hashlib.sha256(status).hexdigest()}
+
+
+def historical_d0_bytes(root: Path = REPO_ROOT) -> bytes:
+    """Read and authenticate the original fixed D0 Git blob, without rewriting it."""
+    result = subprocess.run(["git", "show", D0_COMMIT + ":" + D0_INVENTORY],
+                            cwd=root, check=True, capture_output=True, timeout=60).stdout
+    if hashlib.sha256(result).hexdigest() != D0_SHA256:
+        raise ValueError("original D0 inventory identity differs")
+    return result
 
 
 def module_name(path: str) -> str | None:
@@ -485,6 +518,7 @@ COST_BASELINE = {
 
 def build_inventory(root: Path = REPO_ROOT) -> dict[str, Any]:
     tracked = tracked_files(root)
+    observation = source_observation(root, tracked)
     paths = selected_paths(root, tracked)
     imports = python_consumers(root, paths)
     profiles = profile_entrypoints(root, paths)
@@ -515,12 +549,13 @@ def build_inventory(root: Path = REPO_ROOT) -> dict[str, Any]:
         if set(item) != REQUIRED_FIELDS:
             raise AssertionError(f"inventory field drift: {path}")
         entries.append(item)
+    final_tracked = tracked_files(root)
+    if final_tracked != tracked or source_observation(root, final_tracked) != observation:
+        raise ValueError("inventory source changed during collection")
     return {
-        "schema_version": 1, "role": "d0_architecture_ownership_inventory",
+        "schema_version": 1, "role": "current_architecture_ownership_inventory",
         "baseline_sha": "d904f3a56fcc0191838a639eab54d9f9cfc80026",
-        "source_observation": {"head_at_D0": "d904f3a56fcc0191838a639eab54d9f9cfc80026",
-                               "tracked_dirty_at_D0": False,
-                               "regeneration_scope": "current tracked worktree; Git HEAD remains external pre-commit identity"},
+        "source_observation": observation,
         "verification_cost_baseline": COST_BASELINE,
         "scope": {"tracked_files_considered": len(tracked), "inventory_items": len(entries),
                   "python_modules": sum(path.endswith(".py") for path in paths),
@@ -538,11 +573,13 @@ def serialized(document: dict[str, Any]) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument("--output", type=Path, required=True, help="explicit current snapshot path outside the repository")
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    expected = serialized(build_inventory())
     output = args.output.resolve()
+    if output.is_relative_to(REPO_ROOT.resolve()):
+        parser.error("current inventory output must be outside the repository")
+    expected = serialized(build_inventory())
     if args.check:
         if not output.is_file() or output.read_text(encoding="utf-8-sig") != expected:
             raise SystemExit(f"ARCHITECTURE_INVENTORY=FAIL stale_or_missing={output}")
@@ -550,7 +587,8 @@ def main() -> None:
         print(f"ARCHITECTURE_INVENTORY=PASS ITEMS={document['scope']['inventory_items']}")
         return
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_bytes(expected.encode("utf-8"))
+    with output.open("xb") as stream:
+        stream.write(expected.encode("utf-8"))
     print(f"ARCHITECTURE_INVENTORY=BUILT ITEMS={len(json.loads(expected)['items'])} PATH={output}")
 
 
