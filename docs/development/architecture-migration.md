@@ -78,6 +78,7 @@
 | IP/双锥／配对场 | 真实技术资源、规范观测、合格已存场及独立计算 | 原生 wire、结果角色与跨能力复用按 DA12、DA22 对账 |
 | RF | 现行求解输入、适配器、结果读取、比较和分析各承担真实职责 | `stage-rf-response/`、`agent5-rf-native-response-products-release.json`。L1 检查点和其他活动生产继续审计 |
 | CAD 与历史 | CAD 技术适配器、公开持证计算，版本化归档 reader | 独立 STEP 与旧原始 CAD 证据保留，同版 CAD 重开待验 |
+| 执行限额 | `execution.stage_policy.read_stage_policy` 读取当前共享限额，由同一 Store 执行所有权 | 删除只有自身测试调用的旧 PowerShell 预算加载器。当前声明、拒绝及来源身份见 `stage-budget-retirement/` |
 
 本机固定诊断树也有完整 SHA。RF 比较与 MR 场定向证据为 `997ac2d3b868568c7fe43ea36078c88bb7bacf21`，先前 RF census 定向证据为 `c2ef01ecb25b15c6c37aa6605fa22e46741c3e1b`。本机 manifest 标为 `WORKTREE` 的证据按其中的文件哈希识别。两类证据都不代表任务分支代码基准已包含相应变更。
 

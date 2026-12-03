@@ -4035,6 +4035,10 @@
           "reason": "stopped_store_evidence_changed"
         },
         {
+          "exact": "src/msplatform/execution/stage_policy.py",
+          "reason": "stage_policy_authority_changed"
+        },
+        {
           "exact": "tools/repository/verify_integration.ps1",
           "reason": "integration_repository_gate_changed"
         },
@@ -4080,7 +4084,6 @@
           "test_accelerator_interface_geometry": 15.129142,
           "test_comsol_prepulse_replay": 4.29526,
           "test_dependencies": 122.581679,
-          "test_engineering_budget": 2.125866,
           "test_frontend_flight_continuation": 8.58285,
           "test_frontend_native_completion": 0.906806,
           "test_native_path_consumers": 28.415431,
@@ -4114,6 +4117,11 @@
           {
             "matches": [{"exact": "src/msplatform/execution/native_source_guard.py", "reason": "stopped_store_evidence_changed"}],
             "modules": ["tests/execution/test_stopped_store_evidence.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"exact": "src/msplatform/execution/stage_policy.py", "reason": "stage_policy_authority_changed"}],
+            "modules": ["tests/execution/test_stage_policy.py"],
             "dependency_profile": "locked"
           },
           {
