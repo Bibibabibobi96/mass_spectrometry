@@ -32,6 +32,7 @@
       "required_bindings": [
         "deployment_path",
         "workspace",
+        "artifact_root",
         "engineering_profile"
       ],
       "steps": [
@@ -52,6 +53,8 @@
             "{deployment_path}",
             "-Workspace",
             "{workspace}",
+            "-ArtifactRoot",
+            "{artifact_root}",
             "-EngineeringProfile",
             "{engineering_profile}"
           ]
@@ -73,6 +76,7 @@
       "binding_types": {
         "deployment_path": "file",
         "workspace": "string",
+        "artifact_root": "directory",
         "engineering_profile": "string"
       },
       "purpose": "field_generation",

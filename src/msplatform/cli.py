@@ -203,6 +203,9 @@ def _run_wehnelt_build_only(args) -> int:
 
 
 def _run_gas_flow(args) -> dict:
+    from msplatform.io.strict_json import load_json_object
+
+    resume = None if args.resume_reference is None else load_json_object(args.resume_reference)
     from msplatform.compute.api import calculate
     from msplatform.compute.gas_flow import GasFlowRequest, compiled_gas_flow_paths
     from msplatform.execution.context import load_environment
@@ -219,10 +222,7 @@ def _run_gas_flow(args) -> dict:
         paths = tuple(value.absolute() for value in manual)
     workspace = args.workspace.absolute()
     context = load_environment(args.deployment.absolute(), workspace=workspace, profile=args.engineering_profile)
-    resume = None
-    if args.resume_reference is not None:
-        resume = json.loads(args.resume_reference.read_text(encoding="utf-8-sig"))
-    store = ArtifactStore(workspace / "store")
+    store = ArtifactStore(args.artifact_root.absolute())
     product = calculate(GasFlowRequest(*paths), context=context, resume=resume, run_id=args.run_id, artifact_store=store)
     return product.reference
 
@@ -726,6 +726,7 @@ def _build_parser() -> argparse.ArgumentParser:
         gas_flow.add_argument("--" + name, type=Path)
     gas_flow.add_argument("--deployment", type=Path, required=True)
     gas_flow.add_argument("--workspace", type=Path, required=True)
+    gas_flow.add_argument("--artifact-root", type=Path, required=True)
     gas_flow.add_argument("--engineering-profile", required=True)
     gas_flow.add_argument("--run-id")
     gas_flow.add_argument("--resume-reference", type=Path)

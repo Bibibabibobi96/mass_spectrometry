@@ -846,7 +846,7 @@ The COMSOL gas-flow, fresh SIMION transport and four independent dual-cone stage
 explicit `ArtifactStore` or the caller's matching managed parent scope. Source guards and claims cover
 published gas, selected fields and original producers before standalone admission; the installed
 `msplatform gas-flow` command submits a `GasFlowRequest` through the same `calculate` API and selects
-`<workspace>/store`. Operation graphs, original particle IDs, clocks, native failure
+an explicit `--artifact-root`. Operation graphs, original particle IDs, clocks, native failure
 records and saved-field reuse are unchanged.
 
 The real inert COMSOL Store case passed fresh publication, failed-export model reexport and author

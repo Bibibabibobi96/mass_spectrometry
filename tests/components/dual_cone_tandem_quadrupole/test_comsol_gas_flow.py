@@ -365,7 +365,7 @@ class GasFlowCapabilityTests(unittest.TestCase):
         rejected = capabilities(dict(schema_version=1, operation="solve_axisymmetric_gas_flow", arguments=arguments))
         self.assertEqual(rejected["contract_status"], "rejected")
 
-    def test_root_cli_uses_explicit_or_compiled_paths_and_workspace_store(self):
+    def test_root_cli_uses_explicit_or_compiled_paths_and_selected_store(self):
         from msplatform import cli
         from types import SimpleNamespace
 
@@ -400,13 +400,14 @@ class GasFlowCapabilityTests(unittest.TestCase):
                         ('baseline', 'geometry', 'science', 'numerics', 'environment'), paths, strict=True)
                         for item in ('--' + name, str(path))]
                 arguments += ['--deployment', str(root / 'machine.json'), '--workspace', str(root / 'study'),
+                              '--artifact-root', str(root / 'selected-store'),
                               '--engineering-profile', 'local']
                 with patch('msplatform.execution.context.load_environment', return_value=SimpleNamespace()), \
                      patch.object(gas_flow, 'solve_axisymmetric_gas_flow', side_effect=publish), \
                      patch('builtins.print'):
                     self.assertEqual(cli.main(arguments), 0)
                 self.assertEqual(captured['paths'], tuple(paths))
-                self.assertEqual(captured['artifact_store'].root, (root / 'study/store').resolve())
+                self.assertEqual(captured['artifact_store'].root, (root / 'selected-store').resolve())
         self.assertFalse(hasattr(gas_flow, 'main'))
         self.assertFalse(hasattr(gas_flow, 'compiled_gas_flow_paths'))
         self.assertFalse(hasattr(gas_flow, 'resolve_gas_flow_request'))
@@ -416,7 +417,7 @@ class GasFlowCapabilityTests(unittest.TestCase):
         from contextlib import redirect_stderr
         import io
 
-        deployment = ['--deployment', 'machine.json', '--workspace', 'study', '--engineering-profile', 'local']
+        deployment = ['--deployment', 'machine.json', '--workspace', 'study', '--artifact-root', 'selected-store', '--engineering-profile', 'local']
         for science in (['--baseline', 'baseline.json'],
                         ['--compiled-inputs', 'compiled.json', '--environment', 'environment.json']):
             with self.subTest(science=science), patch('msplatform.execution.context.load_environment') as load:
@@ -592,6 +593,7 @@ class GasFlowOwnerTests(unittest.TestCase):
                                 for name, path in zip(('baseline', 'geometry', 'science', 'numerics', 'environment'), paths)
                                 for item in ('--' + name, str(path))]
                             arguments += ['--deployment', str(root / 'deployment.json'), '--workspace', str(root),
+                                          '--artifact-root', str(store.root),
                                           '--engineering-profile', 'inert']
                             output = io.StringIO()
                             with patch('msplatform.execution.context.load_environment', return_value=context), redirect_stdout(output):

@@ -57,7 +57,7 @@ Run `python -I -m msplatform gas-flow --help` for the installed CLI's scientific
 frozen scientific definitions. It now requires `deployment_path`, `workspace` and `engineering_profile`
 bindings through the existing execution compiler. Its PowerShell file only invokes the installed CLI;
 it no longer creates another run owner, capacity session or launcher. The API requires an explicit
-`ArtifactStore` or an existing managed parent Store scope; the CLI uses `<workspace>/store` for that
+`ArtifactStore` or an existing managed parent Store scope; the CLI requires an explicit `--artifact-root` for that
 same boundary. Resume guards the selected model and writer evidence before standalone admission.
 
 The normal owner freezes selected MATLAB/launcher/execution sources and input bytes, records the actual

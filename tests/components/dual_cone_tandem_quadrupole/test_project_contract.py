@@ -77,6 +77,8 @@ if($null-ne$observation.usage){throw 'Unbudgeted observation created usage outpu
         run_steps = [step for profile in profiles["profiles"] for step in profile["steps"] if step["kind"] == "run"]
         self.assertEqual(len(run_steps), 1)
         self.assertTrue(all("-RunId" in step["arguments"] for step in run_steps))
+        self.assertTrue(all("-ArtifactRoot" in step["arguments"] for step in run_steps))
+        self.assertIn("artifact_root", profiles["profiles"][0]["required_bindings"])
         comsol_runner = (REPO_ROOT / "src/msplatform/workflows/resources/dual_cone_axisymmetric_gas_flow.ps1").read_text(
             encoding="utf-8"
         )
@@ -85,6 +87,7 @@ if($null-ne$observation.usage){throw 'Unbudgeted observation created usage outpu
             "--compiled-inputs $ResolvedInputsPath",
             "--deployment $DeploymentPath",
             "--workspace $Workspace",
+            "--artifact-root $ArtifactRoot",
             "--engineering-profile $EngineeringProfile",
             "--run-id $RunId",
         ):
