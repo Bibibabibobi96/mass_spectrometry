@@ -1,7 +1,6 @@
 """Compile explicitly authored three-zone design inputs."""
 from __future__ import annotations
 import json
-from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 from msplatform.contracts.machine_contracts import load_json, validate_schema
@@ -10,7 +9,6 @@ from msplatform.io.manifest_records import file_record
 from msplatform.inputs.oa_ideal_selection import capture_ideal_selection
 from msplatform.assembly.models.oa_tof.three_zone_resolved_design import (
     derive_working_point_design, derive_selected_ideal_design, realize_ideal_design_grid,
-    derive_c3_control_family, derive_c3_variant_design,
 )
 
 def _file_record(path: Path) -> dict[str, Any]:
@@ -67,42 +65,3 @@ def write_ideal_resolved_design(configuration_path: Path, run_manifest_path: Pat
     design=compile_ideal_resolved_design(configuration_path,run_manifest_path,selected_result_path,
         total_length_mm=total_length_mm,axial_grid_z_mm=axial_grid_z_mm)
     return _write_resolved_design(design,output_path)
-
-
-def compile_c3_control_family(input_path: Path,c2_result_path: Path,source_id: str,base_design_path: Path|None=None):
-    """Capture the explicit C2 source and optional zero-point design for all five physical controls."""
-    paths={'input':input_path,'result':c2_result_path}
-    if base_design_path is not None:
-        paths['base']=base_design_path
-    with ExitStack() as held:
-        records={name:_file_record(path) for name,path in paths.items()}
-        for record in records.values():
-            held.enter_context(guarded_file_identity(Path(record['path']),expected_bytes=record['bytes'],expected_sha256=record['sha256']))
-        author=load_json(input_path)
-        validate_schema(author,'oa_three_zone_c3_input.schema.json')
-        result=load_json(c2_result_path)
-        base=None if base_design_path is None else load_json(base_design_path)
-        if base is not None:
-            validate_schema(base,'oa_three_zone_resolved_design.schema.json')
-        return derive_c3_control_family(author,result,source_id,author_record=records['input'],
-            result_record=records['result'],base_design=base,base_design_record=records.get('base'))
-
-
-def write_c3_control_family(input_path: Path,c2_result_path: Path,source_id: str,
-                            base_design_path: Path|None,output_path: Path):
-    family=compile_c3_control_family(input_path,c2_result_path,source_id,base_design_path)
-    return _write_author_json(family,output_path)
-
-
-def compile_c3_variant_design(base_design_path: Path,physical_family_path: Path,scale_h: float):
-    """Read the authenticated current family and select one explicit finite-difference point."""
-    with ExitStack() as held:
-        records={name:_file_record(path) for name,path in {'base':base_design_path,'family':physical_family_path}.items()}
-        for record in records.values():
-            held.enter_context(guarded_file_identity(Path(record['path']),expected_bytes=record['bytes'],expected_sha256=record['sha256']))
-        return derive_c3_variant_design(load_json(base_design_path),load_json(physical_family_path),scale_h,
-            base_record=records['base'],family_record=records['family'])
-
-
-def write_c3_variant_design(base_design_path: Path,physical_family_path: Path,scale_h: float,output_path: Path):
-    return _write_resolved_design(compile_c3_variant_design(base_design_path,physical_family_path,scale_h),output_path)

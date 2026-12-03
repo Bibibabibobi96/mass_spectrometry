@@ -74,8 +74,6 @@ def _compile_three_zone_design(
         or design.get("scientific_qualification") != "not_granted"
         or design.get("derivation_method") not in {
             "EXPLICIT_WORKING_POINT_V2",
-            "C3_J3_EXACT_LOCAL_DIRECTION_V2",
-            "J2_REAL_FIELD_CONTROL_POOL_V2",
             "IDEAL_ACCEPTANCE_250MM_SELECTED_POINT_V2",
             "IDEAL_ACCEPTANCE_250MM_GRID_REALIZED_V2",
             "IDEAL_ACCEPTANCE_300MM_SELECTED_POINT_V2",

@@ -375,32 +375,6 @@ def realize_ideal_design_grid(base, configuration, reference, *, axial_grid_z_mm
     validate_schema(result, OUTPUT_SCHEMA)
     return result
 
-from .paired_control_derivative import C3_SCALES
-
-def _finite_controls(value: object, *, label: str) -> np.ndarray:
-    if not isinstance(value, list) or len(value) != 3:
-        raise ValueError(f"{label} must be the three physical C2 controls")
-    controls = np.asarray(value, dtype=float)
-    if not np.all(np.isfinite(controls)):
-        raise ValueError(f"{label} must be finite")
-    return controls
-
-def _row(result: Mapping[str, Any], source_id: str) -> Mapping[str, Any]:
-    if (
-        result.get("stage_id") != "C2_J3"
-        or result.get("conclusion") != "PASS_CONTINUE"
-        or result.get("metrics", {}).get("claim_target") != "j3_local_direction"
-    ):
-        raise ValueError("C3 physical mapping requires a passing C2_J3 result")
-    rows = result.get("metrics", {}).get("rows")
-    matches = [
-        row for row in rows if isinstance(row, Mapping)
-        and row.get("architecture") == "three_zone" and row.get("source_id") == source_id
-    ] if isinstance(rows, list) else []
-    if len(matches) != 1:
-        raise ValueError("C3 physical mapping requires one three-zone C2 row for the source")
-    return matches[0]
-
 def _topology(
     source: AffineSource, outer: OuterGeometry, reflectron: ReflectronGeometry,
     controls: np.ndarray,
@@ -425,9 +399,9 @@ def _topology(
         "exit": state.exit_v,
     }
     if not all(planes[left] < planes[right] for left, right in zip(planes, tuple(planes)[1:])):
-        raise ValueError("C2 J3 mapping produces unordered accelerator planes")
+        raise ValueError("nonlinear focus mapping produces unordered accelerator planes")
     if not all(potentials[left] > potentials[right] for left, right in zip(potentials, tuple(potentials)[1:])):
-        raise ValueError("C2 J3 mapping produces an inverted accelerator field")
+        raise ValueError("nonlinear focus mapping produces an inverted accelerator field")
     return {
         "accelerator_topology": {
             "topology_id": "three_zone_accelerator_ideal_v1",
@@ -442,54 +416,45 @@ def _topology(
         },
     }
 
-def _validate_zero_design(variant: Mapping[str, Any], candidate: Mapping[str, Any]) -> None:
-    if (type(candidate.get("schema_version")) is not int or candidate["schema_version"] != 2
-            or candidate.get("role") != "oa_tof_three_zone_resolved_design"):
-        raise ValueError("C3 physical mapping Candidate identity differs")
-    try:
-        expected = candidate["accelerator_topology"]
-        observed = variant["accelerator_topology"]
-        for section, names in (("planes_global_z_mm", ("repeller", "intermediate1", "intermediate2", "exit")), ("potentials_v", ("repeller", "intermediate1", "intermediate2", "exit"))):
-            if any(not math.isclose(float(observed[section][name]), float(expected[section][name]), rel_tol=1e-10, abs_tol=1e-10) for name in names):
-                raise ValueError("C2 J3 zero point differs from the frozen Candidate")
-        if any(not math.isclose(float(variant["reflectron"][name]), float(candidate["reflectron"][name]), rel_tol=1e-10, abs_tol=1e-10) for name in ("u_r1_v", "f_r2_v_per_mm")):
-            raise ValueError("C2 J3 zero point differs from the frozen Candidate")
-    except (KeyError, TypeError, ValueError) as exc:
-        if "frozen Candidate" in str(exc):
-            raise
-        raise ValueError("C3 physical mapping Candidate topology is incomplete") from exc
 
-def derive_c3_control_family(author, result, source_id, *, author_record, result_record, base_design=None, base_design_record=None):
-    """Derive all five controls from the passing C2 direction without choosing a new root."""
-    row = _row(result, source_id)
-    directions = row.get("directions")
-    if not isinstance(directions, Mapping):
-        raise ValueError("C2 J3 directions are absent")
-    zero = _finite_controls(directions.get("zero", {}).get("controls"), label="C2 zero controls")
-    improve = _finite_controls(directions.get("improve", {}).get("controls"), label="C2 improve controls")
-    worsen = _finite_controls(directions.get("worsen", {}).get("controls"), label="C2 worsen controls")
-    forward, reverse = improve - zero, zero - worsen
+def derive_nonlinear_focus_controls(
+    source: AffineSource,
+    outer: OuterGeometry,
+    reflectron: ReflectronGeometry,
+    *,
+    zero: InnerSolution,
+    improve: InnerSolution,
+    worsen: InnerSolution,
+) -> tuple[dict[str, Any], ...]:
+    """Map an explicit symmetric control direction to five exact ideal topologies.
+
+    This is numerical arithmetic on physical inputs, not evidence admission.
+    It reads no records, selects no research branch, publishes no resolved
+    design and grants no permission to run a field or particle calculation.
+    The control order is reflectron voltage, reflectron field, log contrast.
+    """
+    if not isinstance(source, AffineSource) or not isinstance(outer, OuterGeometry):
+        raise ValueError("nonlinear focus controls require explicit source and outer geometry")
+    if not isinstance(reflectron, ReflectronGeometry):
+        raise ValueError("nonlinear focus controls require explicit reflectron geometry")
+    if any(not isinstance(value, InnerSolution) for value in (zero, improve, worsen)):
+        raise ValueError("nonlinear focus controls require explicit physical control points")
+
+    def values(point: InnerSolution) -> np.ndarray:
+        return np.asarray(
+            [point.stage1_voltage_drop_v, point.stage2_field_v_per_mm, point.eta],
+            dtype=float,
+        )
+
+    center = values(zero)
+    forward, reverse = values(improve) - center, center - values(worsen)
     if not np.allclose(forward, reverse, rtol=1e-7, atol=1e-10):
-        raise ValueError("C2 improve/zero/worsen controls do not define a symmetric local direction")
+        raise ValueError("improve/zero/worsen controls do not define a symmetric local direction")
     if not np.any(np.abs(forward) > 0.0):
-        raise ValueError("C2 J3 physical direction is zero")
-
-    frozen = author["source"]
-    source = AffineSource.from_velocity(
-        mass_to_charge_th=float(frozen["mass_to_charge_th"]),
-        center_extraction_position_mm=float(frozen["center_x_mm"]),
-        center_velocity_m_per_s=float(frozen["center_velocity_m_per_s"]),
-        velocity_slope_m_per_s_per_mm=float(frozen["velocity_slope_m_per_s_per_mm"]),
-    )
-    anchor = author["outer"]
-    outer = OuterGeometry(
-        float(anchor["d1_mm"]), float(anchor["l23_mm"]), float(anchor["lambda"]),
-        float(anchor["delta_v1_v"]), float(frozen["nominal_energy_per_charge_v"]),
-    )
-    reflectron = ReflectronGeometry(**author["reflectron_geometry"])
+        raise ValueError("nonlinear focus direction is zero")
     variants = []
-    for scale in C3_SCALES:
-        controls = zero + float(scale) * forward
+    for scale in (-2.0, -1.0, 0.0, 1.0, 2.0):
+        controls = center + scale * forward
         variants.append({
             "scale_h": scale,
             "inner_controls": {
@@ -498,51 +463,5 @@ def derive_c3_control_family(author, result, source_id, *, author_record, result
                 "eta": float(controls[2]),
             },
             **_topology(source, outer, reflectron, controls),
-            "requires_pa_rebuild": True,
         })
-    if base_design is not None:
-        _validate_zero_design(variants[2],base_design)
-    return {
-        "schema_version": 2,
-        "role": "oa_tof_c3_j3_physical_control_family",
-        "scientific_qualification": "not_granted",
-        "source_id": source_id,
-        "author_input": dict(author_record),
-        "c2_j3_result": dict(result_record),
-        "base_design": base_design_record,
-        "raw_control_h": {"u_r1_v": float(forward[0]), "f_r2_v_per_mm": float(forward[1]), "eta": float(forward[2])},
-        "variants": variants,
-        "claim_limit": "Exact C2-to-physical mapping only; no PA, SIMION, derivative, transmission, or peak-width result.",
-    }
-
-def derive_c3_variant_design(base, family, scale_h, *, base_record, family_record):
-    """Project one explicitly selected finite-difference point into the current design contract."""
-    validate_schema(base, "oa_three_zone_resolved_design.schema.json")
-    if (type(family.get("schema_version")) is not int or family["schema_version"] != 2
-            or family.get("role") != "oa_tof_c3_j3_physical_control_family"
-            or family.get("scientific_qualification") != "not_granted"):
-        raise ValueError("C3 physical family identity differs")
-    binding = family.get("base_design")
-    if not isinstance(binding, Mapping) or any(binding.get(key) != base_record[key] for key in ("bytes","sha256")):
-        raise ValueError("C3 physical family is not bound to this Candidate")
-    variants = family.get("variants")
-    if (not isinstance(variants,list) or len(variants)!=5 or any(not isinstance(item,Mapping) for item in variants)
-            or sorted(_finite_float(item.get('scale_h'),label='C3 scale') for item in variants)!=list(C3_SCALES)):
-        raise ValueError('C3 physical family must contain the exact five scales')
-    scale_h=_finite_float(scale_h,label='selected C3 scale')
-    matches = [item for item in variants if isinstance(item, Mapping) and float(item.get("scale_h", math.nan)) == scale_h] if isinstance(variants, list) else []
-    if len(matches) != 1:
-        raise ValueError("C3 physical family does not contain the requested scale")
-    variant = matches[0]
-    result = copy.deepcopy(base)
-    result["derivation_method"] = "C3_J3_EXACT_LOCAL_DIRECTION_V2"
-    result["accelerator_topology"] = variant["accelerator_topology"]
-    result["accelerator_physics"] = variant["accelerator_physics"]
-    result["reflectron"] = variant["reflectron"]
-    result["c3_j3_evidence"] = {
-        "physical_family": dict(family_record),
-        "scale_h": scale_h,
-    }
-    result["claim_limit"] = "C3 J3 local Candidate only; requires PA rebuild and does not establish a real-field result."
-    validate_schema(result, "oa_three_zone_resolved_design.schema.json")
-    return result
+    return tuple(variants)

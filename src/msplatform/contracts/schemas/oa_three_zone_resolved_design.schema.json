@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://mass-spectrometry.local/schemas/oa_three_zone_resolved_design.schema.json",
-  "title": "OA\u9225\u63dfOF resolved three-zone design input",
+  "title": "OA鈥揟OF resolved three-zone design input",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -32,56 +32,12 @@
     },
     "derivation_method": {
       "enum": [
-        "C3_J3_EXACT_LOCAL_DIRECTION_V2",
-        "J2_REAL_FIELD_CONTROL_POOL_V2",
         "IDEAL_ACCEPTANCE_250MM_SELECTED_POINT_V2",
         "IDEAL_ACCEPTANCE_250MM_GRID_REALIZED_V2",
         "IDEAL_ACCEPTANCE_300MM_SELECTED_POINT_V2",
         "IDEAL_ACCEPTANCE_300MM_GRID_REALIZED_V2",
         "EXPLICIT_WORKING_POINT_V2"
       ]
-    },
-    "c3_j3_evidence": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "physical_family",
-        "scale_h"
-      ],
-      "properties": {
-        "physical_family": {
-          "$ref": "#/$defs/file"
-        },
-        "scale_h": {
-          "enum": [
-            -2,
-            -1,
-            0,
-            1,
-            2
-          ]
-        }
-      }
-    },
-    "j2_evidence": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "candidate_pool_id",
-        "candidate_id",
-        "pool_request_sha256"
-      ],
-      "properties": {
-        "candidate_pool_id": {
-          "$ref": "#/$defs/id"
-        },
-        "candidate_id": {
-          "$ref": "#/$defs/id"
-        },
-        "pool_request_sha256": {
-          "$ref": "#/$defs/sha"
-        }
-      }
     },
     "ideal_acceptance_evidence": {
       "type": "object",
@@ -440,21 +396,7 @@
       "then": {
         "required": [
           "ideal_acceptance_evidence"
-        ],
-        "not": {
-          "anyOf": [
-            {
-              "required": [
-                "c3_j3_evidence"
-              ]
-            },
-            {
-              "required": [
-                "j2_evidence"
-              ]
-            }
-          ]
-        }
+        ]
       }
     },
     {
@@ -472,65 +414,7 @@
         "required": [
           "ideal_acceptance_evidence",
           "numerical_grid_realization"
-        ],
-        "not": {
-          "anyOf": [
-            {
-              "required": [
-                "c3_j3_evidence"
-              ]
-            },
-            {
-              "required": [
-                "j2_evidence"
-              ]
-            }
-          ]
-        }
-      }
-    },
-    {
-      "if": {
-        "required": [
-          "derivation_method"
-        ],
-        "properties": {
-          "derivation_method": {
-            "const": "C3_J3_EXACT_LOCAL_DIRECTION_V2"
-          }
-        }
-      },
-      "then": {
-        "required": [
-          "c3_j3_evidence"
-        ],
-        "not": {
-          "required": [
-            "j2_evidence"
-          ]
-        }
-      }
-    },
-    {
-      "if": {
-        "required": [
-          "derivation_method"
-        ],
-        "properties": {
-          "derivation_method": {
-            "const": "J2_REAL_FIELD_CONTROL_POOL_V2"
-          }
-        }
-      },
-      "then": {
-        "required": [
-          "j2_evidence"
-        ],
-        "not": {
-          "required": [
-            "c3_j3_evidence"
-          ]
-        }
+        ]
       }
     },
     {
@@ -547,21 +431,7 @@
       "then": {
         "required": [
           "ideal_acceptance_evidence"
-        ],
-        "not": {
-          "anyOf": [
-            {
-              "required": [
-                "c3_j3_evidence"
-              ]
-            },
-            {
-              "required": [
-                "j2_evidence"
-              ]
-            }
-          ]
-        }
+        ]
       }
     },
     {
@@ -579,21 +449,7 @@
         "required": [
           "ideal_acceptance_evidence",
           "numerical_grid_realization"
-        ],
-        "not": {
-          "anyOf": [
-            {
-              "required": [
-                "c3_j3_evidence"
-              ]
-            },
-            {
-              "required": [
-                "j2_evidence"
-              ]
-            }
-          ]
-        }
+        ]
       }
     },
     {
@@ -618,16 +474,6 @@
             {
               "required": [
                 "ideal_acceptance_evidence"
-              ]
-            },
-            {
-              "required": [
-                "c3_j3_evidence"
-              ]
-            },
-            {
-              "required": [
-                "j2_evidence"
               ]
             }
           ]

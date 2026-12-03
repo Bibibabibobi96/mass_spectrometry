@@ -878,10 +878,6 @@
           "reason": "specialized_schema_metadata_changed"
         },
         {
-          "exact": "src/msplatform/contracts/schemas/oa_three_zone_c3_input.schema.json",
-          "reason": "specialized_schema_metadata_changed"
-        },
-        {
           "exact": "src/msplatform/contracts/schemas/oa_three_zone_resolved_design.schema.json",
           "reason": "specialized_schema_metadata_changed"
         },
@@ -1591,10 +1587,6 @@
               },
               {
                 "exact": "src/msplatform/contracts/schemas/oa_three_zone_working_point.schema.json",
-                "reason": "specialized_schema_metadata_changed"
-              },
-              {
-                "exact": "src/msplatform/contracts/schemas/oa_three_zone_c3_input.schema.json",
                 "reason": "specialized_schema_metadata_changed"
               },
               {
@@ -5835,10 +5827,6 @@
         },
         {
           "exact": "src/msplatform/contracts/schemas/oa_three_zone_working_point.schema.json",
-          "reason": "owned_domain_schema_changed"
-        },
-        {
-          "exact": "src/msplatform/contracts/schemas/oa_three_zone_c3_input.schema.json",
           "reason": "owned_domain_schema_changed"
         },
         {
