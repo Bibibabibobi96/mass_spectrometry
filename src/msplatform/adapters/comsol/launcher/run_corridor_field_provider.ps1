@@ -41,7 +41,7 @@ if($Child){
     . (Join-Path (Split-Path -Parent $comsolLauncher) 'resolve_comsol_64.ps1')
     $comsolLauncherParameters=Get-ComsolLauncherParameters -HostContext $script:HostResourceExecutionContext -WorkingDirectory $script:HostResourceExecutionContext.workspace
     & $comsolLauncher @comsolLauncherParameters `
-        -TaskScript (Join-Path $PSScriptRoot 'candidate_field.m') `
+        -TaskScript (Join-Path $PSScriptRoot 'solve_mr_corridor_field.m') `
         -ReportPath (Join-Path $PSScriptRoot 'bootstrap_report.txt') `
         -StartupAttempts 1 -StartupReportTimeoutAction warn `
         -ResourceBudgets @{solver=$budget} -RunId ([string]$plan.run_id) @launcherOptions

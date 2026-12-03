@@ -397,7 +397,7 @@ MR 距离研究整模块 30 项及 IP 隔离 probe 1 项通过（17.414 秒）�
 同网格改压 provider 的 `compile_request`、准备、已完成 provider 解析与收尾现由安装包
 `msplatform.backends.comsol.corridor_field` 实现；项目 `src/msplatform/adapters/comsol/launcher/run_corridor_field_provider.ps1`
 仍是唯一原生执行入口，显式传入仓库根、runner 路径和安装资源目录。四个 MATLAB 文件
-`candidate_field.m`、`update_corridor_workpoint_voltages.m`、`export_corridor_scalar_field.m`、
+`solve_mr_corridor_field.m`、`update_corridor_workpoint_voltages.m`、`export_corridor_scalar_field.m`、
 `classify_corridor_conductor_voltage.m` 唯一保存在 `msplatform/adapters/comsol/matlab`；
 旧项目 Python 与同份 MATLAB 副本已退役，不保留转发。
 

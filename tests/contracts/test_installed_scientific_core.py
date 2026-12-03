@@ -2194,7 +2194,7 @@ from msplatform.components.multi_reflection_tof.candidate_contract import load_c
 assert callable(load_contract)
 candidate = candidate_authority({'analyzer_electrode_voltages_v': [0.]*20}, dict(s1=1., s2=2., p1=3., p2=4.))
 assert [candidate['analyzer_electrode_voltages_v'][i-1] for i in (11,12,13,14,16,17)] == [1.,1.,2.,2.,3.,4.]
-assert 'mphload' in native_resource_text('candidate_field.m')
+assert 'mphload' in native_resource_text('solve_mr_corridor_field.m')
 assert 'SIMION' in native_resource_text('export_corridor_scalar_field.m')
 for name in ('build_and_export_paired_accelerator_field.m', 'oatof_build_accelerator_geometry.m',
              'build_sectioned_geometry.m', 'build_accelerator_grids.m', 'run_paired_accelerator_pulse.m',

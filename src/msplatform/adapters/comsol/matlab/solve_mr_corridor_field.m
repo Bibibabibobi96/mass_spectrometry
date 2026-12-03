@@ -1,4 +1,4 @@
-% Same stored mesh/solver candidate field. No geometry or mesh rebuilding.
+% Solve the MR corridor field on the stored mesh and solver configuration.
 import com.comsol.model.util.*
 task = fileparts(mfilename('fullpath'));
 addpath(task);
@@ -7,8 +7,8 @@ resourceDirectory = getenv('MRTOF_COMSOL_RESOURCE_DIRECTORY');
 assert(~isempty(resourceDirectory),'MRTOF:ResourcePath','Project runner must supply installed MATLAB resources');
 addpath(resourceDirectory);
 ModelUtil.showProgress(fullfile(task,'native.log'));
-model = mphload(p.source_mph,'MRTOFCandidateField');
-cleanup = onCleanup(@() ModelUtil.remove('MRTOFCandidateField'));
+model = mphload(p.source_mph,'MRTOFCorridorField');
+cleanup = onCleanup(@() ModelUtil.remove('MRTOFCorridorField'));
 source = jsondecode(fileread(fullfile(task,'source_authority.json')));
 target = jsondecode(fileread(fullfile(task,'frozen_input.json')));
 geometry = jsondecode(fileread(fullfile(task,'resolved_geometry.json')));
@@ -34,7 +34,7 @@ model.sol(char(p.export_grid.solution_tag)).runAll;
 solveSeconds = toc(timer);
 after = solverReadback(model);
 saveJson(fullfile(task,'solver_after.json'),after);
-assert(isequaln(before,after),'MRTOF:SolverChanged','Candidate solve changed reviewed solver controls');
+assert(isequaln(before,after),'MRTOF:SolverChanged','Corridor field solve changed reviewed solver controls');
 result = export_corridor_scalar_field(model,geometry,target,p.export_grid,string(task));
 result.solve_seconds = solveSeconds;
 result.active_mesh_tag = char(after.active_mesh_tag);
@@ -49,7 +49,7 @@ for k = 1:numel(p.refinement_windows)
     localResult.active_mesh_tag = char(after.active_mesh_tag);
     saveJson(fullfile(window.output_directory,'result.json'),localResult);
 end
-fprintf('MRTOF_CANDIDATE_FIELD_COMPLETE_NO_FLIGHT_QUALIFICATION\n');
+fprintf('MRTOF_CORRIDOR_FIELD_COMPLETE_NO_FLIGHT_QUALIFICATION\n');
 function out = solverReadback(model)
 s = model.sol('sol1').feature('s1');
 i = s.feature('i1');

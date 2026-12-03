@@ -758,7 +758,7 @@ class RefinementWindowProviderTest(unittest.TestCase):
     def test_run_finalizes_without_original_resources_or_installed_python_code(self):
         module = "msplatform.adapters.comsol.corridor_field"
         resource_names = (
-            "candidate_field.m", "update_corridor_workpoint_voltages.m",
+            "solve_mr_corridor_field.m", "update_corridor_workpoint_voltages.m",
             "export_corridor_scalar_field.m", "sample_scalar_grid_blocks.m",
             "classify_corridor_conductor_voltage.m",
         )

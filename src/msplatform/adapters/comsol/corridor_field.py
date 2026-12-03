@@ -187,7 +187,7 @@ def resolve_completed_provider(request: dict[str, Any], manifest: Path) -> str |
     return str(binding_path.resolve()) if binding["authority"] == expected["candidate_authority"] else None
 
 
-TASK_SOURCE = native_resource_text("candidate_field.m")
+TASK_SOURCE = native_resource_text("solve_mr_corridor_field.m")
 
 
 def prepare(
@@ -226,7 +226,7 @@ def prepare(
     sources.update({name: Path(path) for name, path in plan["mirror_reference_paths"].items()})
     sources["run_corridor_field_provider.ps1"] = runner_path.resolve(strict=True)
     for name in (
-        "candidate_field.m",
+        "solve_mr_corridor_field.m",
         "update_corridor_workpoint_voltages.m",
         "export_corridor_scalar_field.m", "sample_scalar_grid_blocks.m",
         "classify_corridor_conductor_voltage.m",
