@@ -24,9 +24,9 @@ CLI 加载真实 `ExecutionContext` 和 `ArtifactStore`，再调用公共 Python
 后端生成，不能把规划 run ID 当作原生生产 run ID。
 
 The three stage implementations and contract helpers have one canonical owner in
-[`msplatform.backends.comsol/matlab`](../../adapters/comsol/matlab). The MATLAB
+[`msplatform.adapters.comsol/matlab`](../../adapters/comsol/matlab). The MATLAB
 `build_wehnelt_model(resolvedContractPath, runDirectory)` wrapper retains the original intermediate MPH
-chain. The Python `msplatform.backends.comsol.build_wehnelt_model(baseline, modes, mode_id=...,
+chain. The Python `msplatform.adapters.comsol.build_wehnelt_model(baseline, modes, mode_id=...,
 evidence_particle_count=..., context=..., artifact_store=...)` operation freezes and protects its actual
 inputs through the existing managed owner, builds all three stages and independently cold-reopens the final
 model. The inlet count configures the unsolved model and does not create a particle realization. Parameters,
@@ -40,7 +40,7 @@ failure handling and stage/output criteria remain in the COMSOL implementation g
 ## 目录职责与 History 索引
 
 科学配置、解析器和当前文档由本组件唯一维护；原生构建阶段与公开 Python operation 位于
-`src/msplatform/backends/comsol/`，注册组合入口位于 `src/msplatform/cli.py`，长期测试位于
+`src/msplatform/adapters/comsol/`，注册组合入口位于 `src/msplatform/cli.py`，长期测试位于
 `tests/components/transverse_helical_filament_wehnelt_electron_gun/`。
 旧 `projects/transverse_helical_filament_wehnelt_electron_gun/` 已退出活动树，来源提交为
 `7c272feb442945b2a415e1673a760e66ae098243`。
