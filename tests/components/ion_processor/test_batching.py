@@ -138,8 +138,6 @@ class BatchingTests(unittest.TestCase):
         return parent, plan, manifest
 
     def test_current_partial_entry_failure_and_archive_restore_refuse_overwrite(self) -> None:
-        from contextlib import redirect_stderr
-        import io
         self.assertFalse((PROJECT.parents[3]/"src/msplatform/backends/simion/ip_batching.py").exists())
         for action in ("prepare-partial-continuation", "restore-partial-batches"):
             self.assert_old_batch_worker_is_absent(action)
@@ -707,8 +705,6 @@ if($script:reads-ne$count-or$global:MassSpectrometryImmutablePaSourceGuards.Coun
         return plan
 
     def test_materialization_integer_admission_and_old_entry_refuse_before_native_writer(self) -> None:
-        from contextlib import redirect_stderr
-        import io
         from msplatform.applications import ip_batch_materialization as application
         self.assertFalse((PROJECT.parents[3]/"src/msplatform/backends/simion/ip_batching.py").exists())
         initial, _ = self.planning()
