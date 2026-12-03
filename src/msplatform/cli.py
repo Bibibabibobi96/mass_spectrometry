@@ -633,15 +633,19 @@ def _run_rf_phase_diagnostics(args) -> int:
 
 
 def _run_rf_interface_assessment(args) -> int:
-    from msplatform.applications.rf_interface_assessment import assess_integration
+    from msplatform.compute.api import calculate
+    from msplatform.inputs.rf_interface_assessment import RFInterfaceAssessmentRequest
     from msplatform.io.manifest_records import file_record
+    from msplatform.storage import ArtifactStore
 
     fields = ('component_regression', 'interface_comparison', 'field_convergence', 'phase_diagnostics',
               'internal_release', 'mode', 'integration_contract', 'functional_result')
     inputs = {field: file_record(path.resolve(strict=True), "required_evidence")
               for field in fields if (path := getattr(args, field)) is not None}
-    result = assess_integration(**inputs, output_directory=args.output_directory)
-    print(json.dumps(result['output_records'], allow_nan=False))
+    result = calculate(RFInterfaceAssessmentRequest(**inputs),
+                       artifact_store=ArtifactStore(args.artifact_root.absolute()),
+                       budget_bytes=args.reserve_bytes)
+    print(json.dumps(result["output_records"], allow_nan=False))
     return 0
 
 
@@ -751,10 +755,11 @@ def _add_rf_analysis_parsers(commands):
 
     integration = commands.add_parser("rf-interface-assessment", help="compare recorded RF and OA interface evidence")
     for field in ("component-regression", "interface-comparison", "field-convergence", "phase-diagnostics",
-                  "internal-release", "mode", "output-directory"):
+                  "internal-release", "mode", "artifact-root"):
         integration.add_argument("--" + field, type=Path, required=True)
     for field in ("integration-contract", "functional-result"):
         integration.add_argument("--" + field, type=Path)
+    integration.add_argument("--reserve-bytes", type=int, required=True)
     integration.set_defaults(handler=_run_rf_interface_assessment)
 
 

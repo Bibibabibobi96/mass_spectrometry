@@ -11,7 +11,7 @@ import sys
 import unittest
 from unittest.mock import patch
 
-from msplatform.applications.rf_recorded_comparison import execute_recorded_comparison
+from msplatform.applications.rf_comparison_admission import execute_recorded_comparison
 from msplatform.applications.rf_series_comparison import analyze_series
 from msplatform.inputs.rf_recorded_comparison import RFRecordedComparisonRequest
 from msplatform.inputs.rf_runtime import resolve_runtime_profile

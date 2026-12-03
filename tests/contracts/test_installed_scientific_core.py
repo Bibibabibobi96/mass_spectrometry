@@ -435,6 +435,8 @@ with section_timing('b_native_preflight', sys.argv[2]):
                 return True
             raise
     assert installed_missing_module('msplatform.workflows.single_reflection_flight')
+    assert installed_missing_module('msplatform.applications.rf_recorded_comparison')
+    assert installed_missing_module('msplatform.workflows.rf_interface_readiness')
     for retired_tracing_module in (
         'msplatform.backends.simion.tracking_execution',
         'msplatform.backends.simion.tracking_program',

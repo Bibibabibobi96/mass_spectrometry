@@ -7,12 +7,12 @@ import unittest
 from pathlib import Path
 
 from msplatform.components.rf_multipole.mass_response_comparison import evaluate_response_comparison
-from msplatform.results import rf_response_comparison as module
+from msplatform.results.rf_mass_filter_response import read_recorded_response_csv
 from msplatform.visualization.rf_response_comparison import plot_comparison
 
 def compare_responses(comsol, simion, l1, baseline, mode, metrics, comsol_count, simion_count):
     return evaluate_response_comparison(
-        {name: module.read_response(path) for name, path in zip(("COMSOL", "SIMION", "L1"), (comsol, simion, l1))},
+        {name: read_recorded_response_csv(path) for name, path in zip(("COMSOL", "SIMION", "L1"), (comsol, simion, l1))},
         json.loads(baseline.read_text(encoding="utf-8-sig")), json.loads(mode.read_text(encoding="utf-8-sig")),
         metrics, comsol_count, simion_count)
 
@@ -174,7 +174,7 @@ class MassFilterResponseComparisonTests(unittest.TestCase):
             encoding="utf-8",
         )
         with self.assertRaisesRegex(ValueError, "invalid value"):
-            module.read_response(self.comsol)
+            read_recorded_response_csv(self.comsol)
 
     def test_fraction_must_match_transmitted_over_particles(self) -> None:
         self.comsol.write_text(
@@ -183,7 +183,7 @@ class MassFilterResponseComparisonTests(unittest.TestCase):
             encoding="utf-8",
         )
         with self.assertRaisesRegex(ValueError, "fraction is inconsistent"):
-            module.read_response(self.comsol)
+            read_recorded_response_csv(self.comsol)
 
     def test_failed_source_metrics_are_rejected_before_comparison(self) -> None:
         self.source_metrics["SIMION"]["status"] = "FAIL"

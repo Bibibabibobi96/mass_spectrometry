@@ -27,12 +27,15 @@ from msplatform.components.rf_multipole.paired_particle_source_bundle import (
     generate_bundle as generate_neutral_bundle,
     generate_single_table,
 )
-from msplatform.workflows.rf_interface_readiness.particle_source_policy import (
+from msplatform.components.rf_multipole.interface_particle_source import (
     BUNDLE_ROLE,
     BUNDLE_VERSION,
     POINT_IDS,
-    generate_interface_bundle as generate_bundle,
     load_interface_point_specs,
+)
+
+from msplatform.applications.rf_paired_source import (
+    generate_interface_bundle as generate_bundle,
     validate_interface_bundle as validate_bundle,
 )
 
@@ -40,7 +43,7 @@ from msplatform.workflows.rf_interface_readiness.particle_source_policy import (
 PROJECT_ROOT = Path(__file__).resolve().parents[4] / "src" / "msplatform" / "components" / "rf_multipole"
 REPOSITORY_ROOT = PROJECT_ROOT.parents[3]
 GENERATOR = (
-    REPOSITORY_ROOT / "src/msplatform/workflows/rf_interface_readiness/generate_particle_table.py"
+    REPOSITORY_ROOT / "src/msplatform/applications/rf_paired_source.py"
 )
 SOURCE_FAMILY = PROJECT_ROOT / "variants" / "quadrupole" / "config" / "interface_readiness_particle_source.json"
 DISTRIBUTION = PROJECT_ROOT / "variants" / "quadrupole" / "config" / "official_particle_source.json"
@@ -252,13 +255,29 @@ class InterfaceParticleTableTests(unittest.TestCase):
                     RESOLVED,
                  policy_path=POLICY_PATH)
 
+    def test_retired_interface_workflow_cli_is_absent(self) -> None:
+        environment = os.environ.copy()
+        environment["PYTHONPATH"] = str(REPOSITORY_ROOT / "src")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for module in ("generate_particle_table", "particle_source_policy"):
+                completed = subprocess.run(
+                    [sys.executable, "-X", "utf8", "-m",
+                     "msplatform.workflows.rf_interface_readiness." + module, "--help"],
+                    cwd=root, env=environment, capture_output=True, text=True, timeout=30,
+                )
+                self.assertNotEqual(completed.returncode, 0)
+                self.assertIn("No module named", completed.stderr)
+            self.assertEqual(list(root.iterdir()), [])
+        self.assertFalse((REPOSITORY_ROOT / "src/msplatform/workflows/rf_interface_readiness/__init__.py").exists())
+
     def test_bundle_cli_rejects_mixed_branch_arguments(self) -> None:
         with tempfile.TemporaryDirectory() as root_text:
             result = subprocess.run(
                 [
                     sys.executable,
                     "-m",
-                    "msplatform.workflows.rf_interface_readiness.generate_particle_table",
+                    "msplatform.applications.rf_paired_source",
                     "--particle-count-policy", str(POLICY_PATH),
                     "--source-family",
                     str(SOURCE_FAMILY),
@@ -283,10 +302,12 @@ class InterfaceParticleTableTests(unittest.TestCase):
     def test_bundle_cli_generates_and_validates_current_contract(self) -> None:
         with tempfile.TemporaryDirectory() as root_text:
             root = Path(root_text)
+            environment = os.environ.copy()
+            environment["PYTHONPATH"] = str(REPOSITORY_ROOT / "src")
             common = [
                 sys.executable,
                 "-m",
-                "msplatform.workflows.rf_interface_readiness.generate_particle_table",
+                "msplatform.applications.rf_paired_source",
                 "--particle-count-policy", str(POLICY_PATH),
                     "--source-family",
                 str(SOURCE_FAMILY),
@@ -300,7 +321,8 @@ class InterfaceParticleTableTests(unittest.TestCase):
                 check=True,
                 capture_output=True,
                 text=True,
-                cwd=REPOSITORY_ROOT,
+                cwd=root,
+                env=environment,
                 timeout=60,
             )
             validated = subprocess.run(
@@ -308,7 +330,8 @@ class InterfaceParticleTableTests(unittest.TestCase):
                 check=True,
                 capture_output=True,
                 text=True,
-                cwd=REPOSITORY_ROOT,
+                cwd=root,
+                env=environment,
                 timeout=60,
             )
             self.assertIn("PARTICLES=1000", generated.stdout)
@@ -346,7 +369,7 @@ sys.path[:0] = [str(root / 'src'), str(root)]
 import msplatform
 assert pathlib.Path(msplatform.__file__).resolve().is_relative_to(root / 'src')
 assert 'sitecustomize' not in sys.modules
-module = 'msplatform.workflows.rf_interface_readiness.generate_particle_table'
+module = 'msplatform.applications.rf_paired_source'
 sys.argv = [module, *sys.argv[1:]]
 runpy.run_module(module, run_name='__main__')
 for name, loaded in tuple(sys.modules.items()):

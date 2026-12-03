@@ -320,7 +320,7 @@ class TransportPhaseDiagnosticsTests(unittest.TestCase):
                 comparison={key: 0. for key in ("transmission_absolute_difference", "mean_tof_relative_difference", "rms_radius_relative_difference", "rms_divergence_relative_difference", "mean_energy_relative_difference")}),
             "field-convergence": dict(status="PASS", **{solver: {region: dict(vector_relative_rms=.01) for region in ("entrance_fringe", "rod_region", "exit_fringe_and_detector")} for solver in ("SIMION_0p2_to_0p1", "COMSOL_mesh1_to_hmax0p5")}),
             "internal-release": {**report, "plane_metrics": {**report["plane_metrics"], "internal_window_end": report["plane_metrics"]["rod_entry"]}},
-            "mode": dict(mode="transport_interface_readiness", candidate_acceptance_targets={key: .1 for key in ("cross_solver_transmission_absolute_difference", "cross_solver_relative_mean_tof_difference", "cross_solver_relative_rms_output_radius_difference", "cross_solver_relative_rms_divergence_difference", "cross_solver_relative_mean_energy_difference")}),
+            "mode": dict(schema_version=2, mode="transport_interface_readiness", status="cross_solver_qualification_pending", interface_acceptance_targets={key: .1 for key in ("cross_solver_transmission_absolute_difference", "cross_solver_relative_mean_tof_difference", "cross_solver_relative_rms_output_radius_difference", "cross_solver_relative_rms_divergence_difference", "cross_solver_relative_mean_energy_difference")}),
             "integration-contract": dict(status="frozen", coordinate_transform={"fixture": True}, timing_contract={"fixture": True}, acceptance_criteria={"fixture": True}),
         }
         mode_path = self.root / "mode.json"
@@ -333,18 +333,22 @@ class TransportPhaseDiagnosticsTests(unittest.TestCase):
             arguments.extend(["--"+role, str(path)])
         gate_output = self.root / "gate"
         consumed = subprocess.run([sys.executable, "-B", "-m", "msplatform.cli", "rf-interface-assessment",
-            *arguments, "--phase-diagnostics", str(output), "--output-directory", str(gate_output)], cwd=self.root,
+            *arguments, "--phase-diagnostics", str(output), "--artifact-root", str(self.store.root),
+            "--reserve-bytes", str(32*1024**2)], cwd=self.root,
             capture_output=True, text=True, timeout=30, check=False)
         self.assertEqual(consumed.returncode, 0, consumed.stdout + consumed.stderr)
+        gate_records = json.loads(consumed.stdout)
+        gate_output = Path(gate_records['oatof_integration_gate']['path']).parent
         self.assertEqual(json.loads((gate_output/"oatof_integration_gate.json").read_text())["status"], "PASS")
         self.assertEqual(json.loads((gate_output/"edge_localization.json").read_text())["baseline_trajectory"]["rod_exit_mean_distance_mm"],
                          report["plane_metrics"]["rod_exit"]["mean_transverse_distance_mm"])
-        self.assertEqual(json.loads(consumed.stdout), {item.stem: file_record(item) for item in gate_output.glob('*.json')})
+        self.assertEqual(gate_records, {name: file_record(gate_output/(name+'.json')) for name in gate_records})
         source = self.root / 'interface-comparison.json'
         original = source.read_bytes()
         mode_path.write_text(json.dumps(dict(documents['mode'], different=True)), encoding='utf-8')
         denied = subprocess.run([sys.executable, "-B", "-m", "msplatform.cli", "rf-interface-assessment",
-            *arguments, "--phase-diagnostics", str(output), "--output-directory", str(self.root / "denied")], cwd=self.root,
+            *arguments, "--phase-diagnostics", str(output), "--artifact-root", str(self.store.root),
+            "--reserve-bytes", str(32*1024**2)], cwd=self.root,
             capture_output=True, text=True, timeout=30, check=False)
         self.assertEqual(denied.returncode, 2, denied.stdout + denied.stderr)
         self.assertIn("explicit frozen target mode", denied.stderr)

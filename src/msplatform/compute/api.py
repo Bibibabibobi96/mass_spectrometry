@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from msplatform.inputs.rf_mass_filter_l1 import IdealRFMassFilterAnalysisRequest, IdealRFMassFilterRequest
     from msplatform.inputs.rf_analytic_transport import RFIdealTransportRequest, RFRoundRodTransportRequest
     from msplatform.inputs.rf_round_rod_field import RoundRodFieldRequest
+    from msplatform.inputs.rf_interface_assessment import RFInterfaceAssessmentRequest
     from msplatform.inputs.rf_recorded_comparison import RFRecordedComparisonRequest
     from msplatform.inputs.rf_transport import FiniteRFTransportRequest, RFInterfaceTransportRequest, RFMassFilterRequest
     from msplatform.inputs.ip_extraction_response import IonProcessorExtractionResponseRequest
@@ -77,7 +78,7 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
                        | OaSavedTransverseFieldRequest | IonProcessorNativeRequest | IonProcessorRecordedAnalysisRequest
                        | IonProcessorWholeUnitReplayRequest | OaTruncationRequest
                        | IonProcessorGuiPrepareRequest | IonProcessorGuiFinalizeRequest
-                       | RFPhaseDiagnosticsRequest | RFRecordedComparisonRequest | OaLongitudinalClosureRequest
+                       | RFPhaseDiagnosticsRequest | RFRecordedComparisonRequest | RFInterfaceAssessmentRequest | OaLongitudinalClosureRequest
                        | FiniteRFTransportRequest | RFInterfaceTransportRequest | RFMassFilterRequest
                        | IdealRFMassFilterAnalysisRequest | IdealRFMassFilterRequest
                        | RFIdealTransportRequest | RFRoundRodTransportRequest | RoundRodFieldRequest
@@ -126,8 +127,12 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
         return prepare_simion_layout_placeholders(request, **execution_options)
     from msplatform.inputs.rf_recorded_comparison import RFRecordedComparisonRequest
     if isinstance(request, RFRecordedComparisonRequest):
-        from msplatform.applications.rf_recorded_comparison import execute_recorded_comparison
+        from msplatform.applications.rf_comparison_admission import execute_recorded_comparison
         return execute_recorded_comparison(request, **execution_options)
+    from msplatform.inputs.rf_interface_assessment import RFInterfaceAssessmentRequest
+    if isinstance(request, RFInterfaceAssessmentRequest):
+        from msplatform.applications.rf_interface_assessment import assess_integration
+        return assess_integration(request, **execution_options)
     from msplatform.inputs.oa_longitudinal_closure import OaLongitudinalClosureRequest
     if isinstance(request, OaLongitudinalClosureRequest):
         from msplatform.applications.oa_longitudinal_closure import calculate_longitudinal_closure

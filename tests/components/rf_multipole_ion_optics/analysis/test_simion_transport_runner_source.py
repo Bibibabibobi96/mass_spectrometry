@@ -19,7 +19,7 @@ from msplatform.execution.capacity_ledger import initialize_capacity_ledger
 from msplatform.contracts.particle_physics import AMU_KG, ELEMENTARY_CHARGE_C
 from msplatform.components.rf_multipole.source_validation import COLUMNS
 from msplatform.components.rf_multipole.design_validation import verify as verify_resolved_design
-from msplatform.workflows.rf_interface_readiness.particle_source_policy import (
+from msplatform.applications.rf_paired_source import (
     generate_interface_bundle as generate_bundle,
 )
 from msplatform.components.rf_multipole.particle_source_binding import (
@@ -29,11 +29,11 @@ from msplatform.components.rf_multipole.particle_source_binding import (
 
 PROJECT_ROOT = Path(__file__).resolve().parents[4] / "src" / "msplatform" / "components" / "rf_multipole"
 REPO_ROOT = PROJECT_ROOT.parents[3]
-RUNNER = REPO_ROOT / "src/msplatform/workflows/resources/run_simion.ps1"
+RUNNER = REPO_ROOT / "src/msplatform/applications/resources/rf_interface_simion_stage.ps1"
 MASS_RUNNER = (
-    REPO_ROOT / "src/msplatform/workflows/resources/run_mass_filter_simion.ps1"
+    REPO_ROOT / "src/msplatform/applications/resources/rf_mass_filter_simion_stage.ps1"
 )
-RUN_CONFIG_CONTRACT = REPO_ROOT / "src/msplatform/workflows/resources/simion_run_config.ps1"
+RUN_CONFIG_CONTRACT = REPO_ROOT / "src/msplatform/applications/resources/rf_simion_run_inputs.ps1"
 SHARED_LUA = REPO_ROOT / "src/msplatform/adapters/simion/resources/simion_transport.lua"
 EXECUTION_PROFILES = PROJECT_ROOT / "config" / "execution_profiles.json"
 RESOLVED = PROJECT_ROOT / "variants" / "quadrupole" / "config" / "resolved_design_official.json"
@@ -103,7 +103,7 @@ class SimionTransportRunnerSourceTests(unittest.TestCase):
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 . (Join-Path $Repo 'src/msplatform/execution/resources/run_artifact_support.ps1')
-$errors=$null;$entry=Join-Path $Repo 'src/msplatform/workflows/resources/run_simion_finite_3d_transport.ps1'
+$errors=$null;$entry=Join-Path $Repo 'src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1'
 $ast=[Management.Automation.Language.Parser]::ParseFile($entry,[ref]$null,[ref]$errors)
 if($errors.Count){throw ($errors|Out-String)}
 $pending=$ast.Find({param($n)$n-is[Management.Automation.Language.AssignmentStatementAst]-and$n.Left.Extent.Text-eq'$pendingRuns'},$true)
@@ -166,7 +166,7 @@ function Invoke-ResourceBudgetedProcess {
 }
 foreach($scenario in @('success','nonzero','observation_failure','danger')){
  $operations=[Collections.Generic.List[object]]::new();$caught=$null
- try{$null=Invoke-RfSimionPreparationProcess -Name refine -SimionExe fixture -ArgumentList @('refine') -CandidateDir $env:RF_TEST_TEMP `
+ try{$null=Invoke-RfSimionPreparationProcess -Name refine -SimionExe fixture -ArgumentList @('refine') -RunDirectory $env:RF_TEST_TEMP `
   -RunDir $env:RF_TEST_TEMP -Stdout (Join-Path $env:RF_TEST_TEMP 'stdout.txt') -Stderr (Join-Path $env:RF_TEST_TEMP 'stderr.txt') -NativeOperations $operations}
  catch{$caught=$_}
  if($scenario-eq'success'){if($caught-or-not$operations[0].observation.exit_confirmed-or$operations[0].observation.returncode-ne0){throw 'Natural completion lost'};continue}
@@ -195,7 +195,7 @@ foreach($scenario in @('success','nonzero','observation_failure','danger')){
             script = r"""
 $ErrorActionPreference='Stop'
 . (Join-Path $PWD 'src/msplatform/execution/resources/run_artifact_support.ps1')
-. (Join-Path $PWD 'src/msplatform/workflows/resources/simion_run_config.ps1')
+. (Join-Path $PWD 'src/msplatform/applications/resources/rf_simion_run_inputs.ps1')
 . (Join-Path $PWD 'src/msplatform/adapters/simion/resources/simion_execution.ps1')
 $r=Get-Content (Join-Path $env:RF_TEST_TEMP 'resolved.json') -Raw|ConvertFrom-Json
 $i=Get-Content 'src/msplatform/components/rf_multipole/variants/quadrupole/config/interface_contract.json' -Raw|ConvertFrom-Json
@@ -220,7 +220,7 @@ function Invoke-TestParticleState {
  $global:LASTEXITCODE=0
 }
 $python='Invoke-TestParticleState';$particleStateCsv='state';$particlePath='particles';$frozenInterface='interface';$stateContractReport='report'
-$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD 'src/msplatform/workflows/resources/run_mass_filter_simion.ps1'),[ref]$null,[ref]$null)
+$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD 'src/msplatform/applications/resources/rf_mass_filter_simion_stage.ps1'),[ref]$null,[ref]$null)
 $command=@($ast.FindAll({param($node)$node-is[Management.Automation.Language.CommandAst]-and$node.Extent.Text.Contains('-m msplatform.applications.rf_event_validation')},$true))
 if($command.Count-ne1){throw 'Missing mass-analysis boundary'}
 . ([scriptblock]::Create($command[0].Extent.Text))
@@ -256,8 +256,8 @@ $ContinuationPredecessorManifestPath='parent/run_manifest.json';$package=@{artif
 $artifactRoot=Join-Path $env:RF_TEST_TEMP 'artifacts/components/rf_multipole_ion_optics'
 $python='unused';$repoRoot=$PWD;$runConfig=@{};$runConfigPath='unused';$runDir='alias'
 $batchPlan=Join-Path $env:RF_TEST_TEMP 'batches.json';$dispatchPlan=Join-Path $env:RF_TEST_TEMP 'dispatch.json'
-foreach($runner in @('run_simion.ps1','run_mass_filter_simion.ps1')){
- $path=Join-Path $PWD ('src/msplatform/workflows/resources/'+$runner)
+foreach($runner in @('src/msplatform/applications/resources/rf_interface_simion_stage.ps1','src/msplatform/applications/resources/rf_mass_filter_simion_stage.ps1')){
+ $path=Join-Path $PWD $runner
  $command=Get-Command $path
  if($null-eq$command.Parameters['ContinuationPredecessorManifestPath']){throw 'Missing public CLI predecessor'}
  $ast=[Management.Automation.Language.Parser]::ParseFile($path,[ref]$null,[ref]$null)
@@ -326,7 +326,7 @@ foreach($scenario in @('full','partial','prepared_partial','failed')){
  @{dispatch='single_wave_parallel';particle_count=2;batch_count=2;batches=@($batches|ForEach-Object{$_.batch})}|ConvertTo-Json -Depth 8|Set-Content $plan
  $completed=[Collections.Generic.List[string]]::new()
  $caught=$false
- try{$result=Invoke-RfSimionParticleBatchWave -HostLease @{} -SimionExe 'never-launch' -CandidateDir $current `
+ try{$result=Invoke-RfSimionParticleBatchWave -HostLease @{} -SimionExe 'never-launch' -RunDirectory $current `
   -IobPath unused -RootFly2Path unused -IobBuilderScript unused -ProgramSourcePath unused -RootRunConfigLua unused `
   -InspectScript unused -IobReport unused -LogDir (Join-Path $current 'logs') -TrajectoryQuality 1 -RfStepsPerPeriod 1 `
   -BatchRuns $batches -BatchPlanPath $plan -DispatchPlanPath 'unused' -RunDir $current -UsagePath unused `
@@ -370,7 +370,7 @@ function New-Batch($name,$offset) {
   state='state';trajectory='trajectory';summary='summary';batch=@{simion_particle_id_offset=$offset}}
 }
 $batches=@((New-Batch 'first' 0),(New-Batch 'second' 1))
-$arguments=@{HostLease=@{};SimionExe='simion';CandidateDir=$PWD;IobPath='iob';RootFly2Path='fly';
+$arguments=@{HostLease=@{};SimionExe='simion';RunDirectory=$PWD;IobPath='iob';RootFly2Path='fly';
  IobBuilderScript='builder';ProgramSourcePath='program';RootRunConfigLua='config';InspectScript='inspect';
  IobReport='report';LogDir='log';TrajectoryQuality=1;RfStepsPerPeriod=1;BatchRuns=$batches;
  BatchPlanPath='plan';DispatchPlanPath='dispatch';RunDir=$PWD;UsagePath='usage';
@@ -434,7 +434,7 @@ foreach($unknown in @($false,$true)){
   $wave=@{BatchRuns=$batches;PythonExe='Invoke-FixturePython';RepositoryRoot=$PWD;
    UsagePath=(Join-Path $env:RF_TEST_TEMP 'usage.json');RunDir=$env:RF_TEST_TEMP;
    DispatchPlanPath='dispatch';BatchPlanPath='batches';HostLease=@{token='same'};
-   SimionExe='fixture';CandidateDir=$PWD;IobPath='iob';RootFly2Path='fly';IobBuilderScript='builder';
+   SimionExe='fixture';RunDirectory=$PWD;IobPath='iob';RootFly2Path='fly';IobBuilderScript='builder';
    ProgramSourcePath='program';RootRunConfigLua='lua';InspectScript='inspect';IobReport='report';LogDir='log';RfDriveKernelPath='kernel'}
   if($prebuilt){$wave.Prepared=$true}
   try {
@@ -520,11 +520,11 @@ function Invoke-TestSimion {
     $global:LASTEXITCODE=0
 }
 function Invoke-RfSimionPreparationProcess {
- param($Name,$SimionExe,$ArgumentList,$CandidateDir,$RunDir,$Stdout,$Stderr,$Environment,$NativeOperations,[switch]$AllowNonzeroExit)
+ param($Name,$SimionExe,$ArgumentList,$RunDirectory,$RunDir,$Stdout,$Stderr,$Environment,$NativeOperations,[switch]$AllowNonzeroExit)
  & Invoke-TestSimion @ArgumentList
  [pscustomobject]@{exit_code=0}
 }
-Initialize-RfSimionPaBasis -SimionExe Invoke-TestSimion -CandidateDir $PWD -HostLease $hostExecutionLease
+Initialize-RfSimionPaBasis -SimionExe Invoke-TestSimion -RunDirectory $PWD -HostLease $hostExecutionLease
 $current=@((Get-HostResourceStatus).records)[0]
 if (-not $nested -and $current.stage -ne 'prepare') { throw 'Refine did not return to preparation' }
 $hostExecutionLease=Update-HostResourceStage -Lease $hostExecutionLease -Stage flight `
@@ -687,7 +687,7 @@ exit 0
         self.assertIn("waveform", required_fields)
         self.assertIn("parent_resolved_design_sha256", required_fields)
         self.assertGreater(len(required_fields), 10)
-        helper = RUN_CONFIG_CONTRACT.read_text(encoding="utf-8")
+        helper = RUN_CONFIG_CONTRACT.read_text(encoding="utf-8") + (REPO_ROOT / "src/msplatform/adapters/simion/resources/rf_run_config.ps1").read_text(encoding="utf-8")
         for token in (
             "function New-RfSimionCoreRunConfig",
             "function ConvertTo-RfSimionLuaConfig",
@@ -825,6 +825,9 @@ exit 0
                 False,
                 "RF frequency must be finite",
             ),
+            ("$n.schema_version=1; ", False, "schema_version must be 2"),
+            ("$n.schema_version=[double]2; ", False, "schema_version must be 2"),
+            ("$n.status='current_candidate_solver_numerics'; ", False, "status is not current_solver_numerics"),
             ("$n.simion_cell_mm=0; ", False, "simion_cell_mm must be positive"),
             ("$i.planes.handoff.z_mm=90.3; ", False, "handoff plane mapping differs"),
             ("$steps=0; ", False, "rf_steps_per_period must be positive"),
@@ -925,58 +928,20 @@ exit 0
         self.assertIn("parent_resolved_design_sha256", result.stderr)
 
     def test_active_profiles_use_single_purpose_project_runners(self) -> None:
-        profiles = {
-            item["profile_id"]: item
-            for item in json.loads(EXECUTION_PROFILES.read_text(encoding="utf-8"))[
-                "profiles"
-            ]
-        }
-        interface = profiles["quadrupole_transport_interface_readiness_candidate"]
-        interface_steps = {step["step_id"]: step for step in interface["steps"]}
-        self.assertEqual(
-            set(interface["required_bindings"]),
-            {
-                "comsol_particle_source_path",
-                "simion_particle_source_path",
-                "particle_bundle_metadata_path",
-                "particle_source_family_path",
-                "particle_distribution_path",
-                "simion_solver_numerics_contract_path",
-                "operating_point_id",
-                "comsol_execution_limits_path",
-                "workspace",
-                "execution_environment",
-                "environment_profile",
-                "artifact_root",
-            },
-        )
-        self.assertEqual(
-            interface_steps["simion_run"]["entrypoint"],
-            "src/msplatform/workflows/rf_native_transport.py",
-        )
-        self.assertEqual(interface_steps["simion_run"]["arguments"][-1], "interface-simion")
-        self.assertNotIn(
-            "workflows/no_collision_transport/run_simion.ps1",
-            json.dumps(interface),
-        )
-        mass_filter = profiles["quadrupole_mass_filter_simion_functional_reference"]
-        mass_steps = {step["step_id"]: step for step in mass_filter["steps"]}
-        self.assertEqual(
-            mass_filter["required_bindings"],
-            [
-                "mass_filter_base_source_ion11_path",
-                "simion_solver_numerics_contract_path",
-                "workspace",
-                "execution_environment",
-                "environment_profile",
-                "artifact_root",
-            ],
-        )
-        self.assertEqual(
-            mass_steps["simion_mass_response"]["entrypoint"],
-            "src/msplatform/workflows/rf_native_transport.py",
-        )
-        self.assertEqual(mass_steps["simion_mass_response"]["arguments"][-1], "mass-filter-simion")
+        profiles = {item["profile_id"]: item for item in json.loads(
+            EXECUTION_PROFILES.read_text(encoding="utf-8"))["profiles"]}
+        for profile_id, step_id, command, binding in (
+            ("quadrupole_transport_interface_readiness", "simion_run", "rf-interface-transport", "simion_interface_request_path"),
+            ("quadrupole_mass_filter_simion_functional_reference", "simion_mass_response", "rf-mass-filter", "mass_filter_request_path"),
+        ):
+            with self.subTest(profile=profile_id):
+                profile = profiles[profile_id]
+                self.assertIn(binding, profile["required_bindings"])
+                step = next(item for item in profile["steps"] if item["step_id"] == step_id)
+                self.assertEqual(step["entrypoint"], "src/msplatform/cli.py")
+                self.assertEqual(step["arguments"][:3], [command, "--request", "{"+binding+"}"])
+                self.assertNotIn("-SolverNumericsContractPath", step["arguments"])
+                self.assertNotIn("workflows/no_collision_transport/run_simion.ps1", json.dumps(profile))
 
     def test_runner_uses_current_canonical_source_cli_as_an_argument_array(self) -> None:
         source = RUNNER.read_text(encoding="utf-8")
@@ -1237,6 +1202,9 @@ exit 0
                 venv / "Lib/site-packages/msplatform",
             )
             store_root = root / "store"
+            from tests.contracts.test_simion_layout_registration import registered_layout_fixture
+            from msplatform.storage import ArtifactStore
+            layout_reference = registered_layout_fixture(root/'layout-registration',ArtifactStore(store_root))
             host_state = root / "host_resources.sqlite3"
             limits = dict(wall_clock_seconds=120, transient_run_directory_bytes=268435456,
                 process_tree_working_set_bytes=2147483648, minimum_system_available_memory_bytes=1048576,
@@ -1250,45 +1218,20 @@ exit 0
                 tools=dict(python=str(selected_python), powershell=shutil.which("pwsh")),
                 policy=dict(host_state_path=str(host_state)),
                 profiles=dict(test=dict(stage_policy_path=str(stages))))), encoding="utf-8")
+            request = root/"missing-source-request.json"
+            request.write_text(json.dumps(dict(solver="simion",
+                scientific_mode=str(PROJECT_ROOT/"config/modes/quadrupole_transport_interface_readiness.json"),
+                interface_contract=str(INTERFACE_CONTRACT), layout_template_reference=str(layout_reference),
+                particle_table=str(particles), particle_bundle_metadata=str(root/"missing bundle.json"),
+                source_family=str(SOURCE_FAMILY),
+                particle_distribution=str(PROJECT_ROOT/"variants/quadrupole/config/official_particle_source.json"),
+                solver_numerics_contract=str(PROJECT_ROOT/"variants/quadrupole/config/simion_solver_numerics.json"),
+                operating_point="official_100amu_2eV")))
             result = subprocess.run(
-                [
-                    str(selected_python),
-                    "-m",
-                    "msplatform.workflows.rf_native_transport",
-                    "interface-simion",
-                    "--workspace", str(root / "workspace"),
-                    "--execution-environment", str(deployment),
-                    "--environment-profile", "test",
-                    "--artifact-root", str(store_root),
-                    "-WorkspaceRoot",
-                    str(fixture_source),
-                    "-ScientificModePath",
-                    str(PROJECT_ROOT / "config/modes/quadrupole_transport_interface_readiness.json"),
-                    "-InterfaceContractPath",
-                    str(INTERFACE_CONTRACT),
-                    "-LayoutTemplateRegistryPath",
-                    str(PROJECT_ROOT / "config/simion_layout_template.json"),
-                    "-HistoricalWorkspaceRoot",
-                    str(fixture_source),
-                    "-RunId",
-                    run_id,
-                    "-ParticleTablePath",
-                    str(particles),
-                    "-ParticleBundleMetadataPath",
-                    str(root / "missing bundle.json"),
-                    "-SourceFamilyPath",
-                    str(SOURCE_FAMILY),
-                    "-ParticleDistributionPath",
-                    str(PROJECT_ROOT / "variants" / "quadrupole" / "config" / "official_particle_source.json"),
-                    "-SolverNumericsContractPath",
-                    str(PROJECT_ROOT / "variants" / "quadrupole" / "config" / "simion_solver_numerics.json"),
-                    "-OperatingPoint",
-                    "official_100amu_2eV",
-                    "-ArtifactRootPath",
-                    str(artifact_root),
-                    "-PythonExe",
-                    str(selected_python),
-                ],
+                [str(selected_python), "-m", "msplatform.cli", "rf-interface-transport",
+                 "--request", str(request), "--run-id", run_id,
+                 "--workspace", str(root/"workspace"), "--execution-environment", str(deployment),
+                 "--environment-profile", "test", "--artifact-root", str(store_root)],
                 cwd=REPO_ROOT,
                 capture_output=True,
                 text=True,

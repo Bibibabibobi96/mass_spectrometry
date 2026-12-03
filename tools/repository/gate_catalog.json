@@ -576,7 +576,7 @@
           "reason": "rf_comsol_test_support_changed"
         },
         {
-          "exact": "src/msplatform/applications/rf_recorded_comparison.py",
+          "exact": "src/msplatform/applications/rf_comparison_admission.py",
           "reason": "rf_recorded_comparison_changed"
         },
         {
@@ -1088,6 +1088,22 @@
           "tests/contracts/"
         ],
         "dependencies": [
+          {
+            "matches": [
+              {
+                "regex": "^src/msplatform/(?:applications/(?:rf_comparison_admission|rf_interface_assessment|rf_paired_source)|inputs/rf_interface_assessment|results/(?:rf_source_comparison|rf_response_comparison|rf_particle_event_census)|components/rf_multipole/interface_particle_source)\\.py$",
+                "reason": "rf_recorded_interfaces_and_census_consumers_changed"
+              }
+            ],
+            "modules": [
+              "tests/components/rf_multipole_ion_optics/analysis/test_rf_recorded_comparison_store.py",
+              "tests/components/rf_multipole_ion_optics/analysis/test_rf_interface_assessment_store.py",
+              "tests/components/rf_multipole_ion_optics/analysis/test_generate_interface_particle_table.py",
+              "tests/components/rf_multipole_ion_optics/analysis/test_mass_filter_response_comparison.py",
+              "tests/components/rf_multipole_ion_optics/analysis/test_same_solver_numerical_convergence.py"
+            ],
+            "dependency_profile": "locked"
+          },
           {
             "matches": [{"exact": "src/msplatform/adapters/comsol/gas_flow.py", "reason": "comsol_gas_model_evidence_reader_changed"}],
             "modules": ["tests/contracts/test_comsol_gas_flow.py"],
@@ -3571,7 +3587,7 @@
           "reason": "rf_comsol_test_support_changed"
         },
         {
-          "exact": "src/msplatform/applications/rf_recorded_comparison.py",
+          "exact": "src/msplatform/applications/rf_comparison_admission.py",
           "reason": "rf_recorded_comparison_changed"
         },
         {
@@ -6454,7 +6470,7 @@
         {"regex": "^src/msplatform/(?:(?:applications/rf_(?:phase_diagnostics|interface_assessment)|inputs/rf_phase_diagnostics)|components/rf_multipole/integration_assessment|results/rf_phase_tracks|(?:analysis/particles|visualization)/rf_phase_differences)\\.py$", "reason": "rf_phase_diagnostic_actual_consumer_changed"},
         {"regex": "^src/msplatform/(?:applications/rf_simion_source|adapters/simion/rf_(?:source_projection|ion11_source))\\.py$", "reason": "rf_simion_source_actual_consumer_changed"},
         {
-          "exact": "src/msplatform/applications/rf_recorded_comparison.py",
+          "exact": "src/msplatform/applications/rf_comparison_admission.py",
           "reason": "rf_recorded_comparison_changed"
         },
         {
@@ -7074,7 +7090,7 @@
       "repository_gate_group": "regression",
       "matches": [
         {
-          "exact": "src/msplatform/applications/rf_recorded_comparison.py",
+          "exact": "src/msplatform/applications/rf_comparison_admission.py",
           "reason": "rf_recorded_comparison_changed"
         },
         {
@@ -7231,7 +7247,7 @@
       "repository_gate_group": "regression",
       "matches": [
         {
-          "exact": "src/msplatform/applications/rf_recorded_comparison.py",
+          "exact": "src/msplatform/applications/rf_comparison_admission.py",
           "reason": "rf_recorded_comparison_changed"
         },
         {
