@@ -710,7 +710,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             requests = load_reference_requests(args.parameters)
             output = calculate_many(requests, artifact_root=args.artifact_root, source_revision=args.source_revision)
         elif args.command == "results":
-            from msplatform.workflows.tracing import inspect_results
+            from msplatform.applications.tracing import inspect_results
             output = inspect_results(args.run_id, artifact_root=args.artifact_root)
         else:
             from msplatform.storage import ArtifactStore

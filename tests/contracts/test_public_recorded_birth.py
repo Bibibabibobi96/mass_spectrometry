@@ -133,7 +133,7 @@ class PublicRecordedBirthTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'unique'):
                 author.write_text(text.replace('id="drift"', 'id="base"'), encoding='utf8')
                 load_recipe(author)
-            from msplatform.workflows.tracing import inspect_results
+            from msplatform.applications.tracing import inspect_results
             index = Path(collection['run_path']) / 'collection.json'
             changed = json.loads(index.read_text(encoding='utf8'))
             changed['cases'][1]['selector'] = 'real'

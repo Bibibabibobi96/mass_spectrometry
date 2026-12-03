@@ -16,7 +16,8 @@ from msplatform.recipes import load_recipe
 from msplatform.results.particle_data import read_particle_data, summarize_particle_data, write_particle_data
 from msplatform.storage import ArtifactStore
 from msplatform.tracing import trace_particles
-from msplatform.workflows.tracing import inspect_results, run_recipe
+from msplatform.applications.tracing import inspect_results
+from msplatform.workflows.tracing import run_recipe
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "recipes/reference/uniform_e.toml"

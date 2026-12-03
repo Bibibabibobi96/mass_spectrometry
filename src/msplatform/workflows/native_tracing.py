@@ -751,7 +751,7 @@ def run_native_trace(request: native_trace.NativeTraceRequest, *, context, artif
             elif status == "running":
                 store.finish_run(run_id, "cancelled" if isinstance(error, KeyboardInterrupt) else "failed", reason=str(error))
             raise
-    from .tracing import inspect_results
+    from msplatform.applications.tracing import inspect_results
     return {"run_id": run_id, "artifact_root": str(store.root), **inspect_results(run_id, artifact_root=store.root)}
 
 

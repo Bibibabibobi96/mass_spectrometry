@@ -121,7 +121,7 @@ def compare_compensated_runs(*, artifact_root: str | Path, baseline_run_id: str,
     compensated_path = store.inspect_run(compensated_run_id)
     if (baseline_path / 'collection.json').exists():
         raise ValueError('baseline must be one explicit real-field run')
-    from msplatform.workflows.tracing import inspect_results
+    from msplatform.applications.tracing import inspect_results
     inspection = inspect_results(compensated_run_id, artifact_root=artifact_root)
     cases = inspection['summary']['cases']
     if [(case['id'], case['selector']) for case in cases] != [

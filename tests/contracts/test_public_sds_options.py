@@ -138,7 +138,7 @@ class SdsOptionsTests(unittest.TestCase):
         from msplatform.results.particle_data import write_particle_data
         from msplatform.storage import ArtifactStore
         from msplatform.workflows.native_tracing import _execute_sds, _realizations, _particle_document
-        from msplatform.workflows.tracing import inspect_results
+        from msplatform.applications.tracing import inspect_results
         from tests.contracts.test_support.dual_cone_native_recipe import write_dual_cone_recipe_fixture
 
         with tempfile.TemporaryDirectory() as temporary:

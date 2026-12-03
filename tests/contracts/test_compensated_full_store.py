@@ -307,7 +307,7 @@ class CompensatedFullStoreTests(unittest.TestCase):
                 with guard_simion_native_source(ref,expected_kind=kind,expected_artifact_root=context.workspace/'artifacts',
                                          artifact_store=store) as reopened:
                     self.assertEqual(reopened.kind,kind)
-            from msplatform.workflows.tracing import inspect_results
+            from msplatform.applications.tracing import inspect_results
             self.assertEqual([case['id'] for case in inspect_results(public['run_id'],artifact_root=store.root)['summary']['cases']],
                              ['compensated','ideal_reflectron'])
             with store._db() as db:

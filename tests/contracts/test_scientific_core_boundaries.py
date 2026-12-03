@@ -233,7 +233,7 @@ def _namespace_error(module: str) -> str | None:
         return f"undeclared installed adapter: {module}"
     if parts[1] == "applications" and len(parts) > 2 and parts[2] not in {
             "model_execution", "simion", "simion_model_execution", "operations", "cad_execution", "assembly_fields", "rf_fields",
-            "ip_mr_fields", "oa_two_zone_comsol", "oa_two_zone_simion", "oa_saved_model_cad", "comsol_tracing"}:
+            "ip_mr_fields", "oa_two_zone_comsol", "oa_two_zone_simion", "oa_saved_model_cad", "comsol_tracing", "tracing"}:
         return f"undeclared installed application: {module}"
     return None
 
@@ -460,9 +460,14 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
         if source_module == "msplatform.execution.historical_mass_spectrum_worker" and target in {
                 "msplatform.compute.mass_spectrum", "msplatform.compute.mass_spectrum.analyze_mass_spectrum"}:
             return None
-        # Reference result inspection remains shared with the native entry.
-        if source_module == "msplatform.compute.reference_trace" and target in {
-                "msplatform.workflows.tracing", "msplatform.workflows.tracing.inspect_results"}:
+        # Trace consumers share Store admission without importing an execution entry.
+        if source_module in {"msplatform.compute.reference_trace", "msplatform.cli",
+                             "msplatform.workflows.reflectron_compensation",
+                             "msplatform.workflows.native_tracing"} and target in {
+                "msplatform.applications.tracing", "msplatform.applications.tracing.inspect_results"}:
+            return None
+        if source_module == "msplatform.applications.tracing" and target in {
+                "msplatform.storage", "msplatform.storage.ArtifactStore"}:
             return None
         # Only the existing pure design document resolver may cross this interim adapter location.
         if source_module == "msplatform.compute.oa_design" and target in {

@@ -131,7 +131,7 @@ class ReflectronCompensationAnalysisTests(unittest.TestCase):
         collection = {"summary": {"cases": [{"id": "compensated", "selector": "real"},
                          {"id": "ideal_reflectron", "selector": "ideal:reflectron.full"}]}}
         with patch("msplatform.storage.ArtifactStore", Store), \
-             patch("msplatform.workflows.tracing.inspect_results", return_value=collection), \
+             patch("msplatform.applications.tracing.inspect_results", return_value=collection), \
              patch("msplatform.results.particle_data.read_particle_data", side_effect=lambda key: rows[Path(key).as_posix()]):
             result = compare_compensated_runs(**kwargs)
             self.assertGreater(result["resolution_gain_ratio"], 1)

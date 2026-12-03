@@ -243,7 +243,7 @@ Numerical failures and cancellation publish explicit incomplete evidence.
             except Exception as error:
                 store.finish_run(run_id, "failed", reason=str(error))
                 raise
-        from msplatform.workflows.tracing import inspect_results
+        from msplatform.applications.tracing import inspect_results
         inspected = inspect_results(run_id, artifact_root=artifact_root)
         return {"run_id": run_id, "artifact_root": str(Path(artifact_root).resolve()), **inspected}
 
