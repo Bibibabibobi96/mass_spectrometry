@@ -313,7 +313,7 @@ function Invoke-WorkpointControllerRequest {
   Push-Location -LiteralPath $RepoRoot
   try{
     $PSNativeCommandUseErrorActionPreference=$false
-    $captured=@($Request|ConvertTo-Json -Depth 100 -Compress|& $Python -I -B -X utf8 -m msplatform.execution.mr_workpoint_control --controller-request - --output - 2>&1)
+    $captured=@($Request|ConvertTo-Json -Depth 100 -Compress|& $Python -I -B -X utf8 -m msplatform.applications.mr_workpoint_control --controller-request - --output - 2>&1)
     $exitCode=$LASTEXITCODE
     $output=@($captured|Where-Object{$_-isnot[Management.Automation.ErrorRecord]})
     $stderr=@($captured|Where-Object{$_-is[Management.Automation.ErrorRecord]})
@@ -1760,7 +1760,7 @@ try {
   }
   Write-RunJson -Path $package.run_config -Depth 30 -Value $earlyConfig
   $controllerStateSource=Copy-VerifiedRunInput -Source (Join-Path $packageRoot 'components/multi_reflection_tof/workpoint_controller_state.py') -Destination (Join-Path $package.input_dir 'workpoint_controller_state.py')
-  $controllerTransportSource=Copy-VerifiedRunInput -Source (Join-Path $packageRoot 'execution/mr_workpoint_control.py') -Destination (Join-Path $package.input_dir 'mr_workpoint_control.py')
+  $controllerTransportSource=Copy-VerifiedRunInput -Source (Join-Path $packageRoot 'applications/mr_workpoint_control.py') -Destination (Join-Path $package.input_dir 'mr_workpoint_control.py')
   $controllerSource = Copy-VerifiedRunInput `
     -Source (Join-Path $packageRoot 'workflows/mr_design/downstream_workpoint.py') `
     -Destination (Join-Path $package.input_dir 'downstream_workpoint.py')

@@ -718,7 +718,7 @@ class ControllerStateTests(unittest.TestCase):
         import subprocess
         import sys
         from tempfile import TemporaryDirectory
-        from msplatform.execution import mr_workpoint_control as wire
+        from msplatform.applications import mr_workpoint_control as wire
         self.assertIsNone(importlib.util.find_spec('msplatform.workflows.mr_design.workpoint_controller'))
         self.assertFalse(hasattr(wire,'dispatch_controller_request'))
         self.assertEqual(dispatch_controller_request.__module__,'msplatform.components.multi_reflection_tof.workpoint_controller_state')
@@ -766,7 +766,7 @@ foreach($relative in @('workflows/mr_design/workpoint_controller_state.py','work
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
             value=json.loads(result.stdout)
             expected=dict(controllerStateSource=package_root/'components/multi_reflection_tof/workpoint_controller_state.py',
-                controllerTransportSource=package_root/'execution/mr_workpoint_control.py',
+                controllerTransportSource=package_root/'applications/mr_workpoint_control.py',
                 controllerSource=package_root/'workflows/mr_design/downstream_workpoint.py')
             for name,source in expected.items():
                 copied=Path(value['copied'][name])
@@ -779,7 +779,7 @@ foreach($relative in @('workflows/mr_design/workpoint_controller_state.py','work
         import sys
         from tempfile import TemporaryDirectory
 
-        module = "msplatform.execution.mr_workpoint_control"
+        module = "msplatform.applications.mr_workpoint_control"
         command = [sys.executable, "-I", "-B", "-X", "utf8", "-m", module,
                    "--controller-request", "-", "--output", "-"]
         request = dict(action="center_trial_physical_gate", observation=dict(status="lost"),

@@ -4662,7 +4662,7 @@
           "reason": "mr_workpoint_runner_changed"
         },
         {
-          "regex": "^src/msplatform/(?:execution/mr_workpoint_control|components/multi_reflection_tof/workpoint_controller_state)\\.py$",
+          "regex": "^src/msplatform/(?:applications/mr_workpoint_control|components/multi_reflection_tof/workpoint_controller_state)\\.py$",
           "reason": "mr_workpoint_actual_consumers"
         },
         {
@@ -5147,7 +5147,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:execution/mr_workpoint_control|components/multi_reflection_tof/workpoint_controller_state)\\.py$",
+                "regex": "^src/msplatform/(?:applications/mr_workpoint_control|components/multi_reflection_tof/workpoint_controller_state)\\.py$",
                 "reason": "mr_workpoint_actual_consumers"
               }
             ],
