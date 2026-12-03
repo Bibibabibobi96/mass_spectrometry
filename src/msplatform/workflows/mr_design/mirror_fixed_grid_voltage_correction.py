@@ -22,6 +22,7 @@ import numpy as np
 from scipy.optimize import brentq, least_squares, root as scipy_root
 
 from msplatform.io.file_identity import file_sha256
+from msplatform.results.mirror_axis_response_samples import read_mirror_axis_response_samples
 from msplatform.execution.host_resource_python import ensure_heavy_entry
 from msplatform.workflows.mr_design.mirror_real_field_l1_screen import (
     CombinedField,
@@ -29,9 +30,9 @@ from msplatform.workflows.mr_design.mirror_real_field_l1_screen import (
     l1_probe_at_energy,
     load_response_basis_csv,
 )
-from msplatform.workflows.mr_design.mirror_real_field_voltage_family import (
+from msplatform.components.multi_reflection_tof.mirror_sampled_axis import (
     GROUPS,
-    load_axis_response_basis_csv,
+    AxisFieldResponseBasis,
     normalized_slopes,
 )
 from msplatform.components.multi_reflection_tof.candidate_contract import (
@@ -662,9 +663,8 @@ def build_correction_proposal(
     ):
         raise CandidateContractError("fixed-grid correction profile is unsupported")
     normalization = float(plan["basis_normalization_v"])
-    _potential_axis, axis_basis = load_axis_response_basis_csv(
-        axis_basis_path, normalization_v=normalization,
-    )
+    axis_samples = read_mirror_axis_response_samples(axis_basis_path, groups=GROUPS)
+    axis_basis = AxisFieldResponseBasis(axis_samples['z_mm'],axis_samples['ez_response_v_per_mm'],normalization)
     l1_basis = load_response_basis_csv(
         l1_basis_path,
         normalization_v=normalization,
@@ -1289,9 +1289,8 @@ def build_secant_correction_proposal(
             raise CandidateContractError("fixed-grid particle or trajectory projection differs")
 
     normalization = float(plan["basis_normalization_v"])
-    _potential_axis, axis_basis = load_axis_response_basis_csv(
-        axis_basis_path, normalization_v=normalization,
-    )
+    axis_samples = read_mirror_axis_response_samples(axis_basis_path, groups=GROUPS)
+    axis_basis = AxisFieldResponseBasis(axis_samples['z_mm'],axis_samples['ez_response_v_per_mm'],normalization)
     energies = tuple(float(value) for value in family["energy_centers_ev"])
     derivative_step = float(family["period_slope_derivative_step_ev"])
     if (

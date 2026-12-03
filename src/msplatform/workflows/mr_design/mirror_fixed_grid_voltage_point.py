@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from msplatform.io.file_identity import file_sha256
-from msplatform.workflows.mr_design.mirror_real_field_voltage_family import (
+from msplatform.components.multi_reflection_tof.mirror_sampled_axis import (
     GROUPS,
 )
 from msplatform.components.multi_reflection_tof.candidate_contract import (

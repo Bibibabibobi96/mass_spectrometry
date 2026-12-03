@@ -170,11 +170,13 @@ def build_real_field_probe_contract(
 ) -> dict[str, Any]:
     """Build a bare-mirror probe from one selected real-field L1 root."""
 
-    from msplatform.workflows.mr_design.mirror_real_field_voltage_family import (
-        load_axis_response_basis_csv,
+    from msplatform.components.multi_reflection_tof.mirror_sampled_axis import (
+        GROUPS, AxisFieldResponseBasis,
         normalized_slopes,
         reduced_period_from_basis,
     )
+
+    from msplatform.results.mirror_axis_response_samples import read_mirror_axis_response_samples
 
     refinement_root = refinement_run_dir.resolve()
     refinement_manifest = _object(
@@ -282,10 +284,10 @@ def build_real_field_probe_contract(
         != "integrated_piecewise_linear_sampled_Ez"
     ):
         raise CandidateContractError("axis response basis is not field-consistent schema 2")
-    _potential_basis, field_basis = load_axis_response_basis_csv(
-        axis_output("real_3d_mirror_axis_response_basis.csv"),
-        normalization_v=float(axis_receipt["basis_normalization_v"]),
-    )
+    axis_samples = read_mirror_axis_response_samples(
+        axis_output("real_3d_mirror_axis_response_basis.csv"),groups=GROUPS)
+    field_basis = AxisFieldResponseBasis(axis_samples['z_mm'],axis_samples['ez_response_v_per_mm'],
+        float(axis_receipt['basis_normalization_v']))
     voltages = [float(value) for value in selected["mirror_voltages_v"]]
     if len(voltages) != 5 or voltages[0] != 0.0:
         raise CandidateContractError("selected real-field mirror voltage vector is invalid")

@@ -1,11 +1,9 @@
-"""Sampled mirror axis fields and period mathematics used by fixed-grid correction."""
+"""MR sampled-axis potential, first-turn period and normalized-slope mathematics."""
 from __future__ import annotations
 
-import csv
 import math
 import warnings
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Sequence
 
 import numpy as np
@@ -99,49 +97,6 @@ class AxisFieldResponseBasis:
 
 AxisBasis = AxisResponseBasis | AxisFieldResponseBasis
 
-
-def load_axis_response_basis_csv(
-    path: Path,
-    *,
-    normalization_v: float,
-) -> tuple[AxisResponseBasis, AxisFieldResponseBasis]:
-    """Load the canonical schema-2 potential+Ez axis response basis."""
-
-    try:
-        with path.open(newline="", encoding="utf-8") as stream:
-            rows = list(csv.DictReader(stream))
-    except OSError as exc:
-        raise CandidateContractError(f"axis response basis is unreadable: {path}") from exc
-    expected_columns = {
-        "z_mm",
-        *(column for group in GROUPS for column in (
-            f"{group}_potential_v", f"{group}_ez_v_per_mm",
-        )),
-    }
-    if not rows or set(rows[0]) != expected_columns:
-        raise CandidateContractError(
-            "axis response basis columns differ from the field-consistent B--E contract"
-        )
-    z = np.asarray([float(row["z_mm"]) for row in rows], dtype=float)
-    potential_response = np.asarray([
-        [float(row[f"{group}_potential_v"]) for group in GROUPS]
-        for row in rows
-    ], dtype=float)
-    ez_response = np.asarray([
-        [float(row[f"{group}_ez_v_per_mm"]) for group in GROUPS]
-        for row in rows
-    ], dtype=float)
-    if (
-        not np.all(np.isfinite(z))
-        or not np.all(np.isfinite(potential_response))
-        or not np.all(np.isfinite(ez_response))
-        or not np.all(np.diff(z) > 0.0)
-    ):
-        raise CandidateContractError("axis response basis contains invalid or unordered samples")
-    return (
-        AxisResponseBasis(z, potential_response, normalization_v),
-        AxisFieldResponseBasis(z, ez_response, normalization_v),
-    )
 
 
 def _first_turn(interpolator: CubicSpline | PPoly, energy: float, direction: int, z_limit: float) -> float:
