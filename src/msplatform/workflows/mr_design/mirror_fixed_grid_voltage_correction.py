@@ -22,13 +22,13 @@ import numpy as np
 from scipy.optimize import brentq, least_squares, root as scipy_root
 
 from msplatform.io.file_identity import file_sha256
+from msplatform.results.mirror_field_response_samples import read_mirror_field_response_samples
 from msplatform.results.mirror_axis_response_samples import read_mirror_axis_response_samples
 from msplatform.execution.host_resource_python import ensure_heavy_entry
-from msplatform.workflows.mr_design.mirror_real_field_l1_screen import (
+from msplatform.components.multi_reflection_tof.mirror_sampled_l1 import (
     CombinedField,
     ResponseBasis,
     l1_probe_at_energy,
-    load_response_basis_csv,
 )
 from msplatform.components.multi_reflection_tof.mirror_sampled_axis import (
     GROUPS,
@@ -665,8 +665,8 @@ def build_correction_proposal(
     normalization = float(plan["basis_normalization_v"])
     axis_samples = read_mirror_axis_response_samples(axis_basis_path, groups=GROUPS)
     axis_basis = AxisFieldResponseBasis(axis_samples['z_mm'],axis_samples['ez_response_v_per_mm'],normalization)
-    l1_basis = load_response_basis_csv(
-        l1_basis_path,
+    l1_basis = ResponseBasis(
+        **read_mirror_field_response_samples(l1_basis_path, groups=GROUPS),
         normalization_v=normalization,
         probe_y_mm=float(plan["slice_y_mm"]),
     )

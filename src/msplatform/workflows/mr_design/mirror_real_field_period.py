@@ -19,7 +19,7 @@ from msplatform.components.multi_reflection_tof.mirror_l0 import (
     normalized_period_slope_per_v,
     reduced_period,
 )
-from msplatform.workflows.mr_design.mirror_real_field_l1_screen import (
+from msplatform.components.multi_reflection_tof.mirror_sampled_l1 import (
     SPEED_MM_US_PER_SQRT_EV_PER_TH,
 )
 from msplatform.components.multi_reflection_tof.candidate_contract import (

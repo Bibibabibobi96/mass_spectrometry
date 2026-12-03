@@ -9,14 +9,17 @@ from unittest.mock import patch
 
 import numpy as np
 
-from msplatform.workflows.mr_design.mirror_real_field_l1_screen import (
+from msplatform.components.multi_reflection_tof.mirror_sampled_l1 import (
     ACCELERATION_MM_US2_PER_V_MM,
     GROUPS,
     CombinedField,
     RealFieldL1Error,
     ResponseBasis,
     l1_probe_at_energy,
-    load_response_basis_csv,
+)
+
+from msplatform.results.mirror_field_response_samples import (
+    MirrorResponseSamplesError, read_mirror_field_response_samples,
 )
 
 
@@ -70,8 +73,57 @@ class ResponseBasisTests(unittest.TestCase):
                     row = {name: 0 for name in columns}
                     row.update({"x_mm": x, "z_mm": z, "is_electrode": 0})
                     writer.writerow(row)
-            with self.assertRaisesRegex(RealFieldL1Error, "complete regular"):
-                load_response_basis_csv(path, normalization_v=1.0, probe_y_mm=280.0)
+            with self.assertRaisesRegex(MirrorResponseSamplesError, "complete regular"):
+                read_mirror_field_response_samples(path, groups=GROUPS)
+
+    def test_recorded_samples_preserve_values_masks_and_explicit_physics(self) -> None:
+        columns = ["x_mm", "z_mm", "is_electrode"]
+        for group in GROUPS:
+            columns += [f"{group}_potential_v", *(f"{group}_e{axis}_v_per_mm" for axis in "xyz")]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "basis.csv"
+            rows = []
+            for x in (1, -1):
+                for z in (2, 0, -2):
+                    row = {name: index + x + z for index, name in enumerate(columns)}
+                    row.update(x_mm=x, z_mm=z, is_electrode=int(x == 1 and z == 2))
+                    rows.append(row)
+            def write() -> None:
+                with path.open("w", newline="", encoding="utf-8") as stream:
+                    writer = csv.DictWriter(stream, fieldnames=columns, lineterminator="\n")
+                    writer.writeheader()
+                    writer.writerows(rows)
+            write()
+            samples = read_mirror_field_response_samples(path, groups=GROUPS)
+            basis = ResponseBasis(**samples, normalization_v=100.0, probe_y_mm=-280.0)
+            np.testing.assert_array_equal(basis.x_mm, [-1, 1])
+            np.testing.assert_array_equal(basis.z_mm, [-2, 0, 2])
+            self.assertEqual(basis.potential_v[1, 2, 0], rows[0]["mirror_B_potential_v"])
+            self.assertEqual(basis.field_v_per_mm[1, 2, 3, 2], rows[0]["mirror_E_ez_v_per_mm"])
+            self.assertTrue(basis.electrode_mask[1, 2])
+            self.assertEqual(basis.probe_y_mm, -280.0)
+            with self.assertRaisesRegex(RealFieldL1Error, "normalization"):
+                ResponseBasis(**samples, normalization_v=0.0, probe_y_mm=-280.0)
+            for key, value, message in (
+                ("is_electrode", "maybe", "is_electrode"),
+                ("mirror_C_ey_v_per_mm", "nan", "non-finite"),
+            ):
+                original = rows[0][key]
+                rows[0][key] = value
+                write()
+                with self.assertRaisesRegex(MirrorResponseSamplesError, message):
+                    read_mirror_field_response_samples(path, groups=GROUPS)
+                rows[0][key] = original
+            rows.append(rows[0])
+            write()
+            with self.assertRaisesRegex(MirrorResponseSamplesError, "duplicate"):
+                read_mirror_field_response_samples(path, groups=GROUPS)
+
+    def test_retired_workflow_module_is_absent(self) -> None:
+        import importlib.util
+        self.assertIsNone(importlib.util.find_spec(
+            "msplatform.workflows.mr_design.mirror_real_field_l1_screen"
+        ))
 
     def test_response_shape_is_validated(self) -> None:
         with self.assertRaisesRegex(RealFieldL1Error, "do not match"):
@@ -100,8 +152,8 @@ class TrajectoryTests(unittest.TestCase):
     def test_l1_probe_reports_failed_probe_identity(self) -> None:
         field = CombinedField(harmonic_basis(), (1.0, 0.0, 0.0, 0.0))
         with patch(
-            "msplatform.workflows.mr_design."
-            "mirror_real_field_l1_screen.trace_two_mirror_cycle",
+            "msplatform.components.multi_reflection_tof."
+            "mirror_sampled_l1.trace_two_mirror_cycle",
             side_effect=RealFieldL1Error("fixture collision"),
         ), self.assertRaisesRegex(
             RealFieldL1Error,
