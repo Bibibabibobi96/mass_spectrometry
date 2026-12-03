@@ -11,6 +11,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from msplatform.io import strict_json
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
 PROJECT_ROOT = REPO_ROOT / "src/msplatform/components/transverse_helical_filament_wehnelt_electron_gun"
 
@@ -23,7 +25,6 @@ from msplatform.components.transverse_helical_filament_wehnelt_electron_gun.reso
     ContractError,
     contract_sha256,
     derive_geometry,
-    load_json,
     resolve_contract,
     validate_baseline,
     validate_modes,
@@ -33,6 +34,20 @@ from msplatform.components.transverse_helical_filament_wehnelt_electron_gun.reso
 
 class ResolveContractTests(unittest.TestCase):
     """Preserve the current physics while rejecting ambiguous contracts."""
+
+    def test_json_representation_keeps_component_errors_and_source_path(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "author.json"
+            for payload, fragment in ((b'{"x":1,"x":2}', "duplicate JSON key 'x'"),
+                                      (b'{"x":NaN}', "non-finite JSON number NaN"),
+                                      (b'[]', "must be an object")):
+                path.write_bytes(payload)
+                with self.subTest(payload=payload), self.assertRaises(ContractError) as error:
+                    strict_json.load_json_object(path, error_type=ContractError)
+                self.assertIn(str(path), str(error.exception))
+                self.assertIn(fragment, str(error.exception))
+            path.write_bytes(b'\xef\xbb\xbf{"value":-2.5}')
+            self.assertEqual(strict_json.load_json_object(path, error_type=ContractError), {"value": -2.5})
 
     def test_canonical_identity_preserves_unicode_order_and_signed_zero(self) -> None:
         value = {"z": [1, -0.0, True, None], "\u952e": "\u03bc"}
@@ -53,7 +68,7 @@ class ResolveContractTests(unittest.TestCase):
                     self.assertEqual(str(actual.exception), str(expected))
 
     def test_resolved_source_identity_matches_tracked_contract(self) -> None:
-        tracked = load_json(PROJECT_ROOT / "config" / "resolved_model.json")
+        tracked = strict_json.load_json_object(PROJECT_ROOT / "config" / "resolved_model.json", error_type=ContractError)
         resolved = resolve_contract(self.baseline, self.modes, "build_only_smoke", 1)
         self.assertEqual(resolved, tracked)
 
@@ -98,8 +113,8 @@ class ResolveContractTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.baseline_path = PROJECT_ROOT / "config" / "baseline.json"
         cls.modes_path = PROJECT_ROOT / "config" / "numerical_modes.json"
-        cls.baseline = load_json(cls.baseline_path)
-        cls.modes = load_json(cls.modes_path)
+        cls.baseline = strict_json.load_json_object(cls.baseline_path, error_type=ContractError)
+        cls.modes = strict_json.load_json_object(cls.modes_path, error_type=ContractError)
 
     def run_resolver_module(
         self, arguments: list[str]

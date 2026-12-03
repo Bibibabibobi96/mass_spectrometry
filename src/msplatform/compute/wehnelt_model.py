@@ -6,8 +6,9 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from msplatform.components.transverse_helical_filament_wehnelt_electron_gun import build_request
-from msplatform.components.transverse_helical_filament_wehnelt_electron_gun.resolve_contract import load_json as load_contract_json
+from msplatform.components.transverse_helical_filament_wehnelt_electron_gun.resolve_contract import ContractError
 from msplatform.io.manifest_records import verify_record
+from msplatform.io.strict_json import load_json_object
 
 PROJECT_ID = "transverse_helical_filament_wehnelt_electron_gun"
 BUILD_ONLY_MODE = "build_only_smoke"
@@ -39,7 +40,7 @@ def calculate_wehnelt_model(request: WehneltBuildRequest, *, context, artifact_s
 
 def load_compiled_wehnelt_inputs(path: Path) -> tuple[dict[str, Any], dict[str, Any], int]:
     """Verify the registered input bundle and return its public-operation arguments."""
-    document = load_contract_json(path)
+    document = load_json_object(path, error_type=ContractError)
     if (document.get("schema_version") != 1 or document.get("role") != "compiled_execution_inputs"
             or document.get("project_id") != PROJECT_ID):
         raise ValueError("Compiled Wehnelt input identity differs")
@@ -68,7 +69,7 @@ def load_compiled_wehnelt_inputs(path: Path) -> tuple[dict[str, Any], dict[str, 
             raise ValueError("Compiled Wehnelt input escapes its frozen root: " + name)
         verify_record(name, dict(path=str(target), exists=True,
                                  bytes=record["bytes"], sha256=record["sha256"]))
-        documents[name] = load_contract_json(target)
+        documents[name] = load_json_object(target, error_type=ContractError)
     mode = documents["mode"]
     if (mode.get("mode") != BUILD_ONLY_MODE or mode.get("numerical_contract")
             != "../numerical_modes.json#/modes/" + BUILD_ONLY_MODE):

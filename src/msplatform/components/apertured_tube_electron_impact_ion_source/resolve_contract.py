@@ -8,105 +8,26 @@ import math
 from pathlib import Path
 from typing import Any
 
+from msplatform.io import strict_json
+
 
 
 class ContractError(ValueError):
     """Raised when the machine contract is not strict, valid JSON."""
 
 
-def _require_exact_keys(
-    value: dict[str, Any], expected: set[str], context: str
-) -> None:
-    actual = set(value)
-    missing = sorted(expected - actual)
-    unknown = sorted(actual - expected)
-    if missing or unknown:
-        raise ContractError(
-            f"{context} keys mismatch; missing={missing}, unknown={unknown}"
-        )
 
 
-def _require_dict(value: Any, context: str) -> dict[str, Any]:
-    if not isinstance(value, dict):
-        raise ContractError(f"{context} must be an object")
-    return value
 
 
-def _require_bool(value: Any, context: str) -> bool:
-    if not isinstance(value, bool):
-        raise ContractError(f"{context} must be boolean")
-    return value
 
 
-def _require_string(value: Any, context: str) -> str:
-    if not isinstance(value, str) or not value:
-        raise ContractError(f"{context} must be a non-empty string")
-    return value
 
 
-def _require_number(
-    value: Any,
-    context: str,
-    *,
-    minimum: float | None = None,
-    maximum: float | None = None,
-    strict_minimum: bool = False,
-) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ContractError(f"{context} must be numeric")
-    try:
-        numeric = float(value)
-    except OverflowError as exc:
-        raise ContractError(f"{context} must be finite") from exc
-    if not math.isfinite(numeric):
-        raise ContractError(f"{context} must be finite")
-    if minimum is not None:
-        if strict_minimum and numeric <= minimum:
-            raise ContractError(f"{context} must be > {minimum}")
-        if not strict_minimum and numeric < minimum:
-            raise ContractError(f"{context} must be >= {minimum}")
-    if maximum is not None and numeric > maximum:
-        raise ContractError(f"{context} must be <= {maximum}")
-    return numeric
 
 
-def _require_positive_integer(value: Any, context: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
-        raise ContractError(f"{context} must be a positive integer")
-    return value
 
 
-def load_json(path: Path) -> dict[str, Any]:
-    """Load one strict UTF-8 JSON object with unique keys and finite numbers."""
-
-    def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-        result: dict[str, Any] = {}
-        for key, value in pairs:
-            if key in result:
-                raise ContractError(f"{path}: duplicate JSON key {key!r}")
-            result[key] = value
-        return result
-
-    def finite_float(token: str) -> float:
-        value = float(token)
-        if not math.isfinite(value):
-            raise ContractError(f"{path}: non-finite JSON number {token}")
-        return value
-
-    def reject_constant(token: str) -> None:
-        raise ContractError(f"{path}: non-finite JSON number {token}")
-
-    try:
-        with path.open("r", encoding="utf-8-sig") as stream:
-            value = json.load(
-                stream,
-                object_pairs_hook=unique_object,
-                parse_float=finite_float,
-                parse_constant=reject_constant,
-            )
-    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-        raise ContractError(f"cannot read {path}: {exc}") from exc
-    return _require_dict(value, str(path))
 
 
 PROJECT_ID = "apertured_tube_electron_impact_ion_source"
@@ -116,7 +37,7 @@ MODEL_ID = "ei_source.long_thin_apertured_tube.yield_feasibility.v1"
 def validate_baseline(raw: dict[str, Any]) -> dict[str, Any]:
     """Validate the physical-input source without inventing defaults."""
 
-    _require_exact_keys(
+    strict_json.require_exact_keys(
         raw,
         {
             "schema_version",
@@ -131,7 +52,7 @@ def validate_baseline(raw: dict[str, Any]) -> dict[str, Any]:
             "electron_source",
         },
         "baseline",
-    )
+     error_type=ContractError)
     if raw["schema_version"] != 1:
         raise ContractError("baseline.schema_version must equal 1")
     if raw["role"] != "electron_impact_ion_source_physical_baseline":
@@ -139,19 +60,19 @@ def validate_baseline(raw: dict[str, Any]) -> dict[str, Any]:
     if raw["project_id"] != PROJECT_ID or raw["model_id"] != MODEL_ID:
         raise ContractError("baseline project/model identity mismatch")
 
-    capability = _require_dict(raw["capability"], "baseline.capability")
-    _require_exact_keys(
+    capability = strict_json.require_dict(raw["capability"], "baseline.capability", error_type=ContractError)
+    strict_json.require_exact_keys(
         capability, {"id", "heavy_ion_source_claim_allowed"}, "baseline.capability"
-    )
+    , error_type=ContractError)
     if capability["id"] != "electron_impact_ionization_yield_feasibility":
         raise ContractError("baseline.capability.id identity mismatch")
-    if _require_bool(
+    if strict_json.require_bool(
         capability["heavy_ion_source_claim_allowed"],
         "baseline.capability.heavy_ion_source_claim_allowed",
-    ):
+     error_type=ContractError):
         raise ContractError("prototype contract must not claim a heavy-ion source")
 
-    geometry = _require_dict(raw["geometry_mm"], "baseline.geometry_mm")
+    geometry = strict_json.require_dict(raw["geometry_mm"], "baseline.geometry_mm", error_type=ContractError)
     geometry_keys = {
         "tube_bore_radius",
         "cathode_anode_path_length",
@@ -163,14 +84,14 @@ def validate_baseline(raw: dict[str, Any]) -> dict[str, Any]:
         "release_volume_start_z",
         "collector_capture_backoff",
     }
-    _require_exact_keys(geometry, geometry_keys, "baseline.geometry_mm")
+    strict_json.require_exact_keys(geometry, geometry_keys, "baseline.geometry_mm", error_type=ContractError)
     for key in geometry_keys:
-        _require_number(
+        strict_json.require_number(
             geometry[key],
             f"baseline.geometry_mm.{key}",
             minimum=0.0,
             strict_minimum=True,
-        )
+         error_type=ContractError)
     if geometry["electrode_aperture_radius"] >= geometry["tube_bore_radius"]:
         raise ContractError("electrode aperture must be inside the tube bore")
     if geometry["release_volume_radius"] > geometry["electrode_aperture_radius"]:
@@ -183,30 +104,30 @@ def validate_baseline(raw: dict[str, Any]) -> dict[str, Any]:
     if geometry["collector_capture_backoff"] >= geometry["cathode_anode_path_length"]:
         raise ContractError("collector backoff must be smaller than the path length")
 
-    electrodes = _require_dict(raw["electrodes_V"], "baseline.electrodes_V")
-    _require_exact_keys(electrodes, {"cathode", "anode"}, "baseline.electrodes_V")
-    cathode = _require_number(electrodes["cathode"], "baseline.electrodes_V.cathode")
-    anode = _require_number(electrodes["anode"], "baseline.electrodes_V.anode")
+    electrodes = strict_json.require_dict(raw["electrodes_V"], "baseline.electrodes_V", error_type=ContractError)
+    strict_json.require_exact_keys(electrodes, {"cathode", "anode"}, "baseline.electrodes_V", error_type=ContractError)
+    cathode = strict_json.require_number(electrodes["cathode"], "baseline.electrodes_V.cathode", error_type=ContractError)
+    anode = strict_json.require_number(electrodes["anode"], "baseline.electrodes_V.anode", error_type=ContractError)
     if anode <= cathode:
         raise ContractError("anode voltage must exceed cathode voltage")
 
-    gas = _require_dict(raw["gas"], "baseline.gas")
-    _require_exact_keys(
+    gas = strict_json.require_dict(raw["gas"], "baseline.gas", error_type=ContractError)
+    strict_json.require_exact_keys(
         gas, {"neutral_number_density_per_m3", "relative_permittivity"}, "baseline.gas"
-    )
-    _require_number(
+    , error_type=ContractError)
+    strict_json.require_number(
         gas["neutral_number_density_per_m3"],
         "baseline.gas.neutral_number_density_per_m3",
         minimum=0.0,
         strict_minimum=True,
-    )
-    _require_number(
+     error_type=ContractError)
+    strict_json.require_number(
         gas["relative_permittivity"],
         "baseline.gas.relative_permittivity",
         minimum=1.0,
-    )
+     error_type=ContractError)
 
-    ionization = _require_dict(raw["ionization"], "baseline.ionization")
+    ionization = strict_json.require_dict(raw["ionization"], "baseline.ionization", error_type=ContractError)
     ionization_keys = {
         "cross_section_m2",
         "primary_energy_loss_eV",
@@ -217,19 +138,19 @@ def validate_baseline(raw: dict[str, Any]) -> dict[str, Any]:
         "count_ionization_collisions",
         "collision_detection",
     }
-    _require_exact_keys(ionization, ionization_keys, "baseline.ionization")
-    _require_number(
+    strict_json.require_exact_keys(ionization, ionization_keys, "baseline.ionization", error_type=ContractError)
+    strict_json.require_number(
         ionization["cross_section_m2"],
         "baseline.ionization.cross_section_m2",
         minimum=0.0,
         strict_minimum=True,
-    )
-    _require_number(
+     error_type=ContractError)
+    strict_json.require_number(
         ionization["primary_energy_loss_eV"],
         "baseline.ionization.primary_energy_loss_eV",
         minimum=0.0,
         strict_minimum=True,
-    )
+     error_type=ContractError)
     for key in (
         "release_secondary_electron",
         "release_ionized_particle",
@@ -237,29 +158,29 @@ def validate_baseline(raw: dict[str, Any]) -> dict[str, Any]:
         "count_all_collisions",
         "count_ionization_collisions",
     ):
-        _require_bool(ionization[key], f"baseline.ionization.{key}")
+        strict_json.require_bool(ionization[key], f"baseline.ionization.{key}", error_type=ContractError)
     if ionization["release_ionized_particle"]:
         raise ContractError("this prototype must not enable heavy-ion release")
     if not ionization["release_primary_electron"]:
         raise ContractError("primary-electron release must remain enabled")
     if (
-        _require_string(
+        strict_json.require_string(
             ionization["collision_detection"],
             "baseline.ionization.collision_detection",
-        )
+         error_type=ContractError)
         != "NullCollisionMethodColdGasApproximation"
     ):
         raise ContractError("unsupported collision detection method")
 
-    source = _require_dict(raw["electron_source"], "baseline.electron_source")
-    _require_exact_keys(
+    source = strict_json.require_dict(raw["electron_source"], "baseline.electron_source", error_type=ContractError)
+    strict_json.require_exact_keys(
         source, {"release_velocity_m_per_s", "velocity_distribution"}, "source"
-    )
+    , error_type=ContractError)
     velocity = source["release_velocity_m_per_s"]
     if not isinstance(velocity, list) or len(velocity) != 3:
         raise ContractError("release_velocity_m_per_s must contain x/y/z")
     components = [
-        _require_number(item, f"release_velocity_m_per_s[{index}]")
+        strict_json.require_number(item, f"release_velocity_m_per_s[{index}]", error_type=ContractError)
         for index, item in enumerate(velocity)
     ]
     if math.sqrt(sum(item * item for item in components)) <= 0.0:
@@ -272,21 +193,21 @@ def validate_baseline(raw: dict[str, Any]) -> dict[str, Any]:
 def validate_modes(raw: dict[str, Any]) -> dict[str, Any]:
     """Validate the finite set of supported numerical modes."""
 
-    _require_exact_keys(
+    strict_json.require_exact_keys(
         raw, {"schema_version", "role", "project_id", "modes"}, "numerical modes"
-    )
+    , error_type=ContractError)
     if raw["schema_version"] != 1:
         raise ContractError("numerical_modes.schema_version must equal 1")
     if raw["role"] != "electron_impact_ion_source_numerical_modes":
         raise ContractError("numerical_modes.role identity mismatch")
     if raw["project_id"] != PROJECT_ID:
         raise ContractError("numerical_modes.project_id identity mismatch")
-    modes = _require_dict(raw["modes"], "numerical_modes.modes")
+    modes = strict_json.require_dict(raw["modes"], "numerical_modes.modes", error_type=ContractError)
     if set(modes) != {"build_only_smoke", "functional_reference"}:
         raise ContractError("numerical mode identities are fixed and exhaustive")
     for mode_id, value in modes.items():
-        mode = _require_dict(value, f"mode.{mode_id}")
-        _require_exact_keys(
+        mode = strict_json.require_dict(value, f"mode.{mode_id}", error_type=ContractError)
+        strict_json.require_exact_keys(
             mode,
             {
                 "execution_mode",
@@ -298,7 +219,7 @@ def validate_modes(raw: dict[str, Any]) -> dict[str, Any]:
                 "reporting",
             },
             f"mode.{mode_id}",
-        )
+         error_type=ContractError)
         expected_execution = "build_only" if mode_id == "build_only_smoke" else "full"
         if mode["execution_mode"] != expected_execution:
             raise ContractError(f"mode.{mode_id}.execution_mode mismatch")
@@ -306,60 +227,60 @@ def validate_modes(raw: dict[str, Any]) -> dict[str, Any]:
         if mode_id == "build_only_smoke":
             if minimum_count is not None:
                 raise ContractError("build-only smoke must not declare a functional particle minimum")
-        elif _require_positive_integer(
+        elif strict_json.require_positive_integer(
             minimum_count, f"mode.{mode_id}.minimum_evidence_particle_count"
-        ) < 100:
+        , error_type=ContractError) < 100:
             raise ContractError("functional evidence minimum must be at least N=100")
-        _require_string(mode["evidence_kind"], f"mode.{mode_id}.evidence_kind")
+        strict_json.require_string(mode["evidence_kind"], f"mode.{mode_id}.evidence_kind", error_type=ContractError)
 
-        mesh = _require_dict(mode["mesh"], f"mode.{mode_id}.mesh")
-        _require_exact_keys(mesh, {"automatic_level"}, f"mode.{mode_id}.mesh")
-        level = _require_positive_integer(
+        mesh = strict_json.require_dict(mode["mesh"], f"mode.{mode_id}.mesh", error_type=ContractError)
+        strict_json.require_exact_keys(mesh, {"automatic_level"}, f"mode.{mode_id}.mesh", error_type=ContractError)
+        level = strict_json.require_positive_integer(
             mesh["automatic_level"], f"mode.{mode_id}.mesh.automatic_level"
-        )
+        , error_type=ContractError)
         if level > 9:
             raise ContractError("mesh automatic level must be in [1, 9]")
 
-        time_ns = _require_dict(mode["time_ns"], f"mode.{mode_id}.time_ns")
-        _require_exact_keys(time_ns, {"end", "step"}, f"mode.{mode_id}.time_ns")
-        end_ns = _require_number(
+        time_ns = strict_json.require_dict(mode["time_ns"], f"mode.{mode_id}.time_ns", error_type=ContractError)
+        strict_json.require_exact_keys(time_ns, {"end", "step"}, f"mode.{mode_id}.time_ns", error_type=ContractError)
+        end_ns = strict_json.require_number(
             time_ns["end"],
             f"mode.{mode_id}.time_ns.end",
             minimum=0.0,
             strict_minimum=True,
-        )
-        step_ns = _require_number(
+         error_type=ContractError)
+        step_ns = strict_json.require_number(
             time_ns["step"],
             f"mode.{mode_id}.time_ns.step",
             minimum=0.0,
             strict_minimum=True,
-        )
+         error_type=ContractError)
         if step_ns > end_ns:
             raise ContractError("time step must not exceed the end time")
 
-        solver = _require_dict(mode["solver"], f"mode.{mode_id}.solver")
-        _require_exact_keys(
+        solver = strict_json.require_dict(mode["solver"], f"mode.{mode_id}.solver", error_type=ContractError)
+        strict_json.require_exact_keys(
             solver, {"time_integrator", "strict_time_steps"}, f"mode.{mode_id}.solver"
-        )
+        , error_type=ContractError)
         if solver["time_integrator"] != "BDF":
             raise ContractError("only the validated BDF integrator is supported")
-        _require_bool(
+        strict_json.require_bool(
             solver["strict_time_steps"], f"mode.{mode_id}.solver.strict_time_steps"
-        )
+        , error_type=ContractError)
 
-        reporting = _require_dict(mode["reporting"], f"mode.{mode_id}.reporting")
-        _require_exact_keys(
+        reporting = strict_json.require_dict(mode["reporting"], f"mode.{mode_id}.reporting", error_type=ContractError)
+        strict_json.require_exact_keys(
             reporting,
             {"maximum_trajectory_curves", "figure_dpi"},
             f"mode.{mode_id}.reporting",
-        )
-        _require_positive_integer(
+         error_type=ContractError)
+        strict_json.require_positive_integer(
             reporting["maximum_trajectory_curves"],
             f"mode.{mode_id}.reporting.maximum_trajectory_curves",
-        )
-        _require_positive_integer(
+         error_type=ContractError)
+        strict_json.require_positive_integer(
             reporting["figure_dpi"], f"mode.{mode_id}.reporting.figure_dpi"
-        )
+        , error_type=ContractError)
     return raw
 
 
@@ -377,9 +298,9 @@ def resolve_contract(
         raise ContractError(f"unknown numerical mode: {mode_id}")
     selected = modes["modes"][mode_id]
     if evidence_particle_count is not None:
-        evidence_particle_count = _require_positive_integer(
+        evidence_particle_count = strict_json.require_positive_integer(
             evidence_particle_count, "evidence_particle_count"
-        )
+        , error_type=ContractError)
     minimum_count = selected["minimum_evidence_particle_count"]
     if selected["execution_mode"] == "full":
         if evidence_particle_count is None:
@@ -439,13 +360,13 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         resolved = resolve_contract(
-            load_json(args.baseline),
-            load_json(args.modes),
+            strict_json.load_json_object(args.baseline, error_type=ContractError),
+            strict_json.load_json_object(args.modes, error_type=ContractError),
             args.mode,
             args.evidence_particle_count,
         )
         if args.check is not None:
-            existing = load_json(args.check)
+            existing = strict_json.load_json_object(args.check, error_type=ContractError)
             if existing != resolved:
                 raise ContractError(f"stale resolved contract: {args.check}")
         if args.output is not None:

@@ -11,6 +11,8 @@ from msplatform.io.strict_json import (
     load_json_object,
     require_bool,
     require_exact_keys,
+    require_dict,
+    require_string,
     require_number,
     require_positive_integer,
 )
@@ -18,6 +20,30 @@ from msplatform.io.strict_json import (
 
 class StrictJsonTests(unittest.TestCase):
     """Keep generic JSON checks independent of project physics."""
+
+    def test_explicit_error_type_preserves_default_diagnostics(self) -> None:
+        class CallerError(ValueError):
+            pass
+
+        cases = ((require_dict, ([], "request.shape")),
+                 (require_bool, (1, "request.enabled")),
+                 (require_string, ("", "request.label")),
+                 (require_number, (True, "request.voltage_v")),
+                 (require_positive_integer, (False, "request.count")),
+                 (require_exact_keys, ({"other": 1}, {"required"}, "request")))
+        for check, arguments in cases:
+            with self.subTest(check=check.__name__):
+                with self.assertRaises(StrictJsonError) as default:
+                    check(*arguments)
+                with self.assertRaises(CallerError) as explicit:
+                    check(*arguments, error_type=CallerError)
+                self.assertEqual(str(default.exception), str(explicit.exception))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "missing.json"
+            with self.assertRaises(CallerError) as error:
+                load_json_object(path, error_type=CallerError)
+            self.assertIn("cannot read " + str(path), str(error.exception))
+            self.assertIsInstance(error.exception.__cause__, OSError)
 
     def test_exact_keys_reports_missing_and_unknown(self) -> None:
         with self.assertRaisesRegex(
