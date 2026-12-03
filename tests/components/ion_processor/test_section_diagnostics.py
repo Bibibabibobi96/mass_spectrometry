@@ -79,7 +79,8 @@ class EquatorialSectionTests(unittest.TestCase):
         from matplotlib.patches import Polygon
         from msplatform.analysis.ip_field_diagnostics import add_electrode_outlines
         electrode=dict(electrode_id=9,solids=[wedge()],cutouts=[])
-        context=SectionDiagnostics();context.ELECTRODES=[electrode];context.origin_z_mm=9.8
+        from msplatform.components.ion_processor import section_geometry
+        context=SectionDiagnostics();context.geometry=section_geometry;context.ELECTRODES=[electrode];context.origin_z_mm=9.8
         figure,axes=plt.subplots(1,3)
         context.draw_geometry(axes[0],'cross',5)
         context.draw_e9_projection(axes[1])
@@ -152,6 +153,7 @@ if __name__=='__main__':unittest.main()
 
 class CanonicalSectionEventTests(unittest.TestCase):
     def test_terminal_grouping_current_and_precise_history_without_raw_inputs(self):
+        from msplatform.applications.ip_diagnostics import export_sections
         import csv
         import json
         import tempfile
@@ -185,8 +187,8 @@ class CanonicalSectionEventTests(unittest.TestCase):
                     config.pop('particle_state_format'); model.write_text(json.dumps(config))
                 (run / 'results/diagnostic_snapshots.csv').write_text('particle_id,snapshot,status\n1,capture,alive\n2,capture,alive\n')
                 context = SectionDiagnostics()
-                with patch.object(context, 'atlas'), patch.object(context, 'clouds'), patch.object(context, 'extraction'):
-                    context.export(run, run / 'results')
+                with patch('msplatform.applications.ip_diagnostics.render_sections', side_effect=lambda output, **data: context.export(output, **data)), patch.object(context, 'atlas'), patch.object(context, 'clouds'), patch.object(context, 'extraction'):
+                    export_sections(run, run / 'results', run / 'results/diagnostic_snapshots.csv')
                 self.assertEqual(context.RETAINED_IDS, {2})
                 consumed = {Path(record['path']).name for record in context.SOURCE_RECORDS}
                 self.assertIn(product.name, consumed)
@@ -195,8 +197,66 @@ class CanonicalSectionEventTests(unittest.TestCase):
                 before = product.read_bytes()
                 product.unlink()
                 with self.assertRaises(ValueError):
-                    context.export(run, run / 'results')
+                    export_sections(run, run / 'results', run / 'results/diagnostic_snapshots.csv')
                 product.write_bytes(b'corrupt')
                 with self.assertRaises(Exception):
-                    context.export(run, run / 'results')
+                    export_sections(run, run / 'results', run / 'results/diagnostic_snapshots.csv')
                 product.write_bytes(before)
+
+
+class AdmittedSectionSourceTests(unittest.TestCase):
+    def test_typed_snapshots_hash_failure_and_existing_metadata_leave_no_output(self):
+        import json
+        import tempfile
+        from unittest.mock import patch
+        from msplatform.applications.ip_diagnostics import export_sections
+        from msplatform.contracts.particle_events import PARTICLE_STATE_COLUMNS
+        from msplatform.results.ip_particle_state import write_particle_state
+        from msplatform.results.ip_diagnostics import write_diagnostic_tables, SNAPSHOTS, KIND
+        with tempfile.TemporaryDirectory() as temporary:
+            run = Path(temporary)
+            (run/'inputs').mkdir(); (run/'results').mkdir()
+            config = dict(particle_state_format='ip_event_parquet_v1',
+                coordinate_transform=dict(translation_mm=[0,0,9.8],to_frame_id='world'),
+                baseline=dict(geometry={},clock=dict(frame_id='world')),
+                native_projection=dict(electrodes=[]),source=dict(species=dict(mass_amu=524),particle_count=1))
+            (run/'inputs/resolved_model.json').write_text(json.dumps(config))
+            (run/'inputs/diagnostics.json').write_text('{}')
+            state = dict.fromkeys(PARTICLE_STATE_COLUMNS,0.)
+            state.update(particle_id=1,event='terminal',status='unknown',terminal_reason='timeout')
+            write_particle_state(run,[state],config)
+            row = dict.fromkeys(SNAPSHOTS,None)
+            row.update(snapshot='capture',particle_id=1,t_us=0.,status='lost',reason='timeout',electrode_id='0')
+            tables, context = write_diagnostic_tables(run/'results',dict(snapshots=[row],census=[]),
+                dict(sources={1},snapshots=[('capture',0.)],config=config))
+            summary = run/'results/diagnostics_summary.json'
+            summary.write_text(json.dumps(dict(schema_version=2,kind=KIND,role='ion_processor_diagnostics_summary',
+                source_particle_count=1,tables=tables,table_context=context)))
+            output=run/'figures'
+            table=run/'results/diagnostic_snapshots.parquet'
+            def observe_guard(*args, **kwargs):
+                if os.name == 'nt':
+                    with self.assertRaises(PermissionError):
+                        with table.open('r+b'):
+                            pass
+            with patch('msplatform.applications.ip_diagnostics.render_sections', side_effect=observe_guard) as render:
+                export_sections(run,output)
+                self.assertEqual(render.call_args.kwargs['snapshots'],[row])
+                self.assertEqual(render.call_args.kwargs['retained_ids'],{1})
+                from hashlib import sha256
+                self.assertEqual(render.call_args.kwargs['snapshot_record']['sha256'], sha256(table.read_bytes()).hexdigest())
+                for record in render.call_args.kwargs['source_records']:
+                    self.assertEqual(record['sha256'], sha256(Path(record['path']).read_bytes()).hexdigest())
+            original=table.read_bytes();table.write_bytes(original+b'bad')
+            with patch('msplatform.applications.ip_diagnostics.render_sections') as render:
+                with self.assertRaises((ValueError,RuntimeError)):
+                    export_sections(run,output)
+                render.assert_not_called()
+            self.assertFalse(output.exists())
+            table.write_bytes(original)
+            output.mkdir(); marker=output/'structure_sections.metadata.json';marker.write_bytes(b'keep')
+            with patch('msplatform.applications.ip_diagnostics.render_sections') as render:
+                with self.assertRaises(FileExistsError): export_sections(run,output)
+                render.assert_not_called()
+            self.assertEqual(marker.read_bytes(),b'keep')
+            self.assertEqual(list(output.iterdir()),[marker])

@@ -1,14 +1,15 @@
 """Publish IP diagnostics from authenticated recorded observations."""
 from __future__ import annotations
+from contextlib import ExitStack
 import json
 from pathlib import Path
 from typing import Any
 import numpy as np
 from matplotlib import pyplot as plt
 from msplatform.analysis.ip_diagnostics import (VALUES, CLASSIFICATION_SEMANTICS, analyze_observations, census, cooling_statistics, pulse_timing_context, build_figures)
-from msplatform.analysis.ip_section_diagnostics import export_sections
+from msplatform.analysis.ip_section_diagnostics import render_sections
 from msplatform.applications.ip_post_extraction_diagnostics import export_post_extraction
-from msplatform.components.ion_processor import observation_contracts
+from msplatform.components.ion_processor import observation_contracts, section_geometry
 from msplatform.components.ion_processor.diagnostic_geometry import project_geometry, display_bounds
 from msplatform.contracts.particle_state import load_component_particle_state_csv
 from msplatform.io.file_identity import file_sha256
@@ -29,6 +30,47 @@ def _csv(path: Path, required: set[str]) -> list[dict]:
     if not rows:
         raise ValueError(f"empty diagnostic input {path.name}")
     return rows
+
+
+def export_sections(run: Path, output_directory: Path, snapshot_table: Path | None = None,
+                    *, canonical_state: Path | None = None) -> None:
+    """Admit typed current snapshots or an explicit read-only historical CSV."""
+    from msplatform.io.manifest_records import file_record, guarded_input_records
+    from msplatform.results.ip_diagnostics import open_ip_diagnostic_table
+    run = Path(run).resolve()
+    output = Path(output_directory).resolve()
+    canonical = particle_state_path(run) if canonical_state is None else Path(canonical_state).resolve()
+    snapshot = Path(snapshot_table).resolve() if snapshot_table is not None else run / 'results/diagnostics_summary.json'
+    sources = [run/'inputs/resolved_model.json', run/'inputs/diagnostics.json', canonical]
+    records = [file_record(path) for path in [*sources, snapshot]]
+    targets = [output/f'{role}.{extension}'
+               for role in ('structure_sections', 'timed_clouds_sections', 'extraction_clouds_sections')
+               for extension in ('png', 'svg', 'metadata.json')]
+    with ExitStack() as stack:
+        stack.enter_context(guarded_input_records(records, output_paths=targets))
+        for target in targets:
+            if target.exists() or target.is_symlink():
+                raise FileExistsError(str(target))
+        config = _json(sources[0])
+        states = read_particle_state(canonical)
+        retained = {int(row['particle_id']) for row in states
+                    if row['event'] == 'terminal' and row['terminal_reason'] != 'acceptance_surface'}
+        if snapshot.name == 'diagnostics_summary.json':
+            _, batches = stack.enter_context(open_ip_diagnostic_table(records[-1], 'snapshots', batch_size=65536))
+            snapshots = [row for batch in batches for row in batch.to_pylist()]
+            table = snapshot.parent/'diagnostic_snapshots.parquet'
+            snapshot_hash = file_sha256(table).lower()
+        elif snapshot_table is not None and snapshot.suffix == '.csv':
+            snapshots = list(iter_csv_rows(snapshot, {'particle_id', 'snapshot', 'status'}))
+            for row in snapshots:
+                row['particle_id'] = int(row['particle_id'])
+            table = snapshot
+            snapshot_hash = records[-1]['sha256'].lower()
+        else:
+            raise ValueError('section diagnostics require typed summary or explicit historical CSV')
+        render_sections(output, geometry=section_geometry, source_run=run, config=config, snapshots=snapshots, retained_ids=retained,
+            source_records=[dict(path=record['path'], sha256=record['sha256'].lower()) for record in records[:-1]],
+            snapshot_record=dict(path=str(table), sha256=snapshot_hash))
 
 
 def prepare_data(run: Path, *, canonical_state: Path | None = None) -> dict[str, Any]:

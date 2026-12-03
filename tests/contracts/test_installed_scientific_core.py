@@ -1055,6 +1055,7 @@ with section_timing('ip_post_extraction', sys.argv[2]):
 # IP_SECTION_INSTALLED_BEGIN
 with section_timing('ip_section_diagnostics', sys.argv[2]):
     from msplatform.analysis import ip_section_diagnostics as ips_owner
+    from msplatform.applications import ip_diagnostics as ips_application
     ips_path=pathlib.Path(ips_owner.__file__).resolve();assert ips_path==rfe_purelib/'msplatform/analysis/ip_section_diagnostics.py'
     ips_old=fixture['ip_exporters_old_witness']['sections'];ips_root=root/('ip-sections-'+sys.argv[2]);ips_root.mkdir()
     ips_run=ips_root/'run';ips_run.mkdir();ips_out=ips_root/'figures'
@@ -1065,7 +1066,7 @@ with section_timing('ip_section_diagnostics', sys.argv[2]):
     from msplatform.io.manifest_records import file_record, guarded_input_records
     ips_canonical=ip_current_event_control(ips_run,ips_root/'current-control')
     with guarded_input_records([file_record(path) for path in ips_run.rglob('*') if path.is_file()]):
-        assert ips_owner.export_sections(ips_run,ips_out,ips_run/'results/synthetic_recorded_snapshot.csv',canonical_state=ips_canonical) is None
+        assert ips_application.export_sections(ips_run,ips_out,ips_run/'results/synthetic_recorded_snapshot.csv',canonical_state=ips_canonical) is None
     assert {p.name for p in ips_out.iterdir()}==set(ips_old['output_sha256'])
     for ips_role,ips_expected in ips_old['roles'].items():
         ips_meta=json.loads((ips_out/(ips_role+'.metadata.json')).read_text(encoding='utf-8'))
@@ -1089,7 +1090,7 @@ with section_timing('ip_section_diagnostics', sys.argv[2]):
         print('IP_SECTION_FIGURES_EQUAL='+json.dumps(dict(role=ips_role,figures={k:v==ips_expected['images'][k] for k,v in ips_images.items()})),flush=True)
     for ips_rel,ips_record in ips_old['inputs'].items(): assert hashlib.sha256((ips_run/ips_rel).read_bytes()).hexdigest()==ips_record['sha256']
     assert {p.relative_to(ips_run).as_posix() for p in ips_run.rglob('*') if p.is_file()}==set(ips_old['inputs'])
-    try: ips_owner.export_sections(ips_run,ips_out,ips_run/'results/synthetic_recorded_snapshot.csv',canonical_state=ips_canonical)
+    try: ips_application.export_sections(ips_run,ips_out,ips_run/'results/synthetic_recorded_snapshot.csv',canonical_state=ips_canonical)
     except FileExistsError as ips_error:
         assert f'{type(ips_error).__module__}.{type(ips_error).__qualname__}'==ips_old['repeat_refusal']['type']
         assert pathlib.Path(str(ips_error)).resolve()==(ips_out/ips_old['repeat_refusal']['output_name']).resolve()

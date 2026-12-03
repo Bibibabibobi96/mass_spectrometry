@@ -1,9 +1,6 @@
 """Default English electrode sections and bounded recorded-state clouds."""
 from pathlib import Path
-from msplatform.components.ion_processor import section_geometry
-from msplatform.results.ip_particle_state import particle_state_path, read_particle_state
 
-import csv
 import hashlib
 import json
 import math
@@ -29,7 +26,7 @@ class SectionDiagnostics:
     def draw_geometry(self, ax, view='long', value=0, numbered=False):
         for electrode in self.ELECTRODES:
             eid = electrode['electrode_id']
-            for kind, p in section_geometry.parts(electrode, view, value, self.origin_z_mm):
+            for kind, p in self.geometry.parts(electrode, view, value, self.origin_z_mm):
                 style = dict(facecolor='#C99736' if eid == 9 else '#D9DDE1', edgecolor='#84601C' if eid == 9 else '#666E75', linewidth=0.65, zorder=1)
                 if kind == 'rect':
                     ax.add_patch(Rectangle((p[0], p[1]), p[2] - p[0], p[3] - p[1], **style))
@@ -53,7 +50,7 @@ class SectionDiagnostics:
                 hull = ConvexHull(vertices)
                 footprints.add(('polygon',tuple(vertices[i] for i in hull.vertices)))
                 continue
-            a, b = section_geometry.world_bounds(solid, self.origin_z_mm)
+            a, b = self.geometry.world_bounds(solid, self.origin_z_mm)
             footprints.add(('rect',(a[1], a[2], b[1], b[2])))
         style = dict(facecolor='#C99736', edgecolor='#84601C', linewidth=0.35, alpha=0.8, zorder=2)
         for kind, points in sorted(footprints):
@@ -122,7 +119,7 @@ class SectionDiagnostics:
         extents = []
         for index, eid in enumerate((5, 6, 7, 8, 10, 11, 14)):
             electrode = next(e for e in self.ELECTRODES if e['electrode_id'] == eid)
-            bounds = [section_geometry.world_bounds(s, self.origin_z_mm) for s in electrode['solids']]
+            bounds = [self.geometry.world_bounds(s, self.origin_z_mm) for s in electrode['solids']]
             start, stop = min(a[1] for a, b in bounds), max(b[1] for a, b in bounds)
             extents.append(dict(electrode_id=eid, name=electrode['name'], y_start_mm=start, y_end_mm=stop, length_y_mm=stop-start))
         for eid, target, text in [(10, (center-15, 2.2), (center-32, 4.2)), (11, (center, 1.5), (center+6, .5))]:
@@ -144,8 +141,8 @@ class SectionDiagnostics:
                     self.callout(ax, eid, xy, txt)
                 e9 = next((e for e in self.ELECTRODES if e['electrode_id'] == 9))
                 quadrants = {}
-                for kind, p in section_geometry.parts(e9, 'cross', y, self.origin_z_mm):
-                    x, z = section_geometry.section_centroid(kind,p)
+                for kind, p in self.geometry.parts(e9, 'cross', y, self.origin_z_mm):
+                    x, z = self.geometry.section_centroid(kind,p)
                     quadrants[x > 0, z > self.origin_z_mm] = (x, z)
                 assert len(quadrants) == 4
                 for x, z in quadrants.values():
@@ -214,35 +211,19 @@ class SectionDiagnostics:
         self.save(fig, 'extraction_clouds_sections', dict(snapshot_labels=labels, view_bounds_mm=dict(y=[160, 180], z=[-0.5, 13.7])))
 
     @plt.rc_context({'font.family': 'DejaVu Sans', 'font.size': 10, 'svg.fonttype': 'none'})
-    def export(self, run, output_directory, snapshot_table=None, *, canonical_state=None):
-        self.RUN = Path(run).resolve()
-        self.CANONICAL = particle_state_path(self.RUN) if canonical_state is None else Path(canonical_state)
+    def export(self, output_directory, *, source_run, config, snapshots, retained_ids, source_records, snapshot_record, geometry):
+        self.geometry = geometry
+        self.RUN = Path(source_run)
         self.OUT = Path(output_directory).resolve()
-        self.MODEL = self.RUN / 'inputs/resolved_model.json'
-        self.C = json.loads(self.MODEL.read_text(encoding='utf-8-sig'))
-        self.ELECTRODES = self.C['native_projection']['electrodes']
-        self.G = self.C['baseline']['geometry']
-        self.origin_z_mm = self.C['coordinate_transform']['translation_mm'][2]
-        source_paths = [self.RUN / p for p in ('inputs/resolved_model.json', 'inputs/diagnostics.json')]
-        source_paths.append(self.CANONICAL)
-        self.SOURCE_RECORDS = [dict(path=str(p), sha256=sha(p)) for p in source_paths]
+        self.C = config
+        self.ELECTRODES = config['native_projection']['electrodes']
+        self.G = config['baseline']['geometry']
+        self.origin_z_mm = config['coordinate_transform']['translation_mm'][2]
+        self.SOURCE_RECORDS = source_records
         self.PRODUCER_RECORD = dict(path=str(PRODUCER_SOURCE_PATH), sha256=PRODUCER_SOURCE_SHA256)
-        self.RETAINED_IDS = {int(r['particle_id']) for r in read_particle_state(self.CANONICAL)
-                             if r['event'] == 'terminal' and r['terminal_reason'] != 'acceptance_surface'}
-        self.SNAPSHOT_PATH = Path(snapshot_table).resolve() if snapshot_table else self.OUT / 'diagnostic_snapshots.csv'
-        if self.SNAPSHOT_PATH.name == 'diagnostics_summary.json':
-            from msplatform.io.manifest_records import file_record
-            from msplatform.results.ip_diagnostics import read_ip_diagnostic_table
-            self.SNAPSHOTS = read_ip_diagnostic_table(file_record(self.SNAPSHOT_PATH), 'snapshots').to_pylist()
-            table = self.SNAPSHOT_PATH.parent/'diagnostic_snapshots.parquet'
-            self.SNAPSHOT_RECORD = dict(path=str(table), sha256=sha(table))
-        else:
-            # Exact historical CSV observation, never a current writer selection.
-            self.SNAPSHOT_RECORD = dict(path=str(self.SNAPSHOT_PATH), sha256=sha(self.SNAPSHOT_PATH))
-            with self.SNAPSHOT_PATH.open(newline='', encoding='utf-8-sig') as stream:
-                self.SNAPSHOTS = list(csv.DictReader(stream))
-            for row in self.SNAPSHOTS:
-                row['particle_id'] = int(row['particle_id'])
+        self.RETAINED_IDS = set(retained_ids)
+        self.SNAPSHOTS = snapshots
+        self.SNAPSHOT_RECORD = snapshot_record
         self.LABELS = list(dict.fromkeys((row['snapshot'] for row in self.SNAPSHOTS)))
         self.OUT.mkdir(parents=True, exist_ok=True)
         self.atlas()
@@ -250,11 +231,6 @@ class SectionDiagnostics:
         self.extraction()
         print('PASS: 3 figures exported from recorded evidence.', flush=True)
 
-def export_sections(run: Path, output_directory: Path, snapshot_table: Path | None=None, *, canonical_state: Path | None=None) -> None:
-    """Export English frozen-CSG sections and recorded clouds to fresh output files.
-
-    Input positions are project mm and timestamps absolute us. The frozen run is
-    read-only. Invalid CSG intersections or an existing figure fail rather than
-    overwrite evidence. Each call owns a separate rendering context.
-    """
-    SectionDiagnostics().export(run, output_directory, snapshot_table, canonical_state=canonical_state)
+def render_sections(output_directory: Path, **recorded_data) -> None:
+    """Render frozen geometry and admitted states; no run or result resolution."""
+    SectionDiagnostics().export(output_directory, **recorded_data)
