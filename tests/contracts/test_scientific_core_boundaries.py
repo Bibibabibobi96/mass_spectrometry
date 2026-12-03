@@ -365,7 +365,7 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
         if (source_domain == "workflows" and parts[1:3] == ["adapters", "simion"]
                 and (len(parts) == 3 or parts[3] in {
                     "resources", "gem_primitives", "lua_serialization", "native_completion",
-                    "runtime_materialization", "standalone_pa_composition", "workbench_seed"})):
+                    "runtime_materialization", "standalone_pa_composition", "trajectory_quality", "workbench_seed"})):
             return None
         if source_module == "msplatform.workflows.ion_processor.preparation" and target in {
                 "msplatform.adapters.simion.collision_hs1",

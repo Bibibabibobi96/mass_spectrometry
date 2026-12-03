@@ -8,7 +8,8 @@ from .model import require_prepared_model,model_geometry,render_model_configurat
 from msplatform.adapters.simion.lua_serialization import lua_value
 from msplatform.adapters.simion.particle_source_wire import canonical_clock_lua
 from msplatform.adapters.simion.resources import native_resource_path
-from .tracing_program import _instrument_plane_observations,validate_program_trajectory_quality,_stage_rf_plane_observations
+from .tracing_program import _instrument_plane_observations,_stage_rf_plane_observations
+from msplatform.adapters.simion import trajectory_quality
 
 
 def validate_rf_flight(flight,*,requires_rf):
@@ -23,7 +24,7 @@ def validate_rf_flight(flight,*,requires_rf):
         value=flight[key]
         if isinstance(value,bool) or not isinstance(value,(int,float)) or not math.isfinite(value) or value<=0:
             raise ValueError('RF flight '+key+' must be positive finite')
-    validate_program_trajectory_quality(flight['trajectory_quality'])
+    trajectory_quality.validate_program_trajectory_quality(flight['trajectory_quality'])
     if requires_rf:
         value=flight['rf_steps_per_period']
         if type(value)is not int or value<1:

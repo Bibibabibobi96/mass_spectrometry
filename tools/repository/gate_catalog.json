@@ -2046,6 +2046,11 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [{"exact": "src/msplatform/adapters/simion/trajectory_quality.py", "reason": "simion_program_quality_changed"}],
+            "modules": ["tests/contracts/test_simion_trajectory_quality.py"],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [{"exact": "src/msplatform/adapters/simion/model_types.py", "reason": "simion_model_types_changed"}],
             "modules": [
               "tests/contracts/test_simion_model_types.py",

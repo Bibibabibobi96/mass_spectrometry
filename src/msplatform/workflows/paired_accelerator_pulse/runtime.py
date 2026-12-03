@@ -5,7 +5,7 @@ identity is created here. Every batch shares the selected original ordinary PA.
 """
 from __future__ import annotations
 
-from msplatform.backends.simion.tracing_program import validate_program_trajectory_quality
+from msplatform.adapters.simion import trajectory_quality
 
 import argparse
 import csv
@@ -189,7 +189,7 @@ def materialize_simion_batches(
             or len(set(flattened)) != len(flattened) or not set(flattened) <= set(source)):
         raise ValueError("external batches must contain disjoint known particle IDs")
     quality = plan["numerics"]["simion_trajectory_quality"]
-    validate_program_trajectory_quality(quality)
+    trajectory_quality.validate_program_trajectory_quality(quality)
     if plan["pulse"]["on_us"]+(plan["pulse"]["off_us"]-plan["pulse"]["on_us"]) != plan["pulse"]["off_us"]:
         raise ValueError("shared pulse hook cannot represent the exact declared OFF edge")
     grid = static["native_geometry_compilation"]["grid"]
@@ -623,6 +623,7 @@ def prepare_dispatch_request(run: Path,plan_path: Path,code_root: Path,field_pa:
         raise ValueError("original standalone field metadata is ambiguous")
     code={name:_fingerprint(file_record(code_root/name)) for name in (
         "src/msplatform/workflows/paired_accelerator_pulse/runtime.py","src/msplatform/adapters/simion/particle_source_wire.py",
+        "src/msplatform/adapters/simion/trajectory_quality.py",
         "src/msplatform/results/single_reflection_source.py",
         "src/msplatform/adapters/simion/resources/pulse_timing_hook.lua","src/msplatform/adapters/simion/resources/voltage_waveforms.lua",
         "src/msplatform/adapters/simion/resources/paired_accelerator_pulse.lua")}

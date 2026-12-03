@@ -1,6 +1,7 @@
 """Build the continuous SIMION Program from frozen oaTOF and multipole contracts."""
 
 from __future__ import annotations
+from msplatform.adapters.simion import trajectory_quality
 
 import json
 import math
@@ -1222,13 +1223,6 @@ def _native_field_analyzer_config(multipoles: dict[str, dict], design: dict, geo
     return frontend, config
 
 
-def validate_program_trajectory_quality(value: Any) -> int:
-    """Validate the documented reserved-variable range, not the separate CLI option."""
-    if type(value) is not int or not -500 <= value <= 500:
-        raise ValueError("SIMION Program trajectory_quality must be an integer within -500..500")
-    return value
-
-
 def validate_native_flight(flight: Mapping[str, Any] | None, *, requires_rf: bool = True,
                            allow_discovery: bool = False) -> dict[str, Any]:
     """Validate author discovery explicitly; native execution accepts actual pulses only."""
@@ -1274,7 +1268,7 @@ def validate_native_flight(flight: Mapping[str, Any] | None, *, requires_rf: boo
             raise ValueError("discovery pulse end must be finite and later than each candidate")
     if pulse['mode'] == 'discover' and 'observation_times_us' in flight:
         raise ValueError("author discovery cannot contain derived observation times")
-    validate_program_trajectory_quality(flight["trajectory_quality"])
+    trajectory_quality.validate_program_trajectory_quality(flight["trajectory_quality"])
     if requires_rf:
         value = flight["rf_steps_per_period"]
         if type(value) is not int or value < 1:
