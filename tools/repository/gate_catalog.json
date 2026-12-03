@@ -7261,6 +7261,10 @@
       "project_id": "ion_processor",
       "matches": [
         {
+          "regex": "^src/msplatform/(?:analysis/ip_extraction_force_budget|results/ip_force_budget)\\.py$",
+          "reason": "ion_processor_force_budget_changed"
+        },
+        {
           "regex": "^src/msplatform/(?:analysis|results)/ip_field_diagnostics\\.py$",
           "reason": "ion_processor_field_diagnostic_changed"
         },
@@ -7433,6 +7437,11 @@
         "scope": "tests/components/ion_processor/",
         "module_parameter": "SelectedTestModules",
         "dependencies": [
+          {
+            "matches": [{"regex": "^src/msplatform/(?:analysis/ip_extraction_force_budget|results/ip_force_budget)\\.py$", "reason": "ion_processor_force_budget_consumers_changed"}],
+            "modules": ["tests/components/ion_processor/test_extraction_force_budget.py", "tests/components/ion_processor/test_geometry_comparison.py"],
+            "dependency_profile": "locked"
+          },
           {
             "matches": [{"regex": "^src/msplatform/(?:analysis|results)/ip_field_diagnostics\\.py$", "reason": "ion_processor_field_table_consumers_changed"}],
             "modules": ["tests/components/ion_processor/test_field_diagnostics.py"],

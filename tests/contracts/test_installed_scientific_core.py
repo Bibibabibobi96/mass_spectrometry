@@ -857,16 +857,22 @@ def ip_assert_old_table_hash(rows,fields,expected):
 # IP_ANALYZER_INSTALLED_END
 # IP_FORCE_INSTALLED_BEGIN
 with section_timing('ip_force_budget', sys.argv[2]):
-    from msplatform.workflows.ion_processor import extraction_force_budget as ipf_owner
+    from msplatform.analysis import ip_extraction_force_budget as ipf_owner
+    from msplatform.applications import ip_diagnostics as ipf_application
+    from msplatform.results.export import export_csv as ipf_export
+    from msplatform.results.ip_force_budget import TABLES as ipf_tables, open_force_budget_table
+    from msplatform.io.manifest_records import file_record as ipf_make_record
+    import pyarrow as ipf_pa
+    from pyarrow import csv as ipf_arrow_csv
     ipf_path=pathlib.Path(ipf_owner.__file__).resolve()
-    assert ipf_path==rfe_purelib/'msplatform/workflows/ion_processor/extraction_force_budget.py'
+    assert ipf_path==rfe_purelib/'msplatform/analysis/ip_extraction_force_budget.py'
     ipf_run=root/('ip-force-'+sys.argv[2]);ipf_run.mkdir();(ipf_run/'results').mkdir()
     ipf_old=fixture['ip_exporters_old_witness']['force_budget']
     for ipf_rel,ipf_record in ipf_old['inputs'].items():
         ipf_bytes=ipa_zlib.decompress(ipa_base64.b64decode(ipf_record['zlib_base64'],validate=True))
         assert len(ipf_bytes)==ipf_record['size'] and hashlib.sha256(ipf_bytes).hexdigest()==ipf_record['sha256']
         ipf_input=ipf_run/ipf_rel;ipf_input.parent.mkdir(parents=True,exist_ok=True);ipf_input.write_bytes(ipf_bytes)
-    ipf_result=ipf_owner.export_force_budget(ipf_run)
+    ipf_result=ipf_application.export_force_budget(ipf_run)
     ipf_meta=json.loads((ipf_run/'results/extraction_force_budget/budget.json').read_text(encoding='utf-8'))
     assert ipf_result==ipf_meta and pathlib.Path(ipf_meta.pop('source_run')).resolve()==ipf_run.resolve()
     ipf_records=[]
@@ -877,16 +883,32 @@ with section_timing('ip_force_budget', sys.argv[2]):
     assert ipf_records==ipf_old['source_records']
     assert pathlib.Path(ipf_meta.pop('producer_source_path')).resolve()==ipf_path
     assert ipf_meta.pop('producer_sha256')==hashlib.sha256(ipf_path.read_bytes()).hexdigest().upper()
-    assert ipf_meta==ipf_old['scientific_metadata']
+    ipf_references=ipf_meta.pop('tables')
+    assert ipf_meta.pop('schema_version')==2 and set(ipf_references)==set(ipf_tables)
+    ipf_old_meta=dict(ipf_old['scientific_metadata'])
+    assert ipf_old_meta.pop('schema_version')==1
+    ipf_old_meta['variance_growth']=ipf_old_meta['variance_growth'].replace('variance_terms.csv','The variance_terms table')
+    assert ipf_meta==ipf_old_meta
     ipf_out=ipf_run/'results/extraction_force_budget'
-    assert {p.name for p in ipf_out.iterdir()}==set(ipf_old['output_sha256'])
-    for ipf_name,ipf_sha in ipf_old['output_sha256'].items():
-        ipf_actual=hashlib.sha256((ipf_out/ipf_name).read_bytes()).hexdigest()
-        if ipf_name.endswith('.csv'): assert ipf_actual==ipf_sha,ipf_name
-        elif ipf_name.endswith(('.png','.svg')): print('IP_FORCE_FIGURE_EQUAL='+json.dumps(dict(name=ipf_name,equal=ipf_actual==ipf_sha)),flush=True)
+    ipf_expected={name for name in ipf_old['output_sha256'] if not name.endswith('.csv')}|{name+'.parquet' for name in ipf_tables}
+    assert {p.name for p in ipf_out.iterdir()}==ipf_expected
+    ipf_fixed_hashes={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in ipf_out.iterdir()}
+    for ipf_name in ('impulse_phase_space.png','impulse_phase_space.svg'):
+        print('IP_FORCE_FIGURE_EQUAL='+json.dumps(dict(name=ipf_name,equal=ipf_fixed_hashes[ipf_name]==ipf_old['output_sha256'][ipf_name])),flush=True)
+    ipf_summary=ipf_make_record(ipf_out/'budget.json')
+    for ipf_table,ipf_rows in dict(particles=100,electrodes=30,spatial=170,steps=4,losses=99,variance_terms=513).items():
+        with open_force_budget_table(ipf_summary,ipf_table,batch_size=7) as (ipf_schema,ipf_batches):
+            ipf_typed=ipf_pa.Table.from_batches(list(ipf_batches),schema=ipf_schema)
+        assert ipf_typed.num_rows==ipf_rows
+        ipf_csv=ipf_run.parent/(ipf_run.name+'-'+ipf_table+'.csv')
+        ipf_export('ip-force-budget',ipf_summary,ipf_csv,table=ipf_table)
+        ipf_reread=ipf_arrow_csv.read_csv(ipf_csv,convert_options=ipf_arrow_csv.ConvertOptions(
+            column_types={field.name:field.type for field in ipf_schema},strings_can_be_null=True))
+        assert ipf_reread.to_pylist()==ipf_typed.to_pylist()
+    assert ipf_fixed_hashes=={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in ipf_out.iterdir()}
     for ipf_rel,ipf_record in ipf_old['inputs'].items(): assert hashlib.sha256((ipf_run/ipf_rel).read_bytes()).hexdigest()==ipf_record['sha256']
-    assert {p.relative_to(ipf_run).as_posix() for p in ipf_run.rglob('*') if p.is_file()}==set(ipf_old['inputs'])|{'results/extraction_force_budget/'+name for name in ipf_old['output_sha256']}
-    try: ipf_owner.export_force_budget(ipf_run)
+    assert {p.relative_to(ipf_run).as_posix() for p in ipf_run.rglob('*') if p.is_file()}==set(ipf_old['inputs'])|{'results/extraction_force_budget/'+name for name in ipf_expected}
+    try: ipf_application.export_force_budget(ipf_run)
     except FileExistsError as ipf_error:
         assert dict(type=f'{type(ipf_error).__module__}.{type(ipf_error).__qualname__}',message=str(ipf_error))==ipf_old['repeat_refusal']
     else: raise AssertionError('force budget accepted an existing output')

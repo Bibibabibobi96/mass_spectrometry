@@ -28,6 +28,7 @@ CSV 使用 UTF-8，保持表列顺序，缺失值写为空单元格。只有全�
 | `oa-truncation` | `truncation_summary.json` |
 | `ip-prism-field-theory` | `metadata.json`，并用 `--table` 指定表名 |
 | `ip-field-samples` | 装配坐标下场采样的 `field_diagnostics.json` |
+| `ip-force-budget` | 提取力预算的 `budget.json`，用 `--table` 选 `particles`、`electrodes`、`spatial`、`steps`、`losses` 或 `variance_terms` |
 
 ## 通用验证口径
 

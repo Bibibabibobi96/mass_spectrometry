@@ -187,6 +187,76 @@ def export_diagnostics(run: Path, output_directory: Path | None = None, *, canon
     (results/"diagnostics_summary.json").write_text(json.dumps(summary,indent=2)+"\n",encoding="utf-8")
     return summary
 
+def _force_table(path: Path, fields: tuple[str, ...] | None = None):
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        reader = csv.DictReader(stream)
+        if fields is not None and tuple(reader.fieldnames or ()) != fields:
+            raise ValueError(f"unsupported force audit columns: {path.name}")
+        for row in reader:
+            if None in row or any(value is None for value in row.values()):
+                raise ValueError(f"malformed CSV row: {path.name}")
+            yield row
+
+
+def prepare_recorded_force_budget(run: Path) -> dict:
+    """Admit exact native force audit observations before pure computation."""
+    from msplatform.analysis.ip_extraction_force_budget import prepare_force_budget, STEP_COLUMNS, IMPULSE_COLUMNS
+    from msplatform.io.manifest_records import file_record, guarded_input_records
+    run = Path(run).resolve()
+    native = native_data_directory(run)
+    paths = [run/'inputs/resolved_model.json', *(native/name for name in
+        ('events.csv', 'extraction_steps.csv', 'extraction_impulses.csv'))]
+    for path in paths:
+        if not path.is_file():
+            raise FileNotFoundError(f'required extraction force audit input missing: {path}')
+    with guarded_input_records([file_record(path) for path in paths]):
+        return prepare_force_budget(_json(paths[0]), list(_force_table(paths[1])),
+            list(_force_table(paths[2], STEP_COLUMNS)), list(_force_table(paths[3], IMPULSE_COLUMNS)),
+            source_records=[analysis_source_record(run, path) for path in paths])
+
+
+def export_force_budget(run: Path, *, output_directory: Path | None = None) -> dict:
+    """Write a fresh force-budget directory; missing inputs and existing evidence fail closed.
+
+    No old-run auto-discovery, solver call, velocity update or residual normalization.
+    Caller owns terminal publication and must include these outputs in its run manifest.
+    A separate analysis run may explicitly own output_directory while the source
+    run remains immutable; source consumption verification belongs to that caller.
+    """
+    from msplatform.analysis.ip_extraction_force_budget import build_force_budget_figure, PRODUCER_SHA256, PRODUCER_SOURCE_PATH
+    run = Path(run).resolve()
+    output = Path(output_directory).resolve() if output_directory is not None else run/"results/extraction_force_budget"
+    if output.exists():
+        raise FileExistsError("force audit requires fresh evidence output")
+    data = prepare_recorded_force_budget(run)
+    output.mkdir(parents=True)
+    from msplatform.results.ip_force_budget import write_force_budget_tables
+    tables = write_force_budget_tables(output,data)
+    metadata = dict(schema_version=2, tables=tables, role="ion_processor_extraction_force_budget", source_run=str(run),
+                    source_particle_count=data["source_count"], available_particle_count=data["covariance"]["count"],
+                    audit_window_start_us=data["audit_window_start_us"],
+                    frame_id=data["frame_id"], source_records=data["source_records"], producer_sha256=PRODUCER_SHA256, producer_source_path=str(PRODUCER_SOURCE_PATH),
+                    surfaces=data["surfaces"], covariance=data["covariance"], spatial_covariance=data["spatial_covariance"],
+                    phase_space=data["phase_space"],
+                    units=dict(velocity="m/s", position="mm", time="absolute instrument us", covariance="m2/s2"),
+                    electric_conversion="charge_to_mass_c_per_kg * 1e-3 * integral[E(V/mm)*dt(us)] -> m/s",
+                    electric_identity="actual=end_pre-start_post; collision=end_post-end_pre; field_residual=actual-sum15; no normalization",
+                    spatial_approximation="Electric impulses and residuals split uniformly by recorded chord/time fraction across derived slab planes. Collision jumps belong to endpoint slab. No intra-step force localization claim; whole-window sums unchanged.",
+                    endpoint_policy="Audit last post-HS1 callback is actual, including the terminal callback. extraction_exit is an interpolated event at a different time; its delta is reported, never forced to match.",
+                    window_scope="The final accepted integrator step may extend beyond the interpolated exit plane/time. Entire raw accepted steps are audited; no claim that every final-step impulse occurred upstream of the exit plane. A zero-duration first anchor retains its actual HS1 jump; its start_post/end_pre fields both denote pre-HS1 velocity.",
+                    quadrature="Signed five-node minus three-node Simpson difference is an error indicator, not a proven bound; direct reconstruction errors are node-wise max component errors.",
+                    response="Unweighted basis integrals give fixed-realized-path d(delta_v)/dV only; no voltage division, trajectory feedback or counterfactual flight.",
+                    statistical_scope="All source IDs retained; covariance uses all audit-available IDs (including later losses), ddof=0. No outlier removal, fitting, smoothing or rescaling.",
+                    variance_growth="The variance_terms table sums diagonal variance plus twice each unordered cross covariance; excluding initial-initial yields Var(actual_last)-Var(audit_start). Cross terms can be negative; electrode sigma alone is not a causal ranking.",
+                    claim="Attribution along realized trajectories; not an independent field-integrator or counterfactual geometry qualification.")
+    (output/"budget.json").write_text(json.dumps(metadata, indent=2, allow_nan=False)+"\n", encoding="utf-8")
+    figure = build_force_budget_figure(data)
+    for extension in ("png", "svg"):
+        figure.savefig(output/f"impulse_phase_space.{extension}", format=extension, dpi=180, facecolor="white")
+    figure.clear()
+    return metadata
+
+
 def source_context(run: Path) -> dict[str, Any]:
     """Read frozen repository context, or explicitly report it unavailable."""
     path = run/"inputs/source_context.json"

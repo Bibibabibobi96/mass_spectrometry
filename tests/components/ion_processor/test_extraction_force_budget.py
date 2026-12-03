@@ -5,6 +5,8 @@ import copy
 import csv
 import json
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -14,9 +16,10 @@ from msplatform.contracts.particle_physics import charge_to_mass_c_per_kg
 from msplatform.analysis import ip_extraction_force_budget as force_owner
 from msplatform.analysis.ip_extraction_force_budget import (
     IMPULSE_COLUMNS, STEP_COLUMNS, build_force_budget_figure, covariance_budget,
-    export_force_budget, extraction_surfaces, prepare_force_budget, spatial_fractions,
+    extraction_surfaces, spatial_fractions,
 )
 from msplatform.components.ion_processor.native_geometry import native_projection
+from msplatform.applications.ip_diagnostics import export_force_budget, prepare_recorded_force_budget as prepare_force_budget
 
 PROJECT = Path(__file__).resolve().parents[3] / "src/msplatform/components/ion_processor"
 
@@ -98,6 +101,19 @@ class ForceBudgetTests(unittest.TestCase):
         result=extraction_surfaces(config)
         np.testing.assert_allclose(result["planes_z_mm"],[7.8,7.3,6.8,6.3])
         self.assertIn("not local metal faces",result["interpretation"])
+
+    def test_force_kernel_uses_explicit_admitted_rows_without_reading_files(self) -> None:
+        from unittest.mock import patch
+        from msplatform.applications.ip_diagnostics import _force_table
+        expected = prepare_force_budget(self.run)
+        native = self.run/'simion'
+        events = list(_force_table(native/'events.csv'))
+        steps = list(_force_table(native/'extraction_steps.csv', STEP_COLUMNS))
+        impulses = list(_force_table(native/'extraction_impulses.csv', IMPULSE_COLUMNS))
+        with patch.object(Path, 'open', side_effect=AssertionError('pure kernel opened file')):
+            actual = force_owner.prepare_force_budget(self.config, events, steps, impulses,
+                source_records=expected['source_records'])
+        self.assertEqual(actual, expected)
 
     def test_reanalysis_exports_elsewhere_without_modifying_source_evidence(self) -> None:
         before={p.relative_to(self.run):p.read_bytes() for p in self.run.rglob('*') if p.is_file()}
@@ -230,8 +246,53 @@ class ForceBudgetTests(unittest.TestCase):
         self.assertEqual(result["producer_sha256"], force_owner.PRODUCER_SHA256)
         self.assertEqual(result["source_particle_count"], 100)
         output = self.run/"results/extraction_force_budget"
-        for name in ("budget.json", "particles.csv", "electrodes.csv", "spatial.csv", "steps.csv", "losses.csv", "variance_terms.csv", "impulse_phase_space.png", "impulse_phase_space.svg"):
+        for name in ("budget.json", "particles.parquet", "electrodes.parquet", "spatial.parquet", "steps.parquet", "losses.parquet", "variance_terms.parquet", "impulse_phase_space.png", "impulse_phase_space.svg"):
             self.assertGreater((output/name).stat().st_size, 0)
+        from msplatform.results.ip_force_budget import open_force_budget_table, TABLES
+        from msplatform.io.manifest_records import file_record
+        import pyarrow as pa
+        summary=output/'budget.json'
+        self.assertFalse(list(output.glob('*.csv')))
+        for name,columns in TABLES.items():
+            with open_force_budget_table(file_record(summary),name,batch_size=7) as (schema,batches):
+                chunks=list(batches)
+                actual=pa.Table.from_batches(chunks,schema=schema).to_pylist()
+            self.assertEqual(actual,[{key:row.get(key) for key in columns} for row in data[name]])
+            if name == 'spatial': self.assertGreater(len(chunks),1)
+        external = tempfile.TemporaryDirectory(prefix="ip_force_export_")
+        self.addCleanup(external.cleanup)
+        destination = Path(external.name) / "explicit-force-budget.csv"
+        result = subprocess.run(
+            (sys.executable, "-I", "-m", "msplatform", "results", "export-csv",
+             "--kind", "ip-force-budget", "--reference", str(summary),
+             "--table", "particles", "--output", str(destination)),
+            cwd=destination.parent, capture_output=True, text=True, timeout=30, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        from pyarrow import csv as arrow_csv
+        with open_force_budget_table(file_record(summary), "particles", batch_size=7) as (schema, batches):
+            typed = pa.Table.from_batches(list(batches), schema=schema)
+        csv_typed = arrow_csv.read_csv(
+            destination,
+            convert_options=arrow_csv.ConvertOptions(
+                column_types={field.name: field.type for field in schema},
+                strings_can_be_null=True,
+            ),
+        )
+        self.assertEqual(csv_typed.to_pylist(), typed.to_pylist())
+        original_table=(output/'particles.parquet').read_bytes()
+        (output/'particles.parquet').write_bytes(original_table+b'changed')
+        with self.assertRaises((ValueError,AssertionError)):
+            with open_force_budget_table(file_record(summary),'particles',batch_size=7) as (_,batches): list(batches)
+        (output/'particles.parquet').write_bytes(original_table)
+        original_summary=summary.read_bytes()
+        bad=json.loads(original_summary);bad['tables']['particles']['file']['path']='../particles.parquet'
+        summary.write_text(json.dumps(bad),encoding='utf-8')
+        with self.assertRaisesRegex(ValueError,'path'):
+            with open_force_budget_table(file_record(summary),'particles',batch_size=7): pass
+        summary.write_bytes(original_summary)
+        with self.assertRaises(ValueError):
+            with open_force_budget_table(file_record(summary),'wrong',batch_size=7): pass
         self.assertEqual(before, (self.run/"simion/extraction_steps.csv").read_bytes())
         with self.assertRaises(FileExistsError):
             export_force_budget(self.run)
@@ -249,8 +310,16 @@ class ForceBudgetTests(unittest.TestCase):
         result = export_force_budget(self.run)
         self.assertEqual(result["available_particle_count"], 0)
         self.assertIsNone(result["covariance"]["matrix_m2_s2"])
-        with (self.run/"results/extraction_force_budget/particles.csv").open(newline="") as stream:
-            self.assertEqual(len(list(csv.DictReader(stream))), 100)
+        from msplatform.results.ip_force_budget import open_force_budget_table, TABLES
+        from msplatform.io.manifest_records import file_record
+        import pyarrow as pa
+        reference=file_record(self.run/'results/extraction_force_budget/budget.json')
+        for name in TABLES:
+            with open_force_budget_table(reference,name,batch_size=7) as (schema,batches):
+                table=pa.Table.from_batches(batches,schema=schema)
+            self.assertEqual(table.column_names,list(TABLES[name]))
+            self.assertEqual(len(table),100 if name in ('particles','losses') else 0)
+
 
     def test_header_only_cannot_hide_surviving_window_particles(self) -> None:
         self.steps, self.impulses = [], []

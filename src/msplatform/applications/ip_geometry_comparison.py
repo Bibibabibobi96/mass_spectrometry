@@ -179,7 +179,7 @@ def compare_ion_processor_geometry(request, *, artifact_store, budget_bytes: int
 
 
 def export_recorded_force_budgets(cases, output, *, record_guard=None):
-    from msplatform.analysis.ip_extraction_force_budget import export_force_budget
+    from msplatform.applications.ip_diagnostics import export_force_budget
     records = []
     for index, case in enumerate(cases):
         if "extraction_force_audit" not in case["config"]:

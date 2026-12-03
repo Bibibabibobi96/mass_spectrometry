@@ -5,9 +5,7 @@ The exporter consumes stopped producers only and writes fresh run-local evidence
 """
 from __future__ import annotations
 
-import csv
 import itertools
-import json
 import math
 from pathlib import Path
 from typing import Any, Iterable
@@ -26,17 +24,6 @@ REGIONS = ("upstream_E5", "E5_slab", "E5_to_E14_gap", "E14_slab", "downstream_E1
 TERMS = tuple(f"E{i}" for i in range(1, 16)) + ("collision", "field_residual")
 PRODUCER_SOURCE_PATH = Path(__file__).resolve()
 PRODUCER_SHA256 = file_sha256(PRODUCER_SOURCE_PATH)
-
-
-def _table(path: Path, fields: tuple[str, ...] | None = None) -> Iterable[dict[str, str]]:
-    with path.open(encoding="utf-8-sig", newline="") as stream:
-        reader = csv.DictReader(stream)
-        if fields is not None and tuple(reader.fieldnames or ()) != fields:
-            raise ValueError(f"unsupported force audit columns: {path.name}")
-        for row in reader:
-            if None in row or any(value is None for value in row.values()):
-                raise ValueError(f"malformed CSV row: {path.name}")
-            yield row
 
 
 def _number(value: Any) -> float:
@@ -304,20 +291,12 @@ def _aggregate(steps: dict, sources: dict, terminals: dict, exits: dict, surface
                 spatial_covariance=covariance_budget(np.asarray(spatial_terms), region_names, np.asarray(finals)))
 
 
-def prepare_force_budget(run: Path) -> dict:
-    """Validate both raw audit tables and full census, then calculate unadjusted budgets."""
-    run = Path(run)
-    from msplatform.results.ip_continuation import analysis_source_record
-    from msplatform.results.ip_continuation import native_data_directory
-    native = native_data_directory(run)
-    paths = [run/"inputs/resolved_model.json", *(native/name for name in ("events.csv", "extraction_steps.csv", "extraction_impulses.csv"))]
-    for path in paths:
-        if not path.is_file():
-            raise FileNotFoundError(f"required extraction force audit input missing: {path}")
-    config = json.loads(paths[0].read_text(encoding="utf-8-sig"))
-    sources, terminals, exits = _census(_table(paths[1]), config["source"]["particle_count"])
+def prepare_force_budget(config: dict, events: Iterable[dict], step_rows: Iterable[dict],
+                         impulse_rows: Iterable[dict], *, source_records: list[dict]) -> dict:
+    """Validate explicit raw audit observations and calculate unadjusted budgets."""
+    sources, terminals, exits = _census(events, config["source"]["particle_count"])
     surfaces = extraction_surfaces(config)
-    steps = _load_steps(_table(paths[2], STEP_COLUMNS), set(sources))
+    steps = _load_steps(step_rows, set(sources))
     window_start = _number(config["native_timing"]["primary_quench_us"])
     recorded_ids = {pid for pid, _ in steps}
     expected_ids = {pid for pid, row in terminals.items() if _number(row["t_us"]) >= window_start}
@@ -328,13 +307,13 @@ def prepare_force_budget(run: Path) -> dict:
             raise ValueError("audit step lies outside its particle extraction window")
     species = config["source"]["species"]
     factor = charge_to_mass_c_per_kg(species["mass_amu"], species["charge_state"]) * 1e-3
-    _load_impulses(_table(paths[3], IMPULSE_COLUMNS), steps, factor)
+    _load_impulses(impulse_rows, steps, factor)
     result = _aggregate(steps, sources, terminals, exits, surfaces)
     result["variance_terms"] = variance_terms(result["covariance"])
     result["phase_space"] = phase_space_statistics(result["particles"])
     result.update(source_count=len(sources), surfaces=surfaces,
                   audit_window_start_us=window_start,
-                  source_records=[analysis_source_record(run, path) for path in paths],
+                  source_records=source_records,
                   frame_id=config["coordinate_transform"]["to_frame_id"],
                   losses=[dict(particle_id=pid, reason=row["reason"], t_us=_number(row["t_us"]),
                                event_csv_line=row["csv_line"], source="simion/events.csv")
@@ -383,52 +362,3 @@ def build_force_budget_figure(data: dict) -> Figure:
         axes[2, 1].text(.5, .5, "No recorded extraction audit states", ha="center", transform=axes[2, 1].transAxes)
     figure.suptitle(f"Extraction force audit: recorded N={len(available)}/{data['source_count']}; losses retained\nActual callback endpoints; interpolated exit events are separate observations", fontsize=12)
     return figure
-
-
-def _write_csv(path: Path, rows: list[dict], fallback_fields: list[str]) -> None:
-    fields = list(dict.fromkeys(key for row in rows for key in row)) or fallback_fields
-    with path.open("w", encoding="utf-8", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=fields)
-        writer.writeheader()
-        writer.writerows(rows)
-
-
-def export_force_budget(run: Path, *, output_directory: Path | None = None) -> dict:
-    """Write a fresh force-budget directory; missing inputs and existing evidence fail closed.
-
-    No old-run auto-discovery, solver call, velocity update or residual normalization.
-    Caller owns terminal publication and must include these outputs in its run manifest.
-    A separate analysis run may explicitly own output_directory while the source
-    run remains immutable; source consumption verification belongs to that caller.
-    """
-    run = Path(run).resolve()
-    output = Path(output_directory).resolve() if output_directory is not None else run/"results/extraction_force_budget"
-    if output.exists():
-        raise FileExistsError("force audit requires fresh evidence output")
-    data = prepare_force_budget(run)
-    output.mkdir(parents=True)
-    for role in ("particles", "electrodes", "spatial", "steps", "losses", "variance_terms"):
-        _write_csv(output/f"{role}.csv", data[role], ["particle_id"])
-    metadata = dict(schema_version=1, role="ion_processor_extraction_force_budget", source_run=str(run),
-                    source_particle_count=data["source_count"], available_particle_count=data["covariance"]["count"],
-                    audit_window_start_us=data["audit_window_start_us"],
-                    frame_id=data["frame_id"], source_records=data["source_records"], producer_sha256=PRODUCER_SHA256, producer_source_path=str(PRODUCER_SOURCE_PATH),
-                    surfaces=data["surfaces"], covariance=data["covariance"], spatial_covariance=data["spatial_covariance"],
-                    phase_space=data["phase_space"],
-                    units=dict(velocity="m/s", position="mm", time="absolute instrument us", covariance="m2/s2"),
-                    electric_conversion="charge_to_mass_c_per_kg * 1e-3 * integral[E(V/mm)*dt(us)] -> m/s",
-                    electric_identity="actual=end_pre-start_post; collision=end_post-end_pre; field_residual=actual-sum15; no normalization",
-                    spatial_approximation="Electric impulses and residuals split uniformly by recorded chord/time fraction across derived slab planes. Collision jumps belong to endpoint slab. No intra-step force localization claim; whole-window sums unchanged.",
-                    endpoint_policy="Audit last post-HS1 callback is actual, including the terminal callback. extraction_exit is an interpolated event at a different time; its delta is reported, never forced to match.",
-                    window_scope="The final accepted integrator step may extend beyond the interpolated exit plane/time. Entire raw accepted steps are audited; no claim that every final-step impulse occurred upstream of the exit plane. A zero-duration first anchor retains its actual HS1 jump; its start_post/end_pre fields both denote pre-HS1 velocity.",
-                    quadrature="Signed five-node minus three-node Simpson difference is an error indicator, not a proven bound; direct reconstruction errors are node-wise max component errors.",
-                    response="Unweighted basis integrals give fixed-realized-path d(delta_v)/dV only; no voltage division, trajectory feedback or counterfactual flight.",
-                    statistical_scope="All source IDs retained; covariance uses all audit-available IDs (including later losses), ddof=0. No outlier removal, fitting, smoothing or rescaling.",
-                    variance_growth="variance_terms.csv sums diagonal variance plus twice each unordered cross covariance; excluding initial-initial yields Var(actual_last)-Var(audit_start). Cross terms can be negative; electrode sigma alone is not a causal ranking.",
-                    claim="Attribution along realized trajectories; not an independent field-integrator or counterfactual geometry qualification.")
-    (output/"budget.json").write_text(json.dumps(metadata, indent=2, allow_nan=False)+"\n", encoding="utf-8")
-    figure = build_force_budget_figure(data)
-    for extension in ("png", "svg"):
-        figure.savefig(output/f"impulse_phase_space.{extension}", format=extension, dpi=180, facecolor="white")
-    figure.clear()
-    return metadata

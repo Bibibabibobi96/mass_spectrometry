@@ -148,7 +148,8 @@ def prepare(run: Path, project: Path, simion_dir: Path, native_field_run: Path |
     from msplatform.analysis.particle_census import partition_cohort
     assert resource_profile.PROFILE_ROLE == "simion_resource_profile"
     assert callable(batching.prepare_request)
-    assert callable(extraction_force_budget.export_force_budget)
+    assert callable(extraction_force_budget.prepare_force_budget)
+    assert callable(diagnostics.export_force_budget)
     assert callable(population_pair_moments)
     assert callable(prepare_focus_diagnostics)
     assert callable(export_figures)
