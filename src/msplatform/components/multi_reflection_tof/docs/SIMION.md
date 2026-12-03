@@ -146,7 +146,7 @@ PA及实际surface经公共机制复制到本次独立目录并核验目标SHA�
 新合同每行必须显式给出`physical_aperture`，无孔为`null`；实体孔完整声明中心、world-z法向、
 板厚、有限外尺寸、孔径及电位／连接。当前只支持x镜像对称的z法向圆孔和有限x宽的y狭缝，
 孔板必须位于实际出口和末观测面之间，并核验与屏蔽的真实接触及与P1实体的分离。
-GEM切孔工具沿z延伸到局部域外一个网格，避免等长切孔工具在板面留下端帽；实际板厚、孔径和连续CSG不变。
+已记录实体孔按原 schema 校验，局部距离 GEM 生产器已退役。孔径比较只读源模型，保留其板厚、孔径和连续 CSG。
 该方式依照[官方GEM交集示例](https://simion.com/info/gem_geometry_file.html#intersecting-within-and-notin-inside)，
 已在SIMION 2020 8.2.0.11以两孔形、两网格实际GEM2PA与PA:point验证；仍须逐个新场检查全厚度节点。
 数值比较忽略派生切孔工具／网格说明，但保留真实板和孔CSG；场复用继续严格核对完整GEM身份。

@@ -6,6 +6,7 @@ published-run authority; callers retain the existing sealed-source admission.
 from __future__ import annotations
 
 from contextlib import contextmanager
+import copy
 import csv
 import hashlib
 import json
@@ -20,6 +21,43 @@ import pyarrow.parquet as pq
 from msplatform.io.manifest_records import file_record, validate_file_record, guarded_input_records
 
 from msplatform.contracts.particle_events import PROJECT_TIMED_STATE_FIELDS
+from msplatform.io.strict_json import require_number
+
+
+def validate_recorded_aperture_specification(spec: dict, frame_id: str) -> dict:
+    """Validate a frozen world-z aperture record without constructing geometry."""
+    common = {"frame_id", "shape", "center_mm", "normal", "thickness_mm", "outer_half_widths_mm", "voltage_v", "connection"}
+    shape = spec.get("shape")
+    opening = {"circle": {"radius_mm"}, "y_slit": {"half_widths_mm"}}
+    if shape not in opening or set(spec) != common | opening[shape] or spec["frame_id"] != frame_id:
+        raise ValueError("complete physical aperture fields and matching frame required")
+    result = copy.deepcopy(spec)
+    for key, size in (("center_mm", 3), ("normal", 3), ("outer_half_widths_mm", 2)):
+        values = result[key]
+        if not isinstance(values, list) or len(values) != size:
+            raise ValueError(f"physical aperture {key} requires {size} coordinates")
+        result[key] = [require_number(v, "recorded aperture coordinate", error_type=ValueError) for v in values]
+    if result["center_mm"][0] != 0 or result["normal"] not in ([0, 0, -1], [0, 0, 1]):
+        raise ValueError("physical aperture supports world-z normals and center_x=0 with x symmetry only")
+    result["thickness_mm"] = require_number(result["thickness_mm"], "recorded aperture scalar", error_type=ValueError)
+    result["voltage_v"] = require_number(result["voltage_v"], "recorded aperture scalar", error_type=ValueError)
+    outer = result["outer_half_widths_mm"]
+    if result["thickness_mm"] <= 0 or min(outer) <= 0:
+        raise ValueError("finite positive plate thickness and outer half widths required")
+    if shape == "circle":
+        result["radius_mm"] = require_number(result["radius_mm"], "recorded aperture scalar", error_type=ValueError)
+        widths = [result["radius_mm"]] * 2
+    else:
+        if not isinstance(result["half_widths_mm"], list) or len(result["half_widths_mm"]) != 2:
+            raise ValueError("finite y slit requires explicit x/y half widths")
+        widths = result["half_widths_mm"] = [require_number(v, "recorded aperture coordinate", error_type=ValueError) for v in result["half_widths_mm"]]
+    if min(widths) <= 0 or any(a >= b for a, b in zip(widths, outer)):
+        raise ValueError("physical aperture opening must be strictly inside the finite plate")
+    if result["connection"] not in {"isolated", "prism_ground_shield"}:
+        raise ValueError("explicit isolated or prism_ground_shield connection required")
+    if result["connection"] == "prism_ground_shield" and result["voltage_v"] != 0:
+        raise ValueError("connected prism ground shield aperture must be at zero volts")
+    return result
 
 
 def read_particle_rows(path: Path, *, states: bool = False) -> list[dict[str, Any]]:

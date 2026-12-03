@@ -121,8 +121,8 @@ def _validate_pair(baseline: dict, physical: dict, selection: dict) -> dict:
     aperture = plates[0]["specification"]
     if aperture != physical["spec"]["physical_aperture"]:
         raise ValueError("physical case declaration and frozen aperture differ")
-    from msplatform.workflows.mr_design.ip_prism_local_geometry import _aperture_specification
-    _aperture_specification(aperture, physical["geometry"]["frame_id"])
+    from msplatform.results.ip_prism_records import validate_recorded_aperture_specification
+    validate_recorded_aperture_specification(aperture, physical["geometry"]["frame_id"])
     identities = []
     for case in (baseline, physical):
         identity = copy.deepcopy(case["identity"])
