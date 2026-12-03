@@ -48,11 +48,12 @@ def particle_state_path(run: Path) -> Path:
     return selected
 
 
-def write_particle_state(run: Path, rows: list[dict], config: dict) -> Path:
+def write_particle_state(run: Path, rows: list[dict], config: dict, *, output_directory: Path | None = None) -> Path:
     """Publish the complete section-event table, without a default CSV mirror."""
     if config.get("particle_state_format") != FORMAT:
         raise ValueError("IP Parquet writer requires an explicit frozen format declaration")
-    if (run / "results/particle_state.csv").exists():
+    output = run / "results" if output_directory is None else Path(output_directory)
+    if (output / "particle_state.csv").exists():
         raise ValueError("refusing to overwrite historical IP particle state")
     transformed = "coordinate_transform" in config
     metadata = dict(schema_version=1, role=FORMAT, columns=PARTICLE_STATE_COLUMNS,
@@ -70,7 +71,7 @@ def write_particle_state(run: Path, rows: list[dict], config: dict) -> Path:
         raise ValueError("IP state columns differ")
     _validate_rows(rows)
     table = pa.Table.from_pylist(rows, schema=schema)
-    path = run / "results/particle_state.parquet"
+    path = output / "particle_state.parquet"
     pq.write_table(table, path)
     return path
 

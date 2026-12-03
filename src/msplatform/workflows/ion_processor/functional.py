@@ -131,9 +131,11 @@ def prepare(run: Path, project: Path, simion_dir: Path, native_field_run: Path |
     write_json(inputs / "resolved_model.json", config)
     # These genuine downstream producers must join the root workflow snapshot;
     # scientific input compilation itself does not import plotting modules.
-    from msplatform.workflows.ion_processor import diagnostics
+    from msplatform.applications import ip_diagnostics as diagnostics
+    from msplatform.applications import ip_population_analysis
     from msplatform.analysis import ip_field_diagnostics as field_diagnostics
     assert callable(diagnostics.export_diagnostics)
+    assert callable(ip_population_analysis.analyze)
     assert callable(field_diagnostics.export_field_diagnostics)
     from msplatform.backends.simion import ip_batching as batching
     from msplatform.execution import resource_profile
@@ -241,7 +243,7 @@ def main() -> None:
             action = batching.materialize_batches if args.action == "materialize-batches" else batching.merge_batches
             print(json.dumps(action(args.run,args.batch_plan)))
     elif args.action=="analyze":
-        from msplatform.workflows.ion_processor.analysis import analyze
+        from msplatform.applications.ip_population_analysis import analyze
         result=analyze(args.run); print(json.dumps(result));
         if result["status"] != "success": raise SystemExit(2)
 

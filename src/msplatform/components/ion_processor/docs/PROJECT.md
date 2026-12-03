@@ -191,10 +191,9 @@ Original IP HP/LP geometry, all fifteen electrodes, HS1 and historical run data 
 Exact plane sections, rectangle/convex cutout subtraction and section centroids are owned by
 `msplatform.components.ion_processor.section_geometry`. The
 fixed IP/project axis convention and existing curved-Boolean refusal remain explicit;
-this is not a general freely rotated section renderer. IP diagnostics consume this same geometry; the dedicated local guide/OA figure consumer was withdrawn in V8.7. The installed `msplatform.workflows.ion_processor.section_diagnostics`
-owns recorded-run rendering/export and producer identity; its former
-pure geometry bodies and import aliases are absent. Software/cold-install evidence
-for this migration does not add native impact or field qualification.
+IP diagnostics consume this same geometry. The installed `msplatform.analysis.ip_section_diagnostics`
+owns recorded-run rendering and its producer identity. The dedicated local guide/OA figure consumer
+was withdrawn in V8.7. This change has software evidence for the recorded-run analysis.
 
 An electrode may contain several solids; CSG pieces and PA labels do not redefine its physical identity. Retained projections use their actual geometry, without invented apertures, equipotential faces or clocks. An interface does not replace geometry and field verification.
 

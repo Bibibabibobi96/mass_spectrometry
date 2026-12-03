@@ -1,14 +1,9 @@
-"""Analyze a frozen ion-processor run and publish its declared diagnostics."""
+"""Pure IP event normalization, original clock/identity rules and acceptance math."""
 from __future__ import annotations
-from msplatform.components.ion_processor import observation_contracts
 
-import csv
 import math
 import statistics
-from pathlib import Path
-from typing import Any
-
-from msplatform.results.ip_source import frozen_release_states
+from msplatform.components.ion_processor import observation_contracts
 from msplatform.components.ion_processor.coordinates import (
     transform_from_config, to_project_position, to_project_vector, to_local_position, to_local_vector,
 )
@@ -16,15 +11,12 @@ from msplatform.components.ion_processor.timing import derive_native_timing
 from msplatform.contracts.particle_events import PARTICLE_STATE_COLUMNS
 from msplatform.components.rf_multipole.event_table import ENUMS, validate_rf_event_rows
 from msplatform.contracts.particle_physics import kinetic_energy_ev
-from msplatform.results.ip_particle_state import write_particle_state
-from msplatform.workflows.ion_processor import preparation
-from msplatform.workflows.ion_processor.field_reference import read_json, write_json
 
 EVENTS = ["source", "hp_enter", "capture", "transfer", "pre_extraction", "extraction_exit", "terminal"]
 
-def analyze(run: Path) -> dict[str, Any]:
-    """Validate all identities and publish measured functional acceptance."""
-    c = read_json(run / "inputs/resolved_model.json")
+
+def analyze_population(c, sources, raw, *, upstream_census=None):
+    """Return the same canonical rows and measured summary without file or solver actions."""
     profile = observation_contracts.validate_source_profile(c)
     transform = transform_from_config(c)
     transformed = "coordinate_transform" in c
@@ -32,7 +24,6 @@ def analyze(run: Path) -> dict[str, Any]:
     source = c["source"]
     historical = ("injected_source" not in c and type(source.get("schema_version")) is int
                   and source["schema_version"] == 1 and source.get("role") == "repository_ion_release")
-    sources = frozen_release_states(run, c, historical=historical)
     historical_center = None
     if (historical and sources and source["sampling"].get("strategy") in {
             "center_first_halton_cylinder_v1", "center_first_halton_cylinder_thermal_transverse_v1"}):
@@ -43,18 +34,13 @@ def analyze(run: Path) -> dict[str, Any]:
             historical_center = (historical_center[0], historical_center[2], historical_center[1])
     source_by_id = {row["particle_id"]: row for row in sources}
     if not sources and "injected_source" in c:
-        write_particle_state(run, [], c)
-        census = read_json(run/"inputs/upstream_mother_census.json")
+        census = upstream_census
         summary = dict(schema_version=1, role="ion_processor_functional_summary", status="success",
             source_profile="upstream", actual_particle_count=0, mother_particle_count=census["mother_count"],
             qualification="empty_upstream_admission__no_IP_flight", solver_executed=False,
             functional_baseline_eligible=False, functional_status="upstream_empty",
             upstream_census=census, identity_validation=dict(status="PASS", particles=0))
-        write_json(run/"summary.json", summary)
-        return summary
-    from msplatform.results.ip_continuation import native_data_directory
-    with (native_data_directory(run) / "events.csv").open(encoding="utf-8", newline="") as f:
-        raw = list(csv.DictReader(f))
+        return [], summary
     schedule=b["schedule"]
     timing = c["native_timing"]
     if timing != derive_native_timing(b):
@@ -128,7 +114,6 @@ def analyze(run: Path) -> dict[str, Any]:
             expected[source["particle_id"]].update(zip(
                 ("axial_z_mm", "transverse_x_mm", "transverse_y_mm"), historical_center, strict=True))
     validation = validate_rf_event_rows(rows,expected,b["electric"]["rf_frequency_hz"],b["clock"]["rf_phase_rad"],enums={**ENUMS,"event":EVENTS,"terminal_reason":[*ENUMS["terminal_reason"],"downstream_domain_exit"]})
-    write_particle_state(run, rows, c)
     grouped={event:[r for r in rows if r["event"]==event] for event in EVENTS}
     metrics = {}
     for event, group in grouped.items():
@@ -166,21 +151,6 @@ def analyze(run: Path) -> dict[str, Any]:
     summary["functional_baseline_eligible"] = profile == "functional"
     if "injected_source" in c:
         summary.update(mother_particle_count=c["injected_source"]["mother_particle_count"],
-            upstream_census=read_json(run/"inputs/upstream_mother_census.json"),
+            upstream_census=upstream_census,
             claim="measured IP continuation of real upstream mechanical exits; state_handoff, not joint field solve")
-    write_json(run / "summary.json",summary)
-    # Legacy terminal runs remain immutable and have no new diagnostic contract.
-    # For newly prepared runs these are required outputs; errors preserve the
-    # measured physical summary and make execution incomplete at the runner.
-    if (run / "inputs/diagnostics.json").is_file():
-        from msplatform.workflows.ion_processor.diagnostics import export_diagnostics
-        export_diagnostics(run)
-    if (run / "inputs/field_diagnostics.json").is_file():
-        from msplatform.analysis.ip_field_diagnostics import export_field_diagnostics
-        export_field_diagnostics(run)
-    # New native runs always provide passive per-step force/collision evidence.
-    # Historical sealed runs keep their own frozen analysis implementation.
-    if "extraction_force_audit" in c:
-        from msplatform.analysis.ip_extraction_force_budget import export_force_budget
-        export_force_budget(run)
-    return summary
+    return rows, summary

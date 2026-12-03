@@ -140,3 +140,25 @@ def analysis_source_record(run: Path, path: Path) -> dict:
             raise ValueError("IP continuation diagnostic source is not bound")
         return dict(path=str(path), bytes=path.stat().st_size, sha256=matches[0]["sha256"])
     return dict(path=str(path), bytes=path.stat().st_size, sha256=file_sha256(path))
+
+
+def read_ip_json_object(path: Path) -> dict[str, Any]:
+    """Retain the original IP object decoding and failure diagnostics."""
+    value = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(value, dict):
+        raise ValueError(f"IP JSON input must be an object: {path}")
+    return value
+
+
+def require_bound_input(records, root, target):
+    """Verify one consistent consumed identity among manifest-bound inputs."""
+    matches = [
+        item
+        for item in records.values()
+        if isinstance(item, dict) and "path" in item and record_path(item, base_dir=root) == target
+    ]
+    identities = {(item.get("bytes"), str(item.get("sha256", "")).upper()) for item in matches}
+    if not matches or len(identities) != 1:
+        raise ValueError("IP replay source lacks one consistent bound input: " + str(target))
+    verify_record("IP replay bound input", matches[0], base_dir=root)
+    return matches[0]

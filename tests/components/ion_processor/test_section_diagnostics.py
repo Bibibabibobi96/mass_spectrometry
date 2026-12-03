@@ -8,7 +8,7 @@ import sys
 from msplatform.components.ion_processor.section_geometry import (
     section, subtract, parts, section_centroid, world_bounds,
 )
-from msplatform.workflows.ion_processor.section_diagnostics import SectionDiagnostics
+from msplatform.analysis.ip_section_diagnostics import SectionDiagnostics
 
 
 def wedge():
@@ -121,7 +121,7 @@ class FrozenSectionGeometryTests(unittest.TestCase):
         owner = closure / "src/msplatform/components/ion_processor/section_geometry.py"
         from msplatform.components.ion_processor import section_geometry
         self.assertEqual(owner.read_bytes(), Path(section_geometry.__file__).read_bytes())
-        from msplatform.workflows.ion_processor import section_diagnostics as renderer
+        from msplatform.analysis import ip_section_diagnostics as renderer
         self.assertFalse(hasattr(renderer, 'parts'))
         self.assertFalse(hasattr(renderer, 'section'))
         code = """from pathlib import Path
@@ -187,7 +187,7 @@ class CanonicalSectionEventTests(unittest.TestCase):
                 context = SectionDiagnostics()
                 with patch.object(context, 'atlas'), patch.object(context, 'clouds'), patch.object(context, 'extraction'):
                     context.export(run, run / 'results')
-                self.assertEqual(context.RETAINED_IDS, {'2'})
+                self.assertEqual(context.RETAINED_IDS, {2})
                 consumed = {Path(record['path']).name for record in context.SOURCE_RECORDS}
                 self.assertIn(product.name, consumed)
                 self.assertNotIn('events.csv', consumed)

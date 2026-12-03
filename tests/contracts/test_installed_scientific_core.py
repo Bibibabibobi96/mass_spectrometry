@@ -776,10 +776,15 @@ native_resource_path('export_axis_basis.lua')
 # IP_ANALYZER_INSTALLED_BEGIN
 with section_timing('ip_legacy_analyzer', sys.argv[2]):
     import base64 as ipa_base64
+    import csv as ipa_csv
+    import shutil as ipa_shutil
     import zlib as ipa_zlib
-    from msplatform.workflows.ion_processor import analysis as ipa_owner
+    from msplatform.applications import ip_population_analysis as ipa_owner
+    from msplatform.components.ion_processor.population_analysis import analyze_population as ipa_kernel
+    from msplatform.results.ip_particle_state import FORMAT as ipa_format, read_particle_state as ipa_read_states
+    from msplatform.results.ip_source import frozen_release_states as ipa_release_states
     ipa_path=pathlib.Path(ipa_owner.__file__).resolve()
-    assert ipa_path==rfe_purelib/'msplatform/workflows/ion_processor/analysis.py'
+    assert ipa_path==rfe_purelib/'msplatform/applications/ip_population_analysis.py'
     assert all(source not in ipa_path.parents for source in blocked_source_roots)
     ipa_root=root/('ip-legacy-analyzer-'+sys.argv[2]);ipa_root.mkdir()
     for ipa_name, ipa_case in fixture['ip_analyzer_old_witness']['cases'].items():
@@ -788,13 +793,67 @@ with section_timing('ip_legacy_analyzer', sys.argv[2]):
             ipa_data=ipa_zlib.decompress(ipa_base64.b64decode(ipa_record['zlib_base64'],validate=True))
             assert len(ipa_data)==ipa_record['size'] and hashlib.sha256(ipa_data).hexdigest()==ipa_record['sha256']
             ipa_dest=ipa_run/ipa_relative;ipa_dest.parent.mkdir(parents=True,exist_ok=True);ipa_dest.write_bytes(ipa_data)
-        try: ipa_value=ipa_owner.analyze(ipa_run)
+        ipa_config=json.loads((ipa_run/'inputs/resolved_model.json').read_text(encoding='utf-8-sig'))
+        ipa_source=ipa_config['source']
+        ipa_historical=('injected_source' not in ipa_config and type(ipa_source.get('schema_version')) is int
+                        and ipa_source['schema_version']==1 and ipa_source.get('role')=='repository_ion_release')
+        try:
+            ipa_states=ipa_release_states(ipa_run,ipa_config,historical=ipa_historical)
+            ipa_raw=[]
+            if ipa_states:
+                with (ipa_run/'simion/events.csv').open(encoding='utf-8',newline='') as stream:
+                    ipa_raw=list(ipa_csv.DictReader(stream))
+            ipa_census=(json.loads((ipa_run/'inputs/upstream_mother_census.json').read_text(encoding='utf-8-sig'))
+                        if 'injected_source' in ipa_config else None)
+            ipa_rows,ipa_value=ipa_kernel(ipa_config,ipa_states,ipa_raw,upstream_census=ipa_census)
         except Exception as ipa_error:
             ipa_outcome=dict(kind='exception',type=f'{type(ipa_error).__module__}.{type(ipa_error).__qualname__}',message=str(ipa_error))
         else: ipa_outcome=dict(kind='return',value=ipa_value)
         assert ipa_outcome==ipa_case['outcome'],(ipa_name,ipa_outcome)
+        if ipa_name == 'complete':
+            ipa_current=ipa_root/'current-parquet-input'
+            ipa_shutil.copytree(ipa_run,ipa_current)
+            (ipa_current/'inputs/resolved_model.json').write_text(
+                json.dumps(dict(ipa_config,particle_state_format=ipa_format)),encoding='utf-8')
+            ipa_output=ipa_root/'current-parquet-result'
+            assert ipa_owner.analyze(ipa_current,output_directory=ipa_output)==ipa_value
+            assert {p.name for p in ipa_output.iterdir()}=={'particle_state.parquet','summary.json'}
+            ipa_actual=ipa_read_states(ipa_output/'particle_state.parquet')
+            assert len(ipa_actual)==len(ipa_rows)
+            assert [int(r['particle_id']) for r in ipa_rows]==[r['particle_id'] for r in ipa_actual]
+            for expected,actual in zip(ipa_rows,ipa_actual,strict=True):
+                assert {k:(int(expected[k]) if k=='particle_id' else float(expected[k]) if type(v) is float else expected[k])
+                        for k,v in actual.items()}==actual
         ipa_after={p.relative_to(ipa_run).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in ipa_run.rglob('*') if p.is_file()}
-        assert ipa_after==ipa_case['after'],ipa_name
+        assert ipa_after=={name:record['sha256'] for name,record in ipa_case['inputs'].items()},ipa_name
+
+def ip_current_event_control(source, control):
+    from msplatform.contracts.particle_events import PARTICLE_STATE_COLUMNS
+    from msplatform.results.ip_particle_state import FORMAT, write_particle_state
+    shutil.copytree(source,control)
+    config_path=control/'inputs/resolved_model.json';config=json.loads(config_path.read_text(encoding='utf-8-sig'))
+    with (control/'simion/events.csv').open(encoding='utf-8-sig',newline='') as stream: raw=list(csv.DictReader(stream))
+    config['particle_state_format']=FORMAT
+    config['source']['particle_count']=len({int(row['particle_id']) for row in raw if row['event']=='source'})
+    config_path.write_text(json.dumps(config),encoding='utf-8')
+    (control/'results/particle_state.csv').unlink()
+    position=('z_mm','x_mm','y_mm') if 'coordinate_transform' in config else ('x_mm','z_mm','y_mm')
+    velocity=('vz_mm_us','vx_mm_us','vy_mm_us') if 'coordinate_transform' in config else ('vx_mm_us','vz_mm_us','vy_mm_us')
+    rows=[]
+    for event in raw:
+        row=dict.fromkeys(PARTICLE_STATE_COLUMNS,0.)
+        row.update(particle_id=int(event['particle_id']),event=event['event'],status='alive' if event['event']=='source' else 'unknown',terminal_reason=event['reason'],time_us=float(event['t_us']))
+        row.update(zip(PARTICLE_STATE_COLUMNS[7:10],(float(event[key]) for key in position)))
+        row.update(zip(PARTICLE_STATE_COLUMNS[10:13],(float(event[key])*1000 for key in velocity)))
+        rows.append(row)
+    return write_particle_state(control,rows,config)
+
+def ip_assert_old_table_hash(rows,fields,expected):
+    import io
+    stream=io.StringIO(newline='');writer=csv.DictWriter(stream,fieldnames=fields)
+    writer.writeheader();writer.writerows(rows)
+    assert hashlib.sha256(stream.getvalue().encode()).hexdigest()==expected
+
 # IP_ANALYZER_INSTALLED_END
 # IP_FORCE_INSTALLED_BEGIN
 with section_timing('ip_force_budget', sys.argv[2]):
@@ -938,9 +997,11 @@ with section_timing('ip_field_diagnostics', sys.argv[2]):
 # IP_FIELD_INSTALLED_END
 # IP_PACKET_INSTALLED_BEGIN
 with section_timing('ip_post_extraction', sys.argv[2]):
-    from msplatform.workflows.ion_processor import post_extraction_diagnostics as ipp_owner
+    from msplatform.applications import ip_post_extraction_diagnostics as ipp_owner
+    from msplatform.results.ip_post_extraction import read_ip_post_extraction_table
+    from msplatform.io.manifest_records import file_record, guarded_input_records
     ipp_path=pathlib.Path(ipp_owner.__file__).resolve()
-    assert ipp_path==rfe_purelib/'msplatform/workflows/ion_processor/post_extraction_diagnostics.py'
+    assert ipp_path==rfe_purelib/'msplatform/applications/ip_post_extraction_diagnostics.py'
     for ipp_case in ('packet_empty','packet_extracted'):
         ipp_old=fixture['ip_exporters_old_witness'][ipp_case]
         ipp_case_root=root/('ip-'+ipp_case+'-'+sys.argv[2]);ipp_case_root.mkdir()
@@ -949,60 +1010,73 @@ with section_timing('ip_post_extraction', sys.argv[2]):
             ipp_bytes=ipa_zlib.decompress(ipa_base64.b64decode(ipp_record['zlib_base64'],validate=True))
             assert len(ipp_bytes)==ipp_record['size'] and hashlib.sha256(ipp_bytes).hexdigest()==ipp_record['sha256']
             ipp_file=ipp_run/ipp_rel;ipp_file.parent.mkdir(parents=True,exist_ok=True);ipp_file.write_bytes(ipp_bytes)
-        ipp_result=ipp_owner.export_post_extraction(ipp_run,ipp_out)
-        if 'source_run' in ipp_result:
-            assert pathlib.Path(ipp_result['source_run']).resolve()==ipp_run.resolve();ipp_result['source_run']='<OWNED_RUN>'
-        assert ipp_result==ipp_old['outcome']
-        assert {p.name for p in ipp_out.iterdir()}==set(ipp_old['output_sha256'])
-        for ipp_name in ('post_extraction_plane_states.csv','post_extraction_common_time_states.csv'):
-            assert hashlib.sha256((ipp_out/ipp_name).read_bytes()).hexdigest()==ipp_old['output_sha256'][ipp_name]
+        ipp_canonical=ip_current_event_control(ipp_run,ipp_case_root/'current-control')
+        with guarded_input_records([file_record(path) for path in ipp_run.rglob('*') if path.is_file()]):
+            ipp_result=ipp_owner.export_post_extraction(ipp_run,ipp_out,canonical_state=ipp_canonical)
+        for key,value in ipp_old['outcome'].items():
+            if key=='source_run': assert pathlib.Path(ipp_result[key]).resolve()==ipp_run.resolve() and value=='<OWNED_RUN>'
+            else: assert ipp_result[key]==value,(ipp_case,key)
+        ipp_old_csv={'post_extraction_plane_states.csv','post_extraction_common_time_states.csv'}
+        assert {p.name for p in ipp_out.iterdir()}==(set(ipp_old['output_sha256'])-ipp_old_csv)|{name.replace('.csv','.parquet') for name in ipp_old_csv}
+        for name in ('plane_states','common_time_states'):
+            table=read_ip_post_extraction_table(file_record(ipp_out/'post_extraction_statistics.json'),name)
+            ip_assert_old_table_hash(table.to_pylist(),table.column_names,ipp_old['output_sha256']['post_extraction_'+name+'.csv'])
+            assert not (ipp_out/('post_extraction_'+name+'.csv')).exists()
         ipp_stats=json.loads((ipp_out/'post_extraction_statistics.json').read_text(encoding='utf-8'))
-        if 'source_run' in ipp_stats:
-            assert pathlib.Path(ipp_stats['source_run']).resolve()==ipp_run.resolve();ipp_stats['source_run']='<OWNED_RUN>'
-        assert ipp_stats==ipp_old['statistics']
+        ipp_science={key:ipp_stats[key] for key in ipp_old['statistics']}
+        if 'source_run' in ipp_science:
+            assert pathlib.Path(ipp_science['source_run']).resolve()==ipp_run.resolve();ipp_science['source_run']='<OWNED_RUN>'
+        assert ipp_science==ipp_old['statistics']
         ipp_meta=json.loads((ipp_out/'post_extraction_packet.metadata.json').read_text(encoding='utf-8'))
-        assert pathlib.Path(ipp_meta.pop('source_run')).resolve()==ipp_run.resolve();ipp_records=[]
-        for ipp_row in ipp_meta.pop('source_records'):
-            ipp_file=pathlib.Path(ipp_row['path']).resolve();ipp_rel=ipp_file.relative_to(ipp_run.resolve()).as_posix()
-            assert hashlib.sha256(ipp_file.read_bytes()).hexdigest()==ipp_row['sha256'];ipp_records.append(dict(relative=ipp_rel,sha256=ipp_row['sha256']))
-        assert ipp_records==ipp_old['source_records'];ipp_producer=ipp_meta.pop('producer')
-        assert pathlib.Path(ipp_producer['path']).resolve()==ipp_path and ipp_producer['sha256']==hashlib.sha256(ipp_path.read_bytes()).hexdigest()
-        ipp_images={}
-        for ipp_row in ipp_meta.pop('outputs'):
-            ipp_file=pathlib.Path(ipp_row['path']).resolve();assert ipp_file.parent==ipp_out.resolve()
-            ipp_sha=hashlib.sha256(ipp_file.read_bytes()).hexdigest();assert ipp_sha==ipp_row['sha256'];ipp_images[ipp_file.name]=ipp_sha
-        assert set(ipp_images)=={'post_extraction_packet.png','post_extraction_packet.svg'}
-        if 'source_run' in ipp_meta['cohort']:
-            assert pathlib.Path(ipp_meta['cohort']['source_run']).resolve()==ipp_run.resolve();ipp_meta['cohort']['source_run']='<OWNED_RUN>'
-        assert ipp_meta==ipp_old['scientific_metadata']
-        print('IP_PACKET_FIGURES_EQUAL='+json.dumps(dict(case=ipp_case,figures={k:v==ipp_old['output_sha256'][k] for k,v in ipp_images.items()})),flush=True)
-        for ipp_rel,ipp_record in ipp_old['inputs'].items(): assert hashlib.sha256((ipp_run/ipp_rel).read_bytes()).hexdigest()==ipp_record['sha256']
+        assert pathlib.Path(ipp_meta.pop('source_run')).resolve()==ipp_run.resolve()
+        expected_sources={ipp_run/'inputs/resolved_model.json',ipp_run/'inputs/diagnostics.json',ipp_run/'simion/samples.csv',ipp_canonical}
+        source_records=ipp_meta.pop('source_records')
+        assert {pathlib.Path(row['path']).resolve() for row in source_records}=={path.resolve() for path in expected_sources}
+        for record in source_records:
+            path=pathlib.Path(record['path']);assert hashlib.sha256(path.read_bytes()).hexdigest()==record['sha256']
+        producer=ipp_meta.pop('producer');assert pathlib.Path(producer['path']).resolve()==ipp_path and producer['sha256']==hashlib.sha256(ipp_path.read_bytes()).hexdigest()
+        images={}
+        for row in ipp_meta.pop('outputs'):
+            path=pathlib.Path(row['path']).resolve();assert path.parent==ipp_out.resolve()
+            digest=hashlib.sha256(path.read_bytes()).hexdigest();assert digest==row['sha256'];images[path.name]=digest
+        assert set(images)=={'post_extraction_packet.png','post_extraction_packet.svg'}
+        assert images['post_extraction_packet.png']==ipp_old['output_sha256']['post_extraction_packet.png']
+        assert ipp_meta.pop('schema_version')==2
+        assert ipp_meta.pop('statistics')==file_record(ipp_out/'post_extraction_statistics.json',recorded_path='post_extraction_statistics.json')
+        cohort=ipp_meta.pop('cohort');assert cohort==dict(source_count=ipp_result['source_count'],extracted_count=ipp_result['extracted_count'],packet_status=ipp_result['packet_status'],mother_particle_count=ipp_result['source_count'],mother_scope='explicit_full_mother')
+        expected=dict(ipp_old['scientific_metadata']);expected.pop('cohort');assert ipp_meta==expected
+        print('IP_PACKET_FIGURES_EQUAL='+json.dumps(dict(case=ipp_case,figures={k:v==ipp_old['output_sha256'][k] for k,v in images.items()})),flush=True)
+        for rel,record in ipp_old['inputs'].items(): assert hashlib.sha256((ipp_run/rel).read_bytes()).hexdigest()==record['sha256']
         assert {p.relative_to(ipp_run).as_posix() for p in ipp_run.rglob('*') if p.is_file()}==set(ipp_old['inputs'])
-        try: ipp_owner.export_post_extraction(ipp_run,ipp_out)
-        except FileExistsError as ipp_error:
-            assert dict(type=f'{type(ipp_error).__module__}.{type(ipp_error).__qualname__}',message=str(ipp_error))==ipp_old['repeat_refusal']
+        try: ipp_owner.export_post_extraction(ipp_run,ipp_out,canonical_state=ipp_canonical)
+        except FileExistsError as error: assert dict(type=f'{type(error).__module__}.{type(error).__qualname__}',message=str(error))==ipp_old['repeat_refusal']
         else: raise AssertionError('packet export accepted existing output')
 # IP_PACKET_INSTALLED_END
 # IP_SECTION_INSTALLED_BEGIN
 with section_timing('ip_section_diagnostics', sys.argv[2]):
-    from msplatform.workflows.ion_processor import section_diagnostics as ips_owner
-    ips_path=pathlib.Path(ips_owner.__file__).resolve();assert ips_path==rfe_purelib/'msplatform/workflows/ion_processor/section_diagnostics.py'
+    from msplatform.analysis import ip_section_diagnostics as ips_owner
+    ips_path=pathlib.Path(ips_owner.__file__).resolve();assert ips_path==rfe_purelib/'msplatform/analysis/ip_section_diagnostics.py'
     ips_old=fixture['ip_exporters_old_witness']['sections'];ips_root=root/('ip-sections-'+sys.argv[2]);ips_root.mkdir()
     ips_run=ips_root/'run';ips_run.mkdir();ips_out=ips_root/'figures'
     for ips_rel,ips_record in ips_old['inputs'].items():
         ips_bytes=ipa_zlib.decompress(ipa_base64.b64decode(ips_record['zlib_base64'],validate=True))
         assert len(ips_bytes)==ips_record['size'] and hashlib.sha256(ips_bytes).hexdigest()==ips_record['sha256']
         ips_file=ips_run/ips_rel;ips_file.parent.mkdir(parents=True,exist_ok=True);ips_file.write_bytes(ips_bytes)
-    assert ips_owner.export_sections(ips_run,ips_out,ips_run/'results/synthetic_recorded_snapshot.csv') is None
+    from msplatform.io.manifest_records import file_record, guarded_input_records
+    ips_canonical=ip_current_event_control(ips_run,ips_root/'current-control')
+    with guarded_input_records([file_record(path) for path in ips_run.rglob('*') if path.is_file()]):
+        assert ips_owner.export_sections(ips_run,ips_out,ips_run/'results/synthetic_recorded_snapshot.csv',canonical_state=ips_canonical) is None
     assert {p.name for p in ips_out.iterdir()}==set(ips_old['output_sha256'])
     for ips_role,ips_expected in ips_old['roles'].items():
         ips_meta=json.loads((ips_out/(ips_role+'.metadata.json')).read_text(encoding='utf-8'))
         assert pathlib.Path(ips_meta.pop('source_run')).resolve()==ips_run.resolve()
         def ips_check_record(ips_row):
-            ips_file=pathlib.Path(ips_row['path']).resolve();ips_rel=ips_file.relative_to(ips_run.resolve()).as_posix()
+            ips_file=pathlib.Path(ips_row['path']).resolve();ips_rel=ips_file.relative_to(ips_run.resolve()).as_posix() if ips_file.is_relative_to(ips_run.resolve()) else 'current-canonical-control'
             assert hashlib.sha256(ips_file.read_bytes()).hexdigest()==ips_row['sha256']
             return dict(relative=ips_rel,sha256=ips_row['sha256'])
-        assert [ips_check_record(row) for row in ips_meta.pop('sources')]==ips_expected['sources']
+        ips_sources=[ips_check_record(row) for row in ips_meta.pop('sources')]
+        assert ips_sources[:2]==ips_expected['sources'][:2]
+        assert ips_sources[2]==dict(relative='current-canonical-control',sha256=hashlib.sha256(ips_canonical.read_bytes()).hexdigest())
         assert ips_check_record(ips_meta.pop('recorded_state_table'))==ips_expected['snapshot']
         ips_producer=ips_meta.pop('producer');assert pathlib.Path(ips_producer['path']).resolve()==ips_path
         assert ips_producer['sha256']==hashlib.sha256(ips_path.read_bytes()).hexdigest()
@@ -1011,10 +1085,11 @@ with section_timing('ip_section_diagnostics', sys.argv[2]):
             ips_file=pathlib.Path(ips_row['path']).resolve();assert ips_file.parent==ips_out.resolve()
             ips_sha=hashlib.sha256(ips_file.read_bytes()).hexdigest();assert ips_sha==ips_row['sha256'];ips_images[ips_file.name]=ips_sha
         assert set(ips_images)==set(ips_expected['images']) and ips_meta==ips_expected['metadata']
+        assert all(ips_images[name]==digest for name,digest in ips_expected['images'].items() if name.endswith('.png'))
         print('IP_SECTION_FIGURES_EQUAL='+json.dumps(dict(role=ips_role,figures={k:v==ips_expected['images'][k] for k,v in ips_images.items()})),flush=True)
     for ips_rel,ips_record in ips_old['inputs'].items(): assert hashlib.sha256((ips_run/ips_rel).read_bytes()).hexdigest()==ips_record['sha256']
     assert {p.relative_to(ips_run).as_posix() for p in ips_run.rglob('*') if p.is_file()}==set(ips_old['inputs'])
-    try: ips_owner.export_sections(ips_run,ips_out,ips_run/'results/synthetic_recorded_snapshot.csv')
+    try: ips_owner.export_sections(ips_run,ips_out,ips_run/'results/synthetic_recorded_snapshot.csv',canonical_state=ips_canonical)
     except FileExistsError as ips_error:
         assert f'{type(ips_error).__module__}.{type(ips_error).__qualname__}'==ips_old['repeat_refusal']['type']
         assert pathlib.Path(str(ips_error)).resolve()==(ips_out/ips_old['repeat_refusal']['output_name']).resolve()
@@ -1022,31 +1097,64 @@ with section_timing('ip_section_diagnostics', sys.argv[2]):
 # IP_SECTION_INSTALLED_END
 # IP_GENERAL_INSTALLED_BEGIN
 with section_timing('ip_general_diagnostics', sys.argv[2]):
-    from msplatform.workflows.ion_processor import diagnostics as ipg_owner
-    ipg_path=pathlib.Path(ipg_owner.__file__).resolve();assert ipg_path==rfe_purelib/'msplatform/workflows/ion_processor/diagnostics.py'
+    from msplatform.applications import ip_diagnostics as ipg_owner
+    ipg_path=pathlib.Path(ipg_owner.__file__).resolve();assert ipg_path==rfe_purelib/'msplatform/applications/ip_diagnostics.py'
     ipg_old=fixture['ip_exporters_old_witness']['general_diagnostics'];ipg_root=root/('ip-general-'+sys.argv[2]);ipg_root.mkdir()
     ipg_run=ipg_root/'run';ipg_run.mkdir();ipg_out=ipg_root/'figures'
     for ipg_rel,ipg_record in ipg_old['inputs'].items():
         ipg_bytes=ipa_zlib.decompress(ipa_base64.b64decode(ipg_record['zlib_base64'],validate=True))
         assert len(ipg_bytes)==ipg_record['size'] and hashlib.sha256(ipg_bytes).hexdigest()==ipg_record['sha256']
         ipg_file=ipg_run/ipg_rel;ipg_file.parent.mkdir(parents=True,exist_ok=True);ipg_file.write_bytes(ipg_bytes)
-    assert ipg_owner.export_diagnostics(ipg_run,ipg_out)==ipg_old['outcome']
-    assert {p.name for p in ipg_out.iterdir()}==set(ipg_old['output_sha256'])
-    for ipg_name in ('diagnostic_snapshots.csv','diagnostic_census.csv','diagnostic_losses.csv','post_extraction_plane_states.csv','post_extraction_common_time_states.csv'):
-        assert hashlib.sha256((ipg_out/ipg_name).read_bytes()).hexdigest()==ipg_old['output_sha256'][ipg_name]
-    for ipg_name,ipg_expected in ipg_old['jsons'].items():
-        ipg_actual=json.loads((ipg_out/ipg_name).read_text(encoding='utf-8'))
-        if ipg_name=='post_extraction_statistics.json':
-            assert pathlib.Path(ipg_actual['source_run']).resolve()==ipg_run.resolve();ipg_actual['source_run']='<OWNED_RUN>'
-        assert ipg_actual==ipg_expected,ipg_name
+    from msplatform.results import ip_diagnostics as ipg_product
+    from msplatform.results.ip_post_extraction import read_ip_post_extraction_table
+    from msplatform.io.manifest_records import file_record, guarded_input_records
+    import numpy as ipg_np
+    ipg_canonical=ip_current_event_control(ipg_run,ipg_root/'current-control')
+    ipg_data=ipg_owner.prepare_data(ipg_run,canonical_state=ipg_canonical)
+    with guarded_input_records([file_record(path) for path in ipg_run.rglob('*') if path.is_file()]):
+        ipg_summary=ipg_owner.export_diagnostics(ipg_run,ipg_out,canonical_state=ipg_canonical)
+    ipg_scalars={key:value for key,value in ipg_summary.items() if key not in {'kind','tables','table_context'}}
+    assert ipg_scalars.pop('schema_version')==2;ipg_scalars['schema_version']=1
+    assert ipg_scalars==ipg_old['outcome']
+    retired={'diagnostic_snapshots.csv','diagnostic_census.csv','diagnostic_losses.csv','post_extraction_plane_states.csv','post_extraction_common_time_states.csv'}
+    current={'diagnostic_snapshots.parquet','diagnostic_census.parquet','post_extraction_plane_states.parquet','post_extraction_common_time_states.parquet'}
+    assert {p.name for p in ipg_out.iterdir()}==(set(ipg_old['output_sha256'])-retired)|current
+    snapshots=[]
+    for label,ipg_time in ipg_data['snapshots']: snapshots.extend(dict(snapshot=label,**row) for row in ipg_owner.census(ipg_data,ipg_time)[1])
+    times=sorted({*(float(t) for t in ipg_np.arange(0,ipg_data['config']['baseline']['schedule']['terminal_us'],ipg_data['contract']['evolution_interval_us'])),ipg_data['config']['baseline']['schedule']['terminal_us'],*(time for _,time in ipg_data['snapshots'])})
+    census=[ipg_owner.census(ipg_data,time)[0] for time in times]
+    losses=[dict(particle_id=pid,**row) for pid,row in sorted(ipg_data['terminals'].items()) if row['reason']!='acceptance_surface']
+    for name,rows in dict(snapshots=snapshots,census=census,losses=losses).items():
+        fields=ipg_product.SNAPSHOTS if name=='snapshots' else ('particle_id','t_us',*ipg_product.VALUES,'kinetic_energy_ev','reason','electrode_id') if name=='losses' else list(rows[0])
+        ip_assert_old_table_hash(rows,fields,ipg_old['output_sha256']['diagnostic_'+name+'.csv'])
+        if name=='losses':
+            assert not (ipg_out/'diagnostic_losses.parquet').exists()
+            try: ipg_product.read_ip_diagnostic_table(file_record(ipg_out/'diagnostics_summary.json'),'losses')
+            except ValueError: pass
+            else: raise AssertionError('derived loss subset became a default product')
+        else:
+            expected=[{key:str(value) if key=='electrode_id' else value for key,value in row.items()} for row in rows]
+            assert ipg_product.read_ip_diagnostic_table(file_record(ipg_out/'diagnostics_summary.json'),name).to_pylist()==expected
+    for name in ('plane_states','common_time_states'):
+        table=read_ip_post_extraction_table(file_record(ipg_out/'post_extraction_statistics.json'),name)
+        ip_assert_old_table_hash(table.to_pylist(),table.column_names,ipg_old['output_sha256']['post_extraction_'+name+'.csv'])
+    for name,expected in ipg_old['jsons'].items():
+        actual=json.loads((ipg_out/name).read_text(encoding='utf-8'))
+        if name=='diagnostics_summary.json': actual=ipg_scalars
+        elif name=='post_extraction_statistics.json':
+            actual={key:actual[key] for key in expected}
+            assert pathlib.Path(actual['source_run']).resolve()==ipg_run.resolve();actual['source_run']='<OWNED_RUN>'
+        assert actual==expected,name
     for ipg_role,ipg_expected in ipg_old['roles'].items():
         ipg_meta=json.loads((ipg_out/(ipg_role+'.metadata.json')).read_text(encoding='utf-8'))
         assert pathlib.Path(ipg_meta.pop('source_run')).resolve()==ipg_run.resolve();ipg_records=[]
-        for ipg_row in ipg_meta.pop('source_records'):
-            ipg_file=pathlib.Path(ipg_row['path']).resolve();ipg_rel=ipg_file.relative_to(ipg_run.resolve()).as_posix()
+        ipg_sources=ipg_meta.pop('source_records')
+        for ipg_row in ipg_sources:
+            ipg_file=pathlib.Path(ipg_row['path']).resolve();ipg_rel=ipg_file.relative_to(ipg_run.resolve()).as_posix() if ipg_file.is_relative_to(ipg_run.resolve()) else 'current-canonical-control'
             assert hashlib.sha256(ipg_file.read_bytes()).hexdigest().upper()==ipg_row['sha256'] and ipg_file.stat().st_size==ipg_row['bytes']
             ipg_records.append(dict(relative=ipg_rel,sha256=ipg_row['sha256'],bytes=ipg_row['bytes']))
-        assert ipg_records==ipg_expected['sources']
+        expected_sources={ipg_run/'inputs/resolved_model.json',ipg_run/'inputs/diagnostics.json',ipg_canonical,ipg_run/'simion/samples.csv',ipg_run/'inputs/source_context.json'}
+        assert {pathlib.Path(row['path']).resolve() for row in ipg_sources}=={path.resolve() for path in expected_sources}
         assert pathlib.Path(ipg_meta.pop('code_source_path')).resolve()==ipg_path
         assert ipg_meta.pop('code_sha256')==hashlib.sha256(ipg_path.read_bytes()).hexdigest().upper();ipg_images={}
         for ipg_row in ipg_meta.pop('outputs'):
@@ -1054,20 +1162,23 @@ with section_timing('ip_general_diagnostics', sys.argv[2]):
             ipg_sha=hashlib.sha256(ipg_file.read_bytes()).hexdigest().upper();assert ipg_sha==ipg_row['sha256'] and ipg_row['format']==ipg_file.suffix.lstrip('.')
             ipg_images[ipg_file.name]=ipg_sha
         assert set(ipg_images)==set(ipg_expected['images']) and ipg_meta==ipg_expected['metadata']
+        assert all(ipg_images[name]==digest for name,digest in ipg_expected['images'].items() if name.endswith('.png'))
         print('IP_GENERAL_FIGURES_EQUAL='+json.dumps(dict(role=ipg_role,figures={k:v==ipg_expected['images'][k] for k,v in ipg_images.items()})),flush=True)
     for ipg_rel,ipg_record in ipg_old['inputs'].items(): assert hashlib.sha256((ipg_run/ipg_rel).read_bytes()).hexdigest()==ipg_record['sha256']
     assert {p.relative_to(ipg_run).as_posix() for p in ipg_run.rglob('*') if p.is_file()}==set(ipg_old['inputs'])
-    try: ipg_owner.export_diagnostics(ipg_run,ipg_out)
+    try: ipg_owner.export_diagnostics(ipg_run,ipg_out,canonical_state=ipg_canonical)
     except FileExistsError as ipg_error:
         assert dict(type=f'{type(ipg_error).__module__}.{type(ipg_error).__qualname__}',message=str(ipg_error))==ipg_old['repeat_refusal']
     else: raise AssertionError('general diagnostics accepted existing output')
 # IP_GENERAL_INSTALLED_END
 # IP_MISSING_OWNER_INSTALLED_BEGIN
 with section_timing('ip_missing_owners', sys.argv[2]):
-    for ipm_name in ('msplatform.workflows.ion_processor.analysis','msplatform.workflows.ion_processor.diagnostics',
-                     'msplatform.workflows.ion_processor.section_diagnostics','msplatform.workflows.ion_processor.post_extraction_diagnostics',
+    for ipm_name in ('msplatform.applications.ip_population_analysis','msplatform.components.ion_processor.population_analysis',
+                     'msplatform.applications.ip_diagnostics','msplatform.analysis.ip_diagnostics','msplatform.components.ion_processor.diagnostic_geometry',
+                     'msplatform.analysis.ip_section_diagnostics','msplatform.applications.ip_post_extraction_diagnostics',
+                     'msplatform.analysis.ip_post_extraction_diagnostics','msplatform.results.ip_diagnostics','msplatform.results.ip_post_extraction',
                      'msplatform.analysis.ip_field_diagnostics','msplatform.analysis.ip_extraction_force_budget',
-                     'msplatform.results.ip_continuation'):
+                     'msplatform.results.ip_continuation','msplatform.results.ip_particle_state'):
         ipm_file=rfe_purelib.joinpath(*ipm_name.split('.')).with_suffix('.py');ipm_original=ipm_file.read_bytes()
         ipm_held=ipm_file.with_suffix('.py.ip-held');assert not ipm_held.exists();ipm_file.rename(ipm_held)
         try:
@@ -1078,6 +1189,9 @@ with section_timing('ip_missing_owners', sys.argv[2]):
         finally:
             ipm_held.rename(ipm_file)
         assert ipm_file.read_bytes()==ipm_original
+    for ipm_retired in ('analysis','diagnostics','section_diagnostics','post_extraction_diagnostics'):
+        assert importlib.util.find_spec('msplatform.workflows.ion_processor.'+ipm_retired) is None
+        assert not (rfe_purelib/'msplatform/workflows/ion_processor'/ (ipm_retired+'.py')).exists()
     for ipm_legacy in ('diagnostics.py','section_diagnostics.py','post_extraction_diagnostics.py','field_diagnostics.py','extraction_force_budget.py'):
         assert not (rfe_purelib/'projects/ion_processor/analysis'/ipm_legacy).exists()
 # IP_MISSING_OWNER_INSTALLED_END

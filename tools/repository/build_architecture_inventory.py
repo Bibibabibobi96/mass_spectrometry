@@ -406,9 +406,9 @@ def seed_override(path: str) -> dict[str, Any] | None:
         "src/msplatform/backends/simion/prototype_materialization.py": {
             "disposition": "use the public speed/constant implementation in D1; retain native materialization and timeout semantics",
         },
-        "src/msplatform/workflows/ion_processor/analysis.py": {
+        "src/msplatform/applications/ip_population_analysis.py": {
             "scientific_owner": "ion_processor", "data_owner": "canonical particle results; CSV only at explicit native/export boundaries",
-            "disposition": "replace current default CSV tracing authority with canonical results in D4; retain IP acceptance policy",
+            "disposition": "publish canonical populations and retain the component acceptance policy",
             "relation": "analysis_or_product_selection",
         },
         "src/msplatform/capabilities.py": {

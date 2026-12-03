@@ -76,7 +76,8 @@ class SectionDiagnostics:
 
     def plot_states(self, ax, rows, local=False):
         for state, (color, marker, label) in STATE.items():
-            selected = [r for r in rows if r['status'] == state and r['y_mm'] and r['z_mm']]
+            selected = [r for r in rows if r['status'] == state
+                        and r['y_mm'] not in (None, '') and r['z_mm'] not in (None, '')]
             if not selected:
                 continue
             kw = dict(color=color, marker=marker, s=16 if local else 11, zorder=5, alpha=0.8)
@@ -213,8 +214,9 @@ class SectionDiagnostics:
         self.save(fig, 'extraction_clouds_sections', dict(snapshot_labels=labels, view_bounds_mm=dict(y=[160, 180], z=[-0.5, 13.7])))
 
     @plt.rc_context({'font.family': 'DejaVu Sans', 'font.size': 10, 'svg.fonttype': 'none'})
-    def export(self, run, output_directory, snapshot_table=None):
+    def export(self, run, output_directory, snapshot_table=None, *, canonical_state=None):
         self.RUN = Path(run).resolve()
+        self.CANONICAL = particle_state_path(self.RUN) if canonical_state is None else Path(canonical_state)
         self.OUT = Path(output_directory).resolve()
         self.MODEL = self.RUN / 'inputs/resolved_model.json'
         self.C = json.loads(self.MODEL.read_text(encoding='utf-8-sig'))
@@ -222,15 +224,25 @@ class SectionDiagnostics:
         self.G = self.C['baseline']['geometry']
         self.origin_z_mm = self.C['coordinate_transform']['translation_mm'][2]
         source_paths = [self.RUN / p for p in ('inputs/resolved_model.json', 'inputs/diagnostics.json')]
-        source_paths.append(particle_state_path(self.RUN))
+        source_paths.append(self.CANONICAL)
         self.SOURCE_RECORDS = [dict(path=str(p), sha256=sha(p)) for p in source_paths]
         self.PRODUCER_RECORD = dict(path=str(PRODUCER_SOURCE_PATH), sha256=PRODUCER_SOURCE_SHA256)
-        self.RETAINED_IDS = {str(r['particle_id']) for r in read_particle_state(particle_state_path(self.RUN))
+        self.RETAINED_IDS = {int(r['particle_id']) for r in read_particle_state(self.CANONICAL)
                              if r['event'] == 'terminal' and r['terminal_reason'] != 'acceptance_surface'}
         self.SNAPSHOT_PATH = Path(snapshot_table).resolve() if snapshot_table else self.OUT / 'diagnostic_snapshots.csv'
-        self.SNAPSHOT_RECORD = dict(path=str(self.SNAPSHOT_PATH), sha256=sha(self.SNAPSHOT_PATH))
-        with self.SNAPSHOT_PATH.open(newline='', encoding='utf-8-sig') as stream:
-            self.SNAPSHOTS = list(csv.DictReader(stream))
+        if self.SNAPSHOT_PATH.name == 'diagnostics_summary.json':
+            from msplatform.io.manifest_records import file_record
+            from msplatform.results.ip_diagnostics import read_ip_diagnostic_table
+            self.SNAPSHOTS = read_ip_diagnostic_table(file_record(self.SNAPSHOT_PATH), 'snapshots').to_pylist()
+            table = self.SNAPSHOT_PATH.parent/'diagnostic_snapshots.parquet'
+            self.SNAPSHOT_RECORD = dict(path=str(table), sha256=sha(table))
+        else:
+            # Exact historical CSV observation, never a current writer selection.
+            self.SNAPSHOT_RECORD = dict(path=str(self.SNAPSHOT_PATH), sha256=sha(self.SNAPSHOT_PATH))
+            with self.SNAPSHOT_PATH.open(newline='', encoding='utf-8-sig') as stream:
+                self.SNAPSHOTS = list(csv.DictReader(stream))
+            for row in self.SNAPSHOTS:
+                row['particle_id'] = int(row['particle_id'])
         self.LABELS = list(dict.fromkeys((row['snapshot'] for row in self.SNAPSHOTS)))
         self.OUT.mkdir(parents=True, exist_ok=True)
         self.atlas()
@@ -238,11 +250,11 @@ class SectionDiagnostics:
         self.extraction()
         print('PASS: 3 figures exported from recorded evidence.', flush=True)
 
-def export_sections(run: Path, output_directory: Path, snapshot_table: Path | None=None) -> None:
+def export_sections(run: Path, output_directory: Path, snapshot_table: Path | None=None, *, canonical_state: Path | None=None) -> None:
     """Export English frozen-CSG sections and recorded clouds to fresh output files.
 
     Input positions are project mm and timestamps absolute us. The frozen run is
     read-only. Invalid CSG intersections or an existing figure fail rather than
     overwrite evidence. Each call owns a separate rendering context.
     """
-    SectionDiagnostics().export(run, output_directory, snapshot_table)
+    SectionDiagnostics().export(run, output_directory, snapshot_table, canonical_state=canonical_state)

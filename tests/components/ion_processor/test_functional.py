@@ -8,7 +8,7 @@ from __future__ import annotations
 from msplatform.components.ion_processor import observation_contracts
 from msplatform.components.ion_processor.native_geometry import native_projection
 from msplatform.adapters.simion.resources import native_resource_path
-from msplatform.workflows.ion_processor import analysis as ip_analysis
+from msplatform.applications import ip_population_analysis as ip_analysis
 from msplatform.results.ip_particle_state import particle_state_path, read_particle_state
 from msplatform.workflows.ion_processor import preparation
 from msplatform.workflows.ion_processor import field_reference
@@ -606,7 +606,7 @@ sys.path[:0] = [str(root / 'src'), str(root)]
 from msplatform.execution.inputs import python_import_roots
 sys.path[:0] = python_import_roots(root)
 from msplatform.analysis import particle_census as c
-from msplatform.workflows.ion_processor.diagnostics import census
+from msplatform.analysis.ip_diagnostics import census
 assert pathlib.Path(c.__file__).resolve().is_relative_to(pathlib.Path(sys.argv[1]).resolve())
 row = dict(t_us=0., kinetic_energy_ev=0., x_mm=0., y_mm=0., z_mm=0.,
            vx_mm_us=0., vy_mm_us=0., vz_mm_us=0.)
@@ -903,7 +903,7 @@ Invoke-RunToolRootContext -RepoRoot $Closure -Operation {
         self.assertTrue((legacy / "results/particle_state.parquet").is_file())
         self.assertIn(str(frozen.resolve()).replace("\\", "/").lower(),
                       success.stderr.replace("\\\\", "/").replace("\\", "/").lower())
-        selected_analysis = closure / "src/msplatform/workflows/ion_processor/analysis.py"
+        selected_analysis = closure / "src/msplatform/applications/ip_population_analysis.py"
         self.assertIn(str(selected_analysis.resolve()).replace("\\", "/").lower(),
                       success.stderr.replace("\\\\", "/").replace("\\", "/").lower())
         frozen.unlink()
@@ -914,8 +914,8 @@ Invoke-RunToolRootContext -RepoRoot $Closure -Operation {
         self.assertNotIn("FileNotFoundError", missing.stderr)
         self.assertTrue(live.is_file())
         frozen.write_bytes(live.read_bytes())
-        frozen_analysis = closure / "src/msplatform/workflows/ion_processor/analysis.py"
-        live_analysis = PROJECT.parents[3] / "src/msplatform/workflows/ion_processor/analysis.py"
+        frozen_analysis = closure / "src/msplatform/applications/ip_population_analysis.py"
+        live_analysis = PROJECT.parents[3] / "src/msplatform/applications/ip_population_analysis.py"
         self.assertTrue(live_analysis.is_file())
         self.assertEqual(frozen_analysis.read_bytes(), live_analysis.read_bytes())
         self.assertIn(str(frozen_analysis.resolve()).replace("\\", "/").lower(),
@@ -923,7 +923,7 @@ Invoke-RunToolRootContext -RepoRoot $Closure -Operation {
         frozen_analysis.unlink()
         missing_analysis = run_analyzer()
         self.assertNotEqual(missing_analysis.returncode, 0, missing_analysis.stdout + missing_analysis.stderr)
-        self.assertIn("msplatform.workflows.ion_processor.analysis", missing_analysis.stderr)
+        self.assertIn("msplatform.applications.ip_population_analysis", missing_analysis.stderr)
         self.assertIn("ModuleNotFoundError", missing_analysis.stderr)
         self.assertNotIn("FileNotFoundError", missing_analysis.stderr)
         self.assertTrue(live_analysis.is_file())

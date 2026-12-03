@@ -43,7 +43,8 @@ class FrozenPrepareResourceTests(unittest.TestCase):
         # Derive the Python set from the same imports used by production prepare.
         for name in (
             "msplatform.workflows.ion_processor.functional",
-            "msplatform.workflows.ion_processor.diagnostics",
+            "msplatform.applications.ip_diagnostics",
+            "msplatform.applications.ip_population_analysis",
             "msplatform.analysis.ip_field_diagnostics",
             "msplatform.backends.simion.ip_batching",
             "msplatform.analysis.ip_extraction_force_budget",

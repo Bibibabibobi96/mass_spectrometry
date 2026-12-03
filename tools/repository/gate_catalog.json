@@ -7266,7 +7266,7 @@
           "reason": "ip_functional_event_validation_changed"
         },
         {
-          "regex": "^src/msplatform/(?:results/ip_particle_state|contracts/particle_events|backends/simion/ip_gui_replay|workflows/ion_processor/(?:analysis|diagnostics|section_diagnostics|post_extraction_diagnostics|preparation))\\.py$",
+          "regex": "^src/msplatform/(?:analysis/ip_(?:diagnostics|section_diagnostics)|applications/ip_(?:diagnostics|population_analysis|post_extraction_diagnostics)|compute/ion_processor|inputs/ion_processor_records|results/ip_(?:diagnostics|recorded_case|particle_state)|contracts/particle_events|backends/simion/ip_gui_replay|workflows/ion_processor/preparation)\\.py$",
           "reason": "ip_functional_canonical_product_changed"
         },
         {

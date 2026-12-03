@@ -1,18 +1,11 @@
 """Whole-cohort diagnostics from recorded states; never simulate missing motion."""
 from __future__ import annotations
-from msplatform.components.ion_processor import observation_contracts
-from msplatform.results.ip_particle_state import particle_state_path, read_particle_state, project_event_rows
 
 
-from msplatform.workflows.ion_processor import preparation
 
 from bisect import bisect_left
-import csv
-from msplatform.io.scientific_csv import iter_csv_rows
 from itertools import chain
-import json
 import math
-from pathlib import Path
 from typing import Any
 
 import matplotlib
@@ -25,18 +18,9 @@ import numpy as np
 from msplatform.analysis.particle_census import (
     CENSUS_SCHEMA_VERSION, lifetime_position, partition_cohort, subset_efficiency,
 )
-from msplatform.contracts.particle_state import load_component_particle_state_csv
-from msplatform.io.file_identity import file_sha256
 from msplatform.contracts.particle_physics import kinetic_energy_ev
 from msplatform.analysis.particle_styles import prepare_visual_style_map
-from msplatform.components.ion_processor.coordinates import to_project_position
-# Top-level imports are deliberate: prepare() freezes loaded repository modules
-# before Fly, so these mandatory default producers travel with the same run.
-from msplatform.workflows.ion_processor.section_diagnostics import export_sections
-from msplatform.applications.ip_post_extraction_diagnostics import export_post_extraction
 
-PRODUCER_SOURCE_PATH = Path(__file__).resolve()
-PRODUCER_SOURCE_SHA256 = file_sha256(PRODUCER_SOURCE_PATH)
 
 STATES = ("alive", "extracted", "lost", "notborn", "unknown")
 CLASSIFICATION_SEMANTICS = dict(
@@ -72,43 +56,6 @@ def coordinate_axes(data: dict) -> tuple[str, str, str]:
     return ("y", "z", "x") if "coordinate_transform" in data["config"] else ("x", "y", "z")
 
 
-def project_geometry(config: dict) -> dict:
-    """Rotate frozen local-solid bounds for the declared diagnostic frame."""
-    projection = config["native_projection"]
-    if "coordinate_transform" not in config:
-        return projection
-    electrodes = []
-    for electrode in projection["electrodes"]:
-        solids = []
-        for shape in electrode["solids"]:
-            from msplatform.components.shape_query import shape_bounds
-            low, high = shape_bounds(shape)
-            corners = [to_project_position(config, (x,y,z)) for x in (low[0],high[0]) for y in (low[1],high[1]) for z in (low[2],high[2])]
-            solids.append(dict(shape="box", min_mm=[min(p[i] for p in corners) for i in range(3)], max_mm=[max(p[i] for p in corners) for i in range(3)]))
-        electrodes.append({**electrode, "solids": solids})
-    return {**projection, "electrodes": electrodes, "frame_id": config["coordinate_transform"]["to_frame_id"]}
-
-
-def _json(path: Path) -> dict:
-    return json.loads(path.read_text(encoding="utf-8-sig"))
-
-
-def _csv(path: Path, required: set[str]) -> list[dict]:
-    rows = list(iter_csv_rows(path, required))
-    if not rows:
-        raise ValueError(f"empty diagnostic input {path.name}")
-    return rows
-
-
-def _write_csv(path: Path, rows: list[dict], fields: list[str]) -> None:
-    with path.open("w", encoding="utf-8", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=fields)
-        writer.writeheader()
-        writer.writerows(rows)
-
-
-
-
 def pulse_timing_context(data: dict) -> dict:
     """Describe frozen quench and actual pulse timing without a new authority."""
     b = data["config"]["baseline"]
@@ -125,16 +72,8 @@ def pulse_timing_context(data: dict) -> dict:
     return dict(quench_start_us=quench, pulse_start_us=quench+delay, timing_policy="legacy_requested_quench", rf_quench_delay_cycles=electric["rf_quench_delay_cycles"], meaning="historical frozen input: extraction_start_us was actual non-aligned RF quench; snapshot offsets reference quench start; no new zero alignment applied")
 
 
-def prepare_data(run: Path) -> dict[str, Any]:
-    """Normalize actual samples/events and retain complete source/terminal IDs."""
-    c = _json(run / "inputs/resolved_model.json")
-    contract = _json(run / "inputs/diagnostics.json")
-    observation_contracts.validate_diagnostics_config(contract)
-    from msplatform.results.ip_continuation import native_data_directory
-    native = native_data_directory(run)
-    canonical = read_particle_state(particle_state_path(run))
-    events = project_event_rows(canonical, c)
-    samples = iter_csv_rows(native / "samples.csv", {"particle_id", "t_us", *VALUES})
+def analyze_observations(c: dict, contract: dict, canonical: list[dict], events, samples, *, admitted=None, upstream_mother_ids=None, census_source_paths=()) -> dict[str, Any]:
+    """Calculate diagnostics from already decoded, explicitly validated observations."""
     sources, terminals, tracks, exits = {}, {}, {}, {}
     mass = c["source"]["species"]["mass_amu"]
     for raw in chain(samples, events):
@@ -164,16 +103,15 @@ def prepare_data(run: Path) -> dict[str, Any]:
     mother_ids = sorted(sources)
     weight_paths = []
     if "injected_source" in c:
-        weight_path = run / "inputs/injected_states.csv"
-        admitted = load_component_particle_state_csv(weight_path).rows
+        if admitted is None or upstream_mother_ids is None:
+            raise ValueError("injected source requires explicit frozen mother and admission records")
         weights = {row["particle_id"]: row["particle_weight"] for row in admitted}
         if set(weights) != set(sources):
             raise ValueError("injected weight IDs differ from the complete IP admission cohort")
-        mother_path = run / "inputs/upstream_mother_census.json"
-        mother_ids = _json(mother_path)["mother_particle_ids"]
+        mother_ids = upstream_mother_ids
         if len(mother_ids) != c["injected_source"]["mother_particle_count"]:
             raise ValueError("upstream mother count differs from frozen IP admission")
-        weight_paths = [weight_path, mother_path]
+        weight_paths = list(census_source_paths)
     # Validate the original full mother sequence before any set can hide duplicates.
     admission = partition_cohort(mother_ids,
         ((pid, "admitted" if pid in sources else "not_admitted") for pid in mother_ids),
@@ -300,42 +238,15 @@ def census(data: dict, time: float) -> tuple[dict, list[dict]]:
 
 def add_geometry(axis, projection: dict, horizontal: str, vertical: str) -> None:
     """Draw conservative solid-bound footprints; these are not metal sections."""
-    from msplatform.components.shape_query import shape_bounds
     hi, vi = "xyz".index(horizontal), "xyz".index(vertical)
     for electrode in projection["electrodes"]:
         first = True
         for solid in electrode["solids"]:
-            low, high = shape_bounds(solid)
+            low, high = solid["low"], solid["high"]
             axis.add_patch(Rectangle((low[hi], low[vi]), high[hi]-low[hi], high[vi]-low[vi], facecolor="none", edgecolor="#777777", linewidth=.5, alpha=.45, label=f"E{electrode['electrode_id']} {electrode['name']}" if first else None))
             first = False
     axis.set(xlabel=f"{horizontal} (mm)", ylabel=f"{vertical} (mm)")
     axis.set_aspect("equal", adjustable="datalim")
-
-
-def display_bounds(data: dict) -> dict:
-    """Use declared apparatus/domain extents with explicit display-only margins."""
-    b = data["config"]["baseline"]
-    projection = data["config"]["native_projection"]
-    g = b.get("geometry", {})
-    if {"guide_length_mm", "hp_length_mm", "lp_length_mm"} <= set(g):
-        x_range = (-5.0, sum(g[key] for key in ("guide_length_mm", "hp_length_mm", "lp_length_mm")) + 5.0)
-    else:
-        x_range = (projection.get("origin_mm", [-1,-4,-4])[0]-4, projection.get("maximum_mm", [4,10,4])[0]+3)
-    n = b.get("native_geometry", {})
-    y_min = n.get("domain_min_y_mm", projection.get("origin_mm", [-1,-4,-4])[1])
-    y_max = n.get("domain_max_y_mm", projection.get("maximum_mm", [4,10,4])[1])
-    margin = .03*(y_max-y_min)
-    center = g.get("lp_center_mm", (x_range[0]+x_range[1])/2)
-    half = g.get("extraction_slit_length_mm", 8)/2
-    full_vertical=(y_min-margin,y_max+margin)
-    local_vertical=(-1,y_max+margin)
-    if "coordinate_transform" in data["config"]:
-        full_vertical=tuple(sorted(to_project_position(data["config"],(0,value,0))[2] for value in full_vertical))
-        local_vertical=tuple(sorted(to_project_position(data["config"],(0,value,0))[2] for value in local_vertical))
-    return dict(full_x_mm=x_range, full_y_mm=full_vertical,
-                local_x_mm=(center-half,center+half), local_y_mm=local_vertical,
-                display_axes=coordinate_axes(data),
-                aspect="auto; axial and transverse display scales differ", local_policy="LP extraction zoom only; particles outside shown in full-range timed_clouds and counted explicitly")
 
 
 def _shared_legend(figure, axis) -> None:
@@ -345,13 +256,11 @@ def _shared_legend(figure, axis) -> None:
         figure.legend(unique.values(), unique.keys(), loc="outside lower center", ncol=4, fontsize=6, frameon=False)
 
 
-def build_figures(data: dict, snapshot_rows: list[dict], evolution: list[dict], *, include_projected_geometry: bool = True) -> dict:
+def build_figures(data: dict, snapshot_rows: list[dict], evolution: list[dict], *, projection: dict, bounds: dict, include_projected_geometry: bool = True) -> dict:
     """Render full-cohort views plus explicitly conditional LP/cooling panels."""
     styles = prepare_visual_style_map(list(_states(data)))
-    projection = project_geometry(data["config"])
     slow, fast, transverse = coordinate_axes(data)
     figures = {}
-    bounds = display_bounds(data)
     quench = pulse_timing_context(data)["quench_start_us"]
     if include_projected_geometry:
         figure, axes = plt.subplots(2, 1, figsize=(13, 7), constrained_layout=True)
@@ -516,93 +425,3 @@ def cooling_statistics(data: dict, snapshots: list[dict]) -> dict:
                 source=describe(list(data["sources"].values())),stages=stages,
                 interpretation="Instantaneous kinetic energies include drift and RF micromotion, not equilibrium temperatures. Alive distributions are conditional; matched initial IDs and full census disclose survivor selection. No no-collision counterfactual is implied.",
                 standard_deviation="population, ddof=0; finite source samples are not recentered to configured distribution parameters")
-
-
-def export_diagnostics(run: Path, output_directory: Path | None = None) -> dict:
-    """Automatically export English sections, statistics and packet evidence."""
-    run = run.resolve()
-    data = prepare_data(run)
-    results = run / "results" if output_directory is None else Path(output_directory).resolve()
-    roles = ("structure_sections", "timed_clouds_sections", "extraction_clouds_sections",
-             "stage_phase_space", "cooling_stage_energy", "population_evolution", "post_extraction_packet")
-    if any((results/f"{role}.{extension}").exists() for role in roles for extension in ("png", "svg", "metadata.json")):
-        raise FileExistsError("diagnostics require a fresh run output; refusing evidence overwrite")
-    results.mkdir(parents=True, exist_ok=True)
-    snapshots, census_rows = [], []
-    maximum_used_gap = 0.0
-    for label, time in data["snapshots"]:
-        _, rows = census(data,time)
-        snapshots.extend(dict(snapshot=label,**row) for row in rows)
-    interval = data["contract"]["evolution_interval_us"]
-    last = data["config"]["baseline"]["schedule"]["terminal_us"]
-    times = sorted({*(float(t) for t in np.arange(0,last,interval)), last, *(time for _,time in data["snapshots"])})
-    for time in times:
-        counts,states = census(data,time)
-        maximum_used_gap = max(maximum_used_gap, max((row["bracket_gap_us"] or 0 for row in states if row["status"] == "alive"), default=0))
-        census_rows.append(counts)
-    snapshot_fields = ["snapshot", "particle_id", "t_us", "status", "reason", "electrode_id", "bracket_start_us", "bracket_end_us", "bracket_gap_us", *VALUES, "kinetic_energy_ev"]
-    _write_csv(results / "diagnostic_snapshots.csv",snapshots,snapshot_fields)
-    _write_csv(results / "diagnostic_census.csv",census_rows,list(census_rows[0]))
-    losses = [dict(particle_id=particle,**row) for particle,row in sorted(data["terminals"].items()) if row["reason"] != "acceptance_surface"]
-    _write_csv(results / "diagnostic_losses.csv",losses,["particle_id","t_us",*VALUES,"kinetic_energy_ev","reason","electrode_id"])
-    (results / "cooling_distributions.json").write_text(json.dumps(cooling_statistics(data,snapshots),indent=2,allow_nan=False)+"\n",encoding="utf-8")
-    context_path=run/"inputs/source_context.json"
-    if context_path.is_file():
-        context=_json(context_path)
-        git=dict(sha=context.get("git_sha",context.get("sha","unavailable")),worktree=context.get("worktree_porcelain",context.get("worktree","unavailable")),source="frozen inputs/source_context.json",source_sha256=file_sha256(context_path))
-    else:
-        git = dict(sha="unavailable", worktree="unavailable", source="frozen source context absent")
-    from msplatform.results.ip_continuation import analysis_source_record
-    from msplatform.results.ip_continuation import native_data_directory
-    native = native_data_directory(run)
-    source_paths = [run/relative for relative in ("inputs/resolved_model.json","inputs/diagnostics.json")]
-    source_paths.append(particle_state_path(run))
-    source_paths.append(native / "samples.csv")
-    source_paths.extend(data["census_source_paths"])
-    if context_path.is_file():
-        source_paths.append(context_path)
-    metadata = dict(schema_version=1, role="ion_processor_diagnostic_figure", source_run=str(run), source_profile=data["config"].get("source_profile"), source_particle_count=len(data["sources"]), displayed_particle_ids=sorted(data["sources"]), source_records=[analysis_source_record(run,path) for path in source_paths], git=git, code_sha256=PRODUCER_SOURCE_SHA256, code_source_path=str(PRODUCER_SOURCE_PATH), frame_id=data["config"].get("coordinate_transform", {}).get("to_frame_id",data["config"]["baseline"]["clock"]["frame_id"]), coordinate_transform=data["config"].get("coordinate_transform"), sigma_csv_compatibility="new frames use sigma_slow_mm/lp_sigma_slow_mm with explicit sigma_axis; sigma_x aliases exist only for legacy local-axis runs", units=dict(position="mm",velocity="mm/us in CSV; m/s phase-space display",time="instrument absolute us",energy="eV"), selection="full-range views preserve all source IDs; explicitly conditional LP zoom and per-stage alive energy details accompany full-cohort views; no KDE, smoothing, fitting or subsampling", display_bounds=display_bounds(data), interpolation="display only; linear between adjacent recorded positions/velocities within frozen bracket limit; energy recomputed from interpolated velocity", maximum_used_interpolation_gap_us=maximum_used_gap, pulse_timing=pulse_timing_context(data), snapshot_census=[dict(label=label,**census(data,time)[0]) for label,time in data["snapshots"]], lp_conditioning="alive with guide_length+hp_length < slow_coordinate < guide_length+hp_length+lp_length; slow=project y for transformed runs, local x for legacy; no detector-outcome selection; global sigma includes HP-retained ions", geometry_provenance="statistical panels contain no projected electrode boxes; separate section panels consume frozen CSG solids/cutouts and declare any projected E9 footprints explicitly", geometry_sha256=file_sha256(run/"inputs/resolved_model.json"), display_claim="all recorded trajectories and bounded display interpolation, not every integration step; lost/extracted points are last positions, never alive clouds", uncertainty="none; N10 exploration or N100 functional only", numerical_or_GUI_qualification=False)
-    metadata.update(classification_semantics=CLASSIFICATION_SEMANTICS,
-                    census_weighting="relative" if data["census_weights"] is not None else "unit",
-                    moment_weighting="unit; relative weights currently affect census and efficiency only",
-                    exit_efficiencies=data["exit_efficiencies"])
-    if "injected_source" in data["config"]:
-        metadata.update(initial_state_semantics="actual IP admission, not original particle birth",
-            population_scope="IP-admitted cohort; original upstream mother fates remain in frozen inputs and component export",
-            upstream_mother_particle_count=data["config"]["injected_source"]["mother_particle_count"],
-            uncertainty="single upstream cohort; no statistical or numerical qualification")
-    figures = build_figures(data,snapshots,census_rows,include_projected_geometry=False)
-    output_roles = []
-    for role,figure in figures.items():
-        outputs = []
-        for extension in ("png","svg"):
-            path = results / f"{role}.{extension}"
-            if path.exists():
-                raise FileExistsError("refuse to overwrite published diagnostic figure")
-            temporary = path.with_suffix(path.suffix+".tmp")
-            figure.savefig(temporary,format=extension,dpi=data["contract"]["png_dpi"],facecolor="white")
-            temporary.replace(path)
-            outputs.append(dict(path=str(path),sha256=file_sha256(path),format=extension))
-        figure_metadata = {**metadata,"figure_role":role,"size_inches":list(figure.get_size_inches()),"dpi":data["contract"]["png_dpi"],"outputs":outputs}
-        (results/f"{role}.metadata.json").write_text(json.dumps(figure_metadata,indent=2,allow_nan=False)+"\n",encoding="utf-8")
-        plt.close(figure)
-        output_roles.append(role)
-    # Mandatory default panels consume the just-written common snapshot table
-    # and this run's actual events/samples. No task wrapper or fixed timestamp.
-    export_sections(run, results)
-    packet_statistics = export_post_extraction(run, results)
-    for role in ("structure_sections", "timed_clouds_sections", "extraction_clouds_sections", "post_extraction_packet"):
-        for extension in ("png", "svg", "metadata.json"):
-            if not (results / f"{role}.{extension}").is_file():
-                raise ValueError(f"mandatory default diagnostic output missing: {role}.{extension}")
-        output_roles.append(role)
-    packet_status = packet_statistics.get("packet_status", packet_statistics.get("status"))
-    if not isinstance(packet_status, str) or not packet_status:
-        raise ValueError("post-extraction diagnostics must declare meaningful availability status")
-    for filename in ("post_extraction_plane_states.parquet", "post_extraction_common_time_states.parquet"):
-        if not (results / filename).is_file():
-            raise ValueError(f"required post-extraction table missing: {filename}")
-    summary=dict(schema_version=1,role="ion_processor_diagnostics_summary",post_extraction_status=packet_status,source_particle_count=len(data["sources"]),figure_roles=output_roles,all_recorded_particle_ids=True,snapshot_count=len(data["snapshots"]),census_rows=len(census_rows),loss_count=len(losses),qualification="diagnostic_only_no_physics_or_GUI_pass",maximum_used_interpolation_gap_us=metadata["maximum_used_interpolation_gap_us"])
-    summary.update(classification_semantics=CLASSIFICATION_SEMANTICS, exit_efficiencies=data["exit_efficiencies"])
-    (results/"diagnostics_summary.json").write_text(json.dumps(summary,indent=2)+"\n",encoding="utf-8")
-    return summary

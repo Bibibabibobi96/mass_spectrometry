@@ -40,7 +40,7 @@ class FrozenIPSourceTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), before)
             # Actual frozen analysis consumer, not a new native-run producer.
             from tests.components.ion_processor.test_functional import load_config
-            from msplatform.workflows.ion_processor.analysis import analyze
+            from msplatform.applications.ip_population_analysis import analyze
             from msplatform.components.ion_processor.coordinates import to_project_position, to_project_vector
             config = load_config()
             config.update(source_profile='upstream', particle_state_format='ip_event_parquet_v1',

@@ -304,6 +304,19 @@ def _run_oa_two_zone(args) -> int:
     return int(product.producer["status"] != "success")
 
 
+def _run_ion_processor_analysis(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.inputs.ion_processor_records import IonProcessorRecordedAnalysisRequest
+    from msplatform.io.manifest_records import file_record
+    from msplatform.storage import ArtifactStore
+
+    source = file_record(args.source_manifest.resolve(strict=True), "required_evidence")
+    result = calculate(IonProcessorRecordedAnalysisRequest(source),
+                       artifact_store=ArtifactStore(args.artifact_root.absolute()), budget_bytes=args.reserve_bytes)
+    print(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2))
+    return 0
+
+
 def _run_ion_processor_native(args) -> int:
     """Compose standalone IP science, deployment and Store recovery."""
     from msplatform.execution.context import load_environment
@@ -711,6 +724,11 @@ def _build_parser() -> argparse.ArgumentParser:
     """Build the single installed CLI and its actual capability subcommands."""
     parser = argparse.ArgumentParser(prog="msplatform")
     commands = parser.add_subparsers(dest="command", required=True)
+    recorded = commands.add_parser("ion-processor-analyze", help="publish analysis of a recorded complete IP cohort")
+    for field in ("source-manifest", "artifact-root"):
+        recorded.add_argument("--" + field, type=Path, required=True)
+    recorded.add_argument("--reserve-bytes", type=int, required=True)
+    recorded.set_defaults(handler=_run_ion_processor_analysis)
     _add_oa_three_zone_design_parsers(commands)
     transverse_field = commands.add_parser("oa-transverse-field", help="compare transverse OA field samples with their baseline")
     for field in ("input", "baseline", "output-dir"):
@@ -839,7 +857,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     export_csv.add_argument("--kind", required=True, choices=CSV_KINDS)
     export_csv.add_argument("--reference", required=True, type=Path, help="published metrics, summary or metadata JSON")
-    export_csv.add_argument("--table", help="table name for ip-prism-field-theory")
+    export_csv.add_argument("--table", help="name of the table for products with multiple tables")
     export_csv.add_argument("--output", required=True, type=Path)
     export_csv.add_argument("--artifact-root", type=Path, help="required when reading directly from an ArtifactStore")
     export_csv.set_defaults(handler=_run_result_csv_export)

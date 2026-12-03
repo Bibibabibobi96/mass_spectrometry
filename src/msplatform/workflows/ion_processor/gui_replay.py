@@ -330,7 +330,7 @@ def _finalize_action(session: RunSession, *, source: Path,
     try:
         run = session.artifact_run_dir
         _copy_replay_payload(source, run, source_records)
-        from msplatform.workflows.ion_processor.analysis import analyze
+        from msplatform.applications.ip_population_analysis import analyze
         comparison = finalize_replay(run, manual_gui_confirmed, analyzer=analyze)
         summary = _read(run / "summary.json")
         if (comparison.get("role") != "ion_processor_gui_replay_comparison"

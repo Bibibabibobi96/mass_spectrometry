@@ -16,13 +16,20 @@ from matplotlib import pyplot as plt
 from msplatform.contracts.particle_state import write_component_particle_state_csv
 from msplatform.contracts.particle_physics import kinetic_energy_ev, mass_to_charge_th
 
-from msplatform.workflows.ion_processor import diagnostics as diagnostics_owner
-from msplatform.workflows.ion_processor.diagnostics import (
-    build_figures, census, export_diagnostics, prepare_data, state_at,
+from msplatform.applications import ip_diagnostics as diagnostics_owner
+from msplatform.applications.ip_diagnostics import export_diagnostics, prepare_data
+from msplatform.components.ion_processor.diagnostic_geometry import project_geometry, bounding_projection, display_bounds
+from msplatform.analysis.ip_diagnostics import (
+    build_figures as _build_figures, census, state_at,
     pulse_timing_context,
-    project_geometry, cooling_statistics,
+    cooling_statistics,
 )
 from msplatform.components.ion_processor.coordinates import to_project_position, to_project_vector
+
+
+def build_figures(data, snapshots, evolution, **kwargs):
+    return _build_figures(data, snapshots, evolution, projection=bounding_projection(data["config"]),
+                          bounds=display_bounds(data), **kwargs)
 
 
 class DiagnosticsTests(unittest.TestCase):
@@ -111,7 +118,7 @@ class DiagnosticsTests(unittest.TestCase):
 
     def test_interpolation_limits_and_loss_not_alive(self) -> None:
         from msplatform.analysis import particle_census
-        from msplatform.workflows.ion_processor import diagnostics
+        from msplatform.analysis import ip_diagnostics as diagnostics
 
         for name in ("partition_cohort", "subset_efficiency", "lifetime_position"):
             self.assertIs(getattr(diagnostics, name), getattr(particle_census, name))
@@ -150,7 +157,7 @@ class DiagnosticsTests(unittest.TestCase):
 
     def test_injected_initial_state_means_admission_not_a_new_birth(self) -> None:
         from msplatform.contracts import particle_state
-        from msplatform.workflows.ion_processor import diagnostics
+        from msplatform.applications import ip_diagnostics as diagnostics
 
         self.assertIs(diagnostics.load_component_particle_state_csv, particle_state.load_component_particle_state_csv)
         self.assertEqual(diagnostics.load_component_particle_state_csv.__module__, "msplatform.contracts.particle_state")
@@ -391,20 +398,20 @@ class DiagnosticsTests(unittest.TestCase):
         (self.run/"inputs/source_context.json").write_text(json.dumps({"git_sha":"frozen-test-sha","worktree_porcelain":"M frozen_file.py"}),encoding="utf-8")
         # The legacy fixture validates census/statistical panels, not full native
         # CSG section geometry. Mandatory producer wiring has its own test.
-        def sections(run,out):
+        def sections(run,out, *, snapshot_table=None, canonical_state=None):
             template=(out/"stage_phase_space.metadata.json").read_text(encoding="utf-8")
             for role in ("structure_sections","timed_clouds_sections","extraction_clouds_sections"):
                 for ext in ("png","svg","metadata.json"):
                     (out/f"{role}.{ext}").write_text(template,encoding="utf-8")
-        def packet(run,out):
+        def packet(run,out, *, canonical_state=None, mother_particle_ids=None):
             template=(out/"stage_phase_space.metadata.json").read_text(encoding="utf-8")
             for ext in ("png","svg","metadata.json"):
                 (out/f"post_extraction_packet.{ext}").write_text(template,encoding="utf-8")
             (out/"post_extraction_statistics.json").write_text('{"packet_status":"synthetic"}',encoding="utf-8")
             for name in ("plane","common_time"):
-                (out/f"post_extraction_{name}_states.parquet").touch()
+                (out/f"post_extraction_{name}_states.parquet").write_text("particle_id\n",encoding="utf-8")
             return {"packet_status":"synthetic"}
-        module="msplatform.workflows.ion_processor.diagnostics"
+        module="msplatform.applications.ip_diagnostics"
         with patch(module+".export_sections",side_effect=sections),patch(module+".export_post_extraction",side_effect=packet):
             result=export_diagnostics(self.run)
         self.assertEqual(result["source_particle_count"],3)

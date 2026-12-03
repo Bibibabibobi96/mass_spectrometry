@@ -233,9 +233,13 @@ HP输运偏置当前为2 V，主push/pull和LP侧电极均为±900 V，末端透
 派生实际脉冲时刻5500.135135… μs；quench_start+0.1 μs处于淬灭等待，不能标作pulse+0.1 μs。
 local y=9.8 mm测量面（world z=0）与local y=10 mm接地边界相差0.2 mm，当前0.1 mm网格为两格；它是数值观察面。
 
-`msplatform.workflows.ion_processor.diagnostics.export_diagnostics`从冻结的`inputs/diagnostics.json`、事件、samples及canonical状态
-输出6组PNG/SVG、figure metadata和CSV：全ID轨迹与几何、全程分时云图、LP条件引出局部云图、
-阶段相空间、冷却阶段能量细节、全程能量/慢轴位置/人数/展宽演化。
+`msplatform ion-processor-analyze --source-manifest FILE --artifact-root STORE --reserve-bytes BYTES`
+使用原运行清单验证并读取冻结的诊断配置、事件和样本，将独立分析发布到 Store。
+`msplatform.applications.ip_diagnostics` 负责诊断产物，同一分析也用于原生运行的结果发布。
+默认保留规范粒子状态、快照和母群计数 Parquet，以及图、图元数据和摘要。
+需要 CSV 时，使用 `msplatform results export-csv --kind ip-diagnostics --table snapshots --reference FILE --artifact-root STORE --output FILE`
+或将表选为 `census`。`--reference` 指向 `diagnostics_summary.json`。
+图涵盖全粒子几何与分时云图、LP 条件引出云图、阶段相空间、冷却能量和全程母群演化。
 几何只读native projection，标注电极编号和功能；全母群alive/extracted/lost/notborn/unknown闭合，
 终止后最后位置不进入alive云，未记录电极ID写unknown。
 当前`radial_escape`是|local y|或|local z|超出boundary_radius_mm=2 mm操作接受域时的程序终止，

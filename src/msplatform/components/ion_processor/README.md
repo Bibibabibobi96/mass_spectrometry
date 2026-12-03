@@ -13,8 +13,8 @@
 - 仓库规则：[根入口](../../../../README.md)。
 
 注册生产入口为`python -m msplatform.cli ion-processor-native-functional run`，由公共execution profile提供显式deployment与ArtifactStore；
-[`msplatform.workflows.ion_processor.functional`](../../workflows/ion_processor/functional.py)继续负责运行准备与命令分派，实际分析和诊断由
-[`msplatform.workflows.ion_processor`](../../workflows/ion_processor/analysis.py)承担。
+[`msplatform.workflows.ion_processor.functional`](../../workflows/ion_processor/functional.py)负责原生运行准备。
+[`applications.ip_population_analysis`](../../applications/ip_population_analysis.py)读取原始观测并发布规范母群结果，组件的[母群分析内核](population_analysis.py)计算科学判据。
 按任务查[执行与验收边界](docs/SIMION.md#执行与验收边界)、
 [原生场复用与分批](docs/SIMION.md#自动分批与单工作台重放)或[GUI准备](docs/SIMION.md#gui准备与批处理区别)。
 [`ip_verify.ps1`](../../workflows/resources/ip_verify.ps1)只执行轻量测试；真实功能及用户确认结论由PROJECT维护。
