@@ -794,7 +794,7 @@ L1/L2 传输将身份输入冻结到本次 run；圆杆 L2 在冻结后核对场
 
 正常 wrapper、预算和 COMSOL prepare 共同消费本次 resolved runtime 与 input_definitions；授权及源身份仍在原边界校验。
 应用显式设计变量后，运行冻结 `applied_design_request` 及其哈希，原始作者输入另保留来源记录。当前 COMSOL 和 SIMION 入口拒绝旧字段，历史运行仍可只读核对。
-能力查询见[公共合同](../../../../../tools/repository/README.md#能力查询与输入诊断)。查询只描述声明条件。
+能力查询见[公共合同](../../../../../tools/repository/README.md#项目发现)。查询只描述声明条件。
 
 ## 显式研究请求的位置
 
