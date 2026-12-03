@@ -524,6 +524,28 @@ def _run_oa_truncation(args) -> int:
     return 0
 
 
+def _run_oa_transverse_field(args) -> int:
+    from msplatform.applications.oa_accelerator_field import analyze_transverse_field
+
+    report = analyze_transverse_field(args.input, args.baseline, output_dir=args.output_dir)
+    print("ACCELERATOR_TRANSVERSE_FIELD_UNIFORMITY=PASS "
+          f"CLOSED_SHIELD_FULL_WIDTH_MM={report['closed_shield_contiguous_full_width_mm']:.12g}")
+    return 0
+
+
+def _run_oa_saved_transverse_field(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.execution.context import load_environment
+    from msplatform.inputs.oa_saved_transverse_field import OaSavedTransverseFieldRequest
+    from msplatform.io.strict_json import load_json_object
+    from msplatform.storage import ArtifactStore
+
+    request = OaSavedTransverseFieldRequest(load_json_object(args.model_reference))
+    context = load_environment(args.execution_environment, workspace=args.workspace, profile=args.environment_profile)
+    result = calculate(request, context=context, artifact_store=ArtifactStore(args.artifact_root.absolute()))
+    return _report_native_stage_result(result)
+
+
 def _run_oa_working_point_comparison(args) -> int:
     from msplatform.compute.api import calculate
     from msplatform.inputs.oa_working_point import OaWorkingPointComparisonRequest
@@ -690,6 +712,15 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="msplatform")
     commands = parser.add_subparsers(dest="command", required=True)
     _add_oa_three_zone_design_parsers(commands)
+    transverse_field = commands.add_parser("oa-transverse-field", help="compare transverse OA field samples with their baseline")
+    for field in ("input", "baseline", "output-dir"):
+        transverse_field.add_argument("--" + field, type=Path, required=True)
+    transverse_field.set_defaults(handler=_run_oa_transverse_field)
+    saved_transverse = commands.add_parser("oa-sample-saved-transverse-field", help="sample a published OA field model")
+    for field in ("model-reference", "execution-environment", "workspace", "artifact-root"):
+        saved_transverse.add_argument("--" + field, type=Path, required=True)
+    saved_transverse.add_argument("--environment-profile", required=True)
+    saved_transverse.set_defaults(handler=_run_oa_saved_transverse_field)
     working_point = commands.add_parser("oa-working-point-compare", help="compare two recorded OA working points")
     for field in ("inherited-manifest", "adjusted-manifest", "artifact-root"):
         working_point.add_argument("--" + field, type=Path, required=True)

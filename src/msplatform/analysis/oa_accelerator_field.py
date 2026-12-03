@@ -1,18 +1,7 @@
-"""Derive a transverse accelerator-field reference envelope from systematic samples."""
-
+"""Transverse accelerator-field reference envelope from systematic samples."""
 from __future__ import annotations
-
-import argparse
-import json
-from pathlib import Path
-
-import matplotlib
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-
 
 METRICS = (
     "ez_profile_relative_rms",
@@ -95,39 +84,3 @@ def analyze(samples: pd.DataFrame, formal_half_width_mm: float) -> tuple[pd.Data
         "claim_limit": "Reference threshold and closed-shield L0 only; the opened joint RF-oa geometry must be resampled before selecting a physical port width.",
     }
     return envelope, report
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--input", required=True, type=Path)
-    parser.add_argument("--baseline", required=True, type=Path)
-    parser.add_argument("--output-dir", required=True, type=Path)
-    args = parser.parse_args()
-    baseline = json.loads(args.baseline.read_text(encoding="utf-8-sig"))
-    formal_half_width = float(baseline["particle_source"]["size_y_mm"]) / 2.0
-    envelope, report = analyze(pd.read_csv(args.input), formal_half_width)
-    args.output_dir.mkdir(parents=True, exist_ok=True)
-    envelope.to_csv(args.output_dir / "transverse_field_uniformity_curve.csv", index=False)
-    (args.output_dir / "transverse_field_uniformity_metrics.json").write_text(
-        json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-    )
-    figure, axes = plt.subplots(3, 1, figsize=(7.2, 8.5), sharex=True)
-    for axis, metric in zip(axes, METRICS):
-        axis.semilogy(envelope["abs_y_mm"], np.maximum(envelope[metric], 1e-16), "o-")
-        axis.axhline(max(report["thresholds"][metric], 1e-16), color="tab:red", linestyle="--")
-        axis.axvline(formal_half_width, color="tab:gray", linestyle=":")
-        axis.set_ylabel(metric.replace("_relative_rms", ""))
-        axis.grid(True, alpha=0.25)
-    axes[-1].set_xlabel("Absolute transverse offset |y| [mm]")
-    figure.suptitle("oaTOF accelerator transverse field uniformity reference")
-    figure.tight_layout()
-    figure.savefig(args.output_dir / "transverse_field_uniformity.png", dpi=220)
-    plt.close(figure)
-    print(
-        "ACCELERATOR_TRANSVERSE_FIELD_UNIFORMITY=PASS "
-        f"CLOSED_SHIELD_FULL_WIDTH_MM={report['closed_shield_contiguous_full_width_mm']:.12g}"
-    )
-
-
-if __name__ == "__main__":
-    main()

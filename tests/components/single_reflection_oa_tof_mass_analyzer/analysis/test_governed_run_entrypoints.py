@@ -22,7 +22,6 @@ class GovernedRunEntrypointTests(unittest.TestCase):
     def test_installed_entrypoints_require_explicit_roots_without_checkout_fallbacks(self):
         public_entries = (
             "workflows/cross_solver_diagnostics/run_cross_solver_diagnostics.ps1",
-            "workflows/accelerator_transverse_field_uniformity/run_accelerator_transverse_field_uniformity.ps1",
             "simion/workbench/run_ideal_field_diagnostic.ps1",
         )
         for relative in public_entries:
@@ -34,11 +33,9 @@ class GovernedRunEntrypointTests(unittest.TestCase):
                 self.assertIn("$packageRoot", source)
                 for fallback in (".venv", "PYTHONPATH", "Join-Path $repoRoot 'src"):
                     self.assertNotIn(fallback, source)
-        transverse = entry_source(
+        self.assertFalse(entry_source(
             "workflows/accelerator_transverse_field_uniformity/run_accelerator_transverse_field_uniformity.ps1"
-        ).read_text(encoding="utf-8")
-        self.assertIn("particle_tracing=$false", transverse)
-        self.assertNotIn("particle_tracking", transverse)
+        ).exists())
         self.assertFalse(entry_source("simion/workbench/run_n100_transport.ps1").exists())
         flight = entry_source("simion/workbench/run_candidate_flight.ps1").read_text(encoding="utf-8")
         self.assertIn("StoreCapacitySessionPath", flight)

@@ -13,6 +13,7 @@ from .reference_trace import (
 if TYPE_CHECKING:
     from msplatform.inputs.ip_geometry_comparison import IonProcessorGeometryComparisonRequest
     from msplatform.inputs.oa_connector_residual import OaConnectorResidualPairRequest, OaConnectorResidualTripletRequest
+    from msplatform.inputs.oa_saved_transverse_field import OaSavedTransverseFieldRequest
     from msplatform.inputs.oa_ideal_design import OaThreeZoneSearchRequest, OaThreeZoneRobustnessRequest
     from msplatform.inputs.oa_ideal_source import OaIdealSourceRequest
     from msplatform.inputs.oa_three_zone_response import OaThreeZoneResponseRequest
@@ -44,7 +45,8 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
                        | OaThreeZoneOracleRequest
                        | OaIdealSourceRequest | OaTwoZoneBenchmarkRequest | OaThreeZoneResponseRequest
                        | OaThreeZoneSearchRequest | OaThreeZoneRobustnessRequest | IonProcessorGeometryComparisonRequest
-                       | OaWorkingPointComparisonRequest | OaConnectorResidualPairRequest | OaConnectorResidualTripletRequest,
+                       | OaWorkingPointComparisonRequest | OaConnectorResidualPairRequest | OaConnectorResidualTripletRequest
+                       | OaSavedTransverseFieldRequest,
               **execution_options: Any) -> OaDesignProduct | ReferenceFieldReference | OpenedArtifact | dict:
     """Run a domain request without a research container or study directory."""
     from msplatform.inputs.ip_geometry_comparison import IonProcessorGeometryComparisonRequest
@@ -55,6 +57,11 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
         return run_reference_trace(request, **execution_options)
     if isinstance(request, ReferenceFieldRequest):
         return prepare_reference_field(request, **execution_options)
+    from msplatform.inputs.oa_saved_transverse_field import OaSavedTransverseFieldRequest
+    if isinstance(request, OaSavedTransverseFieldRequest):
+        from msplatform.applications.oa_saved_transverse_field import sample_saved_transverse_field
+
+        return sample_saved_transverse_field(request, **execution_options)
     from msplatform.inputs.oa_working_point import OaWorkingPointComparisonRequest
     if isinstance(request, OaWorkingPointComparisonRequest):
         from msplatform.applications.oa_recorded_working_point import compare_recorded_working_points

@@ -12,7 +12,8 @@ import tempfile
 from msplatform.io.manifest_records import file_record, guarded_input_records, validate_file_record
 
 
-CSV_KINDS = ("oa-truncation", "ip-prism-field-theory", "ip-geometry-comparison", "ip-post-extraction")
+CSV_KINDS = ("oa-truncation", "ip-prism-field-theory", "ip-geometry-comparison", "ip-post-extraction",
+             "oa-transverse-field-curve")
 _NAMED_TABLES = frozenset({"ip-prism-field-theory", "ip-geometry-comparison", "ip-post-extraction"})
 _BATCH_SIZE = 4096
 
@@ -81,6 +82,11 @@ def _open_export_batches(kind: str, record: dict, table_name: str | None):
 
         with open_ip_post_extraction_table(record, table_name, batch_size=_BATCH_SIZE) as source:
             yield source
+    elif kind == "oa-transverse-field-curve":
+        from msplatform.results.oa_transverse_field import read_report_transverse_curve
+
+        table = read_report_transverse_curve(Path(record['path']))
+        yield table.schema, table.to_batches(max_chunksize=_BATCH_SIZE)
     else:
         from msplatform.results.ip_prism_records import open_field_theory_table
 

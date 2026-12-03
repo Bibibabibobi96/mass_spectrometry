@@ -1,0 +1,188 @@
+"""Software-only saved-field query grammar and source guard replay; no COMSOL."""
+from __future__ import annotations
+
+import copy
+from contextlib import nullcontext, redirect_stderr, redirect_stdout
+import csv
+import io
+import json
+from pathlib import Path
+import tempfile
+import sys
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from msplatform.adapters.comsol import oa_transverse_sampling as adapter
+from msplatform.applications import oa_saved_transverse_field as application
+from msplatform.inputs.oa_saved_transverse_field import OaSavedTransverseFieldRequest
+from msplatform.io.manifest_records import file_record
+
+PACKAGE=Path(application.__file__).parents[1]
+
+
+class SavedTransverseSamplingTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory(prefix='oa-transverse-sampling-');self.addCleanup(self.temp.cleanup)
+        self.root=Path(self.temp.name)
+        self.contract=json.loads((PACKAGE/'components/single_reflection_oa_tof/config/resolved_geometry.json').read_text(encoding='utf-8'))
+
+    def test_exact_original_query_grid_receipt_and_negative_replays(self):
+        points=adapter.sampling_points(self.contract)
+        self.assertEqual(len(points),31*98)
+        self.assertEqual(len({point[1] for point in points}),31)
+        self.assertEqual({point[3]:sum(row[3]==point[3] for row in points) for point in points},dict(stage1=31*29,stage2=31*69))
+        samples=self.root/'samples.csv'
+        with samples.open('w',newline='',encoding='utf-8') as stream:
+            writer=csv.writer(stream);writer.writerow(adapter.COLUMNS)
+            # Synthetic constant values exercise transport only, not saved native physics.
+            writer.writerows((*point,0.,0.,1.,0.) for point in points)
+        proof=dict(schema_version=1,role='oa_saved_static_on_transverse_query',dataset='dset1',solution='sol1',
+            geometry_unit='mm',field_unit='V/m',potential_unit='V',static_on_verified=True,geometry_verified=True,
+            field_solve_count=0,particle_solve_count=0,y_count=31,z_count=98,row_count=3038)
+        receipt=self.root/'receipt.json';receipt.write_text(json.dumps(proof),encoding='utf-8')
+        before=samples.read_bytes()
+        self.assertEqual(adapter.validate_export(samples,receipt,self.contract),proof)
+        for key,value in dict(dataset='pdset1',solution='sol2',geometry_unit='m',static_on_verified=False,
+                              geometry_verified=False,field_solve_count=1,row_count=3037,schema_version=True).items():
+            bad=dict(proof,**{key:value});receipt.write_text(json.dumps(bad),encoding='utf-8')
+            with self.assertRaises(ValueError):adapter.validate_export(samples,receipt,self.contract)
+        receipt.write_text(json.dumps(proof),encoding='utf-8')
+        with samples.open(newline='',encoding='utf-8') as stream:rows=list(csv.DictReader(stream))
+        rows[-1]['x_mm']=str(points[-1][0]+1.)
+        with samples.open('w',newline='') as stream:
+            writer=csv.DictWriter(stream,fieldnames=adapter.COLUMNS);writer.writeheader();writer.writerows(rows)
+        with self.assertRaises(ValueError):adapter.validate_export(samples,receipt,self.contract)
+        samples.write_bytes(before)
+        bad=copy.deepcopy(self.contract);bad['accelerator_topology']={}
+        with self.assertRaises(ValueError):adapter.sampling_points(bad)
+
+    def test_current_source_identity_unknown_family_and_legacy_selector_refusals(self):
+        model=self.root/'inert.mph';model.write_bytes(b'INERT BINDING FIXTURE NEVER OPENED BY A VENDOR')
+        contract=self.root/'resolved.json';contract.write_text(json.dumps(self.contract),encoding='utf-8')
+        source=self.root/'source.ion';source.write_text('inert source binding')
+        context=self.root/'saved.json'
+        value=dict(schema_version=1,role='oatof_saved_particle_solution',
+            solution_tag='sol2',dataset_tag='pdset1',native_particle_solve_count=1,particle_count=100,
+            model_save_state='gui_update_complete',saved_model_bytes=model.stat().st_size,
+            contract_path=str(contract),source_path=str(source),solution_times_s=[0.,1.])
+        context.write_text(json.dumps(value),encoding='utf-8')
+        artifact=SimpleNamespace(producer=dict(status='success'),metadata=dict(sync_status='complete',model_save_state='gui_update_complete'),
+            data_path=lambda name:dict(model=model,resolved_contract=contract,source=source,saved_context=context)[name])
+        self.assertEqual(application.admit_saved_source(artifact),self.contract)
+        before=model.read_bytes()
+        artifact.metadata['sync_status']='not_run'
+        with self.assertRaises(ValueError):application.admit_saved_source(artifact)
+        artifact.metadata['sync_status']='complete';value['dataset_tag']='dset1';context.write_text(json.dumps(value))
+        with self.assertRaises(ValueError):application.admit_saved_source(artifact)
+        self.assertEqual(model.read_bytes(),before)
+        with self.assertRaises(ValueError):OaSavedTransverseFieldRequest(dict(manifest=file_record(model),product_id='formal_model'))
+
+    def test_only_explicit_read_only_native_resource_and_old_controller_absent(self):
+        self.assertFalse((PACKAGE/'workflows/resources/run_accelerator_transverse_field_uniformity.ps1').exists())
+        text=(PACKAGE/'adapters/comsol/matlab'/adapter.EXPORTER).read_text(encoding='utf-8')
+        self.assertTrue(text.startswith('function receipt = export_accelerator_transverse_field_uniformity('))
+        for forbidden in ('getenv(', 'mphsave(', '.run;', '.run(', 'OATOF_PROJECT_ROOT', 'formalModel'):
+            self.assertNotIn(forbidden,text)
+        self.assertIn("getString('solution')),'sol1'",text)
+        self.assertIn("'unit',{'V/m','V/m','V/m','V'}",text)
+        self.assertIn('verifyGeometryAndDrive(model,geom,contract)',text)
+
+    def test_public_cli_selects_typed_store_stage_without_launching_a_vendor(self):
+        from msplatform.cli import main
+        from msplatform.storage import ArtifactStore
+        # This is a front-door wiring proof. Source admission is covered separately;
+        # the two owner/native seams are controlled and no managed stage is started.
+        manifest=self.root/'run_manifest.json';manifest.write_text('{}',encoding='utf-8')
+        reference=dict(manifest=file_record(manifest),product_id='saved_model')
+        selection=self.root/'reference.json';selection.write_text(json.dumps(reference),encoding='utf-8')
+        limits=dict(wall_clock_seconds=60,transient_run_directory_bytes=104857600,
+            process_tree_working_set_bytes=1073741824,minimum_system_available_memory_bytes=1,
+            compact_final_retained_bytes=10485760,automatic_retry_count=0)
+        stages=self.root/'stages.json'
+        stages.write_text(json.dumps(dict(schema_version=1,role='execution_stage_policy',stages=dict(
+            sample_oa_transverse_field=dict(limits=limits,artifact_retention=dict(
+                policy_version=1,**{'class':'solver_review'},reason='software wiring fixture'))))),encoding='utf-8')
+        environment=self.root/'environment.json'
+        environment.write_text(json.dumps(dict(schema_version=1,role='execution_environment',
+            tools=dict(python=sys.executable,powershell=str(self.root/'not-launched-pwsh')),
+            policy=dict(host_state_path=str(self.root/'private-not-opened.sqlite3')),
+            profiles=dict(software=dict(stage_policy_path=str(stages))))),encoding='utf-8')
+        argv=['oa-sample-saved-transverse-field','--model-reference',str(selection),
+            '--execution-environment',str(environment),'--workspace',str(self.root),
+            '--environment-profile','software','--artifact-root',str(self.root/'store')]
+        source=SimpleNamespace(reference=reference)
+        before={p:p.read_bytes() for p in (manifest,selection,environment,stages)}
+        with patch.object(application,'standalone_native_store',return_value=nullcontext({})) as owner, \
+                patch.object(application,'guard_native_source',return_value=nullcontext(source)) as guard, \
+                patch.object(application,'admit_saved_source') as admission, \
+                patch.object(application,'run_managed_stage',return_value=dict(status='success')) as stage, \
+                redirect_stdout(io.StringIO()):
+            self.assertEqual(main(argv),0)
+            self.assertIsInstance(owner.call_args.args[0],ArtifactStore)
+            self.assertEqual(owner.call_args.args[0].root,self.root/'store')
+            self.assertEqual(guard.call_args.kwargs['expected_kind'],'oa_two_zone_saved_model')
+            admission.assert_called_once_with(source)
+            self.assertEqual(stage.call_args.kwargs['expected_operation_ids'],('sample_transverse',))
+            self.assertEqual(stage.call_args.kwargs['payload']['stage_policy']['limits'],limits)
+            self.assertEqual(stage.call_args.kwargs['commitment_inputs'],[file_record(stages,'required_evidence')])
+        # Actual source guard refuses unsealed raw data before the native stage.
+        with patch.object(application,'standalone_native_store',return_value=nullcontext({})), \
+                patch.object(application,'run_managed_stage') as stage,redirect_stderr(io.StringIO()) as errors:
+            with self.assertRaises(SystemExit) as failure:
+                main(argv)
+            self.assertEqual(failure.exception.code,2)
+            self.assertIn('outside the expected owner root',errors.getvalue())
+            stage.assert_not_called()
+        reference['product_id']='formal_model';selection.write_text(json.dumps(reference),encoding='utf-8')
+        with redirect_stderr(io.StringIO()),self.assertRaises(SystemExit) as failure:main(argv)
+        self.assertEqual(failure.exception.code,2)
+        selection.write_bytes(before[selection])
+        for path,raw in before.items():self.assertEqual(path.read_bytes(),raw)
+
+    def test_existing_run_session_receives_exact_native_abi_and_failure_preserves_source(self):
+        model=self.root/'source.mph';model.write_bytes(b'INERT MODEL NOT OPENED BY A VENDOR')
+        contract=self.root/'resolved.json';contract.write_text(json.dumps(self.contract),encoding='utf-8')
+        before=model.read_bytes()
+        owner=self
+        class Session:
+            expected_operation_ids=('sample_transverse',)
+            run_id='inert-sampling-transport'
+            def __init__(self,root,fail=False):
+                self.run_dir=root;self.input_dir=root/'inputs';self.log_dir=root/'logs'
+                self.input_dir.mkdir(parents=True);self.log_dir.mkdir()
+                self.context=SimpleNamespace(powershell_executable=Path('pwsh.exe'),workspace=root,
+                    python_executable=Path('python.exe'),host_state_path=root/'host',policy_path=root/'policy',
+                    tools=dict(comsol_launcher=root/'vendor-launcher',matlab_root=root/'matlab'))
+                self.fail=fail;self.calls=[]
+            def declare_file(self,path,role):
+                owner.assertEqual(role,'required_evidence');return Path(path)
+            def run_process(self,operation,**kwargs):
+                self.calls.append((operation,kwargs));owner.assertEqual(operation,'sample_transverse')
+                owner.assertEqual(kwargs['role'],'COMSOL')
+                args=kwargs['arguments'];task=Path(args[args.index('-TaskScript')+1])
+                text=task.read_text(encoding='utf-8');owner.assertIn(str(model),text)
+                owner.assertIn(str(contract),text);owner.assertNotIn('formal',text)
+                owner.assertIn(file_record(model),kwargs['immutable_input_records'])
+                if self.fail:raise RuntimeError('inert native process failure')
+                output=self.run_dir/'results/accelerator_transverse_field_samples.csv'
+                with output.open('w',newline='',encoding='utf-8') as stream:
+                    writer=csv.writer(stream);writer.writerow(adapter.COLUMNS)
+                    writer.writerows((*point,0.,0.,1.,0.) for point in adapter.sampling_points(owner.contract))
+                proof=dict(schema_version=1,role='oa_saved_static_on_transverse_query',dataset='dset1',solution='sol1',
+                    geometry_unit='mm',field_unit='V/m',potential_unit='V',static_on_verified=True,geometry_verified=True,
+                    field_solve_count=0,particle_solve_count=0,y_count=31,z_count=98,row_count=3038)
+                (output.parent/'transverse_sampling_receipt.json').write_text(json.dumps(proof),encoding='utf-8')
+        for fail in (False,True):
+            session=Session(self.root/str(fail),fail)
+            with patch.object(adapter,'require_stopped_comsol_writer') as completion:
+                kwargs=dict(model_record=file_record(model),contract_path=contract,matlab=self.root/'matlab-code',
+                    launcher=self.root/'launcher.ps1',sources=[],limits={})
+                if fail:
+                    with self.assertRaisesRegex(RuntimeError,'inert native process failure'):adapter.sample_saved_field(session,**kwargs)
+                    completion.assert_not_called()
+                else:
+                    samples,receipt,proof=adapter.sample_saved_field(session,**kwargs)
+                    self.assertTrue(samples.is_file() and receipt.is_file());self.assertEqual(proof['row_count'],3038)
+                    completion.assert_called_once_with(session.log_dir/'transverse_sampling.launcher.json',session.run_id)
+            self.assertEqual(len(session.calls),1);self.assertEqual(model.read_bytes(),before)
