@@ -1,7 +1,7 @@
 # SIMION IOB 实例种子
 
-The GUI-created one-to-ten-slot Workbench containers are installed under `src/msplatform/backends/simion/resources/`. This directory retains the original large placeholder PAs. Instance-count and no-empty-slot rules:
-[SIMION 实现入口](../../../../../../docs/SIMION_BACKEND.md)。种子只提供容器结构，不定义器件、电极或项目资格。
+Workbench 的 1–10 槽 IOB 种子随 [SIMION 适配器资源](../../resources.py) 安装。
+`structural_seed_path` 按实例数核对种子字节和哈希。种子只提供容器结构，器件、电极与资格由使用方的合同定义。
 
 每个槽使用不同的本地 `iob_seed_placeholder_NN.pa0`。SIMION 会让引用同一文件名的实例共享 PA
 对象，因此不同占位文件使构建器可以分别替换各槽的运行 PA 路径。
@@ -15,4 +15,4 @@ The GUI-created one-to-ten-slot Workbench containers are installed under `src/ms
 构建时不需要 GEM 或 Fly2 导出。运行不得原地修改本目录种子；具体实例位姿、PA 来源及验收由
 消费者的冻结输入和验证合同负责。
 
-The byte-identified 1–10 IOB containers now live only in `src/msplatform/backends/simion/resources/`; use the canonical structural-seed selector. The existing large placeholders remain here for the original one-slot helper and frozen consumers; the package geometry builder creates private neutral placeholders instead.
+本目录的大型占位 PA 仍供原单槽工具与冻结记录使用。当前几何构建器在每次运行的私有目录内生成中性占位 PA。

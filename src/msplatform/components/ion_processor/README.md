@@ -17,7 +17,7 @@
 [`applications.ip_population_analysis`](../../applications/ip_population_analysis.py)读取原始观测并发布规范母群结果，组件的[母群分析内核](population_analysis.py)计算科学判据。
 按任务查[执行与验收边界](docs/SIMION.md#执行与验收边界)、
 [原生场复用与分批](docs/SIMION.md#自动分批与单工作台重放)或[GUI准备](docs/SIMION.md#gui准备与批处理区别)。
-[`ip_verify.ps1`](../../workflows/resources/ip_verify.ps1)只执行轻量测试；真实功能及用户确认结论由PROJECT维护。
+[`ip_verify.ps1`](../../../../tools/repository/ip_verify.ps1)只执行轻量测试；真实功能及用户确认结论由PROJECT维护。
 该门禁通过公共计时runner即时报告失败及逐测试耗时，保持完整测试发现范围。
 
 公共规划的`native_functional`只支持固定524 Da／+1功能源及capture/extraction fraction指标，证据请求限`plan`。
