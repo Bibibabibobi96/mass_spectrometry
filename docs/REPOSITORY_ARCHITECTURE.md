@@ -138,13 +138,13 @@ run 身份与显示标签分开；未支持的组合明确拒绝，不增加友�
 
 Component 用稳定的几何区域名称记录加密的位置、目的及推荐默认尺度。Assembly 负责整机几何、坐标、物理边界及数值方案，发起整机求场；两端由各自的适配器建模、划网格和求解。
 
-SIMION 在 D 轮由 Component 各自定义一张 PA 的用途、网格与几何，Assembly 负责包含全部必要部件、电极、外边界及跨部件耦合的整机粗 PA。
-装配局部场复用组件网格与几何并按装配位姿放置，用同一工况粗 PA 的插值电势作为人工边界，保留真实电极与物理边界后重新求解，经接缝和适用范围验证后在指定区域替换粗场。整机粗场必须表达原物理合同的全局耦合和必要几何。
+SIMION 在 D 轮由 Component 各自定义一张 PA 的用途、网格与几何，Assembly 负责包含全部必要电极影响、外边界和跨部件耦合的整机粗 PA。五栅 OA＋TOF 代表例允许粗 PA 对原位零厚度栅采用有记录的场离散近似。粗 PA 必须保留栅的宏观电势和屏蔽作用，粗栅近似只用于求场和背景电势。
+该代表例的精确栅在所属 Component 的局部 PA 上按实际装配位姿对齐节点。局部计算用同一工况粗 PA 的插值电势作为人工边界，保留真实电极及物理边界后重新求解。验证接缝、有效范围和粒子通过后，局部 PA 在指定区域替换粗场。粒子碰撞使用真实几何，粗栅的近似节点与人工求解边界不作为碰撞面。
 [历史 OA 前端覆盖](https://github.com/Bibibabibobi96/mass_spectrometry/commit/eac37992b846d00492cc9b13e80d78db78d98c8e) · [现有 SIMION 局部场求解资源](../src/msplatform/adapters/simion/resources/build_dirichlet_patch_basis.lua)
 
 有效电场选择以整机背景 PA 为最低优先级。经验证的局部 PA 在声明的有效范围内取代背景，范围外使用背景。重叠位置只使用选中的电场。Assembly 解析局部区域的覆盖关系，明确的子区优先于父区。同级或交叉区域的覆盖关系不明确时拒绝装配，直到给出明确解析。SIMION adapter 将解析结果转换为实际工作台优先级并记录，以局部内、局部外、边缘和适用的重叠点确认取场，冷开工作台后应得到相同选择。这里规定装配局部场的准入条件，多处、多级覆盖仍属后续范围。[SIMION 工作台重叠电场规则](https://simion.com/info/particle_trajectory_calculation.html#overlapping-pa-instances)
 
-局部 PA 的人工求解边界和有效取场窗分别定义。未来启用局部场时，在实际切换面两侧验证场选择、真空通行和真实电极命中。人工 Dirichlet 边界可由 PA 电极节点实现，工作台必须在粒子到达这些节点前切回背景场，保持真实挡板和电极的碰撞语义。[历史 OA 切换面设计](https://github.com/Bibibabibobi96/mass_spectrometry/blob/eac37992b846d00492cc9b13e80d78db78d98c8e/docs/COMPONENT_CONNECTION_ARCHITECTURE.md#L79-L88)
+局部 PA 的人工求解边界和有效取场窗分别定义。在实际切换面两侧验证场选择、真空通行和真实电极命中。人工 Dirichlet 边界可由 PA 电极节点实现，工作台必须在粒子到达这些节点前切回背景场，保持真实挡板和电极的碰撞语义。[历史 OA 切换面设计](https://github.com/Bibibabibobi96/mass_spectrometry/blob/eac37992b846d00492cc9b13e80d78db78d98c8e/docs/COMPONENT_CONNECTION_ARCHITECTURE.md#L79-L88)
 
 COMSOL adapter 按 Assembly 的整机网格策略和 Component 的推荐区域，在同一装配模型中细化指定区域并联合求解。公共层统一几何、物理条件和命名区域语义，各求解器管理自己的网格、算法及原生标识。
 
