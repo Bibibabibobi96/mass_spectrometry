@@ -25,7 +25,7 @@ from msplatform.adapters.simion.native_completion import (
     frontend_batch_completion_path, validate_frontend_batch_completion,
 )
 from msplatform.execution.recovery import WholeUnitReplayUnit, build_whole_unit_replay_plan
-from msplatform.backends.simion.particle_batching import batch_plan_from_dispatch
+from msplatform.execution.partitioning import batch_plan_from_dispatch
 from msplatform.contracts.particle_state import binary64_serialization_close
 from msplatform.adapters.simion.particle_source_wire import canonical_clock_lua, render_restart_fly2
 from msplatform.adapters.simion.lua_serialization import lua_value

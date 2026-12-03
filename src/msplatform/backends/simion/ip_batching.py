@@ -27,7 +27,7 @@ from msplatform.io.manifest_records import record_path
 from msplatform.execution.retention import verify_record
 from msplatform.contracts.particle_physics import kinetic_energy_ev
 from msplatform.adapters.simion.native_completion import require_one_fly_completion
-from msplatform.backends.simion.particle_batching import merge_rebased_particle_csvs
+from msplatform.adapters.simion.particle_batch_io import merge_rebased_particle_csvs
 from msplatform.execution import simion_dispatch as resource_scheduler
 from msplatform.adapters.simion.particle_source_wire import project_direct_velocity, render_standard_beams, render_source_states
 from msplatform.results.ip_source import frozen_release_states

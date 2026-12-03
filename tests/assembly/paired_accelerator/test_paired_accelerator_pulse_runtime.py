@@ -22,7 +22,7 @@ from msplatform.workflows.paired_accelerator_pulse.runtime import (
 from msplatform.contracts.particle_physics import AMU_KG
 from msplatform.execution.manifest_publication import build_run_manifest
 from msplatform.execution.retention import file_record
-from msplatform.backends.simion.particle_batching import plan_single_wave_batches
+from msplatform.execution.partitioning import plan_single_wave_batches
 from msplatform.execution.simion_dispatch import plan_simion_dispatch
 
 ROOT=Path(__file__).resolve().parents[3]

@@ -32,7 +32,8 @@ FROZEN_SCIENTIFIC_BRIDGE_MODULES = (
 FROZEN_RUNTIME_MODULES = (
     "src/msplatform/execution/simion_dispatch.py",
     "src/msplatform/execution/resource_profile.py",
-    "src/msplatform/backends/simion/particle_batching.py",
+    "src/msplatform/execution/partitioning.py",
+    "src/msplatform/adapters/simion/particle_batch_io.py",
 )
 PROJECT = "ion_processor"
 

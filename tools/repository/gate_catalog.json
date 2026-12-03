@@ -680,7 +680,7 @@
           "reason": "simion_backend_direct_dependency_changed"
         },
         {
-          "regex": "^src/msplatform/(?:backends/simion/particle_batching|execution/partitioning)\\.py$",
+          "regex": "^src/msplatform/(?:adapters/simion/particle_batch_io|execution/partitioning)\\.py$",
           "reason": "installed_particle_batching_dependency_changed"
         }
       ],
@@ -3326,7 +3326,7 @@
           "reason": "simion_backend_changed"
         },
         {
-          "regex": "^src/msplatform/(?:backends/simion/particle_batching|execution/partitioning)\\.py$",
+          "regex": "^src/msplatform/(?:adapters/simion/particle_batch_io|execution/partitioning)\\.py$",
           "reason": "installed_particle_batching_dependency_changed"
         },
         {
@@ -3655,7 +3655,7 @@
           "reason": "canonical_rf_exit_observation_changed"
         },
         {
-          "regex": "^src/msplatform/(?:backends/simion/particle_batching|execution/partitioning)\\.py$",
+          "regex": "^src/msplatform/(?:adapters/simion/particle_batch_io|execution/partitioning)\\.py$",
           "reason": "installed_particle_batching_dependency_changed"
         },
         {
@@ -4037,7 +4037,7 @@
           "reason": "historical_joint_publication_changed"
         },
         {
-          "regex": "^src/msplatform/(?:backends/simion/particle_batching|execution/partitioning)\\.py$",
+          "regex": "^src/msplatform/(?:adapters/simion/particle_batch_io|execution/partitioning)\\.py$",
           "reason": "installed_particle_batching_dependency_changed"
         },
         {
@@ -4791,7 +4791,7 @@
           "reason": "shared_peak_metrics_changed"
         },
         {
-          "regex": "^src/msplatform/(?:backends/simion/particle_batching|execution/partitioning)\\.py$",
+          "regex": "^src/msplatform/(?:adapters/simion/particle_batch_io|execution/partitioning)\\.py$",
           "reason": "installed_particle_batching_dependency_changed"
         },
         {
@@ -6535,7 +6535,7 @@
           "reason": "simion_backend_direct_dependency_changed"
         },
         {
-          "regex": "^src/msplatform/(?:backends/simion/particle_batching|execution/partitioning)\\.py$",
+          "regex": "^src/msplatform/(?:adapters/simion/particle_batch_io|execution/partitioning)\\.py$",
           "reason": "installed_particle_batching_dependency_changed"
         },
         {
@@ -7082,7 +7082,7 @@
           "reason": "simion_backend_direct_dependency_changed"
         },
         {
-          "regex": "^src/msplatform/(?:backends/simion/particle_batching|execution/partitioning)\\.py$",
+          "regex": "^src/msplatform/(?:adapters/simion/particle_batch_io|execution/partitioning)\\.py$",
           "reason": "installed_particle_batching_dependency_changed"
         }
       ],
@@ -7239,7 +7239,7 @@
           "reason": "simion_backend_direct_dependency_changed"
         },
         {
-          "regex": "^src/msplatform/(?:backends/simion/particle_batching|execution/partitioning)\\.py$",
+          "regex": "^src/msplatform/(?:adapters/simion/particle_batch_io|execution/partitioning)\\.py$",
           "reason": "installed_particle_batching_dependency_changed"
         }
       ],
@@ -7431,7 +7431,7 @@
           "reason": "shared_rf_drive_changed"
         },
         {
-          "regex": "^src/msplatform/(?:backends/simion/particle_batching|execution/partitioning)\\.py$",
+          "regex": "^src/msplatform/(?:adapters/simion/particle_batch_io|execution/partitioning)\\.py$",
           "reason": "installed_particle_batching_dependency_changed"
         },
         {

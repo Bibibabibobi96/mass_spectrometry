@@ -6,18 +6,14 @@ import json
 import tempfile
 from pathlib import Path
 
-from msplatform.backends.simion.particle_batching import (
-    batch_plan_from_dispatch,
-    merge_rebased_particle_csvs,
-    merge_simion_summaries,
-    plan_single_wave_batches,
-)
+from msplatform.execution.partitioning import batch_plan_from_dispatch, plan_single_wave_batches
+from msplatform.adapters.simion.particle_batch_io import merge_rebased_particle_csvs, merge_simion_summaries
 
 
 class ParticleBatchingTests(unittest.TestCase):
     def test_batch_csv_cli_does_not_load_host_policy_and_retired_module_is_absent(self) -> None:
         with self.assertRaises(ModuleNotFoundError):
-            importlib.import_module('common.simion.particle_batching')
+            importlib.import_module('msplatform.backends.simion.particle_batching')
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source = root/'source.csv'
@@ -27,13 +23,13 @@ class ParticleBatchingTests(unittest.TestCase):
 source_root=pathlib.Path(sys.argv.pop(1)).resolve()
 sys.path.insert(0,str(source_root))
 import importlib.util
-assert pathlib.Path(importlib.util.find_spec('msplatform.backends.simion.particle_batching').origin).resolve().is_relative_to(source_root)
+assert pathlib.Path(importlib.util.find_spec('msplatform.adapters.simion.particle_batch_io').origin).resolve().is_relative_to(source_root)
 def no_host_policy(event,args):
     if event=='open' and args and isinstance(args[0],(str,bytes)):
         if pathlib.Path(__import__('os').fsdecode(args[0])).name=='host_resource_policy.json':raise AssertionError('CSV operation loaded host policy')
 sys.addaudithook(no_host_policy)
 sys.argv=['particle_batching',*sys.argv[1:]]
-runpy.run_module('msplatform.backends.simion.particle_batching',run_name='__main__')
+runpy.run_module('msplatform.adapters.simion.particle_batch_io',run_name='__main__')
 """
             completed = subprocess.run([sys.executable,'-I','-c',code,
                 str(Path(__file__).resolve().parents[2]/'src'),'--count-csv',str(source),
@@ -41,6 +37,45 @@ runpy.run_module('msplatform.backends.simion.particle_batching',run_name='__main
                 text=True,encoding='utf-8',timeout=30)
             self.assertEqual(completed.returncode,0,completed.stdout+completed.stderr)
             self.assertEqual(json.loads(output.read_text(encoding='utf-8')),{'rows':1})
+
+    def test_powershell_current_batch_plan_and_csv_apis_preserve_ids(self) -> None:
+        import shutil
+        pwsh = shutil.which('pwsh')
+        if pwsh is None:
+            self.skipTest('PowerShell 7 unavailable')
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root/'a.csv').write_text('event,particle_id\nsource,1\nterminal,2\n', encoding='utf8')
+            (root/'b.csv').write_text('event,particle_id\nsource,1\nterminal,2\n', encoding='utf8')
+            plan = plan_single_wave_batches(4, 2)
+            (root/'dispatch.json').write_text(json.dumps(dict(role='simion_repository_dispatch_plan', particle_count=4,
+                waves=[dict(coverage='complete_population',batches=plan['batches'])])),encoding='utf8')
+            for index in (1, 2):
+                (root/f'summary{index}.json').write_text(json.dumps(dict(solver='SIMION', mode='m', operating_point='p',
+                    parent_resolved_design_sha256='A', particles=2, census_plane_crossings=2, hits=1)),encoding='utf8')
+            script=root/'batch.ps1'
+            script.write_text("""param($Python,$Root)
+$ErrorActionPreference='Stop'
+& $Python -m msplatform.execution.partitioning --particle-count 4 --batch-count 2 --output (Join-Path $Root 'plan.json')
+if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+& $Python -m msplatform.execution.partitioning --from-dispatch-plan (Join-Path $Root 'dispatch.json') --output (Join-Path $Root 'projected.json')
+if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+& $Python -m msplatform.adapters.simion.particle_batch_io --merge-summaries --batch-plan (Join-Path $Root 'projected.json') --batch-summary (Join-Path $Root 'summary1.json') --batch-summary (Join-Path $Root 'summary2.json') --output (Join-Path $Root 'summary.json')
+if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+& $Python -m msplatform.adapters.simion.particle_batch_io --merge-rebase-csv --batch-csv (Join-Path $Root 'a.csv') 0 --batch-csv (Join-Path $Root 'b.csv') 2 --output (Join-Path $Root 'out.csv')
+if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+& $Python -m msplatform.adapters.simion.particle_batch_io --count-csv (Join-Path $Root 'out.csv') --event terminal --output (Join-Path $Root 'count.json')
+exit $LASTEXITCODE
+""",encoding='utf8')
+            result=subprocess.run([pwsh,'-NoProfile','-File',str(script),sys.executable,str(root)],
+                                  cwd=root,capture_output=True,text=True,encoding='utf8',timeout=30)
+            self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+            self.assertEqual(json.loads((root/'plan.json').read_text())['particle_count'],4)
+            self.assertEqual(json.loads((root/'projected.json').read_text())['batches'],plan['batches'])
+            self.assertEqual(json.loads((root/'summary.json').read_text())['hits'],2)
+            self.assertEqual((root/'out.csv').read_text().splitlines(),
+                             ['event,particle_id','source,1','terminal,2','source,3','terminal,4'])
+            self.assertEqual(json.loads((root/'count.json').read_text()),{'rows':2})
 
     def test_balanced_complete_plan(self) -> None:
         plan = plan_single_wave_batches(5000, 5)

@@ -24,7 +24,7 @@ from unittest.mock import patch
 import zipfile
 
 from msplatform.io.file_identity import file_sha256
-from msplatform.backends.simion.particle_batching import batch_plan_from_dispatch
+from msplatform.execution.partitioning import batch_plan_from_dispatch
 from msplatform.execution.simion_dispatch import plan_simion_dispatch, plan_adaptive_followup
 from msplatform.backends.simion import ip_batching as batching
 from msplatform.workflows.ion_processor import functional

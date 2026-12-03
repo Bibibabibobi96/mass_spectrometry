@@ -394,7 +394,7 @@ try {
   $usagePath=Join-Path $run 'results/simion_batch_resource_usage.json'
   Invoke-PreparedPython -Arguments @('-m','msplatform.execution.resource_profile','discover','--runs-root',$ResourceProfileRunsRoot,'--output',$profilesPath)
   Invoke-PreparedPython -Arguments @('-m','msplatform.execution.simion_dispatch','--request',$requestPath,'--profiles',$profilesPath,'--output',$dispatchPath)
-  Invoke-PreparedPython -Arguments @('-m','msplatform.backends.simion.particle_batching','--from-dispatch-plan',$dispatchPath,'--output',$batchPlanPath)
+  Invoke-PreparedPython -Arguments @('-m','msplatform.execution.partitioning','--from-dispatch-plan',$dispatchPath,'--output',$batchPlanPath)
   if($partialContinuation){
    $oldPlanPath=Join-Path $run 'inputs/partial_batch_replay/batch_plan.json'
    $oldPlan=Get-Content $oldPlanPath -Raw|ConvertFrom-Json
@@ -438,7 +438,7 @@ try {
     if($observed.process_record.completed){$adaptive+='--first-batch-completed'}
     Invoke-PreparedPython -Arguments $adaptive
     if(-not$partialContinuation){
-     Invoke-PreparedPython -Arguments @('-m','msplatform.backends.simion.particle_batching','--from-dispatch-plan',$dispatchPath,'--output',$batchPlanPath)
+     Invoke-PreparedPython -Arguments @('-m','msplatform.execution.partitioning','--from-dispatch-plan',$dispatchPath,'--output',$batchPlanPath)
      Invoke-PreparedPython -Arguments @('-m','msplatform.workflows.ion_processor.functional','materialize-batches','--run',$run,'--batch-plan',$batchPlanPath)
     }
     }

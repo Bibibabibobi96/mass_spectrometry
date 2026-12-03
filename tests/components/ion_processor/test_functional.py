@@ -804,7 +804,7 @@ assert (run/'simion/iob_seed/1_instance_seed.iob').is_file()
 assert (run/'simion/iob_seed/iob_seed_placeholder_01.pa0').is_file()
 assert not (run/'simion/processor.iob').exists()
 # Existing inert template fixture tests metadata/copy wiring only, never vendor IOB validity.
-from msplatform.backends.simion.particle_batching import plan_single_wave_batches
+from msplatform.execution.partitioning import plan_single_wave_batches
 from msplatform.backends.simion import ip_batching as batching
 import shutil
 shutil.copyfile(run/'simion/runtime.lua',run/'simion/processor.lua')
@@ -944,7 +944,7 @@ Invoke-RunToolRootContext -RepoRoot $Closure -Operation {
                 "assert Path(p.__file__).resolve().is_relative_to(Path('inputs/code/src').resolve()); "
                 "frozen = freeze_file(p.POLICY_PATH, Path('isolated_policy.json')); "
                 "assert frozen['source_path'] == str(p.POLICY_PATH.resolve()); "
-                "from msplatform.execution import resource_profile; from msplatform.backends.simion import particle_batching; from msplatform.execution import simion_dispatch as resource_scheduler;assert Path(particle_batching.__file__).resolve().is_relative_to(Path('inputs/code/src').resolve());"
+                "from msplatform.execution import resource_profile; from msplatform.execution import partitioning as batch_partition; from msplatform.execution import simion_dispatch as resource_scheduler;assert Path(batch_partition.__file__).resolve().is_relative_to(Path('inputs/code/src').resolve());"
                 "assert resource_profile.PROFILE_ROLE == 'simion_resource_profile'; "
                 "from msplatform.backends.simion import ip_batching as batching; "
                 "completion = batching.require_one_fly_completion(['status,Fly completed. 10 splats, 2.19 seconds']); "

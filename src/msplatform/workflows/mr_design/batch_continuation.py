@@ -187,7 +187,7 @@ def _recover_initial_observation_plan(*, parent: Path, manifest: Mapping[str, An
                                   provisional: dict[str, Any], dispatch_record: dict[str, str],
                                   output_dir: Path) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     """Replan a stopped first interval only from sealed owner and measurement facts."""
-    from msplatform.backends.simion.particle_batching import batch_plan_from_dispatch
+    from msplatform.execution.partitioning import batch_plan_from_dispatch
     from msplatform.execution.simion_dispatch import (
         plan_recovered_initial_observation,
         read_historical_dispatch_plan,

@@ -1700,10 +1700,9 @@ qualification.
 
 ### Installed batching dependency
 
-Active batching callers now consume the sole installed
-`msplatform.backends.simion.particle_batching` implementation. Existing batch
-plans, ID rebasing, emission ordering and project-owned scientific checks are
-unchanged. This migration provides no new native or scientific qualification.
+Batch partitioning uses `msplatform.execution.partitioning`. SIMION CSV and
+summary handling uses `msplatform.adapters.simion.particle_batch_io`, preserving
+global particle IDs and native emission order.
 
 
 ### Candidate COMSOL phase source projection

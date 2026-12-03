@@ -3621,7 +3621,7 @@ else:
 # Current runs use the v2 tracing index; legacy v1 is only an exact historical read.
 from msplatform.backends.simion.tracing_units import (inspect_tracing_recovery,prepare_tracing_recovery,
     select_tracing_recovery_records)
-from msplatform.backends.simion import particle_batching
+from msplatform.execution import partitioning as batch_partition
 continuation_case=fixture['single_reflection_continuation'][int(sys.argv[2])]
 inspected=inspect_tracing_recovery(continuation_case['plan'],continuation_case['reference'])
 assert pathlib.Path(inspected['index_path']).name == 'tracing_units.json'
@@ -3667,9 +3667,23 @@ for version,role in ((2,'simion_tracking_units'),(1,'simion_tracing_units')):
         raise AssertionError('installed legacy tracing reader accepted a mismatched v1 filename, role or schema')
 historical_index.write_text(historical_original,encoding='utf-8')
 batching_output=root/('installed-batch-plan-'+sys.argv[2]+'.json')
-batched=subprocess.run([sys.executable,'-I','-m','msplatform.backends.simion.particle_batching','--particle-count','100','--batch-count','3','--output',str(batching_output)],cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30)
+batched=subprocess.run([sys.executable,'-I','-m','msplatform.execution.partitioning','--particle-count','100','--batch-count','3','--output',str(batching_output)],cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30)
 assert batched.returncode == 0,batched.stdout+batched.stderr
-assert json.loads(batching_output.read_text(encoding='utf-8')) == particle_batching.plan_single_wave_batches(100,3)
+assert json.loads(batching_output.read_text(encoding='utf-8')) == batch_partition.plan_single_wave_batches(100,3)
+batch_first=root/('installed-native-batch-first-'+sys.argv[2]+'.csv')
+batch_second=root/('installed-native-batch-second-'+sys.argv[2]+'.csv')
+batch_first.write_text('particle_id,event\n2,source\n2,terminal\n',encoding='utf-8')
+batch_second.write_text('particle_id,event\n1,terminal\n',encoding='utf-8')
+batch_csv_output=root/('installed-native-batch-merged-'+sys.argv[2]+'.csv')
+merge_batch=subprocess.run([sys.executable,'-I','-m','msplatform.adapters.simion.particle_batch_io',
+    '--merge-rebase-csv','--batch-csv',str(batch_first),'0','--batch-csv',str(batch_second),'2','--output',str(batch_csv_output)],
+    cwd=root,capture_output=True,encoding='utf-8',timeout=30)
+assert merge_batch.returncode==0,merge_batch.stdout+merge_batch.stderr
+assert batch_csv_output.read_text(encoding='utf-8').splitlines()==[
+    'particle_id,event','2,source','2,terminal','3,terminal']
+retired_batch=subprocess.run([sys.executable,'-I','-m','msplatform.backends.simion.particle_batching','--help'],
+    cwd=root,capture_output=True,encoding='utf-8',timeout=30)
+assert retired_batch.returncode!=0, 'retired native batch module still starts'
 
 # Run the complete recorded MR analyzer through its installed CLI, with real
 # sealed test metadata and actual source/clock/batch records, without PA payloads.

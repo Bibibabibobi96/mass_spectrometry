@@ -321,7 +321,7 @@ SIMION的`adjustable`具有独立作用域；不能用普通Lua全局赋值推�
 候选目录仅是求解输入，不表示已经求场或完成出口匹配。
 
 Store组合进程只持有普通`workflow`阶段租约；实际Refine/Fly仍由原host重阶段准入，避免嵌套重复占用heavy grant。
-粒子worker并发由公共`msplatform.execution.simion_dispatch`、`msplatform.backends.simion.particle_batching`及
+粒子worker并发由公共`msplatform.execution.simion_dispatch`、`msplatform.execution.partitioning`及
 既有SIMION批次owner决定。未知资源身份先保留首正式批，观测峰值后重规划；
 不在项目固定并发路数或以PA磁盘大小代替进程峰值。
 观测后的准备或调度错误会停止新worker启动，但不会中止仍健康的首正式worker；运行器等待其自然终态，

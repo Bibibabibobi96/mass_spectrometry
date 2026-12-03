@@ -309,7 +309,7 @@ class MrtofBatchContinuationTests(unittest.TestCase):
             self.assertNotEqual(plan["frozen_trial_authority"]["sha256"], plan["current_materialization"]["sha256"])
 
     def test_oa_observation_recovery_keeps_first_and_replans_remaining(self):
-        from msplatform.backends.simion.particle_batching import batch_plan_from_dispatch
+        from msplatform.execution.partitioning import batch_plan_from_dispatch
         from msplatform.execution.simion_dispatch import plan_simion_dispatch
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
