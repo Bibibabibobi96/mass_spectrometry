@@ -2,7 +2,7 @@
 import copy
 import unittest
 
-from msplatform.backends.simion.accelerator_renderer import render_accelerator_local_geometry
+from msplatform.adapters.simion.accelerator_renderer import render_accelerator_local_geometry
 from msplatform.backends.simion.bare_frontend_geometry import _canonical_three_zone_component
 from msplatform.components.orthogonal_accelerator.assembly_interface import build_assembly_interface
 from msplatform.components.orthogonal_accelerator.geometry_members import iter_geometry_members

@@ -13,7 +13,7 @@ from typing import Any
 from msplatform.adapters.simion.rf_geometry import (
     render_grouped_rod_array_gem,
 )
-from msplatform.backends.simion.aperture import resolve_rectangular_aperture_discretization
+from msplatform.adapters.simion.aperture import resolve_rectangular_aperture_discretization
 from msplatform.adapters.simion.gem_primitives import (
     format_number as _fmt,
 )

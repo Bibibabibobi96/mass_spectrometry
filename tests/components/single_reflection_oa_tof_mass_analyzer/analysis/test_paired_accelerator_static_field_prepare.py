@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from msplatform.components.single_reflection_oa_tof.accelerator_geometry import resolve_accelerator_geometry
-from msplatform.backends.simion.accelerator_projection import project_side_opening
+from msplatform.adapters.simion.accelerator_projection import project_side_opening
 from msplatform.assembly.resolve_assembly import compile_assembly_layout
 from msplatform.contracts.rigid_transform import RigidTransform
 from msplatform.components.single_reflection_oa_tof.assembly_interface import resolve_assembly_interface

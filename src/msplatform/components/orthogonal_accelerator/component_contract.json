@@ -95,7 +95,7 @@
     "src/msplatform/workflows/oa_focus_workflow.py",
     "src/msplatform/workflows/oa_focus_fast_adjust.py",
     "src/msplatform/workflows/oa_focus_field_contrast.py",
-    "src/msplatform/backends/simion/accelerator_renderer.py",
+    "src/msplatform/adapters/simion/accelerator_renderer.py",
     "src/msplatform/backends/simion/oa_focus_plan.py",
     "src/msplatform/components/orthogonal_accelerator/focus_campaign.py",
     "src/msplatform/workflows/oa_focus_component.py",

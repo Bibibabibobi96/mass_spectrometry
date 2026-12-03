@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from msplatform.backends.simion.aperture import (
+from msplatform.adapters.simion.aperture import (
     resolve_rectangular_aperture_discretization,
 )
 

@@ -44,7 +44,7 @@ class GeometryMemberTests(unittest.TestCase):
         self.assertFalse(any('marker' in m['member_id'] or 'vacuum' in m['member_id'] for m in members))
 
     def test_existing_renderer_byte_goldens_survive_unique_physical_projection(self):
-        from msplatform.backends.simion.accelerator_renderer import render_accelerator_local_geometry
+        from msplatform.adapters.simion.accelerator_renderer import render_accelerator_local_geometry
         geometry=dict(axis_x_mm=2.,axis_y_mm=-3.,shield_center_z_mm=4.,shield_outer_width_mm=20.,shield_inner_width_mm=16.,shield_span_z_mm=12.,negative_x_face_mm=-8.,shield_wall_mm=2.,port_center_y_mm=-2.,port_center_z_mm=1.,numerical_port_width_mm=2.8,numerical_port_height_mm=3.,shield_back_z_mm=-2.,repeller_front_z_mm=0.,repeller_thickness_mm=1.,electrode_width_mm=12.,bore_width_mm=4.,ring_thickness_mm=.5,grid1_z_mm=2.,intermediate2_z_mm=6.,grid2_z_mm=10.,ring_count=2,ring_z_mm=[4.,8.])
         electrodes=dict(grounded_shield_id=1,accelerator_repeller_id=2,accelerator_grid1_id=3,accelerator_intermediate2_id=4,accelerator_grid2_id=5,accelerator_ring_ids=[6,7])
         # Square projections remain frozen; cylindrical entrance tools now

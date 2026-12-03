@@ -927,7 +927,7 @@ foreach($scope in @('Owner','Repository')){
     def test_unmapped_simion_source_preserves_native_exclusions(self) -> None:
         paths = ["src/msplatform/execution/recovery.py",
                  "src/msplatform/adapters/simion/gem_primitives.py",
-                 "src/msplatform/backends/simion/aperture.py"]
+                 "src/msplatform/adapters/simion/aperture.py"]
         cases = [dict(stage="simion_backend", paths=[path]) for path in paths]
         excluded = "tests/simion/test_dirichlet_patch_basis.py"
         expected = {path.relative_to(REPO_ROOT).as_posix()

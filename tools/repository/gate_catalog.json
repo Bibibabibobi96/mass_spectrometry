@@ -3330,7 +3330,7 @@
           "reason": "canonical_whole_unit_recovery_changed"
         },
         {
-          "regex": "^src/msplatform/(?:adapters/simion/(?:gem_primitives|rf_geometry)|contracts/transport_interface|backends/simion/aperture)\\.py$",
+          "regex": "^src/msplatform/(?:adapters/simion/(?:gem_primitives|rf_geometry|aperture)|contracts/transport_interface)\\.py$",
           "reason": "canonical_simion_compilation_changed"
         },
         {
@@ -4617,7 +4617,7 @@
           "reason": "installed_oa_provider_changed"
         },
         {
-          "regex": "^src/msplatform/backends/simion/(?:oa_compiler|oa_focus_source|oa_focus_plan|two_zone_candidate|rectangular_accelerator|bare_three_zone_component|accelerator_renderer|accelerator_projection)\\.py$",
+          "regex": "^src/msplatform/(?:backends/simion/(?:oa_compiler|oa_focus_source|oa_focus_plan|two_zone_candidate|rectangular_accelerator|bare_three_zone_component)|adapters/simion/(?:accelerator_renderer|accelerator_projection))\\.py$",
           "reason": "installed_oa_backend_changed"
         },
         {

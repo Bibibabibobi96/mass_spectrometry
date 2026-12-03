@@ -2,7 +2,7 @@
 from __future__ import annotations
 import math
 from typing import Any, Mapping
-from .aperture import resolve_rectangular_aperture_discretization
+from msplatform.adapters.simion.aperture import resolve_rectangular_aperture_discretization
 
 def project_side_opening(
     geometry: dict[str, Any], *, side_opening: Mapping[str, Any],

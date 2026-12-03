@@ -125,7 +125,7 @@ class ComponentContractTest(unittest.TestCase):
                 load_component_contract(root)
 
     def test_both_provider_versions_require_the_canonical_renderer_without_fallback(self) -> None:
-        renderer = "src/msplatform/backends/simion/accelerator_renderer.py"
+        renderer = "src/msplatform/adapters/simion/accelerator_renderer.py"
         for version in (2,3):
             with self.subTest(api_version=version), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
@@ -143,7 +143,7 @@ class ComponentContractTest(unittest.TestCase):
                 retired = root / "src/msplatform/adapters/simion/resources/sectioned_accelerator.py"
                 retired.parent.mkdir(parents=True,exist_ok=True)
                 retired.write_text("# Old alternate location must not satisfy the canonical declaration.\n")
-                with self.assertRaisesRegex(ValueError,"source is missing: src/msplatform/backends/simion/accelerator_renderer.py"):
+                with self.assertRaisesRegex(ValueError,"source is missing: src/msplatform/adapters/simion/accelerator_renderer.py"):
                     load_component_contract(root, api_version=version)
 
     def test_explicit_historical_project_relative_declaration_is_not_rewritten(self) -> None:
@@ -151,7 +151,7 @@ class ComponentContractTest(unittest.TestCase):
             root=Path(directory)
             contract=load_component_contract(REPO, api_version=2)
             document=json.loads(contract["provider_contract_path"].read_text(encoding="utf-8"))
-            canonical="src/msplatform/backends/simion/accelerator_renderer.py"
+            canonical="src/msplatform/adapters/simion/accelerator_renderer.py"
             historical="simion/sectioned_accelerator.py"
             document["implementation_modules"]=[historical if name==canonical else name for name in document["implementation_modules"]]
             provider=root/contract["provider_contract_path"].relative_to(REPO)

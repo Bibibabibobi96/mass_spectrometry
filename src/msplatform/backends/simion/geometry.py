@@ -10,7 +10,7 @@ from msplatform.contracts.rigid_transform import FramedPosition, RigidTransform
 from msplatform.components.rf_multipole.face_sections import local_face_conductor_sections
 from msplatform.adapters.simion.rf_geometry import render_physical_gem
 from msplatform.adapters.simion.gem_primitives import format_number as _fmt
-from msplatform.backends.simion.accelerator_renderer import render_accelerator_local_geometry
+from msplatform.adapters.simion.accelerator_renderer import render_accelerator_local_geometry
 
 MULTIPOLE_ROTATION = ((0., 0., 1.), (1., 0., 0.), (0., 1., 0.))
 

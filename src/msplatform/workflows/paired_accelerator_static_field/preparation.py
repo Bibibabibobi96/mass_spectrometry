@@ -14,7 +14,7 @@ from typing import Any
 
 from msplatform.assembly.resolve_assembly import compile_assembly_layout, derive_assembly_scope
 from msplatform.assembly.models.oa_tof import paired_static_field as _science
-from msplatform.backends.simion.accelerator_projection import project_side_opening
+from msplatform.adapters.simion.accelerator_projection import project_side_opening
 from msplatform.backends.simion.paired_accelerator_geometry import compile_paired_accelerator
 from msplatform.components.single_reflection_oa_tof.electrode_topology import resolve_frontend_field_domain
 from msplatform.backends.simion.tof_assembly_interface import resolve_provider_assembly_interface

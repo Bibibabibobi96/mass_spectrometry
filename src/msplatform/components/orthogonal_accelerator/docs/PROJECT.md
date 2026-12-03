@@ -98,7 +98,7 @@ consumer migration remain open.
 
 
 Current API2/API3 implementation declarations now name the installed
-`src/msplatform/backends/simion/accelerator_renderer.py` directly. The provider reader
+`src/msplatform/adapters/simion/accelerator_renderer.py` directly. The provider reader
 resolves that explicit package namespace from the source root while preserving
 project-relative declarations in historical frozen contracts. Scientific roles,
 variants, geometry requests and old frozen bytes are unchanged; no deleted
