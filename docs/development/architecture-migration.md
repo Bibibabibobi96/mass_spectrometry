@@ -4,7 +4,7 @@
 
 ## 当前批次 D 检查点
 
-- 任务分支 `task/architecture-migration-20261202`。当前阶段代码基准为 [`95a081a7`][d-ip-prism-admission]。完整五栅的原生工作点和两端追踪证据来自本机不同固定诊断树。
+- 任务分支 `task/architecture-migration-20261202`。当前阶段代码基准为 [`189b3db0`][d-stage-policy-json]。完整五栅的原生工作点和两端追踪证据来自本机不同固定诊断树。
 - D0 对照 [`d904f3a5`][d-base]，Kimi 交接 [`9a61e17d`][d-handoff]。完整 D-r4 的 D0–D6 和 DA01–DA24 继续执行。
 - **尚无 D 最终验收候选。Repository 尚未放行。** 已知缺口关闭后，固定干净 SHA，先完成两种普通发行离仓、实际调用链、必要原生证据和逐项对账，再由 Dot 独立审核。仅获准的同一 SHA 可运行 Repository，改代码后须重新送审。
 - 当前阻塞是 MR/OA 等旧执行职责和跨语言入口清退、最终规范载荷清单、当前模型匹配的真实连续 Fly、商业 OA 求解与 CAD 重开，以及同 SHA 的双发行与最终门禁。阶段证据按实际代码身份使用。
@@ -41,25 +41,27 @@
 | DA11 | 部分核验 | `particle_release`、追踪动词、MATLAB RF 自有字段及探测器角色已有定向 | 所有现行自有名称逐域核对；只读冻结数据和第三方固定 ABI 精确列账 | [C 记录][c-delivery]、[D 详细记录][d-detail] |
 | DA12 | 部分核验 | 规范粒子、IP 工程观测、谱、配对观察与 RF 产品逐步类型化，SQLite 仍为索引及控制 | 最终核对原生 wire、出生/终态/采样完整性及局部观测的出入 | [OA 截断发布][d-truncation]、`d4-canonical-rf-mr-managed-v4/`、`agent5-rf-native-response-products-release.json` |
 | DA13 | 部分核验 | MR 实测轴向与 L1 响应数学对账。OA 线性控制族与有界设计变体移到 Assembly。非线性焦点保留五点纯推导，两条无来源绑定的研究准入已删除，阶段定向 12 项通过，历史冷读保留。新场选择在本机公共 `calculate` 发布一份 scores Parquet | 用户确认非线性焦点研究执行缺资格。OA 两区新保存身份和旧封存冷读已区分。阶段 12 通过、2 项因基准缺 stage wire 错误，两条公开路径在集成工作树用软件 worker 复验通过，实际商业求解仍待验 | [OA 物理控制提交][d-oa-physical-control]、[非线性准入退役][d-oa-nonlinear-admission]、`nonlinear-control-admission-retirement/stage-targeted.log`、`oa-source-control-closure/manifest.json`、[新保存身份][d-oa-saved-identity]、`oa-two-zone-current-saved-identity-{stage,integrated-owner}.log` |
-| DA14 | 部分核验 | Run 并发登记和 OA COMSOL 受管目录已发布。本机 COMSOL 超额失败阶段从 publishing 重放为 failed，受控借用封存 MPH 冷开且原件未改，随后从公共入口消费。MR 具名网格保留首个失败子运行并阻止后继，CAD 受控软件链通过 broker 握手 | 固定候选复验及真实商业 CAD 重开待验。MR 原工作点物理未合格，历史拒绝保持 | [登记提交][d-store]、`five-grid-comsol-pilot-coarser-mesh/terminal-publication-replay.json`、`root-store-basis-recovery-targeted.log`、`mr-cad-native-worker-cut/release-manifest.json` |
-| DA15 | 最终未测 | 公共 CSV 发布时注册表与 MR Core 60 项通过。四项单文件计划已选到 OA 粒子表、棱镜焦点、孔径及 MR 筛查的实际测试。SIMION 采集器单文件计划选择装配选场／穿栅与中立粒子证据 | 同版 Changed 与获准后的 Repository。记录调用、唯一检查、重复、skip、wall 和环境 | `changed-select-oa-typed-particles.json`、`changed-select-ip-prism-focus-v2.json`、`changed-select-ip-prism-aperture-v2.json`、`changed-select-mr-bunch-screening.json`、`assembly-pulse-collection-single-file-plan.json`、`comsol-field-source-changed.json`、`ip-section-admission-changed.json`（选中 IP owner 发现测试）、`changed-d904-to-9a61e17df.log` |
+| DA14 | 部分核验 | Run 并发登记和 OA COMSOL 受管目录已发布。本机 COMSOL 超额失败阶段重放为 failed，受控冷开原 MPH 并从公共入口消费。阶段策略共用严格 JSON，拒绝重复限额与非有限数，7 项通过。本机 MR 停止收尾拒绝冲突状态并保留首错，12 项通过 | 固定候选复验；MR 原工作点物理未合格，历史拒绝保持。商业 CAD 诊断见 DA17 | [登记提交][d-store]、[策略读取][d-stage-policy-json]、`stage-policy-ambiguous-input-stage.log`、`mr-checkpoint-strict-json-targeted.log`、`five-grid-comsol-pilot-coarser-mesh/terminal-publication-replay.json` |
+| DA15 | 最终未测 | 公共 CSV 发布时注册表与 MR Core 60 项通过。四项单文件计划已选到 OA 粒子表、棱镜焦点、孔径及 MR 筛查的实际测试。SIMION 采集器单文件计划选择装配选场／穿栅与中立粒子证据。本机计划正例核实 `mr_peak_output` 和 OA 跨求解比较各一次选中各自真实消费者 | 同版 Changed 与获准后的 Repository。记录调用、唯一检查、重复、skip、wall 和环境 | `changed-select-oa-typed-particles.json`、`changed-select-ip-prism-focus-v2.json`、`changed-select-ip-prism-aperture-v2.json`、`changed-select-mr-bunch-screening.json`、`assembly-pulse-collection-single-file-plan.json`、`comsol-field-source-changed.json`、`ip-section-admission-changed.json`、`recorded-output-changed-selection.log`、`changed-d904-to-9a61e17df.log` |
 | DA16 | 双发行未闭合 | 阶段普通 wheel 在源码树外完成参考追踪、冷读、错误 Run ID 拒绝，10 项定向通过；本机诊断树补 30 项精确旧安装路径负例 | 固定干净 SHA 的普通 wheel、sdist 重建 wheel 实跑完整适用范围、资源缺件与旧入口负例 | [冷读提交][d-trace]、`stage-trace-inspection/offcheckout-proof.json`、`installed-retired-owner-readiness/manifest.json` |
-| DA17 | 商业同版未验 | 五栅 COMSOL 独立求两工况、冷开并公开追踪；SIMION v7 用独立求解的两档场，原生冷开并执行一次连续 Fly，公共发布与离仓冷读均成功。两端均为 3 条 unknown 终态、0 穿栅、0 命中，粒子在 OA 槽于 21.23–23.60 µs、80.051 µs 脉冲前结束。跨诊断版本终止位置差 6.70–11.84 µm，终止时间差绝对值 2.02–3.97 ns | 缺实际贯通与焦点证据，最终同版两端待验。独立六实体 OA STEP 已由公开 API 导出并通过中立冷读，SolidWorks 2022 实际启动后停在模板对话框，商业重开仍待验。v6 原终态缺证失败与 v3／v4 输入保护证据留存 | `five-grid-comsol-public-trace-v4/freeze.json`、`five-grid-simion-public-trace-v7/freeze.json`、`five-grid-simion-v7-cold-inspect.json`、`five-grid-terminal-residuals-v7.json`、`five-grid-iob-source-byte-audit.json`、本机 `C:/Users/Liao/msd6/cad-solidworks-native-diagnostic-v4` |
+| DA17 | 商业同版未验 | 五栅 COMSOL 与 SIMION 分别独立求两工况并从公共入口追踪。两端均为 3 条 unknown 终态、0 穿栅、0 命中，粒子在 OA 槽于 21.23–23.60 µs、80.051 µs 脉冲前结束。跨诊断版本终止位置差 6.70–11.84 µm，终止时间差绝对值 2.02–3.97 ns。固定诊断树 `c3e7fa10` 的公开 OA STEP 在 SolidWorks 2022 SP5 真实冷开，6 个具名实体、位姿逐项一致，体积差绝对值最大 `9.09×10⁻¹³ mm³`。原件未改，模板设置恢复且进程正常退出 | 缺实际贯通与焦点证据，最终同一候选的两端原生和商业 CAD 待验。保留 v6 终态缺证及 v3／v4 输入保护原始证据 | `five-grid-comsol-public-trace-v4/freeze.json`、`five-grid-simion-public-trace-v7/freeze.json`、`five-grid-terminal-residuals-v7.json`、`five-grid-iob-source-byte-audit.json`、`cad-solidworks-v4-readback-comparison.json`、本机 `C:/Users/Liao/msd6/cad-solidworks-native-diagnostic-v4/evidence.json` |
 | DA18 | 部分核验 | 权威架构明确 SIMION 背景最低优先级，并区分局部取场窗与人工求解边界。文档检查 323 份、0 链接错误。已封存 OA 冷开日志核对 104 条断言、700 条观察。四槽实际选中 PA 的五个软件子场景通过 | 现行完整装配的原生覆盖及显式重叠 IP–MR 的冷开取场待验。固定发行复验当前文档和命令 | [优先级说明][d-simion-priority]、[取场窗说明][d-simion-window]、[实际 PA 校验][d-simion-probe]、`simion-pa-effective-priority/report.md` |
 | DA19 | 台账待终验 | 旧根、入口、实际新 owner 与保留原因有阶段记录。本机 RF 的 SIMION／COMSOL 质量过滤 worker 已从缺少三个旧根的视图冻结并离仓启动 | 一份固定 SHA 四列表，逐项对照真实调用与双安装正反例。MR 两个串行实际调度仍待退役 | [D 详细记录][d-detail]、`mr-fixed-grid-closure/`、`rf-mass-filter-no-legacy-package-closure.log` |
-| DA20 | 阶段同步 | 已发布阶段正常快进，IP–棱镜距离观测提交的本地和 GitHub 代码 SHA 一致。CLOC 已核到该提交 | 最终生产、测试、安装、文档及 CLOC 用最终 SHA 对账 | [IP–棱镜距离观测][d-ip-prism-admission]、`cloc-2d5411e4-to-95a081a7.log` |
+| DA20 | 阶段同步 | 已发布阶段正常快进。当前严格工程策略提交的本地和 GitHub 代码 SHA 一致，CLOC 已核到该提交 | 最终生产、测试、安装、文档及 CLOC 用最终 SHA 对账 | [策略读取][d-stage-policy-json]、`cloc-d31db574-to-33c402a4.log`、`cloc-33c402a4-to-189b3db0.log` |
 | DA21 | 部分核验／有原失败 | 参数冻结、zip/乘积/显式对、MR Jacobian、气场前解有定向证据。工作树 MR 中心复用唯一观测来源，准入核冻结数值配置及合同哈希，缺 tiers 或哈希不符在后续计算前拒绝 | 余下研究迁移、停止条件；原 OA 低对比解析失败保持并补原因证据 | `mr-fixed-grid-closure/`、`oa-ideal-source-probe-v2/`（Store 根）、`oa-three-zone-oracle-owner/`、`test_native_candidate_chain_runner.py` 定向用例 |
 | DA22 | 部分核验 | 显式合格场与生成请求均为当前计算形态；真实样本与先生成后衔接有定向 | 最终同版代表链的既有产物、生成、衔接与失败边界 | [D 详细记录][d-detail]、`managed-rf-round-rod-v1/`、`current-oa-tof-native-v4/` |
-| DA23 | 部分核验 | 五栅 SIMION v7 重提同一公开请求，三个几何、三个场和飞行共七个阶段均复用原资产。禁止新原生派发的守卫未触发，公共发布成功。本机 MR 原生 runtime checkpoint 两处冷读合一，5 项通过。筛查拒绝未发布的工作点，9 项应用定向通过 | 同版缓存、失效、整批恢复及独立再分析。MR 原生工作点可能引用前一运行的 PA checkpoint，当前发布不持有该文件。新建家族的九张 PA 同样受 256 MiB 阶段限额和 compact 回收影响。父级增加预留不改变这两项策略。需由现有 Store 单独封存可引用的 PA 家族并验证冷读 | `five-grid-simion-v7-guarded-reuse.{py,stdout.json}`、`stage-stopped-checkpoint/`、`rf-l1-stop-v2/`、`rf-interface-current-owner-v2/`、`current-rf-mass-response-v2/` |
+| DA23 | 部分核验 | 五栅 SIMION v7 重提同一公开请求，三个几何、三个场和飞行共七个阶段均复用原资产，未派发新原生作业。本机 MR PA 家族封存与领用已有工作树实现。定向 15 项通过（10.907 s），覆盖同 Store 封存、只读领用、坏哈希和错场拒绝，使用受控软件进程 | MR 条件、工作点重开及 OA–MR 飞行仍须消费新家族引用并退掉旧 checkpoint 生产。旧链的 256 MiB 上限与 compact 回收仍存在。新 owner 需同版验证真实容量与重复读取成本；最终缓存、失效、整批恢复和独立再分析待验 | `five-grid-simion-v7-guarded-reuse.{py,stdout.json}`、`mr-native-family-owner-targeted.log`、`stage-stopped-checkpoint/`、`rf-l1-stop-v2/`、`current-rf-mass-response-v2/` |
 | DA24 | 部分核验 | RF 三源规范表全网格 7／7／29，离仓 43 行逐值导出一致。IP 提取场效应 11 张表、93 行导出一致。IP–棱镜具名分析发布规范表。OA 二区 N100 已发布 Parquet 和按需 CSV，逐值一致，真实格式守卫拒绝篡改。一次径向未命中的 99/100 留失败观测。IP 截面渲染消费同一张规范快照表，保护源文件及其哈希。三张原 PNG 与冻结基准逐字节一致 | OA 真正商业飞行、最终双发行、RF 上游与全部默认写出和恢复用途对账 | [RF 三源响应][d-rf-canonical-response]、[IP–棱镜具名发布][d-ip-prism-recorded]、[OA 二区规范表][d-oa-two-zone-table]、`oa-two-zone-typed-particles-stage.log`、`oa-two-zone-typed-particles-frozen-stage.log`、`oa-two-zone-typed-particles-changed.json`、[IP 截面提交][d-ip-section]、`ip-section-frozen-diagnostic-v2.log` |
 
 ### 尚未关闭的工作
 
 1. **活动旧架构与依赖。** 按真实消费者核 Python、PowerShell 内嵌、MATLAB/Lua、命令参数、配置/注册、打包和现行说明。MR condition/campaign、剩余工作点和筛选、OA 理论与 Paper 1 发布、RF 余下科学操作是具体待办。逐链保留唯一科学实现，禁止在新名称下延续旧执行容器。
 2. **默认数据。** 核 IP 工程截面与 vendor wire、RF L1 真实检查点及 OA 余下默认表。一份规范载荷、一份明确身份。MR–IP 七种诊断表已做定向验证，普通两种安装仍待同版验收。独立图、不同语义产品、原生 wire 和有证据的恢复资料分项记录。历史原数据只读。
-3. **真实原生与 CAD。** 旧 B 场因装配身份差异在 `validate` 返回 2。共同零法向边界已有两电极原生小试。五栅整机粗场与原位局部 PA 两工况均已求得，COMSOL 和 SIMION 从同一冻结物理输入独立求解并分别发布当前三粒子结果。三粒子均在脉冲前终止，无完整装配贯通证据。最终同版、原生覆盖及商业 CAD 重开仍待验。D 内按原验收只读冷开公共链生成的 STEP，核实体与源字节。D 之后独立收敛 CadQuery 为唯一 STEP 输出，保持 OA 已保存几何身份、MR 分件与共享原点，验证无 SolidWorks 安装时的实际输出并退役原输出消费者。
+3. **真实原生与 CAD。** 旧 B 场因装配身份差异在 `validate` 返回 2。共同零法向边界已有两电极原生小试。五栅两端从同一冻结物理输入独立求场和追踪，三粒子均在脉冲前终止，完整装配贯通和最终同版仍待验。D 内采用公共链 STEP 的只读商业冷开。固定诊断树已有 6 具名 OA 实体的真实重开，最终候选仍需关联。同一证据保留本机模板对话框等待及恢复事实。D 之后独立收敛 CadQuery 为唯一 STEP 输出，保持 OA 已保存几何身份、MR 分件与共享原点，验证无 SolidWorks 安装时的实际输出并退役原输出消费者。
 4. **未通过的科学检查。** 原低对比焦距差 `6.9568×10⁻⁹ mm` 超过 `1×10⁻¹⁰ mm` 容差。`msplatform oa-three-zone-oracle --input FILE --artifact-root STORE` 发布科学 `FAIL`，退出 1。原容差与原件保留。具名入口的定向组合用合格独立夹具，不对原研究作通过结论。
 5. **最终发布门槛。** 固定干净提交并核验双发行实跑、旧入口负例、新入口正例、资源清单、来源保护、适用 Changed、原生和 CLOC。提交完整 SHA 与证据给 Dot，等同一 SHA 明确放行后才启动 Repository。
+
+五栅的原冻结工况沿用用户确认的 80.051 µs 脉冲时序，贯通保留未验。三粒子的出生速度沿 +x，等速到达 OA 接地屏蔽的 +x 内壁（55.986378 mm）需 21.23–23.60 µs。COMSOL 停止点与该内壁重合，SIMION 停点距内壁 6.70–11.84 µm。此项由只读几何及原生终态对账得到，保留原报告的 `unknown` 分类。见本机 `five-grid-shield-stop-diagnosis.json`。
 
 ### 证据状态口径
 
@@ -75,7 +77,7 @@
 | 参考／原生追踪 | `compute.reference_trace` 计算，`applications.tracing` 准入 Store，`results.managed_trace` 负责重新统计与 provenance | [已发布代码][d-trace]删除旧冷读入口并保留剩余执行迁移。诊断树继续清退旧追踪包；最终双发行及真实连续原生见 DA06、DA10、DA16 |
 | OA/TOF | 二区场、飞行、已存模型 CAD 各从公共计算进入。理想场具名解析、基准、调节量、搜索与稳健性比较已切换。本机保留已记录径向整单元重分析和原物理判据，旧两臂作者输入按原字节移入历史 | 新径向两臂缺少绑定布局、几何及物理目标的批准。旧入口退役仍待候选安装核对。Paper 1 其余执行和 OA 原生工件消费待关闭。见 DA04、DA07、DA17 |
 | MR | 具名工作点、场、确定性束团及冷读应用共用执行/Store。工作点控制器的科学请求由组件解析，执行层承接内部标准输入输出 | [镜周期独立执行退役][d-mr-mirror-period]，保留原数值与日志解码，9 项定向通过，含离仓旧入口负例。COMSOL [走廊求场资源改名][d-mr-corridor-task]有冻结资源、求场网格计划与旧文件缺席的软件证据 `mr-corridor-task-resource-stage.log`。本机原生复验、其余工况、重闭合及安装待验 |
-| IP/双锥／配对场 | IP–棱镜焦点、孔径、距离观察、仅装配重放由具名请求消费封存输入。距离分析使用已准入记录，应用处理原始读取和接触证据。各链共用 Store 与按需表导出 | [IP–棱镜发布][d-ip-prism-recorded]隔离测试 122 项通过、1 项历史资产跳过，含同 Store 装配重放、失败恢复、旧入口负例。距离观测 39 项定向通过，含坏哈希拒绝、零到达、发布及回读。商业重放和最终双发行待验。其余原生 wire、结果角色按 DA12、DA22 对账 |
+| IP/双锥／配对场 | IP–棱镜焦点、孔径、距离观察、仅装配重放由具名请求消费封存输入。距离分析使用已准入记录，应用处理原始读取和接触证据。重放由 `results.ip_prism_replay` 校验，`applications.ip_prism_replay` 在 Store 发布 | [IP–棱镜发布][d-ip-prism-recorded]隔离测试 122 项通过、1 项历史资产跳过。距离观测 39 项定向通过。[重放读取边界][d-ip-prism-replay-reader]隔离复验 18 项通过（42.662 s），覆盖坏哈希、保留失败原件、受控进程发布及中断恢复，见 `ip-prism-recorded-replay-reader-stage-v2.log`。商业重放和最终双发行待验 |
 | RF | 现行求解输入、适配器、结果读取、比较和分析各承担真实职责；本机 mass-filter 已用具名 COMSOL/SIMION 资源并保持原调用协议 | `agent5-rf-mass-filter-comsol-worker-release.json`、`agent5-rf-mass-filter-simion-worker-release.json`、`rf-mass-filter-worker-routes/proof.json`。真实商业运行及固定发行仍待验 |
 | CAD 与历史 | CAD 技术适配器、公开持证计算，版本化归档 reader | 独立 STEP 与旧原始 CAD 证据保留，同版 CAD 重开待验 |
 | 执行限额 | `execution.stage_policy.read_stage_policy` 读取当前共享限额，由同一 Store 执行所有权 | 删除只有自身测试调用的旧 PowerShell 预算加载器。当前声明、拒绝及来源身份见 `stage-budget-retirement/` |
@@ -100,15 +102,15 @@ MR 确定性束团与固定网格子任务通过父 Store 实际分派和发布�
 
 ### CLOC 同口径摘要
 
-CLOC 2.10，固定提交 [D 基线][d-base] → [IP–棱镜距离观测][d-ip-prism-admission]。全口径 `code` 列包含源脚本和数据，以下四类互斥。开发／门禁脚本沿用 `tools/repository/` 口径。完整语言、空行、注释和过滤见 `cloc-d904-to-d84371fa2.log`、`cloc-e81b18b3-to-a3a5b031.log`、`cloc-bcb59d69-to-80f198ed.log`、`cloc-7419286e-to-5dab301f.log`、`cloc-5dab301f-to-17798652.log`、`cloc-17798652-to-0da9fe03.log`、`cloc-ae7fc7b6-to-2d5411e4.log`、`cloc-2d5411e4-to-95a081a7.log` 和 `cloc-dev-d904-to-e35a8d041/`。
+CLOC 2.10，固定提交 [D 基线][d-base] → [当前策略读取提交][d-stage-policy-json]。全口径 `code` 列包含源脚本和数据，以下四类互斥。开发／门禁脚本沿用 `tools/repository/` 口径。完整语言、空行、注释和过滤见 `cloc-d904-to-d84371fa2.log`、`cloc-e81b18b3-to-a3a5b031.log`、`cloc-bcb59d69-to-80f198ed.log`、`cloc-7419286e-to-5dab301f.log`、`cloc-5dab301f-to-17798652.log`、`cloc-17798652-to-0da9fe03.log`、`cloc-ae7fc7b6-to-2d5411e4.log`、`cloc-2d5411e4-to-95a081a7.log`、`cloc-d31db574-to-33c402a4.log`、`cloc-33c402a4-to-189b3db0.log` 和 `cloc-dev-d904-to-e35a8d041/`。
 
 | 范围 | CLOC 计数行 | 实计文件数 |
 |---|---:|---:|
-| 生产执行及科学源码 | 237,915 → 236,722（−1,193） | 1,081 → 1,233（+152） |
-| 测试源码 | 212,565 → 215,408（+2,843） | 949 → 992（+43） |
+| 生产执行及科学源码 | 237,915 → 236,714（−1,201） | 1,081 → 1,233（+152） |
+| 测试源码 | 212,565 → 215,428（+2,863） | 949 → 992（+43） |
 | 开发／门禁脚本 | 8,091 → 8,928（+837） | 23 → 28（+5） |
 | 配置／数据（含夹具、生成清单和其他数据） | 135,027 → 231,502（+96,475） | 321 → 342（+21） |
-| 全部 | 593,598 → 692,560（+98,962） | 2,374 → 2,595（+221） |
+| 全部 | 593,598 → 692,572（+98,974） | 2,374 → 2,595（+221） |
 
 JSON 单项 134,227 → 230,690 行（+96,463），其中含基线清单与历史几何、输运夹具。原分类器未分类为零。此快照只计指定提交和规范过滤内的文件，本文的 Markdown、在途工作区和历史运行产物不进入增量。
 
@@ -166,6 +168,8 @@ B 在 C 包独立验收为带整改项接收。原宽 Changed、深路径失败�
 [d-capability-gaps]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/0da9fe03b40f14c934b291c86b678191fa832459
 [d-ip-section]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/2d5411e4b60682351fb9700c92446a582a3f4d8c
 [d-ip-prism-admission]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/95a081a7b2e279ecf0ec673c27b0e0c5d866fb2b
+[d-ip-prism-replay-reader]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/33c402a489a860582440a1c44665e7af99bf9c0f
+[d-stage-policy-json]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/189b3db0e2e2d043622d8a6fa8fa7e28ce852b43
 [d-mr-mirror-period]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/2dfe0983cc2686eea6dfcc0cfd22448ab6e2aae9
 [d-mr-corridor-task]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/4f8eda69b932fc139a2c834cc2a14ebd43051c86
 [d-oa-nonlinear-admission]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/de28e6d47bfc2d9b061d62d1c76c8941eb58a786
