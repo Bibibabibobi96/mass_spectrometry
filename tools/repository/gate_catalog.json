@@ -2887,6 +2887,7 @@
             "modules": [
               "tests/contracts/test_oa_two_zone_cli.py",
               "tests/contracts/test_oa_two_zone_simion.py",
+              "tests/contracts/test_oa_two_zone_particle_table.py",
               "tests/contracts/test_artifact_reader.py",
               "tests/contracts/test_installed_scientific_core.py"
             ],

@@ -12,7 +12,7 @@ import tempfile
 from msplatform.io.manifest_records import file_record, guarded_input_records, validate_file_record
 
 
-CSV_KINDS = ("oa-truncation", "ip-prism-field-theory", "ip-prism-transport-snapshots", "ip-prism-focus", "ip-prism-aperture", "ip-prism-distance-observations", "ip-geometry-comparison", "ip-extraction-response", "ip-post-extraction",
+CSV_KINDS = ("oa-truncation", "oa-two-zone-particles", "ip-prism-field-theory", "ip-prism-transport-snapshots", "ip-prism-focus", "ip-prism-aperture", "ip-prism-distance-observations", "ip-geometry-comparison", "ip-extraction-response", "ip-post-extraction",
              "oa-transverse-field-curve", "ip-diagnostics", "rf-mass-response")
 _NAMED_TABLES = frozenset({"ip-prism-field-theory", "ip-prism-transport-snapshots", "ip-prism-focus", "ip-prism-aperture", "ip-prism-distance-observations", "ip-geometry-comparison", "ip-extraction-response", "ip-post-extraction", "ip-diagnostics"})
 _BATCH_SIZE = 4096
@@ -71,6 +71,11 @@ def _open_export_batches(kind: str, record: dict, table_name: str | None):
         from msplatform.results.oa_truncation import open_truncation_metrics
 
         with open_truncation_metrics(record, batch_size=_BATCH_SIZE) as source:
+            yield source
+    elif kind == 'oa-two-zone-particles':
+        from msplatform.results.oa_two_zone_products import open_transport_particles
+
+        with open_transport_particles(record, batch_size=_BATCH_SIZE) as source:
             yield source
     elif kind == 'ip-prism-focus':
         from msplatform.results.ip_prism_recorded_focus import open_focus_table

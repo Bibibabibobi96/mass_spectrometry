@@ -250,7 +250,7 @@ for name,module in tuple(sys.modules.items()):
         raise ValueError('two-zone SIMION runtime construction did not pass')
     log = fly_n100(inputs, receipt, run)
     ion = root/'simion/oatof_comsol_524amu_gaussian_N100.ion'
-    particles = session.result_dir/'simion_particles.csv'
+    particles = session.result_dir/'simion_particles.parquet'
     diagnostics = session.result_dir/'simion_transport_diagnostics.json'
     transport = session.result_dir/'simion_transport_summary.json'
     analysis = """
@@ -302,19 +302,23 @@ def analyze_transport(log: Path, ion: Path, contract: Path, particles: Path, dia
     """Use the shared detector census and unchanged finite N100/Q8 evidence rule."""
     contract_data = json.loads(contract.read_text(encoding='utf-8-sig'))
     radius = contract_data['simion_detector_marker']['active_radius_mm']
-    particle_rows, census = analyze_simion_log(log, ion, mode='candidate_n100_transport',
+    particle_rows, census = analyze_simion_log(log, ion, mode='functional_transport_n100',
         distribution='fixedN100', detector_radius_mm=radius, allow_incomplete_census=False)
     particles.parent.mkdir(parents=True,exist_ok=True)
-    particle_rows.to_csv(particles,index=False)
-    write_json_atomic(diagnostics, census)
-    if any(census.get(key) != 100 for key in ('Emitted', 'Crossed', 'Hit')):
+    complete = all(census.get(key) == 100 for key in ('Emitted', 'Crossed', 'Hit'))
+    published_census = {key: value for key, value in census.items() if key not in {
+        'SourceParticleIds', 'CrossingParticleIds', 'HitParticleIds', 'UnobservedParticleIds'}}
+    write_json_atomic(diagnostics, published_census if complete else census)
+    if not complete:
         raise RuntimeError('SIMION N=100 transport census failed')
-    record = lambda path: {'path': str(path.resolve()), 'sha256': file_record(path, 'required_evidence')['sha256']}
-    write_json_atomic(transport, dict(schema_version=1, role='oa_tof_simion_n100_transport_summary', status='success',
+    from msplatform.results.oa_two_zone_products import write_transport_particles
+    particle_record = write_transport_particles(particles, particle_rows)
+    record = lambda path: file_record(path.resolve(), 'required_evidence')
+    write_json_atomic(transport, dict(schema_version=2, role='oa_tof_simion_n100_transport_summary', status='success',
         expected_particle_count=100, trajectory_quality=8, detector_radius_mm=radius,
         emitted=census['Emitted'], crossed=census['Crossed'], hit=census['Hit'],
         iob=record(iob), ion=record(ion), resolved_contract=record(contract),
-        particle_csv=record(particles), diagnostics=record(diagnostics)))
+        particle_table=particle_record, diagnostics=record(diagnostics)))
     assess_functional_transport(json.loads(transport.read_text(encoding='utf8')),
         particle_count=sum(1 for line in ion.read_text(encoding='utf8').splitlines() if line.strip()),
         expected_particle_count=100,expected_trajectory_quality=8,

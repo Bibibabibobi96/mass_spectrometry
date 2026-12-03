@@ -25,6 +25,12 @@ def assess_functional_transport(
     identities = (source_sha256, particle_sha256)
     if any(len(value) != 64 or any(c not in "0123456789ABCDEF" for c in value.upper()) for value in identities):
         raise ValueError("functional acceptance requires SHA-256 source and particle identities")
+    # Version 1 is frozen CSV evidence; current writers publish only the typed table.
+    particle_member = "particle_table" if summary.get("schema_version") == 2 else "particle_csv"
+    if summary.get("schema_version", 1) not in (1, 2):
+        raise RuntimeError("OA transport evidence version is unsupported")
+    if particle_member == "particle_table" and "particle_csv" in summary:
+        raise RuntimeError("OA transport evidence has duplicate particle payloads")
     counts = (particle_count, summary.get("expected_particle_count"),
               *(summary.get(key) for key in ("emitted", "crossed", "hit")))
     if (summary.get("status") != "success"
@@ -32,7 +38,7 @@ def assess_functional_transport(
             or type(summary.get("trajectory_quality")) is not int
             or summary.get("trajectory_quality") != expected_trajectory_quality
             or str(summary.get("ion", {}).get("sha256", "")).upper() != source_sha256.upper()
-            or str(summary.get("particle_csv", {}).get("sha256", "")).upper() != particle_sha256.upper()):
+            or str(summary.get(particle_member, {}).get("sha256", "")).upper() != particle_sha256.upper()):
         raise RuntimeError("OA transport evidence is incomplete or changed")
     return {"status": "success", "source_sha256": source_sha256,
             **({"shared_particle_table_sha256": source_sha256} if reference_source_sha256 is not None else {}),

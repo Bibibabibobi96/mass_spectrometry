@@ -126,7 +126,7 @@ class CandidateN100TransportTests(unittest.TestCase):
             contract=root/'geometry.json';contract.write_text('{"simion_detector_marker":{"active_radius_mm":40}}')
             iob=root/'model.iob';iob.write_text('inert')
             results=root/'results';results.mkdir()
-            particles,diagnostics,summary=(results/name for name in ('particles.csv','diagnostics.json','summary.json'))
+            particles,diagnostics,summary=(results/name for name in ('particles.parquet','diagnostics.json','summary.json'))
             bootstrap="import sys;from pathlib import Path;root=Path(sys.argv[1]).resolve();sys.path[:0]=[str(root/'src'),str(root)];from msplatform.applications.oa_two_zone_simion import analyze_transport;analyze_transport(*(Path(p) for p in sys.argv[2:]))"
             result=subprocess.run([sys.executable,'-I','-B','-c',bootstrap,str(code),str(log),str(ion),str(contract),
                 str(particles),str(diagnostics),str(summary),str(iob)],cwd=root,capture_output=True,text=True,timeout=45)

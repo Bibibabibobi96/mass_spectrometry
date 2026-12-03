@@ -331,13 +331,15 @@ class TwoZoneSimionTests(unittest.TestCase):
             self.assertEqual(result['summary']['execution_scope'],'functional_transport')
             summary = json.loads((Path(directory)/'run/results/simion_transport_summary.json').read_text())
             self.assertEqual((summary['emitted'],summary['crossed'],summary['hit']),(100,100,100))
+            self.assertEqual(Path(summary['particle_table']['path']).suffix,'.parquet')
+            self.assertFalse((Path(directory)/'run/results/simion_particles.csv').exists())
 
     def test_original_builder_failure_prevents_flight_and_analysis(self):
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaisesRegex(RuntimeError,'inert builder failure') as caught:
                 self._inert_action(Path(directory),fail_build=True)
             self.assertEqual(caught.exception.inert_operations,['simion_prepare','simion_build'])
-            self.assertFalse((Path(directory)/'run/results/simion_particles.csv').exists())
+            self.assertFalse((Path(directory)/'run/results/simion_particles.parquet').exists())
 
     def test_controlled_action_product_cold_read_requires_no_execution_or_source_fallback(self):
         from msplatform.execution.terminal_publication import publish_terminal_state
