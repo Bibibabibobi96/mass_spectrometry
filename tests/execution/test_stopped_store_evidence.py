@@ -32,8 +32,51 @@ def failed_action(session):
     raise failure
 
 
+def fail_before_process_with_checkpoint(session):
+    checkpoint = session.declare_file(session.result_dir/'checkpoint.json', 'required_evidence')
+    checkpoint.write_bytes(b'{"value":42}\n')
+    session.add_input('checkpoint_for_analysis', file_record(checkpoint, 'required_evidence'))
+    failure = RuntimeError('failed before analysis process')
+    failure.failure_output_paths = [checkpoint]
+    raise failure
+
+
 @unittest.skipUnless(os.name=='nt' and os.environ.get('MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH'),'shared Windows host ledger required')
 class StoppedStoreEvidenceTests(unittest.TestCase):
+    def test_failed_preprocess_checkpoint_can_be_read_as_a_sealed_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            helper = owner_fixture.NormalOwnerTests()
+            policy = root/'capacity.json'
+            policy.write_text(json.dumps(helper._policy()), encoding='utf-8')
+            context = replace(helper._context(root), capacity_policy_path=policy,
+                host_state_path=Path(os.environ['MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH']))
+            context.workspace.mkdir(parents=True)
+            args = helper._arguments(root, fail_before_process_with_checkpoint)
+            args.update(run_id='20261127_150003__test__python__pre-analysis', expected_operation_ids=('analysis',),
+                operation_dependencies={}, action_record=file_record(Path(__file__), 'required_evidence'),
+                completion_api=no_particle_batch_completion_api)
+            store = args['artifact_store']
+            with self.assertRaisesRegex(RuntimeError, 'failed before analysis process'):
+                run_managed_stage(context, **args)
+            manifest_path = next(store.root.glob('assets/native_stage/*/*/runs/*/run_manifest.json'))
+            record = file_record(manifest_path, 'required_evidence')
+            manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+            checkpoint = next(row for row in manifest['outputs'] if Path(row['path']).name == 'checkpoint.json')
+            self.assertEqual(manifest['inputs']['checkpoint_for_analysis'], checkpoint)
+            completion = json.loads((manifest_path.parent/'results/execution_completion.json').read_bytes())
+            self.assertEqual(completion['writer_completion'], {'operations': [], 'resource_releases': []})
+            with guard_stopped_store_evidence(store, record) as (_, select):
+                with self.assertRaisesRegex(ValueError, 'not uniquely bound'):
+                    select([checkpoint])
+            with guard_failed_store_evidence(store, record, checkpoint) as selected:
+                self.assertEqual(selected['status'], 'failed')
+                self.assertEqual(Path(checkpoint['path']).read_bytes(), b'{"value":42}\n')
+            Path(checkpoint['path']).write_bytes(b'{"value":21}\n')
+            with self.assertRaises((ValueError, OSError)):
+                with guard_failed_store_evidence(store, record, checkpoint):
+                    self.fail('modified checkpoint admitted as sealed output')
+
     def test_group_attempt_set_rejects_missing_and_duplicate_records(self):
         from msplatform.execution.native_artifact_controls import validate_native_group_completion
         members=[('a',1,2),('b',3,4)]

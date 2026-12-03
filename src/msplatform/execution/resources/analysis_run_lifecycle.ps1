@@ -78,7 +78,7 @@ function Copy-PortableRunManifestClosure {
         }
         run_config = [ordered]@{
             schema_version = $config.schema_version
-            role = $config.role
+            role = $config['role']
             workflow_id = if ($config.Contains('workflow_id')) {
                 [string]$config.workflow_id
             } else {

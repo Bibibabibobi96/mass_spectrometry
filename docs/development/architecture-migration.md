@@ -4,7 +4,7 @@
 
 ## 当前批次 D 检查点
 
-- 任务分支 `task/architecture-migration-20261202`。本页对应的已发布代码为 [`e6b5fe21d`][d-code]，本地、跟踪引用及 GitHub 在开始整理时一致。后续工作区改动仍在按主题集成。
+- 任务分支 `task/architecture-migration-20261202`。阶段复验覆盖已发布的 [`542266c8`][d-checked]。另有固定本机诊断树的在途验证，CLOC 的固定结果基准仍为 [`e6b5fe21d`][d-code]。
 - D0 对照 [`d904f3a5`][d-base]，Kimi 交接 [`9a61e17d`][d-handoff]。完整 D-r4 的 D0–D6 和 DA01–DA24 继续执行。
 - **尚无 D 最终验收候选。Repository 尚未放行。** 已知缺口关闭后，固定干净 SHA，先完成两种普通发行离仓、实际调用链、必要原生证据和逐项对账，再由 Dot 独立审核。仅获准的同一 SHA 可运行 Repository，改代码后须重新送审。
 - 当前阻塞是 MR/OA 等旧执行职责和跨语言入口清退、最终规范载荷清单、当前模型匹配的真实连续 Fly、商业 OA 求解与 CAD 重开，以及同 SHA 的双发行与最终门禁。阶段证据按实际代码身份使用。
@@ -50,7 +50,7 @@
 | DA20 | 阶段同步 | 已发布阶段正常快进，本地与 GitHub 可核验 | 最终生产、测试、安装、文档及 CLOC 用最终 SHA 对账 | [当前代码][d-code]、`ledger-baseline-d904-to-e6b5fe21d-cloc.log` |
 | DA21 | 部分核验／有原失败 | 参数冻结、zip/乘积/显式对、MR Jacobian、气场前解等实际路径有证据 | 余下研究迁移、停止条件；T1 原失败保持并补原因证据 | `mr-fixed-grid-closure/`、`oa-ideal-source-probe-v2/`（Store 根）、`oa-three-zone-oracle-owner/` |
 | DA22 | 部分核验 | 显式合格场与生成请求均为当前计算形态；真实样本与先生成后衔接有定向 | 最终同版代表链的既有产物、生成、衔接与失败边界 | [D 详细记录][d-detail]、`managed-rf-round-rod-v1/`、`current-oa-tof-native-v4/` |
-| DA23 | 部分核验 | 缓存、局部重建、失败保留与历史重分析有定向事实。本机诊断树实际封存了 L1 分析启动前失败，并能读取规范检查点 | 同版缓存、失效、整批恢复及独立再分析 | `managed-historical-mass-current/`、`rf-l1-stop-v2/`、`current-rf-mass-response-v2/` |
+| DA23 | 部分核验 | 缓存、局部重建、失败保留与历史重分析有定向事实。共享 Store 读取已封存的启动前检查点，篡改拒绝；L1 实际上游证据来自本机诊断树 | 同版缓存、失效、整批恢复及独立再分析 | `stage-stopped-checkpoint/`、`rf-l1-stop-v2/`、`current-rf-mass-response-v2/` |
 | DA24 | 部分核验 | OA 截断已发布单表。MR–IP 棱镜场诊断的七种表保留科学数值，旧模块禁用，离仓按表导出通过。代码基准的 RF 比较仍默认写 CSV；完整 RF 响应表、两种 census、OA bins 的单表证据来自本机诊断树或在途文件 | 固定候选核实全部默认 writer、历史原尺寸及恢复用途 | [OA 截断发布][d-truncation]、`stage-ip-prism-parquet/`、`d4-canonical-rf-mr-managed-v3/freeze.json`、`d4-canonical-rf-mr-managed-v4/freeze.json`、`oa-source-bin-parquet-owner/manifest.json` |
 
 ### 尚未关闭的工作
@@ -91,6 +91,7 @@
 | 近期局部复验 | `d4-canonical-rf-mr-managed-v4` 五项通过（215.924 s）；`rf-l1-stop-v2` 七项通过（39.813 s）；`mr-controller-wire-cut/stage-targeted.log` 38 项通过（9.325 s） | 本机定向证据。RF L1 真正扫 29 点（72.222 s），冷读重分析（36.25 s）仅启动分析。修正便携读取后，三路 43 点比较（18.81 s）和 CSV 导出（3.23 s）通过，COMSOL 和 SIMION 为夹具 |
 
 RF L1 当前实践来自固定诊断树 `e6054ff88442d263a3b04d1c9c3cd953075a1531`，比较修复复用其实际规范检查点，来自 `d0ea13b242839a1d7f795b84c2e8861ff7c21ef8`。原失败比较及修复复验分别保存在本机 `current-rf-mass-response-v1`／`v2`。比较判定为 `NOT_EVALUATED`。
+MR 确定性束团与固定网格子任务通过父 Store 实际分派和发布。本机 `mr-fixed-grid-broker-v2` 的固定树 `9181c2ef3f41d226d52220c2f611d42167348549` 定向用例通过（200.131 s），已覆盖原冻结目录误作文件的失败边界，未启动求解器。
 
 不同环境或覆盖范围的墙钟不计算加速比。最终报告保留调用总数、真实唯一检查与重复、skip、实际 wall 和覆盖范围。
 
@@ -150,6 +151,7 @@ B 在 C 包独立验收为带整改项接收。原宽 Changed、深路径失败�
 [c-delivery]: https://github.com/Bibibabibobi96/mass_spectrometry/blob/d904f3a56fcc0191838a639eab54d9f9cfc80026/docs/development/architecture-migration.md#L838
 [d-base]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/d904f3a56fcc0191838a639eab54d9f9cfc80026
 [d-handoff]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/9a61e17dfbdd7c35e419331fa7b2fca4fa2259b1
+[d-checked]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/542266c8be904591cc7ef4cbc642beb370961748
 [d-code]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/e6b5fe21d1bfcd38dec5fa2fdfb6abeb13829ccd
 [d-detail]: https://github.com/Bibibabibobi96/mass_spectrometry/blob/e6b5fe21d1bfcd38dec5fa2fdfb6abeb13829ccd/docs/development/architecture-migration.md
 [d-rf]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/cd08be9efa3cb25d7535e8f422d3648b33dc1f68

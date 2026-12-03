@@ -182,11 +182,12 @@ def guard_stopped_store_evidence(store, manifest_record: Mapping[str, Any]):
         inputs = manifest.get('inputs', {})
         if not isinstance(outputs, list) or not isinstance(inputs, dict):
             raise ValueError('stopped stage manifest records differ')
-        def hold_records(records):
+        def hold_records(records, *, outputs_only=False):
             if not isinstance(records, (list, tuple)) or not records:
                 raise ValueError('explicit stopped-stage records are required')
+            candidates = outputs if outputs_only else [*outputs, *inputs.values()]
             for record in records:
-                if outputs.count(record) + list(inputs.values()).count(record) != 1:
+                if candidates.count(record) != 1:
                     raise ValueError('selected record is not uniquely bound by the stopped manifest')
                 hold(record)
         for record in manifest.get('inputs', {}).values():
@@ -207,8 +208,6 @@ def guard_stopped_store_evidence(store, manifest_record: Mapping[str, Any]):
             raise ValueError('failed stage writer completion differs')
         writer = completion['writer_completion']
         operations = writer['operations']
-        if not operations:
-            raise ValueError('failed stage lacks an observed native operation')
         validate_writer_completion(writers_stopped=summary['writers_stopped'],
             expected_operation_ids=tuple(item['operation_id'] for item in operations),
             operations=operations, resource_releases=writer['resource_releases'])
@@ -216,6 +215,8 @@ def guard_stopped_store_evidence(store, manifest_record: Mapping[str, Any]):
             bindings = db.execute('''SELECT b.operation_id,b.state,b.worker_pid,b.worker_started,b.completion,
                 b.host_token,b.host_state_path,b.host_file_id,b.id FROM native_bindings b
                 JOIN native_binding_controls c ON c.binding_id=b.id WHERE c.control_id=?''', (row[3][8:],)).fetchall()
+        if not operations and bindings:
+            raise ValueError('stopped stage has native bindings without observed operations')
         if any(item[1] != 'complete' or not item[4] for item in bindings):
             raise ValueError('failed stage native binding proof differs')
         proven = {}
@@ -264,7 +265,7 @@ def guard_failed_store_evidence(store, manifest_record: Mapping[str, Any], selec
     with guard_stopped_store_evidence(store, manifest_record) as (manifest, hold_records):
         if manifest['status'] != 'failed' or manifest['outputs'].count(selected_output) != 1:
             raise ValueError('selected output is not bound by the failed manifest')
-        hold_records([selected_output])
+        hold_records([selected_output], outputs_only=True)
         yield manifest
 
 

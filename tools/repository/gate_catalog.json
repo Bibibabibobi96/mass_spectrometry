@@ -4031,6 +4031,10 @@
           "reason": "assembly_workflow_tests_changed"
         },
         {
+          "exact": "src/msplatform/execution/native_source_guard.py",
+          "reason": "stopped_store_evidence_changed"
+        },
+        {
           "exact": "tools/repository/verify_integration.ps1",
           "reason": "integration_repository_gate_changed"
         },
@@ -4107,6 +4111,11 @@
         "scope": "tests/",
         "module_parameter": "SelectedTestModules",
         "dependencies": [
+          {
+            "matches": [{"exact": "src/msplatform/execution/native_source_guard.py", "reason": "stopped_store_evidence_changed"}],
+            "modules": ["tests/execution/test_stopped_store_evidence.py"],
+            "dependency_profile": "locked"
+          },
           {
             "matches": [
               {
