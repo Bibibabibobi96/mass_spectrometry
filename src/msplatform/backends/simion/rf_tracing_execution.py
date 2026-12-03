@@ -7,7 +7,7 @@ from typing import Any
 from msplatform.contracts.gas import BoxDomain
 from msplatform.contracts.rigid_transform import RigidTransform
 from msplatform.adapters.simion import model_types
-from .artifacts import CompiledPreparedModel
+from msplatform.adapters.simion.model_types import CompiledPreparedModel
 from .model import model_geometry, resolve_ip_schedule_authorities
 from msplatform.adapters.simion.model_execution import _clock_reference
 from .native_plans import plan_geometry_build

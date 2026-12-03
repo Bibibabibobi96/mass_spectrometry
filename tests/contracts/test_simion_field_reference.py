@@ -232,7 +232,7 @@ class SimionFieldReferenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             recipe,model,numerics,records,path=fixture(Path(directory))
             changed=copy.deepcopy(model.document);changed['drive']['clock']['clock_epoch_id']='different'
-            from msplatform.backends.simion.artifacts import CompiledPreparedModel
+            from msplatform.adapters.simion.model_types import CompiledPreparedModel
             changed.pop('model_identity_sha256');changed['model_identity_sha256']=canonical_json_sha256(changed).lower()
             other=CompiledPreparedModel(json.dumps(changed))
             with self.assertRaisesRegex(ValueError,'expected model differs'):

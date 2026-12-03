@@ -153,7 +153,7 @@ class OaFieldTests(unittest.TestCase):
     def test_oa_spatial_basis_excludes_explicit_drive_and_clock_but_binds_operator(self):
         from types import SimpleNamespace
         from msplatform.backends.simion import model as model_api
-        from msplatform.backends.simion.artifacts import CompiledPreparedModel
+        from msplatform.adapters.simion.model_types import CompiledPreparedModel
         from msplatform.io.file_identity import canonical_json_sha256
         with tempfile.TemporaryDirectory() as directory:
             source=field_closure.load_field_model(produced_model(Path(directory)/'source'))

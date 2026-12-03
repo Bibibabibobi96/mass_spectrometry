@@ -16,7 +16,7 @@ from msplatform.contracts.ip_schedule import resolve_ip_schedule_authorities
 from msplatform.contracts.clock import ClockIdentity, validate_drive_clock
 from msplatform.contracts.pulse import validate_pulse_timing
 from msplatform.io.file_identity import canonical_json_sha256
-from .artifacts import CompiledPreparedModel
+from msplatform.adapters.simion.model_types import CompiledPreparedModel
 from msplatform.adapters.simion import model_types
 from .electrode_contract import scientific_multipole_drive
 from msplatform.adapters.simion.lua_serialization import lua_value

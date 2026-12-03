@@ -234,7 +234,7 @@ def resolve_discovery_selection(discovery, model, *, field_manifest_record=None,
     import json
     from msplatform.analysis.pulse_selection import select_discovery_pulse
     from msplatform.results.trajectory_product import read_trajectory_product, trajectory_particle_tracer
-    from .artifacts import CompiledPreparedModel
+    from msplatform.adapters.simion.model_types import CompiledPreparedModel
     from .tracing_program import discovery_pilot_pulse
 
     if not isinstance(discovery, Mapping) or set(discovery) != {'phase', 'author', 'pilot'} or discovery['phase'] != 'selected':
@@ -1016,7 +1016,7 @@ def execute_tracing(session, *, fields_reference, particles, propagation, observ
     import inspect
     import json
     from msplatform.results.artifacts import OpenedArtifact,open_artifact
-    from .artifacts import CompiledPreparedModel
+    from msplatform.adapters.simion.model_types import CompiledPreparedModel
     from .field_closure import require_downstream_reuse
     from .field_identity import working_point_member_id
     from msplatform.adapters.simion.model_execution import _protected_source, _clock_reference

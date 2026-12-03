@@ -96,7 +96,7 @@ class IpMrScalarAdmissionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'workpoint'):
             resolve_ip_mr_scalar_basis(model=self.model,assembly=self.assembly,geometry_artifact=self.geometry_ref,operator=changed,samples=self.samples)
         other=copy.deepcopy(self.model.document);other['drive']['clock']['authority_sha256']='0'*64
-        from msplatform.backends.simion.artifacts import CompiledPreparedModel
+        from msplatform.adapters.simion.model_types import CompiledPreparedModel
         with self.assertRaises(ValueError):
             resolve_ip_mr_scalar_basis(model=CompiledPreparedModel(json.dumps(other)),assembly=self.assembly,geometry_artifact=self.geometry_ref,operator=self.operator,samples=self.samples)
         item=open_artifact(self.samples['carrier'],expected_kind='scalar_field_samples')

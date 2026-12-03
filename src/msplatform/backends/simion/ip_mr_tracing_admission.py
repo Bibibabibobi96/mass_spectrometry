@@ -9,7 +9,7 @@ from typing import Any
 from msplatform.contracts.gas import BoxDomain
 from msplatform.io.manifest_records import record_path, validate_file_record, verify_record
 from msplatform.results.artifacts import OpenedArtifact, open_artifact
-from .artifacts import CompiledPreparedModel
+from msplatform.adapters.simion.model_types import CompiledPreparedModel
 from msplatform.adapters.simion.ip_mr_field_transport import _priority_projection
 from .model import require_prepared_model
 from .scalar_sample_binding import _small_product, original_sample_source

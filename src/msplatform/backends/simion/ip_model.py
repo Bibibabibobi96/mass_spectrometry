@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from dataclasses import asdict
 from typing import Any
 
-from .artifacts import CompiledPreparedModel
+from msplatform.adapters.simion.model_types import CompiledPreparedModel
 from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.adapters.simion import model_types
 from .model import (RF_IP_PHYSICS, _exact, _validate_groups, _validate_timing,

@@ -2,7 +2,7 @@
 import hashlib
 import json
 from pathlib import Path
-from msplatform.backends.simion.artifacts import CompiledPreparedModel
+from msplatform.adapters.simion.model_types import CompiledPreparedModel
 from msplatform.backends.simion.model import require_prepared_model
 
 

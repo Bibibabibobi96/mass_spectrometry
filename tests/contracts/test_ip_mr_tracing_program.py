@@ -127,7 +127,7 @@ class IpMrProgramTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'matching admitted'):renderer.render_rf_controls(self.model,plan,assets={},native_sources=resources,scalar_bindings=unadmitted,slot_domains=[*names,None])
             if 'rf_reference' in bindings['bases']:
                 import json
-                from msplatform.backends.simion.artifacts import CompiledPreparedModel
+                from msplatform.adapters.simion.model_types import CompiledPreparedModel
                 from msplatform.io.file_identity import canonical_json_sha256
                 changed_document = self.model.document
                 rf_rows = [row for row in changed_document['native_drive_rows'] if row['kind'] == 'rf']

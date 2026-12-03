@@ -383,7 +383,7 @@ def _guard_compensation_sources(recipe, *, stack, context, artifact_store, compe
         return None
     if context is None or artifact_store is None:
         raise ValueError("compensation provenance requires an execution workspace and ArtifactStore for source validation")
-    from msplatform.backends.simion.artifacts import CompiledPreparedModel
+    from msplatform.adapters.simion.model_types import CompiledPreparedModel
     from msplatform.backends.simion.reflectron_response_binding import fit_sampled_axis, plan_compensated_reflectron
     from msplatform.backends.simion.native_source_guard import guard_simion_native_source
     provenance = json.loads(base64.b64decode(snapshot["bytes_base64"]))
@@ -1119,7 +1119,7 @@ def _execute(store, recipe, context, run_id, work, reservation, source_revision,
                 data = read_particle_data(trajectory.data_path("particle_data_execution_json").parent)
                 if scalar:
                     from msplatform.backends.simion.model import require_prepared_model
-                    from msplatform.backends.simion.artifacts import CompiledPreparedModel
+                    from msplatform.adapters.simion.model_types import CompiledPreparedModel
                     from .scalar_tracing import compile_scalar_inputs
                     collision = compile_scalar_inputs(recipe)["collision"]
                     collision_model = CompiledPreparedModel(collision.data_path("compiled_model").read_text(encoding="utf-8-sig"))

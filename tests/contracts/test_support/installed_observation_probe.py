@@ -14,7 +14,7 @@ class DenyAuthor(importlib.abc.MetaPathFinder):
  def find_spec(self,fullname,path=None,target=None):
   if fullname.split('.')[0] in {'common','integrations','projects'}: raise AssertionError('author import: '+fullname)
 sys.meta_path.insert(0,DenyAuthor())
-from msplatform.backends.simion.artifacts import CompiledPreparedModel
+from msplatform.adapters.simion.model_types import CompiledPreparedModel
 from msplatform.backends.simion import operations
 from msplatform.backends.simion.tracing_execution import plan_tracing_execution,_render_tracing_controls
 from msplatform.backends.simion.tracing_units import slice_tracing_plan,tracing_applicability

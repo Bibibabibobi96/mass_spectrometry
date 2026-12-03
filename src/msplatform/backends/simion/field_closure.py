@@ -8,7 +8,7 @@ from typing import Mapping
 
 from msplatform.results.artifacts import OpenedArtifact, open_artifact
 from msplatform.io.file_identity import canonical_json_sha256
-from .artifacts import CompiledPreparedModel
+from msplatform.adapters.simion.model_types import CompiledPreparedModel
 from .model import model_geometry, require_prepared_model
 from msplatform.adapters.simion.model_execution import _clock_reference
 

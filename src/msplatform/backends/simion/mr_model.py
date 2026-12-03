@@ -9,7 +9,7 @@ from typing import Any
 
 from msplatform.components.multi_reflection_tof.drive import scientific_group_voltages
 from msplatform.io.file_identity import canonical_json_sha256
-from .artifacts import CompiledPreparedModel
+from msplatform.adapters.simion.model_types import CompiledPreparedModel
 from msplatform.adapters.simion import model_types
 
 

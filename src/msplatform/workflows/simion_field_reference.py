@@ -5,7 +5,7 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
-from msplatform.backends.simion.artifacts import CompiledPreparedModel
+from msplatform.adapters.simion.model_types import CompiledPreparedModel
 from msplatform.backends.simion.field_bank import field_bank
 from msplatform.backends.simion.field_closure import data_record, require_downstream_reuse
 from msplatform.backends.simion.field_identity import working_point_member_id

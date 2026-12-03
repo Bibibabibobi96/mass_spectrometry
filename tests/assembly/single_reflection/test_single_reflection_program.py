@@ -341,7 +341,7 @@ end
         from msplatform.backends.simion.model import PHYSICS, compile_prepared_model, model_geometry
         from msplatform.backends.simion.native_plans import plan_solve_fields
         from msplatform.backends.simion.tracing_program import build_successor_program as canonical_build
-        from msplatform.backends.simion.artifacts import CompiledPreparedModel
+        from msplatform.adapters.simion.model_types import CompiledPreparedModel
         from msplatform.io.file_identity import canonical_json_sha256
 
         from tests.contracts.test_support.split_rf_fixture import split_case

@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from .artifacts import CompiledPreparedModel
+from msplatform.adapters.simion.model_types import CompiledPreparedModel
 from .model import model_geometry, require_prepared_model
 
 WORLD_SLOTS = {"background": 1, "flight_tube": 2, "reflectron": 3, "accelerator": 4, "detector": 5}

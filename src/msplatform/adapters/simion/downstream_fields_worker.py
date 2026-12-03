@@ -16,7 +16,7 @@ from msplatform.io.file_identity import guarded_file_identity
 from msplatform.io.manifest_records import file_record, verify_record
 from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.io.file_identity import file_sha256
-from msplatform.backends.simion.artifacts import CompiledPreparedModel
+from msplatform.adapters.simion.model_types import CompiledPreparedModel
 from msplatform.adapters.simion.field_worker import _native_operation
 from msplatform.backends.simion.model import require_prepared_model
 from msplatform.backends.simion.native_plans import _plan_downstream_solve_with_assets

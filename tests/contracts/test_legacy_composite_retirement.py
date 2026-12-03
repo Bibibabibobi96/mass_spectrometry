@@ -56,7 +56,7 @@ class LegacyCompositeRetirementTests(unittest.TestCase):
                  patch('msplatform.backends.simion.operations.artifact_reader.open_artifact', return_value=fake), \
                  patch('msplatform.execution.stage_policy.read_stage_policy', return_value=(stage, {})), \
                  patch('msplatform.backends.simion.field_closure.load_field_model', return_value=SimpleNamespace(model=SimpleNamespace(document=document))), \
-                 patch('msplatform.backends.simion.artifacts.CompiledPreparedModel', return_value=object()), \
+                 patch('msplatform.adapters.simion.model_types.CompiledPreparedModel', return_value=object()), \
                  patch('msplatform.backends.simion.model.require_prepared_model', return_value=document):
                 with self.assertRaisesRegex(ValueError, 'historical read-only'):
                     from msplatform.backends.simion.compiler import compile_geometry

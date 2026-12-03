@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
 from typing import Any
 
 
@@ -20,6 +21,21 @@ class CompiledSimionGeometry:
     provider_content_identities: dict[str, dict[str, str]]
     components_resolved: dict[str, dict[str, Any]]
 
+
+
+@dataclass(frozen=True)
+class CompiledPreparedModel:
+    """Pure unsolved-model snapshot; each public view is an independent copy.
+
+    This is not a published artifact or permission to execute a solver. The
+    canonical serialized document contains no live source/particle/runtime state.
+    """
+
+    _document_json: str
+
+    @property
+    def document(self) -> dict[str, Any]:
+        return json.loads(self._document_json)
 
 
 @dataclass(frozen=True)

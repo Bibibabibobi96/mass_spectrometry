@@ -14,7 +14,7 @@ from msplatform.execution.owner import run_managed_stage
 from msplatform.execution.stage_policy import read_stage_policy
 from msplatform.io.manifest_records import file_record, verify_record
 from msplatform.results.artifacts import OpenedArtifact, open_artifact
-from .artifacts import CompiledPreparedModel
+from msplatform.adapters.simion.model_types import CompiledPreparedModel
 from .field_closure import data_record, require_downstream_reuse
 from .model import require_prepared_model
 from .native_plans import plan_analytic_ground_carriers

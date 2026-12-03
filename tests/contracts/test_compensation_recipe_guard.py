@@ -81,7 +81,7 @@ class CompensationRecipeGuardTests(unittest.TestCase):
             with patch('msplatform.execution.native_source_guard.guard_native_source', guard), \
                  patch('msplatform.workflows.native_tracing.validate_recipe', side_effect=lambda value: value), \
                  patch('msplatform.workflows.native_tracing.compile_simion_model', return_value=original_model), \
-                 patch('msplatform.backends.simion.artifacts.CompiledPreparedModel', return_value=original_model), \
+                 patch('msplatform.adapters.simion.model_types.CompiledPreparedModel', return_value=original_model), \
                  patch('msplatform.backends.simion.reflectron_response_binding.fit_sampled_axis', return_value=fit), \
                  patch('msplatform.backends.simion.reflectron_response_binding.plan_compensated_reflectron') as plan, \
                  patch('msplatform.workflows.native_tracing._native_owner_evidence', return_value={'kind': 'protected_external_native_source'}):

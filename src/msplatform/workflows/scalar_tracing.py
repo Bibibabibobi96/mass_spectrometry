@@ -53,7 +53,7 @@ def compile_scalar_inputs(recipe: dict) -> dict:
     from msplatform.adapters.comsol.assembly_field_export import validate_grid, _validate_field_solution_source
     from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
     from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
-    from msplatform.backends.simion.artifacts import CompiledPreparedModel
+    from msplatform.adapters.simion.model_types import CompiledPreparedModel
     from msplatform.backends.simion.model import compile_prepared_model, model_geometry, require_prepared_model
     from msplatform.backends.simion.scalar_sample_binding import preflight_scalar_representation
     from msplatform.recipes.native import release_requests

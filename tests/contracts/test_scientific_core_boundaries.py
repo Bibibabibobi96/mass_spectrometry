@@ -120,7 +120,6 @@ SIMION_FIELD_APPLICATION_EDGES = {
     "adapters.simion.downstream_fields_worker": {"DOWNSTREAM_RESOURCES", "run_downstream"},
     "adapters.simion.field_worker": {"__file__", "_run_rebias_operations", "run_field_workbench_operations", "run_member"},
     "adapters.simion.model_execution": {"_clock_reference"},
-    "backends.simion.artifacts": {"CompiledPreparedModel"},
     "backends.simion.field_bank": {"field_bank"},
     "backends.simion.field_closure": {"data_record", "downstream_identity", "load_field_model",
                                      "load_reflectron_response_records", "require_downstream_reuse"},
@@ -136,7 +135,6 @@ SIMION_FIELD_PLANNER_EDGES = {
     "backends.simion.native_plans": {"plan_solve_fields"},
 }
 SIMION_DOWNSTREAM_WORKER_EDGES = {
-    "backends.simion.artifacts": {"CompiledPreparedModel"},
     "backends.simion.field_closure": {"downstream_identity"},
     "backends.simion.model": {"require_prepared_model"},
     "backends.simion.native_plans": {"_plan_downstream_solve_with_assets"},
@@ -159,7 +157,6 @@ SIMION_RF_APPLICATION_EDGES = {
     "backends.simion.source": {"lua_value"},
 }
 SIMION_RF_PLANNER_EDGES = {
-    "backends.simion.artifacts": {"CompiledPreparedModel"},
     "backends.simion.field_closure": {"FieldModelSource"},
     "backends.simion.model": {"model_geometry", "require_prepared_model", "RF_IP_PHYSICS", "RF_PHYSICS"},
 }
@@ -357,6 +354,10 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
                 "msplatform.execution.native_artifact_controls.reconcile_native_receipt"}:
             return None
         allowed = DOMAIN_IMPORTS.get(source_domain, set())
+        if (source_domain in {"applications", "workflows"}
+                and target in {"msplatform.adapters.simion.model_types",
+                               "msplatform.adapters.simion.model_types.CompiledPreparedModel"}):
+            return None
         if source_domain == "applications" and parts[1:3] == ["adapters", "simion"]:
             if len(parts) == 3 or parts[3] == "resources":
                 return None

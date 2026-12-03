@@ -2046,6 +2046,15 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [{"exact": "src/msplatform/adapters/simion/model_types.py", "reason": "simion_model_types_changed"}],
+            "modules": [
+              "tests/contracts/test_simion_model_types.py",
+              "tests/contracts/test_simion_prepared_model.py",
+              "tests/contracts/test_ip_mr_scalar_basis.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [{"exact": "src/msplatform/adapters/simion/model_execution.py", "reason": "simion_model_worker_changed"}],
             "modules": [
               "tests/contracts/test_simion_model_execution.py",

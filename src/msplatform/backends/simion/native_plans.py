@@ -671,7 +671,7 @@ def plan_solve_fields(model, components_resolved=None, *, drive=None, numerics: 
     The former geometry+resolved draft call delegates its original contract to
     plan_legacy_solve_fields. New models never accept a second drive authority.
     """
-    from .artifacts import CompiledPreparedModel
+    from msplatform.adapters.simion.model_types import CompiledPreparedModel
     from .model import model_geometry, require_prepared_model
 
     if isinstance(model, model_types.CompiledSimionGeometry):
@@ -844,7 +844,7 @@ def _plan_downstream_solve_with_assets(compiled: model_types.CompiledSimionGeome
     Fractional tube/detector surfaces stay with their complete native families.
     Only the surface=none operating reflectron is exported to standalone.
     """
-    from .artifacts import CompiledPreparedModel
+    from msplatform.adapters.simion.model_types import CompiledPreparedModel
     if isinstance(compiled, CompiledPreparedModel):
         from .model import model_geometry
         compiled = model_geometry(compiled, downstream_drive=True)

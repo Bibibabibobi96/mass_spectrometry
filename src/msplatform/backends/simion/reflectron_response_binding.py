@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from msplatform.analysis.reflectron_voltage_fit import compile_fit_parameters
-from msplatform.backends.simion.artifacts import CompiledPreparedModel
+from msplatform.adapters.simion.model_types import CompiledPreparedModel
 from msplatform.backends.simion.field_closure import load_reflectron_response_records
 from msplatform.backends.simion.model import model_geometry, require_prepared_model
 from msplatform.contracts.particle_state import binary64_serialization_close

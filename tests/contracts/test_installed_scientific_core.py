@@ -278,13 +278,14 @@ with section_timing('b_native_preflight', sys.argv[2]):
         'msplatform.adapters.simion.refine_numerics': ('resolve_native_refine_numerics', 'native_refine_options', 'native_refine_identity_matches'),
         'msplatform.adapters.simion.rf_batch_completion': ('main',),
         'msplatform.adapters.simion.runtime_materialization': ('stage_verified_simion_runtime',),
+        'msplatform.adapters.simion.model_types': ('CompiledPreparedModel',),
     }.items():
         module = importlib.import_module(module_name)
         assert pathlib.Path(module.__file__).resolve().is_relative_to(installed_purelib)
         assert all(callable(getattr(module, symbol)) for symbol in symbols)
     for retired_native_stage in ('collision_hs1', 'field_worker', 'geometry_execution', 'model_execution',
                                  'rf_batch_completion', 'runtime_materialization', 'pa_identity', 'scalar_pa_payload',
-                                 'standalone_pa_response_set', 'standalone_pa_family_cli'):
+                                 'standalone_pa_response_set', 'standalone_pa_family_cli', 'artifacts'):
         assert importlib.util.find_spec('msplatform.backends.simion.' + retired_native_stage) is None
     installed_refine = importlib.import_module('msplatform.adapters.simion.refine_numerics')
     retired_refine_owner = importlib.import_module('msplatform.backends.comsol.static_field_binding')

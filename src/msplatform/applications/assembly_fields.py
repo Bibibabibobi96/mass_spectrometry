@@ -170,7 +170,7 @@ def _execute_fields(session, *, model_reference: Mapping, numerics: dict, limits
         reflectron_plan = next(row for row in asset_plan if row['role'] == 'reflectron')
         if compensated_basis is not None:
             from msplatform.results.artifacts import open_artifact
-            from msplatform.backends.simion.artifacts import CompiledPreparedModel
+            from msplatform.adapters.simion.model_types import CompiledPreparedModel
             from msplatform.backends.simion.reflectron_response_binding import plan_compensated_reflectron
             reuse_source = open_artifact(compensated_basis['reference'], expected_kind='field_bundle')
             old_model = CompiledPreparedModel(reuse_source.data_path('compiled_model').read_text(encoding='utf-8-sig'))

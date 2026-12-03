@@ -10,7 +10,7 @@ from msplatform.io.file_identity import canonical_json_sha256, guarded_file_iden
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from msplatform.backends.simion.field_closure import FieldModelSource
-from msplatform.backends.simion.artifacts import CompiledPreparedModel
+from msplatform.adapters.simion.model_types import CompiledPreparedModel
 from msplatform.backends.simion.model import model_geometry, require_prepared_model, RF_PHYSICS, RF_IP_PHYSICS
 
 
