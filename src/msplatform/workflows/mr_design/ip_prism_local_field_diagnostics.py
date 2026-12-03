@@ -12,28 +12,59 @@ from pathlib import Path
 import numpy as np
 
 from msplatform.execution.retention import file_record
+from msplatform.components.ion_processor.assembly_geometry import (
+    transformed_shape_bounds, transformed_shape_mask, transformed_electrode_mask,
+)
+from msplatform.components.ion_processor.section_geometry import transformed_section_shapes
 
 
-def _shape_mask(shape: dict, x: float, y: np.ndarray, z: np.ndarray) -> np.ndarray:
-    if shape["shape"] == "convex_polyhedron":
-        from msplatform.components.ion_processor.convex_geometry import convex_planes
-        mask = np.ones(np.broadcast(x, y, z).shape, dtype=bool)
-        for a, b, c, d in convex_planes(shape):
-            mask &= a*x+b*y+c*z+d <= 0
-        return mask
-    if shape["shape"] == "box":
-        low, high = shape["min_mm"], shape["max_mm"]
-        return ((low[0] <= x <= high[0]) & (y >= low[1]) & (y <= high[1])
-                & (z >= low[2]) & (z <= high[2]))
-    a, b = np.asarray(shape["endpoints_mm"], float)
-    direction = b - a
-    length2 = float(direction @ direction)
-    if length2 <= 0:
-        raise ValueError("degenerate CSG cylinder")
-    fraction = ((x-a[0])*direction[0] + (y-a[1])*direction[1] + (z-a[2])*direction[2])/length2
-    distance2 = ((x-a[0]-fraction*direction[0])**2 + (y-a[1]-fraction*direction[1])**2
-                 + (z-a[2]-fraction*direction[2])**2)
-    return (fraction >= 0) & (fraction <= 1) & (distance2 <= shape["radius_mm"]**2)
+def _node_plan(name: str, fixed: int, requested: float, axes: tuple, low: np.ndarray,
+               high: np.ndarray, box: np.ndarray, pitch: np.ndarray, dimensions: list) -> dict:
+    index = int(np.rint((requested-box[fixed])/pitch[fixed]))
+    if index < 0 or index >= dimensions[fixed]:
+        raise ValueError("requested mesh plane outside PA")
+    grids, indices = [], []
+    for axis in axes:
+        ii = np.arange(dimensions[axis])
+        values = box[axis]+pitch[axis]*ii
+        if axis == 0:
+            ii = np.concatenate((ii[:0:-1], ii))
+            values = np.concatenate((-values[:0:-1], values))
+        keep = (values >= low[axis]) & (values <= high[axis])
+        if not keep.any():
+            raise ValueError("display crop contains no PA nodes")
+        grids.append(values[keep]); indices.append(ii[keep])
+    return dict(name=name, fixed_axis=fixed, requested_mm=float(requested),
+                actual_mm=float(box[fixed]+index*pitch[fixed]), fixed_index=index,
+                axes=axes, grids=grids, indices=indices,
+                display_bounds_mm=[float(low[a]) for a in axes]+[float(high[a]) for a in axes])
+
+
+def _lens_slice_plans(prepared: dict) -> list[dict]:
+    """Three nearest-node views per finite lens; crop margin is one actual cell."""
+    checks = prepared["geometry_checks"]
+    box, pitch = np.array(checks["box_mm"], float), np.array(checks["pitch_mm"], float)
+    groups = {}
+    for electrode in prepared["geometry"].get("lens_electrodes", []):
+        groups.setdefault(electrode["element_name"], []).append(electrode)
+    plans = []
+    for name, electrodes in groups.items():
+        if not name or any(c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-" for c in name):
+            raise ValueError("lens element name must be a path-safe identifier")
+        spec = electrodes[0]["specification"]
+        if any(e["specification"] != spec for e in electrodes):
+            raise ValueError("lens element must share one frozen specification")
+        bounds = np.array([transformed_shape_bounds(s) for e in electrodes for s in e["solids"]])
+        low = np.maximum(bounds[:, :3].min(0)-pitch, [-box[3], box[1], box[2]])
+        high = np.minimum(bounds[:, 3:].max(0)+pitch, box[3:])
+        pairs = "; ".join(f"{pair} rods {next(e['voltage_v'] for e in electrodes if e['pair'] == pair):+g} V"
+                          for pair in ("x", "y"))
+        for view, fixed, axes in (("xy_center", 2, (0, 1)), ("xz_center_y", 1, (0, 2)), ("yz_center_x", 0, (1, 2))):
+            plan = _node_plan(f"lens_{name}_{view}", fixed, spec["center_mm"][fixed], axes,
+                              low, high, box, pitch, checks["grid_dimensions"])
+            plan.update(lens_element_name=name, lens_description=f"{name}: finite quadrupole rods; {pairs}")
+            plans.append(plan)
+    return plans
 
 
 def _polygon_mask(part: dict, x: float, points: np.ndarray, shape: tuple) -> np.ndarray:
@@ -45,14 +76,13 @@ def _polygon_mask(part: dict, x: float, points: np.ndarray, shape: tuple) -> np.
 
 def _section(geometry: dict, x: float, box: list, pixel_mm: float) -> tuple[np.ndarray, list]:
     """Evaluate CSG at pixel centres; resolution is a declared display control."""
-    from msplatform.backends.simion.assembled_field_plan import _bounds
     ny, nz = [int(np.ceil((box[a+3]-box[a])/pixel_mm)) for a in (1, 2)]
     ys = box[1] + (np.arange(ny)+0.5)*(box[4]-box[1])/ny
     zs = box[2] + (np.arange(nz)+0.5)*(box[5]-box[2])/nz
     image = np.zeros((ny, nz), np.uint8)
     for electrode in geometry["ion_processor_electrodes"]+geometry.get("lens_electrodes", []):
         for solid in electrode["solids"]:
-            bounds = _bounds(solid)
+            bounds = transformed_shape_bounds(solid)
             if not bounds[0] <= x <= bounds[3]:
                 continue
             yi = np.flatnonzero((ys >= bounds[1]) & (ys <= bounds[4]))
@@ -60,9 +90,9 @@ def _section(geometry: dict, x: float, box: list, pixel_mm: float) -> tuple[np.n
             if not len(yi) or not len(zi):
                 continue
             y, z = np.meshgrid(ys[yi], zs[zi], indexing="ij")
-            mask = _shape_mask(solid, x, y, z)
+            mask = transformed_shape_mask(solid, np.broadcast_arrays(x, y, z))
             for hole in electrode["cutouts"]:
-                mask &= ~_shape_mask(hole, x, y, z)
+                mask &= ~transformed_shape_mask(hole, np.broadcast_arrays(x, y, z))
             region = image[np.ix_(yi, zi)]
             category = (5 if electrode["pair"] == "x" else 6) if electrode.get("namespace") == "quadrupole_lens" else (2 if electrode["electrode_id"] == 14 else 1)
             region[mask] = category
@@ -75,7 +105,7 @@ def _section(geometry: dict, x: float, box: list, pixel_mm: float) -> tuple[np.n
             mask |= _polygon_mask(body, x, points, image.shape)
         mask &= ~_polygon_mask(dict(x=shield["x"], polygon_yz_mm=shield["prism_clearance_polygon_yz_mm"]), x, points, image.shape)
         for slot in shield["rectangular_slots_mm"]:
-            mask &= ~_shape_mask(dict(shape="box", min_mm=slot[:3], max_mm=slot[3:]), x, y, z)
+            mask &= ~transformed_shape_mask(dict(shape="box", min_mm=slot[:3], max_mm=slot[3:]), np.broadcast_arrays(x, y, z))
         image[mask] = 3
     for electrode in geometry["prism_electrodes"]:
         for part in electrode["parts"]:
@@ -165,7 +195,6 @@ def _lens_geometry_figure(case: dict, plans: list[dict]):
     """Show every finite rod in three geometry sections at actual PA node planes."""
     from matplotlib import pyplot as plt
     from matplotlib.patches import Circle, Polygon, Patch
-    from msplatform.workflows.mr_design.ip_prism_mesh_diagnostics import _metal, _section_shapes
 
     figure, axes = plt.subplots(1, 3, figsize=(15, 5), layout="constrained")
     name = plans[0]["lens_element_name"]
@@ -179,10 +208,10 @@ def _lens_geometry_figure(case: dict, plans: list[dict]):
             xyz[axis] = values
         for rod in rods:
             color, hatch = styles[rod["pair"]]
-            mask = _metal([rod], xyz)
+            mask = transformed_electrode_mask([rod], xyz)
             ax.scatter(h[mask], v[mask], s=4, color=color, marker="s" if rod["pair"] == "x" else "o", rasterized=True)
             for solid in rod["solids"]:
-                for kind, points in _section_shapes(solid, plan["fixed_axis"], plan["actual_mm"], plan["axes"]):
+                for kind, points in transformed_section_shapes(solid, plan["fixed_axis"], plan["actual_mm"], plan["axes"]):
                     style = dict(facecolor=color, alpha=.25, edgecolor="black", hatch=hatch, linewidth=.8)
                     ax.add_patch(Circle(points[:2], points[2], **style) if kind == "circle" else Polygon(points, closed=True, **style))
                     center = points[:2] if kind == "circle" else np.mean(points, axis=0)
@@ -241,7 +270,6 @@ def export_field_diagnostics(run: Path) -> dict:
     figures = {"local_geometry_yz_sections": _geometry_figure(cases, box, section_x, pixel),
                "nominal_axis_field_profiles": _field_figure(cases)}
     lens_sections = []
-    from msplatform.workflows.mr_design.ip_prism_mesh_diagnostics import _lens_slice_plans
     for index, case in enumerate(cases):
         plans = _lens_slice_plans(case["prepared"])
         for offset in range(0, len(plans), 3):

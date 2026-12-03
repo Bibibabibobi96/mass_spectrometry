@@ -5,6 +5,10 @@ This pure geometry boundary neither renders figures nor reads run data.
 """
 import math
 
+import numpy as np
+
+from msplatform.components.ion_processor.convex_geometry import convex_section
+
 def world_bounds(shape, origin_z_mm: float):
     from msplatform.components.shape_query import shape_bounds
     a, b = shape_bounds(shape)
@@ -141,3 +145,33 @@ def parts(electrode, view, value, origin_z_mm: float):
             rects = [p for r in rects for p in subtract(r, cut[1])]
         result.extend((('rect', r) for r in rects))
     return result
+
+
+def transformed_section_shapes(shape: dict, fixed: int, value: float, axes: tuple[int, int]) -> list[tuple[str, list]]:
+    """Exact polygon or circle section; no AABB substitution for convex solids."""
+    kind = shape["shape"]
+    if kind in {"box", "convex_polyhedron"}:
+        vertices = convex_section(shape, fixed, value) if kind == "convex_polyhedron" else []
+        if kind == "box":
+            low, high = shape["min_mm"], shape["max_mm"]
+            if low[fixed] <= value <= high[fixed]:
+                h, v = axes
+                return [("polygon", [[low[h], low[v]], [high[h], low[v]], [high[h], high[v]], [low[h], high[v]]])]
+        return [("polygon", [[p[a] for a in axes] for p in vertices])] if len(vertices) >= 3 else []
+    a, b = np.asarray(shape["endpoints_mm"], float)
+    varying = np.flatnonzero(a != b)
+    if len(varying) != 1:
+        raise ValueError("section display requires axis-aligned cylinder")
+    axis, radius = int(varying[0]), shape["radius_mm"]
+    if axis == fixed:
+        return [("circle", [a[axes[0]], a[axes[1]], radius])] if min(a[fixed], b[fixed]) <= value <= max(a[fixed], b[fixed]) else []
+    delta = value-a[fixed]
+    if abs(delta) >= radius:
+        return []
+    half = float(np.sqrt(radius**2-delta**2))
+    low, high = a.copy(), a.copy()
+    low[axis], high[axis] = min(a[axis], b[axis]), max(a[axis], b[axis])
+    other = next(k for k in axes if k != axis)
+    low[other], high[other] = a[other]-half, a[other]+half
+    h, v = axes
+    return [("polygon", [[low[h], low[v]], [high[h], low[v]], [high[h], high[v]], [low[h], high[v]]])]

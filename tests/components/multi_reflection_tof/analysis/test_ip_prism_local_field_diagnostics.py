@@ -9,7 +9,8 @@ from unittest.mock import patch
 import numpy as np
 
 from msplatform.workflows.mr_design import ip_prism_local_field_diagnostics as f
-from msplatform.workflows.mr_design.ip_prism_mesh_diagnostics import _lens_slice_plans
+from msplatform.workflows.mr_design.ip_prism_local_field_diagnostics import _lens_slice_plans
+from msplatform.components.ion_processor.assembly_geometry import transformed_shape_mask
 
 
 def _case(name="lens_case"):
@@ -34,7 +35,7 @@ class LocalFieldLensTests(unittest.TestCase):
         self.assertIn(5, image)
         self.assertEqual(extent, [-3., 3., -3., 3.])
         rod = case["prepared"]["geometry"]["lens_electrodes"][0]["solids"][0]
-        np.testing.assert_array_equal(f._shape_mask(rod, 1.9, np.array([.13, .53]), np.zeros(2)), [True, False])
+        np.testing.assert_array_equal(transformed_shape_mask(rod, np.broadcast_arrays(1.9, np.array([.13, .53]), np.zeros(2))), [True, False])
 
     def test_three_lens_views_show_four_xy_and_both_longitudinal_pairs(self):
         from matplotlib import pyplot as plt
