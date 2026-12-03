@@ -4,7 +4,7 @@
 
 ## 当前批次 D 检查点
 
-- 任务分支 `task/architecture-migration-20261202`。当前阶段发布基准为 [`c77adb49`][d-csv]，已核本地与 GitHub 一致。另有固定本机诊断树的在途验证，CLOC 的固定结果基准仍为 [`e6b5fe21d`][d-code]。
+- 任务分支 `task/architecture-migration-20261202`。当前阶段发布基准为 [`6c1816bd`][d-oa-ideal]，本地、跟踪引用与 GitHub 一致。MR 棱镜父子计算和 RF 扫描入口的验证仍来自本机诊断树或定向软件测试；下表注明 CLOC 的固定结果基准。
 - D0 对照 [`d904f3a5`][d-base]，Kimi 交接 [`9a61e17d`][d-handoff]。完整 D-r4 的 D0–D6 和 DA01–DA24 继续执行。
 - **尚无 D 最终验收候选。Repository 尚未放行。** 已知缺口关闭后，固定干净 SHA，先完成两种普通发行离仓、实际调用链、必要原生证据和逐项对账，再由 Dot 独立审核。仅获准的同一 SHA 可运行 Repository，改代码后须重新送审。
 - 当前阻塞是 MR/OA 等旧执行职责和跨语言入口清退、最终规范载荷清单、当前模型匹配的真实连续 Fly、商业 OA 求解与 CAD 重开，以及同 SHA 的双发行与最终门禁。阶段证据按实际代码身份使用。
@@ -31,7 +31,7 @@
 | DA01 | 部分核验 | C0 实测和历史 observer 原件可复查。C-F02、03、04、07、08 有定向纠正 | C-F01 商业闭环、C-F05 最终文档和 C-F06 IP 原生边界；完成 C 原 CA 对照 | [C 记录][c-delivery]、`c0-field-validation/`（C 根）、`gate-d5-repository-followup/` |
 | DA02 | 部分核验 | AMU/e 跨语言同源，N₂ 以 0.364 nm 现行科学输入冻结；三类粒子保持身份与有符号电荷 | 同版发行和支持域原生复验。历史 0.370 nm 保留在原记录 | [C 记录][c-delivery]、[D 详细记录][d-detail]、`direct-native-input-contracts/` |
 | DA03 | 部分核验 | Component 预检、STEP 准入，以及不支持输入可明确拒绝 | 固定候选实查各域实现、主机可用性和验证范围 | `native-assembly-current-contract/`、[D 详细记录][d-detail] |
-| DA04 | 部分核验 | OA 二区公共解析场与 DOP853 可同独立运动学对账。独立 T1 发布原焦距失败。T2 固定诊断树以独立正例核验两行有界比较，结果为目标未达，原 100 Th 算例仍失败并阻断 T2 | 后继人工审批与三方向计算接新 Store 结果。同版普通安装与边缘场、商业精度另计 | [D 详细记录][d-detail]、`stage-oa-three-zone-oracle/`、`current-oa-two-zone-benchmark-v1/freeze.json` 与同名 Store 根 `proof.json` |
+| DA04 | 部分核验 | OA 二区解析场与 DOP853 已同独立运动学对账。原 100 Th 焦距检查仍失败并阻止二区比较。有界独立二区比较为目标未达。已发布具名三区调节量、搜索与稳健性比较，按 Store 身份与显式审批读取上游并拒绝未经授权的后继 | 固定发行、边缘场和商业精度分别验证。定向结果不代表原研究通过 | [OA 理想场发布][d-oa-ideal]、`oa-named-calculation-cut-plan/stage-source-targeted-v3.log`、`oa-named-design-apps/manifest.json` |
 | DA05 | 部分核验 | 独立 OA/TOF/RF 的几何、接口和真实 STEP 已定向检验 | 同版装配场与连续原生追踪；分体 scalar-world 的未支持边界保留 | `native-assembly-current-contract/`、`current-oa-tof-native-v4/` |
 | DA06 | 部分核验 | 已迁移多条 CAD、COMSOL 和 SIMION 技术消费者，已列明的旧模块实际删除 | 清查所有活动 Python、内嵌脚本、Lua/MATLAB 及普通安装资源中的实际归属 | `simion-native-compiler-cut/`、[D 详细记录][d-detail] |
 | DA07 | 部分核验 | [已发布代码][d-code]有参考、OA、RF、CAD、气场等公开入口，部分仍调用旧执行。MR 具名场和固定网格接管有本机诊断树证据 | 退出活动父容器和同义入口，核对最终安装的真实分派 | [RF 发布][d-rf]、`d4-canonical-rf-mr-managed-v4/freeze.json`、`mr-fixed-grid-closure/manifest.json`（本机在途） |
@@ -41,13 +41,13 @@
 | DA11 | 部分核验 | `particle_release`、追踪动词、MATLAB RF 自有字段及探测器角色已有定向 | 所有现行自有名称逐域核对；只读冻结数据和第三方固定 ABI 精确列账 | [C 记录][c-delivery]、[D 详细记录][d-detail] |
 | DA12 | 部分核验 | 规范粒子、IP 工程观测、谱、配对观察与 RF 产品逐步类型化，SQLite 仍为索引及控制 | 最终核对原生 wire、出生/终态/采样完整性及局部观测的出入 | [OA 截断发布][d-truncation]、`d4-canonical-rf-mr-managed-v4/`、`agent5-rf-native-response-products-release.json` |
 | DA13 | 部分核验 | 峰宽、RF 分析、场指标、纵向 oracle 和绘图已有唯一实现或字节对账 | 余下报告、历史来源和观测缺失按实际生产者对账 | `oa-longitudinal-theory-owner/`、`oa-grid-phase-owner/`、`managed-historical-mass-current/` |
-| DA14 | 部分核验 | Store 发布、故障现场、剩余预算、原进程停写、局部恢复有软件正反例 | 固定候选的同版集成，保护停写与确切来源 | `pa-handoff-inert/two-zone-review.json`（Store 根）、`managed-rf-shared-source-v1/`、`d4-canonical-rf-mr-managed-v4/` |
+| DA14 | 部分核验 | 固定 Run 身份并发登记已发布；MR 棱镜同父 Store 定向回放保留失败子结果。棱镜模型接现有父 Store 并核实测两列的来源，父操作失败后已发布模型仍可冷读。工作点科学未合格与已证明中断分开 | 固定候选同版、商业子进程、MR 网格接线以及可证明的后继恢复 | [登记提交][d-store]、`mr-prism-actions-integrated-v5/targeted.log`、`mr-prism-model-roles-evidence.json`、`mr-workpoint-checkpoint-handoff/manifest.json` |
 | DA15 | 最终未测 | 公共 CSV 发布提交的 Changed 选测中注册表通过、MR Core 60 项通过，其余阶段未执行。保留过往故障记录 | 同版 Changed 与获准后的 Repository。记录调用、唯一检查、重复、skip、wall 和环境 | `stage-public-csv-export/changed-plan-frozen.json`、`stage-public-csv-export/*-frozen.log`、`changed-d904-to-9a61e17df.log`、`9a49323f-isolated-repository/` |
-| DA16 | 双发行未闭合 | 阶段离仓正反例和安装脚本局部检查通过。旧 D 集成曾生成两类发行包，消费中止 | 固定干净 SHA 的普通 wheel、sdist 重建 wheel 实际运行、资源缺件与旧入口负例 | `af31311cc-repository-distributions/`、`stage-rf-response/`、`d4-canonical-rf-mr-managed-v4/` |
+| DA16 | 双发行未闭合 | 阶段普通 wheel 在源码树外完成参考追踪、冷读、错误 Run ID 拒绝，10 项定向通过；本机诊断树补 30 项精确旧安装路径负例 | 固定干净 SHA 的普通 wheel、sdist 重建 wheel 实跑完整适用范围、资源缺件与旧入口负例 | [冷读提交][d-trace]、`stage-trace-inspection/offcheckout-proof.json`、`installed-retired-owner-readiness/manifest.json` |
 | DA17 | 商业同版未验 | 已定位工具、有真实 MATLAB 到计算入口、小样本纯软件与 native 原始记录 | 当前身份连续 Fly、商业 OA 端到端及 CAD 重开。显式 B 场拒绝未启动 native | `current-oa-tof-native-v4/`、`632b4652-targeted-saved-model-cad/`、[D 详细记录][d-detail] |
 | DA18 | 部分核验 | 工作区导航和现行入口随主题更新，已有 322 份文件、0 链接错误的结构记录 | 最后消费者稳定后验证当前文档、命令和安装入口 | `current-d4-doc-structure-v3.log`、`oa-repository-gates/` |
 | DA19 | 台账待终验 | 旧根、入口、实际新 owner 与保留原因有阶段记录 | 一份固定 SHA 四列表，逐项对照真实调用与双安装正反例 | [D 详细记录][d-detail]、`mr-fixed-grid-closure/`、`rf-repository-gate-retirement/` |
-| DA20 | 阶段同步 | 已发布阶段正常快进，本地与 GitHub 可核验 | 最终生产、测试、安装、文档及 CLOC 用最终 SHA 对账 | [当前代码][d-code]、`ledger-baseline-d904-to-e6b5fe21d-cloc.log` |
+| DA20 | 阶段同步 | 已发布阶段正常快进，本地与 GitHub 可核验；CLOC 已实测到 OA 理想场提交 | 最终生产、测试、安装、文档及 CLOC 用最终 SHA 对账 | [OA 理想场提交][d-oa-ideal]、`oa-named-calculation-cut-plan/cloc-d904-to-6c1816bdd.log` |
 | DA21 | 部分核验／有原失败 | 参数冻结、zip/乘积/显式对、MR Jacobian、气场前解等实际路径有证据 | 余下研究迁移、停止条件；T1 原失败保持并补原因证据 | `mr-fixed-grid-closure/`、`oa-ideal-source-probe-v2/`（Store 根）、`oa-three-zone-oracle-owner/` |
 | DA22 | 部分核验 | 显式合格场与生成请求均为当前计算形态；真实样本与先生成后衔接有定向 | 最终同版代表链的既有产物、生成、衔接与失败边界 | [D 详细记录][d-detail]、`managed-rf-round-rod-v1/`、`current-oa-tof-native-v4/` |
 | DA23 | 部分核验 | 缓存、局部重建、失败保留与历史重分析有定向事实。RF 诊断树的现行 CLI 可复用检查点、校验失败封存，恢复仍报告原失败状态。L1 实际上游证据来自本机诊断树 | 同版缓存、失效、整批恢复及独立再分析 | `stage-stopped-checkpoint/`、`rf-l1-stop-v2/`、`rf-interface-current-owner-v2/`、`current-rf-mass-response-v2/` |
@@ -58,7 +58,7 @@
 1. **活动旧架构与依赖。** 按真实消费者核 Python、PowerShell 内嵌、MATLAB/Lua、命令参数、配置/注册、打包和现行说明。MR condition/campaign、剩余工作点和筛选、OA 理论与 Paper 1 发布、RF 余下科学操作是具体待办。逐链保留唯一科学实现，禁止在新名称下延续旧执行容器。
 2. **默认数据。** 核 IP 工程截面与 vendor wire、RF L1 真实检查点及 OA 余下默认表。一份规范载荷、一份明确身份。MR–IP 七种诊断表已做定向验证，普通两种安装仍待同版验收。独立图、不同语义产品、原生 wire 和有证据的恢复资料分项记录。历史原数据只读。
 3. **真实原生与 CAD。** `current-oa-tof-native-v4` 在本机固定诊断提交 `cd7bc3502243f393eae425b0604c7015e8708e91` 运行当前三粒子作者文档。显式 B 场在 `validate` 返回 2。读只差异九处为原 composition plan v6、现行 v8 及模型身份，历史归属校验保持。须取得当前匹配场，再做完整连续 Fly、发布冷读、OA 商业求解及真实 CAD 重开。RF L2 合成场及惰性子进程证据为软件范围。
-4. **未通过的科学检查。** T1 低对比 anchor 的焦距差 `6.9568×10⁻⁹ mm` 超过原 `1×10⁻¹⁰ mm` 容差。现行 `msplatform oa-three-zone-oracle --input FILE --artifact-root STORE` 完成计算并发布科学 `FAIL`，退出 1。旧 T1 拒绝，其他理论步骤及上游条件仍待清退或迁移。原容差与原件保留。
+4. **未通过的科学检查。** 原低对比焦距差 `6.9568×10⁻⁹ mm` 超过 `1×10⁻¹⁰ mm` 容差。`msplatform oa-three-zone-oracle --input FILE --artifact-root STORE` 发布科学 `FAIL`，退出 1。原容差与原件保留。具名入口的定向组合用合格独立夹具，不对原研究作通过结论。
 5. **最终发布门槛。** 固定干净提交并核验双发行实跑、旧入口负例、新入口正例、资源清单、来源保护、适用 Changed、原生和 CLOC。提交完整 SHA 与证据给 Dot，等同一 SHA 明确放行后才启动 Repository。
 
 ### 证据状态口径
@@ -72,11 +72,11 @@
 
 | 链 | 现行职责 | 退役证据与当前余项 |
 |---|---|---|
-| 参考／原生追踪 | `compute.reference_trace`、`inputs.native_trace_request`、`applications.native_tracing` 与同一 Store | 旧参考/原生入口已逐步切换。最终双发行排查旧标识及连续原生见 DA06、DA10 |
-| OA/TOF | 独立 Component/Assembly，二区场、飞行、已存模型 CAD 各从实际公共计算进入。独立理论校验由现行请求与 Store 发布 | 原生及 T0/G1/G2/T2–T5 等剩余理论路径见 DA04、DA07、DA17；原始历史回执只读 |
+| 参考／原生追踪 | `compute.reference_trace` 计算，`applications.tracing` 准入 Store，`results.managed_trace` 负责重新统计与 provenance | [已发布代码][d-trace]删除旧冷读入口并保留剩余执行迁移。诊断树继续清退旧追踪包；最终双发行及真实连续原生见 DA06、DA10、DA16 |
+| OA/TOF | 二区场、飞行、已存模型 CAD 各从公共计算进入。理想场有具名解析验证、二区基准、三区调节量、参数搜索与稳健性比较；显式工作点已核对几何投影 | [已发布代码][d-oa-ideal]删除旧编号理论执行、配置和入口。Paper 1 其余执行和 OA 原生工件消费仍待关闭。历史回执只读。见 DA04、DA07、DA17 |
 | MR | 具名工作点、场、确定性束团及冷读应用共用执行/Store。工作点控制器的科学请求由组件解析，执行层承接内部标准输入输出 | `mr-controller-wire-cut/` 核对冻结来源和旧模块拒绝。固定网格上游见 `mr-fixed-grid-closure/` 和 `mr-source-publication-cut/`；其余 condition/campaign 待退 |
 | IP/双锥／配对场 | 真实技术资源、规范观测、合格已存场及独立计算 | 原生 wire、结果角色与跨能力复用按 DA12、DA22 对账 |
-| RF | 现行求解输入、适配器、结果读取、比较和分析各承担真实职责 | `stage-rf-response/`、`agent5-rf-native-response-products-release.json`。L1 检查点和其他活动生产继续审计 |
+| RF | 现行求解输入、适配器、结果读取、比较和分析各承担真实职责；本机 mass-filter 已用具名 COMSOL/SIMION 资源并保持原调用协议 | `agent5-rf-mass-filter-comsol-worker-release.json`、`agent5-rf-mass-filter-simion-worker-release.json`、`rf-mass-filter-worker-routes/proof.json`。真实商业运行及固定发行仍待验 |
 | CAD 与历史 | CAD 技术适配器、公开持证计算，版本化归档 reader | 独立 STEP 与旧原始 CAD 证据保留，同版 CAD 重开待验 |
 | 执行限额 | `execution.stage_policy.read_stage_policy` 读取当前共享限额，由同一 Store 执行所有权 | 删除只有自身测试调用的旧 PowerShell 预算加载器。当前声明、拒绝及来源身份见 `stage-budget-retirement/` |
 
@@ -98,15 +98,15 @@ MR 确定性束团与固定网格子任务通过父 Store 实际分派和发布�
 
 ### CLOC 同口径摘要
 
-CLOC 2.10，固定提交 [D 基线][d-base] → [已发布代码基准][d-code]。全口径 CLOC 的 `code` 列包含源脚本和数据，以下四类互斥。生产执行及科学脚本沿用规范生产分类，开发／门禁脚本按 `tools/repository/` 单列。完整语言、角色过滤、逐文件计数与复现命令见本机 `ledger-baseline-d904-to-e6b5fe21d-cloc.log` 和 `ledger-condensation/cloc-role-manifest.json`。
+CLOC 2.10，固定提交 [D 基线][d-base] → [已发布代码][d-oa-ideal]。全口径 `code` 列包含源脚本和数据，以下四类互斥。开发／门禁脚本按 `tools/repository/` 单列。完整语言、空行、注释和过滤见 `oa-named-calculation-cut-plan/cloc-d904-to-6c1816bdd.log`；开发脚本沿用此前 `ledger-condensation/cloc-role-manifest.json` 和 `stage-trace-inspection/cloc-new-development-entry.json` 的同口径计数。
 
 | 范围 | CLOC 计数行 | 实计文件数 |
 |---|---:|---:|
-| 生产执行及科学源码 | 237,915 → 234,139（−3,776） | 1,081 → 1,152（+71） |
-| 测试源码 | 212,565 → 211,994（−571） | 949 → 977（+28） |
-| 开发／门禁脚本 | 8,091 → 8,762（+671） | 23 → 27（+4） |
-| 配置／数据（含夹具、生成清单和其他数据） | 135,027 → 228,925（+93,898） | 321 → 328（+7） |
-| 全部 | 593,598 → 683,820（+90,222） | 2,374 → 2,484（+110） |
+| 生产执行及科学源码 | 237,915 → 234,312（−3,603） | 1,081 → 1,184（+103） |
+| 测试源码 | 212,565 → 212,511（−54） | 949 → 983（+34） |
+| 开发／门禁脚本 | 8,091 → 8,928（+837） | 23 → 28（+5） |
+| 配置／数据（含夹具、生成清单和其他数据） | 135,027 → 231,732（+96,705） | 321 → 343（+22） |
+| 全部 | 593,598 → 687,483（+93,885） | 2,374 → 2,538（+164） |
 
 JSON 单项 134,227 → 228,114 行（+93,887），其中含基线清单与历史几何、输运夹具。原分类器未分类为零。此快照只计指定提交和规范过滤内的文件，本文的 Markdown、在途工作区和历史运行产物不进入增量。
 
@@ -158,4 +158,7 @@ B 在 C 包独立验收为带整改项接收。原宽 Changed、深路径失败�
 [d-rf]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/cd08be9efa3cb25d7535e8f422d3648b33dc1f68
 [d-truncation]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/bae0bce301bd9c8a2026270dcb2bdbafe09b046e
 [d-csv]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/c77adb49f2b8e9a78d17252368f799f370bc50bc
+[d-store]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/d58baffcfc330f3a68d1f12033cb2dbd721fdd42
+[d-trace]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/e246375cf0eee9118099e351386045c7d87d9afe
+[d-oa-ideal]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/6c1816bdd731b6dced6c9749f0952614618522a8
 [d-tools]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/e6b5fe21d1bfcd38dec5fa2fdfb6abeb13829ccd
