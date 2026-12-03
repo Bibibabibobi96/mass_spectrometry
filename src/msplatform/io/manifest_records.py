@@ -2,7 +2,7 @@
 from __future__ import annotations
 import copy
 from contextlib import contextmanager, ExitStack
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 import hashlib
 import re
 import json
@@ -18,6 +18,18 @@ _UNBUFFERED_SOLVER_PAYLOAD_BYTES = 8 * 1024 * 1024
 
 def _json_bytes(value: dict[str, Any]) -> bytes:
     return (json.dumps(value, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def named_manifest_record(records: object, filename: str, label: str | None = None, *,
+                          error_type: type[ValueError] = ValueError) -> Mapping:
+    """Select one manifest member by basename; callers verify its sealed identity."""
+    values = records.values() if isinstance(records, Mapping) else records
+    entries = values if isinstance(values, Iterable) else ()
+    matches = [record for record in entries if isinstance(record, Mapping)
+               and Path(str(record.get("path", ""))).name == filename]
+    if len(matches) != 1:
+        raise error_type(f"manifest must bind exactly one {label or filename} record")
+    return matches[0]
 
 
 def file_record(

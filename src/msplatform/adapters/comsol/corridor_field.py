@@ -16,7 +16,8 @@ from msplatform.execution.inputs import freeze_file
 from msplatform.adapters.comsol.resources import native_resource_path, native_resource_text
 from msplatform.execution.retention import build_run_manifest
 from msplatform.results.mr_reference import derive_candidate_authority
-from msplatform.components.multi_reflection_tof.candidate_contract import named_record as _named_record
+from msplatform.contracts.machine_contracts import CandidateContractError
+from msplatform.io.manifest_records import named_manifest_record
 from msplatform.backends.comsol.static_field_binding import _record, load_binding
 
 def _sealed_export_plan(manifest: Path, grid: dict[str, Any], model: Path,
@@ -26,8 +27,7 @@ def _sealed_export_plan(manifest: Path, grid: dict[str, Any], model: Path,
                if Path(r["path"]).name in {"plan.json", "diagnostic_plan.json"}]
     if len(records) != 1:
         raise ValueError("scalar export must bind exactly one sealed export plan")
-    path = Path(_named_record(records, Path(records[0]["path"]).name,
-                              "scalar export plan")["path"])
+    path = Path(records[0]["path"])
     _record(manifest, path)
     plan = read(path)
     if Path(plan["source_mph"]).resolve() != model.resolve():
@@ -72,8 +72,8 @@ def compile_request(request: dict[str, Any]) -> dict[str, Any]:
         active_mesh_tag = source_result["active_mesh_tag"]
     else:
         # Legacy sealed single-mesh fields already recorded the actual Study binding.
-        study_mesh_path = Path(_named_record(read(manifest)["outputs"], "solver_configured.json",
-                                            "source Study mesh readback")["path"])
+        study_mesh_path = Path(named_manifest_record(read(manifest)["outputs"], "solver_configured.json",
+            "source Study mesh readback", error_type=CandidateContractError)["path"])
         _record(manifest, study_mesh_path)
         properties = read(study_mesh_path)["study_step"]["properties"]
         meshes = [r for r in properties if r["name"] == "mesh"]

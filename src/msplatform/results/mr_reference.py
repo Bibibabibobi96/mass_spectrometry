@@ -67,8 +67,8 @@ def derive_candidate_authority(
     Current solver metadata is not consumed. Reference seals inherit size-only
     admission; native model payloads are neither copied nor rehashed here.
     """
-    from msplatform.io.manifest_records import present_sealed_manifest_record
-    from msplatform.components.multi_reflection_tof.candidate_contract import load_contract, mirror_power_supply_limits, named_record
+    from msplatform.io.manifest_records import named_manifest_record, present_sealed_manifest_record
+    from msplatform.components.multi_reflection_tof.candidate_contract import CandidateContractError, load_contract, mirror_power_supply_limits
     from msplatform.components.multi_reflection_tof.candidate_voltage import candidate_authority, candidate_from_mirror_reference
 
     if request.get("schema_version") != 1 or request.get("role") not in (
@@ -84,7 +84,7 @@ def derive_candidate_authority(
             "dual_stripe_exact_k_summary.json", "trajectory_contract.json",
             "two_prism_trial_materialization.json",
         ):
-            item = named_record(reference_manifest["inputs"], name, name)
+            item = named_manifest_record(reference_manifest["inputs"], name, error_type=CandidateContractError)
             path = Path(item["path"])
             present_sealed_manifest_record(reference, path)
             mirror_paths[name] = str(path)

@@ -244,7 +244,7 @@ def scalar_binding_problem(binding: Mapping[str, Any], materialization: Mapping[
                             record: Callable[[Path, Path], dict[str, Any]]) -> dict[str, Any]:
     """The existing resolved-binding family projection, shared by response validation."""
     from msplatform.components.multi_reflection_tof.operating_authority import load_object as _load_object
-    from msplatform.components.multi_reflection_tof.candidate_contract import named_record as _named_record
+    from msplatform.io.manifest_records import named_manifest_record
     from msplatform.components.multi_reflection_tof.candidate_voltage import PS_GROUPS
     from msplatform.adapters.comsol.corridor_field import compile_request
     manifest = Path(binding["export_manifest"])
@@ -261,7 +261,7 @@ def scalar_binding_problem(binding: Mapping[str, Any], materialization: Mapping[
         plan, solver = _parameterized_static_plan(binding, manifest, records, source_diagnostic, record=record)
         export_plan = None
     else:
-        plan_path = Path(_named_record(plans, Path(plans[0]["path"]).name, "scalar export plan")["path"])
+        plan_path = Path(plans[0]["path"])
         record(manifest, plan_path)
         export_plan = _load_object(plan_path)
     provider = export_plan is not None and export_plan.get("role") == "mrtof_same_mesh_field_provider_request"
@@ -284,7 +284,8 @@ def scalar_binding_problem(binding: Mapping[str, Any], materialization: Mapping[
                        candidate_voltages_v=dict(zip(PS_GROUPS, [*materialization["stripe_biases_v"], *materialization["prism_voltages_v"]], strict=True)))
         source_manifest = Path(request["source_field_manifest"])
         source_records = _load_object(source_manifest)["outputs"]
-        solver_path = Path(_named_record(source_records, "solver_configured.json", "source solver readback")["path"])
+        solver_path = Path(named_manifest_record(source_records, "solver_configured.json", "source solver readback",
+                                                error_type=CandidateContractError)["path"])
         record(source_manifest, solver_path)
         solver = _static_solver_numerics(_load_object(solver_path))
     if not parameterized and not strict_saved:

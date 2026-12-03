@@ -9,8 +9,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from msplatform.io.file_identity import file_sha256
-from msplatform.io.manifest_records import record_path
-from msplatform.io.manifest_records import verify_record
+from msplatform.io.manifest_records import named_manifest_record, record_path, verify_record
 from msplatform.components.multi_reflection_tof.fixed_grid_mirror_stripe_handoff import (
     load_fixed_grid_mirror_point,
 )
@@ -18,7 +17,6 @@ from msplatform.components.multi_reflection_tof.mirror_l0 import MirrorL0Design
 from msplatform.components.multi_reflection_tof.candidate_contract import (
     CandidateContractError,
 )
-from msplatform.components.multi_reflection_tof.candidate_contract import named_record as _named_record
 
 
 @dataclass(frozen=True)
@@ -85,13 +83,13 @@ def load_fixed_mirror_stripe_operating_point(
     except (AssertionError, KeyError, TypeError, ValueError) as exc:
         raise CandidateContractError("fixed-mirror Stripe manifest integrity failed") from exc
 
-    parent_record = _named_record(
-        manifest.get("inputs"), "parent_fixed_grid_run_manifest.json", "fixed-grid parent",
+    parent_record = named_manifest_record(
+        manifest.get("inputs"), "parent_fixed_grid_run_manifest.json", "fixed-grid parent", error_type=CandidateContractError,
     )
-    contract_record = _named_record(
-        manifest.get("inputs"), "simion_candidate_two_zone.json", "downstream contract",
+    contract_record = named_manifest_record(
+        manifest.get("inputs"), "simion_candidate_two_zone.json", "downstream contract", error_type=CandidateContractError,
     )
-    summary_record = _named_record(manifest.get("outputs"), "summary.json", "summary")
+    summary_record = named_manifest_record(manifest.get("outputs"), "summary.json", "summary", error_type=CandidateContractError)
     parent_path = record_path(parent_record, base_dir=root)
     contract_path = record_path(contract_record, base_dir=root)
     summary_path = record_path(summary_record, base_dir=root)

@@ -241,6 +241,8 @@ class SourceMeshAndExportPlanTest(unittest.TestCase):
         plan_path = export / "inputs" / plan_name
         solver_path = field / "results/solver_configured.json"
         source_manifest = dict(outputs=[dict(path=str(solver_path))])
+        if mismatch == "duplicate_solver":
+            source_manifest["outputs"].append(dict(path=str(field / "alternate/solver_configured.json")))
         export_manifest = dict(inputs={plan_name: dict(path=str(plan_path))})
         if mismatch == "ambiguous":
             export_manifest["inputs"]["other"] = dict(path=str(export / "inputs/plan.json"))
@@ -304,6 +306,10 @@ class SourceMeshAndExportPlanTest(unittest.TestCase):
             with self.subTest(mismatch=mismatch), self.assertRaises(ValueError):
                 self.compile_fixture(legacy=mismatch=="missing_study", mismatch=mismatch)
 
+    def test_legacy_mesh_rejects_an_ambiguous_named_solver_record(self):
+        with self.assertRaisesRegex(ValueError, "exactly one source Study mesh readback record"):
+            self.compile_fixture(legacy=True, mismatch="duplicate_solver")
+
     def test_per_axis_spacing_and_dimensions_are_preserved(self):
         plan = self.compile_fixture(pitch=(.25,.125,.25))
         self.assertEqual(plan["export_grid"]["pitch_mm"], [.25,.125,.25])
@@ -347,7 +353,7 @@ class SealedSourceCompileTest(unittest.TestCase):
         self.addCleanup(self.fixture.doCleanups)
 
     def mirror_request(self) -> dict:
-        from msplatform.components.multi_reflection_tof.candidate_contract import named_record as _named_record
+        from msplatform.io.manifest_records import named_manifest_record
         manifest = self.reference / "run_manifest.json"
         variation = self.reference / "src/msplatform/adapters/simion/resources/terminal_time_mirror_voltage_variation.json"
         contract = self.reference / "src/msplatform/adapters/simion/resources/trajectory_contract.json"
@@ -360,7 +366,7 @@ class SealedSourceCompileTest(unittest.TestCase):
                      "two_prism_trial_materialization.json"):
             # Present-but-invalid manifests still fail; only missing payload
             # files are a clean-checkout skip, never retired PA assets.
-            path = Path(_named_record(reference["inputs"], name, name)["path"])
+            path = Path(named_manifest_record(reference["inputs"], name)["path"])
             if not path.is_file():
                 self.skipTest("External sealed mirror metadata file is not installed: " + name)
         request = self.source_request()
