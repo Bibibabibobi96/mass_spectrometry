@@ -75,6 +75,9 @@ class ComsolResourceOwnershipTests(unittest.TestCase):
             self.assertEqual(launcher, expected)
             self.assertEqual(launcher.read_bytes(), native_resource_path('run_comsol_r2025b.ps1').read_bytes())
             self.assertEqual(len(records), len(inputs))
+            bootstrap = launcher.parent.parent / 'matlab/comsolstartup.m'
+            self.assertEqual(bootstrap.read_bytes(), native_resource_path('comsolstartup.m').read_bytes())
+            self.assertEqual(sum(Path(record['path']) == bootstrap for record in records), 1)
             implementation = Path(directory) / 'native_sources/msplatform/adapters/comsol/native_execution.py'
             from msplatform.adapters.comsol import native_execution
             self.assertEqual(implementation.read_bytes(), Path(native_execution.__file__).read_bytes())

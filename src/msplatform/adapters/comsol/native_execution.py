@@ -13,6 +13,9 @@ def matlab_text(value: Path | str) -> str:
 
 def freeze_native_sources(session, matlab_resources) -> tuple[Path, list[dict]]:
     root = session.input_dir / "native_sources"
+    matlab_resources = tuple(matlab_resources)
+    if "comsolstartup.m" not in matlab_resources:
+        matlab_resources += ("comsolstartup.m",)
     sources = [(Path(__file__).resolve(), Path("adapters/comsol/native_execution.py"))]
     sources.extend((native_resource_path(name), Path("adapters/comsol/matlab") / name) for name in matlab_resources)
     sources.extend((native_resource_path(name), Path("adapters/comsol/launcher") / name)
