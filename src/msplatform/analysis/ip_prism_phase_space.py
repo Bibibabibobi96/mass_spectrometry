@@ -372,3 +372,72 @@ def birth_surface_optics(states: list[dict], planes: list[dict]) -> list[dict]:
                                thin_lens_target_spot_best_k_per_mm=k+1/distance if k is not None and distance > 0 else None,
                                target_spot_lower_bound_mm=distance*residual if residual is not None and distance > 0 else None))
     return optics
+
+
+def state_vector(row: dict, velocity: bool = False) -> np.ndarray:
+    return np.array([row[f"v{a}_mm_us" if velocity else f"{a}_mm"] for a in "xyz"], dtype=float)
+
+
+def normal_crossing(track: list[dict], plane: dict, maximum_gap_us: float) -> dict | None:
+    """First forward intersection within actual adjacent saved-state support."""
+    origin, normal = np.array(plane["origin_mm"]), np.array(plane["normal"])
+    for first, second in zip(track, track[1:]):
+        gap = second["t_us"] - first["t_us"]
+        serial = 8 * np.finfo(float).eps * max(abs(first["t_us"]), abs(second["t_us"]))
+        if gap <= 0 or gap > maximum_gap_us + serial:
+            continue
+        a, b = float((state_vector(first) - origin) @ normal), float((state_vector(second) - origin) @ normal)
+        if not a <= 0 <= b or b <= a:
+            continue
+        fraction = -a / (b - a)
+        row = {key: float(first[key] + fraction * (second[key] - first[key])) for key in PROJECT_TIMED_STATE_FIELDS}
+        if float(state_vector(row, True) @ normal) <= 0:
+            continue
+        row.update(particle_id=first["particle_id"], interpolation_fraction=fraction,
+                   bracket_gap_us=gap, lower_raw_line=first.get("raw_line_number"),
+                   upper_raw_line=second.get("raw_line_number"), lower_raw_path=first.get("raw_path"),
+                   upper_raw_path=second.get("raw_path"), lower_raw_sha256=first.get("raw_sha256"),
+                   upper_raw_sha256=second.get("raw_sha256"))
+        return row
+    return None
+
+
+def time_variance_budget(first: dict[int, dict], second: dict[int, dict], declared_ids: set[int]) -> dict:
+    """Var(tb)=Var(ta)+Var(tb-ta)+2Cov(ta,tb-ta), population ns²."""
+    ids = sorted(declared_ids & first.keys() & second.keys())
+    a = np.array([first[i]["t_us"] for i in ids]) * 1000
+    b = np.array([second[i]["t_us"] for i in ids]) * 1000
+    if not ids:
+        return dict(matched_count=0, available_ids=[], missing_ids=sorted(declared_ids),
+                    variance_a_ns2=None, variance_increment_ns2=None, twice_covariance_ns2=None,
+                    variance_b_ns2=None, closure_residual_ns2=None)
+    delta = b - a
+    va, vd, vb = float(np.var(a)), float(np.var(delta)), float(np.var(b))
+    cov2 = float(2 * np.mean((a - a.mean()) * (delta - delta.mean())))
+    return dict(matched_count=len(ids), available_ids=ids, missing_ids=sorted(declared_ids - set(ids)),
+                variance_a_ns2=va, variance_increment_ns2=vd, twice_covariance_ns2=cov2,
+                variance_b_ns2=vb, closure_residual_ns2=vb - va - vd - cov2)
+
+
+def aperture_accepts(x: float, y: float, width: float, shape: str, x_half_width: float | None) -> bool:
+    """Closed geometric aperture boundary; width is radius or y half-width."""
+    if shape == "circle":
+        return x*x + y*y <= width*width
+    if shape == "y_slit":
+        return abs(y) <= width and (x_half_width is None or abs(x) <= x_half_width)
+    raise ValueError("Unknown aperture shape")
+
+
+def compute_crossing_statistics(rows: list[dict], mass: float, frame: dict | None = None) -> dict:
+    result = compute_plane_statistics(rows, mass)
+    time = np.array([r["t_us"] for r in rows])
+    for name, low, high in (("central68_ns", .16, .84), ("central90_ns", .05, .95)):
+        result[name] = float(np.diff(np.quantile(time, [low, high]))[0]*1000) if len(time) else None
+    if frame:
+        n, ex, ey, origin = (np.array(frame[key]) for key in ("normal", "e_x", "e_y", "origin_mm"))
+        for axis, direction in (("x", ex), ("y", ey)):
+            position = np.array([float((state_vector(r)-origin) @ direction) for r in rows])
+            angle = np.array([math.degrees(math.atan2(float(state_vector(r, True) @ direction), float(state_vector(r, True) @ n))) for r in rows])
+            result[f"sigma_local_{axis}_mm"] = float(np.std(position)) if rows else None
+            result[f"sigma_local_theta_{axis}_deg"] = float(np.std(angle)) if rows else None
+    return result

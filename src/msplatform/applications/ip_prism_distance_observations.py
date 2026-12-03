@@ -1,0 +1,128 @@
+"""Publish immutable recorded local distance observations through the shared Store."""
+from __future__ import annotations
+from contextlib import ExitStack
+from pathlib import Path
+import shutil
+from matplotlib import pyplot as plt
+from msplatform.analysis.ip_prism_distance_observations import prepare_distance_observations
+from msplatform.visualization.ip_prism_distance_observations import build_longitudinal_chirp_figure
+from msplatform.visualization.ip_prism_transport import (
+    build_exit_phase_space_figure, build_time_energy_figure, build_spatial_snapshots_figure)
+from msplatform.applications.ip_prism_distance_field import _write_distance_field_figures
+from msplatform.results.ip_prism_recorded_source import read_completed_local_observations
+from msplatform.results import ip_prism_distance_observations as records
+from msplatform.io.manifest_records import file_record, guarded_input_records
+from msplatform.io.file_identity import file_sha256
+from msplatform.io.figure_export import export_figures
+from msplatform.execution.owner import store_growth_accountant
+from msplatform.execution.recorded_file_removal import write_json_atomic
+from msplatform.inputs.ip_prism_distance_observations import RecordedPrismDistanceObservationsRequest
+
+
+def _write_distance_observations(source_run: Path, resolved: dict, output: Path, source_records: list[dict],
+                                 *, prepared: dict | None = None) -> dict:
+    """Write inside a caller-owned unpublished Store stage; never modify the source."""
+    if prepared is None:
+        prepared = prepare_distance_observations(source_run, resolved)
+    output.mkdir(parents=True, exist_ok=True)
+    tables = {}
+    for name, rows in prepared["tables"].items():
+        record = records.write_distance_table(output / (name + ".parquet"), name, rows)
+        tables[name] = dict(record, path=name + ".parquet")
+    cases, snapshots = prepared["cases"], prepared["snapshots"]
+    mass, epoch = resolved["mass_u"], resolved["source_epoch_us"]
+    builders = {
+        "exit_phase_space": lambda: build_exit_phase_space_figure(cases, mass),
+        "exit_time_energy": lambda: build_time_energy_figure(cases, mass, resolved["pulse_time_us"]),
+        "packet_spatial_evolution": lambda: build_spatial_snapshots_figure(cases, snapshots, epoch),
+        "packet_spatial_evolution_xz": lambda: build_spatial_snapshots_figure(cases, snapshots, epoch, "x"),
+        "common_time_longitudinal_chirp": lambda: build_longitudinal_chirp_figure(cases, snapshots),
+    }
+    for name, build in builders.items():
+        figure = build()
+        try:
+            export_figures({output / name: figure}, formats=("png", "svg"), dpi=200, facecolor="white")
+        finally:
+            plt.close(figure)
+    metadata = dict(prepared["summary"], role="recorded_ip_prism_distance_observations",
+        format=records.FORMAT, tables=tables, source_records=source_records,
+        figure_names=list(builders), new_solver_execution=False,
+        clock="Absolute instrument us; display centering alone does not alter scientific clocks",
+        statistics="Population moments, all tails, own and same-ID intersection; no FWHM proxy",
+        snapshot_policy="Five common all-active times; bounded saved-state interpolation without extrapolation",
+        raw_scope="Post-terminal actual-step halo retained in observation_overshoot and raw Hamiltonian scope",
+        chirp_scope="Unconstrained constant-velocity mathematical extrapolation, not actual in-field focusing")
+    from msplatform.analysis import ip_prism_distance_observations as science
+    from msplatform.visualization import ip_prism_distance_observations as figures
+    metadata.update(analysis_code_sha256=file_sha256(Path(science.__file__)),
+        visualization_code_sha256=file_sha256(Path(figures.__file__)),
+        publication_code_sha256=file_sha256(Path(__file__)),
+        source_contract_path=str(source_run / "inputs/resolved_study.json"),
+        source_contract_sha256=file_sha256(source_run / "inputs/resolved_study.json"))
+    write_json_atomic(output / "metadata.json", metadata, allow_nan=False)
+    return prepared["summary"]
+
+
+def analyze_recorded_distance_observations(request: RecordedPrismDistanceObservationsRequest, *, artifact_store,
+                                         budget_bytes: int) -> dict:
+    """Consume one sealed distance producer; publish a separate run without native execution."""
+    if type(request) is not RecordedPrismDistanceObservationsRequest:
+        raise TypeError("expected RecordedPrismDistanceObservationsRequest")
+    source_run = request.source_run
+    include_field_figures = request.include_field_figures
+    request.validate_artifact_root(artifact_store.root)
+    if type(budget_bytes) is not int or budget_bytes <= 0:
+        raise ValueError("budget_bytes must be a positive integer")
+    if type(include_field_figures) is not bool:
+        raise ValueError("include_field_figures must be boolean")
+    with ExitStack() as stack:
+        manifest = file_record(source_run / "run_manifest.json")
+        stack.enter_context(guarded_input_records([manifest]))
+        resolved, consumed, _, _, reference = read_completed_local_observations(source_run)
+        if resolved["role"] != "resolved_ip_prism_distance_study":
+            raise ValueError("exact recorded non-contour distance producer required")
+        paths = [source_run / "inputs" / name for name in (
+            "resolved_study.json", "source_census.csv", "component_particle_state.csv")]
+        for case in resolved["cases"]:
+            directory = source_run / case["directory"]
+            paths.extend(directory / name for name in ("events.csv", "samples.csv"))
+            if (directory / "lens_contacts.csv").is_file():
+                paths.extend(directory / name for name in ("lens_contacts.csv", "geometry.json"))
+            if include_field_figures:
+                paths.extend(directory / name for name in ("geometry.json", "axis_field.csv"))
+        for path in dict.fromkeys(paths):
+            reference(path.relative_to(source_run).as_posix())
+            consumed[str(path)] = file_record(path)
+        source_records = [manifest, *consumed.values()]
+        verify = stack.enter_context(guarded_input_records(source_records))
+        # Scientific rejection precedes Store registration and any output.
+        prepared = prepare_distance_observations(source_run, resolved)
+        verify()
+        run_id, work = artifact_store.begin_run()
+        with artifact_store.run_writer(run_id):
+            try:
+                with artifact_store.reserve(budget_bytes) as reservation:
+                    artifact_store.mark_running(run_id)
+                    account = store_growth_accountant(artifact_store, reservation, budget_bytes, work)
+                    inputs = work / "inputs"
+                    inputs.mkdir()
+                    shutil.copyfile(source_run / "inputs/resolved_study.json", inputs / "recorded_input.json")
+                    write_json_atomic(inputs / "source_binding.json", dict(source_records=source_records), allow_nan=False)
+                    output = work / "results/recorded_distance_observations"
+                    summary = _write_distance_observations(source_run, resolved, output, source_records, prepared=prepared)
+                    if include_field_figures:
+                        _write_distance_field_figures(source_run, resolved, output / "field_figures")
+                    verify()
+                    account(work)
+                    _, published = artifact_store.publish_run(work, run_id=run_id)
+                return dict(store_run_id=run_id, store_run_path=str(published), summary=summary,
+                    metadata=str(published / "results/recorded_distance_observations/metadata.json"),
+                    new_solver_execution=False)
+            except BaseException as error:
+                status = artifact_store.run_status(run_id)["execution_status"]
+                if status == "running":
+                    artifact_store.finish_run(run_id, "failed", reason=str(error))
+                elif status == "queued":
+                    artifact_store.set_queued_reason(run_id, str(error))
+                error.add_note("Store run_id: " + run_id)
+                raise

@@ -5,6 +5,7 @@ published-run authority; callers retain the existing sealed-source admission.
 """
 from __future__ import annotations
 
+from collections import Counter
 from contextlib import contextmanager
 import copy
 import csv
@@ -19,9 +20,9 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from msplatform.io.manifest_records import file_record, validate_file_record, guarded_input_records
+from msplatform.io.strict_json import require_number
 
 from msplatform.contracts.particle_events import PROJECT_TIMED_STATE_FIELDS
-from msplatform.io.strict_json import require_number
 
 
 def validate_recorded_aperture_specification(spec: dict, frame_id: str) -> dict:
@@ -451,3 +452,210 @@ def open_field_theory_table(metadata_record: dict, table_name: str, *, batch_siz
                     yield batch
 
             yield schema, validated_batches()
+
+
+TRANSPORT_SNAPSHOT_FORMAT = "ip_prism_transport_snapshots_parquet_v1"
+TRANSPORT_SNAPSHOT_FIELDS = {'display_zoom_centers': (('case_id', 'string', False),
+                          ('snapshot_index', 'int64', False),
+                          ('t_us', 'float64', False),
+                          ('active_count', 'int64', False),
+                          ('active_ids', 'list<int64>', False),
+                          ('mean_x_mm', 'float64', True),
+                          ('mean_y_mm', 'float64', True),
+                          ('mean_z_mm', 'float64', True)),
+ 'transport_time_census': (('case_id', 'string', False),
+                           ('snapshot_index', 'int64', False),
+                           ('particle_id', 'int64', False),
+                           ('t_us', 'float64', False),
+                           ('mother_count', 'int64', False),
+                           ('input_count', 'int64', False),
+                           ('birth_t_us', 'float64', True),
+                           ('terminal_t_us', 'float64', True),
+                           ('terminal_reason', 'string', True),
+                           ('x_mm', 'float64', True),
+                           ('y_mm', 'float64', True),
+                           ('z_mm', 'float64', True),
+                           ('vx_mm_us', 'float64', True),
+                           ('vy_mm_us', 'float64', True),
+                           ('vz_mm_us', 'float64', True),
+                           ('potential_v', 'float64', True),
+                           ('support_reason', 'string', True),
+                           ('lower_t_us', 'float64', True),
+                           ('upper_t_us', 'float64', True),
+                           ('bracket_gap_us', 'float64', True),
+                           ('status', 'string', False),
+                           ('maximum_gap_us', 'float64', True),
+                           ('serialization_bound_us', 'float64', True),
+                           ('interpolation_fraction', 'float64', True)),
+ 'transport_time_counts': (('case_id', 'string', False),
+                           ('snapshot_index', 'int64', False),
+                           ('t_us', 'float64', False),
+                           ('mother_count', 'int64', False),
+                           ('input_count', 'int64', False),
+                           ('upstream_not_transferred', 'int64', False),
+                           ('not_born', 'int64', False),
+                           ('active', 'int64', False),
+                           ('reached_exit', 'int64', False),
+                           ('lost', 'int64', False),
+                           ('numerical_unsupported', 'int64', False))}
+
+
+def transport_snapshot_table_schema(table_name: str) -> pa.Schema:
+    if table_name not in TRANSPORT_SNAPSHOT_FIELDS:
+        raise ValueError("unknown transport snapshot table")
+    types = {"string": pa.string(), "int64": pa.int64(), "float64": pa.float64(),
+             "list<int64>": pa.list_(pa.field("element", pa.int64(), nullable=False))}
+    metadata = {b"msplatform": json.dumps({"schema_version": 1, "role": "ip_prism_transport_snapshot_table",
+        "format": TRANSPORT_SNAPSHOT_FORMAT, "table_name": table_name,
+        "units": "Instrument times us, positions mm, velocities mm/us, potential V; display means do not alter absolute states",
+        "null_semantics": "No state for inactive/unsupported IDs; no mean for empty active groups; support evidence only when observed"}, sort_keys=True).encode()}
+    return pa.schema([pa.field(name, types[dtype], nullable=nullable)
+        for name, dtype, nullable in TRANSPORT_SNAPSHOT_FIELDS[table_name]], metadata=metadata)
+
+
+def _validate_transport_snapshot_table(table, table_name):
+    if not table.schema.equals(transport_snapshot_table_schema(table_name), check_metadata=True):
+        raise ValueError("transport snapshot schema/metadata differs")
+    for field in table.schema:
+        if not field.nullable and table[field.name].null_count:
+            raise ValueError("null required transport snapshot value")
+    if table_name == "display_zoom_centers" and any(
+            item is None
+            for batch in table.to_batches(max_chunksize=4096)
+            for group in batch["active_ids"].to_pylist()
+            for item in group):
+        raise ValueError("null active particle identity")
+
+
+def write_transport_snapshot_table(path: Path, table_name: str, rows: list[dict]) -> dict:
+    schema = transport_snapshot_table_schema(table_name)
+    normalized = []
+    for row in rows:
+        if set(row) - set(schema.names):
+            raise ValueError("unknown transport snapshot columns")
+        normalized.append({name: _diagnostic_value(row.get(name), dtype, nullable, name, label="transport snapshot")
+            for name, dtype, nullable in TRANSPORT_SNAPSHOT_FIELDS[table_name]})
+    table = pa.Table.from_pylist(normalized, schema=schema)
+    _validate_transport_snapshot_table(table, table_name)
+    with Path(path).open("xb") as stream:
+        pq.write_table(table, stream)
+    return dict(file_record(Path(path), "required_evidence"), format=TRANSPORT_SNAPSHOT_FORMAT,
+                table_name=table_name, rows=table.num_rows)
+
+
+def read_transport_snapshot_table(metadata_record: dict, table_name: str) -> pa.Table:
+    """Read the selected nested current product; never reopen historical CSV inputs."""
+    transport_snapshot_table_schema(table_name)
+    validate_file_record(metadata_record, "transport snapshot metadata")
+    with guarded_input_records([metadata_record]):
+        document = json.loads(Path(metadata_record["path"]).read_text(encoding="utf-8-sig"))
+        if (not isinstance(document, dict) or type(document.get("schema_version")) is not int
+                or document["schema_version"] != 2 or document.get("role") != "actual_local_field_focus_diagnostics"):
+            raise ValueError("unsupported current transport snapshot parent")
+        product = document.get("full_transport_snapshots")
+        if (not isinstance(product, dict) or type(product.get("schema_version")) is not int
+                or product["schema_version"] != 1 or product.get("role") != "ip_prism_transport_snapshots"
+                or product.get("format") != TRANSPORT_SNAPSHOT_FORMAT
+                or not isinstance(product.get("tables"), dict) or set(product["tables"]) != set(TRANSPORT_SNAPSHOT_FIELDS)):
+            raise ValueError("transport snapshot declaration differs")
+        if product.get("display_zoom_centers_table") != "display_zoom_centers.parquet":
+            raise ValueError("transport zoom table identity differs")
+        status_fields = [name for name,_,_ in TRANSPORT_SNAPSHOT_FIELDS["transport_time_counts"]
+                         if name not in {"case_id","snapshot_index","t_us","mother_count","input_count"}]
+        if (not isinstance(product.get("status_definitions"), dict)
+                or set(product["status_definitions"]) != set(status_fields)
+                or any(not isinstance(value,str) or not value for value in product["status_definitions"].values())):
+            raise ValueError("transport lifecycle vocabulary differs")
+        parent = Path(metadata_record["path"]).resolve().parent
+        for name, record in product["tables"].items():
+            validate_file_record(record, "transport snapshot table")
+            if (Path(record["path"]).resolve() != parent/(name+".parquet") or record.get("table_name") != name
+                    or record.get("format") != TRANSPORT_SNAPSHOT_FORMAT
+                    or type(record.get("rows")) is not int or record["rows"] < 0):
+                raise ValueError("transport snapshot member differs")
+        sources = product.get("source_code")
+        if not isinstance(sources, list) or not sources:
+            raise ValueError("transport snapshot source records missing")
+        for source in sources:
+            validate_file_record(source, "transport snapshot code")
+        times = product.get("times_us")
+        if (not isinstance(times, list) or not times or any(isinstance(t, bool) or not isinstance(t, Real) or not math.isfinite(t) for t in times)
+                or any(a >= b for a,b in zip(times,times[1:]))):
+            raise ValueError("transport snapshot clocks differ")
+        if document.get("transport_snapshot_times_us") != times:
+            raise ValueError("transport parent/snapshot clocks differ")
+        anchors=product.get("exit_anchor_times_us")
+        if not isinstance(anchors,list) or any(t not in times for t in anchors):
+            raise ValueError("transport exit anchor clocks differ")
+        counts = document.get("case_counts")
+        if not isinstance(counts, list) or not counts:
+            raise ValueError("transport snapshot case counts missing")
+        cases = {}
+        for case in counts:
+            if (not isinstance(case, dict) or not isinstance(case.get("case_id"), str) or not case["case_id"]
+                    or case["case_id"] in cases or type(case.get("mother_count")) is not int or case["mother_count"] < 0
+                    or type(case.get("source_count")) is not int or not 0 <= case["source_count"] <= case["mother_count"]):
+                raise ValueError("transport snapshot case identity/count differs")
+            cases[case["case_id"]] = case
+        record = product["tables"][table_name]
+        with guarded_input_records([record]):
+            table = pq.read_table(record["path"])
+            _validate_transport_snapshot_table(table, table_name)
+            if table.num_rows != record["rows"]:
+                raise ValueError("transport snapshot row count differs")
+            seen = set()
+            ids = {}
+            status_fields = [name for name,_,_ in TRANSPORT_SNAPSHOT_FIELDS["transport_time_counts"]
+                             if name not in {"case_id","snapshot_index","t_us","mother_count","input_count"}]
+            for row in (row for batch in table.to_batches(max_chunksize=4096) for row in batch.to_pylist()):
+                case = cases.get(row["case_id"]);index=row["snapshot_index"]
+                if case is None or not 0 <= index < len(times) or row["t_us"] != times[index]:
+                    raise ValueError("transport snapshot foreign case/clock")
+                key=(row["case_id"],index,row["particle_id"]) if table_name=="transport_time_census" else (row["case_id"],index)
+                if key in seen:raise ValueError("duplicate transport snapshot identity")
+                seen.add(key)
+                if table_name in {"transport_time_census","transport_time_counts"} and (
+                        row["mother_count"] != case["mother_count"] or row["input_count"] != case["source_count"]):
+                    raise ValueError("transport snapshot source count differs")
+                if table_name=="transport_time_census":
+                    ids.setdefault((row["case_id"],index),set()).add(row["particle_id"])
+                    quantities=[row[name] for name in PROJECT_TIMED_STATE_FIELDS[1:]]
+                    if (row["status"] not in status_fields or
+                            (row["status"]=="active" and any(value is None for value in quantities)) or
+                            (row["status"]!="active" and any(value is not None for value in quantities))):
+                        raise ValueError("transport snapshot status/state support differs")
+                elif table_name=="transport_time_counts":
+                    if any(row[name]<0 for name in status_fields) or sum(row[name] for name in status_fields)!=row["mother_count"]:
+                        raise ValueError("transport snapshot lifecycle counts differ")
+                else:
+                    if (not 0<=row["active_count"]<=case["source_count"] or len(row["active_ids"])!=row["active_count"]
+                            or len(set(row["active_ids"]))!=len(row["active_ids"]) or
+                            any((row["active_count"]==0)!=(row["mean_"+a+"_mm"] is None) for a in "xyz")):
+                        raise ValueError("transport display group/mean differs")
+            if table_name=="transport_time_census":
+                for identity,case in cases.items():
+                    groups=[ids.get((identity,index),set()) for index in range(len(times))]
+                    if any(len(group)!=case["mother_count"] or group!=groups[0] for group in groups):
+                        raise ValueError("transport snapshot mother census incomplete")
+            elif len(seen)!=len(cases)*len(times):
+                raise ValueError("transport snapshot case/time grid incomplete")
+            if table_name != "transport_time_census":
+                census=read_transport_snapshot_table(metadata_record,"transport_time_census")
+                counts_by_snapshot = {}
+                active_ids_by_snapshot = {}
+                for batch in census.select(["case_id", "snapshot_index", "particle_id", "status"]).to_batches(max_chunksize=4096):
+                    for state in batch.to_pylist():
+                        key = (state["case_id"], state["snapshot_index"])
+                        if table_name == "transport_time_counts":
+                            counts_by_snapshot.setdefault(key, Counter())[state["status"]] += 1
+                        elif state["status"] == "active":
+                            active_ids_by_snapshot.setdefault(key, []).append(state["particle_id"])
+                for row in (row for batch in table.to_batches(max_chunksize=4096) for row in batch.to_pylist()):
+                    key = (row["case_id"], row["snapshot_index"])
+                    if table_name=="transport_time_counts":
+                        status_counts = counts_by_snapshot.get(key, {})
+                        if any(row[name] != status_counts.get(name, 0) for name in status_fields):
+                            raise ValueError("transport counts disagree with canonical census")
+                    elif row["active_ids"] != active_ids_by_snapshot.get(key, []):
+                        raise ValueError("display group differs from supported canonical IDs")
+            return table

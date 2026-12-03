@@ -1,5 +1,8 @@
 """Pure local diagnostics fixtures; no solver or external artifact dependency."""
 from __future__ import annotations
+from msplatform.analysis import ip_prism_phase_space as phase_space
+from msplatform.contracts.particle_events import PROJECT_TIMED_STATE_FIELDS
+from msplatform.results.ip_prism_records import read_particle_rows, write_diagnostic_rows
 
 import csv
 import copy
@@ -11,7 +14,20 @@ from unittest.mock import patch
 
 import numpy as np
 
-from msplatform.workflows.mr_design import ip_prism_local_diagnostics as diagnostics
+from msplatform.analysis import ip_prism_distance_observations as diagnostics
+from msplatform.applications import ip_prism_distance_observations as publication
+from msplatform.visualization.ip_prism_transport import build_time_energy_figure, _save_figure
+from msplatform.results.ip_prism_distance_observations import read_distance_table
+from msplatform.io.manifest_records import file_record
+
+def analyze_fixture(run):
+    contract = json.loads((run / "inputs/resolved_study.json").read_text())
+    return publication._write_distance_observations(run, contract, run / "results/local_diagnostics",
+        [file_record(run / "inputs/resolved_study.json")])
+
+def table_rows(run, name):
+    return read_distance_table(file_record(run / "results/local_diagnostics/metadata.json"), name).to_pylist()
+
 
 
 def _write_csv(path: Path, rows: list[dict]) -> None:
@@ -29,6 +45,102 @@ def _state(pid: int, time: float, event: str, reason: str, z: float) -> dict:
 
 
 class LocalPrismDiagnosticsTests(unittest.TestCase):
+    def _seal_recorded_fixture(self):
+        self.contract["role"] = "resolved_ip_prism_distance_study"
+        self._write_contract()
+        config = self.run / "run_config.json"
+        config.write_text(json.dumps(dict(project="multi_reflection_tof", run_id=self.run.name, inputs={})))
+        (self.run / "run_manifest.json").write_text(json.dumps(dict(project="multi_reflection_tof",
+            status="success", run_id=self.run.name, run_config=file_record(config), inputs={},
+            outputs=[file_record(p) for p in self.run.rglob("*") if p.is_file()
+                and p.name not in {"run_config.json", "run_manifest.json"}])))
+
+    def test_public_store_action_cold_read_no_csv_and_source_unchanged(self):
+        from msplatform.compute.api import calculate
+        from msplatform.results.export import export_csv
+        from msplatform.storage import ArtifactStore
+        from msplatform.inputs.ip_prism_distance_observations import RecordedPrismDistanceObservationsRequest
+        self._seal_recorded_fixture()
+        original = {p: p.read_bytes() for p in self.run.rglob("*") if p.is_file()}
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        store = ArtifactStore(Path(temporary.name) / "store")
+        request = RecordedPrismDistanceObservationsRequest(self.run, include_field_figures=False)
+        with patch.object(publication, "export_figures"):
+            result = calculate(request, artifact_store=store, budget_bytes=2_000_000)
+        store.inspect_run(result["store_run_id"])
+        metadata = file_record(Path(result["metadata"]))
+        census = read_distance_table(metadata, "mother_census")
+        self.assertEqual(len(census), 6)
+        csv_output = Path(temporary.name) / 'external.csv'
+        export_csv('ip-prism-distance-observations', metadata, csv_output, table='mother_census', artifact_root=store.root)
+        with csv_output.open(encoding='utf-8', newline='') as stream:
+            reader = csv.reader(stream)
+            self.assertEqual(next(reader), census.column_names)
+            self.assertEqual(list(reader), [['' if row[name] is None else str(row[name]) for name in census.column_names]
+                                            for row in census.to_pylist()])
+        self.assertEqual(len(read_distance_table(metadata, "simultaneous_positions")), 20)
+        self.assertFalse(list(Path(result["metadata"]).parent.glob("*.csv")))
+        self.assertFalse(result["new_solver_execution"])
+        with self.assertRaises(ValueError):
+            read_distance_table(metadata, "unknown")
+        self.assertEqual(original, {p: p.read_bytes() for p in self.run.rglob("*") if p.is_file()})
+        table = Path(result["metadata"]).parent / "mother_census.parquet"
+        table.write_bytes(table.read_bytes() + b"tampered")
+        with self.assertRaises((ValueError, AssertionError)):
+            read_distance_table(metadata, "mother_census")
+
+    def test_bad_source_and_output_alias_rejected_before_registration(self):
+        from msplatform.storage import ArtifactStore
+        from msplatform.inputs.ip_prism_distance_observations import RecordedPrismDistanceObservationsRequest
+        self._seal_recorded_fixture()
+        request = RecordedPrismDistanceObservationsRequest(self.run, include_field_figures=False)
+        with self.assertRaisesRegex(ValueError, "outside"):
+            request.validate_artifact_root(self.run / "nested")
+        source = self.run / "case_current/events.csv"
+        source.write_bytes(source.read_bytes() + b"tampered")
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        store = ArtifactStore(Path(temporary.name) / "store")
+        with patch.object(store, "begin_run") as begin, self.assertRaises((ValueError, AssertionError)):
+            publication.analyze_recorded_distance_observations(request, artifact_store=store, budget_bytes=2_000_000)
+        begin.assert_not_called()
+
+    def test_result_table_writer_preserves_union_order_empty_schema_and_lf(self) -> None:
+        self.assertEqual(write_diagnostic_rows.__module__, "msplatform.results.ip_prism_records")
+        path = self.run / "diagnosed.csv"
+        write_diagnostic_rows(path, [{"case_id": "a", "particle_id": 7, "value": 1.25},
+            {"particle_id": 8, "reason": "unavailable", "raw_line": "source,observed", "value": None}])
+        self.assertEqual(path.read_bytes(), b'case_id,particle_id,value,reason,raw_line\na,7,1.25,,\n,8,,unavailable,"source,observed"\n')
+        empty = self.run / "empty.csv"
+        write_diagnostic_rows(empty, [])
+        self.assertEqual(empty.read_bytes(), b"case_id,particle_id\n")
+
+    def test_recorded_source_projection_keeps_exact_authority_and_does_not_mutate(self) -> None:
+        source = {7: dict(mass_amu=524., charge_state=1, instrument_time_us=2.,
+            position_x_mm=.1, position_y_mm=.2, position_z_mm=0.,
+            velocity_x_m_s=10., velocity_y_m_s=20., velocity_z_m_s=-40000.)}
+        cases = [dict(births={7: dict(t_us=2., x_mm=.1, y_mm=.2, z_mm=-3.,
+            vx_mm_us=.01, vy_mm_us=.02, vz_mm_us=-40.)}, case={"exit_z_mm": -3.})]
+        original = copy.deepcopy((cases, source))
+        self.assertEqual(phase_space.validate_recorded_source_projection(cases, source, 524.), 1)
+        for key, value in (("mass_amu", 525.), ("charge_state", 0), ("instrument_time_us", 2.1),
+                           ("position_x_mm", .2), ("position_z_mm", 1.), ("velocity_z_m_s", -39999.)):
+            changed = copy.deepcopy(source)
+            changed[7][key] = value
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                phase_space.validate_recorded_source_projection(cases, changed, 524.)
+        with self.assertRaisesRegex(ValueError, "Birth identity differs"):
+            phase_space.validate_recorded_source_projection(cases, {8: source[7]}, 524.)
+        self.assertEqual((cases, source), original)
+
+    def test_scientific_and_recorded_readers_have_single_owners(self) -> None:
+        for name in ("_unique", "_quantities", "compute_plane_statistics", "project_field_free_births",
+                     "compute_longitudinal_chirp", "compute_arrival_time_energy_correlations", "_load_rows", "_write_csv", "_validate_source", "STATE_FIELDS"):
+            self.assertFalse(hasattr(diagnostics, name), name)
+        self.assertEqual(phase_space.project_field_free_births.__module__, "msplatform.analysis.ip_prism_phase_space")
+        self.assertEqual(read_particle_rows.__module__, "msplatform.results.ip_prism_records")
+
     def test_figure_export_preserves_names_dpi_and_closes(self) -> None:
         from matplotlib import pyplot as plt
         from PIL import Image
@@ -37,7 +149,7 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
         figure, axis = plt.subplots(figsize=(2, 1))
         self.addCleanup(plt.close, figure)
         axis.plot([0, 1], [1, 0])
-        diagnostics._save_figure(figure, self.run / "local.v1")
+        _save_figure(figure, self.run / "local.v1")
         with Image.open(self.run / "local.png") as image:
             self.assertEqual(image.format, "PNG")
             self.assertEqual(image.size, (400, 200))
@@ -60,7 +172,7 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
                     protected = target.with_suffix(".svg")
                     protected.write_bytes(b"existing figure")
                     with self.assertRaises(FileExistsError):
-                        diagnostics._save_figure(figure, target)
+                        _save_figure(figure, target)
                     self.assertEqual(protected.read_bytes(), b"existing figure")
                     self.assertFalse(target.with_suffix(".png").exists())
                 else:
@@ -73,14 +185,14 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
 
                     with patch.object(figure, "savefig", side_effect=fail_svg), \
                          self.assertRaisesRegex(OSError, "render failure"):
-                        diagnostics._save_figure(figure, target)
+                        _save_figure(figure, target)
                     self.assertEqual(list(directory.iterdir()), [])
                 self.assertFalse(plt.fignum_exists(figure.number))
 
     def test_table_snapshot_reads_once_and_preserves_raw_byte_provenance(self) -> None:
         import hashlib
 
-        fields = ["particle_id", *diagnostics.STATE_FIELDS]
+        fields = ["particle_id", *PROJECT_TIMED_STATE_FIELDS]
         values = ["7", "7500.125", "1", "2", "3", "4", "5", "-6", "0"]
         read_bytes = Path.read_bytes
         for ending in (b"\n", b"\r\n"):
@@ -92,13 +204,13 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
                     path.write_bytes(payload)
                     with patch.object(Path, "read_bytes", autospec=True, side_effect=read_bytes) as read, \
                          patch.object(Path, "read_text", side_effect=AssertionError("table reread")), \
-                         patch.object(diagnostics, "file_sha256", side_effect=AssertionError("table rehashed from disk")):
-                        rows = diagnostics._load_rows(path, states=True)
+                         patch.object(diagnostics, "file_sha256", side_effect=AssertionError("table rehashed from disk"), create=True):
+                        rows = read_particle_rows(path, states=True)
                     read.assert_called_once_with(path)
                     self.assertEqual(len(rows), 1)
                     row = rows[0]
                     self.assertEqual(row["particle_id"], 7)
-                    self.assertEqual([row[key] for key in diagnostics.STATE_FIELDS], list(map(float, values[1:])))
+                    self.assertEqual([row[key] for key in PROJECT_TIMED_STATE_FIELDS], list(map(float, values[1:])))
                     self.assertEqual(row["raw_sha256"], hashlib.sha256(payload).hexdigest().upper())
                     self.assertEqual(row["raw_line_sha256"], hashlib.sha256(raw_line).hexdigest())
                     self.assertEqual(row["raw_line_number"], 2)
@@ -110,7 +222,7 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
         rows[0].update(x_mm=3., y_mm=4., vx_mm_us=1., vy_mm_us=2., vz_mm_us=-2., potential_v=12.)
         rows[1].update(x_mm=3., y_mm=4., vx_mm_us=-2., vy_mm_us=.5, vz_mm_us=-1.)
         original = copy.deepcopy(rows)
-        result = diagnostics.project_field_free_births(rows, -2.)
+        result = phase_space.project_field_free_births(rows, -2.)
         self.assertEqual(rows, original)
         self.assertEqual(result["missing_ids"], [])
         first, second = result["crossings"]
@@ -120,7 +232,7 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
         self.assertEqual(first["birth_t_us"], 7.5)
         self.assertEqual(first["potential_v"], 0.)
         self.assertEqual(first["birth_potential_v"], 12.)
-        self.assertAlmostEqual(diagnostics.compute_plane_statistics(result["crossings"], 524.)["time_sigma_ns"], 250.)
+        self.assertAlmostEqual(phase_space.compute_plane_statistics(result["crossings"], 524.)["time_sigma_ns"], 250.)
 
     def test_zero_field_unreachable_and_invalid_sources_remain_explicit(self) -> None:
         rows = [_state(i, 7., "birth", "measured_exit", 0.) for i in range(1, 6)]
@@ -129,18 +241,18 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
         rows[2]["z_mm"] = -3.
         rows[3]["z_mm"] = -2.
         del rows[4]["t_us"]
-        result = diagnostics.project_field_free_births(rows, -2.)
+        result = phase_space.project_field_free_births(rows, -2.)
         self.assertEqual(result["missing_ids"], [1, 2, 3, 4, 5])
         self.assertEqual(result["source_count"], 5)
         self.assertEqual(len(result["particle_decisions"]), 5)
         self.assertIn("not physical losses", result["scope"])
         rows[4]["t_us"] = float("nan")
-        self.assertEqual(diagnostics.project_field_free_births(rows, -2.)["particle_decisions"][-1]["reason"], "missing_or_nonfinite_birth_state")
+        self.assertEqual(phase_space.project_field_free_births(rows, -2.)["particle_decisions"][-1]["reason"], "missing_or_nonfinite_birth_state")
         with self.assertRaisesRegex(ValueError, "Duplicate"):
-            diagnostics.project_field_free_births([rows[0], rows[0]], -2.)
+            phase_space.project_field_free_births([rows[0], rows[0]], -2.)
         with self.assertRaises(ValueError):
-            diagnostics.project_field_free_births([], float("nan"))
-        self.assertEqual(diagnostics.project_field_free_births([], -2.)["crossing_count"], 0)
+            phase_space.project_field_free_births([], float("nan"))
+        self.assertEqual(phase_space.project_field_free_births([], -2.)["crossing_count"], 0)
 
     def setUp(self) -> None:
         self.temporary = tempfile.TemporaryDirectory()
@@ -190,7 +302,7 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
 
     def test_population_time_width_keeps_source_clock(self) -> None:
         rows = [_state(1, 7500., "plane", "p1_exit", -98.), _state(2, 7500.004, "plane", "p1_exit", -98.)]
-        stats = diagnostics.compute_plane_statistics(rows, 524.)
+        stats = phase_space.compute_plane_statistics(rows, 524.)
         self.assertAlmostEqual(stats["time_sigma_ns"], 2., places=6)
         self.assertAlmostEqual(stats["time_range_ns"], 4., places=6)
         self.assertGreater(stats["sigma_theta_x_deg"], 0.)
@@ -198,26 +310,22 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
         self.assertLessEqual(stats["emittance_x_mm_mrad"], cancellation_bound)
 
     def test_empty_statistics_do_not_invent_fwhm(self) -> None:
-        stats = diagnostics.compute_plane_statistics([], 524.)
+        stats = phase_space.compute_plane_statistics([], 524.)
         self.assertEqual(stats["count"], 0)
         self.assertIsNone(stats["time_sigma_ns"])
         self.assertIsNone(stats["emittance_y_mm_mrad"])
 
     def test_complete_census_losses_and_common_time_support(self) -> None:
-        with patch.object(diagnostics, "_save_figure") as save:
-            result = diagnostics.analyze_study(self.run)
+        with patch.object(publication, "export_figures") as save:
+            result = analyze_fixture(self.run)
         self.assertEqual(result["common_plane_counts"]["p1_exit"], 2)
         self.assertEqual(save.call_count, 5)
-        root = self.run / "results/local_diagnostics"
-        with (root / "mother_census.csv").open() as stream:
-            census = list(csv.DictReader(stream))
+        census = table_rows(self.run, "mother_census")
         self.assertEqual(len(census), 6)
-        with (root / "all_losses.csv").open() as stream:
-            losses = list(csv.DictReader(stream))
+        losses = table_rows(self.run, "all_losses")
         self.assertEqual(len(losses), 2)
         self.assertTrue(all(row["outcome"] == "upstream_not_handed_off" for row in losses))
-        with (root / "simultaneous_positions.csv").open() as stream:
-            snapshots = list(csv.DictReader(stream))
+        snapshots = table_rows(self.run, "simultaneous_positions")
         self.assertEqual(len(snapshots), 20)
         self.assertGreaterEqual(min(float(row["t_us"]) for row in snapshots), 7500.004)
         self.assertEqual(result["maximum_observed_hamiltonian_drift_ev"], 0.)
@@ -226,12 +334,11 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
 
     def test_no_arrivals_is_explicit_and_terminal_raw_evidence_is_preserved(self) -> None:
         self._write_case(1, empty_exit=True)
-        with patch.object(diagnostics, "_save_figure"):
-            result = diagnostics.analyze_study(self.run)
+        with patch.object(publication, "export_figures"):
+            result = analyze_fixture(self.run)
         self.assertEqual(result["status"], "no_arrival_in_one_or_more_cases")
         self.assertEqual(result["common_plane_counts"]["p1_exit"], 0)
-        with (self.run / "results/local_diagnostics/all_losses.csv").open() as stream:
-            losses = list(csv.DictReader(stream))
+        losses = table_rows(self.run, "all_losses")
         local = [row for row in losses if row["outcome"] == "solver_stop"]
         self.assertEqual(len(local), 2)
         self.assertEqual(len(local[0]["terminal_raw_line_sha256"]), 64)
@@ -243,7 +350,7 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
         for kwargs in (dict(nonfinite=True), dict(duplicate=True)):
             self._write_case(0, **kwargs)
             with self.assertRaises(ValueError):
-                diagnostics.analyze_study(self.run)
+                analyze_fixture(self.run)
 
     def test_source_time_correlation_cannot_be_erased(self) -> None:
         events = self.run / "case_current/events.csv"
@@ -251,7 +358,7 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
         rows[0]["t_us"] = "7500.0"
         _write_csv(events, rows)
         with self.assertRaisesRegex(ValueError, "Changed source t_us"):
-            diagnostics.analyze_study(self.run)
+            analyze_fixture(self.run)
 
     def test_snapshot_interpolation_is_bounded_and_uses_common_instrument_time(self) -> None:
         cases = [diagnostics._load_case(self.run, case, 2, .004) for case in self.contract["cases"]]
@@ -289,11 +396,10 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
         self.assertEqual(len(case["overshoots"][0]["raw_line_sha256"]), 64)
         self.assertTrue(all(row["t_us"] <= case["terminals"][1]["t_us"] for row in case["tracks"][1]))
         self.assertGreater(case["raw_tracks"][1][-1]["t_us"], case["terminals"][1]["t_us"])
-        with patch.object(diagnostics, "_save_figure"):
-            result = diagnostics.analyze_study(self.run)
+        with patch.object(publication, "export_figures"):
+            result = analyze_fixture(self.run)
         self.assertEqual(result["event_interpolation_halo_count"], 1)
-        path = self.run / "results/local_diagnostics/observation_overshoot.csv"
-        self.assertIn("last_actual_step_after_interpolated_exit", path.read_text())
+        self.assertIn("last_actual_step_after_interpolated_exit", str(table_rows(self.run, "observation_overshoot")))
         from matplotlib import pyplot as plt
         plt.close("all")
 
@@ -309,7 +415,7 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
                 for pid, s in enumerate((9., 10., 11.), 1)]
         for row, u in zip(rows, (41., 40., 39.)):
             row["vz_mm_us"] = -u
-        chirp = diagnostics.compute_longitudinal_chirp(rows)
+        chirp = phase_space.compute_longitudinal_chirp(rows)
         self.assertEqual(chirp["ballistic_tau_star_us"], 1.)
         self.assertEqual(chirp["regression_u_on_s_per_us"], -1.)
         self.assertEqual(chirp["correlation_s_u"], -1.)
@@ -317,7 +423,7 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
         self.assertEqual(chirp["ballistic_minimum_sigma_s_mm"], 0.)
         for row in rows:
             row["vz_mm_us"] = -(80 + row["z_mm"] * -1)
-        self.assertEqual(diagnostics.compute_longitudinal_chirp(rows)["ballistic_tau_star_us"], -1.)
+        self.assertEqual(phase_space.compute_longitudinal_chirp(rows)["ballistic_tau_star_us"], -1.)
 
     def test_arrival_ballistic_length_preserves_clock_and_negative_length_is_mathematical(self) -> None:
         # t = 7500 - 20/u reaches a common time after +20 mm free drift.
@@ -326,7 +432,7 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
         for row, u in zip(rows, (39., 40., 41.)):
             row["vz_mm_us"] = -u
         before = [dict(row) for row in rows]
-        result = diagnostics.compute_arrival_time_energy_correlations(rows, 524.)
+        result = phase_space.compute_arrival_time_energy_correlations(rows, 524.)
         # Absolute-time subtraction loses at most ulp(t)/span(1/u).
         bound_mm = 8 * np.spacing(7500.) / np.ptp(1 / np.array([39., 40., 41.]))
         self.assertLessEqual(abs(result["ballistic_best_length_mm"] - 20), bound_mm)
@@ -334,13 +440,13 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
         self.assertIn("mathematical_upstream_only", result["interpretation"])
         for row, u in zip(rows, (39., 40., 41.)):
             row["t_us"] = 7500 + 20 / u
-        result = diagnostics.compute_arrival_time_energy_correlations(rows, 524.)
+        result = phase_space.compute_arrival_time_energy_correlations(rows, 524.)
         self.assertLessEqual(abs(result["ballistic_best_length_mm"] + 20), bound_mm)
 
     def test_centered_time_display_keeps_raw_times_and_resolves_width(self) -> None:
         cases = [diagnostics._load_case(self.run, case, 2, .004) for case in self.contract["cases"]]
         before = [row["t_us"] for case in cases for row in case["planes"]["p1_exit"].values()]
-        figure = diagnostics.build_time_energy_figure(cases, 524., 7500.)
+        figure = build_time_energy_figure(cases, 524., 7500.)
         self.assertIn("display only", figure.axes[2].get_xlabel())
         after = [row["t_us"] for case in cases for row in case["planes"]["p1_exit"].values()]
         self.assertEqual(before, after)
@@ -349,14 +455,30 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
 
 
 class LensContactWitnessTests(unittest.TestCase):
+    def test_identity_failures_precede_geometry_read_and_empty_witness_needs_no_geometry(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root/"geometry.json").write_text("invalid geometry must not be read")
+            path = root/"lens_contacts.csv"
+            terminal = _state(3, 10., "terminal", "lens_contact", -2.)
+            _write_csv(path, [{"particle_id": 3}, {"particle_id": 3}])
+            with self.assertRaisesRegex(ValueError, "Duplicate particle identity"):
+                diagnostics._validate_lens_contacts(root, {3: terminal})
+            _write_csv(path, [{"particle_id": 4}])
+            with self.assertRaisesRegex(ValueError, "witnesses/terminals disagree"):
+                diagnostics._validate_lens_contacts(root, {3: terminal})
+            path.write_bytes(b"particle_id\n")
+            self.assertEqual(diagnostics._validate_lens_contacts(root, {}), [])
+
+
     def test_witness_preserves_component_native_flag_and_bracket(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             terminal = _state(3, 10.5, "terminal", "lens_contact", -.6)
-            row = {key: value for key, value in terminal.items() if key in diagnostics.STATE_FIELDS[:-1]}
+            row = {key: value for key, value in terminal.items() if key in PROJECT_TIMED_STATE_FIELDS[:-1]}
             row.update(particle_id=3, electrode_id=1007, component_name="Q2_y_positive",
                        face="cap_end", fraction=.5, native_splat_before=0)
-            for key in diagnostics.STATE_FIELDS[:-1]:
+            for key in PROJECT_TIMED_STATE_FIELDS[:-1]:
                 stem, unit = key.split("_", 1)
                 row[f"{stem}0_{unit}"] = row[key] - .5
                 row[f"{stem}1_{unit}"] = row[key] + .5
@@ -365,6 +487,13 @@ class LensContactWitnessTests(unittest.TestCase):
             path = root/"lens_contacts.csv"
             _write_csv(path, [row])
             self.assertEqual(len(diagnostics._validate_lens_contacts(root, {3: terminal})), 1)
+            original = copy.deepcopy((row, terminal))
+            with patch.object(Path, "read_bytes", side_effect=AssertionError("pure admission read a file")), \
+                 patch.object(Path, "read_text", side_effect=AssertionError("pure admission read geometry")):
+                admitted = phase_space.validate_lens_contact_states({3: row}, {3: terminal},
+                    {1007: {"name": "Q2_y_positive"}})
+            self.assertEqual(admitted, [row])
+            self.assertEqual((row, terminal), original)
             for changes in (dict(native_splat_before=-4), dict(component_name="wrong"),
                             dict(fraction=2), dict(t0_us=11), dict(x1_mm=99)):
                 with self.subTest(changes=changes):

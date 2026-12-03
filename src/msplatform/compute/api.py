@@ -12,6 +12,10 @@ from .reference_trace import (
 
 if TYPE_CHECKING:
     from msplatform.inputs.ip_extraction_response import IonProcessorExtractionResponseRequest
+    from msplatform.inputs.ip_prism_aperture import RecordedPrismApertureRequest
+    from msplatform.inputs.ip_prism_distance_observations import RecordedPrismDistanceObservationsRequest
+    from msplatform.inputs.ip_prism_recorded import RecordedPrismFocusRequest
+    from msplatform.inputs.ip_prism_replay import PrismReplayAssemblyRequest
     from msplatform.inputs.ip_geometry_comparison import IonProcessorGeometryComparisonRequest
     from msplatform.inputs.ion_processor_records import IonProcessorRecordedAnalysisRequest
     from msplatform.inputs.oa_connector_residual import OaConnectorResidualPairRequest, OaConnectorResidualTripletRequest
@@ -47,6 +51,8 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
                        | OaThreeZoneOracleRequest
                        | OaIdealSourceRequest | OaTwoZoneBenchmarkRequest | OaThreeZoneResponseRequest
                        | OaThreeZoneSearchRequest | OaThreeZoneRobustnessRequest | IonProcessorGeometryComparisonRequest
+                       | RecordedPrismFocusRequest | RecordedPrismApertureRequest | PrismReplayAssemblyRequest
+                       | RecordedPrismDistanceObservationsRequest
                        | IonProcessorExtractionResponseRequest
                        | OaWorkingPointComparisonRequest | OaConnectorResidualPairRequest | OaConnectorResidualTripletRequest
                        | OaSavedTransverseFieldRequest | IonProcessorRecordedAnalysisRequest,
@@ -65,6 +71,26 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
     if isinstance(request, IonProcessorExtractionResponseRequest):
         from msplatform.applications.ip_recorded_comparison import calculate_extraction_response
         return calculate_extraction_response(request, **execution_options)
+    from msplatform.inputs.ip_prism_recorded import RecordedPrismFocusRequest
+    if isinstance(request, RecordedPrismFocusRequest):
+        from msplatform.applications.ip_prism_recorded_focus import analyze_recorded_focus
+
+        return analyze_recorded_focus(request, **execution_options)
+    from msplatform.inputs.ip_prism_aperture import RecordedPrismApertureRequest
+    if isinstance(request, RecordedPrismApertureRequest):
+        from msplatform.applications.ip_prism_recorded_aperture import analyze_recorded_aperture
+
+        return analyze_recorded_aperture(request, **execution_options)
+    from msplatform.inputs.ip_prism_replay import PrismReplayAssemblyRequest
+    if isinstance(request, PrismReplayAssemblyRequest):
+        from msplatform.applications.ip_prism_replay import assemble_prism_replay
+
+        return assemble_prism_replay(request, **execution_options)
+    from msplatform.inputs.ip_prism_distance_observations import RecordedPrismDistanceObservationsRequest
+    if isinstance(request, RecordedPrismDistanceObservationsRequest):
+        from msplatform.applications.ip_prism_distance_observations import analyze_recorded_distance_observations
+
+        return analyze_recorded_distance_observations(request, **execution_options)
     if isinstance(request, ReferenceTraceRequest):
         return run_reference_trace(request, **execution_options)
     if isinstance(request, ReferenceFieldRequest):

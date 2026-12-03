@@ -1,8 +1,19 @@
 """Lifecycle coverage and interpolation support; no solver or GUI."""
 from __future__ import annotations
+from msplatform.contracts.particle_events import PROJECT_TIMED_STATE_FIELDS
+from msplatform.results.export import export_csv
+from msplatform.results.ip_prism_records import (read_transport_snapshot_table,
+    TRANSPORT_SNAPSHOT_FIELDS, transport_snapshot_table_schema)
+from msplatform.io.manifest_records import file_record
 
 import copy
-import csv
+import json
+import importlib.util
+import subprocess
+import sys
+import os
+import pyarrow as pa
+import pyarrow.parquet as pq
 from pathlib import Path
 import tempfile
 import unittest
@@ -12,8 +23,10 @@ import matplotlib
 matplotlib.use("Agg")
 import numpy as np
 
-from msplatform.workflows.mr_design import ip_prism_transport_snapshots as d
-from msplatform.workflows.mr_design import ip_prism_local_diagnostics as local
+from msplatform.analysis import ip_prism_transport_snapshots as d
+from msplatform.analysis import ip_prism_transport_figures as figures
+from msplatform.applications import ip_prism_transport_snapshots as application
+from msplatform.analysis import ip_prism_distance_observations as local
 
 
 def state(t: float, pid: int = 1) -> dict:
@@ -65,7 +78,7 @@ class TransportSnapshotsTests(unittest.TestCase):
         self.assertEqual(lost["status"], "lost")
         for row in rows:
             if row["status"] != "active":
-                self.assertTrue(all(row[k] is None for k in local.STATE_FIELDS[1:]))
+                self.assertTrue(all(row[k] is None for k in PROJECT_TIMED_STATE_FIELDS[1:]))
 
     def test_long_gap_is_unsupported_but_exact_saved_state_is_known(self):
         case = fixture()
@@ -119,7 +132,8 @@ class TransportSnapshotsTests(unittest.TestCase):
     def test_export_figures_empty_final_packet_and_csv_counts(self):
         case = fixture()
         paths = []
-        def save(figure, path):
+        def save(figure_map, **kwargs):
+            path, figure = next(iter(figure_map.items()))
             figure.canvas.draw()
             paths.append(path.name)
             if "spatial" in path.name:
@@ -127,18 +141,22 @@ class TransportSnapshotsTests(unittest.TestCase):
                 self.assertIn("No supported active ions", [t.get_text() for t in figure.axes[-1].texts])
             from matplotlib import pyplot as plt
             plt.close(figure)
-        with tempfile.TemporaryDirectory() as folder, patch.object(d.local, "_save_figure", side_effect=save):
-            result = d.export_transport_snapshots(Path(folder), [case], 0.)
+        with tempfile.TemporaryDirectory() as folder, patch.object(application, "export_figures", side_effect=save):
+            result = application.export_transport_snapshots(Path(folder), [case], 0.)
             self.assertEqual(result["figure_names"], paths)
             self.assertEqual(paths[-2:], ["transport_packet_zoom_xz", "transport_packet_zoom_yz"])
-            self.assertEqual(len(local._load_rows(Path(folder)/"transport_time_census.csv")), 28)
-            with (Path(folder)/"transport_time_counts.csv").open(newline="", encoding="utf-8") as stream:
-                self.assertEqual(len(list(csv.DictReader(stream))), 7)
-            with (Path(folder)/"display_zoom_centers.csv").open(newline="", encoding="utf-8") as stream:
-                centers = list(csv.DictReader(stream))
+            metadata = Path(folder)/"metadata.json"
+            metadata.write_text(json.dumps(dict(schema_version=2, role="actual_local_field_focus_diagnostics",
+                case_counts=[dict(case_id="C", source_count=3, mother_count=4)],
+                transport_snapshot_times_us=result["times_us"], full_transport_snapshots=result)))
+            reference = file_record(metadata)
+            self.assertEqual(read_transport_snapshot_table(reference,"transport_time_census").num_rows, 28)
+            self.assertEqual(read_transport_snapshot_table(reference,"transport_time_counts").num_rows, 7)
+            centers = read_transport_snapshot_table(reference,"display_zoom_centers").to_pylist()
+            self.assertFalse(list(Path(folder).glob("*.csv")))
             self.assertEqual(len(centers), 7)
-            self.assertEqual(centers[-1]["active_count"], "0")
-            self.assertEqual(centers[-1]["mean_z_mm"], "")
+            self.assertEqual(centers[-1]["active_count"], 0)
+            self.assertIsNone(centers[-1]["mean_z_mm"])
             self.assertIn("solely for display", result["display_zoom"])
 
     def test_zoom_uses_identical_active_ids_and_leaves_absolute_rows_unchanged(self):
@@ -164,8 +182,8 @@ class TransportSnapshotsTests(unittest.TestCase):
         centers = d.prepare_display_zoom_centers(prepared)
         from matplotlib import pyplot as plt
         for axis in ("x", "y"):
-            absolute = d.build_transport_positions_figure(prepared, [case], 0., axis)
-            zoom = d.build_transport_positions_figure(prepared, [case], 0., axis, centers)
+            absolute = figures.build_transport_positions_figure(prepared, [case], 0., axis)
+            zoom = figures.build_transport_positions_figure(prepared, [case], 0., axis, centers)
             try:
                 zoom.canvas.draw()
                 for index, center in enumerate(centers):
@@ -186,3 +204,128 @@ class TransportSnapshotsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TransportSnapshotProductTests(unittest.TestCase):
+    def make_product(self, root):
+        case=fixture()
+        case["tracks"][1]=[state(0.,1),state(2.,1)]
+        case["tracks"][2]=[state(t,2) for t in (1.,1.4,1.8,2.2,2.6,3.,3.4,3.8,4.)]
+        with patch.object(application,"export_figures",return_value=[]):
+            product=application.export_transport_snapshots(root,[case],0.)
+        metadata=root/"metadata.json"
+        document=dict(schema_version=2,role="actual_local_field_focus_diagnostics",
+            case_counts=[dict(case_id="C",mother_count=4,source_count=3)],
+            transport_snapshot_times_us=product["times_us"],full_transport_snapshots=product)
+        metadata.write_text(json.dumps(document))
+        return metadata,document
+
+    def test_old_runtime_absent_and_current_roles_are_independent(self):
+        old="msplatform.workflows.mr_design.ip_prism_transport_snapshots"
+        self.assertIsNone(importlib.util.find_spec(old))
+        self.assertFalse(hasattr(application,"prepare_transport_snapshots"))
+        self.assertFalse(hasattr(application,"build_transport_positions_figure"))
+        with tempfile.TemporaryDirectory() as temp:
+            child=subprocess.run([sys.executable,"-I","-B","-m",old],cwd=temp,capture_output=True,timeout=30)
+            self.assertNotEqual(child.returncode,0)
+            self.assertIn(b"No module named "+old.encode(),child.stderr)
+            self.assertEqual(list(Path(temp).iterdir()),[])
+
+    def test_typed_support_nulls_ids_clocks_and_external_export(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);publication=root/"published";publication.mkdir()
+            metadata,_=self.make_product(publication);reference=file_record(metadata)
+            tables={name:read_transport_snapshot_table(reference,name) for name in TRANSPORT_SNAPSHOT_FIELDS}
+            for name,table in tables.items():
+                self.assertTrue(table.schema.equals(transport_snapshot_table_schema(name),check_metadata=True))
+            rows=tables["transport_time_census"].to_pylist()
+            self.assertEqual(len(rows),28)
+            self.assertTrue(any(r["status"]=="numerical_unsupported" for r in rows))
+            self.assertTrue(any(r["interpolation_fraction"] is not None for r in rows))
+            for row in rows:
+                if row["status"]!="active":self.assertTrue(all(row[n] is None for n in PROJECT_TIMED_STATE_FIELDS[1:]))
+            before={p.name:p.read_bytes() for p in publication.iterdir()}
+            destination=root/"census.csv";export_csv("ip-prism-transport-snapshots",reference,destination,table="transport_time_census")
+            with self.assertRaisesRegex(ValueError,"outside published"):
+                export_csv("ip-prism-transport-snapshots",reference,publication/"mirror.csv",table="transport_time_census")
+            with self.assertRaises(FileExistsError):export_csv("ip-prism-transport-snapshots",reference,destination,table="transport_time_census")
+            alias=root/"alias.csv";os.link(publication/"transport_time_census.parquet",alias)
+            with self.assertRaises(FileExistsError):export_csv("ip-prism-transport-snapshots",reference,alias,table="transport_time_census")
+            self.assertEqual(before,{p.name:p.read_bytes() for p in publication.iterdir()})
+            self.assertFalse(list(publication.glob("*.csv")))
+
+    def test_render_failure_propagates_without_mutating_sources_or_claiming_a_product(self):
+        from matplotlib import pyplot as plt
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);case=fixture();original=copy.deepcopy(case);opened=set(plt.get_fignums())
+            with patch.object(application,"export_figures",side_effect=OSError("controlled render failure")):
+                with self.assertRaisesRegex(OSError,"controlled render failure"):
+                    application.export_transport_snapshots(root,[case],0.)
+            self.assertEqual(case,original)
+            self.assertEqual(set(plt.get_fignums()),opened)
+            self.assertFalse((root/"metadata.json").exists())
+            self.assertFalse((root/"display_zoom_centers.parquet").exists())
+
+    def test_offcheckout_cli_requires_an_explicit_table_and_exports_verified_payload(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);publication=root/"published";publication.mkdir()
+            metadata,_=self.make_product(publication)
+            argv=[sys.executable,"-I","-B","-X","utf8","-m","msplatform.cli","results","export-csv",
+                  "--kind","ip-prism-transport-snapshots","--reference",str(metadata)]
+            target=root/"cli.csv"
+            positive=subprocess.run([*argv,"--table","transport_time_census","--output",str(target)],
+                cwd=root,capture_output=True,text=True,timeout=30)
+            self.assertEqual(positive.returncode,0,positive.stderr)
+            direct=root/"direct.csv"
+            export_csv("ip-prism-transport-snapshots",file_record(metadata),direct,table="transport_time_census")
+            self.assertEqual(target.read_bytes(),direct.read_bytes())
+            for table in (None,"incorrect_table"):
+                output=root/("missing.csv"if table is None else"incorrect.csv")
+                command=[*argv,"--output",str(output)]
+                if table is not None:command += ["--table",table]
+                failure=subprocess.run(command,cwd=root,capture_output=True,text=True,timeout=30)
+                self.assertNotEqual(failure.returncode,0)
+                self.assertIn("table",failure.stderr.lower())
+                self.assertFalse(output.exists())
+
+    def test_rejects_stale_types_foreign_clocks_states_and_display_ids(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);metadata,document=self.make_product(root)
+            original={name:Path(record["path"]).read_bytes() for name,record in document["full_transport_snapshots"]["tables"].items()}
+            faults=("legacy","missing","csv","format","rows","hash","type","null","foreign","clock","duplicate","inactive","counts","balanced","ids","mean")
+            for fault in faults:
+                current=copy.deepcopy(document)
+                for name,payload in original.items():Path(current["full_transport_snapshots"]["tables"][name]["path"]).write_bytes(payload)
+                name="transport_time_counts" if fault in {"counts","balanced"} else "display_zoom_centers" if fault in {"ids","mean"} else "transport_time_census"
+                product=current["full_transport_snapshots"];record=product["tables"][name];path=Path(record["path"])
+                if fault=="legacy":current["schema_version"]=1
+                elif fault=="missing":del product["tables"]["display_zoom_centers"]
+                elif fault=="csv":record["path"]=str(root/"transport_time_census.csv")
+                elif fault=="format":record["format"]="csv"
+                elif fault=="rows":record["rows"]+=1
+                elif fault=="hash":path.write_bytes(path.read_bytes()+b"tamper")
+                else:
+                    table=pq.read_table(path)
+                    column={"type":"particle_id","null":"particle_id","foreign":"case_id","clock":"t_us",
+                            "inactive":"x_mm","counts":"active","balanced":"active","ids":"active_ids","mean":"mean_z_mm"}.get(fault)
+                    if fault=="duplicate":table=table.take(pa.array([0,0,*range(2,table.num_rows)]))
+                    else:
+                        index=table.schema.get_field_index(column);values=table[column].to_pylist();field=table.schema.field(index)
+                        if fault=="type":field=pa.field(column,pa.float64());values=[float(v)for v in values]
+                        elif fault=="null":field=pa.field(column,pa.int64(),nullable=True);values[0]=None
+                        elif fault=="foreign":values[0]="foreign"
+                        elif fault=="clock":values[0]=999.
+                        elif fault=="inactive":values[-1]=99.
+                        elif fault in {"counts","balanced"}:
+                            values[0]+=1
+                            if fault=="balanced":
+                                other=table.schema.get_field_index("not_born")
+                                rest=table["not_born"].to_pylist();rest[0]-=1
+                                table=table.set_column(other,table.schema.field(other),pa.array(rest,type=pa.int64()))
+                        elif fault=="ids":values[0]=[99]
+                        elif fault=="mean":values[-1]=99.
+                        table=table.set_column(index,field,pa.array(values,type=field.type))
+                    pq.write_table(table,path);record.update(file_record(path))
+                metadata.write_text(json.dumps(current))
+                with self.subTest(fault=fault),self.assertRaises((ValueError,AssertionError)):
+                    read_transport_snapshot_table(file_record(metadata),name)

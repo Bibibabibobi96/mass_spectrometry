@@ -4641,6 +4641,18 @@
           "reason": "mr_ip_prism_field_theory_products_changed"
         },
         {
+          "regex": "^src/msplatform/(?:(?:analysis|applications|results)/ip_prism_recorded_(?:focus|aperture)|inputs/ip_prism_(?:recorded|aperture)|results/ip_prism_focus_sources|visualization/ip_prism_(?:focus|recorded_aperture))\\.py$",
+          "reason": "mr_recorded_ip_prism_analysis_changed"
+        },
+        {
+          "regex": "^src/msplatform/(?:adapters/simion|applications|inputs|results)/ip_prism_replay\\.py$",
+          "reason": "mr_recorded_ip_prism_replay_changed"
+        },
+        {
+          "regex": "^src/msplatform/(?:(?:analysis|applications|inputs|results|visualization)/ip_prism_distance_observations|(?:applications|visualization)/ip_prism_distance_field|results/ip_prism_contacts)\\.py$",
+          "reason": "mr_recorded_ip_prism_distance_changed"
+        },
+        {
           "prefix": "tests/components/multi_reflection_tof/",
           "reason": "multi_reflection_tof_test_changed"
         },
@@ -4989,6 +5001,36 @@
           {
             "matches": [{"exact": "tools/repository/mr_verify.ps1", "reason": "mr_repository_gate_dispatch_changed"}],
             "modules": ["tests/components/multi_reflection_tof/analysis/test_mr_repository_gate.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"regex": "^src/msplatform/(?:(?:analysis|applications)/ip_prism_recorded_focus|inputs/ip_prism_recorded|results/ip_prism_(?:recorded_focus|focus_sources)|visualization/ip_prism_focus)\\.py$", "reason": "recorded_ip_prism_focus_changed"}],
+            "modules": [
+              "tests/components/multi_reflection_tof/analysis/test_ip_prism_focus_diagnostics.py",
+              "tests/components/multi_reflection_tof/analysis/test_ip_prism_distance_study.py",
+              "tests/components/multi_reflection_tof/analysis/test_ip_prism_local_diagnostics.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"regex": "^src/msplatform/(?:(?:analysis|applications|results|visualization)/ip_prism_recorded_aperture|inputs/ip_prism_aperture)\\.py$", "reason": "recorded_ip_prism_aperture_changed"}],
+            "modules": ["tests/components/multi_reflection_tof/analysis/test_ip_prism_aperture_diagnostics.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"regex": "^src/msplatform/(?:adapters/simion|applications|inputs|results)/ip_prism_replay\\.py$", "reason": "recorded_ip_prism_replay_changed"}],
+            "modules": [
+              "tests/components/multi_reflection_tof/analysis/test_ip_prism_distance_runner.py",
+              "tests/components/multi_reflection_tof/analysis/test_ip_prism_distance_study.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"regex": "^src/msplatform/(?:(?:analysis|applications|inputs|results|visualization)/ip_prism_distance_observations|(?:applications|visualization)/ip_prism_distance_field|results/ip_prism_contacts)\\.py$", "reason": "recorded_ip_prism_distance_changed"}],
+            "modules": [
+              "tests/components/multi_reflection_tof/analysis/test_ip_prism_local_diagnostics.py",
+              "tests/components/multi_reflection_tof/analysis/test_ip_prism_local_field_diagnostics.py"
+            ],
             "dependency_profile": "locked"
           },
           {

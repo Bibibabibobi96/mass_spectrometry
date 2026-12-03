@@ -11,7 +11,9 @@ import tempfile
 import unittest
 
 
-RUNNER = Path(__file__).resolve().parents[4] / "src/msplatform/workflows/resources/ip_prism_distance_study_action.ps1"
+REPO = Path(__file__).resolve().parents[4]
+RUNNER = REPO / "src/msplatform/workflows/resources/ip_prism_distance_study_action.ps1"
+DRIVER = REPO / "src/msplatform/adapters/simion/resources/run_ip_prism_local_case.lua"
 LUA = shutil.which("lua") or shutil.which("lua5.1") or "C:/Program Files/SIMION-2020/lua.exe"
 
 
@@ -23,7 +25,7 @@ class NativeStageBehaviorTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="ip_native_stage_") as directory:
             root = Path(directory)
             driver = root / "run_case.lua"
-            shutil.copyfile(RUNNER.parents[2] / "adapters/simion/resources/run_ip_prism_local_case.lua", driver)
+            shutil.copyfile(DRIVER, driver)
             (root/"local.lua").write_text("-- complete program fixture\n", encoding="utf-8")
             (root/"local.fly2").write_text("particles { standard_beam {n=1} }\n", encoding="utf-8")
             (root / "case_config.lua").write_text(
@@ -31,6 +33,8 @@ class NativeStageBehaviorTests(unittest.TestCase):
                 'convergence_v=1e-5,workbench_seed_path="seed",source={},exit_z_mm=0,'
                 'observation_planes={{name="p1_exit",z_mm=-.1}},probe_step_mm=.1,'
                 'nominal_y_mm=0,trajectory_quality=8}\n', encoding="utf-8")
+            from msplatform.adapters.simion.ip_prism_replay import render_assembly_wrapper
+            (root/"replay_wrapper.lua").write_text(render_assembly_wrapper([{"script": str(driver)}]), encoding="utf-8")
             harness = root / "harness.lua"
             harness.write_text(r'''
 local driver,stage=arg[1],arg[2]
@@ -67,7 +71,10 @@ function simion.command(command)
  elseif command:match('^fly ') then calls.fly=calls.fly+1;wb.instances={};wb.path=nil
  else error('unexpected command: '..command) end
 end
-for index=1,tonumber(arg[3]) do assert(loadfile(driver))(stage) end
+for index=1,tonumber(arg[3]) do
+ if stage=='assemble' then assert(loadfile(driver:gsub('run_case.lua$','replay_wrapper.lua')))()
+ else assert(loadfile(driver))(stage) end
+end
 print(string.format('COUNTS=%d,%d,%d,%d,%d,%d',calls.gem,calls.refine,calls.save,calls.fly,calls.wbload,calls.wbsave))
 ''', encoding="utf-8")
             result = subprocess.run([LUA, str(harness), str(driver), stage, str(count)], cwd=root,
@@ -85,41 +92,36 @@ print(string.format('COUNTS=%d,%d,%d,%d,%d,%d',calls.gem,calls.refine,calls.save
             with self.subTest(stage=stage), self.assertRaisesRegex(AssertionError, "only recorded replay assembly"):
                 self.invoke(stage)
 
-@unittest.skipUnless(shutil.which("pwsh"), "PowerShell Core 7 is required")
 class RetiredPowerShellProductionTests(unittest.TestCase):
-    def test_non_replay_request_is_rejected_before_run_creation(self) -> None:
+    def test_old_standalone_runner_is_not_shipped(self) -> None:
+        self.assertFalse(RUNNER.exists())
+
+    def test_old_python_prepare_refuses_before_run_creation(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            contract = root / "distance.json"
-            contract.write_text(json.dumps({"role": "ip_prism_distance_experiment"}), encoding="utf-8")
-            simion = root / "inert-simion.exe"
-            simion.write_bytes(b"never launched")
+            contract = root / "replay.json"
+            contract.write_text(json.dumps({"role": "ip_prism_local_replay_package"}), encoding="utf-8")
             run = root / "new-run"
-            result = subprocess.run(
-                ["pwsh", "-NoProfile", "-NonInteractive", "-File", str(RUNNER),
-                 "-RunPath", str(run), "-ContractPath", str(contract),
-                 "-PythonExe", sys.executable, "-SimionExe", str(simion)],
-                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, check=False,
-                cwd=root)
+            result = subprocess.run([sys.executable, "-B", "-m",
+                "msplatform.workflows.mr_design.ip_prism_distance_study", "prepare",
+                "--run", str(run), "--contract", str(contract)], cwd=root,
+                capture_output=True, text=True, timeout=30, check=False)
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn("exit relaunch is retired", result.stderr)
+            self.assertIn("No module named", result.stderr)
             self.assertFalse(run.exists())
 
 
 class HostContextClosureTests(unittest.TestCase):
     def _context(self, workspace: Path, host_override: Path | None = None):
-        from types import SimpleNamespace
         from unittest.mock import patch
-        from msplatform.workflows.mr_study_store import _context
+        from msplatform.execution.context import default_host_state_path
         environment = {}
         if host_override is not None:
             environment["MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH"] = str(host_override)
         with patch.dict(os.environ, environment, clear=False):
             if host_override is None:
                 os.environ.pop("MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH", None)
-            return _context(SimpleNamespace(workspace=str(workspace), python_exe=sys.executable,
-                powershell_exe=shutil.which("pwsh") or "pwsh", simion_exe=None,
-                host_state_path=None, stage_policy=None))
+            return type("HostContext", (), {"host_state_path": default_host_state_path(workspace)})()
 
     def test_default_host_state_depends_on_workspace_without_creating_it(self) -> None:
         with tempfile.TemporaryDirectory(prefix="ip_prism_host_context_") as directory:

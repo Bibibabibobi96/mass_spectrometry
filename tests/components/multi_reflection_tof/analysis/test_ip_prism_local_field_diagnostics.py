@@ -8,8 +8,9 @@ from unittest.mock import patch
 
 import numpy as np
 
-from msplatform.workflows.mr_design import ip_prism_local_field_diagnostics as f
-from msplatform.workflows.mr_design.ip_prism_local_field_diagnostics import _lens_slice_plans
+from msplatform.visualization import ip_prism_distance_field as f
+from msplatform.applications import ip_prism_distance_field as publication
+from msplatform.visualization.ip_prism_distance_field import _lens_slice_plans
 from msplatform.components.ion_processor.assembly_geometry import transformed_shape_mask
 
 
@@ -97,8 +98,8 @@ class LocalFieldLensTests(unittest.TestCase):
             resolved = dict(cases=[dict(case_id=case["case_id"], distance_mm=case["distance_mm"], directory=str(directory))],
                             contract=dict(numerics=dict(box_mm=[0., -3., -3., 3., 3., 3.], pitch_mm=[.25]*3)))
             (run/"inputs/resolved_study.json").write_text(json.dumps(resolved))
-            with patch.object(f, "_geometry_figure", return_value=Figure()):
-                result = f.export_field_diagnostics(run)
+            with patch.object(publication, "_geometry_figure", return_value=Figure()):
+                result = publication._write_distance_field_figures(run, resolved, run / "results/local_field_diagnostics")
             metadata = json.loads(Path(result["metadata"]["path"]).read_text())
             self.assertEqual(len(metadata["lens_sections"]), 3)
             self.assertEqual(len(result["figures"]), 6)

@@ -13,7 +13,7 @@ import subprocess
 import tempfile
 import unittest
 
-from msplatform.workflows.mr_design.ip_prism_distance_study import lua_literal
+from msplatform.adapters.simion.lua_serialization import lua_literal
 
 
 FIXTURE = Path(__file__).resolve().parents[1] / "simion/test_ip_prism_collision_fixture.lua"

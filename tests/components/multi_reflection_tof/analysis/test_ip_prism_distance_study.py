@@ -1,8 +1,6 @@
 """Recorded IP/Prism analysis and assembly-only replay; no new production."""
 from __future__ import annotations
 
-import copy
-from importlib.resources import files
 import csv
 import shutil
 import json
@@ -13,113 +11,12 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from msplatform.workflows.mr_design.ip_prism_distance_study import (
-    lua_literal, read_source, validate_contour_contract, validate_replay_contract,
-    prepare_replay_package, analyze_replay_package, prepare, prepare_recorded_analysis,
-)
+from msplatform.adapters.simion.lua_serialization import lua_literal
 from msplatform.execution.retention import file_record
-
-MODULE = "msplatform.workflows.mr_design.ip_prism_distance_study"
-
-
-class FrozenStudySourceTests(unittest.TestCase):
-    def test_external_selected_core_provider_is_frozen_without_checkout_fallback(self):
-        """Source harness: real regular package outside checkout, no installer."""
-        repo = Path(__file__).resolve().parents[4]
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            provider = root / "external/msplatform"
-            shutil.copytree(Path(str(files("msplatform"))), provider,
-                            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-            physics = provider / "contracts/particle_physics.py"
-            physics.write_bytes(physics.read_bytes() + b"\n# selected external provider identity\n")
-            resource_names = ("contracts/particle_count_policy.json", "execution/resources/host_resource_policy.json",
-                              "execution/resources/artifact_retention.json", "execution/resources/artifact_capacity_policy.json")
-            for relative in resource_names:
-                selected = provider / relative
-                selected.write_bytes(selected.read_bytes() + b"\n")
-            # The actual old body is supplied by the evidence driver, never a
-            # synthetic copy of its algorithm or a modified historical input.
-            import os
-            old_source = os.environ.get("MR_FREEZE_CODE_BEFORE_SOURCE", "")
-            child = r'''
-import hashlib, importlib.util, json, pathlib, shutil, sys, traceback
-from unittest.mock import patch
-provider, repo, output, mode, old_source = map(pathlib.Path, sys.argv[1:])
-mode = str(mode)
-sys.path[:0] = [str(provider.parent), str(repo)]
-from msplatform.workflows.mr_design import ip_prism_distance_study as study
-import msplatform
-assert pathlib.Path(msplatform.__file__).resolve().parent == provider.resolve()
-if mode == "old":
-    spec = importlib.util.spec_from_file_location("old_actual_mr_freeze", old_source)
-    study = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(study)
-output.mkdir()
-if mode == "tamper":
-    from msplatform.execution import inputs
-    original_copy = shutil.copyfile
-    def corrupt(source, destination, *args, **kwargs):
-        result = original_copy(source, destination, *args, **kwargs)
-        if pathlib.Path(source) == provider / "contracts/particle_physics.py":
-            target = pathlib.Path(destination)
-            payload = target.read_bytes()
-            target.write_bytes(b"#" + payload[1:])
-        return result
-    with patch.object(inputs.shutil, "copyfile", side_effect=corrupt):
-        study.freeze_code(output)
-else:
-    study.freeze_code(output)
-if mode == "new":
-    selected = ["contracts/particle_physics.py", "contracts/particle_count_policy.json",
-                "execution/resources/host_resource_policy.json", "execution/resources/artifact_retention.json",
-                "execution/resources/artifact_capacity_policy.json"]
-    receipts = []
-    for relative in selected:
-        source = provider / relative
-        target = output / "code/src/msplatform" / relative
-        assert target.read_bytes() == source.read_bytes()
-        assert source.read_bytes() != (repo / "src/msplatform" / relative).read_bytes()
-        receipts.append(dict(logical_path="src/msplatform/" + relative, selected_path=str(source),
-                             sha256=hashlib.sha256(source.read_bytes()).hexdigest()))
-    # The original function overwrites its owned staging files on reentry.
-    target = output / "code/src/msplatform/contracts/particle_physics.py"
-    target.write_bytes(b"changed owned staging")
-    study.freeze_code(output)
-    assert target.read_bytes() == (provider / "contracts/particle_physics.py").read_bytes()
-    print("EXTERNAL_SELECTED_PROVIDER=" + json.dumps(receipts))
-'''
-            def invoke(mode, label):
-                return subprocess.run([sys.executable, "-I", "-B", "-c", child,
-                    str(provider), str(repo), str(root / label), mode, old_source], cwd=root,
-                    capture_output=True, text=True, encoding="utf-8", errors="backslashreplace", timeout=60)
-            if old_source:
-                old = invoke("old", "old")
-                self.assertNotEqual(old.returncode, 0)
-                self.assertIn("ValueError", old.stderr)
-                self.assertIn("relative", old.stderr)
-                print("OLD_SELECTED_PROVIDER_RED=" + json.dumps(dict(returncode=old.returncode, stderr=old.stderr)))
-            fixed = invoke("new", "new")
-            self.assertEqual(fixed.returncode, 0, fixed.stdout + fixed.stderr)
-            self.assertIn("EXTERNAL_SELECTED_PROVIDER=", fixed.stdout)
-            print(fixed.stdout)
-            for index, relative in enumerate((resource_names[0], resource_names[1], "contracts/particle_physics.py")):
-                with self.subTest(missing=relative):
-                    selected = provider / relative
-                    payload = selected.read_bytes()
-                    try:
-                        selected.unlink()
-                        missing = invoke("missing", "missing_" + str(index))
-                        self.assertNotEqual(missing.returncode, 0)
-                        expected_error = "ModuleNotFoundError" if relative.endswith("particle_physics.py") else "FileNotFoundError"
-                        self.assertIn(expected_error, missing.stderr)
-                    finally:
-                        selected.write_bytes(payload)
-            tampered = invoke("tamper", "tamper")
-            self.assertNotEqual(tampered.returncode, 0)
-            self.assertIn("AssertionError", tampered.stderr)
-            self.assertIn("frozen input", tampered.stderr)
-
+from msplatform.inputs.ip_prism_replay import validate_replay_contract
+from msplatform.results.ip_prism_replay import read_source, analyze_replay_package
+from msplatform.applications.ip_prism_replay import _prepare_private_workbenches as prepare_replay_package
+from contextlib import nullcontext
 
 class DistanceContractTests(unittest.TestCase):
     def setUp(self):
@@ -162,15 +59,10 @@ class RetiredProductionContractTests(unittest.TestCase):
                 contract = root / "contract.json"
                 contract.write_text(json.dumps({"role": role}), encoding="utf-8")
                 run = root / "new-run"
-                with self.assertRaisesRegex(ValueError, "exit relaunch is retired"):
-                    prepare(run, contract)
+                from msplatform.inputs.ip_prism_replay import PrismReplayAssemblyRequest
+                with self.assertRaisesRegex(ValueError, 'unsupported local replay'):
+                    PrismReplayAssemblyRequest(contract)
                 self.assertFalse(run.exists())
-
-    def test_v6_is_recorded_only(self):
-        contract = ContourContractFixture().contract()
-        with self.assertRaisesRegex(ValueError, "unsupported contour"):
-            validate_contour_contract(contract)
-        validate_contour_contract(contract, recorded_author=True)
 
 
 class ContourContractFixture:
@@ -208,6 +100,9 @@ class ContourContractFixture:
                      source=dict(species=dict(mass_amu=524, charge_state=1)), native_timing=dict(pulse_start_us=7500.2))
         return dict(run=str(path), config=model, sources={1: rows[0], 2: rows[-1]}, exits={1: rows[1]},
                     terminals={1: rows[2], 2: rows[3]}, source_records=[dict(path=str(path/"simion/events.csv"), sha256="ABC")])
+
+from msplatform.results.ip_prism_recorded_source import read_completed_local_observations
+
 
 class RecordedContourAnalysisTests(unittest.TestCase):
     def _failed_native_source(self):
@@ -248,21 +143,20 @@ class RecordedContourAnalysisTests(unittest.TestCase):
 
     def test_complete_failed_native_stage_is_consumed_without_pa_or_dense_sample_parse(self):
         source,destination=self._failed_native_source()
-        loader="msplatform.workflows.mr_design.ip_prism_local_diagnostics._load_rows"
-        from msplatform.workflows.mr_design import ip_prism_local_diagnostics as local
-        original=local._load_rows
+        loader="msplatform.results.ip_prism_focus_sources.read_particle_rows"
+        from msplatform.results.ip_prism_focus_sources import read_particle_rows
+        original=read_particle_rows
         def small_rows(path,**kwargs):
             self.assertNotEqual(Path(path).name,"samples.csv")
             return original(path,**kwargs)
-        with patch(MODULE+".freeze_code"),patch(loader,side_effect=small_rows):
-            prepare_recorded_analysis(destination,source)
-        receipt=json.loads((destination/"inputs/recorded_source_binding.json").read_text())
+        with patch(loader,side_effect=small_rows):
+            rebound,consumed,qualification,_,reference=read_completed_local_observations(source)
+        receipt=dict(stage_qualification=qualification)
         self.assertEqual(receipt["stage_qualification"]["producer_status"],"failed")
         self.assertEqual(receipt["stage_qualification"]["cohort_closure"][0]["terminal_count"],2)
         self.assertEqual(json.loads((source/"run_manifest.json").read_text())["status"],"failed")
-        rebound=json.loads((destination/"inputs/resolved_study.json").read_text())
         self.assertEqual(rebound["cases"][0]["directory"],str(source/"simion/case_01"))
-        self.assertEqual((destination/"inputs/native_resolved_study.json").read_bytes(),(source/"inputs/resolved_study.json").read_bytes())
+        self.assertEqual(reference("inputs/resolved_study.json"),source/"inputs/resolved_study.json")
         self.assertFalse(any(p.suffix==".pa" for p in destination.rglob("*")))
 
     def test_failed_native_stage_rejects_incomplete_or_changed_evidence(self):
@@ -285,8 +179,8 @@ class RecordedContourAnalysisTests(unittest.TestCase):
                     (source/"run_config.json").write_text(json.dumps(config))
                 if fault!="tamper":self._seal_failed_fixture(source)
                 else:(source/"logs/fly_batch_0001.log").write_text("changed unbound bytes")
-                with patch(MODULE+".freeze_code"),self.assertRaises((ValueError,AssertionError)):
-                    prepare_recorded_analysis(destination,source)
+                with self.assertRaises((ValueError,AssertionError)):
+                    read_completed_local_observations(source)
 
     def test_recorded_inputs_are_bound_without_pa_or_refly(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -318,42 +212,16 @@ class RecordedContourAnalysisTests(unittest.TestCase):
             (source/"run_manifest.json").write_text(json.dumps(manifest))
             destination=root/"analysis";destination.mkdir();(destination/"inputs").mkdir()
             (destination/"run_config.json").write_text(json.dumps(dict(inputs={},parameters={})))
-            with patch(MODULE+".freeze_code"):
-                prepare_recorded_analysis(destination,source)
-            result=json.loads((destination/"run_config.json").read_text())
-            self.assertEqual(result["parameters"]["workflow"],"ip_prism_contour_recorded_analysis")
-            self.assertFalse(result["parameters"]["new_solver_execution"])
-            self.assertTrue(set(map(str,paths))<=set(result["inputs"].values()))
-            self.assertNotIn(case["field_path"],result["inputs"].values())
-            self.assertEqual((destination/"inputs/resolved_study.json").read_bytes(),study.read_bytes())
-            selection=copy.deepcopy(native_contract)
-            selection["aperture_comparison"]["frame"]="global_z"
-            selected=root/"selected";selected.mkdir();(selected/"inputs").mkdir()
-            (selected/"run_config.json").write_text(json.dumps(dict(inputs={},parameters={})))
-            author=root/"selection.json";author.write_text(json.dumps(selection))
-            with patch(MODULE+".freeze_code"):
-                prepare_recorded_analysis(selected,source,author)
-            derived=json.loads((selected/"inputs/resolved_study.json").read_text())
-            self.assertEqual(derived["contract"]["aperture_comparison"]["frame"],"global_z")
-            self.assertEqual((selected/"inputs/native_resolved_study.json").read_bytes(),study.read_bytes())
-            self.assertEqual(derived["cases"],[case])
-            selection["numerics"]["maximum_step_us"]*=2
-            author.write_text(json.dumps(selection))
-            with patch(MODULE+".freeze_code"),self.assertRaisesRegex(ValueError,"physical/numerical inputs"):
-                prepare_recorded_analysis(selected,source,author)
-            selection=copy.deepcopy(native_contract)
-            selection["cases"][0]["source_run"]="different-native-source"
-            author.write_text(json.dumps(selection))
-            with patch(MODULE+".freeze_code"),self.assertRaisesRegex(ValueError,"physical/numerical inputs"):
-                prepare_recorded_analysis(selected,source,author)
-            selection=copy.deepcopy(native_contract)
-            selection["limits"]["transient_run_directory_bytes"]+=1
-            author.write_text(json.dumps(selection))
-            with patch(MODULE+".freeze_code"),self.assertRaisesRegex(ValueError,"physical/numerical inputs"):
-                prepare_recorded_analysis(selected,source,author)
+            resolved,consumed,qualification,rebound,reference=read_completed_local_observations(source)
+            self.assertIsNone(qualification)
+            self.assertFalse(rebound)
+            for path in paths:
+                self.assertEqual(reference(path.relative_to(source).as_posix()),path)
+            self.assertFalse(Path(case["field_path"]).exists())
             cohort.write_text("changed actual cohort\n")
-            with patch(MODULE+".freeze_code"),self.assertRaises(AssertionError):
-                prepare_recorded_analysis(destination,source)
+            with self.assertRaises(AssertionError):
+                reference(cohort.relative_to(source).as_posix())
+
 
 
 class ReplayPackageTests(unittest.TestCase):
@@ -386,7 +254,7 @@ class ReplayPackageTests(unittest.TestCase):
         (source/"run_manifest.json").write_text(json.dumps(manifest))
         run=root/"delivery";(run/"inputs").mkdir(parents=True)
         (run/"run_config.json").write_text(json.dumps(dict(inputs={},parameters={})))
-        author=dict(schema_version=1,role="ip_prism_local_replay_package",cases=[dict(source_run=str(source),case_id="B")],
+        author=dict(schema_version=1,role="ip_prism_replay_assembly",cases=[dict(source_run=str(source),case_id="B")],
                     frontend=dict(schema_version=2,role="ip_prism_trajectory_display",trajectory_image_control=0),
                     committed_new_bytes=100_000_000,scope="Private local GUI delivery; no Refine/Fly")
         contract=root/"replay.json";contract.write_text(json.dumps(author))
@@ -396,10 +264,10 @@ class ReplayPackageTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             source,folder,run,contract,author=self.fixture(Path(temporary))
             before={str(p):p.read_bytes() for p in source.rglob("*") if p.is_file()}
-            with patch(MODULE+".freeze_code"):
-                result=prepare(run,contract)
+            with nullcontext():
+                result=prepare_replay_package(run,contract)
             case=result["cases"][0];private=Path(case["field_path"])
-            self.assertEqual(result["role"],"resolved_ip_prism_local_replay_package")
+            self.assertEqual(result["role"],"resolved_ip_prism_replay_assembly")
             self.assertNotIn("limits",result)
             self.assertEqual(case["field_node_count"],125)
             self.assertEqual(private.read_bytes(),(folder/"field.pa").read_bytes())
@@ -425,7 +293,7 @@ class ReplayPackageTests(unittest.TestCase):
                     manifest=json.loads((source/"run_manifest.json").read_text())
                     manifest["outputs"]=[r for r in manifest["outputs"] if not r["path"].endswith("-surf")]
                     (source/"run_manifest.json").write_text(json.dumps(manifest))
-                with patch(MODULE+".freeze_code"),self.assertRaises((ValueError,RuntimeError)):
+                with nullcontext(),self.assertRaises((ValueError,RuntimeError)):
                     prepare_replay_package(run,contract)
 
     def test_schema_and_measured_capacity_fail_before_payload_copy(self):
@@ -438,7 +306,7 @@ class ReplayPackageTests(unittest.TestCase):
                 invalid=dict(author,**{key:value})
                 with self.subTest(key=key),self.assertRaises(ValueError):validate_replay_contract(invalid)
             author["committed_new_bytes"]=1;contract.write_text(json.dumps(author))
-            with patch(MODULE+".freeze_code"),patch("msplatform.execution.cache_generation.materialize_direct_inventory") as copy_payload:
+            with nullcontext(),patch("msplatform.execution.cache_generation.materialize_direct_inventory") as copy_payload:
                 with self.assertRaisesRegex(ValueError,"capacity commitment"):
                     prepare_replay_package(run,contract)
                 copy_payload.assert_not_called()
@@ -454,7 +322,7 @@ class ReplayPackageTests(unittest.TestCase):
             manifest["outputs"]=[file_record(Path(r["path"])) for r in manifest["outputs"]]
             (second/"run_manifest.json").write_text(json.dumps(manifest))
             author["cases"].append(dict(source_run=str(second),case_id="C"));contract.write_text(json.dumps(author))
-            with patch(MODULE+".freeze_code"):
+            with nullcontext():
                 result=prepare_replay_package(run,contract)
             self.assertEqual([c["case_id"] for c in result["cases"]],["B","C"])
             self.assertEqual(len({c["field_path"] for c in result["cases"]}),2)
@@ -491,7 +359,7 @@ class ReplayPackageTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             source,folder,run,contract,_=self._qualified_failed_fixture(Path(temporary))
             before={str(p):p.read_bytes() for p in source.rglob("*") if p.is_file()}
-            with patch(MODULE+".freeze_code"):
+            with nullcontext():
                 result=prepare_replay_package(run,contract)
             binding=json.loads((run/"inputs/replay_source_binding.json").read_text())["sources"][0]
             self.assertEqual(binding["source_run"],str(source))
@@ -516,7 +384,7 @@ class ReplayPackageTests(unittest.TestCase):
                 self._reseal_failed_replay(source)
                 if fault=="unbound":
                     path=source/"run_manifest.json";value=json.loads(path.read_text());value["outputs"]=[r for r in value["outputs"] if r["path"]!=str(folder/"events.csv")];path.write_text(json.dumps(value))
-                with patch(MODULE+".freeze_code"),patch("msplatform.execution.cache_generation.materialize_direct_inventory") as copy_payload:
+                with nullcontext(),patch("msplatform.execution.cache_generation.materialize_direct_inventory") as copy_payload:
                     with self.assertRaises((ValueError,AssertionError)):prepare_replay_package(run,contract)
                     copy_payload.assert_not_called()
 
@@ -530,7 +398,7 @@ class ReplayPackageTests(unittest.TestCase):
     def test_assembly_receipt_requires_preserved_companions_and_vacuum_census(self):
         with tempfile.TemporaryDirectory() as temporary:
             _,_,run,contract,_=self.fixture(Path(temporary))
-            with patch(MODULE+".freeze_code"):
+            with nullcontext():
                 resolved=prepare_replay_package(run,contract)
             folder=Path(resolved["cases"][0]["directory"])
             (folder/"local.iob").write_bytes(b"vendor assembly test placeholder")
@@ -541,9 +409,163 @@ class ReplayPackageTests(unittest.TestCase):
             (folder/"source_occupancy.csv").write_text("particle_id,electrode\n1,1\n")
             with self.assertRaisesRegex(ValueError,"occupancy"):
                 analyze_replay_package(run)
+            (folder/"source_occupancy.csv").write_text("particle_id,electrode\n1,0\n")
+            private = Path(resolved["cases"][0]["field_path"])
+            original = private.read_bytes()
+            private.write_bytes(b"native assembly changed PA bytes")
+            with self.assertRaises(AssertionError):
+                analyze_replay_package(run)
+            private.write_bytes(original)
             (folder/"local.fly2").write_text("overwritten vendor stub")
             with self.assertRaises(AssertionError):
                 analyze_replay_package(run)
+
+
+class ManagedReplayTests(unittest.TestCase):
+    fixture = ReplayPackageTests.fixture
+
+    def _invoke(self, root, *, interrupt_publication=False, source_in_store=False, via_cli=False):
+        import os
+        from msplatform.execution.context import ExecutionContext
+        from msplatform.execution.resources import resource_path
+        from msplatform.execution.run_session import RunSession
+        from msplatform.storage import ArtifactStore
+        from msplatform.inputs.ip_prism_replay import PrismReplayAssemblyRequest
+        from msplatform.applications.ip_prism_replay import assemble_prism_replay
+        powershell = shutil.which("pwsh")
+        if not powershell:
+            self.skipTest("PowerShell 7 needed for actual observed inert process")
+        store = ArtifactStore(root/"store")
+        fixture_root = root/"store/runs/2026/12/historical" if source_in_store else root
+        source, folder, _, author, _ = self.fixture(fixture_root)
+        if source_in_store:
+            outside_author = root/"replay-author.json"
+            shutil.copyfile(author, outside_author)
+            author = outside_author
+        context = ExecutionContext(workspace=root/"workspace", python_executable=Path(sys.executable),
+            powershell_executable=Path(powershell), tools={"simion": root/"simion.exe"},
+            host_state_path=root/"host.sqlite3", policy_path=resource_path("host_resource_policy.json"),
+            execution_root=root/"aliases")
+        context.tools["simion"].write_bytes(b"not a solver; replaced by observed fixture process")
+        before = {p.relative_to(source):p.read_bytes() for p in source.rglob("*") if p.is_file()}
+        script = root/"native-fixture.ps1"
+        script.write_text("""$ErrorActionPreference='Stop'
+$run=$env:MASS_SPECTROMETRY_RUN_DIRECTORY
+$resolved=Get-Content -LiteralPath (Join-Path $run 'inputs/replay_plan.json') -Raw | ConvertFrom-Json
+foreach($case in $resolved.cases){
+ [IO.File]::WriteAllText((Join-Path $case.directory 'local.iob'),'inert native IOB')
+ [IO.File]::WriteAllText((Join-Path $case.directory 'source_occupancy.csv'),"particle_id,electrode`n1,0`n")
+ [IO.File]::WriteAllText((Join-Path $case.directory 'axis_field.csv'),"z_mm,potential_v`n0,0`n")
+}
+""",encoding="utf-8")
+        calls = []
+        self.managed_store, self.managed_context, self.native_calls = store, context, calls
+        real_run = RunSession.run_process
+        def inert(session, operation, **kwargs):
+            calls.append(operation)
+            self.assertEqual(kwargs["arguments"][:3], ["--nogui", "--noprompt", "lua"])
+            return real_run(session, operation, **dict(kwargs, executable=Path(powershell),
+                arguments=["-NoProfile", "-NonInteractive", "-File", str(script)]))
+        from contextlib import ExitStack
+        with ExitStack() as stack:
+            stack.enter_context(patch.dict(os.environ, {"MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH": str(context.host_state_path)}))
+            stack.enter_context(patch.dict(os.environ))
+            os.environ.pop("MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN", None)
+            stack.enter_context(patch.object(RunSession, "run_process", new=inert))
+            if interrupt_publication:
+                real_replace = os.replace
+                def replace(source_path, target_path):
+                    if Path(source_path).is_relative_to(store.root/"work") and Path(target_path).is_relative_to(store.root/"runs"):
+                        raise OSError("REPLAY_PUBLICATION_INTERRUPTED")
+                    return real_replace(source_path, target_path)
+                stack.enter_context(patch("msplatform.storage.store.os.replace", side_effect=replace))
+            run_id = "20261203_120000__test__simion__prism-replay"
+            if via_cli:
+                from contextlib import redirect_stdout
+                from io import StringIO
+                from msplatform.cli import main
+
+                deployment = root / 'host-context.json'
+                fields = ('workspace', 'python_executable', 'powershell_executable', 'host_state_path',
+                          'policy_path', 'execution_root')
+                document = {key: str(getattr(context, key)) for key in fields}
+                document['tools'] = {name: str(path) for name, path in context.tools.items()}
+                deployment.write_text(json.dumps(document), encoding='utf-8')
+                stdout = StringIO()
+                with redirect_stdout(stdout):
+                    status = main(['ip-prism-assemble-replay', '--request', str(author), '--host-context', str(deployment),
+                                   '--artifact-root', str(store.root), '--run-id', run_id])
+                self.assertEqual(status, 0)
+                result = json.loads(stdout.getvalue())
+            else:
+                result = assemble_prism_replay(PrismReplayAssemblyRequest(author), context=context,
+                    artifact_store=store, run_id=run_id)
+        self.assertEqual(before, {p.relative_to(source):p.read_bytes() for p in source.rglob("*") if p.is_file()})
+        return result, store, context, calls
+
+    def test_actual_observed_process_store_publish_and_noop_recovery(self):
+        from msplatform.execution.owner import recover_store_stage
+        with tempfile.TemporaryDirectory() as temporary:
+            result, store, context, calls = self._invoke(Path(temporary))
+            self.assertEqual(result["status"], "success")
+            self.assertEqual(calls, ["ip-prism-replay-assemble"])
+            run = Path(result["replay_run_path"])
+            summary = json.loads((run/"summary.json").read_text())
+            self.assertFalse(summary["fly_executed"])
+            self.assertFalse(summary["refine_executed"])
+            self.assertTrue(summary["writers_stopped"])
+            asset = result["native_stage_asset_ids"][0]
+            with store.claim_verified(asset):
+                pass
+            recovered = recover_store_stage(context, artifact_store=store, stage_asset_id=asset,
+                project="multi_reflection_tof", modes={"ip_prism_replay_assembly"})
+            self.assertFalse(recovered["stage_recovered"])
+            self.assertEqual(calls, ["ip-prism-replay-assemble"])
+
+    def test_same_store_source_remains_byte_identical(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            result, store, _, calls = self._invoke(Path(temporary), source_in_store=True, via_cli=True)
+            self.assertTrue(Path(result["replay_run_path"]).is_relative_to(store.root))
+            self.assertEqual(calls, ["ip-prism-replay-assemble"])
+
+    def test_interrupted_publication_recovers_without_native_replay(self):
+        from msplatform.execution.owner import recover_store_stage
+        with tempfile.TemporaryDirectory() as temporary:
+            with self.assertRaisesRegex(OSError, "REPLAY_PUBLICATION_INTERRUPTED") as caught:
+                self._invoke(Path(temporary), interrupt_publication=True)
+            run_id = next(note.rsplit(": ", 1)[1] for note in caught.exception.__notes__
+                          if note.startswith("Store run_id: "))
+            self.assertEqual(self.managed_store.run_status(run_id)["publication_status"], "publishing")
+            result = recover_store_stage(None, artifact_store=self.managed_store, store_run_id=run_id,
+                project="multi_reflection_tof", modes={"ip_prism_replay_assembly"})
+            self.assertTrue(result["run_recovered"])
+            result = recover_store_stage(None, artifact_store=self.managed_store, store_run_id=run_id,
+                project="multi_reflection_tof", modes={"ip_prism_replay_assembly"})
+            self.assertFalse(result["run_recovered"])
+            self.assertEqual(self.native_calls, ["ip-prism-replay-assemble"])
+
+    def test_bad_author_and_tampered_source_refuse_before_allocation(self):
+        from msplatform.inputs.ip_prism_replay import PrismReplayAssemblyRequest
+        from msplatform.applications.ip_prism_replay import assemble_prism_replay
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            _, folder, _, author, contract = self.fixture(root)
+            contract["role"] = "ip_prism_local_replay_package"
+            author.write_text(json.dumps(contract))
+            with self.assertRaises(ValueError):
+                PrismReplayAssemblyRequest(author)
+            contract["role"] = "ip_prism_replay_assembly"
+            author.write_text(json.dumps(contract))
+            request = PrismReplayAssemblyRequest(author)
+            with self.assertRaisesRegex(ValueError, "inside a producer"):
+                request.validate_artifact_root(folder/"nested-store")
+            (folder/"field.pa").write_bytes(b"tampered")
+            store = type("Store", (), {"root": root/"store"})()
+            context = type("Context", (), {"tools": {"simion": root/"simion.exe"}})()
+            context.tools["simion"].write_bytes(b"inert")
+            with self.assertRaises((ValueError, AssertionError, RuntimeError)):
+                assemble_prism_replay(request, context=context, artifact_store=store, run_id="unused")
+            self.assertFalse(store.root.exists())
 
 
 if __name__=="__main__":

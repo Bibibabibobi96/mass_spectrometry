@@ -792,6 +792,27 @@ def _build_parser() -> argparse.ArgumentParser:
         comparison.add_argument("--artifact-root", type=Path, required=True)
         comparison.add_argument("--reserve-bytes", type=int, required=True)
         comparison.set_defaults(handler=_run_ip_recorded_comparison)
+    focus = commands.add_parser('ip-prism-focus', help='analyse focus from one sealed IP–prism observation run')
+    focus.add_argument('--source-run', type=Path, required=True)
+    focus.add_argument('--analysis-contract', type=Path)
+    focus.add_argument('--artifact-root', type=Path, required=True)
+    focus.add_argument('--reserve-bytes', type=int, required=True)
+    focus.set_defaults(handler=_run_ip_prism_focus)
+    aperture = commands.add_parser('ip-prism-aperture', help='compare apertures using sealed IP–prism observation runs')
+    aperture.add_argument('--request', type=Path, required=True)
+    aperture.add_argument('--artifact-root', type=Path, required=True)
+    aperture.add_argument('--reserve-bytes', type=int, required=True)
+    aperture.set_defaults(handler=_run_ip_prism_aperture)
+    distance = commands.add_parser('ip-prism-distance-observations', help='analyse sealed IP–prism distance observations')
+    for field in ('source-run', 'artifact-root'):
+        distance.add_argument('--' + field, type=Path, required=True)
+    distance.add_argument('--reserve-bytes', type=int, required=True)
+    distance.set_defaults(handler=_run_ip_prism_distance_observations)
+    replay = commands.add_parser('ip-prism-assemble-replay', help='assemble a private workbench from recorded IP–prism fields')
+    for field in ('request', 'host-context', 'artifact-root'):
+        replay.add_argument('--' + field, type=Path, required=True)
+    replay.add_argument('--run-id', required=True)
+    replay.set_defaults(handler=_run_ip_prism_replay_assembly)
     ion_processor = commands.add_parser("ion-processor-native-functional",
         help="run or recover the standalone IP native functional Store stage")
     ion_processor.add_argument("ip_action", choices=("run", "recover-stage", "recover-publication"))
@@ -865,6 +886,55 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_rf_mass_filter_parser(commands)
     _add_oa_two_zone_parser(commands)
     return parser
+
+
+def _run_ip_prism_focus(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.inputs.ip_prism_recorded import RecordedPrismFocusRequest
+    from msplatform.storage import ArtifactStore
+
+    request = RecordedPrismFocusRequest(args.source_run, analysis_contract=args.analysis_contract)
+    root = request.validate_artifact_root(args.artifact_root)
+    result = calculate(request, artifact_store=ArtifactStore(root), budget_bytes=args.reserve_bytes)
+    print(json.dumps(result, indent=2, allow_nan=False))
+    return 0
+
+
+def _run_ip_prism_aperture(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.inputs.ip_prism_aperture import RecordedPrismApertureRequest
+    from msplatform.storage import ArtifactStore
+
+    request = RecordedPrismApertureRequest(args.request)
+    root = request.validate_artifact_root(args.artifact_root)
+    result = calculate(request, artifact_store=ArtifactStore(root), budget_bytes=args.reserve_bytes)
+    print(json.dumps(result, indent=2, allow_nan=False))
+    return 0
+
+
+def _run_ip_prism_distance_observations(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.inputs.ip_prism_distance_observations import RecordedPrismDistanceObservationsRequest
+    from msplatform.storage import ArtifactStore
+
+    request = RecordedPrismDistanceObservationsRequest(args.source_run)
+    root = request.validate_artifact_root(args.artifact_root)
+    result = calculate(request, artifact_store=ArtifactStore(root), budget_bytes=args.reserve_bytes)
+    print(json.dumps(result, indent=2, allow_nan=False))
+    return 0
+
+
+def _run_ip_prism_replay_assembly(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.execution.context import execution_context_from_record
+    from msplatform.inputs.ip_prism_replay import PrismReplayAssemblyRequest
+    from msplatform.storage import ArtifactStore
+
+    request = PrismReplayAssemblyRequest(args.request)
+    context = execution_context_from_record(args.host_context)
+    root = request.validate_artifact_root(args.artifact_root)
+    result = calculate(request, context=context, artifact_store=ArtifactStore(root), run_id=args.run_id)
+    return _report_native_stage_result(result)
 
 
 def _run_ip_recorded_comparison(args) -> int:

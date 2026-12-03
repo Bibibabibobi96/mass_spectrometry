@@ -97,9 +97,12 @@ OA PA 以 `x=0` 为镜像面，只存半域；实例原点必须保留镜像面�
 旧 IP→P1 距离和轮廓生产链曾把出口/plane 状态改写成局部 source，再创建新场和 Fly。D1 已删除其
 producer、Store 注册、PowerShell 调度和原生执行分支；旧 CLI 不得启动新运行。历史合同、原始母群、
 终态和科学结论保持原字节，不把 `not_recorded` 改写成到达或损失。
+原局部距离几何/GEM 生成器已删除；封存孔径对照只由 `results.ip_prism_records` 校验原记录的
+有限板、孔形、坐标与电连接，不再导入可重建局部场的几何生产模块。该读取不创建电极、GEM 或 PA。
 
-现行 `ip_prism_distance_study.py` 只提供既有记录的只读分析、显式孔径数学比较和 assembly-only replay。
-replay 只加载已有 PA、核对源/身份并保存重开 IOB，不运行 GEM、Refine 或 Fly。需要新的跨组件科学结果时，
+现行焦点分析和孔径比较分别由 `msplatform ip-prism-focus` 和 `msplatform ip-prism-aperture` 发布至 Store。
+旧距离扫描的非轮廓观察记录由 `msplatform ip-prism-distance-observations --source-run <run> --artifact-root <store> --reserve-bytes <bytes>` 冷读，发布九张 Parquet 表和对应图。历史 `resolved_study` 只作为来源证据读取。
+装配重放只加载已有 PA、核对源/身份并保存重开 IOB，不运行 GEM、Refine 或 Fly。需要新的跨组件科学结果时，
 必须使用同一 Assembly 中保留原 ID、出生和时钟的公共连续追踪；不能用旧局部重释代替。
 
 ### 历史 IP 轮廓、时间焦点与接受度局部验证
@@ -146,8 +149,7 @@ PA及实际surface经公共机制复制到本次独立目录并核验目标SHA�
 新合同每行必须显式给出`physical_aperture`，无孔为`null`；实体孔完整声明中心、world-z法向、
 板厚、有限外尺寸、孔径及电位／连接。当前只支持x镜像对称的z法向圆孔和有限x宽的y狭缝，
 孔板必须位于实际出口和末观测面之间，并核验与屏蔽的真实接触及与P1实体的分离。
-已记录实体孔按原 schema 校验，局部距离 GEM 生产器已退役。孔径比较只读源模型，保留其板厚、孔径和连续 CSG。
-局部场图的实体包含和截面复用 IP 几何计算。独立旧网格图入口已退役，原生轴向数据仍按封存输入冷读。
+GEM切孔工具沿z延伸到局部域外一个网格，避免等长切孔工具在板面留下端帽；实际板厚、孔径和连续CSG不变。
 该方式依照[官方GEM交集示例](https://simion.com/info/gem_geometry_file.html#intersecting-within-and-notin-inside)，
 已在SIMION 2020 8.2.0.11以两孔形、两网格实际GEM2PA与PA:point验证；仍须逐个新场检查全厚度节点。
 数值比较忽略派生切孔工具／网格说明，但保留真实板和孔CSG；场复用继续严格核对完整GEM身份。
@@ -156,9 +158,9 @@ version 3删除未执行的作者`limits`目录限额字段：旧运行保存该
 真实资源准入仍由公共CPU／内存调度及`committed_new_bytes`容量承诺控制，不将启动容量预留称为持续目录上限监控。
 `aperture_comparison.frame`显式选择`global_z`或`reference_normal`；z法向实体孔应与相同z面、中心和孔径的
 虚拟筛选比较，不能把平面定义差异算作孔边缘场效应。
-已有成功局部运行可通过同一Python入口的`prepare-recorded-analysis --run <new-analysis> --source-run <native-run>`
-冻结实际观察记录再执行`analyze`；不读取PA、不重新飞行。可附`--contract <selection.json>`显式调整
-虚拟筛选合同及claim，所有物理／数值输入必须与原native合同完全相同，原resolved也单独保留。
+已封存的观察记录可用 `msplatform ip-prism-focus --source-run <native-run> --artifact-root <store> --reserve-bytes <bytes>`
+重新分析。可附 `--analysis-contract <selection.json>` 调整虚拟筛选和结论的范围。输入须保留原物理和数值身份。
+分析保存原解析输入并发布规范 Parquet。原生 PA 和飞行均无需启动。
 自动图包括时间焦点、法向面对照、虚拟接受度、出口相空间与时间—能量、共同时间空间云和沿程束宽／角宽／能散。
 全程同时刻图按出生／终态及出口时刻自动取样，输出绝对XZ／YZ、生命周期状态和同active群的居中放大XZ／YZ。
 `transport_time_census.csv`保留全部母ID与绝对位置，`display_zoom_centers.csv`记录仅供显示的均值与相同active ID；
@@ -166,9 +168,9 @@ version 3删除未执行的作者`limits`目录限额字段：旧运行保存该
 局部重启不验证上游源对新场的反馈，也不授予完整MR分辨率或数值收敛资格。
 
 跨运行的实体孔比较接口、科学结果与圆孔碰撞表示限制见[项目状态](PROJECT.md)。
-接口复用同一Python入口的`prepare --contract <comparison.json>`及`analyze`，
-作者role为`ip_prism_recorded_aperture_comparison`，在新建分析run中消费已封存的无孔和实体孔案例；
-不通过上述原生模拟PowerShell入口，不求场、不Fly。每项`comparisons`明确`comparison_id`、
+使用 `msplatform ip-prism-aperture --request <comparison.json> --artifact-root <store> --reserve-bytes <bytes>`
+比较已封存的无孔和实体孔案例。作者 `role` 为 `ip_prism_recorded_aperture_comparison`。结果发布规范 Parquet，
+可用 `msplatform results export-csv --kind ip-prism-aperture` 按表导出。该分析不启动求解器。每项 `comparisons` 明确 `comparison_id`、
 `baseline_case`／`physical_case`（各含`producer_run`及`case_id`）、`virtual_thin_plane`（front／center／back）
 及`downstream_plane_name`；顶层还须给出schema version 1、`committed_new_bytes`与`claim`。
 孔尺寸和三面位置只从实体案例的冻结几何派生；基线在声明孔面筛出的固定ID传递到同一实际下游观察面，
@@ -194,13 +196,14 @@ Workbench保存会同时写伴随文件，driver按公共实现恢复并核验�
 `examples/child_particles/child80.lua`（2026-10-20核对），并由真实Lua回调权限fixture复现原缺陷。
 交付副本必须独立于封存的case目录，因为手动Fly会重新写events／samples；不能用封存证据目录作为GUI工作目录。
 
-同一PowerShell入口接受schema version 1的`ip_prism_local_replay_package`作者合同，顶层必须声明
+`msplatform ip-prism-assemble-replay --request <JSON> --host-context <JSON> --artifact-root <Store> --run-id <ID>`
+接受 schema version 1 的 `ip_prism_replay_assembly` 作者合同，顶层必须声明
 `schema_version、role、cases、frontend、committed_new_bytes、scope`；每个case显式选择
 `source_run`和`case_id`，允许来自多个已成功封存的轮廓运行；也允许明确失败于自动诊断、但完整原生飞行阶段
 通过日志、资源收据和逐母终态闭合核验的封存来源，原failed身份保留。它冻结母群、实测状态、原配置与电压投影，
 按来源manifest的精确库存私有复制普通PA及实际存在的surface侧车，再重建全部IOB路径。
-公共大文件复制验证目标SHA，不硬链接或回写来源；容量会话在复制前进入，实际小文件与所需PA总量
-超过作者承诺时拒绝复制。装配复用公共调度，按最大场完整正式观测决定并发，仅执行`assemble`。
+公共大文件复制验证目标 SHA，并保留原来源字节。Store 在复制前申领容量，实际小文件与所需 PA 总量
+超过作者承诺时拒绝复制。SIMION 仅执行 `assemble`，工作台保存在独立的 Store 阶段中。
 准备成功只证明独立文件装配完成；无`--programs`、粒子或Q覆盖参数的原生重放仍需另行验证，不能以准备状态代替。
 各交付的默认重放、具名来源、全部损失及资格边界见[项目状态](PROJECT.md)。
 该证明不等同于GUI人工显示验收，也不自动授予以后修改的交付；每次改变控制、场或粒子后应重新验证。

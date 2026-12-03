@@ -12,9 +12,9 @@ import tempfile
 from msplatform.io.manifest_records import file_record, guarded_input_records, validate_file_record
 
 
-CSV_KINDS = ("oa-truncation", "ip-prism-field-theory", "ip-geometry-comparison", "ip-extraction-response", "ip-post-extraction",
+CSV_KINDS = ("oa-truncation", "ip-prism-field-theory", "ip-prism-transport-snapshots", "ip-prism-focus", "ip-prism-aperture", "ip-prism-distance-observations", "ip-geometry-comparison", "ip-extraction-response", "ip-post-extraction",
              "oa-transverse-field-curve", "ip-diagnostics", "rf-mass-response")
-_NAMED_TABLES = frozenset({"ip-prism-field-theory", "ip-geometry-comparison", "ip-extraction-response", "ip-post-extraction", "ip-diagnostics"})
+_NAMED_TABLES = frozenset({"ip-prism-field-theory", "ip-prism-transport-snapshots", "ip-prism-focus", "ip-prism-aperture", "ip-prism-distance-observations", "ip-geometry-comparison", "ip-extraction-response", "ip-post-extraction", "ip-diagnostics"})
 _BATCH_SIZE = 4096
 
 
@@ -72,6 +72,26 @@ def _open_export_batches(kind: str, record: dict, table_name: str | None):
 
         with open_truncation_metrics(record, batch_size=_BATCH_SIZE) as source:
             yield source
+    elif kind == 'ip-prism-focus':
+        from msplatform.results.ip_prism_recorded_focus import open_focus_table
+
+        with open_focus_table(record, table_name, batch_size=_BATCH_SIZE) as source:
+            yield source
+    elif kind == 'ip-prism-aperture':
+        from msplatform.results.ip_prism_recorded_aperture import open_aperture_table
+
+        with open_aperture_table(record, table_name, batch_size=_BATCH_SIZE) as source:
+            yield source
+    elif kind == 'ip-prism-distance-observations':
+        from msplatform.results.ip_prism_distance_observations import open_distance_table
+
+        with open_distance_table(record, table_name, batch_size=_BATCH_SIZE) as source:
+            yield source
+    elif kind == "ip-prism-transport-snapshots":
+        from msplatform.results.ip_prism_records import read_transport_snapshot_table
+
+        table = read_transport_snapshot_table(record, table_name)
+        yield table.schema, table.to_batches(max_chunksize=_BATCH_SIZE)
     elif kind == "ip-extraction-response":
         from msplatform.results.ip_extraction_response import open_extraction_response_table
 

@@ -1,17 +1,32 @@
 """Analytic local-plane and aperture regressions; no solver dependencies."""
 from __future__ import annotations
+from msplatform.contracts.particle_events import PROJECT_TIMED_STATE_FIELDS
+from msplatform.results.ip_prism_records import read_transport_snapshot_table
+from msplatform.io.manifest_records import file_record
+from msplatform.analysis import ip_prism_transport_snapshots as transport_science
+from msplatform.analysis import ip_prism_phase_space as crossing_science
 
 import unittest
 import copy
 import json
 import csv
+import io
+from contextlib import redirect_stdout
 from pathlib import Path
 import shutil
+import tempfile
 from unittest.mock import patch
 
 import numpy as np
 
-from msplatform.workflows.mr_design import ip_prism_focus_diagnostics as d
+from msplatform.analysis import ip_prism_recorded_focus as d
+from msplatform.results import ip_prism_focus_sources as recorded
+from msplatform.results.ip_prism_recorded_focus import read_focus_table
+from msplatform.analysis import ip_prism_recorded_transport as transport
+from msplatform.visualization import ip_prism_focus as views
+from msplatform.applications import ip_prism_recorded_focus as application
+from msplatform.inputs.ip_prism_recorded import RecordedPrismFocusRequest
+from msplatform.storage import ArtifactStore
 from tests.components.multi_reflection_tof.analysis import test_ip_prism_local_diagnostics as fixtures
 
 
@@ -21,6 +36,166 @@ def state(t: float, x: float, y: float, z: float) -> dict:
 
 
 class FocusDiagnosticsTests(unittest.TestCase):
+    def _seal_fixture(self, run):
+        config=run/"run_config.json"
+        config.write_text(json.dumps(dict(project="multi_reflection_tof",run_id=run.name,inputs={})),encoding="utf-8")
+        (run/"run_manifest.json").write_text(json.dumps(dict(project="multi_reflection_tof",status="success",run_id=run.name,
+            run_config=file_record(config),inputs={},outputs=[file_record(p) for p in run.rglob("*") if p.is_file() and p.name not in {"run_config.json","run_manifest.json"}])),encoding="utf-8")
+
+    def _analyze_fixture(self, run, analysis_contract=None):
+        self._seal_fixture(run)
+        temporary=tempfile.TemporaryDirectory();self.addCleanup(temporary.cleanup)
+        store=ArtifactStore(Path(temporary.name)/"store")
+        from msplatform.cli import main
+        captured=io.StringIO()
+        with redirect_stdout(captured):
+            command=["ip-prism-focus","--source-run",str(run),"--artifact-root",str(store.root),"--reserve-bytes","50000000"]
+            if analysis_contract is not None:command += ["--analysis-contract",str(analysis_contract)]
+            status=main(command)
+        self.assertEqual(status,0)
+        result=json.loads(captured.getvalue())
+        store.inspect_run(result["store_run_id"])
+        self.result_root=Path(result["metadata"]).parent
+        self.result_store=store.root
+        return result["summary"]
+
+    def _minimal_focus_fixture(self):
+        fixture=fixtures.LocalPrismDiagnosticsTests("test_empty_statistics_do_not_invent_fwhm")
+        fixture.setUp();self.addCleanup(fixture.doCleanups)
+        resolved=fixture.contract;resolved["role"]="resolved_ip_prism_contour_focus_study"
+        resolved["cases"]=resolved["cases"][:1]
+        resolved["contract"]={"schema_version":6,"observation_planes":[dict(name=n,z_mm=z) for n,z in
+            (("p1_near",-52.828),("p1_far",-82.),("p1_exit",-98.))],
+            "aperture_comparison":dict(plane_names=["p1_near"],half_widths_mm=[.5,1.],center_x_mm=0.,
+                center_y_mm=-55.,slit_x_half_width_mm=None,reference_case_id="current",frame="reference_normal")}
+        self._identity_inputs(fixture);resolved["cases"][0]["sample_interval_us"]=.2
+        resolved["contract"]["cases"]=[dict(case_id="current")]
+        fixture._write_contract()
+        return fixture
+
+    def test_store_result_cold_read_and_bad_hash_preserve_sources(self):
+        from msplatform.results.ip_prism_records import read_transport_snapshot_table
+        fixture=self._minimal_focus_fixture()
+        with patch.object(application.figures,"_figures",return_value=[]), \
+             patch.object(application.figures,"_transport_figures",return_value=[]), \
+             patch.object(application.figures,"_zero_field_figure",return_value="zero_field_reference_comparison"), \
+             patch.object(application.lifecycle,"export_figures"):
+            self._analyze_fixture(fixture.run)
+        original={p:p.read_bytes() for p in fixture.run.rglob("*") if p.is_file()}
+        root=self.result_root;metadata=file_record(root/"metadata.json")
+        self.assertFalse(list(root.glob("*.csv")))
+        for name in ("plane_statistics","sampled_minima","numerical_comparisons","observation_overshoot"):
+            table=read_focus_table(metadata,name)
+            self.assertTrue(table.schema.names)
+        for name in ("transport_time_census","transport_time_counts","display_zoom_centers"):
+            self.assertGreater(len(read_transport_snapshot_table(metadata,name)),0)
+        with self.assertRaisesRegex(ValueError,"unknown recorded focus table"):
+            read_focus_table(metadata,"not_a_table")
+        from msplatform.results.export import export_csv
+        external=Path(tempfile.mkdtemp());self.addCleanup(shutil.rmtree,external)
+        exported=external/"hamiltonian.csv"
+        export_csv("ip-prism-focus",metadata,exported,table="hamiltonian_drift",artifact_root=self.result_store)
+        canonical=read_focus_table(metadata,"hamiltonian_drift").to_pylist()
+        with exported.open(newline="",encoding="utf-8") as stream:exported_rows=list(csv.DictReader(stream))
+        self.assertEqual(len(exported_rows),len(canonical))
+        for original_row,csv_row in zip(canonical,exported_rows):
+            for key,value in original_row.items():
+                self.assertEqual(csv_row[key],"" if value is None else str(value))
+        with self.assertRaisesRegex(ValueError,"unknown recorded focus table"):
+            export_csv("ip-prism-focus",metadata,external/"wrong.csv",table="wrong",artifact_root=self.result_store)
+        selected=root/"plane_statistics.parquet";selected.write_bytes(selected.read_bytes()+b"corrupt")
+        with self.assertRaises((ValueError,AssertionError)):
+            read_focus_table(metadata,"plane_statistics")
+        with self.assertRaises((ValueError,AssertionError)):
+            export_csv("ip-prism-focus",metadata,external/"bad_hash.csv",table="plane_statistics",artifact_root=self.result_store)
+        self.assertFalse((external/"bad_hash.csv").exists())
+        self.assertEqual(original,{p:p.read_bytes() for p in fixture.run.rglob("*") if p.is_file()})
+
+    def test_bad_recorded_input_refused_before_store_run(self):
+        fixture=self._minimal_focus_fixture()
+        self._seal_fixture(fixture.run)
+        source=Path(fixture.contract["cases"][0]["directory"])/"events.csv"
+        source.write_bytes(source.read_bytes()+b"tampered")
+        temporary=tempfile.TemporaryDirectory();self.addCleanup(temporary.cleanup)
+        store=ArtifactStore(Path(temporary.name)/"store")
+        with self.assertRaises((ValueError,AssertionError)),patch.object(store,"begin_run") as begin:
+            application.analyze_recorded_focus(RecordedPrismFocusRequest(fixture.run),artifact_store=store,budget_bytes=1_000_000)
+        begin.assert_not_called()
+        self.assertFalse(any((store.root/"runs").rglob("run_manifest.json")))
+
+    def test_explicit_selector_override_and_immutable_physics_refusal(self):
+        fixture=self._minimal_focus_fixture()
+        with patch.object(application.figures,"_figures",return_value=[]), \
+             patch.object(application.figures,"_transport_figures",return_value=[]), \
+             patch.object(application.figures,"_zero_field_figure",return_value="zero_field_reference_comparison"), \
+             patch.object(application.lifecycle,"export_figures"):
+            self._seal_fixture(fixture.run)
+            original={p:p.read_bytes() for p in fixture.run.rglob("*") if p.is_file()}
+            temporary=tempfile.TemporaryDirectory();self.addCleanup(temporary.cleanup)
+            root=Path(temporary.name);author=root/"selector.json"
+            replacement=copy.deepcopy(fixture.contract["contract"])
+            replacement["aperture_comparison"]["frame"]="global_z"
+            author.write_text(json.dumps(replacement),encoding="utf-8")
+            store=ArtifactStore(root/"store")
+            result=application.analyze_recorded_focus(RecordedPrismFocusRequest(fixture.run,author),artifact_store=store,budget_bytes=50_000_000)
+            self.assertEqual(result["summary"]["aperture_frame"],"global_z")
+            published=Path(result["store_run_path"])
+            self.assertEqual((published/"inputs/analysis_contract.json").read_bytes(),author.read_bytes())
+            self.assertEqual((published/"inputs/recorded_input.json").read_bytes(),(fixture.run/"inputs/resolved_study.json").read_bytes())
+            replacement["observation_planes"][0]["z_mm"]+=1
+            author.write_text(json.dumps(replacement),encoding="utf-8")
+            with self.assertRaisesRegex(ValueError,"physical/numerical inputs"),patch.object(store,"begin_run") as begin:
+                application.analyze_recorded_focus(RecordedPrismFocusRequest(fixture.run,author),artifact_store=store,budget_bytes=50_000_000)
+            begin.assert_not_called()
+            self.assertEqual(original,{p:p.read_bytes() for p in fixture.run.rglob("*") if p.is_file()})
+
+    def test_completed_native_failure_is_reanalyzed_without_promoting_source_status(self):
+        fixture=self._minimal_focus_fixture();self._seal_fixture(fixture.run)
+        run=fixture.run;(run/"results").mkdir();(run/"logs").mkdir()
+        (run/"summary.json").write_text(json.dumps(dict(role="ip_prism_distance_study_summary",status="failed",stage="automatic_local_diagnostics")),encoding="utf-8")
+        (run/"results/simion_batch_resource_usage.json").write_text(json.dumps(dict(role="multipole_resource_usage",status="completed",failure_class=None,execution_wave=dict(process_count=1))),encoding="utf-8")
+        (run/"logs/fly_batch_0001.log").write_text("IP_PRISM_CASE=PASS current stage=fly\n",encoding="utf-8")
+        manifest=json.loads((run/"run_manifest.json").read_text())
+        manifest.update(status="failed",outputs=[file_record(p) for p in run.rglob("*") if p.is_file() and p.name not in {"run_config.json","run_manifest.json"}])
+        (run/"run_manifest.json").write_text(json.dumps(manifest),encoding="utf-8")
+        original={p:p.read_bytes() for p in run.rglob("*") if p.is_file()}
+        temporary=tempfile.TemporaryDirectory();self.addCleanup(temporary.cleanup);store=ArtifactStore(Path(temporary.name)/"store")
+        with patch.object(application.figures,"_figures",return_value=[]), \
+             patch.object(application.figures,"_transport_figures",return_value=[]), \
+             patch.object(application.figures,"_zero_field_figure",return_value="zero_field_reference_comparison"), \
+             patch.object(application.lifecycle,"export_figures"):
+            result=application.analyze_recorded_focus(RecordedPrismFocusRequest(run),artifact_store=store,budget_bytes=50_000_000)
+        binding=json.loads((Path(result["store_run_path"])/"inputs/source_binding.json").read_text())
+        self.assertEqual(binding["native_completion_qualification"]["producer_status"],"failed")
+        self.assertEqual(binding["native_completion_qualification"]["cohort_closure"][0]["terminal_count"],2)
+        self.assertEqual(result["summary"]["common_count"],2)
+        self.assertFalse(result["new_solver_execution"])
+        self.assertEqual(original,{p:p.read_bytes() for p in run.rglob("*") if p.is_file()})
+
+    def test_cli_nested_absent_store_preserves_every_original_byte(self):
+        from msplatform.cli import main
+        from contextlib import redirect_stderr
+        fixture=self._minimal_focus_fixture();self._seal_fixture(fixture.run)
+        original={p:p.read_bytes() for p in fixture.run.rglob("*") if p.is_file()}
+        target=fixture.run/"not-created"/".."/"nested_store"
+        with redirect_stderr(io.StringIO()),self.assertRaises(SystemExit) as rejected:
+            main(["ip-prism-focus","--source-run",str(fixture.run),"--artifact-root",str(target),"--reserve-bytes","1000000"])
+        self.assertEqual(rejected.exception.code,2)
+        self.assertFalse(target.resolve().exists())
+        self.assertFalse((fixture.run/"not-created").exists())
+        self.assertEqual(original,{p:p.read_bytes() for p in fixture.run.rglob("*") if p.is_file()})
+
+    def test_existing_store_inside_source_refused_before_analysis_run(self):
+        fixture=self._minimal_focus_fixture();self._seal_fixture(fixture.run)
+        store=ArtifactStore(fixture.run/"nested_store")
+        with patch.object(store,"begin_run") as begin,self.assertRaisesRegex(ValueError,"outside the original source"):
+            application.analyze_recorded_focus(RecordedPrismFocusRequest(fixture.run),artifact_store=store,budget_bytes=1_000_000)
+        begin.assert_not_called()
+
+    def test_retired_focus_import_has_no_execution_alias(self):
+        import importlib.util
+        self.assertIsNone(importlib.util.find_spec("msplatform.workflows.mr_design.ip_prism_focus_diagnostics"))
+
     def test_numerical_comparison_rows_preserve_frozen_vectors_order_and_missing_ids(self) -> None:
         first = dict(case=dict(case_id="coarse", pitch_mm=[.1, .2, .1], maximum_step_us=.001),
                      planes={"near": {9: state(10., 1., 2., -3.), 2: state(20., 4., 5., -6.)},
@@ -59,7 +234,7 @@ class FocusDiagnosticsTests(unittest.TestCase):
                         pitch_b_mm=b["case"]["pitch_mm"], maximum_step_a_us=a["case"]["maximum_step_us"],
                         maximum_step_b_us=b["case"]["maximum_step_us"],
                         delta_t_ns=(y[pid]["t_us"]-x[pid]["t_us"])*1000,
-                        **{f"delta_{k}": y[pid][k]-x[pid][k] for k in d.local.STATE_FIELDS[1:]}))
+                        **{f"delta_{k}": y[pid][k]-x[pid][k] for k in PROJECT_TIMED_STATE_FIELDS[1:]}))
         self.assertEqual(actual, legacy)
 
     def test_integer_selector_centers_project_in_both_frames(self) -> None:
@@ -111,8 +286,8 @@ class FocusDiagnosticsTests(unittest.TestCase):
             saved.append(path.name)
             from matplotlib import pyplot as plt
             plt.close(figure)
-        with patch.object(d.local, "_save_figure", side_effect=save):
-            names = d._virtual_aperture_figures(Path("unused"), rows, [dict(case=dict(case_id="C"))])
+        with patch.object(views.local, "_save_figure", side_effect=save):
+            names = views._virtual_aperture_figures(Path("unused"), rows, [dict(case=dict(case_id="C"))])
         self.assertEqual(names, ["virtual_aperture__C__p_near", "virtual_aperture__C__p_far"])
         self.assertEqual(names, saved)
         self.assertEqual(rows, before)
@@ -154,6 +329,7 @@ class FocusDiagnosticsTests(unittest.TestCase):
 
     def _identity_inputs(self, fixture) -> None:
         fixture.contract["contract"].update(schema_version=6, electrode_collision_model="native_pa")
+        fixture.contract["contract"].setdefault("cases",[dict(case_id=row["case_id"]) for row in fixture.contract["cases"]])
         if "aperture_comparison" in fixture.contract["contract"]:
             fixture.contract["contract"]["aperture_comparison"]["frame"] = "reference_normal"
         fixture.contract["prism_voltage_v"] = 0.  # Explicit synthetic static field.
@@ -183,19 +359,19 @@ class FocusDiagnosticsTests(unittest.TestCase):
 
     def test_collision_model_is_an_explicit_comparison_identity(self) -> None:
         fixture, resolved, cases = self._comparison_fixture()
-        native = d._comparison_identity(fixture.run, resolved, cases[0]["case"])
+        native = recorded._comparison_identity(fixture.run, resolved, cases[0]["case"])
         resolved["contract"]["electrode_collision_model"] = "canonical_lens_first_contact"
-        contact = d._comparison_identity(fixture.run, resolved, cases[0]["case"])
+        contact = recorded._comparison_identity(fixture.run, resolved, cases[0]["case"])
         self.assertNotEqual(native, contact)
 
     def test_numerical_pairs_exclude_same_label_physical_aperture_changes(self) -> None:
         fixture, resolved, cases = self._comparison_fixture()
-        self.assertEqual(len(d._numerical_case_pairs(fixture.run, resolved, cases)), 1)
+        self.assertEqual(len(recorded._numerical_case_pairs(fixture.run, resolved, cases)), 1)
         cases[1]["case"]["physical_aperture"] = dict(shape="circle", radius_mm=.1, voltage_v=0.)
-        self.assertEqual(d._numerical_case_pairs(fixture.run, resolved, cases), [])
+        self.assertEqual(recorded._numerical_case_pairs(fixture.run, resolved, cases), [])
         cases[0]["case"]["physical_aperture"] = dict(shape="circle", radius_mm=.1, voltage_v=0.)
         cases[1]["case"]["physical_aperture"]["radius_mm"] = .2
-        self.assertEqual(d._numerical_case_pairs(fixture.run, resolved, cases), [])
+        self.assertEqual(recorded._numerical_case_pairs(fixture.run, resolved, cases), [])
 
     def test_display_labels_paths_mesh_and_step_do_not_define_physics(self) -> None:
         fixture, resolved, cases = self._comparison_fixture()
@@ -203,12 +379,12 @@ class FocusDiagnosticsTests(unittest.TestCase):
                                  field_path="different.pa", source_run="relocated_native_provenance")
         projection = fixture.run/"inputs/native_sources/source_02/provider_voltage_projection.json"
         projection.parent.mkdir(parents=True)
-        shutil.copyfile(d.contour_projection_paths(resolved)["synthetic_native_source"], projection)
+        shutil.copyfile(recorded.contour_projection_paths(resolved)["synthetic_native_source"], projection)
         original = fixture.run/"inputs/component_particle_state.csv"
         duplicate = fixture.run/"inputs/reanalysis_source.csv"
         shutil.copyfile(original, duplicate)
         cases[1]["case"]["source_csv"] = str(duplicate)
-        self.assertEqual(len(d._numerical_case_pairs(fixture.run, resolved, cases)), 1)
+        self.assertEqual(len(recorded._numerical_case_pairs(fixture.run, resolved, cases)), 1)
 
     def test_physical_source_clock_pose_geometry_and_voltage_changes_excluded(self) -> None:
         fixture, resolved, cases = self._comparison_fixture()
@@ -216,12 +392,12 @@ class FocusDiagnosticsTests(unittest.TestCase):
                            ("delta_z_mm", 1.), ("gap_mm", 2.), ("mass_u", 525.)):
             candidate = copy.deepcopy(cases)
             candidate[1]["case"][key] = value
-            self.assertEqual(d._numerical_case_pairs(fixture.run, resolved, candidate), [], key)
+            self.assertEqual(recorded._numerical_case_pairs(fixture.run, resolved, candidate), [], key)
         geometry_path = Path(cases[1]["case"]["directory"])/"geometry.json"
         data = json.loads(geometry_path.read_text())
         data["geometry"]["physical_change"] = [1., 2., 3.]
         geometry_path.write_text(json.dumps(data), encoding="utf-8")
-        self.assertEqual(d._numerical_case_pairs(fixture.run, resolved, cases), [])
+        self.assertEqual(recorded._numerical_case_pairs(fixture.run, resolved, cases), [])
         del data["geometry"]["physical_change"]
         geometry_path.write_text(json.dumps(data), encoding="utf-8")
         changed_source = fixture.run/"inputs/changed_source.csv"
@@ -231,7 +407,7 @@ class FocusDiagnosticsTests(unittest.TestCase):
         fixtures._write_csv(changed_source, rows)
         candidate = copy.deepcopy(cases)
         candidate[1]["case"]["source_csv"] = str(changed_source)
-        self.assertEqual(d._numerical_case_pairs(fixture.run, resolved, candidate), [])
+        self.assertEqual(recorded._numerical_case_pairs(fixture.run, resolved, candidate), [])
         resolved["cases"][1]["source_run"] = "second_voltage_authority"
         projection = fixture.run/"inputs/native_sources/source_02/provider_voltage_projection.json"
         projection.parent.mkdir(parents=True)
@@ -239,10 +415,10 @@ class FocusDiagnosticsTests(unittest.TestCase):
             authority = dict(values_v15=[0.]*15, evaluation_time_us=7500., basis="synthetic_held_static_fixture")
             authority.update(change)
             projection.write_text(json.dumps(authority), encoding="utf-8")
-            self.assertEqual(d._numerical_case_pairs(fixture.run, resolved, cases), [])
+            self.assertEqual(recorded._numerical_case_pairs(fixture.run, resolved, cases), [])
         projection.unlink()
         with self.assertRaises(FileNotFoundError):
-            d._numerical_case_pairs(fixture.run, resolved, cases)
+            recorded._numerical_case_pairs(fixture.run, resolved, cases)
 
     def test_aperture_grid_representation_is_not_physical_identity(self) -> None:
         fixture, resolved, cases = self._comparison_fixture()
@@ -253,17 +429,17 @@ class FocusDiagnosticsTests(unittest.TestCase):
                 solids=[], cutouts=[], grid_representation=dict(thickness_cells=i+1),
                 gem_subtraction=dict(cutting_tool_z_extent_mm=[-120-i, 25+i]))]
             path.write_text(json.dumps(data), encoding="utf-8")
-        self.assertEqual(len(d._numerical_case_pairs(fixture.run, resolved, cases)), 1)
+        self.assertEqual(len(recorded._numerical_case_pairs(fixture.run, resolved, cases)), 1)
         data["geometry"]["aperture_electrodes"][0]["specification"]["radius_mm"] = .2
         path.write_text(json.dumps(data), encoding="utf-8")
-        self.assertEqual(d._numerical_case_pairs(fixture.run, resolved, cases), [])
+        self.assertEqual(recorded._numerical_case_pairs(fixture.run, resolved, cases), [])
 
     def test_recorded_nine_case_identity_preserves_nine_intended_pairs(self) -> None:
         run = Path(__file__).resolve().parents[5]/"artifacts/projects/parallel_mirror_dual_stripe_mr_tof/runs/20261020_134013__test__python__ip-bcd-local-prepare__r02"
         if not run.is_dir():
             self.skipTest("Read-only native preparation artifact unavailable")
         resolved = json.loads((run/"inputs/resolved_study.json").read_text(encoding="utf-8-sig"))
-        pairs = d._numerical_case_pairs(run, resolved, [dict(case=spec) for spec in resolved["cases"]])
+        pairs = recorded._numerical_case_pairs(run, resolved, [dict(case=spec) for spec in resolved["cases"]])
         actual = {(a["case"]["case_id"], b["case"]["case_id"]) for a, b in pairs}
         expected = {(f"{name}_{first}", f"{name}_{second}") for name in "BCD"
                     for first, second in (("h010", "h005"), ("h010", "h005_halfdt"), ("h005", "h005_halfdt"))}
@@ -280,8 +456,8 @@ class FocusDiagnosticsTests(unittest.TestCase):
             if path.name=="time_focus":
                 curves.extend(np.asarray(ax.lines[0].get_ydata()) for ax in figure.axes)
             plt.close(figure)
-        with patch.object(d.local,"_save_figure",side_effect=save):
-            d._figures(fixtures.Path("unused"),rows,[],[case],[])
+        with patch.object(views.local,"_save_figure",side_effect=save):
+            views._figures(fixtures.Path("unused"),rows,[],[case],[])
         self.assertEqual(len(curves),3)
         for curve in curves:
             self.assertTrue(np.isfinite(curve[0]))
@@ -320,9 +496,9 @@ class FocusDiagnosticsTests(unittest.TestCase):
                                 self.assertEqual(list(ax.lines[0].get_ydata()), expected_y)
                         seen.append(path.name)
                     plt.close(figure)
-                with patch.object(d.local, "_save_figure", side_effect=save):
-                    d._figures(Path("unused"), data, [], cases, [])
-                    d._transport_figures(Path("unused"), cases, data, [], 7500.)
+                with patch.object(views.local, "_save_figure", side_effect=save):
+                    views._figures(Path("unused"), data, [], cases, [])
+                    views._transport_figures(Path("unused"), cases, data, [], 7500.)
                 self.assertEqual(seen, ["time_focus", "transport_widths"])
         self.assertEqual(rows, unchanged)
 
@@ -380,32 +556,32 @@ class FocusDiagnosticsTests(unittest.TestCase):
     def test_actual_tilted_plane_crossing(self) -> None:
         normal = np.array([0., 1., -2.])/np.sqrt(5)
         plane = dict(origin_mm=[0., .5, -1.], normal=normal.tolist())
-        row = d.normal_crossing([state(3., 0., 0., 0.), state(4., 0., 1., -2.)], plane, 1.)
+        row = crossing_science.normal_crossing([state(3., 0., 0., 0.), state(4., 0., 1., -2.)], plane, 1.)
         self.assertAlmostEqual(row["t_us"], 3.5)
         self.assertAlmostEqual(row["interpolation_fraction"], .5)
-        self.assertIsNone(d.normal_crossing([state(3., 0., 0., 0.), state(4., 0., 1., -2.)], plane, .1))
+        self.assertIsNone(crossing_science.normal_crossing([state(3., 0., 0., 0.), state(4., 0., 1., -2.)], plane, .1))
 
     def test_no_extrapolation_or_backward_intersection(self) -> None:
         plane = dict(origin_mm=[0., 0., -3.], normal=[0., 0., -1.])
-        self.assertIsNone(d.normal_crossing([state(0., 0., 0., 0.), state(1., 0., 1., -2.)], plane, 1.))
+        self.assertIsNone(crossing_science.normal_crossing([state(0., 0., 0., 0.), state(1., 0., 1., -2.)], plane, 1.))
         plane["origin_mm"] = [0., 0., -1.]
-        self.assertIsNone(d.normal_crossing([state(0., 0., 1., -2.), state(1., 0., 0., 0.)], plane, 1.))
+        self.assertIsNone(crossing_science.normal_crossing([state(0., 0., 1., -2.), state(1., 0., 0., 0.)], plane, 1.))
 
     def test_time_budget_retains_covariance_and_missing(self) -> None:
         first = {i: dict(t_us=t) for i, t in enumerate([1., 1.004, 1.008], 1)}
         second = {i: dict(t_us=2.004) for i in (1, 2, 3)}
-        row = d.time_variance_budget(first, second, {1, 2, 3, 4})
+        row = crossing_science.time_variance_budget(first, second, {1, 2, 3, 4})
         self.assertEqual(row["missing_ids"], [4])
         self.assertAlmostEqual(row["variance_b_ns2"], 0.)
         self.assertLess(row["twice_covariance_ns2"], 0.)
         self.assertAlmostEqual(row["closure_residual_ns2"], 0., places=10)
-        self.assertIsNone(d.time_variance_budget({}, {}, {1})["variance_b_ns2"])
+        self.assertIsNone(crossing_science.time_variance_budget({}, {}, {1})["variance_b_ns2"])
 
     def test_slit_vs_circle_and_boundary(self) -> None:
-        self.assertTrue(d.aperture_accepts(5., .5, .5, "y_slit", None))
-        self.assertFalse(d.aperture_accepts(5., .5, .5, "circle", None))
-        self.assertTrue(d.aperture_accepts(0., .5, .5, "circle", None))
-        self.assertFalse(d.aperture_accepts(5., .5, .5, "y_slit", 1.))
+        self.assertTrue(crossing_science.aperture_accepts(5., .5, .5, "y_slit", None))
+        self.assertFalse(crossing_science.aperture_accepts(5., .5, .5, "circle", None))
+        self.assertTrue(crossing_science.aperture_accepts(0., .5, .5, "circle", None))
+        self.assertFalse(crossing_science.aperture_accepts(5., .5, .5, "y_slit", 1.))
 
     def test_reference_shared_basis_points_along_positive_y(self) -> None:
         case = dict(case=dict(case_id="B"), planes=dict(p={1: state(0., 0., -55., -10.)}))
@@ -443,58 +619,66 @@ class FocusDiagnosticsTests(unittest.TestCase):
             figures.append(path.name)
             from matplotlib import pyplot as plt
             plt.close(figure)
-        with patch.object(d.local, "_save_figure", side_effect=save):
-            result = d.analyze_focus_study(fixture.run)
+        def save_snapshot(figure_map, **kwargs):
+            path, figure = next(iter(figure_map.items()))
+            save(figure, path)
+        with patch.object(views.local, "_save_figure", side_effect=save), \
+             patch.object(application.lifecycle, "export_figures", side_effect=save_snapshot):
+            result = self._analyze_fixture(fixture.run)
         self.assertEqual(result["common_count"], 2)
         self.assertEqual(result["figure_names"], figures)
         self.assertEqual(len(figures), len(set(figures)))
         self.assertIn("virtual_aperture__current__p1_near", figures)
         self.assertEqual(result["physical_aperture_case_ids"], ["current"])
-        root = fixture.run / "results/local_focus_diagnostics"
+        root = self.result_root
         metadata = json.loads((root/"metadata.json").read_text())
         self.assertIn("fixed upstream", metadata["cohort_definition"])
         self.assertIn("actual physical-aperture", metadata["physical_aperture_scope"])
         self.assertIn("zero_field_reference_comparison", figures)
         self.assertTrue({"transport_packet_spatial_evolution_xz", "transport_packet_spatial_evolution_yz",
                          "transport_lifecycle_status"} <= set(figures))
-        with (root/"transport_time_counts.csv").open(newline="", encoding="utf-8") as stream:
-            lifecycle_counts = list(csv.DictReader(stream))
+        lifecycle_counts = read_transport_snapshot_table(file_record(root/"metadata.json"),
+            "transport_time_counts").to_pylist()
         self.assertEqual(len(lifecycle_counts), len(result["transport_snapshot_times_us"]))
         for row in lifecycle_counts:
-            self.assertEqual(sum(int(row[key]) for key in d.lifecycle.STATUSES), 3)
+            self.assertEqual(sum(int(row[key]) for key in transport_science.STATUSES), 3)
         self.assertEqual(int(lifecycle_counts[-1]["active"]), 0)
         self.assertEqual(metadata["full_transport_snapshots"]["times_us"], result["transport_snapshot_times_us"])
-        old_snapshots = d.local._load_rows(root/"simultaneous_positions.csv")
+        old_snapshots = read_focus_table(file_record(root/"metadata.json"),"simultaneous_positions").to_pylist()
         self.assertEqual(len({row["snapshot_index"] for row in old_snapshots}), 5)
-        self.assertEqual(result["actual_minima_table"], "sampled_minima.csv")
-        self.assertEqual(result["actual_spatial_minima_table"], "sampled_spatial_minima.csv")
-        with (root/"sampled_spatial_minima.csv").open(newline="", encoding="utf-8") as stream:
-            spatial = list(csv.DictReader(stream))
+        self.assertEqual(result["actual_minima_table"], "sampled_minima.parquet")
+        self.assertEqual(result["actual_spatial_minima_table"], "sampled_spatial_minima.parquet")
+        spatial = read_focus_table(file_record(root/"metadata.json"),"sampled_spatial_minima").to_pylist()
         self.assertEqual({r["metric"] for r in spatial},
                          {"sigma_x_mm", "sigma_y_mm", "sigma_local_x_mm", "sigma_local_y_mm"})
         self.assertTrue(all(r["metric_unit"] == "mm" for r in spatial))
-        self.assertEqual(result["zero_field_minima_table"], "zero_field_minima.csv")
-        zero = d.local._load_rows(root/"zero_field_plane_particles.csv")
+        self.assertEqual(result["zero_field_minima_table"], "zero_field_minima.parquet")
+        zero = read_focus_table(file_record(root/"metadata.json"),"zero_field_plane_particles").to_pylist()
         self.assertEqual(len(zero), 6)
         self.assertTrue(all(float(r["t_us"]) > float(r["birth_t_us"]) >= 7500. for r in zero))
-        self.assertEqual(len(d.local._load_rows(root/"zero_field_plane_decisions.csv")), 9)
-        with (root/"zero_field_minima.csv").open(newline="", encoding="utf-8") as stream:
-            self.assertTrue(all(r["propagation_model"] == "zero_field_reference" for r in csv.DictReader(stream)))
-        with (root/"sampled_minima.csv").open(newline="", encoding="utf-8") as stream:
-            self.assertTrue(all(r.get("propagation_model") != "zero_field_reference" for r in csv.DictReader(stream)))
-        with (root/"actual_zero_field_paired_statistics.csv").open(newline="", encoding="utf-8") as stream:
-            self.assertEqual(len(list(csv.DictReader(stream))), 12)
-        rows = d.local._load_rows(root/"virtual_aperture_particles.csv")
+        self.assertEqual(len(read_focus_table(file_record(root/"metadata.json"),"zero_field_plane_decisions")), 9)
+        self.assertTrue(all(r["propagation_model"] == "zero_field_reference" for r in read_focus_table(file_record(root/"metadata.json"),"zero_field_minima").to_pylist()))
+        self.assertTrue(all(r.get("propagation_model") != "zero_field_reference" for r in read_focus_table(file_record(root/"metadata.json"),"sampled_minima").to_pylist()))
+        self.assertEqual(len(read_focus_table(file_record(root/"metadata.json"),"actual_zero_field_paired_statistics")),12)
+        rows = read_focus_table(file_record(root/"metadata.json"),"virtual_aperture_particles").to_pylist()
         self.assertEqual(len(rows), 3*(1+2*2))
         self.assertTrue(any(r["status"] == "upstream_not_handed_off" for r in rows))
         self.assertTrue(all(r["frame"] == "reference_normal" for r in rows))
-        contract["contract"]["schema_version"] = 2
-        contract["contract"]["aperture_comparison"]["frame"] = "global_z"
-        fixture._write_contract()
-        with patch.object(d.local, "_save_figure", side_effect=save):
-            result = d.analyze_focus_study(fixture.run)
+        # A distinct scientific selector calculation owns a fresh analysis output;
+        # the earlier run and its canonical payloads remain unchanged.
+        original_contract = (fixture.run/"inputs/resolved_study.json").read_bytes()
+        second = tempfile.TemporaryDirectory(prefix="ip_prism_global_selector_")
+        self.addCleanup(second.cleanup)
+        author=Path(second.name)/"selector.json"
+        changed=copy.deepcopy(contract["contract"])
+        changed["aperture_comparison"]["frame"]="global_z"
+        author.write_text(json.dumps(changed),encoding="utf-8")
+        with patch.object(views.local, "_save_figure", side_effect=save), \
+             patch.object(application.lifecycle, "export_figures", side_effect=save_snapshot):
+            result=self._analyze_fixture(fixture.run,author)
+        self.assertEqual((fixture.run/"inputs/resolved_study.json").read_bytes(), original_contract)
         self.assertEqual(result["aperture_frame"], "global_z")
-        rows = d.local._load_rows(root/"virtual_aperture_particles.csv")
+        rows = read_focus_table(file_record(self.result_root/"metadata.json"),"virtual_aperture_particles").to_pylist()
         self.assertTrue(all(r["frame"] == "global_z" for r in rows))
 
     def test_explicit_plane_changes_selector_on_same_slanted_track(self) -> None:
@@ -506,9 +690,9 @@ class FocusDiagnosticsTests(unittest.TestCase):
         accepted = {}
         for frame in ("global_z", "reference_normal"):
             plane, center = d._selector_plane(reference, aperture, frame)
-            crossing = d.normal_crossing(track, plane, 1.)
-            eta = float((d._vector(crossing)-center) @ np.array(plane["e_y"]))
-            accepted[frame] = d.aperture_accepts(0., eta, 1., "y_slit", None)
+            crossing = crossing_science.normal_crossing(track, plane, 1.)
+            eta = float((crossing_science.state_vector(crossing)-center) @ np.array(plane["e_y"]))
+            accepted[frame] = crossing_science.aperture_accepts(0., eta, 1., "y_slit", None)
         self.assertEqual(accepted, dict(global_z=False, reference_normal=True))
         with self.assertRaisesRegex(ValueError, "requires explicit"):
             d._aperture_frame(dict(schema_version=2, aperture_comparison={}))
@@ -527,8 +711,8 @@ class FocusDiagnosticsTests(unittest.TestCase):
             figure.canvas.draw()
             texts.extend(t.get_text() for ax in figure.axes for t in ax.texts)
             plt.close(figure)
-        with patch.object(d.local, "_save_figure", side_effect=save):
-            names = d._transport_figures(fixtures.Path("unused"), [case], [], [], 7500.)
+        with patch.object(views.local, "_save_figure", side_effect=save):
+            names = views._transport_figures(fixtures.Path("unused"), [case], [], [], 7500.)
         self.assertEqual(len(names), 5)
         self.assertIn("No exit events", texts)
         self.assertIn("No shared active-time support", texts)
@@ -547,18 +731,18 @@ class FocusDiagnosticsTests(unittest.TestCase):
         halo["vx_mm_us"] = 10.
         fixtures._write_csv(path, [*samples, halo])
         planes = [dict(name=n, z_mm=z) for n, z in (("p1_near", -52.828), ("p1_far", -82.), ("p1_exit", -98.))]
-        case = d._load_case(fixture.run, spec, planes)
+        case = recorded._load_case(fixture.run, spec, planes)
         self.assertTrue(case["overshoots"][0]["bounded_interpolation_halo"])
         self.assertGreater(case["raw_tracks"][1][-1]["t_us"], case["tracks"][1][-1]["t_us"])
-        energy = d.local._energy_drift_rows([case], 524., 1)
+        energy = transport._energy_drift_rows([case], 524., 1)
         by_scope = {r["observation_scope"]: r for r in energy if r["particle_id"] == 1}
         self.assertGreater(by_scope["all_raw_observations_with_interpolation_halo"]["max_absolute_drift_ev"],
                            by_scope["canonical_lifetime"]["max_absolute_drift_ev"])
         plane = dict(origin_mm=[0., 0., -99.05], normal=[0., 0., -1.])
-        self.assertIsNone(d.normal_crossing(case["tracks"][1], plane, .3))
+        self.assertIsNone(crossing_science.normal_crossing(case["tracks"][1], plane, .3))
         halo["t_us"] += .01
         fixtures._write_csv(path, [*samples, halo])
-        case = d._load_case(fixture.run, spec, planes)
+        case = recorded._load_case(fixture.run, spec, planes)
         self.assertFalse(case["overshoots"][0]["bounded_interpolation_halo"])
         self.assertEqual(len(case["overshoots"]), 1)
 
