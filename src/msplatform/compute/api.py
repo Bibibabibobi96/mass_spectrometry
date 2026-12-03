@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from msplatform.inputs.oa_three_zone_response import OaThreeZoneResponseRequest
     from msplatform.inputs.oa_two_zone_benchmark import OaTwoZoneBenchmarkRequest
     from msplatform.inputs.oa_working_point import OaWorkingPointComparisonRequest
+    from msplatform.inputs.oa_truncation import OaTruncationRequest
     from msplatform.inputs.oa_three_zone_oracle import OaThreeZoneOracleRequest
     from msplatform.results.artifacts import OpenedArtifact
     from .cad import CadExportRequest, CadInspectionRequest
@@ -55,9 +56,13 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
                        | RecordedPrismDistanceObservationsRequest
                        | IonProcessorExtractionResponseRequest
                        | OaWorkingPointComparisonRequest | OaConnectorResidualPairRequest | OaConnectorResidualTripletRequest
-                       | OaSavedTransverseFieldRequest | IonProcessorRecordedAnalysisRequest,
+                       | OaSavedTransverseFieldRequest | IonProcessorRecordedAnalysisRequest | OaTruncationRequest,
               **execution_options: Any) -> OaDesignProduct | ReferenceFieldReference | OpenedArtifact | dict:
     """Run a domain request without a research container or study directory."""
+    from msplatform.inputs.oa_truncation import OaTruncationRequest
+    if isinstance(request, OaTruncationRequest):
+        from msplatform.applications.oa_truncation import calculate_truncation
+        return calculate_truncation(request, **execution_options)
     from msplatform.inputs.ion_processor_records import IonProcessorRecordedAnalysisRequest
     if isinstance(request, IonProcessorRecordedAnalysisRequest):
         from .ion_processor import analyze_recorded_ion_processor

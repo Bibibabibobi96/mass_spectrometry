@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from importlib.resources import files
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -59,40 +60,58 @@ def _paired_frames(left_path: Path, right_path: Path, *,
     return left, right
 
 
-def analyze_truncation(
-    left_path: Path,
-    right_path: Path,
-    settings_path: Path,
-    output_dir: Path,
-    left_label: str = "COMSOL",
-    right_label: str = "SIMION",
-    nominal_mass: float = 524.0,
-    *, geometry_path: Path = PHYSICAL_CONTRACT,
-) -> dict[str, Any]:
-    if not left_label.strip() or not right_label.strip() or left_label == right_label:
-        raise ValueError("Truncation comparisons require two distinct nonempty solver labels")
-    if not np.isfinite(nominal_mass) or nominal_mass <= 0:
-        raise ValueError("Truncation nominal mass must be finite and positive")
-    inputs = {name: file_record(path, "required_evidence") for name, path in
-              (("left", left_path), ("right", right_path), ("settings", settings_path),
-               ("geometry", geometry_path))}
-    destination = output_dir.resolve()
-    sources = [Path(record["path"]).resolve(strict=True) for record in inputs.values()]
-    if any(source.is_relative_to(destination) for source in sources):
-        raise ValueError("Truncation output would contain an original input")
-    output_names = ("truncation_metrics.parquet", "truncation_summary.json", "truncation_sensitivity.png",
-                    "truncation_peak_overlays.png")
-    outputs = [destination / name for name in output_names]
-    for index, target in enumerate(outputs):
-        others = [*sources, *outputs[:index]]
-        if any(target.resolve() == other.resolve() or (target.exists() and other.exists()
-                and target.samefile(other)) for other in others):
-            raise ValueError("Truncation output aliases an original input or another output")
-    if destination.exists() and any(destination.iterdir()):
-        raise FileExistsError("Truncation publication requires an empty output directory")
-    with guarded_input_records(inputs.values(), output_paths=outputs):
-        return _write_truncation_outputs(inputs, output_dir=destination, left_label=left_label,
-                                         right_label=right_label, nominal_mass=nominal_mass)
+def calculate_truncation(request, *, artifact_store, budget_bytes: int) -> dict[str, Any]:
+    """Publish an explicit paired diagnostic in the caller's ArtifactStore."""
+    from msplatform.execution.owner import store_growth_accountant
+    from msplatform.inputs.oa_truncation import OaTruncationRequest
+    from msplatform.storage import ArtifactStore
+
+    if not isinstance(request, OaTruncationRequest):
+        raise TypeError("expected OaTruncationRequest")
+    if not isinstance(artifact_store, ArtifactStore):
+        raise TypeError("truncation requires an explicit ArtifactStore")
+    if type(budget_bytes) is not int or not 0 < budget_bytes <= 2**63 - 1:
+        raise ValueError("budget_bytes must be a positive integer")
+    geometry = request.geometry if request.geometry is not None else PHYSICAL_CONTRACT
+    inputs = {name: file_record(path.resolve(strict=True), "required_evidence") for name, path in
+              (("left", request.left), ("right", request.right), ("settings", request.settings),
+               ("geometry", geometry))}
+    from msplatform.analysis import oa_truncation as truncation_analysis, peak_metrics
+    from msplatform.results import oa_truncation as truncation_results, single_reflection_particle_table
+    from msplatform.inputs import oa_truncation as truncation_input
+    code = [file_record(Path(module.__file__).resolve(strict=True), "required_evidence") for module in (
+        sys.modules[__name__], truncation_analysis, peak_metrics, truncation_results,
+        single_reflection_particle_table, truncation_input)]
+    with guarded_input_records([*inputs.values(), *code]) as verify:
+        run_id, work = artifact_store.begin_run()
+        with artifact_store.run_writer(run_id):
+            try:
+                with artifact_store.reserve(budget_bytes) as reservation:
+                    artifact_store.mark_running(run_id)
+                    account = store_growth_accountant(artifact_store, reservation, budget_bytes, work)
+                    (work / "request.json").write_text(json.dumps({
+                        "schema_version": 1, "role": "oa_truncation_request", "inputs": inputs,
+                        "left_label": request.left_label, "right_label": request.right_label,
+                        "nominal_mass_da": request.nominal_mass_da, "code": code,
+                    }, allow_nan=False, indent=2) + "\n", encoding="utf-8")
+                    verify()
+                    account(work)
+                    result = _write_truncation_outputs(inputs, output_dir=work, left_label=request.left_label,
+                        right_label=request.right_label, nominal_mass=request.nominal_mass_da)
+                    verify()
+                    account(work)
+                    _, published = artifact_store.publish_run(work, run_id=run_id)
+                return {"status": result["status"], "store_run_id": run_id,
+                        "store_run_path": str(published),
+                        "summary": file_record(published / "truncation_summary.json", "required_evidence")}
+            except BaseException as failure:
+                status = artifact_store.run_status(run_id)["execution_status"]
+                if status == "running":
+                    artifact_store.finish_run(run_id, "failed", reason=str(failure))
+                elif status == "queued":
+                    artifact_store.set_queued_reason(run_id, str(failure))
+                failure.add_note("Store run_id: " + run_id)
+                raise
 
 
 def _write_truncation_outputs(inputs, *, output_dir, left_label, right_label, nominal_mass):
@@ -192,7 +211,7 @@ def _write_truncation_outputs(inputs, *, output_dir, left_label, right_label, no
     plt.close(fig)
 
     result = {
-        "schema_version": 3,
+        "schema_version": 4,
         "status": "PASS",
         "role": "oa_tof_recorded_truncation_diagnostic",
         "physical_interpretation": {
@@ -203,7 +222,7 @@ def _write_truncation_outputs(inputs, *, output_dir, left_label, right_label, no
         "python": python_runtime_version(),
         "bootstrap_resamples": resamples,
         "inputs": inputs,
-        "metrics": metrics_record,
+        "metrics": dict(metrics_record, path=metrics_path.name),
     }
     (output_dir / "truncation_summary.json").write_text(
         json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8"

@@ -1090,7 +1090,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:(?:analysis|applications)/oa_truncation\\.py|results/(?:export|oa_truncation)\\.py|components/single_reflection_oa_tof/config/truncation_settings\\.json)$",
+                "regex": "^src/msplatform/(?:(?:analysis|applications|inputs)/oa_truncation\\.py|results/(?:export|oa_truncation)\\.py|components/single_reflection_oa_tof/config/truncation_settings\\.json)$",
                 "reason": "oa_truncation_consumer_changed"
               }
             ],

@@ -77,7 +77,7 @@ def open_truncation_metrics(summary_record: dict, *, batch_size: int):
     validate_file_record(summary_record, "truncation summary")
     with guarded_input_records([summary_record]):
         summary = json.loads(Path(summary_record["path"]).read_text(encoding="utf-8-sig"))
-        if (not isinstance(summary, dict) or type(summary.get("schema_version")) is not int or summary["schema_version"] != 3
+        if (not isinstance(summary, dict) or type(summary.get("schema_version")) is not int or summary["schema_version"] not in (3, 4)
                 or summary.get("role") != "oa_tof_recorded_truncation_diagnostic" or summary.get("status") != "PASS"):
             raise ValueError("unsupported current OA truncation product identity")
         if (set(summary) != {"schema_version", "status", "role", "physical_interpretation", "python",
@@ -91,10 +91,18 @@ def open_truncation_metrics(summary_record: dict, *, batch_size: int):
             raise ValueError("OA truncation product metadata differs")
         for name, record in summary["inputs"].items():
             validate_file_record(record, "truncation source " + name)
-        metrics = summary["metrics"]
+        metrics = dict(summary["metrics"])
         validate_file_record(metrics, "truncation metrics")
+        summary_dir = Path(summary_record["path"]).resolve().parent
+        raw_path = Path(metrics["path"])
+        if summary["schema_version"] == 4:
+            if raw_path != Path("truncation_metrics.parquet"):
+                raise ValueError("OA truncation metrics declaration differs")
+            metrics["path"] = str(summary_dir / raw_path)
+        elif not raw_path.is_absolute():
+            raise ValueError("historical OA truncation metrics path must be absolute")
         if (metrics.get("format") != FORMAT or type(metrics.get("rows")) is not int or metrics["rows"] < 1
-                or Path(metrics["path"]).resolve() != Path(summary_record["path"]).resolve().parent / "truncation_metrics.parquet"):
+                or Path(metrics["path"]).resolve() != summary_dir / "truncation_metrics.parquet"):
             raise ValueError("OA truncation metrics declaration differs")
         with guarded_input_records([metrics]), pq.ParquetFile(metrics["path"]) as parquet:
             schema = metrics_schema()

@@ -528,11 +528,15 @@ def _add_rf_analysis_parsers(commands):
 
 
 def _run_oa_truncation(args) -> int:
-    from msplatform.applications.oa_truncation import analyze_truncation
+    from msplatform.compute.api import calculate
+    from msplatform.inputs.oa_truncation import OaTruncationRequest
+    from msplatform.storage import ArtifactStore
 
-    geometry = {"geometry_path": args.geometry} if args.geometry is not None else {}
-    result = analyze_truncation(args.left, args.right, args.settings, args.output,
-                                args.left_label, args.right_label, args.mass, **geometry)
+    request = OaTruncationRequest(left=args.left, right=args.right, settings=args.settings,
+        left_label=args.left_label, right_label=args.right_label, nominal_mass_da=args.mass,
+        geometry=args.geometry)
+    result = calculate(request, artifact_store=ArtifactStore(args.artifact_root.absolute()),
+                       budget_bytes=args.reserve_bytes)
     print(json.dumps(result, allow_nan=False))
     return 0
 
@@ -756,8 +760,9 @@ def _build_parser() -> argparse.ArgumentParser:
     ideal_source.add_argument("--max-workers", type=int)
 
     truncation = commands.add_parser("oa-truncation", help="compare truncation in two recorded OA detector tables")
-    for field in ("left", "right", "settings", "output"):
+    for field in ("left", "right", "settings", "artifact-root"):
         truncation.add_argument("--" + field, type=Path, required=True)
+    truncation.add_argument("--reserve-bytes", type=int, required=True)
     truncation.add_argument("--geometry", type=Path)
     truncation.add_argument("--left-label", default="COMSOL")
     truncation.add_argument("--right-label", default="SIMION")

@@ -19,7 +19,10 @@ import pyarrow.parquet as pq
 
 from msplatform.analysis.peak_metrics import AnalysisSettings
 from msplatform.analysis.oa_truncation import _family_masks, _evaluate_policy
-from msplatform.applications.oa_truncation import analyze_truncation
+from msplatform.applications.oa_truncation import calculate_truncation
+from msplatform.compute.api import calculate
+from msplatform.inputs.oa_truncation import OaTruncationRequest
+from msplatform.storage import ArtifactStore
 from msplatform.io.file_identity import file_sha256
 from msplatform.io.manifest_records import file_record
 from msplatform.results.export import export_csv
@@ -48,53 +51,48 @@ class TruncationDiagnosticsTests(unittest.TestCase):
             frame.to_csv(left, index=False); frame.to_csv(right, index=False)
             paths = [left, right, settings, geometry]
             before = {path: path.read_bytes() for path in paths}
-            output = root/'analysis'
+            store = ArtifactStore(root/'store')
+            request = OaTruncationRequest(left, right, settings, geometry=geometry)
             with patch('msplatform.applications.oa_truncation.AnalysisSettings',
                        return_value=AnalysisSettings(grid_points=501)):
-                result = analyze_truncation(left, right, settings, output, geometry_path=geometry)
+                published = calculate(request, artifact_store=store, budget_bytes=32 * 1024 * 1024)
+            output = store.inspect_run(published['store_run_id'])
+            self.assertEqual(output, Path(published['store_run_path']))
+            result = json.loads((output/'truncation_summary.json').read_text(encoding='utf8'))
             self.assertEqual((result['schema_version'], result['status'], result['role']),
-                             (3, 'PASS', 'oa_tof_recorded_truncation_diagnostic'))
-            metrics = Path(result['metrics']['path'])
+                             (4, 'PASS', 'oa_tof_recorded_truncation_diagnostic'))
+            self.assertEqual(result['metrics']['path'], 'truncation_metrics.parquet')
+            metrics = output / result['metrics']['path']
             self.assertEqual(result['metrics']['sha256'], file_sha256(metrics))
             self.assertEqual(result['metrics']['rows'], 8)
             self.assertNotIn('records', result)
-            self.assertEqual(read_truncation_metrics(file_record(output/'truncation_summary.json'))['retained'].tolist(), [30] * 8)
+            summary_record = file_record(output/'truncation_summary.json')
+            self.assertEqual(read_truncation_metrics(summary_record)['retained'].tolist(), [30] * 8)
             for name, path in zip(('left', 'right', 'settings', 'geometry'), paths, strict=True):
                 self.assertEqual(result['inputs'][name]['sha256'], file_sha256(path))
                 self.assertEqual(path.read_bytes(), before[path])
-            self.assertEqual({p.name for p in output.iterdir()}, {'truncation_metrics.parquet',
-                'truncation_summary.json', 'truncation_sensitivity.png', 'truncation_peak_overlays.png'})
-            summary_record = file_record(output/'truncation_summary.json')
-            exported = export_csv('oa-truncation', summary_record, root/'export.csv')
+            self.assertTrue({'truncation_metrics.parquet', 'truncation_summary.json',
+                             'truncation_sensitivity.png', 'truncation_peak_overlays.png'} <=
+                            {p.name for p in output.iterdir()})
+            self.assertFalse(list(output.glob('*.csv')))
+            exported = export_csv('oa-truncation', summary_record, root/'export.csv', artifact_root=store.root)
             self.assertEqual(pd.read_csv(exported['path'])['retained'].tolist(), [30] * 8)
             with self.assertRaisesRegex(ValueError, 'outside published'):
-                export_csv('oa-truncation', summary_record, output/'mirror.csv')
+                export_csv('oa-truncation', summary_record, output/'mirror.csv', artifact_root=store.root)
             with self.assertRaises(FileExistsError):
-                export_csv('oa-truncation', summary_record, root/'export.csv')
+                export_csv('oa-truncation', summary_record, root/'export.csv', artifact_root=store.root)
             with self.assertRaisesRegex(ValueError, 'distinct nonempty solver labels'):
-                analyze_truncation(left, right, settings, root/'rejected', 'same', 'same', geometry_path=geometry)
+                OaTruncationRequest(left, right, settings, 'same', 'same', geometry=geometry)
             with self.assertRaisesRegex(ValueError, 'nominal mass must be finite and positive'):
-                analyze_truncation(left, right, settings, root/'rejected', nominal_mass=float('inf'), geometry_path=geometry)
-            with self.assertRaisesRegex(ValueError, 'original input'):
-                analyze_truncation(left, right, settings, root, geometry_path=geometry)
-            output_alias = root/'alias'
-            output_alias.mkdir()
-            os.link(left, output_alias/'truncation_metrics.parquet')
-            with self.assertRaisesRegex(ValueError, 'aliases an original input'):
-                analyze_truncation(left, right, settings, output_alias, geometry_path=geometry)
-            self.assertEqual(left.read_bytes(), before[left])
-            legacy = root/'legacy-output'
-            legacy.mkdir()
-            historical_csv = legacy/'truncation_metrics.csv'
-            historical_csv.write_bytes(b"exact old recorded CSV")
-            with self.assertRaisesRegex(FileExistsError, 'empty output directory'):
-                analyze_truncation(left, right, settings, legacy, geometry_path=geometry)
-            self.assertEqual(historical_csv.read_bytes(), b"exact old recorded CSV")
-            self.assertEqual(list(legacy.iterdir()), [historical_csv])
+                OaTruncationRequest(left, right, settings, nominal_mass_da=float('inf'), geometry=geometry)
+            with self.assertRaisesRegex(ValueError, 'budget_bytes'):
+                calculate_truncation(request, artifact_store=store, budget_bytes=0)
             settings.write_text(json.dumps(dict(role='oa_tof_candidate_mass_spectrum_mode', schema_version=1)), encoding='utf8')
-            with self.assertRaisesRegex(ValueError, 'settings identity differs'):
-                analyze_truncation(left, right, settings, root/'rejected', geometry_path=geometry)
-            self.assertFalse((root/'rejected').exists())
+            with self.assertRaisesRegex(ValueError, 'settings identity differs') as caught:
+                calculate_truncation(request, artifact_store=store, budget_bytes=32 * 1024 * 1024)
+            note = next(note for note in caught.exception.__notes__ if note.startswith('Store run_id: '))
+            self.assertEqual(store.run_status(note.removeprefix('Store run_id: '))['execution_status'], 'failed')
+            self.assertEqual(left.read_bytes(), before[left])
 
     def test_pure_selection_retains_original_thresholds_and_small_sample_refusal(self):
         frame = pd.DataFrame({'initial_z_mm': [8., 9., 10.], 'tof_us': [1., 2., 3.]})
@@ -118,7 +116,10 @@ class TruncationDiagnosticsTests(unittest.TestCase):
             result = subprocess.run([sys.executable, '-I', '-B', '-m', retired],
                 cwd=root, capture_output=True, timeout=20, check=False)
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn(b'No module named ' + retired.encode(), result.stderr)
+            missing = (f"No module named {retired}".encode(),
+                b"No module named 'msplatform.workflows'",
+                b"No module named 'msplatform.workflows.oa_tof_design'")
+            self.assertTrue(result.stderr.rstrip().endswith(missing), result.stderr)
             self.assertEqual(list(root.iterdir()), [])
 
 
@@ -142,6 +143,30 @@ class TruncationProductReaderTests(unittest.TestCase):
         path = root/"truncation_summary.json"
         path.write_text(json.dumps(summary))
         return frame, summary, path
+
+    def test_current_relative_table_survives_move_and_rejects_escape(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            original = root / 'original'
+            original.mkdir()
+            frame, summary, path = self.fixture(original)
+            summary['schema_version'] = 4
+            summary['metrics']['path'] = 'truncation_metrics.parquet'
+            path.write_text(json.dumps(summary))
+            moved = root / 'moved'
+            original.rename(moved)
+            path = moved / path.name
+            pd.testing.assert_frame_equal(read_truncation_metrics(file_record(path)), frame)
+            for invalid in ('../truncation_metrics.parquet', str((moved/'truncation_metrics.parquet').resolve())):
+                summary['metrics']['path'] = invalid
+                path.write_text(json.dumps(summary))
+                with self.subTest(path=invalid), self.assertRaises(ValueError):
+                    read_truncation_metrics(file_record(path))
+            summary['metrics']['path'] = 'truncation_metrics.parquet'
+            path.write_text(json.dumps(summary))
+            (moved/'truncation_metrics.parquet').write_bytes(b'tampered')
+            with self.assertRaises((ValueError, AssertionError)):
+                read_truncation_metrics(file_record(path))
 
     def test_strict_schema_rows_metadata_and_hashes(self):
         with tempfile.TemporaryDirectory() as temp:
