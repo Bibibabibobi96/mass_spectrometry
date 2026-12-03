@@ -13,8 +13,8 @@ from msplatform.io.manifest_records import file_record, guarded_input_records, v
 
 
 CSV_KINDS = ("oa-truncation", "oa-two-zone-particles", "ip-prism-field-theory", "ip-prism-transport-snapshots", "ip-prism-focus", "ip-prism-aperture", "ip-prism-distance-observations", "ip-geometry-comparison", "ip-extraction-response", "ip-post-extraction",
-             "oa-transverse-field-curve", "ip-diagnostics", "rf-mass-response")
-_NAMED_TABLES = frozenset({"ip-prism-field-theory", "ip-prism-transport-snapshots", "ip-prism-focus", "ip-prism-aperture", "ip-prism-distance-observations", "ip-geometry-comparison", "ip-extraction-response", "ip-post-extraction", "ip-diagnostics"})
+             "oa-transverse-field-curve", "ip-diagnostics", "rf-mass-response", "oa-ideal-acceptance")
+_NAMED_TABLES = frozenset({"ip-prism-field-theory", "ip-prism-transport-snapshots", "ip-prism-focus", "ip-prism-aperture", "ip-prism-distance-observations", "ip-geometry-comparison", "ip-extraction-response", "ip-post-extraction", "ip-diagnostics", "oa-ideal-acceptance"})
 _BATCH_SIZE = 4096
 
 
@@ -111,6 +111,11 @@ def _open_export_batches(kind: str, record: dict, table_name: str | None):
         from msplatform.results.ip_post_extraction import open_ip_post_extraction_table
 
         with open_ip_post_extraction_table(record, table_name, batch_size=_BATCH_SIZE) as source:
+            yield source
+    elif kind == "oa-ideal-acceptance":
+        from msplatform.results.oa_ideal_source import open_ideal_table
+
+        with open_ideal_table(record, table_name, batch_size=_BATCH_SIZE) as source:
             yield source
     elif kind == "oa-transverse-field-curve":
         from msplatform.results.oa_transverse_field import read_report_transverse_curve

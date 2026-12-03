@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import csv
 import itertools
 import os
 import time
@@ -199,34 +198,34 @@ def _select(config: dict[str, Any], baseline: dict[str, Any], reference: Any,
         for future in as_completed(futures):
             solved.extend(future.result())
     solved.sort(key=lambda item: item["index"])
-    with (result_dir / "all_theory_equations.csv").open("w", newline="", encoding="utf-8") as stream:
-        writer = csv.writer(stream)
-        writer.writerow(["design_id", "field1_v_per_mm", "center_to_grid1_mm", "grid2_fraction", "mirror1_fraction", "status", "reason"])
-        for result in solved:
-            index, field, distance, fraction = (result[key] for key in ("index", "field", "distance", "fraction"))
-            candidate_id = f"theory_{index:06d}"
-            if result["reason"] is not None:
-                counts[result["reason"]] += 1
-                writer.writerow([candidate_id, field, distance, fraction, result["mirror_fraction"], "REJECTED", result["reason"]])
-                continue
-            for branch, solution in enumerate(result["solutions"]):
-                counts["positive_third_order_solution"] += 1
-                root_id = candidate_id if fixed_length is None else f"{candidate_id}_r{branch+1:02d}"
-                mirror_fraction = solution.point.inner.stage1_voltage_drop_v/baseline["outer"]["nominal_energy_per_charge_v"]
-                writer.writerow([root_id, field, distance, fraction, mirror_fraction, "POSITIVE_SOLUTION", ""])
-                for width in widths:
-                    try:
-                        moments = exact_population_moments(spec, solution.point, quadratures[width], envelope_sigma=num["envelope_sigma"])
-                    except ValueError:
-                        continue
-                    entry = {"design_id": root_id, "point": solution.point, "theory": solution.report,
-                             "moments": moments, "controls": {"field1_v_per_mm": field, "center_to_grid1_mm": distance,
-                             "grid2_voltage_fraction": fraction, "reflectron_stage1_energy_fraction": mirror_fraction}}
-                    selected[width].append(entry)
-                    selected[width].sort(key=lambda item: (item["moments"]["relative_variance"], item["design_id"]))
-                    del selected[width][design.get("screened_per_width", design["selected_per_width"]):]
-            if index % (len(axes[2])*len(axes[3])) == 0:
-                print(f"ACCEPTANCE_THEORY EVENT=EQUATIONS DONE={index}/{total} POSITIVE={counts['positive_third_order_solution']}", flush=True)
+    from msplatform.results.oa_ideal_source import write_ideal_table
+    equation_rows = []
+    for result in solved:
+        index, field, distance, fraction = (result[key] for key in ("index", "field", "distance", "fraction"))
+        candidate_id = f"theory_{index:06d}"
+        if result["reason"] is not None:
+            counts[result["reason"]] += 1
+            equation_rows.append([candidate_id, field, distance, fraction, result["mirror_fraction"], "REJECTED", result["reason"]])
+            continue
+        for branch, solution in enumerate(result["solutions"]):
+            counts["positive_third_order_solution"] += 1
+            root_id = candidate_id if fixed_length is None else f"{candidate_id}_r{branch+1:02d}"
+            mirror_fraction = solution.point.inner.stage1_voltage_drop_v/baseline["outer"]["nominal_energy_per_charge_v"]
+            equation_rows.append([root_id, field, distance, fraction, mirror_fraction, "POSITIVE_SOLUTION", ""])
+            for width in widths:
+                try:
+                    moments = exact_population_moments(spec, solution.point, quadratures[width], envelope_sigma=num["envelope_sigma"])
+                except ValueError:
+                    continue
+                entry = {"design_id": root_id, "point": solution.point, "theory": solution.report,
+                         "moments": moments, "controls": {"field1_v_per_mm": field, "center_to_grid1_mm": distance,
+                         "grid2_voltage_fraction": fraction, "reflectron_stage1_energy_fraction": mirror_fraction}}
+                selected[width].append(entry)
+                selected[width].sort(key=lambda item: (item["moments"]["relative_variance"], item["design_id"]))
+                del selected[width][design.get("screened_per_width", design["selected_per_width"]):]
+        if index % (len(axes[2])*len(axes[3])) == 0:
+            print(f"ACCEPTANCE_THEORY EVENT=EQUATIONS DONE={index}/{total} POSITIVE={counts['positive_third_order_solution']}", flush=True)
+    write_ideal_table(result_dir / "all_theory_equations.parquet", "equations", equation_rows)
     _write_json(result_dir / "equation_summary.json", {"attempts": total, "counts": dict(counts),
                 "scope": "discrete theoretical control domain; rejected roots are not global impossibility proofs"})
     _write_json(result_dir / "screened_designs.json", {str(w): [{**{k:v for k,v in item.items() if k != "point"},
@@ -261,11 +260,10 @@ def _confirm(config: dict[str, Any], spec: NumericalSourceSpec, point: Any, *, w
             density_record = {"orders": [nx, nv], "method": "exact_population_pushforward",
                               **result.summary}
             if retain_population_density:
-                density_path = result_dir / f"{design_id}__w{width:g}__population{nx}_{nv}.csv"
-                with density_path.open("w", newline="", encoding="utf-8") as stream:
-                    writer = csv.writer(stream)
-                    writer.writerow(["time_us", "density_per_us", "mass_da", "density_per_da"])
-                    writer.writerows(zip(result.time_grid_us, result.time_density_per_us, result.mass_grid_da, result.mass_density_per_da))
+                from msplatform.results.oa_ideal_source import write_ideal_table
+                density_path = result_dir / f"{design_id}__w{width:g}__population{nx}_{nv}.parquet"
+                write_ideal_table(density_path, "population-density", zip(
+                    result.time_grid_us, result.time_density_per_us, result.mass_grid_da, result.mass_density_per_da))
                 density_record["density_path"] = density_path.name
             population.append(density_record)
         else:
@@ -286,13 +284,11 @@ def _confirm(config: dict[str, Any], spec: NumericalSourceSpec, point: Any, *, w
                    full_width_mm=width, residual_sigma_m_per_s=config["residual_sigma_m_per_s"])
         result = propagate_ideal_source(source, point, settings=settings)
         records.append({"seed": seed+replicate, **result.summary})
-        with (result_dir / f"{design_id}__w{width:g}__seed{seed+replicate}.csv").open("w", newline="", encoding="utf-8") as stream:
-            writer = csv.writer(stream)
-            writer.writerow(["particle_id", "x_mm", "velocity_m_per_s", "classification", "tof_us"])
-            for index, particle_id in enumerate(source.particle_id):
-                tof = result.tof_us[index]
-                writer.writerow([int(particle_id), source.source_x_mm[index], source.velocity_z_m_per_s[index],
-                                 result.classification[index], float(tof) if np.isfinite(tof) else ""])
+        from msplatform.results.oa_ideal_source import write_ideal_table
+        rows = ((int(particle_id), source.source_x_mm[index], source.velocity_z_m_per_s[index],
+                 result.classification[index], float(result.tof_us[index]) if np.isfinite(result.tof_us[index]) else None)
+                for index, particle_id in enumerate(source.particle_id))
+        write_ideal_table(result_dir / f"{design_id}__w{width:g}__seed{seed+replicate}.parquet", "particles", rows)
     report = {"design_id": design_id, "full_width_mm": width, "point": point.to_dict(),
               "population": population, "population_resolution_relative_change": difference,
               "population_converged": converged, "population_resolution_relative_changes": changes,

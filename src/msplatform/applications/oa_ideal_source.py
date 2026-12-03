@@ -207,7 +207,7 @@ def _freeze_worker_package(session: Any, frozen: dict[str, dict], *, seed: int,
         numerical_input_sha256=load_json(session.run_config)["numerical_input_sha256"],
         resume_from=None if resume_from is None else str(resume_from.resolve()),
         max_workers=max_workers, outputs=outputs, capacity_session=session.capacity_session,
-        forbidden_roots=[str(provider)], distribution_names=["numpy", "scipy", "matplotlib", "Pillow"],
+        forbidden_roots=[str(provider)], distribution_names=["numpy", "scipy", "matplotlib", "Pillow", "pyarrow"],
         required_modules=["msplatform.applications.oa_ideal_worker",
                           "msplatform.applications.oa_ideal_source",
                           "msplatform.inputs.oa_ideal_source_experiment",
@@ -326,7 +326,7 @@ def _run_action(session: Any, *, requested: dict[str, Path], original: dict[str,
         for path in outputs:
             role = session.file_roles.get(str(session.canonical_path(path)))
             if role is None:
-                role = "required_evidence" if path.suffix.lower() in {".csv", ".json"} else classify_file(path)
+                role = "required_evidence" if path.suffix.lower() in {".csv", ".json", ".parquet"} else classify_file(path)
                 session.declare_file(path, role)
             if role == "required_evidence":
                 required.append(path)
@@ -342,7 +342,7 @@ def _run_action(session: Any, *, requested: dict[str, Path], original: dict[str,
                     if path.is_file():
                         role = session.file_roles.get(str(session.canonical_path(path)))
                         if role is None:
-                            role = "required_evidence" if path.suffix.lower() in {".csv", ".json"} else classify_file(path)
+                            role = "required_evidence" if path.suffix.lower() in {".csv", ".json", ".parquet"} else classify_file(path)
                             session.declare_file(path, role)
                         primary.failure_output_paths.append(path)
         except Exception as secondary:

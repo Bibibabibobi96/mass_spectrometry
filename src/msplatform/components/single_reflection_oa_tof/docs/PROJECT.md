@@ -1,5 +1,15 @@
 # 单次反射正交加速飞行时间质量分析器当前状态
 
+## 理想接受度的结果表
+
+理想接受度计算由 `applications.oa_ideal_source.execute` 发布 Store 结果。方程、密度曲线和粒子数据分别使用具名 Parquet 表。可从运行清单中选择所需的表，导出到 Store 外。
+
+```powershell
+msplatform results export-csv --kind oa-ideal-acceptance --table equations --reference <all_theory_equations.parquet> --artifact-root <store> --output <equations.csv>
+```
+
+密度曲线和粒子表分别选择 `population-density`、`particles`。使用同一次受管计算的规范结果，缺失飞行时间导出为空单元格。固定长度受管软件对照的四个输出共 667 行，与原版 CSV 逐值一致。
+
 2026-12-02：设计编译首个独立切面为 `compute.oa_design.OaDesignRequest` 与
 `compile_oa_design`：显式 baseline/catalog/overrides/mode/numerics 直接返回设计与 resolved geometry，
 不要求 proposal、campaign、Run 或供应商启动。物理依赖仍由组件 `design_compilation` 维护，

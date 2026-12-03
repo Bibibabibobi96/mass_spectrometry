@@ -5733,6 +5733,10 @@
       "project_id": "single_reflection_oa_tof_mass_analyzer",
       "matches": [
         {
+          "regex": "^src/msplatform/(?:applications/oa_ideal_acceptance|results/oa_ideal_source)\\.py$",
+          "reason": "oa_ideal_acceptance_result_changed"
+        },
+        {
           "regex": "^src/msplatform/(?:(?:applications/(?:oa_ideal_publication|oa_two_zone_benchmark|oa_three_zone_(?:oracle|response|search|robustness|design))|inputs/(?:oa_ideal_(?:numerics|design|selection)|oa_two_zone_benchmark|oa_three_zone_(?:oracle|response))|assembly/models/oa_tof/(?:ideal_time_of_flight|ideal_root_solver|paired_control_derivative|three_zone_(?:numerics|oracle|response|search|robustness|resolved_design))|results/oa_ideal_evaluations)\\.py|contracts/schemas/(?:oa_ideal_numerics|oa_two_zone_benchmark_input|oa_three_zone_(?:oracle_input|response_input|extension_decision|search_input|robustness_input|working_point|c3_input|resolved_design)|oa_parameter_search_decision)\\.schema\\.json)$",
           "reason": "named_oa_ideal_calculations_changed"
         },
@@ -5969,6 +5973,11 @@
         "scope": "tests/components/single_reflection_oa_tof_mass_analyzer/",
         "module_parameter": "SelectedTestModules",
         "dependencies": [
+          {
+            "matches": [{"regex": "^src/msplatform/(?:applications/oa_ideal_acceptance|results/oa_ideal_source)\\.py$", "reason": "oa_ideal_acceptance_result_changed"}],
+            "modules": ["tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_ideal_acceptance_workflow.py"],
+            "dependency_profile": "locked"
+          },
           {
             "matches": [{"regex": "^src/msplatform/(?:(?:applications/(?:oa_ideal_publication|oa_two_zone_benchmark|oa_three_zone_(?:oracle|response|search|robustness|design))|inputs/(?:oa_ideal_(?:numerics|design|selection)|oa_two_zone_benchmark|oa_three_zone_(?:oracle|response))|assembly/models/oa_tof/(?:ideal_time_of_flight|ideal_root_solver|paired_control_derivative|three_zone_(?:numerics|oracle|response|search|robustness|resolved_design))|results/oa_ideal_evaluations)\\.py|contracts/schemas/(?:oa_ideal_numerics|oa_two_zone_benchmark_input|oa_three_zone_(?:oracle_input|response_input|extension_decision|search_input|robustness_input|working_point|c3_input|resolved_design)|oa_parameter_search_decision)\\.schema\\.json)$", "reason": "named_oa_ideal_calculations_changed"}],
             "modules": ["tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_three_zone_ideal_theory.py"],

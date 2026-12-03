@@ -13,11 +13,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 from msplatform.contracts.machine_contracts import load_json
-from msplatform.components.single_reflection_oa_tof import (
+from msplatform.assembly.models.oa_tof import (
     ideal_acceptance_design, ideal_acceptance_density, ideal_acceptance_linear_design,
 )
-from msplatform.components.single_reflection_oa_tof import ideal_acceptance_experiment
-from msplatform.workflows.oa_tof_design import acceptance_theory as workflow
+from msplatform.assembly.models.oa_tof import ideal_acceptance_experiment
+from msplatform.applications import oa_ideal_acceptance as workflow
 from msplatform.storage import ArtifactStore
 
 
@@ -47,6 +47,37 @@ class AcceptanceWorkflowTests(unittest.TestCase):
         selected = (result / "inputs/analysis_code").resolve()
         self.assertTrue(all(Path(path).resolve().is_relative_to(selected)
                             for row in origins for path in row["modules"].values()))
+
+    def test_ideal_tables_round_trip_and_reject_bad_identity(self):
+        from msplatform.io.manifest_records import file_record
+        from msplatform.results.oa_ideal_source import open_ideal_table, write_ideal_table
+
+        examples = {
+            "equations": [("theory_000001", 2.5, 1.5, .75, None, "REJECTED", "no root")],
+            "population-density": [(1.0, .25, 100.0, .5)],
+            "particles": [(i, 1.25, 2.5, "arrived", None if i == 0 else .125) for i in range(5000)],
+        }
+        with tempfile.TemporaryDirectory() as root:
+            for name, rows in examples.items():
+                path = Path(root) / (name + ".parquet")
+                write_ideal_table(path, name, rows)
+                record = file_record(path)
+                with open_ideal_table(record, name) as (schema, batches):
+                    actual = [tuple(row[key] for key in schema.names)
+                              for batch in batches for row in batch.to_pylist()]
+                self.assertEqual(actual, rows)
+                with self.assertRaises(ValueError):
+                    with open_ideal_table(record, "wrong"):
+                        pass
+                bad = dict(record, sha256="0" * 64)
+                with self.assertRaises(ValueError):
+                    with open_ideal_table(bad, name):
+                        pass
+            empty = Path(root) / "empty.parquet"
+            write_ideal_table(empty, "particles", [])
+            with open_ideal_table(file_record(empty), "particles") as (schema, batches):
+                self.assertEqual(schema.names[0], "particle_id")
+                self.assertEqual(sum(batch.num_rows for batch in batches), 0)
 
     def test_declared_domain_and_unknown_fields(self):
         workflow.validate_theory_config(self.config)
@@ -89,11 +120,11 @@ class AcceptanceWorkflowTests(unittest.TestCase):
             self.assertGreaterEqual(summary["completed_confirmations"], 1)
             self.assertFalse(summary["global_maximum_proved"])
             self.assertNotIn("formal_gate_passed", summary)
-            self.assertTrue((result / "results/all_theory_equations.csv").is_file())
+            self.assertTrue((result / "results/all_theory_equations.parquet").is_file())
             selected = load_json(result / "results/screened_designs.json")
             self.assertEqual(len(selected["2.8"]), 1)
             self.assertFalse(selected["2.8"][0]["theory"]["particle_peak_optimization_performed"])
-            self.assertGreaterEqual(len(list((result / "results").glob("*__seed41.csv"))), 1)
+            self.assertGreaterEqual(len(list((result / "results").glob("*__seed41.parquet"))), 1)
             receipt = load_json(result / "run_config.json")["scientific_execution"]
             self.assertEqual(receipt["requested_max_workers"], 2)
             self.assertFalse(receipt["scientific_inputs_changed"])
@@ -141,8 +172,8 @@ class AcceptanceWorkflowTests(unittest.TestCase):
             report = load_json(result / "results" / (selected["design_id"]+"__w3.json"))
             self.assertEqual(report["population"][-1]["method"], "exact_population_pushforward")
             self.assertGreater(report["population"][-1]["resolution_mass"], 25000)
-            self.assertEqual(len(list((result / "results").glob("*__population*.csv"))), 2)
-            self.assertFalse(list((result / "results").glob("*__screen__*__population*.csv")))
+            self.assertEqual(len(list((result / "results").glob("*__population*.parquet"))), 2)
+            self.assertFalse(list((result / "results").glob("*__screen__*__population*.parquet")))
             self._assert_real_scientific_owner(result)
             selection = load_json(result / "results/w3__selection.json")
             screened = selection["rejected_population_records"]

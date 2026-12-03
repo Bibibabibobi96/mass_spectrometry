@@ -866,7 +866,7 @@ def _build_parser() -> argparse.ArgumentParser:
     from msplatform.results.export import CSV_KINDS
 
     export_csv.add_argument("--kind", required=True, choices=CSV_KINDS)
-    export_csv.add_argument("--reference", required=True, type=Path, help="published metrics, summary or metadata JSON")
+    export_csv.add_argument("--reference", required=True, type=Path, help="published result index or typed table, as required by --kind")
     export_csv.add_argument("--table", help="name of the table for products with multiple tables")
     export_csv.add_argument("--output", required=True, type=Path)
     export_csv.add_argument("--artifact-root", type=Path, help="required when reading directly from an ArtifactStore")

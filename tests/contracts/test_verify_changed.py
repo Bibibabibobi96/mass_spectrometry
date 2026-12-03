@@ -453,6 +453,14 @@ class ChangedGateContractTests(unittest.TestCase):
             raise AssertionError(result.stdout + result.stderr)
         cls.routes = json.loads(result.stdout)
 
+    def test_oa_ideal_acceptance_table_selects_its_producer_and_reader(self):
+        plan, _ = self.plan('-ChangedPath', 'src/msplatform/results/oa_ideal_source.py')
+        stage = next(row for row in plan['stages']
+                     if row['name'] == 'single_reflection_oa_tof_mass_analyzer_static' and row['selected'])
+        modules = stage['command']['parameters']['SelectedTestModules']
+        names = [name.removesuffix('.py').replace('/', '.') for name in modules]
+        self.assertEqual(names.count('tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_ideal_acceptance_workflow'), 1)
+
     def plan(self, *arguments):
         cache = getattr(type(self), "_plans", {})
         if arguments not in cache:

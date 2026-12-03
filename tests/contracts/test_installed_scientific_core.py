@@ -6319,12 +6319,11 @@ def main():
                 raise AssertionError('installed TOF workflow imported forbidden owner '+fullname)
     sys.meta_path.insert(0,InstalledOnly())
     fixture=json.loads(pathlib.Path(sys.argv[2]).read_text(encoding='utf-8'))
-    module_names=('oa_ideal_source','oa_ideal_worker','oa_ideal_case','oa_ideal_acceptance','oa_ideal_slope','oa_ideal_replay')
-    modules={name:importlib.import_module('msplatform.applications.'+name) for name in module_names}
+    modules={name:importlib.import_module(name) for name in fixture['sources']}
     purelib=pathlib.Path(sysconfig.get_path('purelib')).resolve();origins={}
     for name,module in modules.items():
         source=pathlib.Path(module.__file__).resolve()
-        assert source==purelib/'msplatform/applications'/(name+'.py')
+        assert source==purelib.joinpath(*name.split('.')).with_suffix('.py')
         raw=source.read_bytes();expected=fixture['sources'][name]
         assert len(raw)==expected['bytes'] and hashlib.sha256(raw).hexdigest()==expected['sha256']
         origins[name]=str(source)
@@ -6369,7 +6368,7 @@ def main():
         profiles=dict(installed_tof_test=dict(stage_policy_path=str(stage_path))))),encoding='utf-8')
     context=load_environment(deployment,workspace=workspace,profile='installed_tof_test')
     assert context.capacity_policy_path==capacity_path and context.stage_policy_path==stage_path
-    api=modules['oa_ideal_source'];store=ArtifactStore(case_root/'store')
+    api=modules['msplatform.applications.oa_ideal_source'];store=ArtifactStore(case_root/'store')
     from unittest.mock import patch as _timing_patch
     timing_counts={}
     timing_case=[None]
@@ -6543,20 +6542,48 @@ def main():
                 assert summary['completed_cases']==summary['planned_cases']==4
                 assert summary['reused_cases']==(4 if name=='resume' else 0)
             case_rows=0
-            for path in (run/'results').glob('*.csv'):
-                with path.open(encoding='utf-8-sig',newline='') as stream:
-                    rows=list(csv.DictReader(stream))
-                if rows and 'particle_id' in rows[0]:
-                    ids=[int(row['particle_id']) for row in rows]
-                    assert len(ids)==100 and sorted(ids)==list(range(1,101)),path.name
-                    case_rows+=1
-            assert case_rows>0
             if name in ('basic','resume'):
                 assert list((run/'results').glob('*.png')) and list((run/'results').glob('*.svg'))
             if name in ('single_candidate','fixed_length'):
+                from msplatform.results.oa_ideal_source import open_ideal_table
+                from msplatform.results.export import export_csv
+                product_dir=run/'results'
+                source_manifest=json.loads((run/'run_manifest.json').read_bytes())
+                assert not list(product_dir.glob('*.csv'))
+                scopes={'equations': [product_dir/'all_theory_equations.parquet'],
+                    'population-density': sorted(product_dir.glob('*__population*.parquet')),
+                    'particles': sorted(product_dir.glob('*__seed*.parquet'))}
                 assert summary['completed_confirmations']>0 and summary['global_maximum_proved'] is False
-                assert (run/'results/all_theory_equations.csv').is_file()
-                if name=='fixed_length':assert list((run/'results').glob('*__population*.csv'))
+                assert scopes['particles'] and (name!='fixed_length' or scopes['population-density'])
+                for table_name, paths in scopes.items():
+                    for index,path in enumerate(paths):
+                        matches=[row for row in source_manifest['outputs'] if pathlib.Path(row['path']).resolve()==path]
+                        assert len(matches)==1,path
+                        record=matches[0]
+                        with open_ideal_table(record,table_name,batch_size=31) as (schema,batches):
+                            rows=[row for batch in batches for row in batch.to_pylist()]
+                        if table_name=='particles':
+                            assert sorted(row['particle_id'] for row in rows)==list(range(1,101)),path
+                            case_rows+=1
+                        if index==0:
+                            external=case_root/(name+'-'+table_name+'.csv')
+                            export_csv('oa-ideal-acceptance',record,external,table=table_name,artifact_root=store.root)
+                            with external.open(encoding='utf-8',newline='') as stream:
+                                observed=csv.DictReader(stream)
+                                assert observed.fieldnames==schema.names
+                                assert list(observed)==[{key: '' if value is None else str(value)
+                                    for key,value in row.items()} for row in rows],table_name
+                        verify_record('exported TOF table remains immutable',record)
+                assert case_rows>0
+            else:
+                for path in (run/'results').glob('*.csv'):
+                    with path.open(encoding='utf-8-sig',newline='') as stream:
+                        rows=list(csv.DictReader(stream))
+                    if rows and 'particle_id' in rows[0]:
+                        ids=[int(row['particle_id']) for row in rows]
+                        assert sorted(ids)==list(range(1,101)),path.name
+                        case_rows+=1
+                assert case_rows>0
             if name=='slope':
                 assert len(summary['groups'])==len(configs['slope']['source_slopes_m_per_s_per_mm'])
                 assert all(row['completed_replicates']==1 for row in summary['groups'])
@@ -6565,7 +6592,7 @@ def main():
                 parent_before={str(path):path.read_bytes() for path in run.rglob('*') if path.is_file()}
             if name=='resume':
                 assert all(pathlib.Path(path).read_bytes()==body for path,body in parent_before.items())
-            records.append(dict(case=name,run=str(run),operations=1,worker_pids=sorted({row['pid'] for row in worker_origins}),source_csv_files=case_rows))
+            records.append(dict(case=name,run=str(run),operations=1,worker_pids=sorted({row['pid'] for row in worker_origins}),particle_tables=case_rows))
         # Input-resolution refusals preserve the existing run set; no fake owner or fallback inputs.
         with store._db() as db:before_runs={row[0] for row in db.execute('SELECT run_id FROM native_run_ids')}
         try:api.execute(config_paths['basic'],context=context,seed=9,run_id=run_id('no-input-root'),artifact_store=store)
@@ -6635,7 +6662,7 @@ tof_workflow_report=json.loads(tof_workflow_reports[0])
 assert tof_workflow_report['status']=='PASS' and tof_workflow_report['native_executions']==0
 assert [row['case'] for row in tof_workflow_report['cases']]==['basic','resume','single_candidate','fixed_length','slope']
 assert all(row['operations']==1 for row in tof_workflow_report['cases'])
-for tof_workflow_name in ('oa_ideal_source','oa_ideal_worker','oa_ideal_case','oa_ideal_acceptance','oa_ideal_slope','oa_ideal_replay'):
+for tof_workflow_name in tof_workflow_report['origins']:
     tof_workflow_selected=pathlib.Path(tof_workflow_report['origins'][tof_workflow_name])
     tof_workflow_original=tof_workflow_selected.read_bytes()
     tof_workflow_held=tof_workflow_selected.with_name(tof_workflow_selected.name+'.missing-installed-test-held')
@@ -6644,7 +6671,7 @@ for tof_workflow_name in ('oa_ideal_source','oa_ideal_worker','oa_ideal_case','o
     try:
         tof_workflow_missing=subprocess.run([*tof_workflow_args,str(root/('tof-workflow-'+sys.argv[2])),'origins'],
             cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30,check=False)
-        assert tof_workflow_missing.returncode!=0 and 'ModuleNotFoundError' in tof_workflow_missing.stderr and ('msplatform.applications.'+tof_workflow_name) in tof_workflow_missing.stderr,tof_workflow_missing.stderr
+        assert tof_workflow_missing.returncode!=0 and 'ModuleNotFoundError' in tof_workflow_missing.stderr and tof_workflow_name in tof_workflow_missing.stderr,tof_workflow_missing.stderr
         missing_rejected.append('tof_workflow_'+tof_workflow_name)
     finally:tof_workflow_held.rename(tof_workflow_selected)
     assert tof_workflow_selected.read_bytes()==tof_workflow_original
@@ -6732,8 +6759,12 @@ class InstalledScientificCoreTests(unittest.TestCase):
         slope["historical_slope_receipt"]["sha256"] = hashlib.sha256(receipt).hexdigest().upper()
         host_policy = (REPO_ROOT / "src/msplatform/execution/resources/host_resource_policy.json").read_bytes()
         sources = {}
-        for name in ("oa_ideal_source", "oa_ideal_worker", "oa_ideal_case", "oa_ideal_acceptance", "oa_ideal_slope", "oa_ideal_replay"):
-            source = REPO_ROOT / "src/msplatform/applications" / (name + ".py")
+        for name in ("msplatform.applications.oa_ideal_source", "msplatform.applications.oa_ideal_case",
+                     "msplatform.applications.oa_ideal_worker", "msplatform.applications.oa_ideal_replay",
+                     "msplatform.inputs.oa_ideal_source_experiment", "msplatform.applications.oa_ideal_acceptance",
+                     "msplatform.applications.oa_ideal_slope", "msplatform.visualization.oa_ideal_source",
+                     "msplatform.results.oa_ideal_source"):
+            source = (REPO_ROOT / "src").joinpath(*name.split('.')).with_suffix('.py')
             raw = source.read_bytes()
             sources[name] = dict(bytes=len(raw), sha256=hashlib.sha256(raw).hexdigest())
         return dict(reference=reference, configs=dict(basic=basic, single_candidate=theory, fixed_length=fixed, slope=slope),
