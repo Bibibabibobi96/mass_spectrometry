@@ -58,9 +58,9 @@ local points = {
   {'refl_stage2', role_index.reflectron, p.reflectron_stage2[1],p.reflectron_stage2[2],p.reflectron_stage2[3]},
 }
 for _, point in ipairs(points) do
-  -- wb:efield selects the static highest-priority PA at this point.  It does
-  -- not invoke segment.instance_adjust and therefore audits the IOB overlap
-  -- relation independently of trajectory Program logic.
+  -- find_at checks the saved native instance selection, not the Fly-time
+  -- instance_adjust callback. Keep the existing field readback separately:
+  -- wb:efield may use field callbacks and equal norms do not prove a winner.
   local instance=wb.instances[point[2]]
   local xg,yg,zg=instance:wb_to_pa_coords(point[3],point[4],point[5])
   local ex,ey,ez=instance.pa:field_vc(xg,yg,zg)
@@ -77,6 +77,9 @@ for _, point in ipairs(points) do
     point[1], wx or 0, wy or 0, wz or 0)
   record('FIELD_%s_WB_STATIC_ACTIVE_INSTANCE=%s ELECTRODE=%s',
     point[1], tostring(active_electric), tostring(on_electrode))
+  assert(active_electric==point[2],
+    string.format('static field instance mismatch at %s: expected instance=%d actual=%s',
+      point[1],point[2],tostring(active_electric)))
   local local_norm=math.sqrt((ex or 0)^2+(ey or 0)^2+(ez or 0)^2)
   local wb_norm=math.sqrt((wx or 0)^2+(wy or 0)^2+(wz or 0)^2)
   local scale=math.max(1,local_norm,wb_norm)

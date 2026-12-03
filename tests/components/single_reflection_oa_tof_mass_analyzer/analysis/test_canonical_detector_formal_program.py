@@ -108,33 +108,53 @@ original_print('FORMAL_RETURN_OBSERVATION=PASS')
         verifier = PROJECT_ROOT.parents[1] / 'adapters/simion/resources/verify_oatof_runtime.lua'
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for physical_depth, success in ((1.0, True), (.1, False)):
-                report = root / ('report' + str(physical_depth) + '.txt')
-                script = root / ('verify' + str(physical_depth) + '.lua')
+            cases = (
+                (1.0, 0.0, None, None),
+                (1.0, 2.0, None, None),
+                (.1, 0.0, None, 'static detector priority mismatch'),
+                (1.0, 0.0, 'source_center', 'static field instance mismatch at src_center'),
+                (1.0, 2.0, 'accelerator_exit', 'static field instance mismatch at accel_exit'),
+            )
+            for index, (physical_depth, magnitude, wrong_point, error) in enumerate(cases):
+                report = root / f'report{index}.txt'
+                script = root / f'verify{index}.lua'
                 script.write_text('arg={' + ','.join(json.dumps(str(x)) for x in (report, root/'inert.iob', resolved)) + '}\n' +
-                    'local c=dofile(arg[3]); local depth=' + str(physical_depth) + r'''
+                    'local c=dofile(arg[3]); local depth=' + str(physical_depth) +
+                    '; local magnitude=' + str(magnitude) +
+                    '; local wrong_point=' + (json.dumps(wrong_point) if wrong_point else 'nil') + r'''
 local instances={}
 for i,row in ipairs(c.derived.simion_instances) do
  local pa={nx=row.nx,ny=row.ny,nz=row.nz,dx_mm=row.cell_mm,dy_mm=1,dz_mm=1}
- function pa:field_vc() return 0,0,0 end
+ function pa:field_vc() return magnitude*self.dx_mm,0,0 end
  local inst={filename=row.name,x=row.x_mm,y=row.y_mm,z=row.z_mm,az=row.az_deg,scale=1,pa=pa}
  function inst:wb_to_pa_coords(x,y,z) return x,y,z end
  instances[i]=inst
 end
 local wb={instances=instances}
-function wb:efield() return 0,0,0 end
+function wb:efield() return magnitude,0,0 end
+local expected={source_center=3,accelerator_mid=3,accelerator_exit=3,
+ drift_mid=1,reflectron_stage1=2,reflectron_stage2=2}
 function wb:find_at(x,y,z)
- if x==c.coordinate_convention.detector_x and z==-c.physical_geometry.simion.detector_body.height_mm/2 then
+ if x==c.coordinate_convention.detector_x and z==c.simion_detector_marker.active_plane_z_mm-c.physical_geometry.simion.detector_body.height_mm/2 then
   return z>=-depth, z>=-depth and 4 or 1
  end
- return false,1
+ for name,slot in pairs(expected) do
+  local p=c.derived.field_sample_points_mm[name]
+  if x==p[1] and y==p[2] and z==p[3] then
+   return false, name==wrong_point and 1 or slot
+  end
+ end
+ error('verifier queried an undeclared diagnostic point')
 end
 simion={wb=wb,command=function() end}
 ''' + 'dofile(' + json.dumps(str(verifier)) + ')\n', encoding='utf-8')
                 result = subprocess.run([LUA, str(script)], cwd=directory, capture_output=True, text=True, encoding='utf-8', timeout=30, check=False)
-                if success:
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertIn('DETECTOR_STATIC_PROBE_XYZ_MM=48.8,0,-0.5', result.stdout)
-                else:
-                    self.assertNotEqual(result.returncode, 0)
-                    self.assertIn('static detector priority mismatch', result.stderr)
+                with self.subTest(depth=physical_depth, magnitude=magnitude, wrong_point=wrong_point):
+                    if error is None:
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertIn('DETECTOR_STATIC_PROBE_XYZ_MM=48.8,0,-0.5', result.stdout)
+                        self.assertIn('STATUS=PASS', result.stdout)
+                    else:
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn(error, result.stderr)
+                        self.assertNotIn('STATUS=PASS', result.stdout)
