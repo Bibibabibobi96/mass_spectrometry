@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$RunId,[Parameter(Mandatory)][string]$PythonExe,[Parameter(Mandatory)][string]$ResourceProfileRunsRoot,[string]$SimionExe='',[string]$NativeFieldRun='',[string]$ContinuationPredecessorManifestPath='',
+param([Parameter(Mandatory)][string]$RunId,[Parameter(Mandatory)][string]$PythonExe,[Parameter(Mandatory)][string]$ResourceProfileStoreRoot,[Parameter(Mandatory)][string]$SimionExe,[string]$NativeFieldRun='',[string]$WholeUnitReplayManifest='',
  [string]$ConfigurationDirectory='',
  [ValidateSet('functional','exploration')][string]$SourceProfile='functional')
 Set-StrictMode -Version Latest
@@ -95,7 +95,7 @@ function Set-IonProcessorRunObservation {
  $Summary.failure_stage=if($FailureStage){$FailureStage}else{$null}
  $Summary.failure_reason=if($FailureReason){$FailureReason}else{$null}
  $Summary.recovery_action=if(-not$WritersStopped){'confirm native writer completion before recovery; preserve protected assets'}
-  elseif($FailureStage){'create a new run with -ContinuationPredecessorManifestPath after terminal publication; reuse complete batches and rerun only missing units'}
+  elseif($FailureStage){'request explicit whole-unit replay from the sealed current producer; preserve complete batch identities'}
   else{'none'}
  if(-not$Summary.ContainsKey('execution_status')){$Summary.execution_status=if($FailureStage){'failed'}else{'completed'}}
  if(-not$Summary.ContainsKey('data_validity')){$Summary.data_validity=if($NativeCompleted){'valid'}else{'unknown'}}
@@ -163,15 +163,6 @@ function Protect-IonProcessorContinuationInputs {
   throw
  }
 }
-function Invoke-IonProcessorCompletedContinuation {
- param([Parameter(Mandatory)]$Package,[string]$Python,[string]$Run,[string]$Predecessor)
- $pythonContext=Get-RunNativeExecutionContext -Package $Package -Paths @((Join-Path $Run 'inputs/code'),$Run) -Tool Python
- Invoke-RunToolRootContext -RepoRoot $pythonContext.projected_paths[1] -Environment $pythonContext.environment -Operation {
-  & $Python -m msplatform.workflows.ion_processor.functional prepare-continuation --run $Run --baseline-run $Predecessor | Out-Host
-  if($LASTEXITCODE-ne0){throw 'IP continuation requires a complete compatible native population'}
- }
- return Enter-HostExecutionLease -StatePath $pathContext.host_resource_state_path -Role SIMION -Stage postprocess
-}
 function Write-IonProcessorBatchCompletion {
  param($Record,[string]$ResultDirectory)
  $batch=$Record.specification.scheduler_batch
@@ -179,27 +170,26 @@ function Write-IonProcessorBatchCompletion {
  $path=Join-Path $ResultDirectory ('native_batch_completion_{0:D4}.json'-f[int]$batch.index)
  Write-RunJson -Path $path -Value @{schema_version=1;role='ion_processor_native_batch_completion';batch=$batch;process_name=[string]$Record.name;exit_code=[int]$Record.exit_code;completed=$true}
 }
-$packageRoot=Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$packageRoot=Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
 $repoRoot=Split-Path -Parent $packageRoot
 $projectRoot=Join-Path $packageRoot 'components/ion_processor'
-. (Join-Path $PSScriptRoot '../../execution/resources/require_powershell7.ps1')
-. (Join-Path $PSScriptRoot '../../execution/resources/run_artifact_support.ps1')
-. (Join-Path $PSScriptRoot '../../adapters/simion/resources/short_pa_path_support.ps1')
+. (Join-Path $PSScriptRoot '../../../execution/resources/require_powershell7.ps1')
+. (Join-Path $PSScriptRoot '../../../execution/resources/run_artifact_support.ps1')
+. (Join-Path $PSScriptRoot 'short_pa_path_support.ps1')
 $python=$PythonExe
 $selectedPackageText=& $python -I -B -c 'from pathlib import Path;import msplatform;print(Path(msplatform.__file__).resolve().parent)'
 if($LASTEXITCODE-ne0){throw 'Installed msplatform package is unavailable.'}
 $selectedPackage=(Resolve-Path -LiteralPath ([string]$selectedPackageText).Trim()).Path
 if(-not[string]::Equals($selectedPackage,[IO.Path]::GetFullPath($packageRoot),[StringComparison]::OrdinalIgnoreCase)){throw 'Selected Python msplatform package differs from the entry package.'}
 $hostContext=$env:MASS_SPECTROMETRY_HOST_CONTEXT_JSON|ConvertFrom-Json -AsHashtable
-. (Join-Path $PSScriptRoot '../../execution/resources/host_execution_lease.ps1') -HostContext $hostContext
-. (Join-Path $PSScriptRoot '../../execution/resources/resource_process_support.ps1')
-. (Join-Path $PSScriptRoot '../../execution/resources/simion_dispatch_support.ps1')
+. (Join-Path $PSScriptRoot '../../../execution/resources/host_execution_lease.ps1') -HostContext $hostContext
+. (Join-Path $PSScriptRoot '../../../execution/resources/resource_process_support.ps1')
+. (Join-Path $PSScriptRoot '../../../execution/resources/simion_dispatch_support.ps1')
 $pathContext=@{source_root=$repoRoot;artifact_root=$env:MASS_SPECTROMETRY_ARTIFACT_ROOT;execution_root=$env:MASS_SPECTROMETRY_EXECUTION_ROOT;host_resource_state_path=$env:MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH}
 foreach($name in @('artifact_root','execution_root','host_resource_state_path')){if(-not[IO.Path]::IsPathFullyQualified([string]$pathContext[$name])){throw "Store execution requires an absolute $name"}}
-if(-not $SimionExe){$SimionExe=Join-Path $env:ProgramFiles 'SIMION-2020/simion.exe'}
 if(-not(Test-Path -LiteralPath $SimionExe)){throw 'SIMION 2020 executable missing'}
-if($ContinuationPredecessorManifestPath-and$NativeFieldRun){throw 'Completed-population continuation obtains its field identity from the explicit predecessor; do not supply a second field source'}
-$runtimeRegistry=Get-Content (Join-Path $projectRoot 'config/runtime_profiles.json') -Raw|ConvertFrom-Json
+if($WholeUnitReplayManifest-and$NativeFieldRun){throw 'Completed-population continuation obtains its field identity from the explicit predecessor; do not supply a second field source'}
+$runtimeRegistry=Get-Content (Join-Path $env:MASS_SPECTROMETRY_RUN_DIRECTORY 'inputs/runtime_profiles.json') -Raw|ConvertFrom-Json
 if($runtimeRegistry.role-ne'ion_processor_runtime_profiles'-or$runtimeRegistry.project_id-ne'ion_processor'-or$runtimeRegistry.schema_version-ne1){throw 'Runtime profile identity differs'}
 $profiles=@($runtimeRegistry.profiles|Where-Object{$_.profile_id-eq'native_functional'})
 if($profiles.Count-ne1){throw 'Exactly one native_functional runtime profile is required'}
@@ -219,7 +209,7 @@ $package=$null;$lease=$null;$finished=$false;$writersStopped=$true;$nativeComple
 $primaryRunFailure=$null
 $runObservation=@{timer=[Diagnostics.Stopwatch]::StartNew();stage='startup';stage_started_seconds=0.0;phase_durations_seconds=[ordered]@{}}
 $failureStage='';$failureReason=''
-$partialContinuation=$false;$partialReplayCount=0;$continuationFieldRun=$null;$continuationFieldGuards=@{records=[Collections.Generic.List[object]]::new();manifest_stream=$null;run_config_stream=$null;publication_guard=$null}
+$wholeUnitReplay=[bool]$WholeUnitReplayManifest;$partialReplayCount=0;$continuationFieldRun=$null;$continuationFieldGuards=@{records=[Collections.Generic.List[object]]::new();manifest_stream=$null;run_config_stream=$null;publication_guard=$null}
 $continuationReadGuards=@{streams=[Collections.Generic.List[object]]::new()}
 $pathEnvironmentNames=@('MASS_SPECTROMETRY_ARTIFACT_ROOT','MASS_SPECTROMETRY_EXECUTION_ROOT','MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH','MASS_SPECTROMETRY_RUN_DIRECTORY','MASS_SPECTROMETRY_RUN_EXECUTION_DIRECTORY')
 $savedPathEnvironment=Save-RunEnvironment -Names $pathEnvironmentNames
@@ -227,16 +217,14 @@ Invoke-RunToolRootContext -RepoRoot $repoRoot -Operation {
 try {
  $continuationAuthorities=@()
  if($NativeFieldRun){$NativeFieldRun=(Resolve-Path -LiteralPath $NativeFieldRun).Path}
- if($ContinuationPredecessorManifestPath){
-  $ContinuationPredecessorManifestPath=(Resolve-Path -LiteralPath $ContinuationPredecessorManifestPath).Path
-  if([IO.Path]::GetFileName($ContinuationPredecessorManifestPath)-cne'run_manifest.json'){throw 'Continuation requires an explicit predecessor manifest'}
-  $predecessor=Split-Path -Parent $ContinuationPredecessorManifestPath
+ if($WholeUnitReplayManifest){
+  $WholeUnitReplayManifest=(Resolve-Path -LiteralPath $WholeUnitReplayManifest).Path
+  if([IO.Path]::GetFileName($WholeUnitReplayManifest)-cne'run_manifest.json'){throw 'Continuation requires an explicit predecessor manifest'}
+  $predecessor=Split-Path -Parent $WholeUnitReplayManifest
   $projection=& $python -c 'import json,sys;from pathlib import Path;from msplatform.results.ip_continuation import continuation_protection_paths;print(json.dumps([str(p) for p in continuation_protection_paths(Path(sys.argv[1]))]))' $predecessor
   if($LASTEXITCODE-ne0){throw 'IP continuation ancestry protection projection failed'}
   $continuationAuthorities=@(($projection|ConvertFrom-Json))
-  $required=@('results/batch_merge_receipt.json','results/batch_input_validation_receipt.json','results/simion_execution_batch_plan.json','results/simion_batch_resource_usage.json','simion/events.csv','simion/samples.csv','simion/collision_rng_seeds.csv','simion/hs1_bound_parameters.csv','simion/extraction_steps.csv','simion/extraction_impulses.csv','simion/native_field_samples.csv','logs/flight.log')
-  $partialContinuation=@($required|Where-Object{-not(Test-Path -LiteralPath (Join-Path $predecessor $_) -PathType Leaf)-and-not($_-eq'simion/native_field_samples.csv'-and(Test-Path -LiteralPath (Join-Path $predecessor 'inputs/partial_batch_replay/field_source.json') -PathType Leaf))}).Count-gt0
-  if($partialContinuation){
+  if($wholeUnitReplay){
    $sourceModel=Get-Content (Join-Path $predecessor 'inputs/resolved_model.json') -Raw|ConvertFrom-Json
    $continuationFieldRun=if($sourceModel.native_field.source_manifest){Split-Path -Parent ([string]$sourceModel.native_field.source_manifest)}else{Split-Path -Parent ([string]$sourceModel.native_field.directory)}
    $continuationFieldRun=(Resolve-Path -LiteralPath $continuationFieldRun).Path
@@ -252,7 +240,7 @@ try {
  $budgetInput=Join-Path $package.input_dir 'runtime_profiles.json'
  if(-not(Test-Path -LiteralPath $budgetInput -PathType Leaf)){throw 'Store stage lacks its frozen runtime profile'}
  Set-IonProcessorRunStage -Context $runObservation -Stage prepare
- $prepareArguments=@('-m','msplatform.workflows.ion_processor.functional','prepare','--run',$run,'--simion-dir',(Split-Path -Parent $SimionExe),'--source-profile',$SourceProfile)
+ $prepareArguments=@('-m','msplatform.applications.ip_native_preparation','--run',$run,'--simion-dir',(Split-Path -Parent $SimionExe),'--source-profile',$SourceProfile)
  if($ConfigurationDirectory){$prepareArguments+=@('--configuration-directory',$configurationRoot)}
  if($NativeFieldRun){$prepareArguments+=@('--native-field-run',$NativeFieldRun)}
  & $python @prepareArguments
@@ -262,27 +250,27 @@ try {
  $config.inputs.runtime_profiles=Join-Path $package.input_dir 'runtime_profiles.json'
  $config.inputs.execution_request=Join-Path $package.input_dir 'execution_request.json'
  Write-RunJson -Path $package.run_config -Value $config
- if($NativeFieldRun-and-not$partialContinuation){
+ if($NativeFieldRun-and-not$wholeUnitReplay){
   $model=Get-Content (Join-Path $package.input_dir 'resolved_model.json') -Raw|ConvertFrom-Json
   Protect-IonProcessorPreviousField -FieldRun $NativeFieldRun -ResolvedModel $model -Context $continuationFieldGuards
  }
- if($ContinuationPredecessorManifestPath){
+ if($WholeUnitReplayManifest){
   $projection=& $python -c 'import json,sys;from pathlib import Path;from msplatform.results.ip_continuation import continuation_protection_paths;print(json.dumps([str(p) for p in continuation_protection_paths(Path(sys.argv[1]))]))' $predecessor
   if($LASTEXITCODE-ne0-or($projection|ConvertFrom-Json|ConvertTo-Json -Compress)-cne($continuationAuthorities|ConvertTo-Json -Compress)){throw 'IP continuation ancestry changed after Store admission'}
   foreach($source in $continuationAuthorities){Protect-IonProcessorContinuationInputs -Predecessor $source -Context $continuationReadGuards}
  }
- if($partialContinuation){
+ if($wholeUnitReplay){
   Set-IonProcessorRunStage -Context $runObservation -Stage continuation_plan
   $pythonContext=Get-RunNativeExecutionContext -Package $package -Paths @((Join-Path $run 'inputs/code'),$run) -Tool Python
   Invoke-RunToolRootContext -RepoRoot $pythonContext.projected_paths[1] -Environment $pythonContext.environment -Operation {
-   & $python -m msplatform.workflows.ion_processor.functional prepare-partial-continuation --run $run --baseline-run $predecessor | Out-Host
+   & $python -m msplatform.applications.ip_batch_continuation --run $run --baseline-run $predecessor | Out-Host
    if($LASTEXITCODE-ne0){throw 'IP partial continuation planning failed'}
   }
   $partialPlan=Get-Content (Join-Path $run 'inputs/partial_batch_replay/simion_whole_unit_replay_plan.json') -Raw|ConvertFrom-Json
   $partialReplayCount=[int]$partialPlan.replay_unit_count
   Copy-Item -LiteralPath (Join-Path $run 'inputs/partial_batch_replay/batch_plan.json') -Destination (Join-Path $package.result_dir 'simion_execution_batch_plan.json')
   Invoke-RunToolRootContext -RepoRoot $pythonContext.projected_paths[1] -Environment $pythonContext.environment -Operation {
-   & $python -m msplatform.workflows.ion_processor.functional restore-partial-batches --run $run | Out-Host
+   & $python -m msplatform.applications.ip_batch_restore --run $run | Out-Host
    if($LASTEXITCODE-ne0){throw 'IP partial continuation materialization failed'}
   }
   if($partialReplayCount-gt0){
@@ -291,21 +279,17 @@ try {
    if([IO.Path]::GetFullPath($expectedFieldRun)-ne[IO.Path]::GetFullPath($continuationFieldRun)){throw 'Continuation field authority changed after Store admission'}
    Protect-IonProcessorPreviousField -FieldRun $continuationFieldRun -ResolvedModel $model -Context $continuationFieldGuards
    Invoke-RunToolRootContext -RepoRoot $pythonContext.projected_paths[1] -Environment $pythonContext.environment -Operation {
-    & $python -m msplatform.workflows.ion_processor.functional adopt-native-field --run $run --native-field-run $continuationFieldRun | Out-Host
+    & $python -m msplatform.applications.ip_field_adoption --run $run --native-field-run $continuationFieldRun --store-root $ResourceProfileStoreRoot | Out-Host
     if($LASTEXITCODE-ne0){throw 'IP continuation field binding failed'}
    }
    $NativeFieldRun=$continuationFieldRun
   }
  }
- if($ContinuationPredecessorManifestPath-and-not$partialContinuation){
-  $lease=Invoke-IonProcessorCompletedContinuation -Package $package -Python $python -Run $run -Predecessor $predecessor
-  $nativeCompleted=$true
-  Write-Output "ION_PROCESSOR_CONTINUATION=REANALYZE PREDECESSOR=$predecessor RUN=$run NATIVE_STARTS=0"
- } elseif($partialContinuation-and$partialReplayCount-eq0){
+ if($wholeUnitReplay-and$partialReplayCount-eq0){
   $lease=Enter-HostExecutionLease -StatePath $pathContext.host_resource_state_path -Role SIMION -Stage postprocess
   $pythonContext=Get-RunNativeExecutionContext -Package $package -Paths @((Join-Path $run 'inputs/code'),$run) -Tool Python
   Invoke-RunToolRootContext -RepoRoot $pythonContext.projected_paths[1] -Environment $pythonContext.environment -Operation {
-   & $python -m msplatform.workflows.ion_processor.functional merge-batches --run $run --batch-plan (Join-Path $run 'inputs/partial_batch_replay/batch_plan.json') | Out-Host
+   & $python -m msplatform.applications.ip_batch_merge --run $run --batch-plan (Join-Path $run 'inputs/partial_batch_replay/batch_plan.json') | Out-Host
    if($LASTEXITCODE-ne0){throw 'IP reused batch merge failed'}
    $count=@($partialPlan.units|Where-Object{$_.action-eq'reuse'}).Count
    Write-RunJson -Path (Join-Path $package.result_dir 'simion_batch_resource_usage.json') -Value @{schema_version=2;role='multipole_resource_usage';status='completed';failure_class=$null;limit_name=$null;execution_wave=@{process_count=0;reused_batch_count=$count}}
@@ -360,7 +344,7 @@ try {
    }
   }
   $resolvedModel=Get-Content (Join-Path $run 'inputs/resolved_model.json') -Raw|ConvertFrom-Json -AsHashtable
-  $dispatchArguments=@('-m','msplatform.workflows.ion_processor.functional','prepare-dispatch','--run',$run)
+  $dispatchArguments=@('-m','msplatform.applications.ip_batch_dispatch','--run',$run)
   if(-not$resolvedModel.native_field.source_manifest){
    $nativeFlightGuardContext=@{records=[Collections.Generic.List[object]]::new();status='acquiring';error=$null}
    $controller=Join-Path $resolvedModel.native_field.directory 'processor.pa0'
@@ -392,10 +376,10 @@ try {
   $dispatchPath=Join-Path $run 'results/simion_repository_dispatch_plan.json'
   $batchPlanPath=Join-Path $run 'results/simion_execution_batch_plan.json'
   $usagePath=Join-Path $run 'results/simion_batch_resource_usage.json'
-  Invoke-PreparedPython -Arguments @('-m','msplatform.execution.resource_profile','discover','--runs-root',$ResourceProfileRunsRoot,'--output',$profilesPath)
+  Invoke-PreparedPython -Arguments @('-m','msplatform.execution.resource_profile','discover','--store-root',$ResourceProfileStoreRoot,'--output',$profilesPath)
   Invoke-PreparedPython -Arguments @('-m','msplatform.execution.simion_dispatch','--request',$requestPath,'--profiles',$profilesPath,'--output',$dispatchPath)
   Invoke-PreparedPython -Arguments @('-m','msplatform.execution.partitioning','--from-dispatch-plan',$dispatchPath,'--output',$batchPlanPath)
-  if($partialContinuation){
+  if($wholeUnitReplay){
    $oldPlanPath=Join-Path $run 'inputs/partial_batch_replay/batch_plan.json'
    $oldPlan=Get-Content $oldPlanPath -Raw|ConvertFrom-Json
    $replayKeys=@($partialPlan.units|Where-Object{$_.action-eq'replay'}|ForEach-Object{$_.key})
@@ -404,7 +388,7 @@ try {
    Invoke-PreparedPython -Arguments $fixedArguments
    Copy-Item -LiteralPath $oldPlanPath -Destination $batchPlanPath -Force
   }
-  Invoke-PreparedPython -Arguments @('-m','msplatform.workflows.ion_processor.functional','materialize-batches','--run',$run,'--batch-plan',$batchPlanPath)
+  Invoke-PreparedPython -Arguments @('-m','msplatform.applications.ip_batch_materialization','--run',$run,'--batch-plan',$batchPlanPath)
   function New-IonProcessorProcessSpecification {
    param($Batch)
    $folder=Join-Path $run ('simion_batch_{0:D4}'-f[int]$Batch.index)
@@ -427,19 +411,19 @@ try {
   try {
    $firstSpecification=$null;$replan=$null
    if($unknown){
-    $first=if($partialContinuation){
+    $first=if($wholeUnitReplay){
      @($initial.batches|Where-Object{[int]$_.index-eq[int]$dispatch.estimation.observed_missing_batch_index})[0]
     }else{$initial.batches[0]}
     $observedIndex=[int]$first.index
     $replan={
     param($observed)
-    $sourceArguments=if($partialContinuation){@('--recovered-missing-plan',$dispatchPath)}else{@('--request',$requestPath,'--profiles',$profilesPath)}
+    $sourceArguments=if($wholeUnitReplay){@('--recovered-missing-plan',$dispatchPath)}else{@('--request',$requestPath,'--profiles',$profilesPath)}
     $adaptive=@('-m','msplatform.execution.simion_dispatch')+$sourceArguments+@('--output',$dispatchPath,'--observed-initial-peak-bytes',"$($observed.observed_peak_process_tree_working_set_bytes)",'--observed-initial-cpu-percent',"$($observed.observed_process_cpu_percent)",'--observed-background-cpu-percent',"$($observed.observed_background_cpu_percent)",'--available-memory-bytes',"$($observed.available_memory_bytes)",'--total-physical-memory-bytes',"$($observed.total_physical_memory_bytes)")
     if($observed.process_record.completed){$adaptive+='--first-batch-completed'}
     Invoke-PreparedPython -Arguments $adaptive
-    if(-not$partialContinuation){
+    if(-not$wholeUnitReplay){
      Invoke-PreparedPython -Arguments @('-m','msplatform.execution.partitioning','--from-dispatch-plan',$dispatchPath,'--output',$batchPlanPath)
-     Invoke-PreparedPython -Arguments @('-m','msplatform.workflows.ion_processor.functional','materialize-batches','--run',$run,'--batch-plan',$batchPlanPath)
+     Invoke-PreparedPython -Arguments @('-m','msplatform.applications.ip_batch_materialization','--run',$run,'--batch-plan',$batchPlanPath)
     }
     }
     $firstSpecification=New-IonProcessorProcessSpecification $first
@@ -450,7 +434,7 @@ try {
    $checkpoint={param($record) Write-IonProcessorBatchCompletion -Record $record -ResultDirectory $package.result_dir}
    $prepareRemaining={param($observed)
     $final=Get-Content $batchPlanPath -Raw|ConvertFrom-Json
-    $pending=@($final.batches|Where-Object{($null-eq$observedIndex-or[int]$_.index-ne$observedIndex)-and(-not$partialContinuation-or('batch_{0:D4}'-f[int]$_.index)-in$replayKeys)}|ForEach-Object{New-IonProcessorProcessSpecification $_})
+    $pending=@($final.batches|Where-Object{($null-eq$observedIndex-or[int]$_.index-ne$observedIndex)-and(-not$wholeUnitReplay-or('batch_{0:D4}'-f[int]$_.index)-in$replayKeys)}|ForEach-Object{New-IonProcessorProcessSpecification $_})
     [pscustomobject]@{pending=$pending}
    }
    $wave=Invoke-SimionBatchPhase -DispatchPlanPath $dispatchPath -RunDir $run -UsagePath $usagePath -FirstSpecification $firstSpecification -Replan $replan -PrepareRemaining $prepareRemaining -OnProcessCompleted $checkpoint
@@ -462,13 +446,13 @@ try {
    throw $primaryFailure
   }
   Complete-ResourceUsage -RunDir $run -UsagePath $usagePath|Out-Null
-  if($partialContinuation){
+  if($wholeUnitReplay){
    $usage=Get-Content $usagePath -Raw|ConvertFrom-Json -AsHashtable
    $usage.execution_wave.reused_batch_count=@($partialPlan.units|Where-Object{$_.action-eq'reuse'}).Count
    Write-RunJson -Path $usagePath -Value $usage
   }
   if($unknown){Invoke-PreparedPython -Arguments @('-m','msplatform.execution.resource_profile','publish','--run-id',$RunId,'--resource-usage',$usagePath,'--resource-usage-relative-path','results/simion_batch_resource_usage.json','--dispatch-plan',$dispatchPath,'--dispatch-plan-relative-path','results/simion_repository_dispatch_plan.json','--output',(Join-Path $run 'results/simion_resource_profile.json'))}
-  Invoke-PreparedPython -Arguments @('-m','msplatform.workflows.ion_processor.functional','merge-batches','--run',$run,'--batch-plan',$batchPlanPath)
+  Invoke-PreparedPython -Arguments @('-m','msplatform.applications.ip_batch_merge','--run',$run,'--batch-plan',$batchPlanPath)
   $nativeCompleted=$true
  } finally {
   if($writersStopped-and$null-ne$nativeFlightGuardContext){Complete-IonProcessorNativeFlightGuards -Context $nativeFlightGuardContext -VerificationPath (Join-Path $run 'results/native_flight_family_verification.json')}
@@ -480,7 +464,7 @@ try {
  # cannot shadow it through Python's current-directory import precedence.
  $pythonContext=Get-RunNativeExecutionContext -Package $package -Paths @((Join-Path $run 'inputs/code'),$run) -Tool Python
  $analysisExit=Invoke-RunToolRootContext -RepoRoot $pythonContext.projected_paths[1] -Environment $pythonContext.environment -Operation {
-  & $python -m msplatform.workflows.ion_processor.functional analyze --run $run | Out-Host
+  & $python -m msplatform.applications.ip_population_analysis --run $run | Out-Host
   return $LASTEXITCODE
  }
  if($analysisExit-ne0-and-not(Test-Path -LiteralPath $package.summary)){throw 'Analysis did not publish measured summary'}

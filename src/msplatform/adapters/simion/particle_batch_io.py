@@ -7,9 +7,13 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
+import os
 from pathlib import Path
+import shutil
 from typing import Any
+import zipfile
 
 
 def merge_rebased_particle_csvs(
@@ -132,5 +136,43 @@ def main() -> int:
     parser.error("file operation requires --count-csv, --merge-rebase-csv or --merge-summaries")
 
 
+def read_native_particle_csv(path: Path) -> tuple[list[str], list[dict]]:
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        reader = csv.DictReader(stream)
+        return reader.fieldnames or [], list(reader)
+
+
+def write_native_particle_csv(path: Path, fields: list[str], rows: list[dict]) -> None:
+    with path.open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=fields)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def write_worker_csv_archive(run: Path, archive: Path, records: list[dict]) -> None:
+    """Write and flush the unchanged exact raw worker ZIP encoding."""
+    with zipfile.ZipFile(archive, "x", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as bundle:
+        for record in records:
+            with (run / record["path"]).open("rb") as source, bundle.open(record["path"], "w", force_zip64=True) as target:
+                shutil.copyfileobj(source, target, length=1024 * 1024)
+    with archive.open("rb+") as stream:
+        stream.flush()
+        os.fsync(stream.fileno())
+
+def restore_worker_csv_archive(archive: Path, run: Path, names: list[str], records: list[dict]) -> None:
+    """Restore only the admitted original CSV members with exact bytes and failure order."""
+    with zipfile.ZipFile(archive) as bundle:
+        if bundle.namelist() != names:
+            raise ValueError("partial archive member inventory differs")
+        for item in records:
+            destination = run / item["path"]
+            digest, count = hashlib.sha256(), 0
+            with bundle.open(item["path"]) as src, destination.open("xb") as dst:
+                while block := src.read(1024 * 1024):
+                    dst.write(block)
+                    digest.update(block)
+                    count += len(block)
+            if count != item["bytes"] or digest.hexdigest().upper() != item["sha256"]:
+                raise ValueError("partial archive member identity differs")
 if __name__ == "__main__":
     raise SystemExit(main())

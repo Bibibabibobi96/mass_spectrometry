@@ -112,7 +112,7 @@ class EquatorialSectionTests(unittest.TestCase):
 class FrozenSectionGeometryTests(unittest.TestCase):
     def test_actual_ip_prepare_freezes_sections_and_missing_owner_fails_cold(self):
         from tests.components.ion_processor.test_functional import FunctionalContractTests, PROJECT
-        from msplatform.workflows.ion_processor import functional
+        from msplatform.applications import ip_native_preparation as functional
         from msplatform.execution.inputs import python_import_roots
         fixture = FunctionalContractTests()
         fixture.setUp()

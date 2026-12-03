@@ -17,7 +17,7 @@ import subprocess
 import tempfile
 import unittest
 
-from msplatform.workflows.ion_processor.preparation import lua_literal
+from msplatform.adapters.simion.lua_serialization import lua_literal
 from msplatform.components.ion_processor.native_geometry import native_projection
 
 

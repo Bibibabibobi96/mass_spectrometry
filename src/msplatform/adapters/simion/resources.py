@@ -10,6 +10,7 @@ GEM_TEMPLATES = {
 }
 
 NATIVE_RESOURCES = frozenset({
+    "evaluate_ion_processor.ps1",
     "native_terminal_recording.lua",
     "collision_hs1_gas.lua", "collision_sds_binding.lua", "rf_ip_gas_selection.lua", "rf_ip_tracing_hs1.lua",
     "mrtof_candidate.lua", "run_iob_flight.lua", "build_native_corridor_iob.lua",

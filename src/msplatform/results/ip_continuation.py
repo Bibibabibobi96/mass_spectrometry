@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import json
+import re
+import hashlib
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +15,18 @@ from msplatform.io.manifest_records import require_completed_terminal_publicatio
 
 def _read(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+def _is_complete_population_plan(plan: dict) -> bool:
+    """Recognize the one already-declared whole-population reuse unit."""
+    if not isinstance(plan, dict):
+        return False
+    units = plan.get("units")
+    return (plan.get("role") == "simion_whole_unit_replay_plan" and plan.get("status") == "ready"
+            and type(plan.get("reusable_unit_count")) is int and plan["reusable_unit_count"] == 1
+            and type(plan.get("replay_unit_count")) is int and plan["replay_unit_count"] == 0
+            and isinstance(units, list) and len(units) == 1 and isinstance(units[0], dict)
+            and units[0].get("key") == "complete_population" and units[0].get("action") == "reuse")
 
 
 def continuation_ancestry(predecessor: Path, *, historical: bool = False) -> list[Path]:
@@ -44,10 +59,7 @@ def continuation_ancestry(predecessor: Path, *, historical: bool = False) -> lis
             return chain
         verify_record("continuation ancestry plan", plan_record, base_dir=current)
         plan = _read(record_path(plan_record, base_dir=current))
-        if (plan.get("role") != "simion_whole_unit_replay_plan" or plan.get("status") != "ready"
-                or plan.get("reusable_unit_count") != 1 or plan.get("replay_unit_count") != 0
-                or len(plan.get("units", [])) != 1 or plan["units"][0].get("key") != "complete_population"
-                or plan["units"][0].get("action") != "reuse"):
+        if not _is_complete_population_plan(plan):
             raise ValueError("continuation ancestry requires a complete population plan")
         origin = Path(plan["predecessor"]["run_dir"]).resolve(strict=True)
         records = manifest.get("inputs", {})
@@ -96,8 +108,7 @@ def native_data_directory(run: Path) -> Path:
     if not plan_path.is_file():
         return run / "simion"
     plan = _read(plan_path)
-    if (plan.get("role") != "simion_whole_unit_replay_plan" or plan.get("status") != "ready"
-            or plan.get("reusable_unit_count") != 1 or plan.get("replay_unit_count") != 0):
+    if not _is_complete_population_plan(plan):
         raise ValueError("IP continuation plan does not bind a complete population")
     outputs = plan["units"][0]["terminal_outputs"]
     matches = [Path(row["path"]) for row in outputs if Path(row["path"]).name == "events.csv"]
@@ -142,12 +153,36 @@ def analysis_source_record(run: Path, path: Path) -> dict:
     return dict(path=str(path), bytes=path.stat().st_size, sha256=file_sha256(path))
 
 
+def verify_worker_csv_archive(archive: Path, records: list[dict]) -> None:
+    """Read every archived byte and verify CRC plus original SHA/size identities."""
+    with zipfile.ZipFile(archive) as bundle:
+        if bundle.namelist() != [record["path"] for record in records] or bundle.testzip() is not None:
+            raise ValueError("worker CSV archive member inventory or CRC differs")
+        for record in records:
+            digest, size = hashlib.sha256(), 0
+            with bundle.open(record["path"]) as stream:
+                while block := stream.read(1024*1024):
+                    digest.update(block)
+                    size += len(block)
+            if size != record["bytes"] or digest.hexdigest().upper() != record["sha256"]:
+                raise ValueError("worker CSV archive identity differs: " + record["path"])
+
+
+def reusable_batch_source(unit: dict) -> Path:
+    inputs = [Path(item["path"]).resolve() for item in unit["terminal_outputs"]
+              if Path(item["path"]).name == "batch_input.json"]
+    if len(inputs) != 1 or not re.fullmatch(r"simion_batch_\d+", inputs[0].parent.name):
+        raise ValueError("IP reusable batch lacks its unique source directory")
+    return inputs[0].parent.parent
+
+
 def read_ip_json_object(path: Path) -> dict[str, Any]:
     """Retain the original IP object decoding and failure diagnostics."""
     value = json.loads(path.read_text(encoding="utf-8-sig"))
     if not isinstance(value, dict):
         raise ValueError(f"IP JSON input must be an object: {path}")
     return value
+
 
 
 def require_bound_input(records, root, target):

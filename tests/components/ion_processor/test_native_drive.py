@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 import unittest
 
-from msplatform.workflows.ion_processor.preparation import lua_literal
+from msplatform.adapters.simion.lua_serialization import lua_literal
 from msplatform.components.ion_processor.timing import derive_native_timing, require_zero_schedule_epoch
 
 

@@ -110,8 +110,8 @@ Pull与LP shield的狭缝是实体cutout，狭缝几何本身不是独立单位�
 
 ## 执行与验收边界
 
-生产入口为`python -m msplatform.cli ion-processor-native-functional run`，科学准备与分析继续由现有`msplatform.workflows.ion_processor.functional`承担；
-`ip_functional.ps1`仅是Store stage调用的原生科学资源。`tools/repository/ip_verify.ps1`执行轻量unittest。
+生产入口为`python -m msplatform.cli ion-processor-native`，科学准备与分析继续由现有`msplatform.applications.ip_native_preparation`承担；
+`evaluate_ion_processor.ps1`仅是Store stage调用的原生科学资源。`tools/repository/ip_verify.ps1`执行轻量unittest。
 注册profile先验证输入、显式deployment和ArtifactStore，再启动真实SIMION。
 不得通过旧oaTOF或多极杆入口偷偷覆盖科学参数。终态发布run_config、summary和manifest，
 保留canonical粒子事件、必要日志与轻量图。
@@ -307,7 +307,7 @@ SIMION的`adjustable`具有独立作用域；不能用普通Lua全局赋值推�
 
 ## 自动分批与单工作台重放
 
-同几何纯调压使用 `msplatform.cli ion-processor-native-functional run --configuration-directory <完整配置目录> --native-field-run <已封存来源run>`，并提供注册profile要求的deployment、workspace和`--artifact-root`。
+同几何纯调压使用 `msplatform.cli ion-processor-native --configuration-directory <完整配置目录> --native-field-run <已封存来源run>`，并提供注册profile要求的deployment、workspace和`--artifact-root`。
 原生 Refine 已建立15个可调电极的单位响应；`runtime.lua`的`segment.fast_adjust`每次按冻结
 `native_drive.voltages`写入全部`adj_elect`，包含RF、抬升、脉冲和E10／E11相对偏置。
 电势按单位响应线性叠加，轨迹、碰撞与束团状态仍需每组重新计算。
@@ -315,7 +315,7 @@ SIMION的`adjustable`具有独立作用域；不能用普通Lua全局赋值推�
 路径／字节／SHA；不一致失败关闭。成功后引用只读来源，runner跳过GEM／Refine，飞行前后保护并核验原生场族。
 改变实体、网格或求场设置则重新建场；GUI独立工作台的准备与手动验收继续使用其原合同。
 
-`msplatform.cli ion-processor-native-functional run --configuration-directory <directory>`支持MR匹配候选的完整科学／数值配置目录；
+`msplatform.cli ion-processor-native --configuration-directory <directory>`支持MR匹配候选的完整科学／数值配置目录；
 未指定时仍消费本项目`config/`。显式目录要求自身包含坐标合同，冻结全部实际消费配置及可选的
 `component_matching_derivation.json`，不回退到封存基线拼接缺项。准备、资源调度、求场与自动诊断复用原入口。
 候选目录仅是求解输入，不表示已经求场或完成出口匹配。
@@ -378,7 +378,7 @@ and the P11 placement gap are recorded in PROJECT.
 
 ### Canonical preparation versus native execution
 
-Scientific preparation is available from `msplatform.workflows.ion_processor.preparation`;
+Scientific preparation is available from `msplatform.applications.ip_native_preparation`;
 `compile_source` accepts the explicit research dictionary for a local IP release. It uses the
 existing source sampler and source/clock projection without requiring HS1, an IOB seed or a field.
 Use the public continuous assembly for particles traversing more than one component.
@@ -405,7 +405,7 @@ Refine/Fly, collision verification, GUI or P11 placement acceptance.
 
 ### Existing-field reference API
 
-[`field_reference.py`](../../../../../src/msplatform/workflows/ion_processor/field_reference.py)
+[`ip_field_adoption.py`](../../../../../src/msplatform/applications/ip_field_adoption.py)
 owns `bind_native_field(run, config, parent)` and `adopt_native_field(run, parent)`.
 The consumer must already contain its explicit GEM; the producer is an explicit terminal
 IP run. The existing metadata/Refine/projection checks bind the original producer manifest
@@ -431,7 +431,7 @@ for region/unit/callback guarantees and software-only acceptance limits. This do
 add a new native launcher, implicit Refine/Fly, or boundary-resolved integration policy.
 
 The installed `msplatform.cli` composition root resolves the explicit research project
-and Store deployment before its `ip_functional.ps1` science resource reads `runtime_profiles.json`
+and Store deployment before its `evaluate_ion_processor.ps1` science resource reads `runtime_profiles.json`
 and the selected configuration directory. Its production-source regression and the two affected modules
 passed 67 tests with one existing environment skip; this verifies configuration
 resolution before native admission, not an actual SIMION launcher or flight.

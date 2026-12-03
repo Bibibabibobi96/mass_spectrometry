@@ -74,15 +74,19 @@ class FrozenIPSourceTests(unittest.TestCase):
         from io import StringIO
         from msplatform import cli
         from msplatform.results import ip_source
-        from msplatform.workflows.ion_processor import functional, native_functional
-        for name in ('msplatform.backends.simion.ip_handoff', 'msplatform.backends.simion.ip_exit'):
+        from msplatform.applications import ip_native_preparation as functional
+        from msplatform.compute.ion_processor import IonProcessorNativeRequest, IonProcessorWholeUnitReplayRequest
+        for name in ('msplatform.backends.simion.ip_handoff', 'msplatform.backends.simion.ip_exit', 'msplatform.workflows.ion_processor.native_functional'):
             self.assertIsNone(importlib.util.find_spec(name))
         self.assertFalse(hasattr(ip_source, 'load_injected_source'))
         self.assertFalse(hasattr(ip_source, 'freeze_injected_source'))
         self.assertNotIn('injected_source', inspect.signature(functional.prepare).parameters)
-        self.assertNotIn('injected_source', inspect.signature(native_functional.run_native_functional).parameters)
+        self.assertNotIn('injected_source', inspect.signature(IonProcessorNativeRequest).parameters)
+        self.assertNotIn('injected_source', inspect.signature(IonProcessorWholeUnitReplayRequest).parameters)
         stderr = StringIO()
         with redirect_stderr(stderr), self.assertRaises(SystemExit) as exit_context:
-            cli.main(['ion-processor-native-functional', 'run', '--injected-source', 'retired.json'])
+            cli.main(['ion-processor-native', '--run-id', 'unused', '--execution-environment', 'unused.json',
+                      '--environment-profile', 'unused', '--workspace', '.', '--artifact-root', 'unused',
+                      '--injected-source', 'retired.json'])
         self.assertEqual(exit_context.exception.code, 2)
         self.assertIn('unrecognized arguments: --injected-source', stderr.getvalue())

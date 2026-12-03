@@ -63,7 +63,7 @@ class BlockMR(importlib.abc.MetaPathFinder):
    raise AssertionError('standalone IP imported assembly or MR authority: '+fullname)
 sys.meta_path.insert(0,BlockMR())
 from tests.components.ion_processor.test_functional import load_config
-from msplatform.workflows.ion_processor.preparation import compile_source
+from msplatform.applications.ip_native_preparation import compile_source
 from msplatform.adapters.simion.ip_geometry import render_gem
 result=compile_source(load_config())
 assert render_gem(result['config']['native_projection']).startswith('; Simplified native electrodes;')

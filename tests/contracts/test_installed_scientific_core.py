@@ -2271,7 +2271,7 @@ assert len(projection['electrodes']) == 15
 assert hashlib.sha256(render_ip_gem(projection).encode()).hexdigest() == ip['gem_sha256']
 # Existing scientific source compiler and explicit unsolved input materializer.
 # HS1 is an explicit source input (inert by default); no vendor/physics execution is claimed.
-from msplatform.workflows.ion_processor import preparation as ip_preparation
+from msplatform.applications import ip_native_preparation as ip_preparation
 from msplatform.adapters.simion.collision_hs1 import adapt_hs1_for_repeat_fly
 compiled_ip = ip_preparation.compile_source(ip['preparation_config'])
 assert len(compiled_ip['states']) == ip['source']['particle_count']
@@ -2300,7 +2300,7 @@ assert not (ip_output/'simion/iob_seed').exists()
 from msplatform.components.ion_processor import native_geometry as ip_design_owner
 from msplatform.adapters.simion import ip_geometry as ip_geometry_owner
 ip_purelib = pathlib.Path(sysconfig.get_path('purelib')).resolve()
-assert pathlib.Path(ip_preparation.__file__).resolve() == ip_purelib/'msplatform/workflows/ion_processor/preparation.py'
+assert pathlib.Path(ip_preparation.__file__).resolve() == ip_purelib/'msplatform/applications/ip_native_preparation.py'
 assert pathlib.Path(ip_design_owner.__file__).resolve() == ip_purelib/'msplatform/components/ion_processor/native_geometry.py'
 assert pathlib.Path(ip_geometry_owner.__file__).resolve() == ip_purelib/'msplatform/adapters/simion/ip_geometry.py'
 ip_choice = {name: ip['preparation_config']['numerics'][name] for name in ('native_grid_mm', 'native_aux_segments')}
@@ -2354,7 +2354,7 @@ try:
     assert not list(ip_missing_output.iterdir())
 finally: hidden_ip_resource.rename(missing_ip_resource)
 # Actual canonical manifest-CLI projection of explicit inert owner records.
-from msplatform.workflows.ion_processor import field_reference
+from msplatform.applications import ip_field_adoption as field_reference
 ip_reference_child = root / ('ip-reference-child-' + sys.argv[2])
 for directory in ('inputs', 'simion'):
     (ip_reference_child/directory).mkdir(parents=True, exist_ok=True)
@@ -2384,7 +2384,7 @@ try:
 finally:
     if reference_journal_before is None: reference_journal.unlink()
     else: reference_journal.write_bytes(reference_journal_before)
-# Verify the actual typed verifier is installed and is the workflow's sole implementation.
+# Verify the installed field adoption uses the common manifest verifier.
 from msplatform.execution import manifest_verification
 assert field_reference.verify_run_manifest is manifest_verification.verify_run_manifest
 assert reference_receipt['verification'].startswith('RUN_MANIFEST_VERIFY=PASS SCOPE=consumer_projection ')
@@ -2395,7 +2395,7 @@ verifier_path.rename(hidden_verifier)
 try:
     import subprocess
     missing_verifier = subprocess.run([sys.executable,'-I','-B','-c',
-        'from msplatform.workflows.ion_processor.field_reference import bind_native_field'],
+        'from msplatform.applications.ip_field_adoption import bind_native_field'],
         cwd=root, capture_output=True, text=True, timeout=30)
     assert missing_verifier.returncode != 0 and 'manifest_verification' in missing_verifier.stderr
 finally: hidden_verifier.rename(verifier_path)
@@ -2406,10 +2406,16 @@ reference_module_path.rename(hidden_reference_module)
 try:
     import subprocess
     missing_reference = subprocess.run([sys.executable,'-I','-c',
-        'from msplatform.workflows.ion_processor.field_reference import bind_native_field'],
+        'from msplatform.applications.ip_field_adoption import bind_native_field'],
         cwd=root, capture_output=True, text=True, timeout=30)
-    assert missing_reference.returncode != 0 and 'field_reference' in missing_reference.stderr
+    assert missing_reference.returncode != 0 and 'ip_field_adoption' in missing_reference.stderr
 finally: hidden_reference_module.rename(reference_module_path)
+for retired_module in ('workflows.ion_processor.field_reference', 'workflows.ion_processor.preparation',
+                       'workflows.ion_processor.functional', 'workflows.ion_processor.native_functional',
+                       'backends.simion.ip_batching'):
+    retired = subprocess.run([sys.executable,'-I','-m',f'msplatform.{retired_module}','--help'],
+                            cwd=root, capture_output=True, text=True, timeout=30)
+    assert retired.returncode != 0 and retired_module in retired.stderr
 from msplatform.components.ion_processor.timing import derive_native_timing
 from importlib.resources import files
 from msplatform.adapters.simion.resources import native_resource_path

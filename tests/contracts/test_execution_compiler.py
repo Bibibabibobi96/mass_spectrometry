@@ -850,7 +850,7 @@ Invoke-CompiledExecutionPlan -PlanPath $Plan -RepoRoot $Repository
         self.assertEqual(command["argv"][:3],
                          [result["python_executable"], "-m", "msplatform.cli"])
         arguments = command["arguments"]
-        self.assertEqual(arguments[:2], ["ion-processor-native-functional", "run"])
+        self.assertEqual(arguments[0], "ion-processor-native")
         self.assertEqual(arguments[arguments.index("--run-id") + 1], command["run_id"])
         self.assertEqual(arguments[arguments.index("--source-profile")+1], "functional")
         for option, binding in (("--workspace", "workspace"),

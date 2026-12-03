@@ -317,46 +317,47 @@ def _run_ion_processor_analysis(args) -> int:
     return 0
 
 
-def _run_ion_processor_native(args) -> int:
-    """Compose standalone IP science, deployment and Store recovery."""
-    from msplatform.execution.context import load_environment
+def _run_store_recovery(args) -> int:
+    from msplatform.execution.context import execution_context_from_record
+    from msplatform.execution.owner import recover_store_stage
     from msplatform.storage import ArtifactStore
-    from msplatform.workflows.ion_processor import native_functional
 
-    if args.artifact_root is None:
-        raise ValueError("IP execution requires --artifact-root")
-    store = ArtifactStore(args.artifact_root.absolute())
-    if args.ip_action == "recover-publication":
-        if not args.store_run_id:
-            raise ValueError("IP publication recovery requires --store-run-id")
-        result = native_functional.recover_native_publication(
-            artifact_store=store, store_run_id=args.store_run_id)
-    else:
-        if args.execution_environment is None or args.workspace is None or not args.environment_profile:
-            raise ValueError("IP execution requires --execution-environment, --environment-profile and --workspace")
-        context = load_environment(args.execution_environment.absolute(),
-            workspace=args.workspace.absolute(), profile=args.environment_profile)
-        if args.ip_action == "recover-stage":
-            if not args.native_stage_asset_id:
-                raise ValueError("IP stage recovery requires --native-stage-asset-id")
-            result = native_functional.recover_native_stage(artifact_store=store,
-                native_stage_asset_id=args.native_stage_asset_id, context=context)
-        else:
-            if not args.run_id:
-                raise ValueError("IP execution requires --run-id")
-            try:
-                result = native_functional.run_native_functional(context=context, artifact_store=store,
-                    run_id=args.run_id, source_profile=args.source_profile,
-                    configuration_directory=args.configuration_directory,
-                    native_field_run=args.native_field_run,
-                    continuation_manifest=args.continuation_predecessor_manifest)
-            except (ValueError, OSError, RuntimeError, KeyError) as error:
-                import sys
-                for note in getattr(error, "__notes__", ()):
-                    print(note, file=sys.stderr)
-                raise
+    if args.stage_asset_id is not None and args.host_context is None:
+        raise ValueError("native stage recovery requires an explicit host context")
+    context = execution_context_from_record(args.host_context) if args.host_context else None
+    result = recover_store_stage(context, artifact_store=ArtifactStore(args.artifact_root.absolute()),
+                                 stage_asset_id=args.stage_asset_id, store_run_id=args.store_run_id,
+                                 project=args.project, modes={args.mode})
     print(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2, default=str))
-    return 0
+    stage, run = result["stage"], result["run"]
+    return int((stage is not None and stage["state"] == "failed")
+               or (run is not None and run["execution_status"] in {"failed", "cancelled", "interrupted"}))
+
+
+
+def _run_ion_processor(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.compute.ion_processor import IonProcessorNativeRequest, IonProcessorWholeUnitReplayRequest
+    from msplatform.execution.context import load_environment
+    from msplatform.io.manifest_records import file_record
+    from msplatform.storage import ArtifactStore
+
+    if args.command == "ion-processor-replay":
+        request = IonProcessorWholeUnitReplayRequest(
+            file_record(args.source_manifest.resolve(strict=True), "required_evidence"),
+            args.configuration_directory)
+    else:
+        request = IonProcessorNativeRequest(args.source_profile, args.configuration_directory, args.native_field_run)
+    context = load_environment(args.execution_environment, workspace=args.workspace, profile=args.environment_profile)
+    store = ArtifactStore(args.artifact_root.absolute())
+    try:
+        result = calculate(request, context=context, artifact_store=store, run_id=args.run_id)
+    except (ValueError, OSError, RuntimeError, KeyError) as error:
+        import sys
+        for note in getattr(error, "__notes__", ()):
+            print(note, file=sys.stderr)
+        raise
+    return _report_native_stage_result(result)
 
 
 def _run_mr_event_report(args) -> int:
@@ -845,20 +846,28 @@ def _build_parser() -> argparse.ArgumentParser:
         replay.add_argument('--' + field, type=Path, required=True)
     replay.add_argument('--run-id', required=True)
     replay.set_defaults(handler=_run_ip_prism_replay_assembly)
-    ion_processor = commands.add_parser("ion-processor-native-functional",
-        help="run or recover the standalone IP native functional Store stage")
-    ion_processor.add_argument("ip_action", choices=("run", "recover-stage", "recover-publication"))
-    ion_processor.add_argument("--run-id")
-    ion_processor.add_argument("--source-profile", choices=("functional", "exploration"), default="functional")
-    ion_processor.add_argument("--configuration-directory", type=Path)
-    ion_processor.add_argument("--native-field-run", type=Path)
-    ion_processor.add_argument("--continuation-predecessor-manifest", type=Path)
-    ion_processor.add_argument("--execution-environment", type=Path)
-    ion_processor.add_argument("--environment-profile")
-    ion_processor.add_argument("--workspace", type=Path)
-    ion_processor.add_argument("--artifact-root", type=Path)
-    ion_processor.add_argument("--store-run-id")
-    ion_processor.add_argument("--native-stage-asset-id")
+    native = commands.add_parser("ion-processor-native", help="fly the explicit standalone ion processor release")
+    native.add_argument("--source-profile", choices=("functional", "exploration"), default="functional")
+    native.add_argument("--native-field-run", type=Path)
+    replay = commands.add_parser("ion-processor-replay", help="finish missing complete units of a current IP release")
+    replay.add_argument("--source-manifest", type=Path, required=True)
+    for action in (native, replay):
+        action.add_argument("--run-id", required=True)
+        action.add_argument("--configuration-directory", type=Path)
+        action.add_argument("--execution-environment", type=Path, required=True)
+        action.add_argument("--environment-profile", required=True)
+        action.add_argument("--workspace", type=Path, required=True)
+        action.add_argument("--artifact-root", type=Path, required=True)
+        action.set_defaults(handler=_run_ion_processor)
+    recover = commands.add_parser("recover-store-stage", help="finish an attributed terminal stage or Run publication")
+    recover.add_argument("--artifact-root", type=Path, required=True)
+    recover.add_argument("--project", required=True)
+    recover.add_argument("--mode", required=True)
+    recover.add_argument("--stage-asset-id")
+    recover.add_argument("--store-run-id")
+    recover.add_argument("--host-context", type=Path)
+    recover.set_defaults(handler=_run_store_recovery)
+
     gas_flow = commands.add_parser("gas-flow", help="solve or re-export the explicit dual-cone gas model")
     gas_flow.add_argument("--compiled-inputs", type=Path)
     for name in ("baseline", "geometry", "science", "numerics", "environment"):
@@ -997,8 +1006,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_wehnelt_build_only(args)
         if args.command == "paired-static-field":
             return _run_paired_static_field(args)
-        if args.command == "ion-processor-native-functional":
-            return _run_ion_processor_native(args)
         if args.command == "rf-stationary":
             return _run_rf_stationary(args)
         if args.command == "rf-mass-filter-l1":

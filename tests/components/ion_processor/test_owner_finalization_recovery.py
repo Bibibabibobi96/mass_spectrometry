@@ -12,7 +12,9 @@ from msplatform.execution.context import ExecutionContext
 from msplatform.execution.resources import resource_path
 from msplatform.execution.run_session import RunSession
 from msplatform.storage import ArtifactStore
-from msplatform.workflows.ion_processor import native_functional
+from msplatform.applications import ion_processor as ip_application
+from msplatform.compute.ion_processor import IonProcessorNativeRequest, calculate_ion_processor_native
+from msplatform.execution.owner import recover_store_stage
 
 PWSH = shutil.which("pwsh")
 RUN_ID = "20261128_120000__test__simion__ip-store-recovery"
@@ -26,12 +28,12 @@ def _interrupted_publishing_writer(root, ready, release, result) -> None:
         stage_run.mkdir(parents=True)
         (stage_run / "run_manifest.json").write_text(json.dumps({
             "role": "simulation_run_manifest", "project": "ion_processor",
-            "mode": native_functional.MODE, "run_id": RUN_ID, "status": "success"}), encoding="utf-8")
+            "mode": ip_application.MODE, "run_id": RUN_ID, "status": "success"}), encoding="utf-8")
         seal()
     with store._transaction() as database:
         database.execute("INSERT INTO native_bindings VALUES(?,?,?,?,?,?,?,?,?,?,?)",
             ("live-binding", run, "host-token", "host-state", "host-owner", "host-file",
-             native_functional.OPERATION_ID, None, None, "complete", None))
+             ip_application.OPERATION_ID, None, None, "complete", None))
         database.execute("INSERT INTO native_binding_controls VALUES(?,?,?)",
             ("live-binding", claim, "claim"))
     (work / "payload").write_bytes(b"published evidence")
@@ -61,11 +63,11 @@ class OwnerFinalizationRecoveryTests(unittest.TestCase):
         simion.write_bytes(b"inert executable identity; never launched")
         self.context = ExecutionContext(workspace=self.root / "workspace",
             python_executable=Path(sys.executable), powershell_executable=Path(PWSH),
-            tools={"simion": simion}, host_state_path=Path(os.environ["MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH"]),
+            tools={"simion": simion}, host_state_path=self.root / "private-host.sqlite3",
             policy_path=resource_path("host_resource_policy.json"),
             execution_root=self.root / "aliases")
         self.script = self.root / "inert_native_stage.ps1"
-        self.script.write_text(r"""param($RunId,$PythonExe,$ResourceProfileRunsRoot,$SimionExe,$SourceProfile,$ConfigurationDirectory,$NativeFieldRun,$ContinuationPredecessorManifestPath,$InjectedSource,$Failure)
+        self.script.write_text(r"""param($RunId,$PythonExe,$ResourceProfileStoreRoot,$SimionExe,$SourceProfile,$ConfigurationDirectory,$NativeFieldRun,$ContinuationPredecessorManifestPath,$Failure)
 $ErrorActionPreference='Stop'
 $run=$env:MASS_SPECTROMETRY_RUN_DIRECTORY
 $result=Join-Path $run 'results/science.json'
@@ -78,7 +80,7 @@ if($Failure){exit 7}
         self.profile_path = self.root / "runtime_profiles.json"
         from importlib.resources import files
         project = Path(str(files("msplatform.components.ion_processor")))
-        _, original = native_functional._runtime_profile(project)
+        _, original = ip_application._runtime_profile(project)
         profile = dict(original, committed_new_bytes=32 * 1024**2,
             limits=dict(original["limits"], transient_run_directory_bytes=32 * 1024**2))
         self.profile_path.write_text(json.dumps(dict(schema_version=1,
@@ -97,7 +99,7 @@ if($Failure){exit 7}
             if failure:
                 arguments.append("-Failure")
             return real_run(session, operation_id, **dict(kwargs, arguments=arguments))
-        patches = [patch.object(native_functional, "_runtime_profile",
+        patches = [patch.object(ip_application, "_runtime_profile",
                                 return_value=(self.profile_path, self.profile)),
                    patch.object(RunSession, "run_process", new=inert_process)]
         if interrupt_publication:
@@ -113,22 +115,24 @@ if($Failure){exit 7}
             for apply in patches:
                 apply.start()
                 started.append(apply)
-            return native_functional.run_native_functional(context=self.context,
+            return calculate_ion_processor_native(IonProcessorNativeRequest(),context=self.context,
                 artifact_store=self.store, run_id=RUN_ID)
         finally:
             for apply in reversed(started):
                 apply.stop()
+
+    def stage_asset(self):
+        with self.store._db() as database:
+            return database.execute("SELECT asset_id FROM native_run_ids WHERE run_id=?",(RUN_ID,)).fetchone()[0]
 
     def test_real_store_success_and_recovery_are_idempotent_without_native_rerun(self) -> None:
         result = self.invoke()
         self.assertEqual(result["status"], "success")
         self.assertEqual(self.calls, 1)
         self.assertTrue(self.store.inspect_run(result["store_run_id"]).is_dir())
-        self.assertEqual(len(result["native_stage_asset_ids"]), 1)
-        self.assertFalse(native_functional.recover_native_publication(
-            artifact_store=self.store, store_run_id=result["store_run_id"])["recovered"])
-        self.assertFalse(native_functional.recover_native_stage(artifact_store=self.store,
-            native_stage_asset_id=result["native_stage_asset_ids"][0], context=self.context)["recovered"])
+        self.assertTrue(self.stage_asset())
+        self.assertFalse(recover_store_stage(None, artifact_store=self.store, store_run_id=result["store_run_id"], project="ion_processor", modes={ip_application.MODE})["run_recovered"])
+        self.assertFalse(recover_store_stage(self.context, artifact_store=self.store, stage_asset_id=self.stage_asset(), project="ion_processor", modes={ip_application.MODE})["stage_recovered"])
         self.assertEqual(self.calls, 1)
 
     def test_interrupted_publication_rejects_tamper_then_replays_exact_run_once(self) -> None:
@@ -136,7 +140,7 @@ if($Failure){exit 7}
             self.invoke(interrupt_publication=True)
         notes = caught.exception.__notes__
         store_id = next(note.rsplit(": ", 1)[1] for note in notes
-                        if note.startswith("IP Store run_id: "))
+                        if note.startswith("Store run_id: "))
         status = self.store.run_status(store_id)
         self.assertEqual(status["publication_status"], "publishing")
         work = self.store.root / Path(status["work_path"])
@@ -145,14 +149,11 @@ if($Failure){exit 7}
         try:
             manifest.write_bytes(original + b" ")
             with self.assertRaisesRegex(ValueError, "missing or modified"):
-                native_functional.recover_native_publication(
-                    artifact_store=self.store, store_run_id=store_id)
+                recover_store_stage(None, artifact_store=self.store, store_run_id=store_id, project="ion_processor", modes={ip_application.MODE})
         finally:
             manifest.write_bytes(original)
-        self.assertTrue(native_functional.recover_native_publication(
-            artifact_store=self.store, store_run_id=store_id)["recovered"])
-        self.assertFalse(native_functional.recover_native_publication(
-            artifact_store=self.store, store_run_id=store_id)["recovered"])
+        self.assertTrue(recover_store_stage(None, artifact_store=self.store, store_run_id=store_id, project="ion_processor", modes={ip_application.MODE})["run_recovered"])
+        self.assertFalse(recover_store_stage(None, artifact_store=self.store, store_run_id=store_id, project="ion_processor", modes={ip_application.MODE})["run_recovered"])
         self.assertEqual(self.calls, 1)
 
     def test_failed_native_stage_preserves_ids_and_never_becomes_success(self) -> None:
@@ -160,17 +161,15 @@ if($Failure){exit 7}
             self.invoke(failure=True)
         notes = caught.exception.__notes__
         store_id = next(note.rsplit(": ", 1)[1] for note in notes
-                        if note.startswith("IP Store run_id: "))
-        asset_id = next(note.rsplit(": ", 1)[1] for note in notes
-                        if note.startswith("IP native stage asset_id: "))
+                        if note.startswith("Store run_id: "))
+        asset_id = self.stage_asset()
         self.assertEqual(self.store.run_status(store_id)["execution_status"], "failed")
         with self.store._db() as database:
             state, reason = database.execute("SELECT state,failure FROM assets WHERE id=?",
                 (asset_id,)).fetchone()
         self.assertEqual(state, "failed")
         self.assertTrue("native workflow failed" in reason or "Observed process failed" in reason)
-        self.assertFalse(native_functional.recover_native_stage(artifact_store=self.store,
-            native_stage_asset_id=asset_id, context=self.context)["recovered"])
+        self.assertFalse(recover_store_stage(self.context, artifact_store=self.store, stage_asset_id=asset_id, project="ion_processor", modes={ip_application.MODE})["stage_recovered"])
         self.assertEqual(self.calls, 1)
 
     def test_live_writer_blocks_real_publication_recovery_before_idempotent_replay(self) -> None:
@@ -186,51 +185,26 @@ if($Failure){exit 7}
             self.assertTrue(ready.wait(30))
             run_id = receive.recv()
             with self.assertRaises(TimeoutError):
-                native_functional.recover_native_publication(
-                    artifact_store=self.store, store_run_id=run_id)
+                recover_store_stage(None, artifact_store=self.store, store_run_id=run_id, project="ion_processor", modes={ip_application.MODE})
             self.assertEqual(self.store.run_status(run_id)["publication_status"], "publishing")
             release.set()
             process.join(30)
             self.assertFalse(process.is_alive())
             self.assertEqual(process.exitcode, 0)
-            self.assertTrue(native_functional.recover_native_publication(
-                artifact_store=self.store, store_run_id=run_id)["recovered"])
-            self.assertFalse(native_functional.recover_native_publication(
-                artifact_store=self.store, store_run_id=run_id)["recovered"])
+            self.assertTrue(recover_store_stage(None, artifact_store=self.store, store_run_id=run_id, project="ion_processor", modes={ip_application.MODE})["run_recovered"])
+            self.assertFalse(recover_store_stage(None, artifact_store=self.store, store_run_id=run_id, project="ion_processor", modes={ip_application.MODE})["run_recovered"])
         finally:
             release.set()
             if process.is_alive():
                 process.terminate()
                 process.join(30)
 
-    def test_recovery_adapters_fail_closed_for_live_writer_missing_and_tampered_inputs(self) -> None:
-        messages = ("active native binding prevents run publication recovery",
-                    "run writer lock evidence is unavailable",
-                    "interrupted publication payload is missing or modified",
-                    "native writer is still active", "native Store stage run identity is unavailable",
-                    "guarded file SHA-256 does not match")
-        for message in messages:
-            with self.subTest(message=message), patch.object(
-                    native_functional, "recover_store_stage", side_effect=ValueError(message)) as recover:
-                with self.assertRaisesRegex(ValueError, message):
-                    native_functional.recover_native_publication(
-                        artifact_store=self.store, store_run_id="store-run")
-                recover.assert_called_once_with(None, artifact_store=self.store,
-                    store_run_id="store-run", project="ion_processor", modes={native_functional.MODE})
-            with self.subTest(message=message), patch.object(
-                    native_functional, "recover_store_stage", side_effect=ValueError(message)) as recover:
-                with self.assertRaisesRegex(ValueError, message):
-                    native_functional.recover_native_stage(artifact_store=self.store,
-                        native_stage_asset_id="native-stage", context=self.context)
-                recover.assert_called_once_with(self.context, artifact_store=self.store,
-                    stage_asset_id="native-stage", project="ion_processor", modes={native_functional.MODE})
-        for function, options in ((native_functional.recover_native_publication,
-                                   dict(artifact_store=self.store, store_run_id="")),
-                                  (native_functional.recover_native_stage,
-                                   dict(artifact_store=self.store, native_stage_asset_id="",
-                                        context=self.context))):
-            with self.assertRaisesRegex(ValueError, "exact"):
-                function(**options)
+    def test_shared_recovery_requires_exact_identity_without_scientific_dispatch(self):
+        for options in (dict(store_run_id=""),dict(stage_asset_id="")):
+            with self.assertRaises(ValueError):
+                recover_store_stage(self.context,artifact_store=self.store,project="ion_processor",
+                                    modes={ip_application.MODE},**options)
+
 
 
 if __name__ == "__main__":

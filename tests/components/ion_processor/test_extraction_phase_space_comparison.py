@@ -41,6 +41,21 @@ def cases_fixture() -> list[dict]:
     return cases
 
 
+def controlled_request_fixture(cases):
+    """Current typed comparison policy; virtual refs are never read by this pure check."""
+    from msplatform.inputs.ip_extraction_response import IonProcessorExtractionCase, IonProcessorExtractionResponseRequest
+    from msplatform.io.manifest_records import file_record
+    requests=tuple(IonProcessorExtractionCase(str(i),case['label'],file_record(
+        Path.cwd()/('inert-comparison-'+str(i))/'run_manifest.json',document={})) for i,case in enumerate(cases))
+    # The factorial validator requires the same measured birth cohort in every
+    # cell; later synthetic response states retain their independent contrasts.
+    births={row['particle_id']:dict(row,t_us=0.,vy_mm_us=0.) for row in cases[0]['states'] if row['stage']=='birth'}
+    for case in cases:
+        for row in case['states']:
+            if row['stage']=='birth':row.update(births[row['particle_id']])
+    return IonProcessorExtractionResponseRequest(requests,'0',(80.,61.5),(4000.,4480.),3)
+
+
 class ExtractionPhaseSpaceComparisonTests(unittest.TestCase):
     def published_current_case(self, run):
         from tests.components.ion_processor.test_geometry_comparison import source_fixture
@@ -149,10 +164,9 @@ class ExtractionPhaseSpaceComparisonTests(unittest.TestCase):
 
     def test_recorded_selected_geometry_retains_authority_and_rejects_tamper(self):
         from msplatform.components.ion_processor.native_geometry import select_physical_design
-        from msplatform.components.ion_processor.native_geometry import represent_selected_ip_design
+        from msplatform.components.ion_processor.native_geometry import _represent_selected_ip_design
         cases = cases_fixture()
-        contract = dict(factor_A=dict(levels=[80., 61.5]), factor_B=dict(levels=[4000., 4480.]),
-                        execution=dict(particle_count=3), stages=cases[0]['stages'])
+        contract = controlled_request_fixture(cases)
         configuration = Path(__file__).resolve().parents[3] / 'src/msplatform/components/ion_processor/config'
         for case in cases:
             config = {key:json.loads((configuration / f'{key}.json').read_text(encoding='utf-8'))
@@ -167,7 +181,7 @@ class ExtractionPhaseSpaceComparisonTests(unittest.TestCase):
             config['physical_design_selection'] = {key: copy.deepcopy(selected[key]) for key in
                 ('schema_version', 'role', 'baseline_sha256', 'selection')}
             config['numerics']['native_grid_mm'] = .2
-            config['native_projection'] = represent_selected_ip_design(selected, baseline=config['baseline'], grid_mm=.2)
+            config['native_projection'] = _represent_selected_ip_design(selected, baseline=config['baseline'], grid_mm=.2)
             config['numerical_boundaries'] = derive_numerical_boundaries(config['native_projection'])
             case['config'] = config
         validate_controlled_cases(cases, contract)
@@ -179,20 +193,26 @@ class ExtractionPhaseSpaceComparisonTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_controlled_cases(changed, contract)
 
-    def test_existing_native_functional_entry_rejects_retired_comparison_actions(self):
+    def test_retired_native_entry_cannot_run_unbound_comparison_actions(self):
         root = Path(__file__).resolve().parents[3]
-        self.assertTrue((root/"src/msplatform/workflows/ion_processor/functional.py").is_file())
-        bootstrap = ("import sys,runpy;sys.path.insert(0,sys.argv[1]);"
-                     "sys.argv=sys.argv[2:];runpy.run_module('msplatform.workflows.ion_processor.functional',run_name='__main__')")
+        self.assertFalse((root/'src/msplatform/workflows/ion_processor/functional.py').exists())
+        bootstrap = ('import sys,runpy;sys.path.insert(0,sys.argv[1]);module=sys.argv[2];'
+                     'sys.argv=sys.argv[3:];runpy.run_module(module,run_name="__main__")')
         with tempfile.TemporaryDirectory() as temporary:
-            for action in ("compare-extraction-study", "compare-geometry-study"):
-                result = subprocess.run([sys.executable, "-I", "-B", "-c", bootstrap,
-                    str(root/"src"), "functional", action, "--run", temporary],
-                    cwd=temporary, capture_output=True, text=True, encoding="utf-8", timeout=30)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn("invalid choice", result.stderr)
-                self.assertIn(action, result.stderr)
-            self.assertEqual(list(Path(temporary).iterdir()), [])
+            for action in ('compare-extraction-study','compare-geometry-study'):
+                for module in ('msplatform.workflows.ion_processor.functional','msplatform.applications.ip_native_preparation'):
+                    arguments=['worker',action,'--run',temporary]
+                    if module.endswith('ip_native_preparation'):
+                        arguments+=['--simion-dir',temporary]
+                    result=subprocess.run([sys.executable,'-I','-B','-c',bootstrap,str(root/'src'),module,*arguments],
+                        cwd=temporary,capture_output=True,text=True,encoding='utf-8',timeout=30)
+                    self.assertNotEqual(result.returncode,0)
+                    if module.startswith('msplatform.workflows.'):
+                        self.assertIn('No module named',result.stderr)
+                    else:
+                        self.assertIn('unrecognized arguments',result.stderr)
+                        self.assertIn(action,result.stderr)
+                    self.assertEqual(list(Path(temporary).iterdir()),[])
 
     def test_spatial_crossings_respect_pulse_brackets_and_actual_exit(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -234,7 +254,7 @@ class ExtractionPhaseSpaceComparisonTests(unittest.TestCase):
             self.assertTrue(all(r["status"] == "unknown" for r in prepare_spatial_crossings(case,[2,1])))
     def test_only_registered_physical_variables_may_change(self):
         cases = cases_fixture()
-        contract = dict(factor_A=dict(levels=[80.,61.5]), factor_B=dict(levels=[4000.,4480.]), execution=dict(particle_count=3), stages=cases[0]["stages"])
+        contract = controlled_request_fixture(cases)
         configuration = Path(__file__).resolve().parents[3] / "src/msplatform/components/ion_processor/config"
         for case in cases:
             config = {key:json.loads((configuration / f"{key}.json").read_text(encoding="utf-8")) for key in ("baseline", "native_operating_point", "source", "numerics", "coordinate_transform", "diagnostics", "field_diagnostics", "acceptance")}
@@ -252,7 +272,8 @@ class ExtractionPhaseSpaceComparisonTests(unittest.TestCase):
                                    (lambda c:c[0].update(lp_length_mm=79.),"outside"),
                                    (lambda c:c[0]["config"]["numerical_boundaries"].update(downstream_exit_x_mm=999),"boundaries"),
                                    (lambda c:c[0]["config"]["native_projection"]["maximum_mm"].__setitem__(1,999),"projection"),
-                                   (lambda c:c[0]["sources"].pop(3),"source count")):
+                                   (lambda c:c[0]["sources"].pop(3),"source count"),
+                                   (lambda c:c[1]["states"][0].update(vx_mm_us=999.),"birth states")):
             bad = copy.deepcopy(cases)
             mutation(bad)
             with self.assertRaisesRegex(ValueError,expected):

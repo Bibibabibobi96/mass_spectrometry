@@ -5,13 +5,15 @@ particle simulations or evidence for the device's physical performance.
 """
 
 from __future__ import annotations
+from msplatform.components.ion_processor import population_analysis
 from msplatform.components.ion_processor import observation_contracts
+from tests.components.ion_processor.test_support.manifest_fixture import publish_fixture_manifest
 from msplatform.components.ion_processor.native_geometry import native_projection
 from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.applications import ip_population_analysis as ip_analysis
 from msplatform.results.ip_particle_state import particle_state_path, read_particle_state
-from msplatform.workflows.ion_processor import preparation
-from msplatform.workflows.ion_processor import field_reference
+from msplatform.inputs.ip_native_inputs import validate_native_config
+from msplatform.applications import ip_field_adoption as field_reference
 
 import msplatform.execution.manifest_publication as _canonical_manifest_publication
 import msplatform.execution.manifest_verification as _canonical_manifest_verification
@@ -33,9 +35,10 @@ from unittest.mock import patch
 
 from msplatform.adapters.simion.collision_hs1 import adapt_hs1_for_repeat_fly
 from msplatform.contracts.particle_count_policy import POLICY_PATH
+from msplatform.contracts.particle_physics import kinetic_energy_ev
 from msplatform.execution.inputs import enumerate_python_sources, python_import_roots
 from msplatform.particle_release.release import generate_release_states
-from msplatform.workflows.ion_processor import functional
+from msplatform.applications import ip_native_preparation as functional
 from msplatform.components.ion_processor.timing import derive_native_timing
 
 
@@ -112,7 +115,7 @@ class FunctionalContractTests(unittest.TestCase):
         config = load_config()
         del config["baseline"]["native_geometry"]["shield_extraction_slit_width_mm"]
         with self.assertRaisesRegex(ValueError, "explicit shield extraction aperture"):
-            preparation.validate_configs(config)
+            validate_native_config(config)
 
     """Exercise current configuration, frozen projections, and full source IDs."""
 
@@ -133,7 +136,7 @@ class FunctionalContractTests(unittest.TestCase):
             writer.writerows(rows)
 
     def test_validate_current_config(self) -> None:
-        preparation.validate_configs(self.config)
+        validate_native_config(self.config)
 
     def test_authored_zero_pressure_reaches_selected_hs1_without_collision_draws(self) -> None:
         """Software witness on real prepared gas and selected HS1, not a SIMION Fly."""
@@ -264,7 +267,7 @@ print('IP_ZERO_HS1_SOFTWARE_WITNESS=PASS')
             derive_native_timing(b)
         self.config["native_timing"]["primary_quench_us"] += .01
         with self.assertRaisesRegex(ValueError, "native timing differs"):
-            preparation.validate_configs(self.config)
+            validate_native_config(self.config)
 
     def test_requested_time_policy_keeps_authored_clock_and_arbitrary_positive_delay(self) -> None:
         b = copy.deepcopy(self.config["baseline"])
@@ -280,12 +283,12 @@ print('IP_ZERO_HS1_SOFTWARE_WITNESS=PASS')
             c = copy.deepcopy(self.config)
             c["baseline"]["electric"]["rf_quench_alignment"] = invalid
             with self.assertRaisesRegex(ValueError, "rf_quench_alignment"):
-                preparation.validate_configs(c)
+                validate_native_config(c)
 
     def test_functional_profile_rejects_small_cohort(self) -> None:
         self.config["source"]["particle_count"] = 10
         with self.assertRaisesRegex(ValueError, "standard particle count"):
-            preparation.validate_configs(self.config)
+            validate_native_config(self.config)
         self.write_events(event_fixture(self.config))
         with self.assertRaisesRegex(ValueError, "standard particle count"):
             ip_analysis.analyze(self.run)
@@ -303,7 +306,7 @@ print('IP_ZERO_HS1_SOFTWARE_WITNESS=PASS')
     def test_exploration_analysis_never_claims_functional_pass(self) -> None:
         self.config["source"] = functional.read_json(PROJECT / "config/source_exploration.json")
         self.config["source_profile"] = "exploration"
-        preparation.validate_configs(self.config)
+        validate_native_config(self.config)
         rows = event_fixture(self.config)
         self.write_events(rows)
         result = ip_analysis.analyze(self.run)
@@ -401,7 +404,7 @@ print('IP_ZERO_HS1_SOFTWARE_WITNESS=PASS')
                 config = copy.deepcopy(self.config)
                 mutate(config)
                 with self.assertRaises((ValueError, AssertionError, KeyError)):
-                    preparation.validate_configs(config)
+                    validate_native_config(config)
 
     def make_prepare_fixture(self) -> tuple[Path, Path]:
         """Create inert source-copy inputs, without executing vendor code."""
@@ -461,6 +464,22 @@ print('IP_ZERO_HS1_SOFTWARE_WITNESS=PASS')
         functional.write_json(self.run / "run_config.json", {"schema_version": 1})
         return project, vendor
 
+    def test_preparation_private_worker_is_current_and_old_prepare_route_is_absent(self) -> None:
+        refused = subprocess.run([sys.executable, "-I", "-B", "-m",
+            "msplatform.workflows.ion_processor.functional", "prepare", "--run", str(self.run)],
+            cwd=self.run, capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("No module named", refused.stderr)
+        project = Path(self.temporary.name) / "explicit-project"
+        vendor = Path(self.temporary.name) / "inert-vendor"
+        with patch.object(functional, "prepare") as prepare:
+            functional.main(["--run", str(self.run), "--simion-dir", str(vendor),
+                             "--project-root", str(project), "--source-profile", "exploration"])
+            prepare.assert_called_once_with(self.run, project, vendor, None, "exploration", None)
+        resource = native_resource_path("evaluate_ion_processor.ps1").read_text(encoding="utf-8")
+        self.assertIn("@('-m','msplatform.applications.ip_native_preparation','--run'", resource)
+        self.assertNotIn("'msplatform.workflows.ion_processor.functional','prepare'", resource)
+
     def test_external_candidate_configuration_uses_explicit_voltage_geometry_and_frame(self) -> None:
         project, vendor = self.make_prepare_fixture()
         candidate = Path(self.temporary.name) / "candidate_inputs"
@@ -516,7 +535,7 @@ print('IP_ZERO_HS1_SOFTWARE_WITNESS=PASS')
         output = Path(self.temporary.name) / 'mismatched_authority'
         output.mkdir()
         with self.assertRaisesRegex(ValueError, 'authority differs'):
-            preparation.materialize_inputs(output, config, configuration_files=authorities,
+            functional.materialize_inputs(output, config, configuration_files=authorities,
                 hs1_source=vendor / 'examples/collision_hs1/collision_hs1.lua')
         self.assertEqual(list(output.iterdir()), [])
 
@@ -552,7 +571,7 @@ print('IP_ZERO_HS1_SOFTWARE_WITNESS=PASS')
                                 else f"common.analysis.{name}", None)
             functional.prepare(self.run, PROJECT, vendor)
         code = self.run / 'inputs/code'
-        frozen = code / 'src/msplatform/workflows/ion_processor/functional.py'
+        frozen = code / 'src/msplatform/applications/ip_native_preparation.py'
         self.assertEqual(frozen.read_bytes(), Path(functional.__file__).read_bytes())
         self.assertTrue((code / 'src/msplatform/adapters/simion/collision_hs1.py').is_file())
         self.assertFalse((code / 'src/msplatform/components/ion_processor/tests/test_functional.py').exists())
@@ -702,7 +721,7 @@ print(json.dumps(dict(alpha=rows[0].interpolation_alpha, lower=rows[0].lower_anc
                 self.assertAlmostEqual(value, state[name], places=12)
             for value, name in zip(map(float, direction.split(",")), ("vx_m_s", "vy_m_s", "vz_m_s")):
                 self.assertAlmostEqual(value, state[name], places=9)
-            expected_energy=ip_analysis.kinetic_energy_ev(state["mass_amu"],*(state[key] for key in ("vx_m_s","vy_m_s","vz_m_s")))
+            expected_energy=kinetic_energy_ev(state["mass_amu"],*(state[key] for key in ("vx_m_s","vy_m_s","vz_m_s")))
             self.assertAlmostEqual(energy, expected_energy, places=10)
         with (self.run / "inputs/release.csv").open(encoding="utf-8", newline="") as handle:
             released = list(csv.DictReader(handle))
@@ -792,7 +811,7 @@ print(json.dumps(dict(alpha=rows[0].interpolation_alpha, lower=rows[0].lower_anc
         freeze_file(PROJECT/"config/runtime_profiles.json",detached/"inputs/runtime_profiles.json")
         code = """from pathlib import Path
 import sys
-from msplatform.workflows.ion_processor import functional
+from msplatform.applications import ip_native_preparation as functional
 from msplatform.adapters.simion import workbench_seed
 closure,run,vendor=map(Path,sys.argv[1:4])
 Path(functional.__file__).resolve().relative_to(closure.resolve())
@@ -805,7 +824,8 @@ assert (run/'simion/iob_seed/iob_seed_placeholder_01.pa0').is_file()
 assert not (run/'simion/processor.iob').exists()
 # Existing inert template fixture tests metadata/copy wiring only, never vendor IOB validity.
 from msplatform.execution.partitioning import plan_single_wave_batches
-from msplatform.backends.simion import ip_batching as batching
+from msplatform.applications import ip_batch_materialization
+assert Path(ip_batch_materialization.__file__).resolve() == (closure/'src/msplatform/applications/ip_batch_materialization.py').resolve()
 import shutil
 shutil.copyfile(run/'simion/runtime.lua',run/'simion/processor.lua')
 plan=plan_single_wave_batches(100,2)
@@ -814,7 +834,7 @@ functional.write_json(plan_path,plan)
 for batch in plan['batches']:
     folder=run/('simion_batch_%04d'%batch['index']);folder.mkdir()
     (folder/'processor.iob').write_bytes(b'INERT_ONLY_NOT_NATIVE_IOB')
-result=batching.materialize_batches(run,plan_path)
+result=ip_batch_materialization.materialize_batches(run,plan_path)
 for batch in plan['batches']:
     target=run/('simion_batch_%04d'%batch['index'])/'scientific_event_csv.lua'
     assert target.read_bytes()==(run/'simion/scientific_event_csv.lua').read_bytes()
@@ -844,7 +864,7 @@ print('FROZEN_ACTUAL_PREPARE=PASS NATIVE=0 TASKS=2 IOB=INERT_TEST_FIXTURE')
         self.assertEqual((self.run/'inputs/release.csv').read_bytes(),(detached/'inputs/release.csv').read_bytes())
 
     def test_actual_prepared_closure_uses_ip_reader_and_rejects_live_fallback(self) -> None:
-        # Exercise the same PowerShell root context and functional CLI as the
+        # Exercise the same PowerShell root context and population analysis worker as the
         # prepared IP owner, with inert fixtures and no native flight.
         import shutil
         pwsh = shutil.which("pwsh")
@@ -864,7 +884,7 @@ print('FROZEN_ACTUAL_PREPARE=PASS NATIVE=0 TASKS=2 IOB=INERT_TEST_FIXTURE')
         driver.write_text(r'''param($Support, $Closure, $Python, $Run)
 . $Support
 Invoke-RunToolRootContext -RepoRoot $Closure -Operation {
-    & $Python -B -s -v -m msplatform.workflows.ion_processor.functional analyze --run $Run
+    & $Python -B -s -v -m msplatform.applications.ip_population_analysis --run $Run
     if ($LASTEXITCODE -ne 0) { throw "Prepared Python boundary failed: $LASTEXITCODE" }
 }
 ''', encoding="utf-8")
@@ -924,7 +944,7 @@ Invoke-RunToolRootContext -RepoRoot $Closure -Operation {
         missing_analysis = run_analyzer()
         self.assertNotEqual(missing_analysis.returncode, 0, missing_analysis.stdout + missing_analysis.stderr)
         self.assertIn("msplatform.applications.ip_population_analysis", missing_analysis.stderr)
-        self.assertIn("ModuleNotFoundError", missing_analysis.stderr)
+        self.assertIn("No module named msplatform.applications.ip_population_analysis", missing_analysis.stderr)
         self.assertNotIn("FileNotFoundError", missing_analysis.stderr)
         self.assertTrue(live_analysis.is_file())
 
@@ -944,10 +964,10 @@ Invoke-RunToolRootContext -RepoRoot $Closure -Operation {
                 "assert Path(p.__file__).resolve().is_relative_to(Path('inputs/code/src').resolve()); "
                 "frozen = freeze_file(p.POLICY_PATH, Path('isolated_policy.json')); "
                 "assert frozen['source_path'] == str(p.POLICY_PATH.resolve()); "
-                "from msplatform.execution import resource_profile; from msplatform.execution import partitioning as batch_partition; from msplatform.execution import simion_dispatch as resource_scheduler;assert Path(batch_partition.__file__).resolve().is_relative_to(Path('inputs/code/src').resolve());"
+                "from msplatform.execution import resource_profile; from msplatform.execution import partitioning as particle_batching; from msplatform.execution import simion_dispatch as resource_scheduler;assert Path(particle_batching.__file__).resolve().is_relative_to(Path('inputs/code/src').resolve());"
                 "assert resource_profile.PROFILE_ROLE == 'simion_resource_profile'; "
-                "from msplatform.backends.simion import ip_batching as batching; "
-                "completion = batching.require_one_fly_completion(['status,Fly completed. 10 splats, 2.19 seconds']); "
+                "from msplatform.adapters.simion import native_completion; "
+                "completion = native_completion.require_one_fly_completion(['status,Fly completed. 10 splats, 2.19 seconds']); "
                 "assert completion.splats == 10 and completion.elapsed_seconds == 2.19; "
                 "print('FROZEN_POLICY_PASS')")
         env = {**os.environ, "PYTHONPATH": os.pathsep.join(python_import_roots(closure)), "PYTHONDONTWRITEBYTECODE": "1"}
@@ -992,7 +1012,7 @@ Invoke-RunToolRootContext -RepoRoot $Closure -Operation {
         result = ip_analysis.analyze(self.run)
         self.assertEqual(result["terminal_reasons"]["downstream_domain_exit"], 1)
         self.assertEqual(result["identity_validation"]["status"], "PASS")
-        self.assertNotIn("downstream_domain_exit", ip_analysis.ENUMS["terminal_reason"])
+        self.assertNotIn("downstream_domain_exit", population_analysis.ENUMS["terminal_reason"])
 
     def test_downstream_exit_rejects_false_plane_direction_and_missing_authority(self) -> None:
         for mutation in ("position", "velocity", "missing", "unbound", "event"):
@@ -1075,6 +1095,49 @@ Invoke-RunToolRootContext -RepoRoot $Closure -Operation {
         self.assertEqual(config["parameters"]["source_profile"], "exploration")
         self.assertEqual(config["parameters"]["actual_particle_count"], 10)
         self.assertEqual(config["parameters"]["source_authority_file"], "source_exploration.json")
+
+    def test_recorded_analysis_private_entry_preserves_output_and_old_route_refuses(self) -> None:
+        from contextlib import redirect_stdout
+        import io
+        self.write_events(event_fixture(self.config))
+        raw_path = self.run / "simion/events.csv"
+        raw = raw_path.read_bytes()
+        output = io.StringIO()
+        with redirect_stdout(output):
+            ip_analysis.main(["--run", str(self.run)])
+        measured = json.loads(output.getvalue())
+        self.assertEqual(measured, functional.read_json(self.run / "summary.json"))
+        self.assertEqual(measured["functional_status"], "functional_pass")
+        self.assertEqual(raw_path.read_bytes(), raw)
+        self.assertTrue(particle_state_path(self.run).is_file())
+        refused = subprocess.run([sys.executable, "-I", "-B", "-m",
+            "msplatform.workflows.ion_processor.functional", "analyze", "--run", str(self.run)],
+            cwd=self.run, capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("No module named", refused.stderr)
+        resource = native_resource_path("evaluate_ion_processor.ps1").read_text(encoding="utf-8")
+        self.assertIn("-m msplatform.applications.ip_population_analysis --run $run", resource)
+        self.assertNotIn("-m msplatform.workflows.ion_processor.functional analyze", resource)
+
+    def test_recorded_analysis_private_entry_preserves_measured_failure(self) -> None:
+        from contextlib import redirect_stdout
+        import io
+        rows = [r for r in event_fixture(self.config) if r["event"] != "extraction_exit"]
+        rows = [dict(r, reason="timeout", t_us=self.config["baseline"]["schedule"]["terminal_us"],
+                     vx_mm_us=0, vy_mm_us=0, vz_mm_us=0) if r["event"] == "terminal" else r for r in rows]
+        self.write_events(rows)
+        raw = (self.run / "simion/events.csv").read_bytes()
+        output = io.StringIO()
+        with redirect_stdout(output), self.assertRaises(SystemExit) as failed:
+            ip_analysis.main(["--run", str(self.run)])
+        self.assertEqual(failed.exception.code, 2)
+        measured = json.loads(output.getvalue())
+        self.assertEqual(measured, functional.read_json(self.run / "summary.json"))
+        self.assertEqual(measured["status"], "failed")
+        self.assertEqual(measured["extraction_fraction"], 0)
+        self.assertEqual(measured["terminal_reasons"]["timeout"], self.config["source"]["particle_count"])
+        self.assertEqual((self.run / "simion/events.csv").read_bytes(), raw)
+        self.assertTrue(particle_state_path(self.run).is_file())
 
     def test_analyze_accepts_complete_synthetic_cohort(self) -> None:
         self.write_events(event_fixture(self.config))
@@ -1172,8 +1235,8 @@ Invoke-RunToolRootContext -RepoRoot $Closure -Operation {
 
 
 class NativeFieldReferenceTests(unittest.TestCase):
-    def make_family_fixture(self, root: Path, status: str = "success") -> tuple:
-        parent = root / "20261029_120000__test__simion__field-owner-fixture"
+    def make_family_fixture(self, root: Path, status: str = "success", *, parent_directory: Path | None = None) -> tuple:
+        parent = parent_directory or root / "20261029_120000__test__simion__field-owner-fixture"
         child = root / "20261029_120001__test__simion__field-consumer-fixture"
         model = {"native_projection": {"electrode_ids": list(range(1, 16))},
                  "numerics": {"refine_convergence_v": 1e-5}}
@@ -1197,7 +1260,6 @@ class NativeFieldReferenceTests(unittest.TestCase):
 
     def test_source_projection_and_child_publication_reference_owner_without_payload_rereads(self) -> None:
         from msplatform.io import manifest_records
-        from msplatform.backends.simion import ip_batching as batching
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             parent, child, model, family = self.make_family_fixture(root)
@@ -1230,7 +1292,7 @@ class NativeFieldReferenceTests(unittest.TestCase):
                 self.assertEqual(consumption["payload_validation"], "launcher_immutable_source_guard_required_before_native_use")
                 functional.write_json(child / "run_config.json", dict(run_id=child.name, project=functional.PROJECT,
                     mode="native_electrode_functional", inputs=external))
-                manifest = batching.publish_manifest(child, "success")
+                manifest = publish_fixture_manifest(child, "success")
                 self.assertFalse({Path(record["path"]).resolve() for record in manifest["inputs"].values()} & set(family))
                 with patch.object(sys, "argv", ["verify_run_manifest", str(child / "run_manifest.json"),
                         "--require-status", "success", "--require-project", functional.PROJECT]):

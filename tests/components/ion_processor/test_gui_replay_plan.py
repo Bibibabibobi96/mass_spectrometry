@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 from msplatform.execution.retention import file_record
 from msplatform.backends.simion.ip_gui_replay import prepare_replay, finalize_replay, record_prepared_native_family, validate_baseline_for_private_gui
-from msplatform.workflows.ion_processor import analysis as ion_analysis
+from msplatform.applications import ip_population_analysis as ion_analysis
 from msplatform.components.ion_processor.coordinates import (
     to_local_position, to_local_vector, to_project_position, to_project_vector,
     transform_from_config,

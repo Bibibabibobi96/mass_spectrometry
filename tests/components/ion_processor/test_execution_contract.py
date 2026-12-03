@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -39,7 +38,7 @@ class ExecutionContractTests(unittest.TestCase):
         step = profile["steps"][0]
         self.assertEqual(step["shell"], "python")
         self.assertEqual(step["entrypoint"], "src/msplatform/cli.py")
-        self.assertEqual(step["arguments"][:2], ["ion-processor-native-functional", "run"])
+        self.assertEqual(step["arguments"][0], "ion-processor-native")
         budgets = read(mode["runtime_profiles"])
         self.assertEqual(budgets["role"], "ion_processor_runtime_profiles")
         budget, = [row for row in budgets["profiles"] if row["profile_id"] == mode["runtime_profile_id"]]
@@ -47,55 +46,49 @@ class ExecutionContractTests(unittest.TestCase):
         for key in ("baseline", "numerics", "source", "acceptance", "native_operating_point"):
             self.assertTrue((PROJECT / mode["inputs"][key]).is_file())
 
-    def test_store_run_and_recovery_share_the_existing_public_cli(self) -> None:
+    def test_typed_native_and_shared_recovery_use_one_public_cli(self) -> None:
         from msplatform import cli
+        from msplatform.compute.ion_processor import IonProcessorNativeRequest, IonProcessorWholeUnitReplayRequest
+        from msplatform.io.manifest_records import file_record
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            common = ["--artifact-root", str(root / "store")]
-            with patch("msplatform.execution.context.load_environment", return_value="context"), \
-                 patch("msplatform.workflows.ion_processor.native_functional.run_native_functional",
-                       return_value={"status": "success"}) as run, \
-                 patch.object(sys, "argv", ["msplatform", "ion-processor-native-functional", "run",
-                     "--run-id", "run-1", "--source-profile", "functional",
-                     "--execution-environment", str(root / "environment.json"),
-                     "--environment-profile", "fixture", "--workspace", str(root), *common]):
-                self.assertEqual(cli.main(), 0)
-            self.assertEqual(run.call_args.kwargs["run_id"], "run-1")
-            self.assertEqual(run.call_args.kwargs["context"], "context")
-            self.assertEqual(run.call_args.kwargs["artifact_store"].root, root / "store")
-            with patch("msplatform.execution.context.load_environment", return_value="context"), \
-                 patch("msplatform.workflows.ion_processor.native_functional.recover_native_stage",
-                       return_value={"recovered": False}) as recover, \
-                 patch.object(sys, "argv", ["msplatform", "ion-processor-native-functional", "recover-stage",
-                     "--native-stage-asset-id", "asset-1", "--execution-environment", str(root / "environment.json"),
-                     "--environment-profile", "fixture", "--workspace", str(root), *common]):
-                self.assertEqual(cli.main(), 0)
-            recover.assert_called_once()
-            with patch("msplatform.workflows.ion_processor.native_functional.recover_native_publication",
-                       return_value={"recovered": False}) as recover_publication, \
-                 patch.object(sys, "argv", ["msplatform", "ion-processor-native-functional", "recover-publication",
-                     "--store-run-id", "store-1", *common]):
-                self.assertEqual(cli.main(), 0)
-            recover_publication.assert_called_once()
-            with patch.object(sys, "argv", ["msplatform", "ion-processor-native-functional",
-                    "recover-stage", *common]), self.assertRaises(SystemExit):
-                cli.main()
+            root=Path(directory);source=root/"run_manifest.json";source.write_text("{}",encoding="utf-8")
+            common=["--run-id","run-1","--execution-environment",str(root/"environment.json"),
+                "--environment-profile","fixture","--workspace",str(root),"--artifact-root",str(root/"store")]
+            for command,extra,kind in (("ion-processor-native",["--source-profile","functional"],IonProcessorNativeRequest),
+                    ("ion-processor-replay",["--source-manifest",str(source)],IonProcessorWholeUnitReplayRequest)):
+                with patch("msplatform.execution.context.load_environment",return_value="context"),\
+                        patch("msplatform.compute.api.calculate",return_value={"status":"success"}) as calculate:
+                    self.assertEqual(cli.main([command,*extra,*common]),0)
+                self.assertIsInstance(calculate.call_args.args[0],kind)
+                self.assertEqual(calculate.call_args.kwargs["run_id"],"run-1")
+                self.assertEqual(calculate.call_args.kwargs["context"],"context")
+                self.assertEqual(calculate.call_args.kwargs["artifact_store"].root,root/"store")
+                if kind is IonProcessorWholeUnitReplayRequest:
+                    self.assertEqual(calculate.call_args.args[0].source_manifest,file_record(source,"required_evidence"))
+            for option,identity,expected_context in (("--store-run-id","store-1",None),("--stage-asset-id","asset-1","context")):
+                flags=["recover-store-stage","--artifact-root",str(root/"store"),"--project","ion_processor",
+                       "--mode","native_electrode_functional",option,identity]
+                if expected_context:flags.extend(["--host-context",str(root/"host.json")])
+                with patch("msplatform.execution.context.execution_context_from_record",return_value="context"),\
+                        patch("msplatform.execution.owner.recover_store_stage",return_value={"recovered":False,"stage":None,"run":None}) as recover:
+                    self.assertEqual(cli.main(flags),0)
+                self.assertEqual(recover.call_args.args[0],expected_context)
+                self.assertEqual(recover.call_args.kwargs["project"],"ion_processor")
+                self.assertEqual(recover.call_args.kwargs["modes"],{"native_electrode_functional"})
             from contextlib import redirect_stderr
             from io import StringIO
-            failure = RuntimeError("inert native failure")
-            failure.add_note("IP Store run_id: store-1")
-            failure.add_note("IP native stage asset_id: asset-1")
-            errors = StringIO()
-            with patch("msplatform.execution.context.load_environment", return_value="context"), \
-                 patch("msplatform.workflows.ion_processor.native_functional.run_native_functional",
-                       side_effect=failure), \
-                 patch.object(sys, "argv", ["msplatform", "ion-processor-native-functional", "run",
-                     "--run-id", "run-1", "--execution-environment", str(root / "environment.json"),
-                     "--environment-profile", "fixture", "--workspace", str(root), *common]), \
-                 redirect_stderr(errors), self.assertRaises(SystemExit):
-                cli.main()
-            self.assertIn("store-1", errors.getvalue())
-            self.assertIn("asset-1", errors.getvalue())
+            for flags in (["ion-processor-native-functional","run"],
+                          ["ion-processor-native","--continuation-predecessor-manifest","retired.json",*common]):
+                with redirect_stderr(StringIO()),self.assertRaises(SystemExit) as caught:
+                    cli.main(flags)
+                self.assertEqual(caught.exception.code,2)
+            failure=RuntimeError("inert native failure");failure.add_note("Store run_id: store-1")
+            errors=StringIO()
+            with patch("msplatform.execution.context.load_environment",return_value="context"),\
+                    patch("msplatform.compute.api.calculate",side_effect=failure),redirect_stderr(errors),self.assertRaises(SystemExit):
+                cli.main(["ion-processor-native",*common])
+            self.assertIn("store-1",errors.getvalue())
+
 
 
 if __name__ == "__main__":

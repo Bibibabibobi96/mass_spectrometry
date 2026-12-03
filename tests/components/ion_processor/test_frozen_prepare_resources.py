@@ -19,7 +19,7 @@ from tests.components.ion_processor.test_functional import (
 
 ROOT = Path(__file__).resolve().parents[3]
 PROJECT_RELATIVE = Path("src/msplatform/components/ion_processor")
-FUNCTIONAL_SOURCE = ROOT / "src/msplatform/workflows/ion_processor/functional.py"
+FUNCTIONAL_SOURCE = ROOT / "src/msplatform/applications/ip_native_preparation.py"
 
 CHILD = r"""
 import json, sys
@@ -28,7 +28,7 @@ root, run, vendor = map(Path, sys.argv[1:4])
 sys.path[:0] = [str(root / "src"), str(root)]
 from msplatform.execution.inputs import python_import_roots
 assert sys.path[:2] == python_import_roots(root)
-from msplatform.workflows.ion_processor.functional import prepare
+from msplatform.applications.ip_native_preparation import prepare
 run.mkdir(); (run/'inputs').mkdir()
 (run/'run_config.json').write_text('{"schema_version":1}', encoding='utf-8')
 prepare(run, root/'src/msplatform/components/ion_processor', vendor)
@@ -42,11 +42,11 @@ class FrozenPrepareResourceTests(unittest.TestCase):
     def make_author(self, root: Path) -> tuple[Path, Path]:
         # Derive the Python set from the same imports used by production prepare.
         for name in (
-            "msplatform.workflows.ion_processor.functional",
+            "msplatform.applications.ip_native_preparation",
             "msplatform.applications.ip_diagnostics",
-            "msplatform.applications.ip_population_analysis",
             "msplatform.analysis.ip_field_diagnostics",
-            "msplatform.backends.simion.ip_batching",
+            "msplatform.applications.ip_batch_continuation",
+            "msplatform.applications.ip_batch_restore",
             "msplatform.analysis.ip_extraction_force_budget",
             "msplatform.execution.retention",
             "msplatform.analysis.population_moments",
@@ -74,9 +74,9 @@ class FrozenPrepareResourceTests(unittest.TestCase):
             target = author / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
-        (author / "src/msplatform/workflows/ion_processor").mkdir(parents=True, exist_ok=True)
+        (author / "src/msplatform/applications").mkdir(parents=True, exist_ok=True)
         shutil.copyfile(
-            FUNCTIONAL_SOURCE, author / "src/msplatform/workflows/ion_processor/functional.py"
+            FUNCTIONAL_SOURCE, author / "src/msplatform/applications/ip_native_preparation.py"
         )
         project = author / PROJECT_RELATIVE
         resources = [
@@ -106,7 +106,7 @@ class FrozenPrepareResourceTests(unittest.TestCase):
             resource_suffixes=(".schema.json",),
         ))
         functional = importlib.import_module(
-            "msplatform.workflows.ion_processor.functional")
+            "msplatform.applications.ip_native_preparation")
         resources.extend(Path(relative) for relative in enumerate_python_sources(
             ROOT, module_paths=(*functional.FROZEN_SCIENTIFIC_BRIDGE_MODULES,
                                 *functional.FROZEN_RUNTIME_MODULES)))

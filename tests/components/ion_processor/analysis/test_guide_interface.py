@@ -11,7 +11,7 @@ from msplatform.components.ion_processor.guide_interface import (
     export_guide_contract, export_guide_assembly_interface,
 )
 from msplatform.components.ion_processor.native_geometry import native_projection
-from msplatform.workflows.ion_processor.preparation import project_ip_baseline
+from msplatform.components.ion_processor.gas_regions import project_ip_baseline
 
 
 class GuideInterfaceTests(unittest.TestCase):

@@ -15,7 +15,7 @@ import subprocess
 import tempfile
 import unittest
 
-from msplatform.workflows.ion_processor.preparation import lua_literal
+from msplatform.adapters.simion.lua_serialization import lua_literal
 
 
 PROJECT = Path(__file__).resolve().parents[3] / "src/msplatform/components/ion_processor"

@@ -1,3 +1,4 @@
+from tests.components.ion_processor.test_support.manifest_fixture import publish_fixture_manifest
 """Real public file guards around inert temporary families; no solver execution."""
 import json
 from pathlib import Path
@@ -167,7 +168,7 @@ foreach($kind in @('prepare','template')){foreach($script:mode in @('success','n
 }}
 ''', encoding="utf-8")
             result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO),
-                                     str(REPO/"src/msplatform/workflows/resources/ip_functional.ps1"), directory, sys.executable],
+                                     str(REPO/"src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"), directory, sys.executable],
                                     cwd=REPO, timeout=30, capture_output=True, text=True,
                                     encoding="utf-8", errors="replace")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -213,7 +214,7 @@ $pythonContext=@{projected_paths=@($Root,$Root);environment=@{}}
 # executes both real owner branches and their real source/PA guards without Fly.
 $python={$script:adoptCalls++;$global:LASTEXITCODE=0}
 foreach($case in @(@{partial=$false;explicit=$true;missing=0},@{partial=$true;explicit=$true;missing=1},@{partial=$true;explicit=$false;missing=1},@{partial=$true;explicit=$true;missing=0})){
- $partialContinuation=$case.partial;$partialReplayCount=$case.missing
+ $wholeUnitReplay=$case.partial;$partialReplayCount=$case.missing;$ResourceProfileStoreRoot=$Root
  $NativeFieldRun=if($case.explicit){$source}else{''}
  $continuationFieldGuards=@{records=[Collections.Generic.List[object]]::new();manifest_stream=$null;run_config_stream=$null;publication_guard=$null}
  $script:guardCalls=0;$script:adoptCalls=0
@@ -235,7 +236,7 @@ foreach($case in @(@{partial=$false;explicit=$true;missing=0},@{partial=$true;ex
 }
 ''', encoding="utf-8")
             result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO),
-                                     str(REPO/"src/msplatform/workflows/resources/ip_functional.ps1"), directory],
+                                     str(REPO/"src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"), directory],
                                     cwd=REPO, timeout=30, capture_output=True, text=True,
                                     encoding="utf-8", errors="replace")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -263,7 +264,7 @@ function Enter-IonProcessorNativeFlightGuards {
  $script:freshCalls++
 }
 foreach($case in @(@{native='';templates=$false},@{native='explicit-parent';templates=$false},@{native='';templates=$true})){
- $NativeFieldRun=$case.native;$partialContinuation=$true;$nativeFlightGuardContext=$null;$script:freshCalls=0
+ $NativeFieldRun=$case.native;$wholeUnitReplay=$true;$nativeFlightGuardContext=$null;$script:freshCalls=0
  $resolvedModel=@{native_field=@{directory=$Root;source_manifest=$null}};$dispatchArguments=@()
  if(-not$case.templates){$resolvedModel.native_field.source_manifest='published-parent'}
  $iobPreparation=@{requires_vendor_templates=$case.templates;native_pa0_record=@{path='owned-by-field-provider'}}
@@ -273,7 +274,7 @@ foreach($case in @(@{native='';templates=$false},@{native='explicit-parent';temp
 }
 ''', encoding="utf-8")
             result = subprocess.run([pwsh, "-NoProfile", "-File", str(script),
-                                     str(REPO/"src/msplatform/workflows/resources/ip_functional.ps1"), directory],
+                                     str(REPO/"src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"), directory],
                                     cwd=REPO, timeout=30, capture_output=True, text=True,
                                     encoding="utf-8", errors="replace")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -296,13 +297,13 @@ $context=@{timer=[Diagnostics.Stopwatch]::StartNew();stage='prepare';stage_start
 Set-IonProcessorRunStage -Context $context -Stage flight
 $summary=@{execution_status='failed';data_validity='unknown';science_status='unknown'}
 Set-IonProcessorRunObservation -Summary $summary -Context $context -Run $Root -NativeCompleted $false -WritersStopped $true -FailureStage flight -FailureReason 'worker sentinel'
-if($summary.failure_stage-ne'flight'-or$summary.failure_reason-ne'worker sentinel'-or$summary.recovery_action-notmatch'ContinuationPredecessorManifestPath'-or$summary.result_path-ne(Join-Path $Root 'run_manifest.json')-or$summary.phase_durations_seconds.Count-ne2-or$summary.total_elapsed_seconds-lt0){throw 'failure observation incomplete'}
+if($summary.failure_stage-ne'flight'-or$summary.failure_reason-ne'worker sentinel'-or$summary.recovery_action-notmatch'whole-unit replay'-or$summary.result_path-ne(Join-Path $Root 'run_manifest.json')-or$summary.phase_durations_seconds.Count-ne2-or$summary.total_elapsed_seconds-lt0){throw 'failure observation incomplete'}
 Set-IonProcessorRunObservation -Summary $summary -Context $context -Run $Root -NativeCompleted $false -WritersStopped $false -FailureStage flight
 if($summary.recovery_action-notmatch'confirm native writer completion'){throw 'unknown writer authorized recovery'}
 Set-IonProcessorRunObservation -Summary $summary -Context $context -Run $Root -NativeCompleted $true -WritersStopped $true
 if($null-ne$summary.failure_stage-or$summary.recovery_action-ne'none'){throw 'success observation retained failure'}
 ''', encoding="utf-8")
-            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO / "src/msplatform/workflows/resources/ip_functional.ps1"), temporary],
+            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO / "src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"), temporary],
                 cwd=REPO, timeout=30, capture_output=True, text=True, encoding="utf-8", errors="replace")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
@@ -338,7 +339,7 @@ try {
 if($caught.Exception.Message-ne'original science sentinel'){throw 'primary error was replaced'}
 if($caught.Exception.Data['ion_processor_observation_error']-notmatch'finalization sentinel'){throw 'secondary error was not retained'}
 ''', encoding="utf-8")
-            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO/"src/msplatform/workflows/resources/ip_functional.ps1"), directory, str(REPO)],
+            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO/"src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"), directory, str(REPO)],
                                     cwd=REPO, timeout=30, capture_output=True, text=True, encoding="utf-8", errors="replace")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
@@ -370,7 +371,7 @@ foreach($path in @($csv,$archive,$sample,$gas,$binding,(Join-Path $Root 'run_man
 foreach($stream in $context.streams){$stream.Dispose()}
 foreach($path in @($gas,$binding)){$w=[IO.File]::Open($path,'Open','Write','ReadWrite');$w.Dispose()}
 ''', encoding="utf-8")
-            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO/"src/msplatform/workflows/resources/ip_functional.ps1"), directory],
+            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO/"src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"), directory],
                                     cwd=REPO, timeout=30, capture_output=True, text=True, encoding="utf-8", errors="replace")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
@@ -388,21 +389,21 @@ $node=$ast.Find({param($a)$a-is[Management.Automation.Language.AssignmentStateme
 if($null-eq$node-or$ast.Extent.Text-notmatch'Invoke-SimionBatchPhase.*-PrepareRemaining \$prepareRemaining'){throw 'public phase not wired'}
 $batchPlanPath=Join-Path $Root 'batches.json'
 @{batches=@(@{index=1;count=2},@{index=2;count=2},@{index=3;count=2})}|ConvertTo-Json -Depth 5|Set-Content $batchPlanPath
-$observedIndex=$null;$partialContinuation=$true;$replayKeys=@('batch_0002')
+$observedIndex=$null;$wholeUnitReplay=$true;$replayKeys=@('batch_0002')
 function New-IonProcessorProcessSpecification {param($Batch) return @{name=('batch_'+$Batch.index);scheduler_batch=$Batch}}
 Invoke-Expression $node.Extent.Text
 $result=& $prepareRemaining $null
 if(@($result.pending).Count-ne1-or$result.pending[0].scheduler_batch.index-ne2-or$result.pending[0].scheduler_batch.count-ne2){throw 'missing batch selection differs'}
 ''', encoding="utf-8")
-            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO/"src/msplatform/workflows/resources/ip_functional.ps1"), directory],
+            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO/"src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"), directory],
                                     cwd=REPO, timeout=30, capture_output=True, text=True, encoding="utf-8", errors="replace")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_continuation_rechecks_frozen_science_before_reuse(self) -> None:
         import copy
         from msplatform.execution.retention import file_record
-        from msplatform.backends.simion import ip_batching as batching
-        from msplatform.workflows.ion_processor import functional
+        from msplatform.applications import ip_batch_continuation as continuation
+        from msplatform.applications import ip_native_preparation as functional
         from tests.components.ion_processor.test_batching import BatchingTests
 
         fixture = BatchingTests("runTest")
@@ -418,7 +419,7 @@ if(@($result.pending).Count-ne1-or$result.pending[0].scheduler_batch.index-ne2-o
                 if path.is_file() and path.name != "run_config.json"])
         functional.write_json(parent/"run_manifest.json", manifest)
         before = {path: path.read_bytes() for path in parent.rglob("*") if path.is_file()}
-        _, actual = batching._validate_continuation_science(fixture.run, parent)
+        _, actual = continuation.validate_continuation_science(fixture.run, parent)
         self.assertEqual(actual, fixture.config)
         for key in ("baseline", "numerics", "source", "native_operating_point",
                     "native_projection", "native_timing", "coordinate_transform"):
@@ -426,7 +427,7 @@ if(@($result.pending).Count-ne1-or$result.pending[0].scheduler_batch.index-ne2-o
             changed[key] = {"changed_frozen_science": True}
             functional.write_json(fixture.run/"inputs/resolved_model.json", changed)
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, "scientific identity differs: "+key):
-                batching._validate_continuation_science(fixture.run, parent)
+                continuation.validate_continuation_science(fixture.run, parent)
         fixture.save_config()
         for name in ("gas_field.lua", "collision_hs1_gas.lua"):
             target = fixture.run / "simion" / name
@@ -434,7 +435,7 @@ if(@($result.pending).Count-ne1-or$result.pending[0].scheduler_batch.index-ne2-o
             try:
                 target.write_bytes(original + b" changed")
                 with self.subTest(name=name), self.assertRaisesRegex(ValueError, "native input differs: " + name):
-                    batching._validate_continuation_science(fixture.run, parent)
+                    continuation.validate_continuation_science(fixture.run, parent)
             finally:
                 target.write_bytes(original)
         for name in ("gas_field.lua", "collision_hs1_gas.lua"):
@@ -443,12 +444,12 @@ if(@($result.pending).Count-ne1-or$result.pending[0].scheduler_batch.index-ne2-o
             try:
                 target.unlink()
                 with self.subTest(missing=name), self.assertRaisesRegex(AssertionError, "manifest IP predecessor .* is missing"):
-                    batching._validate_continuation_science(fixture.run, parent)
+                    continuation.validate_continuation_science(fixture.run, parent)
             finally:
                 target.write_bytes(original)
         (fixture.run/"simion/processor.fly2").write_text("changed source transport", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "native input differs: processor.fly2"):
-            batching._validate_continuation_science(fixture.run, parent)
+            continuation.validate_continuation_science(fixture.run, parent)
         self.assertEqual(before, {path: path.read_bytes() for path in parent.rglob("*") if path.is_file()})
 
     def test_partial_recovery_calibrates_original_715_particle_unit(self) -> None:
@@ -482,7 +483,7 @@ $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 $errors=$null;$ast=[Management.Automation.Language.Parser]::ParseFile($Runner,[ref]$null,[ref]$errors)
 if($errors.Count){throw ($errors|Out-String)}
 $run=$Root;$dispatchPath=Join-Path $Root 'results/dispatch.json';$batchPlanPath=Join-Path $Root 'results/batches.json';$profilesPath=Join-Path $Root 'results/profiles.json'
-$partialContinuation=$true;$partialPlan=@{units=@(1..8|ForEach-Object{
+$wholeUnitReplay=$true;$partialPlan=@{units=@(1..8|ForEach-Object{
  @{key=('batch_{0:D4}'-f$_);action=$(if($_-in@(2,4,8)){'replay'}else{'reuse'})}
 })}
 $python=$Python
@@ -527,7 +528,7 @@ function Start-InitialObservationProcess {param($DispatchPlanPath,$ProcessSpecif
   observed_peak_process_tree_working_set_bytes=[long]1GB;observed_process_cpu_percent=$scenarioCpu;
   observed_background_cpu_percent=0;available_memory_bytes=[long]10GB;total_physical_memory_bytes=[long]20GB;process_record=$record}
 }
-$setup=$ast.Find({param($a)$a-is[Management.Automation.Language.IfStatementAst]-and$a.Clauses[0].Item1.Extent.Text-eq'$partialContinuation'-and$a.Extent.Text.Contains('$fixedArguments=')},$true)
+$setup=$ast.Find({param($a)$a-is[Management.Automation.Language.IfStatementAst]-and$a.Clauses[0].Item1.Extent.Text-eq'$wholeUnitReplay'-and$a.Extent.Text.Contains('$fixedArguments=')},$true)
 $emptyProfilesPath=$profilesPath;$profilesPath=Join-Path $Root 'results/covering_profiles.json'
 Invoke-Expression $setup.Extent.Text
 $covered=Get-Content $dispatchPath -Raw|ConvertFrom-Json
@@ -571,7 +572,7 @@ Write-Output "IP_FIXED_RECOVERY=PASS SCENARIO=$scenario PEAK_CONCURRENCY=$peak R
 exit 0
 ''', encoding='utf-8')
             result = subprocess.run(['pwsh', '-NoProfile', '-File', str(script),
-                str(REPO/'src/msplatform/workflows/resources/ip_functional.ps1'), str(REPO), directory, sys.executable],
+                str(REPO/'src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1'), str(REPO), directory, sys.executable],
                 cwd=REPO, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=60)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn('SCENARIO=ample', result.stdout)
@@ -594,9 +595,9 @@ $ErrorActionPreference='Stop';$errors=$null
 $pathContext=@{host_resource_state_path=(Join-Path $Root 'host.sqlite3')}
 $ast=[Management.Automation.Language.Parser]::ParseFile($Runner,[ref]$null,[ref]$errors)
 if($errors.Count){throw ($errors|Out-String)}
-$node=$ast.Find({param($a)$a-is[Management.Automation.Language.IfStatementAst]-and$a.Extent.Text.StartsWith('if($ContinuationPredecessorManifestPath-and-not$partialContinuation)')},$true)
+$node=$ast.Find({param($a)$a-is[Management.Automation.Language.IfStatementAst]-and$a.Extent.Text.StartsWith('if($wholeUnitReplay-and$partialReplayCount-eq0)')},$true)
 if($null-eq$node){throw 'missing continuation branch'}
-$run=$Root;$repoRoot=$Root;$python='pythonFixture';$ContinuationPredecessorManifestPath='parent';$partialContinuation=$true;$partialReplayCount=0
+$run=$Root;$repoRoot=$Root;$python='pythonFixture';$wholeUnitReplay=$true;$partialReplayCount=0
 $predecessor='parent';$package=[pscustomobject]@{result_dir=(Join-Path $Root 'results');artifact_run_dir=$Root;run_dir=$Root;execution_alias=$null;execution_path_capacity=$null;python=$PythonRuntime};$partialPlan=@{units=@(@{action='reuse'},@{action='reuse'})}
 New-Item -ItemType Directory -Force -Path $package.result_dir,(Join-Path $Root 'inputs/partial_batch_replay')|Out-Null
 Set-Content (Join-Path $Root 'inputs/partial_batch_replay/batch_plan.json') '{}'
@@ -606,11 +607,11 @@ function Invoke-ResourceBudgetedProcess {throw 'native process started'}
 function Invoke-SimionBatchPhase {throw 'native wave started'}
 function Write-RunJson {param($Path,$Value) $Value|ConvertTo-Json -Depth 20|Set-Content -LiteralPath $Path}
 Invoke-Expression $node.Extent.Text
-if(-not$nativeCompleted-or$lease.stage-ne'postprocess'-or$script:called-notcontains'merge-batches'){throw 'all-reuse owner branch failed'}
+if(-not$nativeCompleted-or$lease.stage-ne'postprocess'-or$script:called-notcontains'msplatform.applications.ip_batch_merge'){throw 'all-reuse owner branch failed'}
 $usage=Get-Content (Join-Path $package.result_dir 'simion_batch_resource_usage.json') -Raw|ConvertFrom-Json
 if($usage.execution_wave.process_count-ne0-or$usage.execution_wave.reused_batch_count-ne2){throw 'reuse accounting differs'}
 ''', encoding="utf-8")
-            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO/"src/msplatform/workflows/resources/ip_functional.ps1"), directory,str(REPO),sys.executable],
+            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO/"src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"), directory,str(REPO),sys.executable],
                                     cwd=REPO, timeout=30, capture_output=True, text=True, encoding="utf-8", errors="replace")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
@@ -665,7 +666,7 @@ Set-Content (Join-Path $Root '.run_terminal_publication.json') '{}'
 $caught=$false;try{Protect-IonProcessorPreviousField -FieldRun $Root -ResolvedModel $model -Context $context}catch{$caught=$true}
 if(-not$caught){throw 'pending source journal accepted'}
 ''', encoding="utf-8")
-            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO), str(REPO/"src/msplatform/workflows/resources/ip_functional.ps1"), directory],
+            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO), str(REPO/"src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"), directory],
                                     cwd=REPO, timeout=30, capture_output=True, text=True, encoding="utf-8", errors="replace")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
@@ -693,47 +694,29 @@ try {Write-IonProcessorBatchCompletion -Record $record -ResultDirectory $Directo
 if(-not$caught){throw 'uncompleted owner accepted'}
 if($ast.Extent.Text-notmatch '-OnProcessCompleted \$checkpoint'){throw 'checkpoint not wired to public wave'}
 ''', encoding="utf-8")
-            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO / "src/msplatform/workflows/resources/ip_functional.ps1"), directory],
+            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO / "src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"), directory],
                                     cwd=REPO, timeout=30, capture_output=True, text=True, encoding="utf-8", errors="replace")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    def test_continuation_projects_ancestry_before_store_stage_and_rechecks_after(self) -> None:
-        script = (REPO / "src/msplatform/workflows/resources/ip_functional.ps1").read_text(encoding="utf-8")
+    def test_whole_unit_replay_projects_ancestry_before_stage_and_rechecks_after(self) -> None:
+        script = (REPO / "src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1").read_text(encoding="utf-8")
         first = script.index("continuation_protection_paths;print")
         stage = script.index("$package=[pscustomobject]")
         second = script.index("continuation_protection_paths;print", first + 1)
-        continuation = script.index("$lease=Invoke-IonProcessorCompletedContinuation")
+        continuation = script.index("msplatform.applications.ip_batch_continuation")
         self.assertLess(first, stage)
         self.assertLess(stage, second)
         self.assertLess(second, continuation)
         self.assertIn("continuation ancestry changed after Store admission", script)
 
-    def test_completed_continuation_uses_only_analysis_lease_and_no_native_process(self) -> None:
-        pwsh = shutil.which("pwsh")
-        if pwsh is None:
-            self.skipTest("PowerShell 7 required")
-        with tempfile.TemporaryDirectory() as directory:
-            script = Path(directory) / "continuation_fixture.ps1"
-            script.write_text(r'''param($Runner,$Root,$Repo,$PythonRuntime)
-$ErrorActionPreference='Stop';$errors=$null
-. (Join-Path $Repo 'src/msplatform/execution/resources/run_artifact_support.ps1')
-. (Join-Path $Repo 'src/msplatform/execution/resources/workspace_paths.ps1')
-$pathContext=@{host_resource_state_path=(Join-Path $Root 'host.sqlite3')}
-$package=[pscustomobject]@{artifact_run_dir=$Root;run_dir=$Root;execution_alias=$null;execution_path_capacity=$null;python=$PythonRuntime}
-$ast=[Management.Automation.Language.Parser]::ParseFile($Runner,[ref]$null,[ref]$errors)
-if($errors.Count){throw ($errors|Out-String)}
-$node=$ast.Find({param($a)$a-is[Management.Automation.Language.FunctionDefinitionAst]-and$a.Name-eq'Invoke-IonProcessorCompletedContinuation'},$true)
-Invoke-Expression $node.Extent.Text
-function pythonFixture {$global:LASTEXITCODE=0; $script:arguments=@($args); 'synthetic continuation'}
-function Enter-HostExecutionLease {param($Role,$Stage,$StatePath) if($Role-ne'SIMION'-or$Stage-ne'postprocess'){throw 'heavy admission'};return @{stage=$Stage}}
-function Invoke-ResourceBudgetedProcess {throw 'native process started'}
-function Invoke-ResourceBudgetedProcesses {throw 'native wave started'}
-$lease=Invoke-IonProcessorCompletedContinuation -Package $package -Python 'pythonFixture' -Run $Root -Predecessor (Join-Path $Root 'parent')
-if($lease.stage-ne'postprocess'-or$script:arguments-notcontains'prepare-continuation'){throw 'continuation routing differs'}
-''', encoding="utf-8")
-            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO / "src/msplatform/workflows/resources/ip_functional.ps1"), directory,str(REPO),sys.executable],
-                                    cwd=REPO, timeout=30, capture_output=True, text=True, encoding="utf-8", errors="replace")
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+    def test_completed_populations_have_no_new_native_continuation_entry(self) -> None:
+        from msplatform.applications import ip_batch_continuation as continuation
+        source=(REPO / "src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1").read_text(encoding="utf-8")
+        self.assertNotIn("Invoke-IonProcessorCompletedContinuation",source)
+        self.assertNotIn("prepare-continuation",source)
+        self.assertFalse(hasattr(continuation,"prepare_completed_reanalysis"))
+        self.assertFalse((REPO/"src/msplatform/backends/simion/ip_batching.py").exists())
+
 
     def test_analysis_exit_distinguishes_scientific_failure_from_diagnostic_failure(self) -> None:
         pwsh = shutil.which("pwsh")
@@ -752,12 +735,11 @@ foreach($case in @(@{code=0;execution='completed';science='passed';data='valid';
  if($summary.execution_status-ne$case.execution-or$summary.science_status-ne$case.science-or$summary.data_validity-ne$case.data-or$summary.diagnostics_complete-ne$case.diagnostics-or-not$summary.native_completed-or$summary.analysis_exit_code-ne$case.code){throw 'analysis conclusion differs'}
 }
 ''', encoding="utf-8")
-            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO / "src/msplatform/workflows/resources/ip_functional.ps1")],
+            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO / "src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1")],
                                     cwd=REPO, timeout=30, capture_output=True, text=True, encoding="utf-8", errors="replace")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_scientific_negative_summary_is_manifest_bound_after_owner_branch(self) -> None:
-        from msplatform.backends.simion import ip_batching as batching
         pwsh = shutil.which("pwsh")
         if pwsh is None:
             self.skipTest("PowerShell 7 required")
@@ -787,11 +769,11 @@ try {Invoke-Expression $text.Substring($start,$end-$start);throw 'negative exit 
 }
 if(-not$finished){throw 'negative completion state differs'}
 ''', encoding="utf-8")
-            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO / "src/msplatform/workflows/resources/ip_functional.ps1"), str(summary)],
+            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO / "src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"), str(summary)],
                                     cwd=REPO, timeout=30, capture_output=True, text=True, encoding="utf-8", errors="replace")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             script.unlink()
-            manifest = batching.publish_manifest(run, "failed")
+            manifest = publish_fixture_manifest(run, "failed")
             measured = json.loads(summary.read_text(encoding="utf-8-sig"))
             self.assertEqual((measured["analysis_exit_code"], measured["data_validity"], measured["science_status"]), (2, "valid", "not_passed"))
             self.assertTrue(measured["native_completed"] and measured["diagnostics_complete"])
@@ -822,7 +804,7 @@ $writersStopped=$false;$lease=@{};$capacity=@{};$package=@{artifact_run_dir=$PSS
 Push-Location .
 Invoke-Expression ('try {} finally '+$node.Finally.Extent.Text)
 ''', encoding="utf-8")
-            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO / "src/msplatform/workflows/resources/ip_functional.ps1"),str(REPO)],
+            result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO / "src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"),str(REPO)],
                                     cwd=REPO, timeout=30, capture_output=True, text=True, encoding="utf-8", errors="replace")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
@@ -836,7 +818,11 @@ Invoke-Expression ('try {} finally '+$node.Finally.Extent.Text)
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 $source=Get-Content -LiteralPath $Runner -Raw
 $repoRoot=$Repo;$ConfigurationDirectory=''
-$packageRoot=Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $Runner))
+$packageRoot=Split-Path -Parent (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $Runner)))
+$env:MASS_SPECTROMETRY_RUN_DIRECTORY=Join-Path $PSScriptRoot 'admitted-run'
+$inputs=Join-Path $env:MASS_SPECTROMETRY_RUN_DIRECTORY 'inputs'
+New-Item -ItemType Directory -Path $inputs -Force|Out-Null
+Copy-Item -LiteralPath (Join-Path $packageRoot 'components/ion_processor/config/runtime_profiles.json') -Destination (Join-Path $inputs 'runtime_profiles.json')
 foreach($line in $source -split "\r?\n"){
  if($line-match'^\$(projectRoot|runtimeRegistry|profiles|profile|configurationRoot)='){Invoke-Expression $line}
 }
@@ -848,7 +834,7 @@ if($runtimeRegistry.project_id-ne'ion_processor'){throw 'project input identity 
 'IP_LAUNCHER_INPUTS=PASS'
 ''', encoding="utf-8")
             result = subprocess.run([pwsh, "-NoProfile", "-File", str(script), str(REPO),
-                str(REPO / "src/msplatform/workflows/resources/ip_functional.ps1"), sys.executable],
+                str(REPO / "src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"), sys.executable],
                 cwd=directory, timeout=30, capture_output=True, text=True,
                 encoding="utf-8", errors="replace")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -867,7 +853,7 @@ if($runtimeRegistry.project_id-ne'ion_processor'){throw 'project input identity 
             script = directory / "fixture.ps1"
             script.write_text(HARNESS, encoding="utf-8")
             result = subprocess.run([pwsh, "-NoLogo", "-NoProfile", "-File", str(script), str(REPO),
-                                     str(REPO / "src/msplatform/workflows/resources/ip_functional.ps1"), str(directory), mode],
+                                     str(REPO / "src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"), str(directory), mode],
                                     cwd=REPO, timeout=30, capture_output=True, text=True,
                                     encoding="utf-8", errors="replace", check=False)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -904,7 +890,7 @@ if($runtimeRegistry.project_id-ne'ion_processor'){throw 'project input identity 
             script.write_text(HEALTHY_FORMAL_FAILURE_HARNESS, encoding="utf-8")
             result = subprocess.run(
                 [pwsh, "-NoLogo", "-NoProfile", "-File", str(script),
-                 str(REPO / "src/msplatform/workflows/resources/ip_functional.ps1"), str(directory)],
+                 str(REPO / "src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"), str(directory)],
                 cwd=REPO, timeout=30, capture_output=True, text=True,
                 encoding="utf-8", errors="replace", check=False,
             )

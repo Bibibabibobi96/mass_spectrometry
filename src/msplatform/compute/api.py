@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from msplatform.inputs.ip_prism_replay import PrismReplayAssemblyRequest
     from msplatform.inputs.ip_geometry_comparison import IonProcessorGeometryComparisonRequest
     from msplatform.inputs.ion_processor_records import IonProcessorRecordedAnalysisRequest
+    from .ion_processor import IonProcessorNativeRequest, IonProcessorWholeUnitReplayRequest
     from msplatform.inputs.oa_connector_residual import OaConnectorResidualPairRequest, OaConnectorResidualTripletRequest
     from msplatform.inputs.oa_saved_transverse_field import OaSavedTransverseFieldRequest
     from msplatform.inputs.oa_ideal_design import OaThreeZoneSearchRequest, OaThreeZoneRobustnessRequest
@@ -58,7 +59,8 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
                        | RecordedPrismDistanceObservationsRequest
                        | IonProcessorExtractionResponseRequest
                        | OaWorkingPointComparisonRequest | OaConnectorResidualPairRequest | OaConnectorResidualTripletRequest
-                       | OaSavedTransverseFieldRequest | IonProcessorRecordedAnalysisRequest | OaTruncationRequest
+                       | OaSavedTransverseFieldRequest | IonProcessorNativeRequest | IonProcessorRecordedAnalysisRequest
+                       | IonProcessorWholeUnitReplayRequest | OaTruncationRequest
                        | RFPhaseDiagnosticsRequest | OaLongitudinalClosureRequest,
               **execution_options: Any) -> OaDesignProduct | ReferenceFieldReference | OpenedArtifact | dict:
     """Run a domain request without a research container or study directory."""
@@ -75,6 +77,14 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
         from msplatform.applications.oa_truncation import calculate_truncation
         return calculate_truncation(request, **execution_options)
     from msplatform.inputs.ion_processor_records import IonProcessorRecordedAnalysisRequest
+    from .ion_processor import (
+        IonProcessorNativeRequest, IonProcessorWholeUnitReplayRequest,
+        calculate_ion_processor_native, replay_ion_processor_units,
+    )
+    if isinstance(request, IonProcessorNativeRequest):
+        return calculate_ion_processor_native(request, **execution_options)
+    if isinstance(request, IonProcessorWholeUnitReplayRequest):
+        return replay_ion_processor_units(request, **execution_options)
     if isinstance(request, IonProcessorRecordedAnalysisRequest):
         from .ion_processor import analyze_recorded_ion_processor
 

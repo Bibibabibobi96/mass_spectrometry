@@ -121,7 +121,7 @@ class ChangedGateContractTests(unittest.TestCase):
                     self.assertTrue(any(row["name"].startswith("single_reflection_oa_tof_mass_analyzer_static") for row in selected))
 
     def test_ip_preparation_selects_both_actual_integration_consumers(self):
-        request, _ = self.plan('-ChangedPath', 'src/msplatform/workflows/ion_processor/preparation.py')
+        request, _ = self.plan('-ChangedPath', 'src/msplatform/applications/ip_native_preparation.py')
         selected = [row for row in request['stages'] if row['selected']]
         modules = [module for row in selected
                    if row['name'].startswith('instrument_assembly')

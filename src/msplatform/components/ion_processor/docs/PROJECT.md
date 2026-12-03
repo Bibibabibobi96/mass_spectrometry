@@ -4,14 +4,13 @@
 
 ## C 生命周期切片：standalone IP Store
 
-`native_functional`现编译到既有`python -m msplatform.cli ion-processor-native-functional run`，显式消费
-execution environment、profile、workspace和ArtifactStore。`native_functional.py`只组合公共
-`standalone_native_store`与`run_managed_stage`；独立IP的prepare、正式首批观测、分批、原始ID、时钟、
-recovery planning及analyze仍由原科学实现执行。`ip_functional.ps1`仅保留这些原生科学步骤和源guard，
+`native_functional`现编译到既有`python -m msplatform.cli ion-processor-native`，显式消费
+execution environment、profile、workspace和ArtifactStore。`applications.ion_processor`经公共计算入口提交同一
+`run_managed_stage`；显式输入准备、首批观测、分批及封存分析由具名IP应用接线，原始ID、时钟与接受判据不变。`evaluate_ion_processor.ps1`仅保留这些原生科学步骤和源guard，
 不再建立容量会话、`New-RunPackage`、PowerShell owner、旧Result或独立收尾。
 
-Store父run与native stage分别保留其实际身份；科学run ID仍绑定原生stage。恢复只调用
-`recover_managed_native_store_stage`或`recover_run_publication`，不重放prepare、分析、Refine或Fly。
+Store父run与native stage分别保留其实际身份；科学run ID仍绑定原生stage。恢复只调用公共
+`recover-store-stage`（具名stage或parent run），不重放prepare、分析、Refine或Fly。
 旧`-ResumeFinalization`及旧组件run根不是新生产路径；历史封存run仍按原manifest只读消费。
 本轮仅做软件与inert进程验证，不启动真实SIMION，不新增原生飞行、GUI或科学资格。
 定向64项IP guard/批次/恢复/配置测试、43项功能消费者（1项既有Lua环境跳过）、45项执行编译器及
@@ -116,7 +115,7 @@ HS1截面仍为未标定示例值。原解析规定电场已退役，活动生�
 
 ### 原批分区恢复
 
-`python -m msplatform.cli ion-processor-native-functional run --continuation-predecessor-manifest <原manifest> --run-id <新run>`
+`python -m msplatform.cli ion-processor-replay --source-manifest <原manifest> --run-id <新run>`
 连同注册profile要求的显式deployment、workspace和`--artifact-root`保持前驱完整批次分区和原ID；已完成（包括已归档）的单元由manifest引用，缺失完整单元重做。
 公共scheduler按实际最大缺失单元选择同身份画像；画像不足时先执行该原单元观测，保留其实际进程，
 再按实测CPU、内存和现有互斥策略派发剩余单元，不再强制单路恢复。未知writer仍保守处理，
@@ -362,8 +361,9 @@ IP的210 DPI及白底。manifest记录实际导出的尺寸／格式／DPI／字
 IP功能入口的正式首批观测及重规划由公共SIMION机制执行；IP继续负责批次物化和物理判据。
 
 IP批次请求可在提供已验证场身份及冻结程序后计算，计算过程不创建IOB或场；正常准备入口继续使用同一身份投影。
-`ip_functional.ps1 -ContinuationPredecessorManifestPath`目前支持完整母群已归并的显式终态前驱：
-验证原生批完成、母群、科学输入与程序身份后直接引用原CSV重分析，不启动PA、IOB或Fly，也不改父run。
+完整母群已归并的显式终态来源通过 `ion-processor-analyze` 独立消费：
+验证母群、科学输入与manifest身份后直接读取原观测重分析，不启动PA、IOB或Fly，也不改父run。
+`ion-processor-replay --source-manifest <manifest>` 只接受同一显式Store注册的当前原生producer，未知或未完成单元按其原分区重算；已完成母群被拒绝进入新原生运行。
 多代重分析先验证前驱与数据源的 manifest 绑定，在容量会话中保护来源链，再引用原始完整母群；出口也沿该绑定读取原生证据。
 正式批次完成回调持久记录每个原生进程的实际退出码与批次身份；旧结果缺少该证据时不能仅凭结束日志推断单批成功。
 未归并的终态前驱按原批次计划恢复：完整单元须有原进程退出码、日志、输入和输出的 manifest 绑定；
@@ -383,17 +383,17 @@ summary与stdout报告失败阶段、原因、恢复动作、稳定结果路径�
 stdout的最终owner总耗时另含发布及资源释放。未知写者保留保护并要求先确认其完成，不能直接重试。
 正常IP收尾由Store stage的既有`run_managed_stage`执行：冻结request、实际进程／host完成事实和保留记录，
 随后seal native stage并由外层`standalone_native_store`发布父run。发布中断沿
-`msplatform.cli ion-processor-native-functional recover-publication --store-run-id <id> --artifact-root <store>`重放；已终止且证据完整的stage沿
-`recover-stage --native-stage-asset-id <id>`恢复，deployment参数仍显式提供。两者均不准备源／场／IOB、
+`msplatform.cli recover-store-stage --store-run-id <id> --artifact-root <store> --project ion_processor --mode native_electrode_functional`重放；已终止且证据完整的stage沿
+同一命令用于`--stage-asset-id <id>`，并显式提供 `--host-context`。两者均不准备源／场／IOB、
 不重飞、不修改前驱。活writer、active binding、缺件或篡改失败关闭；ready重读与重复恢复保持幂等。
 未知writer不进入终态，原始科学异常与收尾次错分别保留。
-`msplatform.backends.simion.ip_exit.load_component_source`验证封存的IP来源与结果；科学门限失败、诊断失败与写入状态未知分别记录，
+`msplatform.results.ip_source`与`msplatform.results.ip_continuation`验证封存的IP来源与结果；科学门限失败、诊断失败与写入状态未知分别记录，
 未知写入者不发布终态或显式释放受保护资源。
 原生准备命令与IOB模板构建同样以公共观察器的实际退出事实决定停写；退出未知时保留PA句柄、资源和容量保护，原始异常不被收尾覆盖。
 
 ## 普通执行计划与新场身份
 
-`native_functional`只调用现有`msplatform.cli ion-processor-native-functional run`组合根，不每次先跑整套软件回归；编译结果以`--configuration-directory`运输同一冻结功能源、科学／数值／接受配置，并以显式bindings选择deployment与Store。action=run不等于已完成原生或科学通过。
+`native_functional`只调用现有`msplatform.cli ion-processor-native`组合根，不每次先跑整套软件回归；编译结果以`--configuration-directory`运输同一冻结功能源、科学／数值／接受配置，并以显式bindings选择deployment与Store。action=run不等于已完成原生或科学通过。
 新PA在writer确认停止及必要flush后，由公共immutable guard在持续防写句柄内建立一次身份；内部prepare-dispatch、模板及收尾复用同一活guard，不重复全文读取。保护中断或未知writer不放行；外部已发布家族仍核对manifest期望身份，不能用新场投影覆盖。
 
 ## 机器能力与解析输入
@@ -476,7 +476,7 @@ IP 单位/帧/分母的定义属于项目合同，不宣称供应商推荐科学
 
 
 `runtime.lua`以公共`scientific_event_csv.lua`写events／samples，原15位精度、采样与轨迹请求政策不变；
-`functional.prepare`在输出前检查并把同一写入器冻结到运行及可执行源码闭包，缺资源拒绝。
+`applications.ip_native_preparation.prepare`在输出前检查并把同一写入器冻结到运行及可执行源码闭包，缺资源拒绝。
 `diagnostics`对samples流式读取，对离散事件消费canonical产品，保留完整母群、原ID、6D和绝对时钟；帧／权重继续沿既有权威解释。
 格式损坏失败，不用少行输入制造通过。新公共化不改变碰撞种子、驱动、积分或接受规则。
 
@@ -492,10 +492,10 @@ canonical状态保留原reason：接受为transmitted、明确逃逸／电极损
 
 ### 运行根与冻结原生路径
 
-正式`msplatform.cli ion-processor-native-functional run`在准入前选择显式ExecutionContext与Store，原生stage持久身份使用`artifact_run_dir`；
+正式`msplatform.cli ion-processor-native`在准入前选择显式ExecutionContext与Store，原生stage持久身份使用`artifact_run_dir`；
 实际Python与SIMION准备／批次调用沿同一Store stage的`Get-RunNativeExecutionContext`选择执行表示，
 同步运输cwd、argv、环境及Lua内的种子／场／IOB引用。主机库保持原身份，恢复只读取Store登记位置。
-`functional.prepare`冻结实际动态资源、所选配置和官方seed/placeholder；新解释器可仅凭该源码闭包
+`applications.ip_native_preparation.prepare`冻结实际动态资源、所选配置和官方seed/placeholder；新解释器可仅凭该源码闭包
 重新准备同一GEM与源，不从今日活动默认配置补输入。公共持续只读guard的一次身份记录直接交dispatch，
 原分区／原ID恢复、未知writer保守处理和科学接受条件不变。
 本改动的软件夹具不等于新场Refine或功能Fly资格；外部PA仍由原owner及既有私有副本／保护边界处理。
@@ -562,10 +562,10 @@ not a claim of physical impossibility.
 ### P4 scientific input compilation and installed resources
 
 The sole IP source/profile/scientific-input and observation-boundary checks now live in
-`msplatform.workflows.ion_processor.preparation`, together with the existing diagnostic
+`msplatform.applications.ip_native_preparation`, together with the existing diagnostic
 control validators. Their original bodies and rejection semantics are preserved. The
 root functional workflow delegates scientific compilation/materialization to the installed
-`msplatform.workflows.ion_processor.functional` owner. SIMION batching and GUI replay
+`msplatform.applications.ip_native_preparation` owner. SIMION batching and GUI replay
 belong to `msplatform.backends.simion`; project PowerShell entries are one-way adapters
 with an explicit repository root for research configuration. Installed resources own
 PowerShell lifecycle, workspace resolution, resource profiles and the structural seed
@@ -633,7 +633,7 @@ acceptance, not new HS1 trajectories, scientific qualification or full Repositor
 ### P4 existing native-field references
 
 The existing producer-reference and field-adoption policy now has one installed owner,
-`msplatform.workflows.ion_processor.field_reference`. `bind_native_field(run, config, parent)`
+`msplatform.applications.ip_field_adoption`. `bind_native_field(run, config, parent)`
 checks the same terminal IP manifest, geometry/grid/refine identity, completed-Refine log,
 GEM bytes and uniquely bound 18-member family (`pa#`, `pa0` through `pa15`, `pa-surf`).
 It uses the unchanged canonical manifest CLI with explicit native retention policy and the
@@ -740,15 +740,15 @@ private evidence above; the complete Repository was not rerun for this selector 
 
 ### P4 installed analysis and diagnostic consumers
 
-The existing event analysis and its diagnostics run from `msplatform.workflows.ion_processor`;
+The existing event analysis and its diagnostics run from `msplatform.applications.ip_population_analysis`;
 the root functional CLI and GUI replay delegate to that same owner. Continuation source
 selection and already-bound diagnostic records use `msplatform.results.ip_continuation`.
 RF and IP figures use the same deterministic `msplatform.analysis.particle_styles` map.
 No event arithmetic, output order, terminal classifications, or physical qualification is
-changed by the owner move. Historical runs continue to execute their own frozen closure.
+changed by the owner move. Historical manifests and frozen sources remain available as read-only evidence.
 
 New diagnostics record the executing producer source identity. Field diagnostics compare it
-with `inputs/code/src/msplatform/workflows/ion_processor/field_diagnostics.py` in the selected
+with `inputs/code/src/msplatform/analysis/ip_field_diagnostics.py` in the selected
 run. Existing frozen source context remains the Git authority; if it is absent, Git identity
 is explicitly unavailable rather than inferred from an installed package's parent directory.
 For a frozen Git SHA failure marker `unavailable`, the original marker and raw dirty

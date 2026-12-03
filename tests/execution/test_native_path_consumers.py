@@ -210,7 +210,7 @@ try{
             path = root/"fixture.ps1"
             path.write_text(code, encoding="utf-8", newline="\n")
             result = subprocess.run(["pwsh", "-NoProfile", "-File", str(path),
-                str(CONSUMER_ROOT/"src/msplatform/workflows/resources/ip_functional.ps1"),
+                str(CONSUMER_ROOT/"src/msplatform/adapters/simion/resources/evaluate_ion_processor.ps1"),
                 str(REPO), sys.executable, str(root)], cwd=REPO,
                 capture_output=True, text=True, encoding="utf-8", timeout=60, check=False)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

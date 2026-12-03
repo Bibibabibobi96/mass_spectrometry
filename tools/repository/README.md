@@ -777,7 +777,7 @@ Canonical `src/msplatform/...` step entrypoints compile to `msplatform.*` module
 
 Python owner执行使用编译计划记录的`python_executable`（编译器当前`sys.executable`），不依赖仓库`.venv`或执行时的环境默认值。PowerShell owner同样必须收到该字段；缺少或失效时在入口调用前拒绝。规范包入口在执行器实际加载的`run_artifact_support.ps1`之包根下解析，主CLI也从该包加载此helper；计划`command.entrypoint`与实际入口逐字一致。注册表、输出和科研workspace根不构成代码来源，缺失或不同字节的checkout同名入口不得替换包内入口。旧计划缺少解释器或解释器已不可用时，需用预期解释器重新编译；不静默换解释器。
 
-MR `native_condition`与OA `component_focus`运输工作上下文、编译时Python和显式`artifact_root`目录，但其生命周期代码根来自选定包，不再把`WorkspaceRoot`同时当作代码根；OA的PA、flight、field-contrast和Fast-Adjust子runner遵循同一来源。IP `native_functional`显式接收同一计划Python，组件配置和生命周期代码来自入口包，`RepositoryRoot`只解析输出路径上下文。Assembly `oa_mr_flight`还必须提供`accelerator_component_contract_path`文件和`accelerator_geometry_profile_id`字符串，并显式运输本次`RepoRoot`及`PythonExe`；其输入/输出根与代码根分离，入口包与Python导入包必须一致。不得以调用方当前目录、`SIMULATION_PYTHON_EXE`或旧checkout补齐这些输入。
+MR `native_condition`与OA `component_focus`运输工作上下文、编译时Python和显式`artifact_root`目录，但其生命周期代码根来自选定包，不再把`WorkspaceRoot`同时当作代码根；OA的PA、flight、field-contrast和Fast-Adjust子runner遵循同一来源。IP `ion-processor-native` 显式接收部署与 Store，组件配置和执行资源来自入口包，`RepositoryRoot`只解析输出路径上下文。Assembly `oa_mr_flight`还必须提供`accelerator_component_contract_path`文件和`accelerator_geometry_profile_id`字符串，并显式运输本次`RepoRoot`及`PythonExe`；其输入/输出根与代码根分离，入口包与Python导入包必须一致。不得以调用方当前目录、`SIMULATION_PYTHON_EXE`或旧checkout补齐这些输入。
 
 项目runtime resolver可用现有`tools`字段返回本次已解析动作的工具集合，编译器只接受profile声明集合内的非空、唯一工具列表，并在preview显示实际选择。未解析或未提供该投影时，显示profile支持集合；支持多个后端不表示一次请求必启动全部后端。后端选择与依赖仍归实际项目入口，不由公共编译器猜测。
 

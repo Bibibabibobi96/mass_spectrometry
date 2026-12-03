@@ -75,7 +75,8 @@ class GuiReplayEntrypointTests(unittest.TestCase):
         self.assertNotIn("Enter-ArtifactWorkflowCapacitySession", native)
         workflow = (PROJECT.parents[1] / "workflows/ion_processor/gui_replay.py").read_text(encoding="utf-8")
         self.assertNotIn("run_capacity_lifecycle", workflow)
-        functional = (PROJECT.parents[1] / "workflows/ion_processor/functional.py").read_text(encoding="utf-8")
+        self.assertFalse((PROJECT.parents[1]/"workflows/ion_processor/functional.py").exists())
+        functional = (PROJECT.parents[1]/"applications/ip_native_preparation.py").read_text(encoding="utf-8")
         self.assertNotIn('"prepare-replay"', functional)
         self.assertNotIn('"finalize-replay"', functional)
 

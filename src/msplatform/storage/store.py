@@ -414,13 +414,35 @@ class ArtifactStore:
             raise KeyError(asset_id)
         return {'asset_id': asset_id, 'state': row[1], 'path': self.root / row[0]}
 
+    def native_run_status(self, run_id: str) -> dict[str, object] | None:
+        """Look up one registered native run without inspecting other roots or upgrading the catalog."""
+        with self._db() as db:
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='native_run_ids'").fetchone():
+                return None
+            row = db.execute("""SELECT r.asset_id, a.path, a.state FROM native_run_ids r
+                LEFT JOIN assets a ON a.id = r.asset_id WHERE r.run_id = ?""", (run_id,)).fetchone()
+        if row is None:
+            return None
+        asset_id, relative_path, state = row
+        if relative_path is None:
+            raise ValueError(f"Native run catalog identity has no corresponding asset: {run_id}")
+        return {'asset_id': asset_id, 'state': state, 'path': self.root / relative_path}
+
     @contextmanager
-    def claim_verified(self, asset_id: str):
-        """Hold and revalidate one explicitly identified ready asset."""
+    def claim_with_records(self, asset_id: str):
+        """Hold one ready asset and read its sealed member identities from the catalog."""
         with self.claim(asset_id) as path:
             with self._db() as db:
                 row = db.execute("SELECT records FROM assets WHERE id=? AND state='ready'", (asset_id,)).fetchone()
-            if row is None or _records(path) != json.loads(row[0]):
+            if row is None:
+                raise ValueError("asset is no longer ready")
+            yield path, json.loads(row[0])
+
+    @contextmanager
+    def claim_verified(self, asset_id: str):
+        """Hold and revalidate one explicitly identified ready asset."""
+        with self.claim_with_records(asset_id) as (path, records):
+            if _records(path) != records:
                 raise ValueError("published asset is incomplete or modified")
             yield path
 
