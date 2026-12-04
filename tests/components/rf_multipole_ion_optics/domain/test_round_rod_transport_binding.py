@@ -292,6 +292,18 @@ with open(out,'w',newline='',encoding='utf-8') as f:
                 counts = [batch.num_rows for batch in observations]
                 self.assertTrue(all(0 < count <= 113 for count in counts))
                 self.assertEqual(sum(counts), manifest['round_rod_field_samples']['rows'])
+            published = sample_path.read_bytes()
+            csv_export = root / "round_rod.csv"
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["results", "export-csv", "--kind", "rf-round-rod-field-samples",
+                    "--reference", str(manifest_path), "--output", str(csv_export),
+                    "--artifact-root", str(root / "store")]), 0)
+            with csv_export.open(encoding="utf-8", newline="") as stream:
+                reader = csv.reader(stream)
+                self.assertEqual(next(reader), list(run_round_rod_transport.SAMPLE_COLUMNS))
+                self.assertEqual(sum(1 for _ in reader), manifest["round_rod_field_samples"]["rows"])
+            self.assertEqual(sample_path.read_bytes(), published)
+            self.assertFalse(list(source.rglob("*.csv")))
             self.assertEqual(author.read_bytes(),author_bytes)
             self.assertFalse((ROOT/'src/msplatform/workflows/resources/run_round_rod_field_screen.ps1').exists())
 

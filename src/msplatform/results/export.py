@@ -21,7 +21,7 @@ CSV_KINDS = (
     "oa-saved-axis-field", "reflectron-axis-samples",
     "ip-geometry-comparison", "ip-extraction-response", "ip-diagnostics", "ip-post-extraction",
     "mr-detector-peak", "oa-ideal-acceptance", "oa-ideal-case-particles", "oa-field-diagnostic", "ip-field-samples", "ip-force-budget", "paired-pulse-differences",
-    "paired-pulse-observations", "mr-recorded-joint-diagnostics",
+    "paired-pulse-observations", "mr-recorded-joint-diagnostics", "rf-round-rod-field-samples",
 )
 _NAMED_TABLES = frozenset({
     "ip-prism-field-theory", "ip-prism-transport-snapshots", "ip-prism-focus", "ip-prism-aperture", "oa-peak-comparison", "ip-geometry-comparison",
@@ -236,6 +236,11 @@ def _open_export_batches(kind: str, record: dict, table_name: str | None, public
         from msplatform.results.ip_field_diagnostics import open_project_field_samples
 
         with open_project_field_samples(record, batch_size=_BATCH_SIZE) as source:
+            yield source
+    elif kind == "rf-round-rod-field-samples":
+        from msplatform.results.rf_round_rod_screen import open_round_rod_field_samples
+
+        with open_round_rod_field_samples(record, batch_size=_BATCH_SIZE) as source:
             yield source
     elif kind == "ip-force-budget":
         from msplatform.results.ip_force_budget import open_force_budget_table
