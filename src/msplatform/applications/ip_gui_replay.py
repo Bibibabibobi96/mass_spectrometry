@@ -543,7 +543,7 @@ def _prepare_action(session: RunSession, *, baseline: Path, repeat_fly_count: in
             executable=session.context.powershell_executable,
             arguments=native_preparation_arguments(
                 Path(launcher_record["path"]), session.context.tools["simion"]),
-            role="SIMION", stage="workflow", limits=limits,
+            role="SIMION", stage=PREPARATION_OPERATION, limits=limits,
             immutable_input_records=(launcher_record, frozen_launcher, file_record(execution_path)))
         if receipt["observation"]["exit_code"] != 0:
             raise RuntimeError("Private GUI native preparation failed; see native logs")

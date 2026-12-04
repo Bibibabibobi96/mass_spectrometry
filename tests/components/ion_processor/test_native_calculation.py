@@ -101,6 +101,7 @@ class NativeCalculationTests(unittest.TestCase):
             operation, call = captured[0]
             argv = call["arguments"]
             self.assertEqual(operation, "evaluate_ion_processor")
+            self.assertEqual((call["role"], call["stage"]), ("SIMION", "evaluate_ion_processor"))
             self.assertEqual(argv[argv.index("-File") + 1], admitted["path"])
             self.assertEqual(argv[argv.index("-ResourceProfileStoreRoot") + 1], str(root / "chosen-store"))
             self.assertNotIn("-ResourceProfileRunsRoot", argv)

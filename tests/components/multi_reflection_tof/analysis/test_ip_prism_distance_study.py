@@ -468,6 +468,7 @@ foreach($case in $resolved.cases){
         self.managed_store, self.managed_context, self.native_calls = store, context, calls
         real_run = RunSession.run_process
         def inert(session, operation, **kwargs):
+            self.assertEqual((kwargs["role"], kwargs["stage"]), ("SIMION", "ip-prism-replay-assemble"))
             calls.append(operation)
             self.assertEqual(kwargs["arguments"][:3], ["--nogui", "--noprompt", "lua"])
             return real_run(session, operation, **dict(kwargs, executable=Path(powershell),
@@ -516,6 +517,8 @@ foreach($case in $resolved.cases){
             self.assertEqual(result["status"], "success")
             self.assertEqual(calls, ["ip-prism-replay-assemble"])
             run = Path(result["replay_run_path"])
+            usage = json.loads((run / "logs/operation_0001.usage.json").read_text(encoding="utf-8-sig"))
+            self.assertEqual(usage["process_start"]["operation"]["stage"], "ip-prism-replay-assemble")
             summary = json.loads((run/"summary.json").read_text())
             self.assertFalse(summary["fly_executed"])
             self.assertFalse(summary["refine_executed"])

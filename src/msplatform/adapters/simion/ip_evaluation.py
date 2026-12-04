@@ -61,7 +61,7 @@ def launch_native_evaluation(
         executable=session.context.powershell_executable,
         arguments=arguments,
         role="SIMION",
-        stage="workflow",
+        stage=OPERATION_ID,
         limits=profile["limits"],
         immutable_input_records=(
             file_record(session.input_dir / "runtime_profiles.json", "required_evidence"),

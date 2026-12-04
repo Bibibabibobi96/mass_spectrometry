@@ -258,7 +258,7 @@ def _assemble_action(session: RunSession, *, contract_path: Path, code_records: 
             immutable.append(record)
         session.run_process(OPERATION, executable=session.context.tools["simion"],
             arguments=["--nogui", "--noprompt", "lua", str(wrapper)],
-            role="SIMION", stage="workflow", limits=None,
+            role="SIMION", stage=OPERATION, limits=None,
             immutable_input_records=immutable)
         summary = analyze_replay_package(run)
         write_json(run/"summary.json", summary)

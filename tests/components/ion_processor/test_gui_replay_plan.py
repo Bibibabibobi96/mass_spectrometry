@@ -833,6 +833,7 @@ class GuiReplayPlanTests(unittest.TestCase):
         calls = []
         real_run = RunSession.run_process
         def inert_process(session, operation_id, **kwargs):
+            self.assertEqual((kwargs["role"], kwargs["stage"]), ("SIMION", "native_gui_preparation"))
             calls.append(operation_id)
             arguments = list(kwargs["arguments"])
             arguments[arguments.index("-File") + 1] = str(native_script)
@@ -906,6 +907,8 @@ class GuiReplayPlanTests(unittest.TestCase):
         self.assertEqual(prepared["status"], "success")
         self.assertEqual(self.native_calls, [gui_replay.PREPARATION_OPERATION])
         prepared_run = Path(prepared["replay_run_path"])
+        usage = json.loads((prepared_run / "logs/operation_0001.usage.json").read_text(encoding="utf-8-sig"))
+        self.assertEqual(usage["process_start"]["operation"]["stage"], "native_gui_preparation")
         summary = json.loads((prepared_run / "summary.json").read_text(encoding="utf-8"))
         self.assertEqual(summary["preparation_status"], "gui_replay_prepared")
         self.assertTrue(summary["writers_stopped"])
