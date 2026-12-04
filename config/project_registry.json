@@ -16,7 +16,7 @@
     },
     {
       "descriptor": "src/msplatform/components/multi_reflection_tof/config/project.json",
-      "sha256": "21A673DD743B524397D0E33DEDC9E0A66A408B50C42FE2D40FA290BE99A325AC"
+      "sha256": "A57C323F7D276CC0BC25F4A22B238667256A86159D2FE5A72291949C6D5E2AD9"
     },
     {
       "descriptor": "src/msplatform/components/orthogonal_accelerator/config/project.json",
@@ -28,7 +28,7 @@
     },
     {
       "descriptor": "src/msplatform/components/single_reflection_oa_tof/config/project.json",
-      "sha256": "CCE425A8648980527B718C985273FFE7FA1ECB3B92009F3FCC55E98A0D096FDD"
+      "sha256": "48B3E657A7F4D4CD467527061F88E65861C49D1D27C051B306158996E21DAB2D"
     },
     {
       "descriptor": "src/msplatform/components/transverse_helical_filament_wehnelt_electron_gun/config/project.json",

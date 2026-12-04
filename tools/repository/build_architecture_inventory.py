@@ -377,10 +377,6 @@ def seed_override(path: str) -> dict[str, Any] | None:
             "exception": "past model and sample records require their own exact admission without fallback",
             "relation": "independent_capability_with_ordered_product_dependencies",
         },
-        "src/msplatform/adapters/solidworks/saved_comsol_model.py": {
-            "disposition": "renders the saved-MPH export task from authenticated sources for the existing managed command",
-            "exception": "SW2022 native-manifest proof differs from Assembly STEP inspection; original closures keep sealed evidence",
-        },
         "src/msplatform/results/paired_source_mapping.py": {
             "disposition": "canonical typed detected-pair product consumed by the trajectory comparison; old default CSV deleted",
             "exception": "recorded coordinate and TOF references do not establish qualified frame or clock",

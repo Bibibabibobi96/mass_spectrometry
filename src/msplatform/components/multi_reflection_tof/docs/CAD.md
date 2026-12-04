@@ -6,7 +6,7 @@
 
 ## 当前交付与适用范围
 
-当前交付为[163154发布恢复][delivery]：40个独立命名电极STEP、6个可选C0参考面及一个装配总览，
+已封存交付为[163154发布恢复][delivery]：40个独立命名电极STEP、6个可选C0参考面及一个装配总览，
 不是旧平行镜53件包。该恢复仅逐字节再发布已完成的倾镜CAD，不是一次新的商业冷读或几何计算。
 实际文件、电位、坐标、部件映射和验收记录以包内索引及来源manifest为准。
 
@@ -31,28 +31,22 @@ STEP复用163154封存字节，未新增商业CAD冷读或第三方消费资格�
 |---|---|
 | 原始用户CAD | [项目描述符](../config/project.json)的legacy artifact位置；保留原身份和引用，只读使用 |
 | CAD—项目坐标 | [坐标合同](../config/cad_to_theory_frame.json)；位置用完整变换，方向只应用旋转 |
-| 当前物理几何 | 成功场run冻结的resolved几何与完整电压authority，而非当前可变配置或旧CAD推断 |
+| 当前物理几何 | 仓库解析的部件几何与装配位姿。已完成求场的几何按其冻结记录追溯 |
 | 曲线恢复与被否定构造 | [原始审计](CAD_AUDIT_20260902.md)及[交付里程碑](../../../../../docs/history/projects/parallel_mirror_dual_stripe_mr_tof/20261015__cad-exchange-delivery-milestone.md)，不授当前资格 |
 
 原始ion foil零件名、电极编号或同为接地都不能替代物理部件身份。
 五个曲线实例须按namespace及完整父子变换映射；mirror shield不因ID相同就成为central foil。
 SolidWorks API使用米，项目使用毫米，转换只在边界施加一次；冷读按实际实例矩阵验收。
 
-## Current STEP export
+## 当前 STEP 导出
 
-Use the shared `CadExportRequest` with the resolved Component or placed Assembly.
-An engineering reconstruction using the sealed historical MR neutral bodies uses
-`FrozenCadAssembly` and its explicit ArtifactStore asset in the same request,
-with `exchange_geometry` to include the ideal sheets. The exporter validates
-the frozen geometry sources and retains member names, positions and electrical
-identities. It writes one STEP under the managed run, with a separate evidence
-report. The standard `physical_solids` representation excludes sheets.
+`CadExportRequest` 消费仓库解析后的 Component 或已定位的 Assembly。
+部件用本地坐标，Assembly 使用实际位姿，按需发布一个保留具名层级的 STEP。
+`physical_solids` 输出实体，`exchange_geometry` 同时保留受支持的理想薄面。
+建模、求场、追踪和分析无需执行 CAD。
 
-The separate-member historical STEP/Parasolid and native CAD deliveries linked
-below are archived evidence. They do not serve as commands, alternative
-exporters, or publication/recovery mechanisms. The run manifest and sealed
-bytes remain unchanged. A reconstructed STEP does not inherit experimental,
-machining, or solver qualification from an old report.
+上文选择性薄面、精确曲面和分件交付属于已封存工程记录。由当前仓库几何
+生成的 STEP 不继承旧工程精度或求解资格。旧 STEP、Parasolid 与原生模型继续按原记录读取。
 
 [delivery]: ../../../../../../artifacts/projects/parallel_mirror_dual_stripe_mr_tof/runs/20261014_163154__build__cad__mrtof-tilted-step-publication-recovery/delivery_publication.json
 [pulsar-handoff]: ../../../../../../artifacts/projects/parallel_mirror_dual_stripe_mr_tof/runs/20261016_140921__build__python__pulsar-trajectory-handoff/summary.json

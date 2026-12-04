@@ -5454,7 +5454,7 @@
             ],
             "modules": [
               "tests/components/multi_reflection_tof/analysis/test_resolved_cad_export.py",
-              "tests/contracts/test_cad_neutral_sources.py"
+              "tests/contracts/test_mr_step_only.py"
             ],
             "dependency_profile": "locked"
           },
