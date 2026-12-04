@@ -92,9 +92,18 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
                 if authority.is_file():
                     (target / relative).parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(authority, target / relative)
-        corridor_provider = self.root / "src/msplatform/applications/resources/run_corridor_field_provider.ps1"
-        corridor_provider.parent.mkdir(parents=True, exist_ok=True)
-        corridor_provider.write_text("# inert parser fixture\n", encoding="utf-8")
+        # The MR preflight parses its real application resource closure without
+        # executing those scripts; copy the same authority listed by the gate.
+        mr_gate = (REPO / "tools/repository/mr_verify.ps1").read_text(encoding="utf-8")
+        runner_section = mr_gate.split("$runnerPaths = @(", 1)[1].split("$runnerPaths |", 1)[0]
+        relatives = re.findall(r"Join-Path \$repoRoot '([^']+\.ps1)'", runner_section)
+        relatives += ["src/msplatform/adapters/simion/resources/" + name for name in
+                      re.findall(r"'(run_native_[^'*]+\.ps1)'", runner_section)]
+        for relative in relatives:
+            source, target = REPO / relative, self.root / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, target)
+            self.assertEqual(target.read_bytes(), source.read_bytes())
         (self.root/"lua_probe.ps1").write_text("exit 0\n", encoding="utf-8")
         lua = self.root / "tests/components" / MR / "simion"
         lua.mkdir(parents=True)

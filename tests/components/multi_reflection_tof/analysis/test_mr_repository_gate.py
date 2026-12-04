@@ -46,21 +46,17 @@ class MrRepositoryGateTests(unittest.TestCase):
         )
         for name in ("gate_unittest.py", "build_project_registry.py"):
             (self.gate.parent / name).write_text(module)
-        self.runner = self.root / "src/msplatform/applications/resources/mr_condition.ps1"
-        self.runner.parent.mkdir(parents=True)
-        self.runner.write_text("# Inert syntax fixture, never executed.\n")
         runner_section = GATE.read_text(encoding="utf-8").split("$runnerPaths = @(", 1)[1].split(
             "$runnerPaths |", 1)[0]
-        for relative in re.findall(r"Join-Path \$repoRoot '([^']+\.ps1)'", runner_section):
-            path = self.root / relative
-            path.parent.mkdir(parents=True, exist_ok=True)
-            if not path.exists():
-                path.write_text("# Inert syntax fixture, never executed.\n")
-        native = self.root / "src/msplatform/adapters/simion/resources"
-        native.mkdir(parents=True, exist_ok=True)
-        comsol = self.root / "src/msplatform/applications/resources/run_corridor_field_provider.ps1"
-        comsol.parent.mkdir(parents=True, exist_ok=True)
-        comsol.write_text("# Inert syntax fixture, never executed.\n")
+        relatives = re.findall(r"Join-Path \$repoRoot '([^']+\.ps1)'", runner_section)
+        relatives += ["src/msplatform/adapters/simion/resources/" + name for name in
+                      re.findall(r"'(run_native_[^'*]+\.ps1)'", runner_section)]
+        for relative in relatives:
+            source, target = REPO / relative, self.root / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, target)
+            self.assertEqual(target.read_bytes(), source.read_bytes())
+        self.runner = self.root / "src/msplatform/applications/resources/mr_condition.ps1"
         self.test_root = self.root / "tests/components/multi_reflection_tof"
         for relative in ("analysis/test_one.py", "contracts/test_two.py"):
             path = self.test_root / relative
@@ -98,9 +94,11 @@ class MrRepositoryGateTests(unittest.TestCase):
 
     def test_gate_is_repository_only_and_not_packaged(self):
         from importlib.resources import files
+        from importlib.util import find_spec
         self.assertTrue(GATE.is_file())
         self.assertFalse((REPO / "src/msplatform/workflows/resources/mr_verify.ps1").exists())
-        self.assertFalse(files("msplatform.workflows").joinpath("resources/mr_verify.ps1").is_file())
+        self.assertIsNone(find_spec("msplatform.workflows"))
+        self.assertFalse(files("msplatform").joinpath("workflows/resources/mr_verify.ps1").is_file())
         source = GATE.read_text(encoding="utf-8")
         self.assertIn("(Join-Path $PSScriptRoot '../..')", source)
         self.assertIn("Get-Item -LiteralPath $PSCommandPath", source)
