@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from msplatform.adapters.comsol import gas_flow
+from msplatform.applications import comsol_gas_flow as gas_application
 from msplatform.io.manifest_records import file_record
 from tests.contracts.test_support.comsol_model import InertComsolSession
 from tests.components.dual_cone_tandem_quadrupole.test_gas_flow_contract import (
@@ -496,9 +497,9 @@ class GasFlowOwnerTests(unittest.TestCase):
                 ):
                     if failure:
                         with self.assertRaisesRegex(ProcessExecutionError, "inert export failed after MPH save"):
-                            gas_flow.solve_axisymmetric_gas_flow(*paths, context=context, artifact_store=store)
+                            gas_application.solve_axisymmetric_gas_flow(*paths, context=context, artifact_store=store)
                     else:
-                        product = gas_flow.solve_axisymmetric_gas_flow(*paths, context=context, artifact_store=store)
+                        product = gas_application.solve_axisymmetric_gas_flow(*paths, context=context, artifact_store=store)
                         self.assertEqual(product.kind, "gas_field")
                         self.assertNotIn("model", product.data_locations)
                         self.assertEqual(product.metadata["scientific_qualification"], "not_granted")
@@ -534,7 +535,7 @@ class GasFlowOwnerTests(unittest.TestCase):
                     with (
                         patch("msplatform.execution.run_session.run_observed_process", side_effect=store_observed),
                     ):
-                        reexported = gas_flow.solve_axisymmetric_gas_flow(*paths, context=context, resume=reference, artifact_store=store)
+                        reexported = gas_application.solve_axisymmetric_gas_flow(*paths, context=context, resume=reference, artifact_store=store)
                     self.assertEqual(reexported.kind, "gas_field")
                     self.assertTrue(reexported.metadata["resumed"])
                     self.assertEqual(Path(model["path"]).read_bytes(), original_model)

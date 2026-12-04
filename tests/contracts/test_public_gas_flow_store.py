@@ -36,7 +36,7 @@ class PublicGasFlowStoreTests(unittest.TestCase):
             self.assertIs(options['context'],context)
             return product
         with patch('msplatform.execution.context.load_environment',return_value=context),\
-             patch('msplatform.adapters.comsol.gas_flow.solve_axisymmetric_gas_flow',side_effect=solver),\
+             patch('msplatform.applications.comsol_gas_flow.solve_axisymmetric_gas_flow',side_effect=solver),\
              patch('msplatform.storage.ArtifactStore',wraps=ArtifactStore) as constructor,redirect_stdout(io.StringIO()):
             self.assertEqual(cli.main(self.arguments),0)
             constructor.assert_called_once_with(self.selected.absolute())
@@ -61,7 +61,7 @@ class PublicGasFlowStoreTests(unittest.TestCase):
                     boundaries=[held.enter_context(patch(name,side_effect=AssertionError(name+' must not run'))) for name in (
                         'msplatform.execution.context.load_environment','msplatform.execution.resources.resource_path',
                         'msplatform.storage.ArtifactStore','msplatform.compute.api.calculate',
-                        'msplatform.adapters.comsol.gas_flow.solve_axisymmetric_gas_flow',
+                        'msplatform.applications.comsol_gas_flow.solve_axisymmetric_gas_flow',
                         'msplatform.execution.run_session.RunSession.run_process')]
                     held.enter_context(redirect_stderr(stderr))
                     with self.assertRaises(SystemExit) as failure:
@@ -87,7 +87,7 @@ class PublicGasFlowStoreTests(unittest.TestCase):
         source.write_bytes(payload)
         expected=json.loads(payload.decode('utf-8-sig'))
         with patch('msplatform.execution.context.load_environment',return_value=object()),\
-             patch('msplatform.adapters.comsol.gas_flow.solve_axisymmetric_gas_flow',return_value=SimpleNamespace(reference={})) as solver,\
+             patch('msplatform.applications.comsol_gas_flow.solve_axisymmetric_gas_flow',return_value=SimpleNamespace(reference={})) as solver,\
              redirect_stdout(io.StringIO()):
             self.assertEqual(cli.main([*self.arguments,'--resume-reference',str(source)]),0)
         self.assertEqual(solver.call_args.kwargs['resume'],expected)

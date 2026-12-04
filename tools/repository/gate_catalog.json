@@ -1093,6 +1093,14 @@
         ],
         "dependencies": [
           {
+            "matches": [{"regex": "^src/msplatform/(?:applications/comsol_gas_flow|compute/gas_flow)\\.py$", "reason": "gas_flow_public_store_owner_changed"}],
+            "modules": [
+              "tests/contracts/test_public_gas_flow_store.py",
+              "tests/contracts/test_comsol_gas_flow.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [
               {
                 "regex": "^src/msplatform/(?:applications/(?:rf_comparison_admission|rf_interface_assessment|rf_paired_source)|inputs/rf_interface_assessment|results/(?:rf_source_comparison|rf_response_comparison|rf_particle_event_census)|components/rf_multipole/interface_particle_source)\\.py$",
@@ -7645,6 +7653,10 @@
       "repository_gate_group": "regression",
       "project_id": "dual_cone_tandem_quadrupole",
       "matches": [
+        {
+          "exact": "src/msplatform/applications/comsol_gas_flow.py",
+          "reason": "dual_cone_gas_calculation_changed"
+        },
         {
           "exact": "src/msplatform/components/dual_cone_tandem_quadrupole/gas_field.py",
           "reason": "dual_cone_gas_projection_changed"

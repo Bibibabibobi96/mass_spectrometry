@@ -23,7 +23,7 @@ class GasFlowRequest:
 
 def calculate_gas_flow(request: GasFlowRequest, *, context, resume=None, run_id=None, artifact_store=None):
     """Resolve/freeze the selected paths in the same protected COMSOL operation."""
-    from msplatform.adapters.comsol.gas_flow import solve_axisymmetric_gas_flow
+    from msplatform.applications.comsol_gas_flow import solve_axisymmetric_gas_flow
 
     return solve_axisymmetric_gas_flow(
         request.baseline_path, request.geometry_path, request.science_path,

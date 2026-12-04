@@ -1,0 +1,115 @@
+"""Admit explicit gas-flow inputs and execute through the shared Run/Store owner."""
+from __future__ import annotations
+
+import json
+from datetime import datetime
+from functools import partial
+from pathlib import Path
+from typing import Any, Mapping
+from uuid import uuid4
+
+from msplatform.adapters.comsol import gas_flow as native
+from msplatform.components.dual_cone_tandem_quadrupole import gas_flow_request
+from msplatform.execution.completion import no_particle_batch_completion_api
+from msplatform.execution.context import ExecutionContext
+from msplatform.execution.owner import run_managed_stage
+from msplatform.execution.stage_policy import read_stage_policy
+from msplatform.io.manifest_records import file_record
+from msplatform.results.artifacts import OpenedArtifact
+from msplatform.results.gas_field import read_gas_field
+
+
+def solve_axisymmetric_gas_flow(
+    baseline_path: Path,
+    geometry_path: Path,
+    science_path: Path,
+    numerics_path: Path,
+    environment_path: Path,
+    *,
+    context: ExecutionContext,
+    resume: Mapping[str, Any] | None = None,
+    run_id: str | None = None,
+    artifact_store=None,
+) -> OpenedArtifact:
+    """Build/solve/export, or explicitly reexport a matching published solved model.
+
+    This gas-only prototype neither computes electric fields nor propagates ions.
+    Resume requires exact manifest/model/writer-completion records, including failed-export producers;
+    it does not invent a missing solver checkpoint.
+    """
+    request = gas_flow_request.resolve_gas_flow_request(baseline_path, geometry_path, science_path, numerics_path, environment_path)
+    for name in ("comsol_launcher", "matlab_root"):
+        path = context.tools.get(name)
+        if path is None or not (path.is_dir() if name == "matlab_root" else path.is_file()):
+            raise ValueError("Gas flow requires explicit available tool: " + name)
+    parent = native.read_gas_model(resume, request["inputs"]) if resume is not None else None
+    stage, authority = read_stage_policy(context, "solve_gas_flow", required_roles=("solver_native_binary",))
+    if stage.get("runtime", {}):
+        raise ValueError("Gas flow has no additional runtime overrides")
+    from contextlib import ExitStack, nullcontext
+    from msplatform.execution.native_source_guard import guard_failed_store_evidence, guard_native_source
+    from msplatform.execution.owner import current_managed_native_store, standalone_native_store
+    from msplatform.io.file_identity import guarded_file_identity
+
+    store_parent = current_managed_native_store()
+    if artifact_store is None and store_parent is None:
+        raise ValueError("Gas flow requires an explicit ArtifactStore or protected parent scope")
+    store = artifact_store if artifact_store is not None else store_parent["store"]
+    if store_parent is not None and store_parent["store"] is not store:
+        raise ValueError("Gas flow must use the parent Store")
+    with ExitStack() as stack:
+        application_source = file_record(Path(__file__).resolve(), "required_evidence")
+        implementation_source = file_record(Path(native.__file__).resolve(), "required_evidence")
+        for record in (application_source, implementation_source):
+            stack.enter_context(guarded_file_identity(record["path"], expected_bytes=record["bytes"],
+                expected_sha256=record["sha256"]))
+        source_assets = set()
+        if parent is not None:
+            manifest_path = Path(parent["manifest"]["path"]).resolve(strict=True)
+            if manifest_path.is_relative_to(store.root / "assets" / "native_stage"):
+                source_status = json.loads(manifest_path.read_text(encoding="utf-8-sig"))["status"]
+                if source_status in {"failed", "interrupted"}:
+                    stack.enter_context(guard_failed_store_evidence(store, parent["manifest"], parent["model"]))
+                else:
+                    stack.enter_context(guard_native_source(
+                        dict(manifest=parent["manifest"], product_id="gas_field"), expected_kind="gas_field",
+                        expected_artifact_root=context.workspace / "artifacts", artifact_store=store,
+                        asset_ids=source_assets,
+                    ))
+            for record in parent.values():
+                stack.enter_context(guarded_file_identity(Path(record["path"]), expected_bytes=record["bytes"],
+                    expected_sha256=record["sha256"]))
+        scope = (
+            standalone_native_store(
+                store, task_key="standalone-gas-flow:" + (run_id or "new"),
+                budget=stage["limits"]["transient_run_directory_bytes"],
+                required_assets=tuple(sorted(source_assets)),
+            )
+            if store_parent is None
+            else nullcontext()
+        )
+        with scope:
+            result = run_managed_stage(
+                context,
+                descriptor=dict(project=native.PROJECT, mode="axisymmetric_gas_flow_screening", software=["COMSOL", "MATLAB"]),
+                run_id=run_id or datetime.now().strftime("%Y%m%d_%H%M%S") + "__sim__comsol__gas-flow-" + uuid4().hex[:12],
+                payload=dict(
+                    action="solve_gas_flow", request=request, resume=None if parent is None else parent, stage_policy=stage
+                ),
+                committed_new_bytes=stage["limits"]["transient_run_directory_bytes"],
+                commitment_inputs=[authority, application_source],
+                source_references=(
+                    ()
+                    if parent is None
+                    else [dict(manifest_record=parent["manifest"], protected_paths=[parent["model"]["path"]])]
+                ),
+                retention=stage["artifact_retention"],
+                expected_operation_ids=("solve_gas_flow",),
+                operation_dependencies={},
+                action=partial(native._execute, request=request, limits=stage["limits"], parent=parent),
+                action_record=implementation_source,
+                use_short_execution_path=True,
+                completion_api=no_particle_batch_completion_api,
+                artifact_store=store,
+            )
+    return read_gas_field({"manifest": result["manifest"], "product_id": "gas_field"}).artifact

@@ -463,10 +463,6 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
         if source_module == "msplatform.capabilities" and target in {
                 "msplatform.compute.cad", "msplatform.compute.cad.plan_step_export"}:
             return None
-        if source_module == "msplatform.compute.gas_flow" and target in {
-                "msplatform.adapters.comsol.gas_flow",
-                "msplatform.adapters.comsol.gas_flow.solve_axisymmetric_gas_flow"}:
-            return None
         if source_module == "msplatform.compute.wehnelt_model" and target in {
                 "msplatform.adapters.comsol.wehnelt_model",
                 "msplatform.adapters.comsol.wehnelt_model.build_wehnelt_model"}:

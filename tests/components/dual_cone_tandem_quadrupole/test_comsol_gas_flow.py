@@ -403,11 +403,15 @@ class GasFlowCapabilityTests(unittest.TestCase):
                               '--artifact-root', str(root / 'selected-store'),
                               '--engineering-profile', 'local']
                 with patch('msplatform.execution.context.load_environment', return_value=SimpleNamespace()), \
-                     patch.object(gas_flow, 'solve_axisymmetric_gas_flow', side_effect=publish), \
+                 patch('msplatform.applications.comsol_gas_flow.solve_axisymmetric_gas_flow', side_effect=publish), \
                      patch('builtins.print'):
                     self.assertEqual(cli.main(arguments), 0)
                 self.assertEqual(captured['paths'], tuple(paths))
                 self.assertEqual(captured['artifact_store'].root, (root / 'selected-store').resolve())
+        from msplatform.adapters import comsol
+
+        self.assertFalse(hasattr(gas_flow, 'solve_axisymmetric_gas_flow'))
+        self.assertFalse(hasattr(comsol, 'solve_axisymmetric_gas_flow'))
         self.assertFalse(hasattr(gas_flow, 'main'))
         self.assertFalse(hasattr(gas_flow, 'compiled_gas_flow_paths'))
         self.assertFalse(hasattr(gas_flow, 'resolve_gas_flow_request'))

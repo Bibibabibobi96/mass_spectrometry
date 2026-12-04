@@ -99,7 +99,7 @@ if($null-ne$observation.usage){throw 'Unbudgeted observation created usage outpu
 
     def test_comsol_capacity_session_uses_public_owner(self) -> None:
         from unittest.mock import patch
-        from msplatform.adapters.comsol import gas_flow
+        from msplatform.applications import comsol_gas_flow as gas_flow
         from tests.components.dual_cone_tandem_quadrupole.test_comsol_gas_flow import input_paths
         from msplatform.execution import owner
 
