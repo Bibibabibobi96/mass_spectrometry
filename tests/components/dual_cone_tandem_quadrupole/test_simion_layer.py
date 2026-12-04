@@ -14,7 +14,7 @@ from unittest import mock
 from msplatform.io.file_identity import file_sha256
 from msplatform.particle_release.release import generate_release_states, validate_release_spec
 from msplatform.adapters.simion.dual_cone_grid import device_to_workbench_offsets
-from msplatform.backends.simion.dual_cone_geometry import render_gem
+from msplatform.adapters.simion.dual_cone_geometry import render_gem
 from msplatform.backends.simion.dual_cone_transport import (
     SDS_FILES, prepare_transport, validate_runtime_manifest,
 )
@@ -128,7 +128,7 @@ class SimionGeometryTests(unittest.TestCase):
         self.assertIn("$(122/mmgu+1)", gem)
         self.assertIn("C0 limitation", gem)
         source = (
-            PROJECT.parents[1] / "backends/simion/dual_cone_geometry.py"
+            PROJECT.parents[1] / "adapters/simion/dual_cone_geometry.py"
         ).read_text(encoding="utf-8")
         self.assertIn("render_grouped_rod_array_gem", source)
         self.assertNotIn("def _stage_1_rods", source)
@@ -289,7 +289,10 @@ class GasPreparationTests(unittest.TestCase):
             self.assertEqual((output / "preparation_receipt.json").read_bytes(), original_receipt)
 
     def test_preparation_cache_identity_binds_actual_grid_projection_source(self):
-        from msplatform.adapters.simion import dual_cone_grid
+        from msplatform.adapters.simion import dual_cone_grid, dual_cone_geometry
+        import importlib.util
+        self.assertIsNone(importlib.util.find_spec("msplatform.backends.simion.dual_cone_geometry"))
+        self.assertFalse(hasattr(dual_cone_geometry, "main"))
         with tempfile.TemporaryDirectory() as directory:
             output=Path(directory)/'prepared'
             receipt=prepare(output,mode='c0_gem_smoke',simion_exe=Path(sys.executable))
@@ -297,6 +300,8 @@ class GasPreparationTests(unittest.TestCase):
             identity=json.loads(Path(record['path']).read_text())
             self.assertEqual(identity['builder_identity']['grid_projection_sha256'],
                 file_sha256(Path(dual_cone_grid.__file__).resolve()))
+            self.assertEqual(identity['builder_identity']['geometry_compiler_sha256'],
+                file_sha256(Path(dual_cone_geometry.__file__).resolve()))
             self.assertEqual(list(output.rglob('*.pa#')),[])
 
     def test_preparation_rejects_missing_selected_source_and_changed_copy(self) -> None:

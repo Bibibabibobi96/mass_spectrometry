@@ -70,7 +70,7 @@ and the separate CAD/provider gap are recorded only in [PROJECT](PROJECT.md#devi
 
 单体 PA 使用电极 `1/2` 表示两锥，`3` 表示末端孔板，`11/12` 表示椭圆杆两相，`21/22` 表示圆杆两相。设备坐标到
 PA 数组的嵌入平移记录在 `simion_solver_numerics.json`；新的显式工作台位姿与它组合一次。单体 GEM 由
-`msplatform.backends.simion.dual_cone_geometry` 编译，杆几何直接复用
+`msplatform.adapters.simion.dual_cone_geometry` 编译，杆几何直接复用
 `msplatform.adapters.simion.rf_geometry.render_grouped_rod_array_gem`，项目不复制圆杆或椭圆杆公式。
 
 The declared CAD profile follows the resolved conical upstream cut; its

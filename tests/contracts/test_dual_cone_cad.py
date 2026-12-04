@@ -44,7 +44,7 @@ def snapshot():
 class DualConeCadTests(unittest.TestCase):
     def test_component_shell_profile_preserves_original_flat_c0_gem_bytes(self):
         from msplatform.components.dual_cone_tandem_quadrupole.geometry import resolve_geometry
-        from msplatform.backends.simion.dual_cone_geometry import render_gem
+        from msplatform.adapters.simion.dual_cone_geometry import render_gem
 
         numerics = json.loads((CONFIG/'simion_solver_numerics.json').read_text())
         goldens = [('default', '1fbcff566a2f2e0ca18fae896cc71a9836eea3b1a2ffdcc479aaf24faef49051'),

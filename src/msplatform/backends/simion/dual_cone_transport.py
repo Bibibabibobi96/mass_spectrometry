@@ -21,10 +21,10 @@ from msplatform.particle_release.release import materialize_release_from_file
 from msplatform.adapters.simion.particle_source_wire import render_standard_beams, render_source_states
 from msplatform.adapters.simion.lua_serialization import lua_value
 from msplatform.particle_release.source_rows import transform_source_rows
-from msplatform.backends.simion import dual_cone_geometry
+from msplatform.adapters.simion import dual_cone_geometry
 from msplatform.adapters.simion import dual_cone_grid
 from msplatform.adapters.simion.dual_cone_grid import device_to_workbench_offsets
-from msplatform.backends.simion.dual_cone_geometry import render_gem
+from msplatform.adapters.simion.dual_cone_geometry import render_gem
 
 
 SDS_FILES = ("collision_sds.lua", "mbmr.dat", "textfilelib.lua", "arraylib.lua", "m_defs.dat")

@@ -1710,7 +1710,8 @@ from msplatform.components.dual_cone_tandem_quadrupole.geometry import resolve_g
 from msplatform.components.dual_cone_tandem_quadrupole.gas_field import prepare_uniform_rear_gas_field
 from msplatform.adapters.simion.gas_runtime import materialize_gas_runtime
 from msplatform.contracts.gas import GasSpecies
-from msplatform.backends.simion.dual_cone_geometry import render_gem
+from msplatform.adapters.simion.dual_cone_geometry import render_gem
+assert installed_missing_module('msplatform.backends.simion.dual_cone_geometry')
 cone = fixture['dual_cone']
 assert resolve_geometry(cone['baseline']) == cone['resolved']
 assert render_gem(cone['resolved'], cone['numerics']) == cone['gem']
@@ -8690,7 +8691,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
                     key: json.loads((project_config / filename).read_text(encoding='utf-8'))
                     for key, filename in (('baseline', 'baseline.json'), ('modes', 'numerical_modes.json'),
                                           ('expected', 'resolved_model.json'))}
-            from msplatform.backends.simion.dual_cone_geometry import render_gem
+            from msplatform.adapters.simion.dual_cone_geometry import render_gem
             from msplatform.components.dual_cone_tandem_quadrupole.gas_field import prepare_uniform_rear_gas_field
             from msplatform.adapters.simion.gas_runtime import materialize_gas_runtime
             cone_config = REPO_ROOT / 'src/msplatform/components/dual_cone_tandem_quadrupole/config'

@@ -30,7 +30,7 @@ class GeometryContractTests(unittest.TestCase):
         core_root = PROJECT_ROOT.parents[1]
         core_modules = [
             *(core_root / "components" / PROJECT_ROOT.name).glob("*.py"),
-            core_root / "backends" / "simion" / "dual_cone_geometry.py",
+            core_root / "adapters" / "simion" / "dual_cone_geometry.py",
         ]
         for module in core_modules:
             with self.subTest(module=module.name):

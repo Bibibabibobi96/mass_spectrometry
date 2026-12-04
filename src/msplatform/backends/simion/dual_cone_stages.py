@@ -16,11 +16,10 @@ from pathlib import Path
 from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.results.artifacts import OpenedArtifact, open_artifact
 from msplatform.adapters.simion.dual_cone_grid import device_to_workbench_offsets, geometry_grid
-from .dual_cone_geometry import render_gem
+from msplatform.adapters.simion.dual_cone_geometry import ELECTRODE_IDS, render_gem
 from .model import RF_PHYSICS, _validate_timing
 
 
-ELECTRODE_IDS = (1, 2, 3, 11, 12, 21, 22)
 
 
 def device_placement(resolved, numerics, placement=None):

@@ -19,7 +19,7 @@ from tests.contracts.test_support.dual_cone_transport import CONFIG, LUA, reques
 
 class TransportPlanTests(unittest.TestCase):
     def test_nondefault_enclosure_span_is_the_compiler_authority(self):
-        from msplatform.backends.simion.dual_cone_geometry import render_gem
+        from msplatform.adapters.simion.dual_cone_geometry import render_gem
 
         values = request()
         values["resolved"]["geometry_mm"]["low_pressure_enclosure"]["radius_mm"] = 24.5
@@ -34,7 +34,7 @@ class TransportPlanTests(unittest.TestCase):
     def test_grid_projection_has_one_native_owner_without_legacy_alias(self):
         import ast
         from msplatform.adapters.simion import dual_cone_grid as grid
-        from msplatform.backends.simion import dual_cone_geometry as compiler
+        from msplatform.adapters.simion import dual_cone_geometry as compiler
         self.assertFalse(hasattr(compiler,'geometry_grid'))
         self.assertFalse(hasattr(compiler,'device_to_workbench_offsets'))
         self.assertEqual(Path(grid.__file__).resolve().parent.name,'simion')
@@ -59,7 +59,7 @@ class TransportPlanTests(unittest.TestCase):
 
     def test_explicit_grid_freedom_and_default_bytes(self):
         from msplatform.adapters.simion.dual_cone_grid import geometry_grid
-        from msplatform.backends.simion.dual_cone_geometry import render_gem
+        from msplatform.adapters.simion.dual_cone_geometry import render_gem
         from msplatform.backends.simion.dual_cone_stages import plan_geometry_stage
 
         values = request()

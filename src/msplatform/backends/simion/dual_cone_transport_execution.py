@@ -11,7 +11,7 @@ import math
 from collections.abc import Mapping
 
 from msplatform.contracts.particle_count import validate_positive_particle_count
-from .dual_cone_geometry import render_gem
+from msplatform.adapters.simion.dual_cone_geometry import render_gem
 
 
 from .dual_cone_stages import ELECTRODE_IDS, transport_refinement, device_placement, native_instance_pose
@@ -560,7 +560,7 @@ def _build_and_audit_fields(session, *, prepared, values, plan, sources, limits,
     """Compose explicit fresh geometry, Refine and read-only field verification."""
     import json
     from msplatform.io.manifest_records import file_record
-    from .dual_cone_geometry import native_geometry_specification
+    from msplatform.adapters.simion.dual_cone_geometry import native_geometry_specification
     from pathlib import Path
 
     solver = prepared / "solver/simion"

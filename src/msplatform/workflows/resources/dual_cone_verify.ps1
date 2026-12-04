@@ -62,7 +62,7 @@ try {
       'src\msplatform\components\dual_cone_tandem_quadrupole\gas_field.py',
       'src\msplatform\adapters\simion\gas_runtime.py',
       'src\msplatform\adapters\simion\resources\collision_sds_binding.lua',
-      'src\msplatform\backends\simion\dual_cone_geometry.py'
+      'src\msplatform\adapters\simion\dual_cone_geometry.py'
     )
     foreach ($relativePath in $requiredCoreFiles) {
       $requiredPath = Join-Path $repoRoot $relativePath
@@ -93,7 +93,7 @@ try {
     } else {
       & $PythonExe -m ruff check `
         $componentRoot `
-        src/msplatform/backends/simion/dual_cone_geometry.py `
+        src/msplatform/adapters/simion/dual_cone_geometry.py `
         src/msplatform/backends/simion/dual_cone_transport.py `
         src/msplatform/backends/simion/dual_cone_transport_execution.py `
         src/msplatform/backends/simion/dual_cone_stages.py `

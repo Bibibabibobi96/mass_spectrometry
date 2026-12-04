@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
-import json
 import math
 from pathlib import Path
 from typing import Any
@@ -14,18 +12,14 @@ from msplatform.adapters.simion import dual_cone_grid
 
 
 
+ELECTRODE_IDS = (1, 2, 3, 11, 12, 21, 22)
+
+
 def _number(value: float) -> str:
     number = float(value)
     if not math.isfinite(number):
         raise ValueError("GEM values must be finite")
     return format(number, ".15g")
-
-
-def _load(path: Path, role: str) -> dict[str, Any]:
-    value = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(value, dict) or value.get("role") != role:
-        raise ValueError(f"unexpected contract role: {path}")
-    return value
 
 
 def _cone_electrode(cone: dict[str, Any], electrode_id: int, radius: float) -> str:
@@ -92,28 +86,9 @@ def render_gem(resolved: dict[str, Any], numerics: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--resolved", type=Path, required=True)
-    parser.add_argument("--numerics", type=Path, required=True)
-    parser.add_argument("--output", required=True, type=Path)
-    args = parser.parse_args()
-    resolved = _load(args.resolved, "dual_cone_tandem_quadrupole_resolved_geometry")
-    numerics = _load(args.numerics, "dual_cone_simion_solver_numerics")
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(render_gem(resolved, numerics), encoding="utf-8")
-    print(f"DUAL_CONE_SIMION_GEM=PASS PATH={args.output.resolve()}")
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
-
-
 def native_geometry_specification(resolved, numerics, solver):
     """One actual raw-geometry/witness request for fresh and saved stages."""
     from pathlib import Path
-    from .dual_cone_stages import ELECTRODE_IDS
 
     solver = Path(solver)
     raw = solver / "dual_cone_tandem.pa#"

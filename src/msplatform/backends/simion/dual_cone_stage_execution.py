@@ -7,7 +7,7 @@ from msplatform.execution.inputs import freeze_file
 from msplatform.execution.payload_inputs import materialize_payloads
 from msplatform.execution.resources import resource_path
 from msplatform.io.manifest_records import file_record, verify_record
-from .dual_cone_geometry import native_geometry_specification
+from msplatform.adapters.simion.dual_cone_geometry import native_geometry_specification
 from .dual_cone_stages import ELECTRODE_IDS, native_instance_pose, render_model_stage_configuration
 from .dual_cone_transport_execution import (
     build_transport_geometry,

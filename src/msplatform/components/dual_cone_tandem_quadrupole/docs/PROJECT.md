@@ -346,7 +346,7 @@ The source migration and the separately frozen installed native acceptance below
 
 Dual-cone geometry and gas-source projection are installed in
 `msplatform.components.dual_cone_tandem_quadrupole`; exported gas data validation is owned by `msplatform.components.dual_cone_tandem_quadrupole.gas_field_validation`. The joint gas runtime compiler/materializer is `msplatform.adapters.simion.gas_runtime`; the published-product workflow composes the existing projection and materializer. Fractional GEM compilation is installed in
-`msplatform.backends.simion.dual_cone_geometry`。杆数组与杆 GEM 分别直接复用
+`msplatform.adapters.simion.dual_cone_geometry`。杆数组与杆 GEM 分别直接复用
 `msplatform.components.rf_multipole.round_rod_geometry` 和 `msplatform.adapters.simion.rf_geometry`，
 旧项目内五个对应模块已退役且无转发桥。resolved JSON、GEM 与均匀场 Lua 已逐字节对照；
 来源哈希、理想气体密度、质量守恒、400 Pa 对照及失败关闭语义不变。该早期迁移未运行 COMSOL/SIMION，
