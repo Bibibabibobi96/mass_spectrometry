@@ -21,3 +21,5 @@ docs/history/integrations/** -text -eol
 # Entry indexes remain editable guidance; frozen records below them keep -text.
 docs/history/projects/*/README.md text eol=lf
 docs/history/integrations/README.md text eol=lf
+# Preserve the recorded envelope bytes of this exact historical test witness.
+tests/assembly/fixtures/ip_mr_seed_preparation_capture.json text eol=crlf
