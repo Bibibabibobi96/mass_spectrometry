@@ -24,9 +24,34 @@ SOURCE = ROOT / "research/reference_trace/inputs/uniform_e.toml"
 
 
 class ReferenceWorkflowTests(unittest.TestCase):
+    def test_old_normalized_store_evidence_is_cold_read_only(self):
+        inputs=load_recipe(SOURCE).to_dict()
+        legacy=copy.deepcopy(inputs);legacy['recipe_id']=legacy.pop('input_id')
+        self.assertEqual(legacy['recipe_id'],'4F140E74A208AEF0AE379FD6D3D123BC3E1FC7C1A0243E17F04885EC14C4A565')
+        with tempfile.TemporaryDirectory() as directory:
+            store=ArtifactStore(directory);run,work=store.begin_run()
+            result=trace_particles(inputs)
+            write_particle_data(work,result,metadata={'schema_version':3,'frame_id':inputs['frame_id'],
+                'clock':inputs['clock'],'species':inputs['species']})
+            (work/'resolved.json').write_text(json.dumps(legacy),encoding='utf8')
+            (work/'summary.json').write_text(json.dumps(summarize_particle_data(read_particle_data(work))),encoding='utf8')
+            (work/'provenance.json').write_text('{}',encoding='utf8')
+            original=(work/'resolved.json').read_bytes()
+            with store.run_writer(run):
+                store.mark_running(run)
+                store.publish_run(work,run_id=run)
+            reread=inspect_results(run,artifact_root=directory)
+            path=Path(reread['run_path'])/'resolved.json'
+            self.assertEqual(path.read_bytes(),original)
+            self.assertEqual(reread['summary']['census']['mother_count'],1)
+            with self.assertRaises(ValueError):ReferenceTraceRequest(legacy)
+            path.write_bytes(original+b' ')
+            with self.assertRaisesRegex(ValueError,'incomplete or modified'):
+                inspect_results(run,artifact_root=directory)
+
     def test_direct_reference_request_freezes_inputs_without_an_author_or_assembly(self):
         declarations = load_recipe(SOURCE).to_dict()
-        for key in ("assembly", "label", "recipe_id"):
+        for key in ("assembly", "label", "input_id"):
             del declarations[key]
         request = ReferenceTraceRequest(declarations)
         field = declarations["field_source"]["electric_field_v_m"][0]

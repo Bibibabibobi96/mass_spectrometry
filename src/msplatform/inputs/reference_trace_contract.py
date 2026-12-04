@@ -13,7 +13,8 @@ from typing import Any, Mapping
 
 from msplatform.assembly.identity import assembly_name
 from msplatform.io.file_identity import canonical_json_sha256
-from msplatform.physics import CONSTANTS, GasEnvironment, normalize_charge_c
+from msplatform.contracts.gas_environment import GasEnvironment
+from msplatform.contracts.particle_physics import CONSTANTS, normalize_charge_c
 from msplatform.contracts.species import validate_species
 
 
@@ -119,7 +120,7 @@ def resolve_reference(raw: dict) -> dict:
     keys = {"schema_version", "label", "frame_id", "particle_tracer", "assembly", "clock", "gas_environment", "field_source", "species", "initial_states", "numerics", "surfaces", "recording"}
     _keys(raw, keys)
     if type(raw["schema_version"]) is not int or raw["schema_version"] != 3:
-        raise ValueError("unsupported recipe schema_version")
+        raise ValueError("unsupported inputs schema_version")
     if not isinstance(raw["label"], str) or not raw["label"].strip():
         raise ValueError("label must be nonempty")
     _identity(raw["frame_id"], "frame_id")
@@ -187,14 +188,14 @@ def resolve_reference(raw: dict) -> dict:
               "particle_tracer": raw["particle_tracer"], "initial_states": states,
               "numerics": _numerics(raw["numerics"], states), "surfaces": surfaces,
               "recording": {"trajectory": "sampled"}}
-    result["recipe_id"] = canonical_json_sha256({k: v for k, v in result.items() if k != "label"})
+    result["input_id"] = canonical_json_sha256({k: v for k, v in result.items() if k != "label"})
     return result
 
 
 def validate_reference(resolved: Mapping[str, Any]) -> dict:
     """Validate an SI resolved document, its identities and capability claims."""
     data = copy.deepcopy(dict(resolved))
-    _keys(data, {"schema_version", "label", "assembly", "recipe_id", "frame_id", "clock", "constants", "gas_environment", "field_source", "particle_tracer", "species", "initial_states", "numerics", "surfaces", "recording"})
+    _keys(data, {"schema_version", "label", "assembly", "input_id", "frame_id", "clock", "constants", "gas_environment", "field_source", "particle_tracer", "species", "initial_states", "numerics", "surfaces", "recording"})
     if data["constants"] != CONSTANTS or data["gas_environment"] != GasEnvironment("vacuum").to_dict() or data["clock"] != {"basis": "experiment_relative", "unit": "s"}:
         raise ValueError("unsupported constants, gas or clock")
     raw = {k: data[k] for k in ("schema_version", "label", "frame_id", "particle_tracer", "field_source", "numerics", "surfaces", "recording")}
@@ -212,5 +213,5 @@ def validate_reference(resolved: Mapping[str, Any]) -> dict:
         raw["initial_states"].append(p)
     expected = resolve_reference(raw)
     if data != expected:
-        raise ValueError("resolved recipe differs from its validated contents or identity")
+        raise ValueError("resolved input differs from its validated contents or identity")
     return expected

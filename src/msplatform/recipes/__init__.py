@@ -40,7 +40,7 @@ def validate_recipe(resolved: Mapping[str, Any]) -> dict:
         from .native import validate_native
         return validate_native(resolved)
     if schema == 3:
-        from .reference import validate_reference
+        from msplatform.inputs.reference_trace_contract import validate_reference
         return validate_reference(resolved)
     raise ValueError("unsupported current recipe schema_version")
 
@@ -56,7 +56,7 @@ def load_recipe(path: str | Path) -> SimulationRecipe:
         from .native import resolve_native
         document = resolve_native(raw, Path(path))
     elif schema == 3:
-        from .reference import resolve_reference
+        from msplatform.inputs.reference_trace_contract import resolve_reference
         document = resolve_reference(raw)
     else:
         raise ValueError("unsupported current recipe schema_version")

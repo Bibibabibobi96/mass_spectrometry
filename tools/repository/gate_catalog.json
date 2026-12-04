@@ -1276,6 +1276,10 @@
                 "reason": "reference_chain_changed"
               },
               {
+                "exact": "src/msplatform/inputs/reference_trace_contract.py",
+                "reason": "reference_author_contract_changed"
+              },
+              {
                 "exact": "src/msplatform/results/particle_data.py",
                 "reason": "reference_chain_changed"
               },
@@ -1309,7 +1313,7 @@
               }
             ],
             "modules": [
-              "tests/contracts/test_reference_recipe.py",
+              "tests/contracts/test_reference_trace_input.py",
               "tests/contracts/test_reference_tracing.py",
               "tests/contracts/test_compute_sampling.py",
               "tests/contracts/test_reference_field_products.py",

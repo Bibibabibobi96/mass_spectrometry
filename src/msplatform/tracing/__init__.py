@@ -61,7 +61,7 @@ def preflight(recipe: Mapping[str, Any], *, field_provider: FieldProvider | None
         raise ValueError("resolved recipe must be a mapping")
     _required(recipe, {"schema_version", "frame_id", "clock", "constants", "gas_environment", "field_source",
                        "particle_tracer", "species", "initial_states", "numerics", "surfaces", "recording"}, "recipe",
-              frozenset({"label", "assembly", "recipe_id", "particle_field_coupling"}))
+              frozenset({"label", "assembly", "input_id", "particle_field_coupling"}))
     if recipe["schema_version"] != 3 or not isinstance(recipe["frame_id"], str) or not recipe["frame_id"]:
         raise ValueError("unsupported schema or missing frame")
     if any(k in recipe for k in ("transport_mode", "particle_tracker")):

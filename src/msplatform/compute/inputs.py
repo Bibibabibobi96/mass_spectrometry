@@ -24,7 +24,9 @@ def load_reference_requests(path: str | Path) -> tuple[ReferenceTraceRequest, ..
         raise ValueError("parameters require mode and explicit axes or pairs")
     base_author = load_recipe(path.parent / author['base'])
     base = base_author.to_dict()
-    for name in ('assembly', 'recipe_id', 'label'):
+    if base['schema_version'] != 3:
+        raise ValueError('reference batch requires a reference tracing author')
+    for name in ('assembly', 'input_id', 'label'):
         base.pop(name, None)
     documents = expand_parameters(base, **parameters)
     sources = {"parameters_sha256": sha256(author_bytes).hexdigest().upper(),

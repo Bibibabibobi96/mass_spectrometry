@@ -196,6 +196,7 @@ sys.meta_path.insert(0, RejectRepositoryImports())
 with section_timing('reference_tracing', sys.argv[2]):
     from msplatform.compute.api import ReferenceTraceRequest, calculate
     from msplatform.recipes import load_recipe as reference_load
+    assert installed_missing_module('msplatform.recipes.reference')
     from msplatform.results.particle_data import read_particle_data as reference_read
     reference_recipe = root / 'installed_reference_uniform_e.toml'
     reference_artifacts = root / ('reference-artifacts-' + sys.argv[2])
@@ -213,7 +214,7 @@ with section_timing('reference_tracing', sys.argv[2]):
                                                      'validate', str(reference_recipe)]))
     assert reference_module == reference_resolved == reference_load(reference_recipe).to_dict()
     direct_reference = ReferenceTraceRequest({key: value for key, value in reference_resolved.items()
-                                             if key not in {'assembly', 'label', 'recipe_id'}})
+                                             if key not in {'assembly', 'label', 'input_id'}})
     direct_result = calculate(direct_reference, artifact_root=root / ('reference-direct-' + sys.argv[2]))
     assert direct_result['summary']['census']['counts']['detected'] == 1
     assert direct_result['provenance']['author_sha256'] is None

@@ -84,7 +84,7 @@ class AssemblyIdentityContractsTests(unittest.TestCase):
         from pathlib import Path
         from tests.contracts.test_scientific_core_boundaries import core_boundary_errors
         root=Path(__file__).resolve().parents[2]
-        for relative in ('recipes/native.py','recipes/reference.py','assembly/identity.py'):
+        for relative in ('recipes/native.py','inputs/reference_trace_contract.py','assembly/identity.py'):
             module='msplatform.'+relative.removesuffix('.py').replace('/','.')
             source=(root/'src/msplatform'/relative).read_text(encoding='utf-8')
             self.assertEqual(core_boundary_errors(source,module,dependencies={'numpy','jsonschema','scipy'}),[])

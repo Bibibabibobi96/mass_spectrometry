@@ -30,7 +30,7 @@ DOMAIN_IMPORTS = {
     **{name: SCIENTIFIC_DOMAINS for name in SCIENTIFIC_DOMAINS},
     "gas": {"gas", "contracts", "io"},
     "physics": {"physics", "contracts"},
-    "recipes": {"recipes", "physics", "io", "assembly", "components", "contracts", "particle_release"},
+    "recipes": {"recipes", "inputs", "physics", "io", "assembly", "components", "contracts", "particle_release"},
     "fields": {"fields"},
     # Explicit Species validation is a neutral contract consumed by the SI
     # tracer; execution and workflow dependencies remain forbidden here.
@@ -728,7 +728,7 @@ class ScientificCoreBoundaryTests(unittest.TestCase):
     def test_reference_domains_preserve_dependency_direction(self):
         allowed = (
             ("msplatform.physics.reference", "from msplatform.contracts.particle_physics import AMU_KG"),
-            ("msplatform.recipes.reference", "from msplatform.physics import CONSTANTS"),
+            ("msplatform.inputs.reference_trace_contract", "from msplatform.contracts.particle_physics import CONSTANTS"),
             ("msplatform.tracing", "from msplatform.fields import FieldProvider"),
             ("msplatform.capabilities", "from msplatform.tracing import preflight"),
             ("msplatform.components.orthogonal_accelerator.ideal_field",
@@ -753,7 +753,7 @@ class ScientificCoreBoundaryTests(unittest.TestCase):
             ("msplatform.tracing", "from msplatform.compute.api import calculate"),
             ("msplatform.analysis.spectra.mass_spectrum", "from msplatform.results.mass_spectrum import write_mass_spectrum_tables"),
             ("msplatform.visualization.mass_spectrum", "from msplatform.storage import ArtifactStore"),
-            ("msplatform.recipes.reference", "from msplatform.compute import reference_trace"),
+            ("msplatform.inputs.reference_trace_contract", "from msplatform.compute import reference_trace"),
             ("msplatform.results.particle_data", "from msplatform.storage import ArtifactStore"),
             ("msplatform.workflows.unrelated", "from msplatform.storage import ArtifactStore"),
             ("msplatform.analysis.reflectron_compensation", "from msplatform.storage import ArtifactStore"),

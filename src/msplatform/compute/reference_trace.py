@@ -48,6 +48,9 @@ class ReferenceTraceRequest:
             raise ValueError("resolved reference trace must be a mapping")
         document = copy.deepcopy(dict(resolved))
         preflight(document)
+        if 'input_id' in document and document['input_id'] != canonical_json_sha256(
+                {key: value for key, value in document.items() if key not in {'label', 'input_id'}}):
+            raise ValueError('reference input identity differs from its scientific contents')
         object.__setattr__(self, "_document", document)
         object.__setattr__(self, "source_bytes", None)
         if input_provenance is not None and not isinstance(input_provenance, Mapping):

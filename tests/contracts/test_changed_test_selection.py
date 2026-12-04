@@ -822,15 +822,15 @@ foreach($scope in @('Owner','Repository')){
             self.assertEqual(len(selected), len(cases))
             return selected
 
-    def test_reference_chain_sources_and_recipe_select_contracts(self) -> None:
+    def test_reference_chain_sources_select_actual_contracts(self) -> None:
         paths = ["research/reference_trace/inputs/uniform_e.toml", "src/msplatform/contracts/particle_physics.py",
-                 "src/msplatform/recipes/reference.py", "src/msplatform/fields/__init__.py",
+                 "src/msplatform/inputs/reference_trace_contract.py", "src/msplatform/fields/__init__.py",
                  "src/msplatform/tracing/__init__.py", "src/msplatform/storage/store.py",
                  "src/msplatform/results/particle_data.py", "src/msplatform/results/model.py",
                  "src/msplatform/workflows/tracing.py", "src/msplatform/compute/reference_trace.py",
                  "src/msplatform/cli.py", "src/msplatform/__main__.py"]
         expected = {f"tests/contracts/test_{name}.py" for name in
-                    ("reference_recipe", "reference_tracing", "artifact_store", "reference_workflow")}
+                    ("reference_trace_input", "reference_tracing", "artifact_store", "reference_workflow")}
         cases = [dict(stage="machine_contracts", paths=[path]) for path in paths]
         for path, result in zip(paths, self.selections(REPO_ROOT, cases, owner_filter=True), strict=True):
             with self.subTest(path=path):
