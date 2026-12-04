@@ -257,7 +257,7 @@ class RfFieldTests(unittest.TestCase):
         arguments=dict(model=model,numerics=dict(refine_policy='vendor_default'))
         result=capabilities(dict(schema_version=1,operation='solve_fields',arguments=arguments))
         self.assertEqual(result['contract_status'],'accepted')
-        self.assertEqual(result['validator'],'msplatform.adapters.simion.assembly_fields.plan_fields_execution')
+        self.assertEqual(result['validator'],'msplatform.compute.capability_planning._plan_admitted_fields')
         self.assertEqual(result['native_qualification'],'not_granted')
         arguments['numerics']={}
         self.assertEqual(capabilities(dict(schema_version=1,operation='solve_fields',arguments=arguments))['contract_status'],'rejected')

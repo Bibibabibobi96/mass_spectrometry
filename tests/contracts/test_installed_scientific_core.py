@@ -3359,7 +3359,7 @@ with patch('subprocess.Popen', side_effect=AssertionError('hidden native action'
     rf_query = query_capabilities(dict(schema_version=1, operation='prepare_model', arguments=dict(
         compiled=rf_geometry, components_resolved=rf_model_components, drive=rf_model_drive, physics=RF_PHYSICS)))
     assert rf_query['contract_status'] == 'accepted' and rf_query['native_qualification'] == 'not_granted'
-    assert rf_query['validator'] == 'msplatform.adapters.simion.prepared_model.compile_prepared_model'
+    assert rf_query['validator'] == 'msplatform.compute.capability_planning._prepare_admitted_model'
     from msplatform.adapters.simion.native_plans import plan_model_preparation
     from msplatform.adapters.simion.resources import structural_seed_path
     from msplatform.execution.resources import resource_path
@@ -3380,7 +3380,7 @@ with patch('subprocess.Popen', side_effect=AssertionError('hidden native action'
     rf_field_query = query_capabilities(dict(schema_version=1, operation='solve_fields', arguments=dict(
         model=rf_model, numerics=dict(refine_policy='vendor_default'))))
     assert rf_field_query['contract_status'] == 'accepted' and rf_field_query['native_qualification'] == 'not_granted'
-    assert rf_field_query['validator'] == 'msplatform.adapters.simion.assembly_fields.plan_fields_execution'
+    assert rf_field_query['validator'] == 'msplatform.compute.capability_planning._plan_admitted_fields'
     assert plan_fields_execution(rf_model, numerics=dict(refine_policy='explicit_convergence',
         convergence_v={'multipole':.001}), reuse_fields_reference={})['expected_operation_ids'] == ['audit_fields']
     from msplatform.adapters.simion.resources import native_resource_path

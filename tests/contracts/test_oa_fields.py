@@ -141,7 +141,7 @@ class OaFieldTests(unittest.TestCase):
             valid=dict(model=source.model,numerics=dict(refine_policy='explicit_convergence',convergence_v=dict(two=.001,three=.002)))
             accepted=capabilities(dict(schema_version=1,operation='solve_fields',arguments=valid))
             self.assertEqual(accepted['contract_status'],'accepted',accepted)
-            self.assertEqual(accepted['validator'],'msplatform.adapters.simion.assembly_fields.plan_fields_execution')
+            self.assertEqual(accepted['validator'],'msplatform.compute.capability_planning._plan_admitted_fields')
             self.assertEqual(accepted['native_qualification'],'not_granted')
             invalid=dict(valid,numerics=dict(refine_policy='explicit_convergence',convergence_v=dict(two=.001)))
             rejected=capabilities(dict(schema_version=1,operation='solve_fields',arguments=invalid))
