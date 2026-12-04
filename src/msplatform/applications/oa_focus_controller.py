@@ -25,6 +25,8 @@ from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.owner import run_managed_stage
 from msplatform.execution.stage_policy import read_stage_policy
 from msplatform.io.manifest_records import file_record
+from msplatform.io.strict_json import load_json_object
+from msplatform.inputs.oa_focus import current_focus_runtime_records
 
 _RESOURCES = {'builder':'build_component_focus_pa.lua', 'exporter':'export_standalone_pa.lua',
               'verifier':'verify_component_focus_pa.lua'}
@@ -36,31 +38,81 @@ def _write_json(session, path: Path, value: dict) -> Path:
     return target
 
 
+@contextmanager
+def hold_focus_runtime_checkpoint(store, path, *, cache_key, generation_sha256, electrode_count):
+    """Claim the original producer and hold its checkpoint plus every native member."""
+    from msplatform.execution.native_source_guard import guard_ready_store_evidence
+    from msplatform.inputs.oa_focus import current_focus_runtime_records
+    from msplatform.io.manifest_records import record_path
+    from msplatform.io.strict_json import load_json_object
+
+    path = Path(path)
+    supplied = file_record(path, 'required_evidence')
+    checkpoint = load_json_object(path)
+    if type(checkpoint.get('schema_version')) is not int or checkpoint['schema_version'] != 2:
+        raise ValueError('current Focus runtime requires a version-2 checkpoint with member SHA-256')
+    directory = checkpoint.get('directory')
+    if not isinstance(directory, str) or Path(directory).parts[-2:] != ('inputs', 'focus_runtime'):
+        raise ValueError('Focus runtime checkpoint lacks its original producer directory')
+    origin_run = Path(directory).parent.parent
+    if not origin_run.is_absolute() or not origin_run.is_relative_to(store.root / 'assets/native_stage'):
+        raise ValueError('current Focus runtime requires its original same-Store producer')
+    members = current_focus_runtime_records(checkpoint, owner_run=origin_run,
+        cache_key=cache_key, generation_sha256=generation_sha256, electrode_count=electrode_count)
+    origin = origin_run / 'results/accelerator_runtime_checkpoint.json'
+    with guard_ready_store_evidence(store, file_record(origin_run / 'run_manifest.json', 'required_evidence')) as (manifest, hold):
+        if (manifest.get('project'), manifest.get('mode')) != ('orthogonal_accelerator', 'component_focus_pa_build'):
+            raise ValueError('Focus runtime checkpoint has another producer')
+        outputs = [record for record in manifest['outputs'] if record_path(record) == origin]
+        if (len(outputs) != 1 or outputs[0].get('retention_role') != 'required_evidence'
+                or any(outputs[0].get(key) != supplied[key] for key in ('bytes', 'sha256'))):
+            raise ValueError('Focus runtime checkpoint differs from its sealed producer output')
+        hold(outputs, outputs_only=True)
+        if load_json_object(origin) != checkpoint:
+            raise ValueError('Focus runtime forwarded checkpoint differs from its original')
+        recorded = [manifest['inputs'].get(f'focus_runtime_pa{index}') for index in range(len(members))]
+        for expected, actual in zip(members, recorded, strict=True):
+            if (not isinstance(actual, dict) or record_path(actual) != record_path(expected)
+                    or any(actual.get(key) != expected[key] for key in ('exists', 'bytes', 'sha256', 'retention_role'))):
+                raise ValueError('Focus runtime member is not its original sealed producer input')
+        hold(recorded)
+        yield origin, tuple(recorded)
+
 def _publish_runtime_projection(session, *, result: dict, plan: dict, plan_bytes: bytes,
-                      resources: dict, runtime_checkpoint_path: Path | None = None) -> list[Path]:
+                      resources: dict, reused_runtime: dict | None = None) -> list[Path]:
     """Expose the original small PA/run-time contract over Store evidence."""
     if 'legacy_cache_key' not in result or 'generation_sha256' not in result:
         raise ValueError('focus runtime projection requires a Store response-bank manifest')
-    if runtime_checkpoint_path is None:
+    if reused_runtime is None:
         with materialize_focus_runtime(session, asset_id=result['asset_id'], plan=plan,
                                        resources=resources) as runtime:
             controller = session.canonical_path(Path(runtime['controller']['path']))
-            checkpoint = _write_json(session, session.result_dir/'accelerator_runtime_checkpoint.json', dict(
-                schema_version=1, role='orthogonal_accelerator_shared_runtime_checkpoint', status='prepared',
+            snapshot = dict(
+                schema_version=2, role='orthogonal_accelerator_shared_runtime_checkpoint', status='prepared',
                 cache_key=result['legacy_cache_key'], generation_sha256=result['generation_sha256'],
                 directory=str(controller.parent), members=[dict(name=Path(record['path']).name,
-                    bytes=record['bytes']) for record in runtime['members']],
+                    bytes=record['bytes'], sha256=record['sha256']) for record in runtime['members']],
                 controller_refine='solutions={0}', response_refine_performed=False,
-                published_native_members_opened=False))
+                published_native_members_opened=False)
+            records = current_focus_runtime_records(snapshot, owner_run=session.artifact_run_dir,
+                cache_key=result['legacy_cache_key'], generation_sha256=result['generation_sha256'],
+                electrode_count=plan['electrode_count'])
+            if controller != Path(records[0]['path']):
+                raise ValueError('Focus runtime controller is not its exact first prepared member')
+            checkpoint = _write_json(session, session.result_dir/'accelerator_runtime_checkpoint.json', snapshot)
     else:
-        supplied_checkpoint = runtime_checkpoint_path.resolve(strict=True)
-        saved = json.loads(supplied_checkpoint.read_text(encoding='utf-8-sig'))
-        if (saved.get('cache_key') != result['legacy_cache_key']
-                or saved.get('generation_sha256') != result['generation_sha256']):
-            raise ValueError('provided focus runtime checkpoint differs from the Store field identity')
-        controller = Path(saved['directory']).resolve(strict=True)/'orthogonal_accelerator_focus.pa0'
-        checkpoint = session.declare_file(session.result_dir/'accelerator_runtime_checkpoint.json','required_evidence')
-        freeze_file(supplied_checkpoint,checkpoint,retention_role='required_evidence')
+        scope = current_managed_native_store()
+        if scope is None or scope['store'].root != session.artifact_root:
+            raise ValueError('Focus runtime reuse requires its selected Store')
+        if (reused_runtime['cache_key'], reused_runtime['generation_sha256']) != (
+                result['legacy_cache_key'], result['generation_sha256']):
+            raise ValueError('Focus runtime checkpoint differs from the selected Store field')
+        original = reused_runtime['path']
+        controller = Path(reused_runtime['members'][0]['path'])
+        checkpoint = session.declare_file(session.result_dir/'accelerator_runtime_checkpoint.json', 'required_evidence')
+        freeze_file(original, checkpoint, retention_role='required_evidence')
+        from msplatform.execution.native_source_guard import store_manifest_asset
+        scope['required_source_assets'].add(store_manifest_asset(scope['store'], original.parent.parent / 'run_manifest.json'))
     plan_output = session.declare_file(session.result_dir/'component_focus_pa_plan.json', 'required_evidence')
     plan_output.write_bytes(plan_bytes)
     store_manifest = file_record(Path(result['asset_directory'])/'focus_manifest.json', 'required_evidence')
@@ -75,7 +127,7 @@ def _publish_runtime_projection(session, *, result: dict, plan: dict, plan_bytes
 
 
 def _focus_action(session, *, plan, plan_bytes, campaign_bytes, contract_bytes, limits,
-                  materialize_private_runtime=False, runtime_checkpoint_path=None):
+                  materialize_private_runtime=False, reused_runtime=None):
     runtime_source=file_record(Path(oa_focus_runtime.__file__).resolve(),'required_evidence')
     runtime_target=session.declare_file(session.input_dir/'native_code'/Path(runtime_source['path']).name,'required_evidence')
     runtime_target.parent.mkdir(parents=True, exist_ok=True)
@@ -106,7 +158,7 @@ def _focus_action(session, *, plan, plan_bytes, campaign_bytes, contract_bytes, 
                    native_count=result['native_count'], qualification='controller_only_focus_flight_pending')
     if materialize_private_runtime:
         outputs.extend(_publish_runtime_projection(session, result=result, plan=plan, plan_bytes=plan_bytes,
-                                         resources=resources, runtime_checkpoint_path=runtime_checkpoint_path))
+                                         resources=resources, reused_runtime=reused_runtime))
         summary = dict(schema_version=1, role='orthogonal_accelerator_component_focus_pa', status='success',
             qualification='native_controller_plus_standalone_responses__focus_flight_pending',
             cache_key=result['legacy_cache_key'], generation_sha256=result['generation_sha256'],
@@ -142,6 +194,15 @@ def build_focus_controller(request, *, context, artifact_store, run_id, committe
         plan=prepare_focus_plan(campaign,campaign_path=path,geometry_profile=profile,
             mesh_mm_per_gu=list(request.mesh_mm_per_gu))
         plan_bytes=(json.dumps(plan,indent=2,allow_nan=False)+'\n').encode('utf8')
+        reused_runtime = None
+        if checkpoint is not None:
+            selected = load_json_object(checkpoint)
+            cache_key = selected.get('cache_key')
+            generation = selected.get('generation_sha256')
+            original, members = stack.enter_context(hold_focus_runtime_checkpoint(
+                artifact_store, checkpoint, cache_key=cache_key, generation_sha256=generation,
+                electrode_count=plan['electrode_count']))
+            reused_runtime = dict(path=original, members=members, cache_key=cache_key, generation_sha256=generation)
         records=[request.campaign,contract_record,policy]
         for module in (native_worker,oa_focus_identity,oa_focus_runtime):
             record=file_record(Path(module.__file__).resolve(),'required_evidence')
@@ -155,7 +216,7 @@ def build_focus_controller(request, *, context, artifact_store, run_id, committe
             expected_operation_ids=['focus_controller'],operation_dependencies={},
             action=partial(_focus_action,plan=plan,plan_bytes=plan_bytes,campaign_bytes=campaign_bytes,
                 contract_bytes=contract_bytes,limits=stage['limits'],materialize_private_runtime=request.materialize_private_runtime,
-                runtime_checkpoint_path=checkpoint),action_record=file_record(Path(__file__).resolve(),'required_evidence'),
+                reused_runtime=reused_runtime),action_record=file_record(Path(__file__).resolve(),'required_evidence'),
             artifact_store=artifact_store,completion_api=no_particle_batch_completion_api,use_short_execution_path=True)
         manifest=result.get('manifest')
         return dict(result,run_directory=str(Path(manifest['path']).parent)) if manifest else result

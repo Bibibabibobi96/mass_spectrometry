@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -13,7 +13,7 @@ from msplatform.applications import oa_focus_flight as app
 from msplatform.compute.oa_focus import calculate_focus_flight
 from msplatform.inputs.oa_focus_request import FocusFlightRequest
 from msplatform.compute.api import calculate
-from msplatform.io.manifest_records import file_record
+from msplatform.io.manifest_records import file_record, verify_record
 from msplatform.applications.oa_focus_model import prepare_focus_design
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -102,21 +102,110 @@ class FocusFlightCalculationTests(unittest.TestCase):
             app._hold(stack,dict(self.request.campaign,path='campaign.json'))
 
     def test_current_same_store_submission_has_one_fixed_operation(self):
+        selected_manifest = Path(self.request.pa_build_manifest['path'])
+        producer = self.store.root/'assets/native_stage/aa/focus-bank/runs'/'prepared-focus'
+        inputs, results = producer/'inputs', producer/'results'
+        family = inputs/'focus_runtime'
+        family.mkdir(parents=True)
+        results.mkdir()
+        parent = json.loads(selected_manifest.read_text())
+        source_result = json.loads((selected_manifest.parent/'results/component_focus_pa_result.json').read_text())
+        plan = json.loads((selected_manifest.parent/'results/component_focus_pa_plan.json').read_text())
+        plan_path = write(results/'component_focus_pa_plan.json', plan)
+        contract_path = inputs/'component_contract.json'
+        contract_path.write_bytes(Path(parent['inputs']['component_contract']['path']).read_bytes())
+        members = []
+        for index in range(plan['electrode_count'] + 1):
+            old = self.request.runtime_controller.parent/f'orthogonal_accelerator_focus.pa{index}'
+            new = family/old.name
+            new.write_bytes(old.read_bytes())
+            members.append(file_record(new, 'solver_native_binary'))
+        controller = family/'orthogonal_accelerator_focus.pa0'
+        checkpoint = write(results/'accelerator_runtime_checkpoint.json', dict(
+            schema_version=2, role='orthogonal_accelerator_shared_runtime_checkpoint', status='prepared',
+            directory=str(family), cache_key=source_result['cache_key'], generation_sha256=source_result['generation_sha256'],
+            controller_refine='solutions={0}', response_refine_performed=False, published_native_members_opened=False,
+            members=[dict(name=Path(record['path']).name, bytes=record['bytes'], sha256=record['sha256'])
+                     for record in members]))
+        pa_result = write(results/'component_focus_pa_result.json',
+                          dict(source_result, runtime_controller_path=str(controller), runtime_checkpoint_path=str(checkpoint)))
+        parent.update(run_id=producer.name, run_config=file_record(write(producer/'run_config.json', dict(
+            schema_version=1, run_id=producer.name, project=parent['project'], mode=parent['mode']))))
+        parent['outputs'] = [file_record(path, 'required_evidence') for path in (pa_result, plan_path, checkpoint)]
+        parent['inputs'] = dict(component_contract=file_record(contract_path),
+                                **{f'focus_runtime_pa{i}': record for i, record in enumerate(members)})
+        manifest = write(producer/'run_manifest.json', parent)
+        request = replace(self.request, pa_build_manifest=file_record(manifest), runtime_controller=controller)
         context = SimpleNamespace(workspace=self.root, python_executable=Path('python'), tools={'simion': Path('simion')})
-        stage = dict(limits=dict(transient_run_directory_bytes=100), artifact_retention={})
-        with patch.object(app, 'read_stage_policy', return_value=(stage, {})), \
-             patch.object(app, 'run_managed_stage', return_value={'status':'success'}) as submit:
-            result = calculate(self.request, context=context, artifact_store=self.store, run_id='exact-label')
-        self.assertEqual(result['status'], 'success')
-        args = submit.call_args.kwargs
-        self.assertIs(args['artifact_store'], self.store)
-        self.assertEqual(args['descriptor']['mode'], 'component_focus_flight')
-        self.assertEqual(args['expected_operation_ids'], ['action'])
-        self.assertEqual(args['action'].keywords['arguments']['FieldMode'], 'native')
-        self.assertEqual(args['action'].keywords['arguments']['RunId'], 'exact-label')
-        self.assertIn('adapters/simion/resources/component_focus_flight_action.ps1', str(args['action'].keywords['script']).replace('\\','/'))
+        stage = dict(limits=dict(transient_run_directory_bytes=1048576), artifact_retention={})
+        held = []
+
+        @contextmanager
+        def prove_original(store, record):
+            self.assertIs(store, self.store)
+            self.assertEqual(Path(record['path']), manifest)
+            def hold(records, **_):
+                for record in records:
+                    verify_record('fixture held producer', record)
+                    held.append(record['path'])
+            yield parent, hold
+
+        action_root = self.root/'foreign cwd'/'private stage'
+        outputs, source_inputs, accounted = {}, {}, []
+        session = SimpleNamespace(input_dir=action_root/'inputs', artifact_run_dir=action_root,
+            add_input=source_inputs.__setitem__, canonical_path=Path,
+            declare_file=lambda path, role: outputs.setdefault(str(path), role) and path,
+            _account_store_growth=lambda primary: accounted.append(primary))
+
+        def inert_fly(active_session, *, arguments, source_records, **_):
+            self.assertIs(active_session, session)
+            runtime = arguments['RuntimeControllerPath']
+            self.assertEqual(runtime.parent, session.input_dir/'focus_flight_runtime')
+            self.assertNotEqual(runtime, controller)
+            self.assertEqual(runtime.read_bytes(), controller.read_bytes())
+            self.assertEqual(runtime.with_suffix('.pa1').read_bytes(), controller.with_suffix('.pa1').read_bytes())
+            # The disposable vendor copy can be written without touching producer or its guards.
+            runtime.write_bytes(b'VENDOR_WRITE')
+            self.assertEqual(controller.read_bytes(), b'INERT_NOT_NATIVE')
+            self.assertFalse(any(str(runtime.parent) in record['path'] for record in source_records))
+            summary = write(action_root/'summary.json', dict(status='candidate_complete'))
+            write(action_root/'results/action_publication.json',
+                  dict(role='oa_focus_action_publication', outputs=[str(summary)]))
+
+        def submit_action(_context, **kwargs):
+            return kwargs['action'](session)
+
+        with (
+            patch.object(app, 'read_stage_policy', return_value=(stage, {})),
+            patch.object(app, 'guard_store_manifests', return_value=nullcontext()),
+            patch('msplatform.execution.native_source_guard.guard_ready_store_evidence', side_effect=prove_original),
+            patch.object(app, 'run_managed_stage', side_effect=submit_action) as submit,
+            patch.object(app, 'fly', side_effect=inert_fly) as fly,
+        ):
+            result = calculate(request, context=context, artifact_store=self.store, run_id='exact-label')
+            self.assertEqual(result['status'], 'success')
+            args = submit.call_args.kwargs
+            self.assertIs(args['artifact_store'], self.store)
+            self.assertEqual(args['descriptor']['mode'], 'component_focus_flight')
+            self.assertEqual(args['expected_operation_ids'], ['action'])
+            self.assertEqual(fly.call_args.kwargs['arguments']['FieldMode'], 'native')
+            self.assertEqual(fly.call_args.kwargs['arguments']['RunId'], 'exact-label')
+            self.assertIn('adapters/simion/resources/component_focus_flight_action.ps1',
+                          str(args['action'].keywords['script']).replace('\\\\', '/'))
+            self.assertEqual([source_inputs[f'focus_runtime_source_pa{i}'] for i in range(len(members))], members)
+            self.assertEqual(len(accounted), len(members))
+            self.assertTrue(all(outputs[str(session.input_dir/'focus_flight_runtime'/Path(record['path']).name)]
+                                == 'solver_native_binary' for record in members))
+            self.assertTrue(all(record['path'] in held for record in members))
+            controller.with_suffix('.pa1').write_bytes(b'INERT_CORRUPTED!')
+            self.assertEqual(controller.with_suffix('.pa1').stat().st_size, members[1]['bytes'])
+            with self.assertRaisesRegex(AssertionError, 'SHA-256 changed'):
+                calculate(request, context=context, artifact_store=self.store, run_id='must-not-start')
+            self.assertEqual(submit.call_count, 1)
+            self.assertEqual(fly.call_count, 1)
         with self.assertRaisesRegex(ValueError, 'field_mode'):
-            calculate_focus_flight(replace(self.request, field_mode='three_zone'), context=context, artifact_store=self.store, run_id='bad')
+            calculate_focus_flight(replace(request, field_mode='three_zone'), context=context,
+                                   artifact_store=self.store, run_id='bad')
 
     def test_real_adapter_freezes_exact_launcher_and_keeps_native_argv(self):
         from msplatform.adapters.simion import oa_focus_flight as adapter

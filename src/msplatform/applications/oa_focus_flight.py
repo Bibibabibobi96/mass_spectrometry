@@ -113,11 +113,33 @@ def _declare(session, paths):
             '.pa', '.pa#', '.iob', '.fly2'} or '.pa' in path.name.lower() else 'required_evidence')
 
 
-def _execute(session, *, arguments, limits, records, script, launcher_record, implementation_records):
+
+def _copy_focus_flight_runtime(session, records, *, limits):
+    """Receive one authenticated family and give the vendor only stage-owned copies."""
+    if sum(record['bytes'] for record in records) >= limits['transient_run_directory_bytes']:
+        raise ValueError('Focus flight private runtime exceeds its existing stage budget')
+    directory = session.input_dir / 'focus_flight_runtime'
+    directory.mkdir(parents=True, exist_ok=False)
+    for index, record in enumerate(records):
+        source = record_path(record)
+        path = directory / source.name
+        session.declare_file(path, 'solver_native_binary')
+        copied = freeze_file(source, path, retention_role='solver_native_binary')
+        if any(copied[key] != record[key] for key in ('bytes', 'sha256')):
+            raise ValueError('Focus flight private copy differs from the sealed runtime input')
+        # Bind the admitted source, not the vendor's potentially writable copy.
+        session.add_input(f'focus_runtime_source_pa{index}', record)
+        session._account_store_growth(None)
+    return directory / Path(records[0]['path']).name
+
+
+def _execute(session, *, arguments, limits, records, script, launcher_record, implementation_records,
+             runtime_records):
     session.add_input('focus_pa_producer_manifest', records[0])
     frozen_code = []
     for index, record in enumerate(implementation_records):
         target = session.declare_file(session.input_dir/'focus_flight_code'/f'{index}_{Path(record["path"]).name}', 'required_evidence')
+        target.parent.mkdir(parents=True, exist_ok=True)
         frozen = freeze_file(Path(record['path']), target, retention_role='required_evidence')
         if any(frozen[key] != record[key] for key in ('bytes', 'sha256')):
             raise ValueError('Frozen focus implementation differs from admitted source')
@@ -125,6 +147,8 @@ def _execute(session, *, arguments, limits, records, script, launcher_record, im
         frozen_code.append(frozen)
     records = [*records, *frozen_code]
     try:
+        controller = _copy_focus_flight_runtime(session, runtime_records, limits=limits)
+        arguments = dict(arguments, RuntimeControllerPath=controller)
         fly(session, script=script, arguments=arguments, limits=limits,
             source_records=records, role='SIMION', launcher_record=launcher_record)
         publication_path = session.artifact_run_dir/'results/action_publication.json'
@@ -150,9 +174,18 @@ def _execute(session, *, arguments, limits, records, script, launcher_record, im
 def fly_focus(request, *, context, artifact_store, run_id):
     if request.field_mode not in ('native', 'zone1_ideal', 'zone2_ideal', 'full_ideal'):
         raise ValueError('Focus flight field_mode is unsupported')
+    from msplatform.applications.oa_focus_controller import hold_focus_runtime_checkpoint
+
     stage, policy = read_stage_policy(context, 'oa_focus_flight')
     with guard_store_manifests(artifact_store, [request.pa_build_manifest]), ExitStack() as stack:
         parent, controller, campaign, release, records = _admit(stack, request)
+        result = _read(parent.parent / 'results/component_focus_pa_result.json')
+        plan = _read(parent.parent / 'results/component_focus_pa_plan.json')
+        _, runtime_records = stack.enter_context(hold_focus_runtime_checkpoint(artifact_store,
+            Path(result['runtime_checkpoint_path']), cache_key=result['cache_key'],
+            generation_sha256=result['generation_sha256'], electrode_count=plan['electrode_count']))
+        if controller != Path(runtime_records[0]['path']):
+            raise ValueError('Focus flight controller differs from its sealed runtime')
         script = native_resource()
         launcher_record = file_record(script, 'required_evidence')
         _hold(stack, launcher_record)
@@ -161,7 +194,7 @@ def fly_focus(request, *, context, artifact_store, run_id):
             (Path(__file__).resolve(), Path(native_flight.__file__).resolve())]
         for record in implementation_records:
             _hold(stack, record)
-        arguments = dict(RunId=run_id, PABuildRunPath=parent.parent, RuntimeControllerPath=controller,
+        arguments = dict(RunId=run_id, PABuildRunPath=parent.parent,
             CampaignPath=campaign, ReleaseSpecPath=release, FieldMode=request.field_mode,
             WorkspaceRoot=context.workspace, ArtifactRoot=artifact_store.root,
             PythonExe=context.python_executable, SimionExe=context.tools['simion'])
@@ -172,7 +205,8 @@ def fly_focus(request, *, context, artifact_store, run_id):
             commitment_inputs=[policy, launcher_record, *records, *implementation_records], retention=stage['artifact_retention'],
             expected_operation_ids=['action'], operation_dependencies={},
             action=partial(_execute, arguments=arguments, limits=stage['limits'], records=records,
-                script=script, launcher_record=launcher_record, implementation_records=implementation_records),
+                script=script, launcher_record=launcher_record, implementation_records=implementation_records,
+                runtime_records=runtime_records),
             action_record=file_record(Path(__file__).resolve(), 'required_evidence'),
             use_short_execution_path=True, completion_api=no_particle_batch_completion_api,
             artifact_store=artifact_store)

@@ -36,3 +36,37 @@ def capture_focus_design_inputs(request_path,release_path,contract_path):
 
 def capture_focus_campaign(campaign_path):
     return _capture(dict(campaign=campaign_path))
+
+
+def current_focus_runtime_records(checkpoint, *, owner_run, cache_key, generation_sha256, electrode_count):
+    """Interpret the current checkpoint only; historical size-only JSON is not flight input."""
+    from msplatform.io.manifest_records import validate_file_record
+
+    if type(checkpoint.get('schema_version')) is not int or checkpoint['schema_version'] != 2:
+        raise ValueError('current Focus runtime requires a version-2 checkpoint with member SHA-256')
+    directory = Path(owner_run) / 'inputs/focus_runtime'
+    if (not directory.is_absolute() or directory.resolve(strict=True) != directory
+            or checkpoint.get('directory') != str(directory)
+            or checkpoint.get('role') != 'orthogonal_accelerator_shared_runtime_checkpoint'
+            or checkpoint.get('status') != 'prepared' or checkpoint.get('cache_key') != cache_key
+            or checkpoint.get('generation_sha256') != generation_sha256
+            or checkpoint.get('controller_refine') != 'solutions={0}'
+            or checkpoint.get('response_refine_performed') is not False
+            or checkpoint.get('published_native_members_opened') is not False):
+        raise ValueError('Focus runtime checkpoint identity differs from its producer')
+    if type(electrode_count) is not int or electrode_count < 1:
+        raise ValueError('Focus runtime requires a positive electrode count')
+    names = [f'orthogonal_accelerator_focus.pa{index}' for index in range(electrode_count + 1)]
+    members = checkpoint.get('members')
+    if (not isinstance(members, list) or len(members) != len(names)
+            or {path.name for path in directory.iterdir()} != set(names)):
+        raise ValueError('Focus runtime checkpoint inventory differs')
+    records = []
+    for item, name in zip(members, names, strict=True):
+        path = directory / name
+        if (not isinstance(item, dict) or set(item) != {'name', 'bytes', 'sha256'} or item['name'] != name
+                or path.resolve(strict=True) != path or not path.is_file()):
+            raise ValueError('Focus runtime checkpoint member differs')
+        records.append(validate_file_record(dict(path=str(path), exists=True, bytes=item['bytes'],
+            sha256=item['sha256'], retention_role='solver_native_binary'), 'Focus runtime member'))
+    return tuple(records)
