@@ -312,7 +312,42 @@ with section_timing('reference_tracing', sys.argv[2]):
     assert batch_parameters.read_bytes() == batch_parameter_bytes
     direct_reference = ReferenceTraceRequest({key: value for key, value in reference_resolved.items()
                                              if key not in {'assembly', 'label', 'input_id'}})
-    direct_result = calculate(direct_reference, artifact_root=root / ('reference-direct-' + sys.argv[2]))
+    # Run the real reference calculation and cold reader with native process creation,
+    # registry/SDK activation and commercial executable discovery unavailable.
+    from unittest.mock import patch as reference_patch
+    from msplatform.applications.tracing import inspect_results as reference_inspect
+    from msplatform.compute.trace_input import validate_trace_path as reference_validate
+
+    def reject_vendor_attempt(*args, **kwargs):
+        raise AssertionError("an open reference operation touched external host tooling")
+
+    class RejectCommercialSdk(importlib.abc.MetaPathFinder):
+        def find_spec(self, fullname, path=None, target=None):
+            if fullname.split('.')[0] in {'win32com', 'pythoncom', 'matlab', 'mph'}:
+                reject_vendor_attempt()
+
+    def guard_executable_probe(method):
+        def check(path, *args, **kwargs):
+            if path.name.casefold() in {'simion.exe', 'comsol.exe', 'comsolbatch.exe',
+                                        'matlab.exe', 'sldworks.exe'}:
+                reject_vendor_attempt()
+            return method(path, *args, **kwargs)
+        return check
+
+    sdk_guard = RejectCommercialSdk()
+    sys.meta_path.insert(0, sdk_guard)
+    direct_root = root / ('reference-direct-' + sys.argv[2])
+    try:
+        with reference_patch('subprocess.Popen', side_effect=reject_vendor_attempt), \
+             reference_patch.object(pathlib.Path, 'is_file', guard_executable_probe(pathlib.Path.is_file)), \
+             reference_patch.object(pathlib.Path, 'exists', guard_executable_probe(pathlib.Path.exists)):
+            assert reference_validate(reference_recipe) == reference_resolved
+            direct_result = calculate(direct_reference, artifact_root=direct_root)
+            direct_cold = reference_inspect(direct_result['run_id'], artifact_root=direct_root)
+            assert direct_cold['summary'] == direct_result['summary']
+    finally:
+        sys.meta_path.remove(sdk_guard)
+    print('INSTALLED_REFERENCE_VENDOR_ISOLATION=PASS', flush=True)
     assert direct_result['summary']['census']['counts']['detected'] == 1
     assert direct_result['provenance']['author_sha256'] is None
     assert not (pathlib.Path(direct_result['run_path']) / 'author.toml').exists()
@@ -9533,6 +9568,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
                                           cwd=root, environment=probe_environment, timeout=1800)
                 self.assertIn('INSTALLED_REFERENCE_TRACING=PASS real_dop853=1 independent_e_oracle=1 complete_readback=1 reuse=1', result)
                 self.assertIn('INSTALLED_REFERENCE_THREE_SPECIES=PASS ion_positive=1 ion_negative=1 electron=1 independent_e_oracle=1 cold_read=1', result)
+                self.assertIn('INSTALLED_REFERENCE_VENDOR_ISOLATION=PASS', result)
                 self.assertIn('INSTALLED_PUBLIC_RECORDED_BIRTH=PASS ids=1,2,3 origin_us=1.25 tamper_rejected=1 native=none', result)
                 self.assertIn('INSTALLED_HISTORICAL_MASS_ANALYSIS=PASS real_store=1 cold_read=1 source_unchanged=1 no_native=1', result)
                 self.assertIn('INSTALLED_HISTORICAL_FIELD_SWEEP=PASS cold_read=1 zero_hit=1 tamper_rejected=1 no_native=1', result)
