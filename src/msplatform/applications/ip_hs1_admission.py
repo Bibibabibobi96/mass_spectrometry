@@ -62,7 +62,7 @@ def _prepare_ip_hs1(model: CompiledPreparedModel, request: Mapping[str, Any], *,
         ids = sorted({row['instance_id'] for row in document['native_drive_rows'] if row['kind'] == 'ip_schedule'})
     else:
         ids = [name for name, row in composition['components'].items()
-               if row['project_id'] == 'ion_processor']
+               if row['component_id'] == 'ion_processor']
     poses = [row['transform'] for row in composition['composition']['instances']
              if len(ids) == 1 and row['instance_id'] == ids[0]]
     if len(poses) != 1:

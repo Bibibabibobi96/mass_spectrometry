@@ -65,7 +65,12 @@ class ComposedRfIpHs1Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory).resolve(); vendor=root/'original.lua';vendor.write_text(HS1_SOURCE_FIXTURE,encoding='utf-8')
             request=dict(bath_domain=bath,outer_domain=box((-200,-40,-40),(300,40,40)),vendor_record=file_record(vendor),numerics=dict(seed=40,hs1_steps_per_mfp=20),environment_record=environment_record(root,pressure_pa=4,temperature_k=300,bulk_velocity_m_s=[1,2,3]),environment_instance_id='ion_processor')
+            component = compiled.frontend_geometry['composition_plan']['components']['ion_processor']
+            self.assertEqual(component['component_id'], 'ion_processor')
+            self.assertNotIn('project_id', component)
             prepared=prepare_rf_ip_hs1(model,request)
+            with self.assertRaisesRegex(ValueError, 'different instance'):
+                prepare_rf_ip_hs1(model, dict(request, environment_instance_id='multipole'))
             with self.assertRaisesRegex(ValueError, 'RF-IP HS1 requires its explicit application admission callback'):
                 plan_tracing_execution(model,particles=packet,clock_records=clocks,propagation=propagation,
                     observations=dict(plane_observations=[]),numerics=numerics,hs1_request=request)
