@@ -20,11 +20,9 @@ LiveLink入口调用。
 
 ## 合同与阶段边界
 
-注册编译器冻结`baseline + numerical modes + resolved + mode`并写入带逐项身份的记录。Python适配器
-复核实际副本的路径、bytes和SHA-256，再沿唯一resolver重算并逐字段比较resolved；缺失、重复、过期、
-越界或身份不匹配均在商业启动前失败关闭。三阶段显式接收managed owner写入的同一resolved路径；
-旧环境变量任务适配器和checkout路径发现已删除。实际MATLAB/launcher资源由现有native source freezer
-从所选安装包冻结并保护，不从checkout补齐。测试、仓库构建配置与门禁工具不属于科学输入。
+公共 CLI 严格读取显式 baseline、数值模式和粒子数。组件解析器在创建部署和 Store 前拒绝非法输入。
+受管执行冻结作者输入和唯一解析结果，三个 MATLAB 阶段读取同一份冻结文件。实际 MATLAB 和 launcher
+资源从所选安装包冻结并保护。科学输入不含测试、仓库构建配置和门禁工具。
 
 | 阶段 | 职责 | build-only允许 |
 |---|---|---|
@@ -36,7 +34,7 @@ LiveLink入口调用。
 
 ## 运行证据
 
-`msplatform.cli wehnelt-build-only`是当前唯一注册的商业入口。显式`ArtifactStore`在准入前登记运行，
+科学和部署准入通过后，`msplatform wehnelt-build-only` 在显式 `ArtifactStore` 登记运行。
 现有`run_managed_stage`持有writer锁、捕获入口源码、保存冻结输入和checkpoint，并在真实native writer
 与资源释放证据闭合后发布成功或失败；CLI不再写第二份终态、manifest或恢复记录。启动、原生异常、
 报告不匹配、输出缺失及冷读篡改均失败关闭，失败run不包含`prepared_model`产品。

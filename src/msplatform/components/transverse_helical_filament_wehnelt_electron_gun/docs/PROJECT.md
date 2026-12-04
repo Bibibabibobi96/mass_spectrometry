@@ -166,12 +166,11 @@ ArtifactStore，其run布局、来源保护、保留和恢复遵循[生命周期
 组件 resolver 负责科学合同，模型通过受管 Store 发布。科学输入不包含仓库测试和门禁工具。
 
 实际native资源继续由`model_execution`的现有freezer从所选安装包取得，由run owner登记和保护。
-profile的`action=build`且科学结果未评价；`wehnelt_verify.ps1`继续独立验证软件。真实owner回归同时
-覆盖成功产品与原生异常后的failed manifest，证明注册链没有第二发布者；这些惰性native结果不构成
-商业构建、求解、GUI或Candidate／Formal资格。
+`wehnelt_verify.ps1` 独立验证软件。受管软件替身覆盖成功产品和原生异常后的失败 manifest。
+实际商业构建、求解、GUI 或科学资格应查看各自的原生证据。
 
 ## 机器能力与解析输入
 
-build-only profile传入本次解析输入，现有Store-aware owner冻结和保护实际执行输入；普通物理工作流
-不默认包含整套Static。能力查询与执行编译见[公共合同](../../../../../tools/repository/README.md#执行dry-run)；
+项目描述声明 `build_only_smoke` 能力，公共 CLI 接受显式作者输入。
+能力查询见[公共合同](../../../../../tools/repository/README.md#执行dry-run)。
 READY仅描述声明条件，不证明部署、许可、原生构建或科学验收已经通过。
