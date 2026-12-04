@@ -5,6 +5,9 @@ from pathlib import Path
 import tempfile
 import unittest
 import pyarrow as pa
+from msplatform.adapters.simion.paired_pulse import (
+    _group_replay_particle_events, _iter_replay_event_fields, _saved_default_replay_differences,
+)
 from msplatform.io.paired_pulse_observation_table import (
     COLUMNS, open_observation_batches, read_observations, write_observations,
 )
@@ -100,3 +103,53 @@ class PairedPulseObservationTests(unittest.TestCase):
                 bad=[{key:str(row[key]) for key in COLUMNS} for row in rows];bad[index].update(change)
                 with self.assertRaises(ValueError):write_observations(root/"bad.parquet",bad)
                 self.assertFalse((root/"bad.parquet").exists())
+
+
+class SavedDefaultReplayPairingTests(unittest.TestCase):
+    def test_original_cohort_and_repeated_event_order_are_preserved(self):
+        rows=[dict(particle_id=41,event='cross',x=1),dict(particle_id=7,event='birth',x=2),
+              dict(particle_id=41,event='cross',x=3)]
+        grouped=_group_replay_particle_events(iter(rows),[41,7])
+        self.assertEqual(list(grouped),[41,7])
+        self.assertEqual(grouped[41],[rows[0],rows[2]])
+        self.assertIs(grouped[41][0],rows[0])
+
+    def test_existing_csv_id_adapter_does_not_rewrite_records(self):
+        row=dict(particle_id='41',event='birth')
+        self.assertEqual(_group_replay_particle_events([row],[41],key=lambda r:int(r['particle_id'])),{41:[row]})
+        self.assertEqual(row['particle_id'],'41')
+
+    def test_unknown_id_is_not_silently_filtered(self):
+        with self.assertRaises(KeyError):
+            _group_replay_particle_events([dict(particle_id=7)],[41])
+
+    def test_empty_events_have_no_invented_rows_or_acceptance(self):
+        groups=_group_replay_particle_events([],[41,7])
+        self.assertEqual(groups,{41:[],7:[]})
+        self.assertEqual(list(_iter_replay_event_fields(groups,groups,particle_ids=[41,7],fields=['event'])),[])
+
+    def test_count_difference_precedes_original_event_and_explicit_field_order(self):
+        a={41:[dict(event='birth',x=1),dict(event='stop',x=2)],7:[dict(event='birth',x=3)]}
+        b={41:[dict(event='birth',x=4)],7:[dict(event='stop',x=5)]}
+        self.assertEqual(list(_iter_replay_event_fields(a,b,particle_ids=[41,7],fields=['x','event'])),[
+            (41,-1,'event_count',2,1),(41,0,'x',1,4),(41,0,'event','birth','birth'),
+            (7,0,'x',3,5),(7,0,'event','birth','stop')])
+
+    def test_missing_declared_field_is_not_synthesized(self):
+        with self.assertRaises(KeyError):
+            list(_iter_replay_event_fields({41:[{}]},{41:[{}]},particle_ids=[41],fields=['event']))
+
+    def test_replay_differences_keep_original_values_unknown_and_count_keys(self):
+        baseline=dict.fromkeys(COLUMNS, 0.)
+        baseline.update(particle_id=41, native_particle_index=1, event="terminal", x_mm=123.456,
+                        requested_time_us=None, solver_raw_status="raw stop", terminal_reason="unknown")
+        rounded=dict(baseline, native_particle_index=2, x_mm=baseline["x_mm"]+32*math.ulp(baseline["x_mm"]))
+        self.assertEqual(_saved_default_replay_differences([baseline],[rounded],[41]),[])
+        drift=dict(rounded, x_mm=baseline["x_mm"]+33*math.ulp(baseline["x_mm"]),
+                   solver_raw_status="changed raw stop", terminal_reason="observation_window_complete")
+        self.assertEqual(_saved_default_replay_differences([baseline,baseline],[drift],[41]),[
+            dict(particle_id=41,field="event_count"),
+            dict(particle_id=41,event_index=0,field="x_mm",before=baseline["x_mm"],after=drift["x_mm"]),
+            dict(particle_id=41,event_index=0,field="solver_raw_status",before="raw stop",after="changed raw stop"),
+            dict(particle_id=41,event_index=0,field="terminal_reason",before="unknown",after="observation_window_complete"),
+        ])

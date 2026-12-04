@@ -1,5 +1,7 @@
 """SIMION finite-pulse native controls and actual event evidence decoding."""
 from __future__ import annotations
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from typing import Any
 import json
 from pathlib import Path
 from msplatform.io.manifest_records import file_record, record_path
@@ -7,7 +9,6 @@ import csv
 import math
 from msplatform.adapters.simion import trajectory_quality
 from msplatform.execution.resources import resource_path
-from msplatform.analysis.particle_events import group_particle_events, iter_particle_event_fields
 from msplatform.adapters.simion.native_completion import require_one_fly_completion
 from msplatform.contracts.particle_state import binary64_serialization_close
 from msplatform.adapters.simion.lua_serialization import lua_value
@@ -202,6 +203,61 @@ def verify_case_records(case: dict,bound, *,verify: bool=True) -> list[dict]:
 ROW_PREFIX="PAIRED_ACCELERATOR_PULSE_ROW="
 
 
+def _group_replay_particle_events(
+    rows: Iterable[Mapping[str, Any]], particle_ids: Iterable[int], *,
+    key: Callable[[Mapping[str, Any]], int] | None = None,
+) -> dict[int, list[Mapping[str, Any]]]:
+    """Group once in supplied cohort order; unknown IDs cannot be discarded.
+
+    The key only adapts an existing row's ID representation. Cohort/event
+    validation stays with the native collector.
+    """
+    grouped: dict[int, list[Mapping[str, Any]]] = {pid: [] for pid in particle_ids}
+    for row in rows:
+        grouped[row['particle_id'] if key is None else key(row)].append(row)
+    return grouped
+
+
+def _iter_replay_event_fields(
+    left: Mapping[int, Sequence[Mapping[str, Any]]],
+    right: Mapping[int, Sequence[Mapping[str, Any]]], *,
+    particle_ids: Iterable[int], fields: Sequence[str],
+) -> Iterator[tuple[int, int, str, Any, Any]]:
+    """Yield cohort/event/field pairs; (-1, event_count) precedes unequal lists.
+
+    Only overlapping events have field pairs. The caller retains the count
+    mismatch and decides equality for every scalar pair.
+    """
+    for pid in particle_ids:
+        before, after = left[pid], right[pid]
+        if len(before) != len(after):
+            yield pid, -1, 'event_count', len(before), len(after)
+        for index, (a, b) in enumerate(zip(before, after)):
+            for field in fields:
+                yield pid, index, field, a[field], b[field]
+
+
+def _saved_default_replay_differences(baseline, replay, ids):
+    """Compare only original SIMION replay events, not cross-solver physics."""
+    left=_group_replay_particle_events(baseline,ids,key=lambda row:int(row["particle_id"]))
+    right=_group_replay_particle_events(replay,ids,key=lambda row:int(row["particle_id"]))
+    differences=[]
+    fields=[key for key in _observation_table.COLUMNS if key!="native_particle_index"]
+    for pid,index,key,a,b in _iter_replay_event_fields(left,right,particle_ids=ids,fields=fields):
+        if index==-1:
+            differences.append(dict(particle_id=pid,field="event_count"))
+            continue
+        if a==b or (isinstance(a, float) and isinstance(b, float) and math.isnan(a) and math.isnan(b)):
+            continue
+        try:
+            close=binary64_serialization_close(float(a),float(b))
+        except (TypeError, ValueError):
+            close=False
+        if not close:
+            differences.append(dict(particle_id=pid,event_index=index,field=key,before=a,after=b))
+    return differences
+
+
 def collect_simion_batches(plan_path: Path,workbench_receipt_path: Path,run: Path, *,phase: str="baseline") -> dict:
     """Collect actual native rows once; preserve unknown stops and original IDs.
 
@@ -282,22 +338,7 @@ def collect_simion_batches(plan_path: Path,workbench_receipt_path: Path,run: Pat
     baseline=_observation_table.read_observations(original["samples"])
     all_rows=_observation_table.read_observations(result["samples"])
     ids=plan["selected_particle_ids"]
-    left=group_particle_events(baseline,ids,key=lambda row:int(row["particle_id"]))
-    right=group_particle_events(all_rows,ids,key=lambda row:int(row["particle_id"]))
-    differences=[]
-    fields=[key for key in _observation_table.COLUMNS if key!="native_particle_index"]
-    for pid,index,key,a,b in iter_particle_event_fields(left,right,particle_ids=ids,fields=fields):
-        if index==-1:
-            differences.append(dict(particle_id=pid,field="event_count"))
-            continue
-        if a==b or (isinstance(a, float) and isinstance(b, float) and math.isnan(a) and math.isnan(b)):
-            continue
-        try:
-            close=binary64_serialization_close(float(a),float(b))
-        except (TypeError, ValueError):
-            close=False
-        if not close:
-            differences.append(dict(particle_id=pid,event_index=index,field=key,before=a,after=b))
+    differences=_saved_default_replay_differences(baseline,all_rows,ids)
     comparison=dict(schema_version=2,role="paired_accelerator_pulse_saved_default_comparison",passed=not differences,
         physical_identity=pulse_source_identity(plan),simion_numerics=result["simion_numerics"],simion_field_identity=result["simion_field_identity"],replay_samples=result["samples"],logs=logs,differences=differences,
         numerical_allowance="existing32ULP binary64 serialization only",claim="deterministic saved-default parity only; no field equivalence")

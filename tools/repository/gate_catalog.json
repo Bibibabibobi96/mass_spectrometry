@@ -374,31 +374,6 @@
       "owner": "tests/analysis"
     },
     {
-      "stage": "particle_events_tests",
-      "dependency_profile": "stdlib",
-      "repository_gate_group": "regression",
-      "matches": [
-        {
-          "exact": "src/msplatform/analysis/particle_events.py",
-          "reason": "particle_events_changed"
-        },
-        {
-          "exact": "tests/analysis/test_particle_events.py",
-          "reason": "particle_events_tests_changed"
-        }
-      ],
-      "command": {
-        "runner": "python",
-        "arguments": [
-          "-m",
-          "unittest",
-          "tests.analysis.test_particle_events"
-        ]
-      },
-      "execution_batch": "analysis",
-      "owner": "tests/analysis"
-    },
-    {
       "stage": "tof_error_budget_tests",
       "dependency_profile": "stdlib",
       "repository_gate_group": "fast",
@@ -4820,7 +4795,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:results/paired_pulse_observations|io/paired_pulse_observation_table)\\.py$",
+                "regex": "^src/msplatform/(?:results/paired_pulse_observations|io/paired_pulse_observation_table|adapters/simion/paired_pulse)\\.py$",
                 "reason": "paired_pulse_observation_product_changed"
               }
             ],
