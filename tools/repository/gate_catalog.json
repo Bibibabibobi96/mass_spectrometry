@@ -1973,10 +1973,12 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:inputs/(?:native_trace_request|tracing_author)|compute/trace_input)\\.py$", "reason": "trace_input_boundary_changed"}],
+            "matches": [{"regex": "^src/msplatform/(?:inputs/(?:native_trace_request|tracing_author)|compute/trace_input|applications/native_tracing|adapters/simion/tracing_execution)\\.py$", "reason": "trace_input_boundary_changed"}],
             "modules": [
               "tests/contracts/test_native_compute_request.py",
               "tests/contracts/test_native_execution.py",
+              "tests/contracts/test_public_validate_no_vendor_probe.py",
+              "tests/contracts/test_public_oa_focus_authority.py",
               "tests/contracts/test_scientific_core_boundaries.py",
               "tests/contracts/test_public_rf_ip_store.py",
               "tests/contracts/test_public_ip_mr_trace.py",

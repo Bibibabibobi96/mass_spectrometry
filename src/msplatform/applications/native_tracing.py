@@ -285,7 +285,24 @@ def _materialize_sds_inputs(inputs, directory):
             "gas_field_reference": copy.deepcopy(snapshots["sds_gas_field"]["reference"])}
 
 
-def _preflight_sds(inputs, instrument, *, context, artifact_store):
+def _native_host_available(context, *, check_host, simion=False, comsol=False, process_runtime=True):
+    from msplatform.execution.context import missing_executable_files
+
+    if context is None or not check_host:
+        return None
+    paths = {}
+    if process_runtime:
+        paths.update(python=context.python_executable, powershell=context.powershell_executable)
+    if simion:
+        paths['simion'] = context.tools.get('simion')
+    if comsol:
+        matlab = context.tools.get('matlab_root')
+        paths.update(comsol=context.tools.get('comsol'), comsol_launcher=context.tools.get('comsol_launcher'),
+                     matlab=None if matlab is None else matlab / 'bin/matlab.exe')
+    return not missing_executable_files(paths)
+
+
+def _preflight_sds(inputs, instrument, *, context, artifact_store, check_host=True):
     """Compile SDS authoring and admit the actual CFD source when a context is supplied."""
     from msplatform.applications.dual_cone_native import admit_sds_gas_field
     from msplatform.inputs.dual_cone_tracing import sds_environment_bytes
@@ -303,8 +320,7 @@ def _preflight_sds(inputs, instrument, *, context, artifact_store):
                 environment_bytes=sds_environment_bytes(closure, inputs["gas_environment"]["sha256"]),
                 resolved=plan["resolved"], interface=plan["interface"])
         source_status = "guarded_and_admitted"
-        available = (context.python_executable.is_file() and context.powershell_executable.is_file()
-                     and "simion" in context.tools and context.tools["simion"].is_file())
+        available = _native_host_available(context, check_host=check_host, simion=True)
     return {"field_source": "simion_native", "particle_tracer": "simion",
             "field_assembly_strategy": "native_domain_composition", "implemented": True,
             "host_available": available, "native_verified": False, "verification_scope": "scientific_compilation_only",
@@ -547,7 +563,7 @@ def _require_oa_focus_contrast_ready():
     raise ValueError("OA focus field contrast is not yet validated for public execution")
 
 
-def preflight_native(inputs: dict, *, context=None, artifact_store=None) -> dict:
+def preflight_native(inputs: dict, *, context=None, artifact_store=None, check_host=True) -> dict:
     """Check scientific compilation independently of host availability/native evidence."""
     inputs = validate_native(inputs)
     selected = (inputs["field_source"]["kind"], inputs["particle_tracer"], inputs["field_assembly_strategy"])
@@ -572,7 +588,7 @@ def preflight_native(inputs: dict, *, context=None, artifact_store=None) -> dict
     focus = providers == ["orthogonal_accelerator"] and "oa_focus_campaign.json" in inputs["resource_snapshots"]
     rf_ip = len(providers) == 2 and set(providers) == {"rf_multipole", "ion_processor"}
     if inputs["gas_environment"]["status"] == "sds":
-        return _preflight_sds(inputs, instrument, context=context, artifact_store=artifact_store)
+        return _preflight_sds(inputs, instrument, context=context, artifact_store=artifact_store, check_host=check_host)
     if ("field_intervention" in inputs["recording"] or "field_interventions" in inputs["recording"]) and not split:
         raise ValueError("field intervention requires the actual split OA and TOF assembly")
     discovery = inputs.get("drive", {}).get("pulse", {}).get("mode") == "discover"
@@ -621,7 +637,7 @@ def preflight_native(inputs: dict, *, context=None, artifact_store=None) -> dict
             raise ValueError('Assembly pulse trace requires original births from the selected accelerator')
         validate_native_flight(dict(inputs['numerics']['tracing']['simion'], maximum_flight_us=1,
                                     pulse=inputs['drive']['pulse']), requires_rf=False)
-        available = None if context is None else 'simion' in context.tools and context.tools['simion'].is_file()
+        available = _native_host_available(context, check_host=check_host, simion=True, process_runtime=False)
         return {'field_source': selected[0], 'particle_tracer': selected[1], 'field_assembly_strategy': selected[2],
                 'implemented': True, 'host_available': available, 'native_verified': False,
                 'verification_scope': 'scientific_compilation_only', 'assembly_id': inputs['assembly']['assembly_id'],
@@ -641,12 +657,7 @@ def preflight_native(inputs: dict, *, context=None, artifact_store=None) -> dict
             from msplatform.applications.comsol_tracing import compile_trace_requirements
             for particles in realize_particle_release(inputs["resolved_release"]):
                 compile_trace_requirements(inputs, instrument, particles)
-        available = None if context is None else (
-            context.python_executable.is_file() and context.powershell_executable.is_file()
-            and all(name in context.tools and context.tools[name].is_file() for name in ("comsol", "comsol_launcher"))
-            and "matlab_root" in context.tools and (context.tools["matlab_root"] / "bin/matlab.exe").is_file())
-        if scalar and available is not None:
-            available = available and "simion" in context.tools and context.tools["simion"].is_file()
+        available = _native_host_available(context, check_host=check_host, simion=scalar, comsol=True)
         return {"field_source": selected[0], "particle_tracer": selected[1], "field_assembly_strategy": selected[2],
                 "implemented": True, "host_available": available, "native_verified": False,
                 "verification_scope": "scientific_compilation_only", "assembly_id": inputs["assembly"]["assembly_id"],
@@ -657,7 +668,7 @@ def preflight_native(inputs: dict, *, context=None, artifact_store=None) -> dict
                                 "actual native fields and particle tracing remain separately qualified"])}
     from msplatform.adapters.simion.assembly_fields import plan_fields_execution
     model = compile_simion_model(inputs)
-    from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
+    from msplatform.adapters.simion.tracing_execution import compile_focus_observation_planes, plan_tracing_execution
     from msplatform.applications.native_tracing_admission import resolve_discovery_selection
     from msplatform.applications.neutral_sampled_fields import admit_neutral_sampled_tracing_fields
     from msplatform.applications.ip_mr_tracing_admission import admit_ip_mr_tracing_fields
@@ -689,13 +700,16 @@ def preflight_native(inputs: dict, *, context=None, artifact_store=None) -> dict
                   "instrument_epoch": file_record(root / "instrument_epoch_v1.json")}
         focus_authority = None
         focus_testplane_record = None
+        focus_planes = []
         if focus:
-            if context is None or "simion" not in context.tools or not Path(context.tools["simion"]).is_file():
+            focus_authority = _guarded_focus_authority(inputs, model, resource_root=root, stack=stack)
+        if focus and check_host:
+            from msplatform.execution.context import missing_executable_files
+            if context is None or missing_executable_files({'simion': context.tools.get('simion')}):
                 raise ValueError("OA focus preflight requires an explicit SIMION executable and TestPlane")
             from msplatform.io.file_identity import guarded_file_identity
-            focus_authority = _guarded_focus_authority(inputs, model, resource_root=root, stack=stack)
             testplane = Path(context.tools["simion"]).resolve().parent / "examples/test_plane/testplanelib.lua"
-            if not testplane.is_file():
+            if missing_executable_files({"TestPlane": testplane}):
                 raise ValueError("OA focus preflight requires the installed SIMION TestPlane library")
             focus_testplane_record = file_record(testplane, "required_evidence")
             stack.enter_context(guarded_file_identity(testplane, expected_bytes=focus_testplane_record["bytes"],
@@ -707,6 +721,14 @@ def preflight_native(inputs: dict, *, context=None, artifact_store=None) -> dict
                 author = copy.deepcopy(inputs["drive"]["pulse"])
                 observations["observation_times_us"] = author["candidate_times_us"]
                 observations["pulse_discovery"] = {"phase": "discovery", "author": author}
+            if focus and not check_host:
+                planes = compile_focus_observation_planes(model, particles=particle_document(particles),
+                    clock_records=clocks, propagation=propagation, observations=observations,
+                    numerics=inputs["numerics"]["tracing"]["simion"], focus_authority_validator=validate_focus_authority)
+                if focus_planes and focus_planes != planes:
+                    raise ValueError('OA focus cohorts disagree on the scientific observation planes')
+                focus_planes = planes
+                continue
             plan_tracing_execution(model, particles=particle_document(particles), clock_records=clocks,
                 propagation=propagation, observations=observations, numerics=inputs["numerics"]["tracing"]["simion"],
                 **({'hs1_request': hs1, 'ip_mr_field_reference': selected_field.reference,
@@ -717,12 +739,12 @@ def preflight_native(inputs: dict, *, context=None, artifact_store=None) -> dict
                 **({'focus_testplane_record': focus_testplane_record, 'focus_authority_validator': validate_focus_authority}
                    if focus_testplane_record is not None else {}),
                 discovery_resolver=resolve_discovery_selection)
-    available = None if context is None else all(
-        Path(path).is_file() for path in (context.python_executable, context.powershell_executable,
-                                         context.tools.get("simion", Path("missing-simion"))))
+    available = _native_host_available(context, check_host=check_host, simion=True)
     return {"field_source": selected[0], "particle_tracer": selected[1], "field_assembly_strategy": selected[2],
             "implemented": True, "host_available": available, "native_verified": False,
-            "verification_scope": "scientific_compilation_only", "assembly_id": inputs["assembly"]["assembly_id"],
+            "verification_scope": ("scientific_focus_authority_and_planes" if focus and not check_host else "scientific_compilation_only"),
+            "assembly_id": inputs["assembly"]["assembly_id"],
+            **({"focus_observation_planes": focus_planes, "focus_testplane_status": "not_checked"} if focus and not check_host else {}),
             "limitations": (["RF-IP uses one original birth cohort and the explicitly declared HS1 model",
                              "native qualification requires a recorded actual run"] if rf_ip else
                             ["IP-MR uses the explicitly published sampled field and declared HS1 model",

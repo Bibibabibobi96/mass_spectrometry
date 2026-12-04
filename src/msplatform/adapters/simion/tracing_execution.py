@@ -161,7 +161,22 @@ def _guard_complete_tof_flight(geometry, propagation):
         raise ValueError('complete OA鈥揟OF requires original births and continuous assembly propagation')
 
 
-def plan_tracing_execution(model, *, particles, clock_records: Mapping, propagation: Mapping,
+def compile_focus_observation_planes(model, *, particles, clock_records, propagation, observations,
+                                     numerics, focus_authority_validator):
+    """Validate the scientific cohort without creating a native runtime plan."""
+    return _plan_tracing_execution(model, particles=particles, clock_records=clock_records,
+        propagation=propagation, observations=observations, numerics=numerics,
+        focus_authority_validator=focus_authority_validator, scientific_focus_only=True)
+
+
+def plan_tracing_execution(model, **options):
+    """Plan a complete executable cohort with real runtime bindings."""
+    if 'scientific_focus_only' in options:
+        raise TypeError('Use scientific focus compilation, not a relaxed execution plan')
+    return _plan_tracing_execution(model, **options)
+
+
+def _plan_tracing_execution(model, *, particles, clock_records: Mapping, propagation: Mapping,
                             observations: Mapping, numerics: Mapping, unit_size=None,
                             reused_unit_keys=(), field_manifest_record=None, field_product_id=None, birth_source_authority=None, hs1_request=None, ip_mr_field_reference=None, neutral_sampled_field_reference=None, focus_testplane_record=None,
                             birth_authority_validator: Callable[..., dict] | None = None,
@@ -171,7 +186,7 @@ def plan_tracing_execution(model, *, particles, clock_records: Mapping, propagat
                             rf_ip_hs1_admission: Callable[..., dict] | None = None,
                             ip_mr_hs1_admission: Callable[..., dict] | None = None,
                             neutral_ip_hs1_admission: Callable[..., dict] | None = None,
-                            focus_authority_validator: Callable[..., dict] | None = None) -> dict:
+                            focus_authority_validator: Callable[..., dict] | None = None, scientific_focus_only=False) -> dict | list:
     """Validate the complete cohort and an explicit ordinal unit partition.
 
     The shared dispatcher controls real concurrency; units fix replay boundaries. Handoff producer
@@ -283,9 +298,10 @@ def plan_tracing_execution(model, *, particles, clock_records: Mapping, propagat
                 documents.append(json.loads(Path(record['path']).read_text(encoding='utf-8-sig')))
             validator = _require_admission(focus_authority_validator, 'OA focus authority')
             validator(focus_authority,campaign=documents[0],component_contract=documents[1],model_document=document)
-        if not isinstance(focus_testplane_record,Mapping):
-            raise ValueError('OA focus requires a frozen SIMION TestPlane record')
-        verify_record('OA focus TestPlane',dict(focus_testplane_record))
+        if not scientific_focus_only:
+            if not isinstance(focus_testplane_record,Mapping):
+                raise ValueError('OA focus requires a frozen SIMION TestPlane record')
+            verify_record('OA focus TestPlane',dict(focus_testplane_record))
         component=focus_authority['component_id']
         composition=geometry['composition_plan']['composition']
         poses=[row['transform'] for row in composition['instances'] if row['instance_id']==component]
@@ -395,6 +411,10 @@ def plan_tracing_execution(model, *, particles, clock_records: Mapping, propagat
             domain_ids=[*geometry['numerical_domains'],'flight_tube','reflectron','detector'],clock_epoch_id=clock.clock_epoch_id,flight=flight)
         if any(row['source_component_id'] != spec['source_instance_id'] for row in rows):
             raise ValueError('native field observation source differs from the original births')
+    if scientific_focus_only:
+        if focus_runtime is None:
+            raise ValueError('scientific focus compilation requires OA focus authority')
+        return focus_runtime['planes']
     result = dict(source_realization=copy.deepcopy(particles),
         schema_version=1,role='simion_tracing_plan',model_identity_sha256=document['model_identity_sha256'],
         execution_profile='explicit_one_complete_cohort_unit_v1' if unit_size is None else 'explicit_fixed_ordinal_tracing_units_v1',

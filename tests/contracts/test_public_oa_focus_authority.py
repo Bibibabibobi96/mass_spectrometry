@@ -54,9 +54,34 @@ class PublicOaFocusAuthorityTests(unittest.TestCase):
             testplane.write_text("-- inert TestPlane fixture", encoding="utf-8")
             context = SimpleNamespace(tools={"simion": exe}, python_executable=exe, powershell_executable=exe,
                                       workspace=root)
-            report = preflight_native(native_input, context=context)
+            from unittest.mock import patch
+            from msplatform.adapters.simion import tracing_execution
+            captured_planes = []
+            plan_execution = tracing_execution.plan_tracing_execution
+
+            def capture_plan(*args, **kwargs):
+                plan = plan_execution(*args, **kwargs)
+                captured_planes.extend(plan["flight"]["oa_focus_runtime"]["planes"])
+                self.assertIn("sha256", plan["focus_testplane_identity"])
+                return plan
+
+            with patch.object(tracing_execution, "plan_tracing_execution", side_effect=capture_plan):
+                report = preflight_native(native_input, context=context)
             self.assertFalse(report["native_verified"])
             self.assertEqual(report["verification_scope"], "scientific_compilation_only")
+            def deny_tools(*args, **kwargs):
+                raise AssertionError("scientific focus validation probed host tools")
+
+            with patch("msplatform.execution.context.missing_executable_files", side_effect=deny_tools):
+                pure = preflight_native(native_input, context=context, check_host=False)
+                self.assertEqual(pure, preflight_native(native_input, check_host=False))
+            self.assertIsNone(pure["host_available"])
+            self.assertFalse(pure["native_verified"])
+            self.assertEqual(pure["verification_scope"], "scientific_focus_authority_and_planes")
+            self.assertEqual(pure["focus_testplane_status"], "not_checked")
+            self.assertEqual([plane["observation_id"] for plane in pure["focus_observation_planes"]],
+                             ["oa_focus_exit", "oa_focus_plane"])
+            self.assertEqual(pure["focus_observation_planes"], captured_planes)
             testplane.unlink()
             with self.assertRaisesRegex(ValueError, "TestPlane"):
                 preflight_native(native_input, context=context)

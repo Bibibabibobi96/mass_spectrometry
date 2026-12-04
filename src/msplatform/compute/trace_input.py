@@ -17,7 +17,7 @@ def validate_trace_path(input_path: str | Path, *, context=None,
 
         store = ArtifactStore(artifact_root) if artifact_root else None
         return {"resolved": resolved, "capabilities": preflight_native(
-            resolved, context=context, artifact_store=store)}
+            resolved, context=context, artifact_store=store, check_host=False)}
     if context is not None:
         raise ValueError("reference validation does not consume a native deployment")
     from msplatform.tracing import preflight
