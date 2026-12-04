@@ -60,15 +60,19 @@ def population_rows(census: list[dict[str, str]], states: dict[int, dict[str, An
     result = []
     for original in census:
         particle = int(original["particle_id"])
+        recorded_time = original["instrument_time_us"]
+        upstream_time = None if recorded_time in (None, "") else float(recorded_time)
+        if upstream_time is not None and not math.isfinite(upstream_time):
+            raise ValueError(f"Nonfinite recorded upstream terminal time for particle {particle}")
         row = {"particle_id": particle, "upstream_transfer_status": original["transfer_status"],
-               "upstream_terminal_reason": original["terminal_reason"],
-               "upstream_terminal_instrument_time_us": original["instrument_time_us"],
-               "handoff_instrument_time_us": "", "downstream_status": "not_transferred",
-               "downstream_terminal_splat": "", "downstream_terminal_instrument_time_us": "",
-               "detector_arrival_instrument_time_us": "", "detector_time_since_handoff_us": ""}
+               "upstream_terminal_reason": original["terminal_reason"] or None,
+               "upstream_terminal_instrument_time_us": upstream_time,
+               "handoff_instrument_time_us": None, "downstream_status": "not_transferred",
+               "downstream_terminal_splat": None, "downstream_terminal_instrument_time_us": None,
+               "detector_arrival_instrument_time_us": None, "detector_time_since_handoff_us": None}
         for axis in "xyz":
-            row[f"terminal_position_{axis}_mm"] = ""
-            row[f"terminal_velocity_{axis}_m_s"] = ""
+            row[f"terminal_position_{axis}_mm"] = None
+            row[f"terminal_velocity_{axis}_m_s"] = None
         if particle in states:
             handoff = states[particle]["instrument_time_us"]
             terminal = terminals[particle]

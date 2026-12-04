@@ -2,7 +2,6 @@
 from __future__ import annotations
 import argparse
 from pathlib import Path
-import shutil
 from typing import Any
 from functools import partial
 import matplotlib
@@ -14,7 +13,7 @@ from msplatform.results.mr_peak_output import write_detector_peak
 from msplatform.adapters.simion.mr_observations import read_scientific_events
 from msplatform.applications.mr_analysis_contract import validate_posthoc_analysis_contract
 from msplatform.results.mr_joint_output import (
-    record_birth_clock_projection, save_figure, record_analysis_file, write_joint_diagnostic_table, _write, _write_rows,
+    open_joint_diagnostic_table, record_birth_clock_projection, save_figure, record_analysis_file, write_joint_diagnostic_table, _write,
 )
 from msplatform.analysis import mr_trajectory_diagnostics
 from msplatform.analysis.mr_trajectory_diagnostics import (
@@ -29,7 +28,7 @@ file_record = partial(_file_record, retention_classifier=classify_file)
 from msplatform.results.historical_joint_source import (
     read_measured_source, iter_trajectory_rows, project_recorded_events, read_prepared_joint_inputs,
     write_loss_evidence, read_design_reference, validate_birth_clock_projection, validate_completed_source_batches,
-    validate_measured_peak_source_reference, read_joint_json, read_joint_rows,
+    validate_measured_peak_source_reference, read_joint_json,
 )
 from msplatform.analysis.mr_observations import _prism_phase_space_diagnostic, collision_diagnostics, _collision_geometry_projection, extract_trajectory_samples
 from msplatform.applications.static_field_binding import load_binding
@@ -95,16 +94,18 @@ def analyze_measured_component(log_path: Path, source_receipt_path: Path, output
     pulse = (validate_measured_peak_source_reference(peak_analysis_contract, contract_base_directory or source_receipt_path.parent, receipt, states)
              if peak_analysis_contract is not None else None)
     peak, spectra = prepare_detector_peak(peak_analysis_contract, pulse, receipt, states, detectors)
+    # Retain the already admitted original census identity, never a second table/copy.
+    source_census = dict(receipt["outputs"]["source_census"], path=str(census_path))
     output_directory.mkdir(parents=True)
-    shutil.copyfile(census_path, output_directory / "upstream_source_census.csv")
-    _write_rows(output_directory / "particle_census.csv", rows, list(rows[0]))
+    tables = {"particle_census": write_joint_diagnostic_table(output_directory, "particle_census", rows,
+              frame_id=receipt["frame_id"], clock_epoch_id=receipt["clock_epoch_id"])}
     _write(output_directory / "parsed_events.json", events)
     if peak_analysis_contract is not None:
         write_detector_peak(output_directory, peak, spectra, states, detectors,
                             dict(counts=counts, clock_epoch_id=receipt["clock_epoch_id"],
                                  inputs={"log": dict(path=str(log_path.resolve()), bytes=log_path.stat().st_size, sha256=log_identity.upper()), "source_receipt": record_analysis_file(source_receipt_path)},
                                  producer=record_analysis_file(Path(__file__))))
-    report = {"schema_version": 1, "role": "mrtof_measured_component_analysis", "status": "population_closed",
+    report = {"schema_version": 2, "role": "mrtof_measured_component_analysis", "status": "population_closed",
               "qualification": "recorded_lifecycle_and_timing_only", "physical_performance_pass": None,
               "counts": counts, "clock_epoch_id": receipt["clock_epoch_id"], "frame_id": receipt["frame_id"],
               "detected_fraction_of_mother": len(detectors)/len(census),
@@ -117,8 +118,10 @@ def analyze_measured_component(log_path: Path, source_receipt_path: Path, output
               "elapsed_since_handoff": time_statistics(elapsed, "per_particle_elapsed_since_measured_handoff_diagnostic_only"),
               "detector_peak": peak,
               "peak_time_policy": "Use common absolute arrival axis for packet width; never subtract individual handoff times for peak analysis.",
-              "plot_consumer": "particle_census.csv and parsed_events.json retain original IDs/absolute times for existing MR diagnostic plotting; no OA ideal-source receipt is fabricated.",
-              "inputs": {"log": dict(path=str(log_path.resolve()), bytes=log_path.stat().st_size, sha256=log_identity.upper()), "source_receipt": record_analysis_file(source_receipt_path)},
+              "plot_consumer": "The typed particle census and parsed events retain original IDs and absolute times; no OA ideal-source receipt is fabricated.",
+              "inputs": {"log": dict(path=str(log_path.resolve()), bytes=log_path.stat().st_size, sha256=log_identity.upper()),
+                         "source_receipt": record_analysis_file(source_receipt_path), "source_census": source_census},
+              "tables": tables,
               "outputs": {path.stem: record_analysis_file(path) for path in sorted(output_directory.iterdir())}}
     _write(output_directory / "analysis_receipt.json", report)
     return report
@@ -197,7 +200,9 @@ def analyze_recorded_joint_flight(preparation_receipt: Path, merged_log: Path, o
         peak_analysis_contract=contract.get("peak_analysis"),
         contract_base_directory=contract_base, scientific_event_output=scientific_event_output)
     events = read_joint_json(output_directory / "population/parsed_events.json")
-    census = read_joint_rows(output_directory / "population/particle_census.csv")
+    census_receipt = file_record(output_directory / "population/analysis_receipt.json", "required_evidence")
+    with open_joint_diagnostic_table(census_receipt, "particle_census") as (_, batches):
+        census = [row for batch in batches for row in batch.to_pylist()]
     trajectory = extract_trajectory_samples(log_path=merged_log, output_path=output_directory / "trajectory_samples.csv",
                                            receipt_path=output_directory / "trajectory_receipt.json", recording_config=prepared["trajectory_recording"], scientific_event_output=scientific_event_output)
     actual_trajectory = Path(trajectory["trajectory_csv"])

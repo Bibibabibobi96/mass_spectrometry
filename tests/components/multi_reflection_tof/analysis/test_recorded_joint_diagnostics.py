@@ -314,6 +314,13 @@ class RecordedJointDiagnosticsTests(unittest.TestCase):
         self.assertEqual(result["counts"]["detected"], 1)
         self.assertEqual(result["counts"]["downstream_loss"], 1)
         self.assertEqual(result["counts"]["upstream_not_transferred"], 1)
+        population = self.output / "population"
+        _, population_rows = _typed_joint_rows(population, "particle_census", "analysis_receipt.json")
+        self.assertEqual([r["particle_id"] for r in population_rows], [1, 7, 9])
+        self.assertFalse(list(population.glob("*.csv")))
+        for name in ("analysis_receipt.json", "particle_census.parquet"):
+            verify_record("joint population output", next(record for record in result["outputs"]
+                          if Path(record["path"]) == population / name))
         self.assertEqual(result["prism_statistics"]["p2_fixed_plane"]["outside_aperture_ids"], [7])
         self.assertEqual(result["prism_statistics"]["p2_fixed_plane"]["missing_mother_particle_ids"], [9])
         self.assertEqual(len(list(self.output.glob("*.png"))), 4)

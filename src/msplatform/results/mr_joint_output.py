@@ -1,5 +1,4 @@
 """Write recorded joint diagnostics and associated figure records."""
-import csv
 from contextlib import contextmanager
 import json
 from pathlib import Path
@@ -19,6 +18,8 @@ _FLAGS = {"first_recorded_crossing", "inside_aperture", "direction_ok"}
 _LOSS_TABLES = frozenset({"loss_acceptance", "mirror_domain_samples", "mirror_x_boundary_crossings"})
 _BIRTH_TABLES = frozenset({"birth_clock_projection"})
 _SNAPSHOT_TABLES = frozenset({"timed_spatial_clouds", "prism_phase_space"})
+_JOINT_TABLES = _SNAPSHOT_TABLES | _LOSS_TABLES | _BIRTH_TABLES
+_POPULATION_TABLES = frozenset({"particle_census"})
 
 
 def _fields(names, data_type, *, nullable=True):
@@ -72,6 +73,15 @@ _TABLES = {
         pa.field("window", pa.string(), nullable=False), pa.field("boundary_x_mm", pa.float64(), nullable=False),
         pa.field("first_negative_mirror_pass", pa.bool_(), nullable=False),
         *_fields((prefix + key for prefix in ("before_", "after_") for key in ("t_us", *_COORDINATES)), pa.float64(), nullable=False)],
+    "particle_census": [pa.field("particle_id", pa.int64(), nullable=False),
+        pa.field("upstream_transfer_status", pa.string(), nullable=False),
+        pa.field("upstream_terminal_reason", pa.string()),
+        *_fields(("upstream_terminal_instrument_time_us", "handoff_instrument_time_us"), pa.float64()),
+        pa.field("downstream_status", pa.string(), nullable=False), pa.field("downstream_terminal_splat", pa.int64()),
+        *_fields(("downstream_terminal_instrument_time_us", "detector_arrival_instrument_time_us",
+                  "detector_time_since_handoff_us"), pa.float64()),
+        *_fields((f"terminal_{quantity}_{axis}_{unit}" for axis in "xyz"
+                  for quantity, unit in (("position", "mm"), ("velocity", "m_s"))), pa.float64())],
 }
 
 
@@ -88,6 +98,9 @@ def _diagnostic_schema(table_name: str, *, frame_id: str, clock_epoch_id: str) -
         metadata["candidate_components_encoding"] = "JSON array of component/electrode_id objects"
     if table_name == "birth_clock_projection":
         metadata["units"]["raw_minus_canonical_us"] = "us"
+    if table_name == "particle_census":
+        metadata["units"] = dict(position="mm", velocity="m/s", time="absolute instrument us",
+                                 detector_time_since_handoff_us="us")
     return pa.schema(_TABLES[table_name], metadata={b"msplatform": json.dumps(metadata, sort_keys=True).encode()})
 
 
@@ -135,11 +148,14 @@ def open_joint_diagnostic_table(report_record, table_name: str, *, batch_size: i
         role = document.get("role")
         if (type(version) is int and version in (2, 3) and role == "mrtof_recorded_joint_diagnostics"
                 and document.get("status") == "complete_recorded_diagnostics"):
-            names = _TABLES.keys() if version == 3 else _SNAPSHOT_TABLES
+            names = _JOINT_TABLES if version == 3 else _SNAPSHOT_TABLES
         elif type(version) is int and version == 2 and role == "mrtof_initialize_birth_clock_projection":
             names = _BIRTH_TABLES
         elif type(version) is int and version == 2 and role == "mrtof_recorded_loss_acceptance_diagnostics":
             names = _LOSS_TABLES
+        elif (type(version) is int and version == 2 and role == "mrtof_measured_component_analysis"
+                and document.get("status") == "population_closed"):
+            names = _POPULATION_TABLES
         else:
             raise ValueError("Current MR recorded joint diagnostic receipt required")
         if table_name not in names:
@@ -165,12 +181,6 @@ def open_joint_diagnostic_table(report_record, table_name: str, *, batch_size: i
 
 def _write(path: Path, data: Any) -> None:
     path.write_text(json.dumps(data, indent=2, allow_nan=False) + "\n", encoding="utf-8", newline="\n")
-
-def _write_rows(path: Path, rows: list[dict[str, Any]], columns: list[str]) -> None:
-    with path.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=columns, lineterminator="\n")
-        writer.writeheader()
-        writer.writerows(rows)
 
 def record_birth_clock_projection(output: Path, lifetimes: dict, authority: dict, *, frame_id: str, clock_epoch_id: str) -> dict:
     rows = [dict(particle_id=particle, raw_birth_time_us=value["raw_birth_time_us"],

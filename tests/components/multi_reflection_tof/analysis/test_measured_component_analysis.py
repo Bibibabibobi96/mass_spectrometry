@@ -18,6 +18,7 @@ def _prepare_detector_peak(contract, base, receipt, states, detectors):
     return prepare_detector_peak(contract, pulse, receipt, states, detectors)
 
 from msplatform.applications.mr_recorded_analysis import analyze_measured_component
+from msplatform.results.mr_joint_output import open_joint_diagnostic_table
 from msplatform.results.mr_peak_output import write_detector_peak, open_detector_peak_table
 from msplatform.io.manifest_records import file_record
 from tests.contracts.test_support.historical_measured_fixture import captured_measured_fixture
@@ -30,6 +31,12 @@ def _terminal(particle: int, code: int, time: float) -> str:
 
 def _detector(particle: int, time: float) -> str:
     return f"MRTOF_EVENT detector ion={particle} t_us={time:.12g} x_mm=1 y_mm=2 z_mm=3"
+
+
+def _census(output):
+    with open_joint_diagnostic_table(file_record(output / "analysis_receipt.json"), "particle_census",
+                                     batch_size=2) as (schema, batches):
+        return schema, [row for batch in batches for row in batch.to_pylist()]
 
 
 class MeasuredComponentAnalysisTests(unittest.TestCase):
@@ -335,12 +342,66 @@ class MeasuredComponentAnalysisTests(unittest.TestCase):
         self.assertAlmostEqual(report["elapsed_since_handoff"]["population_sigma"], 0)
         self.assertIsNone(report["absolute_arrival"]["fwhm"])
         self.assertIsNone(report["physical_performance_pass"])
-        with (self.output / "particle_census.csv").open(newline="") as handle:
-            rows = list(csv.DictReader(handle))
-        self.assertEqual([int(row["particle_id"]) for row in rows], [1, 7, 9])
+        _, rows = _census(self.output)
+        self.assertEqual([row["particle_id"] for row in rows], [1, 7, 9])
         self.assertEqual(rows[2]["downstream_status"], "not_transferred")
         self.assertEqual(rows[2]["upstream_terminal_reason"], "solver_stop")
-        self.assertEqual(rows[0]["terminal_velocity_z_m_s"], "-30000.0")
+        self.assertIsNone(rows[2]["handoff_instrument_time_us"])
+        self.assertIsNone(rows[2]["downstream_terminal_splat"])
+        self.assertEqual(rows[0]["terminal_velocity_z_m_s"], -30000.0)
+
+    def test_census_preserves_original_provenance_order_exact_ids_and_optional_export(self):
+        from msplatform.results.export import export_csv
+
+        source = self.source / "source_census.csv"
+        receipt = self.source / "source_receipt.json"
+        header, *before = source.read_text(encoding="utf-8").splitlines()
+        lost, *tail = before[-1].split(",")
+        self.assertEqual(lost, "9")
+        particle = 2**53 + 1
+        source.write_text("\n".join((header, ",".join((str(particle), *tail)), *before[:-1])) + "\n", encoding="utf-8")
+        document = json.loads(receipt.read_text(encoding="utf-8"))
+        # Demonstrate that a frozen run-relative original remains bound, not copied.
+        original = file_record(source)
+        document["outputs"]["source_census"] = dict(original, path=source.name)
+        receipt.write_text(json.dumps(document), encoding="utf-8")
+        originals = {path: path.read_bytes() for path in self.source.iterdir() if path.is_file()}
+        result = self._analyze()
+        schema, rows = _census(self.output)
+        self.assertEqual([r["particle_id"] for r in rows], [particle, 1, 7])
+        self.assertEqual(result["inputs"]["source_census"], original)
+        self.assertEqual(result["tables"]["particle_census"]["rows"], 3)
+        self.assertEqual({r.name for r in self.output.iterdir()}, {"analysis_receipt.json", "particle_census.parquet", "parsed_events.json"})
+        meta = json.loads(schema.metadata[b"msplatform"])
+        self.assertEqual(meta["frame_id"], result["frame_id"])
+        self.assertEqual(meta["clock_epoch_id"], result["clock_epoch_id"])
+        self.assertEqual(meta["units"]["velocity"], "m/s")
+        destination = self.root / "requested.csv"
+        source_ref = self.output / "analysis_receipt.json"
+        export_csv("mr-recorded-joint-diagnostics", source_ref, destination, table="particle_census")
+        with destination.open(newline="", encoding="utf-8") as stream:
+            reader = csv.DictReader(stream)
+            self.assertEqual(reader.fieldnames, schema.names)
+            self.assertEqual(list(reader), [{key: "" if value is None else str(value) for key, value in row.items()}
+                                            for row in rows])
+        with self.assertRaises((ValueError, FileExistsError)):
+            export_csv("mr-recorded-joint-diagnostics", source_ref, destination, table="particle_census")
+        self.assertEqual({path: path.read_bytes() for path in originals}, originals)
+
+        # An original changed without the prepared-source receipt is not admitted.
+        contents = originals[source]
+        source.write_bytes(contents.replace(b"solver_stop", b"solver_tampered"))
+        rejected = self.root / "rejected"
+        with self.assertRaisesRegex(AssertionError, "source_census .*changed"):
+            analyze_measured_component(self.log, receipt, rejected)
+        self.assertFalse(rejected.exists())
+        # Cold reading a publication needs its receipt and output, not the historic source.
+        self.assertEqual(_census(self.output)[1], rows)
+        path = self.output / "particle_census.parquet"
+        protected = path.read_bytes()
+        path.write_bytes(bytes([protected[0] ^ 1]) + protected[1:])
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            _census(self.output)
 
     def test_complete_mother_weights_produce_weighted_full_chain_efficiency(self) -> None:
         path = self.source / "source_census.csv"
@@ -383,11 +444,10 @@ class MeasuredComponentAnalysisTests(unittest.TestCase):
         self.assertEqual(report["counts"]["downstream_unknown"], 1)
         self.assertEqual(report["counts"]["downstream_timeout"], 1)
         self.assertEqual(report["counts"]["mother_source"], 3)
-        with (self.output / "particle_census.csv").open(newline="") as handle:
-            rows = list(csv.DictReader(handle))
+        _, rows = _census(self.output)
         self.assertEqual([row["downstream_status"] for row in rows],
                          ["unknown", "timeout", "not_transferred"])
-        self.assertEqual(rows[0]["terminal_position_z_mm"], "3.0")
+        self.assertEqual(rows[0]["terminal_position_z_mm"], 3.0)
         parsed = json.loads((self.output / "parsed_events.json").read_text(encoding="utf-8"))
         self.assertEqual(parsed[0]["kind"], "observation_candidate")
         self.assertEqual(parsed[0]["status"], "rejected")
@@ -425,8 +485,8 @@ class MeasuredComponentAnalysisTests(unittest.TestCase):
         self.assertEqual(report["counts"]["downstream_loss"], 1)
         self.assertEqual(report["detected_fraction_of_mother"], .95)
         self.assertEqual(report["detected_fraction_of_handoff"], 95/97)
-        with (self.output / "particle_census.csv").open(newline="") as handle:
-            self.assertEqual(len(list(csv.DictReader(handle))), 100)
+        _, observed = _census(self.output)
+        self.assertEqual([row["particle_id"] for row in observed], [*ids, *lost])
 
     def test_duplicate_terminal_rejected(self) -> None:
         self.log.write_text(self.text + _terminal(7, 1, 7600.57), encoding="utf-8")
