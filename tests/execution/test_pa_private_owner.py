@@ -62,12 +62,11 @@ def _action(session, *, fail=False, handoff=None):
 await_managed_process_start()
 import json,sys
 from pathlib import Path
-from msplatform.applications.pa_family_store import advance_private_pa_family
-from msplatform.applications.pa_family_worker import _private_builder
+from msplatform.applications.pa_family_store import advance_private_pa_family, resolve_private_pa_builder
 from msplatform.io.file_identity import file_sha256
 identity=json.loads(Path(sys.argv[1]).read_text()); directory=Path(sys.argv[2]); asset=sys.argv[3]
 logs=Path(sys.argv[4]); names=['a.pa#','b.pa0','c.pa1']
-assert _private_builder(Path(sys.argv[7]),Path(sys.argv[8]),identity,tuple(names))==(asset,directory)
+assert resolve_private_pa_builder(Path(sys.argv[7]),Path(sys.argv[8]),identity,tuple(names))==(asset,directory)
 state=advance_private_pa_family(directory,asset,identity,names)
 for name in names:(state.build_directory/name).write_bytes(('INERT '+name).encode())
 if sys.argv[9]=='fail':raise SystemExit(7)
