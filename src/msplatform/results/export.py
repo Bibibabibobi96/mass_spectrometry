@@ -21,12 +21,13 @@ CSV_KINDS = (
     "oa-saved-axis-field", "reflectron-axis-samples",
     "ip-geometry-comparison", "ip-extraction-response", "ip-diagnostics", "ip-post-extraction",
     "mr-detector-peak", "oa-ideal-acceptance", "oa-ideal-case-particles", "oa-field-diagnostic", "ip-field-samples", "ip-force-budget", "paired-pulse-differences",
-    "paired-pulse-observations",
+    "paired-pulse-observations", "mr-recorded-joint-diagnostics",
 )
 _NAMED_TABLES = frozenset({
     "ip-prism-field-theory", "ip-prism-transport-snapshots", "ip-prism-focus", "ip-prism-aperture", "oa-peak-comparison", "ip-geometry-comparison",
     "ip-extraction-response", "ip-prism-distance-observations",
     "ip-diagnostics", "ip-post-extraction", "mr-detector-peak", "oa-ideal-acceptance", "oa-field-diagnostic", "ip-force-budget",
+    "mr-recorded-joint-diagnostics",
 })
 _BATCH_SIZE = 4096
 
@@ -205,6 +206,11 @@ def _open_export_batches(kind: str, record: dict, table_name: str | None, public
         from msplatform.results.ip_post_extraction import open_ip_post_extraction_table
 
         with open_ip_post_extraction_table(record, table_name, batch_size=_BATCH_SIZE) as source:
+            yield source
+    elif kind == "mr-recorded-joint-diagnostics":
+        from msplatform.results.mr_joint_output import open_joint_diagnostic_table
+
+        with open_joint_diagnostic_table(record, table_name, batch_size=_BATCH_SIZE) as source:
             yield source
     elif kind == "mr-detector-peak":
         from msplatform.results.mr_peak_output import open_detector_peak_table

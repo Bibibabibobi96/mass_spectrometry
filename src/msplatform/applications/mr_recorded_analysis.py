@@ -13,7 +13,9 @@ from msplatform.analysis.mr_population import close_event_rows, time_statistics,
 from msplatform.results.mr_peak_output import write_detector_peak
 from msplatform.adapters.simion.mr_observations import read_scientific_events
 from msplatform.applications.mr_analysis_contract import validate_posthoc_analysis_contract
-from msplatform.results.mr_joint_output import record_birth_clock_projection, save_figure, record_analysis_file, _write, _write_rows
+from msplatform.results.mr_joint_output import (
+    record_birth_clock_projection, save_figure, record_analysis_file, write_joint_diagnostic_table, _write, _write_rows,
+)
 from msplatform.analysis import mr_trajectory_diagnostics
 from msplatform.analysis.mr_trajectory_diagnostics import (
     COORDINATES, prism_rows, prism_statistics, snapshot_times, trajectory_lifetimes, snapshot_rows,
@@ -210,7 +212,6 @@ def analyze_recorded_joint_flight(preparation_receipt: Path, merged_log: Path, o
     times = snapshot_times(lifetimes, events)
     snapshots, gap = snapshot_rows(iter_trajectory_rows(actual_trajectory), lifetimes, mother,
                                   {int(r["particle_id"]): r["downstream_status"] for r in census}, times)
-    _write_rows(output_directory / "timed_spatial_clouds.csv", snapshots, list(snapshots[0]))
     prism = prism_rows(events, states)
     design = read_design_reference(prepared, preparation_receipt.parent, verify=verify_record)
     for row in prism:
@@ -220,9 +221,9 @@ def analyze_recorded_joint_flight(preparation_receipt: Path, merged_log: Path, o
         row["positive_turn_y_difference_to_reference_mm"] = (
             row["y_mm"]-design["positive_turn_target_y_mm"]
             if row["stage"] == "first_positive_turn" and "positive_turn_target_y_mm" in design else "")
-    prism_columns = ["stage", "particle_id", "event_index", "first_recorded_crossing", "instrument_time_us", *COORDINATES,
-                     "signed_yz_angle_deg", "transverse_tilt_deg", "inside_aperture", "direction_ok", "Ex_per_charge_eV", "Ey_per_charge_eV", "Ez_per_charge_eV", "K_per_charge_eV", "raw_signed_angle_difference_to_reference_deg", "positive_turn_y_difference_to_reference_mm"]
-    _write_rows(output_directory / "prism_phase_space.csv", prism, prism_columns)
+    tables = {name: write_joint_diagnostic_table(output_directory, name, rows, frame_id=source["frame_id"],
+                                                clock_epoch_id=source["clock_epoch_id"])
+              for name, rows in (("timed_spatial_clouds", snapshots), ("prism_phase_space", prism))}
     species = {(float(r["mass_amu"]), int(r["charge_state"])) for r in states.values()}
     standard = _prism_phase_space_diagnostic(events, tuple(sorted(states)), *next(iter(species))) if len(species) == 1 else None
     loss = write_loss_evidence(merged_log, output_directory / "loss_evidence", census, source, scientific_event_output=scientific_event_output, verify=verify_record, record_file=file_record)
@@ -250,7 +251,7 @@ def analyze_recorded_joint_flight(preparation_receipt: Path, merged_log: Path, o
                     inputs=dict(preparation=file_record(preparation_receipt), merged_log=file_record(merged_log),
                                 source_receipt=file_record(source_path), field_binding=file_record(binding_path)),
                     producer=file_record(Path(__file__)), style="English, color plus marker/line, 180 DPI PNG and vector SVG", design_reference=design,
-                    filtering="no mother exclusion; first crossing plots preserve every raw branch in CSV; no detector-conditioned selection",
+                    filtering="no mother exclusion; first crossing plots preserve every raw branch in the typed table; no detector-conditioned selection",
                     interpolation="linear only between adjacent recorded states; no extrapolation; terminal points separately marked",
                     maximum_interpolation_gap_us=gap, automatic_snapshot_selection=times,
                     recording_policy=prepared["trajectory_recording"], uncertainty="descriptive finite cohort; no inferred acceptance or confidence interval",
@@ -270,8 +271,9 @@ def analyze_recorded_joint_flight(preparation_receipt: Path, merged_log: Path, o
                                     ("loss_acceptance", build_loss_acceptance_figure, (acceptance_rows, binding["geometry"]))):
             figure, _ = builder(*args)
             save_figure(figure, output_directory / role, metadata, record_file=file_record)
-    result = dict(schema_version=1, role="mrtof_recorded_joint_diagnostics", status="complete_recorded_diagnostics",
+    result = dict(schema_version=2, role="mrtof_recorded_joint_diagnostics", status="complete_recorded_diagnostics",
                   inputs=metadata["inputs"], analysis_contract_provenance=analysis_provenance,
+                  frame_id=source["frame_id"], clock_epoch_id=source["clock_epoch_id"], tables=tables,
                   counts=population["counts"], figure_roles=["prism_phase_space", "timed_spatial_clouds", "population_and_losses", "loss_acceptance"],
                   detector_peak=population["detector_peak"],
                   snapshot_count=len(times), maximum_interpolation_gap_us=gap, trajectory=trajectory,
@@ -279,7 +281,7 @@ def analyze_recorded_joint_flight(preparation_receipt: Path, merged_log: Path, o
                   prism_phase_space_reference=standard, signed_angle_definition="atan2(vy,vz), full quadrant; zero yz speed undefined",
                   prism_statistics=prism_statistics(prism, {int(row["particle_id"]) for row in mother}),
                   frozen_design_reference=design,
-                  legacy_reference_angle_definition="existing reference diagnostic uses atan2(vy,abs(vz)); use explicit CSV signed_yz_angle_deg for full quadrant",
+                  legacy_reference_angle_definition="existing reference diagnostic uses atan2(vy,abs(vz)); use prism_phase_space.signed_yz_angle_deg for full quadrant",
                   loss_evidence=loss, loss_acceptance=acceptance,
                   qualification="descriptive_diagnostics_only_no_whole_beam_acceptance_or_performance_pass",
                   outputs=[file_record(path) for path in sorted(output_directory.rglob("*")) if path.is_file()])

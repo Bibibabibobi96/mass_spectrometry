@@ -20,12 +20,18 @@ from msplatform.contracts.particle_state import load_component_particle_state_cs
 from tests.contracts.test_support.historical_measured_fixture import captured_measured_fixture
 from msplatform.applications.mr_recorded_analysis import main, analyze_recorded_joint_flight
 from functools import partial
-from msplatform.results.mr_joint_output import save_figure
+from msplatform.results.mr_joint_output import open_joint_diagnostic_table, save_figure, write_joint_diagnostic_table
 _save_figure = partial(save_figure, record_file=file_record)
 from msplatform.analysis.mr_trajectory_diagnostics import prism_statistics, prism_rows, build_prism_figure, trajectory_lifetimes, snapshot_rows
 from msplatform.results.historical_joint_source import iter_trajectory_rows, validate_birth_clock_projection, read_design_reference
 from msplatform.execution.retention import verify_record
 _design_reference = partial(read_design_reference, verify=verify_record)
+
+
+def _typed_joint_rows(directory, name):
+    with open_joint_diagnostic_table(file_record(directory / "diagnostics_receipt.json", "required_evidence"),
+                                     name, batch_size=3) as (schema, batches):
+        return schema, [row for batch in batches for row in batch.to_pylist()]
 
 
 class RecordedJointDiagnosticsTests(unittest.TestCase):
@@ -209,8 +215,22 @@ class RecordedJointDiagnosticsTests(unittest.TestCase):
             with self.assertRaises((ValueError, AssertionError, FileNotFoundError)):
                 verify_joint_asset_records(binding)
         self.assertEqual(result["counts"], prior["counts"])
-        for name in ("prism_phase_space.csv", "timed_spatial_clouds.csv"):
-            self.assertEqual((output / name).read_bytes(), (retained / "results/diagnostics" / name).read_bytes())
+        from pyarrow.types import is_floating, is_integer
+        for name in ("prism_phase_space", "timed_spatial_clouds"):
+            historic = retained / "results/diagnostics" / (name + ".csv")
+            original = historic.read_bytes()
+            schema, actual = _typed_joint_rows(output, name)
+            with historic.open(newline="") as stream:
+                reader = csv.DictReader(stream)
+                self.assertEqual(reader.fieldnames, schema.names)
+                expected = [{field.name: (None if not row[field.name] else
+                    int(float(row[field.name])) if field.name in {"inside_aperture", "direction_ok"} else
+                    int(row[field.name]) if is_integer(field.type) else
+                    float(row[field.name]) if is_floating(field.type) else row[field.name])
+                    for field in schema} for row in reader]
+            self.assertEqual(actual, expected)
+            self.assertEqual(historic.read_bytes(), original)
+            self.assertFalse((output / historic.name).exists())
 
     def _prepare_sealed_native_binding(self):
         from tests.components.multi_reflection_tof.analysis.test_static_field_binding import IonProcessorNativeBindingTest
@@ -266,7 +286,7 @@ class RecordedJointDiagnosticsTests(unittest.TestCase):
         verify_joint_asset_records(metadata)
         before = self.log.read_bytes()
         expected = analyze_recorded_joint_flight(self.preparation, self.log, self.output)
-        scientific = {name: (self.output / name).read_bytes() for name in ("prism_phase_space.csv", "timed_spatial_clouds.csv")}
+        scientific = {name: (self.output / name).read_bytes() for name in ("prism_phase_space.parquet", "timed_spatial_clouds.parquet")}
         payloads = [path for path in fields.rglob("*") if path.is_file() and path.name.endswith((".pa", ".pa-surf"))]
         for path in payloads:
             path.rename(path.with_name(path.name+".unavailable"))
@@ -285,6 +305,8 @@ class RecordedJointDiagnosticsTests(unittest.TestCase):
         before = self.log.read_bytes()
         result = analyze_recorded_joint_flight(self.preparation, self.log, self.output)
         self.assertEqual(result["role"], "mrtof_recorded_joint_diagnostics")
+        self.assertEqual(result["schema_version"], 2)
+        self.assertEqual(set(result["tables"]), {"prism_phase_space", "timed_spatial_clouds"})
         for path in self.output.glob("*.metadata.json"):
             self.assertEqual(json.loads(path.read_text())["role"], "mrtof_recorded_joint_diagnostic_figure")
         self.assertEqual(result["counts"]["mother_source"], 3)
@@ -303,24 +325,77 @@ class RecordedJointDiagnosticsTests(unittest.TestCase):
         self.assertEqual(result["loss_acceptance"]["group_counts"],
                          {"detected": 1, "early_contact": 1, "not_transferred": 1})
         verify_record("loss analysis producer", result["loss_acceptance"]["producer"])
-        with (self.output / "prism_phase_space.csv").open(newline="") as stream:
-            rows = list(csv.DictReader(stream))
-        self.assertEqual({int(r["particle_id"]) for r in rows}, {1, 7})
+        prism_schema, rows = _typed_joint_rows(self.output, "prism_phase_space")
+        self.assertEqual({r["particle_id"] for r in rows}, {1, 7})
+        metadata = json.loads(prism_schema.metadata[b"msplatform"])
+        self.assertEqual(metadata["frame_id"], result["frame_id"])
+        self.assertEqual(metadata["clock_epoch_id"], result["clock_epoch_id"])
         p2 = [r for r in rows if r["stage"] == "p2_fixed_plane"]
         self.assertEqual(len(p2), 2)
-        self.assertTrue(any(r["inside_aperture"] == "0.0" for r in p2))
-        self.assertLess(float(p2[1]["signed_yz_angle_deg"]), 0)
+        self.assertTrue(any(r["inside_aperture"] == 0 for r in p2))
+        self.assertTrue(any(r["inside_aperture"] is None for r in rows))
+        self.assertLess(p2[1]["signed_yz_angle_deg"], 0)
         losses = self.output / "loss_evidence"
         down = [json.loads(line) for line in (losses / "particle_00007.jsonl").read_text().splitlines()]
         expected = [(i, line+"\n") for i, line in enumerate(self.original_lines, 1) if "ion=7 " in line]
         self.assertEqual([(r["line_number"], r["raw_line"]) for r in down], expected)
         self.assertEqual(len((losses / "particle_00009.jsonl").read_text().splitlines()), 4)
-        with (self.output / "timed_spatial_clouds.csv").open(newline="") as stream:
-            snapshots = list(csv.DictReader(stream))
+        _, snapshots = _typed_joint_rows(self.output, "timed_spatial_clouds")
         self.assertEqual(len(snapshots), result["snapshot_count"]*3)
-        self.assertTrue(all(r["x_mm"] == "" for r in snapshots if r["particle_id"] == "9"))
+        self.assertTrue(all(r["x_mm"] is None for r in snapshots if r["particle_id"] == 9))
         self.assertTrue(any(r["state"] == "not_yet_handed_off" for r in snapshots))
+        for name in result["tables"]:
+            self.assertFalse((self.output / (name + ".csv")).exists())
         self.assertEqual(before, self.log.read_bytes())
+
+        from msplatform.results.export import export_csv
+        receipt = self.output / "diagnostics_receipt.json"
+        receipt_record = file_record(receipt, "required_evidence")
+        protected = [receipt, *(self.output / (name + ".parquet") for name in result["tables"])]
+        original_publication = {path: path.read_bytes() for path in protected}
+        external = Path(self.enterContext(TemporaryDirectory(prefix="mr_joint_explicit_export_")))
+        for name, expected in (("prism_phase_space", rows), ("timed_spatial_clouds", snapshots)):
+            destination = external / (name + ".csv")
+            export_csv("mr-recorded-joint-diagnostics", receipt_record, destination, table=name)
+            with destination.open(newline="", encoding="utf-8") as stream:
+                actual = list(csv.DictReader(stream))
+            self.assertEqual(actual, [{key: "" if value is None else str(value) for key, value in row.items()}
+                                      for row in expected])
+            exported = destination.read_bytes()
+            with self.assertRaises((ValueError, FileExistsError)):
+                export_csv("mr-recorded-joint-diagnostics", receipt_record, destination, table=name)
+            self.assertEqual(destination.read_bytes(), exported)
+            with self.assertRaises(ValueError):
+                export_csv("mr-recorded-joint-diagnostics", receipt_record, self.output / destination.name, table=name)
+            self.assertFalse((self.output / destination.name).exists())
+        self.assertEqual(original_publication, {path: path.read_bytes() for path in protected})
+
+        path = self.output / "prism_phase_space.parquet"
+        original = path.read_bytes()
+        path.write_bytes(bytes([original[0] ^ 1]) + original[1:])
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            _typed_joint_rows(self.output, "prism_phase_space")
+
+    def test_typed_joint_views_keep_empty_prism_and_int64_mother_ids(self):
+        coordinates = dict.fromkeys(("x_mm", "y_mm", "z_mm", "vx_mm_us", "vy_mm_us", "vz_mm_us"), "")
+        row = dict(snapshot_index=0, snapshot_label="birth", instrument_time_us=3.75,
+                   particle_id=2**53+1, state="upstream_not_transferred", **coordinates)
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            context = dict(frame_id="test_frame", clock_epoch_id="test_clock")
+            tables = {name: write_joint_diagnostic_table(root, name, rows, **context)
+                      for name, rows in (("prism_phase_space", []), ("timed_spatial_clouds", [row]))}
+            receipt = root / "diagnostics_receipt.json"
+            document = dict(schema_version=2, role="mrtof_recorded_joint_diagnostics",
+                            status="complete_recorded_diagnostics", tables=tables, **context)
+            receipt.write_text(json.dumps(document), encoding="utf-8")
+            self.assertEqual(_typed_joint_rows(root, "prism_phase_space")[1], [])
+            self.assertEqual(_typed_joint_rows(root, "timed_spatial_clouds")[1],
+                             [dict(row, **dict.fromkeys(coordinates))])
+            tables["prism_phase_space"]["file"]["path"] = "../prism_phase_space.parquet"
+            receipt.write_text(json.dumps(document), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "table path differs"):
+                _typed_joint_rows(root, "prism_phase_space")
 
     def test_missing_or_changed_native_binding_fails_before_output(self) -> None:
         binding = self.prepared["field_binding"]
