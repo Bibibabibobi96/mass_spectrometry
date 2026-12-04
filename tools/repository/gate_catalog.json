@@ -1884,6 +1884,18 @@
           },
           {
             "matches": [
+              {"exact": "tests/test_support/retirement.py", "reason": "retired_module_assertion_changed"},
+              {"exact": "src/msplatform/results/rf_transport.py", "reason": "rf_transport_records_changed"}
+            ],
+            "modules": [
+              "tests/contracts/test_retirement_assertion.py",
+              "tests/contracts/test_simion_field_bank.py",
+              "tests/contracts/test_rf_transport_metrics.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
               {"exact": "src/msplatform/particle_release/authoring.py", "reason": "species_batch_release_authoring_changed"},
               {"exact": "src/msplatform/results/model.py", "reason": "species_batch_merge_changed"},
               {"exact": "src/msplatform/results/particle_data.py", "reason": "species_detection_results_changed"}
