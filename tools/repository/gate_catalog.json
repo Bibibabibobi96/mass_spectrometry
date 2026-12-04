@@ -5113,6 +5113,11 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [{"exact": "src/msplatform/results/ip_prism_records.py", "reason": "mr_ip_prism_recorded_source_reader_changed"}],
+            "modules": ["tests/components/multi_reflection_tof/analysis/test_ip_prism_local_diagnostics.py"],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [
               {
                 "exact": "src/msplatform/components/orthogonal_accelerator/provider.py",

@@ -2,7 +2,7 @@
 from __future__ import annotations
 from msplatform.analysis import ip_prism_phase_space as phase_space
 from msplatform.contracts.particle_events import PROJECT_TIMED_STATE_FIELDS
-from msplatform.results.ip_prism_records import read_particle_rows, write_diagnostic_rows
+from msplatform.results.ip_prism_records import read_particle_rows
 from msplatform.results.ip_prism_contacts import _validate_lens_contacts
 
 import csv
@@ -109,15 +109,10 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
             publication.analyze_recorded_distance_observations(request, artifact_store=store, budget_bytes=2_000_000)
         begin.assert_not_called()
 
-    def test_result_table_writer_preserves_union_order_empty_schema_and_lf(self) -> None:
-        self.assertEqual(write_diagnostic_rows.__module__, "msplatform.results.ip_prism_records")
-        path = self.run / "diagnosed.csv"
-        write_diagnostic_rows(path, [{"case_id": "a", "particle_id": 7, "value": 1.25},
-            {"particle_id": 8, "reason": "unavailable", "raw_line": "source,observed", "value": None}])
-        self.assertEqual(path.read_bytes(), b'case_id,particle_id,value,reason,raw_line\na,7,1.25,,\n,8,,unavailable,"source,observed"\n')
-        empty = self.run / "empty.csv"
-        write_diagnostic_rows(empty, [])
-        self.assertEqual(empty.read_bytes(), b"case_id,particle_id\n")
+    def test_retired_prism_csv_writer_is_absent(self) -> None:
+        from msplatform.results import ip_prism_records
+
+        self.assertFalse(hasattr(ip_prism_records, "write_diagnostic_rows"))
 
     def test_recorded_source_projection_keeps_exact_authority_and_does_not_mutate(self) -> None:
         source = {7: dict(mass_amu=524., charge_state=1, instrument_time_us=2.,

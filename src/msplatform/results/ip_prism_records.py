@@ -86,14 +86,6 @@ def read_particle_rows(path: Path, *, states: bool = False) -> list[dict[str, An
     return result
 
 
-def write_diagnostic_rows(path: Path, rows: list[dict[str, Any]], empty_fields: tuple[str, ...] = ("case_id", "particle_id")) -> None:
-    fields = list(dict.fromkeys(key for row in rows for key in row)) or list(empty_fields)
-    with path.open("w", encoding="utf-8", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=fields, lineterminator="\n")
-        writer.writeheader()
-        writer.writerows(rows)
-
-
 def read_lens_component_records(path: Path) -> dict[int, dict]:
     """Decode the recorded lens members; this does not authorize or rebuild geometry."""
     prepared = json.loads(path.read_text(encoding="utf-8-sig"))
