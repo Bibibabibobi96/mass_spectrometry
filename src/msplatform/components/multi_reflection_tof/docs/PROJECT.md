@@ -167,8 +167,7 @@ retained as distinct source-epoch results, not combined into whole-P4 acceptance
 
 ## Installed resolved-CAD owner
 
-Current Component and Assembly STEP exports use the shared CadQuery endpoint,
-including the frozen engineering case described in [CAD](CAD.md).
+Current Component and Assembly STEP exports use the shared CadQuery endpoint and resolved repository geometry. [Archived engineering evidence](CAD.md) retains its original CAD sources.
 The MR Component remains responsible for scientific geometry and the
 frozen electrical and placement identities. Earlier SolidWorks deliveries are
 read-only evidence; their builders and recovery/publication commands are retired.
@@ -1119,7 +1118,7 @@ neither of the native opt-in checks was enabled by this run.
 `msplatform.components.multi_reflection_tof.cad_parts`，原 CAD 生成器只作具名调用，不保留同体或转发别名。
 原二十槽电压、独立实体、冻结倾镜多边形、OA 位移和零厚参考面语义不变；
 这不新增 MR-only catalog／通用 STEP 支持或商业 CAD 资格。
-实际源选择、verified copy 和 live 执行审计见 [CAD 实施说明](CAD.md#唯一活动生成入口)。
+实际源选择、verified copy 和 live 执行审计见 [CAD 实施说明](CAD.md)。
 剩余原生 CAD／原始曲线证据／发布生命周期仍在根入口，本切片不宣称其已完整迁入安装树。
 软件、普通安装、原生及科学证据分别验收，源码提案不继承原运行 PASS。
 

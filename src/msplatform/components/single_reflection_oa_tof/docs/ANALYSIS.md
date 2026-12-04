@@ -15,7 +15,7 @@
 ## 环境与权威
 
 Python版本、虚拟环境和依赖重建只认仓库根
-[仓库操作指南](../../../../../docs/OPERATIONS.md#正式工具链基线)。
+[仓库操作指南](../../../../../docs/OPERATIONS.md#工具链与执行入口)。
 `pyproject.toml`声明依赖，`requirements-lock.txt`冻结版本。
 
 输入权威分层为：
