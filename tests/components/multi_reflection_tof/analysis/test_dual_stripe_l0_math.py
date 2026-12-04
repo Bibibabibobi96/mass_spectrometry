@@ -1030,10 +1030,13 @@ class DualStripeL0MathTest(unittest.TestCase):
 
 class DualStripeOwnershipBoundaryTests(unittest.TestCase):
     def test_retired_package_no_longer_exposes_science_entrypoints(self) -> None:
-        import msplatform.workflows.mr_design as old
-        self.assertFalse(hasattr(old, 'analyze_native_dual_stripe_l0'))
-        self.assertFalse(hasattr(old, 'parallel_global_l0_family_search'))
-        self.assertFalse(hasattr(old, 'global_l0_family_search'))
+        from importlib import import_module
+        from importlib.util import find_spec
+
+        self.assertIsNone(find_spec("msplatform.workflows"))
+        with self.assertRaises(ModuleNotFoundError) as retired:
+            import_module("msplatform.workflows.mr_design")
+        self.assertEqual(retired.exception.name, "msplatform.workflows")
 
     def test_native_response_preserves_prefix_error_priority_before_geometry(self) -> None:
         from msplatform.applications.mr_native_dual_stripe import analyze_native_dual_stripe_l0

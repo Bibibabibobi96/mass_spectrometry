@@ -1134,7 +1134,7 @@ try {
                 p.compile_request(dict(request, **change))
 
     def test_te1_e_closure_ids_consume_the_same_paired_e_drive(self):
-        from msplatform.backends.simion.mr_geometry import _mirror_ground_shield_lines
+        from msplatform.adapters.simion.mr_geometry import _mirror_ground_shield_lines
         basis = science._te1_basis_metadata(self.te1_reference())
         authority = science._response_authority(self.authority, basis)
         geometry = dict(mirror_inner_shield_slot=[-2,0,-1,2,1,1], mirror_ground_shields=[],

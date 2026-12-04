@@ -128,16 +128,22 @@ class BatchingTests(unittest.TestCase):
             shutil.copyfile(parent/"simion"/name, child/"simion"/name)
         return parent, plan, manifest
 
+    def assert_retired_batch_actions_cannot_start(self, *actions: str) -> None:
+        module = "msplatform.workflows.ion_processor.functional"
+        repo = PROJECT.parents[3]
+        env = {**os.environ, "PYTHONPATH": str(repo / "src"), "PYTHONNOUSERSITE": "1"}
+        self.assertFalse((repo / "src/msplatform/backends/simion/ip_batching.py").exists())
+        for action in actions:
+            with self.subTest(retired_action=action):
+                result = subprocess.run(
+                    [sys.executable, "-B", "-m", module, action, "--run", str(self.run)],
+                    cwd=self.run.parent, env=env, capture_output=True, text=True, timeout=30,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("No module named 'msplatform.workflows'", result.stderr)
+
     def test_current_partial_entry_failure_and_archive_restore_refuse_overwrite(self) -> None:
-        from contextlib import redirect_stderr
-        import io
-        from msplatform.workflows.ion_processor import functional as remaining
-        self.assertFalse((PROJECT.parents[3]/"src/msplatform/backends/simion/ip_batching.py").exists())
-        for action in ("prepare-partial-continuation", "restore-partial-batches"):
-            with patch.object(sys, "argv", ["old-worker", action, "--run", str(self.run)]), redirect_stderr(io.StringIO()):
-                with self.assertRaises(SystemExit) as refused:
-                    remaining.main()
-                self.assertEqual(refused.exception.code, 2)
+        self.assert_retired_batch_actions_cannot_start("prepare-partial-continuation", "restore-partial-batches")
         parent, batches, _ = self.current_partial_fixture(incomplete=True)
         parent_before = {path: path.read_bytes() for path in parent.rglob("*") if path.is_file()}
         selected = continuation_app.prepare_partial_batch_replay(self.run, parent)
@@ -397,14 +403,7 @@ try{
         from contextlib import redirect_stdout, redirect_stderr
         import io
         from msplatform.execution.run_session import RunSession
-        from msplatform.workflows.ion_processor import functional as remaining
-        for name in ("prepare_request", "dispatch_request_for_field", "merge_batches", "_archive_merged_worker_csv", "_partial_unit_source"):
-            self.assertFalse((PROJECT.parents[3]/"src/msplatform/backends/simion/ip_batching.py").exists(), name)
-        for action in ("prepare-dispatch", "merge-batches"):
-            with patch.object(sys, "argv", ["old-worker", action, "--run", str(self.run)]), redirect_stderr(io.StringIO()):
-                with self.assertRaises(SystemExit) as refused:
-                    remaining.main()
-                self.assertEqual(refused.exception.code, 2)
+        self.assert_retired_batch_actions_cannot_start("prepare-dispatch", "merge-batches")
         for module, name, extra in ((dispatch, "prepare_request", []),
                                     (merging, "merge_batches", ["--batch-plan", str(self.run/"results/unused.json")])):
             with patch.object(module, name) as operation, redirect_stderr(io.StringIO()):
@@ -706,11 +705,7 @@ if($script:reads-ne$count-or$global:MassSpectrometryImmutablePaSourceGuards.Coun
         return plan
 
     def test_materialization_integer_admission_and_old_entry_refuse_before_native_writer(self) -> None:
-        from contextlib import redirect_stderr
-        import io
         from msplatform.applications import ip_batch_materialization as application
-        from msplatform.workflows.ion_processor import functional as remaining
-        self.assertFalse((PROJECT.parents[3]/"src/msplatform/backends/simion/ip_batching.py").exists())
         initial, _ = self.planning()
         plan = batch_plan_from_dispatch(initial)
         plan_path = self.run / "results/invalid_materialization.json"
@@ -734,10 +729,7 @@ if($script:reads-ne$count-or$global:MassSpectrometryImmutablePaSourceGuards.Coun
                 native.assert_not_called()
                 self.assertEqual((self.run / "run_config.json").read_bytes(), original)
         self.assertFalse(list(self.run.glob("simion_batch_*")))
-        with patch.object(sys, "argv", ["old-worker", "materialize-batches", "--run", str(self.run)]), redirect_stderr(io.StringIO()):
-            with self.assertRaises(SystemExit) as refused:
-                remaining.main()
-            self.assertEqual(refused.exception.code, 2)
+        self.assert_retired_batch_actions_cannot_start("materialize-batches")
         with patch.object(application, "materialize_batches", return_value={"workers": []}) as materialize:
             application.main(["--run", str(self.run), "--batch-plan", str(plan_path)])
             materialize.assert_called_once_with(self.run, plan_path)
