@@ -192,6 +192,19 @@ def require_trajectory_product(reference: Mapping | OpenedArtifact) -> OpenedArt
     if (trajectory_particle_tracer(product) != "simion"
             or product.metadata.get("model") != "dual_cone_sds_gas_assisted_transport"):
         raise ValueError("trajectory product does not belong to dual-cone SIMION transport")
-    for name in ("final_state", "metrics", "preparation_receipt", "source_csv"):
+    for name in ("metrics", "preparation_receipt"):
         product.data_path(name)
+    if "particle_data_execution_json" in product.data_records:
+        from msplatform.results.particle_data import read_particle_data
+
+        directory = product.data_path("particle_data_execution_json").parent
+        for name in ("initial_states.parquet", "terminal_states.parquet", "events.parquet", "trajectories.h5"):
+            key = "particle_data_" + name.replace(".", "_")
+            if product.data_path(key) != directory / name:
+                raise ValueError("dual-cone typed trajectory members do not share the published directory")
+        read_particle_data(directory)
+    else:
+        # Read explicitly supplied old retained results; never synthesize the CSV.
+        for name in ("final_state", "source_csv"):
+            product.data_path(name)
     return product

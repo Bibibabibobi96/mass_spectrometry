@@ -151,6 +151,8 @@ class PublicSdsStoreTests(unittest.TestCase):
             self.assertEqual(result['run_state']['publication_status'],'ready')
             self.assertEqual(set(result['provenance']['stages']),{'geometry','model','fields','trace'})
             self.assertEqual(result['summary']['data_integrity']['detector_observation']['status'],'not_requested')
+            for name in ('trajectory_samples.csv', 'particle_final_state.csv'):
+                self.assertFalse(list((root/'store').rglob(name)), name)
             self.assertEqual(len(calls),first_calls)
             self.assertTrue(all(stage['reused'] for stage in repeated['provenance']['stages'].values()))
             self.assertEqual(sum('fly' in args for args in calls),1)

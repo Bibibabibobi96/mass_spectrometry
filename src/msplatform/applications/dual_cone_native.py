@@ -214,7 +214,7 @@ def _collect_transport_result(
     from msplatform.io.manifest_records import file_record
 
     final_state = session.declare_file(prepared / "results/particle_final_state.csv", "required_evidence")
-    session.declare_file(prepared / "results/trajectory_samples.csv", "dense_trajectory")
+    trajectory_samples = session.declare_file(prepared / "results/trajectory_samples.csv", "dense_trajectory")
     canonical_names = ("initial_states.parquet", "terminal_states.parquet", "events.parquet", "trajectories.h5", "execution.json")
     if canonical_result is not None:
         for name in canonical_names:
@@ -242,7 +242,6 @@ def _collect_transport_result(
         json.dump(metrics, stream, indent=2, allow_nan=False)
         stream.write("\n")
     data = dict(
-        final_state=file_record(session.canonical_path(final_state), "required_evidence"),
         metrics=file_record(session.canonical_path(metrics_path), "required_evidence"),
         preparation_receipt=records["preparation_receipt"],
         source_csv=file_record(
@@ -269,7 +268,7 @@ def _collect_transport_result(
                 source["v" + axis + "_mm_per_us"] = float(projected_row["velocity_" + axis + "_m_s"]) / 1000
         with final_state.open(encoding="utf-8-sig", newline="") as stream:
             finals = list(csv.DictReader(stream))
-        with (prepared / "results/trajectory_samples.csv").open(encoding="utf-8-sig", newline="") as stream:
+        with trajectory_samples.open(encoding="utf-8-sig", newline="") as stream:
             samples = list(csv.DictReader(stream))
         result_si = adapt_dual_cone_results(source_rows, finals, samples, metrics["terminal_evidence"],
             species=canonical_result["species"], backend_version=windows_binary_version(session.context.tools["simion"]))
@@ -282,6 +281,12 @@ def _collect_transport_result(
         data.update({"particle_data_" + name.replace(".", "_"):
                      file_record(session.canonical_path(particle_directory / name), "required_evidence")
                      for name in canonical_names})
+        # The stopped native writer's CSV exchange is not a published result.
+        # Keep it available until reconciliation and typed readback both succeed.
+        final_state.unlink()
+        trajectory_samples.unlink()
+    else:
+        data["final_state"] = file_record(session.canonical_path(final_state), "required_evidence")
     if "placement" in plan:
         data["placement"] = records["prepared_placement"]
     if "source_to_device" in plan:
@@ -300,16 +305,19 @@ def _collect_transport_result(
     )
     if "terminal_evidence" in plan:
         metadata["terminal_evidence"] = plan["terminal_evidence"]
-    outputs = [session.canonical_path(path) for path in (final_state, metrics_path, audit)]
+    required_outputs = [metrics_path]
     if canonical_result is not None:
-        outputs.extend(session.canonical_path(session.result_dir / "particle_data" / name) for name in canonical_names)
+        required_outputs.extend(session.result_dir / "particle_data" / name for name in canonical_names)
+    else:
+        required_outputs.append(final_state)
+    outputs = [session.canonical_path(path) for path in (*required_outputs, audit)]
     outputs.extend(session.canonical_path(path) for path in prepared.rglob("*") if path.is_file())
     outputs = list(dict.fromkeys(outputs))
     return dict(
         status="success",
         summary=metadata,
         output_paths=outputs,
-        required_output_paths=[final_state, metrics_path],
+        required_output_paths=required_outputs,
         retention_preserve_paths=[],
         manifest_extra_fields={
             "products": {
