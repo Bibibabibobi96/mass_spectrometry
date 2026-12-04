@@ -9,6 +9,7 @@ an unresponsive but living process remains reserved.
 from __future__ import annotations
 
 import argparse
+from collections.abc import Iterable
 from contextlib import closing
 import copy
 import json
@@ -129,6 +130,15 @@ def _completed_work_identities(
             raise ValueError("completion evidence repeats a work process")
         completed.add((pid, started))
     return completed
+
+
+def _uncompleted_process_ids(
+    processes: Iterable[dict[str, Any]], completed: set[tuple[int, str]],
+) -> set[int]:
+    """Completion covers only the registered creation identity, never the PID alone."""
+    return {pid for pid, started in map(_identity, processes)
+            if not any(pid == ended_pid and _same_creation_time(started, ended_at)
+                       for ended_pid, ended_at in completed)}
 
 
 def _processes(snapshot: dict[str, Any]) -> dict[int, dict[str, Any]]:
@@ -302,8 +312,7 @@ def _release_stale_snapshot(state: dict[str, Any], request: dict[str, Any], snap
     if not isinstance(owner, dict) or not _same_process(owner, record["owner"]):
         raise ValueError("stale release requires the reservation owner creation identity")
     unknown = set(snapshot.get("unknown_process_ids", [])) - _definitely_exited_process_ids(snapshot, processes)
-    unavailable = unknown.intersection(process["pid"] for process in record["processes"])
-    unavailable.difference_update(pid for pid, _ in completed)
+    unavailable = unknown.intersection(_uncompleted_process_ids(record["processes"], completed))
     if unavailable:
         raise ReservedIdentityUnavailable(
             "a reserved process creation identity is unavailable; reservations are unchanged; "
@@ -314,11 +323,13 @@ def _release_stale_snapshot(state: dict[str, Any], request: dict[str, Any], snap
         raise ValueError("stale release requires the live reservation owner creation identity")
     observed = copy.deepcopy(record)
     _refresh(observed, processes)
-    completed_pids = {pid for pid, _ in completed}
-    for observation in (record, observed):
+    # The committed observation retains all known identities per PID. If a live
+    # PID has another possible identity, require recollection. The supplied
+    # snapshot identifies each currently observed live process directly.
+    for observation, identities in ((record, record["processes"]), (observed, processes.values())):
         children = set(observation["live_process_ids"]) - set(observation["console_host_process_ids"]) - {int(owner["pid"])}
-        children.difference_update(completed_pids)
-        if children:
+        active_children = (process for process in identities if int(process["pid"]) in children)
+        if _uncompleted_process_ids(active_children, completed):
             raise StaleSnapshotError("a release observation retains live descendants; recollect before release")
     state["records"].remove(record)
     return {"status": "released", "token": token}
@@ -372,9 +383,9 @@ def _apply(state: dict[str, Any], request: dict[str, Any], snapshot: dict[str, A
     operation = request["operation"]
     isolated_release = False
     for record in records:
-        unavailable_record_pids = unavailable.intersection(process["pid"] for process in record["processes"])
-        if record is requested_record:
-            unavailable_record_pids.difference_update(pid for pid, _ in completed)
+        unavailable_record_pids = unavailable.intersection(
+            _uncompleted_process_ids(record["processes"], completed if record is requested_record else set())
+        )
         if unavailable_record_pids:
             if operation == "release" and record is not requested_record:
                 isolated_release = True

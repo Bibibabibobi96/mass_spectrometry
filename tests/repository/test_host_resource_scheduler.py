@@ -958,6 +958,50 @@ class HostResourceSchedulerTests(unittest.TestCase):
         self.assertEqual(transact(self.path, request, stale, self.policy)["status"], "released")
         self.assertEqual(self.stored_state(), expected)
 
+    def test_stale_completion_cannot_release_reused_pid_in_either_observation(self) -> None:
+        from itertools import count
+
+        ticks = count(time.time_ns())
+        completed = dict(pid=99, started="0000000000000000002")
+        reused = dict(pid=99, parent_pid=1, started="0000000000000000020", memory_bytes=GIB)
+        request = dict(operation="release", token="1", owner=dict(pid=1, started="0000000000000000001"),
+                       completed_work_processes=[completed])
+        with patch.object(time, "time_ns", side_effect=lambda: next(ticks)):
+            for reused_only_in_stale in (True, False):
+                with self.subTest(reused_only_in_stale=reused_only_in_stale):
+                    self.path = Path(self.temporary.name) / f"reused_{reused_only_in_stale}.sqlite3"
+                    self.snapshot["processes"] = [p for p in self.snapshot["processes"] if p["pid"] != 99]
+                    self.acquire(1, budget(cpu=4))
+                    self.snapshot["processes"].append(dict(completed, parent_pid=1, memory_bytes=GIB))
+                    self.call("register", token="1", process_id=99)
+                    self.assertEqual(self.acquire(2, budget(cpu=4))["status"], "waiting")
+                    self.snapshot["processes"].pop()
+                    stale = copy.deepcopy(self.snapshot)
+                    stale["observed_at_ticks"] = time.time_ns()
+                    (stale if reused_only_in_stale else self.snapshot)["processes"].append(reused)
+                    self.call("status")
+                    before = self.stored_state()
+                    with self.assertRaises(StaleSnapshotError):
+                        transact(self.path, request, stale, self.policy)
+                    self.assertEqual(self.stored_state(), before)
+                    self.snapshot["processes"] = [p for p in self.snapshot["processes"] if p["pid"] != 99]
+                    self.assertEqual(self.call("release", token="1", completed_work_processes=[completed])["status"],
+                                     "released")
+
+    def test_completion_cannot_mask_unreadable_second_creation_identity_of_same_pid(self) -> None:
+        completed = dict(pid=99, started="0000000000000000002")
+        self.acquire(1)
+        self.snapshot["processes"].append(dict(completed, parent_pid=1, memory_bytes=GIB))
+        self.call("register", token="1", process_id=99)
+        self.snapshot["processes"][-1]["started"] = "0000000000000000020"
+        self.call("status")
+        self.snapshot["processes"].pop()
+        self.snapshot["unknown_process_ids"] = [99]
+        before = self.stored_state()
+        with self.assertRaises(ReservedIdentityUnavailable):
+            self.call("release", token="1", completed_work_processes=[completed])
+        self.assertEqual(self.stored_state(), before)
+
     def test_stale_release_keeps_child_seen_by_either_observation(self) -> None:
         for child_in_newer in (True, False):
             with self.subTest(child_in_newer=child_in_newer):
