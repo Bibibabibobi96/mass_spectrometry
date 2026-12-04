@@ -609,9 +609,11 @@ published PA 不是 runtime 写目标；私有 family、standalone PA 的具体�
 返回应经 P2、必要的正镜转折后沿 `v_z<0` 命中 detector；只有解析镜区可以令 `v_z` 反号。
 
 碰撞、程序拓扑拒绝、未知场支撑失败和未到达须分别报告，不能按终态坐标猜测部件。
-实测源诊断以完整母群连接原交接状态、方向能量、首缺观察面及几何接触候选，输出`loss_acceptance.csv`；
+实测源诊断以完整母群连接原交接状态、方向能量、首缺观察面及几何接触候选，输出`loss_acceptance.parquet`；
 无交接态或未到达观察面保留缺失，不补造轨迹。提前碰到detector仍不等于完整返回。
-`mirror_domain_samples.csv`和`mirror_x_boundary_crossings.csv`保留细镜窗口内外状态及有符号跨界；
+`mirror_domain_samples.parquet`和`mirror_x_boundary_crossings.parquet`保留细镜窗口内外状态及有符号跨界；
+`birth_clock_projection.parquet`记录派生的出生时钟校正，不修改原始轨迹或交接态。
+从`diagnostics_receipt.json`按表名校验并读取；确需文本时使用公共`results export-csv`，默认不写 CSV 副本。
 跨界本身不证明电场跳变，质心容差不作为整束接受度门槛。轮廓投影不冒充真实布尔截面。
 缺 target-K 或完整返回的观察不得补造有效 Jacobian；完整通过与阶段观察分开保留。
 `sim_segment_global=1` 用于捕获 PA 外终态，仍须逐粒子核对唯一结束和日志完整性。

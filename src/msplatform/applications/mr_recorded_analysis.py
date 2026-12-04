@@ -18,7 +18,7 @@ from msplatform.results.mr_joint_output import (
 )
 from msplatform.analysis import mr_trajectory_diagnostics
 from msplatform.analysis.mr_trajectory_diagnostics import (
-    COORDINATES, prism_rows, prism_statistics, snapshot_times, trajectory_lifetimes, snapshot_rows,
+    prism_rows, prism_statistics, snapshot_times, trajectory_lifetimes, snapshot_rows,
     build_prism_figure, build_snapshot_figure, build_loss_figure, summarize_loss_acceptance,
     build_loss_acceptance_figure, prepare_mirror_domain_rows, prepare_loss_rows,
 )
@@ -208,7 +208,8 @@ def analyze_recorded_joint_flight(preparation_receipt: Path, merged_log: Path, o
                                      initialization_epoch_us=birth_authority["epoch_us"])
     if any(value["birth_clock_projected"] for value in lifetimes.values()) and birth_authority["actual_launch_evidence"]["status"] != "verified_actual_launched_sources":
         raise ValueError("Initialize birth-clock projection requires verified actual launched batch FLY2 evidence")
-    birth_projection = record_birth_clock_projection(output_directory, lifetimes, birth_authority, record_file=file_record)
+    table_context = dict(frame_id=source["frame_id"], clock_epoch_id=source["clock_epoch_id"])
+    birth_projection = record_birth_clock_projection(output_directory, lifetimes, birth_authority, **table_context)
     times = snapshot_times(lifetimes, events)
     snapshots, gap = snapshot_rows(iter_trajectory_rows(actual_trajectory), lifetimes, mother,
                                   {int(r["particle_id"]): r["downstream_status"] for r in census}, times)
@@ -221,29 +222,23 @@ def analyze_recorded_joint_flight(preparation_receipt: Path, merged_log: Path, o
         row["positive_turn_y_difference_to_reference_mm"] = (
             row["y_mm"]-design["positive_turn_target_y_mm"]
             if row["stage"] == "first_positive_turn" and "positive_turn_target_y_mm" in design else "")
-    tables = {name: write_joint_diagnostic_table(output_directory, name, rows, frame_id=source["frame_id"],
-                                                clock_epoch_id=source["clock_epoch_id"])
+    tables = {name: write_joint_diagnostic_table(output_directory, name, rows, **table_context)
               for name, rows in (("timed_spatial_clouds", snapshots), ("prism_phase_space", prism))}
     species = {(float(r["mass_amu"]), int(r["charge_state"])) for r in states.values()}
     standard = _prism_phase_space_diagnostic(events, tuple(sorted(states)), *next(iter(species))) if len(species) == 1 else None
     loss = write_loss_evidence(merged_log, output_directory / "loss_evidence", census, source, scientific_event_output=scientific_event_output, verify=verify_record, record_file=file_record)
     acceptance_rows, collisions = prepare_loss_rows(events, states, census, collision_diagnostics(
         events, _collision_geometry_projection(binding["geometry"])))
-    _write_rows(output_directory / "loss_acceptance.csv", acceptance_rows, list(acceptance_rows[0]))
     domain_rows, crossing_rows, domain = prepare_mirror_domain_rows(
         iter_trajectory_rows(actual_trajectory), binding, set(states),
         {int(e["ion"]): e for e in events if e["kind"] == "terminal"})
-    domain_columns = ["particle_id", "window", "scope", "sample_count", "inside_x_sample_count", "outside_x_sample_count",
-                      "inside_active_box_sample_count", "maximum_abs_x_mm", "x_min_mm", "x_max_mm", "z_min_mm", "z_max_mm"]
-    _write_rows(output_directory / "mirror_domain_samples.csv", domain_rows, domain_columns)
-    crossing_columns = ["particle_id", "window", "boundary_x_mm", "first_negative_mirror_pass",
-                        *[prefix+key for prefix in ("before_", "after_") for key in ("t_us", *COORDINATES)]]
-    _write_rows(output_directory / "mirror_x_boundary_crossings.csv", crossing_rows, crossing_columns)
+    loss_tables = {name: write_joint_diagnostic_table(output_directory, name, rows, **table_context)
+                   for name, rows in (("loss_acceptance", acceptance_rows), ("mirror_domain_samples", domain_rows),
+                                      ("mirror_x_boundary_crossings", crossing_rows))}
     acceptance = summarize_loss_acceptance(acceptance_rows, collisions, domain)
+    acceptance.update(schema_version=2, tables=loss_tables, **table_context)
     acceptance["inputs"] = dict(field_binding=file_record(binding_path))
     acceptance["producer"] = file_record(Path(mr_trajectory_diagnostics.__file__))
-    acceptance["outputs"] = [file_record(output_directory / name) for name in (
-        "loss_acceptance.csv", "mirror_domain_samples.csv", "mirror_x_boundary_crossings.csv")]
     _write(output_directory / "loss_acceptance_receipt.json", acceptance)
     metadata = dict(schema_version=1, role="mrtof_recorded_joint_diagnostic_figure", counts=population["counts"],
                     frame_id=source["frame_id"], clock_epoch_id=source["clock_epoch_id"],
@@ -271,9 +266,9 @@ def analyze_recorded_joint_flight(preparation_receipt: Path, merged_log: Path, o
                                     ("loss_acceptance", build_loss_acceptance_figure, (acceptance_rows, binding["geometry"]))):
             figure, _ = builder(*args)
             save_figure(figure, output_directory / role, metadata, record_file=file_record)
-    result = dict(schema_version=2, role="mrtof_recorded_joint_diagnostics", status="complete_recorded_diagnostics",
+    result = dict(schema_version=3, role="mrtof_recorded_joint_diagnostics", status="complete_recorded_diagnostics",
                   inputs=metadata["inputs"], analysis_contract_provenance=analysis_provenance,
-                  frame_id=source["frame_id"], clock_epoch_id=source["clock_epoch_id"], tables=tables,
+                  tables={**tables, **birth_projection["tables"], **loss_tables}, **table_context,
                   counts=population["counts"], figure_roles=["prism_phase_space", "timed_spatial_clouds", "population_and_losses", "loss_acceptance"],
                   detector_peak=population["detector_peak"],
                   snapshot_count=len(times), maximum_interpolation_gap_us=gap, trajectory=trajectory,

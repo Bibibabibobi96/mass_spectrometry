@@ -181,7 +181,7 @@ def summarize_loss_acceptance(rows: list[dict], collision: dict, domain: dict) -
                 geometry_context=dict(contact_z_limits_mm=contact_z_limits(rows),
                     selection="both contact panels share all native-contact z min/max plus 8% of span, minimum 1 mm per side; no contact points excluded",
                     clipping="geometry context clipped to observed contact z extent with margin; full geometry context when no native contacts",
-                    data_retention="complete CSV remains unclipped"),
+                    data_retention="complete observation table remains unclipped"),
                 recorded_stage_policy="first_forward_negative_central_crossing is recorded n=1, direction_z<0, vy>0 only; no clean-domain y/x acceptance gate",
                 qualification="descriptive finite-cohort evidence; no new whole-beam gate or causal assertion")
 

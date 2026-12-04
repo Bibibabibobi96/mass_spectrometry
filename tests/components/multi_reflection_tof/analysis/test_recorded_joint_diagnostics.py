@@ -28,8 +28,8 @@ from msplatform.execution.retention import verify_record
 _design_reference = partial(read_design_reference, verify=verify_record)
 
 
-def _typed_joint_rows(directory, name):
-    with open_joint_diagnostic_table(file_record(directory / "diagnostics_receipt.json", "required_evidence"),
+def _typed_joint_rows(directory, name, receipt="diagnostics_receipt.json"):
+    with open_joint_diagnostic_table(file_record(directory / receipt, "required_evidence"),
                                      name, batch_size=3) as (schema, batches):
         return schema, [row for batch in batches for row in batch.to_pylist()]
 
@@ -305,8 +305,9 @@ class RecordedJointDiagnosticsTests(unittest.TestCase):
         before = self.log.read_bytes()
         result = analyze_recorded_joint_flight(self.preparation, self.log, self.output)
         self.assertEqual(result["role"], "mrtof_recorded_joint_diagnostics")
-        self.assertEqual(result["schema_version"], 2)
-        self.assertEqual(set(result["tables"]), {"prism_phase_space", "timed_spatial_clouds"})
+        self.assertEqual(result["schema_version"], 3)
+        self.assertEqual(set(result["tables"]), {"prism_phase_space", "timed_spatial_clouds", "birth_clock_projection",
+                         "loss_acceptance", "mirror_domain_samples", "mirror_x_boundary_crossings"})
         for path in self.output.glob("*.metadata.json"):
             self.assertEqual(json.loads(path.read_text())["role"], "mrtof_recorded_joint_diagnostic_figure")
         self.assertEqual(result["counts"]["mother_source"], 3)
@@ -318,10 +319,11 @@ class RecordedJointDiagnosticsTests(unittest.TestCase):
         self.assertEqual(len(list(self.output.glob("*.png"))), 4)
         self.assertEqual(len(list(self.output.glob("*.svg"))), 4)
         self.assertEqual(len(list(self.output.glob("*.metadata.json"))), 4)
-        with (self.output / "loss_acceptance.csv").open(newline="") as stream:
-            loss_rows = list(csv.DictReader(stream))
-        self.assertEqual({int(r["particle_id"]) for r in loss_rows}, {1, 7, 9})
-        self.assertEqual(loss_rows[2]["source_position_x_mm"], "")
+        _, loss_rows = _typed_joint_rows(self.output, "loss_acceptance")
+        self.assertEqual({r["particle_id"] for r in loss_rows}, {1, 7, 9})
+        self.assertIsNone(loss_rows[2]["source_position_x_mm"])
+        self.assertIsNone(loss_rows[2]["terminal_splat"])
+        self.assertEqual([r["target_phase_event_count"] for r in loss_rows], [0, 0, 0])
         self.assertEqual(result["loss_acceptance"]["group_counts"],
                          {"detected": 1, "early_contact": 1, "not_transferred": 1})
         verify_record("loss analysis producer", result["loss_acceptance"]["producer"])
@@ -351,14 +353,28 @@ class RecordedJointDiagnosticsTests(unittest.TestCase):
         from msplatform.results.export import export_csv
         receipt = self.output / "diagnostics_receipt.json"
         receipt_record = file_record(receipt, "required_evidence")
-        protected = [receipt, *(self.output / (name + ".parquet") for name in result["tables"])]
+        sidecars = {"birth_clock_projection.json": ("birth_clock_projection",),
+                    "loss_acceptance_receipt.json": ("loss_acceptance", "mirror_domain_samples", "mirror_x_boundary_crossings")}
+        protected = [receipt, *(self.output / name for name in sidecars),
+                     *(self.output / (name + ".parquet") for name in result["tables"])]
         original_publication = {path: path.read_bytes() for path in protected}
+        for sidecar, names in sidecars.items():
+            document = json.loads((self.output / sidecar).read_text(encoding="utf-8"))
+            self.assertEqual(document["schema_version"], 2)
+            self.assertEqual(document["tables"], {name: result["tables"][name] for name in names})
+            for name in names:
+                self.assertEqual(_typed_joint_rows(self.output, name, sidecar), _typed_joint_rows(self.output, name))
+        with self.assertRaisesRegex(ValueError, "not declared for this receipt"):
+            _typed_joint_rows(self.output, "birth_clock_projection", "loss_acceptance_receipt.json")
         external = Path(self.enterContext(TemporaryDirectory(prefix="mr_joint_explicit_export_")))
-        for name, expected in (("prism_phase_space", rows), ("timed_spatial_clouds", snapshots)):
+        for name in result["tables"]:
+            schema, expected = _typed_joint_rows(self.output, name)
             destination = external / (name + ".csv")
             export_csv("mr-recorded-joint-diagnostics", receipt_record, destination, table=name)
             with destination.open(newline="", encoding="utf-8") as stream:
-                actual = list(csv.DictReader(stream))
+                exported_rows = csv.DictReader(stream)
+                self.assertEqual(exported_rows.fieldnames, schema.names)
+                actual = list(exported_rows)
             self.assertEqual(actual, [{key: "" if value is None else str(value) for key, value in row.items()}
                                       for row in expected])
             exported = destination.read_bytes()
@@ -370,11 +386,14 @@ class RecordedJointDiagnosticsTests(unittest.TestCase):
             self.assertFalse((self.output / destination.name).exists())
         self.assertEqual(original_publication, {path: path.read_bytes() for path in protected})
 
-        path = self.output / "prism_phase_space.parquet"
-        original = path.read_bytes()
-        path.write_bytes(bytes([original[0] ^ 1]) + original[1:])
-        with self.assertRaisesRegex(ValueError, "SHA-256"):
-            _typed_joint_rows(self.output, "prism_phase_space")
+        for name, authority in (("prism_phase_space", "diagnostics_receipt.json"),
+                                ("loss_acceptance", "loss_acceptance_receipt.json"),
+                                ("birth_clock_projection", "birth_clock_projection.json")):
+            path = self.output / (name + ".parquet")
+            original = path.read_bytes()
+            path.write_bytes(bytes([original[0] ^ 1]) + original[1:])
+            with self.assertRaisesRegex(ValueError, "SHA-256"):
+                _typed_joint_rows(self.output, name, authority)
 
     def test_typed_joint_views_keep_empty_prism_and_int64_mother_ids(self):
         coordinates = dict.fromkeys(("x_mm", "y_mm", "z_mm", "vx_mm_us", "vy_mm_us", "vz_mm_us"), "")
@@ -396,6 +415,34 @@ class RecordedJointDiagnosticsTests(unittest.TestCase):
             receipt.write_text(json.dumps(document), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "table path differs"):
                 _typed_joint_rows(root, "prism_phase_space")
+
+    def test_typed_mirror_observations_preserve_signed_brackets_and_unobserved_state(self):
+        from msplatform.analysis.mr_trajectory_diagnostics import prepare_mirror_domain_rows
+
+        particle = 2**53 + 1
+        binding = dict(geometry={"mirror_electrodes": [{"box": [-2, -2, -9, 2, 2, -3]}]},
+                       refinement_windows=[dict(name="fine_negative", active_box_mm=[[-1, 1], [-4, 4], [-12, -2]])])
+        trace = (dict(ion=particle, t_us=t, x_mm=x, y_mm=0, z_mm=-6, vx_mm_us=.1, vy_mm_us=.2, vz_mm_us=40)
+                 for t, x in ((1, .5), (2, 1.2), (3, -1.3)))
+        domains, crossings, _ = prepare_mirror_domain_rows(trace, binding, {particle, particle + 1},
+                                                            {particle: dict(t_us=3)})
+        names_and_rows = {"loss_acceptance": [], "mirror_domain_samples": domains, "mirror_x_boundary_crossings": crossings}
+        context = dict(frame_id="mr_frame", clock_epoch_id="mr_clock")
+        tables = {name: write_joint_diagnostic_table(self.root, name, rows, **context) for name, rows in names_and_rows.items()}
+        sidecar = "loss_acceptance_receipt.json"
+        (self.root / sidecar).write_text(json.dumps(dict(schema_version=2, role="mrtof_recorded_loss_acceptance_diagnostics",
+                                                         tables=tables, **context)), encoding="utf-8")
+        _, result = _typed_joint_rows(self.root, "mirror_x_boundary_crossings", sidecar)
+        self.assertEqual([row["boundary_x_mm"] for row in result], [1.0, -1.0, 1.0])
+        self.assertEqual([row["particle_id"] for row in result], [particle] * 3)
+        self.assertTrue(all(row["first_negative_mirror_pass"] is True for row in result))
+        self.assertEqual([(row["before_t_us"], row["after_t_us"]) for row in result], [(1., 2.), (2., 3.), (2., 3.)])
+        _, result = _typed_joint_rows(self.root, "mirror_domain_samples", sidecar)
+        self.assertEqual([row["sample_count"] for row in result], [3, 3, 0, 0])
+        self.assertEqual([row["maximum_abs_x_mm"] for row in result], [1.3, 1.3, None, None])
+        with self.assertRaisesRegex(ValueError, "not Boolean"):
+            write_joint_diagnostic_table(self.root, "mirror_x_boundary_crossings",
+                                         [dict(crossings[0], first_negative_mirror_pass=2)], **context)
 
     def test_missing_or_changed_native_binding_fails_before_output(self) -> None:
         binding = self.prepared["field_binding"]
@@ -654,9 +701,13 @@ class RecordedJointDiagnosticsTests(unittest.TestCase):
         with (self.output / "trajectory_samples.csv").open(newline="") as handle:
             births = [r for r in csv.DictReader(handle) if r["phase"] == "birth"]
         self.assertEqual([float(row["t_us"]) for row in births], [epoch, epoch])
-        with (self.output / "birth_clock_projection.csv").open(newline="") as handle:
-            projected = list(csv.DictReader(handle))
-        self.assertGreater(float(projected[1]["canonical_birth_time_us"]), epoch)
+        _, projected = _typed_joint_rows(self.output, "birth_clock_projection", "birth_clock_projection.json")
+        self.assertEqual([row["particle_id"] for row in projected], [1, 7])
+        self.assertEqual([row["raw_birth_time_us"] for row in projected], [epoch, epoch])
+        self.assertEqual([row["birth_clock_projected"] for row in projected], [False, True])
+        self.assertTrue(all(row["six_dimensional_state_exact"] for row in projected))
+        self.assertGreater(projected[1]["canonical_birth_time_us"], epoch)
+        self.assertFalse((self.output / "birth_clock_projection.csv").exists())
 
     def test_real_r05_initialize_clock_fixture_preserves_exact_6D_and_rejects_wrong_data(self) -> None:
         # Literal r05 ID1 rows, 20261016_200610 joint run; this regression is

@@ -16,6 +16,15 @@ from msplatform.io.strict_json import load_json_object
 _FORMAT = "mr_recorded_joint_diagnostic_parquet_v1"
 _COORDINATES = ("x_mm", "y_mm", "z_mm", "vx_mm_us", "vy_mm_us", "vz_mm_us")
 _FLAGS = {"first_recorded_crossing", "inside_aperture", "direction_ok"}
+_LOSS_TABLES = frozenset({"loss_acceptance", "mirror_domain_samples", "mirror_x_boundary_crossings"})
+_BIRTH_TABLES = frozenset({"birth_clock_projection"})
+_SNAPSHOT_TABLES = frozenset({"timed_spatial_clouds", "prism_phase_space"})
+
+
+def _fields(names, data_type, *, nullable=True):
+    return [pa.field(name, data_type, nullable=nullable) for name in names]
+
+
 _TABLES = {
     "timed_spatial_clouds": [pa.field("snapshot_index", pa.int64(), nullable=False),
         pa.field("snapshot_label", pa.string(), nullable=False), pa.field("instrument_time_us", pa.float64(), nullable=False),
@@ -30,6 +39,39 @@ _TABLES = {
         *[pa.field(name, pa.float64(), nullable=False) for name in ("Ex_per_charge_eV", "Ey_per_charge_eV", "Ez_per_charge_eV", "K_per_charge_eV")],
         pa.field("raw_signed_angle_difference_to_reference_deg", pa.float64()),
         pa.field("positive_turn_y_difference_to_reference_mm", pa.float64())],
+    "birth_clock_projection": [pa.field("particle_id", pa.int64(), nullable=False),
+        *_fields(("raw_birth_time_us", "canonical_birth_time_us", "raw_minus_canonical_us"), pa.float64(), nullable=False),
+        pa.field("birth_clock_projected", pa.bool_(), nullable=False), pa.field("semantics", pa.string(), nullable=False),
+        pa.field("six_dimensional_state_exact", pa.bool_(), nullable=False), pa.field("first_subsequent_time_us", pa.float64()),
+        pa.field("subsequent_sample_count", pa.int64(), nullable=False),
+        pa.field("all_subsequent_times_at_or_after_canonical_birth", pa.bool_(), nullable=False)],
+    "loss_acceptance": [pa.field("particle_id", pa.int64(), nullable=False),
+        *_fields(("downstream_status", "group", "termination_kind"), pa.string(), nullable=False),
+        pa.field("upstream_terminal_reason", pa.string()),
+        *_fields(("first_missing_recorded_stage", "last_recorded_stage"), pa.string(), nullable=False),
+        pa.field("component", pa.string()), pa.field("electrode_id", pa.int64()),
+        pa.field("candidate_components", pa.string(), nullable=False),
+        pa.field("terminal_splat", pa.int64()), pa.field("terminal_reason", pa.string()),
+        pa.field("terminal_instrument_time_us", pa.float64()), pa.field("target_phase_event_count", pa.int64(), nullable=False),
+        *_fields(("target_phase_y_mm", "target_phase_instrument_time_us"), pa.float64()),
+        *_fields((prefix + axis for axis in _COORDINATES for prefix in ("terminal_", "target_phase_")
+                  if (prefix, axis) != ("target_phase_", "y_mm")), pa.float64()),
+        *_fields((f"source_{quantity}_{axis}_{unit}" for axis in "xyz"
+                  for quantity, unit in (("position", "mm"), ("velocity", "m_s"))), pa.float64()),
+        pa.field("source_mass_amu", pa.float64()), pa.field("source_charge_state", pa.int64()),
+        *_fields(("source_instrument_time_us", "source_kinetic_energy_eV"), pa.float64()),
+        *_fields((f"{prefix}_E{axis}_per_charge_eV" for axis in "xyz" for prefix in ("source", "terminal")), pa.float64()),
+        *_fields(("source_K_per_charge_eV", "terminal_K_per_charge_eV"), pa.float64())],
+    "mirror_domain_samples": [pa.field("particle_id", pa.int64(), nullable=False),
+        *_fields(("window", "scope"), pa.string(), nullable=False),
+        *_fields(("sample_count", "inside_x_sample_count", "outside_x_sample_count", "inside_active_box_sample_count"),
+                 pa.int64(), nullable=False),
+        pa.field("maximum_abs_x_mm", pa.float64()),
+        *_fields(("x_min_mm", "x_max_mm", "z_min_mm", "z_max_mm"), pa.float64(), nullable=False)],
+    "mirror_x_boundary_crossings": [pa.field("particle_id", pa.int64(), nullable=False),
+        pa.field("window", pa.string(), nullable=False), pa.field("boundary_x_mm", pa.float64(), nullable=False),
+        pa.field("first_negative_mirror_pass", pa.bool_(), nullable=False),
+        *_fields((prefix + key for prefix in ("before_", "after_") for key in ("t_us", *_COORDINATES)), pa.float64(), nullable=False)],
 }
 
 
@@ -40,6 +82,12 @@ def _diagnostic_schema(table_name: str, *, frame_id: str, clock_epoch_id: str) -
     metadata = dict(format=_FORMAT, table=table_name, schema_version=1, frame_id=frame_id,
                     clock_epoch_id=clock_epoch_id, units=dict(position="mm", velocity="mm/us", angle="deg",
                     energy="eV/abs(q)", time="absolute instrument us"))
+    if table_name == "loss_acceptance":
+        metadata["units"].update(source_velocity="m/s", source_mass="amu", source_charge_state="e",
+                                 source_kinetic_energy="eV")
+        metadata["candidate_components_encoding"] = "JSON array of component/electrode_id objects"
+    if table_name == "birth_clock_projection":
+        metadata["units"]["raw_minus_canonical_us"] = "us"
     return pa.schema(_TABLES[table_name], metadata={b"msplatform": json.dumps(metadata, sort_keys=True).encode()})
 
 
@@ -62,6 +110,8 @@ def write_joint_diagnostic_table(output: Path, table_name: str, rows, *, frame_i
                 if value not in (0, 1):
                     raise ValueError(f"MR recorded joint flag is not binary: {field.name}")
                 value = int(value)
+            elif pa.types.is_boolean(field.type) and type(value) is not bool:
+                raise ValueError(f"MR recorded joint flag is not Boolean: {field.name}")
             values[field.name] = value
         normalized.append(values)
     table = pa.Table.from_pylist(normalized, schema=schema)
@@ -74,20 +124,29 @@ def write_joint_diagnostic_table(output: Path, table_name: str, rows, *, frame_i
 
 @contextmanager
 def open_joint_diagnostic_table(report_record, table_name: str, *, batch_size: int = 4096):
-    """Read a hash-bound v2 timed-cloud or prism table from its diagnostic receipt."""
+    """Read one guarded typed table from the diagnostic receipt or its owning sidecar."""
     if type(batch_size) is not int or batch_size <= 0:
         raise ValueError("Positive MR recorded joint batch size required")
     validate_file_record(report_record, "MR recorded joint diagnostic receipt")
     with guarded_input_records((report_record,)):
         receipt = Path(report_record["path"]).resolve(strict=True)
         document = load_json_object(receipt)
-        if (type(document.get("schema_version")) is not int or document["schema_version"] != 2
-                or document.get("role") != "mrtof_recorded_joint_diagnostics"
-                or document.get("status") != "complete_recorded_diagnostics"):
+        version = document.get("schema_version")
+        role = document.get("role")
+        if (type(version) is int and version in (2, 3) and role == "mrtof_recorded_joint_diagnostics"
+                and document.get("status") == "complete_recorded_diagnostics"):
+            names = _TABLES.keys() if version == 3 else _SNAPSHOT_TABLES
+        elif type(version) is int and version == 2 and role == "mrtof_initialize_birth_clock_projection":
+            names = _BIRTH_TABLES
+        elif type(version) is int and version == 2 and role == "mrtof_recorded_loss_acceptance_diagnostics":
+            names = _LOSS_TABLES
+        else:
             raise ValueError("Current MR recorded joint diagnostic receipt required")
+        if table_name not in names:
+            raise ValueError("MR recorded joint table not declared for this receipt")
         schema = _diagnostic_schema(table_name, frame_id=document.get("frame_id"), clock_epoch_id=document.get("clock_epoch_id"))
         tables = document.get("tables")
-        if not isinstance(tables, dict) or set(tables) != set(_TABLES):
+        if not isinstance(tables, dict) or set(tables) != set(names):
             raise ValueError("MR recorded joint table inventory differs")
         entry = tables[table_name]
         if (not isinstance(entry, dict) or set(entry) != {"format", "rows", "file"} or entry["format"] != _FORMAT
@@ -113,7 +172,7 @@ def _write_rows(path: Path, rows: list[dict[str, Any]], columns: list[str]) -> N
         writer.writeheader()
         writer.writerows(rows)
 
-def record_birth_clock_projection(output: Path, lifetimes: dict, authority: dict, *, record_file) -> dict:
+def record_birth_clock_projection(output: Path, lifetimes: dict, authority: dict, *, frame_id: str, clock_epoch_id: str) -> dict:
     rows = [dict(particle_id=particle, raw_birth_time_us=value["raw_birth_time_us"],
                  canonical_birth_time_us=value["birth"], raw_minus_canonical_us=value["raw_birth_time_us"]-value["birth"],
                  birth_clock_projected=value["birth_clock_projected"], semantics=value["birth_clock_semantics"],
@@ -121,13 +180,14 @@ def record_birth_clock_projection(output: Path, lifetimes: dict, authority: dict
                  first_subsequent_time_us=value["first_subsequent_time_us"],
                  subsequent_sample_count=value["subsequent_sample_count"], all_subsequent_times_at_or_after_canonical_birth=True)
             for particle, value in sorted(lifetimes.items())]
-    _write_rows(output / "birth_clock_projection.csv", rows, list(rows[0]))
-    result = dict(schema_version=1, role="mrtof_initialize_birth_clock_projection", authority=authority,
+    table = write_joint_diagnostic_table(output, "birth_clock_projection", rows, frame_id=frame_id, clock_epoch_id=clock_epoch_id)
+    result = dict(schema_version=2, role="mrtof_initialize_birth_clock_projection", authority=authority,
+                  frame_id=frame_id, clock_epoch_id=clock_epoch_id, tables={"birth_clock_projection": table},
                   particle_count=len(rows), projected_particle_ids=[r["particle_id"] for r in rows if r["birth_clock_projected"]],
                   maximum_absolute_raw_clock_difference_us=max(abs(r["raw_minus_canonical_us"]) for r in rows),
                   raw_trajectory_csv_modified=False, six_dimensional_state_changed=False,
                   interpretation="Initialize callback may report engine elapsed zero before SIMION applies per-ion TOB. Canonical handoff birth is used only in derived lifetime/snapshot views; all subsequent recorded times and raw rows remain unchanged.",
-                  numerical_tolerance_added=False, rows_record=record_file(output / "birth_clock_projection.csv"))
+                  numerical_tolerance_added=False)
     _write(output / "birth_clock_projection.json", result)
     return result
 
