@@ -46,6 +46,10 @@ def _verified_collision_sources(model, geometry_reference, *, neutral):
     multi = compiled.frontend_geometry.get('role') == 'simion_neutral_multi_domain_collision_geometry'
     if compiled.frontend_geometry.get('role') not in expected_roles:
         raise ValueError('collision geometry representation differs')
+    from msplatform.applications.simion_operations import admit_published_neutral_layout
+    canonical_layout = admit_published_neutral_layout(compiled)
+    if neutral and canonical_layout is None:
+        raise ValueError('native neutral collision reuse requires the producer-validated member projection from build_geometry')
     actual = json.loads(source.data_path('compiled_geometry').read_text(encoding='utf8'))
     # JSON canonicalizes the dataclass downstream tuple to a list.
     if actual != json.loads(json.dumps(asdict(compiled), allow_nan=False)):
@@ -76,14 +80,13 @@ def _verified_collision_sources(model, geometry_reference, *, neutral):
     from types import SimpleNamespace
     from msplatform.execution.owner import _writer_completion
     from msplatform.adapters.simion.geometry_plan import plan_geometry_build
-    from msplatform.applications.simion_operations import admit_published_neutral_layout
     run_root=source.manifest_location.parent
     seed=dict(manifest['inputs']['structural_seed'])
     seed['path']=str(record_path(seed,base_dir=run_root))
     verify_record('geometry structural seed',seed)
     geometry_plan=plan_geometry_build(compiled,run_directory=run_root,seed_record=seed,
         native_path_resource=run_root/'inputs/native_sources/native_run_path.lua',
-        canonical_neutral_layout=admit_published_neutral_layout(compiled))
+        canonical_neutral_layout=canonical_layout)
     expected_ops=[row['operation_id'] for row in geometry_plan.operations]
     by_operation={row['operation_id']:row for row in geometry_plan.operations}
     completion_path=run_root/'results/execution_completion.json'

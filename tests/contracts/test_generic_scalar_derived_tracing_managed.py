@@ -15,8 +15,7 @@ from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import m
 from msplatform.applications import simion_operations as operations
 from msplatform.applications.linear_scalar_fields import admit_linear_samples
 from msplatform.adapters.simion.prepared_model import RF_PHYSICS
-from msplatform.adapters.simion.geometry_plan import plan_geometry_build
-from msplatform.adapters.simion.resources import structural_seed_path
+from tests.contracts.test_support.generic_scalar_owner_harness import published_neutral_geometry_plan
 from msplatform.execution.run_session import RunSession
 from msplatform.io.manifest_records import file_record
 
@@ -65,14 +64,7 @@ class GenericScalarTracingManagedTests(unittest.TestCase):
                 code += 'raise SystemExit(7)\n'
                 return original(session, operation_id, executable=Path(sys.executable),arguments=['-I','-B','-c',code],role='GATE',stage='inert_model',limits=kwargs['limits'],immutable_input_records=immutable_input_records)
             if operation_id == "geometry_world":
-                seed = file_record(structural_seed_path(1), "required_evidence")
-                plan = plan_geometry_build(
-                    compiled,
-                    run_directory=run,
-                    seed_record=seed,
-                    native_path_resource=session.input_dir
-                    / "native_sources/native_run_path.lua",
-                )
+                plan = published_neutral_geometry_plan(session)
                 op = next(
                     row
                     for row in plan.operations

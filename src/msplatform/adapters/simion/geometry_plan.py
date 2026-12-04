@@ -135,17 +135,12 @@ def _validate_neutral_build(compiled, *, multi, canonical_neutral_layout, admitt
         return
     snapshot = copy.deepcopy(geometry['source_snapshot'])
     numerics = neutral._multi_numerics(geometry) if multi else neutral._neutral_numerics(geometry)
-    if admitted_neutral_members is not None:
-        if canonical_neutral_layout != snapshot['composition_plan']:
-            raise ValueError('raw neutral geometry differs from its admitted canonical plan')
-        render = neutral._compile_multi_from_members if multi else neutral._compile_generic_from_members
-        rebuilt = render(snapshot, numerics=numerics, members=admitted_neutral_members)
-    else:
-        # Remaining technical callers still replay raw input; capability supplies admitted facts.
-        from types import SimpleNamespace
-        recompile = (neutral.compile_generic_multi_domain_geometry if multi
-                     else neutral.compile_generic_collision_geometry)
-        rebuilt = recompile(SimpleNamespace(**snapshot), numerics=numerics)
+    if (not isinstance(canonical_neutral_layout, Mapping)
+            or canonical_neutral_layout != snapshot['composition_plan']
+            or not isinstance(admitted_neutral_members, tuple) or not admitted_neutral_members):
+        raise ValueError('raw neutral geometry planning requires its admitted canonical plan and members')
+    render = neutral._compile_multi_from_members if multi else neutral._compile_generic_from_members
+    rebuilt = render(snapshot, numerics=numerics, members=admitted_neutral_members)
     if rebuilt != compiled:
         raise ValueError('multi-domain geometry differs from canonical source' if multi
                          else 'neutral geometry differs from its canonical source snapshot')

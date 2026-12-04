@@ -44,6 +44,24 @@ def admit_published_neutral_layout(compiled: CompiledSimionGeometry) -> dict[str
     return canonical
 
 
+def _verify_neutral_geometry_for_native_use(model, frontend_geometry) -> None:
+    """Validate the original producer projection before a new solve or flight."""
+    role = frontend_geometry.get('role')
+    if role not in {'simion_neutral_world_collision_geometry', 'simion_neutral_multi_domain_collision_geometry'}:
+        return
+    from msplatform.adapters.simion import generic_geometry
+    from msplatform.adapters.simion.prepared_model import model_geometry
+
+    compiled = model_geometry(model)
+    canonical = admit_published_neutral_layout(compiled)
+    if canonical is None:
+        raise ContractError('native neutral execution requires the producer-validated member projection from build_geometry')
+    verify = (generic_geometry.validate_published_multi_domain_geometry
+              if role == 'simion_neutral_multi_domain_collision_geometry'
+              else generic_geometry.validate_published_neutral_geometry)
+    verify(compiled, canonical_neutral_layout=canonical)
+
+
 def _seal_neutral_geometry_for_publication(compiled: CompiledSimionGeometry) -> CompiledSimionGeometry:
     """Revalidate the current member authority before binding the producer projection."""
     from dataclasses import replace
@@ -871,8 +889,10 @@ def _solve_fields(model: OpenedArtifact | Mapping[str, Any], *, numerics: Mappin
         from msplatform.adapters.simion.prepared_model import require_prepared_model
         candidate = model if isinstance(model, OpenedArtifact) else artifact_reader.open_artifact(model, expected_kind='prepared_model')
         candidate_model = CompiledPreparedModel(candidate.data_path('compiled_model').read_text(encoding='utf8'))
-        require_current_composition(require_prepared_model(candidate_model)['geometry']['frontend_geometry'])
-        if require_prepared_model(candidate_model)['geometry']['frontend_geometry'].get('role') in {'simion_neutral_world_collision_geometry','simion_neutral_multi_domain_collision_geometry'}:
+        candidate_geometry = require_prepared_model(candidate_model)['geometry']['frontend_geometry']
+        require_current_composition(candidate_geometry)
+        if candidate_geometry.get('role') in {'simion_neutral_world_collision_geometry','simion_neutral_multi_domain_collision_geometry'}:
+            _verify_neutral_geometry_for_native_use(candidate_model, candidate_geometry)
             from msplatform.applications.neutral_sampled_fields import prepare_neutral_sampled_inputs, execute_neutral_sampled_fields
             if reuse_fields is not None or reuse_collision_geometry is not None or numerics: raise ContractError('neutral sampled fields require explicit samples and empty field numerics')
             if not isinstance(scalar_field_basis, Mapping) or set(scalar_field_basis)-{'geometry_artifact','operator','samples','refinement_windows'} or not {'geometry_artifact','operator','samples'} <= set(scalar_field_basis):
@@ -1020,8 +1040,10 @@ def _solve_fields(model: OpenedArtifact | Mapping[str, Any], *, numerics: Mappin
                 use_short_execution_path=True,completion_api=lambda: native_completion,artifact_store=store)
         return artifact_reader.open_artifact({'manifest':result['manifest'],'product_id':'fields'},expected_kind='field_bundle')
     source = load_field_model(model.reference if isinstance(model, OpenedArtifact) else model)
-    require_current_composition(source.model.document['geometry']['frontend_geometry'])
-    if source.model.document['geometry']['frontend_geometry'].get('role') == 'simion_neutral_multi_domain_collision_geometry':
+    frontend = source.model.document['geometry']['frontend_geometry']
+    require_current_composition(frontend)
+    _verify_neutral_geometry_for_native_use(source.model, frontend)
+    if frontend.get('role') == 'simion_neutral_multi_domain_collision_geometry':
         raise ContractError('multi-domain fields require their explicit sampled scalar basis')
     selected_numerics = copy.deepcopy(dict(numerics))
     reuse_reference = None
@@ -1053,7 +1075,6 @@ def _solve_fields(model: OpenedArtifact | Mapping[str, Any], *, numerics: Mappin
         field_facts=admit_split_field_facts(source.model, rf_reference_voltage_v=selected_numerics.get("rf_reference_voltage_v")), reuse_fields_reference=reuse_reference,
                                   **({'compensated_basis': compensated_basis} if compensated_basis is not None else {}))
     surface_validator = None
-    frontend = source.model.document['geometry']['frontend_geometry']
     mirror_oa = (frontend.get('role') == 'simion_independent_oa_geometry'
                  and any(row.get('symmetry') == 'mirror_x' and row.get('surface') == 'none'
                          for row in frontend.get('numerical_domains', {}).values()))
@@ -1214,6 +1235,7 @@ def _trace(fields: OpenedArtifact | Mapping[str, Any],
         raise ContractError("trace_particles requires a published source-independent SIMION FieldBundle")
     model = CompiledPreparedModel(source.data_path("compiled_model").read_text(encoding="utf-8-sig"))
     document = require_prepared_model(model)
+    _verify_neutral_geometry_for_native_use(model, document['geometry']['frontend_geometry'])
     focus = observations.get('oa_focus_authority') if isinstance(observations, Mapping) else None
     focus_records = []
     focus_testplane_record = None

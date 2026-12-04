@@ -21,7 +21,12 @@ class RegisteredCollisionGeometryTests(unittest.TestCase):
         compiled=compile_geometry(product,numerics=numerics)
         self.assertEqual(len(compiled.frontend_geometry['physical_samples']),3)
         seed=dict(path=str(Path.cwd()/'seed.iob'),bytes=STRUCTURAL_SEEDS[1][0],sha256=STRUCTURAL_SEEDS[1][1]); root=Path.cwd()/'generic-plan-test'
-        def plan(value):return plan_geometry_build(value,run_directory=root,seed_record=seed,native_path_resource=root/'native.lua')
+        from msplatform.components.geometry_members import assembly_geometry_members
+        snapshot = compiled.frontend_geometry['source_snapshot']
+        canonical = snapshot['composition_plan']
+        members = assembly_geometry_members(snapshot)
+        def plan(value):return plan_geometry_build(value,run_directory=root,seed_record=seed,native_path_resource=root/'native.lua',
+            canonical_neutral_layout=canonical,admitted_neutral_members=members)
         self.assertEqual([x['operation_id'] for x in plan(compiled).operations],['geometry_world','build_geometry','verify_geometry'])
         bad=copy.deepcopy(compiled);bad.frontend_geometry['source_snapshot']['components_source']['first']['width_mm']=9
         with self.assertRaises(ValueError):plan(bad)
@@ -38,7 +43,7 @@ class RegisteredCollisionGeometryTests(unittest.TestCase):
         from unittest.mock import patch
         from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import make_context
         from msplatform.applications.simion_operations import build_geometry
-        from msplatform.adapters.simion.resources import structural_seed_path
+        from tests.contracts.test_support.generic_scalar_owner_harness import published_neutral_geometry_plan
         from msplatform.execution.run_session import RunSession
         from msplatform.io.manifest_records import file_record, verify_record
         ensure_registered()
@@ -54,8 +59,7 @@ class RegisteredCollisionGeometryTests(unittest.TestCase):
             original=RunSession.run_process
             def inert(session,operation_id,**kwargs):
                 observed.append(operation_id)
-                seed=file_record(structural_seed_path(1),'required_evidence')
-                plan=plan_geometry_build(compiled,run_directory=session.run_dir,seed_record=seed,native_path_resource=session.input_dir/'native_sources/native_run_path.lua')
+                plan=published_neutral_geometry_plan(session)
                 operation=next(row for row in plan.operations if row['operation_id']==operation_id)
                 code='from pathlib import Path\n'
                 for path in operation['outputs']:

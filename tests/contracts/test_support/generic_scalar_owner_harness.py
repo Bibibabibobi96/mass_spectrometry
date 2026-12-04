@@ -7,6 +7,22 @@ from msplatform.adapters.simion.resources import structural_seed_path
 from msplatform.io.manifest_records import file_record
 
 
+def published_neutral_geometry_plan(session, slots=1):
+    """Use the actual owner's materialized sealed input for inert completion."""
+    from msplatform.adapters.simion.model_types import CompiledSimionGeometry
+    from msplatform.applications.simion_operations import admit_published_neutral_layout
+
+    values = json.loads((session.input_dir/'compiled_geometry.json').read_text(encoding='utf8'))
+    values['downstream_specs'] = tuple(values['downstream_specs'])
+    compiled = CompiledSimionGeometry(**values)
+    canonical = admit_published_neutral_layout(compiled)
+    assert canonical is not None, 'managed neutral geometry must be producer-sealed'
+    seed = file_record(structural_seed_path(slots), 'required_evidence')
+    return plan_geometry_build(compiled, run_directory=session.run_dir, seed_record=seed,
+        native_path_resource=session.input_dir/'native_sources/native_run_path.lua',
+        canonical_neutral_layout=canonical)
+
+
 def inert_dynamics_code(numerics_path):
     """Emit fixture marker from frozen numerics; unspecified keeps existing stub default."""
     return ("numerics=json.loads(Path(" + repr(str(numerics_path)) + ").read_text(encoding='utf8'));"
@@ -35,14 +51,7 @@ def make_inert(self, compiled, original, calls, field_guards, tracing_guards, fa
             code += 'raise SystemExit(7)\n'
             return original(session, operation_id, executable=Path(sys.executable),arguments=['-I','-B','-c',code],role='GATE',stage='inert_model',limits=kwargs['limits'],immutable_input_records=immutable_input_records)
         if operation_id == "geometry_world":
-            seed = file_record(structural_seed_path(1), "required_evidence")
-            plan = plan_geometry_build(
-                compiled,
-                run_directory=run,
-                seed_record=seed,
-                native_path_resource=session.input_dir
-                / "native_sources/native_run_path.lua",
-            )
+            plan = published_neutral_geometry_plan(session)
             op = next(
                 row
                 for row in plan.operations

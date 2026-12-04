@@ -126,17 +126,23 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
         root=Path.cwd()/'multi-model-plan'; seed=dict(path=str(root/'seed.iob'),bytes=STRUCTURAL_SEEDS[2][0],sha256=STRUCTURAL_SEEDS[2][1])
         def record(name):return dict(path=str(root/name),bytes=1,sha256='a'*64)
         assets={name:dict(raw_record=record(name+'.pa#'),surface_records=[],witness_record=record(name+'.csv'),state_record=record(name+'.json')) for name in geo['domain_order']}
-        model_plan=plan_model_preparation(model,geometry_assets=assets,run_directory=root,seed_record=seed,native_path_resource=root/'native.lua')
+        from msplatform.adapters.simion.generic_geometry import validate_published_multi_domain_geometry
+        from msplatform.adapters.simion.prepared_model import _compile_static_world_published_model
+        from msplatform.applications.simion_operations import _seal_neutral_geometry_for_publication, multi_domain_source_paths
+        from msplatform.adapters.simion.geometry_plan import plan_geometry_build
+        sealed = _seal_neutral_geometry_for_publication(compiled)
+        canonical = admit_published_neutral_layout(sealed)
+        validate_published_multi_domain_geometry(sealed, canonical_neutral_layout=canonical)
+        native_model = _compile_static_world_published_model(sealed,source.components_resolved,drive=drive,
+            physics=RF_PHYSICS,canonical_neutral_layout=canonical)
+        model_plan=plan_model_preparation(native_model,geometry_assets=assets,run_directory=root,seed_record=seed,
+            native_path_resource=root/'native.lua',canonical_neutral_layout=canonical)
         self.assertEqual([x['operation_id'] for x in model_plan.operations],['materialize_geometry','build_model','verify_model'])
         self.assertIn('neutral_multi_model_iob_build',model_plan.materializations[str(root/'inputs/geometry_iob.lua')])
         self.assertEqual(model_plan.operations[1]['success_marker'],'NEUTRAL_MULTI_MODEL_BUILD=PASS')
-        with self.assertRaises(ValueError):plan_model_preparation(model,geometry_assets={'left':assets['left']},run_directory=root,seed_record=seed,native_path_resource=root/'native.lua')
-        from pathlib import Path
-        from msplatform.adapters.simion.generic_geometry import validate_published_multi_domain_geometry
-        from msplatform.applications.simion_operations import _seal_neutral_geometry_for_publication, multi_domain_source_paths
-        from msplatform.adapters.simion.geometry_plan import plan_geometry_build
-        from msplatform.adapters.simion.resources import STRUCTURAL_SEEDS
-        sealed=_seal_neutral_geometry_for_publication(compiled); validate_published_multi_domain_geometry(sealed, canonical_neutral_layout=admit_published_neutral_layout(sealed))
+        with self.assertRaises(ValueError):
+            plan_model_preparation(native_model,geometry_assets={'left':assets['left']},run_directory=root,seed_record=seed,
+                native_path_resource=root/'native.lua',canonical_neutral_layout=canonical)
         paths=multi_domain_source_paths(sealed)
         self.assertIn('msplatform.components.cad_geometry',paths)
         self.assertIn('msplatform.adapters.cadquery.geometry',paths)
@@ -331,9 +337,8 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
         from unittest.mock import patch
         from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import make_context
         from msplatform.applications.simion_operations import multi_domain_source_paths
-        from msplatform.adapters.simion.geometry_plan import plan_geometry_build
+        from tests.contracts.test_support.generic_scalar_owner_harness import published_neutral_geometry_plan
         from msplatform.applications.simion_operations import build_geometry
-        from msplatform.adapters.simion.resources import structural_seed_path
         from msplatform.execution.run_session import RunSession
         from msplatform.io.manifest_records import file_record, verify_record
         from msplatform.storage import ArtifactStore
@@ -345,8 +350,7 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
             original=RunSession.run_process
             def inert(session,operation_id,**kwargs):
                 observed.append(operation_id);guards.append({str(Path(row['path']).resolve()) for row in kwargs.get('immutable_input_records',())})
-                seed=file_record(structural_seed_path(2),'required_evidence')
-                plan=plan_geometry_build(compiled,run_directory=session.run_dir,seed_record=seed,native_path_resource=session.input_dir/'native_sources/native_run_path.lua')
+                plan=published_neutral_geometry_plan(session, slots=2)
                 op=next(row for row in plan.operations if row['operation_id']==operation_id)
                 code='from pathlib import Path\n'
                 for path in op['outputs']:

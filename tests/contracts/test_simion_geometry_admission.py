@@ -167,6 +167,7 @@ print(module.__file__)
         from msplatform.adapters.simion import generic_geometry, geometry_plan
         from msplatform.adapters.simion.resources import STRUCTURAL_SEEDS
         from msplatform.capabilities import capabilities
+        from msplatform.components.geometry_members import assembly_geometry_members
 
         design, world, multi = current_neutral_numerics()
         root = Path.cwd() / 'neutral-raw-capability'
@@ -175,7 +176,12 @@ print(module.__file__)
                 compiled = compile_admitted_simion_geometry(design, numerics=request)
                 supplied = dict(compiled=compiled, run_directory=root, native_path_resource=root/'native.lua',
                     seed_record=dict(zip(('bytes','sha256'), STRUCTURAL_SEEDS[slots]), path=str(root/'seed.iob')))
-                baseline = geometry_plan.plan_geometry_build(**supplied)
+                snapshot = compiled.frontend_geometry['source_snapshot']
+                members = assembly_geometry_members(snapshot)
+                baseline = geometry_plan.plan_geometry_build(**supplied,
+                    canonical_neutral_layout=snapshot['composition_plan'], admitted_neutral_members=members)
+                with self.assertRaisesRegex(ValueError, 'requires its admitted canonical plan and members'):
+                    geometry_plan.plan_geometry_build(**supplied)
                 query = dict(schema_version=1, operation='build_geometry', arguments=supplied)
                 returned = []
                 original = geometry_plan.plan_geometry_build

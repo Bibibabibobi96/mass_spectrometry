@@ -29,11 +29,12 @@ class GenericCollisionGeometryTests(unittest.TestCase):
         self.assertEqual(result.frontend_geometry['source_snapshot']['components_source']['item']['width_mm'],2)
         seed=dict(path=str(Path.cwd()/'seed.iob'),bytes=STRUCTURAL_SEEDS[1][0],sha256=STRUCTURAL_SEEDS[1][1])
         root=Path.cwd()/'generic-plan-test'
-        with patch('msplatform.adapters.simion.assembly_geometry.assembly_geometry_members',return_value=[copy.deepcopy(self.member)]), patch('msplatform.adapters.simion.generic_geometry.assembly_geometry_members',return_value=[copy.deepcopy(self.member)]):
-            plan=plan_geometry_build(result,run_directory=root,seed_record=seed,native_path_resource=root/'native.lua')
-            result.frontend_gems['world'] += '-- tamper'
-            with self.assertRaisesRegex(ValueError, 'canonical source snapshot'):
-                plan_geometry_build(result,run_directory=root,seed_record=seed,native_path_resource=root/'native.lua')
+        args = dict(run_directory=root, seed_record=seed, native_path_resource=root/'native.lua',
+            canonical_neutral_layout=self.assembly.composition_plan, admitted_neutral_members=(copy.deepcopy(self.member),))
+        plan=plan_geometry_build(result,**args)
+        result.frontend_gems['world'] += '-- tamper'
+        with self.assertRaisesRegex(ValueError, 'canonical source snapshot'):
+            plan_geometry_build(result,**args)
         self.assertEqual([item['operation_id'] for item in plan.operations],['geometry_world','build_geometry','verify_geometry'])
         self.assertTrue(any('electrode_witness_ids' in value for value in plan.materializations.values()))
         self.assertTrue(any('neutral_world_geometry_iob_build' in value for value in plan.materializations.values()))

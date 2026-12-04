@@ -32,6 +32,10 @@ def _open_simion_model(model: OpenedArtifact | Mapping[str, Any], context: Execu
     from msplatform.execution.completion import no_particle_batch_completion_api
 
     source = load_field_model(model)
+    geometry = model_geometry(source.model)
+    if geometry.frontend_geometry.get('role') in {
+            'simion_neutral_world_collision_geometry', 'simion_neutral_multi_domain_collision_geometry'}:
+        raise ContractError('SIMION model viewing is not supported for neutral collision geometry')
     exe = available_simion_2020_executable(context.tools.get("simion"))
     if exe is None:
         raise ContractError("SIMION viewing requires the explicit available SIMION executable")
@@ -40,7 +44,6 @@ def _open_simion_model(model: OpenedArtifact | Mapping[str, Any], context: Execu
     if (set(runtime) - {"simion_allow_asynchronous_io"}
             or ("simion_allow_asynchronous_io" in runtime and type(runtime["simion_allow_asynchronous_io"]) is not bool)):
         raise ContractError("SIMION view runtime only accepts explicit boolean simion_allow_asynchronous_io")
-    geometry = model_geometry(source.model)
     seed = file_record(structural_seed_path(4 + int("entrance_refinement" in geometry.frontend_geometry["numerical_domains"])),
                        "required_evidence")
     ids = ("materialize_geometry", "build_model", "verify_model", "view_model")

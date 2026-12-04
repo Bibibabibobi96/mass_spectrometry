@@ -101,46 +101,58 @@ class StaticWorldModelTests(unittest.TestCase):
             with self.assertRaises(ReachedReuse):bind_rf_tracing_fields(None,source=source,model=model,document=model.document)
             loader.assert_called_once()
 
+    def _published_projection(self, drive=None):
+        from msplatform.adapters.simion.prepared_model import _compile_static_world_published_model
+        from msplatform.applications.simion_operations import (
+            _seal_neutral_geometry_for_publication, admit_published_neutral_layout,
+        )
+
+        sealed = _seal_neutral_geometry_for_publication(self.compiled)
+        layout = admit_published_neutral_layout(sealed)
+        model = _compile_static_world_published_model(sealed, self.assembly.components_resolved,
+            drive=self.drive if drive is None else drive, physics=RF_PHYSICS, canonical_neutral_layout=layout)
+        return sealed, layout, model
+
     def test_public_model_plan_binds_world_assets(self):
         from pathlib import Path
         from msplatform.adapters.simion.native_plans import plan_model_preparation
         from msplatform.adapters.simion.resources import STRUCTURAL_SEEDS
-        model=compile_admitted_prepared_model(self.compiled,self.assembly.components_resolved,drive=self.drive,physics=RF_PHYSICS)
+        sealed,layout,model=self._published_projection()
         base=Path.cwd()/'world-plan-only'
         seed=dict(path=str(base/'seed.iob'),bytes=STRUCTURAL_SEEDS[1][0],sha256=STRUCTURAL_SEEDS[1][1])
         def rec(name):return dict(path=str(base/name),bytes=1,sha256='a'*64)
         assets={'world':dict(raw_record=rec('world.pa#'),surface_records=[rec('world.pa-surf')],witness_record=rec('world.csv'))}
-        plan=plan_model_preparation(model,geometry_assets=assets,run_directory=base,seed_record=seed,native_path_resource=base/'native.lua')
+        plan=plan_model_preparation(model,geometry_assets=assets,run_directory=base,seed_record=seed,native_path_resource=base/'native.lua',canonical_neutral_layout=layout)
         self.assertEqual([r['operation_id'] for r in plan.operations],['materialize_geometry','build_model','verify_model'])
         self.assertIn('neutral_world_model_iob_build',plan.materializations[str(base/'inputs/geometry_iob.lua')])
         self.assertIn('NEUTRAL_WORLD_MODEL_BUILD=PASS',plan.operations[1]['success_marker'])
-        with self.assertRaises(ValueError):plan_model_preparation(model,geometry_assets={},run_directory=base,seed_record=seed,native_path_resource=base/'native.lua')
+        with self.assertRaises(ValueError):plan_model_preparation(model,geometry_assets={},run_directory=base,seed_record=seed,native_path_resource=base/'native.lua',canonical_neutral_layout=layout)
 
     def test_neutral_geometry_and_model_plan_propagate_surface_state(self):
         from pathlib import Path
         from msplatform.adapters.simion.geometry_plan import plan_geometry_build
         from msplatform.adapters.simion.native_plans import plan_model_preparation
         from msplatform.adapters.simion.resources import STRUCTURAL_SEEDS
-        model=compile_admitted_prepared_model(self.compiled,self.assembly.components_resolved,drive=self.drive,physics=RF_PHYSICS)
+        sealed,layout,model=self._published_projection()
         root=Path.cwd()/'neutral-state-plan'
         seed=dict(path=str(root/'seed.iob'),bytes=STRUCTURAL_SEEDS[1][0],sha256=STRUCTURAL_SEEDS[1][1])
-        geometry=plan_geometry_build(self.compiled,run_directory=root,seed_record=seed,native_path_resource=root/'path.lua')
+        geometry=plan_geometry_build(sealed,run_directory=root,seed_record=seed,native_path_resource=root/'path.lua',canonical_neutral_layout=layout)
         op=geometry.operations[0]
         self.assertTrue(op['optional_surface'].endswith('world.pa-surf'))
         self.assertEqual([Path(x).name for x in op['outputs']],['world.pa#','world_surface.csv','world_surface_state.json'])
         self.assertIn('surface_state',geometry.materializations[str(root/'inputs/geometry_iob.lua')])
         def record(name):return dict(path=str(root/name),bytes=1,sha256='a'*64)
         empty={'world':dict(raw_record=record('raw.pa#'),surface_records=[],witness_record=record('w.csv'),state_record=record('state.json'))}
-        plan=plan_model_preparation(model,geometry_assets=empty,run_directory=root,seed_record=seed,native_path_resource=root/'path.lua')
+        plan=plan_model_preparation(model,geometry_assets=empty,run_directory=root,seed_record=seed,native_path_resource=root/'path.lua',canonical_neutral_layout=layout)
         self.assertEqual({Path(row['destination']).name for row in plan.input_copies},
                          {'1_instance_seed.iob','world.pa#','world_surface.csv','world_surface_state.json'})
         self.assertIn('surface_state',plan.materializations[str(root/'inputs/geometry_iob.lua')])
         old={'world':dict(raw_record=record('raw.pa#'),surface_records=[record('raw.pa-surf')],witness_record=record('w.csv'))}
-        plan=plan_model_preparation(model,geometry_assets=old,run_directory=root,seed_record=seed,native_path_resource=root/'path.lua')
+        plan=plan_model_preparation(model,geometry_assets=old,run_directory=root,seed_record=seed,native_path_resource=root/'path.lua',canonical_neutral_layout=layout)
         self.assertIn('spec.instances[1].surface_state=nil',plan.materializations[str(root/'inputs/geometry_iob.lua')])
         invalid=copy.deepcopy(empty);invalid['world']['surface_records']=[record('a.pa-surf'),record('b.pa-surf')]
         with self.assertRaisesRegex(ValueError,'ambiguous fractional surface'):
-            plan_model_preparation(model,geometry_assets=invalid,run_directory=root,seed_record=seed,native_path_resource=root/'path.lua')
+            plan_model_preparation(model,geometry_assets=invalid,run_directory=root,seed_record=seed,native_path_resource=root/'path.lua',canonical_neutral_layout=layout)
 
     def test_static_empty_surface_tracing_plan_binds_proof(self):
         import json, tempfile
@@ -148,6 +160,7 @@ class StaticWorldModelTests(unittest.TestCase):
         from unittest.mock import patch
         from msplatform.adapters.simion.tracing_workbench import plan_rf_tracing_workbench
         from msplatform.io.manifest_records import file_record
+        sealed,layout,_=self._published_projection()
         labels=sorted(row['native_id'] for row in self.compiled.frontend_geometry['electrode_mapping'])
         grid=self.compiled.frontend_geometry
         with tempfile.TemporaryDirectory() as directory:
@@ -161,13 +174,13 @@ class StaticWorldModelTests(unittest.TestCase):
             args=dict(carriers=assets,run_directory=root,program='-- test',native_source_rows=[dict()],native_path_resource=root/'native.lua',
                       program_metadata=dict(static_operating_voltages=values))
             with patch('msplatform.adapters.simion.tracing_workbench.render_restart_fly2',return_value='particles{}'):
-                plan=plan_rf_tracing_workbench(self.compiled,**args)
+                plan=plan_rf_tracing_workbench(sealed,canonical_neutral_layout=layout,**args)
             spec=plan.materializations[str(root/'inputs/tracing_iob.lua')]
             self.assertIn('.surface_state=',spec);self.assertIn(str(state).replace('\\','\\\\'),spec)
             self.assertIn('.fractional_surface=',spec)
             state.write_text('tampered')
             with self.assertRaises((ValueError,AssertionError)):
-                plan_rf_tracing_workbench(self.compiled,**args)
+                plan_rf_tracing_workbench(sealed,canonical_neutral_layout=layout,**args)
 
     def test_original_birth_tracing_plan_and_program(self):
         from pathlib import Path
@@ -176,7 +189,7 @@ class StaticWorldModelTests(unittest.TestCase):
         from msplatform.adapters.simion.rf_tracing_program import render_rf_controls
         _,rf_model,packet,clocks,policy,numerics=rf_tracing_case()
         drive=copy.deepcopy(self.drive);drive['clock']=rf_model.document['drive']['clock'];drive['clock']['phase_reference_instrument_time_us']=12.5
-        model=compile_admitted_prepared_model(self.compiled,self.assembly.components_resolved,drive=drive,physics=RF_PHYSICS)
+        sealed,layout,model=self._published_projection(drive)
         for row in packet['rows']:row['frame_id']='toy_local'
         for row in packet['mother']['records'].values():row['frame_id']='toy_local'
         numerics.pop('rf_steps_per_period')
@@ -218,11 +231,11 @@ class StaticWorldModelTests(unittest.TestCase):
         base=Path.cwd()/'static-tracing-plan-only'
         carrier=dict(path=str(base/'world.pa'))
         assets={'world':dict(carrier_record=carrier,surface_record=dict(path=str(base/'world.pa-surf')),witness_record=dict(path=str(base/'witness.csv')))}
-        workbench=plan_rf_tracing_workbench(self.compiled,carriers=assets,run_directory=base,program=program,native_source_rows=plan['native_source_rows'],native_path_resource=base/'native.lua',program_metadata=controls['build_metadata'])
+        workbench=plan_rf_tracing_workbench(sealed,canonical_neutral_layout=layout,carriers=assets,run_directory=base,program=program,native_source_rows=plan['native_source_rows'],native_path_resource=base/'native.lua',program_metadata=controls['build_metadata'])
         spec=workbench.materializations[str(base/'inputs/tracing_iob.lua')]
         self.assertIn('static_world_tracing_iob',spec);self.assertIn('world.pa',spec);self.assertIn('operating_voltages',spec)
         self.assertEqual(workbench.operations[0]['success_marker'],'STATIC_WORLD_TRACING_IOB=PASS')
-        with self.assertRaises(ValueError):plan_rf_tracing_workbench(self.compiled,carriers={},run_directory=base,program=program,native_source_rows=plan['native_source_rows'],native_path_resource=base/'native.lua')
+        with self.assertRaises(ValueError):plan_rf_tracing_workbench(sealed,canonical_neutral_layout=layout,carriers={},run_directory=base,program=program,native_source_rows=plan['native_source_rows'],native_path_resource=base/'native.lua')
         import subprocess, tempfile
         from tests.contracts.test_simion_prepared_model import LUA as lua
         if not lua.is_file(): self.skipTest('verified Lua interpreter unavailable')

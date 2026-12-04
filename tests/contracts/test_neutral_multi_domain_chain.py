@@ -18,8 +18,7 @@ from msplatform.adapters.comsol.assembly_geometry import project_assembly_geomet
 from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
 from msplatform.applications import simion_operations as operations
 from msplatform.adapters.simion.prepared_model import RF_PHYSICS
-from msplatform.adapters.simion.geometry_plan import plan_geometry_build
-from msplatform.adapters.simion.resources import structural_seed_path
+from tests.contracts.test_support.generic_scalar_owner_harness import published_neutral_geometry_plan
 from msplatform.adapters.simion.standalone_pa_composition import PaHeader
 from msplatform.execution.run_session import RunSession
 from msplatform.io.manifest_records import file_record
@@ -91,7 +90,7 @@ class NeutralMultiDomainChainTests(unittest.TestCase):
                  if kwargs['role']!='SIMION':return original(session,operation_id,immutable_input_records=immutable_input_records,**kwargs)
                  calls.append(operation_id);guards.append((operation_id,{str(Path(row['path']).resolve()) for row in immutable_input_records}));run=session.run_dir;code='from pathlib import Path\nimport json\n'
                  if operation_id.startswith('geometry_domain_'):
-                     seed=file_record(structural_seed_path(2),'required_evidence');plan=plan_geometry_build(compiled,run_directory=run,seed_record=seed,native_path_resource=session.input_dir/'native_sources/native_run_path.lua');op=next(row for row in plan.operations if row['operation_id']==operation_id);domain=geo['domains'][op['asset_id']];d=domain['dimensions'];p=domain['pitch_mm'];state=dict(schema_version=1,mode='present',grid=d,pitch=[p]*3,scanned_nodes=None,offset_nodes=None)
+                     plan=published_neutral_geometry_plan(session, slots=2);op=next(row for row in plan.operations if row['operation_id']==operation_id);domain=geo['domains'][op['asset_id']];d=domain['dimensions'];p=domain['pitch_mm'];state=dict(schema_version=1,mode='present',grid=d,pitch=[p]*3,scanned_nodes=None,offset_nodes=None)
                      for path in op['outputs']:
                          code+=f'p=Path({path!r});p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes('+repr(json.dumps(state).encode() if path.endswith('_surface_state.json') else b'INERT')+')\n'
                      code+=f'Path({op["optional_surface"]!r}).write_bytes(b"INERT")\nprint({op["success_marker"]!r})\n'

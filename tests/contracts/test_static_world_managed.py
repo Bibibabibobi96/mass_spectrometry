@@ -17,8 +17,7 @@ from tests.contracts.test_simion_rf_tracing import rf_tracing_case
 from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import make_context
 from msplatform.applications import simion_operations as operations
 from msplatform.adapters.simion.prepared_model import RF_PHYSICS
-from msplatform.adapters.simion.geometry_plan import plan_geometry_build
-from msplatform.adapters.simion.resources import structural_seed_path
+from tests.contracts.test_support.generic_scalar_owner_harness import published_neutral_geometry_plan
 from msplatform.execution.processes import ProcessExecutionError
 from msplatform.execution.run_session import RunSession
 from msplatform.io.manifest_records import file_record
@@ -66,8 +65,7 @@ class StaticWorldManagedTests(unittest.TestCase):
             if guards:
                 code+='for p in '+repr(guards)+':\n try:\n  f=open(p,"ab");f.close()\n except PermissionError: pass\n else: raise AssertionError("immutable input was writable")\n'
             if operation_id.startswith('geometry_'):
-                seed=file_record(structural_seed_path(1),'required_evidence')
-                plan=plan_geometry_build(compiled,run_directory=run,seed_record=seed,native_path_resource=session.input_dir/'native_sources/native_run_path.lua')
+                plan=published_neutral_geometry_plan(session)
                 op=next(row for row in plan.operations if row['operation_id']==operation_id)
                 for path in op['outputs']:
                     if path.endswith('_surface_state.json'):
