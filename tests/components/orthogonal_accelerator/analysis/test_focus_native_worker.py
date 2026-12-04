@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from msplatform.adapters.simion import oa_focus_controller as worker
+from msplatform.applications import oa_focus_controller_worker as worker
 from msplatform.adapters.simion.oa_focus_identity import identity
 from msplatform.adapters.simion.oa_focus_runtime import copy_focus_runtime
 from msplatform.io.file_identity import canonical_json_sha256,file_sha256
@@ -80,6 +80,10 @@ class FocusNativeWorkerTests(unittest.TestCase):
                 self.assertNotIn('source_path',record)
         self.assertEqual(len(counts),5);self.assertEqual(len(records),5)
         for name,value in original.items():self.assertEqual((source/name).read_bytes(),value)
+
+    def test_worker_entry_is_application_owned_without_adapter_alias(self):
+        self.assertEqual(worker.__name__, "msplatform.applications.oa_focus_controller_worker")
+        self.assertIsNone(importlib.util.find_spec("msplatform.adapters.simion.oa_focus_controller"))
 
     def test_retired_backend_worker_and_identity_are_absent(self):
         self.assertIsNone(importlib.util.find_spec('msplatform.backends.simion.oa_focus_controller_store'))

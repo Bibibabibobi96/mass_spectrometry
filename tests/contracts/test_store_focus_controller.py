@@ -21,7 +21,7 @@ from msplatform.storage.store import ArtifactStore
 
 INERT = r'''
 from pathlib import Path
-from msplatform.adapters.simion import oa_focus_controller as w
+from msplatform.applications import oa_focus_controller_worker as w
 original=w._run_native
 def inert(context,*,name,arguments,directory,run_directory,limits,records,marker):
     outputs=[]
@@ -39,7 +39,7 @@ w.main()
 @unittest.skipUnless(os.name == 'nt' and shutil.which('pwsh'), 'Windows process owner required')
 class StoreFocusControllerTests(unittest.TestCase):
     def test_focus_worker_rejects_unsafe_receipt_before_writing(self):
-        from msplatform.adapters.simion import oa_focus_controller as subject
+        from msplatform.applications import oa_focus_controller_worker as subject
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory); run = root/'run'; (run/'inputs').mkdir(parents=True)
             outside = root/'outside.json'; outside.write_text('{"sentinel":true}', encoding='utf8')
@@ -78,6 +78,8 @@ class StoreFocusControllerTests(unittest.TestCase):
             store = ArtifactStore(root/'store')
             actual = RunSession.run_process
             def transport(session, operation_id, **kwargs):
+                self.assertEqual(kwargs["arguments"][:-1],
+                    ["-I", "-B", "-m", "msplatform.applications.oa_focus_controller_worker"])
                 kwargs['arguments']=['-I','-B',str(script),kwargs['arguments'][-1]]
                 return actual(session,operation_id,**kwargs)
             env=dict(MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN='', MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID='',

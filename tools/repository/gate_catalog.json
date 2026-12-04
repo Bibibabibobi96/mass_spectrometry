@@ -674,6 +674,7 @@
       "dependency_profile": "locked",
       "repository_gate_group": "regression",
       "matches": [
+        {"regex": "^src/msplatform/applications/oa_focus_controller(?:_worker)?\\.py$", "reason": "oa_focus_controller_owner_changed"},
         {"exact": "src/msplatform/adapters/comsol/gas_flow.py", "reason": "comsol_gas_model_evidence_reader_changed"},
         {
           "prefix": "research/reference_trace/inputs/",
@@ -1066,6 +1067,14 @@
           "tests/contracts/"
         ],
         "dependencies": [
+          {
+            "matches": [{"regex": "^src/msplatform/applications/oa_focus_controller(?:_worker)?\\.py$", "reason": "oa_focus_controller_owner_changed"}],
+            "modules": [
+              "tests/contracts/test_store_focus_controller.py",
+              "tests/components/orthogonal_accelerator/analysis/test_focus_native_worker.py"
+            ],
+            "dependency_profile": "locked"
+          },
           {
             "matches": [{"regex": "^src/msplatform/(?:applications/simion_layout_(?:registration|materialization)|adapters/simion/layout_registration|compute/simion_layout_registration|results/simion_layout_registration)\\.py$", "reason": "explicit_simion_layout_product_consumers"}],
             "modules": ["tests/contracts/test_simion_layout_registration.py", "tests/contracts/test_installed_resource_entrypoints.py"],

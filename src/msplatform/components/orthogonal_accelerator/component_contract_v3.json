@@ -112,7 +112,7 @@
     "src/msplatform/applications/oa_focus_controller.py",
     "src/msplatform/applications/oa_focus_handoff.py",
     "src/msplatform/applications/oa_mr_runtime.py",
-    "src/msplatform/adapters/simion/oa_focus_controller.py",
+    "src/msplatform/applications/oa_focus_controller_worker.py",
     "src/msplatform/adapters/simion/oa_focus_identity.py",
     "src/msplatform/adapters/simion/oa_focus_runtime.py",
     "src/msplatform/adapters/simion/resources/component_focus_flight_action.ps1",

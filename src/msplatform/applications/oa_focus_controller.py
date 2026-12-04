@@ -9,9 +9,10 @@ from pathlib import Path
 import copy
 import shutil
 from contextlib import contextmanager
-from msplatform.adapters.simion import oa_focus_controller as native_worker,oa_focus_identity,oa_focus_runtime
+from msplatform.adapters.simion import oa_focus_identity,oa_focus_runtime
+from msplatform.applications import oa_focus_controller_worker as native_worker
 from msplatform.adapters.simion.oa_focus_identity import expected_files,identity
-from msplatform.adapters.simion.oa_focus_controller import _read_focus_manifest,_write_focus_manifest
+from msplatform.applications.oa_focus_controller_worker import _read_focus_manifest,_write_focus_manifest
 from msplatform.execution.native_artifact_controls import current_native_artifact_scope,protect_native_controls
 from msplatform.execution.owner import current_managed_native_store
 from msplatform.io.file_identity import canonical_json_sha256,file_sha256,guarded_file_identity
@@ -77,6 +78,7 @@ def _focus_action(session, *, plan, plan_bytes, campaign_bytes, contract_bytes, 
                   materialize_private_runtime=False, runtime_checkpoint_path=None):
     runtime_source=file_record(Path(oa_focus_runtime.__file__).resolve(),'required_evidence')
     runtime_target=session.declare_file(session.input_dir/'native_code'/Path(runtime_source['path']).name,'required_evidence')
+    runtime_target.parent.mkdir(parents=True, exist_ok=True)
     runtime_frozen=freeze_file(Path(runtime_source['path']),runtime_target,retention_role='required_evidence')
     if any(runtime_frozen[key]!=runtime_source[key] for key in ('bytes','sha256')):
         raise ValueError('focus runtime copy implementation changed while freezing')
