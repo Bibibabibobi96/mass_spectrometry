@@ -21,7 +21,7 @@ from msplatform.results.oa_mr_runtime import native_bank_identity
 
 
 _NAMES = tuple(f'mrtof_analyzer_corridor.pa{i}' for i in range(9))
-_RESOURCES = ('build_mr_native_family.ps1', 'native_corridor_runtime_support.ps1',
+_RESOURCES = ('native_corridor_runtime_support.ps1',
     'native_fast_adjust_runtime_support.ps1', 'short_pa_path_support.ps1',
     'oa_mr_transport.ps1', 'assemble_native_fast_adjust_family.lua')
 
@@ -106,14 +106,15 @@ def produce_native_family(context, *, artifact_store, run_id, bank_generation_di
         raise ValueError('Native family producer requires its active parent Store')
     package = Path(str(files('msplatform'))).resolve(strict=True)
     resources = package/'adapters/simion/resources'
-    script = resources/_RESOURCES[0]
+    script = package/'applications/resources/build_mr_native_family.ps1'
     with ExitStack() as held:
         generation_asset, directory, manifest = held.enter_context(hold_store_pa_family_generation(
             artifact_store, cache_key, generation_sha256, verify_payload=False))
         if Path(bank_generation_directory).resolve(strict=True) != directory.resolve(strict=True):
             raise ValueError('Native family explicit generation differs from its Store owner')
         _source_plan(directory, manifest, committed_new_bytes=committed_new_bytes, limits=limits)
-        records = [*bank_records, *(file_record(resources/name, 'required_evidence') for name in _RESOURCES)]
+        records = [*bank_records, file_record(script, 'required_evidence'), *(file_record(resources/name, 'required_evidence') for name in _RESOURCES),
+                   file_record(package/'applications/resources/pa_family_source_lease.ps1', 'required_evidence')]
         records.extend(file_record(directory/name, 'required_evidence') for name in
             ('cache_manifest.json', 'mrtof_analyzer_corridor.standalone_responses.json'))
         held.enter_context(guarded_input_records(records))

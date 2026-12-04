@@ -100,7 +100,7 @@ try {
     Get-Item -LiteralPath (Join-Path $repoRoot 'src/msplatform/applications/resources/mr_condition.ps1')
     Get-Item -LiteralPath (Join-Path $repoRoot 'src/msplatform/applications/resources/mr_workpoint_iteration.ps1')
     Get-Item -LiteralPath (Join-Path $repoRoot 'src/msplatform/applications/resources/mr_workpoint_assessment.ps1')
-    Get-Item -LiteralPath (Join-Path $repoRoot 'src/msplatform/adapters/simion/resources/build_mr_native_family.ps1')
+    Get-Item -LiteralPath (Join-Path $repoRoot 'src/msplatform/applications/resources/build_mr_native_family.ps1')
     Get-Item -LiteralPath (Join-Path $repoRoot 'src/msplatform/applications/resources/mr_mirror_geometry_action.ps1')
     Get-Item -LiteralPath (Join-Path $repoRoot 'src/msplatform/applications/resources/dual_stripe_operating_seed_action.ps1')
     Get-Item -LiteralPath (Join-Path $repoRoot 'src/msplatform/applications/resources/mirror_fixed_grid_voltage_correction_action.ps1')

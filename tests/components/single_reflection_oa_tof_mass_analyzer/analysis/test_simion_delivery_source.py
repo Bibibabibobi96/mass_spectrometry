@@ -28,7 +28,7 @@ class FrozenIonDeliveryTests(unittest.TestCase):
             script.write_text(r'''param($Repo,$Code,$Lua,$Artifacts)
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 . (Join-Path $Repo 'src/msplatform/execution/resources/run_artifact_support.ps1')
-$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'src/msplatform/adapters/simion/resources/build_oatof_simion_runtime.ps1'),[ref]$null,[ref]$null)
+$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'src/msplatform/applications/resources/build_oatof_simion_runtime.ps1'),[ref]$null,[ref]$null)
 $node=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Invoke-SimionLua'},$true)
 Invoke-Expression $node.Extent.Text
 $repoRoot=$Code;$expectedRunRoot=$Artifacts;$script:codeExecutionAlias=$null
@@ -83,7 +83,7 @@ $results|ConvertTo-Json -Depth 8
             command = root / "exercise.ps1"
             command.write_text(script, encoding="utf-8", newline="\n")
             result = subprocess.run(["pwsh", "-NoProfile", "-File", str(command), str(ROOT),
-                str(PROJECT.parents[1] / "adapters/simion/resources" / "build_oatof_simion_runtime.ps1"), str(root), sys.executable],
+                str(PROJECT.parents[1] / "applications/resources" / "build_oatof_simion_runtime.ps1"), str(root), sys.executable],
                 cwd=ROOT, timeout=120, check=True, capture_output=True, text=True, encoding="utf-8")
             facts = json.loads(result.stdout)
             self.assertTrue(facts["good"]["ok"], facts["good"])

@@ -29,29 +29,6 @@ class TwoZoneNativeInputs:
     private_builder_descriptor: Path | None = None
 
 
-def build_runtime(inputs: TwoZoneNativeInputs, run: Callable) -> Path:
-    """Use the sole PA builder; source copy, cache/recovery and guards stay there."""
-    root = inputs.run_root
-    completion = root/'logs/simion_build_completion.json'
-    arguments = [
-        '-OutputDir', str(root/'simion'), '-ArtifactProjectRoot', str(root.parent.parent),
-        '-RunId', inputs.run_id, '-ContractPath', str(inputs.contract),
-        '-BaselinePath', str(inputs.baseline), '-GeneratedTextDir', str(inputs.text_directory),
-        '-SimionExe', str(inputs.simion_executable), '-DeferRunFinalization',
-        '-TemplateIob', str(inputs.template_iob), '-ParticleSeed', str(inputs.particle_seed),
-        '-SourceIonPath', str(inputs.source_ion), '-StoreCapacitySessionPath', str(inputs.capacity_session),
-        '-ComponentPlanPath', str(inputs.component_plan), '-CompletionPath', str(completion),
-        '-ContextSha256', inputs.context_sha256, '-ParticleCount', '100',
-    ]
-    if inputs.producer_handoff is not None:
-        arguments.extend(['-ProducerHandoffPath', str(inputs.producer_handoff)])
-    if inputs.private_builder_descriptor is not None:
-        arguments.extend(['-PrivateBuilderDescriptorPath', str(inputs.private_builder_descriptor)])
-    run('simion_build', inputs.source_root/'src/msplatform/adapters/simion/resources/build_oatof_simion_runtime.ps1',
-        arguments, completion, 'oatof_component_build_completion')
-    return root/'simion/simion_runtime_receipt.json'
-
-
 def fly_n100(inputs: TwoZoneNativeInputs, runtime_receipt: Path, run: Callable) -> Path:
     """Compile the original exact N100/Q8 argv and invoke its guarded adapter."""
     root = inputs.run_root

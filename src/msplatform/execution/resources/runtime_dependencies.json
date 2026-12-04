@@ -399,6 +399,13 @@
           ]
         },
         {
+          "id": "msplatform_application_pa_family_source_lease_ps1",
+          "source_repo_path": "src/msplatform/applications/resources/pa_family_source_lease.ps1",
+          "consumers": [
+            "oa_mr"
+          ]
+        },
+        {
           "id": "msplatform_simion_assemble_native_fast_adjust_family_lua",
           "source_repo_path": "src/msplatform/adapters/simion/resources/assemble_native_fast_adjust_family.lua",
           "consumers": [

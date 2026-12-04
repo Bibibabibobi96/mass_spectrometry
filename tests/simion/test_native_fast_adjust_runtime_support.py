@@ -21,6 +21,25 @@ REPO = Path(__file__).resolve().parents[2]
 
 
 class NativeFastAdjustRuntimeSupportTests(unittest.TestCase):
+    def test_store_source_lease_is_owned_outside_native_composition(self):
+        root = Path(__file__).resolve().parents[2]/'src/msplatform'
+        scripts = root/'adapters/simion/resources'
+        adapter = (scripts/'native_fast_adjust_runtime_support.ps1').read_text(encoding='utf-8')
+        broker_name = 'pa_family_source_lease.ps1'
+        broker = (root/'applications/resources'/broker_name).read_text(encoding='utf-8')
+        self.assertNotIn('applications.pa_family_worker', adapter)
+        self.assertNotIn('Get-NativeFastAdjustRuntimeSource', adapter)
+        self.assertIn('applications.pa_family_worker', broker)
+        self.assertIn('$bank=& $ClaimSource $sourceArguments', adapter)
+        self.assertIn('$bank.source_claim_process.HasExited', adapter)
+        self.assertIn('finally { & $ReleaseSource $bank }', adapter)
+        for name in ('build_oatof_simion_runtime.ps1', 'build_mr_native_family.ps1'):
+            self.assertFalse((scripts/name).exists())
+            source = (root/'applications/resources'/name).read_text(encoding='utf-8')
+            self.assertIn("$PSScriptRoot '"+broker_name, source)
+            self.assertIn('-RetainSourceClaim', source)
+            self.assertIn('Close-NativeFastAdjustRuntimeSource', source)
+
     def test_governed_transaction_uses_guarded_private_copy_without_generation(self):
         from tests.simion.test_pa_family_cache import HistoricalPAFamilyCacheTests
         fixture = HistoricalPAFamilyCacheTests()
@@ -77,6 +96,9 @@ if($args[4]-notin@('--controller','--append')){throw 'Unexpected software native
 param($Repo,$Python,$Root,$Transaction,$Key,$Inventory,$Owner,$Producer,$Shim,$StoreRoot)
 $ErrorActionPreference='Stop'
 . (Join-Path $Repo 'src/msplatform/adapters/simion/resources/native_fast_adjust_runtime_support.ps1')
+. (Join-Path $Repo 'src/msplatform/applications/resources/pa_family_source_lease.ps1')
+$claimSource={param($SourceArguments) Get-NativeFastAdjustRuntimeSource @SourceArguments -RetainSourceClaim}
+$releaseSource={param($Source) Close-NativeFastAdjustRuntimeSource -Source $Source}
 function Get-HostResourceBudget {param($Role,$Stage);return @{}}
 function Update-HostResourceStage {param($Lease,$Stage,$Budget,$RetainedMemoryBytes);return $Lease}
 function Invoke-RunToolRootContext {param($RepoRoot,$Operation);Push-Location $RepoRoot;try{&$Operation}finally{Pop-Location}}
@@ -117,7 +139,7 @@ foreach($label in @('valid','wrong-owner','wrong-inventory','wrong-session','wro
  if($label-eq'historical'){$args.TransactionPath=Join-Path $StoreRoot 'work/historical-transaction.json'}
  $ops=[Collections.Generic.List[object]]::new()
  try{
-  $result=New-NativeFastAdjustRuntimeFamily @args -FamilyPrefix $label -DestinationDirectory (Join-Path $Root $label) `
+  $result=New-NativeFastAdjustRuntimeFamily @args -ClaimSource $claimSource -ReleaseSource $releaseSource -FamilyPrefix $label -DestinationDirectory (Join-Path $Root $label) `
    -NativeOperationObservations $ops -GetResponseVerificationArguments {
     param($FamilyStem,$StandalonePath,$ResponseId)
     return @('--nogui','--noprompt','lua','software-fixture','--fixture-verify',$StandalonePath)
@@ -220,6 +242,9 @@ if($env:NATIVE_FIXTURE_FAIL-eq'1'){exit 9}
 param($Repo,$Python,$Root,$Generation,$Key,$GenerationHash,$Shim,$StoreRoot)
 $ErrorActionPreference='Stop'
 . (Join-Path $Repo 'src/msplatform/adapters/simion/resources/native_fast_adjust_runtime_support.ps1')
+. (Join-Path $Repo 'src/msplatform/applications/resources/pa_family_source_lease.ps1')
+$claimSource={param($SourceArguments) Get-NativeFastAdjustRuntimeSource @SourceArguments -RetainSourceClaim}
+$releaseSource={param($Source) Close-NativeFastAdjustRuntimeSource -Source $Source}
 # Native execution and admission are fixture adapters here; the tests run
 # under the enclosing ordinary GATE lease and launch no commercial process.
 function Get-HostResourceBudget { param($Role,$Stage); return @{} }
@@ -238,7 +263,7 @@ foreach($label in @('foreign-store','false-store','wrong-generation','historical
  if($label-eq'unowned-generation'){$test.GenerationDirectory=Join-Path $StoreRoot 'work/forged-generation'}
  $dest=Join-Path $Root ($label+'-destination')
  $ops=[Collections.Generic.List[object]]::new()
- try{$null=New-NativeFastAdjustRuntimeFamily @test -DestinationDirectory $dest -FamilyPrefix 'rejected' -NativeOperationObservations $ops;throw 'Invalid Store source accepted'}
+ try{$null=New-NativeFastAdjustRuntimeFamily @test -ClaimSource $claimSource -ReleaseSource $releaseSource -DestinationDirectory $dest -FamilyPrefix 'rejected' -NativeOperationObservations $ops;throw 'Invalid Store source accepted'}
  catch{$report.Add(@{label=$label;status='rejected';error=$_.Exception.Message;operations=@($ops.ToArray())})}
  if(Test-Path -LiteralPath $dest){throw 'Rejected source created its destination'}
 }
@@ -246,7 +271,7 @@ foreach($label in @('foreign-store','false-store','wrong-generation','historical
 function Run-Fixture($Label,$Destination,$Prefix,$Scoped,$Callback=$null){
  $ops=[Collections.Generic.List[object]]::new()
  try{
-  $result=New-NativeFastAdjustRuntimeFamily @base -DestinationDirectory $Destination -FamilyPrefix $Prefix `
+  $result=New-NativeFastAdjustRuntimeFamily @base -ClaimSource $claimSource -ReleaseSource $releaseSource -DestinationDirectory $Destination -FamilyPrefix $Prefix `
    -RequireEmptyFamilyNamespace:$Scoped -NativeOperationObservations $ops -InvokeNativeOperation $Callback
   $report.Add(@{label=$Label;status='pass';controller=$result.controller_path;operations=@($ops.ToArray())})
  }catch{$report.Add(@{label=$Label;status='rejected';error=$_.Exception.Message;operations=@($ops.ToArray())})}

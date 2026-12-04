@@ -20,7 +20,7 @@ from msplatform.io.file_identity import file_sha256
 
 
 REPO = Path(__file__).resolve().parents[4]
-BUILDER = REPO / "src/msplatform/adapters/simion/resources/build_oatof_simion_runtime.ps1"
+BUILDER = REPO / "src/msplatform/applications/resources/build_oatof_simion_runtime.ps1"
 
 
 def write_prepared_source(contract, destination):
