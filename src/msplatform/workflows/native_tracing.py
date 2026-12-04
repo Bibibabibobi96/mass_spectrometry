@@ -120,7 +120,7 @@ def compile_sds_inputs(recipe, instrument):
     """Compile the frozen Study without admitting its CFD payload or starting an owner."""
     from msplatform.backends.simion.dual_cone_stages import plan_geometry_stage, plan_model_stage
     from msplatform.backends.simion.dual_cone_transport import source_placement
-    from msplatform.recipes.dual_cone import project_sds_numerics, validate_sds_physics, validate_sds_release
+    from msplatform.inputs.dual_cone_tracing import project_sds_numerics, validate_sds_physics, validate_sds_release
 
     study = recipe["study"]["document"]
     if recipe["gas_environment"]["status"] != "sds":
@@ -149,7 +149,7 @@ def compile_sds_inputs(recipe, instrument):
 
 def _materialize_sds_inputs(recipe, directory):
     """Write only authenticated frozen small SDS inputs for the existing stage owner."""
-    from msplatform.recipes.dual_cone import (project_sds_numerics, sds_environment_bytes,
+    from msplatform.inputs.dual_cone_tracing import (project_sds_numerics, sds_environment_bytes,
                                                sds_resource_identities, validate_sds_physics,
                                                validate_sds_release, validate_sds_resources)
 
@@ -179,7 +179,7 @@ def _materialize_sds_inputs(recipe, directory):
 def _preflight_sds(recipe, instrument, *, context, artifact_store):
     """Compile SDS authoring and admit the actual CFD source when a context is supplied."""
     from msplatform.backends.simion.dual_cone_transport import admit_sds_gas_field
-    from msplatform.recipes.dual_cone import sds_environment_bytes
+    from msplatform.inputs.dual_cone_tracing import sds_environment_bytes
     from msplatform.backends.simion.native_source_guard import guard_simion_native_source
 
     plan = compile_sds_inputs(recipe, instrument)

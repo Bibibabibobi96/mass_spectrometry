@@ -16,6 +16,16 @@ def require_sds_positive_ion(source_spec: dict) -> None:
         raise ValueError("dual-cone SDS supports explicitly positive ions only; other particle collisions are unqualified")
 
 
+def require_sds_complete_cohort(spec: Mapping) -> int:
+    """The current SDS calculation traces its complete declared mother source."""
+    from msplatform.contracts.particle_count import validate_positive_particle_count
+
+    count = validate_positive_particle_count(spec["particle_count"])
+    if validate_positive_particle_count(spec["mother_particle_count"]) != count:
+        raise ValueError("fresh transport requires its complete declared mother source")
+    return count
+
+
 def resolve_dual_cone_conditions(author: dict, geometry: dict) -> dict:
     """Bind inlet, outlet and rear proxy to one N2/model authority and geometry."""
     keys = {"schema_version", "environment_id", "species_ref", "collision_model_ref",

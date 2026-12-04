@@ -1,7 +1,7 @@
-"""Pure admission of the current single dual-cone SDS study.
+"""Pure admission of the current single dual-cone SDS scientific inputs.
 
 This does not admit a native execution or validate a published gas payload.
-Those checks belong to the consuming backend and its artifact owner.
+Those checks belong to the consuming application and its artifact owner.
 """
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ import math
 from pathlib import Path, PureWindowsPath
 
 from msplatform import components
+from msplatform.components.dual_cone_tandem_quadrupole import gas_environment
 from msplatform.components.dual_cone_tandem_quadrupole.gas_environment import (
     require_sds_positive_ion,
     resolve_dual_cone_conditions,
@@ -107,7 +108,7 @@ def validate_sds_release(release: Mapping) -> dict:
         raise ValueError("SDS requires an explicit zero-time cylinder source")
     require_sds_positive_ion(spec)
     ids = release.get("particle_ids")
-    count = spec["particle_count"]
+    count = gas_environment.require_sds_complete_cohort(spec)
     if ids is not None and ids != list(range(1, count + 1)):
         raise ValueError("SDS source supports the generator's original particle IDs only")
     weights = release.get("relative_weights")

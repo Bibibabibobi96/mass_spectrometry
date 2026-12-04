@@ -10,7 +10,6 @@ import copy
 import math
 from collections.abc import Mapping
 
-from msplatform.contracts.particle_count import validate_positive_particle_count
 from msplatform.adapters.simion.dual_cone_geometry import render_gem
 
 
@@ -68,11 +67,9 @@ def plan_transport_operations(*, resolved: Mapping, numerics: Mapping, science: 
         selected_pose["placement"] = pose.to_contract()
         if source_to_device is not None:
             selected_pose["source_to_device"] = registration.to_contract()
-    count = validate_positive_particle_count(source_spec["particle_count"])
-    from msplatform.components.dual_cone_tandem_quadrupole.gas_environment import require_sds_positive_ion
-    require_sds_positive_ion(source_spec)
-    if validate_positive_particle_count(source_spec["mother_particle_count"]) != count:
-        raise ValueError("fresh transport requires its complete declared mother source")
+    from msplatform.components.dual_cone_tandem_quadrupole import gas_environment
+    gas_environment.require_sds_positive_ion(source_spec)
+    count = gas_environment.require_sds_complete_cohort(source_spec)
     trajectory = numerics["trajectory"]
     for name in ("maximum_time_us", "maximum_step_us", "sample_interval_us"):
         value = trajectory[name]

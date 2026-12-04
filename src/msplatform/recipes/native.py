@@ -307,7 +307,7 @@ def _resource_snapshots(study: dict, study_path: Path, gas: dict, author_path: P
                 raise ValueError(name + " differs from its declared identity")
             snapshots[resource_name] = _snapshot(data)
     if gas.get("status") == "sds":
-        from .dual_cone import freeze_sds_resources
+        from msplatform.inputs.dual_cone_tracing import freeze_sds_resources
         snapshots["sds"] = freeze_sds_resources(author_path.parent / gas["path"], gas["sha256"])
     return snapshots
 
@@ -361,7 +361,7 @@ def _validate_resources(study: dict, resources: dict, gas: dict) -> None:
             if len(data) != record["bytes"] or hashlib.sha256(data).hexdigest().upper() != str(record["sha256"]).upper():
                 raise ValueError("frozen " + name + " differs from source identity")
     if gas.get("status") == "sds":
-        from .dual_cone import validate_sds_resources
+        from msplatform.inputs.dual_cone_tracing import validate_sds_resources
         required.add("sds")
         validate_sds_resources(resources.get("sds", {}), gas["sha256"])
     _keys(resources, required, "resources")
@@ -568,7 +568,7 @@ def _build(raw: dict, study_snapshot: dict, resources: dict) -> dict:
     elif raw["gas_environment"]["status"] == "hs1":
         gas_data = _resolved_hs1_gas(document, resources)
     else:
-        from .dual_cone import (project_sds_numerics, resolve_sds_conditions,
+        from msplatform.inputs.dual_cone_tracing import (project_sds_numerics, resolve_sds_conditions,
                                 validate_sds_physics, validate_sds_release)
         validate_sds_release(document["release"])
         project_sds_numerics(document, raw["recording"])

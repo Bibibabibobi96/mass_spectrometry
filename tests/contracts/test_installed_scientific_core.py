@@ -198,6 +198,7 @@ with section_timing('reference_tracing', sys.argv[2]):
     from msplatform.recipes import load_recipe as reference_load
     assert installed_missing_module('msplatform.recipes.reference')
     assert installed_missing_module('msplatform.recipes.native_assets')
+    assert installed_missing_module('msplatform.recipes.dual_cone')
     from msplatform.results.particle_data import read_particle_data as reference_read
     reference_recipe = root / 'installed_reference_uniform_e.toml'
     reference_artifacts = root / ('reference-artifacts-' + sys.argv[2])

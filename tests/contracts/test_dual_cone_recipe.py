@@ -9,7 +9,7 @@ import unittest
 
 from msplatform import components
 from msplatform.backends.simion.dual_cone_transport import SDS_FILES
-from msplatform.recipes.dual_cone import (freeze_sds_resources,
+from msplatform.inputs.dual_cone_tracing import (freeze_sds_resources,
                                         project_sds_numerics, resolve_sds_conditions, sds_resource_identities,
                                         validate_sds_physics, validate_sds_release, validate_sds_resources)
 
@@ -138,6 +138,39 @@ class DualConeRecipeTests(unittest.TestCase):
             forged["mbmr.dat"]["bytes_base64"] = "YQ=="
             with self.assertRaises(ValueError):
                 validate_sds_resources(forged, request_record["sha256"])
+
+    def test_public_sds_author_rejects_prefix_but_generic_release_keeps_it(self):
+        from msplatform.recipes import load_recipe
+        from msplatform.particle_release.release import validate_release_spec, generate_release_states
+        from msplatform.backends.simion.dual_cone_transport_execution import plan_transport_operations
+        from tests.contracts.test_support.dual_cone_transport import request
+        from tests.contracts.test_support.dual_cone_native_recipe import write_dual_cone_recipe_fixture
+        import importlib.util
+        self.assertIsNone(importlib.util.find_spec("msplatform.recipes.dual_cone"))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            author = write_dual_cone_recipe_fixture(root)
+            study_path = root / "study.json"
+            study = json.loads(study_path.read_text())
+            spec = study["release"]["release_spec"]
+            spec["mother_particle_count"] = 5
+            validate_release_spec(spec)
+            self.assertEqual(len(generate_release_states(spec)), 3)
+            with self.assertRaisesRegex(ValueError, "complete declared mother"):
+                validate_sds_release(study["release"])
+            values = request(); values["source_spec"] = copy.deepcopy(spec)
+            with self.assertRaisesRegex(ValueError, "complete declared mother"):
+                plan_transport_operations(**values)
+            original = study_path.read_bytes()
+            payload = json.dumps(study).encode()
+            study_path.write_bytes(payload)
+            text = author.read_text().replace(hashlib.sha256(original).hexdigest().upper(),
+                                              hashlib.sha256(payload).hexdigest().upper())
+            author.write_text(text, encoding="utf-8")
+            before = {p: p.read_bytes() for p in root.iterdir() if p.is_file()}
+            with self.assertRaisesRegex(ValueError, "complete declared mother"):
+                load_recipe(author)
+            self.assertEqual({p: p.read_bytes() for p in before}, before)
 
     def test_public_recipe_load_and_frozen_validation(self):
         from msplatform.recipes import load_recipe, validate_recipe

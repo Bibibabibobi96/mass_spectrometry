@@ -1893,7 +1893,8 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"exact": "src/msplatform/inputs/native_trace_assets.py", "reason": "native_manifest_freeze_consumers"}],
+            "matches": [{"exact": "src/msplatform/inputs/native_trace_assets.py", "reason": "native_manifest_freeze_consumers"},
+                        {"exact": "src/msplatform/inputs/dual_cone_tracing.py", "reason": "sds_complete_cohort_admission"}],
             "modules": [
               "tests/contracts/test_dual_cone_recipe.py",
               "tests/contracts/test_public_sds_store.py"
