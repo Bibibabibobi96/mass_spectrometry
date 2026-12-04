@@ -1124,7 +1124,7 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
             root = Path(directory)
             result = write_trial_inputs(accelerator_pulse_mode="static", accelerator_pulse_requested=False,
                 accelerator_pulse_time_lua="", accelerator_safe_exit_only=False,
-                batch_scientific_event_locators=True, detector={"box": [-1, -60, -40, 1, -50, -30]},
+                private_scientific_event_locators=True, detector={"box": [-1, -60, -40, 1, -50, -30]},
                 endpoint_voltages=[100, 80, 0], exit_plane_lua="", field_lua="",
                 fly2=_single_center_source_fly2(mass_th=524, charge_state=1,
                     source_slow_energy_per_charge_v=5, focus_y_mm=-55, release_z_mm=32),

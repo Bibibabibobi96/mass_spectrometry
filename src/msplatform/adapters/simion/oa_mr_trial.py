@@ -70,7 +70,7 @@ def native_corridor_priority_lua(cache_manifest: dict[str, Any] | None) -> str:
 
 
 
-def write_trial_inputs(*, accelerator_pulse_mode, accelerator_pulse_requested, accelerator_pulse_time_lua, accelerator_safe_exit_only, batch_scientific_event_locators, detector, endpoint_voltages, exit_plane_lua, field_lua, fly2, fly2_path, low_field_aperture, low_field_reference, mirror_voltages, p1, p1_acceptance, p1_plane, p2, phase_contract, priority_lua, prism_regions, regions, ring_voltages, runtime_fast_adjust_enable, sidecar_path, simion, stripe_biases, target_k, timeout, trajectory_profile, trajectory_recording):
+def write_trial_inputs(*, accelerator_pulse_mode, accelerator_pulse_requested, accelerator_pulse_time_lua, accelerator_safe_exit_only, private_scientific_event_locators, detector, endpoint_voltages, exit_plane_lua, field_lua, fly2, fly2_path, low_field_aperture, low_field_reference, mirror_voltages, p1, p1_acceptance, p1_plane, p2, phase_contract, priority_lua, prism_regions, regions, ring_voltages, runtime_fast_adjust_enable, sidecar_path, simion, stripe_biases, target_k, timeout, trajectory_profile, trajectory_recording):
     """Write admitted scientific values into the exact native trial inputs."""
     scientific_directory = sidecar_path.parent.resolve()
     from msplatform.adapters.simion.resources import native_resource_path
@@ -84,7 +84,7 @@ def write_trial_inputs(*, accelerator_pulse_mode, accelerator_pulse_requested, a
     scientific_event_output = dict(events_path=str(scientific_directory / "mrtof_events.csv"),
         trajectory_path=str(scientific_directory / "mrtof_trajectory.csv") if trajectory_recording else None,
         csv_writer_path=str(writer_path), reconciliation_path=str(reconciliation_path),
-        environment_required=batch_scientific_event_locators,
+        environment_required=private_scientific_event_locators,
         events_environment_variable="MRTOF_SCIENTIFIC_EVENTS_PATH",
         trajectory_environment_variable="MRTOF_SCIENTIFIC_TRAJECTORY_PATH")
     locator_path = sidecar_path.with_suffix(".obs.lua")

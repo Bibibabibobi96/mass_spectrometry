@@ -333,13 +333,14 @@ $capacityProtectionRenewalPath=$null
 $guiWorkbenchIob=$null;$guiWorkbenchReceipt=$null
 $guiWorkbenchOutputs=@()
 $batchRuntimeRoot=$null;$batchMergeReceipt=$null
+$singleRuntimeRoot=$null;$singleScienceReceipt=$null
 $dispatchRequestPath=$null;$resourceProfilesPath=$null;$runtimeDispatchPlanPath=$null
 $batchPlanPath=$null;$batchResourceUsagePath=$null;$resourceProfilePath=$null
 $batchWaveResult=$null
 $batchContinuationPlan=$null;$batchContinuationPlanPath=$null;$replayBatchIndexes=@()
 $checkpointOutputs=[Collections.Generic.List[string]]::new()
 $earlyAberrationReport=$null
-$trajectorySamples=$null;$trajectorySampleReceipt=$null
+$trajectorySampleReceipt=$null
 $deferredHostCompletionNotification=$false
 $fixedMirrorStripeAuthority=$null;$fixedMirrorStripeAuthorityLocal=$null
 $stripeOperatingProvenance=$null
@@ -468,7 +469,7 @@ try{
     '--prism-2-v',([string]::Format([Globalization.CultureInfo]::InvariantCulture,'{0:R}',$Prism2VoltageV)),
     '--workbench-accelerator-instance',$acceleratorInstance,
     '--fly2',$fly2Input,'--sidecar',$sidecar,'--receipt',$trialReceipt)
-  if($isBunchFlight){$materializeArguments+='--batch-scientific-event-locators'}
+  $materializeArguments+='--private-scientific-event-locators'
   # A frozen N>1 source stores positions in the resolved accelerator frame,
   # including its own centre.  The single-ion injection offset must not be
   # applied a second time to a frozen cohort.
@@ -775,7 +776,25 @@ try{
       $resourceLease=Update-HostResourceStage -Lease $resourceLease -Stage 'mrtof_flight' `
         -Budget (Get-HostResourceBudget -Role SIMION -Stage 'mrtof_flight') -RetainedMemoryBytes 0
     }
-    Invoke-SimionStage -Stage 'native_two_prism_flight' -Arguments @('--nogui','--noprompt','lua',(Join-Path $solverDir 'run_iob_flight.lua'),$temporaryIob) -ResourceLease $resourceLease -RegisterHostProcess $ownsHostResourceLease|Out-Null
+    $singleRuntimeRoot=Join-Path ([IO.Path]::GetTempPath()) ('mrtof_single_wire_'+[guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $singleRuntimeRoot|Out-Null
+    $singleEventWire=Join-Path $singleRuntimeRoot 'events.csv'
+    $singleTrajectoryWire=if($trial.trajectory_recording){Join-Path $singleRuntimeRoot 'trajectory.csv'}else{''}
+    $scientificEnvironment=@{
+      MRTOF_SCIENTIFIC_EVENTS_PATH=$singleEventWire
+      MRTOF_SCIENTIFIC_TRAJECTORY_PATH=$singleTrajectoryWire
+    }
+    Invoke-SimionStage -Stage 'native_two_prism_flight' -Arguments @('--nogui','--noprompt','lua',(Join-Path $solverDir 'run_iob_flight.lua'),$temporaryIob) -ResourceLease $resourceLease -RegisterHostProcess $ownsHostResourceLease -Environment $scientificEnvironment|Out-Null
+    $failureStage='publish_single_flight_science'
+    $singleScienceReceipt=Join-Path $resultDir 'single_flight_science_receipt.json'
+    $publishArguments=@('-m','msplatform.applications.mr_batch_events','publish','--log',(Join-Path $logDir 'native_two_prism_flight.log'),'--wire',$singleEventWire,
+      '--output',(Join-Path $resultDir 'particle_events.parquet'),'--declaration',$singleScienceReceipt,'--offset','0','--count','1','--single-trial',$trialReceipt)
+    if($singleTrajectoryWire){
+      $publishArguments+=@('--trajectory-wire',$singleTrajectoryWire,'--trajectory-output',(Join-Path $resultDir 'oa_mr_single_trajectory.parquet'))
+    }
+    Invoke-ProjectPython -Arguments $publishArguments
+    Remove-TemporarySolverDirectory -Path $singleRuntimeRoot
+    $singleRuntimeRoot=$null
   }else{
     if($replayBatchIndexes.Count-gt0){
     $batchRuntimeRoot=Join-Path ([IO.Path]::GetTempPath()) ('mrtof_batch_runtime_'+[guid]::NewGuid().ToString('N'))
@@ -1010,20 +1029,20 @@ try{
   # over compact logs and must not reacquire or transition a heavy solver
   # reservation that the host scheduler may already have retired.
   $rawLog=Join-Path $logDir 'native_two_prism_flight.log';$observation=Join-Path $resultDir 'two_prism_trial_observation.json'
+  $scientificReceipt=if($isBunchFlight){$batchMergeReceipt}else{$singleScienceReceipt}
   if($null-ne$trajectoryRecording){
     $failureStage='extract_trajectory'
     $trajectorySampleReceipt=Join-Path $resultDir 'trajectory_samples_receipt.json'
-    if($isBunchFlight){
-      $mergedScience=Get-Content -LiteralPath $batchMergeReceipt -Raw|ConvertFrom-Json -AsHashtable
-      Invoke-ProjectPython -Arguments @('-m','msplatform.analysis.mr_observations','extract-trajectory','--log',$rawLog,'--output',([string]$mergedScience.scientific_event_output.trajectory_path),'--receipt',$trajectorySampleReceipt,'--contract',$trajectoryContract,'--scientific-event-receipt',$batchMergeReceipt)
-    }else{
-      $trajectorySamples=Join-Path $resultDir 'trajectory_samples.csv'
-      Invoke-ProjectPython -Arguments @('-m','msplatform.analysis.mr_observations','extract-trajectory','--log',$rawLog,'--output',$trajectorySamples,'--receipt',$trajectorySampleReceipt)
-    }
+    $scienceDocument=Get-Content -LiteralPath $scientificReceipt -Raw|ConvertFrom-Json -AsHashtable
+    $trajectoryArguments=@('-m','msplatform.analysis.mr_observations','extract-trajectory','--log',$rawLog,
+      '--output',([string]$scienceDocument.scientific_event_output.trajectory_path),'--receipt',$trajectorySampleReceipt,
+      '--contract',$trajectoryContract,'--scientific-event-receipt',$scientificReceipt)
+    if(-not$isBunchFlight){$trajectoryArguments+=@('--trial-receipt',$trialReceipt)}
+    Invoke-ProjectPython -Arguments $trajectoryArguments
   }
   $failureStage='analyze_trial'
-  $analysisArguments=@('-m','msplatform.applications.oa_mr_trial','analyze','--log',$rawLog,'--trial-receipt',$trialReceipt,'--output',$observation)
-  if($isBunchFlight){$analysisArguments+=@('--scientific-event-receipt',$batchMergeReceipt)}
+  $analysisArguments=@('-m','msplatform.applications.oa_mr_trial','analyze','--log',$rawLog,'--trial-receipt',$trialReceipt,
+    '--output',$observation,'--scientific-event-receipt',$scientificReceipt)
   Invoke-ProjectPython -Arguments $analysisArguments
   $observed=Get-Content -LiteralPath $observation -Raw -Encoding UTF8|ConvertFrom-Json
   $collectionGatePath=$null;$collectionGate=$null
@@ -1277,7 +1296,6 @@ return t
     } *>&1|Tee-Object -FilePath $sourceTimingDiagnosticLog|Out-Host
   }
   $manifestOutputs=@($summary,$observation,$trialReceipt,$voltageReceipt,$posePath,$startupPath)
-  if($null-ne$trajectorySamples){$manifestOutputs+=$trajectorySamples}
   if($null-ne$trajectorySampleReceipt){$manifestOutputs+=$trajectorySampleReceipt}
   if($null-ne$sourceTimingDiagnostic){$manifestOutputs+=@($sourceTimingDiagnostic,$sourceTimingDiagnosticLog)}
   if($null-ne$collectionGatePath){$manifestOutputs+=$collectionGatePath}
@@ -1291,7 +1309,11 @@ return t
   if($isBunchFlight){foreach($index in $replayBatchIndexes){$record=$batchRecords[$index];$exitPath=Join-Path $resultDir ('batches/batch_{0:D3}/owner_exit.json'-f[int]$index);foreach($path in @($record.stdout,$record.stderr,$exitPath)){if($null-ne$path-and(Test-Path -LiteralPath $path -PathType Leaf)){$manifestOutputs+=$path}}}}
   if($isBunchFlight){foreach($index in $replayBatchIndexes){$record=$batchRecords[$index];if($record.PSObject.Properties['scientific_event_output']){foreach($key in @('events_path','trajectory_path')){if($record.scientific_event_output.Contains($key)){$path=[string]$record.scientific_event_output[$key];if(Test-Path -LiteralPath $path -PathType Leaf){$manifestOutputs+=$path}}}}}}
   if($isBunchFlight-and(Test-Path -LiteralPath $batchMergeReceipt)){$mergedScience=Get-Content $batchMergeReceipt -Raw|ConvertFrom-Json -AsHashtable;if($mergedScience.Contains('scientific_event_output')){foreach($key in @('events_path','trajectory_path')){if($mergedScience.scientific_event_output.Contains($key)){$manifestOutputs+=[string]$mergedScience.scientific_event_output[$key]}}}}
-  if(-not$isBunchFlight){foreach($key in @('events_path','trajectory_path')){if($null-ne$trial.scientific_event_output.PSObject.Properties[$key]-and$trial.scientific_event_output.$key-and(Test-Path -LiteralPath $trial.scientific_event_output.$key)){$manifestOutputs+=[string]$trial.scientific_event_output.$key}}}
+  if(-not$isBunchFlight){
+    $singleScience=Get-Content -LiteralPath $singleScienceReceipt -Raw|ConvertFrom-Json -AsHashtable
+    $manifestOutputs+=@($singleScienceReceipt,[string]$singleScience.scientific_event_output.events_path)
+    if($singleScience.scientific_event_output.Contains('trajectory_path')){$manifestOutputs+=[string]$singleScience.scientific_event_output.trajectory_path}
+  }
   $manifestOutputs+=[string]$trial.scientific_event_output.csv_writer_path
   $manifestOutputs+=[string]$trial.scientific_event_locator.path
 
@@ -1375,7 +1397,7 @@ return t
   # paths and capacity protection; exiting PowerShell does not preserve guards.
   $writersStopped=$writerCompletion.stopped-and(-not$hostReleaseRequired-or$hostReleased)
   if($writersStopped){
-  foreach($path in @($batchRuntimeRoot,$(if(-not$retainGuiWorkbenchFiles){$temporarySolverDir}))){
+  foreach($path in @($batchRuntimeRoot,$singleRuntimeRoot,$(if(-not$retainGuiWorkbenchFiles){$temporarySolverDir}))){
     if($null-ne$path){
       try{Remove-TemporarySolverDirectory -Path $path}
       catch{$closeoutErrors.Add(@{stage='temporary_directory';error=$_})}

@@ -877,7 +877,7 @@ assert Path(module.__file__).is_relative_to(Path.cwd())
 assert sys.argv[1:3] == ['-m', module.__name__]
 sys.argv = [module.__name__, *sys.argv[3:]]
 def inert_materialize(**arguments):
-    assert arguments['batch_scientific_event_locators'] is (arguments['bunch_source_receipt_path'] is not None)
+    assert arguments['private_scientific_event_locators'] is True
     sidecar = arguments['sidecar_path']
     expected = json.loads(Path(__file__).with_name('expected_oa_authority.json').read_text(encoding='utf-8'))
     frozen_oa = sidecar.parent.parent / 'inputs/oa_component_contract.json'
@@ -1637,7 +1637,7 @@ function Invoke-Fixture {
  $trajectoryPayloadNeedsSeal=$Owned-and-not$Primary;$hostOutcome='failed';$deferredHostCompletionNotification=$false
  $ownsHostResourceLease=$Owned;$resourceLease=@{inherited=$false;token='fixture-token'}
  $ownsCapacitySession=$Owned;$capacitySession=@{status='active'}
- $temporarySolverDir=$null;$temporaryAcceleratorRuntimeSession=@{};$batchRuntimeRoot=[string]$PWD
+ $temporarySolverDir=$null;$temporaryAcceleratorRuntimeSession=@{};$batchRuntimeRoot=[string]$PWD;$singleRuntimeRoot=$null
  $nativeFamilyExecutionAlias=@{execution_alias='borrowed-alias'};$nativeFamilyDirectory='canonical-family'
  $retainGuiWorkbenchFiles=$false;$runConfig=Join-Path $PWD 'README.md';$python='inert';$sourceRoot=[string]$PWD
  $artifactRoot='inert';$artifactRun='inert';$projectId='instrument_assembly';$package=@{artifact_run_dir='inert'};$RunId='inert';$resultDir='inert'
@@ -1767,21 +1767,29 @@ $ast=[Management.Automation.Language.Parser]::ParseFile('src/msplatform/adapters
 $helper=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Invoke-SimionStage'},$true)
 . ([scriptblock]::Create($helper.Extent.Text))
 $simion=$Python;$solverDir=$Root;$logDir=$Root
+$env:MRTOF_SCIENTIFIC_EVENTS_PATH='parent-event-sentinel'
+$env:MRTOF_SCIENTIFIC_TRAJECTORY_PATH='parent-trajectory-sentinel'
+$wireEvents=Join-Path $Root 'private events.csv'
+$wireTrajectory=Join-Path $Root 'private trajectory.csv'
 function Register-HostResourceProcess {param($Lease,$ProcessId)
  if($script:inject){$script:child=[Diagnostics.Process]::GetProcessById($ProcessId);throw 'registration failed'}
 }
 function Write-Host {param($Object)}
 $rows=@(foreach($case in @('zero','nonzero','unknown')){
  $script:inject=$case-eq'unknown';$script:child=$null;$writerCompletion=[pscustomobject]@{stopped=$true};$nativeOperations=[Collections.Generic.List[object]]::new();$nativePhaseTimings=[ordered]@{}
- $code=if($case-eq'unknown'){'import time; time.sleep(0.25)'}elseif($case-eq'nonzero'){'raise SystemExit(7)'}else{'pass'}
+ $code=if($case-eq'unknown'){'import time; time.sleep(0.25)'}elseif($case-eq'nonzero'){'raise SystemExit(7)'}else{'import os; print(os.environ["MRTOF_SCIENTIFIC_EVENTS_PATH"]); print(os.environ["MRTOF_SCIENTIFIC_TRAJECTORY_PATH"])'}
+ $environment=if($case-eq'zero'){@{MRTOF_SCIENTIFIC_EVENTS_PATH=$wireEvents;MRTOF_SCIENTIFIC_TRAJECTORY_PATH=$wireTrajectory}}else{@{}}
  $errorText=$null
- try{$null=Invoke-SimionStage -Stage $case -Arguments @('-B','-c',$code) -ResourceLease @{}}
+ try{$null=Invoke-SimionStage -Stage $case -Arguments @('-B','-c',$code) -ResourceLease @{} -Environment $environment}
  catch{$errorText=$_.Exception.Message}
  $fact=[bool]$writerCompletion.stopped
  # The test owns the deliberately unobserved root and waits for its natural end.
  if($null-ne$script:child){try{$script:child.WaitForExit()}finally{$script:child.Dispose()}}
  @{case=$case;stopped=$fact;error=$errorText;observation=$nativeOperations[0].observation}
 })
+if($env:MRTOF_SCIENTIFIC_EVENTS_PATH-ne'parent-event-sentinel'-or$env:MRTOF_SCIENTIFIC_TRAJECTORY_PATH-ne'parent-trajectory-sentinel'){throw 'child environment modified its parent'}
+$locators=@(Get-Content -LiteralPath (Join-Path $Root 'zero.log'))
+if($locators.Count-ne2-or$locators[0]-cne$wireEvents-or$locators[1]-cne$wireTrajectory){throw 'child did not receive the exact private wire paths'}
 $rows|ConvertTo-Json -Compress
 """
             # Use the actual interpreter root, not the Windows venv launcher shim.

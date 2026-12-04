@@ -234,6 +234,119 @@ foreach($index in 1,2){
             self.assertFalse(rejected_path.exists())
             self.assertFalse((root / "corrupt_merge.trajectory.parquet").exists())
 
+    def test_headless_single_flight_uses_bound_typed_output_without_native_wires(self):
+        from msplatform.applications.oa_mr_trial import analyze_trial
+        from msplatform.io.mr_batch_trajectory import read_trajectory
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            trial_path = root / "materialized_trial.json"
+            log = root / "closed_native.log"
+            event_wire = root / "private.events.csv"
+            trajectory_wire = root / "private.trajectory.csv"
+            events = root / "particle_events.parquet"
+            trajectory = root / "oa_mr_single_trajectory.parquet"
+            publication = root / "single_flight_science_receipt.json"
+            contract = root / "frozen_trajectory_config.json"
+            config = dict(schema_version=1, mode="fixed_interval", interval_us=.25,
+                          retention_class="solver_review", reason="software", output_budget_bytes=1024)
+            contract.write_text(json.dumps(dict(simion=dict(trajectory_recording=config))))
+            trial = dict(schema_version=1, role="mrtof_finite_3d_two_prism_voltage_trial",
+                status="materialized", source_cohort=None, source_expected_particle_ids=[1],
+                source_particle_count=1, source_position_project_mm=[0., -55., 0.],
+                source_slow_kinetic_energy_per_charge_v=5., source_direction_project=[0., 1., 0.],
+                source_clock_basis="instrument_global_us", source_time_of_birth_us=.75,
+                particle_mass_th=524., charge_state=1, prism_voltages_v=[0., 0.],
+                target_drift_period_ratio=25.5, target_half_oscillation_count=51,
+                target_positive_mirror_turn_y_mm=0., target_low_field_tangent_ratio_vy_over_vz=.5,
+                trajectory_recording=config,
+                scientific_event_output={"events_path": str(root / "not_a_declared_result.csv"),
+                                         "environment_required": True})
+            trial_path.write_text(json.dumps(trial))
+            log.write_text("status,Fly completed. 1 splats\nIOB_FLIGHT: PASS iob=inert.iob\n")
+            event_wire.write_text("kind,ion,splat,t_us,turns,x_mm,y_mm,z_mm,vx_mm_us,vy_mm_us,vz_mm_us,central_crossings\n"
+                                  "terminal,1,-1,1.25,0,1,2,3,4,5,6,0\n")
+            trajectory_wire.write_text("ion,phase,t_us,x_mm,y_mm,z_mm,vx_mm_us,vy_mm_us,vz_mm_us\n"
+                                       "1,birth,0.75,0,-55,0,0,1,0\n1,terminal,1.25,1,2,3,4,5,6\n")
+            before = {path: path.read_bytes() for path in (trial_path, log, contract)}
+            subprocess.run([sys.executable, "-m", "msplatform.applications.mr_batch_events", "publish",
+                "--log", str(log), "--wire", str(event_wire), "--output", str(events),
+                "--declaration", str(publication), "--offset", "0", "--count", "1",
+                "--single-trial", str(trial_path), "--trajectory-wire", str(trajectory_wire),
+                "--trajectory-output", str(trajectory)], check=True, cwd=REPO_ROOT, timeout=30)
+            event_wire.unlink()
+            trajectory_wire.unlink()
+            observation = analyze_trial(log_path=log, trial_receipt_path=trial_path,
+                output_path=root / "observation.json", scientific_event_receipt=publication)
+            self.assertEqual(observation["source_release_state"]["time_us"], .75)
+            self.assertEqual(observation["event_counts"], {"terminal": 1})
+            terminal, = observation["terminal_events"]
+            self.assertEqual((terminal["ion"], terminal["t_us"], terminal["splat"]), (1, 1.25, -1))
+            self.assertEqual([terminal[k] for k in ("x_mm", "y_mm", "z_mm",
+                                                   "vx_mm_us", "vy_mm_us", "vz_mm_us")], [1, 2, 3, 4, 5, 6])
+            trajectory_receipt = root / "trajectory_receipt.json"
+            cli = [sys.executable, "-m", "msplatform.analysis.mr_observations", "extract-trajectory",
+                   "--log", str(log), "--output", str(trajectory), "--receipt", str(trajectory_receipt),
+                   "--contract", str(contract), "--trial-receipt", str(trial_path),
+                   "--scientific-event-receipt", str(publication)]
+            subprocess.run(cli, check=True, cwd=REPO_ROOT, timeout=30)
+            payload = json.loads(trajectory_receipt.read_text())
+            self.assertEqual(payload["samples_per_particle"], {"1": 2})
+            self.assertEqual([(r["ion"], r["phase"], r["t_us"]) for r in read_trajectory(payload["trajectory_record"])],
+                             [(1, "birth", .75), (1, "terminal", 1.25)])
+            self.assertEqual(list(root.glob("*.csv")), [])
+            self.assertEqual({path: path.read_bytes() for path in before}, before)
+
+            bad_observation = root / "invalid_observation.json"
+            with self.assertRaisesRegex(ValueError, "requires its typed scientific receipt"):
+                analyze_trial(log_path=log, trial_receipt_path=trial_path, output_path=bad_observation)
+            sealed_receipt = publication.read_bytes()
+            fake = json.loads(sealed_receipt)
+            fake["role"] = "mrtof_rebased_batch_log_merge"
+            publication.write_text(json.dumps(fake))
+            with self.assertRaisesRegex(ValueError, "single-flight scientific receipt is invalid"):
+                analyze_trial(log_path=log, trial_receipt_path=trial_path, output_path=bad_observation,
+                              scientific_event_receipt=publication)
+            result = subprocess.run(cli, cwd=REPO_ROOT, capture_output=True, text=True, timeout=30)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("single-flight scientific receipt is invalid", result.stderr)
+            publication.write_bytes(sealed_receipt)
+            contract.write_text(json.dumps(dict(simion=dict(trajectory_recording=dict(config, interval_us=.5)))))
+            result = subprocess.run(cli, cwd=REPO_ROOT, capture_output=True, text=True, timeout=30)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("recording differs from its frozen trial", result.stderr)
+            contract.write_bytes(before[contract])
+            self.assertFalse(bad_observation.exists())
+            dat = trial_path.read_bytes()
+            trial_path.write_bytes(dat.replace(b"instrument_global_us", b"different_clock_____"))
+            with self.assertRaisesRegex((ValueError, AssertionError), "SHA-256|byte count"):
+                analyze_trial(log_path=log, trial_receipt_path=trial_path, output_path=bad_observation,
+                              scientific_event_receipt=publication)
+            self.assertFalse(bad_observation.exists())
+            trial_path.write_bytes(dat)
+
+            log.write_bytes(before[log].replace(b"inert.iob", b"other.iob"))
+            with self.assertRaisesRegex(AssertionError, "SHA-256"):
+                analyze_trial(log_path=log, trial_receipt_path=trial_path, output_path=bad_observation,
+                              scientific_event_receipt=publication)
+            self.assertFalse(bad_observation.exists())
+            log.write_bytes(before[log])
+
+            # A declared table cannot fall back to a plausible leftover wire.
+            (root / "not_a_declared_result.csv").write_text("kind,ion\nterminal,1\n")
+            events.unlink()
+            with self.assertRaises((ValueError, AssertionError, OSError)):
+                analyze_trial(log_path=log, trial_receipt_path=trial_path, output_path=bad_observation,
+                              scientific_event_receipt=publication)
+            self.assertFalse(bad_observation.exists())
+
+            trajectory.write_bytes(b"X" + trajectory.read_bytes()[1:])
+            trajectory_receipt.unlink()
+            failed = subprocess.run(cli, cwd=REPO_ROOT, capture_output=True, text=True, timeout=30)
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertIn("SHA-256", failed.stderr)
+            self.assertFalse(trajectory_receipt.exists())
+
     def test_reserved_field_and_existing_schema_rejected(self):
         from msplatform.io.mr_batch_events import write_batch_events
         with tempfile.TemporaryDirectory() as directory:

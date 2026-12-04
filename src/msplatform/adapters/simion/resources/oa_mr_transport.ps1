@@ -3,7 +3,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 function Invoke-SimionStage {
-  param([string]$Stage,[string[]]$Arguments,[Parameter(Mandatory)]$ResourceLease,[bool]$RegisterHostProcess=$true)
+  param([string]$Stage,[string[]]$Arguments,[Parameter(Mandatory)]$ResourceLease,[bool]$RegisterHostProcess=$true,[hashtable]$Environment=@{})
   $start=[Diagnostics.ProcessStartInfo]::new()
   $start.FileName=$simion
   $start.WorkingDirectory=$solverDir
@@ -14,6 +14,7 @@ function Invoke-SimionStage {
   $start.StandardOutputEncoding=[Text.UTF8Encoding]::new($false)
   $start.StandardErrorEncoding=[Text.UTF8Encoding]::new($false)
   foreach($argument in $Arguments){$start.ArgumentList.Add($argument)}
+  foreach($entry in $Environment.GetEnumerator()){$start.Environment[[string]$entry.Key]=[string]$entry.Value}
   $process=[Diagnostics.Process]::Start($start)
   $writerCompletion.stopped=$false
   $nativeObservation=@{exit_confirmed=$false;returncode=$null;process_id=[int]$process.Id;process_started_at_utc_ticks=[long]$process.StartTime.ToUniversalTime().Ticks}

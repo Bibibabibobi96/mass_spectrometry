@@ -15,6 +15,8 @@ from statistics import mean, pstdev
 from typing import Any
 from msplatform.io.scientific_csv import iter_csv_rows
 from msplatform.io.mr_batch_trajectory import FORMAT as BATCH_TRAJECTORY_FORMAT, declared_trajectory, read_trajectory
+from msplatform.io.mr_batch_events import SINGLE_FLIGHT_ROLE, read_single_flight_science
+from msplatform.io.strict_json import load_json_object
 from msplatform.io.file_identity import file_sha256
 from msplatform.contracts.particle_physics import AMU_KG as ATOMIC_MASS_KG, ELEMENTARY_CHARGE_C
 from msplatform.contracts.trajectory_recording import resolve_trajectory_recording
@@ -1033,21 +1035,30 @@ def main() -> None:
     extract.add_argument("--receipt", required=True, type=Path)
     extract.add_argument("--contract", type=Path)
     extract.add_argument("--scientific-event-receipt", type=Path)
+    extract.add_argument("--trial-receipt", type=Path)
     args = parser.parse_args()
     recording = resolve_trajectory_recording(json.loads(args.contract.read_text(encoding="utf-8-sig"))) if args.contract else None
     science = None
     if args.scientific_event_receipt is not None:
         from msplatform.io.manifest_records import verify_record
-        receipt = json.loads(args.scientific_event_receipt.read_text(encoding="utf-8-sig"))
-        log_record = receipt["merged_log"]
-        if (receipt.get("role") != "mrtof_rebased_batch_log_merge" or receipt.get("status") != "success"
-                or Path(log_record["path"]).resolve() != args.log.resolve()):
-            raise ValueError("trajectory receipt differs from completed batch log")
-        verify_record("batch trajectory merged log", log_record)
-        science = receipt["scientific_event_output"]
-        if (science.get("format") != "mr_batch_event_view_v1"
-                or declared_trajectory(science).get("format") != BATCH_TRAJECTORY_FORMAT):
-            raise ValueError("trajectory receipt does not declare a typed batch view")
+        receipt = load_json_object(args.scientific_event_receipt)
+        if args.trial_receipt is not None or receipt.get("role") == SINGLE_FLIGHT_ROLE:
+            if args.trial_receipt is None:
+                parser.error("single-flight trajectory requires --trial-receipt")
+            science = read_single_flight_science(receipt, log_path=args.log, trial_path=args.trial_receipt)
+            if recording != load_json_object(args.trial_receipt).get("trajectory_recording"):
+                raise ValueError("single-flight trajectory recording differs from its frozen trial")
+        else:
+            log_record = receipt["merged_log"]
+            if (receipt.get("role") != "mrtof_rebased_batch_log_merge" or receipt.get("status") != "success"
+                    or Path(log_record["path"]).resolve() != args.log.resolve()):
+                raise ValueError("trajectory receipt differs from completed batch log")
+            verify_record("batch trajectory merged log", log_record)
+            science = receipt["scientific_event_output"]
+            if science.get("format") != "mr_batch_event_view_v1":
+                raise ValueError("trajectory receipt does not declare a typed batch view")
+        if declared_trajectory(science).get("format") != BATCH_TRAJECTORY_FORMAT:
+            raise ValueError("trajectory receipt does not declare a typed trajectory table")
     result = extract_trajectory_samples(log_path=args.log, output_path=args.output, receipt_path=args.receipt,
         recording_config=recording, scientific_event_output=science)
     print(f"MRTOF_TRAJECTORY_EXTRACT=PASS SAMPLES={result['sample_count']}")

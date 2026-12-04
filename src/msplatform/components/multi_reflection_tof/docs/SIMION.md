@@ -674,13 +674,16 @@ FWHM、分辨率和统计资格使用[统一验证口径](../../../../../docs/OP
 逐步记录实现随项目源码纳管，资格与验证边界见PROJECT；完整逐步轨迹默认关闭。
 需要时由同一`-ContractPath`的`simion.trajectory_recording`显式声明
 `schema_version=1`、`mode=every_step`或`fixed_interval`、`retention_class=solver_review`、非空`reason`及正整数
-`output_budget_bytes`；预算必须覆盖原始日志与CSV，不能沿用普通compact的轻证据承诺。
+`output_budget_bytes`；预算须覆盖原始日志、适配器内的临时交换文件与最终 Parquet，不能沿用普通 compact 的轻证据承诺。
 `fixed_interval`还须声明有限正数`interval_us`，选择每个绝对时钟桶跨界后的首个实际回调，
 出生与终态必录；它不强制积分落点、不改变步长或关键事件，不声称记录精确等距。
 该项目观测实现使用SIMION官方[轨迹回调](https://simion.com/info/trajectory_programming.html)
 （8.1补充文档，2026-10-16查阅，SIMION 2020实测）：`initialize`记录出生，`other_actions`
 逐积分步读取状态，`terminate`记录终态；不修改步长、场或粒子状态。
-输出`results/trajectory_samples.csv`与收据，按实际回调顺序保留全局ID、仪器时间、三维位置和速度。
+无界面单次运行发布 `results/oa_mr_single_trajectory.parquet`，分批运行发布
+`results/batch_log_merge_receipt.trajectory.parquet`；两者均有 `trajectory_samples_receipt.json`，
+按回调顺序保留全局 ID、仪器时间、三维位置和速度。每批 Parquet 用于故障恢复；
+Lua 的临时 CSV 不作为科学结果发布。
 原生terminal若时钟回退且六维状态与末记录完全相同，保留原始次序及回退量；every_step仍要求精确前一回调时刻，
 fixed_interval只接受回到相邻保留观测之间，稀疏记录不能证明该回退只有一个积分步。
 不改写时钟或排序。旧完整性实测为N1，多离子交付还须核对全部预期ID集合。

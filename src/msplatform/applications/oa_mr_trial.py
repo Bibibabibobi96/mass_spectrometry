@@ -611,7 +611,7 @@ def _static_field_receipt(binding: dict[str, Any], path: Path) -> dict[str, Any]
     return result
 
 
-def materialize_trial(*, accelerator_geometry_authority, contract_path: Path, accelerator_geometry_contract_path: Path, trajectory_contract_path: Path, reviewed_contract_path: Path, mirror_summary_path: Path, stripe_summary_path: Path, fixed_mirror_stripe_authority_path: Path | None, mirror_voltage_variation_path: Path | None=None, accelerator_receipt_path: Path, prism_1_v: float, prism_2_v: float, stripe_biases_override_v: tuple[float, float] | None, runtime_fast_adjust_enable: bool, pulse_accelerator_until_initial_exit: bool, accelerator_safe_exit_only: bool, accelerator_pulse_schedule_path: Path | None, trajectory_profile_id: str | None, fly2_path: Path, sidecar_path: Path, receipt_path: Path, bunch_source_receipt_path: Path | None=None, bunch_particle_id_min: int | None=None, bunch_particle_id_max: int | None=None, batch_scientific_event_locators: bool=False, accelerator_instance: int=3, trajectory_step_scale: float=1.0, source_y_offset_mm: float=0.0, accelerator_provider_plan_path: Path, composition_plan_path: Path, local_scope_path: Path | None=None, accelerator_resolved_campaign_path: Path | None=None, field_binding_path: Path | None=None, native_corridor_cache_manifest_path: Path | None=None) -> dict[str, Any]:
+def materialize_trial(*, accelerator_geometry_authority, contract_path: Path, accelerator_geometry_contract_path: Path, trajectory_contract_path: Path, reviewed_contract_path: Path, mirror_summary_path: Path, stripe_summary_path: Path, fixed_mirror_stripe_authority_path: Path | None, mirror_voltage_variation_path: Path | None=None, accelerator_receipt_path: Path, prism_1_v: float, prism_2_v: float, stripe_biases_override_v: tuple[float, float] | None, runtime_fast_adjust_enable: bool, pulse_accelerator_until_initial_exit: bool, accelerator_safe_exit_only: bool, accelerator_pulse_schedule_path: Path | None, trajectory_profile_id: str | None, fly2_path: Path, sidecar_path: Path, receipt_path: Path, bunch_source_receipt_path: Path | None=None, bunch_particle_id_min: int | None=None, bunch_particle_id_max: int | None=None, private_scientific_event_locators: bool=False, accelerator_instance: int=3, trajectory_step_scale: float=1.0, source_y_offset_mm: float=0.0, accelerator_provider_plan_path: Path, composition_plan_path: Path, local_scope_path: Path | None=None, accelerator_resolved_campaign_path: Path | None=None, field_binding_path: Path | None=None, native_corridor_cache_manifest_path: Path | None=None) -> dict[str, Any]:
     if accelerator_instance != 3:
         raise ModelContractError("workbench accelerator instance must be 3")
     trajectory_contract = read_current_physical_model(trajectory_contract_path).document
@@ -1028,7 +1028,7 @@ def materialize_trial(*, accelerator_geometry_authority, contract_path: Path, ac
         accelerator_pulse_requested=accelerator_pulse_requested,
         accelerator_pulse_time_lua=accelerator_pulse_time_lua,
         accelerator_safe_exit_only=accelerator_safe_exit_only,
-        batch_scientific_event_locators=batch_scientific_event_locators,
+        private_scientific_event_locators=private_scientific_event_locators,
         detector=detector,
         endpoint_voltages=endpoint_voltages,
         exit_plane_lua=exit_plane_lua,
@@ -1273,7 +1273,17 @@ def analyze_trial(*, log_path: Path, trial_receipt_path: Path, output_path: Path
             "active MR-TOF Candidate observation forbids all P1/P2 voltage switching"
         )
     from msplatform.adapters.simion.mr_observations import read_scientific_events
-    science = _load(scientific_event_receipt)["scientific_event_output"] if scientific_event_receipt is not None else trial.get("scientific_event_output")
+    science = trial.get("scientific_event_output")
+    current_single = (trial.get("source_cohort") is None and isinstance(science, dict)
+                      and science.get("environment_required") is True)
+    if current_single and scientific_event_receipt is None:
+        raise ValueError("current single flight requires its typed scientific receipt")
+    if scientific_event_receipt is not None:
+        from msplatform.io.mr_batch_events import SINGLE_FLIGHT_ROLE, read_single_flight_science
+        scientific = _load(scientific_event_receipt)
+        science = (read_single_flight_science(scientific, log_path=log_path, trial_path=trial_receipt_path)
+                   if current_single or scientific.get("role") == SINGLE_FLIGHT_ROLE
+                   else scientific["scientific_event_output"])
     events, native_completions, _log_identity = read_scientific_events(log_path, scientific_event_output=science)
     if any(event["kind"] == "prism_voltage_switch" for event in events):
         raise ModelContractError(
@@ -1785,7 +1795,7 @@ def main() -> int:
     materialize.add_argument("--fly2", required=True, type=Path)
     materialize.add_argument("--sidecar", required=True, type=Path)
     materialize.add_argument("--receipt", required=True, type=Path)
-    materialize.add_argument("--batch-scientific-event-locators", action="store_true")
+    materialize.add_argument("--private-scientific-event-locators", action="store_true")
     materialize.add_argument("--field-binding", type=Path)
     materialize.add_argument("--native-corridor-cache-manifest", type=Path)
     analyze = sub.add_parser("analyze")
@@ -1835,7 +1845,7 @@ def main() -> int:
             accelerator_instance=args.workbench_accelerator_instance,
             fly2_path=args.fly2,
             sidecar_path=args.sidecar,
-            batch_scientific_event_locators=args.batch_scientific_event_locators,
+            private_scientific_event_locators=args.private_scientific_event_locators,
             receipt_path=args.receipt,
             field_binding_path=args.field_binding,
             native_corridor_cache_manifest_path=args.native_corridor_cache_manifest,

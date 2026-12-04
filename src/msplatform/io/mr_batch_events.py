@@ -10,10 +10,50 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from msplatform.io.file_identity import publish_new_file
+from msplatform.io.mr_batch_trajectory import FORMAT as TRAJECTORY_FORMAT, declared_trajectory
+from msplatform.io.strict_json import load_json_object
 from msplatform.io.manifest_records import file_record, guarded_input_records, verify_record
 
 FORMAT = "mr_batch_events_parquet_v1"
 ID_SPACE = "local_and_original_offset_v1"
+SINGLE_FLIGHT_ROLE = "mrtof_single_flight_scientific_outputs"
+
+
+def read_single_flight_science(receipt, *, log_path: Path, trial_path: Path):
+    """Verify the declared N1, without searching for native sidecars."""
+    if (receipt.get("schema_version") != 1 or receipt.get("role") != SINGLE_FLIGHT_ROLE
+            or receipt.get("status") != "success"):
+        raise ValueError("single-flight scientific receipt is invalid")
+    for label, path in (("native_log", log_path), ("trial_materialization", trial_path)):
+        record = receipt.get(label)
+        if not isinstance(record, dict) or Path(record["path"]).resolve() != path.resolve():
+            raise ValueError("single-flight receipt differs from its " + label)
+        verify_record("single-flight " + label, record)
+    trial = load_json_object(trial_path)
+    require_single_flight_trial(trial)
+    science = receipt["scientific_event_output"]
+    record = science.get("events_record") or {}
+    if (science.get("format") != FORMAT or science.get("id_space") != ID_SPACE
+            or record.get("offset") != 0 or record.get("count") != 1):
+        raise ValueError("single-flight event identity differs")
+    if trial.get("trajectory_recording"):
+        if declared_trajectory(science).get("format") != TRAJECTORY_FORMAT:
+            raise ValueError("single-flight trajectory format differs")
+    elif "trajectory_path" in science or "trajectory_record" in science:
+        raise ValueError("single-flight receipt has unrequested trajectory")
+    return science
+
+
+def require_single_flight_trial(trial):
+    if (trial.get("schema_version") != 1 or trial.get("role") != "mrtof_finite_3d_two_prism_voltage_trial"
+            or trial.get("status") != "materialized" or type(trial.get("source_particle_count")) is not int
+            or trial["source_particle_count"] != 1 or trial.get("source_cohort") is not None
+            or trial.get("source_expected_particle_ids") != [1]
+            or type(trial["source_expected_particle_ids"][0]) is not int):
+        raise ValueError("single-flight receipt requires the frozen original particle ID 1")
+    locator = trial.get("scientific_event_output")
+    if not isinstance(locator, dict) or locator.get("environment_required") is not True:
+        raise ValueError("single-flight publication requires private native wire transport")
 
 
 def write_batch_events(path: Path, events: list[dict], *, offset: int, count: int) -> dict:

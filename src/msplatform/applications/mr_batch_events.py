@@ -11,7 +11,10 @@ from pathlib import Path
 from typing import Any
 
 from msplatform.io.file_identity import file_sha256
-from msplatform.io.mr_batch_events import FORMAT as BATCH_FORMAT, ID_SPACE, write_batch_events
+from msplatform.io.mr_batch_events import (
+    FORMAT as BATCH_FORMAT, ID_SPACE, SINGLE_FLIGHT_ROLE, require_single_flight_trial, write_batch_events,
+)
+from msplatform.io.strict_json import load_json_object
 from msplatform.execution.retention import file_record
 from msplatform.io.mr_batch_trajectory import (
     declared_trajectory, native_trajectory_rows, read_trajectory, write_trajectory,
@@ -164,6 +167,7 @@ def main() -> int:
     publish.add_argument("--count", required=True, type=int)
     publish.add_argument("--trajectory-wire", type=Path)
     publish.add_argument("--trajectory-output", type=Path)
+    publish.add_argument("--single-trial", type=Path)
     merge = sub.add_parser("merge")
     merge.add_argument("--particle-count", required=True, type=int)
     merge.add_argument("--particle-id-min", type=int, default=1)
@@ -173,14 +177,25 @@ def main() -> int:
     merge.add_argument("--batch-scientific-output", action="append")
     args = parser.parse_args()
     if args.command == "publish":
+        if (args.trajectory_wire is None) != (args.trajectory_output is None):
+            parser.error("trajectory wire and typed output must be supplied together")
+        single_records = None
+        if args.single_trial is not None:
+            trial = load_json_object(args.single_trial)
+            require_single_flight_trial(trial)
+            if (args.offset != 0 or args.count != 1
+                    or bool(trial.get("trajectory_recording")) != (args.trajectory_wire is not None)):
+                raise ValueError("single-flight outputs differ from their frozen cohort or recording request")
+            single_records = dict(
+                trial_materialization=file_record(args.single_trial.resolve()),
+                native_log=file_record(args.log.resolve()),
+            )
         wire = {"events_path": str(args.wire)}
         if not complete_native_batch(args.log, args.count, wire):
             raise ValueError("native batch is incomplete")
         rows, _, _ = read_scientific_events(args.log, scientific_event_output=wire)
         record = write_batch_events(args.output, rows, offset=args.offset, count=args.count)
         declaration = dict(events_path=str(args.output.resolve()), format=BATCH_FORMAT, id_space=ID_SPACE, events_record=record)
-        if (args.trajectory_wire is None) != (args.trajectory_output is None):
-            parser.error("trajectory wire and typed output must be supplied together")
         if args.trajectory_wire is not None:
             trajectory = write_trajectory(
                 args.trajectory_output,
@@ -188,6 +203,9 @@ def main() -> int:
                 expected_ids=range(args.offset + 1, args.offset + args.count + 1),
             )
             declaration.update(trajectory_path=trajectory["path"], trajectory_record=trajectory)
+        if single_records is not None:
+            declaration = dict(schema_version=1, role=SINGLE_FLIGHT_ROLE, status="success",
+                               scientific_event_output=declaration, **single_records)
         args.declaration.write_text(json.dumps(declaration) + "\n", encoding="utf-8")
         return 0
     merge_rebased_event_logs(
