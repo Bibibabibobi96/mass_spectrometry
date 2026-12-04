@@ -4,13 +4,13 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
-from .native_trace import NativeTraceRequest
 from .reference_trace import (
     ReferenceFieldReference, ReferenceFieldRequest, ReferenceTraceRequest,
     prepare_reference_field, run_reference_trace,
 )
 
 if TYPE_CHECKING:
+    from .native_trace import NativeTraceRequest
     from msplatform.inputs.mr_operations import ManagedMrCadRequest, MirrorFamilyRequest, TimestepConvergenceRequest, BunchPulseScheduleRequest
     from msplatform.compute.oa_cross_solver_reanalysis import OaCrossSolverReanalysisRequest
     from msplatform.inputs.oa_export_comparison import OaAxisFieldComparisonRequest, OaTrajectoryComparisonRequest
@@ -85,6 +85,14 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
                        | SimionLayoutRegistrationRequest | SimionLayoutPlaceholderRequest,
               **execution_options: Any) -> OaDesignProduct | ReferenceFieldReference | OpenedArtifact | dict:
     """Run a domain request without a research container or study directory."""
+    # CAD is independent of simulation plans and technical adapters.
+    from .cad import CadExportRequest, CadInspectionRequest, inspect_cad, run_cad_export
+    if isinstance(request, CadExportRequest):
+        return run_cad_export(request, **execution_options)
+    if isinstance(request, CadInspectionRequest):
+        if execution_options:
+            raise TypeError("independent CAD inspection takes no execution options")
+        return inspect_cad(request)
     from msplatform.inputs.rf_phase_diagnostics import RFPhaseDiagnosticsRequest
     if isinstance(request, RFPhaseDiagnosticsRequest):
         from msplatform.applications.rf_phase_diagnostics import diagnose_phase
@@ -282,13 +290,6 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
     if type(request) is ManagedMrCadRequest:
         from msplatform.applications.mr_cad_delivery import deliver_mr_cad
         return deliver_mr_cad(request, **execution_options)
-    from .cad import CadExportRequest, CadInspectionRequest, inspect_cad, run_cad_export
-    if isinstance(request, CadExportRequest):
-        return run_cad_export(request, **execution_options)
-    if isinstance(request, CadInspectionRequest):
-        if execution_options:
-            raise TypeError("independent CAD inspection takes no execution options")
-        return inspect_cad(request)
     from .gas_flow import GasFlowRequest, calculate_gas_flow
     if isinstance(request, GasFlowRequest):
         return calculate_gas_flow(request, **execution_options)
@@ -320,6 +321,7 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
         if execution_options:
             raise TypeError("independent detector analysis takes no execution options")
         return analyze_simion_detector(request)
+    from .native_trace import NativeTraceRequest
     if isinstance(request, NativeTraceRequest):
         from msplatform.workflows.native_tracing import run_native_trace
         return run_native_trace(request, **execution_options)

@@ -13,13 +13,12 @@ from importlib.metadata import version
 import json
 from pathlib import Path
 import re
-from typing import Any, Callable, Mapping
+from typing import TYPE_CHECKING, Any, Callable, Mapping
 
 import numpy as np
 import scipy
 
 from msplatform.io.file_identity import canonical_json_sha256, file_sha256
-from msplatform.recipes import SimulationRecipe
 from msplatform.results.particle_data import read_particle_data, summarize_particle_data, write_particle_data
 from msplatform.storage import ArtifactStore
 from msplatform.tracing import preflight, trace_particles
@@ -29,6 +28,9 @@ import msplatform.fields as fields_implementation
 import msplatform.tracing as tracer_implementation
 import msplatform.analysis.particle_census as census_implementation
 import msplatform.results.particle_data as data_implementation
+
+if TYPE_CHECKING:
+    from msplatform.recipes import SimulationRecipe
 
 
 @dataclass(frozen=True, init=False)
