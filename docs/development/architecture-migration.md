@@ -8,6 +8,7 @@
 - D0 对照 [`d904f3a5`][d-base]，Kimi 交接 [`9a61e17d`][d-handoff]。完整 D-r4 的 D0–D6 和 DA01–DA24 继续执行。
 - **尚无 D 最终验收候选。Repository 尚未放行。** 已知缺口关闭后，固定干净 SHA，先完成两种普通发行离仓、实际调用链、必要原生证据和逐项对账，再由 Dot 独立审核。仅获准的同一 SHA 可运行 Repository，改代码后须重新送审。
 - 当前阻塞是 MR/OA 等生产链职责与跨语言分派、最终规范载荷清单、真实连续 Fly、商业 OA 求解，以及同 SHA 的双发行、CAD 重开和最终门禁。初次定向分层检查 431 条诊断，早期复筛 401 条，去重后 196 个源码行／导入／执行点或 184 对源码与 owner。早一轮工作区重跑记录 391 条。最新轻量源码复扫仍失败，363 条不同诊断、83 份文件、8.275 s，明细见本机 `d-current-retirement-boundary-2265d1ef3.json`。跟踪中的追踪输入在隔离树已验证 reference 真实计算与 Store，以及 OA schema 4 作者与六面零法向边界。独立 RF、OA–TOF 和 RF+OA 的原生几何纯投影有定向证据。OA–TOF 加／不加 RF 的物理事实和 GEM 前后哈希一致。中立几何在 CAD 与 COMSOL 的 45 个成员一致。原生准备模型、场选择、受管 geometry build 与两路发行仍未闭合。继续逐项核实际依赖。明细见 `retirement-layer-recheck-adb926d52.{json,log}`，包含本机代码输入哈希。
+- 远端 Changed `47230803556` 已通过文档检查，仍失败于 RF 来源与架构清单及 MR 棱镜准入，Repository 被跳过。[RF 定向修复](https://github.com/Bibibabibobi96/mass_spectrometry/commit/64e7018188c20d0e9b8612d38fc6e01e0c5e6629)核对 8 份原 witness 来源，保留原始 SHA 和科学断言；架构清单按实际 Python 和跨语言消费者选测。独立定向 2 项通过，原始和便携记录的两求解器实际 manifest 哈希均对账；双发行仍待。MR 棱镜与 OA–MR 冻结导入另随装配合同核对。原日志及补丁证据为本机 `github-changed-47230803556-failed.log`、`rf-changed-70d316-evidence/`。[远端 Changed](https://github.com/Bibibabibobi96/mass_spectrometry/actions/runs/47230803556)
 - 后续范围保持 M06–M08、完整 2D/3D、高级 AMR、自洽求解及新调度平台留待单独授权。普通推送只到任务跟踪分支，历史和研究产物保留。
 
 ### D0–D6 状态
