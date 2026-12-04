@@ -17,7 +17,8 @@ import numpy as np
 
 from msplatform.analysis import ip_prism_distance_observations as diagnostics
 from msplatform.applications import ip_prism_distance_observations as publication
-from msplatform.visualization.ip_prism_transport import build_time_energy_figure, _save_figure
+from msplatform.visualization.ip_prism_transport import build_time_energy_figure
+from msplatform.applications.ip_prism_recorded_focus import _export_focus_figures
 from msplatform.results.ip_prism_distance_observations import read_distance_table
 from msplatform.io.manifest_records import file_record
 
@@ -161,7 +162,7 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
         figure, axis = plt.subplots(figsize=(2, 1))
         self.addCleanup(plt.close, figure)
         axis.plot([0, 1], [1, 0])
-        _save_figure(figure, self.run / "local.v1")
+        _export_focus_figures(self.run, [("local", figure)])
         with Image.open(self.run / "local.png") as image:
             self.assertEqual(image.format, "PNG")
             self.assertEqual(image.size, (400, 200))
@@ -184,7 +185,7 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
                     protected = target.with_suffix(".svg")
                     protected.write_bytes(b"existing figure")
                     with self.assertRaises(FileExistsError):
-                        _save_figure(figure, target)
+                        _export_focus_figures(target.parent, [(target.name, figure)])
                     self.assertEqual(protected.read_bytes(), b"existing figure")
                     self.assertFalse(target.with_suffix(".png").exists())
                 else:
@@ -197,7 +198,7 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
 
                     with patch.object(figure, "savefig", side_effect=fail_svg), \
                          self.assertRaisesRegex(OSError, "render failure"):
-                        _save_figure(figure, target)
+                        _export_focus_figures(target.parent, [(target.name, figure)])
                     self.assertEqual(list(directory.iterdir()), [])
                 self.assertFalse(plt.fignum_exists(figure.number))
 

@@ -5077,7 +5077,7 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:(?:analysis|applications)/ip_prism_recorded_focus|inputs/ip_prism_recorded|results/ip_prism_(?:recorded_focus|focus_sources)|visualization/ip_prism_focus)\\.py$", "reason": "recorded_ip_prism_focus_changed"}],
+            "matches": [{"regex": "^src/msplatform/(?:(?:analysis|applications)/ip_prism_recorded_focus|inputs/ip_prism_recorded|results/ip_prism_(?:recorded_focus|focus_sources)|visualization/ip_prism_(?:focus|transport))\\.py$", "reason": "recorded_ip_prism_focus_changed"}],
             "modules": [
               "tests/components/multi_reflection_tof/analysis/test_ip_prism_focus_diagnostics.py",
               "tests/components/multi_reflection_tof/analysis/test_ip_prism_distance_study.py",

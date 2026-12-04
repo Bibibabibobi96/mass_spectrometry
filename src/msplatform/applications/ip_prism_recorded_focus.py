@@ -12,9 +12,24 @@ from msplatform.results import ip_prism_recorded_focus as records
 from msplatform.visualization import ip_prism_focus as figures
 from msplatform.applications import ip_prism_transport_snapshots as lifecycle
 from msplatform.io.manifest_records import file_record, guarded_input_records, verify_record
+from msplatform.io.figure_export import export_figures
 from msplatform.io.file_identity import file_sha256
 from msplatform.execution.owner import store_growth_accountant
 from msplatform.execution.recorded_file_removal import write_json_atomic
+
+
+def _export_focus_figures(output: Path, named_figures) -> list[str]:
+    """Publish prepared figures with the shared writer and bounded lifetime."""
+    from matplotlib import pyplot as plt
+
+    names = []
+    for name, figure in named_figures:
+        try:
+            export_figures({output / name: figure}, formats=("png", "svg"), dpi=200, facecolor="white")
+        finally:
+            plt.close(figure)
+        names.append(name)
+    return names
 
 
 def _write_result(output: Path, source_run: Path, resolved: dict, cases: list[dict], source_records: list[dict], final_output: Path) -> dict:
@@ -24,10 +39,11 @@ def _write_result(output: Path, source_run: Path, resolved: dict, cases: list[di
     for name,rows in tables.items():
         record=records.write_focus_table(output/(name+".parquet"),name,rows)
         table_records[name]=dict(record,path=name+".parquet")
-    standard_figures=figures._figures(output,tables["plane_statistics"],tables["virtual_aperture_summary"],cases,tables["normal_global_paired_statistics"])
+    standard_figures=_export_focus_figures(output,figures._figures(tables["plane_statistics"],tables["virtual_aperture_summary"],cases,tables["normal_global_paired_statistics"]))
     display_epoch=min(c["case"].get("pulse_time_us",c["case"]["source_epoch_us"]) for c in cases)
-    transport_figures=figures._transport_figures(output,cases,tables["plane_statistics"],tables["simultaneous_positions"],display_epoch)
-    reference_figure=figures._zero_field_figure(output,cases,tables["actual_zero_field_paired_statistics"])
+    transport_figures=_export_focus_figures(output,figures._transport_figures(cases,tables["plane_statistics"],tables["simultaneous_positions"],display_epoch))
+    reference_figure="zero_field_reference_comparison"
+    _export_focus_figures(output,[(reference_figure,figures._zero_field_figure(cases,tables["actual_zero_field_paired_statistics"]))])
     lifecycle_snapshots=lifecycle.export_transport_snapshots(output,cases,display_epoch)
     for name,record in lifecycle_snapshots["tables"].items():
         record["path"]=str(final_output/(name+".parquet"))

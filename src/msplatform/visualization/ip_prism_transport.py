@@ -1,19 +1,8 @@
 """Render recorded IP–prism transport without redefining particle cohorts."""
 from __future__ import annotations
-from pathlib import Path
 from typing import Any
 import numpy as np
-from msplatform.io.figure_export import export_figures
 from msplatform.analysis import ip_prism_phase_space as phase_space
-
-def _save_figure(figure: Any, path: Path) -> None:
-    from matplotlib import pyplot as plt
-
-    try:
-        export_figures({path.with_suffix(""): figure}, formats=("png", "svg"), dpi=200, facecolor="white")
-    finally:
-        plt.close(figure)
-
 
 def build_exit_phase_space_figure(cases: list[dict[str, Any]], mass_u: float) -> Any:
     """Render all P1 exit events in directly comparable case rows."""

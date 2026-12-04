@@ -30,6 +30,14 @@ from msplatform.storage import ArtifactStore
 from tests.components.multi_reflection_tof.analysis import test_ip_prism_local_diagnostics as fixtures
 
 
+def inspect_figures(named_figures, save):
+    names = []
+    for name, figure in named_figures:
+        save(figure, Path(name))
+        names.append(name)
+    return names
+
+
 def state(t: float, x: float, y: float, z: float) -> dict:
     return dict(particle_id=1, t_us=t, x_mm=x, y_mm=y, z_mm=z,
                 vx_mm_us=0., vy_mm_us=1., vz_mm_us=-2., potential_v=0.)
@@ -78,7 +86,6 @@ class FocusDiagnosticsTests(unittest.TestCase):
         fixture=self._minimal_focus_fixture()
         with patch.object(application.figures,"_figures",return_value=[]), \
              patch.object(application.figures,"_transport_figures",return_value=[]), \
-             patch.object(application.figures,"_zero_field_figure",return_value="zero_field_reference_comparison"), \
              patch.object(application.lifecycle,"export_figures"):
             self._analyze_fixture(fixture.run)
         original={p:p.read_bytes() for p in fixture.run.rglob("*") if p.is_file()}
@@ -127,7 +134,6 @@ class FocusDiagnosticsTests(unittest.TestCase):
         fixture=self._minimal_focus_fixture()
         with patch.object(application.figures,"_figures",return_value=[]), \
              patch.object(application.figures,"_transport_figures",return_value=[]), \
-             patch.object(application.figures,"_zero_field_figure",return_value="zero_field_reference_comparison"), \
              patch.object(application.lifecycle,"export_figures"):
             self._seal_fixture(fixture.run)
             original={p:p.read_bytes() for p in fixture.run.rglob("*") if p.is_file()}
@@ -162,7 +168,6 @@ class FocusDiagnosticsTests(unittest.TestCase):
         temporary=tempfile.TemporaryDirectory();self.addCleanup(temporary.cleanup);store=ArtifactStore(Path(temporary.name)/"store")
         with patch.object(application.figures,"_figures",return_value=[]), \
              patch.object(application.figures,"_transport_figures",return_value=[]), \
-             patch.object(application.figures,"_zero_field_figure",return_value="zero_field_reference_comparison"), \
              patch.object(application.lifecycle,"export_figures"):
             result=application.analyze_recorded_focus(RecordedPrismFocusRequest(run),artifact_store=store,budget_bytes=50_000_000)
         binding=json.loads((Path(result["store_run_path"])/"inputs/source_binding.json").read_text())
@@ -286,8 +291,7 @@ class FocusDiagnosticsTests(unittest.TestCase):
             saved.append(path.name)
             from matplotlib import pyplot as plt
             plt.close(figure)
-        with patch.object(views.local, "_save_figure", side_effect=save):
-            names = views._virtual_aperture_figures(Path("unused"), rows, [dict(case=dict(case_id="C"))])
+        names = inspect_figures(views._virtual_aperture_figures(rows, [dict(case=dict(case_id="C"))]), save)
         self.assertEqual(names, ["virtual_aperture__C__p_near", "virtual_aperture__C__p_far"])
         self.assertEqual(names, saved)
         self.assertEqual(rows, before)
@@ -456,8 +460,7 @@ class FocusDiagnosticsTests(unittest.TestCase):
             if path.name=="time_focus":
                 curves.extend(np.asarray(ax.lines[0].get_ydata()) for ax in figure.axes)
             plt.close(figure)
-        with patch.object(views.local,"_save_figure",side_effect=save):
-            views._figures(fixtures.Path("unused"),rows,[],[case],[])
+        inspect_figures(views._figures(rows,[],[case],[]), save)
         self.assertEqual(len(curves),3)
         for curve in curves:
             self.assertTrue(np.isfinite(curve[0]))
@@ -496,9 +499,8 @@ class FocusDiagnosticsTests(unittest.TestCase):
                                 self.assertEqual(list(ax.lines[0].get_ydata()), expected_y)
                         seen.append(path.name)
                     plt.close(figure)
-                with patch.object(views.local, "_save_figure", side_effect=save):
-                    views._figures(Path("unused"), data, [], cases, [])
-                    views._transport_figures(Path("unused"), cases, data, [], 7500.)
+                inspect_figures(views._figures(data, [], cases, []), save)
+                inspect_figures(views._transport_figures(cases, data, [], 7500.), save)
                 self.assertEqual(seen, ["time_focus", "transport_widths"])
         self.assertEqual(rows, unchanged)
 
@@ -622,7 +624,7 @@ class FocusDiagnosticsTests(unittest.TestCase):
         def save_snapshot(figure_map, **kwargs):
             path, figure = next(iter(figure_map.items()))
             save(figure, path)
-        with patch.object(views.local, "_save_figure", side_effect=save), \
+        with patch.object(application, "export_figures", side_effect=save_snapshot), \
              patch.object(application.lifecycle, "export_figures", side_effect=save_snapshot):
             result = self._analyze_fixture(fixture.run)
         self.assertEqual(result["common_count"], 2)
@@ -673,7 +675,7 @@ class FocusDiagnosticsTests(unittest.TestCase):
         changed=copy.deepcopy(contract["contract"])
         changed["aperture_comparison"]["frame"]="global_z"
         author.write_text(json.dumps(changed),encoding="utf-8")
-        with patch.object(views.local, "_save_figure", side_effect=save), \
+        with patch.object(application, "export_figures", side_effect=save_snapshot), \
              patch.object(application.lifecycle, "export_figures", side_effect=save_snapshot):
             result=self._analyze_fixture(fixture.run,author)
         self.assertEqual((fixture.run/"inputs/resolved_study.json").read_bytes(), original_contract)
@@ -711,8 +713,7 @@ class FocusDiagnosticsTests(unittest.TestCase):
             figure.canvas.draw()
             texts.extend(t.get_text() for ax in figure.axes for t in ax.texts)
             plt.close(figure)
-        with patch.object(views.local, "_save_figure", side_effect=save):
-            names = views._transport_figures(fixtures.Path("unused"), [case], [], [], 7500.)
+        names = inspect_figures(views._transport_figures([case], [], [], 7500.), save)
         self.assertEqual(len(names), 5)
         self.assertIn("No exit events", texts)
         self.assertIn("No shared active-time support", texts)

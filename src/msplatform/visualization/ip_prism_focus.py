@@ -1,7 +1,6 @@
 """Render prepared IP–prism focus statistics without scientific reselection."""
 from __future__ import annotations
 import math
-from pathlib import Path
 import numpy as np
 from msplatform.visualization import ip_prism_transport as local
 
@@ -9,7 +8,7 @@ def _numerical_label(spec: dict) -> str:
     return f"h={','.join(f'{p:g}' for p in spec['pitch_mm'])} mm; dt <= {spec['maximum_step_us']*1000:g} ns"
 
 
-def _zero_field_figure(output: Path, cases: list[dict], paired: list[dict]) -> str:
+def _zero_field_figure(cases: list[dict], paired: list[dict]):
     """Compare identical per-plane common IDs and expose missing-arrival counts."""
     from matplotlib import pyplot as plt
 
@@ -37,11 +36,10 @@ def _zero_field_figure(output: Path, cases: list[dict], paired: list[dict]) -> s
         row_axes[2].legend(fontsize=7)
     fig.suptitle("Actual versus zero-field time widths | same per-plane IDs from fixed common upstream cohort\n"
                  "Counterfactual from exact births/clocks; no electrode/collision survival. Width curves omitted for paired N < 2; counts remain visible.\nMissing IDs and full reference minima are separate CSV tables.", fontsize=11)
-    local._save_figure(fig, output/"zero_field_reference_comparison")
-    return "zero_field_reference_comparison"
+    return fig
 
 
-def _virtual_aperture_figures(output: Path, aperture: list[dict], cases: list[dict]) -> list[str]:
+def _virtual_aperture_figures(aperture: list[dict], cases: list[dict]):
     """Facet existing selector moments by case and plane; never mix locations."""
     from matplotlib import pyplot as plt
 
@@ -51,7 +49,6 @@ def _virtual_aperture_figures(output: Path, aperture: list[dict], cases: list[di
                ("sigma_local_y_mm", "Plane-local y position SD (mm)"),
                ("time_sigma_ns", "Absolute arrival-time SD (ns)"),
                ("sigma_kinetic_energy_ev", "Total kinetic-energy SD (eV)"))
-    names = []
     for case in cases:
         case_id = case["case"]["case_id"]
         selected = [r for r in aperture if r["case_id"] == case_id]
@@ -81,12 +78,10 @@ def _virtual_aperture_figures(output: Path, aperture: list[dict], cases: list[di
                 f"Circle R / y-slit half-y widths: [{widths}] mm; slit half-x={x_limit}; mother / IP exit / plane arrivals={reference['mother_count']}/{reference['exit_count']}/{reference['arrival_count']}\n"
                 "Independent virtual selectors; unchanged velocities/energy per ion. All counts in virtual_aperture_summary.csv; N<2 widths undefined.", fontsize=10)
             name = f"virtual_aperture__{case_id}__{plane}"
-            local._save_figure(fig, output/name)
-            names.append(name)
-    return names
+            yield name, fig
 
 
-def _figures(output: Path, stats: list[dict], aperture: list[dict], cases: list[dict], paired_stats: list[dict]) -> list[str]:
+def _figures(stats: list[dict], aperture: list[dict], cases: list[dict], paired_stats: list[dict]):
     from matplotlib import pyplot as plt
 
     colors = {"B": "#0072B2", "C": "#D55E00", "D": "#009E73"}
@@ -109,7 +104,7 @@ def _figures(output: Path, stats: list[dict], aperture: list[dict], cases: list[
     for row in axes:
         row[-1].legend(fontsize=7, loc="center left", bbox_to_anchor=(1.02, .5))
     fig.suptitle("Actual local-field time widths | complete fixed IP exit cohort only\nGaps mark missing IDs or N < 2; all available-arrival widths and sampled minima remain in CSV")
-    local._save_figure(fig, output / "time_focus")
+    yield "time_focus", fig
     columns = min(3, len(cases))
     fig, axes = plt.subplots(math.ceil(len(cases)/columns), columns, figsize=(5*columns, 3.6*math.ceil(len(cases)/columns)+1), squeeze=False, layout="constrained")
     for case, ax in zip(cases, axes.flat):
@@ -122,27 +117,24 @@ def _figures(output: Path, stats: list[dict], aperture: list[dict], cases: list[
         ax.set_visible(False)
     fig.legend(*axes.flat[0].get_legend_handles_labels(), loc="outside upper center", ncol=2,
                title="Actual crossing planes | same IDs paired at each plane; missing IDs in CSV")
-    local._save_figure(fig, output / "normal_comparison")
-    return ["time_focus", "normal_comparison", *_virtual_aperture_figures(output, aperture, cases)]
+    yield "normal_comparison", fig
+    yield from _virtual_aperture_figures(aperture, cases)
 
 
-def _transport_figures(output: Path, cases: list[dict], stats: list[dict], snapshots: list[dict], epoch: float) -> list[str]:
+def _transport_figures(cases: list[dict], stats: list[dict], snapshots: list[dict], epoch: float):
     """Reuse canonical actual-state plots and display existing along-plane moments."""
     from matplotlib import pyplot as plt
 
-    names = []
     # The established renderers use one case per row, never superpose nine clouds.
     for mass in sorted({c["case"]["mass_u"] for c in cases}):
         subset = [c for c in cases if c["case"]["mass_u"] == mass]
         suffix = "" if len(subset) == len(cases) else f"_mass_{mass:g}"
         for name, builder in (("exit_phase_space", lambda: local.build_exit_phase_space_figure(subset, mass)),
                               ("exit_time_energy", lambda: local.build_time_energy_figure(subset, mass, epoch))):
-            local._save_figure(builder(), output/(name+suffix))
-            names.append(name+suffix)
+            yield name+suffix, builder()
     for axis in ("y", "x"):
         name = f"packet_spatial_evolution_{axis}z"
-        local._save_figure(local.build_spatial_snapshots_figure(cases, snapshots, epoch, axis), output/name)
-        names.append(name)
+        yield name, local.build_spatial_snapshots_figure(cases, snapshots, epoch, axis)
     groups = list(dict.fromkeys(c["case"]["label"] for c in cases))
     fig, axes = plt.subplots(len(groups), 6, figsize=(23, 3.2*len(groups)+1), squeeze=False, sharex="col", sharey="col", layout="constrained")
     metrics = (("sigma_x_mm", "x position SD (mm)"), ("sigma_y_mm", "y position SD (mm)"),
@@ -161,5 +153,4 @@ def _transport_figures(output: Path, cases: list[dict], stats: list[dict], snaps
         axes[group, 0].set_title(label, loc="left")
         axes[group, -1].legend(fontsize=6, loc="center left", bbox_to_anchor=(1.02, .5))
     fig.suptitle("Actual local-field transport | projected global angles, population SD, all available IDs; arrival counts expose loss selection")
-    local._save_figure(fig, output/"transport_widths")
-    return [*names, "transport_widths"]
+    yield "transport_widths", fig
