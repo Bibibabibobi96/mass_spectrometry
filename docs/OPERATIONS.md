@@ -251,24 +251,15 @@ $launch = Get-ComsolLauncherParameters -HostContext $script:HostResourceExecutio
 `mphload/mphopen + Not connected to a server`连接瞬态重试，并先归档失败报告。进入配置、Study
 Compute或求解器后的错误不自动重算。
 
-### 正式工具链基线
+### 工具链范围
 
-自2026-07-15起，所有项目的新建、修改、验证和交付均只使用**MATLAB R2025b**与
-**SolidWorks 2022**。MATLAB/COMSOL任务必须通过上述R2025b入口运行；凡涉及STEP导入、
-零件、装配或CAD保存的任务必须使用`msplatform.adapters.solidworks`中的SolidWorks 2022桥接。不得启动、
-调用或为兼容而降级到MATLAB R2022或SolidWorks 2013。历史文档中出现的旧版本仅用于解释当时
-结果，不构成可用入口或复现环境。
+MATLAB / COMSOL 计算使用项目已确认的 MATLAB R2025b。需要它的任务可运行：
 
-每次涉及MATLAB或SolidWorks的正式变更前，运行：
-
-```powershell
+~~~powershell
 .\tools\repository\verify_toolchain.ps1
-```
+~~~
 
-该门禁验证R2025b可执行文件和SolidWorks 2022 PIA/COM revision；项目默认继承本节，不在每个
-README重复声明。它不重写或重存已有的MPH、SLDPRT或SLDASM。若Live COM探测失败，门禁可用
-`FILE_VERSION_FALLBACK`确认安装版本与PIA基线，但这不证明CAD可编辑或可保存；任何实际CAD
-变更仍必须通过项目SolidWorks导出与装配门禁。
+普通建模、求场、追踪、分析和软件验证不查找或启动 SolidWorks，也不要求任何 STEP 成品。STEP 由公共几何出口按需生成；其选装依赖或导出失败不影响科学流程。历史工程文件只能显式读取核对。
 
 自2026-07-16起，求解器无关分析固定使用**64位Python 3.11**。MATLAB R2025b官方支持
 Python 3.9至3.12；本机默认Python 3.14和旧Python 3.8均不得作为本仓库正式运行时。依赖由根目录

@@ -12,7 +12,7 @@ $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..\..')).Path
 $componentDir = Join-Path $repoRoot 'src/msplatform/components/single_reflection_oa_tof'
 $simionDir = Join-Path $repoRoot 'src/msplatform/adapters/simion/resources'
 # Local diagnostics validate the one runtime they will actually consume. Full
-# cross-solver/CAD/history qualification remains the default explicit entry.
+# scientific validation does not require engineering CAD output.
 if ($PreparedRuntime) {
   if ($SkipRuntime) { throw 'PreparedRuntime requires native runtime validation.' }
   if (-not (Test-Path -LiteralPath $PreparedRuntime -PathType Container)) { throw 'Prepared runtime is missing.' }
@@ -92,8 +92,6 @@ if (-not (Test-Path -LiteralPath $python -PathType Leaf)) { throw "Python 3.11 p
 $artifactRoot = Resolve-RunArtifactRoot -ArtifactRoot (Join-Path $projectRoot 'artifacts') -OwnerKind component -OwnerId single_reflection_oa_tof_mass_analyzer -Python $python
 $formalReleaseManifestPath = Join-Path $artifactRoot 'formal\asset_manifest.json'
 $formalMph = Join-Path $artifactRoot $formalAssets.comsol.artifact_relative_path.Replace('/','\')
-$formalCadAssembly = Join-Path $artifactRoot $formalAssets.solidworks.assembly_artifact_relative_path.Replace('/','\')
-$formalCadReport = Join-Path $artifactRoot $formalAssets.solidworks.export_report_artifact_relative_path.Replace('/','\')
 $formalResultsDir = Join-Path $artifactRoot $formalAssets.results.artifact_relative_path.Replace('/','\')
 $formalResultsManifest = Join-Path $artifactRoot $formalAssets.results.sha256_manifest_relative_path.Replace('/','\')
 $simionStablePath = Join-Path $componentDir "config\$($formalAssets.simion_manifest)"
@@ -315,9 +313,6 @@ if (-not $SkipRuntime) {
   if ($formalAssets.comsol.geometry_status -ne 'synchronized') {
     throw "Formal COMSOL geometry is not synchronized: $($formalAssets.comsol.geometry_status). Use -SkipRuntime only for candidate/source validation."
   }
-  if ($formalAssets.solidworks.geometry_status -ne 'synchronized') {
-    throw "Formal SolidWorks geometry is not synchronized: $($formalAssets.solidworks.geometry_status)."
-  }
   $allowedFormalResultStatuses = @(
     'formal_n1000_coupled_longitudinal',
     'formal_vnext_zero_physics_change_n1000'
@@ -327,17 +322,11 @@ if (-not $SkipRuntime) {
   }
   if (-not (Test-Path -LiteralPath $formalDir)) { throw "Formal SIMION runtime workspace missing: $formalDir" }
   if (-not (Test-Path -LiteralPath $formalMph)) { throw "Formal COMSOL MPH missing: $formalMph" }
-  if (-not (Test-Path -LiteralPath $formalCadAssembly)) { throw "Formal SolidWorks assembly missing: $formalCadAssembly" }
-  if (-not (Test-Path -LiteralPath $formalCadReport)) { throw "Formal SolidWorks export report missing: $formalCadReport" }
   if (-not (Test-Path -LiteralPath $formalResultsDir -PathType Container)) { throw "Formal results directory missing: $formalResultsDir" }
   if (-not (Test-Path -LiteralPath $formalResultsManifest -PathType Leaf)) { throw "Formal results SHA manifest missing: $formalResultsManifest" }
   if (-not (Test-Path -LiteralPath $formalReleaseManifestPath -PathType Leaf)) { throw "Formal asset manifest missing: $formalReleaseManifestPath" }
   $mphHash = (Get-FileHash -LiteralPath $formalMph -Algorithm SHA256).Hash
   if ($mphHash -ne $formalAssets.comsol.sha256) { throw 'Formal COMSOL MPH differs from the verified asset manifest.' }
-  $cadHash = (Get-FileHash -LiteralPath $formalCadAssembly -Algorithm SHA256).Hash
-  if ($cadHash -ne $formalAssets.solidworks.assembly_sha256) { throw 'Formal SolidWorks assembly differs from the verified asset manifest.' }
-  $cadReportHash = (Get-FileHash -LiteralPath $formalCadReport -Algorithm SHA256).Hash
-  if ($cadReportHash -ne $formalAssets.solidworks.export_report_sha256) { throw 'Formal SolidWorks export report differs from the verified asset manifest.' }
   $resultsManifestItem = Get-Item -LiteralPath $formalResultsManifest
   $resultsManifestHash = (Get-FileHash -LiteralPath $formalResultsManifest -Algorithm SHA256).Hash
   if ($resultsManifestItem.Length -ne [int64]$formalAssets.results.sha256_manifest_bytes -or
@@ -357,7 +346,6 @@ if (-not $SkipRuntime) {
     throw 'Formal asset manifest validation-contract identity differs.'
   }
   if ($formalRelease.assets.comsol_model.sha256 -ne $mphHash -or
-      $formalRelease.assets.solidworks_assembly.sha256 -ne $cadHash -or
       $formalRelease.assets.formal_results_manifest.sha256 -ne $resultsManifestHash -or
       $formalRelease.assets.simion_delivery_manifest.sha256 -ne $formalValidation.simion.delivery_manifest_sha256) {
     throw 'Formal asset manifest does not match the independently verified project assets.'
@@ -379,12 +367,6 @@ if (-not $SkipRuntime) {
       throw "Formal result differs from SHA manifest: $resultPath"
     }
   }
-  $cadReport = Get-Content -LiteralPath $formalCadReport -Raw -Encoding UTF8 | ConvertFrom-Json
-  if ($cadReport.solidWorks.solidWorksRevision -ne $formalAssets.solidworks.revision) { throw 'Formal SolidWorks revision differs from the verified asset manifest.' }
-  if ($cadReport.solidWorks.partCount -ne $formalAssets.solidworks.component_count) { throw 'Formal SolidWorks part count differs from the verified asset manifest.' }
-  if ($cadReport.solidWorks.assembly.componentCount -ne $formalAssets.solidworks.component_count) { throw 'Formal SolidWorks assembly component count differs from the verified asset manifest.' }
-  if ($cadReport.solidWorks.assembly.saveErrors -ne 0 -or $cadReport.solidWorks.assembly.saveWarnings -ne 0) { throw 'Formal SolidWorks assembly report contains save errors or warnings.' }
-  if (($cadReport.solidWorks.parts | Measure-Object -Property saveErrors -Maximum).Maximum -ne 0 -or ($cadReport.solidWorks.parts | Measure-Object -Property saveWarnings -Maximum).Maximum -ne 0) { throw 'Formal SolidWorks part report contains save errors or warnings.' }
   $stableGate = Join-Path $repoRoot 'src/msplatform/workflows/resources/verify_stable_entry.ps1'
   & $stableGate -WorkspaceRoot $repoRoot -ArtifactRootPath (Join-Path $projectRoot 'artifacts') -ScienceRoot $componentDir -ManifestPath $simionStablePath -SimionExe $SimionExe -PythonExe $python -SkipRuntime
   if ($LASTEXITCODE -ne 0) { throw 'Formal SIMION stable-entry gate failed.' }
@@ -417,8 +399,6 @@ Write-Output ("DETECTOR_RADIUS_MM={0}" -f $contract.geometry_mm.detector_radius)
 $derivationOutput | Write-Output
 if (-not $SkipRuntime) {
   Write-Output ("COMSOL_FORMAL_MPH_SHA256={0}" -f $mphHash)
-  Write-Output ("SOLIDWORKS_FORMAL_ASSEMBLY_SHA256={0}" -f $cadHash)
-  Write-Output ("SOLIDWORKS_FORMAL_COMPONENT_COUNT={0}" -f $cadReport.solidWorks.assembly.componentCount)
   Write-Output ("FORMAL_RESULTS_MANIFEST_SHA256={0}" -f $resultsManifestHash)
   Write-Output ("FORMAL_RESULTS_FILE_COUNT={0}" -f $resultsActual.Count)
 }

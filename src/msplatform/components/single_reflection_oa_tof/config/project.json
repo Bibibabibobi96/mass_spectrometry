@@ -27,8 +27,7 @@
     "comsol",
     "simion",
     "matlab",
-    "python",
-    "solidworks"
+    "python"
   ],
   "contracts": {
     "baseline": "config/baseline.json",

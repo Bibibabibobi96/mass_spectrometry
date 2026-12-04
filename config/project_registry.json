@@ -251,8 +251,7 @@
       "purpose": "平行等时镜与两套独立偏压、独立形状漂移条带构成的开放路径MR-TOF质量分析",
       "toolchains": [
         "python",
-        "simion",
-        "solidworks"
+        "simion"
       ],
       "contracts": {
         "baseline": "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json",
@@ -718,8 +717,7 @@
         "comsol",
         "simion",
         "matlab",
-        "python",
-        "solidworks"
+        "python"
       ],
       "contracts": {
         "baseline": "config/baseline.json",
