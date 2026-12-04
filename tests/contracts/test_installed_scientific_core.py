@@ -8154,7 +8154,21 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
             fields, binding = case._prepare_sealed_native_binding()
             pairs = case._prepare_completed_source_batches(structured=structured)
             if structured:
+                import csv
+                from msplatform.io.mr_batch_trajectory import COLUMNS, write_trajectory
                 receipts = [json.loads(receipt.read_text(encoding='utf-8')) for _, receipt in pairs]
+                for receipt in receipts:
+                    declaration = receipt['scientific_event_output']
+                    # The analysis fixture's original CSV remains a historical reader input.
+                    # The current batch merge requires its own typed trajectory declaration.
+                    with Path(declaration['trajectory_path']).open(encoding='utf-8', newline='') as stream:
+                        rows = [dict(ion=int(row['ion']), phase=row['phase'],
+                                     **{key: float(row[key]) for key in COLUMNS[2:]})
+                                for row in csv.DictReader(stream)]
+                    target = Path(declaration['trajectory_path']).with_suffix('.parquet')
+                    declaration['trajectory_record'] = write_trajectory(
+                        target, rows, expected_ids=receipt['original_particle_ids'])
+                    declaration['trajectory_path'] = str(target)
                 merge = merge_declared_batches(batches=[(log, 0, 1) for log, _ in pairs],
                     declarations=[receipt['scientific_event_output'] for receipt in receipts],
                     particle_count=2, particle_id_min=1, output_path=case.log,
