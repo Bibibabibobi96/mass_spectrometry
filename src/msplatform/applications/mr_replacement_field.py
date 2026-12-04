@@ -9,7 +9,7 @@ from typing import Any
 
 from msplatform.applications.static_field_binding import load_binding, native_response_operator
 from msplatform.adapters.simion.static_field_codec import collision_workbench_layout
-from msplatform.components.multi_reflection_tof.candidate_voltage import candidate_authority, PS_GROUPS
+from msplatform.components.multi_reflection_tof.voltage_authority import resolve_voltage_authority, PS_GROUPS
 
 from msplatform.execution.retention import verify_record
 from msplatform.assembly.geometry_primitives import _finite
@@ -261,7 +261,7 @@ def validate_candidate_binding(binding: dict[str, Any], baseline: dict[str, Any]
         raise ValueError("Candidate field must retain the prepared IP replacement geometry and four roles")
     values = binding["authority"]["analyzer_electrode_voltages_v"]
     candidate = {key: values[ids[0]-1] for key, ids in PS_GROUPS.items()}
-    if binding["authority"] != candidate_authority(baseline["authority"], candidate):
+    if binding["authority"] != resolve_voltage_authority(baseline["authority"], candidate):
         raise ValueError("Candidate field changed fixed non-P/S or IP15 voltage authority")
     if native_response_operator(binding, baseline["authority"]) != native_response_operator(baseline, baseline["authority"]):
         raise ValueError("Candidate field changed the prepared actual numerical IP operator")

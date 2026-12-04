@@ -22,7 +22,7 @@ from msplatform.adapters.simion import static_field_codec as _codec
 from msplatform.adapters.simion.refine_numerics import (
     resolve_native_refine_numerics, native_refine_options, native_refine_identity_matches,
 )
-from msplatform.components.multi_reflection_tof.candidate_voltage import PS_GROUPS, candidate_authority
+from msplatform.components.multi_reflection_tof.voltage_authority import PS_GROUPS, resolve_voltage_authority
 from msplatform.components.multi_reflection_tof.native_field_science import (
     RESPONSE_NORMALIZATION_V, TE1_AXIS, _response_authority, _te1_basis_metadata,
     check_mirror_parent_bounds,
@@ -923,7 +923,7 @@ def compile_composition(
         te1_basis=(bases[TE1_AXIS]["response_basis"] if TE1_AXIS in bases else None),
     )
     if coefficients["target_authority"] != authority:
-        mirror_target = candidate_authority(
+        mirror_target = resolve_voltage_authority(
             coefficients["target_authority"],
             request["candidate_voltages_v"],
             mirror_voltages_v=authority["analyzer_electrode_voltages_v"][:5],

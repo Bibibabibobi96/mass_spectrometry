@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from .model_types import NativeStagePlan
-from . import geometry_plan, iob_placement, native_plan_primitives
+from . import geometry_plan, native_plan_primitives
 from .model_types import CompiledSimionGeometry
 from msplatform.adapters.simion.field_identity import frontend_field_identity, working_point_member_id, _require_sha256
 from msplatform.adapters.simion.field_audit import render_audit_spec

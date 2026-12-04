@@ -217,7 +217,7 @@ class OaGridPhaseTests(unittest.TestCase):
                        for case in recorded['cases']}
             fields={case['name']:pd.read_csv(case['field_csv']) for case in recorded['cases']}
             summary,_=analyze_grid_phase_frames(recorded,particles,fields)
-            report=analyze_grid_phase(manifest,output_dir=root/'out')
+            analyze_grid_phase(manifest,output_dir=root/'out')
             source_report=root/'out/accelerator_grid_phase_metrics.json'
             original=summary.to_csv(index=False,lineterminator="\r\n").encode()
             export_source=Path(export_csv("oa-grid-phase-cases",source_report,root/'direct.csv')["path"])

@@ -5,7 +5,6 @@ import json
 from pathlib import Path
 import unittest
 
-from msplatform.contracts.particle_physics import ELECTRON_MASS_U
 from tools.repository.build_project_registry import validate_descriptor
 
 REPO_ROOT = Path(__file__).resolve().parents[3]

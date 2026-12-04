@@ -19,7 +19,7 @@ import tomllib
 import unittest
 import zipfile
 
-from tests.assembly.test_resolve_assembly import direct_fixture
+from tests.assembly.test_assembly_identity_v5 import current_fixture
 from tests.particle_release.test_cylinder import halton_spec
 
 
@@ -50,6 +50,8 @@ def retained_installed_workspace():
         shutil.rmtree(directory)
 
 RETIRED_PACKAGE_PATHS = (
+    'msplatform/adapters/comsol/matlab/interface_readiness/run_nocollision_candidate.m',
+    'msplatform/components/multi_reflection_tof/candidate_voltage.py',
     'msplatform/backends/',
     'msplatform/recipes/',
     'msplatform/workflows/',
@@ -542,7 +544,7 @@ with section_timing('b_native_preflight', sys.argv[2]):
         installed_cli = json.loads(reference_command([str(reference_console), 'validate', str(installed_path)]))
         installed_module = json.loads(reference_command([sys.executable, '-I', '-m', 'msplatform', 'validate', str(installed_path)]))
         assert installed_cli == installed_module == {'resolved': installed_recipe, 'capabilities': installed_capability}
-        installed_projects = {item['project_id'] for item in installed_recipe['composition']['instances']}
+        installed_projects = {item['component_id'] for item in installed_recipe['composition']['instances']}
         assert {'orthogonal_accelerator', 'single_reflection_tof'} <= installed_projects
         assert 'single_reflection_oa_tof_mass_analyzer' not in installed_projects
         if installed_name == 'oa_split_tof_mass_scan_small_v1':
@@ -2054,11 +2056,11 @@ except ValueError as gm_error: assert str(gm_error)==gm_mr_original['candidate_r
 else: raise AssertionError('invalid candidate role accepted')
 # Existing sealed synthetic IP binding; actual loader/operator, no mocks or solver.
 from msplatform.applications.static_field_binding import load_binding as gm_load_binding
-from msplatform.components.multi_reflection_tof.candidate_voltage import candidate_authority as gm_candidate_authority
+from msplatform.components.multi_reflection_tof.voltage_authority import resolve_voltage_authority as gm_resolve_voltage_authority
 gm_operator_binding=gm_load_binding(pathlib.Path(fixture['mr_prepared_field_operator_binding']))
 gm_operator_candidate=copy.deepcopy(gm_operator_binding)
 gm_expected_candidate=dict(s1=1.0,s2=2.0,p1=3.0,p2=4.0)
-gm_operator_candidate['authority']=gm_candidate_authority(gm_operator_binding['authority'],gm_expected_candidate)
+gm_operator_candidate['authority']=gm_resolve_voltage_authority(gm_operator_binding['authority'],gm_expected_candidate)
 assert gm_mr_replacement.validate_candidate_binding(gm_operator_candidate,gm_operator_binding)==gm_expected_candidate
 for gm_kind in ('four','five'):
     gm_layout_case=gm_mr_original['layout_'+gm_kind];gm_projection_case=gm_mr_original['projection_'+gm_kind]
@@ -2199,7 +2201,7 @@ for module in (dual_member_owner,dual_port_owner):
     assert pathlib.Path(module.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')))
 dual_component=dual_components.resolve_component(dict(provider_id='dual_cone_tandem_quadrupole',design=cone['baseline']))
 assert dual_component.resolved_design==cone['resolved']
-dual_recipe=dict(schema_version=3,role='assembly_composition',integration_id='instrument_assembly',assembly_frame_id='installed_lab',position_tolerance_mm=1e-9,angular_tolerance_rad=1e-12,instances=[dict(instance_id='interface',project_id=dual_component.assembly_interface['project_id'],transform=placed_transform.to_contract())],connections=[])
+dual_recipe=dict(schema_version=5,role='assembly_composition',assembly_definition_id='instrument_assembly',assembly_frame_id='installed_lab',position_tolerance_mm=1e-9,angular_tolerance_rad=1e-12,instances=[dict(instance_id='interface',component_id=dual_component.assembly_interface['component_id'],transform=placed_transform.to_contract())],connections=[],containments=[])
 dual_instrument=dual_assembly.assemble(dual_recipe,{'interface':dual_component})
 dual_snapshot=dict(composition_plan=dual_instrument.composition_plan,components_resolved=dual_instrument.components_resolved,components_source=dual_instrument.components_source)
 dual_members=dual_cad_members(dual_snapshot)
@@ -2313,7 +2315,7 @@ assert 'device_placement=' in (placed_source_only/'solver/simion/run_config.lua'
 assert not list(placed_source_only.rglob('*.gem')) and not list(placed_source_only.rglob('*.pa*'))
 
 
-from msplatform.components.multi_reflection_tof.candidate_voltage import candidate_authority
+from msplatform.components.multi_reflection_tof.voltage_authority import resolve_voltage_authority
 from msplatform.applications import mr_field_authority as installed_mr_authority
 mr_authority_path = pathlib.Path(installed_mr_authority.__file__).resolve()
 assert mr_authority_path == pathlib.Path(sysconfig.get_path('purelib')).resolve()/'msplatform/applications/mr_field_authority.py'
@@ -2674,7 +2676,7 @@ for retired_wehnelt_resource in ('build_wehnelt_build_only_task.m', 'write_wehne
     assert not (matlab_directory/retired_wehnelt_resource).exists()
 from msplatform.inputs.mr_physical_model import read_current_physical_model
 assert callable(read_current_physical_model)
-candidate = candidate_authority({'analyzer_electrode_voltages_v': [0.]*20}, dict(s1=1., s2=2., p1=3., p2=4.))
+candidate = resolve_voltage_authority({'analyzer_electrode_voltages_v': [0.]*20}, dict(s1=1., s2=2., p1=3., p2=4.))
 assert [candidate['analyzer_electrode_voltages_v'][i-1] for i in (11,12,13,14,16,17)] == [1.,1.,2.,2.,3.,4.]
 corridor_task = native_resource_text('solve_mr_corridor_field.m')
 assert 'mphload' in corridor_task and 'MRTOF_CORRIDOR_FIELD_COMPLETE_NO_FLIGHT_QUALIFICATION' in corridor_task
@@ -3061,13 +3063,13 @@ provider = fixture['provider_layout']
 actual = compile_assembly_layout(provider['composition'], provider['components'])
 assert actual == provider['expected_layout']
 assert actual['connection_checks'][0]['gap_mm'] == 1.
-assert {item['project_id'] for item in provider['components'].values()} == {'rf_multipole_ion_optics'}
+assert {item['component_id'] for item in provider['components'].values()} == {'rf_multipole_ion_optics'}
 
 real = fixture['rf_oa_layout']
-assert {item['project_id'] for item in real['components'].values()} == {'rf_multipole_ion_optics', 'orthogonal_accelerator'}
-assert all(item['schema_version'] == 3 for item in real['components'].values())
+assert {item['component_id'] for item in real['components'].values()} == {'rf_multipole_ion_optics', 'orthogonal_accelerator'}
+assert all(item['schema_version'] == 5 for item in real['components'].values())
 real_plan = compile_assembly_layout(real['composition'], real['components'])
-assert real_plan == real['expected_layout'] and real_plan['schema_version'] == 7
+assert real_plan == real['expected_layout'] and real_plan['schema_version'] == 9
 assert real_plan['connection_checks'][0]['gap_mm'] == 1.
 for record in real['provider_inputs'].values():
     assert hashlib.sha256((root / record['path']).read_bytes()).hexdigest() == record['sha256']
@@ -4764,8 +4766,8 @@ mrp_result = mrp_components.resolve_component(mrp_request)
 mrp_design = mrp_result.resolved_design
 mrp_interface = mrp_result.assembly_interface
 assert mrp_design['project_id'] == 'multi_reflection_tof'
-assert mrp_interface['schema_version'] == 3 and len(mrp_interface['component_electrodes']) == 22
-assert 'accelerator_entry' in mrp_interface['ports'] and mrp_validate_interface(mrp_interface) == 3
+assert mrp_interface['schema_version'] == 5 and len(mrp_interface['component_electrodes']) == 22
+assert 'accelerator_entry' in mrp_interface['ports'] and mrp_validate_interface(mrp_interface) == 5
 assert len({row['electrode_group_id'] for row in mrp_interface['component_electrodes']}) == 22
 mrp_query = mrp_capabilities(dict(schema_version=1, operation='resolve_component', arguments=dict(request=mrp_request)))
 assert mrp_query['contract_status'] == 'accepted' and mrp_query['native_qualification'] == 'not_granted'
@@ -4804,7 +4806,7 @@ from msplatform.components.multi_reflection_tof import provider
 from msplatform import components
 assert pathlib.Path(provider.__file__).resolve()==pathlib.Path(sysconfig.get_path('purelib')).resolve()/'msplatform/components/multi_reflection_tof/provider.py'
 part=components.resolve_component(json.loads(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8')))
-assert part.assembly_interface['schema_version']==3
+assert part.assembly_interface['schema_version']==5
 """
 mrp_cmd = [sys.executable, '-I', '-B', '-c', mrp_child, str(mrp_child_file), json.dumps([str(path) for path in blocked_source_roots])]
 mrp_ok = subprocess.run(mrp_cmd, cwd=root, capture_output=True, text=True, encoding='utf-8', timeout=30, check=False)
@@ -7334,8 +7336,8 @@ print(json.dumps(dict(executable=sys.executable, cwd=str(root), distribution=dis
                      version=distribution.version, module_origins=origins, schema_count=len(schemas),
                      schema_reference_count=reference_count, source_count=len(states),
                      mean_tof_us=metrics['mean_tof_us'], std_tof_ns=metrics['std_tof_ns'],
-                     actual_providers=sorted({item['project_id'] for item in real['components'].values()}),
-                     component_version=3, plan_version=real_plan['schema_version'], binding_version=bindings['schema_version'],
+                     actual_providers=sorted({item['component_id'] for item in real['components'].values()}),
+                     component_version=5, plan_version=real_plan['schema_version'], binding_version=bindings['schema_version'],
                      strict_peak_metadata_version=strict_metadata['schema_version'], neutral_state_count=state_report['particles'],
                      census_weight_fraction=efficiency['relative_weight_fraction'],
                      installed_platform_components=sorted(actual_components), downstream_spec_count=3,
@@ -7598,6 +7600,70 @@ class InstalledScientificCoreTests(unittest.TestCase):
                     self.assert_distribution_member(prefix+'msplatform/'+near)
         self.assert_distribution_member('msplatform/applications/historical_oa_focus_receipt.py')
         self.assert_distribution_member('distribution/src/msplatform/assembly/models/oa_tof/ideal_time_of_flight.py')
+
+    def current_provider_layout_fixtures(self, root: Path) -> tuple[dict, dict]:
+        from msplatform.components.rf_multipole.design_request_files import compile_design_request
+        from msplatform.components.rf_multipole.assembly_interface import build_assembly_interface
+        from tests.components.rf_multipole_ion_optics.domain.test_compile_design_request import design_request
+        from msplatform.assembly.resolve_assembly import compile_assembly_layout
+        request = design_request('octupole')
+        resolved = compile_design_request(request, expected_identity=request['identity'])
+        component = build_assembly_interface(resolved, geometry_profile_id=None)
+        provider_recipe, _ = current_fixture()
+        exit_port = component['ports']['mechanical_exit']
+        self.assertEqual(exit_port['outward_normal'], [0., 0., 1.])
+        for index, instance in enumerate(provider_recipe['instances']):
+            instance['component_id'] = component['component_id']
+            instance['transform'].update(from_frame_id=component['local_frame_id'],
+                rotation=[[1,0,0],[0,1,0],[0,0,1]] if index == 0 else [[1,0,0],[0,-1,0],[0,0,-1]],
+                translation_mm=[0,0,0] if index == 0 else [0,0,2*exit_port['center_mm'][2]+1])
+        for endpoint in ('upstream', 'downstream'):
+            provider_recipe['connections'][0][endpoint]['port_id'] = 'mechanical_exit'
+        provider_components = {key: component for key in ('guide', 'oa')}
+        provider_layout = dict(composition=provider_recipe, components=provider_components,
+            expected_layout=compile_assembly_layout(provider_recipe, provider_components))
+        from msplatform.components.orthogonal_accelerator.assembly_interface import resolve_assembly_interface
+        from tests.assembly.orthogonal_accelerator.analysis.test_assembly_interface import two_zone_requirements, TWO_ZONE_PROFILE
+
+        oa_requirements = two_zone_requirements()
+        oa_component = resolve_assembly_interface(oa_requirements, geometry_profile_id=TWO_ZONE_PROFILE)
+        real_recipe, _ = current_fixture()
+        real_components = {'guide': component, 'oa': oa_component}
+        exit_z = exit_port['center_mm'][2]
+        side = oa_component['ports']['side_entry']['center_mm']
+        for key, instance in zip(('guide', 'oa'), real_recipe['instances'], strict=True):
+            interface = real_components[key]
+            instance['component_id'] = interface['component_id']
+            instance['transform'].update(from_frame_id=interface['local_frame_id'],
+                rotation=[[1,0,0],[0,0,1],[0,-1,0]] if key == 'guide' else [[1,0,0],[0,1,0],[0,0,1]],
+                translation_mm=[0,0,0] if key == 'guide' else [-side[0],exit_z+1-side[1],-side[2]])
+        real_recipe['connections'][0]['upstream']['port_id'] = 'mechanical_exit'
+        real_recipe['connections'][0]['downstream']['port_id'] = 'side_entry'
+        provider_inputs = {}
+        for key, document in (('guide', resolved), ('oa', oa_requirements)):
+            frozen_input = root / f'{key}-provider-input.json'
+            frozen_input.write_text(json.dumps(document), encoding='utf-8')
+            provider_inputs[key] = dict(path=frozen_input.name,
+                sha256=hashlib.sha256(frozen_input.read_bytes()).hexdigest())
+        rf_oa_layout = dict(composition=real_recipe, components=real_components, provider_inputs=provider_inputs,
+                            expected_layout=compile_assembly_layout(real_recipe, real_components))
+        return provider_layout, rf_oa_layout
+
+    def test_installed_layout_fixture_authors_compile_current_geometry(self) -> None:
+        from msplatform.assembly.resolve_assembly import compile_assembly_layout
+        with tempfile.TemporaryDirectory() as temporary:
+            layouts = self.current_provider_layout_fixtures(Path(temporary))
+        base_author, base_components = current_fixture()
+        base = compile_assembly_layout(base_author, base_components)
+        self.assertEqual(base['connection_checks'][0]['upstream_center_mm'], [0, -68, 32])
+        for item, providers in zip(layouts, ({'rf_multipole_ion_optics'},
+                                          {'rf_multipole_ion_optics', 'orthogonal_accelerator'}), strict=True):
+            with self.subTest(providers=providers):
+                plan = item['expected_layout']
+                self.assertEqual(plan['schema_version'], 9)
+                self.assertEqual(plan['connection_checks'][0]['gap_mm'], 1.0)
+                self.assertEqual({component['component_id'] for component in item['components'].values()}, providers)
+                self.assertTrue(all(component['schema_version'] == 5 for component in item['components'].values()))
 
     def test_installed_sections_resolve_shared_imports(self) -> None:
         """Check both complete and reference-only probe source without building a wheel."""
@@ -9073,56 +9139,11 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
                                                                 ('sdist-rebuilt-wheel', rebuilt_wheel))])
                     (retained / 'acceptance.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
                 return
-            recipe, components = direct_fixture()
+            recipe, components = current_fixture()
             spec = halton_spec(7)
             from msplatform.particle_release.release import generate_release_states
-            from msplatform.components.rf_multipole.design_request_files import compile_design_request
-            from msplatform.components.rf_multipole.assembly_interface import build_assembly_interface
-            from tests.components.rf_multipole_ion_optics.domain.test_compile_design_request import design_request
-            from msplatform.assembly.resolve_assembly import compile_assembly_layout
-            request = design_request('octupole')
-            resolved = compile_design_request(request, expected_identity=request['identity'])
-            component = build_assembly_interface(resolved, geometry_profile_id=None)
-            provider_recipe, _ = direct_fixture()
-            exit_port = component['ports']['mechanical_exit']
-            self.assertEqual(exit_port['outward_normal'], [0., 0., 1.])
-            for index, instance in enumerate(provider_recipe['instances']):
-                instance['project_id'] = component['project_id']
-                instance['transform'].update(from_frame_id=component['local_frame_id'],
-                    rotation=[[1,0,0],[0,1,0],[0,0,1]] if index == 0 else [[1,0,0],[0,-1,0],[0,0,-1]],
-                    translation_mm=[0,0,0] if index == 0 else [0,0,2*exit_port['center_mm'][2]+1])
-            for endpoint in ('upstream', 'downstream'):
-                provider_recipe['connections'][0][endpoint]['port_id'] = 'mechanical_exit'
-            provider_components = {key: component for key in ('guide', 'oa')}
-            provider_layout = dict(composition=provider_recipe, components=provider_components,
-                expected_layout=compile_assembly_layout(provider_recipe, provider_components))
-            from msplatform.components.orthogonal_accelerator.assembly_interface import resolve_assembly_interface
-            from tests.assembly.orthogonal_accelerator.analysis.test_assembly_interface import two_zone_requirements, TWO_ZONE_PROFILE
             from tests.contracts.test_component_particle_state import valid_row
-
-            oa_requirements = two_zone_requirements()
-            oa_component = resolve_assembly_interface(oa_requirements, geometry_profile_id=TWO_ZONE_PROFILE,
-                                                      schema_version=3)
-            real_recipe, _ = direct_fixture()
-            real_components = {'guide': component, 'oa': oa_component}
-            exit_z = exit_port['center_mm'][2]
-            side = oa_component['ports']['side_entry']['center_mm']
-            for key, instance in zip(('guide', 'oa'), real_recipe['instances'], strict=True):
-                interface = real_components[key]
-                instance['project_id'] = interface['project_id']
-                instance['transform'].update(from_frame_id=interface['local_frame_id'],
-                    rotation=[[1,0,0],[0,0,1],[0,-1,0]] if key == 'guide' else [[1,0,0],[0,1,0],[0,0,1]],
-                    translation_mm=[0,0,0] if key == 'guide' else [-side[0],exit_z+1-side[1],-side[2]])
-            real_recipe['connections'][0]['upstream']['port_id'] = 'mechanical_exit'
-            real_recipe['connections'][0]['downstream']['port_id'] = 'side_entry'
-            provider_inputs = {}
-            for key, document in (('guide', resolved), ('oa', oa_requirements)):
-                frozen_input = root / f'{key}-provider-input.json'
-                frozen_input.write_text(json.dumps(document), encoding='utf-8')
-                provider_inputs[key] = dict(path=frozen_input.name,
-                    sha256=hashlib.sha256(frozen_input.read_bytes()).hexdigest())
-            rf_oa_layout = dict(composition=real_recipe, components=real_components, provider_inputs=provider_inputs,
-                                expected_layout=compile_assembly_layout(real_recipe, real_components))
+            provider_layout, rf_oa_layout = self.current_provider_layout_fixtures(root)
             neutral_state = valid_row(91)
             neutral_state.update(state_event='snapshot', phase_reference_id='', phase_rad='')
             standalone_contracts = {}
@@ -9431,7 +9452,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
             ip_case=neutral_ip_fixture.CanonicalIpNeutralTests(methodName='runTest')
             ip_geometry=ip_case.compile_complete(ip_case.assembly).frontend_geometry
             ip_requests=json.loads((source/'tests/contracts/test_support/ip_mr_current_requests.json').read_text(encoding='utf8'))
-            ip_recipe=copy.deepcopy(ip_requests['composition']);ip_recipe['instances']=ip_recipe['instances'][:1];ip_recipe['connections']=[]
+            ip_recipe=ip_case.assembly.composition_plan['composition']
             ip_numerics={k:copy.deepcopy(ip_geometry[k]) for k in ('domain','pitch_mm','boundary','metal_witnesses','void_witnesses')}
             ip_numerics['representation']='neutral_world_collision'
             ip_tree=ast.parse((source/'tests/contracts/test_ip_mr_tracing_program.py').read_text(encoding='utf8'))

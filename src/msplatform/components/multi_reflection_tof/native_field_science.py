@@ -7,7 +7,7 @@ from typing import Any
 from pathlib import Path
 import json
 
-from .candidate_voltage import PS_GROUPS, candidate_authority
+from .voltage_authority import PS_GROUPS, resolve_voltage_authority
 from msplatform.contracts.machine_contracts import ModelContractError
 from .operating_authority import vector as _finite_vector
 
@@ -114,7 +114,7 @@ def compile_response_coefficients(
             if not math.isfinite(coefficient):
                 raise ValueError("response coefficient is nonfinite")
             coefficients[axis] = coefficient
-    target = candidate_authority(base_authority, target_voltages_v, mirror_voltages_v=mirror_voltages_v)
+    target = resolve_voltage_authority(base_authority, target_voltages_v, mirror_voltages_v=mirror_voltages_v)
     if te1_basis is not None:
         excitation = _te1_excitation(te1_basis)
         if values[:10] != values[:5] * 2:

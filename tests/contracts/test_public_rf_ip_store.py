@@ -13,7 +13,6 @@ from unittest.mock import patch
 from msplatform.inputs.tracing_author import read_trace_author, bind_native_trace_author
 from msplatform.io.manifest_records import file_record
 from msplatform.compute.api import calculate
-from msplatform.inputs.native_trace_request import NativeTraceRequest
 from tests.contracts.test_support.rf_ip_native_input import write_rf_ip_author_fixture
 
 

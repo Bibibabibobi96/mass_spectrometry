@@ -98,7 +98,7 @@ def validate_voltages(binding: dict[str, Any], analyzer: list[float], accelerato
 def native_binding_problem(binding: Mapping[str, Any], materialization: Mapping[str, Any], *,
                            layout_resolver: Callable[[], list[Mapping[str, Any]]] | None = None) -> dict[str, Any]:
     """Keep native discretization fixed while allowing the existing four P/S axes."""
-    from msplatform.components.multi_reflection_tof.candidate_voltage import PS_GROUPS
+    from msplatform.components.multi_reflection_tof.voltage_authority import PS_GROUPS
 
     if binding.get("mode") != "native_static_pa":
         raise ModelContractError("native trial must consume its actual native static binding")
@@ -147,7 +147,7 @@ def scalar_binding_problem_from_admitted_sources(
     This checks the existing complete voltage, mesh and grid identities; no
     records, native fields or source files are read here.
     """
-    from msplatform.components.multi_reflection_tof.candidate_voltage import PS_GROUPS
+    from msplatform.components.multi_reflection_tof.voltage_authority import PS_GROUPS
 
     if plan["candidate_authority"] != binding["authority"]:
         raise ModelContractError("compiled field voltages differ from bound actual authority")

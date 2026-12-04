@@ -1318,7 +1318,7 @@ class IonProcessorResponseProviderTest(unittest.TestCase):
     def test_ip_axes_compose_preserves_full_operator_and_collision_geometry(self):
         import shutil
         from msplatform.applications.static_field_binding import load_native_response_basis
-        from msplatform.components.multi_reflection_tof.candidate_voltage import candidate_authority
+        from msplatform.components.multi_reflection_tof.voltage_authority import resolve_voltage_authority
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source = root / "source"; source.mkdir()
@@ -1359,7 +1359,7 @@ class IonProcessorResponseProviderTest(unittest.TestCase):
             target = dict(s1=2, s2=3, p1=4, p2=-5)
             plan = p.compile_request(dict(request, candidate_voltages_v=target, response_basis_paths=responses))
             self.assertEqual(plan["operation"], "compose")
-            self.assertEqual(plan["candidate_authority"], candidate_authority(baseline["authority"], target))
+            self.assertEqual(plan["candidate_authority"], resolve_voltage_authority(baseline["authority"], target))
             output = root / "composed"
             self.freeze(output, plan)
             p.compose_run(plan, output)

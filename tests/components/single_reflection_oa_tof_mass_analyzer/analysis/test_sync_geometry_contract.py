@@ -5,7 +5,6 @@ import unittest
 import importlib
 import json
 from pathlib import Path
-from unittest.mock import patch
 
 from msplatform.applications import oa_geometry_publication as sync_geometry_contract
 

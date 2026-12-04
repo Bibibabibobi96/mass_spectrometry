@@ -5994,7 +5994,7 @@
                 "reason": "mr_voltage_source_changed"
               },
               {
-                "exact": "src/msplatform/components/multi_reflection_tof/candidate_voltage.py",
+                "exact": "src/msplatform/components/multi_reflection_tof/voltage_authority.py",
                 "reason": "mr_voltage_calculation_changed"
               }
             ],

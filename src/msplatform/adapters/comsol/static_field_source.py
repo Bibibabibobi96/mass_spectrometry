@@ -72,7 +72,7 @@ def _parameterized_static_plan(binding: Mapping[str, Any], manifest: Path,
                                records: Mapping[str, Any], diagnostic: dict[str, Any] | None, *, record: Callable[[Path, Path], dict[str, Any]], compile_request: Callable) -> tuple[dict[str, Any], dict[str, Any]]:
     """Separate the saved mesh origin from a real parameterized solve; no equivalence claim."""
     from msplatform.components.multi_reflection_tof.operating_authority import load_object as _load_object, finite as _finite
-    from msplatform.components.multi_reflection_tof.candidate_voltage import PS_GROUPS, candidate_authority
+    from msplatform.components.multi_reflection_tof.voltage_authority import PS_GROUPS, resolve_voltage_authority
     def read_sealed(owner: Path, path: Path) -> dict[str, Any]:
         record(owner, path)
         return _load_object(path)
@@ -93,7 +93,7 @@ def _parameterized_static_plan(binding: Mapping[str, Any], manifest: Path,
         source = read_sealed(source_manifest, source_manifest.parent / "inputs" / "source_authority.json")
         candidate = read_sealed(source_manifest, source_manifest.parent / "inputs" / "candidate_affine_binding.json")
         try:
-            target = candidate_authority(source, candidate["target_ps_voltages_v"])
+            target = resolve_voltage_authority(source, candidate["target_ps_voltages_v"])
         except (KeyError, TypeError, ValueError) as exc:
             raise ModelContractError("parameterized field lacks its declared PS target") from exc
         changed_ids = [i for i, (old, new) in enumerate(zip(
@@ -164,7 +164,7 @@ def _strict_saved_static_plan(binding: Mapping[str, Any], manifest: Path,
                               records: Mapping[str, Any], diagnostic: dict[str, Any] | None, *, record: Callable[[Path, Path], dict[str, Any]], compile_request: Callable) -> tuple[dict[str, Any], dict[str, Any]]:
     """Consume an honestly sealed saved-field rerun; stopping changes are not mesh origins."""
     from msplatform.components.multi_reflection_tof.operating_authority import load_object as _load_object, finite as _finite
-    from msplatform.components.multi_reflection_tof.candidate_voltage import PS_GROUPS
+    from msplatform.components.multi_reflection_tof.voltage_authority import PS_GROUPS
     def read(owner: Path, path: Path) -> dict[str, Any]:
         record(owner, path)
         return _load_object(path)
@@ -242,7 +242,7 @@ def scalar_binding_problem(binding: Mapping[str, Any], materialization: Mapping[
                             record: Callable[[Path, Path], dict[str, Any]], compile_request: Callable) -> dict[str, Any]:
     """The existing resolved-binding family projection, shared by response validation."""
     from msplatform.components.multi_reflection_tof.operating_authority import load_object as _load_object
-    from msplatform.components.multi_reflection_tof.candidate_voltage import PS_GROUPS
+    from msplatform.components.multi_reflection_tof.voltage_authority import PS_GROUPS
     from msplatform.io.manifest_records import named_manifest_record
     manifest = Path(binding["export_manifest"])
     records = _load_object(manifest)["inputs"]

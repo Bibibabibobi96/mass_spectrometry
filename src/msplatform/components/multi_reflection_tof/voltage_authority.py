@@ -8,7 +8,7 @@ from typing import Any
 PS_GROUPS = {"s1": (11, 12), "s2": (13, 14), "p1": (16,), "p2": (17,)}
 
 
-def candidate_authority(
+def resolve_voltage_authority(
     source: dict[str, Any],
     candidate: dict[str, float],
     *,
@@ -64,5 +64,5 @@ def candidate_from_mirror_reference(
     mirror_target, _ = apply_terminal_mirror_variation(
         variation=variation, base_voltages=base_mirror, contract=contract, axial_energy_v=energy,
     )
-    return candidate_authority(source_authority, candidate,
+    return resolve_voltage_authority(source_authority, candidate,
                                mirror_voltages_v=[v * scale for v in mirror_target])

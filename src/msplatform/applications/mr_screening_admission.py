@@ -19,7 +19,7 @@ from msplatform.applications.static_field_binding import load_binding, native_wo
 from msplatform.adapters.simion.refine_numerics import resolve_native_refine_numerics
 from msplatform.results.static_field_lineage import _record
 from msplatform.applications.mr_field_authority import derive_reference_field_authority
-from msplatform.components.multi_reflection_tof.candidate_voltage import candidate_authority
+from msplatform.components.multi_reflection_tof.voltage_authority import resolve_voltage_authority
 
 read = load_json_object
 
@@ -159,7 +159,7 @@ def validate_static_field(selected: dict, binding_path: Path, variation_path: st
     if center['mode'] != 'native_static_pa' or actual['mode'] != center['mode']:
         raise ValueError('Screening static field representation differs')
     candidate = dict(zip(('s1', 's2', 'p1', 'p2'), values, strict=True))
-    if candidate_authority(center['authority'], candidate) != center['authority']:
+    if resolve_voltage_authority(center['authority'], candidate) != center['authority']:
         raise ValueError('Selected centre field P/S authority differs')
     manifest = Path(actual['manifest'])
     request_path = Path(read(manifest.parent / 'run_config.json')['inputs']['request'])
@@ -182,7 +182,7 @@ def validate_static_field(selected: dict, binding_path: Path, variation_path: st
             raise ValueError('Screening provider mirror variation differs')
         request.update(mirror_voltage_variation_path=variation_path, mirror_contract_path=str(contract_path))
         expected, _ = derive_reference_field_authority(request, source['authority'])
-        center_target = candidate_authority(center['authority'], candidate,
+        center_target = resolve_voltage_authority(center['authority'], candidate,
                                             mirror_voltages_v=expected['analyzer_electrode_voltages_v'][:5])
     else:
         expected = center_target = center['authority']

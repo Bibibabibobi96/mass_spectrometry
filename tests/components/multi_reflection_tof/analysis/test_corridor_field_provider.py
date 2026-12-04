@@ -16,7 +16,7 @@ from msplatform.applications.mr_corridor_field import (
     compile_request, prepare, finalize, resolve_completed_provider,
 )
 from msplatform.applications.mr_field_authority import derive_reference_field_authority
-from msplatform.components.multi_reflection_tof.candidate_voltage import candidate_authority
+from msplatform.components.multi_reflection_tof.voltage_authority import resolve_voltage_authority
 from msplatform.applications.static_field_binding import load_binding
 from msplatform.execution.retention import build_run_manifest
 from msplatform.execution.terminal_publication import publish_terminal_state
@@ -58,8 +58,13 @@ class CandidateAuthorityTest(unittest.TestCase):
                           "component_voltages_v": [{"voltage_v": 1}], "assembly": {"pose": [0,1,2]}}
         self.candidate = dict(s1=-27.1,s2=54.7,p1=191.2,p2=-190.6)
 
+    def test_old_voltage_authority_module_is_not_importable(self) -> None:
+        from importlib.util import find_spec
+
+        self.assertIsNone(find_spec("msplatform.components.multi_reflection_tof.candidate_voltage"))
+
     def test_only_four_physical_groups_change(self) -> None:
-        result = candidate_authority(self.authority,self.candidate)
+        result = resolve_voltage_authority(self.authority,self.candidate)
         self.assertEqual(result["analyzer_electrode_voltages_v"][10:14],[-27.1,-27.1,54.7,54.7])
         self.assertEqual(result["analyzer_electrode_voltages_v"][15:17],[191.2,-190.6])
         self.assertEqual(result["analyzer_electrode_voltages_v"][:10],list(range(10)))
@@ -70,30 +75,30 @@ class CandidateAuthorityTest(unittest.TestCase):
 
     def test_missing_or_extra_voltage_rejected(self) -> None:
         with self.assertRaisesRegex(ValueError,"exactly"):
-            candidate_authority(self.authority,dict(s1=0,s2=0,p1=0))
+            resolve_voltage_authority(self.authority,dict(s1=0,s2=0,p1=0))
         with self.assertRaisesRegex(ValueError,"exactly"):
-            candidate_authority(self.authority,dict(self.candidate,mirror=0))
+            resolve_voltage_authority(self.authority,dict(self.candidate,mirror=0))
 
     def test_nonfinite_candidate_rejected(self) -> None:
         with self.assertRaisesRegex(ValueError,"finite"):
-            candidate_authority(self.authority,dict(self.candidate,p2=float("nan")))
+            resolve_voltage_authority(self.authority,dict(self.candidate,p2=float("nan")))
 
     def test_absolute_mirror_target_is_repeated_not_accumulated(self) -> None:
         target = [0,100,200,300,5000]
-        first = candidate_authority(self.authority,self.candidate,mirror_voltages_v=target)
-        second = candidate_authority(first,dict(self.candidate,p1=192),mirror_voltages_v=target)
+        first = resolve_voltage_authority(self.authority,self.candidate,mirror_voltages_v=target)
+        second = resolve_voltage_authority(first,dict(self.candidate,p1=192),mirror_voltages_v=target)
         self.assertEqual(first["analyzer_electrode_voltages_v"][:10],target*2)
         self.assertEqual(second["analyzer_electrode_voltages_v"][:10],target*2)
         self.assertEqual(second["component_voltages_v"],self.authority["component_voltages_v"])
         for bad in ([0,1], [0,1,2,3,float("nan")]):
             with self.assertRaisesRegex(ValueError,"five finite"):
-                candidate_authority(self.authority,self.candidate,mirror_voltages_v=bad)
+                resolve_voltage_authority(self.authority,self.candidate,mirror_voltages_v=bad)
 
     def test_incomplete_authority_rejected(self) -> None:
         bad = copy.deepcopy(self.authority)
         bad["analyzer_electrode_voltages_v"].pop()
         with self.assertRaisesRegex(ValueError,"twenty"):
-            candidate_authority(bad,self.candidate)
+            resolve_voltage_authority(bad,self.candidate)
 
     def test_authority_derivation_does_not_read_field_solve_metadata(self) -> None:
         request = dict(schema_version=1, role="mrtof_same_mesh_field_provider_request",
@@ -101,11 +106,11 @@ class CandidateAuthorityTest(unittest.TestCase):
         module = "msplatform.applications.mr_field_authority"
         with patch(module+".read_json_object", side_effect=AssertionError("No unconsumed model metadata")):
             actual, references = derive_reference_field_authority(request, self.authority)
-        self.assertEqual(actual, candidate_authority(self.authority, self.candidate))
+        self.assertEqual(actual, resolve_voltage_authority(self.authority, self.candidate))
         self.assertEqual(references, {})
 
     def test_admitted_mirror_authority_is_pure_and_scales_absolute_values_once(self) -> None:
-        from msplatform.components.multi_reflection_tof.candidate_voltage import candidate_from_mirror_reference
+        from msplatform.components.multi_reflection_tof.voltage_authority import candidate_from_mirror_reference
         state = "msplatform.components.multi_reflection_tof.operating_authority"
         source = copy.deepcopy(self.authority)
         source['analyzer_electrode_voltages_v'][:10] = [0, 2, 4, 6, 8] * 2

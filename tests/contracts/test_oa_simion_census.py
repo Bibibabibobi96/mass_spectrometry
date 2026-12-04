@@ -24,7 +24,7 @@ class SimionCensusTests(unittest.TestCase):
             self.assertEqual(log.read_bytes(),changed);self.assertEqual(ion.read_bytes(),before[ion])
 
     def test_powershell_summary_uses_same_read_only_census(self):
-        import json, shutil, subprocess, sys
+        import shutil, subprocess, sys
         if not shutil.which('pwsh'): self.skipTest('PowerShell unavailable')
         repo=Path(__file__).resolve().parents[2]
         script=repo/'src/msplatform/adapters/simion/resources/analyze_ideal_field_log.ps1'

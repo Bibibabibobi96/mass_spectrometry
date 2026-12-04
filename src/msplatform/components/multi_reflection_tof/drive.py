@@ -6,14 +6,14 @@ from collections.abc import Mapping
 from typing import Any
 
 from .assembly_interface import _component_electrodes, _scientific_groups
-from .candidate_voltage import candidate_authority
+from .voltage_authority import resolve_voltage_authority
 
 
 def scientific_group_voltages(authority: Mapping[str, Any], resolved: dict) -> dict[str, float]:
     """Project explicit candidate, detector and shields onto physical MR groups."""
     if not isinstance(authority, Mapping) or set(authority) != {'source', 'candidate', 'mirror_voltages_v', 'detector_voltage_v', 'mirror_shield_voltages_v'}:
         raise ValueError('MR authority fields differ')
-    voltage = candidate_authority(authority['source'], authority['candidate'], mirror_voltages_v=authority['mirror_voltages_v'])
+    voltage = resolve_voltage_authority(authority['source'], authority['candidate'], mirror_voltages_v=authority['mirror_voltages_v'])
     shields = authority['mirror_shield_voltages_v']
     if not isinstance(shields, Mapping) or set(shields) != {'positive_mirror_ground_shield', 'negative_mirror_ground_shield'}:
         raise ValueError('MR mirror shields fields differ')

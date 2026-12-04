@@ -6,7 +6,7 @@ from typing import Any
 
 from msplatform.applications.mr_physical_model import admit_recorded_mr_model
 from msplatform.components.multi_reflection_tof.physical_model import mirror_power_supply_limits
-from msplatform.components.multi_reflection_tof.candidate_voltage import candidate_authority, candidate_from_mirror_reference
+from msplatform.components.multi_reflection_tof.voltage_authority import resolve_voltage_authority, candidate_from_mirror_reference
 from msplatform.contracts.machine_contracts import ModelContractError
 from msplatform.io.manifest_records import named_manifest_record, present_sealed_manifest_record
 from msplatform.results.mr_reference import _read as read_json_object
@@ -51,5 +51,5 @@ def derive_reference_field_authority(
         mirror_paths["terminal_time_mirror_voltage_variation.json"] = request["mirror_voltage_variation_path"]
         mirror_paths["mirror_update_contract.json"] = request["mirror_contract_path"]
     else:
-        candidate = candidate_authority(source_authority, request["candidate_voltages_v"])
+        candidate = resolve_voltage_authority(source_authority, request["candidate_voltages_v"])
     return candidate, mirror_paths

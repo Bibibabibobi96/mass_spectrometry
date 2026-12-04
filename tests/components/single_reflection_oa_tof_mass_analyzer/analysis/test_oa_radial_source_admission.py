@@ -2,7 +2,6 @@
 from contextlib import contextmanager
 import json
 from pathlib import Path
-import shutil
 import sys
 import tempfile
 from types import SimpleNamespace

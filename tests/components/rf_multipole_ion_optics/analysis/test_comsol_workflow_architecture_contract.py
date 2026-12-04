@@ -30,7 +30,7 @@ MODE = PROJECT_ROOT / "config" / "modes" / "quadrupole_transport_interface_readi
 PROFILES = PROJECT_ROOT / "config" / "execution_profiles.json"
 RUNNER = REPO_ROOT / "src/msplatform/applications/resources/rf_interface_comsol_stage.ps1"
 TASK = (
-    REPO_ROOT / "src/msplatform/adapters/comsol/matlab/interface_readiness/run_nocollision_candidate.m"
+    REPO_ROOT / "src/msplatform/adapters/comsol/matlab/interface_readiness/run_collisionless_transport.m"
 )
 GUI_VERIFY_TASK = (
     REPO_ROOT / "src/msplatform/adapters/comsol/matlab/interface_readiness/verify_nocollision_comsol.m"
@@ -277,6 +277,13 @@ class ComsolWorkflowArchitectureContractTests(unittest.TestCase):
         task = _read(TASK)
         dedicated = _read(DEDICATED_ENTRY)
         shared = _read(SHARED_SOLVER)
+        runner = _read(RUNNER)
+        relative_task = TASK.relative_to(REPO_ROOT).as_posix()
+        self.assertIn(f"'{relative_task}',", runner)
+        self.assertIn(f"Join-Path $frozenCodeRoot '{relative_task}'", runner)
+        retired_task = "run_nocollision_candidate.m"
+        self.assertFalse(TASK.with_name(retired_task).exists())
+        self.assertNotIn(retired_task, runner)
         self.assertIn("prepare_interface_readiness_run()", task)
         self.assertEqual(
             shared.splitlines()[1],

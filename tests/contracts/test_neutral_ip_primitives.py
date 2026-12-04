@@ -17,7 +17,12 @@ class CanonicalIpNeutralTests(unittest.TestCase):
     def setUpClass(cls):
         fixture=json.loads((REPO/'tests/contracts/test_support/ip_mr_current_requests.json').read_text(encoding='utf8'))
         cls.component=resolve_component(fixture['component_requests']['ion_processor'])
-        recipe=copy.deepcopy(fixture['composition']);recipe['instances']=recipe['instances'][:1];recipe['connections']=[]
+        # Keep the recorded single-IP pose; only author the current layout wire.
+        recipe=copy.deepcopy(fixture['composition'])
+        recipe.update(schema_version=5, assembly_definition_id=recipe.pop('integration_id'), containments=[])
+        ip_instance=recipe['instances'][0]
+        ip_instance['component_id']=ip_instance.pop('project_id')
+        recipe.update(instances=[ip_instance], connections=[])
         cls.assembly=assemble(recipe,{'ion_processor':cls.component})
         cls.snapshot=dict(composition_plan=cls.assembly.composition_plan,components_resolved=cls.assembly.components_resolved,components_source=cls.assembly.components_source)
         cls.members=assembly_geometry_members(cls.snapshot)
@@ -81,7 +86,7 @@ class CanonicalIpNeutralTests(unittest.TestCase):
         example=json.loads(files('msplatform').joinpath('examples/rf_split_oatof_native_small_v1.json').read_text(encoding='utf8'))
         rf=resolve_component(example['component_requests']['multipole'])
         recipe=copy.deepcopy(self.assembly.composition_plan['composition'])
-        recipe['instances'].insert(0,dict(instance_id='multipole',project_id='rf_multipole_ion_optics',transform=dict(
+        recipe['instances'].insert(0,dict(instance_id='multipole',component_id=rf.assembly_interface['component_id'],transform=dict(
             schema_version=1,role='rigid_transform',from_frame_id=rf.assembly_interface['local_frame_id'],
             to_frame_id=recipe['assembly_frame_id'],rotation=[[0,-1,0],[0,0,1],[-1,0,0]],translation_mm=[0,-305.6,3])))
         recipe['connections']=[dict(connection_id='rf_to_ip',upstream=dict(instance_id='multipole',port_id='mechanical_exit'),

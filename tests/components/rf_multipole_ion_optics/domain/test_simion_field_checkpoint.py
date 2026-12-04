@@ -108,7 +108,6 @@ if($config.inputs.simion_field_producer_manifest-cne'producer-manifest'){throw '
 ''', Path(temporary))
 
     def test_native_field_reuse_is_worker_scoped_without_changing_comsol_default(self):
-        folder = REPO / "src/msplatform/workflows/resources"
         wrapper = (REPO / "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1").read_text(encoding="utf-8-sig")
         comsol = (REPO / "src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1").read_text(encoding="utf-8-sig")
         transport = (REPO / "src/msplatform/inputs/rf_transport.py").read_text(encoding="utf-8-sig")

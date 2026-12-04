@@ -256,8 +256,8 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
             if oa_module in OA_IDEAL_COMPONENT_CONSUMERS and _named_import_edge(target, OA_IDEAL_ACCELERATOR_API):
                 return None
             if source_module == "msplatform.assembly.models.mr_static_field" and target in {
-                    "msplatform.components.multi_reflection_tof.candidate_voltage",
-                    "msplatform.components.multi_reflection_tof.candidate_voltage.PS_GROUPS"}:
+                    "msplatform.components.multi_reflection_tof.voltage_authority",
+                    "msplatform.components.multi_reflection_tof.voltage_authority.PS_GROUPS"}:
                 return None
             if source_module == "msplatform.assembly.models.oa_tof.accelerator_reflectron" and target in {
                     "msplatform.components.orthogonal_accelerator.accelerator_time_focus",

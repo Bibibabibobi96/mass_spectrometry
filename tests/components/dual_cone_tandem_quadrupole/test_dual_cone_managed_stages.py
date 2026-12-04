@@ -17,7 +17,7 @@ from tests.components.dual_cone_tandem_quadrupole.test_dual_cone_stages import C
 class TechnicalStageOperationTests(unittest.TestCase):
     def test_native_source_admission_refuses_unknown_resource_without_native_dispatch(self):
         from types import SimpleNamespace
-        from msplatform.applications.dual_cone_native import _prepare_native_sources, _prepare_structural_seed, _prepare_clock
+        from msplatform.applications.dual_cone_native import _prepare_native_sources
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             inputs = {}

@@ -21,7 +21,7 @@ from msplatform.adapters.simion import scalar_binding_transport as _transport
 from msplatform.adapters.simion import static_field_codec as _native_codec
 
 from msplatform.contracts.machine_contracts import ModelContractError
-from msplatform.components.multi_reflection_tof.candidate_voltage import PS_GROUPS
+from msplatform.components.multi_reflection_tof.voltage_authority import PS_GROUPS
 from msplatform.components.multi_reflection_tof.operating_authority import load_object as _load_object
 from msplatform.assembly.models.oa_mr_flight import _bunch_center_source_state
 from msplatform.analysis.mr_observations import _collision_geometry_projection
@@ -714,7 +714,7 @@ def _load_native_response_metadata(path: Path, baseline: dict[str, Any]) -> dict
     from msplatform.components.multi_reflection_tof.native_field_science import (
         PS_GROUPS, RESPONSE_NORMALIZATION_V, TE1_AXIS, _response_authority, _te1_basis_metadata,
     )
-    from msplatform.components.multi_reflection_tof.candidate_voltage import candidate_authority
+    from msplatform.components.multi_reflection_tof.voltage_authority import resolve_voltage_authority
     descriptor = _read(path)
     required = {"schema_version", "role", "parent", "refinement_windows", "instances",
                 "fly_authorized", "response_basis", "source_authority_path", "source_binding_path"}
@@ -758,7 +758,7 @@ def _load_native_response_metadata(path: Path, baseline: dict[str, Any]) -> dict
         raise ValueError("response source authority differs from its sealed original binding")
     values = baseline["authority"]["analyzer_electrode_voltages_v"]
     anchor = {axis: values[ids[0]-1] for axis, ids in PS_GROUPS.items()}
-    normalized = candidate_authority(source_authority, anchor,
+    normalized = resolve_voltage_authority(source_authority, anchor,
                                      mirror_voltages_v=baseline["authority"]["analyzer_electrode_voltages_v"][:5])
     if normalized != baseline["authority"]:
         raise ValueError("response fixed component/assembly authority differs")
@@ -1083,8 +1083,8 @@ def _load_scalar_refinement_windows(binding: dict[str, Any], authority: dict, ge
 def _resolve_voltage_responses(binding: dict[str, Any], path: Path) -> dict[str, Any]:
     """Resolve PS increments at their declared origins without relabeling saved fields."""
     from msplatform.applications.mr_corridor_field import compile_request
-    from msplatform.components.multi_reflection_tof.candidate_voltage import (
-        PS_GROUPS, candidate_authority,
+    from msplatform.components.multi_reflection_tof.voltage_authority import (
+        PS_GROUPS, resolve_voltage_authority,
     )
     responses = binding["voltage_responses"]
     legacy = binding.get("schema_version", 1) == 1
@@ -1119,7 +1119,7 @@ def _resolve_voltage_responses(binding: dict[str, Any], path: Path) -> dict[str,
     common = family(base, binding["baseline_binding"])
     def check_component(component: dict[str, Any], source: str) -> None:
         # Other PS voltages may differ at an old origin, but no fixed input may.
-        if candidate_authority(component["authority"], anchor) != authority:
+        if resolve_voltage_authority(component["authority"], anchor) != authority:
             raise ValueError("response fixed voltages/assembly differ from target baseline")
         if (component["geometry"] != base["geometry"]
                 or _scalar_policy._response_scientific_family(family(component, source)) != _scalar_policy._response_scientific_family(common)):
@@ -1166,7 +1166,7 @@ def _resolve_voltage_responses(binding: dict[str, Any], path: Path) -> dict[str,
                          for axis, ids in PS_GROUPS.items()}
         probe = {**origin_anchor, name: float(component["authority"]["analyzer_electrode_voltages_v"][PS_GROUPS[name][0]-1])}
         step = probe[name] - origin_anchor[name]
-        if step == 0 or component["authority"] != candidate_authority(origin["authority"], probe):
+        if step == 0 or component["authority"] != resolve_voltage_authority(origin["authority"], probe):
             raise ValueError("response must change exactly its named PS axis; fixed voltages/assembly differ")
         weight = (float(target[name]) - anchor[name]) / step
         if not math.isfinite(weight):
@@ -1196,7 +1196,7 @@ def _resolve_voltage_responses(binding: dict[str, Any], path: Path) -> dict[str,
     # Diagnostic amplification factor only; not an error bound or acceptance gate.
     binding["response_weight_l1_norm"] = sum(abs(term["coefficient"]) for term in binding["response_terms"])
     binding["response_family"] = common
-    binding["authority"] = candidate_authority(authority, target)
+    binding["authority"] = resolve_voltage_authority(authority, target)
     binding["representation"] = ("exploratory_affine_s_responses" if legacy
                                  else "exploratory_affine_ps_responses")
     binding["gui_field_queries_equivalent"] = False

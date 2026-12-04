@@ -211,14 +211,14 @@ class NativeCorridorBunchScreeningRunnerTest(unittest.TestCase):
 
     def _te1_field_preflight(self, mutation=None, *, variation_enabled=True, center_view=False):
         from msplatform.applications import static_field_binding as fields
-        from msplatform.components.multi_reflection_tof import candidate_voltage
+        from msplatform.components.multi_reflection_tof import voltage_authority
         from msplatform.applications import mr_screening_admission as admission
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
             center_path, actual_path, source_path = [root / name for name in ("center.json", "actual.json", "source.json")]
             values = [-27., 54., 190., -189.]
             candidate = dict(zip(("s1", "s2", "p1", "p2"), values))
-            authority = candidate_voltage.candidate_authority({"analyzer_electrode_voltages_v": [0.] * 20,
+            authority = voltage_authority.resolve_voltage_authority({"analyzer_electrode_voltages_v": [0.] * 20,
                                                      "component_voltages": {"oa": 30.}}, candidate)
             center = {"mode": "native_static_pa", "manifest": str(root / "source_manifest.json"),
                       "authority": authority, "geometry": {"physical": "same"},
@@ -230,7 +230,7 @@ class NativeCorridorBunchScreeningRunnerTest(unittest.TestCase):
                       "instances": [{"role": name, "origin_mm": [0, 0, 0],
                                      "record": {"bytes": 1, "sha256": name}}
                                     for name in ("global_fallback", "native_corridor", "accelerator", "detector")]}
-            expected = (candidate_voltage.candidate_authority(authority, candidate, mirror_voltages_v=[0, 1, 2, 3, 4])
+            expected = (voltage_authority.resolve_voltage_authority(authority, candidate, mirror_voltages_v=[0, 1, 2, 3, 4])
                         if variation_enabled else copy.deepcopy(authority))
             actual = copy.deepcopy(center)
             actual.update(authority=copy.deepcopy(expected), manifest=str(root / "run_manifest.json"))

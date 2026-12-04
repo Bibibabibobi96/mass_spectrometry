@@ -1666,7 +1666,7 @@ $config|ConvertTo-Json -Compress
                 + "if($summary.status-ne'success'){throw 'Candidate field scientific action failed'}}else{& $screeningRunner @Arguments}\n"
                 + "return @{status='success';run_id=[string]$Arguments.RunId;run_directory=$childRun}}\n"
                 + "function Assert-NativeStaticFieldBinding {param($BindingPath,$Voltages,$Variation,$ContractPath)}\n"
-                + "function Invoke-ProjectPython {param($Arguments) if([string]$Arguments[2]-like'*candidate_authority*'){"
+                + "function Invoke-ProjectPython {param($Arguments) if([string]$Arguments[2]-like'*resolve_voltage_authority*'){"
                 + ("'true'" if reuse_full else "'false'") + ";return};"
                 + ("'true'" if same_numerics else "'false'") + "}\n"
                 + "function Protect-MrtofCandidateSourceRun {param($RunPath) $global:protected+=@($RunPath)}\n"
@@ -1890,7 +1890,7 @@ $config|ConvertTo-Json -Compress
         self.assertIn("$providerKind='field_comsol'", source)
 
     def _native_evidence_authority(self, mutation=None, *, rebased=False, strict_numerics=False):
-        from msplatform.components.multi_reflection_tof import candidate_voltage
+        from msplatform.components.multi_reflection_tof import voltage_authority
         from msplatform.applications import mr_screening_admission as admission
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -1908,7 +1908,7 @@ $config|ConvertTo-Json -Compress
                       "instances": [{"role": name, "origin_mm": [0, 0, 0], "record": {"bytes": 1, "sha256": name}}
                                     for name in ("global_fallback", "native_corridor", "accelerator", "detector")]}
             values = [-27, 54, 191, -190]
-            expected = candidate_voltage.candidate_authority(source["authority"], dict(zip(("s1", "s2", "p1", "p2"), values)),
+            expected = voltage_authority.resolve_voltage_authority(source["authority"], dict(zip(("s1", "s2", "p1", "p2"), values)),
                                                     mirror_voltages_v=[0, 1, 2, 3, 4])
             actual = copy.deepcopy(source)
             actual.update(authority=expected, manifest=str(root / "run_manifest.json"))
@@ -1937,7 +1937,7 @@ $config|ConvertTo-Json -Compress
             provider_source = copy.deepcopy(source)
             if rebased:
                 provider_source["manifest"] = str(root / "current_anchor_manifest.json")
-                provider_source["authority"] = candidate_voltage.candidate_authority(source["authority"],
+                provider_source["authority"] = voltage_authority.resolve_voltage_authority(source["authority"],
                     {"s1": -26, "s2": 53, "p1": 189, "p2": -189}, mirror_voltages_v=[0, 1, 2, 3, 4])
             if mutation == "source":
                 provider_source["geometry"]["physical"] = "different"
@@ -1962,7 +1962,7 @@ $config|ConvertTo-Json -Compress
                 self.assertEqual(q["candidate_voltages_v"], dict(zip(("s1", "s2", "p1", "p2"), values)))
                 self.assertEqual(q["mirror_reference_trial_manifest"], "fixed-original-reference")
                 self.assertEqual(q["mirror_voltage_variation_path"], "absolute-variation")
-                return candidate_voltage.candidate_authority(authority, q["candidate_voltages_v"],
+                return voltage_authority.resolve_voltage_authority(authority, q["candidate_voltages_v"],
                                                     mirror_voltages_v=[0, 1, 2, 3, 4]), {}
             if mutation == "source_voltage":
                 provider_source["authority"]["analyzer_electrode_voltages_v"][18] = 1

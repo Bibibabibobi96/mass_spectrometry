@@ -173,12 +173,18 @@ def run(root, lua_provider):
     a=components.resolve_component({'provider_id':'toy_registered','design':{'width_mm':2}})
     b=components.resolve_component({'provider_id':'toy_registered','design':{'width_mm':3}})
     def pose(x):return dict(schema_version=1,role='rigid_transform',from_frame_id='toy_local',to_frame_id='world',rotation=[[1,0,0],[0,1,0],[0,0,1]],translation_mm=[x,0,0])
-    recipe=dict(schema_version=3,role='assembly_composition',integration_id='unlisted_fixture',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=[dict(instance_id='second',project_id='toy_registered',transform=pose(10)),dict(instance_id='first',project_id='toy_registered',transform=pose(0))],connections=[])
+    recipe=dict(schema_version=5,role='assembly_composition',assembly_definition_id='unlisted_fixture',
+                assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,
+                instances=[dict(instance_id='second',component_id='toy_registered',transform=pose(10)),
+                           dict(instance_id='first',component_id='toy_registered',transform=pose(0))],
+                connections=[],containments=[])
     product=assembly.assemble(recipe,{'first':a,'second':b})
     numerics=dict(representation='neutral_world_collision',domain=dict(frame_id='world',minimum_mm=[-20,-20,-20],maximum_mm=[20,20,20]),pitch_mm=1,boundary='native_zero_neumann',metal_witnesses=[dict(instance_id='first',electrode_group_id='body',gu=[20,20,20]),dict(instance_id='second',electrode_group_id='body',gu=[30,20,20])],void_witnesses=[[0,0,0]])
     compiled=compile_assembly_geometry(product,numerics=numerics)
     assert len(compiled.frontend_geometry['physical_samples'])==3
-    renamed=copy.deepcopy(recipe);renamed['instances']=[dict(instance_id='alpha',project_id='toy_registered',transform=pose(0)),dict(instance_id='beta',project_id='toy_registered',transform=pose(10))]
+    renamed=copy.deepcopy(recipe)
+    renamed['instances']=[dict(instance_id='alpha',component_id='toy_registered',transform=pose(0)),
+                          dict(instance_id='beta',component_id='toy_registered',transform=pose(10))]
     second=assembly.assemble(renamed,{'alpha':a,'beta':b})
     renamed_numerics=copy.deepcopy(numerics);renamed_numerics['metal_witnesses'][0]['instance_id']='alpha';renamed_numerics['metal_witnesses'][1]['instance_id']='beta'
     renamed_compiled=compile_assembly_geometry(second,numerics=renamed_numerics)

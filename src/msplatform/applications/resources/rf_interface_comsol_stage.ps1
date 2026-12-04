@@ -483,7 +483,7 @@ try {
         'src/msplatform/adapters/comsol/matlab/extract_rf_particle_records.m',
         'src/msplatform/adapters/comsol/matlab/plan_rf_exact_birth_releases.m',
         'src/msplatform/adapters/comsol/matlab/prepare_interface_readiness_run.m',
-        'src/msplatform/adapters/comsol/matlab/interface_readiness/run_nocollision_candidate.m',
+        'src/msplatform/adapters/comsol/matlab/interface_readiness/run_collisionless_transport.m',
         'src/msplatform/adapters/comsol/matlab/interface_readiness/verify_nocollision_comsol.m',
         'src/msplatform/adapters/comsol/matlab/interface_readiness/run_release_construction_gate.m'
     )
@@ -748,7 +748,7 @@ $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -
         Join-Path $frozenCodeRoot `
             'src/msplatform/adapters/comsol/matlab/interface_readiness/run_release_construction_gate.m'
     }else{
-        Join-Path $frozenCodeRoot 'src/msplatform/adapters/comsol/matlab/interface_readiness/run_nocollision_candidate.m'
+        Join-Path $frozenCodeRoot 'src/msplatform/adapters/comsol/matlab/interface_readiness/run_collisionless_transport.m'
     }
     . (Get-FrozenPythonPackageFile -Package $frozenPythonPackage -RelativePath 'src/msplatform/adapters/comsol/launcher/rf_interface_task.ps1')
     Invoke-InterfaceComsolTask -Task $taskScript -Report $bootstrapReport -Stage native -State $ownerState

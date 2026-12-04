@@ -400,8 +400,8 @@ class NativeAxisMaterializationTest(unittest.TestCase):
         else:
             # Isolate the composition boundary, not the already tested mirror
             # proposal compiler. The loaded result independently rechecks U.
-            from msplatform.components.multi_reflection_tof.candidate_voltage import candidate_authority
-            authority = candidate_authority(source["authority"], target, mirror_voltages_v=mirror_target)
+            from msplatform.components.multi_reflection_tof.voltage_authority import resolve_voltage_authority
+            authority = resolve_voltage_authority(source["authority"], target, mirror_voltages_v=mirror_target)
             with patch.object(provider, "derive_reference_field_authority", return_value=(authority, {})):
                 plan = provider.compile_request(request)
         run = root/name; (run/"inputs").mkdir(parents=True); (run/"results").mkdir()

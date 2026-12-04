@@ -427,7 +427,7 @@ Add-Content $env:MRTOF_FIXTURE_ORDER 'trial'
             (root / "authority_fixture.py").write_text("""import json,sys
 from pathlib import Path
 from unittest.mock import patch
-from msplatform.components.multi_reflection_tof.candidate_voltage import candidate_authority
+from msplatform.components.multi_reflection_tof.voltage_authority import resolve_voltage_authority
 code, request_json = sys.argv[1:]
 def compile_fixture(request):
     Path(__file__).with_name('checked_request.json').write_text(json.dumps(request))
@@ -435,7 +435,7 @@ def compile_fixture(request):
         raise ValueError('fixture authority parse failed')
     source = {'analyzer_electrode_voltages_v': [0]*10+[-27,-27,54,54,0,191,-190,0,0,0]}
     mirror = [0,1,0,0,0] if request['fixture_mirror_changed'] else [0]*5
-    candidate = candidate_authority(source,request['candidate_voltages_v'],
+    candidate = resolve_voltage_authority(source,request['candidate_voltages_v'],
         mirror_voltages_v=mirror if request.get('mirror_voltage_variation_path') else None)
     return {'source_authority':source,'candidate_authority':candidate}
 def load_fixture(path, **kwargs):

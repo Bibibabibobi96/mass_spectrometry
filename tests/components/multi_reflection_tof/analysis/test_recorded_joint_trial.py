@@ -51,7 +51,7 @@ class RecordedJointBatchTests(unittest.TestCase):
 
     def test_candidate_binding_keeps_ip_operator_and_reuses_new_parent(self):
         import copy
-        from msplatform.components.multi_reflection_tof.candidate_voltage import candidate_authority
+        from msplatform.components.multi_reflection_tof.voltage_authority import resolve_voltage_authority
         authority = dict(analyzer_electrode_voltages_v=[0.0]*20,
                          component_voltages_v=[dict(namespace="ion_processor", id=i, value_v=i) for i in range(1,16)],
                          assembly=dict(native_operating_point=dict(lift_v=4480.04379)))
@@ -60,7 +60,7 @@ class RecordedJointBatchTests(unittest.TestCase):
             instances=[dict(role=r,pa_path="old_parent.pa" if i==0 else r+".pa",origin_mm=[0,0,0])
                        for i,r in enumerate(["global_fallback","native_corridor","ion_processor_collision","detector"])])
         candidate = copy.deepcopy(baseline)
-        candidate["authority"] = candidate_authority(authority, dict(s1=1,s2=2,p1=3,p2=4))
+        candidate["authority"] = resolve_voltage_authority(authority, dict(s1=1,s2=2,p1=3,p2=4))
         candidate["sources"]["scalar_pa"]="new_parent.pa"
         candidate["instances"][0]["pa_path"]="new_parent.pa"
         module="msplatform.applications.mr_replacement_field"
