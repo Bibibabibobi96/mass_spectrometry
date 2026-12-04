@@ -1866,6 +1866,11 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [{"regex": "^src/msplatform/examples/oa_split_tof_mass_scan_small_v1\\.(?:json|toml)$", "reason": "public_mass_scan_example_changed"}],
+            "modules": ["tests/contracts/test_native_mass_scan_example.py"],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [{"regex": "^src/msplatform/(?:results/(?:artifacts|field_solution_product|comsol_field_source)|execution/native_source_guard)\\.py$", "reason": "stationary_field_solution_role_changed"}],
             "modules": [
               "tests/contracts/test_field_solution_product.py",

@@ -6,7 +6,7 @@ field_assembly_strategy = "native_domain_composition"
 particle_field_coupling = "external_given_field"
 [study]
 path = "oa_split_tof_mass_scan_small_v1.json"
-sha256 = "c8505cfff72641bf251404df0a73be47566764ba2f00a4db9becf23d651460e9"
+sha256 = "a988b5c44fd8b50e0a088f0034c084fe0e2cb8ae285b5c58ccf58c814eda6994"
 [field_source]
 kind = "simion_native"
 [recording]

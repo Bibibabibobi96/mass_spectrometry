@@ -21,6 +21,8 @@
 - [Wehnelt 显式构建入口](https://github.com/Bibibabibobi96/mass_spectrometry/commit/e0df203815b687d75fd90db540dc76994b0789e0)保留具名能力和未求解三阶段模型，经 `wehnelt-build-only --baseline ... --numerical-modes ... --particle-count ...` 接到同一 Store。旧执行 profile 已删除，旧 `--compiled-inputs` 拒绝，EI 技术实现与配置保持原状。11 个合同用例通过，受管惰性子进程与旧参数负例复验通过。双发行与商业复验待做。单文件计划见本机 `C:/Users/Liao/msd6/wehnelt-explicit-plan.json`。DA07、DA19 仍为部分核验。
 - 公共 CAD 按需从仓库几何权威生成单一 STEP，部件用本地坐标，整机用实际位姿，保留内部层级。正常导出无需商业工具、原生模型或模拟产物。独立检出 `a457e3b255db37ca35fc7921b8870b22765e2231` 的 MR 工程冷读为 45 个实体、8 张薄面、40 条样条，见本机 `C:/Users/Liao/msd6/cad-mr-engineering-a457e3b/{inspect,exact}.log`。该检出尚未合入 D，已保存 OA MPH 的专用几何来源也未证明同源替换。先前商业冷开保留为原诊断版本证据。
 
+- 当前发行基底的 OA 质量扫描示例修正了外部示例名，并同步引用它的 TOML 字节哈希。装配身份和原 3＋2 粒子保持。普通 wheel 在源码树外公开读取全部 5 个具名示例，随后解析作者 TOML 并核对粒子 ID 1–5。严格身份错配仍拒绝。源树外安装证据见本机 `C:/Users/Liao/msd6/d-mass-scan-wheel-9dffe01/offcheckout.log`，主工作区 v4 质量扫描两项定向通过。最终双发行仍待。
+
 ### D0–D6 状态
 
 | 阶段 | 当前状态 | 下一验收动作 |

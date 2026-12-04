@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "name": "oa_split_tof_native_small_v1",
+  "name": "oa_split_tof_mass_scan_small_v1",
   "component_requests": {
     "oa": {
       "provider_id": "orthogonal_accelerator",

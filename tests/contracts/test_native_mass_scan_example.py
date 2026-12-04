@@ -1,10 +1,10 @@
 """Public small-N mass scan input contract; no native result is asserted."""
 import copy
-import json
 from pathlib import Path
 import tomllib
 import unittest
 
+from msplatform.examples import load_example
 from msplatform.recipes import load_recipe
 from msplatform.workflows.mass_scan import prepare_mass_scan
 from msplatform.workflows.native_tracing import preflight_native
@@ -15,8 +15,10 @@ EXAMPLES = Path(__file__).resolve().parents[2]/'src/msplatform/examples'
 
 class NativeMassScanExampleTests(unittest.TestCase):
     def test_original_science_and_recording_are_identical(self):
-        original=json.loads((EXAMPLES/'oa_split_tof_native_small_v1.json').read_text(encoding='utf8'))
-        example=json.loads((EXAMPLES/'oa_split_tof_mass_scan_small_v1.json').read_text(encoding='utf8'))
+        original=load_example('oa_split_tof_native_small_v1').document
+        example=load_example('oa_split_tof_mass_scan_small_v1').document
+        self.assertEqual(original.pop('name'), 'oa_split_tof_native_small_v1')
+        self.assertEqual(example.pop('name'), 'oa_split_tof_mass_scan_small_v1')
         scan=example.pop('release'); old_release=original.pop('release')
         self.assertEqual(example, original)
         self.assertEqual(scan['species_requests'][0],old_release)
