@@ -32,6 +32,18 @@ class MismatchTests(unittest.TestCase):
 
 
 class OriginalParticleIdentityTests(unittest.TestCase):
+    def test_saved_fly_rejects_nonzero_frozen_instrument_epoch_before_dispatch(self):
+        from msplatform.adapters.simion.dual_cone_stage_operations import execute_saved_fly
+
+        with tempfile.TemporaryDirectory() as directory:
+            epoch = Path(directory) / "instrument_epoch.json"
+            epoch.write_text('{"instrument_time_us": 2}', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "zero instrument epoch"):
+                execute_saved_fly(None, fields=None, producer=None, plan={}, request={}, model={},
+                    admitted_gas=None, gas_field=None, gas_metadata=None, prepare_inputs=None,
+                    prepare_seed=None, clocks={"instrument_epoch": epoch}, family_records=None,
+                    collect_result=None, limits=None, allow_asynchronous_io=None)
+
     def test_actual_program_preserves_sparse_ids_and_rejects_missing_mapping(self):
         from tests.contracts.test_support.dual_cone_transport import LUA, native_request
         from msplatform.adapters.simion.dual_cone_transport_operations import DUAL_CONE_TERMINAL_CALLBACKS
@@ -81,7 +93,11 @@ ion_vx_mm=0;ion_vy_mm=0;ion_vz_mm=0
 local file=assert(io.open(arg[2],'rb'));local body=file:read('*a');file:close()
 assert(loadstring(body:gsub('adjustable%s+',''),'@'..arg[2]))()
 segment.initialize_run()
-for ion=1,3 do ion_number=ion;ion_time_of_birth=ion+.5;segment.initialize();segment.terminate() end
+for ion=1,3 do
+ ion_number=ion;ion_time_of_birth=ion-1;ion_time_of_flight=ion_time_of_birth
+ segment.initialize()
+ ion_time_of_flight=ion_time_of_birth+5;segment.terminate()
+end
 segment.terminate_run()
 """, encoding="utf-8")
             results = {}
@@ -108,7 +124,15 @@ segment.terminate_run()
                 native_run="sparse-dual", expected_particle_ids=[11, 42, 900],
             )], require_v1=True)
             self.assertEqual(set(evidence), {11, 42, 900})
-            self.assertEqual([evidence[pid]["records"][-1]["instrument_time_us"] for pid in (11, 42, 900)], [1.5, 2.5, 3.5])
+            for particle, birth in zip((11, 42, 900), (0, 1, 2), strict=True):
+                first, last = evidence[particle]["records"]
+                for snapshot, expected_raw_tof in ((first, birth), (last, birth + 5)):
+                    self.assertEqual(snapshot["source_origin_us"], birth)
+                    self.assertEqual(snapshot["raw_birth_us"], birth)
+                    for name in ("raw_tof_us", "pipeline_clock_us", "instrument_time_us"):
+                        self.assertEqual(snapshot[name], expected_raw_tof)
+                if birth:
+                    self.assertNotEqual(last["instrument_time_us"], last["raw_tof_us"] + birth)
             self.assertTrue(all(item["records"][-1]["ion_run"] == 1 for item in evidence.values()))
 
 

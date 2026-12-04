@@ -8,11 +8,13 @@ from msplatform.adapters.simion.dual_cone_geometry import ELECTRODE_IDS, native_
 
 
 
+# FLY2 carries native births in the run epoch (unlike the zero-born
+# single-flight wire with a separate origin). Native TOF already includes them.
 DUAL_CONE_TERMINAL_CALLBACKS = {
     "particle_id": "output_particle_id",
     "source_origin_us": "function() return ion_time_of_birth end",
-    "pipeline_clock_us": "function() return ion_time_of_birth + ion_time_of_flight end",
-    "instrument_time_us": "function() return ion_time_of_birth + ion_time_of_flight end",
+    "pipeline_clock_us": "function() return ion_time_of_flight end",
+    "instrument_time_us": "function() return ion_time_of_flight end",
 }
 
 

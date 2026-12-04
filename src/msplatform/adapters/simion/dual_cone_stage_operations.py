@@ -419,6 +419,11 @@ def execute_fields(
 def execute_saved_fly(session, *, fields, producer, plan, request, model, admitted_gas,
                       gas_field, gas_metadata, prepare_inputs, prepare_seed, clocks, family_records, collect_result, limits, allow_asynchronous_io):
     """Track over original published fields directly; never copy or Refine them."""
+    # The recorder maps raw SIMION run time directly to instrument time.
+    # Only a frozen zero epoch supports that mapping; no offset is applied here.
+    epoch = json.loads(clocks["instrument_epoch"].read_text(encoding="utf-8-sig"))["instrument_time_us"]
+    if type(epoch) not in (int, float) or epoch != 0:
+        raise ValueError("dual-cone saved-field tracing requires a zero instrument epoch")
     if request.get("canonical_result") is not None:
         if not isinstance(request["canonical_result"], dict) or set(request["canonical_result"]) != {"species", "frame_id", "clock"}:
             raise ValueError("canonical result requires explicit species, frame and clock")
