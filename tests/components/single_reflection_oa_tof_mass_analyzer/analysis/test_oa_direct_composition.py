@@ -14,7 +14,6 @@ from unittest.mock import patch
 from msplatform.compute.oa_acceptance import TransportAcceptanceRequest, assess_transport_files
 from msplatform.compute.oa_two_zone_comsol import OaTwoZoneComsolRequest
 from msplatform.compute.oa_two_zone_simion import OaTwoZoneSimionEvaluationRequest
-from msplatform.compute.oa_saved_model_cad import SavedOaModelCadRequest
 from msplatform.io.manifest_records import file_record
 from msplatform.workflows.oa_tof_design import design_inputs, experiment_campaign as campaign
 from tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_support.candidate_fixtures import CandidateFixtures, PROJECT_ROOT, REPO_ROOT
@@ -52,7 +51,7 @@ class DirectOaCompositionTests(CandidateFixtures,unittest.TestCase):
             self.assertFalse(list(project.rglob('candidate_workflow_plan.json')))
             self.assertEqual(set(project.rglob('run_config.json')),{registered/'run_config.json'})
 
-    def test_three_public_products_then_final_same_source_acceptance_after_cad(self):
+    def test_science_composes_two_products_without_cad(self):
         for mismatch in (False,True):
             with self.subTest(mismatch=mismatch),tempfile.TemporaryDirectory() as directory:
                 root=Path(directory)
@@ -81,8 +80,6 @@ class DirectOaCompositionTests(CandidateFixtures,unittest.TestCase):
                         calls.append('comsol');return Product('comsol')
                     if isinstance(request,OaTwoZoneSimionEvaluationRequest):
                         calls.append('simion');return Product('simion')
-                    if isinstance(request,SavedOaModelCadRequest):
-                        calls.append('cad');return Product('cad')
                     self.assertIsInstance(request,TransportAcceptanceRequest)
                     calls.append('acceptance');return assess_transport_files(request)
                 context=SimpleNamespace(tools={})
@@ -100,12 +97,12 @@ class DirectOaCompositionTests(CandidateFixtures,unittest.TestCase):
                         result=campaign.execute_request(*args,**kwargs)
                         self.assertEqual(result['status'],'success')
                         self.assertFalse(result['performance_claim_allowed'])
-                        self.assertEqual(set(result['products']),{'comsol_solution','simion_transport','cad_delivery'})
-                self.assertEqual(calls,['comsol','simion','cad','acceptance'])
+                        self.assertEqual(set(result['products']),{'comsol_solution','simion_transport'})
+                self.assertEqual(calls,['comsol','simion','acceptance'])
 
     def test_each_deployed_stage_respects_explicit_campaign_wall_clock_cap(self):
-        actions=('solve_oa_two_zone','evaluate_oa_two_zone_simion','export_saved_oa_cad')
-        for rejected in range(3):
+        actions=('solve_oa_two_zone','evaluate_oa_two_zone_simion')
+        for rejected in range(len(actions)):
             with self.subTest(rejected=rejected),tempfile.TemporaryDirectory() as directory:
                 root=Path(directory)
                 source=root/'source';source.write_bytes(b'fixed source')

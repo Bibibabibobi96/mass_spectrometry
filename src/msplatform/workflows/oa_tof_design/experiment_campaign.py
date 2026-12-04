@@ -6,7 +6,6 @@ from dataclasses import replace
 from msplatform.compute.api import calculate
 from msplatform.compute.oa_two_zone_comsol import OaTwoZoneComsolRequest
 from msplatform.compute.oa_two_zone_simion import OaTwoZoneSimionEvaluationRequest
-from msplatform.compute.oa_saved_model_cad import SavedOaModelCadRequest
 from msplatform.compute.oa_acceptance import TransportAcceptanceRequest
 from msplatform.workflows.oa_tof_design.design_inputs import prepare_execution
 from msplatform.execution.context import ExecutionContext
@@ -518,7 +517,7 @@ def execute_campaign(campaign_path: Path, selection_id: str, *, experiment_id: s
     if scratch.parent!=(prepared["artifact_root"]/"scratch").resolve():
         raise ValueError("selection preparation escapes its owned scratch root")
     shutil.rmtree(scratch)
-    receipt=dict(schema_version=2,role="oatof_parameter_selection_receipt",selection_id=selection_id,
+    receipt=dict(schema_version=3,role="oatof_parameter_selection_receipt",selection_id=selection_id,
         campaign_id=resolved["document"]["campaign_id"],source_campaign=file_record(frozen_table,"required_evidence"),
         status="running",rows=[],recorded_at_utc=_utc_now())
     _write_json(path,receipt)
@@ -576,12 +575,13 @@ def read_selection_receipt(path: Path) -> dict[str,Any]:
     """Cold-read this exact ordinary receipt and its published product references."""
     from msplatform.results.artifacts import open_artifact
     receipt=load_json(path.resolve(strict=True))
-    if (receipt.get("schema_version")!=2 or receipt.get("role")!="oatof_parameter_selection_receipt"
+    if (receipt.get("schema_version") not in (2, 3) or receipt.get("role")!="oatof_parameter_selection_receipt"
             or receipt.get("status") not in {"running","success","failed","cancelled"}):
         raise ValueError("unsupported OA parameter selection receipt")
     verify_record("selection source campaign",receipt["source_campaign"])
-    kinds=dict(comsol_solution="oa_two_zone_saved_model",simion_transport="oa_two_zone_simion_evaluation",
-               cad_delivery="solidworks_saved_model_cad")
+    kinds=dict(comsol_solution="oa_two_zone_saved_model",simion_transport="oa_two_zone_simion_evaluation")
+    if receipt["schema_version"] == 2:  # Cold-read the sealed legacy receipt; never re-execute it.
+        kinds["cad_delivery"] = "solidworks_saved_model_cad"
     for row in receipt["rows"]:
         if "selection" in row:
             verify_record("selection row",row["selection"])
@@ -637,7 +637,7 @@ def execute_request(request_path: Path, run_id: str, *, simion_executable: Path,
     cap=(load_json(Path(materials['campaign_selection']['path']))['resource_budget']['stage_wall_clock_seconds']
          if 'campaign_selection' in materials else None)
     if cap is not None:
-        for action in ('solve_oa_two_zone','evaluate_oa_two_zone_simion','export_saved_oa_cad'):
+        for action in ('solve_oa_two_zone','evaluate_oa_two_zone_simion'):
             policy,_=read_stage_policy(context,action)
             if policy['limits']['wall_clock_seconds']>cap:
                 raise ValueError('deployed '+action+' wall clock exceeds the campaign cap')
@@ -670,9 +670,6 @@ def execute_request(request_path: Path, run_id: str, *, simion_executable: Path,
             products["simion_transport"] = simion.reference
             with guard_native_source(simion.reference,expected_kind="oa_two_zone_simion_evaluation",
                     expected_artifact_root=artifact_store.root,artifact_store=artifact_store):
-                current_operation="cad"
-                cad = submit(SavedOaModelCadRequest(comsol),'export_saved_oa_cad')
-                products["cad_delivery"] = cad.reference
                 current_operation="functional_acceptance"
                 functional = calculate(TransportAcceptanceRequest(simion.data_path("transport_summary"),
                     simion.data_path("source"),simion.data_path("particles"),100,8,comsol.data_path("source")))

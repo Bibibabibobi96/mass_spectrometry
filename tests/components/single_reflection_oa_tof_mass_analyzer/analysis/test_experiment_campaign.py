@@ -440,7 +440,6 @@ class ExperimentCampaignTests(unittest.TestCase):
         from msplatform.compute.oa_acceptance import TransportAcceptanceRequest,assess_transport_files
         from msplatform.compute.oa_two_zone_comsol import OaTwoZoneComsolRequest
         from msplatform.compute.oa_two_zone_simion import OaTwoZoneSimionEvaluationRequest
-        from msplatform.compute.oa_saved_model_cad import SavedOaModelCadRequest
         from msplatform.io.manifest_records import file_record
         from tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_support.candidate_fixtures import CandidateFixtures
         import shutil
@@ -460,7 +459,7 @@ class ExperimentCampaignTests(unittest.TestCase):
                 policy=root/"policy.json"
                 policy.write_text(json.dumps(dict(schema_version=1,role="execution_stage_policy",stages={
                     action:dict(limits=limits,artifact_retention={"policy_version":1,"class":"solver_review","reason":"controlled selection test"})
-                    for action in ("solve_oa_two_zone","evaluate_oa_two_zone_simion","export_saved_oa_cad")})),encoding="utf-8")
+                    for action in ("solve_oa_two_zone","evaluate_oa_two_zone_simion")})),encoding="utf-8")
                 context=ExecutionContext(workspace=root,python_executable=Path(sys.executable),
                     powershell_executable=Path(shutil.which("pwsh")),tools={},
                     host_state_path=root/"NO_HOST_WRITES.sqlite3",policy_path=resource_path("host_resource_policy.json"),
@@ -488,8 +487,6 @@ class ExperimentCampaignTests(unittest.TestCase):
                             particle_csv={"sha256":file_record(particles)["sha256"]})),encoding="utf-8")
                         products["simion"]=Product("simion",dict(source=source,particles=particles,transport_summary=summary))
                         return products["simion"]
-                    if isinstance(request,SavedOaModelCadRequest):
-                        calls.append("cad");return Product("cad",{})
                     self.assertIsInstance(request,TransportAcceptanceRequest)
                     calls.append("acceptance");return assess_transport_files(request)
                 selected=document["experiments"][0]["experiment_id"]
@@ -515,7 +512,7 @@ class ExperimentCampaignTests(unittest.TestCase):
                 self.assertFalse(list(path.parent.rglob("run_config.json")))
                 self.assertFalse(list(path.parent.rglob("run_manifest.json")))
                 self.assertFalse(list(path.parent.rglob("*.sqlite3")))
-                self.assertEqual(calls,["comsol","simion","cad","acceptance"] if arm=="selected" else ["comsol","simion"])
+                self.assertEqual(calls,["comsol","simion","acceptance"] if arm=="selected" else ["comsol","simion"])
                 if arm!="selected":
                     self.assertEqual(receipt["rows"][0]["products"],{"comsol_solution":products["comsol"].reference})
                     self.assertEqual(receipt["rows"][1]["status"],"not_started_due_to_cancellation" if arm=="cancelled" else "not_started_due_to_prior_failure")

@@ -381,7 +381,7 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
     def test_missing_consumer_route_is_rejected(self):
         consumer_contract = load_json(PROJECT_ROOT / "config" / "candidate_consumers.json")
         variable_catalog = load_json(PROJECT_ROOT / "config" / "design_variables.json")
-        del consumer_contract["consumers"]["cad"]
+        del consumer_contract["consumers"]["simion"]
         with self.assertRaisesRegex(ValueError, "candidate consumer routing is incomplete"):
             verify_routing_coverage(consumer_contract, variable_catalog)
 

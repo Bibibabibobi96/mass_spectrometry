@@ -2123,11 +2123,6 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"exact": "src/msplatform/adapters/solidworks/saved_comsol_model.py", "reason": "saved_comsol_model_cad_changed"}],
-            "modules": ["tests/contracts/test_installed_scientific_core.py"],
-            "dependency_profile": "locked"
-          },
-          {
             "matches": [{"exact": "src/msplatform/adapters/simion/geometry_execution.py", "reason": "simion_geometry_worker_changed"}],
             "modules": [
               "tests/contracts/test_geometry_execution.py",
@@ -2200,7 +2195,8 @@
               "tests/contracts/test_cad_geometry_only_dispatch.py",
               "tests/contracts/test_ei_public_step_geometry.py",
               "tests/contracts/test_mr_step_only.py",
-              "tests/contracts/test_wehnelt_cad_profiles.py"
+              "tests/contracts/test_wehnelt_cad_profiles.py",
+              "tests/contracts/test_single_step_outlet.py"
             ],
             "dependency_profile": "locked"
           },
@@ -2943,7 +2939,7 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:(?:compute|applications)/(?:oa_two_zone_(?:comsol|simion)|oa_saved_model_cad)|results/oa_two_zone_products|adapters/simion/oa_two_zone_evaluation)\\.py$", "reason": "independent_oa_two_zone_calculation_changed"}],
+            "matches": [{"regex": "^src/msplatform/(?:(?:compute|applications)/(?:oa_two_zone_(?:comsol|simion))|results/oa_two_zone_products|adapters/simion/oa_two_zone_evaluation)\\.py$", "reason": "independent_oa_two_zone_calculation_changed"}],
             "modules": [
               "tests/contracts/test_oa_two_zone_cli.py",
               "tests/contracts/test_oa_two_zone_simion.py",
@@ -4783,12 +4779,8 @@
           "reason": "installed_mr_prepared_field_changed"
         },
         {
-          "regex": "^src/msplatform/(?:(?:applications|results)/mr_cad_delivery|applications/mr_cad_worker|execution/stage_sources|contracts/mr_cad_delivery|inputs/mr_operations|assembly/models/mr_cad|components/multi_reflection_tof/cad_(?:parts|pose|semantics)|adapters/solidworks/(?:resolved_geometry|mr_delivery))\\.py$",
+          "regex": "^src/msplatform/(?:results/mr_cad_delivery|execution/stage_sources|contracts/mr_cad_delivery|inputs/mr_operations|assembly/models/mr_cad|components/multi_reflection_tof/cad_(?:parts|pose|semantics))\\.py$",
           "reason": "installed_complete_mr_oa_cad_parts_changed"
-        },
-        {
-          "exact": "src/msplatform/applications/resources/mr_cad_worker.ps1",
-          "reason": "mr_cad_native_worker_changed"
         },
         {
           "exact": "src/msplatform/components/multi_reflection_tof/mirror_l0.py",
@@ -5451,7 +5443,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:(?:applications|results)/mr_cad_delivery|applications/mr_cad_worker|execution/stage_sources|contracts/mr_cad_delivery|inputs/mr_operations|assembly/models/mr_cad|components/multi_reflection_tof/cad_(?:parts|pose|semantics)|adapters/solidworks/(?:resolved_geometry|mr_delivery))\\.py$",
+                "regex": "^src/msplatform/(?:results/mr_cad_delivery|execution/stage_sources|contracts/mr_cad_delivery|inputs/mr_operations|assembly/models/mr_cad|components/multi_reflection_tof/cad_(?:parts|pose|semantics))\\.py$",
                 "reason": "installed_complete_mr_oa_cad_parts_changed"
               },
               {
@@ -5462,7 +5454,7 @@
             ],
             "modules": [
               "tests/components/multi_reflection_tof/analysis/test_resolved_cad_export.py",
-              "tests/components/multi_reflection_tof/analysis/test_mr_cad_delivery.py"
+              "tests/contracts/test_cad_neutral_sources.py"
             ],
             "dependency_profile": "locked"
           },
@@ -5876,7 +5868,7 @@
           "reason": "named_oa_ideal_calculations_changed"
         },
         {
-          "regex": "^src/msplatform/(?:(?:compute|applications)/(?:oa_two_zone_(?:comsol|simion)|oa_saved_model_cad)|adapters/comsol/oa_two_zone_model|adapters/simion/oa_two_zone_evaluation|results/oa_two_zone_products)\\.py$",
+          "regex": "^src/msplatform/(?:(?:compute|applications)/(?:oa_two_zone_(?:comsol|simion))|adapters/comsol/oa_two_zone_model|adapters/simion/oa_two_zone_evaluation|results/oa_two_zone_products)\\.py$",
           "reason": "independent_oa_two_zone_calculation_changed"
         },
         {
@@ -5894,10 +5886,6 @@
         {
           "exact": "src/msplatform/compute/oa_simion_detector.py",
           "reason": "oa_simion_detector_calculation_changed"
-        },
-        {
-          "regex": "^src/msplatform/adapters/solidworks/(?:saved_comsol_model\\.py|resources/(?:ms_export_oatof_to_solidworks|export_oatof_cad_step|oatof_cad_export_manifest)\\.m)$",
-          "reason": "saved_comsol_model_cad_changed"
         },
         {
           "exact": "src/msplatform/analysis/detector_census.py",
@@ -6156,11 +6144,6 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:(?:compute|applications)/oa_saved_model_cad|results/oa_two_zone_products)\\.py$", "reason": "standalone_saved_model_cad_publication_changed"}],
-            "modules": ["tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_saved_model_cad_calculation.py"],
-            "dependency_profile": "locked"
-          },
-          {
             "matches": [{"regex": "^src/msplatform/(?:workflows/oa_tof_design/design_inputs\\.py|components/single_reflection_oa_tof/config/execution_profiles\\.json)$", "reason": "authorized_oa_design_inputs_changed"}],
             "modules": [
               "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_candidate_design.py",
@@ -6189,14 +6172,6 @@
           {
             "matches": [{"regex": "^src/msplatform/workflows/(?:field_idealization_sweep|historical_field_diagnostic)\\.py$", "reason": "oa_shared_sweep_results_changed"}],
             "modules": ["tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_field_idealization_sweep_store.py"],
-            "dependency_profile": "locked"
-          },
-          {
-            "matches": [{"regex": "^src/msplatform/adapters/solidworks/(?:saved_comsol_model\\.py|resources/(?:ms_export_oatof_to_solidworks|export_oatof_cad_step|oatof_cad_export_manifest)\\.m)$", "reason": "saved_comsol_model_cad_changed"}],
-            "modules": [
-              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_saved_model_cad_export.py",
-              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_saved_model_cad_calculation.py"
-            ],
             "dependency_profile": "locked"
           },
           {

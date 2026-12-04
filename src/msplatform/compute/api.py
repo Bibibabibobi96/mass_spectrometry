@@ -11,7 +11,7 @@ from .reference_trace import (
 
 if TYPE_CHECKING:
     from .native_trace import NativeTraceRequest
-    from msplatform.inputs.mr_operations import ManagedMrCadRequest, MirrorFamilyRequest, TimestepConvergenceRequest, BunchPulseScheduleRequest
+    from msplatform.inputs.mr_operations import MirrorFamilyRequest, TimestepConvergenceRequest, BunchPulseScheduleRequest
     from msplatform.compute.oa_cross_solver_reanalysis import OaCrossSolverReanalysisRequest
     from msplatform.inputs.oa_export_comparison import OaAxisFieldComparisonRequest, OaTrajectoryComparisonRequest
     from msplatform.inputs.oa_saved_axis_field import OaSavedAxisFieldRequest, OaSavedVectorFieldRequest
@@ -49,7 +49,6 @@ if TYPE_CHECKING:
     from .oa_acceptance import TransportAcceptanceRequest
     from .oa_design import OaDesignProduct, OaDesignRequest
     from .oa_detector_analysis import DetectorAnalysisRequest
-    from .oa_saved_model_cad import SavedOaModelCadRequest
     from .oa_simion_detector import SimionDetectorAnalysisRequest
     from .oa_simion_inputs import SimionInputsRequest
     from .oa_two_zone_comsol import OaTwoZoneComsolRequest
@@ -62,10 +61,10 @@ if TYPE_CHECKING:
 def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldRequest
                        | TransportAcceptanceRequest | SimionInputsRequest | NativeTraceRequest
                        | GasFlowRequest | DetectorAnalysisRequest | WehneltBuildRequest
-                       | CadExportRequest | CadInspectionRequest | ManagedMrCadRequest | SimionDetectorAnalysisRequest
+                       | CadExportRequest | CadInspectionRequest | SimionDetectorAnalysisRequest
                        | MirrorFamilyRequest | TimestepConvergenceRequest | BunchPulseScheduleRequest
                        | PairedStaticFieldRequest | TrajectoryAnalysisRequest | TrajectoryComparisonRequest
-                       | OaTwoZoneComsolRequest | OaTwoZoneSimionEvaluationRequest | SavedOaModelCadRequest
+                       | OaTwoZoneComsolRequest | OaTwoZoneSimionEvaluationRequest
                        | OaThreeZoneOracleRequest
                        | OaIdealSourceRequest | OaTwoZoneBenchmarkRequest | OaThreeZoneResponseRequest
                        | OaThreeZoneSearchRequest | OaThreeZoneRobustnessRequest | IonProcessorGeometryComparisonRequest
@@ -277,7 +276,7 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
         return calculate_trajectory_analysis(request)
     if isinstance(request, TrajectoryComparisonRequest):
         return calculate_trajectory_comparison(request)
-    from msplatform.inputs.mr_operations import ManagedMrCadRequest, MirrorFamilyRequest, TimestepConvergenceRequest, BunchPulseScheduleRequest
+    from msplatform.inputs.mr_operations import MirrorFamilyRequest, TimestepConvergenceRequest, BunchPulseScheduleRequest
     if type(request) is BunchPulseScheduleRequest:
         from msplatform.applications.mr_analysis import bunch_pulse_schedule
         return bunch_pulse_schedule(request, **execution_options)
@@ -287,9 +286,6 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
     if type(request) is MirrorFamilyRequest:
         from msplatform.applications.mr_analysis import mirror_family
         return mirror_family(request, **execution_options)
-    if type(request) is ManagedMrCadRequest:
-        from msplatform.applications.mr_cad_delivery import deliver_mr_cad
-        return deliver_mr_cad(request, **execution_options)
     from .gas_flow import GasFlowRequest, calculate_gas_flow
     if isinstance(request, GasFlowRequest):
         return calculate_gas_flow(request, **execution_options)
@@ -305,9 +301,6 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
     from .oa_two_zone_simion import OaTwoZoneSimionEvaluationRequest, evaluate_two_zone_simion
     if isinstance(request, OaTwoZoneSimionEvaluationRequest):
         return evaluate_two_zone_simion(request, **execution_options)
-    from .oa_saved_model_cad import SavedOaModelCadRequest, run_saved_model_cad
-    if isinstance(request, SavedOaModelCadRequest):
-        return run_saved_model_cad(request, **execution_options)
     from .oa_simion_inputs import SimionInputsRequest, prepare_simion_inputs
     if isinstance(request, SimionInputsRequest):
         return prepare_simion_inputs(request, **execution_options)

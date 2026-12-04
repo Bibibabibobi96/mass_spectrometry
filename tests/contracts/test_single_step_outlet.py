@@ -1,0 +1,36 @@
+"""Enforce the single current geometry-to-STEP outlet."""
+from contextlib import redirect_stderr
+import importlib.util
+import io
+from unittest import TestCase
+from unittest.mock import patch
+
+from msplatform.cli import main
+from msplatform.results import mr_cad_delivery
+
+
+class SingleStepOutletTests(TestCase):
+    def test_old_oa_and_mr_commands_reject_at_parse_without_submitting(self):
+        for args in (("oa-two-zone", "export-cad"), ("mr-cad-delivery",)):
+            with self.subTest(args=args), redirect_stderr(io.StringIO()) as error,                     patch("msplatform.compute.api.calculate") as submit:
+                with self.assertRaises(SystemExit) as exit_status:
+                    main(list(args))
+                self.assertEqual(exit_status.exception.code, 2)
+                self.assertIn("invalid choice", error.getvalue())
+                submit.assert_not_called()
+
+    def test_commercial_writers_are_not_packaged_and_history_is_read_only(self):
+        for module in (
+            "msplatform.compute.oa_saved_model_cad",
+            "msplatform.applications.oa_saved_model_cad",
+            "msplatform.adapters.solidworks.saved_comsol_model",
+            "msplatform.applications.mr_cad_delivery",
+            "msplatform.applications.mr_cad_worker",
+            "msplatform.adapters.solidworks.mr_delivery",
+            "msplatform.adapters.solidworks.resolved_geometry",
+        ):
+            with self.subTest(module=module):
+                self.assertIsNone(importlib.util.find_spec(module))
+        self.assertTrue(callable(mr_cad_delivery.read_legacy_step_delivery))
+        self.assertFalse(hasattr(mr_cad_delivery, "publish_validated_step_delivery"))
+        self.assertFalse(hasattr(mr_cad_delivery, "publish_validated_delivery"))

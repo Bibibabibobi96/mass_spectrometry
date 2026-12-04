@@ -2164,8 +2164,6 @@ Invoke-GateCatalogCommand -Command $command -RepoRoot $PWD.Path -PythonExe __PYT
         cases = (
             ("machine_contracts", "src/msplatform/results/oa_two_zone_products.py",
              {"tests/contracts/test_artifact_reader.py", "tests/contracts/test_installed_scientific_core.py"}),
-            (oa_owner, "src/msplatform/applications/oa_saved_model_cad.py",
-             {oa_tests + "test_saved_model_cad_calculation.py"}),
             (oa_owner, "src/msplatform/workflows/oa_tof_design/experiment_campaign.py",
              {oa_tests + "test_oa_direct_composition.py", oa_tests + "test_experiment_campaign.py"}),
             ("machine_contracts", "src/msplatform/adapters/simion/downstream_fields_worker.py",
@@ -2206,16 +2204,6 @@ Invoke-GateCatalogCommand -Command $command -RepoRoot $PWD.Path -PythonExe __PYT
             self.assertIsNotNone(selection)
             self.assertTrue(expected <= set(selection["Modules"]))
             self.assertEqual(len(selection["Modules"]), len(set(selection["Modules"])))
-
-    def test_saved_model_cad_source_selects_the_cad_action_and_installation(self) -> None:
-        source = "src/msplatform/adapters/solidworks/saved_comsol_model.py"
-        modules = self.selections(REPO_ROOT, [
-            dict(stage="single_reflection_oa_tof_mass_analyzer_static", paths=[source]),
-            dict(stage="machine_contracts", paths=[source]),
-        ])
-        self.assertIn("tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_saved_model_cad_export.py",
-                      modules[0]["Modules"])
-        self.assertIn("tests/contracts/test_installed_scientific_core.py", modules[1]["Modules"])
 
     def test_support_file_matches_exact_path(self) -> None:
         script = (

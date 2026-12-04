@@ -48,7 +48,7 @@
 | COMSOL 几何及场准备 | [`run_oatof_model.m`](../../adapters/comsol/matlab/run_oatof_model.m) | 显式 resolved 合同及 `GeometryOnly` 或 `FieldDesignOnly` |
 | 二区 COMSOL 保存模型 | `msplatform oa-two-zone solve-comsol`／[`OaTwoZoneComsolRequest`](../../compute/oa_two_zone_comsol.py) | 冻结原 N=100 释放表及分析合同，独立发布保存模型和已完成阶段证据 |
 | 二区 SIMION 传输评估 | `msplatform oa-two-zone evaluate-simion`／[`OaTwoZoneSimionEvaluationRequest`](../../compute/oa_two_zone_simion.py) | 可读取与 COMSOL 相同的出生输入；已登记模板、N=100 和 Q8 为本评估的合同 |
-| 已保存 MPH 的 CAD 导出 | `msplatform oa-two-zone export-cad`／[`SavedOaModelCadRequest`](../../compute/oa_saved_model_cad.py) | 明确引用已发布的保存模型，导出可独立执行，产物分别记录工程导出与冷重开证据 |
+| 按需 STEP | 公共 `CadExportRequest` | 输入已解析 Component 或 Assembly 几何；无需求场或保存模型 |
 | 已封存 COMSOL detector 数据分析 | `msplatform.workflows.historical_comsol_detector` | 显式历史清单与 Store；失败来源保留原失败状态，未确认探测不推断为物理丢失 |
 | 预注册设计与传输比较 | [`oa_tof_design/run_campaign.py`](../../workflows/oa_tof_design/run_campaign.py) | 新表用 v2 及独立 `--selection-id`，显式选择实验或 `--all`；原 v1 表按历史合同读取 |
 | 历史资产证据 | `msplatform.execution.owner.publish_historical_release_evidence` | 显式选择历史资产记录并发布至 ArtifactStore；不授予新科学资格 |

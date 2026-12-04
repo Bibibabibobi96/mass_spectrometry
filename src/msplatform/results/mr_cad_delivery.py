@@ -1,8 +1,4 @@
-"""Validate and publish sealed MR CAD delivery bytes without a CAD application.
-
-The delivery whitelist and recorded exchange qualification belong to this product;
-geometry generation and commercial cold-read remain with their existing owners.
-"""
+"""Read and validate an immutable historical MR CAD delivery; no republishing."""
 from __future__ import annotations
 
 import hashlib
@@ -36,9 +32,8 @@ def docx_document_text(path: Path) -> str:
         raise ValueError('English overview Word body must be nonempty and contain no CJK')
     return text
 
-def publish_validated_step_delivery(source_run: Path, output: Path,
-    physical_inputs: dict[str,Path], *, check_only: bool=False) -> dict:
-    """Republish already cold-read electrical STEP bytes, without invoking CAD."""
+def read_legacy_step_delivery(source_run: Path, physical_inputs: dict[str,Path]) -> dict:
+    """Validate an already sealed electrical STEP archive without writing."""
     source_run=source_run.resolve()
     manifest=json.loads((source_run/'run_manifest.json').read_text(encoding='utf-8-sig'))
     if manifest.get('status')!='success' or manifest.get('project')!='multi_reflection_tof':
@@ -103,24 +98,15 @@ def publish_validated_step_delivery(source_run: Path, output: Path,
     receipt=dict(status='PASS',source_run_id=manifest['run_id'],source_run=str(source_run),
         source_manifest_status=manifest['status'],source_summary_status=summary['status'],
         source_publication_failure=publication_failure,commercial_cad_performed=False,
-        validation_scope='byte-identical_republication_of_completed_STEP__not_new_commercial_cold_read',
+        validation_scope='sealed_historical_step_read_only',
         part_count=40,assembly_count=1,reference_count=6,zip_member_count=len(expected),
         qualification=validation['qualification'],zip_bytes=len(zip_payload),
         source_zip_sha256=hashlib.sha256(zip_payload).hexdigest().upper())
-    if check_only:return receipt
-    output.mkdir(parents=True,exist_ok=True)
-    target=output/'mrtof_step_delivery.zip'
-    if target.exists():raise FileExistsError('Publication output already exists')
-    target.write_bytes(zip_payload)
-    for name in ('README.md','electrode_groups.csv','step_geometry_validation.csv','component_step_mapping.csv'):
-        (output/name).write_bytes(sealed_bytes(source_run/name))
-    receipt['zip_path']=str(target)
-    (output/'delivery_publication.json').write_text(json.dumps(receipt,indent=2)+'\n',encoding='utf-8')
     return receipt
 
-def publish_validated_delivery(source_run: Path,overview: Path,output: Path,
-    physical_inputs: dict[str,Path],overview_manifest: Path,*,check_only: bool=False) -> dict:
-    """Publish an English guide plus immutable validated ZIP bytes; never call CAD."""
+def read_legacy_cad_delivery(source_run: Path, overview: Path,
+    physical_inputs: dict[str,Path], overview_manifest: Path) -> dict:
+    """Check the sealed archive and its independent historical Word guide."""
     source_run=source_run.resolve()
     manifest=json.loads((source_run/'run_manifest.json').read_text(encoding='utf-8-sig'))
     if manifest.get('status')!='success' or manifest.get('project')!='multi_reflection_tof':
@@ -164,34 +150,16 @@ def publish_validated_delivery(source_run: Path,overview: Path,output: Path,
     receipt=dict(status='PASS',source_run_id=manifest['run_id'],source_run=str(source_run),
         source_zip_sha256=records[source_zip.resolve()]['sha256'],part_count=53,assembly_count=7,
         solid_count=45,sheet_count=8,commercial_cad_performed=False,
-        validation_scope='byte-identical_republication_of_sealed_cad__not_new_commercial_cold_read',
+        validation_scope='sealed_historical_cad_read_only',
         qualification=validation['qualification'],english_overview_sha256=hashlib.sha256(overview_payload).hexdigest(),
         overview_source_run_id=doc_manifest['run_id'],overview_manifest_sha256=hashlib.sha256(overview_manifest.read_bytes()).hexdigest(),
-        zip_member_count=len(expected)+1)
+        zip_member_count=len(expected))
     with zipfile.ZipFile(source_zip) as original:
         infos=original.infolist();members=[info.filename for info in infos]
         if len(set(members))!=len(members) or set(members)!=set(expected) or not all(n.isascii() for n in members):
             raise ValueError('Sealed delivery ZIP whitelist/names differ')
-        payloads={}
         for info in infos:
             payload=original.read(info);record=expected[info.filename]
             if len(payload)!=record['bytes'] or hashlib.sha256(payload).hexdigest().upper()!=record['sha256'].upper():
                 raise ValueError('Sealed delivery ZIP member differs: '+info.filename)
-            payloads[info.filename]=payload
-        if check_only:return receipt
-        output.mkdir(parents=True,exist_ok=True);target=output/'mrtof_cad_delivery.zip'
-        if target.exists():raise FileExistsError('Publication output already exists')
-        temporary=output/'.mrtof_cad_delivery.zip.part'
-        with zipfile.ZipFile(temporary,'w',zipfile.ZIP_DEFLATED) as published:
-            for info in infos:published.writestr(info,payloads[info.filename])
-            published.writestr('CAD_OVERVIEW.docx',overview_payload)
-        with zipfile.ZipFile(temporary) as published:
-            if published.testzip() is not None or set(published.namelist())!=set(expected)|{'CAD_OVERVIEW.docx'}:
-                raise RuntimeError('Published ZIP integrity failed')
-            for name,payload in payloads.items():
-                if published.read(name)!=payload:raise RuntimeError('Published CAD member bytes changed: '+name)
-        temporary.replace(target)
-    receipt.update(zip_path=str(target),zip_sha256=hashlib.sha256(target.read_bytes()).hexdigest(),zip_bytes=target.stat().st_size)
-    (output/'CAD_OVERVIEW.docx').write_bytes(overview_payload)
-    (output/'delivery_publication.json').write_text(json.dumps(receipt,indent=2)+'\n',encoding='utf-8')
     return receipt

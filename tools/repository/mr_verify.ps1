@@ -115,7 +115,6 @@ try {
       Where-Object { $_.Name -in @('run_native_analyzer_coarse_raw.ps1', 'run_native_corridor_qualification.ps1', 'run_native_corridor_response_bank.ps1') }
     Get-Item -LiteralPath (Join-Path $repoRoot 'src/msplatform/adapters/comsol/launcher/run_corridor_field_provider.ps1')
     Get-Item -LiteralPath (Join-Path $repoRoot 'src/msplatform/applications/resources/mr_mirror_geometry_action.ps1')
-    Get-Item -LiteralPath (Join-Path $repoRoot 'src/msplatform/applications/resources/mr_cad_worker.ps1')
   )
   $runnerPaths | ForEach-Object {
     $tokens = $null

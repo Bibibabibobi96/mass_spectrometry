@@ -61,17 +61,7 @@ IP/Prism 的出口状态→局部新 source→新 native plan/Fly 生产入口�
 执行，完整批次和受支持恢复不回退到旧重释。D1 定向测试覆盖旧请求在 Store 登记前拒绝、历史分析和
 replay 正向路径；未启动商业求解器。
 
-Resolved engineering CAD now uses `msplatform mr-cad-delivery`. No-run CheckOnly
-preserves the existing physical/native-member preflight; approved actual export or publication enters the
-managed Store stage with solver-review retention. Build and publication keep their distinct modes,
-software metadata and byte commitments, while the existing SolidWorks host-stage budget and exclusive
-resource remain authoritative. The action preserves exact source/pose/reuse rules, live exporter and
-CAD-parts source audits, split CAD logs and all scientific exporter options. Field/assembly authorities
-and selected source products are guarded; terminal failed reusable CAD remains admissible only under
-its existing reuse contract. Store finalization replaces the old capacity session, retention/manifest
-argv and failed-run writer. Focused tests cover no-run CheckOnly, approval refusal, both modes/budgets,
-failed-source admission and recovery without replay; no SolidWorks GUI, commercial CAD cold read or
-manufacturing qualification was run.
+Engineering STEP is an on-demand geometry export through the shared CAD entry. Previous commercial delivery artifacts are historical and read-only.
 
 The MR workflow, COMSOL-corridor, resolved-CAD and three native corridor entrypoints now obtain their HostContext from the canonical four-root workspace resolver. Distinct payload roots therefore retain distinct artifact destinations without deriving distinct host ledgers; an explicit `MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH` remains authoritative. Real PowerShell regressions cover two payload roots, the environment override and native startup ordering without creating a host ledger or starting a solver. Native Refine/Fly, COMSOL Compute and CAD/GUI acceptance remain unexecuted for this closure.
 

@@ -1579,7 +1579,7 @@ msplatform oa-two-zone evaluate-simion @oaDeployment @oaSource --baseline '<base
   --template-iob '<registered.iob>' --template-con '<registered.con>' `
   --template-registration '<template-registration.json>'
 if ($oaComsolExit -eq 0) {
-  msplatform oa-two-zone export-cad @oaDeployment --saved-model-reference 'saved-model-reference.json'
+  # STEP 单独选择 Component 或 Assembly 几何，见 CAD.md。
 }
 ```
 

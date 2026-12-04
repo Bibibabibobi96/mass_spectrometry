@@ -5,7 +5,7 @@ def verify_routing_coverage(consumer_contract: dict, variable_catalog: dict) -> 
     if consumer_contract.get("role") != "oa_tof_candidate_consumer_contract":
         raise ValueError("unsupported candidate consumer contract")
     consumers = set(consumer_contract.get("consumers", {}))
-    routed_effects = {"comsol", "simion", "cad"}
+    routed_effects = {"comsol", "simion"}
     missing = []
     for variable in variable_catalog.get("variables", []):
         for effect in set(variable.get("rebuild_effects", [])) & routed_effects:

@@ -308,13 +308,12 @@ with section_timing('b_native_preflight', sys.argv[2]):
     assert installed_refine.native_refine_options(installed_refine_identity) == {'convergence': 0.1, 'skipped_point': False}
     assert not installed_refine.native_refine_identity_matches(dict(installed_refine_identity, refine_skipped_point=True), installed_refine_identity)
     assert importlib.util.find_spec('msplatform.workflows.oa_candidate.candidate_cad_stage') is None
-    installed_saved_cad = importlib.import_module('msplatform.adapters.solidworks.saved_comsol_model')
+    assert importlib.util.find_spec('msplatform.adapters.solidworks.saved_comsol_model') is None
     comsol_cad_dir = installed_purelib/'msplatform/adapters/comsol/matlab'
     solidworks_cad_dir = installed_purelib/'msplatform/adapters/solidworks/resources'
     for saved_cad_name in ('ms_export_oatof_to_solidworks.m', 'export_oatof_cad_step.m', 'oatof_cad_export_manifest.m'):
         assert not (comsol_cad_dir / saved_cad_name).exists()
-        assert (solidworks_cad_dir / saved_cad_name).is_file()
-        assert 'src/msplatform/adapters/solidworks/resources/' + saved_cad_name in installed_saved_cad.EXPORT_SOURCES
+        assert not (solidworks_cad_dir / saved_cad_name).exists()
     assert not (comsol_cad_dir / 'run_candidate_cad_sync.m').exists()
     from contextlib import ExitStack
     from types import SimpleNamespace
@@ -2503,9 +2502,9 @@ assert paired_refusal.returncode == 2 and 'selected reuse requires one' in paire
 assert not (root/'absent-paired-store').exists()
 
 with section_timing('independent_oa_two_zone_entrypoints', sys.argv[2]):
-    from msplatform.compute import oa_two_zone_comsol, oa_two_zone_simion, oa_saved_model_cad
+    from msplatform.compute import oa_two_zone_comsol, oa_two_zone_simion
     from msplatform.results import oa_two_zone_products
-    for installed_module in (oa_two_zone_comsol, oa_two_zone_simion, oa_saved_model_cad, oa_two_zone_products):
+    for installed_module in (oa_two_zone_comsol, oa_two_zone_simion, oa_two_zone_products):
         assert pathlib.Path(installed_module.__file__).resolve().is_relative_to(installed_purelib)
     assert files('msplatform.adapters.comsol').joinpath('matlab', 'trace_oatof_two_zone_model.m').is_file()
     assert not files('msplatform.adapters.comsol').joinpath('matlab', 'run_candidate_contract_build.m').is_file()
@@ -2521,14 +2520,15 @@ with section_timing('independent_oa_two_zone_entrypoints', sys.argv[2]):
     current_oa_cli = subprocess.run([sys.executable, '-I', '-B', '-m', 'msplatform', 'oa-two-zone', '--help'],
         cwd=root, capture_output=True, text=True, encoding='utf-8', timeout=30, check=False)
     assert current_oa_cli.returncode == 0, current_oa_cli.stderr
-    assert all(action in current_oa_cli.stdout for action in ('solve-comsol', 'evaluate-simion', 'export-cad'))
+    assert all(action in current_oa_cli.stdout for action in ('solve-comsol', 'evaluate-simion'))
+    assert 'export-cad' not in current_oa_cli.stdout
     oa_missing = root/('absent-oa-two-zone-' + sys.argv[2])
     oa_refusal = subprocess.run([sys.executable, '-I', '-B', '-m', 'msplatform', 'oa-two-zone', 'export-cad',
         '--saved-model-reference', str(oa_missing/'reference.json'), '--execution-environment',
         str(oa_missing/'deployment.json'), '--workspace', str(oa_missing), '--environment-profile', 'oa-stage',
         '--artifact-root', str(oa_missing/'store')], cwd=root, capture_output=True, text=True, encoding='utf-8',
         timeout=30, check=False)
-    assert oa_refusal.returncode == 2 and 'reference.json' in oa_refusal.stderr, oa_refusal.stderr
+    assert oa_refusal.returncode == 2 and 'invalid choice' in oa_refusal.stderr, oa_refusal.stderr
     assert not oa_missing.exists()
 
 with section_timing('independent_assembly_field_entries', sys.argv[2]):
@@ -3192,12 +3192,11 @@ from msplatform.components.multi_reflection_tof import cad_parts as mr_cad_api
 mr_cad_fixture=fixture['mr_cad_parts']
 mr_cad_path=pathlib.Path(mr_cad_api.__file__).resolve()
 assert mr_cad_path==pathlib.Path(sysconfig.get_path('purelib')).resolve()/'msplatform/components/multi_reflection_tof/cad_parts.py'
-from msplatform.applications import mr_cad_delivery as mr_cad_application
 from msplatform.results import mr_cad_delivery as mr_cad_product
 from msplatform.applications import cad_execution as cad_worker
 cad_pure = pathlib.Path(sysconfig.get_path('purelib')).resolve()
-assert pathlib.Path(mr_cad_application.__file__).resolve() == cad_pure/'msplatform/applications/mr_cad_delivery.py'
-assert (cad_pure/'msplatform/applications/resources/mr_cad_worker.ps1').is_file()
+assert importlib.util.find_spec('msplatform.applications.mr_cad_delivery') is None
+assert not (cad_pure/'msplatform/applications/resources/mr_cad_worker.ps1').exists()
 assert not (cad_pure/'msplatform/workflows/resources/resolved_cad_export_action.ps1').exists()
 assert not (cad_pure/'msplatform/adapters/solidworks/resources/mr_cad_worker.ps1').exists()
 assert importlib.util.find_spec('msplatform.adapters.solidworks.mr_cad_worker') is None
@@ -3230,7 +3229,7 @@ for old_mirror in ('mirror_l0_hardware_candidate', 'mirror_l0_l1_hardware_candid
     assert importlib.util.find_spec('msplatform.workflows.mr_design.'+old_mirror) is None
 mr_cad_cli = subprocess.run([sys.executable,'-I','-B','-m','msplatform','mr-cad-delivery','--help'],
                             cwd=root, capture_output=True, timeout=30)
-assert mr_cad_cli.returncode == 0 and b'--request' in mr_cad_cli.stdout, mr_cad_cli.stderr
+assert mr_cad_cli.returncode == 2 and b'invalid choice' in mr_cad_cli.stderr, mr_cad_cli.stderr
 mr_cad_old_cli = subprocess.run([sys.executable,'-I','-B','-m','msplatform.compute.mr_cad_delivery','--help'],
                                 cwd=root, capture_output=True, timeout=30)
 assert mr_cad_old_cli.returncode != 0 and b'No module named' in mr_cad_old_cli.stderr, mr_cad_old_cli.stderr

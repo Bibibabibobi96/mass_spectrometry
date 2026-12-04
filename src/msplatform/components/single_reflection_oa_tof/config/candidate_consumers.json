@@ -15,17 +15,11 @@
       "entrypoint": "msplatform.compute.oa_two_zone_simion.evaluate_two_zone_simion",
       "binding": "OaTwoZoneSimionEvaluationRequest: exact contract, baseline, source, validated non-release template registration and seed",
       "output": "oa_two_zone_simion_evaluation; actual N100/Q8 protected runtime and finite census"
-    },
-    "cad": {
-      "input": "candidate COMSOL MPH",
-      "entrypoint": "msplatform.compute.oa_saved_model_cad.run_saved_model_cad",
-      "binding": "SavedOaModelCadRequest: sealed oa_two_zone_saved_model reference",
-      "output": "solidworks_saved_model_cad; native STEP, SLDPRT and SLDASM save evidence; semantic reopen not inferred"
     }
   },
   "limitations": [
     "This contract proves that candidate inputs are routed without modifying the formal baseline.",
-    "It does not prove that every downstream geometry feature changed correctly or that a solver/CAD run passed.",
-    "Runtime model-tree, SIMION PA/IOB, GUI Compute, and SolidWorks checks remain required before promotion."
+    "This contract proves only the scientific input routing, not that a solver run passed.",
+    "STEP is not part of this research. If requested separately, export Component or Assembly geometry through the public geometry outlet."
   ]
 }

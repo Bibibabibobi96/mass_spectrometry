@@ -110,13 +110,9 @@ def blocked(name, *args, **kwargs):
     return original(name, *args, **kwargs)
 builtins.__import__ = blocked
 from msplatform.components.multi_reflection_tof import cad_parts, cad_pose, cad_semantics
-from msplatform.applications import mr_cad_delivery
-from msplatform.adapters.solidworks import session, resolved_geometry
-sources = resolved_geometry.source_paths()
-assert set(sources) == {'resolved_geometry', 'semantics', 'pose', 'bridge', 'installation'}
-assert all(path.is_file() for path in sources.values())
-assert sources['semantics'].name == 'cad_semantics.py'
-assert not hasattr(mr_cad_delivery, 'export_parts')
+from msplatform.adapters.solidworks import session
+assert importlib.util.find_spec('msplatform.applications.mr_cad_delivery') is None
+assert importlib.util.find_spec('msplatform.adapters.solidworks.resolved_geometry') is None
 assert importlib.util.find_spec('msplatform.compute.mr_cad_delivery') is None
 assert importlib.util.find_spec('msplatform.exporters') is None
 for name in ('msplatform.applications.solidworks', 'msplatform.applications.solidworks_worker'):

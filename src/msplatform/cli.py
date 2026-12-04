@@ -237,7 +237,7 @@ def _run_paired_static_field(args) -> int:
 
 
 def _add_oa_two_zone_parser(commands):
-    parser = commands.add_parser("oa-two-zone", help="calculate or export the independent two-zone OA model")
+    parser = commands.add_parser("oa-two-zone", help="calculate the independent two-zone OA model")
     actions = parser.add_subparsers(dest="oa_action", required=True)
     comsol = actions.add_parser("solve-comsol", help="solve and save the COMSOL model with the explicit particle source")
     for name in ("resolved-contract", "analysis-contract", "source-ion", "source-validation"):
@@ -251,9 +251,7 @@ def _add_oa_two_zone_parser(commands):
     simion.add_argument("--pa-producer", type=Path, nargs=2, action="append", default=(),
                         metavar=("PUBLISHED_MANIFEST", "PRODUCER_RECEIPT"))
     simion.add_argument("--handoff-artifact-root", type=Path)
-    cad = actions.add_parser("export-cad", help="export a previously published saved COMSOL model")
-    cad.add_argument("--saved-model-reference", type=Path, required=True)
-    for action in (comsol, simion, cad):
+    for action in (comsol, simion):
         action.add_argument("--execution-environment", type=Path, required=True)
         action.add_argument("--environment-profile", required=True)
         action.add_argument("--workspace", type=Path, required=True)
@@ -262,7 +260,6 @@ def _add_oa_two_zone_parser(commands):
 
 def _run_oa_two_zone(args) -> int:
     from msplatform.compute.api import calculate
-    from msplatform.compute.oa_saved_model_cad import SavedOaModelCadRequest
     from msplatform.compute.oa_two_zone_comsol import OaTwoZoneComsolRequest
     from msplatform.compute.oa_two_zone_simion import OaTwoZoneSimionEvaluationRequest
     from msplatform.execution.context import load_environment
@@ -291,7 +288,7 @@ def _run_oa_two_zone(args) -> int:
             handoff_artifact_root=args.handoff_artifact_root,
         )
     else:
-        request = SavedOaModelCadRequest(load_json_object(args.saved_model_reference))
+        raise ValueError("unsupported two-zone OA calculation")
     context = load_environment(args.execution_environment, workspace=args.workspace, profile=args.environment_profile)
     product = calculate(request, context=context, artifact_store=ArtifactStore(args.artifact_root.absolute()))
     print(json.dumps(product.reference, ensure_ascii=False, allow_nan=False, indent=2))
@@ -372,7 +369,7 @@ def _run_ip_gui_replay(args) -> int:
 def _run_mr_request(args) -> int:
     from msplatform.compute.api import calculate
     from msplatform.execution.context import execution_context_from_record
-    from msplatform.inputs.mr_operations import ManagedMrCadRequest, MirrorFamilyRequest, TimestepConvergenceRequest, BunchPulseScheduleRequest
+    from msplatform.inputs.mr_operations import MirrorFamilyRequest, TimestepConvergenceRequest, BunchPulseScheduleRequest
     from msplatform.io.strict_json import load_json_object
     from msplatform.storage import ArtifactStore
 
@@ -380,11 +377,6 @@ def _run_mr_request(args) -> int:
         "mr-mirror-family": (MirrorFamilyRequest, ("contract",)),
         "mr-timestep-convergence": (TimestepConvergenceRequest, ("run_manifests",)),
         "mr-bunch-pulse-schedule": (BunchPulseScheduleRequest, ("bunch_source_manifest", "static_pilot_manifest", "pilot_trial_receipt", "pilot_log")),
-        "mr-cad-delivery": (ManagedMrCadRequest, (
-            "field_run", "assembly_run", "reuse_cad_run", "original_stripe_run", "stripe_pose_run",
-            "publish_cad_run", "english_overview", "overview_manifest", "machining_hole_audit_run",
-            "electrical_step_cad_run", "individual_step_delivery_run",
-        )),
     }[args.command]
     inputs = load_json_object(args.request)
     try:
@@ -1218,7 +1210,6 @@ def _build_parser() -> argparse.ArgumentParser:
         "mr-mirror-family": "calculate an explicitly specified MR mirror family",
         "mr-timestep-convergence": "compare three explicitly recorded MR timestep runs",
         "mr-bunch-pulse-schedule": "freeze a complete recorded bunch safe-exit schedule",
-        "mr-cad-delivery": "deliver CAD from the explicitly selected MR field and assembly",
     }
     for name, description in mr_commands.items():
         action = commands.add_parser(name, help=description)

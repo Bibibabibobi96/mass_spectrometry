@@ -189,9 +189,6 @@ OA_CALCULATION_EDGES = {
     "compute.oa_two_zone_simion": {
         "applications.oa_two_zone_simion": {"evaluate_two_zone_simion"},
     },
-    "compute.oa_saved_model_cad": {
-        "applications.oa_saved_model_cad": {"export_saved_oa_model"},
-    },
     "applications.oa_two_zone_comsol": {
         "components.single_reflection_oa_tof.particle_source": {"validate_particle_source"},
     },
@@ -214,7 +211,6 @@ OA_CALCULATION_EDGES = {
     "workflows.oa_tof_design.experiment_campaign": {
         "compute.api": {"calculate"},
         "compute.oa_acceptance": {"TransportAcceptanceRequest"},
-        "compute.oa_saved_model_cad": {"SavedOaModelCadRequest"},
         "compute.oa_two_zone_comsol": {"OaTwoZoneComsolRequest"},
         "compute.oa_two_zone_simion": {"OaTwoZoneSimionEvaluationRequest"},
         "storage": {"ArtifactStore"},
@@ -1022,7 +1018,6 @@ lib.import_module('.helper', __package__)
             ("msplatform.adapters.cadquery.step", "import cadquery; from OCP.Precision import Precision"),
             ("msplatform.adapters.solidworks.session", "import pythoncom"),
             ("msplatform.compute.api", "from msplatform.applications.mr_cad_delivery import deliver_mr_cad"),
-            ("msplatform.applications.mr_cad_delivery", "from msplatform.inputs.mr_operations import ManagedMrCadRequest"),
             ("msplatform.applications.mr_cad_worker", "from msplatform.execution import process_transport"),
             ("msplatform.applications.model_execution", "from msplatform.execution import owner"),
             ("msplatform.applications.ip_diagnostics", "from msplatform.visualization.ip_extraction_force_budget import build_force_budget_figure"),
