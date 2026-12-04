@@ -83,15 +83,6 @@ def compile_example():
     return case, components, assembly, compiled
 
 
-def split_example():
-    """Compile the current RF/OA/TOF author example through the Assembly interface."""
-    case = example_api.load_example_document("rf_split_oatof_native_small_v1")
-    parts = {name: component_api.resolve_component(value) for name, value in case["component_requests"].items()}
-    design = assembly_api.assemble(case["composition"], parts)
-    compiled = compile_assembly_geometry(design, numerics=case["numerics"]["geometry"])
-    return case, parts, design, compiled
-
-
 class PlatformApiTests(unittest.TestCase):
     def test_selected_simion_executable_is_checked_without_search(self):
         from msplatform.adapters.simion.tool_paths import available_simion_2020_executable
@@ -460,7 +451,7 @@ class PlatformApiTests(unittest.TestCase):
         from msplatform.results.artifacts import OpenedArtifact
         from msplatform.io.manifest_records import file_record
 
-        case, _, _, compiled = split_example()
+        case, _, _, compiled = compile_example()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             epoch = root / "epoch.bin"
@@ -655,14 +646,17 @@ class PlatformApiTests(unittest.TestCase):
         from types import SimpleNamespace
         from msplatform.adapters.simion.prepared_model import require_prepared_model
         from msplatform.applications.simion_model_execution import execute_model
-        case, _, _, compiled = split_example()
+        case, _, _, compiled = compile_example()
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory); path=root/'compiled.json'; path.write_text(json.dumps(asdict(compiled)),encoding='utf8')
             limits=dict(wall_clock_seconds=600,transient_run_directory_bytes=104857600,process_tree_working_set_bytes=2147483648,minimum_system_available_memory_bytes=1048576,compact_final_retained_bytes=104857600,automatic_retry_count=0)
             stage=dict(limits=limits,artifact_retention=dict(policy_version=1,**{'class':'solver_review'},reason='fixture'))
             policy=root/'policy.json'; policy.write_text(json.dumps(dict(schema_version=1,role='execution_stage_policy',stages=dict(prepare_model=stage))),encoding='utf8')
             context=expert_context(workspace=root/'workspace',tools=dict(python=Path(sys.executable),powershell=Path(sys.executable),simion=Path(sys.executable)),policy=dict(host_state_path=root/'state.sqlite3',stage_policy_path=policy))
-            reference=dict(manifest={'fixture':True},product_id='geometry'); source=SimpleNamespace(reference=reference,data_path=lambda name:path); sentinel=object()
+            reference = dict(manifest={'fixture':True}, product_id='geometry')
+            source = SimpleNamespace(reference=reference, data_path=lambda name:path, metadata=dict(
+                backend='simion', geometry_materialized=True, field_status='not_solved', source_status='not_requested'))
+            sentinel = object()
             with managed_store_fixture(root), patch('msplatform.execution.native_source_guard.guard_native_source',side_effect=lambda *args,**kwargs:nullcontext()), patch('msplatform.results.artifacts.open_artifact',side_effect=[source,sentinel]), patch('msplatform.execution.owner.run_managed_stage',return_value={'manifest':{'fixture':True}}) as owner:
                 self.assertIs(simion_api.prepare_model(reference,drive=case['drive'],physics=case['physics'],context=context),sentinel)
             call=owner.call_args.kwargs; model=require_prepared_model(call['action'].keywords['model'])
@@ -698,7 +692,8 @@ class PlatformApiTests(unittest.TestCase):
                 powershell=Path(sys.executable), simion=Path(sys.executable)),
                 policy=dict(host_state_path=root/'state.sqlite3', stage_policy_path=policy))
             reference = {'manifest':{'fixture':True},'product_id':'geometry'}
-            source = SimpleNamespace(reference=reference,data_path=lambda name:compiled_path)
+            source = SimpleNamespace(reference=reference, data_path=lambda name:compiled_path, metadata=dict(
+                backend='simion', geometry_materialized=True, field_status='not_solved', source_status='not_requested'))
             sentinel = object()
             with managed_store_fixture(root),\
                  patch('msplatform.execution.native_source_guard.guard_native_source',side_effect=lambda *args,**kwargs:nullcontext()),\
@@ -723,6 +718,14 @@ class PlatformApiTests(unittest.TestCase):
                      patch('msplatform.execution.owner.run_managed_stage') as refused:
                     with self.assertRaises(ContractError):
                         simion_api.prepare_model(reference,drive=invalid,physics=RF_PHYSICS,context=context)
+                    refused.assert_not_called()
+            for purpose in ('field_constraints_not_collision', 'exact_local_field_geometry'):
+                field_only = SimpleNamespace(reference=reference, metadata=dict(source.metadata, raw_purpose=purpose),
+                    data_path=lambda name: self.fail('field-only geometry payload must not be read'))
+                with self.subTest(purpose=purpose), patch('msplatform.results.artifacts.open_artifact', return_value=field_only),\
+                     patch('msplatform.execution.owner.run_managed_stage') as refused:
+                    with self.assertRaisesRegex(ContractError, 'field geometry cannot prepare'):
+                        simion_api.prepare_model(reference, drive=drive, physics=RF_PHYSICS, context=context)
                     refused.assert_not_called()
 
     def test_cad_export_dispatch_is_independent_of_fields_and_optional_engine_import(self):
@@ -781,7 +784,7 @@ class PlatformApiTests(unittest.TestCase):
         from msplatform.applications.assembly_fields import execute_fields
         from msplatform.io.manifest_records import file_record, verify_record
 
-        case, _, _, compiled = split_example()
+        case, _, _, compiled = compile_example()
         selected = compiled.frontend_geometry["composition_plan"]["scope"]["instance_ids"]
         components = {name: compiled.components_resolved[name] for name in selected}
         drive = copy.deepcopy(case['drive'])
@@ -885,7 +888,7 @@ class PlatformApiTests(unittest.TestCase):
 
     def test_geometry_action_dispatches_the_bound_plan_budget_and_owner_only(self):
         from msplatform.adapters.simion.geometry_execution import execute_geometry
-        _, _, _, compiled = split_example()
+        _, _, _, compiled = compile_example()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             limits = dict(wall_clock_seconds=600, transient_run_directory_bytes=104857600,
