@@ -1,4 +1,4 @@
-function trace_assembly_particles(planPath, modelPath, releasePath, outputDir)
+function trace_assembly_particles(planPath, modelPath, releasePath, outputDir, observationsWirePath)
 %TRACE_ASSEMBLY_PARTICLES COMSOL 6.4/R2025b co-resident field CPT.
 % Official APIs checked 2026-11-27: Electric Force particle_ug_acdc.07.22,
 % withsol comsol_ref_definitions.21.039, mphparticle llmatlab_ug_ref.9.51.
@@ -147,7 +147,7 @@ assert(all(~isfinite(indexValues) | indexValues==expectedIndices,'all'), ...
     'assembly:ParticleIDs','Native trajectory index changed between samples.');
 initial=reshape(values(1,:,2:7),count,6);
 assert(all(abs(initial-data)<=32*eps(max(ones(size(data)),max(abs(initial),abs(data)))),'all'));
-out=fullfile(outputDir,'assembly_particles.csv'); fid=fopen(out,'w'); assert(fid>=0);
+fid=fopen(observationsWirePath,'w'); assert(fid>=0);
 closer=onCleanup(@() fclose(fid));
 fprintf(fid,'particle_id,native_particle_index,instrument_time_us,x_mm,y_mm,z_mm,vx_m_per_s,vy_m_per_s,vz_m_per_s,state_present,solver_raw_status,solver_stop_time_us');
 if ~isempty(detector),fprintf(fid,',detector_flag');end

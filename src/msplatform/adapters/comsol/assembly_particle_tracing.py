@@ -548,10 +548,13 @@ def _execute_particle_trace(session: Any, *, background: OpenedArtifact, plan: d
     report = session.declare_file(session.log_dir / 'particle.bootstrap.log', 'required_evidence')
     completion = session.declare_file(session.log_dir / 'particle.launcher.json', 'required_evidence')
     task = session.declare_file(session.input_dir / 'particle_task.m', 'required_evidence')
-    output = session.declare_file(session.result_dir / 'assembly_particles.csv', 'required_evidence')
+    output = session.declare_file(session.result_dir / 'assembly_native_observations.parquet', 'required_evidence')
+    wire_output = session.log_dir / 'cpt-wire.csv'
+    if wire_output.exists() or wire_output.is_symlink():
+        raise FileExistsError(wire_output)
     facts = session.declare_file(session.result_dir / 'assembly_particle_facts.json', 'required_evidence')
     native_release = session.declare_file(session.result_dir / 'assembly_release.txt', 'required_evidence')
-    call = 'trace_assembly_particles(' + ','.join(map(matlab_text, (plan_path, model['path'], release, session.result_dir))) + ')'
+    call = 'trace_assembly_particles(' + ','.join(map(matlab_text, (plan_path, model['path'], release, session.result_dir, wire_output))) + ')'
     task.write_text('addpath(' + matlab_text(launcher.parent.parent / 'matlab') + ');\n' + call + ';\n', encoding='utf-8', newline='\n')
     host = json.dumps({name: str(getattr(session.context, name)) for name in
                        ('workspace', 'python_executable', 'host_state_path', 'policy_path')})
@@ -560,60 +563,73 @@ def _execute_particle_trace(session: Any, *, background: OpenedArtifact, plan: d
             str(session.context.tools['matlab_root']), '-TaskScript', str(task), '-ReportPath', str(report),
             '-StartupAttempts', '1', '-RunId', session.run_id, '-RunDir', str(runtime), '-CompletionPath', str(completion)]
     guards = [*code, model, epoch_record, frozen_epoch, plan_record, release_record, file_record(task, 'required_evidence')]
-    primary = None
+    failure = None
     try:
-        session.run_process('trace_assembly_particles', executable=session.context.powershell_executable,
-                            arguments=args, role='COMSOL', stage='solver', limits=limits, immutable_input_records=guards)
+        primary = None
+        try:
+            session.run_process('trace_assembly_particles', executable=session.context.powershell_executable,
+                                arguments=args, role='COMSOL', stage='solver', limits=limits, immutable_input_records=guards)
+        except BaseException as error:
+            primary = error
+            error.failure_output_paths = [*getattr(error, 'failure_output_paths', ()),
+                *(path for path in (output, facts, native_release) if path.is_file())]
+            raise
+        finally:
+            try:
+                declare_runtime_files(session, runtime, bootstrap=report)
+            except BaseException as error:
+                if primary is None:
+                    raise
+                primary.add_note('COMSOL diagnostic preservation failed: ' + repr(error))
+        try:
+            for record in guards:
+                verify_record('COMSOL particle immutable input', record)
+            require_launcher_completion(completion, session.run_id)
+            if 'STATUS=PASS' not in report.read_text(encoding='utf-8-sig'):
+                raise ValueError('COMSOL particle launcher failed')
+            native_facts = json.loads(facts.read_text(encoding='utf-8-sig'))
+            from msplatform.adapters.comsol.detector_facts import validate_comsol_particle_facts
+            version = validate_comsol_particle_facts(native_facts, plan, particle_count=len(initial))
+            detector = plan.get('detector_active_face')
+            result = read_observations(wire_output, initial_states=initial, epoch_us=epoch_us,
+                backend_version=_comsol_version_label(version), observation_times_us=plan['observation_times_us'],
+                position_atol_m=position_atol_m, velocity_atol_m_s=velocity_atol_m_s,
+                boundary_policy=native_facts['boundary_policy'], detector_contract=detector,
+                evidence_path=output, frame_id=plan['background']['projection']['assembly_frame_id'])
+            particle_paths = _declare_particle_outputs(session)
+            write_particle_data(session.result_dir, result, metadata={'schema_version': 2,
+                'initial_state_basis': 'native_birth_verified', 'frame_id': plan['background']['projection']['assembly_frame_id'],
+                'clock': {'basis': 'experiment_relative', 'unit': 's', **plan['source']['clock']},
+                'species': plan['source']['species']})
+            canonical = read_particle_data(session.result_dir)
+            summary = session.declare_file(session.result_dir / 'particle_integrity.json', 'required_evidence')
+            write_json_atomic(summary, {'execution_status': result.execution_status, 'data_integrity': result.data_integrity,
+                                        'statistics': summarize_particle_data(canonical)})
+            records = {'observations': file_record(output, 'required_evidence'), 'integrity': file_record(summary, 'required_evidence'),
+                       'native_facts': file_record(facts, 'required_evidence'),
+                       'plan': plan_record, 'release': release_record, 'clock_epoch': frozen_epoch}
+            for name, particle_path in particle_paths.items():
+                records['particle_data_' + name.replace('.', '_')] = file_record(particle_path, 'required_evidence')
+            products = [str(output), str(summary), str(facts), str(native_release)] + [str(path) for path in particle_paths.values()]
+            return {'status': 'success', 'summary': {'native_execution': 'succeeded', 'data_integrity': result.data_integrity},
+                    'output_paths': products, 'required_output_paths': products,
+                    'retention_preserve_paths': [], 'manifest_extra_fields': {'products': {'trajectory': {
+                        'schema_version': 2, 'kind': 'trajectory_result', 'status': 'complete',
+                        'metadata': {'particle_tracer': 'comsol', 'data_integrity': result.data_integrity}, 'data': records}}}}
+        except BaseException as error:
+            error.failure_output_paths = [*getattr(error, 'failure_output_paths', ()),
+                *(path for path in (output, facts, native_release) if path.is_file())]
+            raise
     except BaseException as error:
-        primary = error
-        error.failure_output_paths = [*getattr(error, 'failure_output_paths', ()),
-            *(path for path in (output, facts, native_release) if path.is_file())]
+        failure = error
         raise
     finally:
         try:
-            declare_runtime_files(session, runtime, bootstrap=report)
-        except BaseException as error:
-            if primary is None:
+            wire_output.unlink(missing_ok=True)
+        except OSError as error:
+            if failure is None:
                 raise
-            primary.add_note('COMSOL diagnostic preservation failed: ' + repr(error))
-    try:
-        for record in guards:
-            verify_record('COMSOL particle immutable input', record)
-        require_launcher_completion(completion, session.run_id)
-        if 'STATUS=PASS' not in report.read_text(encoding='utf-8-sig'):
-            raise ValueError('COMSOL particle launcher failed')
-        native_facts = json.loads(facts.read_text(encoding='utf-8-sig'))
-        from msplatform.adapters.comsol.detector_facts import validate_comsol_particle_facts
-        version = validate_comsol_particle_facts(native_facts, plan, particle_count=len(initial))
-        detector = plan.get('detector_active_face')
-        result = read_observations(output, initial_states=initial, epoch_us=epoch_us,
-            backend_version=_comsol_version_label(version), observation_times_us=plan['observation_times_us'],
-            position_atol_m=position_atol_m, velocity_atol_m_s=velocity_atol_m_s,
-            boundary_policy=native_facts['boundary_policy'], detector_contract=detector)
-        particle_paths = _declare_particle_outputs(session)
-        write_particle_data(session.result_dir, result, metadata={'schema_version': 2,
-            'initial_state_basis': 'native_birth_verified', 'frame_id': plan['background']['projection']['assembly_frame_id'],
-            'clock': {'basis': 'experiment_relative', 'unit': 's', **plan['source']['clock']},
-            'species': plan['source']['species']})
-        canonical = read_particle_data(session.result_dir)
-        summary = session.declare_file(session.result_dir / 'particle_integrity.json', 'required_evidence')
-        write_json_atomic(summary, {'execution_status': result.execution_status, 'data_integrity': result.data_integrity,
-                                    'statistics': summarize_particle_data(canonical)})
-        records = {'observations': file_record(output, 'required_evidence'), 'integrity': file_record(summary, 'required_evidence'),
-                   'native_facts': file_record(facts, 'required_evidence'),
-                   'plan': plan_record, 'release': release_record, 'clock_epoch': frozen_epoch}
-        for name, particle_path in particle_paths.items():
-            records['particle_data_' + name.replace('.', '_')] = file_record(particle_path, 'required_evidence')
-        products = [str(output), str(summary), str(facts), str(native_release)] + [str(path) for path in particle_paths.values()]
-        return {'status': 'success', 'summary': {'native_execution': 'succeeded', 'data_integrity': result.data_integrity},
-                'output_paths': products, 'required_output_paths': products,
-                'retention_preserve_paths': [], 'manifest_extra_fields': {'products': {'trajectory': {
-                    'schema_version': 2, 'kind': 'trajectory_result', 'status': 'complete',
-                    'metadata': {'particle_tracer': 'comsol', 'data_integrity': result.data_integrity}, 'data': records}}}}
-    except BaseException as error:
-        error.failure_output_paths = [*getattr(error, 'failure_output_paths', ()),
-            *(path for path in (output, facts, native_release) if path.is_file())]
-        raise
+            failure.add_note('COMSOL native observations wire cleanup failed: ' + repr(error))
 
 
 def _validate_failed_basis_evidence(manifest: Mapping[str, Any], summary: Mapping[str, Any],

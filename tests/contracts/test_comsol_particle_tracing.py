@@ -275,6 +275,86 @@ class ComsolParticleTracingTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 _rows({'group_voltages': rows})
 
+    def test_owner_publishes_typed_observations_and_cleans_wire_even_on_failure(self):
+        from msplatform.adapters.comsol.assembly_particle_tracing import _execute_particle_trace
+        from msplatform.io.manifest_records import file_record
+        from msplatform.execution.context import ExecutionContext
+        from msplatform.execution.run_session import RunSession
+        import pyarrow.parquet as pq
+        import re
+        import sys
+
+        species_state = {'particle_id': 9, 'species_id': 'ion', 'mass_kg': 1e-25, 'charge_state': 1,
+                         'charge_c': CONSTANTS['elementary_charge_c']}
+        birth = {**species_state, 'instrument_time_us': 10., 'particle_weight': 1.,
+                 **{f'position_{axis}_mm': float(n) for n, axis in enumerate('xyz', 1)},
+                 **{f'velocity_{axis}_m_s': float(n) for n, axis in enumerate('xyz', 1)}}
+        plan = {'source': {'rows': [birth], 'mass_kg': 1e-25, 'clock': {},
+                           'species': fixture_ion_species([species_state])},
+                'background': {'projection': {'assembly_frame_id': 'world'}}, 'observation_times_us': [10., 12.]}
+        for scenario in ('success', 'writer-fails', 'invalid-facts'):
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                for name in ('inputs', 'results', 'logs'):
+                    (root/name).mkdir()
+                context = ExecutionContext(workspace=root, python_executable=Path(sys.executable),
+                    powershell_executable=root/'unused-pwsh',
+                    tools={'comsol_launcher': root/'unused-launcher', 'matlab_root': root/'unused-matlab'},
+                    host_state_path=root/'unused-state', policy_path=root/'unused-policy')
+                session = RunSession(context=context, artifact_root=root, run_id='software-tracer',
+                    project='fixture', mode='software', package={'run_dir': str(root), 'artifact_run_dir': str(root)},
+                    capacity_session={}, execution_request=root/'request.json', result_path=root/'result.json')
+                (root/'run_config.json').write_text('{"inputs":{}}', encoding='utf-8')
+                model = root/'field.mph'
+                model.write_bytes(b'INERT')
+                epoch = root/'epoch.json'
+                epoch.write_text('{"epoch_us":10}', encoding='utf-8')
+                background = SimpleNamespace(data_records={'model': file_record(model, 'solver_native_binary')},
+                                             data_locations={'model': model})
+
+                def stub(operation_id, **kwargs):
+                    self.assertEqual(operation_id, 'trace_assembly_particles')
+                    task=(root/'inputs/particle_task.m').read_text(encoding='utf-8')
+                    args=re.search(r'trace_assembly_particles\((.*)\)',task)[1]
+                    wire=Path(re.findall(r"'([^']*)'",args)[-1])
+                    self.assertEqual(wire,root/'logs/cpt-wire.csv')
+                    with wire.open('w', newline='', encoding='utf-8') as stream:
+                        writer=csv.writer(stream)
+                        writer.writerow(COLUMNS)
+                        writer.writerow([9,1,10,1,2,3,1,2,3,1,1,'nan'])
+                        writer.writerow([9,1,12,1.2,2,3,1,2,3,1,1,'nan'])
+                    (root/'results/assembly_release.txt').write_text('native release witness',encoding='utf-8')
+                    (root/'results/assembly_particle_facts.json').write_text(json.dumps(dict(
+                        comsol_version='6.4', study_completed=scenario!='invalid-facts', particle_count=1,
+                        stored_times_us=[10.,12.], boundary_policy='metal_and_outer_freeze_ideal_pass',
+                        detector_observation_native=False)),encoding='utf-8')
+                    (root/'logs/particle.bootstrap.log').write_text('STATUS=PASS',encoding='utf-8')
+                    if scenario=='writer-fails':
+                        raise RuntimeError('inert writer failed after observation export')
+
+                namespace='msplatform.adapters.comsol.native_execution.'
+                with patch.object(session,'run_process',side_effect=stub), \
+                     patch(namespace+'freeze_native_sources', return_value=(root/'launcher.ps1', [])), \
+                     patch(namespace+'declare_runtime_files'), patch(namespace+'require_launcher_completion'):
+                    def run():
+                        return _execute_particle_trace(session, background=background, plan=plan,
+                            epoch_record=file_record(epoch,'required_evidence'), epoch_us=10.,
+                            position_atol_m=1e-12, velocity_atol_m_s=1e-9, limits={})
+                    if scenario=='success':
+                        result=run()
+                        self.assertEqual(result['status'],'success')
+                        products=result['manifest_extra_fields']['products']['trajectory']['data']
+                        evidence=Path(products['observations']['path'])
+                        self.assertEqual(evidence.name,'assembly_native_observations.parquet')
+                        self.assertEqual(pq.read_table(evidence)['particle_id'].to_pylist(), [9, 9])
+                        self.assertEqual(set(p.name for p in (root/'results').glob('*.csv')), set())
+                    else:
+                        with self.assertRaises((RuntimeError,ValueError)) as failed:
+                            run()
+                        self.assertIn(root/'results/assembly_particle_facts.json', failed.exception.failure_output_paths)
+                        self.assertFalse((root/'results/assembly_native_observations.parquet').exists())
+                    self.assertFalse((root/'logs/cpt-wire.csv').exists())
+
     def test_native_detector_flag_hit_zero_and_missing(self):
         source = [{'particle_id': 9, 'species_id': 'ion', 'time_s': 0.0,
                    'position_m': [0.001, 0.002, 0.003], 'velocity_m_s': [1.0, 2.0, 3.0],
@@ -292,7 +372,16 @@ class ComsolParticleTracingTests(unittest.TestCase):
                     writer.writerow([9, 1, 10, 1, 2, 3, 1, 2, 3, 1, status, 11, 0])
                     writer.writerow([9, 1, 12, 1.2, 2, 3, 1, 2, 3, 1, status, 11, flag])
             write(1)
-            hit = read_observations(path, **kwargs)
+            baseline = read_observations(path, **kwargs)
+            evidence = path.with_suffix('.parquet')
+            hit = read_observations(path, **kwargs, evidence_path=evidence, frame_id='world')
+            import pyarrow.parquet as pq
+            table = pq.read_table(evidence)
+            metadata = json.loads(table.schema.metadata[b'msplatform'])
+            self.assertEqual(metadata['detector_observation'], 'requested')
+            self.assertEqual(metadata['clock_basis'], 'instrument')
+            self.assertEqual(table['native_particle_index'].to_pylist(), [1, 1])
+            self.assertEqual(table['detector_flag'].to_pylist(), [0., 1.])
             self.assertEqual(hit.data_integrity['detector_observation']['status'], 'complete')
             self.assertEqual(hit.terminal_states[0]['physical_outcome'], 'detected')
             self.assertEqual(hit.events[0]['time_s'], 1e-6)
@@ -316,6 +405,13 @@ class ComsolParticleTracingTests(unittest.TestCase):
                 'initial_state_basis': 'native_birth_verified', 'frame_id': 'world',
                 'clock': {'basis': 'experiment_relative', 'unit': 's'}, 'species': fixture_ion_species(source)})
             self.assertEqual(len(read_particle_data(session.result_dir)['events']), 1)
+            reference = root / 'historical-projection'
+            reference.mkdir()
+            write_particle_data(reference, baseline, metadata={'schema_version': 2,
+                'initial_state_basis': 'native_birth_verified', 'frame_id': 'world',
+                'clock': {'basis': 'experiment_relative', 'unit': 's'}, 'species': fixture_ion_species(source)})
+            for name in declared:
+                self.assertEqual((reference/name).read_bytes(), (session.result_dir/name).read_bytes(), name)
             for target in declared.values():
                 self.assertTrue(target.is_file())
                 self.assertEqual(session.classify_file(target), 'required_evidence')
@@ -330,7 +426,12 @@ class ComsolParticleTracingTests(unittest.TestCase):
                 'clock': {'basis': 'experiment_relative', 'unit': 's'}, 'species': fixture_ion_species(source)})
             self.assertEqual(summarize_particle_data(read_particle_data(miss_dir))['detection_efficiency']['numerator_count'], 0)
             write('nan')
-            missing = read_observations(path, **kwargs)
+            missing_evidence = root / 'missing-detector.parquet'
+            missing = read_observations(path, **kwargs, evidence_path=missing_evidence, frame_id='world')
+            import math
+            flags = pq.read_table(missing_evidence)['detector_flag']
+            self.assertEqual(flags.null_count, 0)
+            self.assertTrue(math.isnan(flags[-1].as_py()))
             self.assertEqual(missing.data_integrity['detector_observation']['status'], 'incomplete')
             self.assertEqual(missing.data_integrity['detector_observation']['missing_particle_ids'], [9])
             write(1, status=1)
@@ -357,7 +458,16 @@ class ComsolParticleTracingTests(unittest.TestCase):
                           observation_times_us=[10, 12], position_atol_m=1e-12, velocity_atol_m_s=1e-9,
                           boundary_policy='metal_and_outer_freeze_ideal_pass')
             write(1)
-            active = read_observations(path, **kwargs)
+            evidence = path.with_suffix('.parquet')
+            active = read_observations(path, **kwargs, evidence_path=evidence, frame_id='world')
+            import math
+            import pyarrow.parquet as pq
+            table = pq.read_table(evidence)
+            self.assertNotIn('detector_flag', table.column_names)
+            self.assertEqual(json.loads(table.schema.metadata[b'msplatform'])['detector_observation'], 'not_requested')
+            self.assertEqual(table['solver_stop_time_us'].null_count, 0)
+            self.assertTrue(math.isnan(table['solver_stop_time_us'][0].as_py()))
+            self.assertEqual(table['state_present'].to_pylist(), [True, True])
             self.assertEqual(active.data_integrity['status'], 'complete')
             self.assertEqual(active.data_integrity['detector_observation'], {
                 'schema_version': 1, 'status': 'unavailable', 'cohort_particle_ids': [9],
@@ -376,7 +486,14 @@ class ComsolParticleTracingTests(unittest.TestCase):
             path.write_text(path.read_text().replace(',2,11', ',2,13'), encoding='utf-8')
             self.assertEqual(read_observations(path, **kwargs).data_integrity['missing_terminal_particle_ids'], [9])
             write(4)
-            disappeared = read_observations(path, **kwargs)
+            path.write_text(path.read_text().replace(',1.2,2,3,1,2,3,1,4,11', ',nan,2,3,1,2,3,0,4,11'),
+                            encoding='utf-8')
+            absent_evidence = path.with_name('absent.parquet')
+            disappeared = read_observations(path, **kwargs, evidence_path=absent_evidence, frame_id='world')
+            absent = pq.read_table(absent_evidence)
+            self.assertEqual(absent['state_present'].to_pylist(), [True, False])
+            self.assertTrue(math.isnan(absent['x_mm'][1].as_py()))
+            self.assertEqual(absent['solver_raw_status'].to_pylist(), [4, 4])
             self.assertEqual(disappeared.data_integrity['missing_terminal_particle_ids'], [9])
             write_particle_data(Path(directory), disappeared, metadata={'schema_version': 2,
                 'initial_state_basis': 'native_birth_verified', 'frame_id': 'world',

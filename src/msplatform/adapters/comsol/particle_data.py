@@ -8,6 +8,7 @@ coordinates are never used to guess an electrode or terminal entity.
 from __future__ import annotations
 
 import csv
+import json
 import math
 from pathlib import Path
 from typing import Any
@@ -19,10 +20,48 @@ _COLUMNS = ('particle_id', 'native_particle_index', 'instrument_time_us', 'x_mm'
             'vx_m_per_s', 'vy_m_per_s', 'vz_m_per_s', 'state_present', 'solver_raw_status', 'solver_stop_time_us')
 
 
+def _native_evidence_schema(*, monitored: bool, frame_id: str, backend_version: str):
+    import pyarrow as pa
+
+    if not isinstance(frame_id, str) or not frame_id:
+        raise ValueError("native COMSOL observation frame is required")
+    fields = [
+        pa.field('particle_id', pa.int64(), nullable=False),
+        pa.field('native_particle_index', pa.int64(), nullable=False),
+        *[pa.field(name, pa.float64(), nullable=False) for name in _COLUMNS[2:9]],
+        pa.field('state_present', pa.bool_(), nullable=False),
+        pa.field('solver_raw_status', pa.int8(), nullable=False),
+        pa.field('solver_stop_time_us', pa.float64(), nullable=False),
+    ]
+    if monitored:
+        fields.append(pa.field('detector_flag', pa.float64(), nullable=False))
+    units = {'instrument_time_us': 'us', 'solver_stop_time_us': 'us',
+             **dict.fromkeys(_COLUMNS[3:6], 'mm'), **dict.fromkeys(_COLUMNS[6:9], 'm/s')}
+    metadata = dict(schema_version=1, role='comsol_native_particle_observations',
+                    particle_tracer='comsol', backend_version=backend_version, coordinate_frame=frame_id,
+                    clock_basis='instrument', detector_observation='requested' if monitored else 'not_requested',
+                    units=units, nonfinite_values='original_native_floating_values')
+    return pa.schema(fields, metadata={b'msplatform': json.dumps(metadata, sort_keys=True).encode('utf-8')})
+
+
+def _write_native_evidence(path: Path, rows: list[tuple], *, monitored: bool, frame_id: str,
+                           backend_version: str) -> None:
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    schema = _native_evidence_schema(monitored=monitored, frame_id=frame_id, backend_version=backend_version)
+    columns = zip(*rows, strict=True)
+    arrays = [pa.array(values, type=field.type) for field, values in zip(schema, columns, strict=True)]
+    # Python floats become Arrow floats without pandas' implicit NaN-to-null conversion.
+    with path.open('xb') as stream:
+        pq.write_table(pa.Table.from_arrays(arrays, schema=schema), stream, compression='zstd')
+
+
 def read_observations(path: Path, *, initial_states: list[dict], epoch_us: float, backend_version: str,
                       observation_times_us: list[float], position_atol_m: float, velocity_atol_m_s: float,
-                      boundary_policy: str, detector_contract: dict | None = None) -> TraceResult:
-    """Read published native rows with exact IDs and classify missing facts explicitly.
+                      boundary_policy: str, detector_contract: dict | None = None,
+                      evidence_path: Path | None = None, frame_id: str | None = None) -> TraceResult:
+    """Decode private native rows with exact IDs and classify missing facts explicitly.
 
     A verified Freeze wall preserves impact 6D; missing or other stopped states
     are not inferred from coordinates or an unsupported wall condition.
@@ -57,6 +96,7 @@ def read_observations(path: Path, *, initial_states: list[dict], epoch_us: float
         rows = list(reader)
     grouped: dict[int, list[dict[str, Any]]] = {pid: [] for pid in source}
     indices = {}
+    evidence_rows = [] if evidence_path is not None else None
     for raw in rows:
         try:
             pid, idx, present, status = (int(raw[k]) for k in ('particle_id', 'native_particle_index', 'state_present', 'solver_raw_status'))
@@ -72,6 +112,9 @@ def read_observations(path: Path, *, initial_states: list[dict], epoch_us: float
         if pid in indices and indices[pid] != idx or idx in indices.values() and indices.get(pid) != idx:
             raise ValueError('native particle index mapping changed or duplicated')
         indices[pid] = idx
+        if evidence_rows is not None:
+            evidence_rows.append((pid, idx, time, *state, bool(present), status, stop,
+                                  *((detector_flag,) if monitored else ())))
         grouped[pid].append({'time_s': (time - epoch_us) * 1e-6, 'state': state, 'present': bool(present),
                              'status': status, 'stop_s': (stop - epoch_us) * 1e-6 if math.isfinite(stop) else None,
                              'detector_flag': detector_flag})
@@ -142,6 +185,9 @@ def read_observations(path: Path, *, initial_states: list[dict], epoch_us: float
     detector_status = ('unavailable' if not monitored else 'incomplete' if detector_missing else 'complete')
     detector_reason = ('detector_observation_unsupported' if not monitored else
                        'detector_observation_incomplete' if detector_missing else None)
+    if evidence_rows is not None:
+        _write_native_evidence(evidence_path, evidence_rows, monitored=monitored, frame_id=frame_id,
+                               backend_version=backend_version)
     return TraceResult(list(source.values()), terminals, events, arrays, 'succeeded',
                        {'status': 'incomplete' if missing or detector_missing else 'complete', 'mother_count': len(source),
                         'terminal_record_count': len(terminals), 'missing_terminal_particle_ids': missing,
