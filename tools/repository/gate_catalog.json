@@ -2542,6 +2542,10 @@
                 "reason": "dual_cone_managed_independent_stages_changed"
               },
               {
+                "exact": "src/msplatform/adapters/simion/dual_cone_model_projection.py",
+                "reason": "dual_cone_geometry_projection_changed"
+              },
+              {
                 "exact": "src/msplatform/workflows/dual_cone_stages.py",
                 "reason": "dual_cone_managed_independent_stages_changed"
               },

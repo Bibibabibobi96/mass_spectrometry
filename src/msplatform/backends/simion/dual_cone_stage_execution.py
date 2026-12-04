@@ -1,4 +1,5 @@
 """Managed dual-cone stages over the existing owner, writer and read contracts."""
+from msplatform.adapters.simion import dual_cone_geometry as native_geometry
 
 from pathlib import Path
 import json
@@ -8,7 +9,7 @@ from msplatform.execution.payload_inputs import materialize_payloads
 from msplatform.execution.resources import resource_path
 from msplatform.io.manifest_records import file_record, verify_record
 from msplatform.adapters.simion.dual_cone_geometry import native_geometry_specification
-from .dual_cone_stages import ELECTRODE_IDS, native_instance_pose, render_model_stage_configuration
+from .dual_cone_stages import ELECTRODE_IDS, render_model_stage_configuration
 from .dual_cone_transport_execution import (
     build_transport_geometry,
     refine_transport_fields,
@@ -123,7 +124,7 @@ def _sourcefree_model(session, *, geometry, raw_records, sources, model, limits,
     empty = _write(session, solver / "no_particles.fly2", "particles{coordinates=0,}\n")
     session.declare_file(iob.with_suffix(".fly2"), "required_evidence")
     spec = native_geometry_specification(geometry["resolved"], geometry["numerics"], solver)
-    pose, native_placement = native_instance_pose(geometry["resolved"], geometry["numerics"], placement)
+    pose, native_placement = native_geometry.native_instance_pose(geometry["resolved"], geometry["numerics"], placement)
     row = dict(
         role="dual_cone",
         instance_index=1,

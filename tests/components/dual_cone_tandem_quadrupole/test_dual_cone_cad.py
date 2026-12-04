@@ -1,4 +1,5 @@
 """Declared dual-cone physical members, explicit Assembly and STEP projection."""
+from msplatform.adapters.simion import dual_cone_model_projection as native_projection
 import copy
 import json
 import math
@@ -86,13 +87,13 @@ class DualConeCadTests(unittest.TestCase):
 
     def test_cad_groups_match_existing_prepared_model_scientific_identity(self):
         from tests.components.dual_cone_tandem_quadrupole.test_dual_cone_stages import CLOCK
-        from msplatform.backends.simion.dual_cone_stages import plan_geometry_stage, plan_model_stage
+        from msplatform.backends.simion.dual_cone_stages import plan_model_stage
         from msplatform.backends.simion.model import RF_PHYSICS
 
         part = instrument().components['interface']
         numerics = json.loads((CONFIG/'simion_solver_numerics.json').read_text())
         science = json.loads((CONFIG/'ion_transport_science.json').read_text())
-        geometry = plan_geometry_stage(resolved=part.resolved_design, numerics=numerics)['projection']
+        geometry = native_projection.plan_geometry_stage(resolved=part.resolved_design, numerics=numerics)['projection']
         model = plan_model_stage(geometry, electric_field=science['electric_field'], clock=CLOCK, physics=RF_PHYSICS)['projection']
         expected = {row['electrode_group_id'] for row in model['native_drive_rows']}
         actual = {row['electrode_group_id'] for row in assembly_geometry_members(snapshot())}

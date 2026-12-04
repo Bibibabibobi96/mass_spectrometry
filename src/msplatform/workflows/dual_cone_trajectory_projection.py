@@ -1,6 +1,7 @@
 """Plot full and downstream radial projections from governed SIMION CSV outputs."""
 
 from __future__ import annotations
+from msplatform.adapters.simion import dual_cone_geometry as native_geometry
 
 import argparse
 import csv
@@ -101,8 +102,7 @@ def main() -> int:
 
     resolved = json.loads(args.geometry.read_text(encoding="utf-8"))
     numerics = json.loads(args.numerics.read_text(encoding="utf-8"))
-    from msplatform.backends.simion.dual_cone_stages import device_placement
-    placement = device_placement(resolved, numerics,
+    placement = native_geometry.device_placement(resolved, numerics,
         None if args.placement is None else json.loads(args.placement.read_text(encoding="utf-8-sig")))
     geometry = resolved["geometry_mm"]
     stage_2_end = float(geometry["stage_2_round_quadrupole"]["downstream_flat_end_z_mm"])

@@ -1,4 +1,6 @@
 """Independent managed dual-cone geometry, unsolved models and spatial fields."""
+from msplatform.adapters.simion import dual_cone_geometry as native_geometry
+from msplatform.adapters.simion import dual_cone_model_projection as native_projection
 
 from pathlib import Path
 import json
@@ -6,15 +8,7 @@ from collections.abc import Mapping
 from msplatform.execution.context import ExecutionContext
 from msplatform.results.artifacts import OpenedArtifact
 
-from msplatform.backends.simion.dual_cone_stages import (
-    build_geometry, prepare_model, solve_fields, trace_from_saved_fields,
-    plan_geometry_stage,
-    plan_model_stage,
-    require_geometry_product,
-    require_model_product,
-    require_fields_product,
-    require_trajectory_product,
-)
+from msplatform.backends.simion.dual_cone_stages import build_geometry, prepare_model, solve_fields, trace_from_saved_fields, plan_model_stage, require_geometry_product, require_model_product, require_fields_product, require_trajectory_product
 from msplatform.io.manifest_records import file_record
 
 
@@ -57,9 +51,7 @@ def _target_plan(*, target, request=None, available=None):
     """
     from collections.abc import Mapping
     from msplatform.io.file_identity import canonical_json_sha256
-    from msplatform.backends.simion.dual_cone_stages import (
-        device_placement, plan_saved_fly_inputs, require_field_numerics,
-    )
+    from msplatform.backends.simion.dual_cone_stages import plan_saved_fly_inputs, require_field_numerics
 
     if target not in _TARGETS:
         raise ValueError("unsupported dual-cone target")
@@ -99,12 +91,12 @@ def _target_plan(*, target, request=None, available=None):
         if "geometry" in groups:
             _target_arguments(build_geometry, groups["geometry"])
             if ("geometry" in products and "placement" in groups["geometry"]
-                    and device_placement(geometries[0]["resolved"], geometries[0]["numerics"],
+                    and native_geometry.device_placement(geometries[0]["resolved"], geometries[0]["numerics"],
                                          groups["geometry"]["placement"]).to_contract()
-                    != device_placement(geometries[0]["resolved"], geometries[0]["numerics"],
+                    != native_geometry.device_placement(geometries[0]["resolved"], geometries[0]["numerics"],
                                         products["geometry"].metadata.get("placement")).to_contract()):
                 raise ValueError("explicit geometry placement conflicts with selected geometry product")
-            geometries.append(plan_geometry_stage(**groups["geometry"])["projection"])
+            geometries.append(native_projection.plan_geometry_stage(**groups["geometry"])["projection"])
         if not geometries:
             raise ValueError("target requires explicit geometry request or a suitable saved product")
         geometry = geometries[0]
@@ -112,15 +104,15 @@ def _target_plan(*, target, request=None, available=None):
             raise ValueError("explicit products/request have conflicting geometry")
         placements = ([products["geometry"].metadata.get("placement")] if "geometry" in products else [])
         placements.extend(document.get("placement") for document in documents.values())
-        poses = [device_placement(geometry["resolved"], geometry["numerics"], placement).to_contract()
+        poses = [native_geometry.device_placement(geometry["resolved"], geometry["numerics"], placement).to_contract()
                  for placement in placements]
         if any(value != poses[0] for value in poses[1:]):
             raise ValueError("explicit products have conflicting world placement or frame")
         model = documents.get("model", documents.get("fields"))
         if model is not None and "model" not in groups and "placement" in groups.get("geometry", {}):
-            requested_pose = device_placement(geometry["resolved"], geometry["numerics"],
+            requested_pose = native_geometry.device_placement(geometry["resolved"], geometry["numerics"],
                                               groups["geometry"]["placement"]).to_contract()
-            selected_pose = device_placement(geometry["resolved"], geometry["numerics"],
+            selected_pose = native_geometry.device_placement(geometry["resolved"], geometry["numerics"],
                                              model.get("placement")).to_contract()
             if requested_pose != selected_pose:
                 raise ValueError("changed geometry placement requires an explicit model request")
@@ -134,9 +126,9 @@ def _target_plan(*, target, request=None, available=None):
                                               else groups.get("geometry", {}).get("placement"))
                 model = plan_model_stage(geometry, **projected)["projection"]
                 if ("placement" in groups.get("geometry", {})
-                        and device_placement(geometry["resolved"], geometry["numerics"],
+                        and native_geometry.device_placement(geometry["resolved"], geometry["numerics"],
                                              groups["geometry"]["placement"]).to_contract()
-                        != device_placement(geometry["resolved"], geometry["numerics"],
+                        != native_geometry.device_placement(geometry["resolved"], geometry["numerics"],
                                             model.get("placement")).to_contract()):
                     raise ValueError("explicit geometry and model requests have conflicting world placement or frame")
                 from msplatform.adapters.simion.model_execution import _clock_reference
@@ -176,7 +168,7 @@ def _target_plan(*, target, request=None, available=None):
             from msplatform.backends.simion.dual_cone_transport import SDS_FILES
             source = json.loads(Path(arguments["source_spec_path"]).read_text(encoding="utf-8-sig"))
             numerics = json.loads(Path(arguments["numerics_path"]).read_text(encoding="utf-8-sig"))
-            current_geometry = plan_geometry_stage(resolved=model["geometry"]["resolved"], numerics=numerics)["projection"]
+            current_geometry = native_projection.plan_geometry_stage(resolved=model["geometry"]["resolved"], numerics=numerics)["projection"]
             if current_geometry != model["geometry"]:
                 raise ValueError("tracing numerics redefine selected geometry")
             sds = {name: file_record(Path(arguments["collision_sds_dir"]) / name, "required_evidence") for name in SDS_FILES}

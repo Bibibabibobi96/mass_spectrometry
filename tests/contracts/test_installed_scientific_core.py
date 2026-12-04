@@ -1869,13 +1869,19 @@ for name in ('dual_cone_tandem.gem','c0_smoke.fly2','source_states.lua','gas_ass
 # Explicit installed projections; these are not completed native stages.
 from msplatform.backends.simion import dual_cone_stages as dual_stage_api
 from msplatform.workflows import dual_cone_transport as dual_stage_workflow
+from msplatform.adapters.simion import dual_cone_model_projection as dual_geometry_projection
+from msplatform.adapters.simion.dual_cone_geometry import native_instance_pose as dual_geometry_instance_pose
+assert pathlib.Path(dual_geometry_projection.__file__).resolve().is_relative_to(
+    pathlib.Path(sysconfig.get_path('purelib')).resolve())
+assert not hasattr(dual_stage_api, 'plan_geometry_stage')
+assert not hasattr(dual_stage_api, 'native_instance_pose')
 from msplatform.backends.simion.model import RF_PHYSICS as dual_stage_physics
 from importlib.resources import files as dual_stage_files
 assert pathlib.Path(dual_stage_api.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')))
 assert pathlib.Path(dual_stage_workflow.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')))
 dual_stage_numbers={key:copy.deepcopy(cone['numerics'][key]) for key in ('schema_version','role','pa','workbench')}
 dual_stage_numbers['pa'].pop('refine_policy')
-dual_stage_geometry=dual_stage_api.plan_geometry_stage(resolved=cone['resolved'],numerics=dual_stage_numbers)
+dual_stage_geometry=dual_geometry_projection.plan_geometry_stage(resolved=cone['resolved'],numerics=dual_stage_numbers)
 assert dual_stage_geometry['sampled_particles']==0 and dual_stage_geometry['refine_calls']==0
 assert dual_stage_geometry['fly_calls']==0 and dual_stage_geometry['native_status']=='not_executed'
 dual_stage_authority=json.loads(dual_stage_files('msplatform.examples').joinpath('instrument_clock_authority_v1.json').read_text())
@@ -1889,12 +1895,12 @@ assert 'simion_model_drive' in dual_stage_api.render_model_stage_configuration(d
 from msplatform.contracts.rigid_transform import RigidTransform as DualPose, FramedPosition as DualPoint
 local_frame=cone['resolved']['coordinate_frame']['frame_id']
 placed_transform=DualPose(local_frame,'installed_lab',((0,1,0),(0,0,-1),(-1,0,0)),(12,-7,31))
-placed_geometry=dual_stage_api.plan_geometry_stage(resolved=cone['resolved'],numerics=dual_stage_numbers,placement=placed_transform)
+placed_geometry=dual_geometry_projection.plan_geometry_stage(resolved=cone['resolved'],numerics=dual_stage_numbers,placement=placed_transform)
 assert placed_geometry['projection']==dual_stage_geometry['projection']
 placed_model=dual_stage_api.plan_model_stage(dual_stage_geometry['projection'],electric_field=cone['ion_transport_science']['electric_field'],clock=dual_stage_clock,physics=dual_stage_physics,placement=placed_transform)['projection']
 assert placed_model['geometry']==dual_stage_model['projection']['geometry']
 assert placed_model['identity_sha256']!=dual_stage_model['projection']['identity_sha256']
-array_pose,native_pose=dual_stage_api.native_instance_pose(cone['resolved'],cone['numerics'],placed_transform)
+array_pose,native_pose=dual_geometry_instance_pose(cone['resolved'],cone['numerics'],placed_transform)
 array_transform=DualPose.from_contract(array_pose)
 assert array_transform.transform_position(DualPoint(array_transform.from_frame_id,(26.5,27.5,5))).coordinates_mm==(14,-10,30)
 registration=DualPose(cone['source_spec']['frame_id'],local_frame,((1,0,0),(0,1,0),(0,0,1)),(0,0,0))

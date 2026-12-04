@@ -1,6 +1,7 @@
 """Prepare immutable SIMION inputs and fail closed on missing gas-field evidence."""
 
 from __future__ import annotations
+from msplatform.adapters.simion import dual_cone_geometry as native_geometry
 
 import argparse
 import csv
@@ -326,9 +327,8 @@ def source_placement(resolved, numerics, source_spec, *, placement=None, source_
     frame or provide their actual source-to-device registration.
     """
     from msplatform.contracts.rigid_transform import RigidTransform
-    from .dual_cone_stages import device_placement
 
-    world = device_placement(resolved, numerics, placement)
+    world = native_geometry.device_placement(resolved, numerics, placement)
     if placement is None and source_to_device is None:
         return world, None
     if source_to_device is None:
@@ -499,10 +499,9 @@ def prepare_transport(
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
             raise ValueError("SIMION trajectory " + name + " must be explicit, positive and finite")
 
-    from .dual_cone_stages import device_placement
     placement = (model_projection or {}).get("placement") if placement is None else placement
     if placement is not None or source_to_device is not None:
-        placement = device_placement(resolved, numerics, placement).to_contract()
+        placement = native_geometry.device_placement(resolved, numerics, placement).to_contract()
         if mode == "gas_assisted_transport":
             source_placement(resolved, numerics, _load(source_spec_path, "repository_particle_release"),
                              placement=placement, source_to_device=source_to_device)
@@ -638,7 +637,7 @@ def prepare_transport(
         smoke_direction = None
         if placement is not None:
             from msplatform.contracts.rigid_transform import FramedPosition, FramedVector
-            transform = device_placement(resolved, numerics, placement)
+            transform = native_geometry.device_placement(resolved, numerics, placement)
             center_x, center_y, z_source = transform.transform_position(FramedPosition(transform.from_frame_id, (0,0,-1))).coordinates_mm
             smoke_direction = transform.transform_vector(FramedVector(transform.from_frame_id, (1,0,0))).components
         fly2 = solver / "c0_smoke.fly2"

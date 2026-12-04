@@ -5,6 +5,8 @@ Independent stage publication and saved-field reuse are not implemented here.
 """
 
 from __future__ import annotations
+from msplatform.adapters.simion import dual_cone_geometry as native_geometry
+from msplatform.adapters.simion import dual_cone_model_projection as native_projection
 
 import copy
 import math
@@ -13,7 +15,7 @@ from collections.abc import Mapping
 from msplatform.adapters.simion.dual_cone_geometry import render_gem
 
 
-from .dual_cone_stages import ELECTRODE_IDS, transport_refinement, device_placement, native_instance_pose
+from .dual_cone_stages import ELECTRODE_IDS
 
 NATIVE_OPERATION_IDS = (
     "build_geometry",
@@ -40,7 +42,7 @@ def plan_transport_operations(*, resolved: Mapping, numerics: Mapping, science: 
     field readback and tracing-model reopen have separate native processes.
     """
     gem = render_gem(dict(resolved), dict(numerics))
-    refinement = transport_refinement(numerics)
+    refinement = native_projection.transport_refinement(numerics)
     if numerics["pa"]["surface_enhancement"] != "fractional":
         raise ValueError("dual-cone transport requires its declared fractional surface")
     if science.get("role") != "dual_cone_simion_ion_transport_science":
@@ -61,7 +63,7 @@ def plan_transport_operations(*, resolved: Mapping, numerics: Mapping, science: 
     selected_pose = {}
     if placement is not None or source_to_device is not None:
         from .dual_cone_transport import source_placement
-        pose = device_placement(resolved, numerics, placement)
+        pose = native_geometry.device_placement(resolved, numerics, placement)
         _, registration = source_placement(resolved, numerics, source_spec,
             placement=pose.to_contract(), source_to_device=source_to_device)
         selected_pose["placement"] = pose.to_contract()
@@ -675,7 +677,7 @@ def build_transport_tracing_model(
     if placement is None:
         native_pose, native_placement = {"rotation": [[1,0,0],[0,1,0],[0,0,1]]}, dict(x_mm=0,y_mm=0,z_mm=0,az_deg=0,el_deg=0,rt_deg=0,scale=1)
     else:
-        native_pose, native_placement = native_instance_pose(resolved, numerics, placement)
+        native_pose, native_placement = native_geometry.native_instance_pose(resolved, numerics, placement)
     iob_spec = _write_spec(
         session,
         "tracing_model",

@@ -4,6 +4,7 @@ The legacy execution owner retains ownership of PA/MPH payloads. ArtifactStore
 owns only small verified references, canonical scientific data and run evidence.
 """
 from __future__ import annotations
+from msplatform.adapters.simion import dual_cone_model_projection as native_projection
 
 import base64
 import copy
@@ -118,7 +119,7 @@ def _particle_document(particles):
 
 def compile_sds_inputs(recipe, instrument):
     """Compile the frozen Study without admitting its CFD payload or starting an owner."""
-    from msplatform.backends.simion.dual_cone_stages import plan_geometry_stage, plan_model_stage
+    from msplatform.backends.simion.dual_cone_stages import plan_model_stage
     from msplatform.backends.simion.dual_cone_transport import source_placement
     from msplatform.inputs.dual_cone_tracing import project_sds_numerics, validate_sds_physics, validate_sds_release
 
@@ -133,7 +134,7 @@ def compile_sds_inputs(recipe, instrument):
     source = validate_sds_release(study["release"])
     interface, collision = validate_sds_physics(study)
     placement = study["recipe"]["instances"][0]["transform"]
-    geometry = plan_geometry_stage(resolved=resolved, numerics=numerics, placement=placement)
+    geometry = native_projection.plan_geometry_stage(resolved=resolved, numerics=numerics, placement=placement)
     physics = {name: study["physics"][name] for name in ("field_model", "boundary_policy")}
     clock = {**study["release"]["clock"], **study["drive"]["clock"]}
     model = plan_model_stage(geometry["projection"], electric_field=study["drive"]["dual_cone_electric_field"],

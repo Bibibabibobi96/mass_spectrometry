@@ -1,4 +1,6 @@
 """Independent stage plans and real manifest readers over explicitly inert files."""
+from msplatform.adapters.simion import dual_cone_geometry as native_geometry
+from msplatform.adapters.simion import dual_cone_model_projection as native_projection
 
 import copy
 import json
@@ -23,7 +25,7 @@ CLOCK = dict(
 
 def geometry():
     values = request()
-    return stages.plan_geometry_stage(resolved=values["resolved"], numerics=values["numerics"])["projection"]
+    return native_projection.plan_geometry_stage(resolved=values["resolved"], numerics=values["numerics"])["projection"]
 
 
 def model(*, amplitude=None, placement=None):
@@ -142,6 +144,15 @@ def fields_fixture(root, *, unknown=False, missing=None, amplitude=None, placeme
 
 
 class IndependentStageTests(unittest.TestCase):
+    def test_pure_projection_symbols_have_one_adapter_owner(self):
+        from msplatform.adapters.simion import dual_cone_model_projection, dual_cone_geometry
+        for name in ("device_placement", "native_instance_pose", "transport_refinement",
+                     "plan_geometry_stage", "require_geometry_projection", "_snapshot", "_identity", "_graph"):
+            self.assertFalse(hasattr(stages, name), name)
+        self.assertEqual(dual_cone_geometry.device_placement.__module__, "msplatform.adapters.simion.dual_cone_geometry")
+        self.assertEqual(dual_cone_model_projection.plan_geometry_stage.__module__,
+                         "msplatform.adapters.simion.dual_cone_model_projection")
+
     def test_geometry_and_model_need_no_gas_sds_source_or_trajectory(self):
         values = request()
         numerics = {name: values["numerics"][name] for name in ("schema_version", "role", "pa", "workbench")}
@@ -156,7 +167,7 @@ class IndependentStageTests(unittest.TestCase):
                 side_effect=AssertionError("source-free stage sampled particles"),
             ),
         ):
-            result = stages.plan_geometry_stage(resolved=values["resolved"], numerics=numerics)
+            result = native_projection.plan_geometry_stage(resolved=values["resolved"], numerics=numerics)
             stages.plan_model_stage(
                 result["projection"],
                 electric_field=values["science"]["electric_field"],
@@ -412,7 +423,7 @@ class StageOwnerGraphTests(unittest.TestCase):
                 context = replace(helper._context(root), capacity_policy_path=policy)
                 if name == "geometry":
                     values = request()
-                    graph = stages.plan_geometry_stage(resolved=values["resolved"], numerics=values["numerics"])
+                    graph = native_projection.plan_geometry_stage(resolved=values["resolved"], numerics=values["numerics"])
                 elif name == "model":
                     graph = stages.plan_model_stage(
                         geometry(),
@@ -561,7 +572,7 @@ class NamedTargetPlanningTests(unittest.TestCase):
         from msplatform.workflows.dual_cone_stages import plan_to, run_to
 
         values = request()
-        default = stages.device_placement(values["resolved"], values["numerics"]).to_contract()
+        default = native_geometry.device_placement(values["resolved"], values["numerics"]).to_contract()
         placed = pose(values).to_contract()
         shifted = copy.deepcopy(placed)
         shifted["translation_mm"][0] += 1
@@ -708,7 +719,7 @@ class NamedTargetPlanningTests(unittest.TestCase):
         values = request()
         with tempfile.TemporaryDirectory() as directory:
             fields, _identity = fields_fixture(Path(directory) / "fields")
-            matching = stages.device_placement(values["resolved"], values["numerics"]).to_contract()
+            matching = native_geometry.device_placement(values["resolved"], values["numerics"]).to_contract()
             same = plan_to(target="fields", available={"fields": fields}, request={"geometry": dict(
                 resolved=values["resolved"], numerics=values["numerics"], placement=matching)})
             self.assertEqual(same["stages"], [])

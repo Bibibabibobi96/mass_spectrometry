@@ -1,4 +1,5 @@
 """Actual canonical IOB Lua over inert indexed PA objects; never launch SIMION."""
+from msplatform.adapters.simion import dual_cone_geometry as native_geometry
 
 import copy
 import json
@@ -219,10 +220,9 @@ class DualConeIobTests(unittest.TestCase):
                 if role.startswith("dual_cone"):
                     from tests.components.dual_cone_tandem_quadrupole.test_dual_cone_placement import pose
                     from tests.contracts.test_support.dual_cone_transport import request as actual_request
-                    from msplatform.backends.simion.dual_cone_stages import native_instance_pose
 
                     values = actual_request()
-                    transform, native = native_instance_pose(values["resolved"], values["numerics"], pose(values))
+                    transform, native = native_geometry.native_instance_pose(values["resolved"], values["numerics"], pose(values))
                     spec["instances"][0]["rotation"] = transform["rotation"]
                     spec["instances"][0]["placement"] = native
                     if role in {"dual_cone_geometry_iob", "dual_cone_model"}:

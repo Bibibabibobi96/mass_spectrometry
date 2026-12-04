@@ -6,6 +6,8 @@ fabricates a process or qualification.
 """
 
 from __future__ import annotations
+from msplatform.adapters.simion import dual_cone_geometry as native_geometry
+from msplatform.adapters.simion import dual_cone_model_projection as native_projection
 
 import copy
 import json
@@ -13,125 +15,27 @@ import math
 from collections.abc import Mapping
 from pathlib import Path
 
-from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.results.artifacts import OpenedArtifact, open_artifact
-from msplatform.adapters.simion.dual_cone_grid import device_to_workbench_offsets, geometry_grid
-from msplatform.adapters.simion.dual_cone_geometry import ELECTRODE_IDS, render_gem
+from msplatform.adapters.simion.dual_cone_geometry import ELECTRODE_IDS
 from .model import RF_PHYSICS, _validate_timing
 
 
 
 
-def device_placement(resolved, numerics, placement=None):
-    """Resolve one proper device-to-world pose; omission reads legacy translation.
-
-    The numerical offset embeds the local device in its PA grid. It remains
-    independent of an explicitly requested world placement.
-    """
-    from msplatform.contracts.rigid_transform import RigidTransform
-
-    local = resolved["coordinate_frame"]["frame_id"]
-    if placement is None:
-        return RigidTransform(local, "dual_cone_workbench",
-                              ((1, 0, 0), (0, 1, 0), (0, 0, 1)),
-                              device_to_workbench_offsets(numerics))
-    value = placement if isinstance(placement, RigidTransform) else RigidTransform.from_contract(placement)
-    if value.from_frame_id != local:
-        raise ValueError("dual-cone placement source frame differs from the resolved device")
-    return value
 
 
-def native_instance_pose(resolved, numerics, placement=None):
-    """Compose the already embedded array frame into the requested world frame."""
-    from msplatform.contracts.rigid_transform import RigidTransform
-    from msplatform.adapters.simion import iob_placement
-
-    world = device_placement(resolved, numerics, placement)
-    embedded = RigidTransform(world.from_frame_id, world.from_frame_id + ".simion_array",
-                              ((1, 0, 0), (0, 1, 0), (0, 0, 1)),
-                              device_to_workbench_offsets(numerics))
-    array_to_world = embedded.inverse().then(world)
-    native = iob_placement.rigid_iob_placement(array_to_world.to_contract())
-    return array_to_world.to_contract(), {key: value for key, value in native.items() if key not in {"ox", "oy", "oz"}}
 
 
-def transport_refinement(numerics: Mapping) -> dict:
-    """Resolve the selected explicit numerical policy before creating outputs."""
-    pa = numerics["pa"]
-    policy = pa["refine_policy"]
-    if policy == "simion_refine_without_convergence_argument":
-        if "convergence_v" in pa:
-            raise ValueError("vendor-default refinement cannot carry a convergence override")
-        return {"refine_policy": policy}
-    if policy == "explicit_convergence":
-        value = pa["convergence_v"]
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
-            raise ValueError("explicit convergence_v must be positive and finite")
-        return {"refine_policy": policy, "convergence_v": value}
-    raise ValueError("unsupported explicit dual-cone refine_policy")
 
 
-def _snapshot(value):
-    return json.loads(json.dumps(value, allow_nan=False))
 
 
-def _identity(document):
-    value = _snapshot(document)
-    return dict(value, identity_sha256=canonical_json_sha256(value))
 
 
-def _graph(ids):
-    return dict(
-        expected_operation_ids=ids,
-        operation_dependencies={name: [ids[i - 1]] for i, name in enumerate(ids) if i},
-        native_status="not_executed",
-        canonical_iob_role="implemented_pending_native_validation",
-    )
 
 
-def plan_geometry_stage(*, resolved: Mapping, numerics: Mapping, placement=None) -> dict:
-    """Geometry has no gas/SDS/source/trajectory dependency or sampled particle."""
-    grid = geometry_grid(dict(resolved), dict(numerics))
-    # Retain only the actual geometry authority; unrelated trajectory or Refine
-    # choices are not part of the geometry identity or a required input section.
-    selected = dict(
-        pa={name: copy.deepcopy(numerics["pa"][name]) for name in ("cell_mm_xyz", "grid_points_xyz", "surface_enhancement", "symmetry")},
-        workbench=copy.deepcopy(numerics["workbench"]),
-        role=numerics["role"],
-        schema_version=numerics["schema_version"],
-    )
-    if selected["pa"]["symmetry"] != "planar_no_mirror" or selected["workbench"]["pa_instance_count"] != 1:
-        raise ValueError("this actual dual-cone geometry has one nonmirrored planar PA instance")
-    if selected["pa"]["surface_enhancement"] != "fractional":
-        raise ValueError("dual-cone geometry requires its actual fractional surface")
-    projection = _identity(
-        dict(
-            schema_version=1,
-            role="dual_cone_simion_geometry_projection",
-            resolved=_snapshot(resolved),
-            numerics=selected,
-            grid=grid,
-            gem=render_gem(dict(resolved), dict(numerics)),
-            electrode_ids=list(ELECTRODE_IDS),
-        )
-    )
-    return dict(
-        **({"placement": device_placement(resolved, numerics, placement).to_contract()} if placement is not None else {}),
-        projection=projection,
-        **_graph(["build_geometry", "build_geometry_model", "verify_geometry_model"]),
-        sampled_particles=0,
-        refine_calls=0,
-        fly_calls=0,
-    )
 
 
-def require_geometry_projection(value: Mapping) -> dict:
-    if not isinstance(value, Mapping) or value.get("role") != "dual_cone_simion_geometry_projection":
-        raise ValueError("dual-cone geometry projection role differs")
-    expected = plan_geometry_stage(resolved=value["resolved"], numerics=value["numerics"])["projection"]
-    if dict(value) != expected:
-        raise ValueError("dual-cone geometry projection identity differs")
-    return expected
 
 
 def _finite(value, name):
@@ -142,7 +46,7 @@ def _finite(value, name):
 
 def plan_model_stage(geometry: Mapping, *, electric_field: Mapping, clock: Mapping, physics: Mapping, placement=None) -> dict:
     """Project a driven, source-free model, never a gas/particle run config."""
-    geometry = require_geometry_projection(geometry)
+    geometry = native_projection.require_geometry_projection(geometry)
     if dict(physics) != RF_PHYSICS:
         raise ValueError("dual-cone model requires explicit external linear electrostatic/native boundary physics")
     _validate_timing(dict(clock=clock), requires_pulse=False)
@@ -195,7 +99,7 @@ def plan_model_stage(geometry: Mapping, *, electric_field: Mapping, clock: Mappi
                     polarity=sign,
                 )
             )
-    selected = dict(static_electrodes_v=_snapshot(static))
+    selected = dict(static_electrodes_v=native_projection._snapshot(static))
     for name in ("stage_1", "stage_2"):
         selected[name] = {
             key: copy.deepcopy(electric_field[name][key])
@@ -209,23 +113,23 @@ def plan_model_stage(geometry: Mapping, *, electric_field: Mapping, clock: Mappi
                 "electrode_group_ids",
             )
         }
-    projection = _identity(
+    projection = native_projection._identity(
         dict(
             schema_version=1,
             role="dual_cone_prepared_model_projection",
-            **({"placement": device_placement(geometry["resolved"], geometry["numerics"], placement).to_contract()} if placement is not None else {}),
+            **({"placement": native_geometry.device_placement(geometry["resolved"], geometry["numerics"], placement).to_contract()} if placement is not None else {}),
             geometry=geometry,
             electric_field=selected,
             native_drive_rows=rows,
-            clock=_snapshot(clock),
-            physics=_snapshot(physics),
+            clock=native_projection._snapshot(clock),
+            physics=native_projection._snapshot(physics),
             field_status="not_solved",
             source_status="not_requested",
         )
     )
     return dict(
         projection=projection,
-        **_graph(["materialize_geometry", "build_model", "verify_model"]),
+        **native_projection._graph(["materialize_geometry", "build_model", "verify_model"]),
         sampled_particles=0,
         refine_calls=0,
         fly_calls=0,
@@ -281,7 +185,7 @@ def require_field_numerics(model: Mapping, numerics: Mapping) -> dict:
             raise ValueError("field numerics cannot redefine selected geometry " + name)
     if "workbench" in numerics and numerics["workbench"] != geometry["workbench"]:
         raise ValueError("field numerics cannot redefine selected geometry workbench")
-    return transport_refinement(numerics)
+    return native_projection.transport_refinement(numerics)
 
 
 def plan_fields_stage(
@@ -293,7 +197,7 @@ def plan_fields_stage(
         raise ValueError("field solve requires exact raw/surface/witness records")
     if set(implementation_records) != {"simion", "refiner", "auditor"}:
         raise ValueError("field solve requires actual tool/refiner/auditor identities")
-    identity = _identity(
+    identity = native_projection._identity(
         dict(
             schema_version=1,
             role="dual_cone_fractional_spatial_identity",
@@ -311,7 +215,7 @@ def plan_fields_stage(
     ids = ["audit_fields"] if reuse_reference is not None else ["materialize_geometry", "refine_fields", "audit_fields"]
     return dict(
         spatial_identity=identity,
-        **_graph(ids),
+        **native_projection._graph(ids),
         reuse_requested=reuse_reference is not None,
         source_status="not_requested",
         sampled_particles=0,
@@ -376,9 +280,9 @@ def _closed_receipts(product, key, expected):
 
 def require_geometry_product(reference):
     product, projection = _product(reference, "geometry_artifact", "compiled_geometry")
-    require_geometry_projection(projection)
+    native_projection.require_geometry_projection(projection)
     if "placement" in product.metadata:
-        pose = device_placement(projection["resolved"], projection["numerics"], product.metadata["placement"]).to_contract()
+        pose = native_geometry.device_placement(projection["resolved"], projection["numerics"], product.metadata["placement"]).to_contract()
         if json.loads(product.data_path("placement").read_text(encoding="utf-8-sig")) != pose:
             raise ValueError("geometry placement differs from its frozen authority")
     _raw_closure(product)
@@ -445,7 +349,7 @@ def require_fields_product(reference, *, expected_spatial_identity=None):
         or spatial.get("grid") != projection["geometry"]["grid"]
         or spatial.get("geometry_identity_sha256") != projection["geometry"]["identity_sha256"]
         or spatial.get("physics") != projection["physics"]
-        or _identity({key: value for key, value in spatial.items() if key != "identity_sha256"}) != spatial
+        or native_projection._identity({key: value for key, value in spatial.items() if key != "identity_sha256"}) != spatial
     ):
         raise ValueError("saved basis spatial identity is incomplete or inconsistent")
     if expected_spatial_identity is not None and metadata.get("spatial_identity") != expected_spatial_identity:
@@ -542,7 +446,7 @@ def plan_saved_fly_inputs(
     placement = model.get("placement") if placement is None else placement
     if placement is not None or source_to_device is not None:
         from .dual_cone_transport import source_placement
-        pose = device_placement(model["geometry"]["resolved"], model["geometry"]["numerics"], placement)
+        pose = native_geometry.device_placement(model["geometry"]["resolved"], model["geometry"]["numerics"], placement)
         _, registration = source_placement(model["geometry"]["resolved"], model["geometry"]["numerics"],
             source_spec, placement=pose.to_contract(), source_to_device=source_to_device)
         placement = pose.to_contract()
@@ -554,7 +458,7 @@ def plan_saved_fly_inputs(
         if _finite(numerics["trajectory"][name], name) <= 0:
             raise ValueError("tracing trajectory limits must be positive")
     return dict(
-        **_graph(["build_tracing_model", "verify_tracing_model", "fly"]),
+        **native_projection._graph(["build_tracing_model", "verify_tracing_model", "fly"]),
         **({"placement": placement} if placement is not None else {}),
         **({"source_to_device": registration.to_contract()} if source_to_device is not None else {}),
         gas_field_reference=gas.reference,
@@ -701,7 +605,7 @@ def build_geometry(*, resolved, numerics, context, placement=None, artifact_stor
     """Build/save/reopen zero-source unsolved geometry; no gas/source/Refine."""
     from .dual_cone_stage_execution import execute_geometry
 
-    plan = plan_geometry_stage(resolved=resolved, numerics=numerics, placement=placement)
+    plan = native_projection.plan_geometry_stage(resolved=resolved, numerics=numerics, placement=placement)
     result = _run(
         context,
         "dual_cone_geometry",
@@ -804,7 +708,7 @@ def trace_from_saved_fields(
     source = json.loads(Path(source_spec_path).read_text(encoding="utf-8-sig"))
     numerics = json.loads(Path(numerics_path).read_text(encoding="utf-8-sig"))
     # A source/observation change cannot silently redefine the published PA domain.
-    selected_geometry = plan_geometry_stage(resolved=model["geometry"]["resolved"], numerics=numerics)["projection"]
+    selected_geometry = native_projection.plan_geometry_stage(resolved=model["geometry"]["resolved"], numerics=numerics)["projection"]
     if selected_geometry != model["geometry"]:
         raise ValueError("tracing numerics redefine the selected saved geometry")
     sds = {name: file_record(Path(collision_sds_dir) / name, "required_evidence") for name in SDS_FILES}

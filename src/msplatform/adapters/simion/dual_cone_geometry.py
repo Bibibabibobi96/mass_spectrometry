@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import math
-from pathlib import Path
 from typing import Any
 
 from msplatform.adapters.simion.rf_geometry import render_grouped_rod_array_gem
 from msplatform.adapters.simion import dual_cone_grid
+from msplatform.adapters.simion.dual_cone_grid import device_to_workbench_offsets
 
 
 
@@ -112,3 +112,37 @@ def native_geometry_specification(resolved, numerics, solver):
         fractional_surface=str(raw.with_suffix(".pa-surf")),
         surface_witnesses=str(solver / "dual_cone_surface.csv"),
     )
+
+
+def device_placement(resolved, numerics, placement=None):
+    """Resolve one proper device-to-world pose; omission reads legacy translation.
+
+    The numerical offset embeds the local device in its PA grid. It remains
+    independent of an explicitly requested world placement.
+    """
+    from msplatform.contracts.rigid_transform import RigidTransform
+
+    local = resolved["coordinate_frame"]["frame_id"]
+    if placement is None:
+        return RigidTransform(local, "dual_cone_workbench",
+                              ((1, 0, 0), (0, 1, 0), (0, 0, 1)),
+                              device_to_workbench_offsets(numerics))
+    value = placement if isinstance(placement, RigidTransform) else RigidTransform.from_contract(placement)
+    if value.from_frame_id != local:
+        raise ValueError("dual-cone placement source frame differs from the resolved device")
+    return value
+
+
+
+def native_instance_pose(resolved, numerics, placement=None):
+    """Compose the already embedded array frame into the requested world frame."""
+    from msplatform.contracts.rigid_transform import RigidTransform
+    from msplatform.adapters.simion import iob_placement
+
+    world = device_placement(resolved, numerics, placement)
+    embedded = RigidTransform(world.from_frame_id, world.from_frame_id + ".simion_array",
+                              ((1, 0, 0), (0, 1, 0), (0, 0, 1)),
+                              device_to_workbench_offsets(numerics))
+    array_to_world = embedded.inverse().then(world)
+    native = iob_placement.rigid_iob_placement(array_to_world.to_contract())
+    return array_to_world.to_contract(), {key: value for key, value in native.items() if key not in {"ox", "oy", "oz"}}

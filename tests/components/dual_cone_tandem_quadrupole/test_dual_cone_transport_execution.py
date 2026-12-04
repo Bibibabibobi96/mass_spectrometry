@@ -1,4 +1,5 @@
 """Pure native operation plans and generic Lua witnesses; never launch SIMION."""
+from msplatform.adapters.simion import dual_cone_model_projection as native_projection
 
 import copy
 import json
@@ -60,24 +61,23 @@ class TransportPlanTests(unittest.TestCase):
     def test_explicit_grid_freedom_and_default_bytes(self):
         from msplatform.adapters.simion.dual_cone_grid import geometry_grid
         from msplatform.adapters.simion.dual_cone_geometry import render_gem
-        from msplatform.backends.simion.dual_cone_stages import plan_geometry_stage
 
         values = request()
         baseline = render_gem(values["resolved"], values["numerics"])
         self.assertIn("pa_define($(51/mmgu+1),$(51/mmgu+1),$(122/mmgu+1)", baseline)
-        identity = plan_geometry_stage(resolved=values["resolved"], numerics=values["numerics"])["projection"]["identity_sha256"]
+        identity = native_projection.plan_geometry_stage(resolved=values["resolved"], numerics=values["numerics"])["projection"]["identity_sha256"]
         values["numerics"]["workbench"]["coordinate_mapping"]["device_to_workbench_offset_mm"]["x"] = 26.5
         self.assertEqual(geometry_grid(values["resolved"], values["numerics"])["nx"], 103)
-        self.assertNotEqual(plan_geometry_stage(resolved=values["resolved"], numerics=values["numerics"])["projection"]["identity_sha256"], identity)
+        self.assertNotEqual(native_projection.plan_geometry_stage(resolved=values["resolved"], numerics=values["numerics"])["projection"]["identity_sha256"], identity)
         values["numerics"]["pa"]["cell_mm_xyz"] = dict(x=.7, y=.7, z=.7)
         values["numerics"]["pa"]["grid_points_xyz"] = dict(x=74, y=74, z=176)
         grid = geometry_grid(values["resolved"], values["numerics"])
         self.assertAlmostEqual((grid["nx"]-1)*grid["dx_mm"], 51.1)
-        before = plan_geometry_stage(resolved=values["resolved"], numerics=values["numerics"])["projection"]
+        before = native_projection.plan_geometry_stage(resolved=values["resolved"], numerics=values["numerics"])["projection"]
         values["numerics"]["trajectory"]["sample_interval_us"] = 2
-        self.assertEqual(plan_geometry_stage(resolved=values["resolved"], numerics=values["numerics"])["projection"], before)
+        self.assertEqual(native_projection.plan_geometry_stage(resolved=values["resolved"], numerics=values["numerics"])["projection"], before)
         values["numerics"]["pa"]["grid_points_xyz"]["x"] = 75
-        self.assertNotEqual(plan_geometry_stage(resolved=values["resolved"], numerics=values["numerics"])["projection"]["identity_sha256"], before["identity_sha256"])
+        self.assertNotEqual(native_projection.plan_geometry_stage(resolved=values["resolved"], numerics=values["numerics"])["projection"]["identity_sha256"], before["identity_sha256"])
         for counts in (dict(x=True,y=103,z=245),dict(x=2,y=103,z=245),dict(x=103.0,y=103,z=245),dict(x=10,y=103,z=245)):
             broken = request();broken["numerics"]["pa"]["grid_points_xyz"] = counts
             with self.subTest(counts=counts), self.assertRaises(ValueError):
@@ -118,7 +118,7 @@ class TransportPlanTests(unittest.TestCase):
             raw = {name: record(root,name) for name in ("raw_geometry","fractional_surface","surface_witnesses")}
             impl = {name: record(root,name) for name in ("simion","refiner","auditor")}
             def basis():
-                geometry = stages.plan_geometry_stage(resolved=values["resolved"],numerics=values["numerics"])["projection"]
+                geometry = native_projection.plan_geometry_stage(resolved=values["resolved"],numerics=values["numerics"])["projection"]
                 model = stages.plan_model_stage(geometry,electric_field=values["science"]["electric_field"],clock=CLOCK,physics=RF_PHYSICS)["projection"]
                 return stages.plan_fields_stage(model,numerics=values["numerics"],raw_records=raw,implementation_records=impl)["spatial_identity"]
             before = basis()

@@ -1,4 +1,6 @@
 """Actual dual-cone projections with explicit source and device rigid frames."""
+from msplatform.adapters.simion import dual_cone_geometry as native_geometry
+from msplatform.adapters.simion import dual_cone_model_projection as native_projection
 
 import copy
 import csv
@@ -124,17 +126,17 @@ print('INSTALLS='..installs..' SEEDS='..#seeds)
     def test_single_array_pose_preserves_local_geometry_and_places_points_once(self):
         values = request()
         selected = pose(values)
-        legacy = stages.plan_geometry_stage(resolved=values['resolved'], numerics=values['numerics'])
-        placed = stages.plan_geometry_stage(resolved=values['resolved'], numerics=values['numerics'], placement=selected)
+        legacy = native_projection.plan_geometry_stage(resolved=values['resolved'], numerics=values['numerics'])
+        placed = native_projection.plan_geometry_stage(resolved=values['resolved'], numerics=values['numerics'], placement=selected)
         self.assertEqual(legacy['projection'], placed['projection'])
-        array, native = stages.native_instance_pose(values['resolved'], values['numerics'], selected)
+        array, native = native_geometry.native_instance_pose(values['resolved'], values['numerics'], selected)
         self.assertEqual(native['scale'], 1)
         transform = RigidTransform.from_contract(array)
         # Local (1,2,3) is embedded in the old PA by (25.5,25.5,2).
         actual = transform.transform_position(FramedPosition(transform.from_frame_id, (26.5,27.5,5)))
         self.assertEqual(actual.coordinates_mm, (14,-10,30))
         self.assertEqual(selected.transform_vector(FramedVector(selected.from_frame_id,(1,2,3))).components,(2,-3,-1))
-        _, original = stages.native_instance_pose(values['resolved'], values['numerics'])
+        _, original = native_geometry.native_instance_pose(values['resolved'], values['numerics'])
         self.assertEqual([original[key] for key in ('x_mm','y_mm','z_mm','az_deg','el_deg','rt_deg')], [0]*6)
         arguments = dict(electric_field=values['science']['electric_field'], clock=CLOCK, physics=RF_PHYSICS)
         unplaced = stages.plan_model_stage(geometry(), **arguments)['projection']
@@ -157,7 +159,7 @@ print('INSTALLS='..installs..' SEEDS='..#seeds)
         bad = selected.to_contract()
         bad['rotation'][0][0] = 1
         with self.assertRaises(ValueError):
-            stages.device_placement(values['resolved'],values['numerics'],bad)
+            native_geometry.device_placement(values['resolved'],values['numerics'],bad)
         with self.assertRaisesRegex(ValueError, 'frame binding'):
             source_placement(values['resolved'],values['numerics'],values['source_spec'],
                 placement=selected,source_to_device=selected)
