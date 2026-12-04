@@ -29,6 +29,7 @@ from msplatform.results.ip_prism_replay import read_source, _replay_payload_inve
 from msplatform.inputs.ip_prism_replay import PrismReplayAssemblyRequest, validate_replay_contract, ROLE
 from msplatform.adapters.simion.lua_serialization import lua_literal
 from msplatform.adapters.simion.ip_prism_replay import render_assembly_wrapper
+from msplatform.adapters.simion.tool_paths import available_simion_2020_executable
 
 OPERATION = "ip-prism-replay-assemble"
 
@@ -278,8 +279,8 @@ def assemble_prism_replay(request: PrismReplayAssemblyRequest, *, context: Execu
     if type(request) is not PrismReplayAssemblyRequest:
         raise TypeError("expected PrismReplayAssemblyRequest")
     request.validate_artifact_root(artifact_store.root)
-    simion = context.tools.get("simion")
-    if simion is None or not simion.is_file() or simion.name.lower() != "simion.exe":
+    simion = available_simion_2020_executable(context.tools.get("simion"))
+    if simion is None:
         raise ValueError("replay requires the explicit available SIMION 2020 executable")
     author_record = file_record(request.contract_path)
     with ExitStack() as guards:

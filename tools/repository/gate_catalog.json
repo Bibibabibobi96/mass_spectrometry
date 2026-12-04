@@ -1992,6 +1992,11 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [{"regex": "^src/msplatform/(?:adapters/simion/tool_paths|io/executable_files|applications/(?:simion|ion_processor|ip_gui_replay|ip_prism_replay))\\.py$", "reason": "explicit_simion_2020_executable_changed"}],
+            "modules": ["tests/contracts/test_platform_api.py"],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [{"regex": "^src/msplatform/(?:io/executable_files|adapters/comsol/(?:tool_paths|assembly_particle_tracing))\\.py$", "reason": "comsol_selected_livelink_executables_changed"}],
             "modules": ["tests/contracts/test_comsol_particle_tracing.py"],
             "dependency_profile": "locked"

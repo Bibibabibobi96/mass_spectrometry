@@ -4,6 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Mapping
 
+from msplatform.adapters.simion.tool_paths import available_simion_2020_executable
 from msplatform.io.manifest_records import file_record, verify_record
 from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.execution.run_session import RunSession
@@ -12,7 +13,7 @@ from msplatform.execution.run_session import RunSession
 def _gui_inputs(session: RunSession, view: Mapping[str, Any], executable: Path) -> list[dict]:
     """Check the prepared profile before the original owner guards exact bytes."""
     root = session.artifact_run_dir.resolve()
-    if not executable.is_absolute() or executable.name.lower() != 'simion.exe' or not executable.is_file():
+    if not executable.is_absolute() or available_simion_2020_executable(executable) is None:
         raise ValueError('SIMION view requires its explicit available executable')
     if view.get('view_profile') != 'raw_geometry_no_program_hook':
         raise ValueError('SIMION view requires the prepared raw-geometry no-hook profile')

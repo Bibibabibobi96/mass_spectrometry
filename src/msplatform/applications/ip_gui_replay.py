@@ -29,6 +29,7 @@ from msplatform.io.file_identity import file_sha256
 from msplatform.adapters.simion.workbench_seed import freeze_workbench_seed
 from msplatform.adapters.simion.lua_serialization import lua_literal
 from msplatform.adapters.simion.resources import native_resource_path, structural_seed_path
+from msplatform.adapters.simion.tool_paths import available_simion_2020_executable
 from msplatform.io.manifest_records import record_path
 from msplatform.execution.retention import verify_record
 from msplatform.execution.retention import file_record
@@ -594,8 +595,8 @@ def prepare_gui_replay(request: IonProcessorGuiPrepareRequest, *,
             [file_record(baseline / "run_manifest.json")]))
         code_sources = _guard_gui_code(guards)
         profile = _gui_profile(baseline)
-        simion = context.tools.get("simion")
-        if simion is None or not simion.is_file() or simion.name.lower() != "simion.exe":
+        simion = available_simion_2020_executable(context.tools.get("simion"))
+        if simion is None:
             raise ValueError("IP GUI replay requires the explicit available SIMION 2020 executable")
         launcher = Path(str(files("msplatform.adapters.simion"))) / "resources/ip_gui_replay_native.ps1"
         launcher_record = file_record(launcher.resolve(strict=True))

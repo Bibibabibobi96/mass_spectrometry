@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from msplatform.adapters.simion.ip_evaluation import OPERATION_ID, native_resource, launch_native_evaluation
+from msplatform.adapters.simion.tool_paths import available_simion_2020_executable
 from msplatform.results.ip_continuation import (
     require_bound_input as _bound_input, read_ip_json_object as _read,
 )
@@ -309,8 +310,8 @@ def _evaluate(
 ):
     if source_profile not in {"functional", "exploration"}:
         raise ValueError("source_profile must be functional or exploration")
-    simion = context.tools.get("simion")
-    if simion is None or not simion.is_file() or simion.name.lower() != "simion.exe":
+    simion = available_simion_2020_executable(context.tools.get("simion"))
+    if simion is None:
         raise ValueError("IP evaluation requires the explicit available SIMION 2020 executable")
     project = Path(str(files("msplatform.components.ion_processor"))).resolve(strict=True)
     budget_path, profile = _runtime_profile(project)

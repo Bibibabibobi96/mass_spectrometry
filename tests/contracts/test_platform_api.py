@@ -93,6 +93,23 @@ def split_example():
 
 
 class PlatformApiTests(unittest.TestCase):
+    def test_selected_simion_executable_is_checked_without_search(self):
+        from msplatform.adapters.simion.tool_paths import available_simion_2020_executable
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            selected = root / 'SIMION.EXE'
+            other = root / 'other.exe'
+            other.touch()
+            self.assertIsNone(available_simion_2020_executable(None))
+            self.assertIsNone(available_simion_2020_executable(selected))
+            self.assertIsNone(available_simion_2020_executable(other))
+            selected.mkdir()
+            self.assertIsNone(available_simion_2020_executable(selected))
+            selected.rmdir()
+            selected.touch()
+            self.assertEqual(available_simion_2020_executable(selected), selected)
+
     def test_recorded_sfi_births_reach_real_tracing_planner_without_sampling(self):
         import csv
         from importlib.resources import files

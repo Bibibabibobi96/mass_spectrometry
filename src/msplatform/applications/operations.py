@@ -24,6 +24,7 @@ def _open_simion_model(model: OpenedArtifact | Mapping[str, Any], context: Execu
     from msplatform.applications.field_admission import load_field_model
     from msplatform.adapters.simion.prepared_model import model_geometry
     from msplatform.adapters.simion.resources import structural_seed_path
+    from msplatform.adapters.simion.tool_paths import available_simion_2020_executable
     from msplatform.io.manifest_records import file_record
     from msplatform.execution.owner import run_managed_stage
     from msplatform.execution.payload_inputs import materialize_payloads
@@ -31,8 +32,8 @@ def _open_simion_model(model: OpenedArtifact | Mapping[str, Any], context: Execu
     from msplatform.execution.completion import no_particle_batch_completion_api
 
     source = load_field_model(model)
-    exe = context.tools.get("simion")
-    if exe is None or exe.name.lower() != "simion.exe" or missing_executable_files({"simion": exe}):
+    exe = available_simion_2020_executable(context.tools.get("simion"))
+    if exe is None:
         raise ContractError("SIMION viewing requires the explicit available SIMION executable")
     stage, authority = read_stage_policy(context, "open_model", required_roles=("solver_native_binary", "required_evidence"))
     runtime = stage.get("runtime", {})
