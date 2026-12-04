@@ -17,6 +17,10 @@
 - [中立多边形谓词](https://github.com/Bibibabibobi96/mass_spectrometry/commit/be46d6bde100e98e7f21a6514675fff0e43547d6)由 `contracts.polygon_geometry` 唯一提供，MR 事件分析、网格编译与部件形状查询均使用同一数值实现。三函数 AST 相同，定向 6 项通过，覆盖边缘／孔、真实分析／编译和旧导入拒绝。冻结源码清单随 owner 变化，几何公差保持。见本机 `polygon-geometry-8e923b348-evidence.json`。
 - 后续范围保持 M06–M08、完整 2D/3D、高级 AMR、自洽求解及新调度平台留待单独授权。普通推送只到任务跟踪分支，历史和研究产物保留。
 
+- [封存 COMSOL 场来源核验](https://github.com/Bibibabibobi96/mass_spectrometry/commit/2beea22706ea1d5cb9d4cd2dca63973680e85a0d)迁至 `results.comsol_field_source`。普通场导出、标量采样、分区工作台和标量追踪使用同一只读实现。61 个不同用例最终通过，0 跳过，共 66 次调用。首轮五个标量追踪夹具未接收新参数，修正后通过。包括实际封存回执与篡改拒绝；未启动 COMSOL。见本机 `C:/Users/Liao/msd6/comsol-source-reader-stage-{tests,fixture-retry}.log` 和单文件 Changed 计划。DA08、DA14 仍为部分核验。
+- [Wehnelt 显式构建入口](https://github.com/Bibibabibobi96/mass_spectrometry/commit/e0df203815b687d75fd90db540dc76994b0789e0)保留具名能力和未求解三阶段模型，经 `wehnelt-build-only --baseline ... --numerical-modes ... --particle-count ...` 接到同一 Store。旧执行 profile 已删除，旧 `--compiled-inputs` 拒绝，EI 技术实现与配置保持原状。11 个合同用例通过，受管惰性子进程与旧参数负例复验通过。双发行与商业复验待做。单文件计划见本机 `C:/Users/Liao/msd6/wehnelt-explicit-plan.json`。DA07、DA19 仍为部分核验。
+- CAD 的当前范围为按需单 STEP，部件用本地坐标，整机用实际位姿，保留内部层级。暂停新 SolidWorks 启动和原生文件输出。独立检出 `a457e3b255db37ca35fc7921b8870b22765e2231` 的 MR 工程冷读为 45 个实体、8 张薄面、40 条样条，见本机 `C:/Users/Liao/msd6/cad-mr-engineering-a457e3b/{inspect,exact}.log`。该检出尚未合入 D，已保存 OA MPH 的专用几何来源也未证明同源替换。先前商业冷开保留为原诊断版本证据。
+
 ### D0–D6 状态
 
 | 阶段 | 当前状态 | 下一验收动作 |
