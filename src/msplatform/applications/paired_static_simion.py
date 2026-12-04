@@ -116,7 +116,7 @@ def run_paired_static_simion(session, *, operation_id: str, plan_record: dict, g
                 for name in ('sample.process.json','sample.stdout.log'):
                     shutil.copyfile(scratch/name,work/name)
                     scope['account'](work)
-                points = paired_field_samples.read_paired_native_wire(Path(points_record['path']), samples=False)
+                points = paired_field_samples.read_planned_field_points(plan, Path(points_record['path']))
                 paired_field_samples.write_paired_field_points(work/'verification_points.parquet', points,
                     coordinate_frame=plan['coordinate_frame'])
                 for origin, name in ((Path(samples),'verification_samples.parquet'),(Path(facts),'verification_facts.txt'),

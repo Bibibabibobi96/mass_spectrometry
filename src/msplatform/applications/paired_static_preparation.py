@@ -8,16 +8,18 @@ solvers consume the frozen common box, ON voltages and vacuum sample points.
 from __future__ import annotations
 
 import copy
-import csv
 import json
 from pathlib import Path
 from typing import Any
+
+import pandas as pd
 
 from msplatform.assembly.resolve_assembly import derive_assembly_scope
 from msplatform.assembly.models.oa_tof import paired_static_field as _science
 from msplatform.adapters.simion.accelerator_projection import project_side_opening
 from msplatform.adapters.simion.paired_accelerator_geometry import compile_paired_accelerator
 from msplatform.io.manifest_records import file_record
+from msplatform.io.paired_field_samples import POINTS, write_paired_field_points
 
 _ROLE = "oatof_paired_accelerator_static_field_request"
 
@@ -146,11 +148,11 @@ def prepare(request_path: Path, output_dir: Path, *, prepared_model_path: Path, 
     gem_path.write_text(gem, encoding="utf-8", newline="\n")
     geometry_path = output_dir / "paired_accelerator_geometry.json"
     geometry_path.write_text(json.dumps(compiled, indent=2, allow_nan=False)+"\n", encoding="utf-8", newline="\n")
-    point_path = output_dir / "paired_accelerator_field_points.csv"
-    with point_path.open("w", newline="", encoding="utf-8") as stream:
-        writer = csv.DictWriter(stream, fieldnames=["point_id", "x_mm", "y_mm", "z_mm"], lineterminator="\n")
-        writer.writeheader()
-        writer.writerows(points)
+    point_path = output_dir / "paired_accelerator_field_points.parquet"
+    coordinate_frame = admitted["facts"]["plan"]["components"][oatof_id]["local_frame_id"]
+    if any(row["point_id"] > 2**53 for row in points):
+        raise ValueError("paired sample point IDs must fit the native binary64 wire exactly")
+    write_paired_field_points(point_path, pd.DataFrame(points, columns=POINTS), coordinate_frame=coordinate_frame)
     plan = {
         "schema_version": 3,
         "role": "oatof_paired_accelerator_static_field_plan",
@@ -160,7 +162,7 @@ def prepare(request_path: Path, output_dir: Path, *, prepared_model_path: Path, 
         "accelerator_variant": request["accelerator_variant"],
         "oatof_instance_id": oatof_id,
         "composition_plan": scope,
-        "coordinate_frame": admitted["facts"]["plan"]["components"][oatof_id]["local_frame_id"],
+        "coordinate_frame": coordinate_frame,
         "numerical_domain": {
             "pa_bounds_mm": box,
             "cell_mm_xyz": pitch,
@@ -174,6 +176,7 @@ def prepare(request_path: Path, output_dir: Path, *, prepared_model_path: Path, 
         "static_on_electrode_voltages_v": on_voltages,
         "sample_points": {
             "path": str(point_path.resolve()),
+            "format": "parquet",
             "count": len(points),
             "schema": ["point_id", "x_mm", "y_mm", "z_mm"],
         },

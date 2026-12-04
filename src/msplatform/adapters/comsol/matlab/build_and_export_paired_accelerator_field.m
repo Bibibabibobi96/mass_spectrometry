@@ -1,4 +1,4 @@
-function facts = build_and_export_paired_accelerator_field(planPath, outputDir, SavedModelPath, SavedModelStage)
+function facts = build_and_export_paired_accelerator_field(planPath, outputDir, SavedModelPath, SavedModelStage, PointsWirePath, SamplesWirePath)
 %BUILD_AND_EXPORT_PAIRED_ACCELERATOR_FIELD OA-only static ON electrostatics.
 % Requires an established managed LiveLink connection; owns no process/run.
 % COMSOL 6.4 APIs (checked 2026-10-24): Boolean/WorkPlane, model.selection,
@@ -19,8 +19,10 @@ function facts = build_and_export_paired_accelerator_field(planPath, outputDir, 
 arguments
     planPath (1,:) char
     outputDir (1,:) char
-    SavedModelPath (1,:) char = ''
-    SavedModelStage (1,:) char {mustBeMember(SavedModelStage,{'prepared_saved','solved_saved'})} = 'solved_saved'
+    SavedModelPath (1,:) char
+    SavedModelStage (1,:) char {mustBeMember(SavedModelStage,{'prepared_saved','solved_saved'})}
+    PointsWirePath (1,:) char
+    SamplesWirePath (1,:) char
 end
 import com.comsol.model.util.*
 plan=jsondecode(fileread(planPath));
@@ -45,7 +47,7 @@ assert(strcmp(port.cross_section.shape,'rectangle'),'oatof:PairedPort','Mechanic
 opening=struct('center_mm',port.center_mm,'width_mm',port.cross_section.width_mm, ...
     'height_mm',port.cross_section.height_mm);
 binding=plan.native_geometry_compilation.electrode_bindings.(id);
-points=readtable(plan.sample_points.path,'VariableNamingRule','preserve');
+points=readtable(PointsWirePath,'VariableNamingRule','preserve');
 assert(isequal(points.Properties.VariableNames,{'point_id','x_mm','y_mm','z_mm'}) && ...
     height(points)==plan.sample_points.count && height(points)>0, ...
     'oatof:PairedPoints','Exact prepared point coverage required.');
@@ -60,11 +62,11 @@ if ~isempty(SavedModelPath)
     read_mesh_contract(model,plan);
     if strcmp(SavedModelStage,'solved_saved')
         assert(~model.sol('sol1').isEmpty(),'oatof:PairedSolution','Saved stationary solution is empty.');
-        facts=export_field_samples(model,plan,planPath,points,outputDir,SavedModelPath);
+        facts=export_field_samples(model,plan,planPath,points,outputDir,SavedModelPath,SamplesWirePath);
     else
         assert(model.sol('sol1').isEmpty(),'oatof:PairedSolution','Prepared source unexpectedly contains a solution.');
         modelPath=solve_and_save(model,planPath,outputDir);
-        facts=export_field_samples(model,plan,planPath,points,outputDir,modelPath);
+        facts=export_field_samples(model,plan,planPath,points,outputDir,modelPath,SamplesWirePath);
     end
     return
 end
@@ -144,7 +146,7 @@ assert(stats.isComplete() && stats.getNumElem('tet')>0,'oatof:PairedMesh','Selec
 study=model.study.create('std1'); study.create('stat','Stationary');
 sol=model.sol.create('sol1'); sol.study('std1'); sol.createAutoSequence('std1'); sol.attach('std1');
 modelPath=solve_and_save(model,planPath,outputDir);
-facts=export_field_samples(model,plan,planPath,points,outputDir,modelPath);
+facts=export_field_samples(model,plan,planPath,points,outputDir,modelPath,SamplesWirePath);
 end
 
 function modelPath=solve_and_save(model,planPath,outputDir)
@@ -173,7 +175,7 @@ write_native_facts(fullfile(outputDir,'comsol_field_solution.json'), ...
     facts);
 end
 
-function facts=export_field_samples(model,plan,planPath,points,outputDir,modelPath)
+function facts=export_field_samples(model,plan,planPath,points,outputDir,modelPath,SamplesWirePath)
 % One export implementation for new solves and explicitly restored solutions.
 % COMSOL 6.4 model.sol().isEmpty() checks stored data without reading the vector:
 % https://doc.comsol.com/6.4/doc/com.comsol.help.comsol/comsol_api_general.47.58.html
@@ -192,7 +194,7 @@ assert(stats.isComplete() && stats.getNumElem('tet')>0,'oatof:PairedMesh','Selec
     'edim','domain','ext',0,'unit',{'V/m','V/m','V/m'},'matherr','on');
 assert(all(isfinite([ex(:);ey(:);ez(:)])) && numel(ex)==height(points) && ...
     all(strcmp(units,'V/m')),'oatof:PairedSamples','Native point coverage/units differ.');
-outputPath=fullfile(outputDir,'comsol_field_samples.csv');
+outputPath=SamplesWirePath;
 write_samples(outputPath,[points{:,:},ex(:),ey(:),ez(:)]);
 facts=struct('schema_version',2,'role','paired_accelerator_field_sample_facts', ...
     'field_sampler','comsol','version',char(ModelUtil.getComsolVersion()), ...

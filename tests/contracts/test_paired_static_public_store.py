@@ -18,17 +18,19 @@ from tests.contracts.test_paired_static_store import INERT
 from tests.components.single_reflection_oa_tof_mass_analyzer.analysis import test_paired_accelerator_static_field_prepare as preparation
 
 COMSOL_STUB = r'''
-import csv,json,sys
+import csv,json,re,sys
 from pathlib import Path
-run=Path(sys.argv[1]);out=run/'comsol';points=list(csv.DictReader((run/'inputs/bvp/paired_accelerator_field_points.csv').read_text(encoding='utf8').splitlines()))
+run=Path(sys.argv[1]);out=run/'comsol'
+point_wire,sample_wire=map(Path,re.findall(r"'([^']+\.csv)'",(run/'inputs/paired_comsol_task.m').read_text(encoding='utf8')))
+points=list(csv.DictReader(point_wire.read_text(encoding='utf8').splitlines()))
 fields=['point_id','x_mm','y_mm','z_mm','Ex_V_per_m','Ey_V_per_m','Ez_V_per_m']
-with (out/'comsol_field_samples.csv').open('w',newline='',encoding='utf8') as f:
+with sample_wire.open('w',newline='',encoding='utf8') as f:
  w=csv.DictWriter(f,fieldnames=fields);w.writeheader()
  for row in points:w.writerow(dict(row,Ex_V_per_m=1,Ey_V_per_m=2,Ez_V_per_m=3))
 saved=sys.argv[2] if len(sys.argv)>2 else ''
 model=Path(saved) if saved else out/'paired_accelerator_static.mph'
 if not saved:model.write_text('INERT NOT COMSOL',encoding='utf8')
-(out/'comsol_field_native_facts.json').write_text(json.dumps(dict(schema_version=2,role='paired_accelerator_field_sample_facts',field_sampler='comsol',coordinate_unit='mm',field_unit=['V/m']*3,point_count=len(points),plan_path=str(run/'inputs/bvp/paired_accelerator_static_field_plan.json'),model_path=str(model),sample_path=str(out/'comsol_field_samples.csv'))),encoding='utf8')
+(out/'comsol_field_native_facts.json').write_text(json.dumps(dict(schema_version=2,role='paired_accelerator_field_sample_facts',field_sampler='comsol',coordinate_unit='mm',field_unit=['V/m']*3,point_count=len(points),plan_path=str(run/'inputs/bvp/paired_accelerator_static_field_plan.json'),model_path=str(model),sample_path=str(sample_wire))),encoding='utf8')
 if not saved:(out/'comsol_field_solution.json').write_text(json.dumps(dict(role='oatof_paired_accelerator_static_field_solution',schema_version=1,solution_tag='sol1',study_tag='std1',plan_path=str(run/'inputs/bvp/paired_accelerator_static_field_plan.json'),model_path=str(model),status='solved_saved',solution_present=True,mesh_complete=True,tetrahedra=1)),encoding='utf8')
 (run/'logs/paired_comsol.bootstrap.log').write_text('STATUS=PASS',encoding='utf8')
 '''
@@ -82,7 +84,7 @@ class PairedStaticPublicStoreTests(unittest.TestCase):
 
 
     def test_completed_samples_enter_store_without_comsol_process(self):
-        import csv
+        from msplatform.io.paired_field_samples import read_planned_field_points, write_paired_field_samples
         from tests.contracts.test_simion_rf_fields import publish_terminal_state
         from msplatform.applications.paired_static_preparation import prepare
         from msplatform.io.manifest_records import file_record
@@ -96,24 +98,23 @@ class PairedStaticPublicStoreTests(unittest.TestCase):
                 run=asset_path/'runs'/source_run_id;(run/'inputs/bvp').mkdir(parents=True);(run/'comsol').mkdir()
                 plan=prepare(request_path,run/'inputs/bvp', prepared_model_path=model_path, prepared_model_reference=reference)
                 plan_path=run/'inputs/bvp/paired_accelerator_static_field_plan.json'
-                points=list(csv.DictReader(Path(plan['sample_points']['path']).read_text(encoding='utf8').splitlines()))
-                samples=run/'comsol/comsol_field_samples.csv'
-                fields=['point_id','x_mm','y_mm','z_mm','Ex_V_per_m','Ey_V_per_m','Ez_V_per_m']
-                with samples.open('w',newline='',encoding='utf8') as stream:
-                    writer=csv.DictWriter(stream,fieldnames=fields);writer.writeheader()
-                    for row in points:writer.writerow(dict(row,Ex_V_per_m=1,Ey_V_per_m=2,Ez_V_per_m=3))
+                points=read_planned_field_points(plan,Path(plan['sample_points']['path']))
+                samples=run/'comsol/comsol_field_samples.parquet'
+                write_paired_field_samples(samples,points.assign(Ex_V_per_m=1.,Ey_V_per_m=2.,Ez_V_per_m=3.),
+                    sampler='comsol',coordinate_frame=plan['coordinate_frame'])
                 facts=run/'comsol/comsol_field_native_facts.json'
                 model=run/'comsol/paired_accelerator_static.mph';model.write_text('INERT NOT COMSOL',encoding='utf8')
                 facts.write_text(json.dumps(dict(schema_version=2,role='paired_accelerator_field_sample_facts',
                     field_sampler='comsol',coordinate_unit='mm',field_unit=['V/m']*3,
-                    point_count=len(points),plan_path=str(plan_path),sample_path=str(samples),model_path=str(model))),encoding='utf8')
+                    point_count=len(points),sample_format='parquet',plan_path=str(plan_path),sample_path=str(samples),model_path=str(model))),encoding='utf8')
                 completion=run/'results/execution_completion.json';completion.parent.mkdir()
                 completion.write_text(json.dumps(dict(schema_version=2,role='managed_stage_completion',
                     run_id=run.name,runtime={})),encoding='utf8')
                 manifest=run/'run_manifest.json'
                 publish_terminal_state(run, {'status':'success'}, dict(schema_version=2,role='simulation_run_manifest',
                     status='success',project='instrument_assembly',mode='paired_accelerator_static_field',
-                    run_id=run.name,inputs={'plan':file_record(plan_path,'required_evidence')},
+                    run_id=run.name,inputs={'plan':file_record(plan_path,'required_evidence'),
+                        'points':file_record(Path(plan['sample_points']['path']),'required_evidence')},
                     outputs=[file_record(p,'required_evidence') for p in (samples,facts,model,completion)]))
                 seal()
             stage=root/'stage.json';limits=dict(wall_clock_seconds=120,transient_run_directory_bytes=32*1024*1024,
@@ -144,7 +145,7 @@ class PairedStaticPublicStoreTests(unittest.TestCase):
             comparison = run/'results/comparison'
             metrics = json.loads((comparison/'accelerator_vector_field_metrics.json').read_text(encoding='utf8'))
             table = read_vector_field_comparison(comparison, metrics['comparison_product'])
-            self.assertEqual(table['point_id'].to_pylist(), sorted(int(row['point_id']) for row in points))
+            self.assertEqual(table['point_id'].to_pylist(), sorted(points['point_id'].tolist()))
             self.assertFalse((comparison/'accelerator_vector_field_comparison.csv').exists())
             self.assertEqual(samples.read_bytes(), original_samples)
             self.assertTrue(store.inspect_run(result['store_run_id']).is_dir())
@@ -167,17 +168,18 @@ model=out/'paired_accelerator_static.mph';model.write_bytes(b'INERT PREPARED NOT
 sys.exit(7)
 '''
 PREPARED_REOPEN = r'''
-import csv,json,sys
+import csv,json,re,sys
 from pathlib import Path
 run=Path(sys.argv[1]);source=Path(sys.argv[2]);assert source.read_bytes()==b'INERT PREPARED NOT COMSOL'
 out=run/'comsol';plan=run/'inputs/bvp/paired_accelerator_static_field_plan.json'
-points=list(csv.DictReader((run/'inputs/bvp/paired_accelerator_field_points.csv').read_text(encoding='utf8').splitlines()))
+point_wire,sample_wire=map(Path,re.findall(r"'([^']+\.csv)'",(run/'inputs/paired_comsol_task.m').read_text(encoding='utf8')))
+points=list(csv.DictReader(point_wire.read_text(encoding='utf8').splitlines()))
 fields=['point_id','x_mm','y_mm','z_mm','Ex_V_per_m','Ey_V_per_m','Ez_V_per_m']
-with (out/'comsol_field_samples.csv').open('w',newline='',encoding='utf8') as f:
+with sample_wire.open('w',newline='',encoding='utf8') as f:
  w=csv.DictWriter(f,fieldnames=fields);w.writeheader()
  for row in points:w.writerow(dict(row,Ex_V_per_m=1,Ey_V_per_m=2,Ez_V_per_m=3))
 model=out/'paired_accelerator_static.mph';model.write_bytes(b'INERT SOLVED NOT COMSOL')
-(out/'comsol_field_native_facts.json').write_text(json.dumps(dict(schema_version=2,role='paired_accelerator_field_sample_facts',field_sampler='comsol',coordinate_unit='mm',field_unit=['V/m']*3,point_count=len(points),plan_path=str(plan),model_path=str(model),sample_path=str(out/'comsol_field_samples.csv'))),encoding='utf8')
+(out/'comsol_field_native_facts.json').write_text(json.dumps(dict(schema_version=2,role='paired_accelerator_field_sample_facts',field_sampler='comsol',coordinate_unit='mm',field_unit=['V/m']*3,point_count=len(points),plan_path=str(plan),model_path=str(model),sample_path=str(sample_wire))),encoding='utf8')
 (out/'comsol_field_solution.json').write_text(json.dumps(dict(schema_version=1,role='oatof_paired_accelerator_static_field_solution',status='solved_saved',solution_present=True,solution_tag='sol1',study_tag='std1',mesh_complete=True,tetrahedra=1,plan_path=str(plan),model_path=str(model))),encoding='utf8')
 (run/'logs/paired_comsol.bootstrap.log').write_text('STATUS=PASS',encoding='utf8')
 '''

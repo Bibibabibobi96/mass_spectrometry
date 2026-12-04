@@ -194,22 +194,25 @@ class PairedStaticWorkflowAdmissionTests(unittest.TestCase):
                         return
                     self.assert_comsol = name
                     output = self.run_dir / 'comsol'
-                    points = list(csv.DictReader((self.input_dir/'bvp/paired_accelerator_field_points.csv').read_text(encoding='utf8').splitlines()))
+                    task = (self.input_dir/'paired_comsol_task.m').read_text(encoding='utf8')
+                    import re
+                    point_wire, sample_wire = map(Path, re.findall(r"'([^']+\.csv)'", task))
+                    points = list(csv.DictReader(point_wire.read_text(encoding='utf8').splitlines()))
                     fields = ['point_id','x_mm','y_mm','z_mm','Ex_V_per_m','Ey_V_per_m','Ez_V_per_m']
-                    with (output/'comsol_field_samples.csv').open('w', newline='', encoding='utf8') as stream:
+                    with sample_wire.open('w', newline='', encoding='utf8') as stream:
                         writer = csv.DictWriter(stream, fieldnames=fields); writer.writeheader()
                         for row in points: writer.writerow(dict(row, Ex_V_per_m=1, Ey_V_per_m=2, Ez_V_per_m=3))
                     model = output/'paired_accelerator_static.mph'; model.write_text('INERT MODEL', encoding='utf8')
                     (output/'comsol_field_native_facts.json').write_text(json.dumps(dict(schema_version=2,role='paired_accelerator_field_sample_facts',field_sampler='comsol',coordinate_unit='mm',
-                        field_unit=['V/m']*3,point_count=len(points),plan_path=str(self.input_dir/'bvp/paired_accelerator_static_field_plan.json'),model_path=str(model),sample_path=str(output/'comsol_field_samples.csv'))), encoding='utf8')
+                        field_unit=['V/m']*3,point_count=len(points),plan_path=str(self.input_dir/'bvp/paired_accelerator_static_field_plan.json'),model_path=str(model),sample_path=str(sample_wire))), encoding='utf8')
                     (output/'comsol_field_solution.json').write_text(json.dumps(dict(role='oatof_paired_accelerator_static_field_solution',
                         schema_version=1,solution_tag='sol1',study_tag='std1',plan_path=str(self.input_dir/'bvp/paired_accelerator_static_field_plan.json'),model_path=str(model),status='solved_saved',solution_present=True,mesh_complete=True,tetrahedra=1)), encoding='utf8')
                     (self.log_dir/'paired_comsol.bootstrap.log').write_text('STATUS=PASS', encoding='utf8')
             session = Session()
             def simion(session, *, plan_record, **kwargs):
                 plan = json.loads(Path(plan_record['path']).read_text(encoding='utf8'))
-                from msplatform.io.paired_field_samples import read_paired_native_wire, write_paired_field_samples
-                points = read_paired_native_wire(Path(plan['sample_points']['path']), samples=False)
+                from msplatform.io.paired_field_samples import read_planned_field_points, write_paired_field_samples
+                points = read_planned_field_points(plan, Path(plan['sample_points']['path']))
                 samples = session.log_dir/'simion.parquet'; facts = session.log_dir/'simion.txt'
                 samples.parent.mkdir(parents=True,exist_ok=True)
                 write_paired_field_samples(samples, points.assign(Ex_V_per_m=1., Ey_V_per_m=2., Ez_V_per_m=3.),
@@ -231,6 +234,9 @@ class PairedStaticWorkflowAdmissionTests(unittest.TestCase):
                     **model_kwargs,source_base=author,limits={},sample_fact_decoders=decoders)
             self.assertEqual(result['status'],'success')
             self.assertEqual(result['summary']['qualification'],'descriptive_only_no_equivalence_tolerance')
+            self.assertEqual(list(run.rglob('*.csv')), [])
+            self.assertTrue((run/'comsol/comsol_field_samples.parquet').is_file())
+            self.assertTrue((run/'inputs/bvp/paired_accelerator_field_points.parquet').is_file())
             self.assertEqual(session.assert_comsol,'paired_comsol')
             for name, record in decoders.items():
                 self.assertEqual((run/'inputs/sample_fact_decoders'/(name+'.py')).read_bytes(), Path(record['path']).read_bytes())
@@ -273,7 +279,7 @@ class PairedStaticWorkflowAdmissionTests(unittest.TestCase):
                         raise AssertionError('completed samples must not invoke COMSOL')
                     return super().run_process(name,**kwargs)
             prior_samples=dict(plan=file_record(prior_plan,'required_evidence'),
-                samples=file_record(run/'comsol/comsol_field_samples.csv','required_evidence'),
+                samples=file_record(run/'comsol/comsol_field_samples.parquet','required_evidence'), sample_format='parquet',
                 facts=file_record(run/'comsol/comsol_field_native_facts.json','required_evidence'),asset_id=None)
             prior_model.unlink()
             with patch.object(workflow,'run_paired_static_simion',side_effect=simion):

@@ -6,7 +6,7 @@ from functools import partial
 import json
 from pathlib import Path
 
-from msplatform.analysis.paired_static_samples import validate_samples
+from msplatform.analysis.paired_static_samples import validate_common_points, validate_samples
 from msplatform.adapters.comsol.paired_static_sample_facts import read_sample_facts
 from msplatform.adapters.comsol.paired_static_model_source import (
     guard_paired_failed_prepared_model, guard_paired_saved_model, guard_paired_saved_samples,
@@ -146,7 +146,7 @@ def _action(session, *, caller_record, request_record, prepared_model_record, pr
     current_managed_native_store()['required_source_assets'].add(source_asset)
     output = session.input_dir/'bvp'; output.mkdir(parents=True,exist_ok=True)
     for name in ('paired_accelerator.gem','paired_accelerator_geometry.json',
-                 'paired_accelerator_field_points.csv','paired_accelerator_static_field_plan.json'):
+                 'paired_accelerator_field_points.parquet','paired_accelerator_static_field_plan.json'):
         session.declare_file(output/name,'required_evidence')
     plan = prepare(request_path, output, prepared_model_path=frozen_model,
         prepared_model_reference=prepared_model_reference, source_base_dir=source_base)
@@ -156,17 +156,18 @@ def _action(session, *, caller_record, request_record, prepared_model_record, pr
             raise ValueError('saved COMSOL field common BVP differs')
         if saved_model['asset_id'] is not None:
             current_managed_native_store()['required_source_assets'].add(saved_model['asset_id'])
+    saved_frame = None
     if saved_samples is not None:
         previous=json.loads(Path(saved_samples['plan']['path']).read_text(encoding='utf8'))
         if paired_comsol_inputs(previous)!=paired_comsol_inputs(plan):
             raise ValueError('saved COMSOL samples common BVP differs')
-        validate_samples(plan,Path(saved_samples['samples']['path']))
+        saved_frame = validate_samples(plan,Path(saved_samples['samples']['path']), representation=saved_samples['sample_format'])
         if saved_samples['asset_id'] is not None:
             current_managed_native_store()['required_source_assets'].add(saved_samples['asset_id'])
     plan_path = output/'paired_accelerator_static_field_plan.json'
     plan_record = file_record(plan_path,'required_evidence')
     gem_record = file_record(output/'paired_accelerator.gem','required_evidence')
-    points_record = file_record(output/'paired_accelerator_field_points.csv','required_evidence')
+    points_record = file_record(output/'paired_accelerator_field_points.parquet','required_evidence')
     for name,record in (('paired_plan',plan_record),('paired_gem',gem_record),('paired_points',points_record),
                         ('paired_geometry',file_record(output/'paired_accelerator_geometry.json','required_evidence'))):
         session.add_input(name,record)
@@ -180,23 +181,26 @@ def _action(session, *, caller_record, request_record, prepared_model_record, pr
     if saved_samples is None:
         samples, native_facts, model, solution = run_paired_static_comsol(session,
             plan=plan, plan_path=plan_path, plan_record=plan_record, points_record=points_record,
-            limits=limits, saved_model=saved_model)
+            limits=limits, validate_points=validate_common_points, saved_model=saved_model)
     else:
         comsol_dir=session.run_dir/'comsol';comsol_dir.mkdir(parents=True,exist_ok=True)
-        samples=session.declare_file(comsol_dir/'comsol_field_samples.csv','required_evidence')
+        samples=session.declare_file(comsol_dir/'comsol_field_samples.parquet','required_evidence')
         native_facts=session.declare_file(comsol_dir/'comsol_field_native_facts.json','required_evidence')
-        for source,target in ((saved_samples['samples'],samples),(saved_samples['facts'],native_facts)):
-            frozen=freeze_file(Path(source['path']),target,retention_role='required_evidence')
-            if any(frozen[key]!=source[key] for key in ('bytes','sha256')):
-                raise ValueError('paired saved sample changed while freezing')
-    validate_samples(plan,samples)
+        from msplatform.io.paired_field_samples import write_paired_field_samples
+
+        write_paired_field_samples(samples, saved_frame, sampler='comsol', coordinate_frame=plan['coordinate_frame'])
+        source = saved_samples['facts']
+        frozen=freeze_file(Path(source['path']),native_facts,retention_role='required_evidence')
+        if any(frozen[key]!=source[key] for key in ('bytes','sha256')):
+            raise ValueError('paired saved sample changed while freezing')
+    validate_samples(plan,samples, representation='parquet')
     comparison = session.result_dir/'comparison'
     products = [session.declare_file(comparison/name,'required_evidence') for name in (
         'accelerator_vector_field_comparison.parquet','accelerator_vector_field_metrics.json',
         'accelerator_vector_field_comparison.png')]
     session.run_process('paired_analysis',executable=session.context.python_executable,
         arguments=['-I','-B','-m','msplatform.compute.vector_field_samples',str(samples),
-                   str(simion['sample_record']['path']),'--simion-format','parquet','--output',str(comparison)],
+                   str(simion['sample_record']['path']),'--comsol-format','parquet','--simion-format','parquet','--output',str(comparison)],
         role='GATE',stage='postprocess',limits=limits,
         immutable_input_records=[file_record(samples,'required_evidence'),simion['sample_record']])
     outputs=[samples,native_facts,*products,session.result_dir/'paired_simion.json',

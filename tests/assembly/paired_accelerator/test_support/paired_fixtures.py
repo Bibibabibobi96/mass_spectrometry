@@ -42,12 +42,12 @@ def prepare_run(run):
 
 def completed_comsol_source(root, *, source_layout="backends"):
     import copy
-    import pandas as pd
+    from msplatform.io.paired_field_samples import read_planned_field_points
     from msplatform.io.manifest_records import file_record
     root=root.resolve();run,_=prepared(root);plan=prepare_run(run)
     producer=root/'producer';(producer/'comsol').mkdir(parents=True)
     points=producer/'inputs/bvp/paired_accelerator_field_points.csv';points.parent.mkdir(parents=True)
-    frame=pd.read_csv(plan['sample_points']['path']).iloc[[0]*115].copy()
+    frame=read_planned_field_points(plan,Path(plan['sample_points']['path'])).iloc[[0]*115].copy()
     frame['point_id']=range(1,116);frame.to_csv(points,index=False)
     previous=copy.deepcopy(plan);previous['sample_points']=dict(file_record(points),count=115)
     plan_path=producer/'inputs/bvp/paired_accelerator_static_field_plan.json'

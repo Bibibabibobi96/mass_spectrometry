@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 from msplatform.contracts.rigid_transform import RigidTransform
 from msplatform.applications.paired_static_preparation import prepare
+from msplatform.io.paired_field_samples import read_planned_field_points
 
 
 class PairedAcceleratorStaticFieldPrepareTests(unittest.TestCase):
@@ -83,7 +84,7 @@ class PairedAcceleratorStaticFieldPrepareTests(unittest.TestCase):
             self.assertEqual(plan['numerical_domain']['comsol_outer_boundary'],'zero_charge')
             self.assertEqual(paired_comsol_inputs(plan)['role_voltages']['accelerator_repeller'],2140.)
             self.assertEqual(model_path.read_bytes(),original)
-            points=(root/'output/paired_accelerator_field_points.csv').read_text(encoding='utf8')
+            points=read_planned_field_points(plan, root/'output/paired_accelerator_field_points.parquet').to_csv(index=False, lineterminator="\n")
             self.assertTrue(points.startswith('point_id,x_mm,y_mm,z_mm\n11,'))
 
     def test_explicit_boundary_mesh_and_grid_contract_rejects_invalid_values(self):
@@ -196,7 +197,7 @@ class PairedAcceleratorStaticFieldPrepareTests(unittest.TestCase):
                 self.assertEqual(plan['coordinate_frame'],model.document['geometry']['frontend_geometry']['native_frame_id'])
                 self.assertEqual(output['native_frame_id'],plan['coordinate_frame'])
                 observed.append((plan['accelerator_geometry'],plan['static_on_electrode_voltages_v'],
-                    Path(plan['sample_points']['path']).read_bytes(),
+                    read_planned_field_points(plan, Path(plan['sample_points']['path'])).to_csv(index=False, lineterminator="\n"),
                     Path(plan['native_geometry_compilation']['gem_record']['path']).read_bytes(),plan['coordinate_frame']))
             self.assertTrue(all(value==observed[0] for value in observed))
 

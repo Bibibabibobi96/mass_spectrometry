@@ -6,14 +6,20 @@ import pandas as pd
 
 from msplatform.analysis.field_comparison import merge_complete_samples
 from msplatform.analysis.vector_comparison import _require_static_samples
-from msplatform.io.paired_field_samples import POINTS, read_paired_native_wire
+from msplatform.io.paired_field_samples import POINTS, read_paired_field_samples, read_paired_native_wire, read_planned_field_points
 
 
-def validate_samples(plan: dict, path: Path) -> None:
-    """Validate only an explicitly selected legacy/native CSV sample set."""
-    actual = pd.read_csv(path, float_precision='round_trip')
-    expected = pd.read_csv(plan['sample_points']['path'], float_precision='round_trip')
+def validate_samples(plan: dict, path: Path, *, representation: str = "csv") -> pd.DataFrame:
+    """Compare explicit current or historical samples to the planned common points."""
+    if representation == "parquet":
+        actual = read_paired_field_samples(path, sampler="comsol", coordinate_frame=plan["coordinate_frame"])
+    elif representation == "csv":
+        actual = read_paired_native_wire(path, samples=True)
+    else:
+        raise ValueError("paired COMSOL sample representation differs")
+    expected = read_planned_field_points(plan, Path(plan["sample_points"]["path"]))
     validate_common_points(expected, actual)
+    return actual
 
 
 def validate_native_wire_samples(points_path: Path, samples_path: Path) -> pd.DataFrame:

@@ -158,7 +158,13 @@ def guard_paired_saved_samples(store, manifest_path: Path):
                 stack.enter_context(guarded_file_identity(wanted,expected_bytes=value['bytes'],expected_sha256=value['sha256']))
                 return value
             plan=held('inputs/bvp/paired_accelerator_static_field_plan.json')
-            samples=held('comsol/comsol_field_samples.csv')
+            plan_data=json.loads(Path(plan['path']).read_text(encoding='utf8'))
+            sample_format=plan_data['sample_points'].get('format','csv')
+            if sample_format not in ('csv','parquet'):
+                raise ValueError('paired completed sample representation differs')
+            samples=held('comsol/comsol_field_samples.'+sample_format)
+            if sample_format == 'parquet':
+                points=held('inputs/bvp/paired_accelerator_field_points.parquet')
             facts=held('comsol/comsol_field_native_facts.json')
             completion=held('results/execution_completion.json')
             metadata=json.loads(Path(completion['path']).read_text(encoding='utf8'))
@@ -174,7 +180,7 @@ def guard_paired_saved_samples(store, manifest_path: Path):
             if len(names)!=1:
                 raise ValueError('paired historical sample plan missing or ambiguous')
             plan=source.input(names[0]);samples=source.output('comsol/comsol_field_samples.csv')
-            facts=source.output('comsol/comsol_field_native_facts.json');alias=None
+            facts=source.output('comsol/comsol_field_native_facts.json');alias=None;sample_format='csv'
             rows=[*source.manifest['inputs'].values(),*source.manifest['outputs']]
         data=read_sample_facts(Path(facts['path']), allow_legacy=True)
         plan_data=json.loads(Path(plan['path']).read_text(encoding='utf8'))
@@ -182,13 +188,17 @@ def guard_paired_saved_samples(store, manifest_path: Path):
             if not isinstance(value,str) or not value:
                 raise ValueError('paired sample fact path is missing')
             return Path(project_run_path(value,alias,root) if alias else value).resolve()
-        if (data.get('coordinate_unit')!='mm' or data.get('field_unit')!=['V/m']*3
+        if sample_format == 'parquet' and persistent(plan_data['sample_points']['path']) != Path(points['path']):
+            raise ValueError('paired completed sample point authority differs')
+        if ((sample_format == 'parquet' and data.get('sample_format') != 'parquet')
+                or (sample_format == 'csv' and 'sample_format' in data)
+                or data.get('coordinate_unit')!='mm' or data.get('field_unit')!=['V/m']*3
                 or data.get('point_count')!=plan_data.get('sample_points',{}).get('count')
                 or persistent(data.get('plan_path'))!=Path(plan['path'])
                 or persistent(data.get('sample_path'))!=Path(samples['path'])
                 or not any(record_path(item,base_dir=root)==persistent(data.get('model_path')) for item in rows)):
             raise ValueError('paired completed sample facts differ')
-        yield dict(manifest=record,plan=plan,samples=samples,facts=facts,asset_id=asset_id)
+        yield dict(manifest=record,plan=plan,samples=samples,facts=facts,asset_id=asset_id,sample_format=sample_format)
 
 @contextmanager
 def guard_paired_failed_prepared_model(store, manifest_path: Path):

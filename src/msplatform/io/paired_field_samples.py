@@ -92,3 +92,26 @@ def read_paired_field_samples(path: Path, *, sampler: str, coordinate_frame: str
 
 def read_paired_field_points(path: Path, *, coordinate_frame: str | None = None) -> pd.DataFrame:
     return _read(path, None, coordinate_frame)
+
+
+def read_planned_field_points(plan: dict, path: Path) -> pd.DataFrame:
+    """Read the explicitly named common-point representation (older plans are CSV)."""
+    points = plan["sample_points"]
+    if points.get("format") == "parquet":
+        data = read_paired_field_points(path, coordinate_frame=plan["coordinate_frame"])
+    elif "format" not in points:
+        data = read_paired_native_wire(path, samples=False)
+    else:
+        raise ValueError("paired planned point format differs")
+    if "count" in points and len(data) != points["count"]:
+        raise ValueError("paired planned point count differs")
+    return data
+
+
+def project_paired_points_wire(path: Path, points: pd.DataFrame) -> None:
+    """Write scratch wire only; the vendor's binary64 cannot preserve larger IDs."""
+    if (tuple(points.columns) != POINTS or (points["point_id"] > 2**53).any()
+            or not np.isfinite(points[list(POINTS[1:])].to_numpy()).all()):
+        raise ValueError("paired native wire requires finite coordinates and binary64-safe point IDs")
+    with path.open("x", encoding="utf-8", newline="") as stream:
+        points.to_csv(stream, index=False, float_format="%.17g", lineterminator="\n")

@@ -30,8 +30,11 @@ def inert(context,*,name,arguments,directory,run_directory,limits,records,marker
     elif name=='refine': outputs=[arguments[5]]
     elif name=='detach': outputs=[arguments[-1]]
     if name=='sample':
+        import re
+        task=Path(arguments[-1]).read_text(encoding='utf8')
+        points=json.loads(re.search(r'sample_points=\{path=("[^"]+"),count=',task)[1])
         p=request['parameters']; code=("import csv\nfrom pathlib import Path\np="+repr(p)+"\n"
-            "rows=list(csv.DictReader(open(p['points_record']['path'],encoding='utf8')))\n"
+            "rows=list(csv.DictReader(open("+repr(points)+",encoding='utf8')))\n"
             "fields=['point_id','x_mm','y_mm','z_mm','Ex_V_per_m','Ey_V_per_m','Ez_V_per_m']\n"
             "f=open(Path(p['execution_directory'])/'native-field-samples.csv','w',encoding='utf8',newline='');w=csv.DictWriter(f,fieldnames=fields);w.writeheader()\n"
             "for r in rows: w.writerow(dict(r,Ex_V_per_m=1,Ey_V_per_m=2,Ez_V_per_m=3))\n"
