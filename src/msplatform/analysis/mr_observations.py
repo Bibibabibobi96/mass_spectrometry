@@ -14,7 +14,7 @@ import re
 from statistics import mean, pstdev
 from typing import Any
 from msplatform.io.scientific_csv import iter_csv_rows
-from msplatform.io.mr_batch_trajectory import FORMAT as BATCH_TRAJECTORY_FORMAT, declared_trajectory, read_trajectory
+from msplatform.io.mr_batch_trajectory import FORMAT as BATCH_TRAJECTORY_FORMAT, declared_trajectory, read_trajectory, write_trajectory
 from msplatform.io.mr_batch_events import SINGLE_FLIGHT_ROLE, read_single_flight_science
 from msplatform.io.strict_json import load_json_object
 from msplatform.io.file_identity import file_sha256
@@ -933,8 +933,11 @@ def _collision_geometry_projection(resolved: dict[str, Any]) -> dict[str, Any]:
 
 def extract_trajectory_samples(*, log_path: Path, output_path: Path, receipt_path: Path,
                                recording_config: dict[str, Any] | None = None,
-                               scientific_event_output: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Validate callback lifecycles; typed batch evidence is not rewritten."""
+                               scientific_event_output: dict[str, Any] | None = None,
+                               typed_inline_particle_ids: set[int] | None = None) -> dict[str, Any]:
+    """Validate callback lifecycles without rewriting a declared source table."""
+    if typed_inline_particle_ids is not None and scientific_event_output is not None:
+        raise ValueError("typed inline publication requires the original callback log")
     recording = resolve_trajectory_recording({"simion": {"trajectory_recording": recording_config}})
     mode = recording["mode"] if recording else "every_step"
     columns = ["ion", "phase", "t_us", "x_mm", "y_mm", "z_mm", "vx_mm_us", "vy_mm_us", "vz_mm_us"]
@@ -965,9 +968,7 @@ def extract_trajectory_samples(*, log_path: Path, output_path: Path, receipt_pat
                 for line in source:
                     if line.startswith("MRTOF_TRAJECTORY "):
                         yield dict(item.split("=", 1) for item in line.split()[1:])
-    with (output_path.open("w",encoding="utf-8",newline="") if scientific_event_output is None else nullcontext(None)) as target:
-        writer=csv.DictWriter(target,fieldnames=columns) if target is not None else None
-        if writer is not None: writer.writeheader()
+    def validated_rows():
         for row in actual_rows():
             if set(row) != set(columns):
                 raise ValueError("trajectory sample has missing or unknown fields")
@@ -1000,11 +1001,27 @@ def extract_trajectory_samples(*, log_path: Path, output_path: Path, receipt_pat
             last[ion] = (time, phase)
             last_state[ion] = state
             counts[ion] = counts.get(ion, 0) + 1
-            if writer is not None: writer.writerow(row)
+            yield row, ion, phase, time, state
+        minimum_samples = 2 if mode == "fixed_interval" else 3
+        if not counts or any(phase != "terminal" or counts[ion] < minimum_samples for ion, (_, phase) in last.items()):
+            raise ValueError("trajectory is empty or lacks steps/terminal state")
+
+    if typed_inline_particle_ids is not None:
+        # Keep the callback ordering and raw clock.  The same lifecycle
+        # stream validates before the Parquet writer publishes its member.
+        rows = (dict(zip(columns, (ion, phase, time, *state), strict=True))
+                for _, ion, phase, time, state in validated_rows())
+        trajectory_identity = write_trajectory(output_path, rows, expected_ids=typed_inline_particle_ids)
+        typed = True
+    else:
+        # Legacy extraction and explicit sealed source receipts keep their
+        # existing input path/format; no second table is emitted for them.
+        with (output_path.open("w",encoding="utf-8",newline="") if scientific_event_output is None else nullcontext(None)) as target:
+            writer=csv.DictWriter(target,fieldnames=columns) if target is not None else None
+            if writer is not None: writer.writeheader()
+            for row, *_ in validated_rows():
+                if writer is not None: writer.writerow(row)
     if declared_path is not None: output_path=declared_path
-    minimum_samples = 2 if mode == "fixed_interval" else 3
-    if not counts or any(phase != "terminal" or counts[ion] < minimum_samples for ion, (_, phase) in last.items()):
-        raise ValueError("trajectory is empty or lacks steps/terminal state")
     result = {"schema_version": 1, "role": "mrtof_solver_step_trajectory", "status": "success",
               "sampling": ("initialize__first_other_actions_callback_per_absolute_clock_bucket__terminate"
                            if mode == "fixed_interval" else "initialize__every_other_actions_callback__terminate"),

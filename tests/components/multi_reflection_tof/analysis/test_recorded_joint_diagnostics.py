@@ -16,6 +16,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from msplatform.execution.retention import file_record
+from msplatform.io.mr_batch_trajectory import read_trajectory
 from msplatform.contracts.particle_state import load_component_particle_state_csv
 from tests.contracts.test_support.historical_measured_fixture import captured_measured_fixture
 from msplatform.applications.mr_recorded_analysis import main, analyze_recorded_joint_flight
@@ -343,6 +344,15 @@ class RecordedJointDiagnosticsTests(unittest.TestCase):
         result = analyze_recorded_joint_flight(self.preparation, self.log, self.output)
         self.assertEqual(result["role"], "mrtof_recorded_joint_diagnostics")
         self.assertEqual(result["schema_version"], 3)
+        trajectory = result["trajectory"]["trajectory_record"]
+        self.assertEqual(Path(trajectory["path"]), self.output / "trajectory_samples.parquet")
+        self.assertIn(Path(trajectory["path"]), {Path(record["path"]) for record in result["outputs"]})
+        self.assertFalse((self.output / "trajectory_samples.csv").exists())
+        rows = list(read_trajectory(trajectory))
+        original = [dict(token.split("=", 1) for token in line.split()[1:]) for line in self.log.read_text().splitlines()
+                    if line.startswith("MRTOF_TRAJECTORY ")]
+        self.assertEqual(rows, [dict(ion=int(row["ion"]), phase=row["phase"],
+            **{k: float(v) for k, v in row.items() if k not in {"ion", "phase"}}) for row in original])
         self.assertEqual(set(result["tables"]), {"prism_phase_space", "timed_spatial_clouds", "birth_clock_projection",
                          "loss_acceptance", "mirror_domain_samples", "mirror_x_boundary_crossings"})
         for path in self.output.glob("*.metadata.json"):
@@ -436,7 +446,7 @@ class RecordedJointDiagnosticsTests(unittest.TestCase):
             path = self.output / (name + ".parquet")
             original = path.read_bytes()
             path.write_bytes(bytes([original[0] ^ 1]) + original[1:])
-            with self.assertRaisesRegex(ValueError, "SHA-256"):
+            with self.assertRaisesRegex(AssertionError, "SHA-256"):
                 _typed_joint_rows(self.output, name, authority)
 
     def test_typed_joint_views_keep_empty_prism_and_int64_mother_ids(self):
@@ -616,16 +626,83 @@ class RecordedJointDiagnosticsTests(unittest.TestCase):
                   "--output", str(rejected), "--historical-log-read-only"])
         self.assertFalse(rejected.exists())
 
-    def test_cli_structured_batches_require_real_merge_receipt(self) -> None:
-        from msplatform.applications.mr_batch_events import merge_declared_batches
-        self._prepare_sealed_native_binding()
-        pairs = self._prepare_completed_source_batches(structured=True)
-        receipts = [json.loads(receipt.read_text(encoding="utf-8")) for _, receipt in pairs]
+    def _structured_trajectory_receipt(self, *, typed):
+        """Construct sealed measured-source inputs, not a new legacy batch run."""
+        from msplatform.analysis.mr_observations import parse_events
+        from msplatform.io.mr_batch_trajectory import COLUMNS, write_trajectory
+
+        pairs = self._prepare_completed_source_batches()
+        batches = [dict(log=file_record(log), batch_receipt=file_record(receipt),
+            fly2=json.loads(receipt.read_text(encoding="utf-8"))["outputs"]["source"]) for log, receipt in pairs]
+        events = parse_events("\n".join(self.original_lines))
+        event_path = self.root / "retained-events.csv"
+        columns = list(dict.fromkeys(key for event in events for key in event))
+        with event_path.open("w", encoding="utf-8", newline="") as stream:
+            writer = csv.DictWriter(stream, fieldnames=columns)
+            writer.writeheader()
+            writer.writerows(events)
+        rows = [dict(token.split("=", 1) for token in line.split()[1:]) for line in self.original_lines
+                if line.startswith("MRTOF_TRAJECTORY ")]
+        if typed:
+            trajectory_path = self.root / "retained-trajectory.parquet"
+            record = write_trajectory(trajectory_path,
+                (dict(ion=int(row["ion"]), phase=row["phase"],
+                    **{k: float(v) for k, v in row.items() if k not in {"ion", "phase"}}) for row in rows),
+                expected_ids={1, 7})
+        else:
+            trajectory_path = self.root / "retained-trajectory.csv"
+            with trajectory_path.open("w", encoding="utf-8", newline="") as stream:
+                writer = csv.DictWriter(stream, fieldnames=COLUMNS)
+                writer.writeheader()
+                writer.writerows(rows)
+            record = file_record(trajectory_path)
+        self.log.write_text("status,Fly completed. 2 splats\n", encoding="utf-8")
         receipt = self.preparation.parent / "batch_log_merge_receipt.json"
-        merge_declared_batches(batches=[(log, 0, 1) for log, _ in pairs],
-            declarations=[row["scientific_event_output"] for row in receipts],
-            particle_count=2, particle_id_min=1, output_path=self.log, receipt_path=receipt,
-            batch_original_ids=[row["original_particle_ids"] for row in receipts])
+        receipt.write_text(json.dumps(dict(schema_version=1, role="mrtof_measured_batch_log_merge",
+            status="success", all_batch_losses_retained=True, id_rebasing_applied=False,
+            original_particle_ids=[1, 7], particle_count=2, mother_particle_count=3,
+            solver_epoch_instrument_time_us=self.prepared["solver_epoch_instrument_time_us"],
+            preparation=file_record(self.preparation), merged_log=file_record(self.log), batches=batches,
+            scientific_event_output=dict(events_path=str(event_path), events_record=file_record(event_path),
+                trajectory_path=str(trajectory_path), trajectory_record=record))), encoding="utf-8")
+        return receipt, trajectory_path
+
+    def test_frozen_csv_trajectory_is_borrowed_without_republication(self):
+        receipt, source = self._structured_trajectory_receipt(typed=False)
+        before = {path: path.read_bytes() for path in (receipt, source, self.log, self.preparation)}
+        result = analyze_recorded_joint_flight(self.preparation, self.log, self.output, merge_receipt=receipt)
+        self.assertEqual(result["trajectory"]["trajectory_csv"], str(source))
+        self.assertEqual(result["trajectory"]["samples_per_particle"], {1: 3, 7: 3})
+        self.assertFalse(list(self.output.glob("trajectory_samples.*")))
+        self.assertNotIn(source, {Path(row["path"]) for row in result["outputs"]})
+        self.assertEqual({path: path.read_bytes() for path in before}, before)
+
+    def test_typed_trajectory_receipt_is_borrowed_without_csv_or_copy(self):
+        receipt, source = self._structured_trajectory_receipt(typed=True)
+        before = {path: path.read_bytes() for path in (receipt, source, self.log, self.preparation)}
+        result = analyze_recorded_joint_flight(self.preparation, self.log, self.output, merge_receipt=receipt)
+        trajectory = result["trajectory"]
+        self.assertEqual(trajectory["schema_version"], 2)
+        self.assertEqual(Path(trajectory["trajectory_record"]["path"]), source)
+        self.assertEqual(trajectory["samples_per_particle"], {1: 3, 7: 3})
+        self.assertEqual(result["counts"]["detected"], 1)
+        self.assertFalse(list(self.output.glob("trajectory_samples.*")))
+        self.assertNotIn(source, {Path(row["path"]) for row in result["outputs"]})
+        self.assertEqual({path: path.read_bytes() for path in before}, before)
+        loss = [json.loads(row) for row in (self.output/'loss_evidence/particle_00007.jsonl').read_text(encoding='utf-8').splitlines()]
+        states = [row for row in loss if row.get('source') == str(source)]
+        self.assertEqual([row['row_number'] for row in states], [4, 5, 6])
+        self.assertEqual([row['fields']['ion'] for row in states], [7, 7, 7])
+        self.assertEqual([row['fields']['phase'] for row in states], ['birth', 'step', 'terminal'])
+        self.assertTrue(all(row['source_format'] == 'mr_batch_trajectory_parquet_v1' for row in states))
+        source.write_bytes(b"X" + source.read_bytes()[1:])
+        failed = self.root / "bad_typed"
+        with self.assertRaisesRegex((AssertionError, ValueError), "SHA-256"):
+            analyze_recorded_joint_flight(self.preparation, self.log, failed, merge_receipt=receipt)
+        self.assertFalse((failed / "diagnostics_receipt.json").exists())
+
+    def test_cli_structured_batches_require_real_merge_receipt(self) -> None:
+        receipt, _ = self._structured_trajectory_receipt(typed=True)
         receipt.unlink()
         rejected = self.root / "structured_missing_receipt"
         args = ["--preparation", str(self.preparation), "--log", str(self.log), "--output", str(rejected)]
@@ -779,9 +856,9 @@ class RecordedJointDiagnosticsTests(unittest.TestCase):
         result = analyze_recorded_joint_flight(self.preparation, self.log, self.output)
         self.assertEqual(result["birth_clock_projection"]["projected_particle_ids"], [7])
         self.assertFalse(result["birth_clock_projection"]["raw_trajectory_csv_modified"])
-        with (self.output / "trajectory_samples.csv").open(newline="") as handle:
-            births = [r for r in csv.DictReader(handle) if r["phase"] == "birth"]
-        self.assertEqual([float(row["t_us"]) for row in births], [epoch, epoch])
+        births = [row for row in read_trajectory(result["trajectory"]["trajectory_record"])
+                  if row["phase"] == "birth"]
+        self.assertEqual([row["t_us"] for row in births], [epoch, epoch])
         _, projected = _typed_joint_rows(self.output, "birth_clock_projection", "birth_clock_projection.json")
         self.assertEqual([row["particle_id"] for row in projected], [1, 7])
         self.assertEqual([row["raw_birth_time_us"] for row in projected], [epoch, epoch])

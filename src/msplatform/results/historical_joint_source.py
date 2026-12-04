@@ -298,6 +298,17 @@ def write_loss_evidence(merged_log: Path, destination: Path, census: list[dict],
             for key in ("events_path","trajectory_path"):
                 if not scientific_event_output.get(key): continue
                 path=Path(scientific_event_output[key])
+                if key == "trajectory_path":
+                    from msplatform.io.mr_batch_trajectory import FORMAT, declared_trajectory, read_trajectory
+                    record = scientific_event_output.get("trajectory_record") or {}
+                    if record.get("format") == FORMAT:
+                        for row_number, row in enumerate(read_trajectory(declared_trajectory(scientific_event_output)), 1):
+                            particle = row["ion"]
+                            if particle in downstream:
+                                handles[particle].write(json.dumps(dict(source=str(path), row_number=row_number,
+                                    source_format=FORMAT, fields=row))+"\n")
+                                counts[particle] += 1
+                        continue
                 for row_number,row in enumerate(iter_csv_rows(path,("ion",)),2):
                     particle = parse_positive_int64(row["ion"],
                         error_message=f"invalid_particle_id_or_time in {path.name} at CSV row {row_number}")

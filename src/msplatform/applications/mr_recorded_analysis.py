@@ -23,6 +23,7 @@ from msplatform.analysis.mr_trajectory_diagnostics import (
 )
 from msplatform.io.manifest_records import record_path, verify_record as _verify_record, file_record as _file_record
 from msplatform.execution.retention import classify_file
+from msplatform.io.mr_batch_trajectory import read_trajectory
 verify_record = partial(_verify_record, retention_classifier=classify_file)
 file_record = partial(_file_record, retention_classifier=classify_file)
 from msplatform.results.historical_joint_source import (
@@ -203,12 +204,20 @@ def analyze_recorded_joint_flight(preparation_receipt: Path, merged_log: Path, o
     census_receipt = file_record(output_directory / "population/analysis_receipt.json", "required_evidence")
     with open_joint_diagnostic_table(census_receipt, "particle_census") as (_, batches):
         census = [row for batch in batches for row in batch.to_pylist()]
-    trajectory = extract_trajectory_samples(log_path=merged_log, output_path=output_directory / "trajectory_samples.csv",
-                                           receipt_path=output_directory / "trajectory_receipt.json", recording_config=prepared["trajectory_recording"], scientific_event_output=scientific_event_output)
-    actual_trajectory = Path(trajectory["trajectory_csv"])
+    trajectory = extract_trajectory_samples(
+        log_path=merged_log, output_path=output_directory / "trajectory_samples.parquet",
+        receipt_path=output_directory / "trajectory_receipt.json", recording_config=prepared["trajectory_recording"],
+        scientific_event_output=scientific_event_output,
+        typed_inline_particle_ids=set(states) if scientific_event_output is None else None,
+    )
+
+    def trajectory_rows():
+        if trajectory.get("schema_version") == 2:
+            return read_trajectory(trajectory["trajectory_record"])
+        return iter_trajectory_rows(Path(trajectory["trajectory_csv"]))
     birth_authority = validate_birth_clock_projection(source, states, source_path.parent)
     birth_authority["actual_launch_evidence"] = validate_completed_source_batches(prepared, states, preparation_receipt.parent)
-    lifetimes = trajectory_lifetimes(iter_trajectory_rows(actual_trajectory), states,
+    lifetimes = trajectory_lifetimes(trajectory_rows(), states,
                                      {int(event["ion"]): event for event in events if event["kind"] == "terminal"},
                                      initialization_epoch_us=birth_authority["epoch_us"])
     if any(value["birth_clock_projected"] for value in lifetimes.values()) and birth_authority["actual_launch_evidence"]["status"] != "verified_actual_launched_sources":
@@ -216,7 +225,7 @@ def analyze_recorded_joint_flight(preparation_receipt: Path, merged_log: Path, o
     table_context = dict(frame_id=source["frame_id"], clock_epoch_id=source["clock_epoch_id"])
     birth_projection = record_birth_clock_projection(output_directory, lifetimes, birth_authority, **table_context)
     times = snapshot_times(lifetimes, events)
-    snapshots, gap = snapshot_rows(iter_trajectory_rows(actual_trajectory), lifetimes, mother,
+    snapshots, gap = snapshot_rows(trajectory_rows(), lifetimes, mother,
                                   {int(r["particle_id"]): r["downstream_status"] for r in census}, times)
     prism = prism_rows(events, states)
     design = read_design_reference(prepared, preparation_receipt.parent, verify=verify_record)
@@ -235,7 +244,7 @@ def analyze_recorded_joint_flight(preparation_receipt: Path, merged_log: Path, o
     acceptance_rows, collisions = prepare_loss_rows(events, states, census, collision_diagnostics(
         events, _collision_geometry_projection(binding["geometry"])))
     domain_rows, crossing_rows, domain = prepare_mirror_domain_rows(
-        iter_trajectory_rows(actual_trajectory), binding, set(states),
+        trajectory_rows(), binding, set(states),
         {int(e["ion"]): e for e in events if e["kind"] == "terminal"})
     loss_tables = {name: write_joint_diagnostic_table(output_directory, name, rows, **table_context)
                    for name, rows in (("loss_acceptance", acceptance_rows), ("mirror_domain_samples", domain_rows),
