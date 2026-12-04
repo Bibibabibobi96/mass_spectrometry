@@ -67,12 +67,31 @@ def publish_current_static_fixture(root, original, artifact_store=None):
 
 
 class PairedPulseCurrentStaticTests(unittest.TestCase):
-    def fixture(self,root,*,artifact_store=None):
+    def fixture(self,root,*,artifact_store=None,particle_ids=None):
         from msplatform.applications.paired_static_preparation import prepare as prepare_static
         from tests.contracts.test_paired_current_prepared_model import current_prepared_fixture
         from tests.contracts.test_paired_current_pulse_observation import CurrentPairedPulseObservationTests
         store=artifact_store or ArtifactStore(root/'current_store',high_water_bytes=500_000_000,low_water_bytes=400_000_000,safety_bytes=0)
         witness=CurrentPairedPulseObservationTests();witness.setUp();self.addCleanup(witness.doCleanups)
+        if particle_ids is not None:
+            # Rebuild the complete inert producer witness before publishing it.
+            if sorted(particle_ids) != [7, 41]:
+                raise ValueError('fixture supports the explicit sparse cohort 7/41')
+            import copy
+            mapping = {7: 7, 99: 41}
+            def remap(rows):
+                selected = {mapping[row['particle_id']]: dict(row, particle_id=mapping[row['particle_id']])
+                            for row in rows if row['particle_id'] in mapping}
+                return [selected[pid] for pid in particle_ids]
+            witness.f.states = remap(witness.f.states)
+            for key in ('mother_records', 'mother_fates'):
+                witness.provenance[key] = remap(witness.provenance[key])
+            witness.provenance.update(particle_count=len(particle_ids), execution_particle_ids=list(particle_ids),
+                                      mother_particle_ids=list(particle_ids))
+            for key in ('native_terminals', 'native_shared_states'):
+                witness.collection[key] = remap(witness.collection[key])
+            witness.collection['original_mother'] = {key: copy.deepcopy(witness.provenance[key]) for key in
+                ('mother_particle_ids','mother_records','mother_fates','clock_authority_sha256','clock_records')}
         trajectory=witness.publish_in_store(store)
         static=root/'static';(static/'comsol').mkdir(parents=True);(static/'results').mkdir()
         reference={'manifest':{'path':'inert-test-manifest','bytes':1,'sha256':'0'*64},'product_id':'model'}

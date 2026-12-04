@@ -1,4 +1,4 @@
-function facts = run_paired_accelerator_pulse(planPath,outputDir,SavedParticleModelPath,observationWirePath)
+function facts = run_paired_accelerator_pulse(planPath,outputDir,SavedParticleModelPath,observationWirePath,sourceWirePath)
 %RUN_PAIRED_ACCELERATOR_PULSE Trace frozen OA states in an existing static field.
 % The managed owner verifies input records/asset protection before this call.
 % No geometry, mesh, ES solve, input-model write or additional OFF field.
@@ -14,9 +14,10 @@ arguments
     outputDir (1,:) char
     SavedParticleModelPath (1,:) char
     observationWirePath (1,:) char
+    sourceWirePath (1,:) char
 end
 plan=jsondecode(fileread(planPath));
-[static,release,releaseData]=validate_inputs(plan);
+[static,release,releaseData]=validate_inputs(plan,sourceWirePath);
 if ~isfolder(outputDir), mkdir(outputDir); end
 import com.comsol.model.util.*
 tag='PairedAcceleratorPulse';
@@ -50,8 +51,8 @@ facts.plan_path=planPath;
 write_json(fullfile(outputDir,'paired_pulse_native_facts.json'),facts);
 end
 
-function [static,release,data]=validate_inputs(plan)
-assert(plan.schema_version==2 && strcmp(plan.role,'paired_accelerator_pulse_plan'), ...
+function [static,release,data]=validate_inputs(plan,sourceWirePath)
+assert(plan.schema_version==3 && isfield(plan,'source_table') && ~isfield(plan,'source_csv') && strcmp(plan.role,'paired_accelerator_pulse_plan'), ...
     'oatof:PairedPulsePlan','Current paired pulse plan required.');
 assert(finite_scalar(plan.particle_count) && plan.particle_count>0 && ...
     plan.particle_count==fix(plan.particle_count) && finite_scalar(plan.mass_amu) && ...
@@ -87,7 +88,7 @@ assert(numel(unique(ids))==numel(ids) && ...
     all(structfun(@(v) isnumeric(v) && isscalar(v) && isfinite(v) && v==0,plan.off_electrode_voltages_v)), ...
     'oatof:PairedPulseOff','Actual OA electrode coverage and all-zero frozen OFF voltages required.');
 % The existing Cartesian reader owns column, ID, species and finite-6D checks.
-[release,data]=oatof_read_cartesian_release(plan.source_csv.path,plan.mass_amu,plan.particle_count);
+[release,data]=oatof_read_cartesian_release(sourceWirePath,plan.mass_amu,plan.particle_count);
 end
 
 function valid=finite_scalar(value)

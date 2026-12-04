@@ -73,11 +73,14 @@ def compare_paired_accelerator_pulse(plan_path: Path, comsol_csv: Path, simion_c
 
     plan = json.loads(plan_path.read_text(encoding="utf-8-sig"))
 
-    if type(plan.get('schema_version')) is not int or plan['schema_version'] != 2 or plan.get('role') != 'paired_accelerator_pulse_plan':
+    if type(plan.get('schema_version')) is not int or plan['schema_version'] != 3 or 'source_csv' in plan or plan.get('role') != 'paired_accelerator_pulse_plan':
         raise ValueError('paired pulse plan identity differs')
 
     def source_rows():
-        yield from _comparison_csv_rows(record_path(plan["source_csv"], base_dir=plan_path.parent), SOURCE_COLUMNS)
+        from msplatform.io.paired_pulse_source_table import read_source_table
+        yield from read_source_table(plan["source_table"], frame_id=plan["frame_id"],
+            clock_epoch_id=plan["clock_epoch_id"], source_time_us=plan["source_time_us"],
+            expected_particle_ids=plan["selected_particle_ids"], base_dir=plan_path.parent)
 
     def simion_rows():
         record = file_record(simion_collection_path, "required_evidence")
@@ -123,6 +126,13 @@ def _budget(path: Path, committed_new_bytes: int) -> dict[str, Any]:
             or not isinstance(hosts, dict) or not {"simion_flight", "comsol"} <= set(hosts)):
         raise ValueError("Paired pulse execution budget differs from the explicit Store commitment")
     return budget
+
+
+def _remove_private_source_wire(log_dir: Path, *, writer_unknown: bool, host_unknown: bool) -> None:
+    """Remove only the private native source wire after its writer has stopped."""
+    path = log_dir / 'pulse-source-wire.csv'
+    if not writer_unknown and not host_unknown and not path.is_symlink():
+        path.unlink(missing_ok=True)
 
 
 def _declare_payload(session: RunSession) -> list[Path]:
@@ -309,6 +319,8 @@ def _execute(session: RunSession, *, request_path, request_record, resource_reco
             native=[row for receipt in phase_receipts.values() for row in receipt['operations']]
             releases=[row for receipt in phase_receipts.values() for row in receipt['resource_releases']]
             unknown=any(row['writer_completion_unknown'] for row in phase_receipts.values())
+            if active == 'comsol' and 'comsol' not in phase_receipts:
+                unknown = True
             host_unknown=any(row['host_release_unknown'] for row in phase_receipts.values())
             plan_path=session.input_dir/'pulse/paired_accelerator_pulse_plan.json'
             plan=_read(plan_path) if plan_path.is_file() else None
@@ -331,6 +343,9 @@ def _execute(session: RunSession, *, request_path, request_record, resource_reco
                 native_path_preparation={key:sum(row['native_path_preparation'][key] for row in phase_receipts.values()) for key in ('calls','elapsed_seconds','transport_bytes')})
             _write(session.result_dir/'paired_pulse_summary.json',summary)
             _write(session.result_dir/'paired_pulse_native_completion.json',dict(operations=native,resource_releases=releases))
+            # Native writer has drained (or never started); this is a private
+            # solver input wire and is not a published scientific payload.
+            _remove_private_source_wire(session.log_dir, writer_unknown=unknown, host_unknown=host_unknown)
             outputs=_declare_payload(session)
             if failure is not None:
                 failure.failure_output_paths=outputs
@@ -504,7 +519,7 @@ def _read_pulse_source(plan: dict) -> tuple[dict, dict]:
                 'trajectory_source_provenance', 'trajectory_compiled_model', 'trajectory_clock_authority',
                 'trajectory_instrument_epoch', 'trajectory_observations'):
         verify_record(key, records[key])
-    verify_record('pulse Cartesian source', plan['source_csv'])
+    verify_record('pulse Cartesian source', plan['source_table'])
     collection = load_json_object(Path(records['trajectory_collection']['path']))
     selected_ids = plan['selected_particle_ids']
     observed = [row for row in collection['native_shared_states'] if row['candidate_time_us'] == plan['source_time_us']]
@@ -524,10 +539,12 @@ def _read_pulse_source(plan: dict) -> tuple[dict, dict]:
     if (len(recorded) != len(observed) or not set(selected_ids) <= recorded.keys() or mother != plan['original_mother_particle_ids']
             or {str(pid): time for pid, time in birth_times.items()} != plan['original_birth_times_us']):
         raise ValueError('frozen pulse observations or original birth identities differ')
-    with Path(plan['source_csv']['path']).open(encoding='utf-8-sig', newline='') as stream:
-        rows = list(csv.DictReader(stream))
+    from msplatform.io.paired_pulse_source_table import read_source_table
+    rows = read_source_table(plan['source_table'], frame_id=plan['frame_id'],
+        clock_epoch_id=plan['clock_epoch_id'], source_time_us=plan['source_time_us'],
+        expected_particle_ids=selected_ids)
     if [int(row['particle_id']) for row in rows] != selected_ids:
-        raise ValueError('Cartesian source CSV order/identity differs')
+        raise ValueError('Cartesian source table order/identity differs')
     source = {int(row['particle_id']): row for row in rows}
     for pid, row in source.items():
         state = recorded[pid]
@@ -550,11 +567,11 @@ def materialize_simion_batches(
 
     IDs may be noncontiguous; no row is renumbered or resampled. Batches must
     be disjoint. The caller owns coverage with any reused completed batches.
-    Source CSV and original recorded states are each read once for this call.
+    Source table and original recorded states are each read once for this call.
     """
     plan_path, code_root = plan_path.resolve(), code_root.resolve()
     plan = _read(plan_path)
-    if type(plan.get('schema_version')) is not int or plan['schema_version'] != 2 or plan.get('role') != 'paired_accelerator_pulse_plan':
+    if type(plan.get('schema_version')) is not int or plan['schema_version'] != 3 or 'source_csv' in plan or plan.get('role') != 'paired_accelerator_pulse_plan':
         raise ValueError("current paired accelerator pulse plan required")
     static = _read(Path(plan["static_plan"]["path"]))
     field = read_current_simion_field_receipt(plan)

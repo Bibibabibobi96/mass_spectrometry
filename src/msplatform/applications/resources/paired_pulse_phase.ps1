@@ -96,7 +96,7 @@ try{
     $frozen=Get-Content -LiteralPath (Join-Path $package.input_dir 'pulse_frozen_context.json') -Raw|ConvertFrom-Json -AsHashtable -Depth 100
     $planPath=Join-Path $package.artifact_run_dir 'inputs/pulse/paired_accelerator_pulse_plan.json'
     $plan=Get-Content -LiteralPath $planPath -Raw|ConvertFrom-Json -AsHashtable -Depth 100
-    $sourceGuard=Protect-ImmutablePaSource -Source $plan.source_csv.path -ExpectedBytes $plan.source_csv.bytes -ExpectedSha256 $plan.source_csv.sha256
+    $sourceGuard=Protect-ImmutablePaSource -Source $plan.source_table.path -ExpectedBytes $plan.source_table.bytes -ExpectedSha256 $plan.source_table.sha256
     $paGuards+=@([string]$sourceGuard.path)
     $budget=if($spec.mode-eq'execute'){Get-Content -LiteralPath $spec.execution_budget -Raw|ConvertFrom-Json -AsHashtable -Depth 100}else{$null}
     $stagesPath=Join-Path $package.input_dir 'completed_pulse_stages.json'

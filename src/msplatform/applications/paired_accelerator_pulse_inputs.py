@@ -184,7 +184,6 @@ def select_current_prepulse_states(source, *, static_plan: dict, capture_time_us
 
 def prepare(request_path: Path, output_dir: Path, *, trajectory_source, discovery_pilot=None, source_base_dir: Path | None = None) -> dict[str, Any]:
     """Prepare paired pulse inputs from one held current trajectory product."""
-    from msplatform.adapters.comsol.prepulse_replay import write_pulse_cartesian_release
     from msplatform.assembly.models.oa_tof.split_fields import split_scalar_workpoints
 
     request_path = request_path.resolve(strict=True)
@@ -257,17 +256,21 @@ def prepare(request_path: Path, output_dir: Path, *, trajectory_source, discover
         for key in ("collection", "observations", "compiled_model", "source_provenance"):
             records["discovery_pilot_" + key] = _freeze(dict(discovery_pilot.data_records[key], path=str(discovery_pilot.data_path(key))),
                 inputs / ("discovery_pilot_" + key + ".json"), source_base_dir)
-    metadata = write_pulse_cartesian_release(selection, frame_id=source["frame_id"],
-        release_output_path=output_dir / "source.csv", metadata_output_path=output_dir / "source_metadata.json")
+    from msplatform.components.orthogonal_accelerator.finite_pulse import admitted_pulse_source_rows
+    from msplatform.io.paired_pulse_source_table import write_source_table
+    metadata = admitted_pulse_source_rows(selection)
+    source_table = write_source_table(output_dir / "source.parquet", metadata["rows"],
+        frame_id=source["frame_id"], clock_epoch_id=selection["clock"].clock_epoch_id,
+        source_time_us=source["capture_time_us"])
     mother_ids = selection["mother_particle_ids"]
     selected_ids = selection["selected_particle_ids"]
     birth_times = {str(pid): selection["states"][pid]["particle_birth_time_us"] for pid in mother_ids}
-    plan = dict(schema_version=2, role="paired_accelerator_pulse_plan", static_plan=records["static_plan"],
-        model=static_source["model"], source_csv=metadata["output"], particle_count=len(selected_ids),
+    plan = dict(schema_version=3, role="paired_accelerator_pulse_plan", static_plan=records["static_plan"],
+        model=static_source["model"], source_table=source_table, particle_count=len(selected_ids),
         mass_amu=metadata["mass_amu"], mass_kg=metadata["mass_amu"] * AMU_KG, charge_state=metadata["charge_state"],
         source_time_us=source["capture_time_us"], pulse=dict(on_us=condition["on_us"], off_us=condition["off_us"]),
         observation_times_us=condition["observation_times_us"], numerics=numerics,
-        off_electrode_voltages_v=condition["off_voltages_v"], clock_epoch_id=metadata["clock_epoch_id"],
+        off_electrode_voltages_v=condition["off_voltages_v"], clock_epoch_id=selection["clock"].clock_epoch_id,
         instrument_epoch_us=load_json_object(Path(records["trajectory_instrument_epoch"]["path"]))["instrument_time_us"],
         frame_id=source["frame_id"], source_instance_id=instance, original_mother_particle_ids=mother_ids,
         original_birth_times_us=birth_times, uncontinued_mother_particle_ids=sorted(set(mother_ids)-set(selected_ids)),

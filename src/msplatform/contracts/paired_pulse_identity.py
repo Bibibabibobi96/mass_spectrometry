@@ -18,12 +18,16 @@ def record_fingerprint(record: dict) -> dict:
 
 def pulse_source_identity(plan: dict) -> dict:
     """Identify the frozen population, phase-space input and pulse physics."""
+    if (type(plan.get('schema_version')) is not int or plan['schema_version'] != 3
+            or plan.get('role') != 'paired_accelerator_pulse_plan' or 'source_csv' in plan
+            or not isinstance(plan.get('source_table'), dict)):
+        raise ValueError('current paired pulse source identity required')
     keys=("schema_version","role","particle_count","mass_amu","charge_state","source_time_us",
           "pulse","observation_times_us","off_electrode_voltages_v","clock_epoch_id",
           "instrument_epoch_us","frame_id","source_instance_id","original_mother_particle_ids",
           "original_birth_times_us","uncontinued_mother_particle_ids","selected_particle_ids","selection_basis")
-    identity = {**{key:plan[key] for key in keys},"source_csv":record_fingerprint(plan["source_csv"])}
-    if plan['schema_version'] == 2:
+    identity = {**{key:plan[key] for key in keys},"source_table":{**record_fingerprint(plan["source_table"]), "content_sha256":plan["source_table"]["content_sha256"], "rows":plan["source_table"]["rows"]}}
+    if plan['schema_version'] == 3:
         identity['trajectory'] = {key: record_fingerprint(record) for key, record in plan['input_records'].items()
                                   if key.startswith(('trajectory_', 'discovery_pilot_'))}
     return identity

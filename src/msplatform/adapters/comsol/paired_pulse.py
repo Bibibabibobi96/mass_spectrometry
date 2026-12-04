@@ -11,16 +11,31 @@ def materialize_comsol_task(plan_path: Path,output_dir: Path,code_root: Path,sav
     output_dir.mkdir(parents=True,exist_ok=True)
     quote=lambda p: "'"+Path(p).as_posix().replace("'","''")+"'"
     folder=code_root/"src/msplatform/adapters/comsol/matlab"
+    from msplatform.io.paired_pulse_source_table import read_source_table
+    from msplatform.io.strict_json import load_json_object
+    import csv
+    plan = load_json_object(plan_path)
+    if plan.get('schema_version') != 3 or 'source_csv' in plan or plan.get('role') != 'paired_accelerator_pulse_plan':
+        raise ValueError('current paired pulse plan required')
+    rows = read_source_table(plan['source_table'], frame_id=plan['frame_id'], clock_epoch_id=plan['clock_epoch_id'],
+        source_time_us=plan['source_time_us'], expected_particle_ids=plan['selected_particle_ids'], base_dir=plan_path.parent)
+    source_wire=output_dir.parent/'logs'/'pulse-source-wire.csv'
+    source_wire.parent.mkdir(parents=True, exist_ok=True)
+    with source_wire.open('x', encoding='utf-8', newline='') as stream:
+        writer=csv.DictWriter(stream, fieldnames=list(rows[0]), lineterminator='\n')
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({key: str(value) if type(value) is int else format(value, '.17g') for key,value in row.items()})
     wire=output_dir.parent/'logs'/'pulse-cpt-wire.csv'
     if wire.exists() or wire.is_symlink():
         raise FileExistsError(wire)
     args=[quote(plan_path),quote(output_dir),
-          quote(saved_particle_model.resolve()) if saved_particle_model is not None else "''", quote(wire)]
+          quote(saved_particle_model.resolve()) if saved_particle_model is not None else "''", quote(wire), quote(source_wire)]
     task=output_dir/"run_paired_pulse.m"
     _write(task,"addpath("+quote(folder)+");\nrun_paired_accelerator_pulse("+",".join(args)+");\n")
     return dict(matlab=str(task),plan=str(plan_path),output_dir=str(output_dir),
                 saved_particle_model=str(saved_particle_model.resolve()) if saved_particle_model is not None else None,
-                observation_wire=str(wire))
+                observation_wire=str(wire), source_wire=str(source_wire))
 
 
 def publish_comsol_observations(plan_path: Path, wire: Path, output_dir: Path) -> dict:
@@ -49,7 +64,7 @@ def publish_comsol_observations(plan_path: Path, wire: Path, output_dir: Path) -
             or any(not binary64_serialization_close(actual, expected)
                    for actual, expected in zip(times, expected_times, strict=True))):
         raise ValueError('COMSOL pulse native facts do not bind this operation')
-    verify_record('finite-pulse birth authority', plan['source_csv'], base_dir=plan_path.parent)
+    verify_record('finite-pulse birth authority', plan['source_table'], base_dir=plan_path.parent)
     target = output_dir/FILENAME
     write_from_wire(wire, target, plan, base_dir=plan_path.parent)
     record = file_record(target, 'required_evidence')

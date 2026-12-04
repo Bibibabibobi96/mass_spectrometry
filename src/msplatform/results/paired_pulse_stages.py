@@ -119,7 +119,7 @@ def load_completed_pulse_stages(plan_path: Path,predecessor_manifest: Path,snaps
         raise ValueError("one published predecessor pulse plan required")
     old_plan_record=bound(record_path(plans[0],base_dir=base));previous=_read(record_path(old_plan_record))
     current=_read(plan_path)
-    for record in (previous["source_csv"],previous["static_plan"]):
+    for record in (previous["source_table"],previous["static_plan"]):
         actual=bound(record_path(record,base_dir=base))
         if record_fingerprint(actual)!=record_fingerprint(record):
             raise ValueError("predecessor pulse source/static metadata identity differs")
@@ -174,7 +174,7 @@ def load_completed_pulse_stages(plan_path: Path,predecessor_manifest: Path,snaps
             if record_fingerprint(particles) != facts.get("observation_table"):
                 raise ValueError("completed COMSOL pulse observation bytes differ from native facts")
             export_base = record_path(export_plan_record).parent
-            birth_source = export_plan['source_csv']
+            birth_source = export_plan['source_table']
             actual_source = bound(record_path(birth_source, base_dir=export_base))
             if record_fingerprint(actual_source) != record_fingerprint(birth_source):
                 raise ValueError("completed COMSOL pulse birth source identity differs")

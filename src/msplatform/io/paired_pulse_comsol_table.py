@@ -56,12 +56,22 @@ def _schema(frame: str):
                      metadata={b'msplatform': json.dumps(meta, sort_keys=True).encode('utf-8')})
 
 
-def _validate(rows: list[dict], plan: dict, *, base_dir: Path) -> list[dict]:
-    from msplatform.io.manifest_records import record_path
+def _validate(rows: list[dict], plan: dict, *, base_dir: Path, historical: bool = False) -> list[dict]:
+    from msplatform.io.paired_pulse_source_table import read_source_table
 
-    source_path = record_path(plan['source_csv'], base_dir=base_dir)
-    source_fields = ('particle_id', 'mass_amu', 'charge_state', *FIELDS, 'kinetic_energy_eV')
-    source_rows = list(_wire_rows(source_path, source_fields))
+    if historical:
+        from msplatform.io.manifest_records import record_path, verify_record
+        if plan.get('schema_version') != 2 or 'source_table' in plan:
+            raise ValueError('historical pulse source identity differs')
+        verify_record('historical pulse source', plan['source_csv'], base_dir=base_dir)
+        source_fields = ('particle_id', 'mass_amu', 'charge_state', *FIELDS, 'kinetic_energy_eV')
+        source_rows = list(_wire_rows(record_path(plan['source_csv'], base_dir=base_dir), source_fields))
+    else:
+        if plan.get('schema_version') != 3 or 'source_csv' in plan:
+            raise ValueError('current pulse source identity differs')
+        source_rows = read_source_table(plan['source_table'], frame_id=plan['frame_id'],
+            clock_epoch_id=plan['clock_epoch_id'], source_time_us=plan['source_time_us'],
+            expected_particle_ids=plan['selected_particle_ids'], base_dir=base_dir)
     source = {int(row['particle_id']): row for row in source_rows}
     times = plan['observation_times_us']
     selected = plan['selected_particle_ids']
@@ -103,7 +113,7 @@ def write_from_wire(wire: Path, target: Path, plan: dict, *, base_dir: Path,
     import pyarrow.parquet as pq
 
     rows = _native_rows(wire)
-    initial = _validate(rows, plan, base_dir=base_dir)
+    initial = _validate(rows, plan, base_dir=base_dir, historical=historical_initial is not None and plan.get('schema_version') == 2)
     if historical_initial is not None:
         old = _native_rows(historical_initial)
         old_by_id = {row['particle_id']: row for row in old}

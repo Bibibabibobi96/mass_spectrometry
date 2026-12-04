@@ -43,3 +43,41 @@ def finite_pulse_condition(*, states, source_binding, target_binding, static_on_
             or on_time not in times or off_time not in times or times[-1] <= off_time):
         raise ValueError("observation times must preserve source time and both pulse edges")
     return dict(off_voltages_v=off,on_voltages_v=on,on_us=on_time,off_us=off_time,observation_times_us=times)
+
+
+def admitted_pulse_source_rows(selection: dict) -> dict:
+    """Project validated 6D states for the current paired-pulse request.
+
+    This request currently supports one +1 species; that limit is not a
+    general OA or solver particle restriction. Velocity converts mm/us to m/s.
+    """
+    from msplatform.contracts.particle_physics import kinetic_energy_ev
+
+    rows, species = [], None
+    for row in selection['rows']:
+        pid = row['particle_id']
+        original = selection['states'][pid]
+        mass, charge = original['mass_amu'], original['charge_state']
+        if type(mass) not in (int, float) or not math.isfinite(mass) or mass <= 0 or charge != 1 or type(charge) is not int:
+            raise ValueError('current Cartesian pulse source requires a finite positive mass and charge +1')
+        if species is None:
+            species = (mass, charge)
+        elif species != (mass, charge):
+            raise ValueError('current Cartesian pulse source requires one explicit species')
+        def finite(name):
+            value = float(row[name])
+            if not math.isfinite(value):
+                raise ValueError(f'canonical event {name} must be finite')
+            return value
+        position = tuple(finite(f'{axis}_mm') for axis in 'xyz')
+        velocity = tuple(1000 * finite(f'v{axis}_mm_per_us') for axis in 'xyz')
+        energy = finite('kinetic_energy_eV')
+        if not math.isclose(kinetic_energy_ev(mass, *velocity), energy, rel_tol=2e-6, abs_tol=1e-6):
+            raise ValueError(f'particle {pid} velocity and kinetic energy disagree')
+        rows.append(dict(particle_id=pid, mass_amu=mass, charge_state=charge,
+            **dict(zip(('x_mm','y_mm','z_mm'),position,strict=True)),
+            **dict(zip(('vx_m_per_s','vy_m_per_s','vz_m_per_s'),velocity,strict=True)),
+            kinetic_energy_eV=energy))
+    if species is None:
+        raise ValueError('current Cartesian pulse source cannot be empty')
+    return dict(rows=rows, mass_amu=species[0], charge_state=species[1])

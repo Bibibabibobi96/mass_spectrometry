@@ -142,9 +142,9 @@ def render_simion_batches(
         directory.mkdir(parents=True)
         paths = {name:(directory/name).resolve() for name in ("paired_pulse.lua","paired_pulse.fly2","paired_pulse.iob","build_iob.lua","build_spec.lua")}
         fly_rows = [dict(particle_id=str(pid),instrument_time_us=str(plan["source_time_us"]),
-                        mass_amu=source[pid]["mass_amu"],charge_state=source[pid]["charge_state"],
-                        **{f"position_{a}_mm":source[pid][f"{a}_mm"] for a in "xyz"},
-                        **{f"velocity_{a}_m_s":source[pid][f"v{a}_m_per_s"] for a in "xyz"}) for pid in ids]
+                        mass_amu=format(source[pid]["mass_amu"], ".17g"),charge_state=str(source[pid]["charge_state"]),
+                        **{f"position_{a}_mm":format(source[pid][f"{a}_mm"], ".17g") for a in "xyz"},
+                        **{f"velocity_{a}_m_s":format(source[pid][f"v{a}_m_per_s"], ".17g") for a in "xyz"}) for pid in ids]
         velocities = [[float(recorded[pid][f"v{a}_mm_per_us"]) for a in "xyz"] for pid in ids]
         if any(not math.isfinite(v) for vector in velocities for v in vector):
             raise ValueError("nonfinite original source velocity")
@@ -267,8 +267,11 @@ def collect_simion_batches(plan_path: Path,workbench_receipt_path: Path,run: Pat
     if phase not in ("baseline","default_replay"):
         raise ValueError("unsupported pulse collection phase")
     plan=_read(plan_path);workbench=_read(workbench_receipt_path);run=run.resolve()
-    with Path(plan["source_csv"]["path"]).open(encoding="utf-8-sig",newline="") as stream:
-        source={int(r["particle_id"]):r for r in csv.DictReader(stream)}
+    from msplatform.io.paired_pulse_source_table import read_source_table
+    rows = read_source_table(plan["source_table"], frame_id=plan["frame_id"],
+        clock_epoch_id=plan["clock_epoch_id"], source_time_us=plan["source_time_us"],
+        expected_particle_ids=plan["selected_particle_ids"], base_dir=plan_path.parent)
+    source = {r["particle_id"]: r for r in rows}
     all_rows=[];logs=[];seen=set();unknown=[]
     for case in workbench["batches"]:
         ids=case["expected_particle_ids"]

@@ -21,10 +21,10 @@ from msplatform.storage import ArtifactStore
 ROOT=Path(__file__).resolve().parents[3]
 
 class PairedPulsePreparationTests(unittest.TestCase):
-    def fixture(self, root: Path, *, artifact_store=None):
+    def fixture(self, root: Path, *, artifact_store=None, particle_ids=None):
         from tests.assembly.paired_accelerator.test_paired_pulse_current_static_source import PairedPulseCurrentStaticTests
         case=PairedPulseCurrentStaticTests();self.addCleanup(case.doCleanups)
-        path,author,producer,model,_=case.fixture(root,artifact_store=artifact_store)
+        path,author,producer,model,_=case.fixture(root,artifact_store=artifact_store,particle_ids=particle_ids)
         return path,author,producer,model
 
     def run_prepare(self,root,author,output,*,author_bytes=None,store=None,base=None):
@@ -49,13 +49,57 @@ class PairedPulsePreparationTests(unittest.TestCase):
             self.assertEqual(len(plan['off_electrode_voltages_v']),25)
             self.assertTrue(all(v==0 for v in plan['off_electrode_voltages_v'].values()))
             self.assertEqual(plan['selection_basis'],'all_actual_live_pulse_time_observations')
-            with Path(plan['source_csv']['path']).open(newline='',encoding='utf8') as stream:rows=list(csv.DictReader(stream))
+            from msplatform.io.paired_pulse_source_table import read_source_table
+            rows=read_source_table(plan['source_table'],frame_id=plan['frame_id'],clock_epoch_id=plan['clock_epoch_id'],source_time_us=plan['source_time_us'],expected_particle_ids=plan['selected_particle_ids'])
             self.assertEqual([int(row['particle_id']) for row in rows],[7,99,123])
             for row in rows:
                 self.assertEqual([float(row[k]) for k in ('x_mm','y_mm','z_mm')],[1.,-2.,-18.])
                 self.assertEqual([float(row[k]) for k in ('vx_m_per_s','vy_m_per_s','vz_m_per_s')],[1000.,-2000.,3000.])
             for path,content in before.items():self.assertEqual(path.read_bytes(),content)
             self.assertEqual(plan['input_records']['trajectory_manifest']['sha256'],author['source']['trajectory']['manifest']['sha256'])
+
+    def test_public_sparse_source_feeds_both_native_materializers(self):
+        from msplatform.adapters.comsol.paired_pulse import materialize_comsol_task
+        from msplatform.applications.paired_accelerator_pulse import materialize_simion_batches
+        from msplatform.io.paired_pulse_source_table import read_source_table
+        for ids in ([41,7], [7,41]):
+            with self.subTest(ids=ids), tempfile.TemporaryDirectory() as directory:
+                root=Path(directory);_,author,_,_=self.fixture(root,particle_ids=ids)
+                plan=self.run_prepare(root,author,root/'out')
+                plan_path=root/'out/paired_accelerator_pulse_plan.json'
+                rows=read_source_table(plan['source_table'],frame_id=plan['frame_id'],clock_epoch_id=plan['clock_epoch_id'],source_time_us=plan['source_time_us'],expected_particle_ids=ids)
+                task=materialize_comsol_task(plan_path,root/'native/comsol',ROOT)
+                with Path(task['source_wire']).open(newline='',encoding='utf8') as stream:
+                    wire=list(csv.DictReader(stream))
+                self.assertEqual([int(row['particle_id']) for row in wire],ids)
+                for expected,actual in zip(rows,wire,strict=True):
+                    for key,value in expected.items():
+                        self.assertEqual(int(actual[key]) if type(value) is int else float(actual[key]),value)
+                field=json.loads(Path(plan['input_records']['simion_field_source']['path']).read_text())['field_record']['path']
+                seed=ROOT/'src/msplatform/adapters/simion/resources/1_instance_seed.iob'
+                tasks=materialize_simion_batches(plan_path,root/'native/simion',[ids],field_pa=Path(field),code_root=ROOT,seed_iob=seed)
+                fly=Path(tasks[0]['paths']['paired_pulse.fly2']).read_text()
+                self.assertEqual(tasks[0]['particle_ids'],ids)
+                self.assertEqual(fly.count('standard_beam {'),len(ids))
+                self.assertEqual(fly.count('mass = 100, charge = 1'),len(ids))
+                self.assertEqual(fly.count('position = vector(1, -2, -18)'),len(ids))
+                self.assertEqual(fly.count('velocity = vector(1, -2, 3)'),len(ids))
+                self.assertEqual(tasks[0]['original_birth_times_us'],plan['original_birth_times_us'])
+                self.assertEqual(tasks[0]['clock_epoch_id'],plan['clock_epoch_id'])
+                self.assertFalse((root/'out/source.csv').exists())
+                self.assertNotIn('source_csv',plan)
+
+    def test_private_source_wire_cleanup_requires_stopped_writer(self):
+        from msplatform.applications.paired_accelerator_pulse import _remove_private_source_wire
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory); wire=root/'pulse-source-wire.csv'
+            for writer_unknown, host_unknown in ((True,False),(False,True)):
+                wire.write_text('private native wire')
+                _remove_private_source_wire(root,writer_unknown=writer_unknown,host_unknown=host_unknown)
+                self.assertTrue(wire.exists())
+            _remove_private_source_wire(root,writer_unknown=False,host_unknown=False)
+            self.assertFalse(wire.exists())
+            _remove_private_source_wire(root,writer_unknown=False,host_unknown=False)
 
     def test_strict_json_bom_and_numeric_controls(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -100,7 +144,7 @@ class PairedPulsePreparationTests(unittest.TestCase):
                 changed=copy.deepcopy(author);change(changed)
                 with self.subTest(name=name),self.assertRaises((ValueError,TypeError,AssertionError)):
                     self.run_prepare(root,changed,root/name)
-                self.assertFalse((root/name/'source.csv').exists())
+                self.assertFalse((root/name/'source.parquet').exists())
 
     def test_quality_valid_extremes_keep_original_scientific_source(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -109,7 +153,7 @@ class PairedPulsePreparationTests(unittest.TestCase):
                 changed=copy.deepcopy(author);changed['numerics']['simion_trajectory_quality']=quality
                 plan=self.run_prepare(root,changed,root/('quality_'+str(quality)))
                 self.assertEqual(plan['numerics']['simion_trajectory_quality'],quality)
-                values.append(Path(plan['source_csv']['path']).read_bytes())
+                values.append(Path(plan['source_table']['path']).read_bytes())
             self.assertTrue(all(value==values[0] for value in values))
 
     def test_frozen_author_uses_explicit_original_static_base(self):
@@ -202,6 +246,6 @@ class PairedPulsePreparationTests(unittest.TestCase):
                     with patch('msplatform.applications.paired_accelerator_pulse_inputs.read_current_paired_static_field_source',return_value=static_source):
                         with self.assertRaises((ValueError,TypeError)):
                             prepare(path,output,trajectory_source=source)
-                    self.assertFalse((output/'source.csv').exists());self.assertFalse((output/'source_metadata.json').exists())
+                    self.assertFalse((output/'source.parquet').exists());self.assertFalse((output/'source_metadata.json').exists())
                 finally:
                     witness.doCleanups()

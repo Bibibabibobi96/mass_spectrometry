@@ -42,13 +42,14 @@ class PairedPulseComparisonTests(unittest.TestCase):
                                    original_birth_time_us=pid / 100, terminal_reason=""))
             simion.append(dict(simion[-4], event="source_state"))
             simion.append(dict(simion[-2], event="terminal", requested_time_us="", terminal_reason="observation_window_complete"))
-        plan = dict(schema_version=2, role="paired_accelerator_pulse_plan", source_csv=dict(path="source.csv"),
+        plan = dict(schema_version=3, role="paired_accelerator_pulse_plan",
                     selected_particle_ids=[9, 2], particle_count=2, mass_amu=100, charge_state=1,
                     source_time_us=50, observation_times_us=[50, 51, 52, 53],
                     clock_epoch_id="original_unique_clock", instrument_epoch_us=0, frame_id="oatof_global",
                     original_mother_particle_ids=[2, 9, 22], original_birth_times_us={"2": .02, "9": .09, "22": .22},
                     uncontinued_mother_particle_ids=[22])
-        self.write_csv(root / "source.csv", SOURCE_COLUMNS, source)
+        from msplatform.io.paired_pulse_source_table import write_source_table
+        plan["source_table"] = write_source_table(root/"source.parquet", source, frame_id=plan["frame_id"], clock_epoch_id=plan["clock_epoch_id"], source_time_us=plan["source_time_us"])
         path = root / "plan.json"
         path.write_text(json.dumps(plan), encoding="utf-8")
         return path, plan, comsol, simion
@@ -106,8 +107,8 @@ class PairedPulseComparisonTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             _, plan, comsol, simion = self.fixture(root)
-            with (root / 'source.csv').open(encoding='utf-8', newline='') as stream:
-                source = list(csv.DictReader(stream))
+            from msplatform.io.paired_pulse_source_table import read_source_table
+            source = read_source_table(plan['source_table'],frame_id=plan['frame_id'],clock_epoch_id=plan['clock_epoch_id'],source_time_us=plan['source_time_us'],expected_particle_ids=plan['selected_particle_ids'])
             rows = lambda entries: ({key: str(value) for key, value in row.items()} for row in entries)
             with patch.object(Path, 'open', side_effect=AssertionError('analysis cannot open a file')):
                 report, differences = compare_pulse_rows(plan, iter(source), rows(comsol), rows(simion))
@@ -257,7 +258,7 @@ class PairedPulseComparisonTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             plan, _, comsol, simion = self.fixture(root)
-            before = {p: p.read_bytes() for p in (plan, root / "source.csv")}
+            before = {p: p.read_bytes() for p in (plan, root / "source.parquet")}
             report = self.compare(root, plan, comsol, simion)
             reference = file_record(root / "out/paired_pulse_comparison.json")
             with open_paired_pulse_differences(reference, batch_size=7) as (schema, batches):

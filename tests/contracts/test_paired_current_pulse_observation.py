@@ -4,7 +4,8 @@ import json
 from pathlib import Path
 import shutil
 import unittest
-from msplatform.adapters.comsol.prepulse_replay import write_pulse_cartesian_release
+from msplatform.components.orthogonal_accelerator.finite_pulse import admitted_pulse_source_rows
+from msplatform.io.paired_pulse_source_table import write_source_table, read_source_table
 from msplatform.applications.paired_accelerator_pulse_inputs import select_current_prepulse_states
 from msplatform.applications.native_tracing import compile_simion_model
 from msplatform.inputs.tracing_author import read_trace_author
@@ -102,12 +103,11 @@ class CurrentPairedPulseObservationTests(unittest.TestCase):
     def test_complete_real_time_cohort_and_fail_closed(self):
         source=self.opened(); selected=select_current_prepulse_states(source,static_plan=self.plan,capture_time_us=self.time)
         self.assertEqual(selected['selected_particle_ids'],[7,99,123]);self.assertEqual(selected['mother_particle_ids'],[7,99,123])
-        import csv
-        output=self.f.root/'release.csv'; metadata=self.f.root/'release.json'
-        result=write_pulse_cartesian_release(selected,frame_id=self.frame,release_output_path=output,metadata_output_path=metadata)
-        self.assertEqual(result['selected_particle_ids'],[7,99,123])
-        with output.open(newline='',encoding='utf8') as stream: rows=list(csv.DictReader(stream))
-        self.assertEqual([int(row['particle_id']) for row in rows],[7,99,123])
+        output=self.f.root/'release.parquet'
+        result=admitted_pulse_source_rows(selected)
+        record=write_source_table(output,result['rows'],frame_id=self.frame,clock_epoch_id=selected['clock'].clock_epoch_id,source_time_us=self.time)
+        rows=read_source_table(record,frame_id=self.frame,clock_epoch_id=selected['clock'].clock_epoch_id,source_time_us=self.time,expected_particle_ids=selected['selected_particle_ids'])
+        self.assertEqual([row['particle_id'] for row in rows],[7,99,123])
         for row in rows:
             self.assertEqual([float(row[key]) for key in ('x_mm','y_mm','z_mm')],[1.,-2.,-18.])
             self.assertEqual([float(row[key]) for key in ('vx_m_per_s','vy_m_per_s','vz_m_per_s')],[1000.,-2000.,3000.])
@@ -163,7 +163,7 @@ class CurrentPairedPulseObservationTests(unittest.TestCase):
             author.write_text(__import__('json').dumps(request))
             with self.assertRaises(ValueError):
                 prepare(author,root/'bad',trajectory_source=source)
-            self.assertFalse((root/'bad/source.csv').exists())
+            self.assertFalse((root/'bad/source.parquet').exists())
             request['observation_times_us']=[self.time,off,off+1]
             for name,change in {
                 'old_schema':lambda q:q.update(schema_version=1),
@@ -182,7 +182,7 @@ class CurrentPairedPulseObservationTests(unittest.TestCase):
                 bad=copy.deepcopy(request);change(bad);author.write_text(json.dumps(bad))
                 with self.subTest(name=name),self.assertRaises((ValueError,TypeError)):
                     prepare(author,root/('bad_'+name),trajectory_source=source)
-                self.assertFalse((root/('bad_'+name)/'source.csv').exists())
+                self.assertFalse((root/('bad_'+name)/'source.parquet').exists())
             author.write_text(json.dumps(request))
             for name,prefix in [('duplicate','"schema_version":2,'),('nan','"extra":NaN,'),('inf','"extra":Infinity,')]:
                 original=author.read_text();author.write_text('{'+prefix+original.lstrip()[1:])

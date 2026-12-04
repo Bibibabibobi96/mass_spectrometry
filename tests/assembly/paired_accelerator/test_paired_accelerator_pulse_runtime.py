@@ -69,13 +69,13 @@ def fixture(root: Path) -> tuple[Path, Path, Path]:
     publication=write("field_source.json",dict(status="success",asset_id="inert-current-field",cache_key="fixture_key",
         field_record=file_record(field,"solver_native_binary"),cache_verification_record=record(proof)))
     model=root/"inert_static.mph";model.write_bytes(b"INERT IDENTITY ONLY, NOT A NATIVE MODEL")
-    source=root/"source.csv"
-    with source.open("w",newline="") as out:
-        keys=["particle_id","mass_amu","charge_state","x_mm","y_mm","z_mm","vx_m_per_s","vy_m_per_s","vz_m_per_s","kinetic_energy_eV"]
-        writer=csv.DictWriter(out,fieldnames=keys);writer.writeheader()
-        for pid in [41,7]:writer.writerow(dict(particle_id=pid,mass_amu=100,charge_state=1,x_mm=0,y_mm=0,z_mm=0,vx_m_per_s=1250,vy_m_per_s=-500,vz_m_per_s=2000,kinetic_energy_eV=1.))
-    plan=write("paired_accelerator_pulse_plan.json",dict(schema_version=2,role="paired_accelerator_pulse_plan",static_plan=record(static),
-        model=record(model),source_csv=record(source),mass_kg=100*AMU_KG,frame_id="fixture_frame",source_instance_id="oatof",
+    from msplatform.io.paired_pulse_source_table import write_source_table
+    source=root/"source.parquet"
+    source_rows=[dict(particle_id=pid,mass_amu=100.,charge_state=1,x_mm=0.,y_mm=0.,z_mm=0.,
+        vx_m_per_s=1250.,vy_m_per_s=-500.,vz_m_per_s=2000.,kinetic_energy_eV=1.) for pid in (41,7)]
+    source_record=write_source_table(source,source_rows,frame_id='fixture_frame',clock_epoch_id='fixture_epoch',source_time_us=10.)
+    plan=write("paired_accelerator_pulse_plan.json",dict(schema_version=3,role="paired_accelerator_pulse_plan",static_plan=record(static),
+        model=record(model),source_table=source_record,mass_kg=100*AMU_KG,frame_id="fixture_frame",source_instance_id="oatof",
         uncontinued_mother_particle_ids=[],selection_basis="verified_discovery_eligible_actual_pulse_time_observations",selected_particle_ids=[41,7],particle_count=2,mass_amu=100,charge_state=1,
         source_time_us=10.,pulse=dict(on_us=10.,off_us=12.),off_electrode_voltages_v={"1":0},
         observation_times_us=[10.,11.,12.,13.],numerics=dict(maximum_step_us=.1,simion_trajectory_quality=19,relative_tolerance=1e-5,absolute_tolerance=1e-6),
@@ -93,7 +93,7 @@ class PairedPulseRuntimeTests(unittest.TestCase):
             receipt=Path(receipt_record["path"])
             source=pulse_source_identity(plan)
             self.assertEqual(source["selected_particle_ids"],[41,7])
-            self.assertEqual(source["source_csv"],{key:plan["source_csv"][key] for key in ("bytes","sha256")})
+            self.assertEqual(source["source_table"],{key:plan["source_table"][key] for key in ("bytes","sha256","rows","content_sha256")})
             self.assertEqual(set(source["trajectory"]),set(plan["input_records"])-{"simion_field_source"})
             numerics=simion_numerical_identity(plan)
             self.assertEqual(numerics,{"maximum_step_us":.1,"simion_trajectory_quality":19})
@@ -117,6 +117,14 @@ class PairedPulseRuntimeTests(unittest.TestCase):
             for invalid in (dict(bytes=True,sha256="0"*64),dict(bytes=1,sha256="0"*63)):
                 with self.assertRaisesRegex(ValueError,"lacks complete byte identity"):
                     record_fingerprint(invalid)
+
+    def test_current_source_identity_rejects_old_and_ambiguous_plan(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);plan_path,_,_=fixture(root)
+            plan=json.loads(plan_path.read_text())
+            for change in (dict(schema_version=2),dict(source_csv={'path':'historical.csv'})):
+                with self.subTest(change=change),self.assertRaisesRegex(ValueError,'current paired pulse source identity'):
+                    pulse_source_identity({**plan,**change})
 
     def test_provisional_observation_completion_reuses_first_and_replans_missing(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -233,10 +241,15 @@ class PairedPulseRuntimeTests(unittest.TestCase):
     def test_changed_source6d_is_rejected_without_adjusting_or_recropping(self):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);plan,pa,seed=fixture(root)
-            source=root/"source.csv";source.write_text(source.read_text().replace("1250","1251"))
-            with self.assertRaisesRegex(AssertionError,"pulse Cartesian source SHA-256 changed"):
+            from msplatform.io.paired_pulse_source_table import read_source_table, write_source_table
+            contents=json.loads(plan.read_text());record=contents['source_table']
+            scope=dict(frame_id=contents['frame_id'],clock_epoch_id=contents['clock_epoch_id'],source_time_us=contents['source_time_us'])
+            rows=read_source_table(record,expected_particle_ids=contents['selected_particle_ids'],**scope)
+            source=root/'source.parquet';original=source.read_bytes();source.write_bytes(original+b'x')
+            with self.assertRaises(AssertionError):
                 materialize_simion_batches(plan,root/"batch",[[7]],field_pa=pa,code_root=ROOT,seed_iob=seed)
-            contents=json.loads(plan.read_text());contents['source_csv']=file_record(source)
+            source.unlink();rows[0]['vx_m_per_s']=1251.
+            contents['source_table']=write_source_table(source,rows,**scope)
             plan.write_text(json.dumps(contents),encoding='utf8')
             with self.assertRaisesRegex(ValueError,"source 6D"):
                 materialize_simion_batches(plan,root/"batch",[[7]],field_pa=pa,code_root=ROOT,seed_iob=seed)
@@ -431,7 +444,7 @@ class PairedPulseRuntimeTests(unittest.TestCase):
     def publish(root: Path, plan: Path, *, status="failed",extra_inputs=None) -> tuple[Path,Path]:
         config=root/"run_config.json"
         config.write_text(json.dumps(dict(schema_version=1,project="instrument_assembly",mode="paired_accelerator_pulse",
-            run_id="20261026_060000__test__python__pulse-recovery",inputs=dict(plan=str(plan),source=str(root/"source.csv"),static=str(root/"static.json"),**(extra_inputs or {})))))
+            run_id="20261026_060000__test__python__pulse-recovery",inputs=dict(plan=str(plan),source=str(root/"source.parquet"),static=str(root/"static.json"),**(extra_inputs or {})))))
         outputs=[p for folder in ("results","logs","simion","comsol") for p in (root/folder).rglob("*") if p.is_file()]
         manifest=root/"run_manifest.json";manifest.write_text(json.dumps(build_run_manifest(config,status,output_paths=outputs, retention_api=_manifest_retention_api)))
         snapshot=root/"snapshot.json";shutil.copyfile(manifest,snapshot)
@@ -696,8 +709,16 @@ class PairedPulseRuntimeTests(unittest.TestCase):
                     del document['observation_table']
                     document['schema_version']=1
                     historical_facts.write_text(json.dumps(document),encoding='utf-8')
+                    from msplatform.io.paired_pulse_source_table import read_source_table
+                    source_rows=read_source_table(plan['source_table'],frame_id=plan['frame_id'],clock_epoch_id=plan['clock_epoch_id'],source_time_us=plan['source_time_us'],expected_particle_ids=plan['selected_particle_ids'])
+                    historical_source=historical/'source.csv'
+                    with historical_source.open('w',newline='',encoding='utf8') as stream:
+                        writer=csv.DictWriter(stream,fieldnames=list(source_rows[0]));writer.writeheader();writer.writerows(source_rows)
+                    historical_plan=historical/'plan.json'; old_plan=copy.deepcopy(plan)
+                    old_plan['schema_version']=2;old_plan.pop('source_table');old_plan['source_csv']=file_record(historical_source)
+                    historical_plan.write_text(json.dumps(old_plan),encoding='utf8')
                     carried['particle_exports']=dict(format='historical_csv', particles=file_record(full),
-                        initial=file_record(initial), native_facts=file_record(historical_facts), plan=file_record(plan_path))
+                        initial=file_record(initial), native_facts=file_record(historical_facts), plan=file_record(historical_plan))
                     input_before={path:path.read_bytes() for path in (full,initial,historical_facts)}
                 (consumer/'inputs/completed_pulse_stages.json').write_text(json.dumps(carried),encoding='utf-8')
                 authority=dict(adopt=True,phase='comsol',run_directory=str(consumer))

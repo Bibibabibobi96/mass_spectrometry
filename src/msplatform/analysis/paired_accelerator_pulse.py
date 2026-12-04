@@ -112,7 +112,9 @@ def compare_pulse_rows(plan: dict, source_rows: Iterable[dict[str, str]],
     missing/nonfinite states and missed times are diagnostics, never interpolated.
     The caller owns input identity and publishes the report and typed table.
     """
-    if type(plan.get("schema_version")) is not int or plan["schema_version"] != 2 or plan["role"] != "paired_accelerator_pulse_plan":
+    if (type(plan.get("schema_version")) is not int or plan["schema_version"] != 3
+            or plan.get("role") != "paired_accelerator_pulse_plan" or "source_csv" in plan
+            or not isinstance(plan.get("source_table"), dict)):
         raise ValueError("paired pulse plan identity differs")
     times = [_finite(value, "declared time") for value in plan["observation_times_us"]]
     if (not times or times[0] != plan["source_time_us"]
