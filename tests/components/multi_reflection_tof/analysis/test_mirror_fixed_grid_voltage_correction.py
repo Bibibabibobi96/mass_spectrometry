@@ -358,7 +358,7 @@ if($functions.Count-ne1){throw 'One actual endpoint selector required'}
 $callers=@($ast.FindAll({param($node) $node -is [System.Management.Automation.Language.IfStatementAst] -and $node.Extent.Text.Contains('$secantInputs = Resolve-FixedGridSecantL1Inputs')},$true))
 if($callers.Count-ne1){throw 'One actual selector-to-argv call site required'}
 $rows=@(foreach($path in (Get-Content -LiteralPath $RequestPath -Raw|ConvertFrom-Json)){
- $sourceCorrection=$path;$secantFixed=$Secant;$arguments=@('unchanged-prefix')
+ $sourceCorrection=$path;$sourceCorrectionResult=Join-Path $path 'results/fixed_grid_multifidelity_voltage_correction.json';$secantFixed=$Secant;$arguments=@('unchanged-prefix')
  try {
   . ([scriptblock]::Create($callers[0].Extent.Text))
   @{ok=$true;arguments=@($arguments)}
