@@ -4,7 +4,6 @@ from pathlib import Path
 import subprocess
 import sys
 import sysconfig
-import shutil
 from importlib.resources import files
 
 
@@ -30,6 +29,12 @@ def run(root, arm, timer, blocked_roots, installed_find_spec, context_settings):
     assert module==purelib/'msplatform/applications/rf_continuation.py'
     assert installed_find_spec('msplatform.workflows.rf_batch_continuation') is None
     assert Path(read_rf_ancestry.__code__.co_filename).resolve()==purelib/'msplatform/results/rf_continuation.py'
+    declared_powershell = context_settings.get('powershell_executable')
+    if not isinstance(declared_powershell, str) or not declared_powershell:
+        raise AssertionError('RF continuation probe requires an explicit managed PowerShell executable')
+    powershell = Path(declared_powershell)
+    if not powershell.is_absolute() or not powershell.is_file():
+        raise AssertionError(f'RF continuation probe managed PowerShell executable is not an existing absolute file: {powershell}')
     base=Path(root)/('installed-rf-continuation-'+str(arm));base.mkdir(exist_ok=False)
     parent=base/'20261114_120000__sim__simion__fixture'
     direct=base/'20261114_120001__sim__simion__fixture'
@@ -73,7 +78,7 @@ def run(root, arm, timer, blocked_roots, installed_find_spec, context_settings):
         return outputs
     settings=context_settings
     context=ExecutionContext(workspace=base/'workspace',python_executable=Path(sys.executable),
-        powershell_executable=Path(settings['powershell_executable']),tools={},
+        powershell_executable=powershell,tools={},
         host_state_path=Path(settings['host_state_path']),policy_path=resource_path('host_resource_policy.json'),
         capacity_policy_path=Path(settings['capacity_policy_path']),stage_policy_path=Path(settings['stage_policy_path']))
     context.workspace.mkdir(parents=True,exist_ok=True)
@@ -197,7 +202,7 @@ try{
 ''',encoding='utf8')
         import os
         environment=dict(os.environ);environment.pop('PYTHONPATH',None)
-        worker=subprocess.run([shutil.which('pwsh'),'-NoProfile','-NonInteractive','-File',str(worker_script),
+        worker=subprocess.run([str(context.powershell_executable),'-NoProfile','-NonInteractive','-File',str(worker_script),
             str(package),str(worker_child),str(worker_parent),sys.executable],cwd=base,env=environment,
             capture_output=True,text=True,encoding='utf8',errors='replace',timeout=30,check=False)
         assert worker.returncode==0,(worker.stdout,worker.stderr)
