@@ -96,8 +96,11 @@ class PrismEntryInterfaceTests(unittest.TestCase):
     def test_file_and_memory_contract_admission_agree_on_complete_and_invalid_inputs(self):
         import json
         from tempfile import TemporaryDirectory
-        from msplatform.components.multi_reflection_tof.candidate_contract import validate_contract
-        contract = load_contract(Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json")
+        from msplatform.components.multi_reflection_tof.physical_model import validate_physical_model
+        from msplatform.inputs.mr_physical_model import read_current_physical_model
+        contract = read_current_physical_model(
+            Path(__file__).resolve().parents[3] / "components/multi_reflection_tof/analysis/test_support/mr_current_physical_model.json"
+        ).document
         cases = {"valid": copy.deepcopy(contract)}
         for name in ("project", "count", "width", "energy", "voltage", "source_acceptance"):
             cases[name] = copy.deepcopy(contract)
@@ -118,8 +121,8 @@ class PrismEntryInterfaceTests(unittest.TestCase):
                             return ("ok", function())
                         except Exception as error:
                             return (type(error).__name__, str(error))
-                    actual = outcome(lambda: validate_contract(case))
-                    self.assertEqual(actual, outcome(lambda: load_contract(path)))
+                    actual = outcome(lambda: validate_physical_model(case))
+                    self.assertEqual(actual, outcome(lambda: read_current_physical_model(path).document))
                     self.assertEqual(case, before)
                     self.assertEqual(actual[0] == "ok", name == "valid")
 
