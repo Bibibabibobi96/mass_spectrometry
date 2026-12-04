@@ -1094,9 +1094,17 @@ try{
     -not(Test-Path -LiteralPath $mirrorCorrectionManifest -PathType Leaf)){
     throw 'Mirror authority does not expose its period result and fixed-grid correction lineage.'
   }
-  $mirrorCorrection=Join-Path (Split-Path -Parent $mirrorCorrectionManifest) 'results\fixed_grid_multifidelity_voltage_correction.json'
-  if(-not(Test-Path -LiteralPath $mirrorCorrection -PathType Leaf)){
-    throw 'Mirror fixed-grid correction result is missing.'
+  $mirrorCorrectionManifest=(Resolve-Path -LiteralPath $mirrorCorrectionManifest).Path
+  $mirrorCorrectionRun=Split-Path -Parent $mirrorCorrectionManifest
+  if($mirrorCorrectionManifest-ne(Join-Path $mirrorCorrectionRun 'run_manifest.json')){
+    throw 'Mirror fixed-grid correction lineage must name the producer run_manifest.json.'
+  }
+  Protect-MrtofCandidateSourceRun -RunPath $mirrorCorrectionRun
+  $mirrorCorrectionManifest=Assert-Manifest -RunPath $mirrorCorrectionRun -Status success -Mode fixed_grid_multifidelity_voltage_correction
+  $mirrorCorrection=Get-ManifestOutputPath -ManifestPath $mirrorCorrectionManifest -FileName 'fixed_grid_multifidelity_voltage_correction.json'
+  $correctionRunPrefix=[IO.Path]::GetFullPath($mirrorCorrectionRun).TrimEnd([IO.Path]::DirectorySeparatorChar)+[IO.Path]::DirectorySeparatorChar
+  if(-not$mirrorCorrection.StartsWith($correctionRunPrefix,[StringComparison]::OrdinalIgnoreCase)){
+    throw 'Mirror fixed-grid correction output is outside its guarded producer run.'
   }
   $mirrorPoint=Join-Path $mirrorAuthorityRun 'results\fixed_grid_voltage_point.json'
   $te1Reference=Join-Path $package.input_dir 'te1_reference.json'
