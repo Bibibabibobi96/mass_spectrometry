@@ -317,7 +317,8 @@ def plan_solve_fields(model, components_resolved=None, *, drive=None, numerics: 
     if not isinstance(model, CompiledPreparedModel) or components_resolved is not None or drive is not None:
         raise ValueError('model field planning requires a current prepared model and rejects a competing provider/drive')
     document = require_prepared_model(model)
-    geometry = model_geometry(model).frontend_geometry
+    source_geometry = model_geometry(model)
+    geometry = source_geometry.frontend_geometry
     if geometry.get("role") != "simion_split_oa_tof_geometry":
         raise ValueError("frontend fields require independently resolved OA and TOF")
     expected = {"frontend_domains"}
@@ -332,7 +333,10 @@ def plan_solve_fields(model, components_resolved=None, *, drive=None, numerics: 
     facts = field_facts.document
     if facts["workpoints"].get("rf_reference_voltage_v") != numerics.get("rf_reference_voltage_v"):
         raise ValueError("split field reference differs from admitted physical workpoints")
-    result = _field_plan(model_geometry(model, downstream_drive=True), design, field_facts=field_facts)
+    result = _field_plan(source_geometry, design, field_facts=field_facts)
+    # Frontend facts bind the source geometry; downstream solve needs this
+    # same model's separately projected reflectron voltages.
+    result["downstream_specs"] = copy.deepcopy(model_geometry(model, downstream_drive=True).downstream_specs)
     result["model_identity_sha256"] = document["model_identity_sha256"]
     return result
 

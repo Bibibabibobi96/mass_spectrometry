@@ -2272,6 +2272,10 @@
               {
                 "regex": "^src/msplatform/(?:adapters/comsol|assembly)/ip_mr_scalar_basis\\.py$",
                 "reason": "ip_mr_scalar_basis_consumer_changed"
+              },
+              {
+                "regex": "^src/msplatform/(?:adapters/simion/(?:native_plans|tracing_program)|applications/(?:assembly_fields|prepared_model_admission))\\.py$",
+                "reason": "simion_geometry_and_field_authority_changed"
               }
             ],
             "modules": [
@@ -2297,6 +2301,8 @@
               "tests/contracts/test_simion_prepared_model.py",
               "tests/contracts/test_simion_model_execution.py",
               "tests/contracts/test_simion_field_workbench.py",
+              "tests/contracts/test_split_field_geometry_identity.py",
+              "tests/contracts/test_independent_simion_renderer_admission.py",
               "tests/contracts/test_simion_field_action.py",
               "tests/contracts/test_simion_fields_execution.py",
               "tests/contracts/test_simion_field_worker.py",
@@ -4654,9 +4660,14 @@
               {
                 "regex": "^src/msplatform/(?:applications/mr_batch_continuation\\.py|results/mr_batch_continuation\\.py|adapters/simion/mr_observations\\.py|applications/resources/oa_mr_continuous_stage\\.ps1)$",
                 "reason": "oa_mr_batch_continuation_changed"
+              },
+              {
+                "regex": "^src/msplatform/(?:(?:io|applications)/mr_batch_(?:events|trajectory)|analysis/mr_observations|applications/oa_mr_trial)\\.py$",
+                "reason": "oa_mr_typed_science_authority_changed"
               }
             ],
             "modules": [
+              "tests/assembly/oa_mr_execute/test_completed_batch_events.py",
               "tests/assembly/oa_mr_execute/test_oa_mr_execute.py",
               "tests/execution/test_dependencies.py"
             ],

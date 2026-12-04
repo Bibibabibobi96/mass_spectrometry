@@ -1400,8 +1400,11 @@ def _bound_tracing_model(prepared_model, multipoles, oatof, geometry, design, fl
         raise ValueError('tracing pulse differs from bound model drive')
     numerics = {row['domain_id']:{'refine_convergence_v':row['refine_convergence_v']} for row in design['domains']}
     from msplatform.adapters.simion.field_validation import require_split_field_facts
-    require_split_field_facts(geometry, field_facts, model_identity_sha256=document["model_identity_sha256"])
-    expected_design = prepare_split_field_design(geometry, field_facts=field_facts, frontend_domains=numerics)
+    # The driven geometry is authenticated above; frontend facts and workpoints
+    # are admitted against the same model's original scientific geometry.
+    source_geometry = compiled.frontend_geometry
+    require_split_field_facts(source_geometry, field_facts, model_identity_sha256=document["model_identity_sha256"])
+    expected_design = prepare_split_field_design(source_geometry, field_facts=field_facts, frontend_domains=numerics)
     checked = deepcopy(design)
     for domain in checked['domains']:
         digest = domain.pop('gem_sha256', None)

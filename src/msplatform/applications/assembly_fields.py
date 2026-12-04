@@ -322,7 +322,8 @@ def _execute_fields(session, *, model_reference: Mapping, numerics: dict, limits
     records['field_bank'] = small('field_bank', session.input_dir/'field_bank.json',
         value=field_bank(field_design, [row['domain_id'] for row in field_design['domains']]))
     seed = source.artifact.data_record('structural_seed')
-    compiled = model_geometry(model, downstream_drive=True)
+    # The workbench places already-solved carriers; it does not author downstream voltages.
+    compiled = model_geometry(model)
     plan = plan_field_workbench(compiled, field_design=field_design, field_facts=field_facts, components_resolved=document['components_resolved'],
         carriers=carriers, response_fields=responses, run_directory=session.run_dir, seed_record=seed,
         native_path_resource=frozen/'native_run_path.lua')
