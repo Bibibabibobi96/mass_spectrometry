@@ -44,7 +44,7 @@ DOMAIN_IMPORTS = {
     "backends": SCIENTIFIC_DOMAINS | {"gas", "physics", "components", "backends", "adapters", "execution", "results", "storage"},
     "execution": SCIENTIFIC_DOMAINS | {"execution", "results", "storage"},
     "results": SCIENTIFIC_DOMAINS | {"results"},
-    "workflows": SCIENTIFIC_DOMAINS | {"gas", "workflows", "components", "backends", "execution", "results"},
+    "workflows": SCIENTIFIC_DOMAINS | {"gas", "workflows", "components", "backends", "execution", "inputs", "results"},
     "examples": SCIENTIFIC_DOMAINS | {"examples"},
     "adapters": {"adapters", "components", "contracts", "io"},
     "applications": SCIENTIFIC_DOMAINS | {

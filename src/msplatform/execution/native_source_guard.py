@@ -1,7 +1,7 @@
 """Protect a published native owner product during cross-stage consumption."""
 from __future__ import annotations
 
-from msplatform.results.field_solution_product import validate_field_solution_metadata
+from msplatform.contracts.field_solution import validate_field_solution_metadata
 
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import ExitStack, contextmanager

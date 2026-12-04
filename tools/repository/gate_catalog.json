@@ -1893,9 +1893,18 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:results/(?:artifacts|field_solution_product|comsol_field_source)|execution/native_source_guard)\\.py$", "reason": "stationary_field_solution_role_changed"}],
+            "matches": [{"exact": "src/msplatform/inputs/native_trace_assets.py", "reason": "native_manifest_freeze_consumers"}],
+            "modules": [
+              "tests/contracts/test_dual_cone_recipe.py",
+              "tests/contracts/test_public_sds_store.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"regex": "^src/msplatform/(?:results/(?:artifacts|field_solution_product|comsol_field_source)|execution/native_source_guard|contracts/field_solution|inputs/native_trace_assets)\\.py$", "reason": "stationary_field_solution_role_changed"}],
             "modules": [
               "tests/contracts/test_field_solution_product.py",
+              "tests/contracts/test_native_assets.py",
               "tests/contracts/test_comsol_assembly_field_solution.py",
               "tests/contracts/test_comsol_particle_tracing.py",
               "tests/contracts/test_comsol_world_scalar_contract.py",

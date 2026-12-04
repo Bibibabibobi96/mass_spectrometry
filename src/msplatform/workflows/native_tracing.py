@@ -337,7 +337,7 @@ def _flight_request(recipe, instrument, particles, *, focus_authority=None):
 
 def _validated_simion_field_reference(recipe):
     """Apply the one recipe and frozen-manifest authority before source access."""
-    from msplatform.recipes.native_assets import validate_collision_reference
+    from msplatform.inputs.native_trace_assets import validate_collision_reference
 
     recipe = validate_recipe(recipe)
     if recipe['schema_version'] != 2:

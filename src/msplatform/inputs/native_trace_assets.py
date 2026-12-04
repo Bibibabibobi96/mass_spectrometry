@@ -5,33 +5,19 @@ import base64
 import binascii
 import copy
 import hashlib
-import json
 import math
 from decimal import Decimal
 from pathlib import Path, PureWindowsPath
 from typing import Any, Mapping
+
+from msplatform.contracts.field_solution import validate_field_solution_metadata
+from msplatform.io.strict_json import parse_json_object
 
 
 def _hash(value: Any) -> str:
     if not isinstance(value, str) or len(value) != 64 or any(c not in '0123456789abcdefABCDEF' for c in value):
         raise ValueError('field manifest SHA-256 must be 64 hexadecimal characters')
     return value.upper()
-
-
-def _document(payload: bytes) -> dict:
-    def pairs(items):
-        result = {}
-        for key, value in items:
-            if key in result:
-                raise ValueError('duplicate field manifest key: ' + key)
-            result[key] = value
-        return result
-    def invalid(value):
-        raise ValueError('nonfinite field manifest value: ' + value)
-    document = json.loads(payload.decode('utf-8-sig'), object_pairs_hook=pairs, parse_constant=invalid)
-    if not isinstance(document, dict):
-        raise ValueError('field manifest must be an object')
-    return document
 
 
 def _check_manifest(document: dict) -> None:
@@ -47,12 +33,13 @@ def _check_manifest(document: dict) -> None:
     for name in ('background', 'on'):
         product = products.get(name)
         if (not isinstance(product, dict) or type(product.get('schema_version')) is not int
-                or product['schema_version'] != 1 or product.get('kind') != 'field_solution'
+                or product.get('kind') != 'field_solution'
                 or product.get('status') != 'complete' or not isinstance(product.get('metadata'), dict)
                 or not isinstance(product.get('data'), dict)):
             raise ValueError('field manifest requires complete co-resident field_solution products')
         meta, data = product['metadata'], product['data']
-        if (meta.get('backend') != 'comsol' or meta.get('scope') != 'co_resident_stationary_workpoint'
+        if (validate_field_solution_metadata(product['schema_version'], meta) != 'comsol'
+                or meta.get('scope') != 'co_resident_stationary_workpoint'
                 or meta.get('co_resident_workpoint') != name or meta.get('field_status') != 'solved'
                 or meta.get('native_reopen_verified') is not True):
             raise ValueError('field workpoint metadata differs')
@@ -88,7 +75,7 @@ def _freeze_reference(reference: Mapping[str, Any], author_path: Path, *, produc
     digest = hashlib.sha256(payload).hexdigest().upper()
     if digest != expected:
         raise ValueError('field manifest SHA-256 mismatch')
-    check(_document(payload))
+    check(parse_json_object(payload, source="native input manifest"))
     return {'reference': {'manifest': {'path': str(location), 'exists': True, 'bytes': len(payload),
                                        'sha256': digest, 'retention_role': 'required_evidence'},
                           'product_id': product_id},
@@ -122,7 +109,7 @@ def _validate_reference(value: Mapping[str, Any], *, product_id: str, check) -> 
     if (len(payload) != record['bytes'] or digest != _hash(record['sha256'])
             or digest != _hash(snapshot['sha256']) or record['sha256'] != digest or snapshot['sha256'] != digest):
         raise ValueError('field manifest snapshot identity differs')
-    check(_document(payload))
+    check(parse_json_object(payload, source="native input manifest"))
     return data
 
 

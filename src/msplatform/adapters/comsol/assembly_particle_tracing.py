@@ -8,7 +8,7 @@ The current single-workpoint producer therefore cannot yet supply this contract.
 """
 from __future__ import annotations
 
-from msplatform.results.field_solution_product import validate_field_solution_metadata
+from msplatform.contracts.field_solution import validate_field_solution_metadata
 
 import json
 import math

@@ -17,7 +17,8 @@ from msplatform.components.dual_cone_tandem_quadrupole.gas_environment import (
     require_sds_positive_ion,
     resolve_dual_cone_conditions,
 )
-from .native_assets import _document, _freeze_reference, _validate_reference
+from msplatform.inputs.native_trace_assets import _freeze_reference, _validate_reference
+from msplatform.io.strict_json import parse_json_object
 from msplatform.particle_release.release import validate_release_spec
 
 
@@ -184,7 +185,7 @@ def freeze_sds_resources(request_path: Path, expected_sha256: str) -> dict:
     payload = path.read_bytes()
     if _snapshot(payload)["sha256"] != str(expected_sha256).upper():
         raise ValueError("SDS request SHA-256 mismatch")
-    request = _document(payload)
+    request = parse_json_object(payload, source="SDS request")
     _check_request(request)
     result = {"sds_request.json": _snapshot(payload)}
     for name, record in [("sds_environment.json", request["environment_record"]),
@@ -203,7 +204,7 @@ def validate_sds_resources(resources: Mapping, expected_sha256: str) -> dict:
     """Validate frozen bytes without rereading author paths or native payloads."""
     if not isinstance(resources, Mapping):
         raise ValueError("SDS resource closure differs")
-    request = _document(_decode(resources["sds_request.json"]))
+    request = parse_json_object(_decode(resources["sds_request.json"]), source="frozen SDS request")
     if resources["sds_request.json"]["sha256"] != str(expected_sha256).upper():
         raise ValueError("frozen SDS request differs from author identity")
     _check_request(request)

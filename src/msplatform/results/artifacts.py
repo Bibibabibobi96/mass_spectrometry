@@ -183,7 +183,7 @@ def open_artifact(reference: Mapping[str, Any] | OpenedArtifact, *, expected_kin
         elif "particle_tracer" in product["metadata"]:
             raise ValueError("trajectory metadata name differs from its declared product version")
     if expected_kind == "field_solution":
-        from .field_solution_product import validate_field_solution_metadata
+        from msplatform.contracts.field_solution import validate_field_solution_metadata
         validate_field_solution_metadata(product["schema_version"], product["metadata"], require_solver=False)
     if expected_kind == "oa_two_zone_saved_model":
         from .oa_two_zone_products import validate_two_zone_saved_model

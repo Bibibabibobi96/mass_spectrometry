@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from msplatform.recipes.native_assets import (freeze_field_source, validate_field_reference, field_reference_identity,
+from msplatform.inputs.native_trace_assets import (freeze_field_source, validate_field_reference, field_reference_identity,
     validate_collision_reference, collision_reference_identity, normalize_sampling)
 
 
@@ -47,6 +47,34 @@ def sampling():
 
 
 class NativeAssetsTests(unittest.TestCase):
+    def test_current_co_resident_field_identity_uses_its_declared_schema(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'manifest.json'
+            authored = root / 'input.toml'
+            values = manifest()
+            for product in values['products'].values():
+                product['schema_version'] = 2
+                product['metadata']['field_solver'] = product['metadata'].pop('backend')
+            encoded = json.dumps(values).encode('utf-8')
+            for payload, accepted in ((encoded, True),
+                                      (encoded.replace(b'"field_solver"', b'"backend"'), False),
+                                      (encoded.replace(b'"status": "success"',
+                                                       b'"status": "success", "status": "success"'), False),
+                                      (encoded.replace(b'"status": "success"',
+                                                       b'"status": "success", "nonfinite": 1e9999'), False)):
+                with self.subTest(payload=payload, accepted=accepted):
+                    source.write_bytes(payload)
+                    request = {'kind': 'comsol_native', 'reference': {'path': source.name,
+                        'sha256': hashlib.sha256(payload).hexdigest(), 'product_id': 'background'}}
+                    if accepted:
+                        frozen = freeze_field_source(request, authored)['reference']
+                        self.assertEqual(validate_field_reference(frozen), frozen)
+                        self.assertEqual(base64.b64decode(frozen['snapshot']['bytes_base64']), payload)
+                    else:
+                        with self.assertRaises(ValueError):
+                            freeze_field_source(request, authored)
+
     def test_one_read_freeze_survives_source_change_and_excludes_path_from_identity(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -144,7 +172,7 @@ class NativeAssetsTests(unittest.TestCase):
                 freeze_field_source(source, root/'author.toml')
 
     def test_neutral_sampled_manifest_can_only_freeze_as_a_source_reference(self):
-        from msplatform.recipes.native_assets import freeze_collision_reference, validate_collision_reference
+        from msplatform.inputs.native_trace_assets import freeze_collision_reference, validate_collision_reference
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             document = collision_manifest()
@@ -170,7 +198,7 @@ class NativeAssetsTests(unittest.TestCase):
                            lambda d: d.__setitem__('status', 'failed')):
                 doc = collision_manifest(); mutate(doc)
                 payload = json.dumps(doc).encode(); (root/'collision.json').write_bytes(payload)
-                from msplatform.recipes.native_assets import freeze_collision_reference
+                from msplatform.inputs.native_trace_assets import freeze_collision_reference
                 with self.subTest(mutate=mutate), self.assertRaises(ValueError):
                     freeze_collision_reference({'path':'collision.json','product_id':'fields',
                         'sha256':hashlib.sha256(payload).hexdigest()}, root/'author.toml')

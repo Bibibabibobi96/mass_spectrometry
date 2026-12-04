@@ -1,7 +1,7 @@
 """Validate saved single-workpoint COMSOL solution readback records."""
 from __future__ import annotations
 
-from msplatform.results.field_solution_product import validate_field_solution_metadata
+from msplatform.contracts.field_solution import validate_field_solution_metadata
 
 from collections.abc import Mapping
 from typing import Any

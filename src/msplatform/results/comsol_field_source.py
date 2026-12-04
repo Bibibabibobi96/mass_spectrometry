@@ -10,7 +10,7 @@ from msplatform.contracts.stage_wire import request_stage_action
 from msplatform.io.manifest_records import require_completed_terminal_publication, validate_file_record, verify_record
 from msplatform.io.strict_json import load_json_object
 
-from .field_solution_product import validate_field_solution_metadata
+from msplatform.contracts.field_solution import validate_field_solution_metadata
 
 
 def resolve_model_source_manifests(source: Any, *, writer_validator=None) -> tuple[dict[str, Any], dict[str, Any] | None]:

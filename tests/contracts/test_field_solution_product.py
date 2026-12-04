@@ -8,10 +8,11 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from msplatform.contracts.field_solution import validate_field_solution_metadata
 from msplatform.io.manifest_records import file_record
 from msplatform.results.artifacts import OpenedArtifact, open_artifact
 from msplatform.results.field_solution_product import (
-    read_field_solution_product, field_solution_solver, validate_field_solution_metadata,
+    read_field_solution_product, field_solution_solver,
 )
 
 

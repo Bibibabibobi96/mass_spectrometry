@@ -1,5 +1,5 @@
 """Shared public scalar sample lineage and grid validation."""
-from msplatform.results.field_solution_product import validate_field_solution_metadata
+from msplatform.contracts.field_solution import validate_field_solution_metadata
 
 import copy
 import json

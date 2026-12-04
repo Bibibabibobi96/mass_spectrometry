@@ -450,7 +450,7 @@ def _options(raw: dict, *, resolved: bool = False) -> None:
                 or raw['field_assembly_strategy'] not in {'native_domain_composition', 'sampled_joint_field'}):
             raise ValueError('SIMION field references require an explicit supported SIMION field strategy')
         if resolved:
-            from .native_assets import validate_collision_reference, validate_field_reference
+            from msplatform.inputs.native_trace_assets import validate_collision_reference, validate_field_reference
             (validate_collision_reference if source['kind'] == 'simion_native' else validate_field_reference)(source["reference"])
         else:
             _keys(source["reference"], {"path", "sha256", "product_id"}, "field reference")
@@ -458,7 +458,7 @@ def _options(raw: dict, *, resolved: bool = False) -> None:
         if raw["particle_tracer"] != "simion" or raw["field_assembly_strategy"] != "sampled_joint_field":
             raise ValueError("collision reference requires the COMSOL-to-SIMION sampled strategy")
         if resolved:
-            from .native_assets import validate_collision_reference, normalize_sampling
+            from msplatform.inputs.native_trace_assets import validate_collision_reference, normalize_sampling
             validate_collision_reference(source["collision_reference"])
             if normalize_sampling(source["sampling"]) != source["sampling"]:
                 raise ValueError("resolved sampling differs from its normalized declaration")
@@ -590,12 +590,12 @@ def _build(raw: dict, study_snapshot: dict, resources: dict) -> dict:
     if result["gas_environment"]["status"] == "sds":
         identity["gas_environment"] = {"status": "sds", "sha256": result["gas_environment"]["sha256"].upper()}
     if "reference" in result["field_source"]:
-        from .native_assets import collision_reference_identity, field_reference_identity
+        from msplatform.inputs.native_trace_assets import collision_reference_identity, field_reference_identity
         identity["field_source"] = {"kind": result["field_source"]["kind"],
                                     "reference": (collision_reference_identity if result['field_source']['kind'] == 'simion_native'
                                                   else field_reference_identity)(result["field_source"]["reference"])}
         if "collision_reference" in result["field_source"]:
-            from .native_assets import collision_reference_identity
+            from msplatform.inputs.native_trace_assets import collision_reference_identity
             identity["field_source"].update(
                 collision_reference=collision_reference_identity(result["field_source"]["collision_reference"]),
                 sampling=copy.deepcopy(result["field_source"]["sampling"]))
@@ -624,7 +624,7 @@ def resolve_native(raw: dict, author_path: Path) -> dict:
         raise ValueError("study SHA-256 mismatch")
     document = _json(_decode(snapshot))
     _study(document, raw["particle_tracer"])
-    from .native_assets import freeze_field_source
+    from msplatform.inputs.native_trace_assets import freeze_field_source
     frozen = copy.deepcopy(raw)
     frozen["field_source"] = freeze_field_source(raw["field_source"], author_path)
     return _build(frozen, snapshot, _resource_snapshots(document, author_path.parent / reference["path"], raw["gas_environment"], author_path))
