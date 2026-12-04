@@ -433,6 +433,14 @@
           "reason": "static_field_comparison_consumer_changed"
         },
         {
+          "exact": "src/msplatform/backends/simion/field_comparison.py",
+          "reason": "retired_field_comparison_changed"
+        },
+        {
+          "exact": "tests/simion/test_field_comparison.py",
+          "reason": "static_field_comparison_consumer_changed"
+        },
+        {
           "exact": "tests/analysis/test_static_field_comparison.py",
           "reason": "static_field_comparison_consumer_changed"
         },
@@ -471,6 +479,7 @@
           "-m",
           "unittest",
           "tests.analysis.test_static_field_comparison",
+          "tests.simion.test_field_comparison",
           "tests.analysis.test_static_field_consumers",
           "tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_compare_vector_field_samples",
           "tests.contracts.test_vector_field_comparison_product"
@@ -2861,6 +2870,17 @@
               "tests/contracts/test_raw_collision_pa.py",
               "tests/contracts/test_numerical_background.py",
               "tests/contracts/test_ip_mr_inert_transport.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {"exact": "src/msplatform/workflows/native_evidence.py", "reason": "native_worker_evidence_changed"},
+              {"exact": "src/msplatform/execution/native_worker_evidence.py", "reason": "native_worker_evidence_changed"}
+            ],
+            "modules": [
+              "tests/contracts/test_native_evidence.py",
+              "tests/repository/test_native_artifact_controls.py"
             ],
             "dependency_profile": "locked"
           },

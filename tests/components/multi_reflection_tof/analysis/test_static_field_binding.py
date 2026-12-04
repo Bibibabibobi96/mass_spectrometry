@@ -1793,7 +1793,8 @@ print('DIMENSIONLESS_SERIALIZER_RECHECK_PASS')
                     compile_sampling_request(direct, combined, samples, Path(directory)/"fields.csv")
 
     def test_raw_sampling_matches_flight_routes_affine_weights_and_common_metrics(self):
-        from msplatform.backends.simion.field_comparison import read_field_comparison_csv, compute_field_residual_metrics
+        import csv
+        import math
         lua = Path(shutil.which("lua") or shutil.which("lua5.1") or (Path(os.environ.get("ProgramFiles", "C:/Program Files"))/"SIMION-2020/lua.exe"))
         if not lua.is_file():
             self.skipTest("standalone vendor Lua unavailable")
@@ -1842,11 +1843,16 @@ local sampler=arg[1];arg={arg[2]};dofile(sampler)
             command = [str(lua), str(source), str(sampler), str(request)]
             completed = subprocess.run(command, cwd=REPO_ROOT, capture_output=True, text=True, timeout=10, check=True)
             self.assertIn("STATIC_FIELD_SAMPLE_COMPARISON=PASS samples=2", completed.stdout)
-            rows = read_field_comparison_csv(output, finite_columns=("potential_a_V", "potential_b_V"))
-            self.assertEqual(rows[0].numeric["potential_a_V"], 38.5)
-            self.assertEqual(rows[1].numeric["potential_a_V"], 41)
-            self.assertEqual(compute_field_residual_metrics(rows)["delta_field_max_V_per_mm"], 0)
-            self.assertEqual(compute_field_residual_metrics(rows)["delta_potential_max_abs_V"], 0)
+            with output.open(newline="", encoding="utf-8") as stream:
+                rows = list(csv.DictReader(stream))
+            self.assertEqual(len(rows), 2)
+            columns = ("potential_a_V", "potential_b_V", "delta_potential_V",
+                "delta_ex_V_per_mm", "delta_ey_V_per_mm", "delta_ez_V_per_mm")
+            for row in rows:
+                self.assertTrue(all(math.isfinite(float(row[column])) for column in columns))
+            self.assertEqual(float(rows[0]["potential_a_V"]), 38.5)
+            self.assertEqual(float(rows[1]["potential_a_V"]), 41.)
+            self.assertTrue(all(float(row[column]) == 0. for row in rows for column in columns[2:]))
             failed = subprocess.run([*command, "unknown"], cwd=REPO_ROOT, capture_output=True, text=True, timeout=10)
             self.assertNotEqual(failed.returncode, 0)
             self.assertIn("V_SUPPORT_UNKNOWN", failed.stderr)

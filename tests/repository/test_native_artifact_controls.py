@@ -820,7 +820,7 @@ class NativeArtifactControlsTests(unittest.TestCase):
                     self.assertEqual(receipt["observation"]["exit_code"], 0)
                     self.assertEqual(self.store.collect(100)["released_bytes"], 0)
                 self.assertEqual(len(list(work.glob("*.receipt.json"))), 1)
-                from msplatform.workflows.native_evidence import summarize_native_workers
+                from msplatform.execution.native_worker_evidence import summarize_native_workers
                 evidence = summarize_native_workers(work)
                 self.assertEqual(evidence["status"], "available", evidence)
                 self.assertEqual(evidence["observed_completed_worker_count"], 1)
@@ -856,7 +856,7 @@ class NativeArtifactControlsTests(unittest.TestCase):
                             immutable_input_records=[file_record(data, "solver_native_binary")])
                     self.assertEqual(set(receipt["observations"]), {"healthy", "failure", "pending"})
                     self.assertEqual(receipt["not_started"], [])
-                    from msplatform.workflows.native_evidence import summarize_native_workers
+                    from msplatform.execution.native_worker_evidence import summarize_native_workers
                     evidence = summarize_native_workers(work)
                     self.assertEqual(evidence["status"], "available", evidence)
                     self.assertEqual(evidence["observed_completed_worker_count"], 3)

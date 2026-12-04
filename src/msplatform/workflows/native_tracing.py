@@ -763,7 +763,7 @@ def _execute_sds(store, recipe, context, run_id, work, reservation, source_revis
     from msplatform.backends import simion
     from msplatform.execution.native_artifact_controls import protect_native_controls
     from msplatform.backends.simion.native_source_guard import guard_simion_native_source
-    from .native_evidence import summarize_native_workers
+    from msplatform.execution.native_worker_evidence import summarize_native_workers
 
     account = _growth_accountant(store, reservation, budget, work)
     inputs = _materialize_sds_inputs(recipe, work / "sds_inputs")
@@ -1171,7 +1171,7 @@ def _execute(store, recipe, context, run_id, work, reservation, source_revision,
                     "cases": collection})
         execution_status = ("succeeded" if all(value == "succeeded" for value in case_statuses)
                             else "cancelled" if "cancelled" in case_statuses else "failed")
-        from .native_evidence import summarize_native_workers
+        from msplatform.execution.native_worker_evidence import summarize_native_workers
         worker_evidence = summarize_native_workers(work)
         # Publication moves this work tree. Keep its sealed evidence locations
         # relative to the published run, rather than pointing at vanished work.
