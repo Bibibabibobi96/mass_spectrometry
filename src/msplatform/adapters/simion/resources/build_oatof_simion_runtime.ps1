@@ -134,6 +134,7 @@ if(-not[IO.Path]::GetFullPath([string]$hostContext.python_executable).Equals($py
 }
 . (Join-Path $executionResources 'host_execution_lease.ps1') -HostContext $hostContext
 . (Join-Path $repoRoot 'src\msplatform\adapters\simion\resources\native_fast_adjust_runtime_support.ps1')
+. (Join-Path $repoRoot 'src/msplatform/applications/resources/pa_family_source_lease.ps1')
 . (Join-Path $executionResources 'resource_process_support.ps1')
 $runRoot=Join-Path $artifactRoot ('runs/'+$RunId)
 $storeSession=Get-Content -LiteralPath $StoreCapacitySessionPath -Raw|ConvertFrom-Json -Depth 80
@@ -462,6 +463,8 @@ foreach($component in $componentPlan.components){
     FamilyPrefix=$stem;ExpectedResponseIds=@($component.response_ids|ForEach-Object{[int]$_});
     DestinationDirectory=$runtimeOutput;RequireEmptyFamilyNamespace=$true;Python=$python;RepoRoot=$repoRoot;SourceClosureRoot=$repoRoot;
     SimionExe=$SimionExe;ResourceLease=$hostExecutionLease;RunId=$RunId;NativeOperationObservations=$nativeOperations;
+    ClaimSource={param($SourceArguments) Get-NativeFastAdjustRuntimeSource @SourceArguments -RetainSourceClaim}
+    ReleaseSource={param($Source) Close-NativeFastAdjustRuntimeSource -Source $Source}
     InvokeNativeOperation={param($ArgumentList,$OperationId) Invoke-OwnedSimionArguments -ArgumentList $ArgumentList -OperationId $OperationId}
   }
   $privateBuilder=$null

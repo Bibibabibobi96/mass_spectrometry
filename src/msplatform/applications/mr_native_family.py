@@ -113,7 +113,8 @@ def produce_native_family(context, *, artifact_store, run_id, bank_generation_di
         if Path(bank_generation_directory).resolve(strict=True) != directory.resolve(strict=True):
             raise ValueError('Native family explicit generation differs from its Store owner')
         _source_plan(directory, manifest, committed_new_bytes=committed_new_bytes, limits=limits)
-        records = [*bank_records, *(file_record(resources/name, 'required_evidence') for name in _RESOURCES)]
+        records = [*bank_records, *(file_record(resources/name, 'required_evidence') for name in _RESOURCES),
+                   file_record(package/'applications/resources/pa_family_source_lease.ps1', 'required_evidence')]
         records.extend(file_record(directory/name, 'required_evidence') for name in
             ('cache_manifest.json', 'mrtof_analyzer_corridor.standalone_responses.json'))
         held.enter_context(guarded_input_records(records))

@@ -39,6 +39,7 @@ RELATIVE_PATHS = (
     "src/msplatform/contracts/particle_count_policy.json",
     "src/msplatform/adapters/simion/resources/short_pa_path_support.ps1",
     "src/msplatform/adapters/simion/resources/native_fast_adjust_runtime_support.ps1",
+    "src/msplatform/applications/resources/pa_family_source_lease.ps1",
     "src/msplatform/adapters/simion/resources/assemble_native_fast_adjust_family.lua",
     "src/msplatform/adapters/simion/resources/export_standalone_pa.lua",
     "src/msplatform/adapters/simion/resources/voltageize_pa0.lua",

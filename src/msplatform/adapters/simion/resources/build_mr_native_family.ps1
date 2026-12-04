@@ -24,6 +24,7 @@ $executionResources=Join-Path $packageRoot 'execution/resources'
 . (Join-Path $executionResources 'run_artifact_support.ps1')
 . (Join-Path $executionResources 'host_execution_lease.ps1') -HostContext $hostContext
 . (Join-Path $PSScriptRoot 'native_corridor_runtime_support.ps1')
+. (Join-Path $packageRoot 'applications/resources/pa_family_source_lease.ps1')
 # Invoke-SimionStage is the existing technical PID/pipe-drain transport. It
 # selects no OA geometry, particle cohort, field, or scientific operation.
 . (Join-Path $PSScriptRoot 'oa_mr_transport.ps1')
@@ -42,6 +43,8 @@ try {
     -StoreRoot ([string]$package.capacity_session.artifact_root) -CacheKey $CacheKey `
     -GenerationSha256 $GenerationSha256 -DestinationDirectory $solverDir -Python $python `
     -RepoRoot $repoRoot -SimionExe $simion -ResourceLease $lease -RunId $runId `
+    -ClaimSource {param($SourceArguments) Get-NativeFastAdjustRuntimeSource @SourceArguments -RetainSourceClaim} `
+    -ReleaseSource {param($Source) Close-NativeFastAdjustRuntimeSource -Source $Source} `
     -InvokeNativeOperation {param($ArgumentList,$OperationId)
       Invoke-SimionStage -Stage $OperationId -Arguments $ArgumentList -ResourceLease $lease
     }

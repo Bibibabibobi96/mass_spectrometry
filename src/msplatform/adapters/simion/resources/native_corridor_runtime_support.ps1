@@ -86,6 +86,8 @@ function New-NativeCorridorRuntimeFamily {
     [Parameter(Mandatory)][string]$SimionExe,
     [Parameter(Mandatory)]$ResourceLease,
     [Parameter(Mandatory)][string]$RunId,
+    [Parameter(Mandatory)][scriptblock]$ClaimSource,
+    [Parameter(Mandatory)][scriptblock]$ReleaseSource,
     [Collections.Generic.List[object]]$NativeOperationObservations=$null,[scriptblock]$InvokeNativeOperation=$null
   )
   return New-NativeFastAdjustRuntimeFamily -GenerationDirectory $BankGenerationDirectory -StoreRoot $StoreRoot `
@@ -94,6 +96,7 @@ function New-NativeCorridorRuntimeFamily {
     -RawName 'mrtof_analyzer_corridor.pa#' -FamilyPrefix 'mrtof_analyzer_corridor' `
     -ExpectedResponseIds @(1..8) -DestinationDirectory $DestinationDirectory `
     -Python $Python -RepoRoot $RepoRoot -SimionExe $SimionExe -ResourceLease $ResourceLease `
+    -ClaimSource $ClaimSource -ReleaseSource $ReleaseSource `
     -RunId $RunId -ReceiptRole 'mrtof_private_native_corridor_family' `
     -NativeOperationObservations $NativeOperationObservations -InvokeNativeOperation $InvokeNativeOperation
 }
