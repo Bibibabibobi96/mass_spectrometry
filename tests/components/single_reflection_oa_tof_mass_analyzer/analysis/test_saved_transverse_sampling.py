@@ -104,16 +104,49 @@ class SavedTransverseSamplingTests(unittest.TestCase):
             sample_oa_transverse_field=dict(limits=limits,artifact_retention=dict(
                 policy_version=1,**{'class':'solver_review'},reason='software wiring fixture'))))),encoding='utf-8')
         environment=self.root/'environment.json'
-        environment.write_text(json.dumps(dict(schema_version=1,role='execution_environment',
-            tools=dict(python=sys.executable,powershell=str(self.root/'not-launched-pwsh')),
-            policy=dict(host_state_path=str(self.root/'private-not-opened.sqlite3')),
-            profiles=dict(software=dict(stage_policy_path=str(stages))))),encoding='utf-8')
+        host_state=self.root/'private-not-opened.sqlite3'
+        tools=dict(python=sys.executable,powershell=str(self.root/'not-launched-pwsh'))
+        unrelated={name:self.root/f'not-selected-{name}.exe' for name in ('comsol','simion','solidworks')}
+        tools.update({name:str(path) for name,path in unrelated.items()})
+
+        def write_environment():
+            environment.write_text(json.dumps(dict(schema_version=1,role='execution_environment',tools=tools,
+                policy=dict(host_state_path=str(host_state)),
+                profiles=dict(software=dict(stage_policy_path=str(stages))))),encoding='utf-8')
+
         argv=['oa-sample-saved-transverse-field','--model-reference',str(selection),
             '--execution-environment',str(environment),'--workspace',str(self.root),
             '--environment-profile','software','--artifact-root',str(self.root/'store')]
+        launcher=self.root/'inert-launcher.ps1';launcher.write_bytes(b'# INERT, never launched')
+        matlab=self.root/'bin/matlab.exe';matlab.parent.mkdir()
+        checked=[]
+        original_is_file=Path.is_file
+
+        def audit_file(path):
+            if path in unrelated.values():self.fail(f'unselected software path was probed: {path}')
+            if path in (launcher,matlab):checked.append(path)
+            return original_is_file(path)
+
+        for expected,configure in (('comsol_launcher, matlab',False),('matlab',True)):
+            with self.subTest(missing=expected):
+                if configure:tools.update(comsol_launcher=str(launcher),matlab_root=str(self.root))
+                write_environment();checked.clear()
+                with patch.object(Path,'is_file',audit_file), \
+                        patch.object(application,'standalone_native_store') as store_scope, \
+                        patch.object(application,'guard_native_source') as guard, \
+                        patch.object(application,'run_managed_stage') as stage,redirect_stderr(io.StringIO()) as errors:
+                    with self.assertRaises(SystemExit) as failure:main(argv)
+                    self.assertEqual(failure.exception.code,2)
+                    self.assertIn('requires explicit tool: '+expected+'\n',errors.getvalue())
+                    store_scope.assert_not_called();guard.assert_not_called();stage.assert_not_called()
+                self.assertEqual(checked,[launcher,matlab] if configure else [])
+                self.assertFalse(host_state.exists())
+
+        matlab.write_bytes(b'INERT presence fixture, not executable');checked.clear()
         source=SimpleNamespace(reference=reference)
         before={p:p.read_bytes() for p in (manifest,selection,environment,stages)}
-        with patch.object(application,'standalone_native_store',return_value=nullcontext({})) as owner, \
+        with patch.object(Path,'is_file',audit_file), \
+                patch.object(application,'standalone_native_store',return_value=nullcontext({})) as owner, \
                 patch.object(application,'guard_native_source',return_value=nullcontext(source)) as guard, \
                 patch.object(application,'admit_saved_source') as admission, \
                 patch.object(application,'run_managed_stage',return_value=dict(status='success')) as stage, \
@@ -126,6 +159,7 @@ class SavedTransverseSamplingTests(unittest.TestCase):
             self.assertEqual(stage.call_args.kwargs['expected_operation_ids'],('sample_transverse',))
             self.assertEqual(stage.call_args.kwargs['payload']['stage_policy']['limits'],limits)
             self.assertEqual(stage.call_args.kwargs['commitment_inputs'],[file_record(stages,'required_evidence')])
+        self.assertEqual(checked,[launcher,matlab])
         # Actual source guard refuses unsealed raw data before the native stage.
         with patch.object(application,'standalone_native_store',return_value=nullcontext({})), \
                 patch.object(application,'run_managed_stage') as stage,redirect_stderr(io.StringIO()) as errors:

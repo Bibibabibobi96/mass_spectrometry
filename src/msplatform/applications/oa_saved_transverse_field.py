@@ -11,13 +11,14 @@ from uuid import uuid4
 from msplatform.adapters.comsol.native_execution import freeze_native_sources
 from msplatform.adapters.comsol.oa_transverse_sampling import sample_saved_field, sampling_points, EXPORTER
 from msplatform.adapters.comsol.oa_two_zone_model import validate_sealed_saved_context
+from msplatform.adapters.comsol.tool_paths import comsol_tool_paths
 from msplatform.execution.completion import no_particle_batch_completion_api
-from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.native_source_guard import guard_native_source
 from msplatform.execution.owner import current_managed_native_store, run_managed_stage, standalone_native_store
 from msplatform.execution.stage_policy import read_stage_policy
 from msplatform.inputs.oa_saved_transverse_field import OaSavedTransverseFieldRequest
-from msplatform.io.manifest_records import file_record, guarded_input_records
+from msplatform.io.executable_files import missing_executable_files
+from msplatform.io.manifest_records import file_record, freeze_file, guarded_input_records
 
 
 def sample_saved_transverse_field(request: OaSavedTransverseFieldRequest, *, context, artifact_store):
@@ -30,6 +31,9 @@ def sample_saved_transverse_field(request: OaSavedTransverseFieldRequest, *, con
     active=current_managed_native_store()
     if artifact_store is None or active and active['store'].root!=artifact_store.root:
         raise ValueError('saved OA transverse sampling requires its explicit owning ArtifactStore')
+    missing=missing_executable_files(comsol_tool_paths(context.tools))
+    if missing:
+        raise ValueError('saved OA transverse sampling requires explicit tool: '+', '.join(missing))
     budget=stage['limits']['transient_run_directory_bytes']
     scope=nullcontext(active) if active else standalone_native_store(artifact_store,task_key='oa-transverse:'+uuid4().hex,budget=budget)
     with scope as owner:

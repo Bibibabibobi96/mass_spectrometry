@@ -31,6 +31,7 @@ class TransverseFieldUniformityTests(unittest.TestCase):
     def test_store_publication_cold_read_and_failure_retains_source(self):
         from unittest.mock import patch
         import msplatform.applications.oa_accelerator_field as app
+        from msplatform.applications import oa_saved_transverse_field as native
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory); samples,baseline=self._inputs(root); before=(samples.read_bytes(),baseline.read_bytes())
             store=ArtifactStore(root/'store',safety_bytes=0,high_water_bytes=100000000,low_water_bytes=80000000)
@@ -38,8 +39,11 @@ class TransverseFieldUniformityTests(unittest.TestCase):
             self.assertEqual(store.inspect_run(result['store_run_id']),Path(result['store_run_path']))
             report=Path(result['report']['path']); product=Path(result['curve_product']['path'])
             curve,_=analyze(pd.read_csv(samples),.5)
-            pd.testing.assert_frame_equal(read_report_transverse_curve(report).to_pandas(),curve)
-            export=root/'curve.csv'; export_csv('oa-transverse-field-curve',report,export,artifact_root=store.root)
+            with patch.object(native,'comsol_tool_paths',side_effect=AssertionError('cold table read must not probe tools')), \
+                    patch('shutil.which',side_effect=AssertionError('cold table read must not discover tools')), \
+                    patch('subprocess.Popen',side_effect=AssertionError('cold table read must not start a process')):
+                pd.testing.assert_frame_equal(read_report_transverse_curve(report).to_pandas(),curve)
+                export=root/'curve.csv'; export_csv('oa-transverse-field-curve',report,export,artifact_root=store.root)
             self.assertEqual(export.read_bytes(),curve.to_csv(index=False).encode())
             original=export.read_bytes()
             with self.assertRaises((ValueError,FileExistsError)): export_csv('oa-transverse-field-curve',report,export,artifact_root=store.root)
