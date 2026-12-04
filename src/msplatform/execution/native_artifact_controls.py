@@ -6,6 +6,7 @@ missing/unknown state is never evidence that a process has stopped.
 from __future__ import annotations
 
 import json
+import re
 from contextlib import contextmanager
 from pathlib import Path
 import sqlite3
@@ -150,6 +151,55 @@ def _validate_released_host(binding: Mapping[str, Any]) -> None:
         raise ValueError("host token remains present; its work may still be live")
 
 
+def validate_job_requirement(requirement: Mapping[str, Any]) -> None:
+    if (not isinstance(requirement, dict) or set(requirement) != {"schema_version", "kind", "nonce"}
+            or type(requirement["schema_version"]) is not int or requirement["schema_version"] != 1
+            or requirement["kind"] != "windows_job_v1" or not isinstance(requirement["nonce"], str)
+            or re.fullmatch(r"[0-9a-f]{32}", requirement["nonce"]) is None):
+        raise ValueError("native Job requirement differs")
+
+
+def validate_native_job_receipt(store, binding_id: str, native: Mapping[str, Any], *, not_started=False) -> bool:
+    """Validate required Job proof, without changing legacy bindings."""
+    with store._db() as db:
+        req = db.execute("SELECT document FROM native_job_requirements WHERE binding_id=?", (binding_id,)).fetchone()
+        row = db.execute("SELECT worker_pid,worker_started FROM native_bindings WHERE id=?", (binding_id,)).fetchone()
+    if row is None:
+        raise KeyError(binding_id)
+    if req is None:
+        return False
+    requirement = json.loads(req[0])
+    validate_job_requirement(requirement)
+    observation = native.get("observation")
+    if not_started:
+        error = native.get("error")
+        job = error.get("data", {}).get("job") if isinstance(error, dict) and isinstance(error.get("data"), dict) else None
+    else:
+        job = observation.get("job") if isinstance(observation, dict) else None
+    fields = {"schema_version", "kind", "nonce", "binding_id", "state", "active_processes", "process_id", "started_at_utc_ticks", "root_exit_code"}
+    if (not isinstance(job, dict) or set(job) != fields or type(job["schema_version"]) is not int
+            or job["schema_version"] != 1 or job["kind"] != requirement["kind"]
+            or job["nonce"] != requirement["nonce"] or job["binding_id"] != binding_id
+            or type(job["active_processes"]) is not int or job["active_processes"] != 0):
+        raise ValueError("native Job proof differs")
+    if not_started:
+        if job["state"] != "not_created" or row != (None, None) or any(job[k] is not None for k in ("process_id", "started_at_utc_ticks", "root_exit_code")):
+            raise ValueError("native Job not-created proof differs")
+    else:
+        if (job["state"] not in {"resumed_drained", "created_suspended_drained"}
+                or type(job["process_id"]) is not int or job["process_id"] <= 0
+                or type(job["started_at_utc_ticks"]) is not int or job["started_at_utc_ticks"] <= 0
+                or type(job["root_exit_code"]) is not int or job["process_id"] != row[0]
+                or row[1] is None or not _same_creation_time(str(job["started_at_utc_ticks"]), str(row[1]))):
+            raise ValueError("native Job worker or drain proof differs")
+        pid = observation.get("root_process_id", observation.get("process_id"))
+        started = observation.get("root_process_started_at_utc_ticks", observation.get("process_started_at_utc_ticks"))
+        code = observation.get("exit_code", observation.get("returncode"))
+        if pid != job["process_id"] or started is None or not _same_creation_time(str(started), str(job["started_at_utc_ticks"])) or code != job["root_exit_code"]:
+            raise ValueError("native Job observation differs")
+    return True
+
+
 def reconcile_native_receipt(store, receipt_path: Path) -> bool:
     """Reconcile the original owner's durable receipt after a controller exits."""
     path = Path(receipt_path).absolute()
@@ -195,13 +245,17 @@ def reconcile_native_receipt(store, receipt_path: Path) -> bool:
                               (binding_id,)).fetchone() is not None
     if is_group:
         return _reconcile_group(store, binding_id, row, worker, native)
-    if native.get("error") is not None or not isinstance(native.get("observation"), dict):
+    if not isinstance(native.get("observation"), dict):
+        raise ValueError("native owner completion is unavailable")
+    job_verified = validate_native_job_receipt(store, binding_id, native)
+    if native.get("error") is not None and not job_verified:
         raise ValueError("native owner completion is unavailable")
     observation = native["observation"]
     completion = {"writers_stopped": True, "operations": [{"operation_id": row[2], "resource_release_id": "host",
         "observation": {"exit_confirmed": True, "returncode": observation["exit_code"],
                         "process_id": observation["root_process_id"],
-                        "process_started_at_utc_ticks": observation["root_process_started_at_utc_ticks"]}}],
+                        "process_started_at_utc_ticks": observation["root_process_started_at_utc_ticks"],
+                        **({"job": observation["job"]} if job_verified else {})}}],
         "resource_releases": [{"release_id": "host", "completion_receipt": {"host_release": native["host_release"]}}]}
     if worker.get("registration") not in {"registered", "quick_exit"}:
         raise ValueError("native registration status differs")

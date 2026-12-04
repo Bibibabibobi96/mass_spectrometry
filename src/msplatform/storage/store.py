@@ -118,6 +118,7 @@ class ArtifactStore:
               host_file_id TEXT NOT NULL,
               operation_id TEXT NOT NULL, worker_pid INTEGER,
               worker_started INTEGER, state TEXT NOT NULL, completion TEXT);
+            CREATE TABLE IF NOT EXISTS native_job_requirements(binding_id TEXT PRIMARY KEY, document TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS native_binding_controls(binding_id TEXT NOT NULL,
               control_id TEXT NOT NULL, kind TEXT NOT NULL, PRIMARY KEY(binding_id,control_id));
             CREATE TABLE IF NOT EXISTS native_group_workers(binding_id TEXT NOT NULL, operation_id TEXT NOT NULL,
@@ -533,7 +534,7 @@ class ArtifactStore:
 
     def bind_native_controls(self, run_id: str, *, host_state_path: Path, host_token: str,
                              host_owner: dict, operation_id: str, claim_ids: tuple[str, ...],
-                             reservation_ids: tuple[str, ...]) -> str:
+                             reservation_ids: tuple[str, ...], job_requirement: dict | None = None) -> str:
         """Bind held controls to an acquired host grant before permitting native launch."""
         from msplatform.execution.native_artifact_controls import validate_host_binding
         host = validate_host_binding(host_state_path, host_token, host_owner)
@@ -542,6 +543,9 @@ class ArtifactStore:
                 or len(ids) != len(set(ids)) or not set(ids).issubset(self._active_control_ids)
                 or run_id not in self._active_run_writers):
             raise ValueError("native binding requires this instance's active writer, claims and reservations")
+        if job_requirement is not None:
+            from msplatform.execution.native_artifact_controls import validate_job_requirement
+            validate_job_requirement(job_requirement)
         binding_id = uuid4().hex
         with self._transaction() as db:
             writer = db.execute("""SELECT 1 FROM run_writers w JOIN run_execution e ON e.id=w.run_id
@@ -557,6 +561,8 @@ class ArtifactStore:
             db.execute("INSERT INTO native_bindings VALUES(?,?,?,?,?,?,?,?,?,?,NULL)",
                 (binding_id, run_id, host_token, host["host_state_path"], json.dumps(host["host_owner"], sort_keys=True),
                  json.dumps(host["host_file_id"]), operation_id, None, None, "active"))
+            if job_requirement is not None:
+                db.execute("INSERT INTO native_job_requirements VALUES(?,?)", (binding_id, json.dumps(job_requirement, sort_keys=True)))
             db.executemany("INSERT INTO native_binding_controls VALUES(?,?,?)",
                 [(binding_id, value, "claim") for value in claim_ids]
                 + [(binding_id, value, "reservation") for value in reservation_ids])
@@ -629,6 +635,8 @@ class ArtifactStore:
         binding = dict(zip(("host_token", "operation_id", "worker_pid", "worker_started"), row[:4]))
         binding.update(host_state_path=row[5], host_file_id=json.loads(row[6]))
         validate_native_completion(binding, completion)
+        from msplatform.execution.native_artifact_controls import validate_native_job_receipt
+        validate_native_job_receipt(self, binding_id, {"observation": completion["operations"][0]["observation"]})
         with self._transaction() as db:
             current = db.execute("SELECT state FROM native_bindings WHERE id=?", (binding_id,)).fetchone()
             if current is None:
@@ -651,7 +659,10 @@ class ArtifactStore:
                 FROM native_bindings WHERE id=?""", (binding_id,)).fetchone()
         if row is None:
             raise KeyError(binding_id)
-        proof, native = receipt.get("not_started"), receipt.get("receipt", {})
+        from msplatform.execution.native_artifact_controls import validate_native_job_receipt
+        native = receipt.get("receipt", {})
+        validate_native_job_receipt(self, binding_id, native, not_started=True)
+        proof = receipt.get("not_started")
         release = native.get("host_release", {})
         if (proof != {"operation_id": row[1], "reason": "os_start_failed"} or row[1] == "group"
                 or row[2:4] != (None, None) or native.get("observation") is not None
