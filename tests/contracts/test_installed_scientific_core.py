@@ -3461,10 +3461,14 @@ ip_comsol_baseline['electrode_contours'] = copy.deepcopy(ip['formed_contours'])
 ip_comsol_rf = component_api.resolve_component(study['component_requests']['multipole'])
 ip_comsol_ip = component_api.resolve_component(dict(provider_id='ion_processor',
     design=dict(baseline=ip_comsol_baseline)))
-ip_comsol_recipe = study['composition']
-ip_comsol_rf_row, ip_comsol_ip_row = ip_comsol_recipe['instances']
+# Reuse the current example's frame and poses, not its OA/TOF membership.
+ip_comsol_recipe = copy.deepcopy(study['composition'])
+ip_comsol_rows = {row['instance_id']: row for row in ip_comsol_recipe['instances']}
+ip_comsol_rf_row, ip_comsol_ip_row = ip_comsol_rows['multipole'], ip_comsol_rows['oa']
+ip_comsol_recipe['instances'] = [ip_comsol_rf_row, ip_comsol_ip_row]
+ip_comsol_recipe['containments'] = []
 ip_comsol_rf_row['transform']['translation_mm'] = [-ip_comsol_rf.assembly_interface['ports']['mechanical_exit']['center_mm'][2],0,0]
-ip_comsol_ip_row.update(instance_id='ion_processor',project_id='ion_processor')
+ip_comsol_ip_row.update(instance_id='ion_processor',component_id=ip_comsol_ip.assembly_interface['component_id'])
 ip_comsol_ip_row['transform']['from_frame_id'] = ip_comsol_ip.assembly_interface['local_frame_id']
 ip_comsol_recipe['connections'] = [dict(connection_id='mp_ip',upstream=dict(instance_id='multipole',port_id='mechanical_exit'),
     downstream=dict(instance_id='ion_processor',port_id='guide_inlet'),gap_mm=0.,coupling_mode='monolithic_joint_solve')]
