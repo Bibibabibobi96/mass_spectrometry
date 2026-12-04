@@ -227,8 +227,12 @@ maintenance 或第二 GC。既有旧根不被 Store 接管；其历史发现仍�
 本机存在artifacts时运行：
 
 ```powershell
-.\.venv\Scripts\python.exe -m msplatform verify-artifact-layout ..\artifacts\projects
+.\.venv\Scripts\python.exe -m msplatform verify-artifact-layout ..\artifacts
 ```
+
+默认只检查现行 components/assemblies/platform；在同一个产物总根传入 `--historical` 才只读检查 projects/common。
+验证某一个已发布的 ArtifactStore run，用 `msplatform results inspect RUN_ID --artifact-root STORE`；目录盘点不会打开或初始化 Store。
+现行单项缓存须显式给出 `--expected-cache-owner` 和 `--expected-cache-owner-kind component|assembly`（后者为二选一）；历史缓存仅在 `--historical` 下用旧 owner 标识。
 
 它默认检查目录合同、`run_id/archive_id`、三件套、manifest身份和文件类型/大小；公共SIMION缓存也不默认
 读取完整PA。需核对载荷内容时显式增加`--verify-hashes`，该标志同时覆盖公共缓存；metadata通过不代表

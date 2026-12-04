@@ -728,20 +728,49 @@ def verify_project(
     return run_count, archive_count
 
 
-def verify_artifacts_root(projects: Path, verify_hashes: bool = False) -> None:
-    """Verify current owner/platform trees and explicit historical projects/common trees."""
-    if projects.name != "projects" or not projects.is_dir():
-        raise AssertionError("artifact layout root must be the artifacts/projects directory")
-    artifacts = projects.parent
+def require_artifact_layout_root(artifacts: Path) -> Path:
+    """Resolve the inventory parent, never a Store or an old owner collection."""
+    if artifacts.name in ALLOWED_ARTIFACT_ROOT_ENTRIES:
+        raise ValueError("Pass the artifact total root, not its collection; use --historical for projects/common.")
+    if not artifacts.is_dir():
+        raise ValueError("Artifact layout root must be an existing artifact total directory.")
+    artifacts = artifacts.resolve()
+    if artifacts.name in ALLOWED_ARTIFACT_ROOT_ENTRIES:
+        raise ValueError("Pass the artifact total root, not its collection; use --historical for projects/common.")
+    if (artifacts / ".msplatform-store").exists():
+        raise ValueError("Use msplatform results inspect RUN_ID --artifact-root for an ArtifactStore.")
+    return artifacts
+
+
+def artifact_layout_collections(artifacts: Path, *, historical: bool) -> dict[str, Path]:
+    names = ("projects", "common") if historical else ("components", "assemblies", "platform")
+    collections = {}
+    for name in names:
+        path = artifacts / name
+        if not path.exists() and not path.is_symlink():
+            continue
+        if (not path.is_dir() or path.is_symlink()
+                or getattr(path.lstat(), "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+            raise AssertionError(f"artifacts/{name}: expected a regular collection directory")
+        collections[name] = path
+    if not collections:
+        raise AssertionError(f"No {'historical' if historical else 'current'} artifact layout collections found.")
+    return collections
+
+
+def verify_artifacts_root(artifacts: Path, verify_hashes: bool = False, *, historical: bool = False) -> dict[str, Path]:
+    """Verify the selected current inventory or explicit read-only historical layout."""
+    artifacts = require_artifact_layout_root(artifacts)
     unexpected = {entry.name for entry in artifacts.iterdir()} - ALLOWED_ARTIFACT_ROOT_ENTRIES
     if unexpected:
         raise AssertionError(
             f"artifacts: unexpected top-level entries: {sorted(unexpected)}"
         )
-    for name in ("common", "platform"):
-        shared = artifacts / name
-        if not shared.exists():
+    collections = artifact_layout_collections(artifacts, historical=historical)
+    for name in ("common",) if historical else ("platform",):
+        if name not in collections:
             continue
+        shared = collections[name]
         allowed_shared = {
             "simion", "capacity_protection_leases", "capacity_protection_lease_pruning_receipts",
             "capacity_disposal_receipts", "capacity_calibration", "execution_aliases", "host_resources.sqlite3",
@@ -788,3 +817,4 @@ def verify_artifacts_root(projects: Path, verify_hashes: bool = False) -> None:
                 protection._load_capacity_protection_leases_unlocked(artifacts, lease_directory=leases)
             except protection.CapacityProtectionLeaseError as exc:
                 raise AssertionError(str(exc)) from exc
+    return collections

@@ -78,6 +78,57 @@ class ArtifactLayoutIdentityTests(unittest.TestCase):
         self.assertNotEqual(retired.returncode, 0)
         self.assertIn("No module named", retired.stderr)
 
+    def test_public_cli_current_and_historical_inventory_are_separate(self) -> None:
+        repo = Path(__file__).resolve().parents[2]
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory)
+            artifacts = workspace / "explicit inventory"
+            owner = artifacts / "components" / "rf_multipole"
+            owner.mkdir(parents=True)
+            (owner / "00_README.txt").write_text("owner", encoding="utf-8")
+            command = [sys.executable, "-m", "msplatform", "verify-artifact-layout"]
+            env = {**os.environ, "PYTHONPATH": str(repo / "src")}
+
+            def invoke(root, *extra):
+                return subprocess.run([*command, str(root), *extra], cwd=workspace, env=env,
+                                      capture_output=True, text=True, check=False, timeout=30)
+
+            current = invoke(artifacts)
+            self.assertEqual(current.returncode, 0, current.stderr)
+            self.assertIn("ARTIFACT_LAYOUT=PASS PROJECTS=1", current.stdout)
+            self.assertIn("SCOPE=current", current.stdout)
+            self.assertFalse((artifacts / "projects").exists())
+            self.assertFalse((artifacts / "common").exists())
+            self.assertFalse((artifacts / ".msplatform-store").exists())
+
+            legacy = artifacts / "projects"
+            old_owner = legacy / "rf_multipole"
+            old_owner.mkdir(parents=True)
+            (old_owner / "00_README.txt").write_text("history", encoding="utf-8")
+            witness = old_owner / "not-a-registered-file.txt"
+            witness.write_bytes(b"historical corruption is read-only")
+            current = invoke(artifacts)
+            self.assertEqual(current.returncode, 0, current.stderr)
+            self.assertIn("ARTIFACT_LAYOUT=PASS PROJECTS=1", current.stdout)
+            wrong_root = invoke(legacy)
+            self.assertNotEqual(wrong_root.returncode, 0)
+            self.assertIn("Pass the artifact total root", wrong_root.stderr)
+            self.assertIn("--historical", wrong_root.stderr)
+            historical = invoke(artifacts, "--historical")
+            self.assertNotEqual(historical.returncode, 0)
+            self.assertIn(witness.name, historical.stderr)
+            self.assertEqual(witness.read_bytes(), b"historical corruption is read-only")
+            witness.unlink()
+            historical = invoke(artifacts, "--historical")
+            self.assertEqual(historical.returncode, 0, historical.stderr)
+            self.assertIn("SCOPE=historical", historical.stdout)
+            (owner / "00_README.txt").unlink()
+            owner.rmdir()
+            owner.parent.rmdir()
+            current = invoke(artifacts)
+            self.assertNotEqual(current.returncode, 0)
+            self.assertIn("No current artifact layout collections", current.stderr)
+
     @staticmethod
     def _common_pa_family_identity() -> dict[str, object]:
         return {
@@ -197,10 +248,10 @@ class ArtifactLayoutIdentityTests(unittest.TestCase):
             artifacts = Path(directory) / "artifacts"
             projects = artifacts / "projects"
             projects.mkdir(parents=True)
-            verify_artifacts_root(projects)
+            verify_artifacts_root(projects.parent, historical=True)
             (artifacts / "probe.txt").write_text("stray\n", encoding="utf-8")
             with self.assertRaisesRegex(AssertionError, "unexpected top-level"):
-                verify_artifacts_root(projects)
+                verify_artifacts_root(projects.parent, historical=True)
 
     @unittest.skipUnless(os.name == "nt", "execution aliases use Windows directory junctions")
     def test_common_execution_aliases_require_bounded_directory_junctions(self) -> None:
@@ -225,13 +276,13 @@ class ArtifactLayoutIdentityTests(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 try:
-                    verify_artifacts_root(projects)
+                    verify_artifacts_root(projects.parent, historical=True)
                 finally:
                     os.rmdir(alias)
                 self.assertEqual(sentinel.read_text(encoding="utf-8"), "target stays untouched")
             alias.mkdir()
             with self.assertRaisesRegex(AssertionError, "invalid execution aliases"):
-                verify_artifacts_root(projects)
+                verify_artifacts_root(projects.parent, historical=True)
 
     def test_common_host_resource_database_is_exact_regular_file(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -241,16 +292,16 @@ class ArtifactLayoutIdentityTests(unittest.TestCase):
             common.mkdir()
             database = common / "host_resources.sqlite3"
             database.write_bytes(b"layout does not open the mutable resource database")
-            verify_artifacts_root(projects)
+            verify_artifacts_root(projects.parent, historical=True)
             backup = common / "host_resources.pre-reboot-20260924.sqlite3"
             backup.write_bytes(b"unregistered historical snapshot")
             with self.assertRaisesRegex(AssertionError, "unexpected common artifact entries"):
-                verify_artifacts_root(projects)
+                verify_artifacts_root(projects.parent, historical=True)
             backup.unlink()
             database.unlink()
             database.mkdir()
             with self.assertRaisesRegex(AssertionError, "host resource database must be a regular file"):
-                verify_artifacts_root(projects)
+                verify_artifacts_root(projects.parent, historical=True)
 
     def test_artifacts_root_accepts_only_valid_common_pa_family_cache(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -259,18 +310,18 @@ class ArtifactLayoutIdentityTests(unittest.TestCase):
             projects.mkdir(parents=True)
             generation = self.write_common_pa_family_cache(artifacts)
 
-            verify_artifacts_root(projects)
+            verify_artifacts_root(projects.parent, historical=True)
 
             runtime = generation.parents[2] / ".staging"
             (runtime / "partial-generation").mkdir(parents=True)
             with self.assertRaisesRegex(AssertionError, "runtime directory is not empty"):
-                verify_artifacts_root(projects)
+                verify_artifacts_root(projects.parent, historical=True)
             (runtime / "partial-generation").rmdir()
             family = generation / "family.pa0"
             family.chmod(family.stat().st_mode | 0o200)
             family.write_text("tampered\n", encoding="utf-8")
             with self.assertRaisesRegex(AssertionError, "generation differs"):
-                verify_artifacts_root(projects)
+                verify_artifacts_root(projects.parent, historical=True)
 
     def test_common_layout_reads_metadata_by_default_and_deep_audit_rejects_same_size_change(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -280,16 +331,16 @@ class ArtifactLayoutIdentityTests(unittest.TestCase):
             generation = self.write_common_pa_family_cache(artifacts)
             with patch("msplatform.adapters.simion.pa_family_records._verify_payload_record",
                        side_effect=AssertionError("layout read payload bytes")):
-                verify_artifacts_root(projects)
+                verify_artifacts_root(projects.parent, historical=True)
             family = generation / "family.pa0"
             family.chmod(family.stat().st_mode | 0o200)
             before = family.read_bytes()
             family.write_bytes(b"X" + before[1:])
-            verify_artifacts_root(projects)  # Metadata PASS does not assert payload content.
+            verify_artifacts_root(projects.parent, historical=True)  # Metadata PASS does not assert payload content.
             with self.assertRaisesRegex(AssertionError, "generation differs"):
-                verify_artifacts_root(projects, verify_hashes=True)
+                verify_artifacts_root(projects.parent, historical=True, verify_hashes=True)
             family.write_bytes(before)
-            verify_artifacts_root(projects, verify_hashes=True)
+            verify_artifacts_root(projects.parent, historical=True, verify_hashes=True)
 
     def test_common_layout_accepts_published_parity_without_default_payload_reads(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -300,19 +351,19 @@ class ArtifactLayoutIdentityTests(unittest.TestCase):
             manifest = validate_pa_family_cache_generation(generation, verify_payload=False)
             with patch("msplatform.adapters.simion.pa_family_records._verify_payload_record",
                        side_effect=AssertionError("metadata read PA or parity payload")):
-                verify_artifacts_root(projects)
+                verify_artifacts_root(projects.parent, historical=True)
             with patch("msplatform.adapters.simion.recorded_pa_layout.read_recorded_pa_family",
                        wraps=read_recorded_pa_family) as verify:
-                verify_artifacts_root(projects, verify_hashes=True)
+                verify_artifacts_root(projects.parent, historical=True, verify_hashes=True)
             self.assertEqual(verify.call_count, 1)
             self.assertTrue(verify.call_args.kwargs["verify_payload"])
             parity = generation.parents[1] / "recovery" / generation.name / manifest["redundancy"]["groups"][0]["bundle"] / "payload.xor"
             parity.chmod(parity.stat().st_mode | 0o200)
             before = parity.read_bytes()
             parity.write_bytes(b"X" + before[1:])
-            verify_artifacts_root(projects)
+            verify_artifacts_root(projects.parent, historical=True)
             with self.assertRaisesRegex(AssertionError, "generation differs"):
-                verify_artifacts_root(projects, verify_hashes=True)
+                verify_artifacts_root(projects.parent, historical=True, verify_hashes=True)
 
     def test_common_layout_rejects_unregistered_recovery_tree_entries(self) -> None:
         for mutation in ("empty", "unregistered", "generation", "group", "file", "manifest"):
@@ -340,7 +391,7 @@ class ArtifactLayoutIdentityTests(unittest.TestCase):
                         metadata.chmod(metadata.stat().st_mode | 0o200)
                         metadata.write_text("{}", encoding="utf-8")
                 with self.assertRaisesRegex(AssertionError, "generation differs"):
-                    verify_artifacts_root(projects)
+                    verify_artifacts_root(projects.parent, historical=True)
 
     @unittest.skipUnless(os.name == "nt", "directory reparse test uses Windows junctions")
     def test_common_layout_rejects_recovery_directory_reparse_points(self) -> None:
@@ -373,7 +424,7 @@ class ArtifactLayoutIdentityTests(unittest.TestCase):
                         "msplatform.adapters.simion.recorded_pa_layout.read_recorded_pa_family",
                         side_effect=AssertionError("followed recovery reparse before rejecting it"),
                     ):
-                        verify_artifacts_root(projects)
+                        verify_artifacts_root(projects.parent, historical=True)
                 finally:
                     os.rmdir(target)
                     if moved.exists():
@@ -397,7 +448,7 @@ class ArtifactLayoutIdentityTests(unittest.TestCase):
 
             with patch.object(Path, "iterdir", case_sensitive_listing):
                 with self.assertRaisesRegex(AssertionError, "generation differs") as caught:
-                    verify_artifacts_root(projects)
+                    verify_artifacts_root(projects.parent, historical=True)
             self.assertIn("duplicate case-insensitive", str(caught.exception.__cause__))
 
     def test_recovery_projection_validates_noncurrent_generations_only_by_metadata(self) -> None:
@@ -439,7 +490,7 @@ class ArtifactLayoutIdentityTests(unittest.TestCase):
             # Formal-only avoids requiring an unrelated producer run fixture
             # while still exercising main's real common-root hash forwarding.
             for arguments, rejects in (([], False), (["--verify-hashes"], True)):
-                with patch.object(sys, "argv", ["layout", str(projects), "--archived-releases-only", *arguments]), redirect_stdout(io.StringIO()):
+                with patch.object(sys, "argv", ["layout", str(artifacts), "--historical", "--archived-releases-only", *arguments]), redirect_stdout(io.StringIO()):
                     if rejects:
                         with self.assertRaisesRegex(AssertionError, "generation differs"):
                             main()
@@ -454,15 +505,15 @@ class ArtifactLayoutIdentityTests(unittest.TestCase):
             receipts = artifacts / "common" / "capacity_disposal_receipts"
             receipt = receipts / "cleanup.json"
             write_json(receipt, {"role": "artifact_capacity_disposal_receipt", "status": "complete"})
-            verify_artifacts_root(projects)
+            verify_artifacts_root(projects.parent, historical=True)
             payload = receipts / "array.pa"
             payload.write_bytes(b"not an audit record")
             with self.assertRaisesRegex(AssertionError, "only direct JSON"):
-                verify_artifacts_root(projects)
+                verify_artifacts_root(projects.parent, historical=True)
             payload.unlink()
             receipt.write_text("invalid JSON", encoding="utf-8")
             with self.assertRaisesRegex(AssertionError, "invalid capacity disposal receipt"):
-                verify_artifacts_root(projects)
+                verify_artifacts_root(projects.parent, historical=True)
 
     def test_common_pa_transaction_metadata_is_read_only_and_payloads_are_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -476,22 +527,22 @@ class ArtifactLayoutIdentityTests(unittest.TestCase):
             original = metadata.read_bytes()
             ledger = artifacts / capacity_ledger.CAPACITY_LEDGER_RELATIVE_PATH
             ledger_before = ledger.read_bytes()
-            verify_artifacts_root(projects)
+            verify_artifacts_root(projects.parent, historical=True)
             self.assertEqual(metadata.read_bytes(), original)
             self.assertEqual(ledger.read_bytes(), ledger_before)
             payload = transaction / "unexpected.pa0"
             payload.write_bytes(b"unregistered payload")
             with self.assertRaisesRegex(AssertionError, "unexpected PA-family transaction payload"):
-                verify_artifacts_root(projects)
+                verify_artifacts_root(projects.parent, historical=True)
             payload.unlink()
             metadata.write_text("{}", encoding="utf-8")
             with self.assertRaisesRegex(AssertionError, "invalid PA-family transaction"):
-                verify_artifacts_root(projects)
+                verify_artifacts_root(projects.parent, historical=True)
             metadata.write_bytes(original)
             invalid_lock = cache / ".locks" / "unregistered.pa0"
             invalid_lock.write_bytes(b"not a lock")
             with self.assertRaisesRegex(AssertionError, "invalid PA-family lock file"):
-                verify_artifacts_root(projects)
+                verify_artifacts_root(projects.parent, historical=True)
 
     def test_common_pa_build_locks_follow_the_registered_lock_contract(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -503,54 +554,52 @@ class ArtifactLayoutIdentityTests(unittest.TestCase):
             lock = locks / ("A" * 64 + ".lock")
             original = b"kernel lock storage"
             lock.write_bytes(original)
-            verify_artifacts_root(projects)
+            verify_artifacts_root(projects.parent, historical=True)
             self.assertEqual(lock.read_bytes(), original)
 
             invalid = locks / "unregistered.lock"
             invalid.write_bytes(b"")
             with self.assertRaisesRegex(AssertionError, "invalid PA-family lock file"):
-                verify_artifacts_root(projects)
+                verify_artifacts_root(projects.parent, historical=True)
             invalid.unlink()
             non_file = locks / ("B" * 64 + ".lock")
             non_file.mkdir()
             with self.assertRaisesRegex(AssertionError, "invalid PA-family lock file"):
-                verify_artifacts_root(projects)
+                verify_artifacts_root(projects.parent, historical=True)
 
     def test_artifacts_root_validates_public_ledger_and_rejects_extra_files(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             artifacts = Path(directory) / "artifacts"
-            projects = artifacts / "projects"
-            projects.mkdir(parents=True)
+            artifacts.mkdir()
             capacity_ledger.initialize_capacity_ledger(artifacts, objects=[])
-            verify_artifacts_root(projects)
+            verify_artifacts_root(artifacts)
             extra = artifacts / "platform" / "unexpected.json"
             extra.write_text("{}", encoding="utf-8")
             with self.assertRaisesRegex(AssertionError, "unexpected platform artifact entries"):
-                verify_artifacts_root(projects)
+                verify_artifacts_root(artifacts)
             extra.unlink()
             ledger = artifacts / capacity_ledger.CAPACITY_LEDGER_RELATIVE_PATH
             ledger.write_text("{}", encoding="utf-8")
             with self.assertRaisesRegex(AssertionError, "invalid capacity ledger"):
-                verify_artifacts_root(projects)
+                verify_artifacts_root(artifacts)
 
     def test_artifacts_root_accepts_capacity_protection_leases(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             artifacts = Path(directory) / "artifacts"
-            projects = artifacts / "projects"
-            projects.mkdir(parents=True)
+            artifacts.mkdir()
             write_lease(
                 artifacts, lease_id="layout", owner="test",
                 protected_cache_keys=["a" * 64],
             )
 
-            verify_artifacts_root(projects)
+            verify_artifacts_root(artifacts)
 
             lease = artifacts / "platform" / "capacity_protection_leases" / "layout.json"
             document = json.loads(lease.read_text(encoding="utf-8"))
             document["unexpected"] = True
             lease.write_text(json.dumps(document), encoding="utf-8")
             with self.assertRaisesRegex(AssertionError, "active lease fields differ"):
-                verify_artifacts_root(projects)
+                verify_artifacts_root(artifacts)
 
     def test_common_pa_family_cache_accepts_lowercase_key_and_generation_paths(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -564,7 +613,7 @@ class ArtifactLayoutIdentityTests(unittest.TestCase):
             lower_key = key.with_name(key.name.lower())
             key.rename(lower_key)
 
-            verify_artifacts_root(projects)
+            verify_artifacts_root(projects.parent, historical=True)
 
     def test_common_pa_family_cache_rejects_unregistered_common_nodes_and_extra_key_files(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -575,12 +624,12 @@ class ArtifactLayoutIdentityTests(unittest.TestCase):
             key = generation.parents[1]
             (key / "unexpected.txt").write_text("no\n", encoding="utf-8")
             with self.assertRaisesRegex(AssertionError, "key layout differs"):
-                verify_artifacts_root(projects)
+                verify_artifacts_root(projects.parent, historical=True)
 
             (key / "unexpected.txt").unlink()
             (artifacts / "common" / "other").mkdir()
             with self.assertRaisesRegex(AssertionError, "unexpected common artifact entries"):
-                verify_artifacts_root(projects)
+                verify_artifacts_root(projects.parent, historical=True)
 
     def test_content_addressed_pa_cache_is_narrow_and_verified(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -736,14 +785,15 @@ class ArtifactLayoutIdentityTests(unittest.TestCase):
             unrelated_staging.mkdir(parents=True)
             argv = [
                 "verify_artifact_layout.py",
-                str(projects),
+                str(projects.parent),
+                "--historical",
                 "--cache-entry",
                 str(entry),
                 "--expected-cache-role",
                 "simion_single_flight_frontend_pa_cache",
                 "--expected-cache-key",
                 entry.parents[1].name,
-                "--expected-cache-project",
+                "--expected-cache-owner",
                 project.name,
             ]
 
@@ -784,20 +834,50 @@ class ArtifactLayoutIdentityTests(unittest.TestCase):
             )
             argv = [
                 "verify_artifact_layout.py",
-                str(projects),
+                str(projects.parent),
+                "--historical",
                 "--cache-entry",
                 str(entry),
                 "--expected-cache-role",
                 "simion_single_flight_accelerator_main_pa_cache",
                 "--expected-cache-key",
                 entry.parents[1].name,
-                "--expected-cache-project",
+                "--expected-cache-owner",
                 project.name,
             ]
             output = io.StringIO()
             with patch.object(sys, "argv", argv), redirect_stdout(output):
                 main()
             self.assertIn("CACHE_ENTRY=PASS", output.getvalue())
+
+    def test_cli_cache_entry_current_owner_never_falls_back_to_old_projects(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            artifacts = Path(directory) / "explicit inventory"
+            project = artifacts / "assemblies" / "instrument_assembly"
+            role = "simion_single_flight_accelerator_main_pa_cache"
+            entry = self.write_reusable_cache(
+                project / "cache" / "simion_single_flight_accelerator_main" / ("a" * 64),
+                role, project.name,
+                ("accelerator_main.gem", "accelerator_main.pa#", "accelerator_main.pa+",
+                 "accelerator_main.pa0", "basis_build.json", "refinement_complete.json",
+                 *(f"accelerator_main.pa{electrode}" for electrode in range(36, 44))),
+            )
+            argv = ["layout", str(artifacts), "--cache-entry", str(entry), "--expected-cache-role", role,
+                    "--expected-cache-key", entry.parents[1].name, "--expected-cache-owner", project.name,
+                    "--expected-cache-owner-kind", "assembly"]
+            output = io.StringIO()
+            with patch.object(sys, "argv", argv), redirect_stdout(output):
+                main()
+            self.assertIn("CACHE_ENTRY=PASS", output.getvalue())
+            self.assertFalse((artifacts / "projects").exists())
+
+            old = artifacts / "projects" / "instrument_assembly" / "cache" / entry.parents[2].name
+            old = old / entry.parents[1].name / "generations" / entry.name
+            old.mkdir(parents=True)
+            with patch.object(sys, "argv", [str(old) if x == str(entry) else x for x in argv]), self.assertRaisesRegex(
+                AssertionError, "cache entry path differs"
+            ):
+                main()
 
     def test_full_tree_accepts_all_domain_split_cache_roots(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -967,14 +1047,15 @@ class ArtifactLayoutIdentityTests(unittest.TestCase):
                     )
                     argv = [
                         "verify_artifact_layout.py",
-                        str(projects),
+                        str(projects.parent),
+                        "--historical",
                         "--cache-entry",
                         str(entry),
                         "--expected-cache-role",
                         role,
                         "--expected-cache-key",
                         entry.parents[1].name,
-                        "--expected-cache-project",
+                        "--expected-cache-owner",
                         project.name,
                     ]
                     output = io.StringIO()
@@ -1134,12 +1215,13 @@ class ArtifactLayoutIdentityTests(unittest.TestCase):
             projects = root / "artifacts" / "projects"
             argv = [
                 "verify_artifact_layout.py",
-                str(projects),
+                str(projects.parent),
+                "--historical",
                 "--cache-entry", str(entry),
                 "--expected-cache-role",
                 "rf_oatof_verified_pulse_timing_receipt",
                 "--expected-cache-key", entry.name,
-                "--expected-cache-project", "integration",
+                "--expected-cache-owner", "integration",
             ]
             output = io.StringIO()
             with patch.object(sys, "argv", argv), redirect_stdout(output):

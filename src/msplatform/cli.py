@@ -1910,7 +1910,7 @@ def _build_parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
     from msplatform.applications.artifact_layout_verification import add_layout_verification_arguments, run_layout_verification
 
-    layout_verification = commands.add_parser("verify-artifact-layout", help="read and verify registered artifact layouts")
+    layout_verification = commands.add_parser("verify-artifact-layout", help="verify current artifact inventory or explicit read-only history (not ArtifactStore)")
     add_layout_verification_arguments(layout_verification)
     layout_verification.set_defaults(handler=lambda args: run_layout_verification(args, layout_verification))
     truncation = commands.add_parser("oa-truncation", help="compare truncation in two recorded OA detector tables")

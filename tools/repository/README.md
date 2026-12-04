@@ -709,10 +709,10 @@ OA–MR 连续飞行使用安装后的 `msplatform oa-mr-continuous`，装配定
 既有`formal/asset_manifest.json`是历史正式发布的只读资产清单，记录来源run三件套、验证合同及模型、SIMION、CAD和结果的相对路径、字节数与SHA-256。保留原run、`formal/`目录和manifest字节；当前新生产由ArtifactStore及具体发布合同负责，不提供向`formal/`写入或晋升的公共命令。
 
 结构门禁（包括公共PA缓存）默认只查元数据和大小，不声明载荷内容正确；需要完整复核历史发布或资产时，
-运行 `msplatform verify-artifact-layout <artifacts-projects-root> --verify-hashes`。
+运行 `msplatform verify-artifact-layout <artifact-root> --historical --verify-hashes`。
 `--cache-entry`窄消费验证始终核对载荷哈希；它不继承结构预览的浅检查范围。历史正式结果本体不复制回
 来源run；结果包中的三份小型来源JSON快照不能替代原始run或正式清单。
-只复核既有封存发布时使用 `--archived-releases-only --repository-root <repository-root>`。
+只复核既有封存发布时使用 `--historical --archived-releases-only --repository-root <repository-root>`。
 这些入口只读核验，不创建、更新或晋升任何正式发布。
 
 优化变量的“项目能力声明”和“现有执行入口可消费”是两层事实。一个变量可以属于未来设计空间，但在
