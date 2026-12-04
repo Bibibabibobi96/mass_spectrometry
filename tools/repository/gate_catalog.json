@@ -2197,6 +2197,7 @@
               "tests/contracts/test_step_probe_culling_kernel.py",
               "tests/contracts/test_cad_execution.py",
               "tests/contracts/test_cad_step_exchange_geometry.py",
+              "tests/contracts/test_cad_geometry_only_dispatch.py",
               "tests/contracts/test_ei_public_step_geometry.py",
               "tests/contracts/test_mr_step_only.py",
               "tests/contracts/test_wehnelt_cad_profiles.py"
