@@ -2051,6 +2051,14 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [{"regex": "^src/msplatform/(?:applications/rf_stationary|adapters/comsol/(?:rf_stationary_field|tool_paths)|io/executable_files)\\.py$", "reason": "rf_stationary_selected_tools_changed"}],
+            "modules": [
+              "tests/components/rf_multipole_ion_optics/domain/test_rf_stationary_field_solve.py",
+              "tests/components/rf_multipole_ion_optics/domain/test_rf_stationary_store_sources.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [{"regex": "^src/msplatform/(?:io/mirror_(?:axis|field)_response_samples|results/mirror_(?:axis|field)_response_samples|components/multi_reflection_tof/(?:fixed_grid_voltage_correction|mirror_period_comparison))\\.py$", "reason": "mirror_response_codecs_changed"}],
             "modules": [
               "tests/components/multi_reflection_tof/analysis/test_mirror_real_field_l1_screen.py",

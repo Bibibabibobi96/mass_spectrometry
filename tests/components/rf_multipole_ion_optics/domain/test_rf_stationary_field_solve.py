@@ -185,9 +185,20 @@ class RfStationaryFieldSolveTests(unittest.TestCase):
             science.write_text("% inert", encoding="utf-8")
             for name in ("budget.json", "prereg.json", "plan.json", "resolved.json"):
                 (root / name).write_text("{}", encoding="utf-8")
+            launcher, matlab = root/'inert-launcher.ps1', root/'bin/matlab.exe'
+            launcher.write_bytes(b'# inert launcher')
+            matlab.parent.mkdir()
+            unrelated = {name:root/f'unselected-{name}.exe' for name in ('simion','solidworks','comsol')}
+            checked = []
+            is_file = Path.is_file
+            def audit_file(path):
+                if path in unrelated.values(): self.fail(f'RF stationary probed unselected tools: {path}')
+                if path in (launcher,matlab): checked.append(path)
+                return is_file(path)
             calls = []
             store = object()
             with (
+                patch.object(Path,'is_file',audit_file),
                 patch("msplatform.applications.rf_stationary._budget",
                       return_value=({"limits": {"transient_run_directory_bytes": 1}}, object())),
                 patch("msplatform.applications.rf_stationary._field_runtime", return_value=runtime),
@@ -198,11 +209,22 @@ class RfStationaryFieldSolveTests(unittest.TestCase):
                 patch("msplatform.applications.rf_stationary.run_managed_stage",
                       side_effect=lambda *args, **kwargs: calls.append(kwargs) or {"status": "success"}),
             ):
-                result = solve_comsol(resolved_runtime=root / "resolved.json",
+                options = dict(resolved_runtime=root / "resolved.json",
                     preregistration=root / "prereg.json", science_task=science,
                     sampling_plan=root / "plan.json", budget=root / "budget.json",
-                    run_id="run", source_id="source", context=SimpleNamespace(), artifact_store=store)
+                    run_id="run", source_id="source", artifact_store=store)
+                context = SimpleNamespace(tools=dict(unrelated))
+                with self.assertRaisesRegex(ValueError, 'requires explicit tool: comsol_launcher, matlab$'):
+                    solve_comsol(context=context, **options)
+                self.assertEqual(checked, []); self.assertEqual(calls, [])
+                context.tools.update(comsol_launcher=launcher,matlab_root=root)
+                with self.assertRaisesRegex(ValueError, 'requires explicit tool: matlab$'):
+                    solve_comsol(context=context, **options)
+                self.assertEqual(checked, [launcher,matlab]); self.assertEqual(calls, [])
+                matlab.write_bytes(b'inert MATLAB presence only'); checked.clear()
+                result = solve_comsol(context=context, **options)
             self.assertEqual(result["status"], "success")
+            self.assertEqual(checked, [launcher,matlab])
             self.assertEqual(calls[0]["completion_api"], no_particle_batch_completion_api)
             self.assertIs(calls[0]["artifact_store"], store)
 
@@ -215,7 +237,10 @@ class RfStationaryFieldSolveTests(unittest.TestCase):
             root = Path(temporary)
             helper = NormalOwnerTests()
             policy = root/'capacity.json'; policy.write_text(json.dumps(helper._policy()),encoding='utf-8')
+            launcher, matlab = root/'inert-launcher.ps1', root/'bin/matlab.exe'
+            launcher.write_bytes(b'# inert launcher'); matlab.parent.mkdir(); matlab.write_bytes(b'inert MATLAB presence only')
             context = replace(helper._context(root), capacity_policy_path=policy,
+                tools={'comsol_launcher':launcher,'matlab_root':root},
                 host_state_path=Path(os.environ['MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH']))
             context.workspace.mkdir(parents=True)
             for name in ('budget.json','prereg.json','plan.json','resolved.json','science.m'):

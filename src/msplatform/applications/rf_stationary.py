@@ -12,14 +12,15 @@ from msplatform.contracts import rf_stationary_samples as sample_contract
 from msplatform.results import rf_stationary_samples as sample_results
 from msplatform.applications import rf_stationary_samples as _sample_operations
 from msplatform.adapters.comsol import rf_stationary_field as _comsol_native
+from msplatform.adapters.comsol.tool_paths import comsol_tool_paths
 from msplatform.adapters.simion import rf_stationary_samples as _simion_native
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.context import ExecutionContext
-from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.owner import run_managed_stage
 from msplatform.execution.recorded_file_removal import write_json_atomic
+from msplatform.io.executable_files import missing_executable_files
 from msplatform.io.manifest_records import (
-    file_record, require_completed_terminal_publication, verify_record,
+    file_record, freeze_file, require_completed_terminal_publication, verify_record,
 )
 
 
@@ -28,6 +29,12 @@ def _stationary_source_records(*,solver:str):
     modules=[_sampling,sample_contract,sample_results]
     modules += [_sample_operations,_comsol_native] if solver=='comsol' else [_simion_native]
     return [file_record(Path(module.__file__).resolve(),'required_evidence') for module in modules]
+
+
+def _require_comsol_tools(context: ExecutionContext, operation: str) -> None:
+    missing = missing_executable_files(comsol_tool_paths(context.tools))
+    if missing:
+        raise ValueError(f'{operation} requires explicit tool: ' + ', '.join(missing))
 
 
 def _json(path: Path) -> dict[str, Any]:
@@ -163,6 +170,7 @@ def saved_comsol(*, parent_manifest: Path, sampling_plan: Path, budget: Path, ru
             raise ValueError('RF saved model identity differs')
         if source.input('multipole_resolved_design') != resolved:
             raise ValueError('RF saved resolved design identity differs')
+        _require_comsol_tools(context, 'RF saved COMSOL export')
         if parent_scope is not None and parent_scope['retain_source_assets']:
             parent_scope['required_source_assets'].update(assets)
         scope = (standalone_native_store(store, task_key='rf-saved:' + run_id,
@@ -290,6 +298,7 @@ def solve_comsol(*, resolved_runtime: Path, preregistration: Path, science_task:
     prereg_record = file_record(preregistration, "required_evidence")
     plan_record = file_record(sampling_plan, "required_evidence")
     runtime_record = file_record(resolved_runtime, "required_evidence")
+    _require_comsol_tools(context, 'RF stationary COMSOL solve')
     result = run_managed_stage(context, artifact_store=artifact_store,
         descriptor=dict(project="rf_multipole_ion_optics", mode="rf_stationary_field_solve",
                         software=["COMSOL 6.4", "MATLAB R2025b", "Python 3.11"]),
