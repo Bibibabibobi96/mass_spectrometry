@@ -1,5 +1,6 @@
 """Solver-free checks of reusable RF batch completion evidence."""
 
+import csv
 import json
 import shutil
 import subprocess
@@ -9,6 +10,7 @@ import unittest
 from pathlib import Path
 
 from msplatform.adapters.simion.rf_batch_completion import validate_batch_completion
+from msplatform.contracts.particle_events import PARTICLE_STATE_COLUMNS
 
 
 class SimionBatchCompletionTests(unittest.TestCase):
@@ -19,7 +21,16 @@ class SimionBatchCompletionTests(unittest.TestCase):
             log.write_text("status,Fly completed. 2 splats, 1.25 seconds\n", encoding="utf-8")
             state.write_text("particle_id,event\n2,terminal\n1,source\n1,terminal\n", encoding="utf-8")
             summary.write_text(json.dumps({"solver": "SIMION", "particles": 2}), encoding="utf-8")
-            mechanical.write_text("particle_id\n2\n", encoding="utf-8")
+            def write_mechanical_terminals(ids):
+                with mechanical.open('w', encoding='utf-8', newline='') as stream:
+                    writer = csv.DictWriter(stream, fieldnames=PARTICLE_STATE_COLUMNS)
+                    writer.writeheader()
+                    for pid in ids:
+                        row = dict.fromkeys(PARTICLE_STATE_COLUMNS, 0.)
+                        row.update(particle_id=pid, event='terminal', status='lost', terminal_reason='unknown')
+                        writer.writerow(row)
+
+            write_mechanical_terminals((1, 2))
             def validate():
                 validate_batch_completion(stdout=log, state=state, summary=summary,
                                           particle_count=2, mechanical=mechanical)
@@ -32,7 +43,7 @@ class SimionBatchCompletionTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "terminal rows"):
                 validate()
             state.write_text("particle_id,event\n1,terminal\n2,terminal\n", encoding="utf-8")
-            mechanical.write_text("particle_id\n3\n", encoding="utf-8")
+            write_mechanical_terminals((1, 3))
             with self.assertRaisesRegex(ValueError, "mechanical exit"):
                 validate()
 

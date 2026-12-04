@@ -189,7 +189,7 @@ $package=@{artifact_run_dir=$env:RF_TEST_PARENT;run_dir=$env:RF_TEST_PARENT;run_
  native_path_preparation=@{calls=0;elapsed_seconds=0.0;transport_bytes=0L}}
 $continuation=$null;$fieldContext=$null;$hostExecutionLease=$null;$hostExecutionOutcome='failed';$writerCompletionUnknown=$false
 $hostReleaseState=@{released=$false;completion=$null};$nativePreparation=[Collections.Generic.List[object]]::new();$deferFinalization=$false
-$resultDir=Join-Path $env:RF_TEST_PARENT 'results';$logDir=Join-Path $env:RF_TEST_PARENT 'logs';$candidateDir=Join-Path $env:RF_TEST_PARENT 'simion'
+$resultDir=Join-Path $env:RF_TEST_PARENT 'results';$logDir=Join-Path $env:RF_TEST_PARENT 'logs';$RunDirectory=Join-Path $env:RF_TEST_PARENT 'simion'
 $ResultPath=Join-Path $env:RF_TEST_PARENT 'results/native-result.json'
 $package.result_dir=$resultDir
 $storeRequest=@{run_id=$RunId;result_path=$ResultPath;package=$package}
@@ -388,6 +388,65 @@ try{
             self.assertEqual(json.dumps(inventory, sort_keys=True), before)
             with self.assertRaisesRegex(ValueError, 'archived source alias'):
                 rf_source_inventory_projection(inventory, archived=False)
+
+    def test_finite_checkpoint_preserves_the_real_mechanical_bracket_and_terminal(self):
+        import csv
+        from msplatform.adapters.simion.rf_batch_completion import validate_batch_completion
+        from msplatform.applications.rf_observations import validate_exit_observations
+        from msplatform.contracts.particle_events import PARTICLE_STATE_COLUMNS
+
+        def row(pid, event, time, axial):
+            values = dict.fromkeys(PARTICLE_STATE_COLUMNS, 0.)
+            status = 'transmitted' if event == 'mechanical_exit' else 'lost' if event == 'terminal' else 'alive'
+            values.update(particle_id=pid, event=event, status=status,
+                          terminal_reason='unknown' if status == 'lost' else 'none',
+                          time_us=time, elapsed_time_us=time-pid, axial_z_mm=axial, velocity_axial_m_s=1000.)
+            return values
+
+        bracket = [row(1, 'mechanical_exit_step_before', 4.5, 88.5),
+                   row(1, 'mechanical_exit_step_after', 5.5, 89.5),
+                   row(1, 'mechanical_exit', 5., 89.)]
+        terminals = [row(1, 'terminal', 6., 89.3), row(2, 'terminal', 4., 20.)]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            stdout, state, summary, mechanical, source = (root/name for name in (
+                'stdout.txt', 'state.csv', 'summary.json', 'mechanical.csv', 'source.csv'))
+            stdout.write_text('status,Fly completed. 2 splats, 1.25 seconds\n', encoding='utf-8')
+            state.write_text('particle_id,event\n1,terminal\n2,terminal\n', encoding='utf-8')
+            summary.write_text('{"solver":"SIMION","particles":2}', encoding='utf-8')
+            source.write_text('particle_id,birth_time_s\n1,0.000001\n2,0.000002\n', encoding='utf-8')
+            plan = dict(mechanical_exit_z_mm=89., aperture_radius_mm=1.)
+            args = dict(stdout=stdout, state=state, summary=summary, particle_count=2)
+
+            def write(rows):
+                with mechanical.open('w', encoding='utf-8', newline='') as stream:
+                    writer = csv.DictWriter(stream, fieldnames=PARTICLE_STATE_COLUMNS)
+                    writer.writeheader()
+                    writer.writerows(rows)
+
+            validate_batch_completion(**args)
+            for rows, exits in ((terminals, []), (bracket + terminals, [1])):
+                write(rows)
+                before = mechanical.read_bytes()
+                census = validate_exit_observations(mechanical, source, plan)
+                self.assertEqual(census['exit_particle_ids'], exits)
+                self.assertEqual(census['mother_particle_ids'], [1, 2])
+                validate_batch_completion(**args, mechanical=mechanical)
+                self.assertEqual(mechanical.read_bytes(), before)
+
+            for rows, reason in (
+                (bracket + [terminals[0], dict(terminals[1], particle_id=3)], 'identities'),
+                (bracket + terminals + [bracket[0]], 'repeats an event'),
+                (bracket + terminals[:1], 'terminal rows'),
+                (bracket[:1] + terminals, 'bracket must be complete'),
+                (bracket[:2] + terminals, 'bracket must be complete'),
+                (bracket[1:] + terminals, 'bracket must be complete'),
+                (bracket + terminals + [dict(bracket[0], event='source')], 'event differ'),
+            ):
+                with self.subTest(reason=reason, events=[item['event'] for item in rows]):
+                    write(rows)
+                    with self.assertRaisesRegex(ValueError, reason):
+                        validate_batch_completion(**args, mechanical=mechanical)
 
     def test_partial_and_full_reuse_require_bound_scientific_inputs(self):
         names = ("multipole_resolved_design", "particle_source", "solver_numerics", "simion_grid_audit",
