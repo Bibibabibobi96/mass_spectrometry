@@ -4590,10 +4590,12 @@ class PureSource(importlib.abc.MetaPathFinder):
   if any(fullname==name or fullname.startswith(name+'.') for name in ('common','projects','integrations','msplatform.backends','msplatform.execution')):raise AssertionError('TOF source imported host/checkout: '+fullname)
 sys.meta_path.insert(0,PureSource())
 import numpy as np
-from msplatform.components.single_reflection_oa_tof import ideal_source_comparison as source,ideal_acceptance_theory as acceptance
+from msplatform.assembly.models.oa_tof import ideal_source_comparison as source,ideal_acceptance_theory as acceptance
 from msplatform.components.orthogonal_accelerator.three_zone_ideal_theory import AffineSource,ThreeZoneState
 from msplatform.assembly.models.oa_tof.ideal_time_of_flight import ReflectronGeometry,InnerSolution
 from msplatform.analysis.peak_metrics import AnalysisSettings
+from msplatform.contracts.particle_physics import AMU_KG,ELEMENTARY_CHARGE_C
+assert (AMU_KG,ELEMENTARY_CHARGE_C)==(1.66053906660e-27,1.602176634e-19), 'TOF oracle requires the D public constants'
 purelib=Path(sysconfig.get_path('purelib')).resolve()
 origins={module.__name__:str(Path(module.__file__).resolve()) for module in (source,acceptance)}
 assert all(Path(path).is_relative_to(purelib) for path in origins.values()),origins
@@ -8294,6 +8296,8 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
         from tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_ideal_acceptance_theory import IdealAcceptanceTheoryTests
         acceptance_case = IdealAcceptanceTheoryTests()
         acceptance_case.setUp()
+        # D uses the repository mass unit and the re-solved reference point.
+        # The historical OA mass unit and its exact values are unchanged in Git.
         acceptance_golden = json.loads(r'''{
   "particle_id": [
     1,
@@ -8428,37 +8432,37 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
     -5.336401973804088
   ],
   "tof_us": [
-    31.331344313206564,
-    31.331236289033466,
-    31.331399714317318,
-    31.331367210044384,
-    31.331304131556408,
-    31.33138087436961,
-    31.3312971395956,
-    31.33136524857439,
-    31.33134361710505,
-    31.33137487832689,
-    31.331424279687894,
-    31.33138508374844,
-    31.331273902758127,
-    31.33134041027108,
-    31.331392719665118,
-    31.331334174966482,
-    31.331264853495163,
-    31.331232006496176,
-    31.331338166823844,
-    31.33130433682686,
-    31.331331932633514,
-    31.33134053366316,
-    31.331383452616794,
-    31.3313387980809,
-    31.33130770031296,
-    31.331234485856616,
-    31.33134353707873,
-    31.331307407240107,
-    31.331292131786007,
-    31.331329547553032,
-    31.331395405558062
+    31.331344291250595,
+    31.33123626707765,
+    31.331399692361277,
+    31.33136718808839,
+    31.331304109600495,
+    31.331380852413595,
+    31.331297117639696,
+    31.3313652266184,
+    31.33134359514908,
+    31.331374856370882,
+    31.331424257731832,
+    31.331385061792425,
+    31.33127388080226,
+    31.331340388315123,
+    31.33139269770909,
+    31.331334153010527,
+    31.33126483153931,
+    31.331231984540377,
+    31.331338144867896,
+    31.331304314870945,
+    31.331331910677573,
+    31.331340511707197,
+    31.33138343066078,
+    31.33133877612496,
+    31.331307678357046,
+    31.3312344639008,
+    31.33134351512276,
+    31.331307385284187,
+    31.331292109830116,
+    31.331329525597084,
+    31.33139538360203
   ],
   "classification": [
     "detector_arrival",
@@ -8506,37 +8510,37 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
     -0.0004223055619656004
   ],
   "coefficients": [
-    31331.323507445926,
-    5.369737624127455e-14,
-    -1.3769006289216122e-11,
-    -3.3638518420215303e-12,
-    0.261432398030247,
-    0.16420282702811112,
-    0.08216715832552902
+    31331.32348548998,
+    2.116675643380901e-13,
+    1.748286667099269e-14,
+    3.0829162210009433e-15,
+    0.2614323978435805,
+    0.16420282691066948,
+    0.08216715826670724
   ],
   "residual_sensitivity": [
-    -0.013465616932997781,
-    -0.013473428768299264,
-    -0.013491956735793594
+    -0.01346561691419675,
+    -0.013473428749475207,
+    -0.013491956716924013
   ],
   "variance": 5.5515904755484415,
   "report": {
     "coefficients_ns_per_mm_power": [
-      31331.323507445926,
-      5.369737624127455e-14,
-      -1.3769006289216122e-11,
-      -3.3638518420215303e-12,
-      0.261432398030247,
-      0.16420282702811112,
-      0.08216715832552902
+      31331.32348548998,
+      2.116675643380901e-13,
+      1.748286667099269e-14,
+      3.0829162210009433e-15,
+      0.2614323978435805,
+      0.16420282691066948,
+      0.08216715826670724
     ],
     "coefficient_convention": "Taylor coefficients = derivatives / factorial; a0 is center TOF",
     "full_width_mm": 2.2,
     "residual_sigma_m_per_s": 10.0,
-    "polynomial_conditional_mean_variance_ns2": 0.024919927886677094,
-    "linearized_conditional_thickness_variance_ns2": 0.018157307677396026,
-    "linearized_total_sigma_ns": 0.207550561464124,
-    "residual_sensitivity_center_ns_per_m_per_s": -0.013473428768299264,
+    "polynomial_conditional_mean_variance_ns2": 0.02491992785261574,
+    "linearized_conditional_thickness_variance_ns2": 0.01815730762665721,
+    "linearized_total_sigma_ns": 0.20755056125983604,
+    "residual_sensitivity_center_ns_per_m_per_s": -0.013473428749475207,
     "scope": "local series and first-order residual projection; exact finite-width propagation must verify remainder"
   }
 }''' )
