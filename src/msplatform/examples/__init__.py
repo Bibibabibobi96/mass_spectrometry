@@ -10,6 +10,3 @@ def load_example_document(name: str) -> dict:
                     "oa_split_tof_comsol_small_v1", "oa_split_tof_mass_scan_small_v1"}:
         raise ValueError(f"unknown example: {name}")
     return json.loads(files(__package__).joinpath(name + ".json").read_text(encoding="utf-8"))
-
-
-from .study import StudyDefinition as StudyDefinition, load_example as load_example

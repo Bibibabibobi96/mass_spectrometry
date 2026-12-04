@@ -8,9 +8,8 @@ from unittest.mock import patch
 
 from tests.contracts.test_simion_model_execution import model_plan
 from msplatform.applications.assembly_fields import execute_fields
-from msplatform.backends.simion.field_closure import load_field_model
-from msplatform.backends.simion.model import compile_prepared_model
-from msplatform.adapters.simion.prepared_model import model_geometry
+from msplatform.applications.field_admission import load_field_model
+from msplatform.adapters.simion.prepared_model import compile_prepared_model, model_geometry
 from msplatform.io.manifest_records import freeze_file
 from msplatform.io.manifest_records import file_record
 from msplatform.execution.terminal_publication import publish_terminal_state
@@ -68,12 +67,13 @@ def published_model(root, mutation):
 
 class FieldSourceGuardTests(unittest.TestCase):
     def test_complete_published_model_rejects_missing_alias_unknown_clock_and_tamper(self):
-        with tempfile.TemporaryDirectory() as directory, patch('subprocess.Popen', side_effect=AssertionError('no native or helper process')):
+        with tempfile.TemporaryDirectory() as directory:
             for mutation in ('valid','missing','alias','unknown','clock_identity','tamper'):
                 root = Path(directory)/mutation
                 root.mkdir()
                 reference, model = published_model(root, mutation)
-                with self.subTest(mutation=mutation):
+                # Fixture geometry may initialize scientific libraries; admission itself starts no process.
+                with self.subTest(mutation=mutation), patch('subprocess.Popen', side_effect=AssertionError('no native or helper process')):
                     if mutation == 'valid':
                         self.assertEqual(load_field_model(reference).model.document, model.document)
                     else:

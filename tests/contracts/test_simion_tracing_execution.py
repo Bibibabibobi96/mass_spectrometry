@@ -1,12 +1,15 @@
 """Actual public release/model tracing projections; no native process starts."""
+from msplatform.applications.assembly_fields import admit_split_field_facts
+from tests.contracts.test_support.split_rf_fixture import model_split_facts
 import copy
+from msplatform.applications.tracing_recovery import tracing_applicability, prepare_tracing_recovery_for_session
 import unittest
 
 from msplatform import examples as example_api
 from msplatform import particle_release as particle_release_api
-from msplatform.backends import simion as simion_api
+from msplatform.applications import simion_operations as simion_api
 from msplatform.contracts.clock import ClockIdentity
-from msplatform.backends.simion.tracing_execution import plan_tracing_execution
+from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
 
 
 def tracing_action_fixture(self, root):
@@ -19,7 +22,7 @@ def tracing_action_fixture(self, root):
     from importlib.resources import files
     from msplatform.adapters.simion.field_bank import field_bank
     from msplatform.adapters.simion.field_identity import working_point_member_id
-    from msplatform.backends.simion.native_plans import plan_solve_fields
+    from msplatform.adapters.simion.native_plans import plan_solve_fields
     from msplatform.results.artifacts import OpenedArtifact
     from msplatform.io.manifest_records import file_record,verify_record
     native=root/'inert-native/simion.exe';native.parent.mkdir()
@@ -33,8 +36,8 @@ def tracing_action_fixture(self, root):
     put('compiled_model','model.json',raw=self.model.document_json.encode() if hasattr(self.model,'document_json') else json.dumps(self.model.document).encode())
     put('clock_authority','clock_authority.json',raw=files('msplatform.examples').joinpath('instrument_clock_authority_v1.json').read_bytes())
     put('instrument_epoch','instrument_epoch_v1.json',raw=files('msplatform.examples').joinpath('instrument_epoch_v1.json').read_bytes())
-    numerical=copy.deepcopy(self.case.field_numerics);numerical.pop('downstream_convergence_v')
-    design=plan_solve_fields(self.model,numerics=numerical)['field_design']
+    numerical=copy.deepcopy(self.case['numerics']['fields']);numerical.pop('downstream_convergence_v')
+    design=plan_solve_fields(self.model,numerics=numerical, field_facts=admit_split_field_facts(self.model, rf_reference_voltage_v=(numerical).get("rf_reference_voltage_v")))['field_design']
     domains=[row['domain_id'] for row in design['domains']]
     put('field_design','design.json',value=design);put('field_bank','bank.json',value=field_bank(design,domains))
     put('workbench','fields.iob',raw=b'INERT_NOT_NATIVE_IOB');put('downstream_audit','audit.json',value={'fixture':'INERT'})
@@ -172,7 +175,7 @@ class TracingExecutionPlanTests(unittest.TestCase):
             publish_terminal_state(producer, {'status': 'success'}, manifest)
             authority = {'manifest': file_record(producer/'run_manifest.json'), 'records': records}
             packet = load_recorded_release(records['source'], clock=ClockIdentity(**self.packet['clock']),
-                frame_id=self.case.release['release_spec']['frame_id'], source_component_id='multipole',
+                frame_id=self.case['release']['release_spec']['frame_id'], source_component_id='multipole',
                 species_id='explicit', species_kind='ion', relative_weights=None, instrument_origin_us=0., expected_particle_ids=ids)
             session = Session()
             from contextlib import ExitStack, nullcontext
@@ -186,7 +189,7 @@ class TracingExecutionPlanTests(unittest.TestCase):
             inert_origin=actual_open_artifact(fields.metadata['ground_source_reference'],expected_kind='field_bundle')
             with ExitStack() as lifetime, managed_native_store(store, task_key='recorded-birth-fixture', lifetime=lifetime, account=lambda _: None),\
                  patch('msplatform.execution.native_source_guard.guard_native_source', side_effect=lambda *args, **kwargs: nullcontext()),\
-                 patch('msplatform.backends.simion.grounded_runtime.verified_ground_origin',return_value=inert_origin),\
+                 patch('msplatform.applications.analytic_ground.verified_ground_origin',return_value=inert_origin),\
                  patch('msplatform.execution.stage_policy.read_stage_policy', return_value=(stage, {})),\
                  patch('msplatform.execution.owner.run_managed_stage', return_value={'manifest': {}}) as owner,\
                  patch('msplatform.results.artifacts.open_artifact', return_value='published'):
@@ -208,11 +211,17 @@ class TracingExecutionPlanTests(unittest.TestCase):
         from pathlib import Path
         import tempfile
         from unittest.mock import patch
-        from msplatform.backends.simion.tracing_execution import execute_tracing
+        from msplatform.applications.simion_tracing_execution import execute_tracing
         from msplatform.io.manifest_records import file_record
         from msplatform.execution.terminal_publication import publish_terminal_state
         from msplatform.particle_release.authoring import load_recorded_release
         from msplatform.particle_release.cylinder import CANONICAL_COLUMNS
+        from msplatform.applications.field_admission import require_downstream_reuse
+        from msplatform.applications.native_tracing_admission import resolve_discovery_selection, validate_birth_authority
+
+        admissions = dict(birth_authority_validator=validate_birth_authority,
+                          discovery_resolver=resolve_discovery_selection,
+                          downstream_reuse_validator=require_downstream_reuse)
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -237,24 +246,30 @@ class TracingExecutionPlanTests(unittest.TestCase):
             publish_terminal_state(producer, {'status': 'success'}, manifest)
             authority = {'manifest': file_record(producer/'run_manifest.json'), 'records': authority_records}
             packet = load_recorded_release(selected, clock=ClockIdentity(**self.packet['clock']),
-                frame_id=self.case.release['release_spec']['frame_id'], source_component_id='multipole',
+                frame_id=self.case['release']['release_spec']['frame_id'], source_component_id='multipole',
                 species_id='declared', species_kind='ion', relative_weights={11: .5, 1009: 2., 2001: 3.},
                 instrument_origin_us=12.5, expected_particle_ids=ids)
             from msplatform.io.manifest_records import freeze_file
             manifest_path = producer/'run_manifest.json'
             manifest_bytes = manifest_path.read_bytes()
             changing = Session(root/'changing')
+            with patch('msplatform.applications.simion_model_execution._protected_source'), \
+                 self.assertRaisesRegex(ValueError, 'downstream field requires its explicit application admission callback'):
+                execute_tracing(changing,tracing_identity=tracing_applicability,recovery_preparer=prepare_tracing_recovery_for_session, fields_reference=artifact, particles=packet, propagation=self.policy,
+                                observations=self.observations, numerics=self.numerics, limits={},
+                                birth_source_authority=authority)
+            self.assertEqual(changing.calls, [])
             def mutate_at_copy(source_path, destination, **kwargs):
                 if Path(destination).name == 'manifest.json' and Path(destination).parent.name == 'birth_authority':
                     manifest_path.write_bytes(manifest_bytes + b' ')
                 return freeze_file(source_path, destination, **kwargs)
             try:
-                with patch('msplatform.adapters.simion.model_execution._protected_source'),\
+                with patch('msplatform.applications.simion_model_execution._protected_source'),\
                      patch('msplatform.io.manifest_records.freeze_file', side_effect=mutate_at_copy),\
                      self.assertRaisesRegex(ValueError, 'frozen birth authority manifest differs'):
-                    execute_tracing(changing, fields_reference=artifact, particles=packet, propagation=self.policy,
+                    execute_tracing(changing,tracing_identity=tracing_applicability,recovery_preparer=prepare_tracing_recovery_for_session, fields_reference=artifact, particles=packet, propagation=self.policy,
                         observations=self.observations, numerics=self.numerics, limits={},
-                        birth_source_authority=authority)
+                        birth_source_authority=authority, **admissions)
             finally:
                 manifest_path.write_bytes(manifest_bytes)
             self.assertEqual(changing.calls, [])
@@ -268,37 +283,37 @@ class TracingExecutionPlanTests(unittest.TestCase):
                                  (producer/'run_manifest.json').read_bytes())
                 self.assertEqual(session.calls, [])
                 raise RuntimeError('recovery boundary reached')
-            with patch('msplatform.adapters.simion.model_execution._protected_source'),\
-                 patch('msplatform.backends.simion.tracing_units.prepare_tracing_recovery', side_effect=stop_at_recovery),\
+            with patch('msplatform.applications.simion_model_execution._protected_source'),\
+                 patch('msplatform.applications.tracing_recovery.prepare_tracing_recovery', side_effect=stop_at_recovery),\
                  self.assertRaisesRegex(RuntimeError, 'recovery boundary reached'):
-                execute_tracing(session, fields_reference=artifact, particles=packet, propagation=self.policy,
+                execute_tracing(session,tracing_identity=tracing_applicability,recovery_preparer=prepare_tracing_recovery_for_session, fields_reference=artifact, particles=packet, propagation=self.policy,
                     observations=self.observations, numerics=self.numerics, limits={},
-                    recovery_reference={'path': 'explicit-fixture'}, birth_source_authority=authority)
+                    recovery_reference={'path': 'explicit-fixture'}, birth_source_authority=authority, **admissions)
             self.assertEqual(session.calls, [])
             successful = Session(root/'successful')
-            with patch('msplatform.adapters.simion.model_execution._protected_source'):
-                result = execute_tracing(successful, fields_reference=artifact, particles=packet, propagation=self.policy,
+            with patch('msplatform.applications.simion_model_execution._protected_source'):
+                result = execute_tracing(successful,tracing_identity=tracing_applicability,recovery_preparer=prepare_tracing_recovery_for_session, fields_reference=artifact, particles=packet, propagation=self.policy,
                     observations=self.observations, numerics=self.numerics, limits={},
-                    birth_source_authority=authority)
+                    birth_source_authority=authority, **admissions)
             data = result['manifest_extra_fields']['products']['trajectory']['data']
             self.assertEqual(Path(data['recorded_birth_source']['path']).read_bytes(), source.read_bytes())
             self.assertEqual(data['recorded_birth_source']['sha256'], selected['sha256'])
             self.assertEqual([row['id'] for row in successful.calls], list(successful.expected_operation_ids))
             source.write_bytes(b'changed before freeze')
             rejected = Session(root/'rejected')
-            with patch('msplatform.adapters.simion.model_execution._protected_source'), self.assertRaises(AssertionError):
-                execute_tracing(rejected, fields_reference=artifact, particles=packet, propagation=self.policy,
+            with patch('msplatform.applications.simion_model_execution._protected_source'), self.assertRaises(AssertionError):
+                execute_tracing(rejected,tracing_identity=tracing_applicability,recovery_preparer=prepare_tracing_recovery_for_session, fields_reference=artifact, particles=packet, propagation=self.policy,
                     observations=self.observations, numerics=self.numerics, limits={},
-                    birth_source_authority=authority)
+                    birth_source_authority=authority, **admissions)
             self.assertEqual(rejected.calls, [])
 
     def setUp(self):
         from tests.contracts.test_support.split_rf_fixture import split_case
-        document=example_api.load_example('rf_split_oatof_native_small_v1').to_dict()
+        document=copy.deepcopy(example_api.load_example_document('rf_split_oatof_native_small_v1'))
         document['release']['release_spec']['particle_count']=100
         document['release']['particle_ids']=[1000003+17*index for index in range(100)]
-        self.case=example_api.StudyDefinition(document)
-        self.packet=particle_release_api.sample_release(self.case.release).to_dict()
+        self.case=document
+        self.packet=particle_release_api.sample_release(self.case['release']).to_dict()
         _, self.split_recipe, self.compiled, self.model=split_case(
             dict(self.packet['clock'],phase_reference_instrument_time_us=0.),
             dict(mode='timed',time_us=10.,width_us=2.))
@@ -316,7 +331,7 @@ class TracingExecutionPlanTests(unittest.TestCase):
             numerics=kwargs.pop('numerics',self.numerics),**kwargs)
     def test_discovery_pilot_binds_author_and_preserves_complete_births(self):
         from pathlib import Path
-        from msplatform.backends.simion.tracing_units import tracing_applicability
+        from msplatform.applications.tracing_recovery import tracing_applicability
         normal = self.plan()
         self.observations['pulse_discovery'] = dict(phase='discovery', author=dict(
             mode='discover', width_us=2., candidate_times_us=[10., 11.]))
@@ -347,8 +362,8 @@ class TracingExecutionPlanTests(unittest.TestCase):
         plan=self.plan()
         self.assertEqual(self.packet,before)
         self.assertEqual(len(plan['rows']),100)
-        self.assertEqual([row['particle_id'] for row in plan['rows']],self.case.release['particle_ids'])
-        self.assertEqual(plan['source_provenance']['mother_particle_ids'],self.case.release['particle_ids'])
+        self.assertEqual([row['particle_id'] for row in plan['rows']],self.case['release']['particle_ids'])
+        self.assertEqual(plan['source_provenance']['mother_particle_ids'],self.case['release']['particle_ids'])
         poses={row['instance_id']:row['transform'] for row in self.split_recipe['instances']}
         self.assertEqual(poses['multipole']['rotation'],[[0,0,1],[1,0,0],[0,1,0]])
         translation=poses['multipole']['translation_mm']
@@ -377,16 +392,16 @@ class TracingExecutionPlanTests(unittest.TestCase):
     def test_workbench_transport_uses_structural_seed_and_solved_projection_without_refine(self):
         from tests.contracts.test_simion_field_workbench import case
         from tests.contracts.test_simion_native_plans import NATIVE_PATH
-        from msplatform.backends.simion.tracing_execution import plan_tracing_workbench
+        from msplatform.adapters.simion.tracing_execution import plan_tracing_workbench
         import tempfile
         from pathlib import Path
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
-            assembly,compiled,design,carriers,responses=case(root)
+            assembly,compiled,design,carriers,responses,field_facts=case(root)
             before=copy.deepcopy((compiled,design,carriers,responses))
             source=self.plan()['native_source_rows']
             fields=dict(path=str(root/'published/fields.iob'),bytes=123,sha256='B'*64)
-            plan=plan_tracing_workbench(compiled,field_design=design,components_resolved=assembly['components_resolved'],
+            plan=plan_tracing_workbench(compiled,field_design=design,field_facts=field_facts,components_resolved=assembly['components_resolved'],
                 carriers=carriers,response_fields=responses,field_workbench_record=fields,run_directory=root/'run',
                 program='-- inert transport-only Program fixture\n',native_source_rows=source,native_path_resource=NATIVE_PATH)
             self.assertEqual((compiled,design,carriers,responses),before)
@@ -410,7 +425,7 @@ class TracingExecutionPlanTests(unittest.TestCase):
                 self.assertNotIn('refine',operation['arguments'])
                 self.assertNotIn('gem2pa',operation['arguments'])
             with self.assertRaisesRegex(ValueError,'empty birth cohort'):
-                plan_tracing_workbench(compiled,field_design=design,components_resolved=assembly['components_resolved'],
+                plan_tracing_workbench(compiled,field_design=design,field_facts=field_facts,components_resolved=assembly['components_resolved'],
                     carriers=carriers,response_fields=responses,field_workbench_record=fields,run_directory=root/'run',
                     program='-- unused',native_source_rows=[],native_path_resource=NATIVE_PATH)
 
@@ -428,15 +443,15 @@ class TracingExecutionPlanTests(unittest.TestCase):
     def test_render_uses_real_model_bank_and_owned_records_without_cache_paths(self):
         from pathlib import Path
         import tempfile
-        from msplatform.backends.simion.native_plans import plan_solve_fields
+        from msplatform.adapters.simion.native_plans import plan_solve_fields
         from msplatform.adapters.simion.field_bank import field_bank
         from msplatform.adapters.simion.field_identity import working_point_member_id
         from msplatform.adapters.simion.resources import native_resource_path
         from msplatform.execution.resources import resource_path
-        from msplatform.backends.simion.tracing_execution import _render_tracing_controls
-        numerical=copy.deepcopy(self.case.field_numerics)
+        from msplatform.adapters.simion.tracing_execution import _render_tracing_controls
+        numerical=copy.deepcopy(self.case['numerics']['fields'])
         numerical.pop('downstream_convergence_v')
-        design=plan_solve_fields(self.model,numerics=numerical)['field_design']
+        design=plan_solve_fields(self.model,numerics=numerical, field_facts=admit_split_field_facts(self.model, rf_reference_voltage_v=(numerical).get("rf_reference_voltage_v")))['field_design']
         domains=[row['domain_id'] for row in design['domains']]
         names=dict(analyzer_component_source='oatof_analyzer_component.lua',pulse_hook_source='pulse_timing_hook.lua',
             frontend_hook_source='rf_oatof_frontend_hook.lua',rf_drive_kernel_source='rf_drive.lua',voltage_waveforms_source='voltage_waveforms.lua')
@@ -453,9 +468,9 @@ class TracingExecutionPlanTests(unittest.TestCase):
                 downstream[role]=dict(carrier_record=family[1] if family else record(role+'.pa'),family_records=family)
             kwargs=dict(field_design=design,stored_bank=field_bank(design,domains),frontend_records=frontend,
                 downstream_assets=downstream,downstream_receipt=record('audit.json'),native_sources=sources)
-            result=_render_tracing_controls(self.model,self.plan(),**kwargs)
+            result=_render_tracing_controls(self.model,self.plan(),split_facts=model_split_facts(self.model),field_facts=admit_split_field_facts(self.model,rf_reference_voltage_v=kwargs["field_design"].get("rf_reference_voltage_v")),**kwargs)
             self.assertIn('simion.workbench_program()',result['program'])
-            from msplatform.backends.simion.tracing_units import tracing_applicability
+            from msplatform.applications.tracing_recovery import tracing_applicability
             baseline = self.plan()
             for selector, enabled in (("ideal:accel.ez", "ideal_accelerator_axial"),
                     ("ideal:drift.ez", "ideal_drift_axial"),
@@ -463,7 +478,7 @@ class TracingExecutionPlanTests(unittest.TestCase):
                     ("ideal:stage2.ez", "ideal_reflectron_stage2_axial")):
                 self.observations['field_intervention'] = {'id': 'case', 'selector': selector}
                 plan = self.plan()
-                changed_result = _render_tracing_controls(self.model, plan, **kwargs)
+                changed_result = _render_tracing_controls(self.model, plan,split_facts=model_split_facts(self.model),field_facts=admit_split_field_facts(self.model,rf_reference_voltage_v=kwargs["field_design"].get("rf_reference_voltage_v")), **kwargs)
                 self.assertNotEqual(tracing_applicability(plan), tracing_applicability(baseline))
                 self.assertEqual(changed_result['build_metadata']['field_intervention']['selector'], selector)
                 self.assertIn(enabled + '=true', changed_result['program'])
@@ -476,14 +491,14 @@ class TracingExecutionPlanTests(unittest.TestCase):
                 [row['particle_birth_time_us'] for row in self.packet['rows']])
             changed=copy.deepcopy(kwargs);changed['stored_bank']['dynamic_roles'][0]['instance_index']=999
             with self.assertRaisesRegex(ValueError,'actual design'):
-                _render_tracing_controls(self.model,self.plan(),**changed)
+                _render_tracing_controls(self.model,self.plan(),split_facts=model_split_facts(self.model),field_facts=admit_split_field_facts(self.model,rf_reference_voltage_v=kwargs["field_design"].get("rf_reference_voltage_v")),**changed)
             changed=copy.deepcopy(kwargs);changed['frontend_records'][domains[0]].pop('carrier_off')
             with self.assertRaisesRegex(ValueError,'cover'):
-                _render_tracing_controls(self.model,self.plan(),**changed)
+                _render_tracing_controls(self.model,self.plan(),split_facts=model_split_facts(self.model),field_facts=admit_split_field_facts(self.model,rf_reference_voltage_v=kwargs["field_design"].get("rf_reference_voltage_v")),**changed)
             import json
             persisted=json.loads(json.dumps(design,allow_nan=False))
             self.assertNotEqual(persisted,design)  # native table int -> JSON str
-            actual=_render_tracing_controls(self.model,self.plan(),**dict(kwargs,field_design=persisted))
+            actual=_render_tracing_controls(self.model,self.plan(),split_facts=model_split_facts(self.model),field_facts=admit_split_field_facts(self.model,rf_reference_voltage_v=kwargs["field_design"].get("rf_reference_voltage_v")),**dict(kwargs,field_design=persisted))
             self.assertEqual(actual['program'],result['program'])
             for fault in ('missing','extra','value'):
                 bad=copy.deepcopy(persisted)
@@ -493,7 +508,7 @@ class TracingExecutionPlanTests(unittest.TestCase):
                 elif fault=='extra':table['999999']=0.
                 else:table[key]+=1.
                 with self.subTest(fault=fault),self.assertRaises(ValueError):
-                    _render_tracing_controls(self.model,self.plan(),**dict(kwargs,field_design=bad))
+                    _render_tracing_controls(self.model,self.plan(),split_facts=model_split_facts(self.model),field_facts=admit_split_field_facts(self.model,rf_reference_voltage_v=kwargs["field_design"].get("rf_reference_voltage_v")),**dict(kwargs,field_design=bad))
 
     def test_fly_uses_verified_execution_alias_and_canonical_records(self):
         """Real public alias, inert native protocol; no SIMION process is launched."""
@@ -507,7 +522,7 @@ class TracingExecutionPlanTests(unittest.TestCase):
         from msplatform.execution.context import ExecutionContext
         from msplatform.execution.resources import resource_path
         from msplatform.execution.run_paths import create_execution_alias,remove_execution_alias
-        from msplatform.backends.simion.tracing_execution import execute_tracing
+        from msplatform.applications.simion_tracing_execution import execute_tracing
         if os.name!='nt' or not shutil.which('pwsh'):
             self.skipTest('public Windows execution alias requires PowerShell')
         with tempfile.TemporaryDirectory() as directory:
@@ -542,14 +557,14 @@ class TracingExecutionPlanTests(unittest.TestCase):
                             return super().run_process(operation_id,immutable_input_records=immutable_input_records,**kwargs)
                     session=AliasSession(alias,fault)
                     try:
-                        with patch('msplatform.adapters.simion.model_execution._protected_source'):
+                        with patch('msplatform.applications.simion_model_execution._protected_source'):
                             arguments=dict(fields_reference=artifact,particles=self.packet,propagation=self.policy,
                                 observations=self.observations,numerics=self.numerics,limits={},allow_asynchronous_io=False)
                             if fault:
-                                with self.assertRaisesRegex(ValueError,'completion'):execute_tracing(session,**arguments)
+                                with self.assertRaisesRegex(ValueError,'completion'):execute_tracing(session,tracing_identity=tracing_applicability,recovery_preparer=prepare_tracing_recovery_for_session,**arguments)
                                 self.assertFalse((canonical/'results/collection.json').exists())
                             else:
-                                result=execute_tracing(session,**arguments)
+                                result=execute_tracing(session,tracing_identity=tracing_applicability,recovery_preparer=prepare_tracing_recovery_for_session,**arguments)
                                 collection=json.loads(Path(result['manifest_extra_fields']['products']['trajectory']['data']['collection']['path']).read_text())
                                 self.assertEqual(len(collection['original_mother']['mother_records']),100)
                                 self.assertTrue(collection['native_complete'])
@@ -573,7 +588,8 @@ class TracingExecutionPlanTests(unittest.TestCase):
         from pathlib import Path
         import tempfile
         from unittest.mock import patch
-        from msplatform.backends.simion.tracing_execution import execute_tracing
+        from msplatform.applications.simion_tracing_execution import execute_tracing
+        from msplatform.applications.field_admission import require_downstream_reuse
         from msplatform.results.artifacts import OpenedArtifact
 
         with tempfile.TemporaryDirectory() as directory:
@@ -581,8 +597,8 @@ class TracingExecutionPlanTests(unittest.TestCase):
             artifact,Session,producer=tracing_action_fixture(self,root)
             metadata,records=artifact.metadata,artifact.data_records
             session=Session()
-            with patch('msplatform.adapters.simion.model_execution._protected_source') as protection:
-                result=execute_tracing(session,fields_reference=artifact,particles=self.packet,propagation=self.policy,
+            with patch('msplatform.applications.simion_model_execution._protected_source') as protection:
+                result=execute_tracing(session,downstream_reuse_validator=require_downstream_reuse,tracing_identity=tracing_applicability,recovery_preparer=prepare_tracing_recovery_for_session,fields_reference=artifact,particles=self.packet,propagation=self.policy,
                     observations=self.observations,numerics=self.numerics,limits={})
             self.assertEqual(protection.call_count,1)
             self.assertEqual([row['id'] for row in session.calls],list(session.expected_operation_ids))
@@ -590,6 +606,7 @@ class TracingExecutionPlanTests(unittest.TestCase):
             seed_path = structural_seed_path(4)
             for call in session.calls:
                 guarded = {Path(row['path']).name for row in call['inputs']}
+                self.assertIn('simion_tracing_execution.py', guarded)
                 self.assertIn('fields.iob', guarded)
                 self.assertIn('fields.fly2', guarded)
                 self.assertIn('4_instance_seed.iob', guarded)
@@ -601,9 +618,9 @@ class TracingExecutionPlanTests(unittest.TestCase):
                     fake.write_bytes(bytes([original_seed[0] ^ 1]) + original_seed[1:])
                 failed = Session(root/('bad_'+fault))
                 with patch('msplatform.adapters.simion.resources.structural_seed_path', return_value=fake),\
-                        patch('msplatform.adapters.simion.model_execution._protected_source'),\
+                        patch('msplatform.applications.simion_model_execution._protected_source'),\
                         self.subTest(fault=fault), self.assertRaises((AssertionError, FileNotFoundError, ValueError)):
-                    execute_tracing(failed, fields_reference=artifact, particles=self.packet, propagation=self.policy,
+                    execute_tracing(failed,downstream_reuse_validator=require_downstream_reuse,tracing_identity=tracing_applicability,recovery_preparer=prepare_tracing_recovery_for_session, fields_reference=artifact, particles=self.packet, propagation=self.policy,
                         observations=self.observations, numerics=self.numerics, limits={})
                 self.assertEqual(failed.calls, [])
             self.assertEqual(seed_path.read_bytes(), original_seed)
@@ -623,32 +640,32 @@ class TracingExecutionPlanTests(unittest.TestCase):
             self.assertEqual(collection['execution_profile'], 'explicit_one_complete_cohort_unit_v1')
             self.assertTrue(collection['native_complete'])
             self.assertEqual(len(collection['native_terminals']),100)
-            self.assertEqual(collection['original_mother']['mother_particle_ids'],self.case.release['particle_ids'])
+            self.assertEqual(collection['original_mother']['mother_particle_ids'],self.case['release']['particle_ids'])
             self.assertEqual(collection['native_calls'],3)
             self.assertTrue(all(row['kwargs']['role']=='SIMION' for row in session.calls))
             empty={'role':'retired_state_handoff','rows':[]}
             zero=Session(root/'zero');zero.expected_operation_ids=();zero.operation_dependencies={}
-            with patch('msplatform.adapters.simion.model_execution._protected_source'),\
+            with patch('msplatform.applications.simion_model_execution._protected_source'),\
                  self.assertRaisesRegex(ValueError,'continuous assembly'):
-                execute_tracing(zero,fields_reference=artifact,particles=empty,
+                execute_tracing(zero,downstream_reuse_validator=require_downstream_reuse,tracing_identity=tracing_applicability,recovery_preparer=prepare_tracing_recovery_for_session,fields_reference=artifact,particles=empty,
                     propagation=dict(self.policy,scope='state_relaunch'),observations=self.observations,
                     numerics=self.numerics,limits={})
             self.assertEqual(zero.calls,[])
             wrong=OpenedArtifact(kind='prepared_model',product_id='model',reference=artifact.reference,metadata=metadata,
                 records=records,paths={key:Path(row['path']) for key,row in records.items()},producer={})
-            from msplatform.backends.simion.field_closure import require_downstream_reuse
+            from msplatform.applications.field_admission import require_downstream_reuse
             with self.assertRaisesRegex(ValueError,'field_bundle'):require_downstream_reuse(wrong,metadata['downstream_identity'])
             for fault,message,count in [('verify_marker','completion marker',2),('completion','completion',3)]:
                 failed=Session(root/fault,fault)
-                with patch('msplatform.adapters.simion.model_execution._protected_source'),self.subTest(fault=fault),self.assertRaisesRegex(ValueError,message):
-                    execute_tracing(failed,fields_reference=artifact,particles=self.packet,propagation=self.policy,
+                with patch('msplatform.applications.simion_model_execution._protected_source'),self.subTest(fault=fault),self.assertRaisesRegex(ValueError,message):
+                    execute_tracing(failed,downstream_reuse_validator=require_downstream_reuse,tracing_identity=tracing_applicability,recovery_preparer=prepare_tracing_recovery_for_session,fields_reference=artifact,particles=self.packet,propagation=self.policy,
                         observations=self.observations,numerics=self.numerics,limits={})
                 self.assertEqual(len(failed.calls),count)
                 self.assertFalse((failed.result_dir/'collection.json').exists())
             (producer/'fields.lua').write_text('error("UNDECLARED_HOOK")',encoding='utf-8')
             rejected=Session(root/'ambient_hook')
             with self.assertRaisesRegex(ValueError,'undeclared automatic'):
-                execute_tracing(rejected,fields_reference=artifact,particles=self.packet,propagation=self.policy,
+                execute_tracing(rejected,downstream_reuse_validator=require_downstream_reuse,tracing_identity=tracing_applicability,recovery_preparer=prepare_tracing_recovery_for_session,fields_reference=artifact,particles=self.packet,propagation=self.policy,
                     observations=self.observations,numerics=self.numerics,limits={})
             self.assertEqual(rejected.calls,[])
 
@@ -674,7 +691,7 @@ class PublicObservationTests(unittest.TestCase):
         from pathlib import Path
         import tempfile
         from unittest.mock import patch
-        from msplatform.backends.simion import operations
+        from msplatform.applications import simion_operations as operations
         from msplatform.results.artifacts import open_artifact as actual_open_artifact
         before = copy.deepcopy((self.case.packet, self.observations))
         with tempfile.TemporaryDirectory() as directory:
@@ -690,7 +707,7 @@ class PublicObservationTests(unittest.TestCase):
             inert_origin=actual_open_artifact(fields.metadata['ground_source_reference'],expected_kind='field_bundle')
             with ExitStack() as lifetime, managed_native_store(store, task_key='public-observation-fixture', lifetime=lifetime, account=lambda _: None),\
                  patch('msplatform.execution.native_source_guard.guard_native_source', side_effect=lambda *args, **kwargs: nullcontext()),\
-                 patch('msplatform.backends.simion.grounded_runtime.verified_ground_origin',return_value=inert_origin),\
+                 patch('msplatform.applications.analytic_ground.verified_ground_origin',return_value=inert_origin),\
                  patch('msplatform.execution.stage_policy.read_stage_policy', return_value=(stage, {})),\
                  patch('msplatform.execution.owner.run_managed_stage', return_value={'manifest': {}}) as owner,\
                  patch('msplatform.results.artifacts.open_artifact', return_value='published'):
@@ -710,7 +727,7 @@ class PublicObservationTests(unittest.TestCase):
         from pathlib import Path
         import tempfile
         from unittest.mock import patch
-        from msplatform.backends.simion import operations
+        from msplatform.applications import simion_operations as operations
         with tempfile.TemporaryDirectory() as directory:
             fields, Session, _ = tracing_action_fixture(self.case, Path(directory))
             for key, value in [('clock_epoch_id','wrong'), ('source_instance_id','wrong'),
@@ -726,16 +743,16 @@ class PublicObservationTests(unittest.TestCase):
     def test_renderer_instruments_only_anchor_unit_using_actual_program(self):
         from pathlib import Path
         import tempfile
-        from msplatform.backends.simion.tracing_execution import _render_tracing_controls
-        from msplatform.backends.simion.native_plans import plan_solve_fields
+        from msplatform.adapters.simion.tracing_execution import _render_tracing_controls
+        from msplatform.adapters.simion.native_plans import plan_solve_fields
         from msplatform.adapters.simion.field_bank import field_bank
         from msplatform.adapters.simion.field_identity import working_point_member_id
         from msplatform.adapters.simion.resources import native_resource_path
-        from msplatform.backends.simion.tracing_units import slice_tracing_plan
+        from msplatform.adapters.simion.tracing_units import slice_tracing_plan
         from msplatform.execution.resources import resource_path
-        numerical = copy.deepcopy(self.case.case.field_numerics)
+        numerical = copy.deepcopy(self.case.case['numerics']['fields'])
         numerical.pop('downstream_convergence_v')
-        design = plan_solve_fields(self.case.model, numerics=numerical)['field_design']
+        design = plan_solve_fields(self.case.model, numerics=numerical, field_facts=admit_split_field_facts(self.case.model, rf_reference_voltage_v=(numerical).get("rf_reference_voltage_v")))['field_design']
         domains = [row['domain_id'] for row in design['domains']]
         names = dict(analyzer_component_source='oatof_analyzer_component.lua', pulse_hook_source='pulse_timing_hook.lua',
                      frontend_hook_source='rf_oatof_frontend_hook.lua', rf_drive_kernel_source='rf_drive.lua',
@@ -758,8 +775,8 @@ class PublicObservationTests(unittest.TestCase):
             plan = plan_tracing_execution(self.case.model, particles=self.case.packet,
                 clock_records=self.case.clocks, propagation=self.case.policy, observations=self.observations,
                 numerics=self.case.numerics, unit_size=50)
-            first = _render_tracing_controls(self.case.model, slice_tracing_plan(plan, plan['units'][0]), **kwargs)
-            second = _render_tracing_controls(self.case.model, slice_tracing_plan(plan, plan['units'][1]), **kwargs)
+            first = _render_tracing_controls(self.case.model, slice_tracing_plan(plan, plan['units'][0]), split_facts=model_split_facts(self.case.model),field_facts=admit_split_field_facts(self.case.model,rf_reference_voltage_v=kwargs["field_design"].get("rf_reference_voltage_v")), **kwargs)
+            second = _render_tracing_controls(self.case.model, slice_tracing_plan(plan, plan['units'][1]), split_facts=model_split_facts(self.case.model),field_facts=admit_split_field_facts(self.case.model,rf_reference_voltage_v=kwargs["field_design"].get("rf_reference_voltage_v")), **kwargs)
             self.assertIn('applied_field_observation_header', first['program'])
             self.assertEqual(first['build_metadata']['native_field_observation']['specification'], self.spec)
             self.assertNotIn('applied_field_observation_header', second['program'])
@@ -769,16 +786,16 @@ class PublicObservationTests(unittest.TestCase):
         self.spec["domain_id"] = "detector"
         from pathlib import Path
         import tempfile
-        from msplatform.backends.simion.tracing_execution import _render_tracing_controls
-        from msplatform.backends.simion.native_plans import plan_solve_fields
+        from msplatform.adapters.simion.tracing_execution import _render_tracing_controls
+        from msplatform.adapters.simion.native_plans import plan_solve_fields
         from msplatform.adapters.simion.field_bank import field_bank
         from msplatform.adapters.simion.field_identity import working_point_member_id
         from msplatform.adapters.simion.resources import native_resource_path
-        from msplatform.backends.simion.tracing_units import slice_tracing_plan
+        from msplatform.adapters.simion.tracing_units import slice_tracing_plan
         from msplatform.execution.resources import resource_path
-        numerical = copy.deepcopy(self.case.case.field_numerics)
+        numerical = copy.deepcopy(self.case.case['numerics']['fields'])
         numerical.pop('downstream_convergence_v')
-        design = plan_solve_fields(self.case.model, numerics=numerical)['field_design']
+        design = plan_solve_fields(self.case.model, numerics=numerical, field_facts=admit_split_field_facts(self.case.model, rf_reference_voltage_v=(numerical).get("rf_reference_voltage_v")))['field_design']
         domains = [row['domain_id'] for row in design['domains']]
         names = dict(analyzer_component_source='oatof_analyzer_component.lua', pulse_hook_source='pulse_timing_hook.lua',
                      frontend_hook_source='rf_oatof_frontend_hook.lua', rf_drive_kernel_source='rf_drive.lua',
@@ -801,8 +818,8 @@ class PublicObservationTests(unittest.TestCase):
             plan = plan_tracing_execution(self.case.model, particles=self.case.packet,
                 clock_records=self.case.clocks, propagation=self.case.policy, observations=self.observations,
                 numerics=self.case.numerics, unit_size=50)
-            first = _render_tracing_controls(self.case.model, slice_tracing_plan(plan, plan['units'][0]), **kwargs)
-            second = _render_tracing_controls(self.case.model, slice_tracing_plan(plan, plan['units'][1]), **kwargs)
+            first = _render_tracing_controls(self.case.model, slice_tracing_plan(plan, plan['units'][0]), split_facts=model_split_facts(self.case.model),field_facts=admit_split_field_facts(self.case.model,rf_reference_voltage_v=kwargs["field_design"].get("rf_reference_voltage_v")), **kwargs)
+            second = _render_tracing_controls(self.case.model, slice_tracing_plan(plan, plan['units'][1]), split_facts=model_split_facts(self.case.model),field_facts=admit_split_field_facts(self.case.model,rf_reference_voltage_v=kwargs["field_design"].get("rf_reference_voltage_v")), **kwargs)
             self.assertIn('applied_field_observation_header', first['program'])
             self.assertEqual(first['build_metadata']['native_field_observation']['specification'], self.spec)
             context = first['build_metadata']['native_field_observation']['context']
@@ -818,20 +835,20 @@ class PublicObservationTests(unittest.TestCase):
                 selected = plan_tracing_execution(self.case.model, particles=self.case.packet,
                     clock_records=self.case.clocks, propagation=self.case.policy, observations=self.observations,
                     numerics=self.case.numerics, unit_size=50)
-                value = _render_tracing_controls(self.case.model, slice_tracing_plan(selected, selected['units'][0]), **kwargs)
+                value = _render_tracing_controls(self.case.model, slice_tracing_plan(selected, selected['units'][0]), split_facts=model_split_facts(self.case.model),field_facts=admit_split_field_facts(self.case.model,rf_reference_voltage_v=kwargs["field_design"].get("rf_reference_voltage_v")), **kwargs)
                 actual = value['build_metadata']['native_field_observation']['context']
                 self.assertEqual(actual['instance_index'], index)
                 self.assertEqual(actual['static_carrier_record'], downstream[role]['carrier_record'])
 
     def test_observation_affects_recovery_identity(self):
-        from msplatform.backends.simion.tracing_units import tracing_applicability
+        from msplatform.applications.tracing_recovery import tracing_applicability
         plain = self.plan(copy.deepcopy(self.case.observations))
         observed = self.plan(self.observations)
         self.assertNotEqual(tracing_applicability(plain), tracing_applicability(observed))
         self.assertEqual(observed['observations'], self.observations)
 
 from unittest.mock import patch
-from msplatform.backends.simion.tracing_execution import _birth_states
+from msplatform.adapters.simion.tracing_execution import _birth_states
 
 def pose(src,rotation,translation):
  return dict(schema_version=1,role='rigid_transform',from_frame_id=src,to_frame_id='world',rotation=rotation,translation_mm=translation)
@@ -841,7 +858,7 @@ class BirthFrameTests(unittest.TestCase):
   source=pose('source_local',[[0,-1,0],[1,0,0],[0,0,1]],[10,0,0]);anchor=pose('native_local',[[1,0,0],[0,0,-1],[0,1,0]],[0,2,0])
   self.plan=dict(assembly_frame_id='world',scope=dict(instance_ids=['source','anchor']),components={'source':dict(local_frame_id='source_local'),'anchor':dict(local_frame_id='native_local')},recipe=dict(instances=[dict(instance_id='anchor',transform=anchor),dict(instance_id='source',transform=source)]))
  def call(self,frame,plan=None):
-  with patch('msplatform.backends.simion.tracing_execution.validate_birth_source',return_value=([self.row],object(),object())),patch('msplatform.backends.simion.tracing_execution.validate_component_particle_state_rows'):
+  with patch('msplatform.adapters.simion.tracing_execution._validate_birth_source',return_value=([self.row],object(),object())),patch('msplatform.adapters.simion.tracing_execution.validate_component_particle_state_rows'):
    return _birth_states({},dict(composition_plan=plan or self.plan,native_frame_id=frame))[0][0]
  def test_world_and_noncommuting_native_anchor(self):
   world=self.call('world');self.assertEqual([world['position_'+a+'_mm'] for a in 'xyz'],[10,1,0]);self.assertEqual([world['velocity_'+a+'_m_s'] for a in 'xyz'],[-1,0,0]);self.assertEqual(world['instrument_time_us'],12.5)

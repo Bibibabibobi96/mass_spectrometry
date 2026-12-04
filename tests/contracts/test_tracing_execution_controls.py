@@ -2,22 +2,25 @@
 import unittest
 from unittest.mock import patch
 
-from msplatform.workflows.native_tracing import _trace_cache_key
-from msplatform.workflows.tracing import run_recipe
+from msplatform.applications.native_tracing import _trace_cache_key
+from msplatform.compute.trace_input import calculate_trace_input
 
 
 class TracingExecutionControlsTests(unittest.TestCase):
     def test_retired_public_tracking_names_cannot_start_execution(self):
-        import msplatform.backends.simion as simion
+        import importlib
+        from msplatform.applications import simion_operations
 
-        self.assertTrue(callable(simion.trace_particles))
-        self.assertFalse(hasattr(simion, "track"))
+        self.assertTrue(callable(simion_operations.trace_particles))
+        self.assertFalse(hasattr(simion_operations, "track"))
+        with self.assertRaises(ModuleNotFoundError):
+            importlib.import_module("msplatform.backends.simion.operations")
         with self.assertRaises(TypeError):
-            run_recipe("unused", artifact_root="unused", tracking_execution={"unit_size": 2})
+            calculate_trace_input("unused", artifact_root="unused", tracking_execution={"unit_size": 2})
 
     def test_partition_and_recovery_change_trace_key_but_dispatch_does_not(self):
         base = dict(field_key="field", particles={"rows": []}, propagation={}, observations={}, numerics={},
-                    recipe={"gas_environment": {"status": "vacuum"}, "gas_data": {}, "resource_snapshots": {}},
+                    inputs={"gas_environment": {"status": "vacuum"}, "gas_data": {}, "resource_snapshots": {}},
                     implementation={})
         original = _trace_cache_key(**base)
         self.assertEqual(original, _trace_cache_key(**base, tracing_execution={"dispatch_profiles": [{"name": "a"}]}))
@@ -26,7 +29,7 @@ class TracingExecutionControlsTests(unittest.TestCase):
         self.assertEqual(first, second)
         self.assertNotEqual(first, original)
         gas_changed = dict(base)
-        gas_changed["recipe"] = {"gas_environment": {"status": "hs1"},
+        gas_changed["inputs"] = {"gas_environment": {"status": "hs1"},
                                  "gas_data": {"seed": 41}, "resource_snapshots": {}}
         self.assertNotEqual(first, _trace_cache_key(**gas_changed, tracing_execution={"unit_size": 2}))
         previous = {"path": "C:/source/run_manifest.json", "bytes": 12, "sha256": "A" * 64}
@@ -37,7 +40,7 @@ class TracingExecutionControlsTests(unittest.TestCase):
         base = dict(field_key="field", particles={"rows": []}, propagation={},
                     observations={"oa_focus_authority": {"campaign": {"path": "first", "bytes": 10, "sha256": "A" * 64},
                                   "component_contract": {"path": "one", "bytes": 20, "sha256": "B" * 64}}},
-                    numerics={}, recipe={"gas_environment": {"status": "vacuum"}, "gas_data": {}, "resource_snapshots": {}},
+                    numerics={}, inputs={"gas_environment": {"status": "vacuum"}, "gas_data": {}, "resource_snapshots": {}},
                     implementation={})
         changed = deepcopy(base)
         changed["observations"]["oa_focus_authority"]["campaign"]["path"] = "second"
@@ -46,10 +49,10 @@ class TracingExecutionControlsTests(unittest.TestCase):
         changed["observations"]["oa_focus_authority"]["campaign"]["sha256"] = "C" * 64
         self.assertNotEqual(_trace_cache_key(**base), _trace_cache_key(**changed))
 
-    def test_reference_recipe_rejects_controls(self):
+    def test_reference_trace_input_rejects_controls(self):
         class Reference:
             def to_dict(self):
                 return {"schema_version": 3}
-        with patch("msplatform.workflows.tracing.read_trace_author", return_value=Reference()):
+        with patch("msplatform.inputs.tracing_author.read_trace_author", return_value=Reference()):
             with self.assertRaisesRegex(ValueError, "native SIMION"):
-                run_recipe("unused", artifact_root="unused", tracing_execution={"unit_size": 2})
+                calculate_trace_input("unused", artifact_root="unused", tracing_execution={"unit_size": 2})

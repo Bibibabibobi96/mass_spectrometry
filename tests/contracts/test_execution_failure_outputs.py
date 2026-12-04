@@ -85,10 +85,12 @@ class FailureOutputTests(unittest.TestCase):
             calls.append(session.run_id)
             evidence = session.declare_file(session.result_dir / "retained.txt", "required_evidence")
             evidence.write_bytes(b"original required failure evidence")
+            stopped_model = session.declare_file(session.result_dir / "stopped_model.mph", "solver_native_binary")
+            stopped_model.write_bytes(b"inert native model")
             batch = session.declare_file(session.artifact_run_dir / "logs/simion__batch01.trace.log",
                                          "dense_trajectory")
             batch.write_bytes(b"inert interrupted batch fixture; no completion\n")
-            selected.update(evidence=evidence, batch=batch)
+            selected.update(evidence=evidence, batch=batch, stopped_model=stopped_model)
             primary.failure_output_paths = [evidence]
 
             def interrupted(**_kwargs):
@@ -165,6 +167,19 @@ class FailureOutputTests(unittest.TestCase):
         manifest = json.loads((run / "run_manifest.json").read_text())
         self.assertEqual(manifest["status"], "failed")
         self.assertIn(str(fixture["selected"]["evidence"]), [row["path"] for row in manifest["outputs"]])
+        from msplatform.execution.native_source_guard import guard_stopped_store_evidence
+
+        source = file_record(run / "run_manifest.json", "required_evidence")
+        candidate = fixture["selected"]["stopped_model"]
+        model = file_record(candidate, "solver_native_binary")
+        self.assertNotIn(str(candidate), [row["path"] for row in manifest["outputs"]])
+        with guard_stopped_store_evidence(store, source) as (_, select):
+            with self.assertRaisesRegex(ValueError, "sealed identity"):
+                select([dict(model, sha256="0" * 64)], declared_outputs=True)
+            with self.assertRaisesRegex(ValueError, "not declared"):
+                select([dict(model, retention_role="required_evidence")], declared_outputs=True)
+            select([model], declared_outputs=True)
+            self.assertEqual(candidate.read_bytes(), b"inert native model")
         with store._db() as db:
             failure = db.execute("SELECT failure FROM assets WHERE id=?", (identity,)).fetchone()[0]
             self.assertEqual(json.loads(failure)["message"], str(fixture["primary"]))

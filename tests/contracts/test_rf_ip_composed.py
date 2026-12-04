@@ -1,4 +1,6 @@
 """Joint RF-IP planner, gas, Program, and replay identity; no native solver."""
+
+from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
 import copy
 import json
 import subprocess
@@ -11,12 +13,12 @@ from tests.contracts.test_simion_rf_tracing import rf_tracing_case
 from tests.contracts.test_simion_native_plans import LUA
 from tests.components.ion_processor.test_functional import HS1_SOURCE_FIXTURE
 from msplatform.assembly.factory import assemble
-from msplatform.backends.simion import operations
-from msplatform.backends.simion.model import compile_prepared_model, RF_IP_PHYSICS
-from msplatform.backends.simion.rf_tracing_execution import prepare_rf_ip_hs1
-from msplatform.backends.simion.rf_tracing_program import render_rf_controls
-from msplatform.backends.simion.tracing_execution import plan_tracing_execution
-from msplatform.backends.simion.tracing_units import tracing_applicability
+from msplatform.applications import simion_operations as operations
+from msplatform.adapters.simion.prepared_model import compile_prepared_model, RF_IP_PHYSICS
+from msplatform.applications.ip_hs1_admission import prepare_rf_ip_hs1
+from msplatform.adapters.simion.rf_tracing_program import render_rf_controls
+from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
+from msplatform.applications.tracing_recovery import tracing_applicability
 from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.adapters.simion.lua_serialization import lua_value
 from msplatform.contracts.gas import BoxDomain
@@ -28,7 +30,7 @@ from msplatform.io.manifest_records import file_record
 class ComposedRfIpHs1Tests(unittest.TestCase):
     def test_translated_actual_plan_runtime_program_and_identity(self):
         fixture = joint_ip_fixture.JointIpModelTests(methodName='runTest'); fixture.setUp()
-        recipe = fixture.compiled.frontend_geometry['composition_plan']['recipe']
+        recipe = fixture.compiled.frontend_geometry['composition_plan']['composition']
         recipe = copy.deepcopy(recipe)
         for item in recipe['instances']:
             item['transform']['translation_mm'][0] += 5
@@ -38,7 +40,7 @@ class ComposedRfIpHs1Tests(unittest.TestCase):
         bounds = copy.deepcopy(original.numerics)
         bounds['parent_domain']['pa_bounds_mm']['x_min'] += 5
         bounds['parent_domain']['pa_bounds_mm']['x_max'] += 5
-        compiled = operations.compile_geometry(assembly, numerics=bounds)
+        compiled = compile_assembly_geometry(assembly, numerics=bounds)
         model = compile_prepared_model(compiled, compiled.components_resolved, drive=fixture.drive, physics=RF_IP_PHYSICS)
         _, _, packet, clocks, propagation, numerics = rf_tracing_case()
         first=packet['rows'][0]
@@ -64,25 +66,28 @@ class ComposedRfIpHs1Tests(unittest.TestCase):
             root=Path(directory).resolve(); vendor=root/'original.lua';vendor.write_text(HS1_SOURCE_FIXTURE,encoding='utf-8')
             request=dict(bath_domain=bath,outer_domain=box((-200,-40,-40),(300,40,40)),vendor_record=file_record(vendor),numerics=dict(seed=40,hs1_steps_per_mfp=20),environment_record=environment_record(root,pressure_pa=4,temperature_k=300,bulk_velocity_m_s=[1,2,3]),environment_instance_id='ion_processor')
             prepared=prepare_rf_ip_hs1(model,request)
+            with self.assertRaisesRegex(ValueError, 'RF-IP HS1 requires its explicit application admission callback'):
+                plan_tracing_execution(model,particles=packet,clock_records=clocks,propagation=propagation,
+                    observations=dict(plane_observations=[]),numerics=numerics,hs1_request=request)
             plan=plan_tracing_execution(model,particles=packet,clock_records=clocks,propagation=propagation,
-                observations=dict(plane_observations=[]),numerics=numerics,hs1_request=request)
+                observations=dict(plane_observations=[]),numerics=numerics,hs1_request=request,rf_ip_hs1_admission=prepare_rf_ip_hs1)
             self.assertEqual(plan['hs1_identity'],prepared['identity']); self.assertEqual(plan['flight']['tracing_kind'],'rf_ip')
             public_propagation=dict(propagation,publication_contract='original_birth_si_v1')
             public_plan=plan_tracing_execution(model,particles=packet,clock_records=clocks,propagation=public_propagation,
-                observations=dict(plane_observations=[],observation_times_us=[1.75]),numerics=numerics,hs1_request=request)
+                observations=dict(plane_observations=[],observation_times_us=[1.75]),numerics=numerics,hs1_request=request,rf_ip_hs1_admission=prepare_rf_ip_hs1)
             self.assertTrue(public_plan['flight']['original_birth_si'])
             self.assertNotEqual(tracing_applicability(plan),tracing_applicability(public_plan))
             self.assertEqual(public_plan['hs1_identity'],prepared['identity'])
             with self.assertRaisesRegex(ValueError,'empty plane'):
                 plan_tracing_execution(model,particles=packet,clock_records=clocks,propagation=public_propagation,
-                    observations=dict(plane_observations=[{'observation_id':'unbound'}]),numerics=numerics,hs1_request=request)
+                    observations=dict(plane_observations=[{'observation_id':'unbound'}]),numerics=numerics,hs1_request=request,rf_ip_hs1_admission=prepare_rf_ip_hs1)
             with self.assertRaisesRegex(ValueError,'state relaunch is retired'):
                 plan_tracing_execution(model,particles=packet,clock_records=clocks,
                     propagation=dict(public_propagation,scope='state_relaunch'),
-                    observations=dict(plane_observations=[]),numerics=numerics,hs1_request=request)
+                    observations=dict(plane_observations=[]),numerics=numerics,hs1_request=request,rf_ip_hs1_admission=prepare_rf_ip_hs1)
             with self.assertRaisesRegex(ValueError,'sequential'):
                 plan_tracing_execution(model,particles=packet,clock_records=clocks,propagation=propagation,
-                    observations=dict(plane_observations=[]),numerics={k:v for k,v in numerics.items() if k!='grouped'},hs1_request=request)
+                    observations=dict(plane_observations=[]),numerics={k:v for k,v in numerics.items() if k!='grouped'},hs1_request=request,rf_ip_hs1_admission=prepare_rf_ip_hs1)
             identity=tracing_applicability(plan);changed=copy.deepcopy(plan);changed['hs1_identity']['numerics']['seed']+=1
             self.assertNotEqual(identity,tracing_applicability(changed))
             files={}
@@ -147,9 +152,9 @@ print('ACTUAL_PROGRAM_PLACED_GAS=PASS')
         """Real emitted Program and callbacks with inert HS1; no vendor Fly."""
         from types import SimpleNamespace
         from unittest.mock import patch
-        from msplatform.backends.simion.terminal_evidence import append_terminal_recorder
-        from msplatform.backends.simion.tracing_collection import collect_tracing_logs
-        from msplatform.backends.simion.tracing_execution import _publish_split_particle_data
+        from msplatform.adapters.simion.terminal_recording import append_terminal_recorder
+        from msplatform.adapters.simion.tracing_collection import collect_tracing_logs
+        from msplatform.applications.simion_tracing_execution import _publish_split_particle_data
         from msplatform.results.particle_data import read_particle_data
         controls=render_rf_controls(model,plan,assets={},native_sources={})
         self.assertIn('local rf_committed_observations=true',controls['program'])
@@ -177,7 +182,7 @@ print('ACTUAL_PROGRAM_PLACED_GAS=PASS')
         output=root/'public_si';output.mkdir()
         session=SimpleNamespace(result_dir=output,context=SimpleNamespace(tools={'simion':str(binary)}),
             declare_file=lambda path,role:path,canonical_path=lambda path:path)
-        with patch('msplatform.backends.simion.tracing_execution.windows_binary_version',return_value='inert-fixture'):
+        with patch('msplatform.applications.simion_tracing_execution.windows_binary_version',return_value='inert-fixture'):
             _publish_split_particle_data(session,plan,collection,dict(native_frame_id=model.document['native_frame_id']),
                 model.document,identity,{})
         data=read_particle_data(output/'particle_data')
@@ -188,8 +193,8 @@ print('ACTUAL_PROGRAM_PLACED_GAS=PASS')
         self.assertTrue(all(row['physical_outcome']=='unknown' for row in data['terminal_states']))
 
     def _g13_rendered_samples(self, root, model, packet, clocks, propagation, numerics, request, base_plan, stub, re):
-        from msplatform.backends.simion.tracing_units import partition_tracing_units, slice_tracing_plan
-        from msplatform.backends.simion.rf_tracing_collection import collect_rf_tracing_logs
+        from msplatform.adapters.simion.tracing_units import partition_tracing_units, slice_tracing_plan
+        from msplatform.adapters.simion.rf_tracing_collection import collect_rf_tracing_logs
         unit_plan=copy.deepcopy(base_plan);unit_plan.update(partition_tracing_units(unit_plan,unit_size=1))
         reversed_units=[slice_tracing_plan(unit_plan,unit) for unit in reversed(unit_plan['units'])]
         self.assertEqual([[row['particle_id'] for row in part['rows']] for part in reversed_units],[[91],[7]])
@@ -197,7 +202,7 @@ print('ACTUAL_PROGRAM_PLACED_GAS=PASS')
         plane=dict(schema_version=1,observation_id='rf_exit',source_instance_id='multipole',port_id='mechanical_exit',max_records=1)
         observations=dict(plane_observations=[plane],observation_times_us=[1.5,2.5])
         sampled=plan_tracing_execution(model,particles=packet,clock_records=clocks,propagation=propagation,
-            observations=observations,numerics=numerics,hs1_request=request)
+            observations=observations,numerics=numerics,hs1_request=request,rf_ip_hs1_admission=prepare_rf_ip_hs1)
         sampled['hs1']=copy.deepcopy(base_plan['hs1'])
         controls=render_rf_controls(model,sampled,assets={},native_sources={})
         body=re.sub(r'(?m)^(\s*)adjustable ',r'\1',controls['program'])

@@ -18,7 +18,7 @@ Connections = Callable[[str, Mapping[str, Any], Mapping[str, Any], Mapping[str, 
 class ProviderDescriptor:
     """Provider-owned resolution, validation and complete physical geometry."""
     provider_id: str
-    project_id: str
+    component_id: str
     resolve: Resolve
     validate: Validate
     members: Members
@@ -27,8 +27,8 @@ class ProviderDescriptor:
 
     def __post_init__(self) -> None:
         if any(not isinstance(value, str) or not value.strip() or value != value.strip()
-               for value in (self.provider_id, self.project_id)):
-            raise ContractError('provider and project identities must be nonempty')
+               for value in (self.provider_id, self.component_id)):
+            raise ContractError('provider and component identities must be nonempty')
         if not all(callable(value) for value in (self.resolve, self.validate, self.members)):
             raise ContractError('provider resolve, validation and physical member capabilities are required')
         if self.validate_connections is not None and not callable(self.validate_connections):
@@ -41,7 +41,7 @@ class ProviderDescriptor:
 
 
 _by_provider: dict[str, ProviderDescriptor] = {}
-_by_project: dict[str, ProviderDescriptor] = {}
+_by_component: dict[str, ProviderDescriptor] = {}
 
 
 def _rf() -> ProviderDescriptor:
@@ -96,30 +96,30 @@ _BUILTINS = MappingProxyType({
     'multi_reflection_tof': ('multi_reflection_tof', _mr),
     'dual_cone_tandem_quadrupole': ('dual_cone_tandem_quadrupole', _cone),
 })
-_BUILTIN_PROJECTS = MappingProxyType({project: provider for provider, (project, _) in _BUILTINS.items()})
+_BUILTIN_COMPONENTS = MappingProxyType({component: provider for provider, (component, _) in _BUILTINS.items()})
 
 
 def register_provider(descriptor: ProviderDescriptor) -> None:
     """Register one process-local immutable descriptor; duplicates are errors."""
     if not isinstance(descriptor, ProviderDescriptor):
         raise ContractError('registration requires an immutable ProviderDescriptor')
-    if (descriptor.provider_id in _BUILTINS or descriptor.project_id in _BUILTIN_PROJECTS
-            or descriptor.provider_id in _by_provider or descriptor.project_id in _by_project):
-        raise ContractError('provider or project identity is already registered')
+    if (descriptor.provider_id in _BUILTINS or descriptor.component_id in _BUILTIN_COMPONENTS
+            or descriptor.provider_id in _by_provider or descriptor.component_id in _by_component):
+        raise ContractError('provider or component identity is already registered')
     _by_provider[descriptor.provider_id] = descriptor
-    _by_project[descriptor.project_id] = descriptor
+    _by_component[descriptor.component_id] = descriptor
 
 
 def _builtin(provider_id: str) -> ProviderDescriptor:
     selected = _by_provider.get(provider_id)
     if selected is not None:
         return selected
-    project, loader = _BUILTINS[provider_id]
+    component, loader = _BUILTINS[provider_id]
     descriptor = loader()
-    if not isinstance(descriptor, ProviderDescriptor) or descriptor.provider_id != provider_id or descriptor.project_id != project:
+    if not isinstance(descriptor, ProviderDescriptor) or descriptor.provider_id != provider_id or descriptor.component_id != component:
         raise ContractError('builtin descriptor identity differs')
     _by_provider[provider_id] = descriptor
-    _by_project[project] = descriptor
+    _by_component[component] = descriptor
     return descriptor
 
 
@@ -135,16 +135,16 @@ def provider_descriptor(provider_id: str) -> ProviderDescriptor:
         raise ContractError(f'unsupported component provider: {provider_id}') from None
 
 
-def project_descriptor(project_id: str) -> ProviderDescriptor:
-    """Return the descriptor bound to one explicit Assembly project identity."""
-    if not isinstance(project_id, str):
-        raise ContractError('project identity must be a string')
-    if project_id in _BUILTIN_PROJECTS:
-        return _builtin(_BUILTIN_PROJECTS[project_id])
+def component_descriptor(component_id: str) -> ProviderDescriptor:
+    """Return the descriptor bound to one explicit Assembly component identity."""
+    if not isinstance(component_id, str):
+        raise ContractError('component identity must be a string')
+    if component_id in _BUILTIN_COMPONENTS:
+        return _builtin(_BUILTIN_COMPONENTS[component_id])
     try:
-        return _by_project[project_id]
+        return _by_component[component_id]
     except KeyError:
-        raise ContractError(f'unsupported component project: {project_id}') from None
+        raise ContractError(f'unsupported component identity: {component_id}') from None
 
 
 def registered_providers() -> Mapping[str, ProviderDescriptor]:

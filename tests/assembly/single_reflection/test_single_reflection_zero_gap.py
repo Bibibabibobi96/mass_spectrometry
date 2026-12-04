@@ -11,7 +11,8 @@ from msplatform.execution.retention import file_record
 from msplatform.assembly.resolve_assembly import compile_assembly_layout
 from tests.assembly.single_reflection_oa_tof_mass_analyzer.analysis.test_assembly_interface import candidate_300mm_fixture
 from msplatform.contracts.rigid_transform import RigidTransform, relative_transform
-from msplatform.backends.simion.geometry import _multipole_face_sections, _require_separate_face_conductors
+from msplatform.assembly.models.oa_tof.mechanical_contacts import multipole_face_sections, require_separate_face_conductors
+from msplatform.components.rf_multipole.face_sections import local_face_conductor_sections
 from msplatform.adapters.simion.rf_electrode_mapping import build_simion_electrode_map
 from msplatform.assembly.resolve_assembly import validate_composition_plan_contract
 from msplatform.components.rf_multipole.design_request_files import compile_design_request
@@ -114,14 +115,14 @@ def physical_faces(sources, oatof, **options):
         build_simion_electrode_map(source, build_electrode_topology(source),
             requested_native_ids=options['electrode_bindings'][name])
         for side in ('entrance', 'exit'):
-            result[name, side] = _multipole_face_sections(source, poses[name], side)
+            result[name, side] = multipole_face_sections(local_face_conductor_sections(source,side=side),poses[name])
     port = plan['components']['oatof']['ports']['side_entry']
     opening = dict(center_mm=port['center_mm'], width_mm=port['cross_section']['width_mm'],
                    height_mm=port['cross_section']['height_mm'])
     for edge in plan['recipe']['connections']:
         name, target = edge['upstream']['instance_id'], edge['downstream']['instance_id']
         if edge['gap_mm'] == 0:
-            _require_separate_face_conductors(name, result[name, 'exit'], target,
+            require_separate_face_conductors(name, result[name, 'exit'], target,
                 result[target, 'entrance'] if target in sources else None, projection.local_region, opening)
     return result
 

@@ -25,22 +25,11 @@ def _validate_assembly_inputs(requirements: Mapping[str, Any], geometry_profile_
     return str(requirements.get("variant_id"))
 
 
-def _two_zone_component_electrodes(geometry: Mapping[str, Any]) -> list[dict[str, Any]]:
-    roles = [
-        (geometry["grounded_enclosure"]["component_electrode_id"], "grounded_shield"),
-        (geometry["repeller"]["component_electrode_id"], "repeller"),
-        (geometry["grid_supports"][0]["component_electrode_id"], "grid1"),
-        (geometry["grid_supports"][1]["component_electrode_id"], "exit_grid"),
-        *((ring["component_electrode_id"], "ring") for ring in geometry["rings"]),
-    ]
-    return [{"component_electrode_id": electrode_id, "role": role} for electrode_id, role in roles]
-
-
 def build_assembly_interface(resolved: Mapping[str, Any], *, geometry_profile_id: str | None,
-                             schema_version: int = 3) -> dict[str, Any]:
-    """Publish current component3 or an explicitly versioned historical data view."""
-    if type(schema_version) is not int or schema_version not in (1, 2, 3):
-        raise ValueError("assembly interface schema_version must be explicitly 1, 2 or 3")
+                             schema_version: int = 5) -> dict[str, Any]:
+    """Publish the current physical Component interface; historical bytes are read separately."""
+    if type(schema_version) is not int or schema_version != 5:
+        raise ValueError("current assembly interface requires schema_version 5")
     if not isinstance(resolved, Mapping):
         raise ValueError("resolved OA geometry must be a mapping")
     variant = resolved.get("variant_id")
@@ -78,13 +67,6 @@ def build_assembly_interface(resolved: Mapping[str, Any], *, geometry_profile_id
                                   "height_mm": 2 * port["half_width_z_mm"],
                                   "width_axis": [1, 0, 0], "height_axis": [0, 0, 1]},
             }
-        if schema_version == 1:
-            component_electrodes = _two_zone_component_electrodes({
-                "grounded_enclosure": {"component_electrode_id": 15},
-                "repeller": {"component_electrode_id": 22},
-                "grid_supports": [{"component_electrode_id": item["id"]} for item in resolved["grid_supports"]],
-                "rings": [{"component_electrode_id": item["id"]} for item in resolved["rings"]],
-            })
     elif variant == "three_zone":
         if resolved.get("role") not in {"orthogonal_accelerator_sectioned_three_zone_geometry",
                                         "instrument_sectioned_accelerator_mechanics_projection"}:
@@ -101,48 +83,25 @@ def build_assembly_interface(resolved: Mapping[str, Any], *, geometry_profile_id
             "cross_section": {"shape": "rectangle", "width_mm": port["width_mm"], "height_mm": port["height_mm"],
                               "width_axis": [0, 1, 0], "height_axis": [0, 0, 1]},
         }}
-        if schema_version == 1:
-            electrodes = resolved["electrodes"]
-            roles = [
-                (electrodes["grounded_shield_id"], "grounded_shield"),
-                (electrodes["accelerator_repeller_id"], "repeller"),
-                (electrodes["accelerator_grid1_id"], "grid1"),
-                (electrodes["accelerator_intermediate2_id"], "intermediate2"),
-                (electrodes["accelerator_grid2_id"], "exit_grid"),
-                *((electrode_id, "ring") for electrode_id in electrodes["accelerator_ring_ids"]),
-            ]
-            component_electrodes = [{"component_electrode_id": electrode_id, "role": role}
-                                    for electrode_id, role in roles]
     else:
         raise ValueError("assembly interface requires two_zone or three_zone")
-    if schema_version in (2, 3):
-        _, groups = _mechanical_groups(resolved)
-        if schema_version == 3:
-            component_electrodes = [
-                {"electrode_group_id": group_id, "role": roles[0]} for group_id, roles, _ in groups
-            ]
-        else:
-            names = {"intermediate_grid_1": "grid1", "intermediate_grid_2": "intermediate2"}
-            sheet_role = "grid_support" if variant == "two_zone" else "ideal_zero_thickness_sheet"
-            component_electrodes = [
-                {"component_electrode_id": names.get(group_id, group_id),
-                 "role": sheet_role if group_id in {"intermediate_grid_1", "intermediate_grid_2", "exit_grid"} else roles[0]}
-                for group_id, roles, _ in groups
-            ]
+    _, groups = _mechanical_groups(resolved)
+    component_electrodes = [
+        {"electrode_group_id": group_id, "role": roles[0]} for group_id, roles, _ in groups
+    ]
     result = {
         "schema_version": schema_version, "role": "component_geometry_interface",
-        "project_id": "orthogonal_accelerator", "variant_id": variant,
+        "component_id": "orthogonal_accelerator", "variant_id": variant,
         "geometry_profile_id": geometry_profile_id, "local_frame_id": frame,
         "length_unit": "mm", "ports": ports, "component_electrodes": component_electrodes,
     }
-    schema = {1: "component_geometry_interface.schema.json", 2: "component_geometry_interface_v2.schema.json",
-              3: "component_geometry_interface_v3.schema.json"}[schema_version]
+    schema = "component_geometry_interface_v5.schema.json"
     validate_schema(result, schema)
     return result
 
 
 def resolve_assembly_interface(requirements: Mapping[str, Any], *, geometry_profile_id: str | None,
-                               schema_version: int = 3,
+                               schema_version: int = 5,
                                geometry_profile: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """Resolve explicit OA requirements without reading a project or launching tools."""
     variant = _validate_assembly_inputs(requirements, geometry_profile_id)
@@ -157,7 +116,7 @@ def resolve_assembly_interface(requirements: Mapping[str, Any], *, geometry_prof
         resolved = {**asdict(model), "schema_version": 1, "role": "orthogonal_accelerator_two_zone_geometry",
                     "variant_id": "two_zone", "geometry_profile_id": geometry_profile_id}
     elif variant == "three_zone":
-        if geometry_profile is not None or (schema_version == 3 and geometry_profile_id is not None):
+        if geometry_profile is not None or (schema_version == 5 and geometry_profile_id is not None):
             raise ValueError("current three-zone OA rejects profile content that is not a geometric input")
         resolved = resolve_bare_three_zone_component(dict(requirements))
     else:

@@ -8,7 +8,7 @@
 | 任务 | 说明 |
 |---|---|
 | 运行理想场残差、束宽或长度对照 | [自动理想场比较](#自动理想场比较) |
-| 理论及候选编译 | [理论与候选编译](#理论与候选编译) |
+| 理论与设计计算 | [理论与设计计算](#理论与设计计算) |
 | 查看可复用分析模块 | [核心分析](#核心分析) |
 | 复核冻结历史发布或跨求解器结果 | [历史发布与跨求解器](#历史发布与跨求解器) |
 
@@ -28,22 +28,21 @@ Python版本、虚拟环境和依赖重建只认仓库根
 
 run ID、seed、冻结路径和候选override只属于run instance，不能写回Formal。
 
-## 理论与候选编译
+## 理论与设计计算
 
 | 职责 | 实现 | 理论来源 |
 |---|---|---|
 | 两区加速器时间聚焦与相空间匹配 | [`独立加速器实现`](../../orthogonal_accelerator/accelerator_time_focus.py) | [`独立加速器理论`](../../orthogonal_accelerator/docs/theory/oaaccelerator_time_focus.md) |
 | 三区加速器局部状态、精确时间与导数 | [`独立三区实现`](../../../../../src/msplatform/components/orthogonal_accelerator/three_zone_ideal_theory.py) | [`独立三区理论`](../../orthogonal_accelerator/docs/theory/three_zone_accelerator_ideal_theory.md) |
-| 双级反射器闭式解 | `reflectron_dual_stage_solver.py` | `../docs/theory/dual_stage_reflectron.md` |
-| 加速器—反射器纵向耦合 | `oatof_oaaccelerator_coupling.py` | `../docs/theory/oatof_oaaccelerator_coupling.md` |
-| finite-interval整机设计原子编译 | `finite_interval_design_compiler.py` | 复用上述三层理论，原子发布几何/电压/反射器耦合/rebuild plan |
-| Arm 8轴上全理论解析闭合 | `verify_axial_ideal_closure.py` | 复用上述耦合理论与统一`msplatform.analysis.peak_metrics` |
-| 显式设计计算 | `msplatform.compute.oa_design.compile_oa_design` | 显式 baseline、catalog、overrides、mode与numerics；不要求研究/候选对象 |
-| 已授权提案的显式计算输入 | `msplatform.workflows.oa_tof_design.design_inputs.write_candidate` | 校验设计请求与优化包络，调用同一设计计算能力 |
+| 双级反射器闭式解 | [纵向模型](../../../assembly/models/oa_tof/accelerator_reflectron.py) | [双级反射器理论](theory/dual_stage_reflectron.md) |
+| 加速器与反射器纵向耦合 | [纵向模型](../../../assembly/models/oa_tof/accelerator_reflectron.py) | [加速器与反射器耦合](theory/oatof_oaaccelerator_coupling.md) |
+| 有限时间区间整机设计 | [有限区间编译](../finite_interval_design_compiler.py) | 复用加速器与反射器理论，输出几何、电压和受影响的重建项目 |
+| Arm 8 轴上解析闭合 | `msplatform oa-axial-ideal-closure` | 复用纵向耦合与公共峰指标 |
+| 显式设计计算 | `msplatform.compute.oa_design.compile_oa_design` | 读取显式 baseline、变量目录、覆盖值、模式和数值策略 |
+| 已授权提案的设计输入 | `msplatform.applications.oa_design.compile_approved_design` | 校验设计请求与优化包络，调用同一设计计算能力 |
 
-候选只允许修改变量目录登记的连续量或整数离散量。理论派生量由编译器重算，拓扑变量使用专用编译
-路径；范围只代表编译安全边界，不代表可行或最优。编译器输出candidate baseline、resolved、diff和
-PA/COMSOL/SIMION/CAD重建影响，不能直接晋升Formal。
+设计覆盖值限于变量目录登记的连续量和整数离散量。编译时重算理论派生量，拓扑变化使用具名计算。
+变量范围只保证输入准入。输出记录解析值、变化和需要重建的项目。
 
 The exact source-to-detector theory and deterministic two/three-variable root collector
 now have sole implementations in `msplatform.components.single_reflection_oa_tof`
@@ -71,23 +70,11 @@ shield边界和rebuild plan均由该函数一次性闭合。API严格拒绝profi
 粒子数等integration provenance；这些事实只能由integration写入自己的layout derivation。数值政策
 唯一登记在同模块`FINITE_INTERVAL_COMPILER_POLICY`，消费者不得另传默认值。
 
-## Candidate生命周期
+## 结构参数比较
 
-`prepare_candidate_run.py`冻结候选合同、N=100粒子计划和COMSOL/SIMION/CAD执行计划。
-完整Candidate workflow在独立ArtifactStore中通过`standalone_native_store`和`run_managed_stage`真实构建并冻结
-PA/IOB、COMSOL、SIMION、CAD和跨软件验收证据；不是“只生成Lua/Fly2”。科学stage不再另写provisional manifest、
-手工checkpoint或终态；初始包和终态只由公共Store stage发布。
-
-唯一公开入口为：
-
-```text
-../workflows/design_candidate/run_candidate.py
-```
-
-生产seed必须来自`run_config.run_instance.particle_source_seed`。success的`candidate_decision`只表示结构合同接受；
-manifest不写总等级或晋升授权字段；候选结果与历史 release 资产保持隔离。
-
-阶段复用由既有stage context绑定实际合同、生成器、求解参数及`candidate_stage_execution.py`；完整入口仍冻结作来源。日志／收尾修改不使无关科学阶段失效，真实执行实现变化仍拒绝。旧阶段只在现有具名迁移器取得充分冻结证据时于新run派生，不改父receipt或用当前默认追认，范围见[已知旧Candidate阶段](../docs/PROJECT.md#已知旧-candidate-阶段的派生复用)。
+`msplatform oa-midgrid-comparison` 读取显式参数表和已登记的布局。获批变更由 `design_change.json` 绑定请求摘要，
+所选行的 `parameter_selection.json` 冻结原始种子和来源。`compute.oa_midgrid` 提交原生计算和结构验收。
+COMSOL、SIMION 与 CAD 产物分别由 Store 发布，选点收据绑定原产品与观察范围。
 
 Candidate source snapshots resolve executable Python and native resources only
 from installed `msplatform` owners through `candidate_source_closure.py`. The
@@ -125,15 +112,17 @@ selected linear-design implementation. These remain
 source-audited live workflows, not frozen-code execution. Existing run roles and historical
 input bytes are unchanged; root workflow/controller closure remains separate P4 work.
 - `msplatform.analysis.peak_metrics`：KDE、直接FWHM和分辨率的唯一参考实现。
-- `msplatform.workflows.oa_tof_design.single_reflection_analysis`：单反射峰值、CSV/XLSX/TRACE导入、Recording审计、source mapping、比较、bootstrap和CLI。
-- `msplatform.workflows.oa_tof_design.comsol_detector_events`：COMSOL原始事件请求到规范单反射分析的适配器及CLI；结果协议4与receipt协议2保持不变。
+- `msplatform oa-peak single <events.csv> --mass <Da> --artifact-root <store> --reserve-bytes <bytes>` 发布单反射峰值、谱表和图；支持 CSV、XLSX、TRACE 输入。显式 `--export-detected-observations` 才发布选中事件的 Parquet。
+- `msplatform oa-peak simion-recording <recording.csv> --mass <Da> --artifact-root <store> --reserve-bytes <bytes> --expected-particles <N> --expected-pa-instance <id> --expected-detector-z-mm <z> --detector-radius-mm <r>` 发布相同峰分析与录制审计。审计失败保留报告并返回非零退出码。
+- `msplatform.applications.oa_detector_analysis`：受管 COMSOL 原始事件请求到规范单反射分析的内部适配；结果协议4与 receipt 协议2保持不变。
 - `msplatform.results.historical_mass_spectrum`：五质量标定、峰形与探测落点比较。
-- `compare_field_profiles.py`：同坐标轴场比较。
+- `msplatform oa-axis-field-compare --comsol <samples.csv> --simion <samples.csv> --contract <resolved.json> --artifact-root <store> --reserve-bytes <bytes>` 比较同一坐标轴的场样本。
 - `msplatform.analysis.vector_comparison`：同坐标三维场分量比较及静场样本校验。
   配对和记录诊断通过 `msplatform.compute.vector_field_samples` 发布单份带单位的比较 Parquet、指标和图。原生采样 CSV 按其来源证据保留。
-- `compare_particle_trajectories.py`：代表粒子轨迹和关键面到达时间。
+- `msplatform oa-trajectory-compare --comsol <tracks.csv> --simion <tracks.log> --arrivals <report.json> --particle-ids 1,2 --contract <resolved.json> --artifact-root <store> --reserve-bytes <bytes>` 比较指定粒子的轨迹和关键面到达时间。
+- `msplatform oa-peak compare <left.csv> <right.csv> --mass <Da> --artifact-root <store> --reserve-bytes <bytes>` 发布比较谱、探测器落点和源拟合。各表由 `msplatform results export-csv --kind oa-peak-comparison --reference <comparison_metrics.json> --artifact-root <store> --table <spectra|landing|fits> --output <new.csv>` 按需导出。
 - `msplatform oa-longitudinal-closure --comsol-axis <samples.csv> --simion-axis <samples.csv> --comparison <paired-report.json> --artifact-root <store> --reserve-bytes <bytes>` 发布纵向场与配对到达时间差的诊断。
-- `msplatform oa-transverse-field --input SAMPLES --baseline FILE --output-dir DIR` 可独立分析现有轴心与偏轴样本。需要从已发布两区保存模型获取样本时，用 `oa-sample-saved-transverse-field`，并在所选部署的阶段策略中配置 `sample_oa_transverse_field`；Store 持有当前模型及其原冻结合同。诊断曲线为 Parquet，可用 `results export-csv --kind oa-transverse-field-curve` 导出。
+- `msplatform oa-transverse-field --input SAMPLES --baseline FILE --artifact-root STORE --reserve-bytes BYTES` 分析现有轴心与偏轴样本，并发布到 Store。从已发布两区模型获取样本时使用 `oa-sample-saved-transverse-field`，部署阶段策略为 `sample_oa_transverse_field`。两条路径使用同一张 Parquet 曲线格式。文本结果通过 `msplatform results export-csv --kind oa-transverse-field-curve` 按需导出。
 - `msplatform oa-truncation --left <comsol.csv> --right <simion.csv> --settings <truncation_settings.json> --artifact-root <store> --reserve-bytes <bytes>` 比较能量窗、检测半径和源宽截断，并发布到 Store。
   指标由 `truncation_summary.json` 引用 `truncation_metrics.parquet`。用 `msplatform results export-csv --kind oa-truncation --reference <truncation_summary.json> --artifact-root <store> --output <table.csv>` 向 Store 外导出。
   [原截断阈值](../config/truncation_settings.json)可直接使用。可选 `--geometry <resolved.json>`，省略时使用安装包的解析几何。
@@ -152,27 +141,29 @@ workflow调用；保留依据是[预注册pilot合同](../docs/publication/paper
 - `paper1_j2_real_field_selection.py`：J2真实场公平选择的纯分析入口。它只以冻结C1条件源协方差和具有内容哈希的真实场局部灵敏度收据，对同一候选池分别计算未加权与源白化分数；拒绝来源、状态尺度或候选池身份不一致，且绝不读取探测器、峰宽或传输结果。
 - `assembly.models.oa_tof.physical_control.derive_bounded_control_pool`：在显式边界内扰动合法现行三区设计的平面、电位和反射器控制，并从各变体重新导出区长、场强和焦点漂移；保持声明顺序，不评分、不启动求解器或读取检测器结果。输出是独立物理重算，不继承原研究基准许可。
 - `assembly.models.oa_tof.real_field_sensitivity.evaluate_paired_field_sensitivity` 计算同一数值身份下配对到达时间的六维中心差分，保持预注册步长和观测哈希。后续研究许可由独立记录提供。
-- `analyze_paper1_c1_source.py`：冻结单一预脉冲源的C1诊断入口；验证母cohort收据与状态SHA，按粒子ID哈希登记四个cohort，并且仅以development/validation选择条件模型。它必须标记`DEVELOPMENT_ONLY`或`PROSPECTIVE`，不生成C1 PASS结论。
-- `analyze_paper1_c1_stage.py`：仅汇总两份已冻结、detector-blind的C1源诊断，核验各自母cohort、四个ID cohort和残差模态稳定性；只在两份输入均为`PROSPECTIVE`时关闭C1输入门禁，历史`DEVELOPMENT_ONLY`输入必为`INCONCLUSIVE_REVISE`。
+- `msplatform oa-source-assess` 冻结一份预脉冲状态，按粒子 ID 哈希分群并发布源模型、协方差与残差诊断。当前来源资格为 `DEVELOPMENT_ONLY`。
+- `msplatform oa-source-compare` 以同一 Store 的两份源诊断核对母群、分群和残差模态。原研究的前瞻来源须有独立授权证据，历史门禁原件保留。
 - `msplatform oa-connector-residual --request FILE --artifact-root STORE --reserve-bytes BYTES` 从显式成功运行读取两臂或 `0/51.2/102.4 mm` 三臂的连接器残差。三臂必须使用同一预脉冲采样模式，保持 RF、场、数值和源身份。报告发布到同一 Store，样本不足记为 `INCONCLUSIVE_REVISE`。研究继续权限由独立的研究决定提供。
   来源、原始哈希和检查点由 `results.oa_recorded_connector_source` 冷读校验，应用使用既有母群规则分配盲测角色。`analysis.oa_connector_residual` 消费显式数组和角色映射，计算核不再读取结果对象或选择组件母群。
 - `paper1_c2_axial_oracle.py`：C2的低成本纵向淘汰实现。它把C1冻结的`z-v_z`源按粒子ID cohort映射到现有精确三区理想场 oracle，堆叠条件bin、保持`D1/D2`约束并比较两区零自由度与三区新增方向；其输出只能是后续C2导数与locked预测检验的输入，不能表述为6D、3D或分辨率证据。
-- `analyze_paper1_c2_stage.py`：运行两份C1 assessment上的C2 axial screen，固定T5 ideal-field anchor与已有phase-match release coordinate，审计解析/中心差分`g`、`G`步长平台、两区零自由度、三区改善/零效/恶化排序及其locked bootstrap。它在源分布加权的受约束到达时间聚焦预测不优于未加权基线时失败关闭，不授权C3。
+- `msplatform oa-axial-focusability` 读取同一 Store 的两份源诊断和显式 `--designs`。它使用相同物理参考对比两区与三区的控制方向、步长平台及 locked bootstrap，结果限纵向源诊断范围。原 `C2_J3` 的只读资格另按冻结证据判定。
 - `assembly.models.oa_tof.physical_control.derive_linear_control_family`：将事先声明的几何和电压线性增量编译为 `-2h,-h,0,+h,+2h` 物理家族，拒绝场反转、平面交叉、无界扰动和固定电极移动。它与非线性焦点约束重闭合不同，不授予研究继续权限或科学资格。
-- 非线性焦点控制的数值推导由 `derive_nonlinear_focus_controls` 保留。现有历史报告缺少原始输入哈希和批准绑定。保留历史资料供查阅，研究执行缺资格。
-- `paper1_c4_locked_prediction.py`：C4_J3锁定三维预测分析。它必须先读取C3_J3的`PASS_CONTINUE`五件套，随后才读取已完成的三方向run receipt；核验锁定ID、共同脉冲、母cohort分母、直接FWHM顺序和传输防御，不启动求解器。
+- `assembly.models.oa_tof.three_zone_resolved_design.derive_nonlinear_focus_controls` 以显式几何、源和成对控制数值推导五点焦点保持控制族。
+  当前研究执行缺资格。历史方向报告缺原始输入哈希和批准绑定，保留原报告供只读复核。
+- `msplatform oa-recorded-locked-prediction` 重新核算有来源绑定的 C3_J3 通过报告，再读取三方向飞行，核验锁定 ID、共同脉冲、母群分母、直接 FWHM 顺序与传输。详见 [C4 合同](publication/paper_1_jasms/stage_c4_j3_locked_prediction_contract.md)。
 
 </details>
 
-正式数据优先CSV/JSON。XLSX只接收人工导出，导入后立即规范化。严格配对必须使用相同粒子ID，并区分
+计算发布规范表和来源摘要。CSV 由公共结果入口显式导出，也可作为明确声明的原生交换输入。
+XLSX 接收人工导出。严格配对使用相同粒子 ID，并区分
 整体时移与去均值逐粒子残差。
 
-`msplatform.workflows.oa_tof_design.single_reflection_analysis compare`默认只比较分布；`--bootstrap-resamples`为正时必须同时指定
+`msplatform oa-peak compare` 默认比较分布。`--bootstrap-resamples` 为正时必须同时指定
 `--require-paired-particle-ids`，导入器自动编号不能用于配对。真实ID按输入顺序传给
 [公共峰函数](../../../../../tests/analysis/README.md)，不排序或取共同命中交集。Formal验证与跨求解器诊断
 已由各自入口声明配对并验证来源；五质量分析继续只消费分布指标，不把每物种局部ID与混合束全局ID自动配对。
 
-`msplatform.workflows.oa_tof_design.single_reflection_analysis single/compare`的新结果在`metrics.analysis_metadata`登记
+`msplatform oa-peak single` 和 `msplatform oa-peak compare` 的结果在 `metrics.analysis_metadata` 登记
 `common_gaussian_kde_nominal_mass_v1`：既有`mass_grid_Da`及质量指标仍按
 `nominal_mean_relative_square_v1`的`m_nominal*(tof/mean(tof))^2`生成，单位仍是Da，
 不是已标定的m/z轴。通用输入只证明调用者提供了TOF，时钟资格标为`unspecified`；不从列名、
@@ -207,9 +198,14 @@ ID解析统一在`msplatform.results.single_reflection_particle_table`：CSV仅�
 
 ## 自动理想场比较
 
-区域 Ez 方法诊断由 `msplatform.workflows.field_idealization_sweep` 直接在 ArtifactStore 中执行，不经过不兼容的 split-OA/TOF Recipe。`--validate-config-only --case-config <合同>` 只检查原选择器，不启动 SIMION；正常运行显式提供 Formal 项目根、Store、HostContext、预算和共享母群控制。选择器、区域 Ez 开关、同一 ION 母群、逐 case detector-census CSV、实测原生耗时和方法可行性声明保持。成功封存来源由 `msplatform.workflows.historical_field_diagnostic.analyze_recorded_field_sweep` 只读重分析，旧独立 PowerShell package/capacity/finalization owner 已退役；软件或历史分析通过均不授予 Formal 资格。
+用 `msplatform oa-field-sweep` 提交明确选择器的区域 Ez 方法诊断，或用 `msplatform oa-ideal-field-matrix`
+提交四种母群与六种开关组合。两种调用均选择实际已发布模型、Store 和预算。
+成功封存后可以分别用 `msplatform oa-reanalyze-field-sweep` 和 `msplatform oa-reanalyze-ideal-field-matrix`
+读取原日志及原 ION 身份，发布可重读的 Parquet 科学表和摘要。不完整终态的数据按原证据保留。
 
-24-case局部理想场矩阵的正常运行由`msplatform.workflows.ideal_field_diagnostic`经ArtifactStore执行，保留四种母群和原六组全理想开关；成功封存来源的AnalyzeOnly由`msplatform.workflows.historical_field_diagnostic`读取24份日志及对应4份ION并发布Store分析，不启动SIMION。两者均不授予Formal资格。
+网格相位重分析用 `msplatform oa-grid-phase --manifest <manifest.json> --artifact-root <store> --reserve-bytes <bytes>`。
+现行输入绑定日志、ION 和场数据哈希。历史 v1 只记录来源路径。每个公共运行发布一张规范案例表、摘要和图，
+需要 CSV 时用 `msplatform results export-csv --kind oa-grid-phase-cases` 从 Store 按需导出。
 
 Select the scientific configuration and its reference directory to preview an ideal-field source comparison.
 
@@ -232,8 +228,7 @@ selected analysis contract owns peak settings. Seed/run identity remain explicit
 `--resume-from <previous-run>` creates a new run and verifies matching scientific
 code/config/environment and complete checkpoints before reuse. The previous run and
 failure evidence stay unchanged; incomplete checkpoints are recomputed. Numerical
-identity binds numerical_case and its actual scientific dependencies, while the
-entrypoint and figure source remain provenance outside that identity.
+identity binds `applications.oa_ideal_case` and its scientific dependencies. Worker and figure sources are recorded separately.
 
 Current modern resume is restricted to the same installed scientific source epoch.
 Pre-migration modern identities are not silently upgraded: their records and CSV
@@ -311,14 +306,13 @@ meaning and bytes. No commercial solver or new qualification is implied.
 完成不同束宽；每个束宽内部仍保持“总体筛选后再粒子确认”的因果顺序。`--max-workers`只降低本次运行的
 执行并发，不改变冻结的科学输入或数值身份，也不调用SIMION资源调度器。
 
-`ideal_acceptance_300mm_simion_candidate.py`是这一个已选`300 mm / 4 mm`理想轴向点进入真实场的唯一
-候选编译器。它不重搜参数，必须绑定已发布的理想场configuration、manifest和已通过独立粒子检验的
-selected result；`--run-dir`原子发布一个`CANDIDATE_ONLY`候选，`--output`只用于临时单文件检查。
+`msplatform oa-three-zone-ideal-design` 使用已发布的理想场 configuration、manifest 及通过独立粒子检验的
+selected result，生成选定几何设计。显式 `--total-length-mm` 选择 250 或 300 mm，给出 `--axial-grid-z-mm` 时按现有网格合同闭合。
 
 编译时核对父manifest中的`experiment`、`reference_config`及唯一selected-result记录，消费父冻结
 configuration与reference；显式`--configuration`可以是同字节副本，但身份不符立即拒绝。普通编译、
 网格闭合及发布记录使用同一父输入权威，不回读活动reference；父输入缺失或漂移不能用当前配置补齐。
-直接回归见`tests/analysis/test_ideal_acceptance_300mm_simion_candidate.py`，不把软件输入绑定通过当作真实场验证。
+直接回归见 `test_ideal_three_zone_design.py`。真实场验证另取实际求解证据。
 集成侧的`three_zone_ideal_acceptance_300mm_square_v1`与`..._cylindrical_v1`必须消费同一候选的四个轴向平面、
 电位和反射器工作点；二者只允许改变横截面。候选的坐标会整体平移到现有多极杆直连端口，内部长度、
 场强和相对焦点不变；这不是额外加上一段300 mm连接器。真实方/圆场、孔径收集、轴场等价和数值收敛
@@ -344,47 +338,39 @@ configuration与reference；显式`--configuration`可以是同字节副本，�
 全局极限。该模式暂不支持`--resume-from`，失败会输出具体阶段及完整日志，修正后用新run自动重算；
 原残差/束宽比较模式的断点复用行为不变。所有新增实现是维护中的正式分析功能，结果仍为理想场探索证据。
 
-有来源分箱的 OA 峰分析和历史 COMSOL 重分析均发布 `source_mapping_bins.parquet`，
-由同目录 `metrics.json` 的 `source_mapping_bin_product` 绑定。需要 CSV 时，使用
-`msplatform results export-csv --kind oa-source-bins --reference METRICS --artifact-root STORE --output FILE`。
-
 ## 历史发布与跨求解器
 
-历史资产可通过 `msplatform.execution.owner.publish_historical_release_evidence` 以显式 manifest、项目和所需资产角色登记至 ArtifactStore；`read_historical_release_evidence` 重读并验证来源。该证据只记录历史身份，不授予新的科学资格，也不改写历史配置。几何合同与参考分析分别使用 `verify_geometry_contract.ps1` 和 `verify_reference_analysis.ps1`，后者需要显式指定工作区、资产根和科学项目根。
+历史资产通过 `msplatform.execution.owner.publish_historical_release_evidence` 以显式 manifest、项目和资产角色登记至 ArtifactStore。`read_historical_release_evidence` 重读并验证来源。历史记录保留原证据范围。几何合同用仓库工具 [`verify_oa_geometry.ps1`](../../../../../tools/repository/verify_oa_geometry.ps1) 验证。
 
-已记录观测的重分析使用 `msplatform oa-cross-solver-reanalysis`，显式传入
-`--diagnostic-manifest`、`--flight-manifest`、一个或多个 `--particle-id`、`--artifact-root` 和
-`--reserve-bytes`。它验证已封存的场、配对观测和轨迹来源后发布比较，不启动商业求解器；缺件或身份不符时拒绝。
+`msplatform oa-cross-solver-reanalysis` 读取已经封存的坐标轴场、向量场、配对观测和轨迹。
+传 `--diagnostic-manifest`、`--flight-manifest`、一个或多个 `--particle-id`、`--artifact-root` 和 `--reserve-bytes`。
+程序按原清单验证具体导出和 sparse TRACE 后使用同一比较算法发布结果。缺任一原观测或几何合同即拒绝，既有 MPH、IOB 及原数据保持原字节。
 
-需要从已存原生解重新读取时，分别使用以下独立入口，均显式指定 `--asset-manifest`、
-`--host-context` 和 `--artifact-root`。宿主上下文须包含适用的执行策略与资源配置。
+以下冷采样读取已存解，经 Store 发布，不重新求解或保存模型。
 
 - `msplatform oa-saved-trajectory --flight-manifest <flight> --asset-manifest <assets> --particle-id <id> --host-context <context> --artifact-root <store>`：冷读选定粒子的已存 COMSOL 轨迹；可重复 `--particle-id`。
 - `msplatform oa-saved-axis-field --backend comsol --flight-manifest <flight> --diagnostic-manifest <diagnostic> --asset-manifest <assets> --host-context <context> --artifact-root <store>`：从已存 COMSOL 解读取三段轴场。`--backend simion` 使用显式资产清单和相同的宿主／Store 参数。
 - `msplatform oa-saved-vector-field --flight-manifest <flight> --asset-manifest <assets> --diagnostic-manifest <diagnostic> --trajectory-manifest <trajectory> --host-context <context> --artifact-root <store>`：读取同一 Store 中合格的已存轨迹。SIMION 选择 0–2 µs 且位于加速器 PA 域内的点，COMSOL 在精确相同的点取值。
 
-这些冷读不重新求解或保存原模型；读取操作仍需要对应原生软件。比较结果的证据范围以其清单和实际诊断为准，不能仅凭发布成功断言两端场或轨迹等价。
-
 ## 门禁与维护
 
-- 回归入口：`verify_reference_analysis.ps1`。
+- 参考数值回归由仓库工具 [`oatof_verify.ps1`](../../../../../tools/repository/oatof_verify.ps1) 选择现行纵向理论及组件软件测试。
 - `R=m/FWHM_m`和直接FWHM只在`msplatform.analysis.peak_metrics`维护。
 - 修改KDE带宽、网格点数或半高交点算法时，先提升分析合同版本再更新基准。
 - MATLAB图只作GUI展示，正式统计必须与冻结Python实现核对。
 - 修改加速器电压、间距、源宽、无场长度或反射器参数时，必须重新运行理论闭合并按rebuild plan更新
   所有受影响实现。
-- Arm 8解析闭合通过`python -m msplatform.workflows.oa_tof_design.verify_axial_ideal_closure
+- Arm 8解析闭合通过`msplatform oa-axial-ideal-closure
   src/msplatform/components/single_reflection_oa_tof/config/diagnostics/axial_ideal_arm8_analytic_closure.json --output <receipt.json>`运行。receipt明确标记为
   solver-independent analytic closure，不得表述为SIMION、COMSOL或Formal结果。
 - 通用代码只有第二个项目实际复用同一语义后才能归入`msplatform`的明确公共所有者。
 
 ## 反射器电压补偿运行与恢复
 
-`msplatform.workflows.reflectron_compensation.run_compensation_study` 使用经过owner认证的
-独立响应轴样本，按显式正则化拟合并生成绑定来源的新Study，再调用公共Recipe运行。
-分析重读原场、补偿场及 `ideal:reflectron.full` 全矢量理想反射器三臂；模型、母群与时钟必须一致。
-不可用或不足的命中样本保留为不可计算，不作为求解成功的伪造证据。
+`msplatform reflectron-compensate` 使用经过认证的轴响应样本、作者输入和目标反射器实例，
+按显式正则化生成校正驱动。`msplatform reflectron-compare` 比较明确选中的已发布运行，
+核对模型、母群及仪器时钟。命中样本不足时保留不可用状态。
 
-指定native stage的收尾恢复可调用 `recover_compensation_stage`；它沿现有Store owner核验，
-不重新启动Fly。Store全局发布恢复仍遵循其现有管理合同。历史资产只读；此前粗网格三臂结果
+需要恢复已发布的受管阶段时沿用公共 Store 恢复合同。
+历史资产只读；此前粗网格三臂结果
 仅说明原冻结实现。新公共全链目前完成惰性软件验证，真实SIMION完整运行及数值资格未验证。

@@ -2,18 +2,123 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'short_pa_path_support.ps1')
 
-function New-NativeFastAdjustRuntimeFamily {
+function Get-NativeFastAdjustRuntimeSource {
   [CmdletBinding(DefaultParameterSetName='Published')]
   param(
     [Parameter(Mandatory,ParameterSetName='Published')][string]$GenerationDirectory,
+    [Parameter(Mandatory)][string]$StoreRoot,
     [Parameter(Mandatory)][string]$ExpectedCacheKey,
     [Parameter(Mandatory,ParameterSetName='Published')][string]$ExpectedGenerationSha256,
     [Parameter(Mandatory,ParameterSetName='Transaction')][string]$TransactionPath,
     [Parameter(Mandatory,ParameterSetName='Transaction')][string]$ExpectedInventorySha256,
     [Parameter(Mandatory,ParameterSetName='Transaction')][string]$ExpectedOwner,
     [Parameter(Mandatory,ParameterSetName='Transaction')][string]$ProducerRunConfig,
-    [Parameter(ParameterSetName='Transaction')][string]$CapacitySessionPath,
+    [Parameter(Mandatory,ParameterSetName='Transaction')][string]$StoreCapacitySessionPath,
+    [Parameter(ParameterSetName='Transaction')][string]$PrivateBuilderDescriptorPath,
+    [Parameter(Mandatory)][string]$ReceiptName,
+    [Parameter(Mandatory)][string]$RawName,
+    [Parameter(Mandatory)][string]$FamilyPrefix,
+    [Parameter(Mandatory)][int[]]$ExpectedResponseIds,
+    [Parameter(Mandatory)][string]$Python,
+    [Parameter(Mandatory)][string]$RepoRoot,
+    [string]$SourceClosureRoot,
+    [switch]$RetainSourceClaim
+  )
+  $transactionSource=$PSCmdlet.ParameterSetName-eq'Transaction'
+  $sourcePath=if($transactionSource){(Resolve-Path -LiteralPath $TransactionPath).Path}else{(Resolve-Path -LiteralPath $GenerationDirectory).Path}
+  if($ExpectedResponseIds.Count-lt1-or@(Compare-Object @($ExpectedResponseIds) @(1..$ExpectedResponseIds.Count)).Count-ne0){throw 'Expected response IDs must be the complete namespace 1..N.'}
+  if([IO.Path]::GetFileName($RawName)-ne$RawName-or-not$RawName.EndsWith('.pa#')){throw 'Raw member name must be one direct .pa# filename.'}
+  if([IO.Path]::GetFileName($ReceiptName)-ne$ReceiptName-or-not$ReceiptName.EndsWith('.json')){throw 'Response receipt name must be one direct JSON filename.'}
+  if([IO.Path]::GetFileName($FamilyPrefix)-ne$FamilyPrefix-or[string]::IsNullOrWhiteSpace($FamilyPrefix)){throw 'Family prefix must be one direct filename prefix.'}
+  $ids=$ExpectedResponseIds-join','
+  $sourceKind=if($transactionSource){'Transaction'}else{'Published'}
+  $expectedDigest=if($transactionSource){$ExpectedInventorySha256}else{$ExpectedGenerationSha256}
+  # A frozen source root is an explicit choice, never inferred from cwd.
+  if($PSBoundParameters.ContainsKey('SourceClosureRoot')){
+    if([string]::IsNullOrWhiteSpace($SourceClosureRoot)){throw 'Explicit source closure root is empty.'}
+    $codeRoot=(Resolve-Path -LiteralPath $SourceClosureRoot).Path
+    $packageRoot=Join-Path $codeRoot 'src/msplatform'
+    if(-not(Test-Path -LiteralPath (Join-Path $packageRoot '__init__.py') -PathType Leaf)){
+      throw 'Explicit protected source closure lacks src/msplatform.'
+    }
+    $bootstrap=@'
+import sys
+from pathlib import Path
+root=Path(sys.argv[1]).resolve(strict=True)
+package=(root/'src'/'msplatform').resolve(strict=True)
+if not package.is_relative_to(root) or not (package/'__init__.py').is_file():
+    raise ValueError('explicit PA worker package root differs')
+sys.path.insert(0,str(package.parent))
+import msplatform
+if Path(msplatform.__file__).resolve() != package/'__init__.py':
+    raise ValueError('PA worker was loaded from another package')
+from msplatform.applications.pa_family_worker import main
+sys.argv=[sys.argv[0],*sys.argv[2:]]
+raise SystemExit(main())
+'@
+    $arguments=@('-I','-B','-c',$bootstrap,$codeRoot)
+  }else{
+    $arguments=@('-I','-B','-m','msplatform.applications.pa_family_worker')
+  }
+  $arguments+=@('--action','runtime-source',
+    '--store-root',$StoreRoot,'--runtime-source-arguments',$sourcePath,$ReceiptName,$RawName,$ids,$ExpectedCacheKey,$expectedDigest,
+    $sourceKind,$ExpectedOwner,$ProducerRunConfig,$StoreCapacitySessionPath,$StoreRoot)
+  if(-not$RetainSourceClaim){
+    $text=@(&$Python @arguments 'once' $PrivateBuilderDescriptorPath)
+    if($LASTEXITCODE-ne0){throw 'Standalone response owner metadata validation failed.'}
+    return ($text-join"`n")|ConvertFrom-Json -Depth 40
+  }
+  $start=[Diagnostics.ProcessStartInfo]::new()
+  $start.FileName=$Python;$start.WorkingDirectory=(Resolve-Path -LiteralPath $RepoRoot).Path
+  $start.UseShellExecute=$false;$start.CreateNoWindow=$true
+  $start.RedirectStandardInput=$true;$start.RedirectStandardOutput=$true;$start.RedirectStandardError=$true
+  foreach($argument in $arguments){$start.ArgumentList.Add([string]$argument)}
+  $start.ArgumentList.Add('hold')
+  $start.ArgumentList.Add([string]$PrivateBuilderDescriptorPath)
+  $process=[Diagnostics.Process]::Start($start)
+  $stderr=$process.StandardError.ReadToEndAsync()
+  try{
+    $line=$process.StandardOutput.ReadLine()
+    if([string]::IsNullOrWhiteSpace($line)-or$process.HasExited){
+      $process.StandardInput.Close();$process.WaitForExit()
+      throw ('Standalone response owner metadata validation failed. '+$stderr.GetAwaiter().GetResult())
+    }
+    $bank=$line|ConvertFrom-Json -Depth 40
+    $bank|Add-Member -NotePropertyName source_claim_process -NotePropertyValue $process
+    $bank|Add-Member -NotePropertyName source_claim_stderr -NotePropertyValue $stderr
+    return $bank
+  }catch{
+    $process.StandardInput.Close();$process.WaitForExit();$process.Dispose()
+    throw
+  }
+}
+
+function Close-NativeFastAdjustRuntimeSource {
+  param([Parameter(Mandatory)]$Source)
+  if($Source.PSObject.Properties['source_claim_process']){
+    $process=$Source.source_claim_process
+    try{
+      if(-not$process.HasExited){$process.StandardInput.WriteLine('release');$process.StandardInput.Close()}
+      $process.WaitForExit()
+      if($process.ExitCode-ne0){throw ('Store source claim holder failed: '+$Source.source_claim_stderr.GetAwaiter().GetResult())}
+    }finally{$process.Dispose()}
+  }
+
+}
+
+function New-NativeFastAdjustRuntimeFamily {
+  [CmdletBinding(DefaultParameterSetName='Published')]
+  param(
+    [Parameter(Mandatory,ParameterSetName='Published')][string]$GenerationDirectory,
+    [Parameter(Mandatory)][string]$ExpectedCacheKey,
+    [Parameter(Mandatory)][string]$StoreRoot,
+    [Parameter(Mandatory,ParameterSetName='Published')][string]$ExpectedGenerationSha256,
+    [Parameter(Mandatory,ParameterSetName='Transaction')][string]$TransactionPath,
+    [Parameter(Mandatory,ParameterSetName='Transaction')][string]$ExpectedInventorySha256,
+    [Parameter(Mandatory,ParameterSetName='Transaction')][string]$ExpectedOwner,
+    [Parameter(Mandatory,ParameterSetName='Transaction')][string]$ProducerRunConfig,
     [Parameter(ParameterSetName='Transaction')][string]$StoreCapacitySessionPath,
+    [Parameter(ParameterSetName='Transaction')][string]$PrivateBuilderDescriptorPath,
     [Parameter(Mandatory)][string]$ReceiptName,
     [Parameter(Mandatory)][string]$RawName,
     [Parameter(Mandatory)][string]$FamilyPrefix,
@@ -21,6 +126,7 @@ function New-NativeFastAdjustRuntimeFamily {
     [Parameter(Mandatory)][string]$DestinationDirectory,
     [Parameter(Mandatory)][string]$Python,
     [Parameter(Mandatory)][string]$RepoRoot,
+    [string]$SourceClosureRoot,
     [Parameter(Mandatory)][string]$SimionExe,
     [Parameter(Mandatory)]$ResourceLease,
     [Parameter(Mandatory)][string]$RunId,
@@ -31,95 +137,15 @@ function New-NativeFastAdjustRuntimeFamily {
     [string]$ReceiptRole='private_native_fast_adjust_family'
   )
   $transactionSource=$PSCmdlet.ParameterSetName-eq'Transaction'
-  $sourcePath=if($transactionSource){(Resolve-Path -LiteralPath $TransactionPath).Path}else{(Resolve-Path -LiteralPath $GenerationDirectory).Path}
+  $sourceArguments=@{}
+  foreach($name in @('GenerationDirectory','StoreRoot','ExpectedCacheKey','ExpectedGenerationSha256',
+      'TransactionPath','ExpectedInventorySha256','ExpectedOwner','ProducerRunConfig','StoreCapacitySessionPath','PrivateBuilderDescriptorPath',
+      'ReceiptName','RawName','FamilyPrefix','ExpectedResponseIds','Python','RepoRoot','SourceClosureRoot')){
+    if($PSBoundParameters.ContainsKey($name)){$sourceArguments[$name]=$PSBoundParameters[$name]}
+  }
+  $bank=Get-NativeFastAdjustRuntimeSource @sourceArguments -RetainSourceClaim
   $destination=[IO.Path]::GetFullPath($DestinationDirectory)
-  if($ExpectedResponseIds.Count-lt1-or@(Compare-Object @($ExpectedResponseIds) @(1..$ExpectedResponseIds.Count)).Count-ne0){throw 'Expected response IDs must be the complete namespace 1..N.'}
-  if([IO.Path]::GetFileName($RawName)-ne$RawName-or-not$RawName.EndsWith('.pa#')){throw 'Raw member name must be one direct .pa# filename.'}
-  if([IO.Path]::GetFileName($ReceiptName)-ne$ReceiptName-or-not$ReceiptName.EndsWith('.json')){throw 'Response receipt name must be one direct JSON filename.'}
-  if([IO.Path]::GetFileName($FamilyPrefix)-ne$FamilyPrefix-or[string]::IsNullOrWhiteSpace($FamilyPrefix)){throw 'Family prefix must be one direct filename prefix.'}
-  $ids=$ExpectedResponseIds-join','
-  $code=@'
-import json,stat,sys
-from pathlib import Path
-from msplatform.io.file_identity import file_sha256_unbuffered
-from msplatform.execution.capacity_protection import load_capacity_protection_leases, path_is_protected
-from msplatform.execution.resources.workspace_paths import resolve_platform_artifact_path
-from msplatform.backends.simion.pa_family_cache import (validate_pa_family_cache_generation, load_pa_family_cache_transaction,
-    validate_store_pa_family_cache, read_store_pa_family_transaction_by_key)
-from msplatform.storage import ArtifactStore
-from msplatform.adapters.simion.standalone_pa_response_set import validate_standalone_pa_response_set
-p=Path(sys.argv[1]); receipt=sys.argv[2]; raw_name=sys.argv[3]
-ids=tuple(int(value) for value in sys.argv[4].split(','))
-transaction_record=None
-if sys.argv[7]=='Transaction':
-    session_path=sys.argv[11] or sys.argv[10]
-    session=json.loads(Path(session_path).read_text(encoding='utf-8-sig'))
-    store_session=bool(sys.argv[11])
-    root=Path(session['artifact_root']).resolve(); cache=resolve_platform_artifact_path(root,'simion','pa_family_cache')
-    candidate=json.loads(p.read_text(encoding='utf-8-sig'))
-    producer=Path(sys.argv[9]).resolve(); run=producer.parent
-    if 'store_key' in candidate:
-        store_root=next(path for path in p.parents if (path/'.msplatform-store').is_file())
-        selected,m=read_store_pa_family_transaction_by_key(ArtifactStore(store_root),sys.argv[5])
-        assert selected==p and m==candidate, 'Store transaction must be the exact current builder record'
-    else:
-        if store_session:
-            cache=p.parents[2]
-            assert cache.name=='pa_family_cache' and p.parent.name==sys.argv[5] and p.parent.parent.name=='.transactions', 'historical transaction path differs'
-        else:
-            assert p.resolve()==cache/'.transactions'/sys.argv[5]/'transaction.json', 'transaction must be the governed cache owner record'
-        m=load_pa_family_cache_transaction(cache,sys.argv[5])
-    if store_session:
-        assert session['role']=='store_native_stage_capacity' and session['status']=='active', 'Store transaction run protection is inactive'
-        assert run.is_relative_to(root), 'Store transaction run is outside its stage owner'
-    else:
-        assert session['role']=='artifact_workflow_capacity_session' and session['status']=='active', 'transaction session is inactive'
-    assert m['owner']==sys.argv[8], 'transaction producer differs'
-    if 'store_key' not in m:
-        assert Path(m['producer']['run_config_path']).resolve()==producer, 'legacy transaction producer differs'
-    assert m['status'] in {'building','prepared'} and m['files'] and m['inventory_sha256']==sys.argv[6], 'transaction inventory differs'
-    if not store_session:
-        leases=load_capacity_protection_leases(root)['audit']
-        lease=next((row for row in leases if row['status']=='active' and row['lease_id']==session['lease_id'] and row['owner']==session['owner']),None)
-        assert lease and sys.argv[5].lower() in lease['protected_cache_keys'], 'transaction cache protection differs'
-        assert path_is_protected(run,[Path(value) for value in lease['protected_paths']]), 'transaction workflow protection differs'
-    transaction_record={'path':str(p),'inventory_sha256':m['inventory_sha256'],
-        'owner':m['owner'],'producer':m.get('producer',{'run_config_path':str(producer)})}
-    p=p.parent/'payload'
-    for record in m['files']:
-        member=p/record['name']
-        assert not member.is_symlink() and member.is_file() and member.stat().st_size==record['bytes'], 'transaction member metadata differs'
-        assert not member.stat().st_mode & stat.S_IWRITE, 'transaction member is not sealed read-only'
-else:
-    m=json.loads((p/'cache_manifest.json').read_text(encoding='utf-8'))
-    if m.get('schema_version')==3:
-        transaction=json.loads((p.parent/'transaction.json').read_text(encoding='utf-8-sig'))
-        store_root=next(path for path in p.parents if (path/'.msplatform-store').is_file())
-        store=ArtifactStore(store_root)
-        with store.claim_verified(transaction['owner']) as asset:
-            assert asset.resolve()==p.parent.resolve(), 'Store response asset differs'
-            m=validate_store_pa_family_cache(p,identity=m['identity'],expected_filenames=m['filenames'],verify_payload=False)
-    else:
-        m=validate_pa_family_cache_generation(p,expected_cache_key=sys.argv[5],expected_filenames=[item['name'] for item in m['files']],verify_payload=False)
-    assert m['cache_key']==sys.argv[5] and m['generation_sha256']==sys.argv[6], 'sealed generation identity differs'
-receipt_record=next((item for item in m['files'] if item['name']==receipt),None)
-assert receipt_record is not None, 'standalone response receipt is absent from the sealed generation'
-receipt_path=p/receipt
-assert receipt_path.stat().st_size==receipt_record['bytes'] and file_sha256_unbuffered(receipt_path)==receipt_record['sha256'], 'standalone response receipt bytes differ from the sealed inventory'
-records=validate_standalone_pa_response_set(p,m,receipt,expected_response_ids=ids,inventory_is_verified=True)
-raw=next((item for item in m['files'] if item['name']==raw_name),None)
-assert raw is not None, 'raw member is absent from the sealed generation'
-print(json.dumps({'source_directory':str(p),'source_transaction':transaction_record,
-    'cache_key':m['cache_key'],'generation_sha256':m['generation_sha256'],
-    'raw':raw,'responses':[vars(item) for item in records]}))
-'@
-  $sourceKind=if($transactionSource){'Transaction'}else{'Published'}
-  $expectedDigest=if($transactionSource){$ExpectedInventorySha256}else{$ExpectedGenerationSha256}
-  $text=@(Invoke-RunToolRootContext -RepoRoot $RepoRoot -Operation {
-    &$Python -c $code $sourcePath $ReceiptName $RawName $ids $ExpectedCacheKey $expectedDigest $sourceKind $ExpectedOwner $ProducerRunConfig $CapacitySessionPath $StoreCapacitySessionPath
-    if($LASTEXITCODE-ne0){throw 'Standalone response owner metadata validation failed.'}
-  })
-  $bank=($text-join"`n")|ConvertFrom-Json -Depth 40
+  try {
   $sourceDirectory=[string]$bank.source_directory
   New-Item -ItemType Directory -Path $destination -Force|Out-Null
   $existing=@(Get-ChildItem -LiteralPath $destination -Force)
@@ -155,6 +181,7 @@ print(json.dumps({'source_directory':str(p),'source_transaction':transaction_rec
   }
   function Invoke-NativeRuntimeCommand {
     param([string[]]$Arguments,[string]$OperationId,[ref]$Stopped)
+    if($bank.PSObject.Properties['source_claim_process']-and$bank.source_claim_process.HasExited){throw 'Store source claim holder exited before native use.'}
     $operation=@{operation_id=$OperationId;observation=@{exit_confirmed=$false;returncode=$null}}
     if($null-ne$NativeOperationObservations){$NativeOperationObservations.Add($operation)}
     $Stopped.Value=$false
@@ -188,6 +215,7 @@ print(json.dumps({'source_directory':str(p),'source_transaction':transaction_rec
     }
   }
   try {
+    if($bank.PSObject.Properties['source_claim_process']-and$bank.source_claim_process.HasExited){throw 'Store source claim holder exited before copy.'}
     $privateRaw=New-ShortPaCopy -Source (Join-Path $sourceDirectory ([string]$bank.raw.name)) `
       -Destination (Join-Path $destination ($FamilyPrefix+'.pa#')) `
       -ExpectedBytes ([int64]$bank.raw.bytes) -ExpectedSha256 ([string]$bank.raw.sha256)
@@ -199,6 +227,7 @@ print(json.dumps({'source_directory':str(p),'source_transaction':transaction_rec
       -Budget (Get-HostResourceBudget -Role SIMION -Stage prepare) -RetainedMemoryBytes 0
     Remove-ShortPaCopy -Path $privateRaw;$privateRaw=$null
     foreach($record in @($bank.responses)){
+      if($bank.PSObject.Properties['source_claim_process']-and$bank.source_claim_process.HasExited){throw 'Store source claim holder exited before copy.'}
       $privateResponse=New-ShortPaCopy -Source (Join-Path $sourceDirectory ([string]$record.name)) `
         -Destination (Join-Path $destination ($FamilyPrefix+'_source_response.pa')) `
         -ExpectedBytes ([int64]$record.bytes) -ExpectedSha256 ([string]$record.sha256) -GuardDestinationReadOnly
@@ -229,4 +258,5 @@ print(json.dumps({'source_directory':str(p),'source_transaction':transaction_rec
       if($null-ne$privateRaw){Remove-ShortPaCopy -Path $privateRaw}
     }
   }
+  } finally { Close-NativeFastAdjustRuntimeSource -Source $bank }
 }

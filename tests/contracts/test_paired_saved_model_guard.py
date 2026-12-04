@@ -72,14 +72,13 @@ class PairedSavedModelGuardTests(unittest.TestCase):
 
     def test_ready_store_source_claim_guards_model_and_rejects_changed_bytes(self):
         with tempfile.TemporaryDirectory() as directory:
-            root=Path(directory);author=root/'author';author.mkdir()
-            from msplatform.workflows.paired_accelerator_static_field.preparation import prepare
-            fixture=fixtures.preparation_tests.PairedAcceleratorStaticFieldPrepareTests()
-            request=fixture._request(author);request_path=fixture._write_request(author,request)
+            root=Path(directory)
+            from msplatform.applications.paired_static_preparation import prepare
+            request_path, model_inputs=fixtures.current_static_request(root/'author')
             store=ArtifactStore(root/'store')
             with store.inplace_asset('native_stage','inert-paired-source') as (asset_id,asset,_claim,seal):
                 run=asset/'runs'/'source';(run/'inputs/bvp').mkdir(parents=True);(run/'comsol').mkdir()
-                prepare(request_path,run/'inputs/bvp')
+                prepare(request_path,run/'inputs/bvp',**model_inputs)
                 plan=run/'inputs/bvp/paired_accelerator_static_field_plan.json'
                 model=run/'comsol/paired_accelerator_static.mph';model.write_bytes(b'INERT NOT COMSOL')
                 solution=run/'comsol/comsol_field_solution.json'
@@ -111,7 +110,7 @@ class PairedSavedModelGuardTests(unittest.TestCase):
                 with guard_paired_saved_model(store,manifest): pass
 
     def test_recovery_identifies_paired_ready_stage_and_run_without_solver(self):
-        from msplatform.workflows.paired_accelerator_static_field.store_workflow import recover_paired_static_publication
+        from msplatform.execution.owner import recover_store_stage
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);store=ArtifactStore(root/'store')
             with store.inplace_asset('native_stage','paired-recovery-fixture') as (identity,asset,_claim,seal):
@@ -119,19 +118,33 @@ class PairedSavedModelGuardTests(unittest.TestCase):
                 manifest=run/'run_manifest.json'
                 document=dict(role='simulation_run_manifest',project='instrument_assembly',
                     mode='paired_accelerator_static_field',run_id='inert',status='success')
-                manifest.write_text(json.dumps(document),encoding='utf8');seal()
+                manifest.write_text(json.dumps(document), encoding='utf-8')
+                inputs, outputs = run / 'inputs', run / 'results'
+                inputs.mkdir()
+                outputs.mkdir()
+                request = dict(schema_version=2, role='managed_stage_request',
+                    stage={'run_id': run.name}, action={}, paths={'artifact_root': str(store.root)},
+                    expected_operation_ids=[])
+                completion = dict(schema_version=2, role='managed_stage_completion', runtime={},
+                    run_id=run.name, status='success', writer_completion={'operations': [], 'resource_releases': []})
+                (inputs / 'execution_request.json').write_text(json.dumps(request), encoding='utf-8')
+                (outputs / 'execution_completion.json').write_text(json.dumps(completion), encoding='utf-8')
+                seal()
             run_id,work=store.begin_run()
             with store.run_writer(run_id):
                 store.mark_running(run_id)
                 (work/'evidence.json').write_text('{}',encoding='utf8')
                 store.publish_run(work,required_assets=(identity,),run_id=run_id)
             for _ in range(2):
-                result=recover_paired_static_publication(None,artifact_store=store,stage_asset_id=identity,store_run_id=run_id)
+                result = recover_store_stage(None, artifact_store=store, stage_asset_id=identity, store_run_id=run_id,
+                    project='instrument_assembly', modes={'paired_accelerator_static_field'})
                 self.assertFalse(result['stage_recovered']);self.assertFalse(result['run_recovered'])
                 self.assertEqual(result['run']['publication_status'],'ready')
-            document['mode']='other';manifest.write_text(json.dumps(document),encoding='utf8')
-            with self.assertRaisesRegex(ValueError,'not a paired'):
-                recover_paired_static_publication(None,artifact_store=store,stage_asset_id=identity,store_run_id=run_id)
+            original = manifest.read_bytes()
+            with self.assertRaisesRegex(ValueError, 'differs from the requested operation'):
+                recover_store_stage(None, artifact_store=store, stage_asset_id=identity, store_run_id=run_id,
+                    project='instrument_assembly', modes={'paired_accelerator_pulse'})
+            self.assertEqual(manifest.read_bytes(), original)
 
     def test_completed_historical_samples_need_no_model_and_reject_tamper(self):
         from msplatform.adapters.comsol.paired_static_model_source import guard_paired_saved_samples
@@ -204,7 +217,7 @@ class PairedSavedModelGuardTests(unittest.TestCase):
         import shutil
         import sys
         from types import SimpleNamespace
-        from msplatform.workflows.paired_accelerator_static_field.preparation import prepare
+        from msplatform.applications.paired_static_preparation import prepare
         from msplatform.adapters.comsol.paired_static_model_source import guard_paired_failed_prepared_model
         from msplatform.execution import owner
         from msplatform.execution.context import ExecutionContext
@@ -212,9 +225,8 @@ class PairedSavedModelGuardTests(unittest.TestCase):
         if os.name!='nt' or not shutil.which('pwsh'):
             self.skipTest('Windows process owner required')
         with tempfile.TemporaryDirectory(prefix='paired-interrupted-') as directory:
-            root=Path(directory);author=root/'author';author.mkdir()
-            fixture=fixtures.preparation_tests.PairedAcceleratorStaticFieldPrepareTests()
-            request=fixture._request(author);request_path=fixture._write_request(author,request)
+            root=Path(directory)
+            request_path, model_inputs=fixtures.current_static_request(root/'author')
             context=ExecutionContext(workspace=root/'study',python_executable=Path(sys.executable),
                 powershell_executable=Path(shutil.which('pwsh')),tools={},host_state_path=root/'host.sqlite3',
                 policy_path=resource_path('host_resource_policy.json'))
@@ -224,7 +236,7 @@ class PairedSavedModelGuardTests(unittest.TestCase):
                 for name in ('paired_accelerator.gem','paired_accelerator_geometry.json',
                     'paired_accelerator_field_points.csv','paired_accelerator_static_field_plan.json'):
                     session.declare_file(target/name,'required_evidence')
-                prepare(request_path,target)
+                prepare(request_path,target,**model_inputs)
                 plan=target/'paired_accelerator_static_field_plan.json'
                 session.add_input('paired_plan',file_record(plan,'required_evidence'))
                 model=session.declare_file(session.run_dir/'comsol/paired_accelerator_static.mph','solver_native_binary')

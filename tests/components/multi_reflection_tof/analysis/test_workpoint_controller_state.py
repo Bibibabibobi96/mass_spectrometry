@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import unittest
 
-from msplatform.components.multi_reflection_tof.candidate_contract import CandidateContractError
+from msplatform.contracts.machine_contracts import ModelContractError
 from msplatform.components.multi_reflection_tof.workpoint_controller_state import dispatch_controller_request
 from msplatform.components.multi_reflection_tof.workpoint_controller_state import (
     RECOVERY_VERSION, advance_recovery_round, import_recovery_checkpoint,
@@ -25,7 +25,7 @@ PROJECT = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi
 
 class ControllerStateTests(unittest.TestCase):
     def setUp(self):
-        self.profile = json.loads((PROJECT.parents[3] / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json").read_text(encoding="utf-8"))["downstream_fixed_grid_workpoint_profile"]
+        self.profile = json.loads((PROJECT.parents[3] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").read_text(encoding="utf-8"))["downstream_fixed_grid_workpoint_profile"]
         self.policy = json.loads((PROJECT / "config/local_model_recovery_policy.json").read_text(encoding="utf-8"))
         self.anchor = dict(voltages_v=[-27., 54., 190., -190.], maximum_scaled_abs_residual=20.)
         self.decision = dict(iteration=6, recovery_state=dict(accepted_anchor=self.anchor, model_invalid_reason="topology_loss"))
@@ -54,8 +54,8 @@ class ControllerStateTests(unittest.TestCase):
         return assess_candidate_prediction(**arguments)
 
     def test_admitted_candidate_policy_preserves_exact_floor_and_anchor_replay(self):
-        from msplatform.workflows.mr_design import downstream_workpoint
-        self.assertIs(downstream_workpoint.assess_candidate_prediction, assess_candidate_prediction)
+        from msplatform.components.multi_reflection_tof import workpoint_decisions
+        self.assertIs(workpoint_decisions.assess_candidate_prediction, assess_candidate_prediction)
         self.assertFalse(self.prediction()["accepted"])
         self.assertTrue(self.prediction(current_active_norm=99.)["accepted"])
         self.assertTrue(self.prediction(anchor_active_norm=None)["accepted"])
@@ -66,10 +66,10 @@ class ControllerStateTests(unittest.TestCase):
         self.assertTrue(replay["accepted"])
         self.assertFalse(replay["trusted_recovery_prediction"])
         self.assertEqual(state, before)
-        with self.assertRaisesRegex(CandidateContractError, "S1/S2 phase"):
+        with self.assertRaisesRegex(ModelContractError, "S1/S2 phase"):
             self.prediction(coordinate_group="prism_1_prism_2", recovery_resume=True)
         for floor in (-.01, 1., float("nan"), True):
-            with self.subTest(floor=floor), self.assertRaises(CandidateContractError):
+            with self.subTest(floor=floor), self.assertRaises(ModelContractError):
                 self.prediction(improvement_floor=floor)
 
     def test_improving_topology_endpoint_and_boundary_limited_p_candidate_are_distinct(self):
@@ -131,7 +131,7 @@ class ControllerStateTests(unittest.TestCase):
             [.1, .1], [1200., 0., 5005., -3997.5], {}, policy)
         self.assertEqual(unmeasured["reason"], "executed_step_differs_without_a_model")
         malformed = {**decision, "physical_jacobian_rows": [[1.]]}
-        with self.assertRaisesRegex(CandidateContractError, "model rows or columns"):
+        with self.assertRaisesRegex(ModelContractError, "model rows or columns"):
             assess_staged_model_prediction(malformed, dict.fromkeys(names, 1.), names,
                 [.1, .1], decision["next_voltages_v"], {}, policy)
 
@@ -207,7 +207,7 @@ class ControllerStateTests(unittest.TestCase):
         for medium in (.01, -.0025, float("nan")):
             profile = copy.deepcopy(self.profile)
             profile["jacobian_relative_step_tiers"]["medium"] = medium
-            with self.assertRaises(CandidateContractError):
+            with self.assertRaises(ModelContractError):
                 continuation_transport_candidates(seed, profile)
 
     def test_bootstrap_configuration_preserves_existing_step_and_scale_values(self):
@@ -273,7 +273,7 @@ class ControllerStateTests(unittest.TestCase):
         duplicate = plan_bootstrap_stencil(seed, steps, [.25, 1., .25])["groups"][1]["trials"]
         self.assertEqual([trial["tier_index"] for trial in duplicate], [1, 1, 0, 0, 1, 1])
         for invalid in ([], [0.], [-.1], [1.1], [float("nan")], [float("inf")]):
-            with self.assertRaises(CandidateContractError):
+            with self.assertRaises(ModelContractError):
                 plan_bootstrap_stencil(seed, steps, invalid)
 
     def test_imported_column_matches_original_powershell_tier_and_debit(self):
@@ -374,18 +374,18 @@ class ControllerStateTests(unittest.TestCase):
         decision["voltages_v"][1] = decision["next_voltages_v"][1] = 0.
         for axis in (0, 2, 3):
             self.assertEqual(plan_staged_trial(state, single, dict(decision, required_axes=[axis]))["selected"]["axis"], axis)
-        with self.assertRaisesRegex(CandidateContractError, "inactive"):
+        with self.assertRaisesRegex(ModelContractError, "inactive"):
             plan_staged_trial(state, single, dict(decision, required_axes=[1]))
         for bad in (True, float("nan"), float("inf")):
             invalid = dict(decision, voltages_v=[bad, 0., 190., -190.])
-            with self.assertRaises(CandidateContractError):
+            with self.assertRaises(ModelContractError):
                 plan_staged_trial(state, self.profile, invalid)
         for changes in (dict(local_model_tier_index=-1), dict(local_model_tier_index=True), dict(flight_count=-1), dict(stage="unknown")):
-            with self.assertRaises(CandidateContractError):
+            with self.assertRaises(ModelContractError):
                 plan_staged_trial(dict(state, **changes), self.profile, decision)
-        with self.assertRaises(CandidateContractError):
+        with self.assertRaises(ModelContractError):
             plan_staged_trial(state, self.profile, dict(decision, next_voltages_v=[1, 2]))
-        with self.assertRaises(CandidateContractError):
+        with self.assertRaises(ModelContractError):
             plan_staged_trial(state, self.profile, decision, phase="unknown")
 
     def test_recovery_probe_plan_preserves_signed_order_debits_and_actual_columns(self):
@@ -421,7 +421,7 @@ class ControllerStateTests(unittest.TestCase):
         planned = plan_recovery_probe(state, [1, 1], self.profile)
         self.assertEqual(planned["state"]["probes"][-1]["axis"], 0)
         planned["state"]["probes"][-1]["status"] = "accepted_physical_probe"
-        with self.assertRaisesRegex(CandidateContractError, "more than one accepted"):
+        with self.assertRaisesRegex(ModelContractError, "more than one accepted"):
             plan_recovery_probe(planned["state"], [1, 1], self.profile)
         for round_number, expected in ((1, "retry"), (3, "terminal")):
             state = self.fresh()
@@ -464,7 +464,7 @@ class ControllerStateTests(unittest.TestCase):
                     self.assertIs(result["model"]["history_validation"]["first_correction_requires_real_prediction_acceptance"], True)
                 else:
                     self.assertEqual(result["model"], model)
-        with self.assertRaises(CandidateContractError):
+        with self.assertRaises(ModelContractError):
             complete_recovery_model(state, dict(history_validation=None), self.profile)
 
     def test_recovery_direction_actual_dictionary_semantics_and_override_order(self):
@@ -492,11 +492,11 @@ class ControllerStateTests(unittest.TestCase):
         self.assertEqual(restored_stage_columns("stripe_preclosure", dict(single, single_stripe_refinement_mode="JOINT_PS_CONSTRAINED")), [0, 2, 3])
         uppercase = dict(active_stripe_axes=["STRIPE_1_VOLTAGE_V"])
         self.assertEqual(restored_stage_columns("stripe_preclosure", uppercase), [-1])
-        with self.assertRaises(CandidateContractError):
+        with self.assertRaises(ModelContractError):
             restored_stage_columns("stripe_preclosure", dict(uppercase, single_stripe_refinement_mode="joint_ps_constrained"))
         # Ordinary planning continues to require its original canonical schema.
         state, decision = self.staged()
-        with self.assertRaises(CandidateContractError):
+        with self.assertRaises(ModelContractError):
             plan_staged_trial(state, dict(self.profile, **uppercase), decision)
 
     def test_main_budget_does_not_precompute_post_loop_decision_or_replace_existing_terminal(self):
@@ -539,22 +539,22 @@ class ControllerStateTests(unittest.TestCase):
             self.assertEqual(voltage_stencil_steps([-.5, 0, 100, -100], self.profile, residual),
                              [expected, expected, 100*expected, 100*expected])
         for value in (float("nan"), float("inf"), True):
-            with self.assertRaises(CandidateContractError):
+            with self.assertRaises(ModelContractError):
                 voltage_stencil_steps([value, 0, 1, 2], self.profile)
 
     def test_recovery_policy_is_required_and_frozen(self):
-        with self.assertRaises(CandidateContractError):
+        with self.assertRaises(ModelContractError):
             validate_recovery_policy({})
         state = self.fresh()
         changed = dict(self.policy, total_probe_budget=20)
-        with self.assertRaisesRegex(CandidateContractError, "frozen policy"):
+        with self.assertRaisesRegex(ModelContractError, "frozen policy"):
             prepare_recovery_state(self.decision, self.evidence, state, self.profile, changed, self.history)
 
     def test_ordinary_prepare_rejects_all_old_and_unknown_formats(self):
         for version in (1, 5, 6, 7, 9):
             with self.subTest(version=version):
                 state = self.fresh(); state["recovery_policy_version"] = version
-                with self.assertRaisesRegex(CandidateContractError, "import.*explicitly"):
+                with self.assertRaisesRegex(ModelContractError, "import.*explicitly"):
                     prepare_recovery_state(self.decision, self.evidence, state, self.profile, self.policy, self.history)
 
     def test_import_v5_preserves_signed_probes_and_counts_used_budget(self):
@@ -602,7 +602,7 @@ class ControllerStateTests(unittest.TestCase):
         self.assertEqual(imported["accepted_anchor"], state["accepted_anchor"])
         self.assertEqual(import_recovery_checkpoint(imported, self.history, self.profile, self.policy), imported)
         for version in (None, 1, 4, 9, True):
-            with self.assertRaises(CandidateContractError):
+            with self.assertRaises(ModelContractError):
                 import_recovery_checkpoint(dict(state, recovery_policy_version=version), self.history, self.profile, self.policy)
 
     def test_new_recovery_after_accepted_prediction_stays_at_fine_tier(self):
@@ -619,7 +619,7 @@ class ControllerStateTests(unittest.TestCase):
         self.assertEqual(reduced["probe_budget_remaining"], state["probe_budget_remaining"])
         again = advance_recovery_round(reduced, profile, replenish_columns=True)
         self.assertEqual(again["probe_budget_remaining"], state["probe_budget_remaining"] + 2)
-        with self.assertRaises(CandidateContractError):
+        with self.assertRaises(ModelContractError):
             advance_recovery_round(again, profile)
 
     def test_current_state_reuses_probes_and_revalidates_changed_anchor_evidence(self):
@@ -719,16 +719,19 @@ class ControllerStateTests(unittest.TestCase):
         import sys
         from tempfile import TemporaryDirectory
         from msplatform.applications import mr_workpoint_control as wire
-        self.assertIsNone(importlib.util.find_spec('msplatform.workflows.mr_design.workpoint_controller'))
+        self.assertIsNone(importlib.util.find_spec('msplatform.execution.mr_workpoint_control'))
         self.assertFalse(hasattr(wire,'dispatch_controller_request'))
         self.assertEqual(dispatch_controller_request.__module__,'msplatform.components.multi_reflection_tof.workpoint_controller_state')
         with TemporaryDirectory() as directory:
             output=Path(directory)/'must-not-exist.json'
-            result=subprocess.run([sys.executable,'-I','-B','-m','msplatform.workflows.mr_design.workpoint_controller',
-                '--controller-request','-','--output',str(output)],input='{}',cwd=directory,capture_output=True,text=True,timeout=30)
-            self.assertNotEqual(result.returncode,0)
-            self.assertIn('No module named',result.stderr)
-            self.assertFalse(output.exists())
+            for retired in ('msplatform.workflows.mr_design.workpoint_controller',
+                            'msplatform.execution.mr_workpoint_control'):
+                with self.subTest(retired=retired):
+                    result=subprocess.run([sys.executable,'-I','-B','-m',retired,
+                        '--controller-request','-','--output',str(output)],input='{}',cwd=directory,capture_output=True,text=True,timeout=30)
+                    self.assertNotEqual(result.returncode,0)
+                    self.assertIn('No module named',result.stderr)
+                    self.assertFalse(output.exists())
 
     def test_actual_controller_source_assignments_freeze_current_owners(self):
         import subprocess
@@ -748,7 +751,7 @@ foreach($name in @('controllerStateSource','controllerTransportSource','controll
  $copied[$name]=& ([scriptblock]::Create($assignments[0].Extent.Text+';[string]$'+$name))
 }
 $missing=@()
-foreach($relative in @('workflows/mr_design/workpoint_controller_state.py','workflows/mr_design/downstream_workpoint_iteration.py')){
+foreach($relative in @('workflows/mr_design/workpoint_controller_state.py','workflows/mr_design/downstream_workpoint_iteration.py','workflows/mr_design/downstream_workpoint.py','workflows/mr_design/downstream_workpoint_checkpoint.py')){
  $target=Join-Path $Destination ('must-not-exist-'+[IO.Path]::GetFileName($relative))
  try{Copy-VerifiedRunInput -Source (Join-Path $packageRoot $relative) -Destination $target|Out-Null;throw 'Retired missing source unexpectedly copied'}
  catch{if($_.Exception.Message-notlike'Run input is missing:*'){throw};$missing+=,$_.Exception.Message}
@@ -760,19 +763,19 @@ foreach($relative in @('workflows/mr_design/workpoint_controller_state.py','work
             root=Path(directory);program=root/'copy-source.ps1';program.write_text(script)
             inputs=root/'inputs';inputs.mkdir()
             package_root=PROJECT.parents[1]
-            resource=PROJECT.parents[3]/'src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1'
+            resource=PROJECT.parents[3]/'src/msplatform/applications/resources/mr_workpoint_iteration.ps1'
             result=subprocess.run(['pwsh','-NoProfile','-NonInteractive','-File',str(program),str(resource),str(package_root),str(inputs)],
                 cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
             value=json.loads(result.stdout)
             expected=dict(controllerStateSource=package_root/'components/multi_reflection_tof/workpoint_controller_state.py',
                 controllerTransportSource=package_root/'applications/mr_workpoint_control.py',
-                controllerSource=package_root/'workflows/mr_design/downstream_workpoint.py')
+                controllerSource=package_root/'applications/mr_workpoint_observation.py')
             for name,source in expected.items():
                 copied=Path(value['copied'][name])
                 self.assertEqual(copied.name,source.name)
                 self.assertEqual(copied.read_bytes(),source.read_bytes())
-            self.assertEqual(len(value['original_missing']),2)
+            self.assertEqual(len(value['original_missing']),4)
 
     def test_stdio_owner_preserves_actual_requests_and_rejects_invalid_transport(self):
         import subprocess
@@ -811,8 +814,8 @@ foreach($relative in @('workflows/mr_design/workpoint_controller_state.py','work
         old[old.index(module)] = "msplatform.workflows.mr_design.downstream_workpoint"
         failed = subprocess.run(old, input=json.dumps(request), cwd=PROJECT.parents[3],
                                 capture_output=True, text=True, encoding="utf-8", timeout=30)
-        self.assertEqual(failed.returncode, 2)
-        self.assertIn("unrecognized arguments: --controller-request", failed.stderr)
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertIn("No module named", failed.stderr)
 
 
 if __name__ == "__main__":

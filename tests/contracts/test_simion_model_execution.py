@@ -12,9 +12,10 @@ import unittest
 from unittest.mock import patch
 
 from tests.contracts.test_simion_prepared_model import model_inputs, oa_model_inputs, LUA
-from msplatform.backends.simion.model import compile_prepared_model, PHYSICS
-from msplatform.adapters.simion.model_execution import execute_model, _protected_source, _clock_reference
-from msplatform.backends.simion.native_plans import plan_model_preparation
+from msplatform.adapters.simion.prepared_model import compile_prepared_model, PHYSICS
+from msplatform.applications.simion_model_execution import execute_model, _protected_source
+from msplatform.adapters.simion.model_execution import _clock_reference
+from msplatform.adapters.simion.native_plans import plan_model_preparation
 from msplatform.adapters.simion.resources import native_resource_path, structural_seed_path
 from msplatform.adapters.simion.lua_serialization import lua_value
 from msplatform.io.manifest_records import file_record
@@ -93,13 +94,13 @@ def _clock_authority_reference(root):
 def model_plan(root, *, independent_oa=False, independent_rf=False, rf_instance_id=None):
     if independent_rf:
         from tests.contracts.test_simion_geometry_compiler import independent_rf_inputs
-        from msplatform.backends.simion import compile_geometry
-        from msplatform.backends.simion.model import project_resolved_drive
+        from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry as compile_geometry
+        from msplatform.adapters.simion.prepared_model import project_resolved_drive
         assembly, numerics = independent_rf_inputs()
         if rf_instance_id is not None:
             from msplatform.assembly import assemble
             import copy
-            recipe = copy.deepcopy(assembly.composition_plan['recipe'])
+            recipe = copy.deepcopy(assembly.composition_plan['composition'])
             recipe['instances'][0]['instance_id'] = rf_instance_id
             assembly = assemble(recipe, {rf_instance_id: assembly.components['first'],
                                          'second': assembly.components['second']})
@@ -124,9 +125,11 @@ def model_plan(root, *, independent_oa=False, independent_rf=False, rf_instance_
         handoff_policy='preserve_instrument_time_us_and_clock_epoch_id', legacy_new_campaign_allowed=False)
     (directory/'clock_authority.json').write_text(json.dumps(contract, indent=2)+'\n', encoding='utf-8', newline='\n')
     drive['clock']['authority_sha256'] = epoch['sha256']
-    from msplatform.backends.simion.model import RF_PHYSICS
+    from msplatform.adapters.simion.prepared_model import RF_PHYSICS
     components = assembly.components_resolved if independent_component else assembly['components_resolved']
-    model = compile_prepared_model(compiled, components, drive=drive, physics=RF_PHYSICS if independent_component else PHYSICS)
+    from tests.contracts.test_support.split_rf_fixture import compiled_split_facts
+    model = compile_prepared_model(compiled, components, drive=drive, physics=RF_PHYSICS if independent_component else PHYSICS,
+        split_facts=None if independent_component else compiled_split_facts(compiled))
     assets = {}
     source = root/'source'
     source.mkdir()
@@ -186,7 +189,7 @@ def _managed_store(store):
 
 class ModelExecutionTests(unittest.TestCase):
     def test_shared_preparation_accepts_only_exact_original_or_view_operation_graph(self):
-        from msplatform.adapters.simion.model_execution import _execute_model_preparation
+        from msplatform.applications.simion_model_execution import _execute_model_preparation
         for graph in ((), ('materialize_geometry',),
                 ('materialize_geometry','build_model','verify_model','unrelated'),
                 ('materialize_geometry','build_model','verify_model','view_model','extra')):
@@ -322,7 +325,9 @@ class ModelExecutionTests(unittest.TestCase):
                                          Path(_clock_authority_reference(case)['contract']['path']).read_bytes())
                         self.assertEqual(Path(product['data']['instrument_epoch']['path']).read_bytes(),
                                          Path(_clock_authority_reference(case)['authority']['path']).read_bytes())
-                        self.assertEqual(len(session.inputs), 16)
+                        self.assertEqual(len(session.inputs), 18)
+                        self.assertIn('model_source_simion_model_execution.py',session.inputs)
+                        self.assertIn('model_source_model_execution.py',session.inputs)
 
     def test_independent_oa_materialization_preserves_both_domains_and_rejects_missing_surface_closure(self):
         self._check_independent_materialization()
@@ -418,6 +423,49 @@ class ModelExecutionTests(unittest.TestCase):
                 execute_model(session, model=None, geometry_reference={}, seed_record={}, limits={},
                     clock_authority_reference={}, materialize_geometry=_inert_small_materialization,
                     materializer_record=file_record(Path(__file__)))
+
+    def test_execution_code_freeze_guards_both_native_operations_and_refuses_bad_copy(self):
+        from msplatform.applications import simion_model_execution as application
+        from msplatform.io.manifest_records import verify_record
+        for tamper in (False, True):
+            with self.subTest(tamper=tamper), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                model, assets, seed, _ = model_plan(root)
+                provenance = root/'source_manifest.json'
+                provenance.write_text('{}', encoding='utf-8')
+                session = _InertModelSession(root/'run', None)
+                actual_run = session.run_process
+                observed = {}
+                def observed_run(operation_id, **options):
+                    guards = options.get('immutable_input_records', [])
+                    for record in guards:
+                        verify_record('inert observed code guard', record)
+                    observed[operation_id] = [Path(record['path']) for record in guards]
+                    return actual_run(operation_id, **options)
+                session.run_process = observed_run
+                actual_freeze = application.freeze_file
+                def copied_source(source, destination, *args, **kwargs):
+                    if tamper and Path(source).name == 'model_execution.py':
+                        Path(destination).write_bytes(b'CORRUPTED_EXECUTION_SOURCE_NOT_NATIVE')
+                        return file_record(Path(destination))
+                    return actual_freeze(source, destination, *args, **kwargs)
+                arguments = dict(model=model, assets=assets, source_manifest_record=file_record(provenance),
+                    clock_authority_reference=_clock_authority_reference(root), seed_record=seed, limits={},
+                    materialize_geometry=_inert_small_materialization,
+                    materializer_record=file_record(Path(__file__)))
+                with patch('subprocess.Popen', side_effect=AssertionError('no OS child')), \
+                     patch.object(application, 'freeze_file', side_effect=copied_source):
+                    if tamper:
+                        with self.assertRaisesRegex(ValueError, 'model execution source copy differs'):
+                            application._execute_model_preparation(session, **arguments)
+                        self.assertEqual(session.operations, [])
+                    else:
+                        application._execute_model_preparation(session, **arguments)
+                        for operation in ('build_model', 'verify_model'):
+                            self.assertEqual(len(observed[operation]), 4)
+                            self.assertEqual({path.name for path in observed[operation]},
+                                {'model_execution.py', 'simion_model_execution.py'})
+                            self.assertEqual(sum(path.is_relative_to(session.input_dir) for path in observed[operation]), 2)
 
     @unittest.skipUnless(LUA.is_file(), 'standalone Lua interpreter unavailable')
     def test_real_model_wrapper_consumer_and_preload_guards_with_indexed_userdata(self):

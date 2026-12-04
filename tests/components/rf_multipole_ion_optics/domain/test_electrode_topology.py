@@ -80,7 +80,7 @@ class ElectrodeTopologyTests(unittest.TestCase):
                 build_simion_electrode_map(source, topology, requested_native_ids=mapping)
 
     def test_legacy_actual_relabelled_table_agrees_with_geometry_and_voltage(self):
-        from msplatform.backends.simion.electrode_contract import physical_multipole_voltages
+        from msplatform.adapters.simion.electrode_projection import physical_multipole_voltages
 
         for labels in ([2, 1, 4, 3],):
             with self.subTest(labels=labels):

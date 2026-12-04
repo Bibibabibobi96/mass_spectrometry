@@ -320,26 +320,32 @@ class ArtifactStore:
                 nonlocal sealed
                 if sealed:
                     raise ValueError("in-place asset is already sealed")
-                if failure_reason is not None and (not isinstance(failure_reason, str) or not failure_reason.strip()):
-                    raise ValueError("failure evidence requires a nonempty reason")
-                records = _records(destination)
-                state = "failed" if failure_reason is not None else "ready"
-                with self._transaction() as db:
-                    if db.execute("""SELECT 1 FROM native_binding_controls c JOIN native_bindings b
-                        ON b.id=c.binding_id WHERE c.control_id=? AND b.state='active'""", (claim_id,)).fetchone():
-                        raise ValueError("in-place native worker is still protected")
-                    changed = db.execute("""UPDATE assets SET state=?,records=?,size=?,failure=?
-                        WHERE id=? AND state='publishing' AND work=?""",
-                        (state, json.dumps(records, sort_keys=True), sum(row["bytes"] for row in records.values()),
-                         failure_reason, identity, "inplace:" + claim_id)).rowcount
-                    if not changed:
-                        raise ValueError("in-place asset writer identity differs")
+                self._seal_held_inplace_asset(identity, claim_id, destination, failure_reason=failure_reason)
                 sealed = True
             try:
                 yield identity, destination, claim_id, seal
             finally:
                 self._active_control_ids.discard(claim_id)
                 self._release_claim(claim_id)
+
+    def _seal_held_inplace_asset(self, identity: str, token: str, destination: Path, *, failure_reason=None) -> None:
+        """Seal only this instance's OS-held writer after its native binding drains."""
+        if token not in self._active_control_ids:
+            raise ValueError('in-place asset writer control is not held')
+        if failure_reason is not None and (not isinstance(failure_reason, str) or not failure_reason.strip()):
+            raise ValueError('failure evidence requires a nonempty reason')
+        records = _records(destination)
+        state = 'failed' if failure_reason is not None else 'ready'
+        with self._transaction() as db:
+            if db.execute("""SELECT 1 FROM native_binding_controls c JOIN native_bindings b
+                ON b.id=c.binding_id WHERE c.control_id=? AND b.state='active'""", (token,)).fetchone():
+                raise ValueError('in-place native worker is still protected')
+            changed = db.execute("""UPDATE assets SET state=?,records=?,size=?,failure=?
+                WHERE id=? AND state='publishing' AND work=? AND path=?""",
+                (state, json.dumps(records, sort_keys=True), sum(row['bytes'] for row in records.values()),
+                 failure_reason, identity, 'inplace:' + token, destination.relative_to(self.root).as_posix())).rowcount
+            if not changed:
+                raise ValueError('in-place asset writer identity differs')
 
     def _recover_inplace_asset(self, identity: str, *, verify) -> bool:
         """Replay an explicitly verified terminal stage after its writer lock drains."""
@@ -456,6 +462,44 @@ class ArtifactStore:
 
     def _control_lock(self, identity: str):
         return process_file_lock(self.root / "control" / (identity + ".lock"), timeout_seconds=0)
+
+    @contextmanager
+    def adopt_inplace_asset(self, asset_id: str, *, expected_key: str):
+        """Hold an abandoned, unsealed in-place asset using its original control.
+
+        This only acquires ownership; the caller must separately authenticate
+        the previous producer and its stopped native workers before using it.
+        """
+        with self._db() as db:
+            row = db.execute("SELECT work FROM assets WHERE id=? AND key=? AND state='publishing'",
+                             (asset_id, expected_key)).fetchone()
+        if row is None or not row[0].startswith('inplace:'):
+            raise ValueError('in-place asset identity or state differs')
+        token = row[0][len('inplace:'):]
+        _token(token)
+        if not (self.root / "control" / (token + ".lock")).is_file():
+            raise ValueError("in-place writer lock evidence is unavailable")
+        with self._control_lock(token):
+            with self._transaction() as db:
+                row = db.execute("SELECT path FROM assets WHERE id=? AND key=? AND state='publishing' AND work=?",
+                                 (asset_id, expected_key, 'inplace:' + token)).fetchone()
+                active = db.execute("""SELECT 1 FROM native_binding_controls c JOIN native_bindings b
+                    ON b.id=c.binding_id WHERE c.control_id=? AND b.state='active'""", (token,)).fetchone()
+                existing = db.execute('SELECT 1 FROM controls WHERE id=?', (token,)).fetchone()
+                claim = db.execute('SELECT 1 FROM claims WHERE id=?', (token,)).fetchone()
+                if row is None or active or existing or claim:
+                    raise ValueError('in-place asset is held, changed or has unresolved native controls')
+                db.execute('INSERT INTO claims VALUES(?,?)', (token, asset_id))
+                db.execute('INSERT INTO controls VALUES(?,?,?)', (token, 'claim', os.getpid()))
+            self._active_control_ids.add(token)
+            path = self.root / row[0]
+            def seal(*, failure_reason=None):
+                self._seal_held_inplace_asset(asset_id, token, path, failure_reason=failure_reason)
+            try:
+                yield token, path, seal
+            finally:
+                self._active_control_ids.discard(token)
+                self._release_claim(token)
 
     @contextmanager
     def claim(self, asset_id: str) -> Iterator[Path]:

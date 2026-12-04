@@ -9,8 +9,8 @@ from tests.contracts import test_joint_ip_model as joint_ip_fixture
 from tests.contracts import test_simion_tracing_execution as tracing_fixture
 from tests.contracts.test_ip_mr_tracing_program import fixture_hs1_identity
 from tests.contracts.test_simion_native_plans import LUA
-from msplatform.backends.simion.model import compile_prepared_model, RF_IP_PHYSICS
-from msplatform.backends.simion.rf_tracing_program import render_rf_controls
+from msplatform.adapters.simion.prepared_model import compile_prepared_model, RF_IP_PHYSICS
+from msplatform.adapters.simion.rf_tracing_program import render_rf_controls
 
 ROOT=Path(__file__).resolve().parents[2]
 RES=ROOT/'src/msplatform/adapters/simion/resources'

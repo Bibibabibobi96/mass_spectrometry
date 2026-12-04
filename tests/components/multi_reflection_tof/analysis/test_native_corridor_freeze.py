@@ -1,36 +1,43 @@
 from __future__ import annotations
-from tests.components.multi_reflection_tof.test_support.mr_geometry_inputs import geometry_authority
 
 import json
 from pathlib import Path
 import stat
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+from tests.components.multi_reflection_tof.test_support.mr_geometry_inputs import geometry_authority
 from tests.simion.test_pa_family_cache import write_historical_family
-from msplatform.backends.simion.native_corridor_plan import (
-    derive_native_corridor_plan,
-)
-from msplatform.backends.simion.native_corridor_freeze import (
+from msplatform.adapters.simion.native_corridor_plan import derive_native_corridor_plan
+from msplatform.applications.mr_corridor_preparation import (
     FROZEN_NAMES,
     MANIFEST_NAME,
     freeze_native_corridor_inputs,
 )
-from msplatform.backends.simion.native_corridor_geometry import (
+from msplatform.adapters.simion.mr_corridor_geometry import (
     build_native_corridor_gem,
 )
-from msplatform.backends.simion.native_corridor_identity import (
+from msplatform.adapters.simion.mr_corridor_identity import (
     build_native_corridor_identity,
+    native_corridor_family_filenames,
 )
-from msplatform.components.multi_reflection_tof.candidate_contract import (
-    CandidateContractError,
+from msplatform.adapters.simion.pa_identity import PAFamilyCacheError
+from msplatform.applications.pa_family_store import advance_store_pa_family_transaction
+from msplatform.components.multi_reflection_tof.accelerator_requirements import (
+    read_accelerator_geometry_authority,
 )
+from msplatform.contracts.machine_contracts import ModelContractError
+from msplatform.io.file_identity import file_sha256
 from msplatform.io.manifest_records import file_record
+from msplatform.inputs.mr_physical_model import read_current_physical_model
+from msplatform.storage import ArtifactStore
 
 
 PROJECT = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"
-CONTRACT = PROJECT.parents[3] / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json"
+CONTRACT = PROJECT / "config/mr_physical_model_v2.json"
 
 
 def _identity(role: str) -> dict[str, object]:
@@ -50,8 +57,17 @@ def _identity(role: str) -> dict[str, object]:
 class NativeCorridorFreezeTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.canonical_plan = derive_native_corridor_plan(CONTRACT, accelerator_geometry_authority=geometry_authority(CONTRACT))
-        cls.canonical_gem = build_native_corridor_gem(CONTRACT, accelerator_geometry_authority=geometry_authority(CONTRACT))
+        cls.physical_model = read_current_physical_model(CONTRACT)
+        expected = geometry_authority(cls.physical_model.document)
+        cls.geometry_authority = read_accelerator_geometry_authority(
+            cls.physical_model.document,
+            component_contract_path=Path(expected["source_refs"][0]["path"]),
+            geometry_profile_id=expected["geometry_profile_id"],
+        )
+        cls.canonical_plan = derive_native_corridor_plan(cls.physical_model.document,
+            accelerator_geometry_authority=cls.geometry_authority)
+        cls.canonical_gem = build_native_corridor_gem(cls.physical_model.document, CONTRACT,
+            accelerator_geometry_authority=cls.geometry_authority)
 
     def setUp(self) -> None:
         self.temporary = TemporaryDirectory()
@@ -63,19 +79,11 @@ class NativeCorridorFreezeTest(unittest.TestCase):
             ].items()
             if int(local) > 0
         )
-        self.coarse_payload = self.root / "coarse_payload"
-        self.coarse_payload.mkdir()
-        self.coarse_raw = self.coarse_payload / "mrtof_analyzer.pa#"
-        self.coarse_raw.write_bytes(b"coarse-raw-fixture")
-        coarse_publication = write_historical_family(
-            self.root / "coarse_cache",
-            _identity("coarse"),
-            self.coarse_payload,
-            [self.coarse_raw.name],
-            recovery_policy="none",
+        self.store = ArtifactStore(self.root / "store")
+        self.coarse_manifest = self._publish_inert_generation(
+            _identity("coarse"), {"mrtof_analyzer.pa#": b"coarse-raw-fixture"}
         )
-        self.coarse_manifest = coarse_publication.generation_directory / "cache_manifest.json"
-        self.coarse_raw = coarse_publication.generation_directory / self.coarse_raw.name
+        self.coarse_raw = self.coarse_manifest.with_name("mrtof_analyzer.pa#")
         self.simion = self.root / "simion.exe"
         self.simion.write_bytes(b"synthetic-simion")
         self.gem = self.root / "mrtof_analyzer_corridor.gem"
@@ -130,38 +138,22 @@ class NativeCorridorFreezeTest(unittest.TestCase):
     def _freeze(
         self, output: Path | None = None, run_config: Path | None = None
     ) -> dict[str, object]:
-        from msplatform.backends.simion import (
-            native_corridor_freeze as freeze_module,
-            native_corridor_geometry as geometry_module,
-        )
-
         if run_config is None:
             run_config, governed_output = self._governed_output()
             output = governed_output if output is None else output
         elif output is None:
             raise AssertionError("explicit governed run config requires an output")
 
-        with (
-            patch.object(
-                freeze_module,
-                "derive_native_corridor_plan",
-                return_value=self.canonical_plan,
-            ),
-            patch.object(
-                geometry_module,
-                "build_native_corridor_gem",
-                return_value=self.canonical_gem,
-            ),
-        ):
-            return freeze_native_corridor_inputs(
-                contract_path=CONTRACT,
-                coarse_generation_manifest=self.coarse_manifest,
-                simion_executable=self.simion,
-                simion_release="SIMION fixture",
-                output_directory=output,
-                run_config_path=run_config,
-                canonical_gem_path=self.gem,
-            accelerator_geometry_authority=geometry_authority(CONTRACT))
+        return freeze_native_corridor_inputs(
+            physical_model=self.physical_model,
+            coarse_generation_manifest=self.coarse_manifest,
+            simion_executable=self.simion,
+            simion_release="SIMION fixture",
+            output_directory=output,
+            run_config_path=run_config,
+            canonical_gem_path=self.gem,
+            accelerator_geometry_authority=self.geometry_authority,
+        )
 
     def test_freeze_is_four_files_and_identical_rerun_is_hit(self) -> None:
         _, output = self._governed_output()
@@ -204,7 +196,11 @@ class NativeCorridorFreezeTest(unittest.TestCase):
         )
         self.assertEqual(
             manifest["inputs"]["accelerator_geometry_authority"],
-            geometry_authority(CONTRACT),
+            self.geometry_authority,
+        )
+        self.assertEqual(
+            manifest["inputs"]["baseline_contract"],
+            {"bytes": CONTRACT.stat().st_size, "sha256": file_sha256(CONTRACT).lower()},
         )
         identity = json.loads((output / FROZEN_NAMES[1]).read_text(encoding="utf-8"))
         self.assertIn(
@@ -216,11 +212,9 @@ class NativeCorridorFreezeTest(unittest.TestCase):
         )
 
     def test_freeze_never_hashes_large_pa_payloads(self) -> None:
-        from msplatform.backends.simion import pa_family_cache as cache_module
-        from msplatform.backends.simion import (
-            native_corridor_freeze as module,
-            native_corridor_identity as identity,
-        )
+        from msplatform.adapters.simion import pa_family_records as cache_module
+        from msplatform.adapters.simion import mr_corridor_identity as identity
+        from msplatform.applications import mr_corridor_preparation as module
 
         original = module.file_sha256
 
@@ -237,19 +231,230 @@ class NativeCorridorFreezeTest(unittest.TestCase):
             result = self._freeze()
         self.assertEqual(result["disposition"], "published")
 
+    def _publish_inert_generation(self, identity: dict, members: dict[str, bytes]) -> Path:
+        names = tuple(members)
+        build = advance_store_pa_family_transaction(self.store, identity, names)
+        self.assertEqual(build.action_required, "build")
+        for name, payload in members.items():
+            (build.build_directory / name).write_bytes(payload)
+        sealed = advance_store_pa_family_transaction(self.store, identity, names)
+        self.assertEqual(sealed.action_required, "verify")
+        verifier = self.root / "inert_reopen.lua"
+        verifier.write_text("-- software fixture only", encoding="utf-8")
+        log = self.root / "inert_reopen.log"
+        log.write_text("NATIVE_REOPEN=PASS", encoding="utf-8")
+        evidence = {
+            "schema_version": 1,
+            "role": "simion_pa_family_verification",
+            "status": "pass",
+            "cache_key": sealed.cache_key,
+            "inventory_sha256": sealed.inventory_sha256,
+            "solver_release": "SIMION 2020",
+            "verifier_path": str(verifier),
+            "verifier_sha256": file_sha256(verifier),
+            "verification_output_path": str(log),
+            "verification_output_sha256": file_sha256(log),
+        }
+        published = advance_store_pa_family_transaction(
+            self.store, identity, names, verification_evidence=evidence
+        )
+        return published.generation_directory / "cache_manifest.json"
+
     def _replace_coarse_generation(self, names: list[str]) -> None:
-        payload = self.root / ("variant_" + str(len(list(self.root.glob("variant_*")))))
+        self.coarse_manifest = self._publish_inert_generation(
+            _identity("variant"), {name: name.encode("ascii") for name in names}
+        )
+
+    def test_historical_coarse_generation_cannot_prepare_a_new_run(self) -> None:
+        payload = self.root / "old_payload"
         payload.mkdir()
-        for name in names:
-            (payload / name).write_bytes(name.encode("ascii"))
-        publication = write_historical_family(
-            self.root / (payload.name + "_cache"),
-            _identity(payload.name),
+        (payload / self.coarse_raw.name).write_bytes(b"recorded-coarse")
+        historical = write_historical_family(
+            self.root / "old_cache",
+            _identity("old"),
             payload,
-            names,
+            [self.coarse_raw.name],
             recovery_policy="none",
         )
-        self.coarse_manifest = publication.generation_directory / "cache_manifest.json"
+        self.coarse_manifest = historical.generation_directory / "cache_manifest.json"
+        before = self.coarse_manifest.read_bytes()
+        _, output = self._governed_output()
+        with self.assertRaisesRegex(ModelContractError, "requires a current Store generation"):
+            self._freeze(output)
+        self.assertFalse(output.exists())
+        self.assertEqual(self.coarse_manifest.read_bytes(), before)
+        self.assertEqual(self.coarse_manifest.with_name(self.coarse_raw.name).read_bytes(), b"recorded-coarse")
+
+    def test_private_cli_builds_and_freezes_current_inputs_from_outside_checkout(self) -> None:
+        authority = self.geometry_authority
+        component_path = Path(authority["source_refs"][0]["path"])
+        common = [
+            "--contract", str(CONTRACT),
+            "--accelerator-component-contract", str(component_path),
+            "--accelerator-geometry-profile-id", authority["geometry_profile_id"],
+        ]
+        executable = [
+            sys.executable, "-B", "-m", "msplatform.applications.mr_corridor_preparation"
+        ]
+        run_config, freeze = self._governed_output()
+        gem = self.root / "generated.gem"
+        geometry = subprocess.run(
+            [*executable, "geometry", *common, "--output", str(gem)],
+            cwd=self.root, capture_output=True, text=True, timeout=30
+        )
+        self.assertEqual(geometry.returncode, 0, geometry.stderr)
+        self.assertEqual(gem.read_bytes(), self.gem.read_bytes())
+        result = subprocess.run(
+            [
+                *executable, "freeze", *common, "--coarse-generation-manifest",
+                str(self.coarse_manifest), "--simion-executable", str(self.simion),
+                "--simion-release", "SIMION fixture", "--output-directory", str(freeze),
+                "--run-config", str(run_config), "--canonical-gem", str(gem),
+            ],
+            cwd=self.root, capture_output=True, text=True, timeout=30
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["disposition"], "published")
+        self.assertEqual(self._freeze(freeze, run_config)["disposition"], "hit")
+        self.assertEqual({member.name for member in freeze.iterdir()}, set(FROZEN_NAMES))
+
+        manifest_path = freeze / MANIFEST_NAME
+        frozen_before = manifest_path.read_bytes()
+        bound_gem = self.root / "bound.gem"
+        bound = subprocess.run(
+            [*executable, "geometry", *common, "--frozen-input-manifest", str(manifest_path),
+             "--output", str(bound_gem)],
+            cwd=self.root, capture_output=True, text=True, timeout=30
+        )
+        self.assertEqual(bound.returncode, 0, bound.stderr)
+        self.assertEqual(bound_gem.read_bytes(), self.gem.read_bytes())
+
+        rejected_gem = self.root / "rejected.gem"
+        changed_author = self.root / CONTRACT.name
+        changed_author.write_bytes(CONTRACT.read_bytes() + b"\n")
+        changed = subprocess.run(
+            [*executable, "geometry", *common, "--contract", str(changed_author),
+             "--frozen-input-manifest", str(manifest_path), "--output", str(rejected_gem)],
+            cwd=self.root, capture_output=True, text=True, timeout=30
+        )
+        self.assertNotEqual(changed.returncode, 0)
+        self.assertIn("physical model differs from its corridor freeze", changed.stderr)
+        self.assertFalse(rejected_gem.exists())
+        self.assertEqual(manifest_path.read_bytes(), frozen_before)
+
+        recorded = Path(__file__).with_name("fixtures") / "mr_physical_model_v1.json"
+        rejected = subprocess.run(
+            [*executable, "geometry", *common, "--contract", str(recorded),
+             "--output", str(rejected_gem)],
+            cwd=self.root, capture_output=True, text=True, timeout=30
+        )
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn("mrtof_physical_model_input", rejected.stderr)
+        self.assertFalse(rejected_gem.exists())
+        for module in ("native_corridor_geometry", "native_corridor_freeze", "native_corridor_identity"):
+            retired = subprocess.run(
+                [sys.executable, "-B", "-m", f"msplatform.backends.simion.{module}", "--help"],
+                cwd=self.root, capture_output=True, text=True, timeout=30
+            )
+            self.assertNotEqual(retired.returncode, 0, retired.stdout)
+            self.assertIn("No module named", retired.stderr)
+
+    def test_qualification_binds_only_the_frozen_author_before_managed_admission(self) -> None:
+        from msplatform.applications.native_pa_stages import run_store_corridor_action
+
+        config, frozen = self._governed_output()
+        self._freeze(frozen, config)
+        author = self.root / CONTRACT.name
+        author.write_bytes(CONTRACT.read_bytes() + b"\n")
+        request = self.root / "request.json"
+        mode = "native_corridor_pa_family_qualification"
+        document = {
+            "kind": mode,
+            "parameters": {
+                "RunId": config.parent.name,
+                "StoreRoot": str(self.store.root),
+                "ArtifactRoot": str(self.root),
+                "FrozenInputDirectory": str(frozen),
+                "ContractPath": str(author),
+                "SimionExe": str(self.simion),
+            },
+        }
+        request.write_text(json.dumps(document), encoding="utf-8")
+        context = {
+            "store": self.store, "kind": mode, "request_path": request, "workspace": self.root,
+            "python_executable": Path(sys.executable), "powershell_executable": self.simion,
+            "host_state_path": self.root / "host.sqlite3", "policy_path": self.root / "policy.json",
+            "execution_root": self.root / "execution", "script": Path(__file__).resolve(),
+        }
+        def verify_held_generation(*args, **kwargs):
+            with self.store._db() as db:
+                claims = db.execute("SELECT COUNT(*) FROM claims").fetchone()[0]
+            self.assertEqual(claims, 1)
+            return {"admitted": True}
+
+        with patch("msplatform.execution.owner.run_managed_stage", side_effect=verify_held_generation) as managed:
+            with self.assertRaisesRegex(ModelContractError, "differs from its corridor freeze"):
+                run_store_corridor_action(**context)
+            managed.assert_not_called()
+            document["parameters"]["ContractPath"] = str(CONTRACT)
+            request.write_text(json.dumps(document), encoding="utf-8")
+            self.assertEqual(run_store_corridor_action(**context), {"admitted": True})
+            selected = {
+                Path(record["path"]): record for record
+                in managed.call_args.kwargs["commitment_inputs"]
+            }
+            self.assertEqual(selected[CONTRACT]["sha256"], file_sha256(CONTRACT))
+            for name in FROZEN_NAMES:
+                self.assertEqual(selected[frozen / name]["sha256"], file_sha256(frozen / name))
+            self.assertEqual(selected[self.coarse_manifest]["sha256"], file_sha256(self.coarse_manifest))
+            with self.store._db() as db:
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM claims").fetchone()[0], 0)
+            managed.side_effect = RuntimeError("controlled stage failure")
+            with self.assertRaisesRegex(RuntimeError, "controlled stage failure"):
+                run_store_corridor_action(**context)
+            with self.store._db() as db:
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM claims").fetchone()[0], 0)
+        self.assertFalse((self.root / "host.sqlite3").exists())
+
+        response_kind = "native_corridor_detached_response_bank"
+        copied_manifest = self.root / self.coarse_manifest.name
+        copied_manifest.write_bytes(self.coarse_manifest.read_bytes())
+        response = {
+            "kind": response_kind,
+            "parameters": {
+                key: value for key, value in document["parameters"].items()
+                if key not in {"ContractPath", "FrozenInputDirectory"}
+            },
+        }
+        response["parameters"]["CoarseRawGenerationManifest"] = str(copied_manifest)
+        request.write_text(json.dumps(response), encoding="utf-8")
+        response_context = {**context, "kind": response_kind}
+        with patch("msplatform.execution.owner.run_managed_stage", side_effect=verify_held_generation) as managed:
+            with self.assertRaisesRegex(ValueError, "exact ready Store generation manifest"):
+                run_store_corridor_action(**response_context)
+            managed.assert_not_called()
+            response["parameters"]["CoarseRawGenerationManifest"] = str(self.coarse_manifest)
+            request.write_text(json.dumps(response), encoding="utf-8")
+            self.assertEqual(run_store_corridor_action(**response_context), {"admitted": True})
+            self.assertEqual(managed.call_args.kwargs["committed_new_bytes"], 128 * self.coarse_raw.stat().st_size + 1048576)
+        request.write_text(json.dumps(document), encoding="utf-8")
+
+        # A ready target family makes the missing upstream generation irrelevant.
+        self.coarse_manifest.rename(self.coarse_manifest.with_suffix(".missing"))
+        with patch("msplatform.execution.owner.run_managed_stage") as managed:
+            with self.assertRaises(PAFamilyCacheError):
+                run_store_corridor_action(**context)
+            managed.assert_not_called()
+        identity = json.loads((frozen / "native_corridor_identity.json").read_text(encoding="utf-8"))
+        target = self._publish_inert_generation(
+            identity, {name: name.encode("ascii") for name in native_corridor_family_filenames()}
+        )
+        target_before = target.read_bytes()
+        with patch("msplatform.execution.owner.run_managed_stage", side_effect=verify_held_generation):
+            self.assertEqual(run_store_corridor_action(**context), {"admitted": True})
+        self.assertEqual(target.read_bytes(), target_before)
+        with self.store._db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM claims").fetchone()[0], 0)
 
     def test_missing_extra_and_wrong_coarse_members_fail(self) -> None:
         cases = (
@@ -260,7 +465,7 @@ class NativeCorridorFreezeTest(unittest.TestCase):
             with self.subTest(case=index):
                 self._replace_coarse_generation(names)
                 _, output = self._governed_output()
-                with self.assertRaisesRegex(CandidateContractError, message):
+                with self.assertRaisesRegex(ModelContractError, message):
                     self._freeze(output)
                 self.assertFalse(output.exists())
 
@@ -275,15 +480,17 @@ class NativeCorridorFreezeTest(unittest.TestCase):
         ]
         recipe_path.chmod(recipe_path.stat().st_mode | stat.S_IWRITE)
         recipe_path.write_text(json.dumps(recipe), encoding="utf-8")
-        with self.assertRaisesRegex(CandidateContractError, "groups differ"):
+        with self.assertRaisesRegex(ModelContractError, "groups differ"):
             build_native_corridor_identity(
+                self.physical_model.document,
                 CONTRACT,
                 self.gem,
                 self.simion,
                 "SIMION fixture",
                 recipe_path,
                 self.coarse_raw,
-            accelerator_geometry_authority=geometry_authority(CONTRACT))
+                accelerator_geometry_authority=self.geometry_authority,
+            )
 
     def test_existing_nonidentical_freeze_fails_closed(self) -> None:
         _, output = self._governed_output()
@@ -291,7 +498,7 @@ class NativeCorridorFreezeTest(unittest.TestCase):
         target = output / FROZEN_NAMES[0]
         target.chmod(target.stat().st_mode | stat.S_IWRITE)
         target.write_text("{}\n", encoding="utf-8")
-        with self.assertRaisesRegex(CandidateContractError, "differs"):
+        with self.assertRaisesRegex(ModelContractError, "differs"):
             self._freeze(output)
 
     def test_rejects_arbitrary_or_incomplete_artifact_scope_before_writing(self) -> None:
@@ -301,11 +508,11 @@ class NativeCorridorFreezeTest(unittest.TestCase):
             (self.root / "artifacts" / "components" / "multi_reflection_tof" / "cache" / "native_corridor_frozen_inputs" / "new", "pre-registered response-bank input range"),
         ):
             with self.subTest(target=target):
-                with self.assertRaisesRegex(CandidateContractError, message):
+                with self.assertRaisesRegex(ModelContractError, message):
                     self._freeze(target, run_config)
                 self.assertFalse(target.exists())
         (run_config.parent / "logs/capacity_session.json").unlink()
-        with self.assertRaisesRegex(CandidateContractError, "active Store native-stage identity"):
+        with self.assertRaisesRegex(ModelContractError, "active Store native-stage identity"):
             self._freeze(output, run_config)
         self.assertFalse(output.exists())
 
@@ -318,7 +525,7 @@ class NativeCorridorFreezeTest(unittest.TestCase):
 
     def test_legacy_project_run_is_not_a_new_freeze_owner(self) -> None:
         run_config, output = self._governed_output(legacy=True)
-        with self.assertRaisesRegex(CandidateContractError, "active Store native-stage identity"):
+        with self.assertRaisesRegex(ModelContractError, "active Store native-stage identity"):
             self._freeze(output, run_config)
         self.assertFalse(output.exists())
 
@@ -332,14 +539,14 @@ class NativeCorridorFreezeTest(unittest.TestCase):
                 document = json.loads(receipt.read_text(encoding="utf-8"))
                 document[field] = value
                 receipt.write_text(json.dumps(document), encoding="utf-8")
-                with self.assertRaisesRegex(CandidateContractError, "Store"):
+                with self.assertRaisesRegex(ModelContractError, "Store"):
                     self._freeze(output, run_config)
                 self.assertFalse(output.exists())
         run_config, output = self._governed_output()
         config = json.loads(run_config.read_text(encoding="utf-8"))
         config["capacity_ledger_lifecycle"] = {"schema_version": 1, "enabled": True}
         run_config.write_text(json.dumps(config), encoding="utf-8")
-        with self.assertRaisesRegex(CandidateContractError, "Store lifecycle"):
+        with self.assertRaisesRegex(ModelContractError, "Store lifecycle"):
             self._freeze(output, run_config)
         self.assertFalse(output.exists())
 
@@ -347,7 +554,7 @@ class NativeCorridorFreezeTest(unittest.TestCase):
         _, output = self._governed_output()
         original_manifest = self.coarse_manifest
         self._replace_coarse_generation(["wrong-name.pa"])
-        with self.assertRaisesRegex(CandidateContractError, "coarse generation must contain only"):
+        with self.assertRaisesRegex(ModelContractError, "coarse generation must contain only"):
             self._freeze(output)
         self.assertFalse(output.exists())
         self.coarse_manifest = original_manifest

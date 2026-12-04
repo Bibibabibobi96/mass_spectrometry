@@ -9,8 +9,8 @@ import unittest
 
 from msplatform.contracts.machine_contracts import sha256
 from msplatform.execution.retention import file_record
-from msplatform.workflows.oa_candidate.candidate_source_closure import (
-    ROLE, derive_candidate_source_closure, verify_candidate_source_closure,
+from msplatform.execution.oa_source_closure import (
+    HISTORICAL_ROLE, derive_oa_source_closure, verify_oa_source_closure,
 )
 
 
@@ -22,7 +22,7 @@ class FrozenBytecodeReuseTests(unittest.TestCase):
         source.parent.mkdir(parents=True)
         source.write_text("def nested(x):\n try:\n  return x + 1\n except TypeError:\n  return None\nraise RuntimeError('never execute')\n", encoding="utf-8", newline="\n")
         cache = Path(py_compile.compile(str(source), doraise=True))
-        closure = {"schema_version": 2, "role": ROLE, "code_root": str(code),
+        closure = {"schema_version": 2, "role": HISTORICAL_ROLE, "code_root": str(code),
                    "runtime": {"python_executable": sys.executable, "python_sha256": sha256(Path(sys.executable)),
                                "candidate_artifact_root": str(root)},
                    "sources": [{"source_id": "example.py", "bytes": source.stat().st_size, "sha256": sha256(source)}]}
@@ -40,9 +40,9 @@ class FrozenBytecodeReuseTests(unittest.TestCase):
             manifest, closure_path, source, cache, closure = self.fixture(root)
             before = {p: p.read_bytes() for p in manifest.parent.rglob("*") if p.is_file()}
             with self.assertRaisesRegex(ValueError, "extra files"):
-                verify_candidate_source_closure(closure)
-            result = derive_candidate_source_closure(manifest, closure_path, root / "child/evidence/code")
-            verify_candidate_source_closure(result["closure"])
+                verify_oa_source_closure(closure)
+            result = derive_oa_source_closure(manifest, closure_path, root / "child/evidence/code")
+            verify_oa_source_closure(result["closure"])
             self.assertEqual(result["derivation"]["copied_sources"], 1)
             self.assertEqual(len(result["derivation"]["validated_bytecode"]), 1)
             self.assertEqual(result["closure"]["sources"], closure["sources"])
@@ -95,7 +95,7 @@ class FrozenBytecodeReuseTests(unittest.TestCase):
                 manifest.write_text(json.dumps(document), encoding="utf-8")
                 destination = root / "child/evidence/code"
                 with self.assertRaises(ValueError):
-                    derive_candidate_source_closure(manifest, closure_path, destination)
+                    derive_oa_source_closure(manifest, closure_path, destination)
                 self.assertFalse(destination.exists())
 
 

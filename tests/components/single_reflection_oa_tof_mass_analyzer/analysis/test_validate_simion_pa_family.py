@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from msplatform.workflows.oa_tof_design.validate_simion_pa_family import (
+from msplatform.adapters.simion.pa_family_validation import (
     validate_family,
 )
 

@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Literal
 
 from msplatform.io.manifest_records import file_record
-from msplatform.workflows.paired_accelerator_static_field.store_workflow import execute_paired_static_field
+from msplatform.applications.paired_static_field import execute_paired_static_field
 
 
 @dataclass(frozen=True)

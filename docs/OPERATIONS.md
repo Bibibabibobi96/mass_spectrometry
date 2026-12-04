@@ -18,19 +18,31 @@
 
 ## 按需导出科学表
 
-`msplatform results export-csv` 验证报告中绑定的规范表并创建一个新 CSV。目标应位于发布目录和 ArtifactStore 外。
-直接读取 Store 内的产品时使用 `--artifact-root` 指向其所有者。
+`msplatform results export-csv` 验证报告中绑定的规范表并创建一个新 CSV。目标应位于发布目录外。
+直接读取 Store 运行时应给出其 `--artifact-root`，命令会持有已发布的来源资产直到导出结束。
 Python 调用 `msplatform.results.export.export_csv(kind, reference, output, table=..., artifact_root=...)`。
 CSV 使用 UTF-8，保持表列顺序，缺失值写为空单元格。只有全部批次和来源身份核验完成后，目标文件才可见。
 
 | `--kind` | `--reference` |
 |---|---|
 | `oa-truncation` | `truncation_summary.json` |
-| `oa-ideal-case-particles` | 每个研究工况的 `<case-id>.json`，导出完整母群和两臂观测 |
 | `mr-detector-peak` | `detector_peak.metadata.json`，用 `--table samples` 或 `--table spectrum` 选择表 |
+| `oa-source-bins` | `metrics.json` |
+| `oa-ideal-case-particles` | 每个研究工况的 `<case-id>.json`，导出完整母群和两臂观测 |
+| `oa-grid-phase-cases` | `accelerator_grid_phase_metrics.json` |
+| `oa-field-diagnostic` | Store 发布的 `summary.json`，用 `--table matrix` 或 `--table particles:<case-id>` |
 | `ip-prism-field-theory` | `metadata.json`，并用 `--table` 指定表名 |
+| `ip-prism-transport-snapshots` | IP–棱镜输运诊断的 `metadata.json`，并用 `--table` 指定表名 |
 | `ip-field-samples` | 装配坐标下场采样的 `field_diagnostics.json` |
 | `ip-force-budget` | 提取力预算的 `budget.json`，用 `--table` 选 `particles`、`electrodes`、`spatial`、`steps`、`losses` 或 `variance_terms` |
+| `rf-mass-response` | `results/mass-response__comparison-metrics.json` |
+| `rf-event-census` | 同求解器数值比较的 `summary.json` |
+| `rf-handoff-census` | 跨求解器比较的 `summary.json` |
+| `rf-analytic-events` | RF 理想场或圆杆输运的 `summary.json` |
+
+```powershell
+msplatform results export-csv --kind rf-mass-response --reference <metrics.json> --artifact-root <store> --output <response.csv>
+```
 
 ## 通用验证口径
 
@@ -113,7 +125,7 @@ rule can admit an already waiting request without changing its budget or inputs.
 .\tools\repository\verify.ps1 -Scope Owner -Owner orthogonal_accelerator
 .\tools\repository\verify.ps1 -Scope Repository
 # 可选预览
-.\tools\repository\verify.ps1 -ChangedPath src/msplatform/workflows/oa_focus_analysis.py -PlanOnly
+.\tools\repository\verify.ps1 -ChangedPath src/msplatform/applications/oa_peak_analysis.py -PlanOnly
 ```
 
 职责与依赖只在[`tools/repository/gate_catalog.json`](../tools/repository/gate_catalog.json)维护。普通验证不认证全部Git历史，
@@ -215,7 +227,7 @@ maintenance 或第二 GC。既有旧根不被 Store 接管；其历史发现仍�
 本机存在artifacts时运行：
 
 ```powershell
-.\.venv\Scripts\python.exe -m msplatform.backends.simion.verify_artifact_layout ..\artifacts\projects
+.\.venv\Scripts\python.exe -m msplatform verify-artifact-layout ..\artifacts\projects
 ```
 
 它默认检查目录合同、`run_id/archive_id`、三件套、manifest身份和文件类型/大小；公共SIMION缓存也不默认
@@ -240,9 +252,9 @@ maintenance 或第二 GC。既有旧根不被 Store 接管；其历史发现仍�
 
 ```powershell
 . .\tools\repository\host_execution_lease.ps1
-. .\src\msplatform\backends\comsol\launcher\resolve_comsol_64.ps1
+. .\src\msplatform\adapters\comsol\launcher\resolve_comsol_64.ps1
 $launch = Get-ComsolLauncherParameters -HostContext $script:HostResourceExecutionContext -WorkingDirectory (Get-Location).Path
-& .\src\msplatform\backends\comsol\launcher\run_comsol_r2025b.ps1 @launch -TaskScript <任务脚本.m> -ReportPath <报告.txt>
+& .\src\msplatform\adapters\comsol\launcher\run_comsol_r2025b.ps1 @launch -TaskScript <任务脚本.m> -ReportPath <报告.txt>
 ```
 
 入口通过 `src/msplatform/adapters/comsol/matlab/comsolstartup.m` 连接官方 LiveLink/Java API。首次使用

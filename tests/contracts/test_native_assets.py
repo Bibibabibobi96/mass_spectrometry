@@ -13,7 +13,7 @@ from msplatform.inputs.native_trace_assets import (freeze_field_source, validate
     validate_collision_reference, collision_reference_identity, normalize_sampling)
 
 
-def manifest():
+def manifest(version=1):
     def record(name):
         return {'path': 'external/' + name, 'exists': True, 'bytes': 10, 'sha256': 'A'*64,
                 'retention_role': 'required_evidence'}
@@ -22,8 +22,9 @@ def manifest():
     products = {}
     for name, tag in (('background', '1'), ('on', '2')):
         data = {**common, 'request': record(name+'_request'), 'reopen_solution': record(name+'_reopen')}
-        products[name] = {'schema_version': 1, 'kind': 'field_solution', 'status': 'complete',
-            'metadata': {'backend': 'comsol', 'scope': 'co_resident_stationary_workpoint',
+        solver_key = 'field_solver' if version == 2 else 'backend'
+        products[name] = {'schema_version': version, 'kind': 'field_solution', 'status': 'complete',
+            'metadata': {solver_key: 'comsol', 'scope': 'co_resident_stationary_workpoint',
                 'co_resident_workpoint': name, 'field_status': 'solved', 'native_reopen_verified': True,
                 'solution': {'solution_tag': 'sol'+tag, 'dataset_tag': 'dset'+tag}}, 'data': data}
     return {'schema_version': 2, 'role': 'simulation_run_manifest', 'status': 'success',
@@ -47,6 +48,27 @@ def sampling():
 
 
 class NativeAssetsTests(unittest.TestCase):
+    def test_explicit_recovered_field_reference_uses_the_current_solver_identity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            document = manifest(2)
+            source = root / 'manifest.json'
+            reference = {'path': source.name, 'product_id': 'background'}
+            for corrupted in (False, True):
+                with self.subTest(corrupted=corrupted):
+                    if corrupted:
+                        document['products']['on']['metadata']['backend'] = 'comsol'
+                    payload = json.dumps(document).encode('utf-8')
+                    source.write_bytes(payload)
+                    reference['sha256'] = hashlib.sha256(payload).hexdigest()
+                    author = {'kind': 'comsol_native', 'reference': reference}
+                    if corrupted:
+                        with self.assertRaisesRegex(ValueError, 'declared product version'):
+                            freeze_field_source(author, root / 'native.json')
+                    else:
+                        result = freeze_field_source(author, root / 'native.json')['reference']
+                        self.assertEqual(validate_field_reference(result), result)
+
     def test_current_co_resident_field_identity_uses_its_declared_schema(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

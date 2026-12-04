@@ -9,13 +9,13 @@ from unittest.mock import patch
 
 from msplatform import assembly as assembly_api, capabilities as capability_api, components as component_api, examples as example_api
 from msplatform import particle_release as particle_release_api
-from msplatform.backends.simion.model import compile_prepared_model, PHYSICS
+from msplatform.adapters.simion.prepared_model import compile_prepared_model, PHYSICS
 
 
 class OaPreparedModelCapabilitiesTests(unittest.TestCase):
     def test_query_uses_actual_independent_oa_model_validator(self):
         from tests.contracts.test_simion_prepared_model import oa_model_inputs
-        from msplatform.backends.simion.model import RF_PHYSICS
+        from msplatform.adapters.simion.prepared_model import RF_PHYSICS
         assembly, _, compiled, drive = oa_model_inputs()
         arguments = dict(compiled=compiled, components_resolved=assembly.components_resolved,
                          drive=drive, physics=RF_PHYSICS)
@@ -23,7 +23,7 @@ class OaPreparedModelCapabilitiesTests(unittest.TestCase):
              patch.object(Path, 'mkdir', side_effect=AssertionError('no workspace')):
             accepted = capability_api.capabilities(dict(schema_version=1, operation='prepare_model', arguments=arguments))
         self.assertEqual(accepted['contract_status'], 'accepted', accepted)
-        self.assertEqual(accepted['validator'], 'msplatform.backends.simion.model.compile_prepared_model')
+        self.assertEqual(accepted['validator'], 'msplatform.adapters.simion.prepared_model.compile_prepared_model')
         invalid = copy.deepcopy(arguments)
         invalid['drive']['groups'][next(iter(drive['groups']))].pop('repeller')
         rejected = capability_api.capabilities(dict(schema_version=1, operation='prepare_model', arguments=invalid))
@@ -102,10 +102,10 @@ class WehneltBuildCapabilitiesTests(unittest.TestCase):
 
 class ComsolGeometryCapabilitiesTests(unittest.TestCase):
     def setUp(self):
-        study = example_api.load_example("rf_split_oatof_native_small_v1")
+        study = example_api.load_example_document("rf_split_oatof_native_small_v1")
         components = {name: component_api.resolve_component(request)
-                      for name, request in study.component_requests.items()}
-        self.assembly = assembly_api.assemble(study.recipe, components)
+                      for name, request in study['component_requests'].items()}
+        self.assembly = assembly_api.assemble(study['composition'], components)
         self.arguments = dict(assembly=self.assembly, outer_box_mm={"min": [-1000]*3, "max": [1000]*3},
                               geometry_validation={"position_mm": 0., "normal_abs": 0.})
 
@@ -164,17 +164,18 @@ class PlatformCapabilitiesTests(unittest.TestCase):
         clock = dict(clock_epoch_id="epoch", authority_sha256="A" * 64, phase_reference_instrument_time_us=0.)
         self.case, self.recipe, self.compiled, self.model = split_case(clock, dict(mode="timed", time_us=10., width_us=2.))
         self.components = {name: component_api.resolve_component(request)
-                           for name, request in self.case.component_requests.items()}
+                           for name, request in self.case['component_requests'].items()}
         self.assembly = assembly_api.assemble(self.recipe,self.components)
-        self.geometry_numerics = copy.deepcopy(self.case.geometry_numerics)
+        self.geometry_numerics = copy.deepcopy(self.case['numerics']['geometry'])
+        self.cad_options = dict(representation="physical_solids", write_pcurves=True, precision_mode=0)
         self.drive = copy.deepcopy(self.model.document['drive'])
 
     def query(self, operation, arguments, **kwargs):
         return capability_api.capabilities(dict(schema_version=1, operation=operation, arguments=arguments), **kwargs)
 
     def test_actual_provider_assembly_and_geometry_compile_without_native_claim(self):
-        cases = [("resolve_component", dict(request=next(iter(self.case.component_requests.values())))),
-                 ("compile_assembly", dict(recipe=self.recipe, components=self.components)),
+        cases = [("resolve_component", dict(request=next(iter(self.case['component_requests'].values())))),
+                 ("compile_assembly", dict(composition=self.recipe, components=self.components)),
                  ("compile_geometry", dict(assembly=self.assembly, numerics=self.geometry_numerics))]
         for operation, arguments in cases:
             with self.subTest(operation=operation):
@@ -195,7 +196,7 @@ class PlatformCapabilitiesTests(unittest.TestCase):
         self.assertEqual(result["native_qualification"], "not_granted")
 
     def test_real_model_field_and_tracing_planners_are_distinct_from_execution(self):
-        packet = particle_release_api.sample_release(self.case.release).to_dict()
+        packet = particle_release_api.sample_release(self.case['release']).to_dict()
         clock = packet["clock"]
         clocks = {key:dict(path="C:/explicit-declaration-only/"+key+".json",exists=True,bytes=32,
             sha256=clock["authority_sha256"] if key=="instrument_epoch" else "A"*64)
@@ -204,10 +205,12 @@ class PlatformCapabilitiesTests(unittest.TestCase):
         # authority files; the result must never say ready to execute.
         drive = copy.deepcopy(self.drive)
         drive["clock"] = dict(clock,phase_reference_instrument_time_us=0.)
-        model = compile_prepared_model(self.compiled,self.compiled.components_resolved,drive=drive,physics=PHYSICS)
+        from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
+        model = compile_prepared_model(self.compiled,self.compiled.components_resolved,drive=drive,physics=PHYSICS,
+            split_facts=admit_split_geometry_facts(self.assembly))
         cases = [("prepare_model", dict(compiled=self.compiled, components_resolved=self.compiled.components_resolved,
                                        drive=drive, physics=PHYSICS)),
-                 ("solve_fields", dict(model=model, numerics=self.case.field_numerics)),
+                 ("solve_fields", dict(model=model, numerics=self.case['numerics']['fields'])),
                  ("trace", dict(model=model, particles=packet, clock_records=clocks,
                     propagation=dict(schema_version=1,scope="continuous_assembly",end_policy=dict(maximum_particle_age_us=200.),
                                      consumed_plane_events=[],stop=None),
@@ -232,14 +235,14 @@ class PlatformCapabilitiesTests(unittest.TestCase):
                     self.assertEqual(partitioned["native_qualification"], "not_granted")
 
     def test_step_members_and_shared_options_validate_without_loading_cad_engine(self):
-        result = self.query("export_cad", dict(assembly=self.assembly,format="step",options=self.case.cad_export))
+        result = self.query("export_cad", dict(assembly=self.assembly,format="step",options=self.cad_options))
         self.assertEqual(result["contract_status"], "accepted", result)
         self.assertIn("not_exported", result["software_scope"])
         self.assertIn("cad-step_optional_dependencies", result["execution_prerequisites"])
         from msplatform.compute.cad import _validate_step_export_options
         with self.assertRaises(ValueError):
-            _validate_step_export_options(self.assembly,"step",dict(self.case.cad_export,precision_mode=True))
-        rejected = self.query("export_cad", dict(assembly=self.assembly,format="step",options=dict(self.case.cad_export,precision_mode=True)))
+            _validate_step_export_options(self.assembly,"step",dict(self.cad_options,precision_mode=True))
+        rejected = self.query("export_cad", dict(assembly=self.assembly,format="step",options=dict(self.cad_options,precision_mode=True)))
         self.assertEqual(rejected["contract_status"], "rejected")
 
     def test_step_capability_rejects_zero_thickness_solid_before_owner(self):
@@ -251,7 +254,7 @@ class PlatformCapabilitiesTests(unittest.TestCase):
         bad = copy.deepcopy(members)
         bad[0]['shape'] = dict(kind='box', center_mm=[0, 0, 0], size_mm=[1, 1, 0])
         bad[0]['representation_role'] = 'physical_solid'
-        arguments = dict(assembly=self.assembly, format='step', options=self.case.cad_export)
+        arguments = dict(assembly=self.assembly, format='step', options=self.cad_options)
         self.assertEqual(self.query('export_cad', arguments)['contract_status'], 'accepted')
         with patch('msplatform.adapters.cadquery.step._assembly_geometry_members', return_value=bad),\
              patch('msplatform.execution.owner.run_managed_stage') as owner:
@@ -268,10 +271,10 @@ class PlatformCapabilitiesTests(unittest.TestCase):
                         components_resolved=self.assembly.components_resolved,
                         components_source=self.assembly.components_source)
         members = assembly_geometry_members(snapshot)
-        plan = plan_step_export(self.assembly, format='step', options=self.case.cad_export)
+        plan = plan_step_export(self.assembly, format='step', options=self.cad_options)
         detector = next(m for m in members if m['instance_id'] == 'tof' and m['member_id'] == 'detector')
         self.assertEqual(plan['names'][('tof', detector['member_id'])], 'tof.detector')
-        variants = [dict(self.case.cad_export, name='tof.detector')]
+        variants = [dict(self.cad_options, name='tof.detector')]
         for options in variants:
             arguments = dict(assembly=self.assembly, format='step', options=options)
             with patch('msplatform.execution.stage_policy.read_stage_policy', side_effect=AssertionError('stage')), \
@@ -282,7 +285,7 @@ class PlatformCapabilitiesTests(unittest.TestCase):
                     calculate(CadExportRequest(**arguments), context=None)
         with patch('msplatform.adapters.cadquery.step._assembly_geometry_members', return_value=(members[0], members[0])), \
              patch('msplatform.execution.stage_policy.read_stage_policy', side_effect=AssertionError('stage')):
-            arguments = dict(assembly=self.assembly, format='step', options=self.case.cad_export)
+            arguments = dict(assembly=self.assembly, format='step', options=self.cad_options)
             self.assertEqual(self.query('export_cad', arguments)['contract_status'], 'rejected')
             with self.assertRaisesRegex(ValueError, 'duplicate'):
                 calculate(CadExportRequest(**arguments), context=None)
@@ -333,9 +336,9 @@ class ComponentCapabilityViewTests(unittest.TestCase):
     def test_provider_views_use_actual_oa_and_rf_variant_identities(self):
         for example, expected in (("oa_two_three_geometric_v1", {"two_zone", "three_zone"}),
                                   ("rf_split_oatof_native_small_v1", None)):
-            study = example_api.load_example(example)
+            study = example_api.load_example_document(example)
             views = []
-            for request in study.component_requests.values():
+            for request in study['component_requests'].values():
                 result = self.query("resolve_component", dict(request=request))
                 self.assertEqual(result["contract_status"], "accepted", result)
                 self.assertTrue(result["component_views"])
@@ -345,7 +348,9 @@ class ComponentCapabilityViewTests(unittest.TestCase):
             if expected is not None:
                 self.assertEqual({row["variant_id"] for row in views}, expected)
             else:
-                rf = next(row for row in views if row["component_id"] == "rf_multipole")
+                rf = next(row for row in views if row["provider_id"] == "rf_multipole")
+                self.assertEqual(rf["component_id"], "rf_multipole_ion_optics")
+                self.assertNotIn("project_id", rf)
                 self.assertEqual((rf["variant_id"], rf["radial_order_n"], rf["electrode_count"]),
                                  ("bare_rods", 4, 8))
 
@@ -371,14 +376,17 @@ class ComponentCapabilityViewTests(unittest.TestCase):
         from msplatform.inputs.tracing_author import read_trace_author
         source = Path(__file__).resolve().parents[2] / "research/reference_trace/inputs/uniform_e.toml"
         resolved = read_trace_author(source).to_dict()
-        accepted = self.query("trace_reference", dict(recipe=resolved))
+        accepted = self.query("trace_reference", dict(inputs=resolved))
         self.assertEqual(accepted["contract_status"], "accepted", accepted)
         self.assertEqual(accepted["component_views"][0]["component_id"], "reference_cell")
         self.assertEqual(accepted["combination"]["particle_tracer"], "scipy_dop853")
         self.assertEqual(accepted["combination"]["collision_model"], "none")
+        legacy = self.query("trace_reference", dict(recipe=resolved))
+        self.assertEqual(legacy["contract_status"], "insufficient_request")
+        self.assertEqual(legacy["missing_arguments"], ["inputs"])
         invalid = copy.deepcopy(resolved)
         invalid["field_source"]["time_dependence"] = "dynamic"
-        rejected = self.query("trace_reference", dict(recipe=invalid))
+        rejected = self.query("trace_reference", dict(inputs=invalid))
         self.assertEqual(rejected["contract_status"], "rejected")
         self.assertEqual(rejected["combination"]["time_dependence"], "dynamic")
         self.assertEqual(rejected["native_qualification"], "not_granted")

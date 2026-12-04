@@ -1,5 +1,8 @@
 """Real provider/API wiring and independent port-mating arithmetic."""
 from __future__ import annotations
+from msplatform.applications.assembly_fields import admit_split_field_facts
+
+from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
 
 import copy
 import json
@@ -15,7 +18,7 @@ from msplatform import execution as execution_api
 from msplatform.compute.api import calculate
 from msplatform.compute.cad import CadExportRequest
 from msplatform import particle_release as particle_release_api
-from msplatform.backends import simion as simion_api
+from msplatform.applications import simion_operations as simion_api
 from msplatform.contracts.machine_contracts import ContractError
 from msplatform.results.artifacts import open_artifact
 from msplatform.compute.trajectory_analysis import TrajectoryComparisonRequest
@@ -66,32 +69,26 @@ def deployment_action(session):
 
 
 def compile_current(assembly, numerics):
-    from msplatform.backends.simion.compiler import compile_geometry as compile_current_geometry
+    from msplatform.adapters.simion.geometry_compiler import compile_geometry as compile_current_geometry
     return compile_current_geometry(dict(composition_plan=assembly.composition_plan,
         components_resolved=assembly.components_resolved), numerics=numerics)
 
 
 def compile_example():
     # New authors use independent RF, OA and downstream TOF.
-    case = example_api.load_example("rf_split_oatof_native_small_v1")
-    components = {name: component_api.resolve_component(request) for name, request in case.component_requests.items()}
-    assembly = assembly_api.assemble(case.recipe, components)
-    compiled = compile_current(assembly, case.geometry_numerics)
+    case = example_api.load_example_document("rf_split_oatof_native_small_v1")
+    components = {name: component_api.resolve_component(request) for name, request in case['component_requests'].items()}
+    assembly = assembly_api.assemble(case['composition'], components)
+    compiled = compile_current(assembly, case['numerics']['geometry'])
     return case, components, assembly, compiled
 
 
 def split_example():
-    """Real plan6 RF/OA/TOF model inputs for current public owner tests."""
-    from types import SimpleNamespace
-    from msplatform.inputs.tracing_author import read_trace_author
-    path = Path(__file__).resolve().parents[2] / "src/msplatform/examples/rf_split_oatof_native_small_v1.toml"
-    study = read_trace_author(path).to_dict()["study"]["document"]
-    parts = {name: component_api.resolve_component(value) for name, value in study["component_requests"].items()}
-    design = assembly_api.assemble(study["recipe"], parts)
-    compiled = simion_api.compile_geometry(design, numerics=study["numerics"]["geometry"])
-    case = SimpleNamespace(drive=study["drive"], physics=study["physics"], release=study["release"],
-        field_numerics=study["numerics"]["fields"], numerics=study["numerics"]["tracing"],
-        geometry_numerics=study["numerics"]["geometry"])
+    """Compile the current RF/OA/TOF author example through the Assembly interface."""
+    case = example_api.load_example_document("rf_split_oatof_native_small_v1")
+    parts = {name: component_api.resolve_component(value) for name, value in case["component_requests"].items()}
+    design = assembly_api.assemble(case["composition"], parts)
+    compiled = compile_assembly_geometry(design, numerics=case["numerics"]["geometry"])
     return case, parts, design, compiled
 
 
@@ -103,9 +100,9 @@ class PlatformApiTests(unittest.TestCase):
         from msplatform.io.manifest_records import file_record
         from msplatform.particle_release.authoring import load_recorded_release
         from msplatform.particle_release.cylinder import CANONICAL_COLUMNS
-        from msplatform.backends.simion.tracing_execution import plan_tracing_execution
+        from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
         from msplatform.inputs.tracing_author import read_trace_author
-        from msplatform.workflows.native_tracing import compile_simion_model
+        from msplatform.applications.native_tracing import compile_simion_model
 
         recipe_path = Path(__file__).resolve().parents[2] / 'src/msplatform/examples/rf_split_oatof_native_small_v1.toml'
         recipe = read_trace_author(recipe_path).to_dict()
@@ -290,17 +287,17 @@ class PlatformApiTests(unittest.TestCase):
     def test_simion_view_dispatches_same_model_preparation_and_explicit_gui_graph(self):
         from types import SimpleNamespace
         from msplatform.applications.simion_model_execution import execute_simion_open_model
-        from msplatform.backends.simion.model import compile_prepared_model
-        from msplatform.backends.simion.model_view_preparation import prepare_view
+        from msplatform.adapters.simion.prepared_model import compile_prepared_model
+        from msplatform.applications.simion_model_execution import prepare_view
         from msplatform.results.artifacts import OpenedArtifact
         from msplatform.io.manifest_records import file_record, verify_record
 
         case, _, _, compiled = compile_example()
         components = {name: compiled.components_resolved[name]
                       for name in compiled.frontend_geometry["composition_plan"]["scope"]["instance_ids"]}
-        drive = dict(groups=case.drive["groups"], pulse=case.drive["pulse"],
+        drive = dict(groups=case['drive']["groups"], pulse=case['drive']["pulse"],
             clock=dict(clock_epoch_id="view-transport-fixture", authority_sha256="A" * 64, phase_reference_instrument_time_us=0.))
-        model = compile_prepared_model(compiled, components, drive=drive, physics=case.physics)
+        model = compile_prepared_model(compiled, components, drive=drive, physics=case['physics'])
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             from msplatform.storage import ArtifactStore
@@ -330,7 +327,7 @@ class PlatformApiTests(unittest.TestCase):
             sentinel = {"software_transport_fixture": True}
             # Real provider/model/seed and stage policy; source admission and
             # owner transport are separately tested, not claimed native here.
-            with patch("msplatform.backends.simion.field_closure.load_field_model", return_value=source),\
+            with patch("msplatform.applications.field_admission.load_field_model", return_value=source),\
                  patch("msplatform.execution.owner.run_managed_stage", return_value=sentinel) as owner,\
                  patch("subprocess.Popen", side_effect=AssertionError("API transport must not launch a tool")):
                 for value, application in ((artifact, None), (artifact.reference, "simion")):
@@ -383,8 +380,8 @@ class PlatformApiTests(unittest.TestCase):
     def test_tracing_dispatch_preserves_real_source_clock_graph_and_rejects_relaunch(self):
         from dataclasses import replace
         import hashlib
-        from msplatform.backends.simion.model import compile_prepared_model
-        from msplatform.backends.simion.tracing_execution import execute_tracing
+        from msplatform.adapters.simion.prepared_model import compile_prepared_model
+        from msplatform.applications.simion_tracing_execution import execute_tracing
         from msplatform.results.artifacts import OpenedArtifact
         from msplatform.io.manifest_records import file_record
 
@@ -393,7 +390,7 @@ class PlatformApiTests(unittest.TestCase):
             root = Path(directory)
             epoch = root / "epoch.bin"
             epoch.write_bytes(b"\0" * 32)
-            request = case.release
+            request = case['release']
             request['release_spec']['particle_count'] = 100
             request['particle_ids'] = list(range(1, 101))
             request["clock"] = dict(clock_epoch_id="software-tracing-fixture",
@@ -402,10 +399,10 @@ class PlatformApiTests(unittest.TestCase):
             packet = release.to_dict()
             components = {key: compiled.components_resolved[key]
                           for key in compiled.frontend_geometry["composition_plan"]["scope"]["instance_ids"]}
-            drive = copy.deepcopy(case.drive)
+            drive = copy.deepcopy(case['drive'])
             drive.pop('clock_authority')
             drive['clock'].update(packet['clock'])
-            model = compile_prepared_model(compiled, components, drive=drive, physics=case.physics)
+            model = compile_prepared_model(compiled, components, drive=drive, physics=case['physics'])
             paths = dict(compiled_model=root / "model.json", clock_authority=root / "clock.json", instrument_epoch=epoch)
             paths["compiled_model"].write_text(json.dumps(model.document), encoding="utf-8")
             paths["clock_authority"].write_text('{"software_fixture":true}', encoding="utf-8")
@@ -464,7 +461,7 @@ class PlatformApiTests(unittest.TestCase):
                 recovery_manifest = root / "run_manifest.json"
                 recovery_manifest.write_text("{}", encoding="utf-8")
                 recovery = file_record(recovery_manifest, "required_evidence")
-                with patch("msplatform.backends.simion.tracing_units.inspect_tracing_recovery",
+                with patch("msplatform.applications.tracing_recovery.inspect_tracing_recovery",
                            return_value=dict(reused_unit_keys=["unit_0001", "unit_0003"])) as inspect_recovery:
                     self.assertIs(simion_api.trace_particles(fields, release, unit_size=27, recovery_reference=recovery, **common), sentinel)
                     resumed = owner.call_args.kwargs
@@ -520,38 +517,38 @@ class PlatformApiTests(unittest.TestCase):
 
     def test_example_field_numerics_expand_one_geometry_grid_without_mutation(self):
         from msplatform.adapters.simion.assembly_fields import plan_fields_execution
-        from msplatform.backends.simion.model import compile_prepared_model
+        from msplatform.adapters.simion.prepared_model import compile_prepared_model
 
         case, _, _, compiled = compile_example()
-        before = case.to_dict()
-        numerics = case.field_numerics
+        before = copy.deepcopy(case)
+        numerics = case['numerics']['fields']
         self.assertEqual(numerics, before["numerics"]["fields"])
         self.assertEqual(numerics["rf_reference_voltage_v"], 139.81792)
         self.assertEqual(numerics["downstream_convergence_v"], dict(flight_tube=1e-5, reflectron=1e-5, detector=1e-5))
-        self.assertEqual(set(numerics['frontend_domains']), set(case.geometry_numerics['frontend_domains']))
+        self.assertEqual(set(numerics['frontend_domains']), set(case['numerics']['geometry']['frontend_domains']))
         self.assertTrue(all(set(domain) == {'refine_convergence_v'} for domain in numerics['frontend_domains'].values()))
         selected = compiled.frontend_geometry["composition_plan"]["scope"]["instance_ids"]
         components = {name: compiled.components_resolved[name] for name in selected}
-        drive = dict(groups=case.drive["groups"], pulse=case.drive["pulse"],
+        drive = dict(groups=case['drive']["groups"], pulse=case['drive']["pulse"],
             clock=dict(clock_epoch_id="explicit-software-fixture", authority_sha256="A" * 64, phase_reference_instrument_time_us=0.))
-        model = compile_prepared_model(compiled, components, drive=drive, physics=case.physics)
+        model = compile_prepared_model(compiled, components, drive=drive, physics=case['physics'])
         with patch("subprocess.Popen", side_effect=AssertionError("example planning must not execute tools")):
-            plan = plan_fields_execution(model, numerics=numerics)
+            plan = plan_fields_execution(model, numerics=numerics, field_facts=admit_split_field_facts(model, rf_reference_voltage_v=(numerics).get("rf_reference_voltage_v")))
         self.assertEqual(len(plan["expected_operation_ids"]), 8)
         numerics["frontend_domains"]["parent"]["refine_convergence_v"]["carrier_off"] *= 2
-        self.assertEqual(case.to_dict(), before)
-        self.assertEqual(case.field_numerics, before['numerics']['fields'])
+        self.assertEqual(copy.deepcopy(case), before)
+        self.assertEqual(case['numerics']['fields'], before['numerics']['fields'])
         invalid = copy.deepcopy(before)
         invalid["numerics"]["fields"]["frontend_domains"]["undeclared"] = {}
         with self.assertRaises(ValueError):
-            plan_fields_execution(model, numerics=example_api.StudyDefinition(invalid).field_numerics)
+            plan_fields_execution(model, numerics=invalid['numerics']['fields'], field_facts=admit_split_field_facts(model, rf_reference_voltage_v=(invalid['numerics']['fields']).get("rf_reference_voltage_v")))
 
     def test_versioned_release_keeps_real_physics_and_authors_new_sparse_birth_ids(self):
         import csv
         import hashlib
 
-        case = example_api.load_example("rf_split_oatof_native_small_v1")
-        request = case.release
+        case = example_api.load_example_document("rf_split_oatof_native_small_v1")
+        request = case['release']
         request["release_spec"]["particle_count"] = 100
         request["particle_ids"] = [1000003 + 17 * index for index in range(100)]
         before = copy.deepcopy(request)
@@ -575,14 +572,14 @@ class PlatformApiTests(unittest.TestCase):
         for old, new in zip(expected, actual, strict=True):
             self.assertEqual({key: float(value) for key, value in old.items()}, new)
         request["particle_ids"][0] = 99
-        self.assertEqual(case.release["release_spec"]["particle_count"], 3)
+        self.assertEqual(case['release']["release_spec"]["particle_count"], 3)
         self.assertEqual(release.rows[0]["particle_id"], before["particle_ids"][0])
 
     def test_prepare_model_binds_geometry_clock_and_original_owner_without_solving(self):
         from dataclasses import asdict
         from types import SimpleNamespace
         from msplatform.adapters.simion.prepared_model import require_prepared_model
-        from msplatform.adapters.simion.model_execution import execute_model
+        from msplatform.applications.simion_model_execution import execute_model
         case, _, _, compiled = split_example()
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory); path=root/'compiled.json'; path.write_text(json.dumps(asdict(compiled)),encoding='utf8')
@@ -592,13 +589,13 @@ class PlatformApiTests(unittest.TestCase):
             context=expert_context(workspace=root/'workspace',tools=dict(python=Path(sys.executable),powershell=Path(sys.executable),simion=Path(sys.executable)),policy=dict(host_state_path=root/'state.sqlite3',stage_policy_path=policy))
             reference=dict(manifest={'fixture':True},product_id='geometry'); source=SimpleNamespace(reference=reference,data_path=lambda name:path); sentinel=object()
             with managed_store_fixture(root), patch('msplatform.execution.native_source_guard.guard_native_source',side_effect=lambda *args,**kwargs:nullcontext()), patch('msplatform.results.artifacts.open_artifact',side_effect=[source,sentinel]), patch('msplatform.execution.owner.run_managed_stage',return_value={'manifest':{'fixture':True}}) as owner:
-                self.assertIs(simion_api.prepare_model(reference,drive=case.drive,physics=case.physics,context=context),sentinel)
+                self.assertIs(simion_api.prepare_model(reference,drive=case['drive'],physics=case['physics'],context=context),sentinel)
             call=owner.call_args.kwargs; model=require_prepared_model(call['action'].keywords['model'])
             self.assertEqual(call['action'].func,execute_model)
             self.assertEqual(call['committed_new_bytes'],limits['transient_run_directory_bytes'])
             self.assertEqual(call['source_references'],[{'manifest_record':reference['manifest']}])
-            self.assertEqual(model['drive']['clock']['authority_sha256'],case.release['clock']['authority_sha256'])
-            self.assertEqual(model['drive']['pulse'],case.drive['pulse'])
+            self.assertEqual(model['drive']['clock']['authority_sha256'],case['release']['clock']['authority_sha256'])
+            self.assertEqual(model['drive']['pulse'],case['drive']['pulse'])
             self.assertEqual(model['geometry']['frontend_geometry']['role'],'simion_split_oa_tof_geometry')
             self.assertFalse(context.workspace.exists())
 
@@ -607,7 +604,7 @@ class PlatformApiTests(unittest.TestCase):
         from dataclasses import asdict
         from types import SimpleNamespace
         from tests.contracts.test_simion_prepared_model import oa_model_inputs
-        from msplatform.backends.simion.model import RF_PHYSICS
+        from msplatform.adapters.simion.prepared_model import RF_PHYSICS
         from msplatform.adapters.simion.resources import structural_seed_path
         _, _, compiled, drive = oa_model_inputs()
         drive['clock_authority'] = {'example_resource':'instrument_clock_authority_v1.json'}
@@ -656,7 +653,7 @@ class PlatformApiTests(unittest.TestCase):
     def test_cad_export_dispatch_is_independent_of_fields_and_optional_engine_import(self):
         from msplatform.applications.cad_execution import execute_cad_export
         case, _, assembly, _ = compile_example()
-        options = case.cad_export
+        options = {'representation': 'physical_solids', 'write_pcurves': True, 'precision_mode': 0}
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             policy = root / "cad-stages.json"
@@ -705,18 +702,18 @@ class PlatformApiTests(unittest.TestCase):
 
     def test_field_action_binds_real_model_graph_budget_and_explicit_reuse(self):
         from types import SimpleNamespace
-        from msplatform.backends.simion.model import compile_prepared_model
+        from msplatform.adapters.simion.prepared_model import compile_prepared_model
         from msplatform.applications.assembly_fields import execute_fields
         from msplatform.io.manifest_records import file_record, verify_record
 
         case, _, _, compiled = split_example()
         selected = compiled.frontend_geometry["composition_plan"]["scope"]["instance_ids"]
         components = {name: compiled.components_resolved[name] for name in selected}
-        drive = copy.deepcopy(case.drive)
+        drive = copy.deepcopy(case['drive'])
         drive.pop('clock_authority')
         drive['clock'].update(clock_epoch_id="explicit-software-fixture", authority_sha256="A" * 64)
-        model = compile_prepared_model(compiled, components, drive=drive, physics=case.physics)
-        numerics = copy.deepcopy(case.field_numerics)
+        model = compile_prepared_model(compiled, components, drive=drive, physics=case['physics'])
+        numerics = copy.deepcopy(case['numerics']['fields'])
         original = copy.deepcopy(numerics)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -740,7 +737,7 @@ class PlatformApiTests(unittest.TestCase):
             # public example/model; this is not a field or native acceptance.
             with managed_store_fixture(root),\
                  patch("msplatform.execution.native_source_guard.guard_native_source", side_effect=lambda *args, **kwargs: nullcontext()),\
-                 patch("msplatform.backends.simion.field_closure.load_field_model", return_value=source),\
+                 patch("msplatform.applications.field_admission.load_field_model", return_value=source),\
                  patch("msplatform.execution.owner.run_managed_stage", return_value={"manifest": {"fixture": True}}) as owner,\
                  patch("msplatform.results.artifacts.open_artifact", return_value=sentinel) as reader:
                 self.assertIs(simion_api.solve_fields(reference, numerics=numerics, context=context), sentinel)
@@ -873,13 +870,13 @@ class PlatformApiTests(unittest.TestCase):
              patch.object(Path, "mkdir", side_effect=AssertionError("workspace creation")),\
              patch.object(Path, "write_text", side_effect=AssertionError("file write")):
             case, components, assembly, compiled = compile_example()
-        self.assertNotIn("source", case.to_dict())
-        altered = case.to_dict()
+        self.assertNotIn("source", copy.deepcopy(case))
+        altered = copy.deepcopy(case)
         altered["release"] = {"deliberately_invalid_for_sampling": True}
-        independent = example_api.StudyDefinition(altered)
-        parts = {name: component_api.resolve_component(request) for name, request in independent.component_requests.items()}
-        self.assertEqual(compile_current(assembly_api.assemble(independent.recipe, parts),
-                         independent.geometry_numerics), compiled)
+        independent = altered
+        parts = {name: component_api.resolve_component(request) for name, request in independent['component_requests'].items()}
+        self.assertEqual(compile_current(assembly_api.assemble(independent['composition'], parts),
+                         independent['numerics']['geometry']), compiled)
         self.assertEqual(set(components), {"multipole", "oa", "tof"})
         self.assertEqual(len(components["tof"].assembly_interface["component_electrodes"]), 18)
         self.assertEqual(assembly.composition_plan["schema_version"], 6)
@@ -890,22 +887,23 @@ class PlatformApiTests(unittest.TestCase):
 
     def test_expanded_inputs_are_independent_and_geometry_parameters_are_effective(self):
         case, components, assembly, original = compile_example()
-        before = copy.deepcopy((case.to_dict(), components, assembly))
-        requests = case.component_requests
+        before = copy.deepcopy((copy.deepcopy(case), components, assembly))
+        requests = copy.deepcopy(case['component_requests'])
         requests["multipole"]["design"]["geometry_mm"]["rod_radius_ratio"] = .55
         changed = {name: component_api.resolve_component(request) for name, request in requests.items()}
-        result = compile_current(assembly_api.assemble(case.recipe, changed), case.geometry_numerics)
+        result = compile_current(assembly_api.assemble(case['composition'], changed), case['numerics']['geometry'])
         self.assertEqual(changed["multipole"].assembly_interface, components["multipole"].assembly_interface)
-        self.assertEqual(assembly_api.assemble(case.recipe, changed).composition_plan, assembly.composition_plan)
+        self.assertEqual(assembly_api.assemble(case['composition'], changed).composition_plan, assembly.composition_plan)
         self.assertNotEqual(result.frontend_gems, original.frontend_gems)
         self.assertNotEqual(result.provider_content_identities["multipole"],
                             original.provider_content_identities["multipole"])
-        self.assertEqual((case.to_dict(), components, assembly), before)
+        self.assertEqual((copy.deepcopy(case), components, assembly), before)
 
     def test_public_views_and_constructor_inputs_cannot_mutate_existing_objects(self):
         case, components, assembly, compiled = compile_example()
         before = copy.deepcopy((case, components, assembly))
-        case.document["component_requests"].clear()
+        another = example_api.load_example_document("rf_split_oatof_native_small_v1")
+        another["component_requests"].clear()
         components["multipole"].resolved_design["geometry_mm"].clear()
         components["multipole"].assembly_interface["ports"].clear()
         assembly.composition_plan["components"].clear()
@@ -913,7 +911,7 @@ class PlatformApiTests(unittest.TestCase):
         assembly.components_source["tof"].clear()
         assembly.components.clear()
         self.assertEqual((case, components, assembly), before)
-        rebuilt = compile_current(assembly, case.geometry_numerics)
+        rebuilt = compile_current(assembly, case['numerics']['geometry'])
         self.assertEqual(rebuilt, compiled)
         design = components["multipole"].resolved_design
         interface = components["multipole"].assembly_interface
@@ -937,7 +935,7 @@ class PlatformApiTests(unittest.TestCase):
                                                       source_design=component.source_design)
             with self.subTest(instance=name, boundary="public_assembly"),\
                     self.assertRaisesRegex(ContractError, "interface differs"):
-                assembly_api.assemble(case.recipe, {**components, name: direct})
+                assembly_api.assemble(case['composition'], {**components, name: direct})
         stale = components["multipole"].resolved_design
         stale["geometry_mm"]["rod_array"]["rods"][0]["radius_mm"] += .01
         with self.assertRaisesRegex(ContractError, "hash is stale"):
@@ -965,11 +963,11 @@ class PlatformApiTests(unittest.TestCase):
 
     def test_unknown_provider_example_and_nonassembly_input_fail_explicitly(self):
         with self.assertRaisesRegex(ValueError, "unknown example"):
-            example_api.load_example("latest")
+            example_api.load_example_document("latest")
         with self.assertRaisesRegex(ContractError, "unsupported component provider"):
             component_api.resolve_component({"provider_id": "unknown", "design": {}})
         with self.assertRaisesRegex(ContractError, "explicitly assembled design"):
-            simion_api.compile_geometry(None, numerics={})
+            compile_assembly_geometry(None, numerics={})
 
     def test_mating_independent_rotated_nonzero_gap_oracle(self):
         upstream = dict(frame_id="world", center_mm=[0., 0., 10.], outward_normal=[0., 0., 1.],

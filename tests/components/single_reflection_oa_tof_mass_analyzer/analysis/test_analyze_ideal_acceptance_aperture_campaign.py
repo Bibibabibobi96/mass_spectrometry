@@ -24,7 +24,6 @@ def _sha(path: Path) -> str:
 class IdealAcceptanceApertureCampaignTest(unittest.TestCase):
     def test_analysis_identities_preserve_raw_bytes_and_uppercase(self) -> None:
         modules = (
-            "analyze_paper1_c1_source", "analyze_paper1_c1_stage",
             "paper1_j2_real_field_selection",
         )
         with tempfile.TemporaryDirectory() as directory:

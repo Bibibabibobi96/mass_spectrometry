@@ -1,58 +1,58 @@
-"""Solver-free checks for Assembly workflow registry contracts."""
-
+"""Retired Assembly workflow launchers refuse execution; project queries remain current."""
 from __future__ import annotations
 
-import copy
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
 import unittest
 
-from msplatform.contracts.machine_contracts import ContractError, validate_schema
+from tools.repository.build_project_registry import query_capabilities
+from tools.repository.repository_root import REPO_ROOT
 
 
-class AssemblyRegistryTests(unittest.TestCase):
-    def _registry(self) -> dict:
-        return {
-            "schema_version": 1,
-            "role": "assembly_registry",
-            "assemblies": [{
-                "assembly_id": "instrument_assembly",
-                "profile_registry": "src/msplatform/workflows/config/connections.json",
-            }],
-        }
+class AssemblyWorkflowRetirementTests(unittest.TestCase):
+    def test_empty_registry_schema_and_compiler_are_physically_absent(self):
+        self.assertFalse((REPO_ROOT/'src/msplatform/workflows/config/assembly_registry.json').exists())
+        self.assertFalse((REPO_ROOT/'src/msplatform/contracts/schemas/assembly_registry.schema.json').exists())
+        self.assertFalse((REPO_ROOT/'tools/repository/compile_execution_plan.py').exists())
+        registry = json.loads((REPO_ROOT/'config/project_registry.json').read_bytes())
+        with self.assertRaisesRegex(ValueError, 'Unknown capability owner'):
+            query_capabilities(registry, owner='instrument_assembly')
+        rows = query_capabilities(registry, owner='ion_processor')
+        self.assertEqual([(r['owner_kind'], r['owner_id']) for r in rows], [('project', 'ion_processor')])
 
-    def test_canonical_package_registry_is_accepted(self) -> None:
-        validate_schema(self._registry(), "assembly_registry.schema.json")
+    def test_old_workflow_run_options_are_argparse_errors(self):
+        for arguments in [('--owner', 'instrument_assembly', '--workflow', 'oa_mr_flight'),
+                          ('--list-capabilities', '--run-id', 'retired-run')]:
+            with self.subTest(arguments=arguments):
+                result = subprocess.run([sys.executable, '-m', 'tools.repository.build_project_registry', *arguments],
+                    cwd=REPO_ROOT, capture_output=True, text=True, encoding='utf8', timeout=15, check=False)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn('unrecognized arguments', result.stderr)
+                self.assertNotIn('COMPILED_EXECUTION=COMPLETED', result.stdout)
 
-    def test_paths_reject_traversal_absolute_and_unregistered_shapes(self) -> None:
-        for value in (
-            "src/msplatform/workflows/config/../profiles.json",
-            "src/msplatform/workflows/config/sub/profiles.json",
-            "C:/src/msplatform/workflows/config/profiles.json",
-            "/src/msplatform/workflows/config/profiles.json",
-            "src\\msplatform\\workflows\\config\\profiles.json",
-            "integrations/config/profiles.json",
-        ):
-            with self.subTest(value=value):
-                registry = copy.deepcopy(self._registry())
-                registry["assemblies"][0]["profile_registry"] = value
-                with self.assertRaises(ContractError):
-                    validate_schema(registry, "assembly_registry.schema.json")
-
-    def test_legacy_registry_names_and_source_root_are_rejected(self) -> None:
-        legacy = {
-            "schema_version": 1,
-            "role": "integration_registry",
-            "integrations": [{
-                "integration_id": "instrument_assembly",
-                "root": "integrations",
-            }],
-        }
-        with self.assertRaises(ContractError):
-            validate_schema(legacy, "assembly_registry.schema.json")
-        registry = self._registry()
-        registry["assemblies"][0]["root"] = "src/msplatform/workflows"
-        with self.assertRaises(ContractError):
-            validate_schema(registry, "assembly_registry.schema.json")
-
-
-if __name__ == "__main__":
-    unittest.main()
+    @unittest.skipUnless(shutil.which('pwsh'), 'PowerShell 7 required')
+    def test_saved_assembly_owner_has_no_execution_entry(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            plan = root/'plan.json'
+            plan.write_text(json.dumps(dict(schema_version=2, role='execution_dry_run', status='EXECUTION_READY',
+                safe_to_execute=True, owner_kind='assembly', owner_id='instrument_assembly',
+                execution_contract=dict(path='must-not-open-retired-contract'), commands=[])), encoding='utf8')
+            result = subprocess.run([sys.executable, '-m', 'tools.repository.compile_execution_plan',
+                '--execute-plan', str(plan)], cwd=REPO_ROOT, capture_output=True, text=True,
+                encoding='utf8', timeout=15, check=False)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn('No module named tools.repository.compile_execution_plan', result.stderr)
+            script = root/'reject.ps1'
+            script.write_text("param($Support,$Plan,$Repo)\n$ErrorActionPreference='Stop'\n. $Support\nInvoke-CompiledExecutionPlan -PlanPath $Plan -RepoRoot $Repo\n", encoding='utf8')
+            result = subprocess.run([shutil.which('pwsh'), '-NoProfile', '-File', str(script),
+                str(REPO_ROOT/'src/msplatform/execution/resources/run_artifact_support.ps1'), str(plan), str(root)],
+                cwd=root, capture_output=True, text=True, encoding='utf8', timeout=20, check=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('Invoke-CompiledExecutionPlan', result.stderr)
+            self.assertNotIn('COMPILED_EXECUTION=COMPLETED', result.stdout)
+            self.assertEqual({p.name for p in root.iterdir()}, {'plan.json', 'reject.ps1'})

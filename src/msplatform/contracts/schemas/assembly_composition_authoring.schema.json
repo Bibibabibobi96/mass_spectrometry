@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Current canonical assembly composition authoring",
+  "oneOf": [
+    {
+      "$ref": "https://mass-spectrometry.local/schemas/assembly_composition_v5.schema.json"
+    }
+  ],
+  "$id": "https://mass-spectrometry.local/schemas/assembly_composition_authoring.schema.json"
+}

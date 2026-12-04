@@ -6,12 +6,13 @@ from typing import Any, Callable, Mapping
 
 from msplatform.adapters.simion import assembly_fields as simion_fields
 from msplatform.io.file_identity import guarded_file_identity
+from msplatform.inputs.native_trace_request import NativeTraceRequest
 from msplatform.io.manifest_records import verify_record
 
 from functools import partial
 import inspect
 import json
-from msplatform.adapters.simion import field_worker
+from msplatform.adapters.simion import field_audit, field_binding, field_identity, field_validation, field_worker
 from msplatform.adapters.simion.field_worker import run_member, _run_rebias_operations, run_field_workbench_operations
 from msplatform.adapters.simion.model_execution import _clock_reference
 from msplatform.adapters.simion.resources import native_resource_path
@@ -20,13 +21,54 @@ from msplatform.execution.resources import resource_path
 from msplatform.io.file_identity import file_sha256
 from msplatform.io.manifest_records import file_record
 from msplatform.adapters.simion.field_bank import field_bank
+from msplatform.applications.field_admission import load_field_model, require_downstream_reuse, load_reflectron_response_records
+
 from msplatform.adapters.simion.field_identity import downstream_identity
-from msplatform.backends.simion.field_closure import (load_field_model,
-    require_downstream_reuse, load_reflectron_response_records)
 from msplatform.adapters.simion.downstream_fields_worker import DOWNSTREAM_RESOURCES, run_downstream
 from msplatform.adapters.simion.prepared_model import model_geometry, require_prepared_model
-from msplatform.backends.simion.native_plans import _plan_downstream_solve_with_assets, plan_field_workbench
+from msplatform.adapters.simion.native_plans import _plan_downstream_solve_with_assets, plan_field_workbench
+from msplatform.applications import field_admission
+from msplatform.fields import laplace_identity
+from msplatform.results import field_solution_product
 
+
+_FIELD_IMPLEMENTATION = {
+    'simion_assembly_field_implementation': simion_fields,
+    'simion_assembly_field_worker_implementation': field_worker,
+    'assembly_field_admission_implementation': field_admission,
+    'simion_field_binding_implementation': field_binding,
+    'field_solution_reader_implementation': field_solution_product,
+    'simion_field_identity_implementation': field_identity,
+    'laplace_identity_implementation': laplace_identity,
+    'simion_field_audit_implementation': field_audit,
+    'simion_field_validation_implementation': field_validation,
+}
+
+
+
+def admit_split_field_facts(model, *, rf_reference_voltage_v=None):
+    """Admit actual source workpoints before native planning or a field workbench."""
+    from msplatform.adapters.simion.prepared_model import model_geometry, require_prepared_model
+    from msplatform.adapters.simion.frontend import frontend_electrode_maps
+    from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
+    from msplatform.assembly.models.oa_tof.split_fields import prepare_split_workpoints
+    from msplatform.contracts.split_fields import SplitFieldFacts
+    from msplatform.io.file_identity import canonical_json_sha256
+    document = require_prepared_model(model)
+    geometry = model_geometry(model).frontend_geometry
+    if geometry.get("role") != "simion_split_oa_tof_geometry":
+        return None
+    physical = admit_split_geometry_facts(dict(composition_plan=geometry["composition_plan"],
+        components_resolved=document["components_resolved"])).document
+    mappings, ids = frontend_electrode_maps(geometry)
+    workpoints = prepare_split_workpoints(physics=document["physics"], multipole_ids=mappings,
+        ids=ids, oa_native_ids=geometry["electrode_bindings"][geometry["oa_instance_id"]],
+        electrical_projection=document["electrical_projection"], pulse=document["drive"]["pulse"],
+        rf_reference_voltage_v=rf_reference_voltage_v)
+    return SplitFieldFacts(dict(model_identity_sha256=document["model_identity_sha256"],
+        geometry_sha256=canonical_json_sha256(geometry), workpoints=workpoints,
+        member_kinds={row["member_id"]: "ideal_sheet" if row["representation_role"] == "ideal_surface" else "physical_solid"
+            for row in physical["members"]}))
 
 def execute_fields(session, *, model_reference: Mapping, numerics: dict, limits: Mapping,
                    materialize_geometry: Callable, materializer_record: Mapping,
@@ -36,7 +78,7 @@ def execute_fields(session, *, model_reference: Mapping, numerics: dict, limits:
                    compensated_basis: Mapping | None = None) -> dict[str, Any]:
     """Hold each actual source owner while the existing field action consumes it."""
     from contextlib import ExitStack
-    from msplatform.backends.simion.native_source_guard import guard_simion_native_source
+    from msplatform.adapters.simion.native_source_guard import guard_simion_native_source
     from msplatform.execution.owner import current_managed_native_store
     if not callable(materialize_geometry) or materializer_record is None:
         raise ValueError('field execution requires the unique admitted payload materializer')
@@ -67,8 +109,8 @@ def execute_fields(session, *, model_reference: Mapping, numerics: dict, limits:
                 options['compensated_basis'] = dict(compensated_basis, reference=guarded.reference)
             else:
                 options['reuse_fields_reference'] = guarded.reference
-        stack.enter_context(guarded_file_identity(Path(simion_fields.__file__).resolve()))
-        stack.enter_context(guarded_file_identity(Path(field_worker.__file__).resolve()))
+        for module in _FIELD_IMPLEMENTATION.values():
+            stack.enter_context(guarded_file_identity(Path(module.__file__).resolve()))
         return _execute_fields(session, **options)
 
 
@@ -85,10 +127,8 @@ def _execute_fields(session, *, model_reference: Mapping, numerics: dict, limits
     creates a scheduler, samples particles, installs a Program, flies, or writes
     another manifest. Cache source keys remain protected through publication.
     """
-    session.add_input('simion_assembly_field_implementation',
-        file_record(Path(simion_fields.__file__).resolve(), 'required_evidence'))
-    session.add_input('simion_assembly_field_worker_implementation',
-        file_record(Path(field_worker.__file__).resolve(), 'required_evidence'))
+    for role, module in _FIELD_IMPLEMENTATION.items():
+        session.add_input(role, file_record(Path(module.__file__).resolve(), 'required_evidence'))
     callback = materialize_geometry.func if isinstance(materialize_geometry, partial) else materialize_geometry
     source_file = inspect.getsourcefile(inspect.unwrap(callback))
     if source_file is None or Path(source_file).resolve() != Path(materializer_record['path']).resolve():
@@ -103,7 +143,8 @@ def _execute_fields(session, *, model_reference: Mapping, numerics: dict, limits
     if surface_validator_record is not None:
         raise ValueError("unexpected static surface validator record")
     model, document = source.model, require_prepared_model(source.model)
-    graph = simion_fields.plan_fields_execution(model, numerics=numerics, reuse_fields_reference=reuse_fields_reference,
+    field_facts = admit_split_field_facts(model, rf_reference_voltage_v=numerics.get("rf_reference_voltage_v"))
+    graph = simion_fields.plan_fields_execution(model, numerics=numerics, field_facts=field_facts, reuse_fields_reference=reuse_fields_reference,
                                   compensated_basis=compensated_basis)
     if tuple(graph['expected_operation_ids']) != session.expected_operation_ids:
         raise ValueError('field graph differs from its admitted original owner operations')
@@ -149,7 +190,7 @@ def _execute_fields(session, *, model_reference: Mapping, numerics: dict, limits
         operating_builder=records['resource_build_dirichlet_patch_operating_pa.lua']['sha256'],
         exporter=records['resource_export_detached_standalone_pa.lua']['sha256']))
     raw_static = {role:source.native_assets[role] for role in ('flight_tube','reflectron','detector')}
-    static_identity = downstream_identity(model_geometry(model, downstream_drive=True).downstream_specs, raw_assets=raw_static, convergence_v=graph['downstream_convergence_v'],
+    static_identity = downstream_identity(model, raw_assets=raw_static, convergence_v=graph['downstream_convergence_v'],
         tool_identity=tool, builder_identities={name:records['resource_'+name]['sha256'] for name in DOWNSTREAM_RESOURCES})
     work = session.run_dir/'simion/fields/downstream'
     downstream_plan, asset_plan = _plan_downstream_solve_with_assets(model, raw_geometry_assets=raw_static,
@@ -172,10 +213,10 @@ def _execute_fields(session, *, model_reference: Mapping, numerics: dict, limits
         if compensated_basis is not None:
             from msplatform.results.artifacts import open_artifact
             from msplatform.adapters.simion.model_types import CompiledPreparedModel
-            from msplatform.backends.simion.reflectron_response_binding import plan_compensated_reflectron
+            from msplatform.applications.reflectron_response import plan_compensated_reflectron
             reuse_source = open_artifact(compensated_basis['reference'], expected_kind='field_bundle')
             old_model = CompiledPreparedModel(reuse_source.data_path('compiled_model').read_text(encoding='utf-8-sig'))
-            old_identity = downstream_identity(model_geometry(old_model, downstream_drive=True).downstream_specs, raw_assets=raw_static,
+            old_identity = downstream_identity(old_model, raw_assets=raw_static,
                 convergence_v=graph['downstream_convergence_v'], tool_identity=tool,
                 builder_identities={name:records['resource_'+name]['sha256'] for name in DOWNSTREAM_RESOURCES})
             rebias_plan = plan_compensated_reflectron(reuse_source, original_model=old_model, compensated_model=model,
@@ -284,7 +325,7 @@ def _execute_fields(session, *, model_reference: Mapping, numerics: dict, limits
         value=field_bank(field_design, [row['domain_id'] for row in field_design['domains']]))
     seed = source.artifact.data_record('structural_seed')
     compiled = model_geometry(model, downstream_drive=True)
-    plan = plan_field_workbench(compiled, field_design=field_design, components_resolved=document['components_resolved'],
+    plan = plan_field_workbench(compiled, field_design=field_design, field_facts=field_facts, components_resolved=document['components_resolved'],
         carriers=carriers, response_fields=responses, run_directory=session.run_dir, seed_record=seed,
         native_path_resource=frozen/'native_run_path.lua')
     for ordinal, copy in enumerate(plan.input_copies, 1):
@@ -362,3 +403,104 @@ def _execute_fields(session, *, model_reference: Mapping, numerics: dict, limits
     return dict(status='success', summary=metadata, output_paths=outputs, required_output_paths=outputs,
         retention_preserve_paths=[], manifest_extra_fields={'products': {'fields': dict(schema_version=1,
             kind='field_bundle', status='complete', metadata=metadata, data=records)}})
+
+
+def _request_assembly(inputs):
+    from msplatform import assembly, components
+    resolved = {name: components.resolve_component(request) for name, request in inputs["component_requests"].items()}
+    return assembly.assemble(inputs["composition"], resolved, local_scope=inputs.get("local_scope"))
+
+
+def compile_simion_assembly_background(request: NativeTraceRequest) -> dict:
+    """Compile the field-only background from the original frozen Assembly input."""
+    from msplatform.adapters.simion.generic_geometry import compile_assembly_background_geometry
+    from msplatform.assembly.electrostatic_domain import ElectrostaticDomain
+
+    if not isinstance(request, NativeTraceRequest):
+        raise TypeError('Assembly background requires a frozen native request')
+    inputs = request.to_dict()
+    if (inputs['field_source']['kind'] != 'simion_native'
+            or set(inputs['field_source']) - {'kind', 'assembly_workpoints'} or inputs['particle_tracer'] != 'simion'
+            or inputs['field_assembly_strategy'] != 'native_domain_composition'
+            or inputs['gas_environment'] != {'status': 'vacuum'} or 'field_domain' not in inputs['physics']):
+        raise ValueError('Assembly background requires native SIMION and the frozen vacuum field domain')
+    numerics = inputs['numerics']['geometry']
+    required = {'representation', 'pitch_mm', 'ideal_surface_rows'}
+    if (not required <= set(numerics) or set(numerics) - required - {'local_patches'}
+            or numerics['representation'] != 'assembly_background'):
+        raise ValueError('Assembly background requires explicit numerical sheet rows and grid pitch')
+    instrument = _request_assembly(inputs)
+    component_ids = [item['component_id'] for item in instrument.composition_plan['components'].values()]
+    if sorted(component_ids) != ['orthogonal_accelerator', 'single_reflection_tof']:
+        raise ValueError('this Assembly background supports independent OA and single-reflection TOF')
+    domain = ElectrostaticDomain.from_document(inputs['physics']['field_domain'],
+        frame_id=instrument.composition_plan['assembly_frame_id'])
+    if domain.relative_permittivity != 1:
+        raise ValueError('SIMION shared zero-normal exterior requires vacuum with relative permittivity one')
+    constants = []
+    for instance, groups in inputs['drive']['groups'].items():
+        for group, drive in groups.items():
+            if drive['kind'] == 'static':
+                voltage = drive['voltage_v']
+            elif drive['kind'] == 'pulse' and drive['off_voltage_v'] == drive['on_voltage_v']:
+                voltage = drive['off_voltage_v']
+            else:
+                continue
+            constants.append(dict(instance_id=instance, electrode_group_id=group, voltage_v=voltage))
+    return compile_assembly_background_geometry(instrument, group_static_voltages=constants, numerics=dict(
+        domain=dict(frame_id=domain.frame_id, minimum_mm=list(domain.minimum_mm), maximum_mm=list(domain.maximum_mm)),
+        pitch_mm=numerics['pitch_mm'], ideal_surface_rows=numerics['ideal_surface_rows'], boundary='native_zero_neumann'))
+
+
+def compile_simion_assembly_local(request: NativeTraceRequest, *, instance_id: str) -> dict:
+    """Place one exact local PA from the same authorized Assembly and field domain."""
+    background = compile_simion_assembly_background(request)
+    return _compile_simion_local_geometry(background, request.to_dict()['numerics']['geometry'], instance_id)
+
+
+def _compile_simion_local_geometry(background, numerics, instance_id):
+    from types import SimpleNamespace
+    from msplatform.adapters.simion.generic_geometry import compile_assembly_local_geometry
+
+    patches = numerics.get('local_patches')
+    source = background['source_snapshot']
+    instances = set(source['composition_plan']['scope']['instance_ids'])
+    if not isinstance(patches, dict) or set(patches) != instances or instance_id not in instances:
+        raise ValueError('the representative requires one local PA for each selected component')
+    world = background['rendered']['domain']
+    windows = []
+    for name in sorted(patches):
+        patch = patches[name]
+        if not isinstance(patch, dict) or not isinstance(patch.get('domain'), dict):
+            raise ValueError('Assembly local PA requires an explicit solve box')
+        domain = patch['domain']
+        if (domain.get('frame_id') != world['frame_id']
+                or not all(a < b < c < d for a, b, c, d in zip(world['minimum_mm'], domain['minimum_mm'],
+                    domain['maximum_mm'], world['maximum_mm'], strict=True))):
+            raise ValueError('each local solve box must be strictly inside the frozen outer box')
+        if any(row['instance_id'] != name for row in patch['ideal_surface_rows']):
+            raise ValueError('local sheet rows must belong to their selected component')
+        windows.append(patch['active_window'])
+    first, second = windows
+    if all(a <= d and c <= b for a, b, c, d in zip(first['minimum_mm'], first['maximum_mm'],
+            second['minimum_mm'], second['maximum_mm'], strict=True)):
+        raise ValueError('local PA active windows for this Assembly must be disjoint')
+    compiled = compile_assembly_local_geometry(SimpleNamespace(**source), numerics=patches[instance_id],
+        group_static_voltages=background['group_static_voltages'])
+    window = compiled['rendered']['active_window']
+    for sheet in compiled['rendered']['ideal_surface_projection']:
+        if any(not a <= b <= c <= d for a, b, c, d in zip(window['minimum_mm'], sheet['minimum_mm'],
+                sheet['maximum_mm'], window['maximum_mm'], strict=True)):
+            raise ValueError('the local active window must contain each of its physical ideal sheets')
+    return compiled
+
+
+def compile_simion_pulse_assembly(request):
+    """Resolve the complete supported outer domain and one local PA per component."""
+    background = compile_simion_assembly_background(request)
+    layout = background['source_snapshot']['composition_plan']
+    roles = {'orthogonal_accelerator': 'oa', 'single_reflection_tof': 'tof'}
+    local_names = {roles[layout['components'][name]['component_id']]: name for name in layout['scope']['instance_ids']}
+    numerics = request.to_dict()['numerics']['geometry']
+    return {'background': background, **{role: _compile_simion_local_geometry(background, numerics, local_names[role])
+                                        for role in ('oa', 'tof')}}, local_names

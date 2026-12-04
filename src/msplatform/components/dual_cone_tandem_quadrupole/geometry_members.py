@@ -89,3 +89,37 @@ def iter_geometry_members(resolved):
             z_min_mm=plate['upstream_face_z_mm'], z_max_mm=plate['downstream_face_z_mm'],
             inner_radius_mm=plate['aperture_radius_mm'], outer_radius_mm=plate['outer_radius_mm']))
     return tuple(members)
+
+
+def conservative_flat_rod_bounds(resolved):
+    """Metal bounds for the declared C0 flat-entrance rod approximation.
+
+    This conservative envelope is distinct from the physical cone-following
+    rod intersection returned by iter_geometry_members. No PA grid or pose is
+    selected here.
+    """
+    geometry = resolved["geometry_mm"]
+    radius = float(geometry["low_pressure_enclosure"]["radius_mm"])
+    bounds = []
+    for name in ("first_cone", "second_cone"):
+        cone = geometry[name]
+        bounds.append(((-radius, radius), (-radius, radius),
+                       (float(cone["aperture_reference_z_mm"]),
+                        float(cone["theoretical_base_z_at_enclosure_radius_mm"]))))
+    plate = geometry["downstream_aperture_plate"]
+    pr = float(plate["outer_radius_mm"])
+    bounds.append(((-pr, pr), (-pr, pr),
+                   (float(plate["upstream_face_z_mm"]), float(plate["downstream_face_z_mm"]))))
+    for name in ("stage_1_elliptical_quadrupole", "stage_2_round_quadrupole"):
+        for rod in geometry[name]["rod_array"]["rods"]:
+            if "radius_mm" in rod:
+                ex = ey = float(rod["radius_mm"])
+            else:
+                a, b, angle = (float(rod[key]) for key in
+                               ("semi_major_axis_mm", "semi_minor_axis_mm", "major_axis_angle_rad"))
+                ex = math.hypot(a * math.cos(angle), b * math.sin(angle))
+                ey = math.hypot(a * math.sin(angle), b * math.cos(angle))
+            x, y = float(rod["center_x_mm"]), float(rod["center_y_mm"])
+            bounds.append(((x-ex, x+ex), (y-ey, y+ey),
+                           (float(rod["z_min_mm"]), float(rod["z_max_mm"]))))
+    return tuple(bounds)

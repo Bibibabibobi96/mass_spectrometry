@@ -25,7 +25,7 @@ PROJECT = "single_reflection_oa_tof_mass_analyzer"
 RESOURCES = ("comsolstartup.m", "load_oatof_contract.m", "reextract_oatof_saved_solution.m",
     "oatof_postprocess_saved_solution.m", "oatof_detector_arrival_reducer.m",
     "oatof_export_detector_events.m", "oatof_particle_plot_view.m",
-    "oatof_create_result_nodes.m", "oatof_validate_candidate_solution.m")
+    "oatof_create_result_nodes.m", "oatof_validate_two_zone_solution.m")
 
 
 def extract_historical_detector(manifest_record, *, model_output, context_output, geometry_input,
@@ -177,9 +177,9 @@ def _extract_action(session, *, model, saved_context, geometry, analysis_contrac
     completion = session.declare_file(session.log_dir / "cold_extraction.launcher.json", "required_evidence")
     runtime = session.run_dir / "comsol_runtime"
     runtime.mkdir()
-    request_json = {"model_path": model["path"], "context_path": records["saved_context"]["path"],
+    request_json = {"schema_version":2,"role":"oa_tof_two_zone_saved_extraction_request","model_path": model["path"], "context_path": records["saved_context"]["path"],
         "output_dir": str(output), "parent_run_directory": str(source_root),
-        "child_run_directory": str(session.run_dir), "candidate_contract_path": records["geometry"]["path"]}
+        "child_run_directory": str(session.run_dir), "geometry_contract_path": records["geometry"]["path"]}
     parameters = session.declare_file(session.input_dir / "cold_request.json", "required_evidence")
     parameters.write_text(json.dumps(request_json), encoding="utf-8")
     task.write_text("addpath(" + matlab_text(launcher.parent.parent / "matlab") + ");\n"
@@ -228,9 +228,11 @@ def _extract_action(session, *, model, saved_context, geometry, analysis_contrac
     if "STATUS=PASS" not in bootstrap.read_text(encoding="utf-8-sig"):
         raise ValueError("cold detector extraction did not pass")
     result = json.loads(report.read_text(encoding="utf-8-sig"))
-    if (any(type(result.get(name)) is not int or result[name] != 0
+    if (type(result.get("schema_version")) is not int or result["schema_version"]!=2
+            or result.get("role")!="oa_tof_two_zone_saved_extraction" or "candidate_model_validation" in result
+            or any(type(result.get(name)) is not int or result[name] != 0
             for name in ("native_particle_solve_count", "native_field_solve_count"))
-            or result.get("parent_model_saved") is not False or result.get("candidate_model_validation") != "passed"
+            or result.get("parent_model_saved") is not False or result.get("two_zone_model_validation") != "passed"
             or any(type(result.get(name)) is not int or result[name] != 100 for name in ("nP", "nDet"))):
         raise ValueError("cold detector extraction evidence differs")
     outputs = [events, request, figure, report]

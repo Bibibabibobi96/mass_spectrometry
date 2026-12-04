@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+from msplatform.adapters.simion import mr_static_field as native_provider
+from msplatform.components.multi_reflection_tof import native_field_science as native_science
+
+from msplatform.results import static_field_lineage as field_lineage
+
 from msplatform.adapters.simion.refine_numerics import resolve_native_refine_numerics
 
 from msplatform.assembly.models.mr_static_field import ideal_sheet_projection, validate_voltages
@@ -18,15 +23,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from msplatform.adapters.comsol.static_field_source import read_scalar_export
 from msplatform.components.multi_reflection_tof.native_field_science import _pure_axis_authority
-from msplatform.backends.comsol.static_field_binding import (
-    load_binding, verify_joint_asset_records,
-    _resolve_voltage_responses, validate_response_candidate,
-    _load_materialized_response, _record as _matched_export_record, _read as _read_export_document,
-    main as binding_main,
-    _load_native_level, native_numerics_match,
-)
+from msplatform.applications.static_field_binding import load_binding, verify_joint_asset_records, _resolve_voltage_responses, validate_response_candidate, _load_materialized_response, _load_native_level, native_numerics_match
+from msplatform.adapters.comsol.static_field_source import read_scalar_export
+from msplatform.applications.static_field_binding import main as binding_main
 from msplatform.adapters.simion.lua_serialization import _scalar_field_lua_fields, _scalar_refinement_windows_lua
 from msplatform.adapters.simion.scalar_binding_transport import (
     compile_sampling_request, compile_composition_plan,
@@ -36,15 +36,11 @@ from msplatform.adapters.simion.scalar_binding_transport import (
 REPO_ROOT = Path(__file__).resolve().parents[4]
 
 
-def _read_fixture_export(manifest, sources):
-    return read_scalar_export(manifest, sources, record=_matched_export_record, read=_read_export_document)
-
-
 class ScalarAdapterResourceTest(unittest.TestCase):
     def test_scalar_transport_has_one_adapter_owner_and_frozen_source(self):
         from importlib.resources import files
         from msplatform.adapters.simion import scalar_binding_transport as transport
-        from msplatform.backends.comsol import static_field_binding as reader
+        from msplatform.applications import static_field_binding as reader
 
         from msplatform.adapters.simion import lua_serialization as wire
         for name in ('_lua_vector', '_scalar_field_lua_fields', '_scalar_refinement_windows_lua'):
@@ -130,7 +126,7 @@ print('ACTUAL_ADAPTER_TRANSFORM_PASS')
 class RecordLookupScopeTest(unittest.TestCase):
     def test_actual_joint_payloads_are_verified_once_and_conflicts_or_drift_rejected(self):
         from msplatform.execution.retention import file_record
-        from msplatform.backends.comsol.static_field_binding import verify_joint_asset_records
+        from msplatform.applications.static_field_binding import verify_joint_asset_records
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             scalar, collision = root / "scalar.pa", root / "collision.pa"
@@ -145,7 +141,7 @@ class RecordLookupScopeTest(unittest.TestCase):
                 dict(pa_path=str(collision), manifest=str(owner), record=file_record(collision))])
             binding["refinement_windows"].append(dict(sources=dict(surface=str(surface)),
                 records=dict(surface=file_record(surface))))
-            from msplatform.backends.comsol import static_field_binding as module
+            from msplatform.applications import static_field_binding as module
             with patch.object(module, "verify_record", wraps=module.verify_record) as verify:
                 verify_joint_asset_records(binding)
             self.assertEqual(verify.call_count, 3)
@@ -163,7 +159,7 @@ class RecordLookupScopeTest(unittest.TestCase):
                 verify_joint_asset_records(binding)
 
     def test_nested_load_indexes_manifest_once_and_rechecks_asset_size(self):
-        from msplatform.backends.comsol import static_field_binding as module
+        from msplatform.results import static_field_lineage as module
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             asset, manifest = root/'asset.json', root/'run_manifest.json'
@@ -192,7 +188,7 @@ class RecordLookupScopeTest(unittest.TestCase):
             self.assertIsNone(module._record_indexes.get())
 
     def test_next_load_reads_changed_manifest_and_failed_load_releases_scope(self):
-        from msplatform.backends.comsol import static_field_binding as module
+        from msplatform.results import static_field_lineage as module
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             asset, manifest = root/'asset.json', root/'run_manifest.json'
@@ -214,7 +210,7 @@ class RecordLookupScopeTest(unittest.TestCase):
             self.assertEqual(read()['sha256'], 'second')
 
     def test_conflicting_duplicate_seals_are_rejected_after_indexing(self):
-        from msplatform.backends.comsol import static_field_binding as module
+        from msplatform.results import static_field_lineage as module
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             asset, manifest = root/'asset.json', root/'run_manifest.json'
@@ -232,7 +228,7 @@ class NativeAxisMaterializationTest(unittest.TestCase):
 
     def test_unretired_unused_response_pa_is_not_required_by_materialized_metadata(self):
         from msplatform.execution.solver_review_retirement import RECEIPT_NAME
-        from msplatform.backends.comsol.static_field_binding import load_native_response_basis
+        from msplatform.applications.static_field_binding import load_native_response_basis
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             provider, _ = self.setup_bank(root)
@@ -291,7 +287,7 @@ class NativeAxisMaterializationTest(unittest.TestCase):
                     Path(spec['consumer_view_receipt_path']).write_text(json.dumps(dict(status='PASS',
                         full_dimensions=[header.nx, header.ny, header.nz],
                         consumer_dimensions=[5, header.ny, header.nz], refine_after_crop=False)))
-                descriptor = provider.binding_spec(plan, run)
+                descriptor = native_provider.binding_spec(plan, run)
                 self.assertEqual(descriptor['instances'], raw['instances'])
                 output = run/'results'/('response_basis.json' if plan['response_basis'] else 'field_binding.json')
                 output.write_text(json.dumps(descriptor))
@@ -341,7 +337,7 @@ class NativeAxisMaterializationTest(unittest.TestCase):
     def setup_bank(self, root, *, nested=False):
         import numpy as np
         from msplatform.adapters.simion.standalone_pa_composition import PaHeader
-        from msplatform.backends.simion import native_static_field_provider as provider
+        from msplatform.applications import mr_native_field as provider
         base_dir = root/"base"; base_dir.mkdir()
         base = NativeStaticBindingTest().fixture(base_dir)
         base["instances"][0]["origin_mm"] = base["parent"]["grid"]["origin_mm"]
@@ -406,13 +402,13 @@ class NativeAxisMaterializationTest(unittest.TestCase):
             # proposal compiler. The loaded result independently rechecks U.
             from msplatform.components.multi_reflection_tof.candidate_voltage import candidate_authority
             authority = candidate_authority(source["authority"], target, mirror_voltages_v=mirror_target)
-            with patch.object(provider, "derive_candidate_authority", return_value=(authority, {})):
+            with patch.object(provider, "derive_reference_field_authority", return_value=(authority, {})):
                 plan = provider.compile_request(request)
         run = root/name; (run/"inputs").mkdir(parents=True); (run/"results").mkdir()
         (run/"inputs/numerical_contract.json").write_bytes(self.contract_path.read_bytes())
         provider.prepare_run(plan, run)
         provider.compose_run(plan, run)
-        descriptor = provider.binding_spec(plan, run)
+        descriptor = native_provider.binding_spec(plan, run)
         path = run/"results/field_binding.json"; path.write_text(json.dumps(descriptor))
         records = [dict(path=str(p.resolve()), bytes=p.stat().st_size,
                    sha256=hashlib.sha256(p.read_bytes()).hexdigest()) for p in run.rglob('*') if p.is_file()]
@@ -421,7 +417,7 @@ class NativeAxisMaterializationTest(unittest.TestCase):
 
     def test_pure_response_mirror_reuse_roundtrip_and_real_composition(self):
         """Publish tiny new mirrors with old pure parent/E; no vendor solve."""
-        from msplatform.backends.comsol.static_field_binding import load_native_response_basis
+        from msplatform.applications.static_field_binding import load_native_response_basis
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             provider, base = self.setup_bank(root, nested=True)
@@ -451,7 +447,7 @@ class NativeAxisMaterializationTest(unittest.TestCase):
                 target = run/"simion"/f"window_{index}"/"c0_local.pa"
                 target.write_bytes(Path(old["refinement_windows"][index]["pa_path"]).read_bytes())
                 Path(str(target)+"-surf").write_bytes(Path(old["refinement_windows"][index]["surface_path"]).read_bytes())
-            descriptor = provider.binding_spec(plan, run)
+            descriptor = native_provider.binding_spec(plan, run)
             path = run/"results/response_basis.json"
             path.write_text(json.dumps(descriptor))
             records = [dict(path=str(p.resolve()), bytes=p.stat().st_size,
@@ -473,11 +469,11 @@ class NativeAxisMaterializationTest(unittest.TestCase):
         descriptor = NativeStaticBindingTest().fixture(directory)
         descriptor["instances"][0]["origin_mm"] = descriptor["parent"]["grid"]["origin_mm"]
         authority = json.loads(Path(base["parent"]["voltage_authority_path"]).read_text())
-        basis = (provider._te1_basis_metadata(reference) if axis == "te1" else
+        basis = (native_science._te1_basis_metadata(reference) if axis == "te1" else
                  dict(axis=axis, normalization_v=10000., physical_electrode_ids=list(provider.PS_GROUPS[axis])))
         header = PaHeader(-2, 1, 100000., 11, 11, 11, 1, .5, 1, 1)
         for level in (descriptor["parent"], *descriptor["refinement_windows"]):
-            Path(level["voltage_authority_path"]).write_text(json.dumps(provider._response_authority(authority, basis)))
+            Path(level["voltage_authority_path"]).write_text(json.dumps(native_science._response_authority(authority, basis)))
             path = Path(level["numerical_plan_path"]); plan = json.loads(path.read_text())
             plan.update(refine_stopping="contract_convergence", convergence_v=1e-5,
                         numerical_contract_path=str(self.contract_path))
@@ -550,7 +546,7 @@ class NativeAxisMaterializationTest(unittest.TestCase):
                 self.assertFalse(resolved["refine_performed"])
 
     def test_te1_basis_loader_rejects_direction_provenance_or_pure_voltage_contamination(self):
-        from msplatform.backends.comsol.static_field_binding import load_native_response_basis
+        from msplatform.applications.static_field_binding import load_native_response_basis
         from tests.components.multi_reflection_tof.analysis.test_native_static_field_provider import NativeStaticProviderTest
         for mutation in ("direction", "normalization", "e_cover", "background", "geometry", "stopping"):
             with self.subTest(mutation=mutation), tempfile.TemporaryDirectory() as directory:
@@ -713,7 +709,7 @@ class NativeAxisMaterializationTest(unittest.TestCase):
                     self.materialize(root, provider, offset, dict(s1=1., s2=0., p1=0., p2=0.), 'rejected')
 
     def test_basis_wrong_axis_background_operator_and_failed_sources_reject(self):
-        from msplatform.backends.comsol.static_field_binding import load_native_response_basis
+        from msplatform.applications.static_field_binding import load_native_response_basis
         for mutation in ("normalization", "fly", "background", "geometry", "grid", "numerics", "parent", "fixed_mirror", "failed"):
             with self.subTest(mutation=mutation), tempfile.TemporaryDirectory() as directory:
                 root=Path(directory); provider, _=self.setup_bank(root)
@@ -1744,7 +1740,7 @@ print('DIMENSIONLESS_SERIALIZER_RECHECK_PASS')
                                     capture_output=True, text=True, timeout=10, check=True)
             self.assertIn("DIMENSIONLESS_SERIALIZER_RECHECK_PASS", result.stdout)
     def test_existing_cli_compiles_sampling_and_rejects_partial_options(self):
-        module = "msplatform.backends.comsol.static_field_binding"
+        module = "msplatform.applications.static_field_binding"
         with tempfile.TemporaryDirectory() as directory:
             directory = Path(directory)
             samples, request, output = (directory/name for name in ("samples.csv", "request.lua", "fields.csv"))
@@ -1877,7 +1873,7 @@ class SealedExportSourcesTest(unittest.TestCase):
             manifest.write_text(json.dumps({"status": "success", "outputs": [], "inputs": {
                 role: {"path": value, "bytes": Path(value).stat().st_size, "sha256": "sealed-not-rehashed"}
                 for role, value in sources.items()}}), encoding="utf-8")
-            result = _read_fixture_export(manifest, sources)
+            result = read_scalar_export(manifest, sources, record=field_lineage._record, read=field_lineage._read)
             self.assertEqual(result["sources"], sources)
             self.assertEqual(result["records"]["scalar_pa"]["sha256"], "sealed-not-rehashed")
             original_manifest = manifest.read_text(encoding="utf-8")
@@ -1893,16 +1889,16 @@ class SealedExportSourcesTest(unittest.TestCase):
             descriptors = {**sources, **{role: {"path": str(Path(sources[role]).relative_to(root)),
                                                "manifest": str(external_manifest.relative_to(root))}
                                         for role in ("scalar_pa", "valid_pa")}}
-            self.assertEqual(_read_fixture_export(manifest, descriptors)["sources"], sources)
+            self.assertEqual(read_scalar_export(manifest, descriptors, record=field_lineage._record, read=field_lineage._read)["sources"], sources)
             for spec in ({"path": sources["scalar_pa"]}, {**descriptors["scalar_pa"], "extra": 1},
                          {"path": sources["scalar_pa"], "manifest": None}):
                 with self.subTest(spec=spec), self.assertRaisesRegex(ValueError, "descriptor requires"):
-                    _read_fixture_export(manifest, {**descriptors, "scalar_pa": spec})
+                    read_scalar_export(manifest, {**descriptors, "scalar_pa": spec}, record=field_lineage._record, read=field_lineage._read)
             unsealed_owner = root / "unsealed_manifest.json"
             unsealed_owner.write_text(original_manifest, encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "unique sealed record"):
-                _read_fixture_export(manifest, {**descriptors, "scalar_pa": {
-                    "path": sources["scalar_pa"], "manifest": str(unsealed_owner)}})
+                read_scalar_export(manifest, {**descriptors, "scalar_pa": {
+                    "path": sources["scalar_pa"], "manifest": str(unsealed_owner)}}, record=field_lineage._record, read=field_lineage._read)
             bad_owner = json.loads(original_manifest)
             for failure in ("status", "unsealed_asset"):
                 altered = copy.deepcopy(bad_owner)
@@ -1914,37 +1910,37 @@ class SealedExportSourcesTest(unittest.TestCase):
                 projection["inputs"]["export_provider_manifest"]["bytes"] = external_manifest.stat().st_size
                 manifest.write_text(json.dumps(projection), encoding="utf-8")
                 with self.subTest(failure=failure), self.assertRaises(ValueError):
-                    _read_fixture_export(manifest, descriptors)
+                    read_scalar_export(manifest, descriptors, record=field_lineage._record, read=field_lineage._read)
             external_manifest.write_text(original_manifest, encoding="utf-8")
             projection["inputs"]["export_provider_manifest"]["bytes"] = external_manifest.stat().st_size
             manifest.write_text(json.dumps(projection), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "five named export"):
-                _read_fixture_export(manifest, {**descriptors, "scalar_pa": {
-                    **descriptors["scalar_pa"], "path": sources["valid_pa"]}})
+                read_scalar_export(manifest, {**descriptors, "scalar_pa": {
+                    **descriptors["scalar_pa"], "path": sources["valid_pa"]}}, record=field_lineage._record, read=field_lineage._read)
             manifest.write_text(original_manifest, encoding="utf-8")
             relative = {role: str(Path(value).relative_to(root)) for role, value in sources.items()}
-            self.assertEqual(_read_fixture_export(manifest, relative)["sources"], sources)
+            self.assertEqual(read_scalar_export(manifest, relative, record=field_lineage._record, read=field_lineage._read)["sources"], sources)
             swapped = {**sources, "scalar_pa": sources["valid_pa"], "valid_pa": sources["scalar_pa"]}
             for invalid in ({k: v for k, v in sources.items() if k != "valid_pa"},
                             {**sources, "extra": sources["scalar_pa"]}, swapped,
                             {**sources, "scalar_pa": None}):
                 with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "five named export"):
-                    _read_fixture_export(manifest, invalid)
+                    read_scalar_export(manifest, invalid, record=field_lineage._record, read=field_lineage._read)
             unsealed = root / "unsealed" / "field_v.pa"
             unsealed.parent.mkdir()
             unsealed.write_text("{}", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "unique sealed record"):
-                _read_fixture_export(manifest, {**sources, "scalar_pa": str(unsealed)})
+                read_scalar_export(manifest, {**sources, "scalar_pa": str(unsealed)}, record=field_lineage._record, read=field_lineage._read)
             Path(sources["valid_pa"]).write_text("changed", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "changed size"):
-                _read_fixture_export(manifest, sources)
+                read_scalar_export(manifest, sources, record=field_lineage._record, read=field_lineage._read)
 
 
 class RefinementWindowTest(unittest.TestCase):
     def load_fixture(self, windows: object, *, mismatch: str = "", local_grid: dict | None = None,
                      external_sources: bool = False) -> dict:
         """Resolve small mocked sealed metadata; only collision-file existence uses disk."""
-        module = "msplatform.backends.comsol.static_field_binding"
+        module = "msplatform.applications.static_field_binding"
         assembly = {"accelerator_iob_origin_mm": [0, 0, 0], "detector": {"box": {}},
                     "accelerator_resolved_electrodes": {
                         "local_to_pa_translation_mm": [0, 0, 0],
@@ -2247,8 +2243,8 @@ class NoWorkpoint(importlib.abc.MetaPathFinder):
         if fullname.endswith((".downstream_fixed_grid_workpoint", ".fixed_grid_workpoint")):
             raise AssertionError("response metadata imported the workpoint controller")
 sys.meta_path.insert(0, NoWorkpoint())
-from msplatform.backends.comsol import static_field_binding as binding
-from msplatform.results import mr_reference as authority
+from msplatform.applications import static_field_binding as binding
+from msplatform.applications import mr_field_authority as authority
 from msplatform.adapters.comsol import corridor_field as provider
 fixture = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
 original_open = Path.open
@@ -2262,7 +2258,7 @@ with patch.object(Path, "open", metadata_only):
         assert result["projection"]["grid"] == fixture["source"]["grid"]
     else:
         with patch.object(binding, "load_binding", return_value=fixture["source"]), \
-                patch.object(authority, "derive_candidate_authority", return_value=(fixture["source"]["authority"], None)), \
+                patch.object(authority, "derive_reference_field_authority", return_value=(fixture["source"]["authority"], None)), \
                 patch.object(provider, "compile_request", return_value=fixture["plan"]):
             binding.validate_response_candidate(fixture["candidate"], {"source_binding_path": "source.json"})
             bad = copy.deepcopy(fixture["candidate"])
@@ -2305,7 +2301,7 @@ print("METADATA_WITHOUT_WORKPOINT_PASS")
         return author, samples
 
     def resolve(self, author, samples):
-        with patch("msplatform.backends.comsol.static_field_binding.load_binding", side_effect=lambda path, **kw: copy.deepcopy(samples[str(path)])), \
+        with patch("msplatform.applications.static_field_binding.load_binding", side_effect=lambda path, **kw: copy.deepcopy(samples[str(path)])), \
                 patch("msplatform.adapters.comsol.static_field_source.scalar_binding_problem",
                       side_effect=lambda component, *args, **kwargs: component["fixture_family"]):
             return _resolve_voltage_responses(author, Path("combined.json"))
@@ -2504,7 +2500,7 @@ print('CROSS_ANCHOR_ZERO_SERIALIZER_PASS')
                 self.resolve(copy.deepcopy(author), bad)
 
     def test_ps_version_two_loader_does_not_accept_legacy_target_format(self):
-        module = "msplatform.backends.comsol.static_field_binding"
+        module = "msplatform.applications.static_field_binding"
         descriptor = dict(schema_version=2, role="mrtof_static_comsol_field_binding",
                           baseline_binding="base.json", voltage_responses={"s1": {"binding": "s1.json"}},
                           target_stripe_voltages_v=[-27., 54.])
@@ -2551,9 +2547,9 @@ print('CROSS_ANCHOR_ZERO_SERIALIZER_PASS')
         source["fixture_family"]["geometry_sha256"] = "different-serialization"
 
         def check(candidate, provider_source):
-            with patch("msplatform.results.mr_reference.derive_candidate_authority", return_value=(
+            with patch("msplatform.applications.mr_field_authority.derive_reference_field_authority", return_value=(
                     binding["authority"], {})), \
-                    patch("msplatform.backends.comsol.static_field_binding.load_binding", return_value=provider_source), \
+                    patch("msplatform.applications.static_field_binding.load_binding", return_value=provider_source), \
                     patch("msplatform.adapters.comsol.static_field_source.scalar_binding_problem",
                           side_effect=lambda component, *args, **kwargs: component["fixture_family"]):
                 validate_response_candidate(candidate, {"source_binding_path": "source.json"})
@@ -2598,8 +2594,8 @@ print('CROSS_ANCHOR_ZERO_SERIALIZER_PASS')
         request = dict(schema_version=1, role="mrtof_same_mesh_field_provider_request",
                        source_binding_path="source.json", candidate_voltages_v=author["target_ps_voltages_v"])
         # No source_field_manifest, model_path, dataset_readback, or solve budget.
-        with patch("msplatform.backends.comsol.static_field_binding.load_binding", return_value=source), \
-                patch("msplatform.adapters.comsol.corridor_field.compile_request",
+        with patch("msplatform.applications.static_field_binding.load_binding", return_value=source), \
+                patch("msplatform.applications.mr_corridor_field.compile_request",
                       side_effect=AssertionError("Must not prepare a new field solve")), \
                 patch("msplatform.adapters.comsol.static_field_source.scalar_binding_problem",
                       side_effect=lambda component, *args, **kwargs: component["fixture_family"]):
@@ -2640,7 +2636,7 @@ print('CROSS_ANCHOR_ZERO_SERIALIZER_PASS')
                 self.resolve(author, samples)
 
     def test_nested_and_self_bindings_are_rejected_before_asset_loading(self):
-        module = "msplatform.backends.comsol.static_field_binding"
+        module = "msplatform.applications.static_field_binding"
         author = {"schema_version": 1, "role": "mrtof_static_comsol_field_binding",
                   "baseline_binding": "self.json", "voltage_responses": {}}
         with patch(module + "._read", return_value=author):
@@ -2648,7 +2644,7 @@ print('CROSS_ANCHOR_ZERO_SERIALIZER_PASS')
                 load_binding(Path("self.json"))
 
     def test_existing_binding_cli_loader_resolves_baseline_before_responses(self):
-        module = "msplatform.backends.comsol.static_field_binding"
+        module = "msplatform.applications.static_field_binding"
         descriptor = {"schema_version": 1, "role": "mrtof_static_comsol_field_binding",
                       "baseline_binding": "base.json", "voltage_responses": {},
                       "target_stripe_voltages_v": [-27., 54.]}
@@ -2737,7 +2733,7 @@ class MaterializedResponseBindingTest(unittest.TestCase):
             output = run / "inputs/composition_plan.json"
             arguments = ["binding", "--binding", str(source), "--composition-plan", str(output),
                          "--composition-output-directory", str(run / "results")]
-            with patch("msplatform.backends.comsol.static_field_binding.load_binding", return_value=binding), \
+            with patch("msplatform.applications.static_field_binding.load_binding", return_value=binding), \
                     patch("sys.argv", arguments), contextlib.redirect_stdout(io.StringIO()):
                 binding_main()
             self.assertEqual(json.loads(output.read_text())["role"], "mrtof_fixed_scalar_composition_plan")
@@ -2813,7 +2809,7 @@ class MaterializedResponseBindingTest(unittest.TestCase):
                              ["whole_point_A_correction_scale", "whole_point_B_scale", "whole_point_C_scale", "whole_point_D_scale"])
             manifest = self.publish_fixture(run, plan)
             descriptor = {"response_binding": str(source), "materialization_manifest": str(manifest)}
-            module = "msplatform.backends.comsol.static_field_binding"
+            module = "msplatform.applications.static_field_binding"
             with patch(module + ".load_binding", return_value=binding):
                 result = _load_materialized_response(descriptor)
             self.assertEqual(result["representation"], "exploratory_materialized_affine_ps_responses")
@@ -2880,7 +2876,7 @@ print('FOUR_TERM_PUBLIC_COMPOSER_PASS')
             manifest = self.publish_fixture(run, plan)
             original = copy.deepcopy(binding)
             descriptor = {"response_binding": str(source), "materialization_manifest": str(manifest)}
-            with patch("msplatform.backends.comsol.static_field_binding.load_binding", return_value=binding):
+            with patch("msplatform.applications.static_field_binding.load_binding", return_value=binding):
                 result = _load_materialized_response(descriptor)
             self.assertEqual(binding, original)
             self.assertNotIn("response_terms", result)
@@ -2917,7 +2913,7 @@ print('FOUR_TERM_PUBLIC_COMPOSER_PASS')
                     source.write_text('{"changed": true}')
                 elif problem == "size":
                     Path(plan["commands"][0]["argv"][2]).write_bytes(b"wrong-size")
-                with patch("msplatform.backends.comsol.static_field_binding.load_binding", return_value=binding):
+                with patch("msplatform.applications.static_field_binding.load_binding", return_value=binding):
                     with self.assertRaises(ValueError):
                         _load_materialized_response({"response_binding": str(source), "materialization_manifest": str(manifest)})
 
@@ -2926,7 +2922,7 @@ print('FOUR_TERM_PUBLIC_COMPOSER_PASS')
             binding, source, run, plan = self.fixture(Path(directory))
             plan["operating_pa_identity"]["synthesis"]["implementation_sha256"] = "A" * 64
             manifest = self.publish_fixture(run, plan)
-            with patch("msplatform.backends.comsol.static_field_binding.load_binding", return_value=binding):
+            with patch("msplatform.applications.static_field_binding.load_binding", return_value=binding):
                 result = _load_materialized_response({"response_binding": str(source), "materialization_manifest": str(manifest)})
             self.assertEqual(result["materialization_synthesis"]["implementation_sha256"], "A" * 64)
             self.assertEqual(result["materialization_synthesis"], plan["operating_pa_identity"]["synthesis"])
@@ -2951,7 +2947,7 @@ print('FOUR_TERM_PUBLIC_COMPOSER_PASS')
                 self.assertEqual(Path(path), source)
                 return content_identity(path)
 
-            with patch("msplatform.backends.comsol.static_field_binding.load_binding", return_value=binding), \
+            with patch("msplatform.applications.static_field_binding.load_binding", return_value=binding), \
                     patch("msplatform.adapters.simion.scalar_binding_transport.simion_native_resource_path",
                           side_effect=AssertionError("current generator lookup forbidden")) as current_lookup, \
                     patch.object(operating_pa_identity, "native_resource_path",
@@ -3031,7 +3027,7 @@ print('FOUR_TERM_PUBLIC_COMPOSER_PASS')
                 manifest_value = json.loads(manifest.read_text())
                 manifest_value["outputs"][0] = file_record(plan_path)
                 manifest.write_text(json.dumps(manifest_value), encoding="utf-8")
-                with patch("msplatform.backends.comsol.static_field_binding.load_binding", return_value=binding), \
+                with patch("msplatform.applications.static_field_binding.load_binding", return_value=binding), \
                         patch("msplatform.adapters.simion.scalar_binding_transport.simion_native_resource_path",
                               side_effect=AssertionError("generator fallback forbidden")) as lookup:
                     with self.assertRaises(ValueError):
@@ -3049,7 +3045,7 @@ print('FOUR_TERM_PUBLIC_COMPOSER_PASS')
             self.assertEqual(len(before), len(altered))
             original_manifest = manifest.read_bytes()
             plan_path.write_bytes(altered)
-            with patch("msplatform.backends.comsol.static_field_binding.load_binding", return_value=binding), \
+            with patch("msplatform.applications.static_field_binding.load_binding", return_value=binding), \
                     patch("msplatform.adapters.simion.scalar_binding_transport.simion_native_resource_path",
                           side_effect=AssertionError("generator fallback forbidden")) as lookup:
                 with self.assertRaisesRegex(AssertionError, "composition_plan SHA-256 changed"):
@@ -3076,7 +3072,7 @@ class StaticFieldVoltageTest(unittest.TestCase):
             ideal_sheet_projection(assembly, grid)
 
     def test_export_binding_rejects_missing_scalar_and_invalid_pitch(self) -> None:
-        module = "msplatform.backends.comsol.static_field_binding"
+        module = "msplatform.applications.static_field_binding"
         bad = [None, .25, [], [.25], [.25, .25], [.25] * 4,
                [.25, 0, .25], [.25, -.125, .25], [.25, float("nan"), .25],
                [.25, float("inf"), .25], [.25, True, .25], [.25, ".125", .25]]
@@ -3182,7 +3178,7 @@ print('ANISOTROPIC_ADAPTER_FIXTURE_PASS')
             self.assertIn("ANISOTROPIC_ADAPTER_FIXTURE_PASS", completed.stdout)
 
     def test_load_binding_consumes_current_three_axis_export(self) -> None:
-        module = "msplatform.backends.comsol.static_field_binding"
+        module = "msplatform.applications.static_field_binding"
         assembly = {"accelerator_iob_origin_mm": [0, 0, 0], "detector": {"box": {}},
                     "accelerator_resolved_electrodes": {
                         "local_to_pa_translation_mm": [0, 0, 0],
@@ -3616,8 +3612,8 @@ class RetiredIonProcessorOperatorTest(unittest.TestCase):
         return receipt_path, receipt
 
     def test_current_chain_and_future_compose_keep_strict_current_assets_after_exact_retirement(self):
-        from msplatform.backends.simion import native_static_field_provider as provider
-        from msplatform.backends.comsol.static_field_binding import load_native_response_basis
+        from msplatform.applications import mr_native_field as provider
+        from msplatform.applications.static_field_binding import load_native_response_basis
         from tests.components.multi_reflection_tof.analysis import test_native_static_field_provider as fixtures
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -3639,7 +3635,7 @@ class RetiredIonProcessorOperatorTest(unittest.TestCase):
             frozen.write_bytes(frozen_bytes)
             # Retired payloads do not invalidate their frozen metadata or a
             # fresh rebuild plan; actual native use still requires the files.
-            from msplatform.backends.comsol.static_field_binding import verify_joint_asset_records
+            from msplatform.applications.static_field_binding import verify_joint_asset_records
             retired_source = load_binding(root / "source/results/field_binding.json")
             with self.assertRaisesRegex(AssertionError, "missing"):
                 verify_joint_asset_records(retired_source)
@@ -3690,8 +3686,8 @@ class RetiredIonProcessorOperatorTest(unittest.TestCase):
                 load_binding(path)
 
     def test_materialized_field_reads_retired_mixed_owner_and_pure_response_ancestry_only(self):
-        from msplatform.backends.simion import native_static_field_provider as provider
-        from msplatform.backends.comsol.static_field_binding import load_native_response_basis
+        from msplatform.applications import mr_native_field as provider
+        from msplatform.applications.static_field_binding import load_native_response_basis
         from tests.components.multi_reflection_tof.analysis import test_native_static_field_provider as fixtures
         from tests.components.multi_reflection_tof.analysis.test_static_field_binding import (
             IonProcessorNativeBindingTest as FixtureBindingTest,
@@ -3760,7 +3756,7 @@ class RetiredIonProcessorOperatorTest(unittest.TestCase):
                 verify_joint_asset_records(metadata)
 
     def test_resealed_semantically_changed_copy_and_unowned_clone_are_rejected(self):
-        from msplatform.backends.comsol.static_field_binding import _load_operator_ancestry
+        from msplatform.applications.static_field_binding import _load_operator_ancestry
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             _, helper, _, _, _ = self.chain(root)
@@ -3851,7 +3847,7 @@ class RetiredIonProcessorOperatorTest(unittest.TestCase):
             live.write_bytes(bytes([original[0] ^ 1]) + original[1:])
             # Metadata parsing is not a second payload authorization boundary.
             parsed = load_binding(extended)
-            from msplatform.backends.comsol.static_field_binding import verify_joint_asset_records
+            from msplatform.applications.static_field_binding import verify_joint_asset_records
             with self.assertRaisesRegex(AssertionError, "live joint field asset SHA-256 changed"):
                 verify_joint_asset_records(parsed)
 

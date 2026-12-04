@@ -27,14 +27,13 @@
 | 人工物理设计 | [`config/baseline.json`](config/baseline.json) |
 | 当前设计科学合同 | [`config/modes/current_design.json`](config/modes/current_design.json) |
 | 求解器数值合同 | [`config/solver_numerics.json`](config/solver_numerics.json) |
-| 候选仪器布局 | [`config/single_flight_layout_profiles.json`](config/single_flight_layout_profiles.json) |
+| 整机布局 | [`config/single_flight_layout_profiles.json`](config/single_flight_layout_profiles.json) |
 | 程序几何发布 | [`config/resolved_geometry.json`](config/resolved_geometry.json) |
 | 下游集成required port | [`config/interfaces/required/oatof_accelerator_entry.json`](config/interfaces/required/oatof_accelerator_entry.json) |
 | 分析定义 | [`config/analysis_contract.json`](config/analysis_contract.json) |
 | 已冻结Formal验证记录 | [`config/formal_validation.json`](config/formal_validation.json) |
 | SIMION资产身份 | [`config/simion_stable_entry.json`](config/simion_stable_entry.json) |
 | 理想源比较与历史发布诊断的编译入口 | [`config/execution_profiles.json`](config/execution_profiles.json) |
-| 已完成的声明式Candidate campaign | [`config/experiment_campaign.json`](config/experiment_campaign.json)（retired；历史结果见history） |
 
 参数不在文档复制：可调性、类型与约束只查[`config/design_variables.json`](config/design_variables.json)，
 默认值只查[`config/baseline.json`](config/baseline.json)，数值设置只查
@@ -48,37 +47,33 @@
 | COMSOL 几何及场准备 | [`run_oatof_model.m`](../../adapters/comsol/matlab/run_oatof_model.m) | 显式 resolved 合同及 `GeometryOnly` 或 `FieldDesignOnly` |
 | 二区 COMSOL 保存模型 | `msplatform oa-two-zone solve-comsol`／[`OaTwoZoneComsolRequest`](../../compute/oa_two_zone_comsol.py) | 冻结原 N=100 释放表及分析合同，独立发布保存模型和已完成阶段证据 |
 | 二区 SIMION 传输评估 | `msplatform oa-two-zone evaluate-simion`／[`OaTwoZoneSimionEvaluationRequest`](../../compute/oa_two_zone_simion.py) | 可读取与 COMSOL 相同的出生输入；已登记模板、N=100 和 Q8 为本评估的合同 |
-| 按需 STEP | 公共 `CadExportRequest` | 输入已解析 Component 或 Assembly 几何；无需求场或保存模型 |
-| 已封存 COMSOL detector 数据分析 | `msplatform.workflows.historical_comsol_detector` | 显式历史清单与 Store；失败来源保留原失败状态，未确认探测不推断为物理丢失 |
-| 预注册设计与传输比较 | [`oa_tof_design/run_campaign.py`](../../workflows/oa_tof_design/run_campaign.py) | 新表用 v2 及独立 `--selection-id`，显式选择实验或 `--all`；原 v1 表按历史合同读取 |
+| 已记录的 SIMION 探测计数 | `msplatform oa-simion-census`／[`SimionDetectorAnalysisRequest`](../../inputs/oa_simion_detector.py) | 读取同一批原生日志和 ION。CLI 输出 JSON 摘要，Python 同时返回粒子表 |
+| 按需 STEP 导出 | [公共 CAD 请求](docs/CAD.md) | 使用仓库解析几何，独立生成一个具名 STEP |
+| 已封存 COMSOL detector 数据分析 | `msplatform.applications.oa_historical_detector` | 使用显式历史清单与 Store，保留原失败状态和未确认探测 |
+| 中网格电压与传输比较 | `msplatform oa-midgrid-comparison`／[单点计算](../../compute/oa_midgrid.py) | 显式参数表、选点、布局登记及各独立计算的 Store 结果。封存结果保持原身份。 |
 | 历史资产证据 | `msplatform.execution.owner.publish_historical_release_evidence` | 显式选择历史资产记录并发布至 ArtifactStore；不授予新科学资格 |
-| 历史质量谱重分析 | `msplatform.workflows.historical_mass_analysis.analyze_recorded_mass_spectrum` | 仅读取已成功封存的历史来源，通过 ArtifactStore 发布分析 |
-| 已记录跨求解器重分析 | `msplatform oa-cross-solver-reanalysis` | 显式选择合格诊断及原飞行清单和粒子 ID，复用已记录观测，不启动商业求解器 |
+| 历史质量谱重分析 | `msplatform.applications.historical_mass_analysis.analyze_recorded_mass_spectrum` | 仅读取已成功封存的历史来源，通过 ArtifactStore 发布分析 |
+| 已导出场和轨迹的跨求解器重分析 | `msplatform oa-cross-solver-reanalysis` | 显式选择导出和原飞行两份 manifest、粒子 ID 与 Store 预算，消费原数据并发布新分析 |
 | 已存粒子轨迹冷读 | `msplatform oa-saved-trajectory` | 显式历史飞行、资产清单与粒子 ID；只读取已存解并发布 Store 结果 |
 | 已存轴场冷读 | `msplatform oa-saved-axis-field --backend comsol\|simion` | 显式选择后端与资产；COMSOL 同时需要原飞行和诊断清单 |
 | 已存矢量场同点比较 | `msplatform oa-saved-vector-field` | 消费同一 Store 的合格已存轨迹；SIMION 选择 0–2 µs 及加速器 PA 域内点，COMSOL 读取同点 |
 | 加速器横向场均匀性 | `msplatform oa-sample-saved-transverse-field --model-reference FILE --execution-environment FILE --workspace PATH --environment-profile NAME --artifact-root STORE` | 读取显式已发布的两区保存模型及其冻结物理合同，在现有 Store 发布横向场诊断 |
-| oaTOF径向紧凑化 | [`radial_compaction.py`](../../workflows/oa_candidate/radial_compaction.py) | 默认[`campaign合同`](config/radial_compaction_campaign.json)，新建可显式`--campaign`；续跑用新run ID与`--resume-from`，范围见[项目状态](docs/PROJECT.md)；SIMION-only Candidate，不自动推广Formal |
-| 反射器电压场补偿 | `msplatform.workflows.reflectron_compensation.run_compensation_study` | 显式轴响应、固定端点和同母群三臂；经公共Recipe与ArtifactStore运行；真实原生全链尚待验证 |
+| OA–TOF 径向记录重分析 | [`evaluate_recorded_radial_mode` 和 `reanalyze_radial_whole_unit`](../../applications/oa_radial.py) | 读取明确封存的运行证据。启动新的两臂计算需要绑定布局、几何及物理目标的研究批准 |
+| 反射器电压场补偿 | `msplatform reflectron-compensate` 和 `msplatform reflectron-compare` | 使用已发布轴响应，固定端点并比较同一母群。真实原生全链尚待验证 |
 | 项目软件验证 | [`tools/repository/verify.ps1`](../../../../tools/repository/verify.ps1) `-Scope Owner -Owner single_reflection_oa_tof_mass_analyzer` | 一次前置检查及完整测试的计权分片；不代表物理资格 |
-| 专项验证与历史发布复核 | [`verify_project.ps1`](../../workflows/resources/oatof_verify.ps1) 的 `-ParameterizedGeometrySmoke`、`-CandidateComsolSync`、`-CandidateCadReport`、`-RecordedReleaseVerification` | 各开关只执行具名能力；默认入口仅承担 Static Owner 软件验证 |
+| 原生理想网格核验 | `msplatform oa-ideal-grid --evaluation-reference '<reference.json>' --host-context '<host-context.json>' --artifact-root '<store>' --run-id '<run-id>' --reserve-bytes <bytes>` | 在原两区 OA 评估的完整 PA、布局和文本资产上做具名检查 |
+| OA 软件验证 | [`oatof_verify.ps1`](../../../../tools/repository/oatof_verify.ps1) | 静态来源、几何合同和定向软件测试 |
 
 软件验证通过公共计时runner即时报告失败和逐测试耗时。完整Owner／Repository及源码影响范围保持原freshness与理论前置，并沿公共计权机制执行完整tests范围；candidate设计／工作流／旧证据复用按职责拆为独立模块，公共目录计权为4片，预算由现host准入决定实际并发。单独选定现存测试模块的Changed请求按真实影响执行。详见[项目状态](docs/PROJECT.md#完整软件验证分片)。
 
-反射器补偿的拟合输入和来源随新Study冻结；已完成的Store资产按实际身份复用，缺件由公共执行链局部重算。
-指定原生stage的收尾恢复使用 `recover_compensation_stage`，不触发Fly。历史Result仅沿原记录只读核验；
-Store全局发布恢复须按现有管理合同执行。三臂完整SIMION验证仍未完成。
+反射器补偿的拟合输入和来源随当前请求冻结。已完成的 Store 资产按实际身份复用，缺件由公共执行链局部重算。
+历史结果按显式来源校验，发布恢复沿同一个 Store 所有者执行。真实三臂 SIMION 验证仍待完成。
 
 命令行细节由各入口的 `--help` 给出。二区计算与导出的离仓命令和产物关系见
 [二区独立计算](docs/PROJECT.md#二区独立计算)。旧 PA producer handoff 经身份验证仍可供现行 SIMION 请求使用。
-径向紧凑化保留自身研究续跑合同。campaign 的状态和封存回执可通过以下模块查看，
-实际授权与范围见 [`docs/PROJECT.md`](docs/PROJECT.md)。
-
-```powershell
-python -m msplatform.workflows.oa_tof_design.run_campaign --help
-```
-
-现行选择回执为 `selection_receipts/<selection-id>.json`，`--selection-receipt <文件>` 冷读该回执及明确记录的产品。计算各自保存实际 Store 清单。历史 `--receipt <run-id>` 保持只读取原封存运行。
+径向紧凑化的显式前驱及范围见[当前状态](docs/PROJECT.md)。
+中网格比较用具名点表和显式 Store。以 `msplatform oa-midgrid-comparison --inspect-run RUN --artifact-root STORE`
+冷读比较结果及已绑定的独立计算产物。历史选点凭据保留在[历史冷读入口](../../results/oa_midgrid_selection.py)，供原件复核。
 
 RF多极杆离子光学→单次反射oa-TOF的新装配与整机运行从
 [统一集成入口](../../../../docs/ASSEMBLY.md)进入；目录与职责遵循
@@ -93,12 +88,10 @@ RF多极杆离子光学→单次反射oa-TOF的新装配与整机运行从
 ```text
 src/msplatform/
 ├─ components/single_reflection_oa_tof/  # 科学合同、纯部件实现与当前文档
-├─ workflows/oa_candidate/              # Candidate、径向和补偿工作流
-├─ workflows/oa_tof_design/             # 理想场、理论与发表研究工作流
-├─ components/single_reflection_oa_tof/ # 几何、科学合同与验证
-├─ workflows/resources/                 # 可安装PowerShell入口与项目验证器
-├─ backends/{comsol,simion}/            # 原生模型及SIMION资源
-└─ adapters/solidworks/resources/      # CAD导出资源
+├─ applications/oa_radial.py             # 径向研究的当前执行入口
+├─ applications/oa_two_zone_comsol.py    # 保存二区 COMSOL 模型的独立计算
+├─ applications/oa_two_zone_simion.py    # 二区 SIMION 传输评估
+└─ adapters/{comsol,simion,cadquery}/  # 当前技术实现及资源
 tests/components/single_reflection_oa_tof_mass_analyzer/  # 全部项目测试与冻结witness
 ```
 

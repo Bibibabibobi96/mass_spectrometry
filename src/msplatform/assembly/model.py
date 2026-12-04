@@ -9,7 +9,7 @@ from typing import Any
 from msplatform.contracts.machine_contracts import ContractError
 from msplatform.components.model import ResolvedComponent
 from msplatform.components.catalog import _from_provider
-from .resolve_assembly import compile_assembly_layout
+from .resolve_assembly import compile_assembly_layout, validate_composition_plan_contract
 
 
 @dataclass(frozen=True, init=False)
@@ -28,8 +28,9 @@ class Assembly:
             _from_provider(value.provider_id, value.resolved_design, value.assembly_interface,
                            source_design=value.source_design)
         plan = copy.deepcopy(dict(composition_plan))
+        validate_composition_plan_contract(plan)
         interfaces = {name: value.assembly_interface for name, value in components.items()}
-        canonical = compile_assembly_layout(plan["recipe"], interfaces, local_scope=plan.get("local_scope"))
+        canonical = compile_assembly_layout(plan["composition"], interfaces, local_scope=plan.get("local_scope"))
         if plan != canonical:
             raise ContractError("assembly layout differs from its complete component designs")
         object.__setattr__(self, "_composition_plan", plan)
@@ -50,3 +51,18 @@ class Assembly:
     @property
     def components_source(self) -> dict[str, dict[str, Any]]:
         return {name: value.source_design for name, value in self._components.items()}
+
+
+def require_current_composition(geometry: Mapping[str, Any]) -> None:
+    """Reject retired composite geometry at the current computation boundary."""
+    plan = geometry.get('composition_plan')
+    if plan is None:
+        plan = geometry.get('source_snapshot', {}).get('composition_plan', {})
+    selected = plan.get('scope', {}).get('instance_ids', [])
+    interfaces = plan.get('components', {})
+    # Frozen plans called this field project_id. Read it only to reject
+    # legacy execution; do not normalize or promote it to a new plan.
+    if any('single_reflection_oa_tof_mass_analyzer' in
+           (interfaces.get(name, {}).get('component_id'), interfaces.get(name, {}).get('project_id'))
+           for name in selected):
+        raise ContractError('legacy composite OA–TOF is historical read-only; use independent OA + single_reflection_tof')

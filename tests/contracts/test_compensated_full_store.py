@@ -12,16 +12,16 @@ import unittest
 from unittest.mock import patch
 
 from msplatform.adapters.simion.field_identity import downstream_identity
-from msplatform.backends.simion.field_closure import load_field_model
-from msplatform.backends import simion
-from msplatform.backends.simion import operations
+from msplatform.applications.field_admission import load_field_model
+from msplatform.applications import simion_operations as simion
+from msplatform.applications import simion_operations as operations
 from msplatform.adapters.simion.downstream_fields_worker import DOWNSTREAM_RESOURCES
 from msplatform.adapters.simion.prepared_model import model_geometry
 from msplatform.adapters.simion.resources import native_resource_path, structural_seed_path
 from msplatform.execution import owner
 from msplatform.execution.context import ExecutionContext
 from msplatform.io.manifest_records import freeze_file
-from msplatform.backends.simion.native_source_guard import guard_simion_native_source
+from msplatform.adapters.simion.native_source_guard import guard_simion_native_source
 from msplatform.execution.resources import resource_path
 from msplatform.execution.run_session import RunSession
 from msplatform.io.file_identity import file_sha256
@@ -30,12 +30,13 @@ from msplatform.results.artifacts import open_artifact
 from msplatform.results.model import TraceResult
 from msplatform.results.detector_observation import detector_observation
 from msplatform.results.particle_data import write_particle_data
-from msplatform.workflows.tracing import run_recipe
+from msplatform.compute.trace_input import calculate_trace_input
 from msplatform.storage import ArtifactStore
 from msplatform.inputs.tracing_author import read_trace_author
-from msplatform.workflows.native_tracing import compile_simion_model
-from msplatform.backends.simion.reflectron_response_binding import compile_response_fit
-from msplatform.workflows.reflectron_compensation import prepare_compensated_author
+from msplatform.applications.native_tracing import compile_simion_model
+from msplatform.applications.reflectron_response import compile_response_fit
+from msplatform.compute.api import calculate
+from msplatform.compute.reflectron_compensation import ReflectronCompensationRequest
 from tests.contracts.test_simion_field_worker import INERT_WORKER
 from tests.contracts.test_static_world_managed import retained_on_failure
 from tests.contracts.test_simion_fields_execution import inert_downstream_source
@@ -46,12 +47,14 @@ class CompensatedFullStoreTests(unittest.TestCase):
     def test_full_field_action_with_inert_native_and_real_store_owners(self):
         with retained_on_failure() as root:
             examples = Path(__file__).resolve().parents[2]/'src/msplatform/examples'
-            for name in ('rf_split_oatof_native_small_v1.toml','rf_split_oatof_native_small_v1.json'):
-                (root/name).write_bytes((examples/name).read_bytes())
-            author = root/'rf_split_oatof_native_small_v1.toml'
+            author = root/'rf_split_oatof_native_small_v1.json'
+            request = json.loads((examples/author.name).read_text(encoding='utf-8'))
+            request['recording']['field_interventions'] = [{'id':'compensated','selector':'real'},
+                {'id':'ideal_reflectron','selector':'ideal:reflectron.full'}]
+            author.write_text(json.dumps(request), encoding='utf-8')
             original_recipe = read_trace_author(author).to_dict()
             model = compile_simion_model(original_recipe)
-            numerics = original_recipe['study']['document']['numerics']['fields']
+            numerics = original_recipe['numerics']['fields']
             clock_path = examples/'instrument_clock_authority_v1.json'; clock_root = examples
             stage_policy = root/'stage-policy.json'
             stage_policy.write_text(json.dumps({'schema_version':1, 'role':'execution_stage_policy', 'stages':{
@@ -108,7 +111,7 @@ class CompensatedFullStoreTests(unittest.TestCase):
             tool={'release':'SIMION 2020','executable_bytes':Path(sys.executable).stat().st_size,
                   'executable_sha256':file_sha256(sys.executable)}
             raw={name:old_source.native_assets[name] for name in ('flight_tube','reflectron','detector')}
-            identity=downstream_identity(model_geometry(model, downstream_drive=True).downstream_specs,raw_assets=raw,convergence_v=numerics['downstream_convergence_v'],
+            identity=downstream_identity(model,raw_assets=raw,convergence_v=numerics['downstream_convergence_v'],
                 tool_identity=tool,builder_identities={name:file_sha256(native_resource_path(name)) for name in DOWNSTREAM_RESOURCES})
             projection=model_geometry(model,downstream_drive=True)
             reflectron=next(row for row in projection.downstream_specs if row['role']=='reflectron')
@@ -152,7 +155,7 @@ class CompensatedFullStoreTests(unittest.TestCase):
                 binding=compile_response_fit(original_field,expected_model=model,expected_downstream_identity=identity,
                     expected_grid=grid,expected_frame_id='oatof_global',regularization=0.001)
                 def axis_action(session):
-                    path=session.declare_file(session.result_dir/'synthetic_axis.csv','required_evidence')
+                    path=session.declare_file(session.result_dir/'synthetic_axis.csv','lightweight_optional')
                     path.parent.mkdir(parents=True,exist_ok=True)
                     count=len(binding['responses']); length=(binding['fit_parameters']['stage1_length_mm']+
                         binding['fit_parameters']['stage2_length_mm'])
@@ -169,13 +172,18 @@ class CompensatedFullStoreTests(unittest.TestCase):
                             mid_basis=(desired-back*back_basis-(initial-10.0)*q)/mid
                             columns=[0.0]*count; columns[1]=q; columns[mid_id-1]=mid_basis; columns[back_id-1]=back_basis
                             writer.writerow([x,*[10000*value for value in columns]])
+                    from msplatform.results.axis_response_samples import write_axis_response_samples
+                    typed=session.declare_file(session.result_dir/'axis_response_samples.parquet','required_evidence')
+                    write_axis_response_samples(path,typed,count=count)
+                    path.unlink()
+                    path=typed
                     record=file_record(path,'required_evidence')
                     metadata={'binding':binding,'maximum_x_mm':length,'samples_unit':'V','position_unit':'mm',
                               'basis_normalization_v':10000.0,'fixture':'SYNTHETIC_NOT_NATIVE'}
                     return dict(status='success',summary={'fixture':'SYNTHETIC_NOT_NATIVE'},output_paths=[str(path)],
                         required_output_paths=[str(path)],retention_preserve_paths=[],manifest_extra_fields={
-                        'products':{'axis':{'schema_version':1,'kind':'axis_response_samples','status':'complete',
-                                            'metadata':metadata,'data':{'axis_csv':record}}}})
+                        'products':{'axis':{'schema_version':2,'kind':'axis_response_samples','status':'complete',
+                                            'metadata':metadata,'data':{'axis_parquet':record}}}})
                 source_asset=Path(source_ref['manifest']['path']).relative_to(store.root).parts[3]
                 with owner.standalone_native_store(store,task_key='inert_axis',budget=128*1024*1024,
                                                    required_assets=(source_asset,)):
@@ -183,10 +191,10 @@ class CompensatedFullStoreTests(unittest.TestCase):
                         expected_operation_ids=[],operation_dependencies={},source_references=[{'manifest_record':source_ref['manifest']}],
                         action=axis_action,artifact_store=store)
             axis=open_artifact({'manifest':axis_run['manifest'],'product_id':'axis'},expected_kind='axis_response_samples')
-            authored=prepare_compensated_author(author,axis,instance_id='tof',recipe_name='fitted.toml',
-                                                 study_name='fitted.json',context=context,artifact_store=store)
-            fitted_recipe=read_trace_author(authored['recipe_path']).to_dict()
-            from msplatform.workflows.native_tracing import preflight_native
+            authored=calculate(ReflectronCompensationRequest(author, axis.reference, 'tof', 'fitted.json'),
+                context=context, artifact_store=store)
+            fitted_recipe=read_trace_author(authored['request_path']).to_dict()
+            from msplatform.applications.native_tracing import preflight_native
             preflight=preflight_native(fitted_recipe,context=context,artifact_store=store)
             self.assertTrue(preflight['implemented'])
             self.assertFalse(preflight['native_verified'])
@@ -213,8 +221,8 @@ class CompensatedFullStoreTests(unittest.TestCase):
             trace_count=[0]
             def inert_trace(field, particles, **_kwargs):
                 trace_count[0]+=1
-                from msplatform.workflows.native_tracing import _particle_document
-                packet=_particle_document(particles)
+                from msplatform.particle_release.realization import particle_document
+                packet=particle_document(particles)
                 selected={row['species_id']:row for row in fitted_recipe['species']}
                 initial=[]; terminal=[]
                 for row in packet['rows']:
@@ -279,14 +287,14 @@ class CompensatedFullStoreTests(unittest.TestCase):
             actual_solve=simion.solve_fields
             def solve(*args,**kwargs):
                 result=actual_solve(*args,**kwargs);captured.append(result);return result
-            from msplatform.backends.simion import grounded_runtime
+            from msplatform.applications import analytic_ground
             with patch.dict(os.environ,environment),patch.object(RunSession,'run_process',new=transport), \
                  patch.object(simion,'build_geometry',return_value=geometry_product), \
                  patch.object(simion,'prepare_model',return_value=new_model_product), \
                  patch.object(simion,'solve_fields',side_effect=solve), \
-                 patch.object(grounded_runtime,'prepare_grounded_runtime_fields',side_effect=lambda field,**_kwargs:field), \
+                 patch.object(analytic_ground,'prepare_grounded_runtime_fields',side_effect=lambda field,**_kwargs:field), \
                  patch.object(simion,'trace_particles',side_effect=inert_trace):
-                public=run_recipe(authored['recipe_path'],artifact_root=store.root,context=context,
+                public=calculate_trace_input(authored['request_path'],artifact_root=store.root,context=context,
                                   reserve_bytes=128*1024*1024)
             self.assertEqual(public['run_state']['execution_status'],'succeeded')
             self.assertEqual([case['id'] for case in public['summary']['cases']],['compensated','ideal_reflectron'])

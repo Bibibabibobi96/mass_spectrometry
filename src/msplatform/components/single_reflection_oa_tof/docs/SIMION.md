@@ -7,17 +7,14 @@
 
 ## 活动入口与资产
 
-- 文本入口：`../simion/workbench/formal/oatof_ideal_grounded.lua/.fly2`
-- 交付构建：`../simion/workbench/build_oatof_simion_runtime.ps1`
-- 参数化几何Candidate门禁：公开`oatof_verify.ps1 -ParameterizedGeometrySmoke`，科学owner为
-  `msplatform.workflows.parameterized_geometry_smoke`（显式Store/HostContext/预算）
-- 径向压缩与环数补偿：`../workflows/radial_compaction/run_campaign.py`，合同为
-  `../config/radial_compaction_campaign.json`
-- 反射器电压场补偿：`msplatform.workflows.reflectron_compensation.run_compensation_study`（公共Recipe与Store；原生全链待验证）
+- 原生文本与受管布局构建资源归 `adapters.simion`。
+- 理想网格核验使用 `msplatform oa-ideal-grid`。显式提供同一 Store 发布的两区 OA 评估引用、运行标签、主机配置和预算。
+- 径向压缩与环数补偿保留历史结果重读、整单元诊断和物理判据。启动新的两臂计算需要对当前四槽布局、几何和物理目标的批准绑定，旧记录缺少这项证据。
+- 反射器电压补偿由 `msplatform reflectron-compensate` 从已发布轴向拟合准备校正电压；原生全链待验证。
 
 历史入口对单个SIMION飞行只做耗时观测：600 s（旧电压补偿）或1800 s（径向紧凑化）越限
 发出一次警告，健康求解继续自然完成。它们不以墙钟时间终止SIMION；进程失败仍按非零退出失败闭合。
-- N=100源码构建与跟踪：沿[项目入口](../README.md#活动入口)的单个结构Candidate工作流，
+- N=100 布局构建与跟踪使用[项目入口](../README.md#活动入口)的两区 OA SIMION 独立计算，
   使用冻结编译器、非Formal模板及共享N=100 transport；旧独立包装已退役。
 - IOB运行时合同：`../simion/workbench/verify_iob_runtime_contract.ps1`
 - 稳定资产身份：`../config/simion_stable_entry.json`
@@ -26,11 +23,9 @@
   不追加新run
 - vNext活动产物：工作区`artifacts/components/single_reflection_oa_tof_mass_analyzer/`
 
-当前项目处于`formal`。稳定清单绑定当前Formal SIMION交付包；重命名前和拆层前的Formal包只保留
-可追溯身份。Candidate仍必须使用独立、已登记的非Formal IOB/CON模板，不能读取旧Formal或archive资产。
-当前Formal是只读发布源：任何SIMION进程均不得以`formal/simion`为工作目录或直接打开其中IOB。
-活动入口先逐项验证已发布资产清单，再通过 `msplatform.backends.simion.runtime_materialization.stage_verified_simion_runtime` 复制到项目 scratch，
-只运行该临时副本并在终止时清理；run以runtime receipt冻结实际消费的release与资产SHA。
+稳定清单定位历史 SIMION 交付包。历史目录保留原字节和运行证据。
+新二区功能计算使用显式登记的独立 IOB／CON 模板，由受管应用冻结实际模板和原生输入，
+在该次运行的工作台中构建和飞行。运行清单记录实际消费的资产与哈希。
 
 ## 几何与数值合同
 
@@ -61,7 +56,7 @@ vacuum margins and across its overlap boundary still require applicable field va
 日常加速器网格为`xy=0.25 mm,z=0.05 mm`，`z=0.025 mm`只作轴向收敛参考。当前生成链把
 grid1、grid2、entgrid与midgrid统一声明为SIMION官方理想透明栅：**零grid-unit厚度的一行电极点**；
 目标语义是参与Refine的Dirichlet边界且由SIMION原生穿过，Program不得用固定距离搬运粒子或补偿TOF。
-Candidate SIMION门禁通过`msplatform.workflows.parameterized_geometry_smoke`隔离构建正式加速器与反射器PA，使用官方
+历史单粒子验收曾隔离构建加速器与反射器 PA，使用官方
 `simion.pas`/`pa:point()` API写出四栅raw-PA单行receipt，并要求冻结单粒子原生穿越计数为
 `grid1/grid2/entgrid/midgrid=1/1/2/2`后命中探测器；TRACE方向判定只服务该冻结正向发射单粒子smoke，
 不是通用轨迹事件定位器。该门禁直接读取正式numerics合同，固定加速器`0.25/0.25/0.05 mm`与反射器
@@ -71,9 +66,8 @@ Candidate SIMION门禁通过`msplatform.workflows.parameterized_geometry_smoke`�
 
 原生理想栅功能验收的有效结论与来源 run 见 [PROJECT 的兼容边界](PROJECT.md#已知兼容边界)。
 该专项单粒子检查不提供统计、真实丝网或 Formal 晋升资格。
-新运行由显式`ArtifactStore`和`ExecutionContext`经`standalone_native_store`／`run_managed_stage`拥有，依次登记两组件构建、
-两PA family校验、raw审计、IOB构建和单粒子Fly共7个操作。原argv、网格、receipt、穿越判据、compact保留和失败关闭保持；
-旧独立PowerShell package/capacity/finalization脚本已删除，无转发壳。恢复只重放Store stage和外层发布，不重跑科学操作。
+该历史检查的 7 个原生操作、网格与穿栅判据保留在封存记录中。现行 `oa-ideal-grid` 核对指定已发布评估的栅结构，
+连续飞行另由公共追踪入口提交；安装与实际原生证据见 [迁移验收记录](../../../../../docs/development/architecture-migration.md)。
 
 反射器为二维轴对称PA；网格只查`../config/solver_numerics.json`，制造约束只查
 `../config/design_variables.json`。包含理想栅的加速器和反射器PA均使用SIMION官方ideal-grid示例采用的
@@ -88,12 +82,10 @@ Candidate SIMION门禁通过`msplatform.workflows.parameterized_geometry_smoke`�
 并省略`surface`参数而采用默认非fractional语义。本项目采用相同路径并显式声明PA级`surface=none`；
 一行栅必须落在raw PA节点，真实丝网不在其适用域。
 
-## Candidate与交付纪律
+## SIMION 输入与交付
 
-Candidate文本由`workflows/design_candidate/prepare_candidate_consumers.py`生成；PA、IOB、Fly和run
-生命周期必须由上层Candidate workflow冻结。非Formal模板只允许通过
-`../../backends/simion/resources/register_candidate_layout_template.ps1`登记的四槽IOB/CON；登记要求显式工作区和Python选择，
-结构验证器来自所选安装包。placeholder PA仅用于GUI布局，必须在Fly前被真实Candidate PA替换。
+`msplatform oa-two-zone evaluate-simion` 随已登记的四槽 IOB/CON 和完整出生表提交计算。登记命令见项目 README，
+结构验证器来自所选安装包。PA、IOB 和 Fly 的输入由对应运行冻结。仅用于 GUI 布局的 placeholder PA 必须在 Fly 前替换为实际场 PA。
 
 `build_oatof_simion_runtime.ps1`只输出到受管run，不提供历史 release 写入路径。交付必须包含同basename Program/Fly2、四套
 完整PA家族、固定ION、manifest和SHA清单。移动或重建后必须重新加载IOB并验证四实例、优先级、

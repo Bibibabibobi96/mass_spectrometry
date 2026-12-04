@@ -26,7 +26,7 @@ class ComsolWorkspaceContextTests(unittest.TestCase):
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 $repoRoot=@@REPO@@;$python=@@PYTHON@@;$runner=@@RUNNER@@;$testRoot=@@ROOT@@
 . (Join-Path $repoRoot 'src/msplatform/execution/resources/workspace_paths.ps1')
-. (Join-Path $repoRoot 'src/msplatform/workflows/resources/rf_store_worker.ps1')
+. (Join-Path $repoRoot 'src/msplatform/execution/resources/rf_store_worker.ps1')
 $env:MASS_SPECTROMETRY_ARTIFACT_ROOT=Join-Path $testRoot 'managed_data'
 $env:MASS_SPECTROMETRY_EXECUTION_ROOT=Join-Path $testRoot 'execution'
 $env:MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH=Join-Path $testRoot 'shared.sqlite3'
@@ -65,7 +65,7 @@ Write-Output 'ACTUAL_ROOT_BOUNDARY_PASS'
                 for key, value in dict(
                     REPO=quote(REPO),
                     PYTHON=quote(sys.executable),
-                    RUNNER=quote(PROJECT.parents[3] / "src/msplatform/workflows/resources/run_finite_3d_transport.ps1"),
+                    RUNNER=quote(PROJECT.parents[3] / "src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1"),
                     ROOT=quote(root),
                     MISSING="$true" if missing else "$false",
                 ).items():

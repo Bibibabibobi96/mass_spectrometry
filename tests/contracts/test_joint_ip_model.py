@@ -1,6 +1,8 @@
 """RF–IP selected drive and field-family software boundaries; no SIMION."""
 from __future__ import annotations
 
+from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
+
 import copy
 import json
 import os
@@ -14,10 +16,9 @@ import unittest
 from unittest.mock import patch
 
 from tests.assembly.rf_ip import test_ip_compiler as ip_fixture
-from msplatform.backends.simion import operations
-from msplatform.backends.simion.electrode_contract import scientific_multipole_drive
-from msplatform.backends.simion.model import RF_IP_PHYSICS, compile_prepared_model
-from msplatform.adapters.simion.prepared_model import require_prepared_model
+from msplatform.applications import simion_operations as operations
+from msplatform.adapters.simion.electrode_projection import scientific_multipole_drive
+from msplatform.adapters.simion.prepared_model import RF_IP_PHYSICS, compile_prepared_model, require_prepared_model
 from msplatform.adapters.simion.rf_fields import _domain_labels, plan_rf_fields
 from msplatform.io.file_identity import file_sha256
 
@@ -27,7 +28,7 @@ ROOT=Path(__file__).resolve().parents[2]
 class JointIpModelTests(unittest.TestCase):
     def setUp(self):
         fixture=ip_fixture.IpCompilerTests();fixture.setUp()
-        self.compiled=operations.compile_geometry(fixture.assembly,numerics=fixture.numerics)
+        self.compiled=compile_assembly_geometry(fixture.assembly,numerics=fixture.numerics)
         self.baseline=fixture.assembly.components_source['ion_processor']['baseline']
         self.point=json.loads((ROOT/'src/msplatform/components/ion_processor/config/native_operating_point.json').read_text(encoding='utf-8'))
         epoch=ROOT/'src/msplatform/examples/instrument_epoch_v1.json'
@@ -64,7 +65,7 @@ class JointIpModelTests(unittest.TestCase):
 
     def test_existing_model_owner_plan_binds_actual_native_drive(self):
         from tests.contracts.test_simion_rf_prepared_model import assets_at
-        from msplatform.backends.simion.native_plans import plan_model_preparation
+        from msplatform.adapters.simion.native_plans import plan_model_preparation
         from msplatform.adapters.simion.resources import structural_seed_path
         from msplatform.io.manifest_records import file_record
         model=compile_prepared_model(self.compiled,self.compiled.components_resolved,drive=self.drive,physics=RF_IP_PHYSICS)
@@ -85,7 +86,7 @@ class JointIpModelTests(unittest.TestCase):
                                        native_path_resource=root/'run/inputs/native_sources/native_run_path.lua')
 
     def test_actual_lua_ip_schedule_preserves_independent_voltage_oracle(self):
-        from msplatform.backends.simion.model import render_model_configuration
+        from msplatform.adapters.simion.prepared_model import render_model_configuration
         from msplatform.adapters.simion.resources import native_resource_path
         from msplatform.adapters.simion.lua_serialization import lua_value
         selected=os.environ.get('SIMION_LUA_EXE') or shutil.which('lua') or shutil.which('lua5.1')
@@ -113,7 +114,7 @@ class JointIpModelTests(unittest.TestCase):
     def test_real_field_owner_complete_and_missing_family_with_inert_process(self):
         from tests.contracts.test_simion_rf_prepared_model import assets_at, clock_reference
         from tests.contracts.test_simion_rf_fields import InertFieldSession, execute
-        from msplatform.backends.simion import field_closure
+        from msplatform.applications import field_admission as field_closure
         from msplatform.execution.owner import standalone_native_store
         from msplatform.execution.terminal_publication import publish_terminal_state
         from msplatform.io.manifest_records import file_record
@@ -178,7 +179,7 @@ class JointIpModelTests(unittest.TestCase):
 
     def test_actual_model_iob_wrapper_uses_frozen_ip_law_with_inert_workbench(self):
         from tests.contracts.test_dual_cone_iob import HARNESS
-        from msplatform.backends.simion.model import render_model_configuration
+        from msplatform.adapters.simion.prepared_model import render_model_configuration
         from msplatform.adapters.simion.resources import native_resource_path
         from msplatform.adapters.simion.lua_serialization import lua_value
         selected=os.environ.get('SIMION_LUA_EXE') or shutil.which('lua') or shutil.which('lua5.1')

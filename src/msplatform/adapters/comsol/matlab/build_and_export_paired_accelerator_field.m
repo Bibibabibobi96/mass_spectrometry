@@ -24,9 +24,9 @@ arguments
 end
 import com.comsol.model.util.*
 plan=jsondecode(fileread(planPath));
-assert(plan.schema_version==2 && strcmp(plan.role,'oatof_paired_accelerator_static_field_plan'), ...
+assert(plan.schema_version==3 && strcmp(plan.role,'oatof_paired_accelerator_static_field_plan'), ...
     'oatof:PairedPlan','Current paired static-field plan required.');
-assert(strcmp(plan.accelerator_variant,'three_zone_square') && strcmp(plan.coordinate_frame,'oatof_global'), ...
+assert(strcmp(plan.accelerator_variant,'three_zone_square') && ~isempty(plan.coordinate_frame), ...
     'oatof:PairedScope','Only the prepared three-zone square OA scope is supported.');
 domain=plan.numerical_domain; g=plan.accelerator_geometry;
 assert(strcmp(domain.comsol_outer_boundary,'zero_charge') && strcmp(domain.boundary_policy,'native_zero_neumann'), ...
@@ -35,7 +35,9 @@ id=plan.oatof_instance_id;
 scope=plan.composition_plan;
 assert(numel(scope.scope.instance_ids)==1 && strcmp(scope.scope.instance_ids{1},id), ...
     'oatof:PairedScope','Exactly the selected OA instance is required.');
-instances=scope.recipe.instances;
+assert(strcmp(plan.coordinate_frame,scope.components.(id).local_frame_id), ...
+    'oatof:PairedFrame','The BVP frame must be the selected OA local frame.');
+instances=scope.composition.instances;
 selected=find(strcmp({instances.instance_id},id));
 assert(numel(selected)==1,'oatof:PairedPose','Selected provider instance is missing or duplicated.');
 port=scope.components.(id).ports.side_entry;
@@ -106,7 +108,8 @@ allVac=adj.entities(); electrodes=[];
 es=comp.physics.create('es','Electrostatics','geom1'); es.selection.named('sel_vac');
 mat=comp.material.create('vacuum','Common'); mat.selection.named('sel_vac');
 mat.propertyGroup('def').set('relpermittivity','1');
-solidIds=[binding.accelerator_repeller_id,binding.grounded_shield_id,binding.accelerator_ring_ids(:).'];
+ringIds=arrayfun(@(k) binding.(sprintf('ring_%04d',k)),1:numel(g.ring_z_mm));
+solidIds=[binding.repeller,binding.grounded_shield,ringIds(:).'];
 assert(numel(solidIds)==numel(solids),'oatof:PairedElectrodes','Ring binding coverage differs.');
 for k=1:numel(solids)
     s=comp.selection.create(['adj_' solids{k}],'Adjacent');
@@ -116,7 +119,8 @@ for k=1:numel(solids)
 end
 for k=1:numel(roles)
     role=roles{k}; entities=intersect(comp.selection(['geom1_' sheetTags{k} '_bnd']).entities(),allVac);
-    electrodes=add_potential(comp,es,role,entities,on_voltage(plan,binding.(['accelerator_' role '_id'])),electrodes);
+    sheetGroups={'intermediate_grid_1','intermediate_grid_2','exit_grid'};
+    electrodes=add_potential(comp,es,role,entities,on_voltage(plan,binding.(sheetGroups{k})),electrodes);
 end
 outer=setdiff(allVac,electrodes);
 assert(~isempty(outer),'oatof:PairedOuter','Artificial outer boundary is empty.');

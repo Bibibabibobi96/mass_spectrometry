@@ -13,7 +13,7 @@ from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.results.oa_transverse_field import CURVE_FILENAME, REPORT_FILENAME, write_transverse_curve
 
 
-def analyze_transverse_field(input_path: Path, baseline_path: Path, *, output_dir: Path) -> dict:
+def _write_transverse_field(input_path: Path, baseline_path: Path, *, output_dir: Path) -> dict:
     """Use the baseline's source width; this is a closed-shield reference only."""
     input_path, baseline_path, output_dir = Path(input_path), Path(baseline_path), Path(output_dir)
     outputs = [output_dir / name for name in (
@@ -48,3 +48,188 @@ def analyze_transverse_field(input_path: Path, baseline_path: Path, *, output_di
         verify_inputs()
         write_json_atomic(outputs[1], report)
         return report
+
+
+def calculate_transverse_field(request, *, artifact_store, budget_bytes: int) -> dict:
+    """Publish the single recorded transverse diagnostic through the common Store."""
+    import os
+    import sys
+    from msplatform.inputs.oa_transverse_field import TransverseFieldRequest
+    from msplatform.inputs import oa_transverse_field as request_module
+    from msplatform.analysis import oa_accelerator_field as science
+    from msplatform.results import oa_transverse_field as result_module
+    from msplatform.execution.owner import publish_recorded_analysis
+    if not isinstance(request, TransverseFieldRequest):
+        raise TypeError('expected TransverseFieldRequest')
+    samples=request.samples.resolve(strict=True); baseline=request.baseline.resolve(strict=True)
+    if os.path.samefile(samples, baseline):
+        raise ValueError('transverse samples and baseline must be distinct files')
+    inputs={'samples':file_record(samples,'required_evidence'),'baseline':file_record(baseline,'required_evidence')}
+    modules=(sys.modules[__name__],request_module,science,result_module)
+    code=[file_record(Path(module.__file__).resolve(strict=True),'required_evidence') for module in modules]
+    def build(work):
+        return _write_transverse_field(samples,baseline,output_dir=work/'results')
+    result,run_id,published=publish_recorded_analysis(artifact_store,budget_bytes=budget_bytes,
+        request={'schema_version':1,'role':'oa_transverse_field_request','inputs':inputs,'code':code},build=build)
+    output=published/'results'
+    return {'status':result['status'],'summary':result,'store_run_id':run_id,'store_run_path':str(published),
+        'report':file_record(output/REPORT_FILENAME,'required_evidence'),
+        'curve_product':file_record(output/CURVE_FILENAME,'required_evidence'),
+        'figure':file_record(output/'transverse_field_uniformity.png','required_evidence')}
+
+
+def _read_particles(path: Path) -> pd.DataFrame:
+    frame = pd.read_csv(path)
+    required = {"Ion", "X0Mm", "Y0Mm", "Z0Mm", "EnergyEv", "TofUs"}
+    missing = required.difference(frame.columns)
+    if missing:
+        raise ValueError(f"{path} misses columns {sorted(missing)}")
+    if frame["Ion"].duplicated().any():
+        raise ValueError(f"{path} contains duplicate ion identifiers")
+    return frame.sort_values("Ion").reset_index(drop=True)
+
+
+
+def _write_grid_phase(manifest_path: Path, *, output_dir: Path,
+                       robustness_reference: Path | None = None) -> dict:
+    """Analyze explicitly recorded phase/crop files; this does not launch SIMION."""
+    from msplatform.analysis.oa_grid_phase import analyze_grid_phase_frames
+    from msplatform.results.oa_grid_phase import write_grid_phase_cases, read_grid_phase_cases
+    from msplatform.visualization.oa_cross_solver import plot_grid_phase
+    manifest_path, output_dir = Path(manifest_path), Path(output_dir)
+    outputs = [output_dir / name for name in ("accelerator_grid_phase_metrics.json",
+        "accelerator_grid_phase_cases.parquet", "accelerator_grid_phase_diagnostics.png")]
+    manifest_record = file_record(manifest_path, 'required_evidence')
+    with guarded_input_records((manifest_record,), output_paths=outputs) as verify_manifest:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
+        verify_manifest()
+        version = manifest.get('schema_version')
+        if type(version) is not int or version not in (1, 2):
+            raise ValueError('unsupported grid-phase input manifest schema_version')
+        if version == 1:
+            records = {case['name']: {key: file_record(Path(case[key]), 'required_evidence')
+                for key in ('particle_csv', 'field_csv')} for case in manifest['cases']}
+        else:
+            from msplatform.io.manifest_records import validate_file_record
+            records = {case['name']: {key: validate_file_record(case[key], 'grid-phase '+key)
+                for key in ('log', 'ion', 'field')} for case in manifest['cases']}
+            if any(not Path(record['path']).is_absolute() for group in records.values() for record in group.values()):
+                raise ValueError('grid-phase source records require absolute paths')
+        sources = [record for group in records.values() for record in group.values()]
+        if robustness_reference is not None:
+            robustness_reference = Path(robustness_reference)
+            sources.append(file_record(robustness_reference, 'required_evidence'))
+        with guarded_input_records(sources, output_paths=outputs) as verify_sources:
+            if version == 1:
+                particles = {name: _read_particles(Path(group['particle_csv']['path'])) for name, group in records.items()}
+                fields = {name: pd.read_csv(group['field_csv']['path']) for name, group in records.items()}
+            else:
+                from msplatform.inputs.oa_simion_detector import SimionDetectorAnalysisRequest
+                from msplatform.applications.oa_recorded_census import analyze_simion_census
+                particles = {}
+                fields = {}
+                for case in manifest['cases']:
+                    name = case['name']; group = records[name]
+                    result = analyze_simion_census(SimionDetectorAnalysisRequest(
+                        Path(group['log']['path']), Path(group['ion']['path']), name, 'fixedN100',
+                        float(manifest['detector_radius_mm'])))
+                    particles[name] = result['particles'].sort_values('Ion').reset_index(drop=True)
+                    fields[name] = pd.read_csv(group['field']['path'])
+            verify_sources()
+            reference_result = None
+            reference_records = []
+            if robustness_reference is not None:
+                reference_result = json.loads(robustness_reference.read_text(encoding='utf-8-sig'))
+                verify_sources()
+                if (type(reference_result.get('schema_version')) is not int or reference_result['schema_version'] != 2
+                        or reference_result.get('role') != 'oa_accelerator_grid_phase_diagnostics'
+                        or reference_result.get('status') != 'PASS'):
+                    raise ValueError('robustness reference requires a current successful grid-phase report')
+                reference_records.append(dict(reference_result['case_product'],
+                    path=str(robustness_reference.parent/'accelerator_grid_phase_cases.parquet')))
+            with guarded_input_records(reference_records, output_paths=outputs) as verify_reference:
+                if reference_result is not None:
+                    read_grid_phase_cases(robustness_reference.parent, reference_result['case_product'])
+                summary, result = analyze_grid_phase_frames(manifest, particles, fields,
+                    reference_result=reference_result,
+                    reference_path=str(robustness_reference.resolve()) if robustness_reference is not None else None)
+                verify_sources(); verify_manifest(); verify_reference()
+                output_dir.mkdir(parents=True, exist_ok=True)
+                result.update(schema_version=2, role='oa_accelerator_grid_phase_diagnostics',
+                    inputs={'manifest': manifest_record, 'cases': records},
+                    case_product=write_grid_phase_cases(output_dir, summary))
+                if robustness_reference is not None:
+                    result['inputs']['robustness_reference'] = sources[-1]
+                plot_grid_phase(summary, manifest, outputs[2])
+                verify_sources(); verify_manifest(); verify_reference()
+                write_json_atomic(outputs[0], result)
+                return result
+
+
+def calculate_grid_phase(request, *, artifact_store, budget_bytes: int) -> dict:
+    """Publish one recorded grid-phase analysis through the common Store owner."""
+    import os
+    import sys
+    from msplatform.inputs.oa_grid_phase import OaGridPhaseRequest
+    from msplatform.inputs import oa_grid_phase as request_module, oa_simion_detector
+    from msplatform.applications import oa_recorded_census
+    from msplatform.analysis import oa_grid_phase, peak_metrics, detector_census
+    from msplatform.adapters.simion import detector_census as native_census, ion_table
+    from msplatform.results import oa_grid_phase as grid_results
+    from msplatform.visualization import oa_cross_solver
+    from msplatform.execution.owner import publish_recorded_analysis
+    from msplatform.io.manifest_records import validate_file_record
+    if not isinstance(request, OaGridPhaseRequest):
+        raise TypeError('expected OaGridPhaseRequest')
+    manifest_path=request.manifest.resolve(strict=True)
+    manifest_record=file_record(manifest_path,'required_evidence')
+    inputs={'manifest':manifest_record}
+    with guarded_input_records([manifest_record]):
+        manifest=json.loads(manifest_path.read_text(encoding='utf-8-sig'))
+        version=manifest.get('schema_version')
+        if type(version) is not int or version not in (1,2):
+            raise ValueError('unsupported grid-phase input manifest schema_version')
+        cases=manifest.get('cases')
+        if not isinstance(cases,list) or len({case['name'] for case in cases})!=len(cases):
+            raise ValueError('grid-phase case identities must be unique')
+        for index,case in enumerate(cases):
+            keys=('particle_csv','field_csv') if version==1 else ('log','ion','field')
+            paths=[]
+            for key in keys:
+                record=(file_record(Path(case[key]).resolve(strict=True),'required_evidence') if version==1
+                        else validate_file_record(case[key],'grid-phase '+key))
+                path=Path(record['path'])
+                if not path.is_absolute(): raise ValueError('grid-phase source records require absolute paths')
+                paths.append(path.resolve(strict=True));inputs[f'case_{index}_{key}']=record
+            if any(os.path.samefile(left,right) for offset,left in enumerate(paths) for right in paths[offset+1:]):
+                raise ValueError('grid-phase source roles must be distinct')
+        if request.robustness_reference is not None:
+            reference=request.robustness_reference.resolve(strict=True)
+            if reference.name!='accelerator_grid_phase_metrics.json' or reference.parent.name!='results':
+                raise ValueError('robustness reference must be a published grid-phase report')
+            run=reference.parent.parent
+            run_manifest=file_record(run/'run_manifest.json','required_evidence')
+            with guarded_input_records([run_manifest]):
+                identity=json.loads((run/'run_manifest.json').read_text(encoding='utf8'))
+                if artifact_store.inspect_run(identity['run_id']).resolve()!=run.resolve():
+                    raise ValueError('robustness reference is not a ready run in this Store')
+                report=json.loads(reference.read_text(encoding='utf8'))
+                if report.get('status')!='PASS' or report.get('role')!='oa_accelerator_grid_phase_diagnostics':
+                    raise ValueError('robustness reference is not a successful grid-phase result')
+                grid_results.read_grid_phase_cases(reference.parent,report['case_product'])
+                inputs['reference_manifest']=run_manifest
+                inputs['reference_report']=file_record(reference,'required_evidence')
+                inputs['reference_cases']=file_record(reference.parent/grid_results.FILENAME,'required_evidence')
+    modules=(sys.modules[__name__],request_module,oa_simion_detector,oa_recorded_census,oa_grid_phase,
+             peak_metrics,detector_census,native_census,ion_table,grid_results,oa_cross_solver)
+    code=[file_record(Path(module.__file__).resolve(strict=True),'required_evidence') for module in modules]
+    def build(work):
+        return _write_grid_phase(manifest_path,output_dir=work/'results',
+            robustness_reference=request.robustness_reference)
+    result,run_id,published=publish_recorded_analysis(artifact_store,budget_bytes=budget_bytes,
+        request={'schema_version':1,'role':'oa_grid_phase_request','inputs':inputs,'code':code},build=build)
+    output=published/'results'
+    return {'status':result['status'],'aggregate':result['aggregate'],'store_run_id':run_id,
+        'store_run_path':str(published),'report':file_record(output/'accelerator_grid_phase_metrics.json','required_evidence'),
+        'case_product':file_record(output/grid_results.FILENAME,'required_evidence'),
+        'figure':file_record(output/'accelerator_grid_phase_diagnostics.png','required_evidence')}

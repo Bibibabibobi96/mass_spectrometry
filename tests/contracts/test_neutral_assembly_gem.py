@@ -3,7 +3,7 @@ import copy
 import importlib.util
 import unittest
 from unittest.mock import patch
-from msplatform.backends.simion.assembly_geometry import render_assembly_gem
+from msplatform.adapters.simion.assembly_geometry import render_assembly_gem
 
 
 def member(instance, group, name, shape, translation=(0,0,0), rotation=((1,0,0),(0,1,0),(0,0,1))):
@@ -14,14 +14,14 @@ def member(instance, group, name, shape, translation=(0,0,0), rotation=((1,0,0),
 
 class NeutralAssemblyGemTests(unittest.TestCase):
     def setUp(self):
-        self.assembly={'composition_plan':{'recipe':{'assembly_frame_id':'world'}}}
+        self.assembly={'composition_plan':{'composition':{'assembly_frame_id':'world'}}}
         self.domain={'frame_id':'world','minimum_mm':[-20,-20,-20],'maximum_mm':[20,20,20]}
         self.box={'kind':'box','center_mm':[0,0,0],'size_mm':[2,4,6]}
         self.cylinder={'kind':'cylinder','center_mm':[0,0,0],'radius_mm':1,'height_mm':4}
         self.members=[member('b','cylinder','rod',self.cylinder,(8,0,0)),member('a','box','solid',self.box,(-8,0,0))]
 
     def render(self, members=None, **kwargs):
-        with patch('msplatform.backends.simion.assembly_geometry.assembly_geometry_members',return_value=copy.deepcopy(self.members if members is None else members)):
+        with patch('msplatform.adapters.simion.assembly_geometry.assembly_geometry_members',return_value=copy.deepcopy(self.members if members is None else members)):
             return render_assembly_gem(self.assembly,domain=kwargs.get('domain',self.domain),pitch_mm=kwargs.get('pitch_mm',1),boundary=kwargs.get('boundary','grounded_faces'))
 
     def test_mapping_pose_header_and_source_witness(self):
@@ -95,7 +95,7 @@ class NeutralAssemblyGemTests(unittest.TestCase):
         register_provider(ProviderDescriptor('toy_axis_cylinder','toy_axis_cylinder',resolve,validate,members,('tests.contracts.test_neutral_assembly_gem',)))
         component=components.resolve_component(dict(provider_id='toy_axis_cylinder',design={'width_mm':2}))
         pose=dict(schema_version=1,role='rigid_transform',from_frame_id='toy_local',to_frame_id='world',rotation=[[0,0,1],[0,1,0],[-1,0,0]],translation_mm=[3,4,5])
-        recipe=dict(schema_version=1,role='assembly_recipe',integration_id='axis_test',recipe_id='axis_test',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=[dict(instance_id='part',project_id='toy_axis_cylinder',transform=pose)],connections=[])
+        recipe=dict(schema_version=3,role='assembly_composition',integration_id='axis_test',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=[dict(instance_id='part',project_id='toy_axis_cylinder',transform=pose)],connections=[])
         product=assembly.assemble(recipe,{'part':component});snapshot=dict(composition_plan=product.composition_plan,components_resolved=product.components_resolved,components_source=product.components_source)
         result=render_assembly_gem(snapshot,domain=self.domain,pitch_mm=1,boundary='native_zero_neumann')
         self.assertIn('locate(5,4,5) { rotate_y(90)',result['gem'])
@@ -108,8 +108,8 @@ class NeutralAssemblyGemTests(unittest.TestCase):
         from tests.contracts.test_geometry_members import real_snapshot
         from msplatform.assembly.resolve_assembly import compile_assembly_layout
         snapshot=real_snapshot();plan=snapshot['composition_plan']
-        snapshot['composition_plan']=compile_assembly_layout(plan['recipe'],plan['components'],local_scope=dict(instance_ids=['multipole'],research_scope='RF solids',boundary_assumptions='explicit selected scope'))
-        domain=dict(frame_id=plan['recipe']['assembly_frame_id'],minimum_mm=[-1000]*3,maximum_mm=[1000]*3)
+        snapshot['composition_plan']=compile_assembly_layout(plan['composition'],plan['components'],local_scope=dict(instance_ids=['multipole'],research_scope='RF solids',boundary_assumptions='explicit selected scope'))
+        domain=dict(frame_id=plan['composition']['assembly_frame_id'],minimum_mm=[-1000]*3,maximum_mm=[1000]*3)
         before=copy.deepcopy(snapshot);result=render_assembly_gem(snapshot,domain=domain,pitch_mm=1,boundary='native_zero_neumann')
         self.assertEqual(snapshot,before);self.assertEqual(len(result['members']),32)
         self.assertEqual(len(result['electrode_mapping']),8);self.assertEqual(result['gem'].count('rotate_y(90)'),32)

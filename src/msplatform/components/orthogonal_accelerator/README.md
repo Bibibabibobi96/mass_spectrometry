@@ -19,16 +19,15 @@
 独立二区计算入口是`python -m msplatform.components.orthogonal_accelerator.accelerator_time_focus`，
 接受显式输入合同，`--self-test`只验证解析参考。`ideal_field.two_zone_ideal_field()` 将同一理论接成公共
 `FieldProvider`，由 `trace_particles()` 的实际 DOP853 消费；模型、SI 局部坐标、区间边界和独立解析验证见
-[公共 tracing](../../../../docs/TRACING.md)。它不包含边缘场、碰撞或原生资格。轻量验证入口为
-[`../../workflows/resources/oa_verify.ps1`](../../workflows/resources/oa_verify.ps1)，不启动商业求解器。
+[公共 tracing](../../../../docs/TRACING.md)。仓库工具 [`oa_verify.ps1`](../../../../tools/repository/oa_verify.ps1) 执行静态验收与软件回归。
 该门禁还使用显式`-LuaExe`或本机 SIMION 2020 所附 Lua 检查构建参数合同；没有Lua时明确跳过该项。
 各API的参数和坐标约定以源码及理论为准；不提供隐藏的仪器电压、尺寸或焦面默认值。
 普通安装的独立几何入口为`msplatform.components.resolve_component`：二区`design`显式包含`requirements`和
 `geometry_profile`内容，三区包含完整sectioned `requirements`；profile ID不代替内容。包内
-`oa_two_three_geometric_v1`示例经`assembly.assemble`生成真实两变体装配，并可由`exporters`投影STEP。
+`oa_two_three_geometric_v1` 示例经 `assembly.assemble` 生成两变体装配，可通过 `CadExportRequest` 交给 CADQuery 投影 STEP。
 `assembly_interface.py`读取组件具名profile并实现机械接口，不复制端口或电极算法。
 这些是纯几何／CAD能力，不启动原生求解，也不授予独立器件场、轨迹、GUI或Formal资格。
-其 OA→MR 运行时凭据投影位于 `msplatform.workflows.oa_focus_mr_runtime_receipt`。
+其 OA→MR 运行时凭据由 `oa-focus-mr-handoff` 读取和发布。
 组件工作流的软件接线回归执行实际源投影与冻结分析参数，验证小manifest身份绑定，
 并在禁止读取受保护载荷的条件下检查摘要；软件通过不代表原生飞行或科学资格。
 
@@ -36,30 +35,30 @@
 只读检查冻结参数生成的环通孔、屏蔽间隙与Fast Adjust电压，须在独立SIMION租约及受管run中执行，
 不属于轻量门禁。
 
-组件聚焦合同见[封闭二区 campaign](config/two_zone_component_focus_campaign.json)，自动入口为
-[`msplatform.workflows.oa_focus_component`](../../workflows/oa_focus_component.py)的`--action workflow`；
-执行profile直接注册该Python CLI，由Store拥有父run、controller cache、native stage、
-预算和终态。既有PA runner及旧cache事务适配已退役；flight、field-contrast和Fast-Adjust科学action保持原源、场、
-完整母群、时钟和硬门。`recover_component_focus_publication`只复用公共停止stage及Store发布恢复。
-`msplatform.workflows.oa_focus_analysis`只消费公共释放凭据和原生日志。
-`msplatform.workflows.oa_focus_store_analysis.run_focus_recipe` 使用公共 Recipe 执行并接续焦点分析；
-`publish_focus_analysis` 可冷读已发布的公共 Store 焦点运行，
-核对原 campaign、组件合同、模型与同次出生群后发布分析；`guard_focus_analysis` 为消费者持权核验该分析及原运行，
-`recover_focus_analysis_publication` 使用 Store 既有发布恢复。
-两条路径均已有惰性软件夹具；真实SIMION焦点场、公共运行和商业native资格不因迁移而获得。
+[封闭二区合同](config/two_zone_component_focus_campaign.json)约束粒子母群、时钟和焦面。
+由 `msplatform oa-focus-design --request <JSON> --release-spec <JSON> --output <JSON>` 解析显式作者输入。
+随后按设计产物提交 `oa-focus-controller` 准备 PA 响应库，提交 `oa-focus-flight` 飞行完整母群。
+`oa-focus-adjustment` 接受有界试飞请求，`oa-focus-field-contrast` 比较固定理想场和原生场。
+需要 MR 接续时，`oa-focus-mr-handoff` 读取通过判据的已发布飞行并发布同一母群的场来源收据。
+各后续命令需要显式 `--request`、`--host-context`、`--artifact-root` 与 `--run-id`。
+各请求各自提交公共 Store，运行和发布恢复使用公共入口。
+公共原生追踪完成后，`msplatform oa-focus-analyze-trace <JSON> --artifact-root <Store>` 读取显式的
+`source_run_id` 和 `budget_bytes`。分析核对原 campaign、组件合同、模型及同次出生群，再发布到同一个 Store。
+`results.oa_focus.guard_focus_analysis` 为消费者持权核验该分析及原运行。
+受控软件测试覆盖该路径。商业 SIMION 焦点飞行需另行验证。
 组件的 `focus_theory`、`focus_result` 和 `focus_voltage_adjustment` 拥有对应理论、SI 结果及有界电压计算。
-`initialize_focus_adjustment` 和 `advance_focus_adjustment` 从受保护的同出生群 Store 分析推进单次数值决策；
-它们返回工作态及下一次 campaign；`publish_focus_adjustment_step` 可将单步决策发布到 Store，
-并用 `recover_focus_adjustment_publication` 恢复中断的发布。这些纯决策API不启动求解；公共Recipe多轮闭环仍待迁移，既有bounded Fast-Adjust则由上述Store action执行。
+`msplatform oa-focus-adjustment-step <JSON> --artifact-root <Store>` 消费显式原分析、当前试验分析、
+预算和可选的上一决策，发布单次数值决策及下一次 campaign。中断发布通过 Store 公共恢复。
+同一组件的有界原生试飞仍由 `oa-focus-adjustment` 提交。
 `msplatform.analysis.oa_focus_contrast` 提供四种独立OA场模式的同源对照数学；公共四case运行与Store适配仍在迁移。
 具体工作流、输入冻结与验收边界见[组件工作流与验收](docs/PROJECT.md#组件工作流与验收)。
 
 ## 所有权
 
-组件根拥有器件理论、几何派生和科研配置；`msplatform.workflows.oa_focus_*`拥有聚焦编排与分析，
-`msplatform.backends`拥有SIMION/COMSOL资源，`tests/components/orthogonal_accelerator/`拥有独立回归。
-Fast-Adjust与field-contrast的候选编排脚本归 `workflows/resources/`；实际flight原生脚本仍归SIMION backend。
-共享运行、IOB基础机制、坐标与证据工具归 `msplatform.execution`、`msplatform.io` 和对应 backend；不再使用根 `common/`。
+组件根拥有器件理论、几何派生和科研配置；`msplatform.applications.oa_focus_*` 拥有聚焦计算接线与发布，
+`msplatform.adapters`拥有SIMION/COMSOL资源，`tests/components/orthogonal_accelerator/`拥有独立回归。
+焦点运行由相应应用承接，快速调压与飞行的原生资源归 `adapters.simion`。
+共享运行、坐标与证据工具归 `msplatform.execution`、`msplatform.assembly` 和 `msplatform.io`，IOB 编码归 SIMION 适配器。
 粒子释放、粒子状态和 FLY2 序列化是共享层职责；本组件只声明源包络与组件验收，不得复制释放器。
 
 仪器项目通过明确接口复用本组件，保留系统布局约束、联合聚焦与整机科学验收；

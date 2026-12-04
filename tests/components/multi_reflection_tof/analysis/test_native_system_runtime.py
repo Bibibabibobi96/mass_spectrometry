@@ -10,13 +10,8 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from msplatform.workflows.oa_mr.native_system_runtime import (
-    build_native_system_runtime_bundle,
-    rebind_accelerator_provider,
-    rebind_analyzer,
-    resolve_native_system_runtime_bundle,
-)
-from msplatform.components.multi_reflection_tof.candidate_contract import CandidateContractError
+from msplatform.applications.oa_mr_runtime import build_native_system_runtime_bundle, rebind_accelerator_provider, rebind_analyzer, resolve_native_system_runtime_bundle
+from msplatform.contracts.machine_contracts import ModelContractError
 
 
 def _receipt() -> dict[str, object]:
@@ -74,7 +69,7 @@ class NativeSystemRuntimeTest(unittest.TestCase):
     def test_requires_bundle_and_detects_changed_static_manifest(self) -> None:
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
-            with self.assertRaisesRegex(CandidateContractError, "bundle is required"):
+            with self.assertRaisesRegex(ModelContractError, "bundle is required"):
                 resolve_native_system_runtime_bundle(None, native_corridor_runtime_receipt=_receipt())
             requests = {role: self._request(root, role) for role in ("global_fallback", "detector")}
             bundle = build_native_system_runtime_bundle(native_corridor_runtime_receipt=_receipt(), component_requests=requests,
@@ -82,7 +77,7 @@ class NativeSystemRuntimeTest(unittest.TestCase):
             bundle_path = root / "native_system_runtime_bundle.json"
             bundle_path.write_text(json.dumps(bundle), encoding="utf-8")
             Path(requests["detector"]["manifest_path"]).write_text("{}", encoding="utf-8")
-            with self.assertRaisesRegex(CandidateContractError, "source manifest identity changed"):
+            with self.assertRaisesRegex(ModelContractError, "source manifest identity changed"):
                 resolve_native_system_runtime_bundle(bundle_path, native_corridor_runtime_receipt=_receipt())
 
     def test_provider_accelerator_reuses_its_receipt_without_reading_pa_payload(self) -> None:
@@ -156,7 +151,7 @@ class NativeSystemRuntimeTest(unittest.TestCase):
             provider = self._provider(root)
             requests = {role: self._request(root, role) for role in ("global_fallback", "detector")}
             bundle_path = root / "native-system-bundle.json"
-            build = [sys.executable, "-m", "msplatform.workflows.oa_mr.native_system_runtime",
+            build = [sys.executable, "-m", "msplatform.applications.oa_mr_runtime",
                      "build", "--native-corridor-runtime-receipt", str(receipt_path), "--bundle-output", str(bundle_path),
                      "--accelerator-provider-receipt", str(provider)]
             for role, request in requests.items():
@@ -167,7 +162,7 @@ class NativeSystemRuntimeTest(unittest.TestCase):
             self.assertEqual(json.loads(built.stdout)["status"], "prepared")
             self.assertTrue(bundle_path.is_file())
             resolved = subprocess.run([
-                sys.executable, "-m", "msplatform.workflows.oa_mr.native_system_runtime",
+                sys.executable, "-m", "msplatform.applications.oa_mr_runtime",
                 "resolve", "--native-corridor-runtime-receipt", str(receipt_path), "--bundle", str(bundle_path),
             ], cwd=Path(__file__).resolve().parents[4], text=True, capture_output=True, check=False, timeout=30)
             self.assertEqual(resolved.returncode, 0, resolved.stderr)

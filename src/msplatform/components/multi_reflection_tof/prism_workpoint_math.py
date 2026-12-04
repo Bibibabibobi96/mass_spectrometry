@@ -13,9 +13,7 @@ import numpy as np
 
 from msplatform.components.multi_reflection_tof.constraint_classification import classify_constraint_system
 
-from msplatform.components.multi_reflection_tof.candidate_contract import (
-    CandidateContractError,
-)
+from msplatform.contracts.machine_contracts import ModelContractError
 from msplatform.components.multi_reflection_tof.operating_authority import finite as _finite
 
 
@@ -39,14 +37,14 @@ def _same_frozen_problem(trials: Sequence[dict[str, Any]]) -> None:
     )
     for field in fields:
         if any(trial[field] != trials[0][field] for trial in trials[1:]):
-            raise CandidateContractError(f"P1/P2 trials do not share the same frozen {field}")
+            raise ModelContractError(f"P1/P2 trials do not share the same frozen {field}")
     for field in ("prism_handoff_target", "residual_names", "residual_scales"):
         if any(trial.get(field) != trials[0].get(field) for trial in trials[1:]):
-            raise CandidateContractError(f"P1/P2 trials differ in frozen {field}")
+            raise ModelContractError(f"P1/P2 trials differ in frozen {field}")
     if any("frozen_problem" in trial for trial in trials):
         if any(trial.get("frozen_problem") != trials[0].get("frozen_problem")
                for trial in trials[1:]):
-            raise CandidateContractError("P1/P2 trials do not share the same frozen field problem")
+            raise ModelContractError("P1/P2 trials do not share the same frozen field problem")
 
 
 def natural_two_prism_scales(
@@ -62,9 +60,9 @@ def natural_two_prism_scales(
             "manufactured drift length",
         )
     except KeyError as error:
-        raise CandidateContractError("contract lacks natural P1/P2 scaling inputs") from error
+        raise ModelContractError("contract lacks natural P1/P2 scaling inputs") from error
     if slow_energy <= 0.0 or fast_energy <= 0.0 or drift_length <= 0.0:
-        raise CandidateContractError("natural P1/P2 scaling inputs must be positive")
+        raise ModelContractError("natural P1/P2 scaling inputs must be positive")
     voltage_scale = math.sqrt(slow_energy * fast_energy)
     return [voltage_scale, voltage_scale], [drift_length, math.sqrt(slow_energy / fast_energy)]
 
@@ -79,7 +77,7 @@ def measured_prism_jacobian(
     seed_r = np.asarray(seed["residual_vector"], dtype=float)
     if seed_v.shape != (2,) or seed_r.shape != (2,) or not (
             np.all(np.isfinite(seed_v)) and np.all(np.isfinite(seed_r))):
-        raise CandidateContractError("P1/P2 seed must contain two finite voltages and residuals")
+        raise ModelContractError("P1/P2 seed must contain two finite voltages and residuals")
     columns, steps = [], []
     for axis, trial in enumerate((p1_trial, p2_trial)):
         delta = np.asarray(trial["prism_voltages_v"], dtype=float) - seed_v
@@ -88,7 +86,7 @@ def measured_prism_jacobian(
                 or not np.all(np.isfinite(delta)) or not np.all(np.isfinite(residual))
                 or delta[1-axis] != 0.0 or delta[axis] == 0.0
                 or (positive_steps and delta[axis] < 0.0)):
-            raise CandidateContractError("P1/P2 Jacobian trial must change only its named axis")
+            raise ModelContractError("P1/P2 Jacobian trial must change only its named axis")
         steps.append(float(delta[axis]))
         columns.append((residual - seed_r) / delta[axis])
     jacobian = np.column_stack(columns)
@@ -105,5 +103,5 @@ def measured_prism_jacobian(
             "relative singular-value rank tolerance"),
     )
     if classification.status != "square_exact":
-        raise CandidateContractError(f"P1/P2 finite-3-D Jacobian is not square exact: {classification.status}")
+        raise ModelContractError(f"P1/P2 finite-3-D Jacobian is not square exact: {classification.status}")
     return jacobian, steps, asdict(classification)

@@ -20,6 +20,29 @@ LUA = Path(shutil.which("lua") or shutil.which("lua5.1") or (Path(os.environ.get
 
 @unittest.skipUnless(Path(PWSH).is_file(), 'PowerShell Core required for AST fixtures')
 class NativeProviderRunnerTest(unittest.TestCase):
+    def test_request_and_native_workers_have_distinct_real_owners(self):
+        import importlib
+        from msplatform.execution import retention
+        from msplatform.applications import mr_native_field
+        from msplatform.adapters.simion import mr_static_field
+        with self.assertRaises(ModuleNotFoundError):
+            importlib.import_module("msplatform.backends.simion.native_static_field_provider")
+        self.assertEqual(mr_native_field.compile_request.__module__, "msplatform.applications.mr_native_field")
+        self.assertEqual(mr_static_field.binding_spec.__module__, "msplatform.adapters.simion.mr_static_field")
+        self.assertEqual(mr_native_field._compile_refinement_plan.__module__, "msplatform.applications.mr_native_field")
+        self.assertFalse(hasattr(mr_static_field, "compile_refinement_plan"))
+        self.assertFalse(hasattr(mr_static_field, "_records"))
+        self.assertFalse(hasattr(mr_static_field, "_lineage"))
+        self.assertIs(mr_native_field._records, retention)
+        source = RUNNER.read_text()
+        for path in ("applications/mr_native_field.py", "adapters/simion/mr_static_field.py",
+                     "components/multi_reflection_tof/native_field_science.py", "results/static_field_lineage.py",
+                     "adapters/simion/static_field_codec.py"):
+            self.assertIn(path, source)
+        self.assertIn("-m $compiler --request", source)
+        self.assertIn("-m $compiler --plan $planPath --run-directory $RunDirectory --prepare", source)
+        self.assertIn("-m $module --plan $planPath --run-directory $RunDirectory --binding", source)
+
     def test_runner_uses_explicit_execution_resources_without_checkout_python(self):
         source = RUNNER.read_text(encoding='utf-8-sig')
         self.assertIn("$executionResources=Join-Path $packageRoot 'execution/resources'", source)
@@ -45,7 +68,7 @@ class NativeProviderRunnerTest(unittest.TestCase):
         start = source.index('if operating.static_field then')
         # Stop before the following OA-only branch, retaining exactly the
         # shared static/family suffix guard as a complete Lua statement.
-        block = source[start:source.index('\nif not measured_mode then', start)]
+        block = source[start:source.index('\nlocal voltage_map =', start)]
         code = ('local function check(path, static)\nlocal paths={[2]=path}; '
                 'local operating={static_field=static}; local function invoke()\n' + block +
                 '\nend; return pcall(invoke) end\n'
@@ -144,7 +167,7 @@ foreach($fn in @($ast.EndBlock.Statements|Where-Object {$_-is[Management.Automat
 $mode=@($ast.FindAll({param($node) $node-is[Management.Automation.Language.AssignmentStatementAst]-and $node.Left.Extent.Text-eq'$isComposition'},$true))
 $choice=@($ast.FindAll({param($node) $node-is[Management.Automation.Language.IfStatementAst]-and $node.Extent.Text.Contains("$"+'stage='+"'compose_static_fields'")},$true))
 if($mode.Count-ne1-or$choice.Count-ne1){throw 'Composition assignment/branch not unique'}
-$RunDirectory=$Root;$repo=$Root;$runId='fixture';$python=if($Failure-eq'source_isolation'){$RealPython}else{Join-Path $Root 'python.exe'};$module='msplatform.backends.simion.native_static_field_provider'
+$RunDirectory=$Root;$repo=$Root;$runId='fixture';$python=if($Failure-eq'source_isolation'){$RealPython}else{Join-Path $Root 'python.exe'};$module='msplatform.applications.mr_native_field'
 $planPath=Join-Path $Root 'plan.json'
 $labels=@('parent','window_2','window_0','window_1')
 $receipts=@{};foreach($label in $labels){$receipts[$label]=Join-Path $Root ('results/'+$label+'_receipt.json')}
@@ -197,7 +220,7 @@ finally{if($lease){Exit-HostResourceStage -Lease $lease}}
                                             dict(action='enter', role='GATE', stage='prepare')])
         self.assertEqual(len(result['calls']), 1)
         arguments = result['calls'][0]['arguments']
-        self.assertEqual(arguments[:4], ['-I', '-B', '-m', 'msplatform.backends.simion.native_static_field_provider'])
+        self.assertEqual(arguments[:4], ['-I', '-B', '-m', 'msplatform.applications.mr_native_field'])
         self.assertEqual(arguments[4], '--plan')
         self.assertEqual(arguments[6], '--run-directory')
         self.assertEqual(arguments[8:], ['--compose'])
@@ -214,12 +237,12 @@ finally{if($lease){Exit-HostResourceStage -Lease $lease}}
             with self.subTest(source=source_kind), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 poison_root = root if source_kind == 'cwd' else root / 'environment'
-                package = poison_root / 'msplatform/backends/simion'
+                package = poison_root / 'msplatform/applications'
                 package.mkdir(parents=True)
                 for parent in (poison_root / 'msplatform', package):
                     (parent / '__init__.py').write_text('', encoding='utf-8')
                 marker = root / 'poisoned.txt'
-                (package / 'native_static_field_provider.py').write_text(
+                (package / 'mr_native_field.py').write_text(
                     f'from pathlib import Path\nPath({str(marker)!r}).write_text("imported")\n'
                     'raise RuntimeError("poisoned provider imported")\n',
                     encoding='utf-8',

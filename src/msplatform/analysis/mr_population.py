@@ -6,7 +6,7 @@ from msplatform.analysis.peak_metrics import AnalysisSettings, compute_time_peak
 
 
 def log_roundoff_us(time_us: float) -> float:
-    # mrtof_candidate.lua emits event t_us with %.12g: half its last decimal.
+    # mr_transport.lua emits event t_us with %.12g: half its last decimal.
     return 0.5 * 10 ** (math.floor(math.log10(abs(time_us))) - 11) if time_us else 0.0
 
 

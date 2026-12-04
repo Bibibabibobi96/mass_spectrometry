@@ -1,5 +1,10 @@
 """Plan and real Lua dispatch checks with explicitly inert native objects."""
 from __future__ import annotations
+from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
+from tests.contracts.test_support.split_rf_fixture import compiled_split_facts
+from msplatform.applications.assembly_fields import admit_split_field_facts
+
+from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
 
 import copy
 import json
@@ -10,9 +15,10 @@ import tempfile
 import unittest
 
 from tests.contracts.test_simion_geometry_compiler import compiler_inputs
-from msplatform.backends.simion.compiler import compile_geometry
-from msplatform.backends.simion.native_plans import (
-    plan_geometry_build, plan_solve_fields, operating_member_identity, plan_operating_member, plan_downstream_solve,
+from msplatform.adapters.simion.geometry_compiler import compile_geometry
+from msplatform.adapters.simion.geometry_plan import plan_geometry_build
+from msplatform.adapters.simion.native_plans import (
+    plan_solve_fields, operating_member_identity, plan_operating_member, plan_downstream_solve,
 )
 from msplatform.adapters.simion.resources import native_resource_path, structural_seed_path
 from msplatform.adapters.simion.lua_serialization import lua_value
@@ -66,7 +72,7 @@ class NativePlanTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
             assembly,numerics,_=compiler_inputs(root/"author")
-            compiled=compile_geometry(assembly,numerics=numerics)
+            compiled=compile_geometry(admit_split_geometry_facts(assembly),numerics=numerics)
             original=copy.deepcopy(compiled)
             plan=plan_geometry_build(compiled,run_directory=root/"new run",seed_record=SEED,
                 native_path_resource=NATIVE_PATH)
@@ -97,17 +103,17 @@ class NativePlanTests(unittest.TestCase):
     def test_field_plan_preserves_original_three_members_and_real_parent_binding(self):
         with tempfile.TemporaryDirectory() as directory:
             assembly,numerics,_=compiler_inputs(Path(directory))
-            compiled=compile_geometry(assembly,numerics=numerics)
+            compiled=compile_geometry(admit_split_geometry_facts(assembly),numerics=numerics)
             field_domains=copy.deepcopy(numerics["frontend_domains"])
             field_domains["parent"]["refine_convergence_v"]=dict(carrier_off=.001,rf_reference=.002,pulse_delta=.003)
             from msplatform import examples
-            from msplatform.backends.simion.model import compile_prepared_model, PHYSICS
-            case = examples.load_example('rf_split_oatof_native_small_v1')
-            drive = dict(groups=case.drive['groups'], pulse=case.drive['pulse'],
-                         clock=dict(case.drive['clock'], **case.release['clock']))
-            model = compile_prepared_model(compiled, assembly['components_resolved'], drive=drive, physics=PHYSICS)
+            from msplatform.adapters.simion.prepared_model import compile_prepared_model, PHYSICS
+            case = examples.load_example_document('rf_split_oatof_native_small_v1')
+            drive = dict(groups=case['drive']['groups'], pulse=case['drive']['pulse'],
+                         clock=dict(case['drive']['clock'], **case['release']['clock']))
+            model = compile_prepared_model(compiled, assembly['components_resolved'], drive=drive, physics=PHYSICS, split_facts=compiled_split_facts(compiled))
             plan=plan_solve_fields(model,
-                numerics=dict(rf_reference_voltage_v=10000., frontend_domains=field_domains))
+                numerics=dict(rf_reference_voltage_v=10000., frontend_domains=field_domains), field_facts=admit_split_field_facts(model, rf_reference_voltage_v=(dict(rf_reference_voltage_v=10000., frontend_domains=field_domains)).get("rf_reference_voltage_v")))
             self.assertEqual([r["member_id"] for r in plan["ordered_members"]],["carrier_off","rf_reference","pulse_delta"])
             identity=operating_member_identity(plan,domain_id="parent",member_id="rf_reference",tool_identity=TOOL)
             self.assertEqual(identity["boundary_policy"],"native_zero_neumann")
@@ -147,7 +153,7 @@ class NativePlanTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
             assembly,numerics,_=compiler_inputs(root/"author")
-            compiled=compile_geometry(assembly,numerics=numerics)
+            compiled=compile_geometry(admit_split_geometry_facts(assembly),numerics=numerics)
             assets={role:dict(raw_record=dict(path=str(root/(role+".pa#")),bytes=100,sha256="A"*64),
                 surface_records=[] if role=="reflectron" else [dict(path=str(root/(role+".pa-surf")),bytes=20,sha256="B"*64)])
                 for role in ("flight_tube","reflectron","detector")}
@@ -193,7 +199,7 @@ class NativePlanTests(unittest.TestCase):
             root=Path(directory)
             assembly,numerics,_=compiler_inputs(root/"author")
             numerics["geometry_build"]["detector"]["max_mib"] = 128
-            compiled=compile_geometry(assembly,numerics=numerics)
+            compiled=compile_geometry(admit_split_geometry_facts(assembly),numerics=numerics)
             contract=compiled.frontend_geometry["downstream_build_contract"]
             provider=copy.deepcopy(assembly["components_resolved"]["tof"])
             provider.update(contract)
@@ -351,10 +357,9 @@ if __name__ == "__main__":
 class IndependentRFPlanTests(unittest.TestCase):
     def test_real_rf_plan_has_complete_surface_closure_and_no_tof_placeholders(self):
         from tests.contracts.test_simion_geometry_compiler import independent_rf_inputs
-        from msplatform.backends import simion
         from msplatform.io.manifest_records import file_record
         instrument, numerics = independent_rf_inputs()
-        compiled = simion.compile_geometry(instrument, numerics=numerics)
+        compiled = compile_assembly_geometry(instrument, numerics=numerics)
         before = copy.deepcopy(compiled)
         root = Path('C:/pure-rf-plan')
         plan = plan_geometry_build(compiled, run_directory=root,
@@ -383,13 +388,12 @@ class IndependentRFPlanTests(unittest.TestCase):
     def test_ellipse_witness_is_actual_metal_and_coarse_absence_fails(self):
         from tests.contracts.test_simion_geometry_compiler import independent_rf_inputs
         from msplatform import examples
-        from msplatform.backends import simion
-        request = copy.deepcopy(examples.load_example('rf_split_oatof_native_small_v1').component_requests['multipole'])
+        request = copy.deepcopy(examples.load_example_document('rf_split_oatof_native_small_v1')['component_requests']['multipole'])
         instrument, numerics = independent_rf_inputs(request)
         for row in numerics['component_domains'].values():
             row['cell_mm_xyz'] = dict(x=1000., y=1000., z=1000.)
         with self.assertRaisesRegex(ValueError,'represented interior metal node'):
-            simion.compile_geometry(instrument,numerics=numerics)
+            compile_assembly_geometry(instrument,numerics=numerics)
 
     @unittest.skipUnless(LUA.is_file(),'official Lua interpreter unavailable')
     def test_frontend_surface_readback_records_nil_and_fractional_actual_observations(self):
@@ -420,7 +424,7 @@ class IndependentRFPlanTests(unittest.TestCase):
 
     def test_segmented_elliptical_rods_and_shell_caps_have_real_member_witnesses(self):
         import math
-        from msplatform.backends.simion.physical_samples import standalone_rf_samples
+        from msplatform.adapters.simion.physical_samples import standalone_rf_samples
         from msplatform.adapters.simion.rf_electrode_mapping import build_simion_electrode_map
         from msplatform.components.rf_multipole.electrode_topology import build_electrode_topology
         from tests.components.rf_multipole_ion_optics.domain.test_simion_geometry import resolved_design, shell
@@ -458,7 +462,6 @@ class IndependentRFPlanTests(unittest.TestCase):
     def test_noncommuting_pose_and_anisotropic_local_origin_applied_once(self):
         from tests.contracts.test_simion_geometry_compiler import independent_rf_inputs
         from msplatform import assembly
-        from msplatform.backends import simion
         from msplatform.contracts.rigid_transform import RigidTransform
         from msplatform.io.manifest_records import file_record
         instrument,numerics=independent_rf_inputs()
@@ -471,7 +474,7 @@ class IndependentRFPlanTests(unittest.TestCase):
             row['transform']=RigidTransform.from_contract(row['transform']).then(global_pose).to_contract()
         instrument=assembly.assemble(recipe,instrument.components)
         numerics['component_domains']['second']['cell_mm_xyz']=dict(x=.25,y=.3,z=.15)
-        compiled=simion.compile_geometry(instrument,numerics=numerics)
+        compiled=compile_assembly_geometry(instrument,numerics=numerics)
         root=Path('C:/pure-rf-plan')
         plan=plan_geometry_build(compiled,run_directory=root,seed_record=file_record(structural_seed_path(2),'required_evidence'),native_path_resource=NATIVE_PATH)
         with tempfile.TemporaryDirectory() as temporary:
@@ -491,9 +494,9 @@ class IndependentRFPlanTests(unittest.TestCase):
         from types import SimpleNamespace
         from unittest.mock import patch
         from tests.contracts.test_simion_geometry_compiler import independent_rf_inputs
-        from msplatform.backends import simion
+        from msplatform.applications import simion_operations as simion
         instrument,numerics=independent_rf_inputs()
-        compiled=simion.compile_geometry(instrument,numerics=numerics)
+        compiled=compile_assembly_geometry(instrument,numerics=numerics)
         # The owner is inert; its tool-presence preflight needs no optional Lua.
         context=SimpleNamespace(tools=dict(simion=Path(sys.executable)),execution_root=Path('C:/explicit-execution'))
         stage=dict(limits=dict(transient_run_directory_bytes=123456),artifact_retention=dict(policy_version=1,**{'class':'solver_review'},reason='test'))
@@ -516,7 +519,6 @@ class IndependentRFPlanTests(unittest.TestCase):
         import math
         from tests.contracts.test_simion_geometry_compiler import independent_rf_inputs
         from msplatform import assembly
-        from msplatform.backends import simion
         from msplatform.contracts.rigid_transform import RigidTransform
         from msplatform.io.manifest_records import file_record
         instrument,numerics=independent_rf_inputs()
@@ -532,7 +534,7 @@ class IndependentRFPlanTests(unittest.TestCase):
                 pose=RigidTransform('rf_test_global','rf_test_global',rotation,[11.,17.,23.])
                 for row in recipe['instances']:
                     row['transform']=RigidTransform.from_contract(row['transform']).then(pose).to_contract()
-                compiled=simion.compile_geometry(assembly.assemble(recipe,instrument.components),numerics=numerics)
+                compiled=compile_assembly_geometry(assembly.assemble(recipe,instrument.components),numerics=numerics)
                 root=Path('C:/pure-rf-plan')
                 plan=plan_geometry_build(compiled,run_directory=root,seed_record=file_record(structural_seed_path(2),'required_evidence'),native_path_resource=NATIVE_PATH)
                 with tempfile.TemporaryDirectory() as temporary:
@@ -548,13 +550,12 @@ class IndependentRFPlanTests(unittest.TestCase):
     def test_one_real_rf_component_compiles_and_plans_without_invented_parent(self):
         from tests.contracts.test_simion_geometry_compiler import independent_rf_inputs
         from msplatform import assembly
-        from msplatform.backends import simion
         from msplatform.io.manifest_records import file_record
         instrument,numerics=independent_rf_inputs()
         recipe=instrument.composition_plan['recipe']
         recipe['instances']=recipe['instances'][:1];recipe['connections']=[]
         single=assembly.assemble(recipe,{'first':instrument.components['first']})
-        compiled=simion.compile_geometry(single,numerics=dict(component_domains={'first':numerics['component_domains']['first']}))
+        compiled=compile_assembly_geometry(single,numerics=dict(component_domains={'first':numerics['component_domains']['first']}))
         self.assertEqual(set(compiled.components_resolved),{'first'})
         self.assertEqual(compiled.frontend_geometry['composition_plan']['connection_checks'],[])
         root=Path('C:/single-real-rf')

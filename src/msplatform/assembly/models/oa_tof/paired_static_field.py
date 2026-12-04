@@ -45,7 +45,7 @@ def _local_electrodes(frontend: dict[str, Any]) -> tuple[str, dict[str, Any]]:
         for instance_id in instance_ids
         if isinstance(instance_id, str)
         and isinstance(components.get(instance_id), dict)
-        and components[instance_id].get("project_id") == "single_reflection_oa_tof_mass_analyzer"
+        and components[instance_id].get("component_id") == "single_reflection_oa_tof_mass_analyzer"
     ]
     if len(candidates) != 1:
         raise ValueError("OA-only comparison requires exactly one oaTOF instance in scope")

@@ -2,13 +2,11 @@
 
 组件 provider 负责声明灯丝和电极几何。形状校验由公共 STEP 规划入口统一执行，provider 不再额外调用同一私有校验。独立组件和装配的 STEP 冷读及不正交灯丝拒绝已做软件复验，商业模型资格仍按各自记录核对。
 
-## C 生命周期切片：build-only 注册链接管 Store（2026-11-28）
+## 未求解模型构建
 
-`wehnelt_build_only_smoke`现由注册profile直接编译为`python -m msplatform.cli wehnelt-build-only`。
-组合根消费带逐项身份的编译输入，加载显式`ExecutionContext`并构造调用者选择的`ArtifactStore`，随后
-通过 `msplatform.compute.api.calculate` 提交 `WehneltBuildRequest`。科学 baseline、numerical modes、resolved
-和mode的身份与canonical freshness均在商业启动前复核；真实operation继续由原`model_execution`和
-`run_managed_stage`完成资源冻结、来源保护、native build/cold-verify、成功或失败发布及恢复。
+`msplatform wehnelt-build-only` 接受显式 baseline、数值模式和入口粒子数。组件解析器在准入阶段校验
+作者输入。CLI 与 Python `calculate` 提交同一个 `WehneltBuildRequest`。受管执行冻结资源和来源，
+构建三个未求解阶段并独立冷重开，随后经调用者选择的 `ArtifactStore` 发布成功或失败。
 
 旧`wehnelt_build_only.ps1`、`build_wehnelt_build_only_task.m`和
 `write_wehnelt_build_only_report.m`已退出活动树；不再保留`New-RunPackage`、多次手工checkpoint、
@@ -174,5 +172,5 @@ ArtifactStore，其run布局、来源保护、保留和恢复遵循[生命周期
 ## 机器能力与解析输入
 
 项目描述声明 `build_only_smoke` 能力，公共 CLI 接受显式作者输入。
-能力查询见[公共合同](../../../../../tools/repository/README.md#执行dry-run)。
+能力查询见[公共合同](../../../../../tools/repository/README.md#能力查询与输入诊断)。
 READY仅描述声明条件，不证明部署、许可、原生构建或科学验收已经通过。

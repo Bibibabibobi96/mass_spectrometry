@@ -13,34 +13,29 @@ from unittest.mock import patch
 import numpy as np
 
 from msplatform.components.multi_reflection_tof import workpoint_math
-from msplatform.workflows.mr_design.downstream_workpoint import (
-    _print_iteration_summary,
-    _observation_record,
-    _load_stage_trial,
-    assert_bounded_controller_resume,
-    assess_staged_prediction,
-    RESIDUAL_NAMES,
-    compact_saved_iteration_state,
-    decide_iteration,
-    decide_prism_preclosure,
-    decide_transported_prism_preclosure,
-    decide_preclosure_stage,
-    decide_stripe_preclosure,
-    main,
-    merge_s_local_jacobian,
-    refresh_s_local_jacobian,
-    resolve_operating_cache_binding,
-    resolve_prism_controller_policy,
-    select_best_physical_workpoint,
-    solver_failure_decision,
-    validate_s_local_jacobian_against_history,
-)
+from msplatform.components.multi_reflection_tof.workpoint_decisions import _observation_record, assert_bounded_controller_resume, assess_staged_prediction, compact_saved_iteration_state, decide_iteration, decide_prism_preclosure, decide_transported_prism_preclosure, decide_preclosure_stage, decide_stripe_preclosure, refresh_s_local_jacobian, select_best_physical_workpoint, solver_failure_decision, validate_s_local_jacobian_against_history
+from msplatform.applications.mr_workpoint_observation import _print_iteration_summary, RESIDUAL_NAMES, preclose_observations, merge_s_local_jacobian
+from msplatform.applications.mr_workpoint_observation import read_stage_observation, resolve_operating_cache_binding, resolve_prism_controller_policy
 
 
 class DownstreamWorkpointIterationTests(unittest.TestCase):
 
+    def test_stage_loader_rejects_historical_joint_before_replay_or_analysis(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = root / "run_manifest.json"
+            manifest.write_text(json.dumps(dict(status="success", project="instrument_assembly",
+                                                mode="prepared_joint")), encoding="utf-8")
+            original = manifest.read_bytes()
+            with patch("msplatform.applications.mr_workpoint_observation._derive_saved_slow_signature", side_effect=AssertionError("analysis must not run")):
+                with self.assertRaisesRegex(ValueError, "not a successful downstream trial"):
+                    read_stage_observation(manifest, root / "missing-replay.json")
+            self.assertEqual(manifest.read_bytes(), original)
+            self.assertEqual([path.name for path in root.iterdir()], ["run_manifest.json"])
+
+
     def test_staged_quality_uses_original_tolerances_and_missing_evidence_is_unmeasured(self):
-        from msplatform.workflows.mr_design.downstream_workpoint import _stripe_stage_record
+        from msplatform.components.multi_reflection_tof.workpoint_decisions import _stripe_stage_record
         baseline, sample, _, contract, _ = self.stripe_preclosure_fixtures()
         record = _stripe_stage_record(sample, contract["downstream_fixed_grid_workpoint_profile"])
         sample["voltages_v"] = record["voltages_v"]
@@ -73,7 +68,7 @@ class DownstreamWorkpointIterationTests(unittest.TestCase):
                         resolved_numerics=numerics)
         saved = copy.deepcopy(decision)
         policy = dict(prediction_error_fraction_of_acceptance_tolerance=.1)
-        module = "msplatform.workflows.mr_design.downstream_workpoint"
+        module = "msplatform.components.multi_reflection_tof.workpoint_decisions"
         with patch(module+".resolve_numerics", side_effect=AssertionError("must consume frozen plan")):
             assessment = assess_staged_prediction(decision, baseline, baseline, contract, policy)
             self.assertEqual(assessment["status"], "trusted")
@@ -91,11 +86,11 @@ class DownstreamWorkpointIterationTests(unittest.TestCase):
             resolver.assert_called_once_with(contract, baseline)
 
     def test_staged_quality_predicts_executed_p_and_s_half_steps_and_rejects_wrong_direction(self):
-        from msplatform.workflows.mr_design.downstream_workpoint import _stripe_stage_record, ACCEPTANCE_NAMES
+        from msplatform.components.multi_reflection_tof.workpoint_decisions import _stripe_stage_record, ACCEPTANCE_NAMES
         baseline, sample, _, contract, _ = self.stripe_preclosure_fixtures()
         template = _stripe_stage_record(sample, contract["downstream_fixed_grid_workpoint_profile"])
         policy = dict(prediction_error_fraction_of_acceptance_tolerance=.1, path="sealed-quality.json")
-        module = "msplatform.workflows.mr_design.downstream_workpoint"
+        module = "msplatform.components.multi_reflection_tof.workpoint_decisions"
         for prism in (False, True):
             names = ACCEPTANCE_NAMES[:2] if prism else RESIDUAL_NAMES
             base = np.asarray([.1, .001] if prism else [.1, .001, -.05, -.47])
@@ -377,11 +372,11 @@ class DownstreamWorkpointIterationTests(unittest.TestCase):
             argv = ["stage", "--control-stage", "stripe_preclosure", "--child-manifest", str(paths[0]),
                     "--s1-child-manifest", str(paths[1]), "--p1-child-manifest", str(paths[2]),
                     "--p2-child-manifest", str(paths[3]), "--contract", str(root/"contract.json"), "--output", str(output)]
-            module = "msplatform.workflows.mr_design.downstream_workpoint"
+            module = "msplatform.applications.mr_workpoint_observation"
             with patch("sys.argv", argv), patch(module+"._load", return_value=contract), \
-                    patch(module+"._load_stage_trial", side_effect=lambda path, _replay: trials[path]), \
+                    patch(module+".read_stage_observation", side_effect=lambda path, _replay: trials[path]), \
                     patch(module+".resolve_numerics", return_value=numerics):
-                self.assertEqual(main(), 0)
+                self.assertEqual(preclose_observations(), 0)
             self.assertEqual(json.loads(output.read_text())["joint_active_axes"], [0, 2, 3])
         with patch.object(workpoint_math, "linprog", return_value=SimpleNamespace(success=False, status=2, message="infeasible")):
             failed = decide_stripe_preclosure(baseline, samples[0], None, contract, numerics,
@@ -434,32 +429,35 @@ class DownstreamWorkpointIterationTests(unittest.TestCase):
 
     def test_prism_policy_cli_does_not_change_contract_or_stripe(self):
         baseline, p1, p2, contract, numerics = self.prism_preclosure_fixtures()
-        module = "msplatform.workflows.mr_design.downstream_workpoint"
+        module = "msplatform.applications.mr_workpoint_observation"
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             c, p, out = root / "contract.json", root / "policy.json", root / "decision.json"
             c.write_text(json.dumps(contract), encoding="utf-8")
             p.write_text(json.dumps(self.prism_policy()), encoding="utf-8")
             original = c.read_bytes()
+            # The action protects these admitted source bytes even when this
+            # unit fixture replaces the detailed observation decoder.
+            for name in ("base.json", "p1.json", "p2.json"):
+                (root / name).write_text("{}", encoding="utf-8")
             argv = ["stage", "--control-stage", "prism_preclosure", "--child-manifest", str(root / "base.json"),
                     "--p1-child-manifest", str(root / "p1.json"), "--p2-child-manifest", str(root / "p2.json"),
                     "--contract", str(c), "--prism-controller-policy", str(p), "--output", str(out)]
-            with patch("sys.argv", argv), patch(module+"._load_stage_trial", side_effect=[baseline,p1,p2]), \
+            with patch("sys.argv", argv), patch(module+".read_stage_observation", side_effect=[baseline,p1,p2]), \
                     patch(module+".resolve_numerics", return_value=numerics), contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(main(), 0)
+                self.assertEqual(preclose_observations(), 0)
             result = json.loads(out.read_text())
             self.assertEqual(result["prediction_quality"]["status"], "provisional_new_measured_model")
             self.assertEqual(result["resolved_advance_multiplier"], .5)
             self.assertEqual(c.read_bytes(), original)
             self.assertEqual(result["next_voltages_v"][:2], baseline["materialization"]["stripe_biases_v"])
             argv[argv.index("prism_preclosure")] = "stripe_preclosure"
-            with patch("sys.argv", argv), patch(module+"._load_stage_trial", return_value=baseline), \
+            with patch("sys.argv", argv), patch(module+".read_stage_observation", return_value=baseline), \
                     contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-                main()
+                preclose_observations()
 
     def test_legacy_stage_loader_derives_sealed_015_016_signatures_without_rewriting(self):
         from msplatform.execution.retention import file_record
-        module = "msplatform.workflows.mr_design.downstream_workpoint"
         baseline = self.stripe_preclosure_fixtures()[0]
         with tempfile.TemporaryDirectory() as directory:
             for index, left, right, direction, slow_time, slow_y, slow_z, left_vy, right_vy in (
@@ -495,8 +493,8 @@ class DownstreamWorkpointIterationTests(unittest.TestCase):
                            "two_prism_trial_materialization.json": file_record(save("material.json", material))}
                 manifest = save("manifest.json", {"outputs": [file_record(log)]})
                 original_bytes = observation_path.read_bytes()
-                with patch(module + "._trial", return_value={"consumer_projection": {"records": records}}):
-                    loaded = _load_stage_trial(manifest)
+                with patch("msplatform.applications.mr_workpoint_observation.read_trial_observation", return_value={"consumer_projection": {"records": records}}):
+                    loaded = read_stage_observation(manifest)
                     signature = loaded["observation"]["center_particle_workpoint_validation"]["first_slow_turn_signature"]
                     self.assertEqual(signature["status"], "observed")
                     self.assertEqual(signature["phase_key"]["fast_turn_numbers"], [left, right])
@@ -506,11 +504,10 @@ class DownstreamWorkpointIterationTests(unittest.TestCase):
                     stage["residuals"]["Stripe_slow_turn_y_minus_L_mm"] += 1.
                     save("observation.json", obs)
                     with self.assertRaisesRegex(ValueError, "value differs"):
-                        _load_stage_trial(manifest)
+                        read_stage_observation(manifest)
 
     def test_registered_replay_overlays_only_stage_evidence_for_anchor_and_s1(self):
         from msplatform.execution.retention import file_record
-        module = "msplatform.workflows.mr_design.downstream_workpoint"
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             def save(name, value):
@@ -541,9 +538,9 @@ class DownstreamWorkpointIterationTests(unittest.TestCase):
             replay = save("replay.json", {"status": "success", "project": "multi_reflection_tof",
                 "mode": "prism_handoff_log_reanalysis", "run_config": file_record(config),
                 "inputs": inputs, "outputs": outputs})
-            with patch(module + "._trial", side_effect=lambda path, **kw: copy.deepcopy(originals[path])):
+            with patch("msplatform.applications.mr_workpoint_observation.read_trial_observation", side_effect=lambda path, **kw: copy.deepcopy(originals[path])):
                 for label in ("anchor", "s1"):
-                    result = _load_stage_trial(root / (label + "_manifest.json"), replay)
+                    result = read_stage_observation(root / (label + "_manifest.json"), replay)
                     self.assertEqual(result["observation"]["status"], "collision")
                     self.assertTrue(result["observation"]["termination_diagnostic"]["physical_collision"])
                     self.assertEqual(result["observation"]["center_particle_workpoint_validation"]["status"], "incomplete")
@@ -551,20 +548,20 @@ class DownstreamWorkpointIterationTests(unittest.TestCase):
                     self.assertEqual(result["replayed_stage_fields"], [
                         "center_particle_prism_handoff_validation", "center_particle_stripe_stage_validation"])
                     self.assertEqual(result["frozen_problem"], {"field": "unchanged"})
-                self.assertEqual(_load_stage_trial(root / "s1_manifest.json", replay)["observation"][
+                self.assertEqual(read_stage_observation(root / "s1_manifest.json", replay)["observation"][
                     "center_particle_stripe_stage_validation"]["status"], "incomplete")
-                with patch(module + ".verify_record", wraps=__import__(module, fromlist=["verify_record"]).verify_record) as verify:
-                    result = _load_stage_trial(root / "s2_manifest.json", replay)
+                with patch("msplatform.applications.mr_workpoint_observation.verify_record", wraps=__import__("msplatform.applications.mr_workpoint_observation", fromlist=["verify_record"]).verify_record) as verify:
+                    result = read_stage_observation(root / "s2_manifest.json", replay)
                     self.assertNotIn("center_particle_stripe_stage_validation", result["observation"])
                     self.assertEqual(verify.call_count, 1)  # Only the replay's source-list authority.
                 originals[root / "s1_manifest.json"]["manifest_sha256"] = "0" * 64
                 with self.assertRaisesRegex(ValueError, "original trial evidence"):
-                    _load_stage_trial(root / "s1_manifest.json", replay)
+                    read_stage_observation(root / "s1_manifest.json", replay)
                 originals[root / "s1_manifest.json"]["manifest_sha256"] = inputs["s1_manifest"]["sha256"]
                 originals[root / "s1_manifest.json"]["consumer_projection"]["records"][
                     "two_prism_trial_materialization.json"]["sha256"] = "0" * 64
                 with self.assertRaisesRegex(ValueError, "original trial evidence"):
-                    _load_stage_trial(root / "s1_manifest.json", replay)
+                    read_stage_observation(root / "s1_manifest.json", replay)
 
     def stripe_preclosure_fixtures(self):
         baseline, _, _, contract, numerics = self.prism_preclosure_fixtures()
@@ -891,10 +888,10 @@ class DownstreamWorkpointIterationTests(unittest.TestCase):
             contract_path.write_text(json.dumps(contract), encoding="utf-8")
             argv = ["stage", "--control-stage", "stripe_preclosure", "--child-manifest", str(path / "trial.json"),
                     "--contract", str(contract_path), "--output", str(output)]
-            module = "msplatform.workflows.mr_design.downstream_workpoint"
-            with patch("sys.argv", argv), patch(module + "._load_stage_trial", return_value=baseline), \
+            module = "msplatform.applications.mr_workpoint_observation"
+            with patch("sys.argv", argv), patch(module + ".read_stage_observation", return_value=baseline), \
                     patch(module + ".resolve_numerics", return_value=numerics), contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(main(), 0)
+                self.assertEqual(preclose_observations(), 0)
             result = json.loads(output.read_text(encoding="utf-8"))
             self.assertEqual(result["required_axes"], [0, 1])
             self.assertEqual(result["replayed_stage_axes"], [])
@@ -910,10 +907,10 @@ class DownstreamWorkpointIterationTests(unittest.TestCase):
             contract_path.write_text(json.dumps(contract), encoding="utf-8")
             argv = ["stage", "--control-stage", "stripe_preclosure", "--child-manifest", str(path / "trial.json"),
                     "--s1-child-manifest", str(path / "s1.json"), "--contract", str(contract_path), "--output", str(output)]
-            module = "msplatform.workflows.mr_design.downstream_workpoint"
-            with patch("sys.argv", argv), patch(module + "._load_stage_trial", side_effect=[baseline, s1]), \
+            module = "msplatform.applications.mr_workpoint_observation"
+            with patch("sys.argv", argv), patch(module + ".read_stage_observation", side_effect=[baseline, s1]), \
                     patch(module + ".resolve_numerics", return_value=numerics), contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(main(), 0)
+                self.assertEqual(preclose_observations(), 0)
             result = json.loads(output.read_text(encoding="utf-8"))
             self.assertEqual(result["required_axes"], [1])
             self.assertEqual(result["replayed_stage_axes"], [0])
@@ -1026,9 +1023,8 @@ class DownstreamWorkpointIterationTests(unittest.TestCase):
 
     def test_prior_p_loader_requires_sealed_success_and_matching_contract(self):
         from msplatform.execution.retention import file_record
-        from msplatform.workflows.mr_design.downstream_workpoint import _load_prior_prism_decision
+        from msplatform.applications.mr_workpoint_observation import read_prior_prism_decision
         baseline, _, prior, contract, _ = self.transported_prism_fixtures()
-        module = "msplatform.workflows.mr_design.downstream_workpoint"
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             anchor, contract_path, decision_path = root / "anchor.json", root / "contract.json", root / "decision.json"
@@ -1041,18 +1037,18 @@ class DownstreamWorkpointIterationTests(unittest.TestCase):
                         "outputs": [file_record(decision_path)]}
             path = root / "manifest.json"
             path.write_text(json.dumps(manifest), encoding="utf-8")
-            with patch(module + "._load_stage_trial", return_value=baseline):
-                self.assertEqual(_load_prior_prism_decision(path, contract)[0], json.loads(json.dumps(prior)))
+            with patch("msplatform.applications.mr_workpoint_observation.read_stage_observation", return_value=baseline):
+                self.assertEqual(read_prior_prism_decision(path, contract)[0], json.loads(json.dumps(prior)))
                 with self.assertRaises(ValueError):
-                    _load_prior_prism_decision(path, dict(contract, different=True))
+                    read_prior_prism_decision(path, dict(contract, different=True))
                 manifest["status"] = "failed"
                 path.write_text(json.dumps(manifest), encoding="utf-8")
                 with self.assertRaises(ValueError):
-                    _load_prior_prism_decision(path, contract)
+                    read_prior_prism_decision(path, contract)
 
     def test_prism_transport_cli_consumes_registered_model_and_current_point(self):
         baseline, current, prior, contract, numerics = self.transported_prism_fixtures()
-        module = "msplatform.workflows.mr_design.downstream_workpoint"
+        module = "msplatform.applications.mr_workpoint_observation"
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             contract_path, output = root / "contract.json", root / "decision.json"
@@ -1060,10 +1056,10 @@ class DownstreamWorkpointIterationTests(unittest.TestCase):
             argv = ["iteration", "--control-stage", "prism_preclosure", "--child-manifest",
                     str(root / "current.json"), "--prior-prism-decision-manifest",
                     str(root / "prior.json"), "--contract", str(contract_path), "--output", str(output)]
-            with patch("sys.argv", argv), patch(module + "._load_stage_trial", return_value=current), \
-                    patch(module + "._load_prior_prism_decision", return_value=(prior, baseline)), \
+            with patch("sys.argv", argv), patch(module + ".read_stage_observation", return_value=current), \
+                    patch(module + ".read_prior_prism_decision", return_value=(prior, baseline)), \
                     patch(module + ".resolve_numerics", return_value=numerics), contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(main(), 0)
+                self.assertEqual(preclose_observations(), 0)
             result = json.loads(output.read_text(encoding="utf-8"))
             self.assertEqual(result["status"], "proposed")
             self.assertEqual(result["required_axes"], [2, 3])

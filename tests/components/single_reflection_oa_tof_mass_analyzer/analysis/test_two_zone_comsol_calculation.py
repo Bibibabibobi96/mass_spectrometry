@@ -236,6 +236,32 @@ class TwoZoneComsolCalculationTests(unittest.TestCase):
             self.assertEqual(product['metadata']['sync_status'],'complete')
             self.assertEqual(Path(product['data']['source']['path']).read_bytes(),Path(request.particle_source_record['path']).read_bytes())
             self.assertTrue(Path(product['data']['analysis_receipt']['path']).is_file())
+            task = session.input_dir/'analyze_detector.py'
+            code = session.input_dir/'code'
+            self.assertNotIn('msplatform.compute', task.read_text(encoding='utf-8'))
+            for relative in ('inputs/oa_detector_analysis.py','applications/oa_detector_analysis.py',
+                             'applications/oa_peak_analysis.py'):
+                self.assertTrue((code/'msplatform'/relative).is_file())
+            self.assertFalse((code/'msplatform/compute/oa_peak_analysis.py').exists())
+            # The actual -I worker must fail cold if a selected frozen owner is
+            # absent, even though its installed counterpart remains available.
+            peak_owner = code/'msplatform/applications/oa_peak_analysis.py'
+            owner_bytes = peak_owner.read_bytes()
+            request_path = session.result_dir/'missing_owner_request.json'
+            request_value = json.loads((session.result_dir/'request.json').read_text(encoding='utf-8'))
+            rejected_output = session.result_dir/'missing_owner_analysis'
+            request_value['analysis_output_dir'] = str(rejected_output)
+            request_path.write_text(json.dumps(request_value),encoding='utf-8')
+            peak_owner.unlink()
+            try:
+                child = subprocess.run([sys.executable,'-I','-B',str(task),str(code),str(request_path)],
+                    cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=60)
+                self.assertNotEqual(child.returncode,0)
+                self.assertIn('oa_peak_analysis',child.stderr)
+                self.assertFalse(rejected_output.exists())
+            finally:
+                peak_owner.write_bytes(owner_bytes)
+
 
     def test_stopped_raw_save_survives_export_failure_unknown_update_does_not(self):
         for arm in ('export_failed','unknown_save'):

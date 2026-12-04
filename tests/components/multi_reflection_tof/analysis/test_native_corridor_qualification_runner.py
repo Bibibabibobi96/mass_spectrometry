@@ -347,10 +347,62 @@ class NativeCorridorQualificationRunnerTest(unittest.TestCase):
         subprocess.run([pwsh, "-NoProfile", "-Command", command], check=True, cwd=PROJECT, timeout=30)
 
 
+class CoarseRawPreparationTests(unittest.TestCase):
+    def test_explicit_preparation_preserves_pinned_native_geometry_and_plan(self):
+        import hashlib
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from msplatform.adapters.simion.coarse_raw_pa import derive
+        from msplatform.applications.native_pa_stages import _prepare_action
+        from msplatform.components.multi_reflection_tof.accelerator_requirements import read_accelerator_geometry_authority
+        from msplatform.inputs.mr_physical_model import read_current_physical_model
+        repository = PROJECT.parents[3]
+        contract = PROJECT/'config/mr_physical_model_v2.json'
+        document = read_current_physical_model(contract).document
+        provider = repository/'src/msplatform/components/orthogonal_accelerator/component_contract.json'
+        profile = 'closed_two_zone_compact_mr_axial_r3_gap1_4mm'
+        authority = read_accelerator_geometry_authority(document,
+            component_contract_path=provider, geometry_profile_id=profile)
+        with TemporaryDirectory(prefix='coarse_raw_plan_') as temporary:
+            root = Path(temporary)
+            executable_identity = root/'solver-identity.bin'
+            executable_identity.write_bytes(b'identity-only input; never executed')
+            identity, gem = derive(document, executable_identity, 'SIMION 2020',
+                accelerator_geometry_authority=authority)
+            self.assertEqual(identity['geometry']['grid_shape'], [181, 641, 721])
+            self.assertEqual(identity['mesh']['mm_per_gu'], [1.0, 1.0, 1.0])
+            self.assertEqual(identity['gem']['sha256'],
+                'EBF5C659009E119B457C8761B514F1B4CA75A51D33CBC69DDB44D09C6682F7B6')
+            self.assertEqual(hashlib.sha256(gem.encode('utf-8')).hexdigest().upper(), identity['gem']['sha256'])
+            output, gem_output = root/'identity.json', root/'analyzer.gem'
+            with redirect_stdout(StringIO()):
+                result = _prepare_action(['--accelerator-component-contract', str(provider),
+                    '--accelerator-geometry-profile-id', profile, '--contract', str(contract),
+                    '--simion-executable', str(executable_identity), '--simion-release', 'SIMION 2020',
+                    '--identity-output', str(output), '--gem-output', str(gem_output)])
+            self.assertEqual(result, 0)
+            self.assertEqual(json.loads(output.read_text(encoding='utf-8')), identity)
+            self.assertEqual(gem_output.read_bytes(), gem.encode('utf-8'))
+            # Old authors are evidence only, never current native preparation.
+            rejected_output = root/'rejected/identity.json'
+            rejected_gem = root/'rejected/analyzer.gem'
+            with self.assertRaisesRegex(ValueError, 'schema 2'):
+                _prepare_action(['--accelerator-component-contract', str(provider),
+                    '--accelerator-geometry-profile-id', profile,
+                    '--contract', str(Path(__file__).with_name('fixtures')/'mr_physical_model_v1.json'),
+                    '--simion-executable', str(executable_identity), '--simion-release', 'SIMION 2020',
+                    '--identity-output', str(rejected_output), '--gem-output', str(rejected_gem)])
+            self.assertFalse(rejected_output.parent.exists())
+
+            with self.assertRaises(ValueError):
+                read_accelerator_geometry_authority(document,
+                    component_contract_path=provider, geometry_profile_id='missing-profile')
+
+
 @unittest.skipUnless(shutil.which("pwsh"), "PowerShell Core 7 is required")
 class CoarseRawStoreVerticalTests(unittest.TestCase):
     def test_real_powershell_managed_stage_builds_then_reuses_store_assets(self):
-        from msplatform.backends.simion.pa_family_cache import run_store_coarse_raw
+        from msplatform.applications.native_pa_stages import run_store_coarse_raw
         from msplatform.storage import ArtifactStore
 
         repository = PROJECT.parents[3]
@@ -403,7 +455,7 @@ class CoarseRawStoreVerticalTests(unittest.TestCase):
                 accelerator_contract=accelerator, accelerator_profile_id="fixture", simion=simion,
                 store_root=root / "store", artifact_root=root / "payload", contract=contract,
             )
-            with patch("msplatform.backends.simion.pa_family_cache.run_observed_process", side_effect=prepare), \
+            with patch("msplatform.applications.native_pa_stages.run_observed_process", side_effect=prepare), \
                  patch.dict(os.environ, {"MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN": ""}):
                 first = run_store_coarse_raw(
                     run_id="20261129_000000__build__simion__coarse-store-first", **common,

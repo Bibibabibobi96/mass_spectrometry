@@ -9,7 +9,7 @@
     "simion"
   ],
   "contracts": {
-    "baseline": "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json",
+    "baseline": "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json",
     "resolved": null,
     "analysis": null,
     "interface": null,
@@ -22,7 +22,7 @@
       "capability_id": "multiple_reflection_mass_analysis",
       "function": "mass_analysis",
       "modes": [
-        "native_condition"
+        "condition_grid"
       ],
       "metrics": [
         "detection_fraction",

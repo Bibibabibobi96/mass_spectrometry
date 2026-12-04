@@ -1,4 +1,5 @@
 """Structured scientific output and explicit legacy adapters; no solver required."""
+import msplatform.applications.oa_mr_timing as _oa_owner_applications_oa_mr_timing
 from msplatform.analysis import mr_observations as _mrtof_observations
 from msplatform.adapters.simion import mr_observations as _native_observations
 from msplatform.adapters.simion.mr_observations import read_scientific_events
@@ -13,26 +14,42 @@ import unittest
 from unittest.mock import patch
 from msplatform.io import scientific_csv as io
 from msplatform.execution.resources import workspace_paths
-from msplatform.backends.simion import mrtof_batch_flight as merger
-from msplatform.workflows.mr_design import batch_continuation as continuation
+from msplatform.applications import mr_batch_events as merger
+from msplatform.applications import mr_batch_continuation as continuation
 from msplatform.analysis import recorded_joint_trial as prepared
-from msplatform.workflows.oa_mr import source_z_energy_timing_diagnostic as source_z
 from msplatform.applications import mr_bunch_source as pilot
 from msplatform.adapters.simion.resources import native_resource_path
 ROOT=Path(__file__).resolve().parents[4]
 
 class ScientificEventIoTests(unittest.TestCase):
+    def test_historical_native_status_marker_is_read_only_scientific_evidence(self):
+        event = ("MRTOF_EVENT terminal ion=1 splat=-1 t_us=2 x_mm=0 y_mm=0 z_mm=0 "
+                 "vx_mm_us=0 vy_mm_us=0 vz_mm_us=-1 turns=2 central_crossings=2\n"
+                 "status,Fly completed. 1 splats\n")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            observed = []
+            for name, marker in (("historical", "MRTOF_CANDIDATE: status=prototype"),
+                                 ("current", "MRTOF_TRANSPORT: status=prepared")):
+                path = root / (name + ".log")
+                path.write_bytes((marker + "\n" + event).encode("utf-8"))
+                original = path.read_bytes()
+                events, completions, _ = read_scientific_events(path)
+                observed.append((events, completions))
+                self.assertEqual(path.read_bytes(), original)
+            self.assertEqual(observed[0], observed[1])
+
 
     def test_materialize_cli_parses_only_source_slice_arguments(self):
         from contextlib import redirect_stdout
         from io import StringIO
         import sys
         output = StringIO()
-        arguments = ["mrtof_batch_flight", "materialize", "--receipt", "source.json",
+        arguments = ["mr_bunch_source", "materialize", "--receipt", "source.json",
                      "--particle-id-min", "11", "--particle-id-max", "45", "--output", "batch.fly2"]
-        with patch.object(sys, "argv", arguments), patch.object(merger, "materialize_batch_fly2", autospec=True,
+        with patch.object(sys, "argv", arguments), patch.object(pilot, "materialize_batch_fly2", autospec=True,
                 return_value={"count": 35}) as materialize, redirect_stdout(output):
-            self.assertEqual(merger.main(), 0)
+            self.assertEqual(pilot.main(), 0)
         materialize.assert_called_once_with(receipt_path=Path("source.json"), particle_id_min=11,
                                            particle_id_max=45, output_path=Path("batch.fly2"))
         self.assertEqual(json.loads(output.getvalue()), {"count": 35})
@@ -45,7 +62,7 @@ class ScientificEventIoTests(unittest.TestCase):
                        "events_record": {"path": "events.csv", "bytes": 12, "sha256": "A" * 64}}
         for supplied in (None, declaration):
             with self.subTest(declaration=supplied):
-                arguments = ["mrtof_batch_flight", "merge", "--particle-count", "2",
+                arguments = ["mr_batch_events", "merge", "--particle-count", "2",
                              "--particle-id-min", "11", "--batch-log", "native.log", "10", "2",
                              "--output", "merged.log", "--receipt", "merge.json"]
                 if supplied is not None:
@@ -62,7 +79,7 @@ class ScientificEventIoTests(unittest.TestCase):
         lua = Path(shutil.which("lua") or shutil.which("lua5.1") or 'C:/Program Files/SIMION-2020/lua.exe')
         if not lua.is_file():
             self.skipTest('Lua runtime unavailable')
-        source = (native_resource_path("mrtof_candidate.lua")).read_text(encoding='utf-8')
+        source = (native_resource_path("mr_transport.lua")).read_text(encoding='utf-8')
         block = source[source.index('-- The frozen sidecar'):source.index('-- Official SIMION initialize/other_actions/terminate')]
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -90,7 +107,7 @@ class ScientificEventIoTests(unittest.TestCase):
         lua=Path(shutil.which("lua") or shutil.which("lua5.1") or 'C:/Program Files/SIMION-2020/lua.exe')
         if not lua.is_file():
             self.skipTest('Lua runtime unavailable')
-        source=(native_resource_path("mrtof_candidate.lua")).read_text(encoding='utf-8')
+        source=(native_resource_path("mr_transport.lua")).read_text(encoding='utf-8')
         block=source[source.index('-- The frozen sidecar'):source.index('local static_field_adjust')]
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
@@ -116,7 +133,7 @@ class ScientificEventIoTests(unittest.TestCase):
         lua = Path(shutil.which("lua") or shutil.which("lua5.1") or 'C:/Program Files/SIMION-2020/lua.exe')
         if not lua.is_file():
             self.skipTest('Lua runtime unavailable')
-        source = (native_resource_path("mrtof_candidate.lua")).read_text(encoding='utf-8')
+        source = (native_resource_path("mr_transport.lua")).read_text(encoding='utf-8')
         callbacks = source[source.index('function segment.other_actions()'):source.index('function segment.terminate_run()')]
         setup = r"""
 segment={}
@@ -214,7 +231,7 @@ assert(#events==2 and events[2].kind=='terminal' and events[2].t_us==0.018 and e
                     writer.writerow(row)
                 batches.append((log, 0, 1))
                 declarations.append(dict(events_path=str(events)))
-            result = merger._merge_structured_batches(batches=batches, declarations=declarations, particle_count=2, particle_id_min=1, output_path=root / 'merged.log', receipt_path=root / 'merge.json', batch_original_ids=[[11], [45]])
+            result = merger.merge_declared_batches(batches=batches, declarations=declarations, particle_count=2, particle_id_min=1, output_path=root / 'merged.log', receipt_path=root / 'merge.json', batch_original_ids=[[11], [45]])
             events, finished, _ = _native_observations.read_scientific_events(root / 'merged.log', scientific_event_output=result['scientific_event_output'])
             self.assertEqual([int(row['ion']) for row in events], [11, 45])
             self.assertEqual(finished[0].splats, 2)
@@ -272,7 +289,7 @@ assert(#events==2 and events[2].kind=='terminal' and events[2].t_us==0.018 and e
                 writer.writerows(rows)
             trajectory.write_text('ion,phase,t_us,x_mm,y_mm,z_mm,vx_mm_us,vy_mm_us,vz_mm_us\n1,terminal,7,0,0,0,0,0,1\n')
             declaration = dict(events_path=str(events), trajectory_path=str(trajectory))
-            self.assertEqual(source_z._load_selected_events([(legacy, 10, 1)])[0], source_z._load_selected_events([(log, 10, 1, declaration)])[0])
+            self.assertEqual(_oa_owner_applications_oa_mr_timing._load_selected_events([(legacy, 10, 1)])[0], _oa_owner_applications_oa_mr_timing._load_selected_events([(log, 10, 1, declaration)])[0])
             manifest = root / 'manifest.json'
             manifest.write_text('{}')
             preparation = root / 'preparation.json'
@@ -290,7 +307,7 @@ assert(#events==2 and events[2].kind=='terminal' and events[2].t_us==0.018 and e
                     event_reader=read_scientific_events, scientific_event_receipt=receipt)
             events.unlink()
             with self.assertRaises(FileNotFoundError):
-                source_z._load_selected_events([(log, 10, 1, declaration)])
+                _oa_owner_applications_oa_mr_timing._load_selected_events([(log, 10, 1, declaration)])
 
     def test_actual_oa_batch_locator_is_frozen_before_dispatch(self):
         import subprocess
@@ -302,7 +319,7 @@ assert(#events==2 and events[2].kind=='terminal' and events[2].t_us==0.018 and e
         with tempfile.TemporaryDirectory() as directory:
             script = Path(directory) / 'batch.ps1'
             script.write_text(code.replace('@@PYTHON@@', sys.executable.replace("'", "''")), encoding='utf-8')
-            result = subprocess.run([pwsh, '-NoProfile', '-File', str(script), str(ROOT / 'src/msplatform/workflows/resources/oa_mr.ps1'), directory, workspace_paths.resolve_workspace_paths(ROOT)["source_root"]], cwd=script.parent, capture_output=True, text=True, timeout=30)
+            result = subprocess.run([pwsh, '-NoProfile', '-File', str(script), str(ROOT / 'src/msplatform/applications/resources/oa_mr_continuous_stage.ps1'), directory, workspace_paths.resolve_workspace_paths(ROOT)["source_root"]], cwd=script.parent, capture_output=True, text=True, timeout=30)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn('PRIVATE_BATCH_LOCATORS=PASS', result.stdout)
 
@@ -335,7 +352,7 @@ assert(#events==2 and events[2].kind=='terminal' and events[2].t_us==0.018 and e
         lua = Path(shutil.which("lua") or shutil.which("lua5.1") or 'C:/Program Files/SIMION-2020/lua.exe')
         if not pwsh or not lua.is_file():
             self.skipTest('PowerShell/Lua unavailable')
-        source = (ROOT / 'src/msplatform/workflows/resources/oa_mr.ps1').read_text(encoding='utf-8')
+        source = (ROOT / 'src/msplatform/applications/resources/oa_mr_continuous_stage.ps1').read_text(encoding='utf-8')
         start = source.index('    $guiOperating=$guiWorkbenchIob.Replace(')
         block = source[start:source.index('    $guiWorkbenchReceipt=', start)]
         with tempfile.TemporaryDirectory() as directory:
@@ -426,7 +443,7 @@ assert(#events==2 and events[2].kind=='terminal' and events[2].t_us==0.018 and e
         lua = Path(shutil.which("lua") or shutil.which("lua5.1") or 'C:/Program Files/SIMION-2020/lua.exe')
         if not lua.is_file():
             self.skipTest('Lua runtime unavailable')
-        source = (native_resource_path("mrtof_candidate.lua")).read_text(encoding='utf-8')
+        source = (native_resource_path("mr_transport.lua")).read_text(encoding='utf-8')
         block = source[source.index('-- The frozen sidecar'):source.index('-- Official SIMION initialize/other_actions/terminate')]
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -499,7 +516,7 @@ scientific_events:close();scientific_trajectory:close()
                 writer.writeheader();writer.writerow(row)
             original = Path.open
             with patch.object(Path, 'open', autospec=True, side_effect=original) as opened:
-                self.assertTrue(continuation._complete_oa_batch(log, 1, dict(events_path=str(events))))
+                self.assertTrue(_native_observations.complete_native_batch(log, 1, dict(events_path=str(events))))
             self.assertEqual(sum(Path(call.args[0]) == log for call in opened.call_args_list), 1)
             log.write_text('status,Fly completed. 1 splats\n', encoding='utf-8')
-            self.assertFalse(continuation._complete_oa_batch(log, 1, dict(events_path=str(events))))
+            self.assertFalse(_native_observations.complete_native_batch(log, 1, dict(events_path=str(events))))

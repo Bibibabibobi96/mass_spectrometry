@@ -20,7 +20,7 @@ from msplatform.components.multi_reflection_tof.mirror_l0 import (
     three_point_normalized_period_slopes_per_v,
     three_point_report,
 )
-from msplatform.contracts.machine_contracts import CandidateContractError
+from msplatform.contracts.machine_contracts import ModelContractError
 
 
 @dataclass(frozen=True)
@@ -90,7 +90,7 @@ def _central_plane_crossing(
     """Return ``x``, slope and time at the requested central-plane crossing."""
     potential0, _, _ = _derivatives(0.0, initial_x_mm, design)
     if energy_v <= potential0:
-        raise CandidateContractError("L1 initial point has insufficient axial energy")
+        raise ModelContractError("L1 initial point has insufficient axial energy")
     speed2 = 2.0 * (energy_v - potential0) / (1.0 + initial_alpha * initial_alpha)
     vz0 = math.sqrt(speed2)
     vx0 = initial_alpha * vz0
@@ -115,10 +115,10 @@ def _central_plane_crossing(
         max_step=0.05,
     )
     if not solution.t_events[0].size:
-        raise CandidateContractError("L1 ray did not return to central plane")
+        raise ModelContractError("L1 ray did not return to central plane")
     x, _z, vx, vz = solution.y_events[0][0]
     if crossing_direction < 0.0 and vz >= 0.0:
-        raise CandidateContractError("L1 central event has incorrect direction")
+        raise ModelContractError("L1 central event has incorrect direction")
     # The return crossing has negative z velocity.  Reverse that longitudinal
     # orientation so the map compares two identically directed central-plane
     # sections; without this sign, a reversal matrix can falsely appear to
@@ -150,7 +150,7 @@ def oscillation_time(
 def map_at_energy(energy_v: float, design: MirrorL0Design, dx_mm: float = 1e-3, dalpha: float = 1e-5) -> MirrorMap:
     """Finite-difference the single-reflection central-plane map."""
     if dx_mm <= 0.0 or dalpha <= 0.0:
-        raise CandidateContractError("L1 finite-difference amplitudes must be positive")
+        raise ModelContractError("L1 finite-difference amplitudes must be positive")
     xp, ap = reflect(dx_mm, 0.0, energy_v, design)
     xm, am = reflect(-dx_mm, 0.0, energy_v, design)
     xa, aa = reflect(0.0, dalpha, energy_v, design)
@@ -181,7 +181,7 @@ def phase_averaged_transverse_time_aberration(
     x_probe = float(position_probe_mm)
     alpha_probe = float(angle_probe_rad)
     if not math.isfinite(x_probe) or not math.isfinite(alpha_probe) or x_probe <= 0.0 or alpha_probe <= 0.0:
-        raise CandidateContractError("L1 time-aberration probes must be finite and positive")
+        raise ModelContractError("L1 time-aberration probes must be finite and positive")
     mapping = map_at_energy(energy_v, design, x_probe, alpha_probe)
     if not mapping.stable or mapping.gamma_degrees is None:
         return {
@@ -193,10 +193,10 @@ def phase_averaged_transverse_time_aberration(
         }
     sine = math.sin(math.radians(mapping.gamma_degrees))
     if abs(sine) <= 1e-12:
-        raise CandidateContractError("L1 phase ellipse scale is undefined near zero phase advance")
+        raise ModelContractError("L1 phase ellipse scale is undefined near zero phase advance")
     f_mm = mapping.matrix[0][1] / sine
     if not math.isfinite(f_mm) or abs(f_mm) <= 1e-12:
-        raise CandidateContractError("L1 phase ellipse scale is non-finite or zero")
+        raise ModelContractError("L1 phase ellipse scale is non-finite or zero")
     t0 = oscillation_time(0.0, 0.0, energy_v, design)
     t_xx = (
         oscillation_time(x_probe, 0.0, energy_v, design)
@@ -231,9 +231,9 @@ def screen_l1_fixed_geometry(
     reject an L0 family member solely with mirror-theory criteria.
     """
     if len(design.electrode_voltages_v) != 5 or design.electrode_voltages_v[0] != 0.0:
-        raise CandidateContractError("L1 screening requires five voltages with grounded first electrode")
+        raise ModelContractError("L1 screening requires five voltages with grounded first electrode")
     if len(energy_points_v) != 3 or tuple(sorted(energy_points_v)) != energy_points_v:
-        raise CandidateContractError("L1 screening requires three ordered contract energy points")
+        raise ModelContractError("L1 screening requires three ordered contract energy points")
     maps = tuple(map_at_energy(energy, design, position_probe_mm, angle_probe_rad) for energy in energy_points_v)
     nominal_mapping = maps[1]
     return {
@@ -293,7 +293,7 @@ def refine_l0_gamma_intersection(
         or gamma_tolerance <= 0.0
         or maximum_local_function_evaluations <= 0
     ):
-        raise CandidateContractError("gamma-intersection refinement controls are incomplete")
+        raise ModelContractError("gamma-intersection refinement controls are incomplete")
     initial = tuple(float(value) for value in initial_design.electrode_voltages_v[1:])
 
     def residual(non_ground_voltages_v) -> list[float]:
@@ -310,7 +310,7 @@ def refine_l0_gamma_intersection(
                 design, energy_points_v, period_slope_derivative_step_v,
             )
             mapping = map_at_energy(energy_points_v[1], design, position_probe_mm, angle_probe_rad)
-        except CandidateContractError:
+        except ModelContractError:
             return [1e9, 1e9, 1e9, 1e9]
         if not mapping.stable or mapping.gamma_degrees is None:
             return [1e9, 1e9, 1e9, 1e9]
@@ -346,14 +346,14 @@ def refine_l0_gamma_intersection(
     root_mapping = root_screen["nominal_mapping"]
     gamma_value = root_mapping["gamma_degrees"]
     if not root_mapping["stable"] or gamma_value is None:
-        raise CandidateContractError("gamma-target intersection refinement produced an unstable map")
+        raise ModelContractError("gamma-target intersection refinement produced an unstable map")
     gamma_residual = float(gamma_value) - target_gamma
     if (
         not intersection.success
         or any(abs(value) > slope_tolerance for value in root_slopes)
         or abs(gamma_residual) > gamma_tolerance
     ):
-        raise CandidateContractError(
+        raise ModelContractError(
             "gamma-target intersection refinement did not satisfy the declared L0 and L1 residual gates"
         )
     root_l0 = {
@@ -411,14 +411,14 @@ def continue_fixed_e_l0_family_to_gamma(
 ) -> dict[str, object]:
     """Select ``gamma`` on a fixed-E continuation of the three-equation L0 family."""
     if lower_design.transition_z_mm != upper_design.transition_z_mm:
-        raise CandidateContractError("gamma continuation endpoints must share fixed mirror geometry")
+        raise ModelContractError("gamma continuation endpoints must share fixed mirror geometry")
     if lower_design.transverse_half_gap_mm != upper_design.transverse_half_gap_mm:
-        raise CandidateContractError("gamma continuation endpoints must share the same transverse half-gap")
+        raise ModelContractError("gamma continuation endpoints must share the same transverse half-gap")
     if lower_design.terminal_electrode_plane_z_mm != upper_design.terminal_electrode_plane_z_mm:
-        raise CandidateContractError("gamma continuation endpoints must share the same terminal plane")
+        raise ModelContractError("gamma continuation endpoints must share the same terminal plane")
     lower_e, upper_e = lower_design.electrode_voltages_v[-1], upper_design.electrode_voltages_v[-1]
     if not lower_e < upper_e or continuation_node_count < 2:
-        raise CandidateContractError("gamma continuation needs ordered E endpoints and at least two nodes")
+        raise ModelContractError("gamma continuation needs ordered E endpoints and at least two nodes")
     target_gamma = float(target_gamma_degrees)
     gamma_tolerance = float(maximum_gamma_residual_degrees)
     if (
@@ -427,7 +427,7 @@ def continue_fixed_e_l0_family_to_gamma(
         or gamma_tolerance <= 0.0
         or maximum_root_iterations <= 0
     ):
-        raise CandidateContractError("gamma target and continuation root controls are invalid")
+        raise ModelContractError("gamma target and continuation root controls are invalid")
 
     cache: dict[float, dict[str, object]] = {}
 
@@ -454,7 +454,7 @@ def continue_fixed_e_l0_family_to_gamma(
                 maximum_function_evaluations=maximum_local_function_evaluations,
             )
             if l0["status"] != "l0_voltage_slice_member_not_l1_validated":
-                raise CandidateContractError(
+                raise ModelContractError(
                     f"gamma continuation left the accepted L0 family at E={e_voltage}: {l0['status']}"
                 )
             design = MirrorL0Design(
@@ -466,7 +466,7 @@ def continue_fixed_e_l0_family_to_gamma(
             )
             mapping = map_at_energy(energy_points_v[1], design, position_probe_mm, angle_probe_rad)
             if not mapping.stable or mapping.gamma_degrees is None:
-                raise CandidateContractError(f"gamma continuation crossed an unstable map at E={e_voltage}")
+                raise ModelContractError(f"gamma continuation crossed an unstable map at E={e_voltage}")
             cache[e_voltage] = {
                 "e_voltage_v": e_voltage,
                 "l0": l0,
@@ -484,7 +484,7 @@ def continue_fixed_e_l0_family_to_gamma(
         if node_residuals[index] == 0.0 or node_residuals[index] * node_residuals[index + 1] < 0.0
     ]
     if not brackets:
-        raise CandidateContractError("stable fixed-E continuation nodes do not bracket the requested gamma")
+        raise ModelContractError("stable fixed-E continuation nodes do not bracket the requested gamma")
     bracket = min(brackets, key=lambda pair: abs(evaluate(pair[0])) + abs(evaluate(pair[1])))
     root_e = brentq(
         evaluate, bracket[0], bracket[1], xtol=e_voltage_root_tolerance_v,

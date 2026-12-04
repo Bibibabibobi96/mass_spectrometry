@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-import csv
-import json
 import math
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -384,46 +381,3 @@ def evaluate_round_rod_contract(
         "claim_limit": "Fitted finite cosine harmonics of a 2D COMSOL circular-rod field with a grounded screen boundary, extended uniformly along z; sine harmonics are omitted. This is not the full bare-enclosure field; no fringe field, 3D solver tracking, collisions, Candidate or Formal claim.",
     }
     return metrics, all_rows
-
-
-def write_results(
-    metrics: dict[str, Any], rows: list[dict[str, Any]], result_dir: Path,
-    metrics_filename: str = "ideal_transport_metrics.json",
-) -> None:
-    result_dir.mkdir(parents=True, exist_ok=True)
-    metrics_path = result_dir / metrics_filename
-    metrics_path.write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
-    fields = [
-        "case_id", "particle_id", "status", "terminal_reason", "birth_time_s", "terminal_time_s",
-        "x_m", "y_m", "vx_m_s", "vy_m_s", "vz_m_s", "terminal_x_m", "terminal_y_m",
-        "terminal_vx_m_s", "terminal_vy_m_s", "maximum_radius_m",
-    ]
-    with (result_dir / "particle_events.csv").open("w", newline="", encoding="utf-8") as stream:
-        writer = csv.DictWriter(stream, fieldnames=fields)
-        writer.writeheader()
-        writer.writerows({key: row[key] for key in fields} for row in rows)
-    _write_figure(metrics, rows, result_dir / "transport_comparison.png")
-
-
-def _write_figure(metrics: dict[str, Any], rows: list[dict[str, Any]], path: Path) -> None:
-    import matplotlib.pyplot as plt
-
-    figure, axes = plt.subplots(1, 2, figsize=(10, 4.2), constrained_layout=True)
-    rf_case = "round_rod_rf_on" if "round_rod_rf_on" in metrics["cases"] else "rf_on"
-    case_ids = ["zero_rf_control", rf_case]
-    transmissions = [metrics["cases"][case]["transmission_fraction"] for case in case_ids]
-    axes[0].bar(["0 V control", "RF on"], transmissions, color=["#bdbdbd", "#238b45"])
-    axes[0].set(ylim=(0, 1.05), ylabel="Transmission fraction", title="Functional transport control")
-    colors = {"zero_rf_control": "#969696", rf_case: "#2171b5"}
-    for case_id in case_ids:
-        selected = [row for row in rows if row["case_id"] == case_id]
-        axes[1].scatter(
-            [row["terminal_x_m"] * 1e3 for row in selected],
-            [row["terminal_y_m"] * 1e3 for row in selected],
-            s=18, alpha=0.75, label=case_id, color=colors[case_id],
-        )
-    axes[1].set(aspect="equal", xlabel="Terminal x (mm)", ylabel="Terminal y (mm)", title="Terminal transverse states")
-    axes[1].legend(fontsize=8)
-    figure.suptitle(metrics["project_id"] + f" — {metrics['model_level']} transport reference")
-    figure.savefig(path, dpi=180)
-    plt.close(figure)

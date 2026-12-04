@@ -3,14 +3,25 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
-import math
 from pathlib import Path
 from typing import Any
 
 from msplatform.adapters.simion.tof_geometry import resolve_physical_geometry, derive_simion_geometry
+import math
 from msplatform.components.single_reflection_oa_tof.geometry_contract import serialized
-from msplatform.io.file_identity import file_sha256 as _sha256
+from msplatform.io.file_identity import canonical_json_sha256, file_sha256 as _sha256
+from msplatform.inputs.oa_design import read_proposal_request,validate_design_change,select_oa_design_sources,OA_DESIGN_PROJECT_ID
+from msplatform.components.single_reflection_oa_tof.design_compilation import compile_design_proposal,compile_design_overrides
+from msplatform.components.single_reflection_oa_tof.particle_source import validate_particle_source
+from msplatform.particle_release.dotnet_gaussian_box_ion11 import write_particle_source
+from msplatform.inputs.design_request import validate_request
+from msplatform.execution.artifact_naming import validate_run_id
+from msplatform.execution.resources.workspace_paths import resolve_run_artifact_root,resolve_workspace_paths
+from msplatform.io.manifest_records import file_record
+from msplatform.contracts.machine_contracts import load_json,sha256,validate_schema
+from msplatform.results.simion_layout_registration import read_layout_registration,OA_LAYOUT_KIND
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1] / "components/single_reflection_oa_tof"
 BASELINE_PATH = PROJECT_ROOT / "config/baseline.json"
@@ -110,3 +121,266 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+
+def compile_approved_design(proposal_path: Path, *, science_root: Path) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    paths = select_oa_design_sources(science_root)
+    REGISTRY_PATH = paths["registry"]
+    CATALOG_PATH = paths["catalog"]
+    ENVELOPE_PATH = paths["envelope"]
+    BASELINE_PATH = paths["baseline"]
+    NUMERICS_PATH = paths["numerics"]
+    proposal_path = proposal_path.resolve()
+    proposal,request_path,request=read_proposal_request(proposal_path)
+    registry = load_json(REGISTRY_PATH)
+    selection = validate_request(request, registry)
+    if selection["status"] != "READY" or selection["selected_project_id"] != "single_reflection_oa_tof_mass_analyzer":
+        raise ValueError(
+            "design request is not ready for "
+            f"single_reflection_oa_tof_mass_analyzer: {selection['status']}"
+        )
+    if request["status"] != "approved":
+        raise ValueError("candidate compilation requires an approved design request")
+
+    catalog = load_json(CATALOG_PATH)
+    envelope = load_json(ENVELOPE_PATH)
+    validate_schema(catalog, "design_variable_catalog.schema.json")
+    validate_schema(envelope, "optimization_envelope.schema.json")
+    if envelope["status"] != "approved":
+        raise ValueError("optimization envelope is not approved")
+    if envelope["reference"]["baseline_sha256"] != sha256(BASELINE_PATH):
+        raise ValueError("optimization envelope reference baseline is stale")
+    formal = load_json(BASELINE_PATH)
+    candidate, changes, derived_changes = compile_design_proposal(
+        formal, proposal["values"], request, catalog=catalog, envelope=envelope)
+    report = {
+        "schema_version": 2,
+        "role": "oa_tof_design_diff",
+        "source_proposal_id": proposal["proposal_id"],
+        "source_proposal_schema_version": proposal["schema_version"],
+        "request_id": request["request_id"],
+        "provenance": {
+            "proposal": {"path": str(proposal_path), "sha256": sha256(proposal_path)},
+            "request": {"path": str(request_path), "sha256": sha256(request_path)},
+            "design_variable_catalog": {"path": str(CATALOG_PATH), "sha256": sha256(CATALOG_PATH)},
+            "reference_solver_numerics": {"path": str(NUMERICS_PATH), "sha256": sha256(NUMERICS_PATH)},
+        },
+        "optimization_envelope": {"envelope_id": envelope["envelope_id"], "sha256": sha256(ENVELOPE_PATH)},
+        "reference_baseline_sha256": sha256(BASELINE_PATH),
+        "changed_variables": changes,
+        "derived_changes": derived_changes,
+        "zero_change_reference_reproduction": not changes,
+        "solver_or_cad_executed": False,
+    }
+    return candidate, report, request
+
+
+def write_design_materials(proposal_path: Path, output_dir: Path, *,
+                    science_root: Path,
+                    solver_numerics_contract: Path | None = None) -> tuple[Path, Path, Path]:
+    paths = select_oa_design_sources(science_root)
+    candidate, report, _ = compile_approved_design(proposal_path, science_root=science_root)
+    numerics_source = (paths["numerics"] if solver_numerics_contract is None else solver_numerics_contract).resolve(strict=True)
+    numerics_payload = numerics_source.read_bytes()
+    output_dir.mkdir(parents=True, exist_ok=False)
+    baseline_path = output_dir / "baseline.json"
+    resolved_path = output_dir / "resolved_geometry.json"
+    numerics_path = output_dir / "solver_numerics.json"
+    report_path = output_dir / "design_diff.json"
+    baseline_path.write_text(serialized(candidate), encoding="utf-8", newline="\n")
+    # Freeze the selected pure-data contract once; all resolution consumes this
+    # copy rather than later external/default values. Validation stays with the
+    # existing geometry/numerics resolver and its original policies.
+    numerics_path.write_bytes(numerics_payload)
+    # These are newly prepared ordinary inputs, not archived vendor evidence.
+    # Resolve the same empty-override design directly; no application calls compute.
+    compiled_baseline,_=compile_design_overrides(candidate,[],catalog=load_json(paths["catalog"]))
+    resolved=resolve_oatof_contract_documents(compiled_baseline,load_json(paths["mode"]),load_json(numerics_path),
+        input_identity={
+            'baseline':'run_input:baseline.json','mode':'config/modes/current_design.json',
+            'solver_numerics':'run_input:solver_numerics.json',
+            'mode_sha256':sha256(paths["mode"]),'solver_numerics_sha256':sha256(numerics_path),
+            'baseline_sha256':hashlib.sha256(serialized(compiled_baseline).encode('utf-8')).hexdigest().upper()})
+    report["provenance"]["solver_numerics"] = {"path": str(numerics_source),
+        "sha256": resolved["inputs"]["solver_numerics_sha256"]}
+    report["zero_change_reference_reproduction"] = (
+        report["zero_change_reference_reproduction"] and
+        resolved["inputs"]["solver_numerics_sha256"].upper() ==
+        report["provenance"]["reference_solver_numerics"]["sha256"].upper())
+    resolved_path.write_text(serialized(resolved), encoding="utf-8")
+    report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return baseline_path, resolved_path, report_path
+
+
+def _proposal_for_request(request_path: Path) -> Path:
+    request = request_path.resolve(strict=True)
+    proposal = request.parent / "design_change.json"
+    if not proposal.is_file():
+        raise ValueError(
+            "approved request must be accompanied by design_change.json in the same directory"
+        )
+    document = load_json(proposal)
+    record = document.get("request", {})
+    bound = Path(str(record.get("path", "")))
+    if not bound.is_absolute():
+        bound = (proposal.parent / bound).resolve()
+    if bound != request or str(record.get("sha256", "")).upper() != sha256(request):
+        raise ValueError("design_change.json does not bind the supplied request")
+    return proposal
+
+
+def _validate_supported_evaluation(request_path: Path, diff_path: Path, *, science_root: Path) -> None:
+    """Preserve the actual original bounded structural request, without a profile dispatcher."""
+    request, diff = load_json(request_path), load_json(diff_path)
+    requested = set(request.get("design_variables", []))
+    proposed = {item["variable"] for item in diff.get("changed_variables", [])
+                if item.get("change_origin") == "proposed"}
+    if (requested | proposed) - {"reflectron_midgrid_voltage"}:
+        raise ValueError("original structural evaluation supports only reflectron_midgrid_voltage")
+    if proposed - requested:
+        raise ValueError("candidate proposal changes a variable absent from the approved request")
+    if any(item.get("change_origin") not in {"proposed", "derived"}
+           for item in diff.get("changed_variables", [])):
+        raise ValueError("candidate runtime only accepts explicitly proposed variable changes")
+
+
+def prepare_design_materials(request_path: Path, run_id: str, *, particle_source_seed: int,
+                      layout_reference_path: Path,
+                      science_root: Path, artifact_project_root: Path | None = None,
+                      point_table: Path | None = None, point_selection: Path | None = None,
+                      solver_numerics_contract: Path | None = None) -> dict[str, Any]:
+    """Prepare ordinary immutable material records; create no Run, graph or workflow plan."""
+    if type(particle_source_seed) is not int:
+        raise ValueError("OA evaluation requires an explicit integer particle source seed")
+    paths = select_oa_design_sources(science_root)
+    identity = validate_run_id(run_id)
+    root = (artifact_project_root or resolve_run_artifact_root(
+        resolve_workspace_paths(paths["root"])["artifact_root"],owner_kind="component",owner_id=OA_DESIGN_PROJECT_ID)).resolve()
+    request = request_path.resolve(strict=True)
+    proposal = _proposal_for_request(request)
+    point_records = {}
+    if (point_table is None) != (point_selection is None):
+        raise ValueError("midgrid point table and selection must be supplied together")
+    if point_table is not None:
+        table_record = file_record(point_table.resolve(strict=True), "required_evidence")
+        selection_record = file_record(point_selection.resolve(strict=True), "required_evidence")
+        table = load_json(point_table)
+        selected = load_json(point_selection)
+        validate_schema(table, 'oa_midgrid_point_table.schema.json')
+        rows = [row for row in table['points'] if row['point_id'] == selected.get('point_id')]
+        if (type(selected.get('schema_version')) is not int or selected['schema_version'] != 1
+                or selected.get('role') != 'oa_midgrid_point_selection' or len(rows) != 1
+                or selected.get('table_id') != table['table_id'] or selected.get('table_sha256') != table_record['sha256']
+                or selected.get('row_sha256') != canonical_json_sha256(rows[0])
+                or selected.get('sequence') != rows[0]['sequence'] or selected.get('run_label') != rows[0]['run_label']
+                or selected.get('allowed_variation_axes') != table['allowed_variation_axes']
+                or selected.get('resource_budget') != table['resource_budget']
+                or selected.get('particle_source_seed') != table['fixed_runtime_bindings']['particle_source_seed']
+                or selected.get('particle_source_seed') != particle_source_seed or selected.get('run_label') != run_id):
+            raise ValueError("midgrid selection differs from the explicit OA point")
+        selection_dir = Path(selection_record['path']).parent
+        for key, path in (('request', request), ('design_change', proposal)):
+            if (path.parent != selection_dir or selected.get(key) != {'path': path.name, 'sha256': sha256(path)}):
+                raise ValueError("midgrid selection input differs: " + key)
+        point_records = dict(point_table=table_record, point_selection=selection_record)
+    layout_reference_path=layout_reference_path.resolve(strict=True)
+    registration=read_layout_registration(load_json(layout_reference_path),expected_layout_kind=OA_LAYOUT_KIND)
+    directory = root/"scratch"/(str(identity["stamp"])+"__cross__oa-inputs-"+sha256(request)[:8].lower())
+    contracts = directory/"contracts"
+    if contracts.exists():
+        if not (contracts/"design_diff.json").is_file():
+            raise ValueError("prepared design materials use retired format; choose a new input label")
+        baseline,resolved,diff = (contracts/name for name in
+            ("baseline.json","resolved_geometry.json","design_diff.json"))
+        report = load_json(diff)
+        if (report["provenance"]["request"]["sha256"] != sha256(request)
+                or report["provenance"]["proposal"]["sha256"] != sha256(proposal)):
+            raise ValueError("prepared OA author inputs changed; use a new input label")
+        selected = paths["numerics"] if solver_numerics_contract is None else solver_numerics_contract
+        if report["provenance"]["solver_numerics"]["sha256"] != sha256(selected):
+            raise ValueError("prepared OA numerics changed; use a new input label")
+        _design_material_sources(baseline,resolved,diff)
+    else:
+        baseline,resolved,diff = write_design_materials(proposal,contracts,science_root=science_root,
+            solver_numerics_contract=solver_numerics_contract)
+    _validate_supported_evaluation(request,diff,science_root=science_root)
+    contract = load_json(resolved)
+    source,target = contract["particle_source"],contract["validation_target"]
+    if target["mass_amu"] != 524 or target["charge_state"] != 1:
+        raise ValueError("original structural evaluation requires 524 Da / +1")
+    ion = directory/"source.ion"
+    parameters = dict(source_path=ion,particle_count=100,mass_amu=target["mass_amu"],charge=1,
+        energy_mean_ev=target["initial_energy_mean_ev"],energy_std_ev=target["initial_energy_sigma_ev"],
+        half_width_xyz_mm=tuple(source[f"size_{axis}_mm"]/2 for axis in "xyz"),
+        center_xyz_mm=tuple(source[f"center_{axis}_mm"] for axis in "xyz"),seed=particle_source_seed)
+    validation = (validate_particle_source(**parameters) if ion.exists() else
+                  write_particle_source(**parameters,validator=validate_particle_source))
+    validation_path = directory/"source.validation.json"
+    if validation_path.exists():
+        stored = load_json(validation_path)
+        if any(stored.get(key) != validation[key] for key in
+               ("source_sha256","generator_sha256","seed","particle_count")):
+            raise ValueError("prepared OA source validation changed")
+    else:
+        validation_path.write_text(json.dumps(validation,indent=2)+"\n",encoding="utf-8",newline="\n")
+    records = {name:file_record(path,"required_evidence") for name,path in dict(
+        resolved_contract=resolved,baseline=baseline,source_ion=ion,source_validation=validation_path,
+        analysis_contract=paths["analysis_contract"],template_iob=registration.data_path("iob"),
+        template_con=registration.data_path("con"),template_registration=registration.manifest_location,
+        template_reference=layout_reference_path,
+        design_request=request,design_proposal=proposal,design_diff=diff).items()}
+    return {**records, **point_records}
+
+
+def _provenance_path(record: dict, base: Path, label: str) -> Path:
+    path = Path(record.get("path", ""))
+    if not path.is_absolute():
+        path = base / path
+    path = path.resolve()
+    expected = record.get("sha256", "")
+    if not path.is_file() or not expected or sha256(path).lower() != expected.lower():
+        raise ValueError(f"candidate {label} provenance is missing or changed")
+    return path
+
+
+def _design_material_sources(candidate_baseline: Path, candidate_resolved: Path, candidate_diff: Path) -> dict[str, Path]:
+    baseline = candidate_baseline.resolve()
+    resolved = candidate_resolved.resolve()
+    diff = candidate_diff.resolve()
+    report = load_json(diff)
+    if type(report.get("schema_version")) is not int or report["schema_version"] != 2 or report.get("role") != "oa_tof_design_diff":
+        raise ValueError("candidate diff has an unsupported role")
+    provenance = report.get("provenance", {})
+    proposal = _provenance_path(provenance.get("proposal", {}), diff.parent, "proposal")
+    request = _provenance_path(provenance.get("request", {}), diff.parent, "request")
+    proposal_contract = load_json(proposal)
+    request_contract = load_json(request)
+    numerics = resolved.parent / "solver_numerics.json"
+    if not numerics.is_file():
+        raise ValueError("candidate solver numerics contract is missing")
+    if resolved_source := load_json(resolved):
+        inputs = resolved_source.get("inputs", {})
+        if inputs.get("solver_numerics_sha256", "").lower() != sha256(numerics).lower():
+            raise ValueError("candidate solver numerics and resolved contract hashes do not match")
+    validate_design_change(proposal_contract)
+    validate_schema(request_contract, "design_request.schema.json")
+    proposal_request = proposal_contract["request"]
+    proposal_request_path = Path(proposal_request["path"])
+    if not proposal_request_path.is_absolute():
+        proposal_request_path = proposal.parent / proposal_request_path
+    if proposal_request_path.resolve() != request or proposal_request["sha256"].lower() != sha256(request).lower():
+        raise ValueError("candidate proposal and request provenance do not match")
+    if (
+        report.get("source_proposal_id") != proposal_contract["proposal_id"]
+        or report.get("source_proposal_schema_version") != proposal_contract["schema_version"]
+        or report.get("request_id") != request_contract["request_id"]
+    ):
+        raise ValueError("candidate diff identity does not match its proposal/request")
+    return {
+        "baseline.json": baseline,
+        "resolved_geometry.json": resolved,
+        "solver_numerics.json": numerics,
+        "design_diff.json": diff,
+        "design_change.json": proposal,
+        "design_request.json": request,
+    }

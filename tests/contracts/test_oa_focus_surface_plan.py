@@ -5,10 +5,10 @@ import unittest
 from pathlib import Path
 
 from msplatform.adapters.simion.prepared_model import model_geometry
-from msplatform.backends.simion.native_plans import plan_geometry_build, plan_model_preparation
+from msplatform.adapters.simion.geometry_plan import plan_geometry_build, plan_model_preparation
 from msplatform.adapters.simion.resources import STRUCTURAL_SEEDS
 from msplatform.adapters.simion.rf_fields import _field_contract
-from msplatform.workflows.oa_focus_model_projection import project_focus_model
+from msplatform.applications.oa_focus_model import project_focus_model
 
 
 class FocusSurfacePlanTests(unittest.TestCase):

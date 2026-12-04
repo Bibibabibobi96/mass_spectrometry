@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from msplatform.backends.simion import operations
+from msplatform.applications import simion_operations as operations
 from msplatform.contracts.machine_contracts import ContractError
 
 
@@ -35,7 +35,7 @@ class PublicDiscoveryGuardTests(unittest.TestCase):
             return 'complete'
         with patch('msplatform.execution.owner.current_managed_native_store', return_value={'store': store}), \
              patch('msplatform.execution.native_source_guard.guard_native_source', guard), \
-             patch('msplatform.backends.simion.operations._trace', side_effect=action):
+             patch('msplatform.applications.simion_operations._trace', side_effect=action):
             self.assertEqual(operations.trace_particles({}, {}, propagation={}, observations=observations,
                                               numerics={}, context=context), 'complete')
         self.assertEqual(active, [])

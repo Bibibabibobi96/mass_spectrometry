@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from msplatform.contracts.particle_state import write_component_particle_state_csv, load_component_particle_state_csv
 from msplatform.contracts.particle_physics import kinetic_energy_ev
-from msplatform.workflows.mr_design.accelerator_interface import compare_measured_exit_energy
+from msplatform.results.mr_interface_energy import compare_measured_exit_energy
 from msplatform.io.manifest_records import file_record
 
 
@@ -68,7 +68,7 @@ class IonProcessorEnergyComparisonTests(unittest.TestCase):
         return file_record(path)
 
     def _compare(self) -> dict:
-        with patch("msplatform.workflows.mr_design.accelerator_interface.verified_reference",
+        with patch("msplatform.results.mr_interface_energy.verified_reference",
                    side_effect=lambda run, name: self.paths[name]):
             return compare_measured_exit_energy(self.receipt_path, self.reference)
 

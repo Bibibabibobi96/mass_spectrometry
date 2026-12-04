@@ -1,4 +1,6 @@
 """Public neutral-static owner chain with inert children; not native qualification."""
+
+from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
 from contextlib import contextmanager
 import copy
 import json
@@ -13,9 +15,9 @@ from unittest.mock import patch
 from tests.contracts import test_static_world_model as static_fixture
 from tests.contracts.test_simion_rf_tracing import rf_tracing_case
 from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import make_context
-from msplatform.backends.simion import operations
-from msplatform.backends.simion.model import RF_PHYSICS
-from msplatform.backends.simion.native_plans import plan_geometry_build
+from msplatform.applications import simion_operations as operations
+from msplatform.adapters.simion.prepared_model import RF_PHYSICS
+from msplatform.adapters.simion.geometry_plan import plan_geometry_build
 from msplatform.adapters.simion.resources import structural_seed_path
 from msplatform.execution.processes import ProcessExecutionError
 from msplatform.execution.run_session import RunSession
@@ -46,7 +48,7 @@ class StaticWorldManagedTests(unittest.TestCase):
 
     def _exercise_public_chain(self, empty_surface):
         case=static_fixture.StaticWorldModelTests();case.setUp()
-        compiled=operations.compile_geometry(case.assembly,numerics=case.numerics)
+        compiled=compile_assembly_geometry(case.assembly,numerics=case.numerics)
         _,_,packet,_,propagation,numerics=rf_tracing_case()
         numerics.pop('rf_steps_per_period')
         for row in packet['rows']:row['frame_id']='toy_local'

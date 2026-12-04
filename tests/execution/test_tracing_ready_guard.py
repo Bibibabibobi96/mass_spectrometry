@@ -10,7 +10,8 @@ from pathlib import Path
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.native_source_guard import guard_tracing_recovery
 from msplatform.execution.owner import run_managed_stage
-from msplatform.backends.simion.tracing_units import inspect_tracing_recovery,select_tracing_recovery_records
+from msplatform.applications.tracing_recovery import inspect_tracing_recovery
+from msplatform.results.simion_tracing_units import select_tracing_recovery_records
 from msplatform.io.manifest_records import file_record
 from tests.contracts.test_support import tracing_recovery_store_fixture
 

@@ -12,8 +12,8 @@ from tests.contracts.test_support import (
     generic_other_provider,
 )
 from msplatform import assembly, components
-from msplatform.backends.simion.operations import compile_geometry
-from msplatform.backends.simion.model import (
+from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry as compile_geometry
+from msplatform.adapters.simion.prepared_model import (
     compile_prepared_model,
     render_model_configuration,
     RF_PHYSICS,
@@ -52,10 +52,9 @@ class DynamicWorldTests(unittest.TestCase):
         if rename:
             rows.reverse()
         recipe = dict(
-            schema_version=1,
-            role="assembly_recipe",
+            schema_version=3,
+            role="assembly_composition",
             integration_id="toy_integration",
-            recipe_id="toy_recipe",
             assembly_frame_id="world",
             position_tolerance_mm=1e-6,
             angular_tolerance_rad=1e-6,

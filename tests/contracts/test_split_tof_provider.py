@@ -71,8 +71,7 @@ class SplitTofProviderTests(unittest.TestCase):
             return {"schema_version": 1, "role": "rigid_transform", "from_frame_id": frame,
                     "to_frame_id": "oatof_global", "rotation": [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
                     "translation_mm": [0, 0, 0]}
-        recipe = {"schema_version": 2, "role": "assembly_recipe", "integration_id": "instrument_assembly",
-                  "recipe_id": "oa_downstream", "assembly_frame_id": "oatof_global",
+        recipe = {"schema_version": 4, "role": "assembly_composition", "integration_id": "instrument_assembly", "assembly_frame_id": "oatof_global",
                   "position_tolerance_mm": 1e-8, "angular_tolerance_rad": 1e-10,
                   "instances": [{"instance_id": "oa", "project_id": "orthogonal_accelerator",
                                  "transform": pose(oa.assembly_interface["local_frame_id"])},
@@ -82,7 +81,7 @@ class SplitTofProviderTests(unittest.TestCase):
                       "container_instance_id": "tof", "contained_instance_id": "oa",
                       "domain_id": "flight_tube_cavity", "coupling_mode": "monolithic_joint_solve"}]}
         instrument = assembly.assemble(recipe, {"oa": oa, "tof": tof})
-        self.assertEqual(instrument.composition_plan["schema_version"], 6)
+        self.assertEqual(instrument.composition_plan["schema_version"], 8)
         self.assertEqual(instrument.composition_plan["scope"]["containment_ids"], ["oa_inside_tof"])
         # The original grounded detector overlaps the OA shield at this point.
         # Containment describes the enclosure, not absence of physical contact.

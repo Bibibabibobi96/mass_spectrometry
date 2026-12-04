@@ -39,17 +39,25 @@ class CadStepExchangeGeometryTests(unittest.TestCase):
             plan_step_export(assembly, format='step',
                 options=dict(self.options, representation='simulation_reference'))
 
-    def test_public_plan_for_multiple_supported_component_interface_versions(self):
+    def test_public_plan_for_labeled_current_component_interfaces(self):
         from msplatform import components as component_api, examples as example_api
         parts, _, _ = independent_oa_objects()
-        example = example_api.load_example('rf_split_oatof_native_small_v1')
-        current = component_api.resolve_component(example.component_requests['oa'])
-        tested = {component.assembly_interface['schema_version'] for component in [*parts.values(), current]}
-        self.assertEqual(tested, {3, 4})
+        example = example_api.load_example_document('rf_split_oatof_native_small_v1')
+        current = component_api.resolve_component(example['component_requests']['oa'])
         for target in [*parts.values(), current]:
-            with self.subTest(version=target.assembly_interface['schema_version']):
+            interface = target.assembly_interface
+            with self.subTest(component_id=interface['component_id']):
+                self.assertEqual(interface['schema_version'], 5)
                 plan = plan_step_export(target, format='step', options=dict(self.options, representation='physical_solids'))
                 self.assertEqual(plan['snapshot']['cad_target'], 'component')
+                self.assertEqual(plan['snapshot']['composition_plan']['scope']['instance_ids'], [interface['component_id']])
+        interface = current.assembly_interface
+        interface['project_id'] = interface.pop('component_id')
+        interface['schema_version'] = 4
+        legacy = component_api.ResolvedComponent(current.provider_id, current.resolved_design,
+            interface, source_design=current.source_design)
+        with self.assertRaisesRegex(ContractError, 'current Component interface'):
+            plan_step_export(legacy, format='step', options=dict(self.options, representation='physical_solids'))
 
     @unittest.skipUnless(importlib.util.find_spec('cadquery'), 'optional CadQuery engine unavailable')
     def test_explicit_component_uses_local_coordinates_and_one_named_step(self):

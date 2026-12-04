@@ -151,7 +151,7 @@ foreach($case in $cases){
             received = []
             with stderr_path.open('w', encoding='utf-8') as stderr:
                 process = subprocess.Popen(['pwsh', '-NoProfile', '-File', str(batch_path),
-                    str(PROJECT.parents[3] / 'src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1'), str(fixture_path)],
+                    str(PROJECT.parents[3] / 'src/msplatform/applications/resources/mr_workpoint_iteration.ps1'), str(fixture_path)],
                     cwd=PROJECT if cwd is None else cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stderr,
                     text=True, encoding='utf-8', errors='replace', bufsize=1)
                 with self._fixture_lines(process, requests,
@@ -168,10 +168,10 @@ foreach($case in $cases){
             self.assertEqual(received, [case['name'] for case in requests], 'Missing fixture case row.')
 
     def test_runner_uses_explicit_installed_execution_context(self):
-        source = (PROJECT.parents[3] / "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1").read_text(encoding="utf-8-sig")
+        source = (PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_iteration.ps1").read_text(encoding="utf-8-sig")
         for parameter in ("WorkspaceRoot", "ArtifactRoot", "PythonExe"):
             self.assertIn(f"[Parameter(Mandatory)][string]${parameter}", source)
-        self.assertIn("Join-Path $projectRoot 'simion_candidate_two_zone.json'", source)
+        self.assertIn("Join-Path $projectRoot 'config\\mr_physical_model_v2.json'", source)
         self.assertIn("WorkspaceRoot=$workspaceRoot", source)
         self.assertIn("ArtifactRoot=$artifactWorkspaceRoot", source)
         self.assertIn("Resolve-WorkspacePaths -SourceRoot $workspaceRoot -ArtifactRoot $artifactWorkspaceRoot", source)
@@ -322,17 +322,7 @@ if($Fail){throw 'fixture host failure'}
             next(results)
 
     def test_restored_stage_axes_keep_original_profile_and_stage_boundaries(self):
-        script = r'''
-param($Source,$Python,$RepoRoot)
-$ErrorActionPreference='Stop';Set-StrictMode -Version Latest
-$ast=[Management.Automation.Language.Parser]::ParseFile($Source,[ref]$null,[ref]$null)
-foreach($name in @('Invoke-WorkpointControllerRequest','Get-ActiveStripeAxisIndices','Get-StagedColumnAxisIndices')){
- $node=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq$name},$true);Invoke-Expression $node.Extent.Text
-}
-$cases=[Console]::In.ReadToEnd()|ConvertFrom-Json -AsHashtable -Depth 100
-$results=@();foreach($case in $cases){try{$axes=@(Get-StagedColumnAxisIndices -Stage $case.stage -Profile $case.profile);$results+=,@{axes=$axes;failed=$false}}catch{$results+=,@{axes=$null;failed=$true}}}
-$results|ConvertTo-Json -Depth 10 -Compress
-'''
+        from msplatform.components.multi_reflection_tof.workpoint_controller_state import restored_stage_columns
         single = dict(active_stripe_axes=['stripe_1_voltage_v'])
         dual = dict(active_stripe_axes=['stripe_1_voltage_v', 'stripe_2_voltage_v'])
         cases = [('prism_preclosure', {}, [2, 3]), ('stripe_preclosure', single, [0]),
@@ -342,14 +332,13 @@ $results|ConvertTo-Json -Depth 10 -Compress
                  ('stripe_preclosure', dict(single, single_stripe_refinement_mode='other'), None),
                  ('PRISM_PRECLOSURE', {}, [2, 3]), ('saved_unknown_stage', single, [0]),
                  ('stripe_preclosure', dict(active_stripe_axes=['STRIPE_1_VOLTAGE_V']), [-1])]
-        with TemporaryDirectory() as directory:
-            path = Path(directory) / 'axes.ps1'; path.write_text(script, encoding='utf-8')
-            process = subprocess.run(['pwsh', '-NoProfile', '-File', str(path),
-                str(PROJECT.parents[3] / 'src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1'), sys.executable, str(PROJECT.parents[3])],
-                input=json.dumps([dict(stage=stage, profile=profile) for stage, profile, _ in cases]),
-                cwd=PROJECT.parents[3], capture_output=True, text=True, encoding='utf-8', timeout=30)
-            self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
-            self.assertEqual(json.loads(process.stdout), [dict(axes=expected, failed=expected is None) for _, _, expected in cases])
+        for stage, profile, expected in cases:
+            with self.subTest(stage=stage, profile=profile):
+                if expected is None:
+                    with self.assertRaises(ValueError):
+                        restored_stage_columns(stage, profile)
+                else:
+                    self.assertEqual(restored_stage_columns(stage, profile), expected)
 
     def test_main_iteration_budget_keeps_actual_terminal_and_pending_recovery_boundaries(self):
         script = r'''
@@ -387,7 +376,7 @@ $results|ConvertTo-Json -Depth 20 -Compress
         with TemporaryDirectory() as directory:
             path = Path(directory) / 'budget.ps1'; path.write_text(script, encoding='utf-8')
             process = subprocess.run(['pwsh', '-NoProfile', '-File', str(path),
-                str(PROJECT.parents[3] / 'src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1'), directory, sys.executable, str(PROJECT.parents[3])],
+                str(PROJECT.parents[3] / 'src/msplatform/applications/resources/mr_workpoint_iteration.ps1'), directory, sys.executable, str(PROJECT.parents[3])],
                 input=json.dumps([dict(start=start, terminal=value, complete=complete) for start, value, complete in cases]),
                 cwd=PROJECT.parents[3], capture_output=True, text=True, encoding='utf-8', timeout=30)
             self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
@@ -445,7 +434,7 @@ $modelPath=Join-Path $Root 'iteration_local_s_model.json'
  [Console]::Out.Flush()
 }
 '''
-        contract = json.loads((PROJECT.parents[3] / 'src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json').read_text(encoding='utf-8'))
+        contract = json.loads((PROJECT.parents[3] / 'src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json').read_text(encoding='utf-8'))
         policy = json.loads((PROJECT / 'config/local_model_recovery_policy.json').read_text(encoding='utf-8'))
         anchor = dict(voltages_v=[-27., 54., 190., -190.], maximum_scaled_abs_residual=20.)
         decision = dict(iteration=6, recovery_state=dict(accepted_anchor=anchor, model_invalid_reason='topology_loss'))
@@ -481,7 +470,7 @@ $modelPath=Join-Path $Root 'iteration_local_s_model.json'
             received = []
             with stderr_path.open('w', encoding='utf-8') as stderr:
                 process = subprocess.Popen(['pwsh', '-NoProfile', '-File', str(fixture),
-                    str(PROJECT.parents[3] / 'src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1'), str(batch_root),
+                    str(PROJECT.parents[3] / 'src/msplatform/applications/resources/mr_workpoint_iteration.ps1'), str(batch_root),
                     sys.executable, str(PROJECT.parents[3])], cwd=PROJECT.parents[3],
                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stderr,
                     text=True, encoding='utf-8', errors='replace', bufsize=1)
@@ -564,7 +553,7 @@ foreach($round in 1..4){
 $topology=Get-InterruptedSOnlyTopologyRecoveryDecision -History @{decisions=@()}
 @{states=$states;actions=$script:actions;flights=$script:flights;saves=$script:saves;topology=$topology}|ConvertTo-Json -Depth 100 -Compress
 '''
-        profile = json.loads((PROJECT.parents[3] / 'src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json').read_text(encoding='utf-8'))
+        profile = json.loads((PROJECT.parents[3] / 'src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json').read_text(encoding='utf-8'))
         policy = json.loads((PROJECT / 'config/local_model_recovery_policy.json').read_text(encoding='utf-8'))
         anchor = dict(voltages_v=[-27., 54., 190., -190.], maximum_scaled_abs_residual=20.)
         for hint in (None, [-1, 1]):
@@ -578,7 +567,7 @@ $topology=Get-InterruptedSOnlyTopologyRecoveryDecision -History @{decisions=@()}
                 history = dict(decisions=[dict(observation_record=dict(voltages_v=[-28., 53., 190., -190.]))])
                 fixture = root / 'recovery.ps1'; fixture.write_text(script, encoding='utf-8')
                 process = subprocess.run(['pwsh', '-NoProfile', '-File', str(fixture),
-                    str(PROJECT.parents[3] / 'src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1'), str(root), sys.executable, str(PROJECT.parents[3])],
+                    str(PROJECT.parents[3] / 'src/msplatform/applications/resources/mr_workpoint_iteration.ps1'), str(root), sys.executable, str(PROJECT.parents[3])],
                     input=json.dumps(dict(decision=decision, history=history, contract=profile, policy=policy)),
                     cwd=PROJECT.parents[3], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=40)
                 self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
@@ -603,7 +592,7 @@ $topology=Get-InterruptedSOnlyTopologyRecoveryDecision -History @{decisions=@()}
 
     def test_prediction_decision_file_transport_handles_large_inputs_and_rejects_damage(self):
         from tests.components.multi_reflection_tof.analysis.test_downstream_workpoint_iteration import DownstreamWorkpointIterationTests
-        from msplatform.workflows.mr_design.downstream_workpoint import _stripe_stage_record, assess_staged_prediction
+        from msplatform.components.multi_reflection_tof.workpoint_decisions import _stripe_stage_record, assess_staged_prediction
         import copy
         fixture_case=DownstreamWorkpointIterationTests()
         baseline,current,_,contract,_=fixture_case.stripe_preclosure_fixtures()
@@ -637,7 +626,7 @@ function Invoke-TestPython {
   $text=[IO.File]::ReadAllText($inputPath).Replace(('x'*200000),('y'+('x'*199999)))
   [IO.File]::WriteAllText($inputPath,$text,[Text.UTF8Encoding]::new($false))
  }
- $prefix='import json;from pathlib import Path;import msplatform.workflows.mr_design.downstream_workpoint as m;m._load_stage_trial=lambda p:json.loads(Path(p).read_text(encoding="utf-8-sig"))'
+ $prefix='import json;from pathlib import Path;import msplatform.applications.mr_workpoint_observation as m;m.read_stage_observation=lambda p:json.loads(Path(p).read_text(encoding="utf-8-sig"))'
  $Arguments[1]=$prefix+';'+$Arguments[1]
  & $RealPython @Arguments
 }
@@ -659,7 +648,7 @@ try{Complete-StagedTrial -Context @{repo_root=$repoRoot;python=$python;contract_
                                    ('pending',dict(child_run_id='child',stage='stripe_preclosure',voltages_v=record['voltages_v'],decision=decision))):
                     (root/(name+'.json')).write_text(json.dumps(value),encoding='utf-8')
                 path=root/'transport.ps1';path.write_text(script)
-                result=subprocess.run(['pwsh','-NoProfile','-File',str(path),str(PROJECT.parents[3]/'src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1'),
+                result=subprocess.run(['pwsh','-NoProfile','-File',str(path),str(PROJECT.parents[3]/'src/msplatform/applications/resources/mr_workpoint_iteration.ps1'),
                     str(root),str(PROJECT.parents[3]),sys.executable,scenario],cwd=PROJECT.parents[3],capture_output=True,text=True,encoding='utf-8',timeout=35)
                 self.assertEqual(result.returncode,0,result.stdout+result.stderr)
                 observed=json.loads((root/'result.json').read_text(encoding='utf-8-sig'))
@@ -710,7 +699,7 @@ if($script:captured-ne$ControllerPolicyPath){throw 'Resumed candidate completion
             path = Path(temporary) / "calls.ps1"
             path.write_text(script)
             result = subprocess.run(["pwsh", "-NoProfile", "-File", str(path),
-                str(PROJECT.parents[3] / "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1")],
+                str(PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_iteration.ps1")],
                 cwd=PROJECT.parents[3], capture_output=True, text=True, encoding="utf-8", timeout=30)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn("COMPLETION_POLICY_TRANSPORT=PASS", result.stdout)
@@ -747,7 +736,7 @@ Invoke-PreclosureDecision -Context $controllerContext -Stage stripe_preclosure -
             path = root / 'handoff.ps1'
             path.write_text(script, encoding='utf-8')
             result = subprocess.run(['pwsh', '-NoProfile', '-File', str(path),
-                str(PROJECT.parents[3] / 'src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1'), str(root)],
+                str(PROJECT.parents[3] / 'src/msplatform/applications/resources/mr_workpoint_iteration.ps1'), str(root)],
                 cwd=PROJECT.parents[3], capture_output=True, text=True, encoding='utf-8', timeout=30)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn('FROZEN_HANDOFF_CONTEXT=PASS', result.stdout)
@@ -800,7 +789,7 @@ Complete-StagedTrial -Context $context -State $state -History $history -Lineage 
             path.write_text(script)
             for quality, factor in (("trusted", 1.), ("poor", .25), ("unmeasured", 1.)):
                 result = subprocess.run(["pwsh", "-NoProfile", "-File", str(path),
-                    str(PROJECT.parents[3] / "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1"), str(root), quality, str(PROJECT.parents[3]), sys.executable],
+                    str(PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_iteration.ps1"), str(root), quality, str(PROJECT.parents[3]), sys.executable],
                     cwd=PROJECT.parents[3], capture_output=True, text=True, encoding="utf-8", timeout=30)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 value = json.loads(result.stdout)
@@ -826,7 +815,7 @@ Complete-StagedTrial -Context $context -State $state -History $history -Lineage 
 param($Source,$Parent,$Contract,$Python,$RepoRoot)
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 $ast=[Management.Automation.Language.Parser]::ParseFile($Source,[ref]$null,[ref]$null)
-foreach($name in @('Invoke-WorkpointControllerRequest','Get-ActiveStripeAxisIndices','Get-StagedColumnAxisIndices','Assert-ActiveStripeVoltages','Restore-StagedWorkpointChildren')){
+foreach($name in @('Invoke-WorkpointControllerRequest','Get-ActiveStripeAxisIndices','Assert-ActiveStripeVoltages','Restore-StagedWorkpointChildren')){
  $node=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq$name},$true);Invoke-Expression $node.Extent.Text
 }
 function Save-WorkpointBootstrap {param($Bootstrap,$BootstrapPath)}
@@ -841,19 +830,19 @@ if(($b|ConvertTo-Json -Depth 100 -Compress)-ne$before){throw 'Actual resume rewr
             path = root / "actual.ps1"
             path.write_text(script)
             result = subprocess.run(["pwsh", "-NoProfile", "-File", str(path),
-                str(PROJECT.parents[3] / "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1"), str(parent), str(contract), sys.executable, str(PROJECT.parents[3])],
+                str(PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_iteration.ps1"), str(parent), str(contract), sys.executable, str(PROJECT.parents[3])],
                 cwd=PROJECT.parents[3], capture_output=True, text=True, encoding="utf-8", timeout=30)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             value = json.loads(result.stdout)
             self.assertEqual((value["flight"], value["candidate"]), (10, 4))
             self.assertTrue(value["pending"].endswith("r03-stage-010"))
-            from msplatform.workflows.mr_design.fixed_grid_workpoint import _trajectory_physics_identity
+            from msplatform.applications.mr_workpoint_observation import trajectory_physics_identity
             old_path = parent / "inputs/contract.json"
             from msplatform.io.file_identity import file_sha256
             identities = []
             for p in (old_path, contract):
                 sha = file_sha256(p)
-                identities.append(_trajectory_physics_identity({"inputs": {"trajectory_numerics_contract": {
+                identities.append(trajectory_physics_identity({"inputs": {"trajectory_numerics_contract": {
                     "path": str(p), "bytes": p.stat().st_size, "sha256": sha}}}, sha))
             self.assertEqual(*identities)
 
@@ -894,7 +883,7 @@ try{Invoke-Expression $node.Extent.Text}catch{$errorText=$_.Exception.Message}
                 (root / "new.json").write_text(json.dumps(new))
                 with self.subTest(scenario=scenario):
                     result = subprocess.run(["pwsh", "-NoProfile", "-File", str(path),
-                        str(PROJECT.parents[3] / "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1"), str(root),
+                        str(PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_iteration.ps1"), str(root),
                         str(PROJECT.parents[3]), sys.executable,
                         "center_source_receipt" if scenario == "source_record" else "contract"],
                         cwd=PROJECT.parents[3], capture_output=True, text=True, encoding="utf-8", timeout=30)
@@ -914,7 +903,7 @@ try{Invoke-Expression $node.Extent.Text}catch{$errorText=$_.Exception.Message}
 param($Source,$Root,$Scenario,$Repo,$RealPython,$PreparedAst)
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 $ast=$PreparedAst
-foreach($name in @('Get-ActiveStripeAxisIndices','Get-StagedColumnAxisIndices','Assert-ActiveStripeVoltages','Restore-StagedWorkpointChildren','Complete-StagedTrial','Invoke-StagedWorkpointBootstrap')){
+foreach($name in @('Get-ActiveStripeAxisIndices','Assert-ActiveStripeVoltages','Restore-StagedWorkpointChildren','Complete-StagedTrial','Invoke-StagedWorkpointBootstrap')){
  $node=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq$name},$true)
  Invoke-Expression $node.Extent.Text
 }
@@ -949,6 +938,7 @@ $state.pending_trial=@{child_manifest=$pending;child_run_id='pending';anchor_man
 switch($Scenario){
  'missing' {Remove-Item $pending}
  'bad_anchor' {$state.anchor_manifest='absent'}
+ 'alias_anchor' {$state.anchor_manifest=$child.ToUpperInvariant();$state.pending_trial.anchor_manifest=$child.ToUpperInvariant()}
  'bad_column' {$state.columns['0']='absent'}
  'bad_model' {$state.prism_model_manifest=Join-Path $Root 'absent-model/run_manifest.json'}
  'bad_budget' {$state.flight_count=1}
@@ -1048,7 +1038,9 @@ function Invoke-CenterTrial {param($Arguments,$StagedPending,$Bootstrap,$Bootstr
 function Reclaim-StagedComposeProviders {param($State,$Lineage)}
 $before=$bootstrap|ConvertTo-Json -Depth 100 -Compress;$errorText=$null;$restored=$null
 try{
+ $python=$RealPython
  Restore-StagedWorkpointChildren -Bootstrap $bootstrap -SourceLineage $sourceLineage -PriorState $state -BootstrapPath unused -DeferSave:($Scenario-eq'deferred_save')
+ $python='Invoke-IdentityFixture'
  $restored=$bootstrap|ConvertTo-Json -Depth 100|ConvertFrom-Json -AsHashtable
  if(($bootstrap|ConvertTo-Json -Depth 100 -Compress)-ne$before){throw 'Restore rewrote saved state'}
  if($Scenario-in@('success','failed','missing','future_policy','joint_p_rejected')){
@@ -1081,6 +1073,14 @@ try{
                     self.assertEqual(json.loads(result["old_pending"])["status"], "failed")
                     self.assertEqual(result["flights"][0]["ChildRunId"], "new-stage-002")
         self.assertEqual(list(results), [])
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows path identity')
+    def test_saved_checkpoint_accepts_case_alias_without_rewriting_saved_state(self):
+        result = self._restore_saved_checkpoint('alias_anchor')
+        self.assertIsNone(result['failure'])
+        self.assertEqual(result['restored'], result['bootstrap'])
+        self.assertEqual(result['flights'], [])
+        self.assertEqual(result['restored']['stage_state']['flight_count'], 2)
 
     def test_original_restore_can_defer_only_publication_without_skipping_validation(self):
         results = self._restore_saved_checkpoints(['restore_only', 'deferred_save'])
@@ -1124,7 +1124,7 @@ try{
         self.assertEqual(set(state["columns"]), {"0", "2", "3"})
         self.assertEqual((state["flight_count"], state["candidate_count"]), (4, 1))
         self.assertEqual(result["flights"], [])
-        self.assertEqual(result["restore_requests"], 1)
+        self.assertEqual(result["restore_requests"], 0)
 
     def test_joint_candidate_outside_prism_window_is_rejected_not_promoted(self):
         result = self._restore_saved_checkpoint("joint_p_rejected")
@@ -1200,7 +1200,7 @@ if(-not$errorText){try{Invoke-PublicRetirement -Target $paths[1]}catch{$retireme
                 path = root / 'protection.ps1'
                 path.write_text(script, encoding='utf-8')
                 result = subprocess.run(['pwsh', '-NoProfile', '-File', str(path),
-                                         str(PROJECT.parents[3] / 'src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1'),
+                                         str(PROJECT.parents[3] / 'src/msplatform/applications/resources/mr_workpoint_iteration.ps1'),
                                          temporary, 'yes' if refused else 'no'], cwd=PROJECT,
                                         timeout=30, capture_output=True, text=True,
                                         encoding='utf-8', errors='replace')
@@ -1260,7 +1260,7 @@ if($PendingStatus-eq'success'){
                 path = root / 'pending.ps1'
                 path.write_text(script, encoding='utf-8')
                 result = subprocess.run(['pwsh', '-NoProfile', '-File', str(path),
-                                         str(PROJECT.parents[3] / 'src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1'),
+                                         str(PROJECT.parents[3] / 'src/msplatform/applications/resources/mr_workpoint_iteration.ps1'),
                                          temporary, status], cwd=PROJECT, timeout=30,
                                         capture_output=True, text=True, encoding='utf-8', errors='replace')
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -1271,7 +1271,7 @@ if($PendingStatus-eq'success'){
                 self.assertEqual(len(report['groups']), 2 if status == 'success' else 1)
                 if status == 'success':
                     self.assertIn('006-window2.pa-surf', report['paths'])
-        source = (PROJECT.parents[3] / 'src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1').read_text(encoding='utf-8')
+        source = (PROJECT.parents[3] / 'src/msplatform/applications/resources/mr_workpoint_iteration.ps1').read_text(encoding='utf-8')
         complete = source.split('function Complete-StagedTrial {', 1)[1].split('function Update-StagedAnchorFieldProtection', 1)[0]
         self.assertNotIn('Update-StagedAnchorFieldProtection', complete)
 
@@ -1300,7 +1300,7 @@ try{$result=Assert-StagedComposeRetirementReadOnly -Owner $owner}catch{$errorTex
                 path = root / 'verify.ps1'
                 path.write_text(script, encoding='utf-8')
                 result = subprocess.run(['pwsh', '-NoProfile', '-File', str(path),
-                    str(PROJECT.parents[3] / 'src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1'),
+                    str(PROJECT.parents[3] / 'src/msplatform/applications/resources/mr_workpoint_iteration.ps1'),
                     temporary, 'yes' if completed else 'no', refused or 'no'], cwd=PROJECT, timeout=30,
                     capture_output=True, text=True, encoding='utf-8', errors='replace')
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -1352,7 +1352,7 @@ if((Get-FileHash $parentManifest).Hash-ne$before){throw 'Compose parent manifest
             path = root / 'compose.ps1'
             path.write_text(script, encoding='utf-8')
             result = subprocess.run(['pwsh', '-NoProfile', '-File', str(path),
-                str(PROJECT.parents[3] / 'src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1'), str(root)],
+                str(PROJECT.parents[3] / 'src/msplatform/applications/resources/mr_workpoint_iteration.ps1'), str(root)],
                 cwd=PROJECT, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=30)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn('EXPLICIT_COMPOSE_PARENT=PASS', result.stdout)
@@ -1396,7 +1396,7 @@ try{Reclaim-StagedComposeProviders -State @{} -Lineage $lineage;if($Mode-eq'reti
                 path = root / 'reclaim.ps1'
                 path.write_text(script, encoding='utf-8')
                 result = subprocess.run(['pwsh', '-NoProfile', '-File', str(path),
-                    str(PROJECT.parents[3] / 'src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1'),
+                    str(PROJECT.parents[3] / 'src/msplatform/applications/resources/mr_workpoint_iteration.ps1'),
                     temporary, mode], cwd=PROJECT, timeout=30, capture_output=True, text=True,
                     encoding='utf-8', errors='replace')
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -1412,7 +1412,7 @@ try{Reclaim-StagedComposeProviders -State @{} -Lineage $lineage;if($Mode-eq'reti
                 self.assertTrue(report['receipt_exists'])
 
     def test_retirement_path_has_no_deleted_wrapper_or_ledger_mutation(self):
-        source = (PROJECT.parents[3] / 'src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1').read_text(encoding='utf-8')
+        source = (PROJECT.parents[3] / 'src/msplatform/applications/resources/mr_workpoint_iteration.ps1').read_text(encoding='utf-8')
         start = source.index('function Assert-StagedComposeRetirementReadOnly')
         end = source.index('function Complete-StagedTrial', start)
         block = source[start:end]
@@ -1449,13 +1449,13 @@ Write-Output 'PASS'
                                               ("no", "yes", "no", False),
                                               ("no", "no", "yes", False)):
                 result = subprocess.run(["pwsh", "-NoProfile", "-File", str(fixture),
-                    str(PROJECT.parents[3] / "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1"),
+                    str(PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_iteration.ps1"),
                     str(evidence), old, new, missing], cwd=PROJECT, capture_output=True,
                     text=True, encoding="utf-8", errors="replace", timeout=20)
                 self.assertEqual(result.returncode == 0, passed, result.stdout + result.stderr)
 
     def test_real_authority_preflight_needs_no_model_metadata_and_keeps_mirror_checks(self):
-        source = (PROJECT.parents[3] / "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1").read_text(encoding="utf-8-sig")
+        source = (PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_iteration.ps1").read_text(encoding="utf-8-sig")
         line = next(line.strip() for line in source.splitlines() if line.strip().startswith('$authorityCode="'))
         code = line.split('"', 1)[1][:-1]
         self.assertNotIn("compile_request", code)
@@ -1469,9 +1469,9 @@ Write-Output 'PASS'
             "sys.argv=['authority',request]; "
             "from contextlib import ExitStack; "
             "stack=ExitStack(); "
-            "stack.enter_context(patch('msplatform.backends.comsol."
-            "corridor_field.compile_request',side_effect=AssertionError('Unused model metadata'))); "
-            "stack.enter_context(patch('msplatform.backends.comsol."
+            "stack.enter_context(patch('msplatform.applications."
+            "mr_corridor_field.compile_request',side_effect=AssertionError('Unused model metadata'))); "
+            "stack.enter_context(patch('msplatform.applications."
             "static_field_binding.load_binding',return_value={'authority':authority})); "
             "exec(code)"
         )
@@ -1492,7 +1492,7 @@ Write-Output 'PASS'
         self.assertIn("mirror_reference_trial_manifest", result.stderr)
 
     def test_native_same_voltage_reuse_requires_every_level_stopping_match(self):
-        source = (PROJECT.parents[3] / "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1").read_text(encoding="utf-8-sig")
+        source = (PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_iteration.ps1").read_text(encoding="utf-8-sig")
         line = next(line.strip() for line in source.splitlines() if line.strip().startswith('$authorityCode="'))
         code = line.split('"', 1)[1][:-1]
         authority = dict(analyzer_electrode_voltages_v=[0.] * 10 + [-27., -27., 54., 54., 0., 190., -190., 0., 0., 0.])
@@ -1507,7 +1507,7 @@ Write-Output 'PASS'
             fixture = (
                 "import json,sys; from unittest.mock import patch; "
                 "code,request,binding=sys.argv[1:];sys.argv=['check',request]; "
-                "from msplatform.backends.comsol import static_field_binding; "
+                "from msplatform.applications import static_field_binding; "
                 "with_context=patch.object(static_field_binding,'load_binding',return_value=json.loads(binding)); "
                 "with_context.start();exec(code)"
             )
@@ -1531,26 +1531,36 @@ Write-Output 'PASS'
             self.assertNotEqual(result.returncode, 0)
 
     def test_native_trial_request_uses_actual_argument_contract_not_stale_request(self):
-        source = (PROJECT.parents[3] / "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1").read_text(encoding="utf-8-sig")
-        start = source.index("    $request=$fieldProviderRequest|", source.index("function Invoke-CenterTrial"))
-        statements = source[start:source.index("    $authorityCode=", start)]
-        script = ("Set-StrictMode -Version Latest;$ErrorActionPreference='Stop';"
-                  "$staticBinding=@{};"
-                  "$fieldProviderRequest=@{role='mrtof_native_static_field_provider_request';numerical_contract_path='stale.json';response_basis_paths=@{s1='bank/s1.json';s2='bank/s2.json'}};"
-                  "$Arguments=@{ContractPath='actual-frozen-contract.json';Stripe1VoltageV=-27;Stripe2VoltageV=54;Prism1VoltageV=190;Prism2VoltageV=-190};"
-                  + statements + "$request|ConvertTo-Json -Compress")
-        result = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", script],
-                                cwd=PROJECT, capture_output=True, text=True, encoding="utf-8", timeout=20)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        request = json.loads(result.stdout)
-        self.assertEqual(request["numerical_contract_path"], "actual-frozen-contract.json")
-        self.assertEqual(request["candidate_voltages_v"], dict(s1=-27, s2=54, p1=190, p2=-190))
-        self.assertEqual(request["response_basis_paths"], dict(s1="bank/s1.json", s2="bank/s2.json"))
-        result = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command",
-                                 script.replace("$staticBinding=@{};", "$staticBinding=@{consumer_view=@{kind='x_symmetry_plane';stored_x_nodes=5}};")],
-                                cwd=PROJECT, capture_output=True, text=True, encoding="utf-8", timeout=20)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(json.loads(result.stdout)["numerical_contract_path"], "stale.json")
+        from msplatform.applications.mr_workpoint_trial import prepare_trial_field_request
+        provider = dict(role='mrtof_native_static_field_provider_request',
+                        numerical_contract_path='stale.json',
+                        response_basis_paths=dict(s1='bank/s1.json', s2='bank/s2.json'))
+        arguments = dict(ContractPath='actual-frozen-contract.json', Stripe1VoltageV=-27,
+                         Stripe2VoltageV=54, Prism1VoltageV=190, Prism2VoltageV=-190)
+        request = prepare_trial_field_request(provider, {}, arguments)
+        self.assertEqual(request['numerical_contract_path'], arguments['ContractPath'])
+        self.assertEqual(request['candidate_voltages_v'], dict(s1=-27, s2=54, p1=190, p2=-190))
+        self.assertEqual(request['response_basis_paths'], provider['response_basis_paths'])
+        self.assertEqual(provider['numerical_contract_path'], 'stale.json')
+        viewed = prepare_trial_field_request(provider, {'consumer_view': {'kind': 'x_symmetry_plane'}}, arguments)
+        self.assertEqual(viewed['numerical_contract_path'], 'stale.json')
+        with self.assertRaisesRegex(ValueError, 'frozen reference trial manifest'):
+            prepare_trial_field_request(provider, {}, dict(arguments, MirrorVoltageVariationPath='variation.json'))
+        with self.assertRaisesRegex(ValueError, 'also be consumed'):
+            prepare_trial_field_request(dict(provider, mirror_voltage_variation_path='variation.json'), {}, arguments)
+
+    def test_trial_request_keeps_explicit_false_zero_and_frozen_authorities(self):
+        from msplatform.applications.mr_workpoint_trial import oa_mr_trial_request
+        arguments = dict(RunId='trial', ContractPath='frozen.json', FieldBindingPath='field.json',
+                         CompositionPlanPath='plan.json', Prism1VoltageV=0.,
+                         RetainGuiWorkbench=False, AcceleratorSourceYOffsetMm=0.,
+                         MirrorRunPath=' ', BunchSourceReceiptPath=None)
+        request = oa_mr_trial_request(arguments, 'repository')
+        self.assertEqual(request, dict(run_id='trial', repository_root='repository',
+                         contract_path='frozen.json', field_binding_path='field.json',
+                         composition_plan_path='plan.json', prism1_voltage_v=0.,
+                         retain_gui_workbench=False, accelerator_source_y_offset_mm=0.))
+        self.assertIn('RunId', arguments)
 
     def test_native_bank_initial_protection_compiles_only_declared_bank(self):
         script = r"""
@@ -1581,7 +1591,7 @@ Invoke-Expression $node.Extent.Text
             fixture.write_text(script, encoding="utf-8")
             for enabled in ("yes", "no"):
                 result = subprocess.run(["pwsh", "-NoProfile", "-File", str(fixture),
-                    str(PROJECT.parents[3] / "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1"), enabled],
+                    str(PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_iteration.ps1"), enabled],
                     cwd=PROJECT, capture_output=True, text=True, encoding="utf-8", timeout=20)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 output = json.loads(result.stdout)
@@ -1602,6 +1612,7 @@ $staticBinding=@{};$fieldProviderRunner='Invoke-MockProvider';$trialRunner='Invo
 function Invoke-RunToolRootContext {param($RepoRoot,[scriptblock]$Operation)& $Operation}
 function Invoke-MockPython {
  param([switch]$I,[switch]$B,[Parameter(ValueFromRemainingArguments=$true)][object[]]$TestArguments)
+ if([string]$TestArguments[1]-like '*prepare_trial_field_request*'){& 'PYTHON_WORKPOINT_EXE' @TestArguments;return}
  $global:LASTEXITCODE=0;$r=$TestArguments[2]|ConvertFrom-Json -AsHashtable
  if($r.response_basis_paths.s1-ne'axis.json'-or$r.candidate_voltages_v.s1-ne-27){throw 'Request lost bank/target'}
  Write-Output 'true'
@@ -1616,9 +1627,9 @@ Invoke-CenterTrial -Arguments @{ContractPath='actual.json';RunId='candidate';Str
 """
         with TemporaryDirectory() as temporary:
             fixture = Path(temporary) / "same-bank.ps1"
-            fixture.write_text(script, encoding="utf-8")
+            fixture.write_text(script.replace("PYTHON_WORKPOINT_EXE", sys.executable), encoding="utf-8")
             result = subprocess.run(["pwsh", "-NoProfile", "-File", str(fixture),
-                str(PROJECT.parents[3] / "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1"), temporary],
+                str(PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_iteration.ps1"), temporary],
                 cwd=PROJECT, capture_output=True, text=True, encoding="utf-8", timeout=20)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(json.loads(result.stdout), dict(flights=1, providers=0))
@@ -1658,7 +1669,7 @@ $bootstrap|ConvertTo-Json -Depth 100 -Compress
             saved.write_text(json.dumps(state), encoding="utf-8")
             before = saved.read_bytes()
             result = subprocess.run(["pwsh", "-NoProfile", "-File", str(command),
-                str(PROJECT.parents[3] / "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1"),
+                str(PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_iteration.ps1"),
                 str(saved), sys.executable, str(PROJECT.parents[3])],
                 cwd=PROJECT.parents[3], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=40)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -1694,7 +1705,7 @@ $workflowInputPaths|ConvertTo-Json
             path = Path(temporary) / "capacity.ps1"
             path.write_text(script, encoding="utf-8")
             result = subprocess.run(["pwsh", "-NoProfile", "-File", str(path),
-                str(PROJECT.parents[3] / "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1")],
+                str(PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_iteration.ps1")],
                 cwd=PROJECT.parents[3], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=40)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             protected = json.loads(result.stdout)
@@ -1704,7 +1715,7 @@ $workflowInputPaths|ConvertTo-Json
                 self.assertIn(f"artifact/{index}/binding.json", protected)
                 self.assertIn(f"artifact/{index}/field.pa", protected)
                 self.assertIn(f"artifact/{index}/valid.pa", protected)
-            source = (PROJECT.parents[3] / "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1").read_text(encoding="utf-8-sig")
+            source = (PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_iteration.ps1").read_text(encoding="utf-8-sig")
             self.assertIn("Copy-VerifiedRunInput -Source $ResponseFieldBindingPath", source)
 
     def _run_response_dispatch_fixture(self, *, fixed_mismatch=False, same_source=False, completed=False, p1_response=False, retained=False, retained_invalid=False):
@@ -1732,7 +1743,8 @@ function Invoke-MockPython {
  param([switch]$I,[switch]$B,[Parameter(ValueFromRemainingArguments=$true)][object[]]$TestArguments)
  $CommandArgs=$TestArguments
  $global:LASTEXITCODE=0
- if([string]$CommandArgs[1]-like'*Retained provider ownership differs*'){
+ if([string]$TestArguments[1]-like '*prepare_trial_field_request*'){& 'PYTHON_WORKPOINT_EXE' @TestArguments;return}
+ if([string]$CommandArgs[1]-like'*retained_provider_binding*'){
   if($fixture.retained_invalid){$global:LASTEXITCODE=1;return}
   'retained-binding.json'|ConvertTo-Json;return
  }
@@ -1781,10 +1793,10 @@ $descriptor=if(Test-Path $descriptorPath){Get-Content $descriptorPath -Raw|Conve
                 retained=retained, retained_invalid=retained_invalid
             )), encoding="utf-8")
             fixture = root / "dispatch.ps1"
-            fixture.write_text(script, encoding="utf-8")
+            fixture.write_text(script.replace("PYTHON_WORKPOINT_EXE", sys.executable), encoding="utf-8")
             result = subprocess.run([
                 "pwsh", "-NoProfile", "-File", str(fixture),
-                str(PROJECT.parents[3] / "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1"), temporary,
+                str(PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_iteration.ps1"), temporary,
             ], cwd=PROJECT, capture_output=True, text=True, encoding="utf-8",
                 errors="replace", timeout=40)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -1804,9 +1816,9 @@ $descriptor=if(Test-Path $descriptorPath){Get-Content $descriptorPath -Raw|Conve
         self.assertEqual(result["provider_calls"], 0)
 
     def test_retained_provider_selector_checks_target_operator_and_unflown_identity(self):
-        from msplatform.backends.comsol import static_field_binding as fields
-        from msplatform.results import mr_reference as provider
-        source = (PROJECT.parents[3] / "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1").read_text(encoding="utf-8-sig")
+        from msplatform.applications import static_field_binding as fields
+        from msplatform.applications import mr_field_authority as provider
+        source = (PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_iteration.ps1").read_text(encoding="utf-8-sig")
         code = re.search(r"\$retainedCode=@'\n(.*?)\n'@", source, re.S).group(1)
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -1868,7 +1880,7 @@ $descriptor=if(Test-Path $descriptorPath){Get-Content $descriptorPath -Raw|Conve
                             patch.object(fields, "load_binding", side_effect=lambda p, **kw: retained if p == binding_path else baseline), \
                             patch.object(fields, "native_numerics_match", return_value=scenario != "wrong_numerics"), \
                             patch.object(fields, "native_response_operator", side_effect=lambda b, a: b["operator"]), \
-                            patch.object(provider, "derive_candidate_authority", return_value=(authority, None)):
+                            patch.object(provider, "derive_reference_field_authority", return_value=(authority, None)):
                         if scenario in {"valid","refine_valid","prepared_failed","prepared_interrupted"}:
                             output = io.StringIO()
                             with redirect_stdout(output):
@@ -1953,66 +1965,65 @@ try{Assert-ResponseFieldResumeDeclaration -ParentRun $Root -BindingPath 'changed
             fixture.write_text(script, encoding="utf-8")
             result = subprocess.run([
                 "pwsh", "-NoProfile", "-File", str(fixture),
-                str(PROJECT.parents[3] / "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1"), temporary,
+                str(PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_iteration.ps1"), temporary,
             ], cwd=PROJECT, capture_output=True, text=True, encoding="utf-8",
                 errors="replace", timeout=40)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn("RESPONSE_RESUME=PASS", result.stdout)
 
-    def test_prism_model_publication_uses_parent_store_and_seals_original_inputs(self):
+    def test_prism_model_request_uses_existing_store_broker_and_verifies_receipt(self):
         script = r"""
 param($Source,$Root)
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
-$ast=[Management.Automation.Language.Parser]::ParseFile($Source,[ref]$null,[ref]$null)
-$node=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Publish-StagedPrismModel'},$true)
+$tree=[Management.Automation.Language.Parser]::ParseFile($Source,[ref]$null,[ref]$null)
+$node=$tree.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Request-MeasuredPrismModel'},$true)
 Invoke-Expression $node.Extent.Text
-$python='python';$repoRoot=$Root;$artifactRoot=$Root;$artifactWorkspaceRoot=$Root
-$trialArtifactRoot=$artifactRoot
-$project='multi_reflection_tof';$frozenContract='frozen-contract.json';$controllerSource='frozen-controller.py';$controllerStateSource='frozen-controller-state.py';$controllerTransportSource='frozen-controller-transport.py'
-$package=@{result_dir=(Join-Path $Root 'results');run_config=(Join-Path $Root 'run_config.json')}
-New-Item -ItemType Directory -Path $package.result_dir -Force|Out-Null
-@{artifact_retention=@{policy_version=1;class='compact'}}|ConvertTo-Json|Set-Content $package.run_config
-$script:statuses=@();$script:retentions=0
-function Write-RunJson {param($Path,$Depth,$Value)$Value|ConvertTo-Json -Depth 100|Set-Content $Path}
-function Write-VerifiedRunManifest {
- param($Python,$RepoRoot,$RunConfig,$Status,$Software,$Outputs)
- $script:statuses+=,@{status=$Status;outputs=@($Outputs)}
- if($Root.EndsWith('failed')-and$Status-eq'success'){throw 'sealed model publication failed'}
- @{status=$Status}|ConvertTo-Json|Set-Content (Join-Path (Split-Path $RunConfig) 'run_manifest.json')
-}
-$state=@{flight_count=2;anchor_manifest='measured-anchor.json';columns=@{'2'='p1-flight.json';'3'='p2-flight.json'}}
+$package=@{input_dir=(Join-Path $Root 'inputs');result_dir=(Join-Path $Root 'results')};$artifactWorkspaceRoot=Join-Path $Root 'store'
+New-Item -ItemType Directory -Force -Path $package.input_dir,$package.result_dir,$artifactWorkspaceRoot|Out-Null
+$frozenContract='contract.json';$controllerSource='controller.py';$controllerStateSource='state.py';$controllerTransportSource='transport.py'
+function Write-RunJson {param($Path,$Depth,$Value)$Value|ConvertTo-Json -Depth 100|Set-Content -LiteralPath $Path}
+function Assert-VerifiedRunRecordHash {param($Path,$Record,$Label)
+ if((Get-Item -LiteralPath $Path).Length-ne$Record.bytes-or(Get-FileHash -LiteralPath $Path).Hash-ne$Record.sha256){throw 'actual Store manifest hash differs'}}
+$state=@{flight_count=2;anchor_manifest='anchor.json';columns=@{'2'='p1.json';'3'='p2.json'}}
 $decision=@{role='mrtof_prism_preclosure_decision';status='proposed';anchor_manifest=$state.anchor_manifest}
-$errorMessage=$null;$manifest=$null
-try{$manifest=Publish-StagedPrismModel -State $state -Decision $decision}catch{$errorMessage=$_.Exception.Message}
-$dir=(Get-ChildItem -LiteralPath (Join-Path $Root 'results/prism_models') -Directory|Select-Object -First 1).FullName
-@{manifest=$manifest;failure=$errorMessage;statuses=$script:statuses;retentions=$script:retentions;
- config=(Get-Content (Join-Path $dir 'run_config.json') -Raw|ConvertFrom-Json);
- decision=(Get-Content (Join-Path $dir 'results/prism_preclosure_decision.json') -Raw|ConvertFrom-Json)}|ConvertTo-Json -Depth 100|Set-Content (Join-Path $Root 'output.json')
+$manifest=$null;$failure=$null
+try{$manifest=Request-MeasuredPrismModel -State $state -Decision $decision -DecisionPath (Join-Path $Root 'decision.json')}catch{$failure=$_.Exception.Message}
+Write-RunJson -Path (Join-Path $Root 'output.json') -Value @{manifest=$manifest;failure=$failure}
 """
-        for failed in (False, True):
-            with self.subTest(failed=failed), TemporaryDirectory() as temporary:
-                root = Path(temporary) / ("failed" if failed else "success")
-                root.mkdir()
-                fixture = root / "publication.ps1"
-                fixture.write_text(script, encoding="utf-8")
-                process = subprocess.run([
-                    "pwsh", "-NoProfile", "-File", str(fixture),
-                    str(PROJECT.parents[3] / "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1"), str(root),
-                ], cwd=PROJECT, capture_output=True, text=True, encoding="utf-8",
-                    errors="replace", timeout=40)
-                self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
-                result = json.loads((root / "output.json").read_text(encoding="utf-8-sig"))
-                self.assertEqual(result["config"]["inputs"], {
-                    "baseline_manifest": "measured-anchor.json", "workpoint_contract": "frozen-contract.json",
-                    "controller_source": "frozen-controller.py", "p1_child_manifest": "p1-flight.json",
-                    "controller_state_source": "frozen-controller-state.py",
-                    "p2_child_manifest": "p2-flight.json"})
-                self.assertEqual(result["decision"]["anchor_manifest"], "measured-anchor.json")
-                self.assertEqual([s["status"] for s in result["statuses"]],
-                                 ["success", "failed"] if failed else ["success"])
-                self.assertEqual(result["retentions"], 0)
-                self.assertEqual(result["failure"], "sealed model publication failed" if failed else None)
-                self.assertEqual(len(result["statuses"][-1]["outputs"]), 2)
+        source=PROJECT.parents[3]/'src/msplatform/applications/resources/mr_workpoint_iteration.ps1'
+        self.assertNotIn('function Publish-StagedPrismModel',source.read_text(encoding='utf-8-sig'))
+        for fault in ('none','foreign','wrong_run','tamper'):
+            with self.subTest(fault=fault),TemporaryDirectory() as temporary:
+                root=Path(temporary);broker=root/'broker';broker.mkdir();harness=root/'publication.ps1';harness.write_text(script,encoding='utf-8')
+                received=[];errors=[]
+                def serve():
+                    try:
+                        deadline=time.monotonic()+20
+                        while not list(broker.glob('*.request.json')):
+                            if time.monotonic()>deadline:raise TimeoutError('model request not emitted')
+                            time.sleep(.01)
+                        envelope=json.loads(next(broker.glob('*.request.json')).read_text(encoding='utf-8-sig'))
+                        arguments=json.loads(Path(envelope['request_path']).read_text(encoding='utf-8-sig'));received.append((envelope,arguments))
+                        run=root/('foreign' if fault=='foreign' else 'store')/'fixture-stage'/arguments['RunId'];run.mkdir(parents=True)
+                        manifest=run/'run_manifest.json';manifest.write_text(json.dumps(dict(schema_version=2,
+                            run_id='wrong' if fault=='wrong_run' else arguments['RunId'],project='multi_reflection_tof',mode='prism_preclosure_analysis',status='success')))
+                        from msplatform.io.manifest_records import file_record
+                        record=file_record(manifest,'required_evidence')
+                        if fault=='tamper':record['sha256']='0'*64
+                        response=dict(status='success',run_id=arguments['RunId'],run_directory=str(run),manifest=record)
+                        output=Path(envelope['output_path']);pending=output.with_suffix('.pending');pending.write_text(json.dumps(response));pending.replace(output)
+                    except BaseException as error:errors.append(error)
+                worker=threading.Thread(target=serve,daemon=True);worker.start()
+                completed=subprocess.run(['pwsh','-NoProfile','-File',str(harness),str(source),str(root)],cwd=root,
+                    env=dict(os.environ,MASS_SPECTROMETRY_OA_MR_BROKER_DIRECTORY=str(broker)),capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=30)
+                worker.join(22);self.assertFalse(worker.is_alive());self.assertEqual(errors,[])
+                self.assertEqual(completed.returncode,0,completed.stdout+completed.stderr)
+                result=json.loads((root/'output.json').read_text(encoding='utf-8-sig'));arguments=received[0][1]
+                self.assertEqual(received[0][0]['kind'],'prism_model')
+                self.assertEqual((arguments['BaselineManifest'],arguments['Prism1ChildManifest'],arguments['Prism2ChildManifest']),('anchor.json','p1.json','p2.json'))
+                self.assertEqual(arguments['DecisionPath'],str(root/'decision.json'));self.assertFalse((root/'results/prism_models').exists())
+                if fault=='none':self.assertIsNone(result['failure']);self.assertTrue(Path(result['manifest']).is_file())
+                else:self.assertIsNone(result['manifest']);self.assertTrue(result['failure'])
 
     def _run_stage_fixture(self, decisions, state=None, *, interrupt_after_publish=False, corrupt_voltage=False,
                            replay_manifest="measured-P-replay.json",
@@ -2024,7 +2035,7 @@ $dir=(Get-ChildItem -LiteralPath (Join-Path $Root 'results/prism_models') -Direc
 param($Source,$Root,$RealPython,$RealRepo)
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 $ast=[Management.Automation.Language.Parser]::ParseFile($Source,[ref]$null,[ref]$null)
-foreach($name in @('Get-ActiveStripeAxisIndices','Get-StagedColumnAxisIndices','Assert-ActiveStripeVoltages','Invoke-PreclosureDecision','Invoke-StagedPreclosureDecision','Complete-StagedTrial','Restore-StagedWorkpointChildren','Import-StagedStripeColumns','Invoke-StagedWorkpointBootstrap')){
+foreach($name in @('Get-ActiveStripeAxisIndices','Assert-ActiveStripeVoltages','Invoke-PreclosureDecision','Invoke-StagedPreclosureDecision','Complete-StagedTrial','Restore-StagedWorkpointChildren','Import-StagedStripeColumns','Invoke-StagedWorkpointBootstrap')){
   $node=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq$name},$true)
   Invoke-Expression $node.Extent.Text
 }
@@ -2064,8 +2075,8 @@ function Save-WorkpointBootstrap {
 }
 function Reclaim-StagedComposeProviders {param($State,$Lineage)}
 function Assert-StagedComposeProviderReference {param($Reference,$ChildRunId,$Context) return $Reference}
-function Publish-StagedPrismModel {
- param($State,$Decision)
+function Request-MeasuredPrismModel {
+ param($State,$Decision,$DecisionPath)
  $script:models+=,@{anchor=$State.anchor_manifest;columns=($State.columns|ConvertTo-Json|ConvertFrom-Json -AsHashtable);decision=$Decision}
  return Join-Path $Root ('measured-model-'+$script:models.Count+'/run_manifest.json')
 }
@@ -2091,7 +2102,7 @@ function Invoke-CenterTrial {
 function Invoke-MockController {
  param([switch]$I,[switch]$B,[Parameter(ValueFromRemainingArguments=$true)][object[]]$TestArguments)
  $CommandArgs=$TestArguments
- if($CommandArgs-contains'-c'){$global:LASTEXITCODE=0;return}
+ if($CommandArgs-contains'-c'-and$CommandArgs-notcontains'--control-stage'){$global:LASTEXITCODE=0;return}
  $request=[ordered]@{}
  foreach($flag in @('--control-stage','--child-manifest','--s1-child-manifest','--s2-child-manifest','--p1-child-manifest','--p2-child-manifest','--prism-handoff-replay-manifest','--prior-prism-decision-manifest','--prism-controller-policy')){
   $index=[array]::IndexOf($CommandArgs,$flag)
@@ -2167,7 +2178,7 @@ if(-not$failure-and$script:queue.Count-ne0){throw 'Unconsumed controller decisio
             fixture.write_text(script, encoding="utf-8")
             result = subprocess.run(
                 ["pwsh", "-NoProfile", "-File", str(fixture),
-                 str(PROJECT.parents[3] / "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1"), temporary, sys.executable, str(PROJECT.parents[3])],
+                 str(PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_iteration.ps1"), temporary, sys.executable, str(PROJECT.parents[3])],
                 cwd=PROJECT, capture_output=True, text=True, encoding="utf-8",
                 errors="replace", timeout=40,
             )
@@ -2325,7 +2336,7 @@ if(-not$failure-and$script:queue.Count-ne0){throw 'Unconsumed controller decisio
                 self.assertIn(message, result["failure"])
                 if message == "inactive stage stencil":
                     for diagnostic in ("action=plan_staged_trial", "stage=stripe_preclosure", "exit_code=1",
-                                       "controller_state.py", "CandidateContractError"):
+                                       "controller_state.py", "ModelContractError"):
                         self.assertIn(diagnostic, result["failure"])
                 self.assertEqual(result["flights"], [])
 
@@ -2391,7 +2402,7 @@ if(-not$failure-and$script:queue.Count-ne0){throw 'Unconsumed controller decisio
         self.assertNotIn("--prism2-manifest", result["requests"][0])
         self.assertEqual(result["bootstrap"]["stage_state"]["prism_model_manifest"],
                          "original-sealed-P/run_manifest.json")
-        source = (PROJECT.parents[3] / "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1").read_text(encoding="utf-8")
+        source = (PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_iteration.ps1").read_text(encoding="utf-8")
         self.assertIn("[string]$PriorPrismDecisionManifest = ''", source)
         self.assertIn("Split-Path -Parent $PriorPrismDecisionManifest", source)
         self.assertIn("configuration.inputs.prior_prism_decision_manifest=$frozenPrismModel", source)
@@ -2558,7 +2569,7 @@ foreach($stagedBootstrap in $false,$true){foreach($resumeStatus in 'checkpoint',
             fixture.write_text(script, encoding="utf-8")
             result = subprocess.run([
                 "pwsh", "-NoProfile", "-File", str(fixture),
-                str(PROJECT.parents[3] / "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1"),
+                str(PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_iteration.ps1"),
             ], cwd=PROJECT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=40)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn("TERMINAL_RESUME_BOUNDARY=PASS", result.stdout)
@@ -2801,11 +2812,11 @@ foreach($stagedBootstrap in $false,$true){foreach($resumeStatus in 'checkpoint',
         self.assertIn("pending_trial", result["saves"][-1]["stage_state"])
 
     def test_read_only_runtime_asset_survives_successful_owner_terminalization(self):
-        source = (PROJECT.parents[3] / "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1").read_text(
+        source = (PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_iteration.ps1").read_text(
             encoding="utf-8-sig"
         )
-        self.assertIn("$runtimeOwnerStatus-notin@('checkpoint','success')", source)
-        self.assertIn("--require-status $runtimeOwnerStatus", source)
+        self.assertIn("Assert-ResumeNativeFamily -ParentManifest $resumeManifest -Current $nativeFamilyManifest", source)
+        self.assertNotIn("read_native_runtime_checkpoint_stdin", source)
         self.assertNotIn("Invoke-RunCapacityLifecycleAdapter", source)
         self.assertIn("PackagePath", source)
         self.assertIn("-FinalDecision $caughtDecision", source)
@@ -2825,7 +2836,8 @@ function Get-ManifestOutputPath {
   return Join-Path $Root $FileName
 }
 function Invoke-MockController {
-  param([switch]$I,[switch]$B,[Parameter(ValueFromRemainingArguments=$true)][object[]]$CommandArgs)
+  param([switch]$I,[switch]$B,[Parameter(ValueFromRemainingArguments=$true)][object[]]$ActionArguments)
+  $CommandArgs=$ActionArguments
   $outputIndex=[array]::IndexOf($CommandArgs,'--output')
   if($outputIndex-lt0){throw 'controller output missing'}
   $decision=@{
@@ -2852,7 +2864,7 @@ if($result.proposed_voltages_v[2]-eq200-and$result.proposed_voltages_v[3]-eq-200
 if(@((Get-Content $history -Raw|ConvertFrom-Json).decisions).Count-ne0){throw 'bootstrap decision polluted iteration history'}
 'INITIAL_GROUPED_DECISION=PASS'
 """
-        source = PROJECT.parents[3] / "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1"
+        source = PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_iteration.ps1"
         runner_source = source.read_text(encoding="utf-8-sig")
         self.assertIn("if (-not $resumeIterationCheckpoint) {", runner_source)
         self.assertIn(
@@ -2875,7 +2887,7 @@ if(@((Get-Content $history -Raw|ConvertFrom-Json).decisions).Count-ne0){throw 'b
         self.assertIn("INITIAL_GROUPED_DECISION=PASS", result.stdout)
 
     def test_terminal_mirror_variation_is_forwarded_to_every_center_trial(self):
-        source = (PROJECT.parents[3] / "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1").read_text(
+        source = (PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_iteration.ps1").read_text(
             encoding="utf-8-sig"
         )
         self.assertIn("[string]$MirrorVoltageVariationPath = ''", source)
@@ -2883,7 +2895,7 @@ if(@((Get-Content $history -Raw|ConvertFrom-Json).decisions).Count-ne0){throw 'b
         self.assertIn("terminal_time_mirror_voltage_variation.json", source)
 
     def test_bootstrap_checkpoint_without_iteration_lineage_resumes_stencil(self):
-        source = (PROJECT.parents[3] / "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1").read_text(
+        source = (PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_iteration.ps1").read_text(
             encoding="utf-8-sig"
         )
         self.assertEqual(
@@ -2938,19 +2950,20 @@ if($script:flights.Count-ne13-or$failure-notlike'No physical transport seed*'){t
         with TemporaryDirectory() as temporary:
             fixture = Path(temporary) / "continuation-seed.ps1"
             fixture.write_text(script, encoding="utf-8")
-            result = subprocess.run(["pwsh", "-NoProfile", "-File", str(fixture), str(PROJECT.parents[3] / "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1"), temporary, sys.executable], cwd=PROJECT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=40)
+            result = subprocess.run(["pwsh", "-NoProfile", "-File", str(fixture), str(PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_iteration.ps1"), temporary, sys.executable], cwd=PROJECT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=40)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("CONTINUATION_TRANSPORT_SEED=PASS", result.stdout)
 
     def test_continuation_entry_delegates_stripe_authority(self):
-        source = (PROJECT.parents[3] / 'src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1').read_text(encoding='utf-8-sig')
+        source = (PROJECT.parents[3] / 'src/msplatform/applications/resources/mr_workpoint_iteration.ps1').read_text(encoding='utf-8-sig')
         self.assertIn('$continuation=$summary.continuation', source)
         self.assertIn('New-CenterTrialArguments -PrismVoltages $prisms', source)
         self.assertNotIn('221.253125', source)
 
     def test_continuation_pair_identity_binds_contract_stripe_k_and_y(self):
         script = r"""
-param($Source,$Root)
+param($Source,$Root,$Python)
+$python=$Python
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 $ast=[Management.Automation.Language.Parser]::ParseFile($Source,[ref]$null,[ref]$null)
 foreach($name in @('Resolve-RunRecordPath','Assert-ContinuationPairIdentity')){
@@ -2959,43 +2972,34 @@ foreach($name in @('Resolve-RunRecordPath','Assert-ContinuationPairIdentity')){
 }
 $project='multi_reflection_tof'
 function Write-Json($Path,$Value){$Value|ConvertTo-Json -Depth 20|Set-Content -LiteralPath $Path}
-$stripeDir=Join-Path $Root 'stripe';New-Item -ItemType Directory -Path $stripeDir|Out-Null
-$stripeManifest=Join-Path $stripeDir 'run_manifest.json'
-Write-Json $stripeManifest @{schema_version=2;run_id='stripe-k24p5';status='success';project=$project;mode='dual_stripe_fixed_grid_native_downstream_seed'}
-$frozenStripeManifest=Join-Path $Root 'frozen-stripe.json'
-Write-Json $frozenStripeManifest @{schema_version=2;run_id='stripe-k24p5';status='success';project=$project;mode='dual_stripe_fixed_grid_native_downstream_seed'}
-$contract=Join-Path $Root 'contract.json'
-Write-Json $contract @{nominal=@{target_drift_period_ratio=24.5};accelerator=@{focus_y_anchor=@{project_y_mm=-45.0}}}
-$coverage=Join-Path $Root 'coverage.json'
-Write-Json $coverage @{schema_version=2;run_id='coverage-k24p5-yminus45';status='success';project=$project;mode='two_prism_segmented_voltage_branch_coverage'}
-$continuationSummary=Join-Path $Root 'summary.json'
-Write-Json $continuationSummary @{inputs=@{
-  accelerator_exit_source_receipt=@{pair_identity=@{target_drift_period_ratio=24.5;accelerator_y_anchor_mm=-45.0}}
-  stripe_seed=@{source_stripe_run_id='stripe-k24p5'}
-}}
-$continuation=Join-Path $Root 'continuation.json'
-Write-Json $continuation @{outputs=@(@{path=$continuationSummary});inputs=@{
-  parent_coverage_run_manifest=@{path=$coverage}
-  downstream_contract=@{path=$contract}
-  parent_fixed_mirror_stripe_run_manifest=@{path=$frozenStripeManifest}
-}}
+$facts=Get-Content -LiteralPath (Join-Path $Root 'pair-fixture.json') -Raw|ConvertFrom-Json -AsHashtable
+$stripeDir=$facts.stripe_dir;$stripeManifest=Join-Path $stripeDir 'run_manifest.json'
+$contract=$facts.model;$continuation=$facts.manifest
 $result=Assert-ContinuationPairIdentity $continuation $contract $stripeDir
-if($result.target_drift_period_ratio-ne24.5-or$result.accelerator_y_anchor_mm-ne-45.0-or$result.stripe_run_id-ne'stripe-k24p5'){throw 'pair identity lost'}
+if($result.target_drift_period_ratio-ne24.5-or$result.accelerator_y_anchor_mm-ne-50.0-or$result.stripe_run_id-ne'stripe-k24p5'){throw 'pair identity lost'}
 $otherContract=Join-Path $Root 'other-contract.json'
-Write-Json $otherContract @{nominal=@{target_drift_period_ratio=23.5};accelerator=@{focus_y_anchor=@{project_y_mm=-45.0}}}
+Write-Json $otherContract @{nominal=@{target_drift_period_ratio=23.5};accelerator=@{focus_y_anchor=@{project_y_mm=-50.0}}}
 try{$null=Assert-ContinuationPairIdentity $continuation $otherContract $stripeDir;throw 'K mismatch accepted'}catch{if($_.Exception.Message-notlike'*target K differs*'){throw}}
-Write-Json $otherContract @{nominal=@{target_drift_period_ratio=24.5};accelerator=@{focus_y_anchor=@{project_y_mm=-50.0}}}
+Write-Json $otherContract @{nominal=@{target_drift_period_ratio=24.5};accelerator=@{focus_y_anchor=@{project_y_mm=-45.0}}}
 try{$null=Assert-ContinuationPairIdentity $continuation $otherContract $stripeDir;throw 'y mismatch accepted'}catch{if($_.Exception.Message-notlike'*y anchor differs*'){throw}}
 Write-Json $stripeManifest @{schema_version=2;run_id='other-stripe';status='success';project=$project;mode='dual_stripe_fixed_grid_native_downstream_seed'}
 try{$null=Assert-ContinuationPairIdentity $continuation $contract $stripeDir;throw 'Stripe mismatch accepted'}catch{if($_.Exception.Message-notlike'*Stripe authority differs*'){throw}}
 'CONTINUATION_PAIR_IDENTITY=PASS'
 """
         with TemporaryDirectory() as temporary:
+            from tests.components.multi_reflection_tof.analysis.test_mr_prism_records import prism_record_fixture
+            root = Path(temporary)
+            records = prism_record_fixture(root / "current", continuation=True)
+            stripe_dir = root / "stripe"
+            stripe_dir.mkdir()
+            (stripe_dir / "run_manifest.json").write_bytes(records["stripe"].read_bytes())
+            (root / "pair-fixture.json").write_text(json.dumps(dict(model=str(records["model"]),
+                manifest=str(records["manifest"]), stripe_dir=str(stripe_dir))))
             fixture = Path(temporary) / "continuation-pair.ps1"
             fixture.write_text(script, encoding="utf-8")
             result = subprocess.run(
                 ["pwsh", "-NoProfile", "-File", str(fixture),
-                 str(PROJECT.parents[3] / "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1"), temporary],
+                 str(PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_iteration.ps1"), temporary, sys.executable],
                 cwd=PROJECT, capture_output=True, text=True, encoding="utf-8",
                 errors="replace", timeout=40,
             )
@@ -3003,14 +3007,11 @@ try{$null=Assert-ContinuationPairIdentity $continuation $contract $stripeDir;thr
         self.assertIn("CONTINUATION_PAIR_IDENTITY=PASS", result.stdout)
 
     def test_parent_owns_one_host_lease_for_all_child_trials(self):
-        source = (PROJECT.parents[3] / 'src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1').read_text(encoding='utf-8-sig')
+        source = (PROJECT.parents[3] / 'src/msplatform/applications/resources/mr_workpoint_iteration.ps1').read_text(encoding='utf-8-sig')
         self.assertEqual(source.count("Enter-HostResourceStage -Role SIMION"), 1)
         self.assertEqual(source.count("Update-HostResourceStage -Lease $resourceLease"), 1)
-        self.assertIn("$preparedRuntime=Get-NativeCorridorRuntimeFamily", source)
-        self.assertLess(
-            source.index("$preparedRuntime=Get-NativeCorridorRuntimeFamily"),
-            source.index("Update-HostResourceStage -Lease $resourceLease"),
-        )
+        self.assertNotIn("Get-NativeCorridorRuntimeFamily", source)
+        self.assertIn("$arguments.NativeFamilyManifest=$nativeFamilyManifest", source)
         self.assertLess(
             source.index("Update-HostResourceStage -Lease $resourceLease"),
             source.index("$InitialWorkpointManifest=Invoke-WorkpointStencil"),
@@ -3027,14 +3028,14 @@ try{$null=Assert-ContinuationPairIdentity $continuation $contract $stripeDir;thr
         )
 
     def test_accelerator_y_anchor_is_a_run_local_contract_variable(self):
-        source = (PROJECT.parents[3] / 'src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1').read_text(encoding='utf-8-sig')
+        source = (PROJECT.parents[3] / 'src/msplatform/applications/resources/mr_workpoint_iteration.ps1').read_text(encoding='utf-8-sig')
         self.assertIn('[Nullable[double]]$AcceleratorYAnchorMm = $null', source)
         self.assertIn('$resolvedContract.accelerator.focus_y_anchor.project_y_mm=[double]$AcceleratorYAnchorMm', source)
         self.assertIn('$script:contract=$frozenContract', source)
         self.assertIn('$arguments.ContractPath=$script:contract', source)
 
     def test_prism_discovery_window_is_a_complete_run_input(self):
-        source = (PROJECT.parents[3] / 'src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1').read_text(encoding='utf-8-sig')
+        source = (PROJECT.parents[3] / 'src/msplatform/applications/resources/mr_workpoint_iteration.ps1').read_text(encoding='utf-8-sig')
         self.assertIn('[Nullable[double]]$Prism1SearchMaximumV = $null', source)
         self.assertIn('Prism search-window override requires four finite bounds.', source)
         self.assertIn('$window.prism_1=@([double]$Prism1SearchMinimumV,[double]$Prism1SearchMaximumV)', source)
@@ -3068,14 +3069,14 @@ Write-Output 'RECOVERY_ANCHOR_BINDING=PASS'
             fixture.write_text(script, encoding='utf-8')
             result = subprocess.run(
                 ['pwsh', '-NoProfile', '-File', str(fixture),
-                 str(PROJECT.parents[3] / 'src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1'), temporary],
+                 str(PROJECT.parents[3] / 'src/msplatform/applications/resources/mr_workpoint_iteration.ps1'), temporary],
                 cwd=PROJECT, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=40,
             )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn('RECOVERY_ANCHOR_BINDING=PASS', result.stdout)
 
     def test_recovery_handoffs_renew_parent_capacity_session(self):
-        source = (PROJECT.parents[3] / 'src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1').read_text(encoding='utf-8-sig')
+        source = (PROJECT.parents[3] / 'src/msplatform/applications/resources/mr_workpoint_iteration.ps1').read_text(encoding='utf-8-sig')
         self.assertEqual(source.count('$recoveryCapacity=Update-WorkpointSourceProtection'), 2)
         self.assertEqual(source.count('$capacitySession=$recoveryCapacity.session'), 2)
         self.assertEqual(source.count('$protectionReceipts += $recoveryCapacityPath'), 2)
@@ -3094,8 +3095,7 @@ $workspaceRoot=$repoRoot;$artifactWorkspaceRoot=$Root
 $project='fixture';$python='Invoke-MockPython';$frozenContract='frozen'
 $script:feedbackCalls=0;$script:verificationCalls=0;$script:stencilPlans=0
 $staticFieldMode=$false
-$capacitySession=@{lease_id='owner'};$nativeRuntimeSession=@{checkpoint_path=(Join-Path $Root 'family.json')}
-[IO.File]::WriteAllText($nativeRuntimeSession.checkpoint_path,'{}')
+$capacitySession=@{lease_id='owner'};$nativeFamilyManifest=@{path='producer';bytes=2;sha256='identity'}
 function Invoke-MockPython {
   param([switch]$I,[switch]$B)
   if($args[0]-eq'-X'){
@@ -3179,7 +3179,7 @@ $trialArtifactRoot=$artifactRoot
                 with self.subTest(scenario=scenario):
                     result = subprocess.run(
                         ['pwsh', '-NoProfile', '-File', str(fixture),
-                         str(PROJECT.parents[3] / 'src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1'),
+                         str(PROJECT.parents[3] / 'src/msplatform/applications/resources/mr_workpoint_iteration.ps1'),
                          temporary, scenario, sys.executable],
                         cwd=PROJECT, capture_output=True, text=True, encoding='utf-8', timeout=40,
                     )
@@ -3232,7 +3232,7 @@ if($failure-notlike'*recorded signed step differs*'-or$script:flights.Count-ne4-
             fixture = Path(temporary) / "stencil-trace.ps1"
             fixture.write_text(script, encoding="utf-8")
             result = subprocess.run(
-                ["pwsh", "-NoProfile", "-File", str(fixture), str(PROJECT.parents[3] / "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1"), temporary, sys.executable],
+                ["pwsh", "-NoProfile", "-File", str(fixture), str(PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_iteration.ps1"), temporary, sys.executable],
                 cwd=PROJECT, capture_output=True, text=True, encoding="utf-8", timeout=40,
             )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -3270,32 +3270,28 @@ function Invoke-MockAudit {param($BaselineManifest,$Stripe1PerturbationManifest,
 function Write-RunJson {param($Path,$Depth,$Value) $script:events+=,@('json',$Path,$Value)}
 $trialRunner='Invoke-MockTrial';$fixedGridAuditRunner='Invoke-MockAudit'
 $bootstrap=[ordered]@{seed_voltages_v=@(1.,2.,3.,4.);forward_steps_v=@(.1,.1,.1,.1);children=@('old-parent-baseline')}
+$nativeFamilyManifest=$null
 $null=Invoke-WorkpointStencil -Bootstrap $bootstrap -BootstrapPath 'unused'
 if($script:flights.Count-ne4-or$script:flights[0]-ne'new-parent-stencil-1'-or$script:audit-ne1-or$script:checks-ne5){throw 'Resume duplicated a successful flight or reused failed ID'}
 $package=@{result_dir=$Root;summary=(Join-Path $Root 'summary.json');run_config='current-config'}
 $artifactWorkspaceRoot=$Root;$failureStage='bootstrap_center_1'
-$nativeRuntimeSession=[pscustomobject]@{directory=$Root;owner_run_config='original-owner-config';owner_run_directory='original-owner';checkpoint_path=(Join-Path $Root 'family-receipt.json')}
-[IO.File]::WriteAllText($nativeRuntimeSession.checkpoint_path,'{}')
+$nativeFamilyManifest=@{path=(Join-Path $Root 'producer-manifest.json');bytes=2;sha256='identity'}
+[IO.File]::WriteAllText($nativeFamilyManifest.path,'{}')
 function Write-VerifiedRunManifest {param($Python,$RepoRoot,$RunConfig,$Status,$Software,$Outputs)
-  if($Status-ne'checkpoint'-or$Outputs-notcontains$nativeRuntimeSession.checkpoint_path){throw 'Family was not checkpointed'}
+  if($Status-ne'checkpoint'-or$Outputs-contains$nativeFamilyManifest.path){throw 'Borrowed family was republished'}
   $script:events+=,@('manifest',$Status)
   Write-Output 'RUN_MANIFEST_VERIFY=PASS'
 }
 $script:events=@()
 $checkpointOutput=@(Save-NativeWorkflowCheckpoint -Reason 'real child IOB failure')
 if($checkpointOutput.Count-ne0){throw 'Checkpoint logging polluted the stencil return value'}
-if(-not(Test-Path $nativeRuntimeSession.checkpoint_path)-or$script:events[0][0]-ne'json'){throw 'Old owner asset was lost'}
+if(-not(Test-Path $nativeFamilyManifest.path)-or$script:events[0][0]-ne'json'){throw 'Old owner asset was lost'}
 $summary=@($script:events|Where-Object{$_[0]-eq'json'})[0][2]
 if($summary.reason-ne'real child IOB failure'-or$summary.external_interruption-or-not$summary.resume_requires_new_run_id){throw 'Handled failure provenance differs'}
 $script:events=@()
 Save-NativeWorkflowCheckpoint -Reason 'external interruption' -ExternalInterruption
 $summary=@($script:events|Where-Object{$_[0]-eq'json'})[0][2]
 if(-not$summary.external_interruption){throw 'External interruption was disguised'}
-$script:events=@()
-Save-NativeWorkflowCheckpoint -Reason 'success' -WorkflowOutcome workpoint_complete_downstream_pending -FinalDecision @{terminal_reason='success'}
-$summary=@($script:events|Where-Object{$_[0]-eq'json'})[0][2]
-if($summary.status-ne'checkpoint'-or$summary.workflow_outcome-ne'workpoint_complete_downstream_pending'-or
-   $summary.final_decision.terminal_reason-ne'success'-or-not(Test-Path $nativeRuntimeSession.checkpoint_path)){throw 'Workpoint completion retired the pending downstream family'}
 Write-Output 'RESUME_CHECKPOINT=PASS'
 """
         with TemporaryDirectory() as temporary:
@@ -3303,7 +3299,7 @@ Write-Output 'RESUME_CHECKPOINT=PASS'
             fixture.write_text(script, encoding='utf-8')
             result = subprocess.run(
                 ['pwsh', '-NoProfile', '-File', str(fixture),
-                 str(PROJECT.parents[3] / 'src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1'), temporary, sys.executable],
+                 str(PROJECT.parents[3] / 'src/msplatform/applications/resources/mr_workpoint_iteration.ps1'), temporary, sys.executable],
                 cwd=PROJECT, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=40,
             )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -3354,7 +3350,7 @@ Write-Output 'SEED_PROJECTION=PASS'
             fixture = root / "fixture.ps1"
             fixture.write_text(script)
             command = ["pwsh", "-NoProfile", "-File", str(fixture),
-                       str(PROJECT.parents[3] / "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1"), str(repo),
+                       str(PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_iteration.ps1"), str(repo),
                        sys.executable, str(manifest), str(inputs)]
             good = subprocess.run(command, cwd=PROJECT, capture_output=True, text=True, encoding="utf-8", check=False, timeout=40)
             self.assertEqual(good.returncode, 0, good.stdout + good.stderr)
@@ -3391,7 +3387,7 @@ Write-Output 'SEED_PROJECTION=PASS'
             )
             self.assertNotEqual(bad.returncode, 0)
             self.assertIn("Manifest output hash differs", bad.stdout)
-        source = (PROJECT.parents[3] / "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1").read_text(encoding='utf-8')
+        source = (PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_iteration.ps1").read_text(encoding='utf-8')
         self.assertIn("$configuration.parameters.voltage_seed_consumer_projection=$seedProjection", source)
         self.assertIn("$configuration.inputs.voltage_seed_materialization=$frozenSeedMaterialization", source)
 
@@ -3412,7 +3408,7 @@ $NativeSystemRuntimeBundlePath='native-system-bundle.json';$TrajectoryStepScale=
 $repoRoot=(Get-Item $Source).Directory.Parent.Parent.Parent.FullName
 $workspaceRoot=$repoRoot;$artifactWorkspaceRoot=$Root
 $python=$FixturePython;$capacitySession=[pscustomobject]@{lease_id='owner'}
-$nativeRuntimeSession=[pscustomobject]@{lease_id='owner';directory=$null;runtime=$null;checkpoint_path=(Join-Path $Root 'not-yet-created.json')}
+$nativeFamilyManifest=@{path='producer';bytes=2;sha256='identity'}
 $NativeCorridorBankRunPath='native-bank'
 $SimionExe='simion';$PulseAcceleratorUntilInitialExit=$true;$AcceleratorPulseSchedulePath=''
 $TrajectoryProfileId='center_screening'
@@ -3421,9 +3417,10 @@ $trialArtifactRoot=$artifactRoot
 $CompositionPlanPath='parent-plan';$LocalScopePath=''
 $script:flights=@();$script:audits=0;$script:failAt=0
 function Write-RunJson {param($Path,$Depth,$Value)}
+function Save-NativeWorkflowCheckpoint {param($Reason,$WorkflowOutcome)}
 function Get-WorkpointBootstrapEvidence {param($Manifest,$Voltages) return @{passed=$true;reasons=@();observation_sha256='A';materialization_sha256='B';child_manifest_sha256='C';child_manifest=$Manifest}}
 function Invoke-MockTrial {
-  param($AcceleratorComponentContractPath,$AcceleratorGeometryProfileId,$GeometryReviewRunPath,$MirrorRunPath,$StripeRunPath,$AcceleratorProviderReceiptPath,$Prism1VoltageV,$Prism2VoltageV,$Stripe1VoltageV,$Stripe2VoltageV,$NativeSystemRuntimeBundlePath,$TrajectoryStepScale,$AcceleratorSourceYOffsetMm,$RunId,$PythonExe,$CapacityWorkflowSession,$NativeCorridorBankRunPath,$NativeRuntimeCheckpoint,$SimionExe,[switch]$PulseAcceleratorUntilInitialExit,$TrajectoryProfileId,$CompositionPlanPath,$LocalScopePath,$RepoRoot)
+  param($AcceleratorComponentContractPath,$AcceleratorGeometryProfileId,$GeometryReviewRunPath,$MirrorRunPath,$StripeRunPath,$AcceleratorProviderReceiptPath,$Prism1VoltageV,$Prism2VoltageV,$Stripe1VoltageV,$Stripe2VoltageV,$NativeSystemRuntimeBundlePath,$TrajectoryStepScale,$AcceleratorSourceYOffsetMm,$RunId,$PythonExe,$CapacityWorkflowSession,$NativeCorridorBankRunPath,$NativeFamilyManifest,$SimionExe,[switch]$PulseAcceleratorUntilInitialExit,$TrajectoryProfileId,$CompositionPlanPath,$LocalScopePath,$RepoRoot)
   if($NativeCorridorBankRunPath-ne'native-bank'-or$NativeSystemRuntimeBundlePath-ne'native-system-bundle.json'-or$capacitySession.lease_id-ne'owner'){throw 'Lost field, native-system, or owner binding'}
   $script:flights+=,@($Stripe1VoltageV,$Stripe2VoltageV,$Prism1VoltageV,$Prism2VoltageV)
   $script:lastOaMrResult=@{manifest=@{path=(Join-Path $artifactRoot ('runs/'+$RunId+'/run_manifest.json'))}}
@@ -3454,20 +3451,20 @@ Write-Output 'BOOTSTRAP=PASS'
             path.write_text(script, encoding="utf-8")
             result = subprocess.run(
                 ["C:/Program Files/PowerShell/7/pwsh.exe", "-NoProfile", "-File", str(path),
-                 str(PROJECT.parents[3] / "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1"), temporary, sys.executable],
+                 str(PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_iteration.ps1"), temporary, sys.executable],
                 cwd=PROJECT, capture_output=True, text=True, encoding='utf-8', errors='replace', check=False, timeout=40,
             )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("BOOTSTRAP=PASS", result.stdout)
 
     def test_requires_and_forwards_native_system_runtime_bundle(self):
-        source = (PROJECT.parents[3] / "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1").read_text(encoding="utf-8-sig")
+        source = (PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_iteration.ps1").read_text(encoding="utf-8-sig")
         self.assertIn("NativeCorridorBankRunPath requires NativeSystemRuntimeBundlePath.", source)
         self.assertIn("$arguments.NativeSystemRuntimeBundlePath=$NativeSystemRuntimeBundlePath", source)
         self.assertIn("native_system_runtime_bundle=(Resolve-Path -LiteralPath $NativeSystemRuntimeBundlePath).Path", source)
 
     def test_gui_retention_is_limited_to_bootstrap_baseline(self):
-        source = (PROJECT.parents[3] / "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1").read_text(encoding="utf-8-sig")
+        source = (PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_iteration.ps1").read_text(encoding="utf-8-sig")
         self.assertIn("[switch]$RetainBaselineGuiWorkbench", source)
         self.assertIn(
             "if($axis-lt0-and$RetainBaselineGuiWorkbench){$arguments.RetainGuiWorkbench=$true}",
@@ -3475,27 +3472,27 @@ Write-Output 'BOOTSTRAP=PASS'
         )
         self.assertNotIn("$trialArguments.RetainGuiWorkbench", source)
 
-    def test_direct_native_checkpoint_reuse_is_independent_of_iob_pose(self):
-        source = (PROJECT.parents[3] / "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1").read_text(encoding="utf-8-sig")
-        self.assertIn("Open-NativeCorridorRuntimeCheckpoint", source)
-        self.assertIn("IOB\n  # poses", source)
+    def test_explicit_native_family_handoff_has_no_runtime_resume(self):
+        source = (PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_iteration.ps1").read_text(encoding="utf-8-sig")
+        self.assertNotIn("Open-NativeCorridorRuntimeCheckpoint", source)
+        self.assertIn("[string]$NativeFamilyManifestJson", source)
         self.assertNotIn("Native runtime physical problem differs", source)
 
     def test_resume_compares_bundle_content_not_run_local_copy_path(self):
-        source = (PROJECT.parents[3] / "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1").read_text(encoding="utf-8-sig")
+        source = (PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_iteration.ps1").read_text(encoding="utf-8-sig")
         self.assertIn("if($key-ne'native_system_runtime_bundle')", source)
         self.assertIn("Test-RunFilesIdentical -Left $priorBundle -Right $currentBundle", source)
 
     def test_provider_receipt_is_preserved_through_workpoint_and_bunch_handoff(self):
-        source = (PROJECT.parents[3] / "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1").read_text(encoding="utf-8-sig")
-        bunch = (PROJECT.parents[3] / "src/msplatform/workflows/resources/run_native_corridor_bunch_screening.ps1").read_text(encoding="utf-8-sig")
+        source = (PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_iteration.ps1").read_text(encoding="utf-8-sig")
         self.assertIn("AcceleratorProviderReceiptPath", source)
         self.assertNotIn("AcceleratorRunPath", source)
         self.assertIn("accelerator_provider_receipt=(Resolve-Path -LiteralPath $AcceleratorProviderReceiptPath).Path", source)
         self.assertIn("$arguments.AcceleratorProviderReceiptPath=$AcceleratorProviderReceiptPath", source)
-        self.assertIn("$problem.accelerator_provider_receipt", bunch)
-        self.assertIn("$cohortArguments.AcceleratorProviderReceiptPath=$providerReceipt", bunch)
-        self.assertIn("$cohortArguments.AcceleratorProviderReceiptPath=$providerReceipt", bunch)
+        # The actual bunch consumer's provider/contract/drive selection is
+        # exercised in test_native_corridor_bunch_screening_application.
+        from msplatform.applications import mr_bunch_screening
+        self.assertTrue(callable(mr_bunch_screening.execute_screening))
         for obsolete in (
             "LocalWorkbenchRunPath", "LocalResponseFamilyRunPath",
             "LocalRegionOverrideWorkbenchRunPath", "LocalRegionOverrideRegions",
@@ -3505,24 +3502,20 @@ Write-Output 'BOOTSTRAP=PASS'
             self.assertNotIn(obsolete, source)
 
     def test_iteration_parent_consumes_only_named_child_evidence(self):
-        source = (PROJECT.parents[3] / "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1").read_text(encoding="utf-8-sig")
+        source = (PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_iteration.ps1").read_text(encoding="utf-8-sig")
         self.assertIn("mrtof_downstream_iteration_child_v1", source)
         self.assertIn("'--consumed-output',$observation", source)
         self.assertIn("'--consumed-output',$materialization", source)
         self.assertIn("'--consumed-output',$cacheIdentity", source)
         self.assertIn("'--consumed-output',$childProtectionPath", source)
 
-    def test_success_can_continue_directly_to_standard_bunch_screening(self):
-        source = (PROJECT.parents[3] / "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1").read_text(encoding="utf-8-sig")
-        self.assertIn("[string]$BunchSourceReceiptPath = ''", source)
-        self.assertIn("$terminalDecision.terminal_reason-eq'success'", source)
-        self.assertIn("Suspend-NativeCorridorRuntimeSession -Session $nativeRuntimeSession", source)
-        self.assertNotIn("Exit-ArtifactWorkflowCapacitySession", source)
+    def test_workpoint_does_not_screen_its_mutable_checkpoint(self):
+        source = (PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_iteration.ps1").read_text(encoding="utf-8-sig")
+        self.assertNotIn("[string]$BunchSourceReceiptPath = ''", source)
+        self.assertNotIn("AllowCheckpointWorkpoint", source)
+        self.assertNotIn("Invoke-WorkpointScientificChild -Kind 'screening'", source)
+        self.assertNotIn("Suspend-NativeCorridorRuntimeSession", source)
         self.assertIn("$capacitySession=$package.capacity_session", source)
-        self.assertIn("BunchSourceReceiptPath=$BunchSourceReceiptPath", source)
-        self.assertIn("Invoke-WorkpointScientificChild -Kind 'screening'", source)
-        self.assertIn("$screeningArguments.AllowCheckpointWorkpoint=$true", source)
-        self.assertIn("$screeningResult.manifest.path", source)
 
 
     def test_controller_request_failure_keeps_actual_ps_error_boundary(self):
@@ -3547,11 +3540,190 @@ if((Get-Location).Path-ne$before){throw 'Caller location was not restored'}
             fixture = Path(temporary) / "controller.ps1"
             fixture.write_text(script, encoding="utf-8")
             result = subprocess.run(["pwsh", "-NoProfile", "-File", str(fixture),
-                                     str(PROJECT.parents[3] / "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1"),
+                                     str(PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_iteration.ps1"),
                                      sys.executable, str(PROJECT.parents[3])], cwd=PROJECT,
                                     capture_output=True, text=True, encoding="utf-8", timeout=30)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn("CONTROLLER_FAILURE_PROPAGATED", result.stdout)
+
+
+
+class NativeRuntimeConsumedReceiptTests(unittest.TestCase):
+    def test_actual_family_handoff_and_resume_fail_closed_without_pa_access(self):
+        from msplatform.io.manifest_records import file_record
+        source = (PROJECT.parents[3]/'src/msplatform/applications/resources/mr_workpoint_iteration.ps1').read_text(encoding='utf-8-sig')
+        helper = source[source.index('function Read-AdmittedNativeFamily {'):source.index('$nativeFamilyManifest=$null;')]
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root/'results').mkdir()
+            bank = dict(cache_key='A'*64, generation_sha256='B'*64)
+            (root/'results/pa_family_cache_publication.json').write_text(json.dumps(bank))
+            receipt = root/'native_family.json'
+            runtime = dict(schema_version=1, role='mrtof_private_native_corridor_family', status='prepared',
+                response_refine_performed=False, published_native_members_opened=False, controller_refine='solutions={0}', **bank)
+            receipt.write_text(json.dumps(dict(runtime_receipt=runtime)))
+            producer = root/'producer.json'
+            document = dict(project='multi_reflection_tof', mode='native_runtime_family', status='success', outputs=[file_record(receipt)])
+            producer.write_text(json.dumps(document))
+            record = file_record(producer)
+            parent_config = root/'run_config.json'
+            identity = dict(project='multi_reflection_tof', mode='downstream_fixed_grid_workpoint_iteration')
+            parent_config.write_text(json.dumps(identity))
+            parent = root/'run_manifest.json'
+            parent_document = dict(identity, status='checkpoint', run_config=file_record(parent_config),
+                inputs=dict(native_family_manifest=record), outputs=[])
+            parent.write_text(json.dumps(parent_document))
+            script = root/'transport.ps1'
+            script.write_text('param($python,$RequestPath)\n'+helper+"""
+$ErrorActionPreference='Stop';Set-StrictMode -Version Latest
+$request=Get-Content -Raw $RequestPath|ConvertFrom-Json -AsHashtable
+try {
+  $admitted=Read-AdmittedNativeFamily -ManifestJson ($request.record|ConvertTo-Json -Compress) -BankRun $request.bank
+  if($request.resume){Assert-ResumeNativeFamily -ParentManifest $request.resume -Current $admitted.producer_manifest}
+  @{accepted=$true;producer=$admitted.producer_manifest}|ConvertTo-Json -Compress
+}catch{@{accepted=$false;reason=$_.Exception.Message}|ConvertTo-Json -Compress}
+""", encoding='utf-8')
+            def run(record_value, resume=''):
+                request = root/'request.json'
+                request.write_text(json.dumps(dict(record=record_value, bank=str(root), resume=resume)))
+                result = subprocess.run(['pwsh','-NoProfile','-File',str(script),sys.executable,str(request)],
+                    cwd=root, capture_output=True,text=True,encoding='utf-8',timeout=30)
+                self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+                return json.loads(result.stdout.splitlines()[-1])
+            original = {p:p.read_bytes() for p in (producer, receipt, parent, parent_config)}
+            positive = run(record, str(parent))
+            self.assertTrue(positive['accepted'], positive)
+            self.assertFalse(run(dict(record, sha256='F'*64))['accepted'])
+            parent_document['inputs']['native_family_manifest'] = dict(record, sha256='C'*64)
+            parent.write_text(json.dumps(parent_document))
+            self.assertFalse(run(record, str(parent))['accepted'])
+            parent_document['inputs'] = {}
+            parent.write_text(json.dumps(parent_document))
+            self.assertFalse(run(record, str(parent))['accepted'])
+            parent.write_bytes(original[parent])
+            receipt.write_text('{}')
+            self.assertFalse(run(record)['accepted'])
+            receipt.write_bytes(original[receipt])
+            (root/'results/pa_family_cache_publication.json').write_text(json.dumps(dict(bank, cache_key='C'*64)))
+            self.assertFalse(run(record)['accepted'])
+            for path, data in original.items():
+                self.assertEqual(path.read_bytes(), data)
+            self.assertNotIn('Get-NativeCorridorRuntimeFamily', source)
+            self.assertNotIn('native_corridor_runtime_checkpoint.json', source)
+            self.assertIn('$arguments.NativeFamilyManifest=$nativeFamilyManifest', source)
+
+    def test_native_finalization_preserves_nonqualification_and_complete_handoff(self):
+        source = PROJECT.parents[3]/'src/msplatform/applications/resources/mr_workpoint_iteration.ps1'
+        with TemporaryDirectory() as temporary:
+            script = Path(temporary)/'finalize.ps1'
+            script.write_text(r"""param($Root,$Source)
+Set-StrictMode -Version Latest;$ErrorActionPreference='Stop'
+$ast=[System.Management.Automation.Language.Parser]::ParseFile($Source,[ref]$null,[ref]$null)
+$publish=$ast.Find({param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Extent.Text -eq "`$failureStage = 'publish'"},$true)
+# Select the actual final statements in the enclosing try body.
+$publishOffset=$publish.Extent.StartOffset
+$body=$ast.Find({param($n) $n -is [System.Management.Automation.Language.TryStatementAst] -and $n.Body.Statements -contains $publish},$true)
+$finalization=($body.Body.Statements|Where-Object{$_.Extent.StartOffset-ge$publishOffset}|ForEach-Object{$_.Extent.Text})-join "`n"
+$nativeFamilyManifest=@{path='immutable-producer';bytes=2;sha256='identity'}
+$package=@{result_dir=$Root;summary=(Join-Path $Root 'summary.json')};$RunId='workpoint'
+$historyPath='sealed-history';$lineage=@{children=@('one','two')}
+$python='Invoke-FakePython';$script:selections=0;$script:saved=@();$script:published=@();$script:fail=$false
+function Invoke-FakePython {
+  param([switch]$I,[switch]$B)
+  $script:selections++;$global:LASTEXITCODE=if($script:fail){1}else{0}
+}
+function Save-NativeWorkflowCheckpoint {param($Reason,$WorkflowOutcome,$FinalDecision)
+  $script:saved+=,@{reason=$Reason;outcome=$WorkflowOutcome;decision=$FinalDecision}
+}
+function Write-RunJson {param($Path,$Depth,$Value) $script:published+=,$Value}
+function Complete-Workpoint {param($Reason)
+  $terminalDecision=@{terminal_reason=$Reason;iteration=7}
+  Invoke-Expression $finalization
+}
+Complete-Workpoint -Reason 'maximum_iterations'
+if($script:selections-ne0-or$script:saved.Count-ne1-or$script:published.Count-ne0-or
+   $script:saved[0].outcome-ne'workpoint_incomplete_downstream_blocked'){
+  throw 'Nonqualified workpoint selected a downstream handoff or became success'
+}
+Complete-Workpoint -Reason 'success'
+$success=$script:published[0]
+if($script:selections-ne1-or$script:saved.Count-ne1-or$success.status-ne'success'-or
+   $success.workflow_outcome-ne'workpoint_complete_downstream_pending'-or-not$success.contract_satisfied-or
+   $success.qualification-ne'real_center_fixed_grid_workpoint'-or$success.iteration_count-ne2-or
+   $success.final_decision.iteration-ne7-or-not$success.final_decision.Contains('best_physical_workpoint_handoff')){
+  throw 'Complete workpoint did not publish actual success and scientific handoff'
+}
+$nativeFamilyManifest=$null
+Complete-Workpoint -Reason 'success'
+if($script:selections-ne2-or$script:published[1].status-ne'success'-or$script:published[1].workflow_outcome-ne'success'){
+  throw 'Static success no longer shares the same scientific selection and publisher'
+}
+# Selection failure must escape, without a successful summary or invented handoff.
+$script:fail=$true;$failed=$false
+try{Complete-Workpoint -Reason 'success'}catch{$failed=$true}
+if(-not$failed-or$script:published.Count-ne2-or(Test-Path (Join-Path $Root 'best_physical_workpoint_handoff.json'))){
+  throw 'Selection failure was normalized or manufactured a handoff'
+}
+Write-Output 'WORKPOINT_FINALIZATION_PASS'
+""", encoding='utf-8')
+            result = subprocess.run(['pwsh','-NoProfile','-File',str(script),temporary,str(source)],
+                cwd=temporary, capture_output=True,text=True,encoding='utf-8',timeout=30)
+            self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+            self.assertIn('WORKPOINT_FINALIZATION_PASS',result.stdout)
+
+    def _fixture(self, root, status='checkpoint'):
+        from msplatform.io.manifest_records import file_record
+        run = root / 'owner'
+        (run/'runtime/native_corridor_family').mkdir(parents=True)
+        (run/'results').mkdir()
+        receipt = run/'results/native_corridor_runtime_checkpoint.json'
+        receipt.write_text(json.dumps(dict(role='mrtof_native_runtime_checkpoint', status='prepared',
+            directory=str(run/'runtime/native_corridor_family'))), encoding='utf-8')
+        config = run/'run_config.json'
+        identity = dict(run_id='owner', project='multi_reflection_tof', mode='downstream_fixed_grid_workpoint_iteration')
+        config.write_text(json.dumps(identity), encoding='utf-8')
+        manifest = run/'run_manifest.json'
+        manifest.write_text(json.dumps(dict(identity, schema_version=1, status=status,
+            run_config=file_record(config), inputs={}, outputs=[file_record(receipt)])), encoding='utf-8')
+        return receipt, manifest
+
+    def test_existing_prepared_checkpoint_and_success_keep_exact_bytes(self):
+        from msplatform.applications.mr_workpoint_recovery import read_native_runtime_checkpoint
+        for status in ('checkpoint', 'success'):
+            with self.subTest(status=status), TemporaryDirectory() as temporary:
+                receipt, manifest = self._fixture(Path(temporary), status)
+                original = {p: p.read_bytes() for p in (receipt, manifest)}
+                result = read_native_runtime_checkpoint(receipt)
+                self.assertEqual(result['owner_run'], str(manifest.parent))
+                self.assertEqual(original, {p: p.read_bytes() for p in original})
+
+    def test_changed_receipt_and_open_publication_are_rejected(self):
+        from msplatform.applications.mr_workpoint_recovery import read_native_runtime_checkpoint
+        for change in ('bytes', 'journal', 'running', 'foreign'):
+            with self.subTest(change=change), TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                receipt, manifest = self._fixture(root, 'running' if change == 'running' else 'checkpoint')
+                if change == 'bytes':
+                    receipt.write_text(receipt.read_text()+' ', encoding='utf-8')
+                elif change == 'journal':
+                    (manifest.parent/'.run_terminal_publication.json').write_text('{}')
+                elif change == 'foreign':
+                    foreign = root/'foreign.json'
+                    foreign.write_bytes(receipt.read_bytes())
+                    receipt = foreign
+                before = receipt.read_bytes()
+                with self.assertRaises((ValueError, AssertionError)):
+                    read_native_runtime_checkpoint(receipt)
+                self.assertEqual(receipt.read_bytes(), before)
+
+    def test_strict_receipt_and_resume_parent_binding(self):
+        from msplatform.applications.mr_workpoint_recovery import read_native_runtime_checkpoint
+        with TemporaryDirectory() as temporary:
+            receipt, manifest = self._fixture(Path(temporary))
+            self.assertEqual(read_native_runtime_checkpoint(receipt, parent_manifest=manifest)['checkpoint_path'], str(receipt))
+            receipt.write_text('{"role":"first","role":"second"}', encoding='utf-8')
+            with self.assertRaises(ValueError):
+                read_native_runtime_checkpoint(receipt)
 
 
 if __name__ == "__main__":

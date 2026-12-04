@@ -16,7 +16,7 @@ from msplatform.execution.resources import resource_path
 from msplatform.execution.run_session import RunSession
 from msplatform.io.manifest_records import file_record
 from msplatform.storage.store import ArtifactStore
-from msplatform.workflows.historical_comsol_detector import (
+from msplatform.applications.oa_historical_detector import (
     publish_extracted_comsol_report, publish_failed_extracted_comsol_report,
 )
 from tests.contracts.test_historical_comsol_report import HistoricalComsolReportTests
@@ -94,7 +94,7 @@ e=d/'comsol_detector_events_test.csv'; q=d/'comsol_detector_events_test.analysis
 e.write_text('Ion,TofUs,XMm,YMm,Hit,Status,Event,DetectorRadiusMm,X0Mm,Y0Mm,Z0Mm\\n'+''.join(f'{i},{70+i*.00001},0,0,{i<74 if sys.argv[3] != "0" else True},unknown,freeze,0,0,0,0\\n' for i in range(1,101)))
 q.write_text(json.dumps(dict(schema_version=1,role='oatof_comsol_detector_events_analysis_request',solver='COMSOL',label='test',nominal_mass_Da=524,raw_events_csv=str(e),analysis_output_dir=str(d/'analysis'),event_extraction={},aggregate_metrics_owner='python_reference_analysis')))
 (d/'ms_oaTOF_ringstack_reflectron_test.png').write_bytes(b'inert')
-(d/'cold_extraction.json').write_text(json.dumps(dict(native_particle_solve_count=0,native_field_solve_count=0,parent_model_saved=False,candidate_model_validation='passed',nP=100,nDet=100,model_path=model,raw_detector_events_path=str(e),analysis_request_path=str(q))))
+(d/'cold_extraction.json').write_text(json.dumps(dict(schema_version=2,role="oa_tof_two_zone_saved_extraction",native_particle_solve_count=0,native_field_solve_count=0,parent_model_saved=False,two_zone_model_validation='passed',nP=100,nDet=100,model_path=model,raw_detector_events_path=str(e),analysis_request_path=str(q))))
 (l/'cold_extraction.bootstrap.log').write_text('STATUS=PASS')
 if sys.argv[5] == '0':
  (l/'cold_extraction.launcher.json').write_text(json.dumps(dict(schema_version=1,role='comsol_launcher_completion',run_id=sys.argv[4],operations=[dict(operation_id='inert-launcher',observation=dict(exit_confirmed=True,returncode=int(sys.argv[3]),process_id=111,process_started_at_utc_ticks=222))],host_release=dict(inherited=True,token='fixture',result=None,error=None))))

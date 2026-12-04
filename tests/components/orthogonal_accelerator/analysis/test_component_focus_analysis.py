@@ -10,7 +10,7 @@ from unittest.mock import patch
 from msplatform.contracts.particle_physics import kinetic_energy_ev, speed_m_s_from_kinetic_energy_ev
 from msplatform.particle_release.release import generate_release_states, materialize_release
 from msplatform.components.orthogonal_accelerator.accelerator_time_focus import time_to_fixed_plane_s
-from msplatform.workflows.oa_focus_analysis import ComponentFocusError, analyze
+from msplatform.applications.oa_focus_results import ComponentFocusError, analyze
 from msplatform.components.orthogonal_accelerator.focus_theory import _ideal_two_zone_contrast
 
 REPO = Path(__file__).resolve().parents[4]
@@ -301,7 +301,7 @@ Invoke-Expression $copies[0].Extent.Text | Out-Null
 
     def test_public_stream_reader_retains_header_contract_and_rejects_bad_rows(self) -> None:
         from msplatform.io.scientific_csv import iter_csv_rows
-        from msplatform.workflows import oa_focus_analysis as focus
+        from msplatform.adapters.simion import oa_focus_events as focus
         events = self.write_events()
         with patch.object(focus, "iter_csv_rows", wraps=iter_csv_rows) as reader:
             result = focus._events(events)
@@ -343,7 +343,7 @@ $tables=@($ast.FindAll({param($n)$n-is[Management.Automation.Language.HashtableA
 if($tables.Count-ne1){throw 'Expected one component summary identity boundary'}
 $pipeline=$tables[0];while($pipeline-isnot[Management.Automation.Language.PipelineAst]){$pipeline=$pipeline.Parent}
 $analysisCalls=@($ast.FindAll({param($n)$n-is[Management.Automation.Language.CommandAst]-and$n.GetCommandName()-eq'Invoke-FocusFrozenPython'-and
- @($n.CommandElements|Where-Object{$_-is[Management.Automation.Language.StringConstantExpressionAst]-and$_.Value-eq'msplatform.workflows.oa_focus_analysis'}).Count},$true))
+ @($n.CommandElements|Where-Object{$_-is[Management.Automation.Language.StringConstantExpressionAst]-and$_.Value-eq'msplatform.applications.oa_focus_results'}).Count},$true))
 if($analysisCalls.Count-ne1){throw 'Expected one actual frozen analysis call'}
 $family=Join-Path $Root 'parent';$generation=Join-Path $Root 'generation';$controller=Join-Path $Root 'private controller.pa0'
 $summary=Join-Path $Root 'summary.json';$analysis=Join-Path $Root 'analysis.json'

@@ -15,7 +15,7 @@
     "resolved": null,
     "analysis": null,
     "interface": "src/msplatform/components/orthogonal_accelerator/component_contract.json",
-    "execution": "config/execution_profiles.json",
+    "execution": null,
     "design_variables": null,
     "optimization_envelope": null
   },
@@ -39,9 +39,7 @@
     {
       "capability_id": "two_zone_orthogonal_acceleration",
       "function": "orthogonal_acceleration",
-      "modes": [
-        "component_focus"
-      ],
+      "modes": [],
       "metrics": [
         "first_time_focus_distance",
         "first_time_focus_derivative"

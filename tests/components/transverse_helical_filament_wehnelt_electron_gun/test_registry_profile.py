@@ -3,13 +3,10 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-import tempfile
 import unittest
 
-from msplatform.contracts.machine_contracts import sha256
 from msplatform.contracts.particle_physics import ELECTRON_MASS_U
 from tools.repository.build_project_registry import validate_descriptor
-from tools.repository.compile_execution_plan import compile_execution
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 PROJECT_ROOT = REPO_ROOT / "src/msplatform/components/transverse_helical_filament_wehnelt_electron_gun"
@@ -36,49 +33,15 @@ class RegistryProfileTests(unittest.TestCase):
                 "--execution-environment", "env.json", "--environment-profile", "local",
                 "--workspace", "workspace", "--artifact-root", "store"])
 
-    def test_registered_profile_compiles_to_public_store_entry(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            request = root / "request.json"
-            request.write_text("{}", encoding="utf-8")
-            registry = REPO_ROOT / "config/project_registry.json"
-            plan = dict(
-                schema_version=2,
-                role="solver_neutral_design_plan",
-                request_status="approved",
-                project_id=PROJECT_ROOT.name,
-                capability_id="wehnelt_thermal_electron_transport",
-                mode="build_only_smoke",
-                run_id="20261128_000000__build__comsol__wehnelt-registry",
-                operating_points=[{"mass": {"value": ELECTRON_MASS_U, "unit": "Da"}, "charge_state": -1}],
-                objectives=[],
-                design_variables=[],
-                constraints=[],
-                required_outputs=[],
-                provenance=dict(
-                    request=dict(path=str(request), sha256=sha256(request)),
-                    project_registry=dict(sha256=sha256(registry)),
-                ),
-            )
-            plan_path = root / "plan.json"
-            plan_path.write_text(json.dumps(plan), encoding="utf-8")
-            workspace = root / "workspace"
-            artifact_root = root / "store"
-            workspace.mkdir()
-            artifact_root.mkdir()
-            environment = root / "environment.json"
-            environment.write_text("{}", encoding="utf-8")
-            bindings = {
-                "workspace": str(workspace),
-                "execution_environment": str(environment),
-                "environment_profile": "local",
-                "artifact_root": str(artifact_root),
-            }
-            compiled = compile_execution(plan_path, registry, bindings)
-            self.assertEqual(compiled["status"], "NEEDS_IMPLEMENTATION")
-            self.assertFalse(compiled["safe_to_execute"])
-            self.assertFalse(compiled.get("commands"))
+    def test_public_capability_admits_explicit_build_inputs(self) -> None:
+        from msplatform.capabilities import capabilities
 
+        baseline = json.loads((PROJECT_ROOT / "config/baseline.json").read_bytes())
+        modes = json.loads((PROJECT_ROOT / "config/numerical_modes.json").read_bytes())
+        result = capabilities(dict(schema_version=1, operation="build_wehnelt_model",
+            arguments=dict(baseline=baseline, modes=modes, mode_id="build_only_smoke", evidence_particle_count=1)))
+        self.assertEqual(result["contract_status"], "accepted")
+        self.assertEqual(result["native_qualification"], "not_granted")
 
 
 if __name__ == "__main__":

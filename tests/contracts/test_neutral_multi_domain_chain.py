@@ -1,4 +1,6 @@
 """Synthetic public two-RF consumer; native leaves inert, no physical qualification."""
+
+from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
 import copy
 import json
 import os
@@ -14,9 +16,9 @@ from tests.contracts.test_carrier_rf_pulse_scalar_binding import SOLUTION
 from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import make_context
 from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
-from msplatform.backends.simion import operations
-from msplatform.backends.simion.model import RF_PHYSICS
-from msplatform.backends.simion.native_plans import plan_geometry_build
+from msplatform.applications import simion_operations as operations
+from msplatform.adapters.simion.prepared_model import RF_PHYSICS
+from msplatform.adapters.simion.geometry_plan import plan_geometry_build
 from msplatform.adapters.simion.resources import structural_seed_path
 from msplatform.adapters.simion.standalone_pa_composition import PaHeader
 from msplatform.execution.run_session import RunSession
@@ -31,7 +33,7 @@ class NeutralMultiDomainChainTests(unittest.TestCase):
         from msplatform.execution.owner import run_managed_stage, standalone_native_store
         from msplatform.execution.completion import no_particle_batch_completion_api
         from msplatform.results.artifacts import open_artifact
-        product=two_rf.product();compiled=operations.compile_geometry(product,numerics=two_rf.declaration(product));geo=compiled.frontend_geometry
+        product=two_rf.product();compiled=compile_assembly_geometry(product,numerics=two_rf.declaration(product));geo=compiled.frontend_geometry
         snapshot=dict(composition_plan=product.composition_plan,components_resolved=product.components_resolved,components_source=product.components_source)
         projection=project_assembly_geometry(snapshot,outer_box_mm={'min':[-50,-50,-20],'max':[250,50,100]})
         operator=dict(relative_permittivity=1.,exterior={'kind':'potential','voltage_v':0.},mesh={'global_automatic_level':9,'electrode_hmax_mm':5.},study={'kind':'stationary'})

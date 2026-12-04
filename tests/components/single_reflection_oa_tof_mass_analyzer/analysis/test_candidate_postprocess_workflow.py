@@ -11,7 +11,7 @@ from msplatform.io.manifest_records import file_record
 from msplatform.results.historical_comsol_request import validate_detector_cohort
 from msplatform.results.historical_comsol_source import guard_oa_failed_historical_run
 from msplatform.storage import ArtifactStore
-from msplatform.workflows.historical_comsol_detector import publish_failed_historical_comsol_report
+from msplatform.applications.oa_historical_detector import publish_failed_historical_comsol_report
 from tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_support.oa_historical_comsol import (
     cold_export_failed_child_fixture, postprocess_source_fixture,
 )

@@ -16,14 +16,14 @@ def make_assembly(names=('first','second'), reverse=False):
         return dict(schema_version=1,role='rigid_transform',from_frame_id='multipole.cartesian.z_axis.v1',to_frame_id='world',rotation=[[1,0,0],[0,1,0],[0,0,1]],translation_mm=[0,0,z])
     rows=[dict(instance_id=names[0],project_id='rf_multipole_ion_optics',transform=pose(0)),dict(instance_id=names[1],project_id='rf_multipole_ion_optics',transform=pose(80.6))]
     if reverse:rows.reverse()
-    recipe=dict(schema_version=1,role='assembly_recipe',integration_id='canonical_rf_test',recipe_id='two_unlisted_rf',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=rows,connections=[dict(connection_id='rf_join',upstream=dict(instance_id=names[0],port_id='mechanical_exit'),downstream=dict(instance_id=names[1],port_id='mechanical_entrance'),gap_mm=1.0,coupling_mode='monolithic_joint_solve')])
+    recipe=dict(schema_version=3,role='assembly_composition',integration_id='canonical_rf_test',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=rows,connections=[dict(connection_id='rf_join',upstream=dict(instance_id=names[0],port_id='mechanical_exit'),downstream=dict(instance_id=names[1],port_id='mechanical_entrance'),gap_mm=1.0,coupling_mode='monolithic_joint_solve')])
     obj=assembly.assemble(recipe,parts)
     snapshot=dict(composition_plan=obj.composition_plan,components_resolved=obj.components_resolved,components_source=obj.components_source)
     return obj,list(assembly_geometry_members(snapshot))
 
 
 def compile_case(obj, members):
-    from msplatform.backends.simion.operations import compile_geometry
+    from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry as compile_geometry
     from msplatform.components.shape_query import query_members
     origin=[-15,-15,-5];groups={}
     for member in members:

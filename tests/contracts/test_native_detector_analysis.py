@@ -113,7 +113,7 @@ class NativeDetectorAnalysisTests(unittest.TestCase):
                 for name in ("initial_states.parquet", "terminal_states.parquet", "events.parquet", "trajectories.h5", "execution.json"):
                     shutil.copyfile(artifact.data_path("particle_data_" + name.replace(".", "_")), work / name)
                 from msplatform.execution.native_source_guard import guard_native_source
-                from msplatform.workflows.native_tracing import _archive_comsol_detector_contract
+                from msplatform.applications.native_tracing import _archive_comsol_detector_contract
                 with guard_native_source(reference, expected_kind="trajectory_result",
                                          expected_artifact_root=root, artifact_store=store) as protected:
                     _archive_comsol_detector_contract(protected, work)

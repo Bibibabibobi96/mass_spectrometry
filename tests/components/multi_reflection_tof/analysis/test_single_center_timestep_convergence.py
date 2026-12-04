@@ -6,9 +6,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from msplatform.components.multi_reflection_tof.candidate_contract import (
-    CandidateContractError,
-)
+from msplatform.contracts.machine_contracts import ModelContractError
 from msplatform.applications.mr_timestep_convergence import (
     analyze_timestep_convergence,
 )
@@ -102,6 +100,24 @@ def _write_run(root: Path, name: str, step: float, shift: float = 0.0) -> Path:
 
 
 class SingleCenterTimestepConvergenceTest(unittest.TestCase):
+    def test_unbound_output_and_retired_module_are_rejected_in_current_tree(self):
+        import importlib.util
+        import subprocess
+        import sys
+        old = 'msplatform.workflows.mr_design.single_center_timestep_convergence'
+        try:
+            spec = importlib.util.find_spec(old)
+        except ModuleNotFoundError as error:
+            self.assertTrue(old.startswith(error.name + '.'))
+        else:
+            self.assertIsNone(spec)
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)/'not-produced.json'
+            result = subprocess.run([sys.executable,'-I','-m','msplatform.applications.mr_timestep_convergence',
+                '--run',directory,'--output',str(output)], cwd=directory, capture_output=True, timeout=20)
+            self.assertNotEqual(result.returncode,0)
+            self.assertFalse(output.exists())
+
     def test_missing_public_source_refuses_before_submission(self):
         from unittest.mock import patch
         from msplatform.applications import mr_analysis
@@ -111,23 +127,6 @@ class SingleCenterTimestepConvergenceTest(unittest.TestCase):
             with patch.object(mr_analysis, '_submit') as submit, self.assertRaises(FileNotFoundError):
                 mr_analysis.timestep_convergence(TimestepConvergenceRequest(paths), context=object(), artifact_store=object())
             submit.assert_not_called()
-
-    def test_old_study_and_unbound_output_entrypoints_are_absent(self):
-        import importlib.util
-        import subprocess
-        import sys
-        from msplatform.workflows import mr_study_store
-        self.assertIsNone(importlib.util.find_spec('msplatform.workflows.mr_design.single_center_timestep_convergence'))
-        with self.assertRaisesRegex(ValueError, 'Unsupported independent MR study'):
-            mr_study_store.run_mr_study(object(), artifact_store=object(),
-                study='single_center_timestep_convergence', request_path=Path('missing.json'))
-        with tempfile.TemporaryDirectory() as directory:
-            output=Path(directory)/'not-produced.json'
-            result=subprocess.run([sys.executable,'-I','-m','msplatform.applications.mr_timestep_convergence',
-                '--run',directory,'--output',str(output)],cwd=directory,capture_output=True,timeout=20)
-            self.assertNotEqual(result.returncode,0)
-            self.assertIn(b'--package', result.stderr)
-            self.assertFalse(output.exists())
 
     def test_reports_three_levels_and_signed_adjacent_differences(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -166,7 +165,7 @@ class SingleCenterTimestepConvergenceTest(unittest.TestCase):
             record = next(item for item in manifest["outputs"] if Path(item["path"]) == trial_path.resolve())
             record.update(bytes=trial_path.stat().st_size, sha256=_sha(trial_path))
             manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
-            with self.assertRaisesRegex(CandidateContractError, "identity differs"):
+            with self.assertRaisesRegex(ModelContractError, "identity differs"):
                 analyze_timestep_convergence(runs)
 
     def test_rejects_a_checkpoint_run(self) -> None:
@@ -179,7 +178,18 @@ class SingleCenterTimestepConvergenceTest(unittest.TestCase):
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             manifest["status"] = "checkpoint"
             manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
-            with self.assertRaisesRegex(CandidateContractError, "successful MR-TOF trial"):
+            with self.assertRaisesRegex(ModelContractError, "successful MR-TOF trial"):
+                analyze_timestep_convergence(runs)
+
+    def test_rejects_tampered_native_log(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            runs = [_write_run(root, name, step) for name, step in (
+                ("coarse", 0.002), ("middle", 0.0002), ("fine", 0.00002),
+            )]
+            log = runs[-1] / "logs" / "native_two_prism_flight.log"
+            log.write_text(log.read_text(encoding="utf-8") + "tampered\n", encoding="utf-8")
+            with self.assertRaisesRegex(ModelContractError, "native flight log differs"):
                 analyze_timestep_convergence(runs)
 
 

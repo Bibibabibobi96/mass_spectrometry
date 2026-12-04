@@ -18,8 +18,8 @@ from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.io.file_identity import file_sha256
 from msplatform.adapters.simion.model_types import CompiledPreparedModel
 from msplatform.adapters.simion.field_worker import _native_operation
-from msplatform.adapters.simion.prepared_model import model_geometry, require_prepared_model
-from msplatform.backends.simion.native_plans import _plan_downstream_solve_with_assets
+from msplatform.adapters.simion.prepared_model import require_prepared_model
+from msplatform.adapters.simion.native_plans import _plan_downstream_solve_with_assets
 from msplatform.adapters.simion.field_identity import downstream_identity
 
 
@@ -74,7 +74,7 @@ def execute_downstream(context: ExecutionContext, *, compiled_model_record: dict
     if set(resources) != set(DOWNSTREAM_RESOURCES):
         raise ValueError('downstream worker requires the exact three builders, GEM transport, exporter and audit')
     builders = {name:file_sha256(resources[name]) for name in DOWNSTREAM_RESOURCES}
-    actual_identity = downstream_identity(model_geometry(model, downstream_drive=True).downstream_specs, raw_assets=raw_geometry_assets, convergence_v=convergence_v,
+    actual_identity = downstream_identity(model, raw_assets=raw_geometry_assets, convergence_v=convergence_v,
         tool_identity=tool, builder_identities=builders)
     if actual_identity != spatial_identity:
         raise ValueError('downstream spatial identity differs from its actual model/tool/builder inputs')

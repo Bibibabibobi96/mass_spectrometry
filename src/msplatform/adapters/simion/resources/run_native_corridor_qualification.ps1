@@ -30,7 +30,7 @@ $packageRootText=& $python -I -B -c 'from pathlib import Path;import msplatform;
 if($LASTEXITCODE-ne0){throw 'Installed msplatform package is unavailable.'}
 $packageRoot=(Resolve-Path -LiteralPath $packageRootText).Path
 $repoRoot=$workspaceRoot
-$contract=if($ContractPath){[IO.Path]::GetFullPath($ContractPath)}else{Join-Path $packageRoot 'components\multi_reflection_tof\simion_candidate_two_zone.json'}
+$contract=if($ContractPath){[IO.Path]::GetFullPath($ContractPath)}else{Join-Path $packageRoot 'components\multi_reflection_tof\config\mr_physical_model_v2.json'}
 $frozenDirectory=(Resolve-Path -LiteralPath $FrozenInputDirectory).Path
 $identityPath=Join-Path $frozenDirectory 'native_corridor_identity.json'
 $planPath=Join-Path $frozenDirectory 'native_corridor_plan.json'
@@ -59,7 +59,7 @@ function Invoke-ProjectPython {
 
 function Get-NativeCorridorTransactionArguments {
   param([string]$Owner='',[string]$VerificationEvidence='')
-  $arguments=@('-m','msplatform.backends.simion.pa_family_cache','--action','store-advance','--store-root',$storeRoot,
+  $arguments=@('-m','msplatform.applications.pa_family_worker','--action','store-advance','--store-root',$storeRoot,
     '--identity',$identityPath,'--filenames',($familyMembers-join','),
     '--pin-reason',$publishedPinReason)
   if($VerificationEvidence){$arguments+=@('--verification-evidence',$VerificationEvidence)}
@@ -196,7 +196,7 @@ function Invoke-NativeCorridorResponseMemberBuild {
     $sourceActive=@($record[0].physical_ids|ForEach-Object{[int]$_})-join','
     $lease=Enter-HostExecutionLease -Role SIMION -Stage dirichlet_response_refine -RunId $RunId
     $responseGem=Join-Path $memberScratch 'prebiased_response.gem'
-    Invoke-ProjectPython -Arguments @('-m','msplatform.backends.simion.native_corridor_geometry','--accelerator-component-contract',$script:oaComponentContractFrozen,'--accelerator-geometry-profile-id',$script:oaGeometryProfileId,'--contract',$contract,'--output',$responseGem,'--active-physical-ids',$sourceActive,'--basis-voltage-v','10000')|Out-Null
+    Invoke-ProjectPython -Arguments @('-m','msplatform.applications.mr_corridor_preparation','geometry','--accelerator-component-contract',$script:oaComponentContractFrozen,'--accelerator-geometry-profile-id',$script:oaGeometryProfileId,'--contract',$contract,'--frozen-input-manifest',$freezeManifestPath,'--output',$responseGem,'--active-physical-ids',$sourceActive,'--basis-voltage-v','10000')|Out-Null
     $compiledMemberExecution=Join-Path ([string]$scratchAlias.execution_alias) 'prebiased_response.pa#'
     & (Join-Path $PSScriptRoot 'run_gem2pa.ps1') -SimionExe $simion `
       -GemPath (Join-Path ([string]$scratchAlias.execution_alias) 'prebiased_response.gem') `
@@ -326,9 +326,9 @@ function Invoke-NativeCorridorFamilyBuild {
       $gem=Join-Path $scratchDirectory 'mrtof_analyzer_corridor.gem'
       $mappedGem=Join-Path $scratchDirectory 'mrtof_analyzer_corridor.local.gem'
       $rawScratch=Join-Path $scratchExecution 'mrtof_analyzer_corridor.pa#'
-      Invoke-ProjectPython -Arguments @('-m','msplatform.backends.simion.native_corridor_geometry','--accelerator-component-contract',$script:oaComponentContractFrozen,'--accelerator-geometry-profile-id',$script:oaGeometryProfileId,'--contract',$contract,'--output',$gem)|Out-Null
+      Invoke-ProjectPython -Arguments @('-m','msplatform.applications.mr_corridor_preparation','geometry','--accelerator-component-contract',$script:oaComponentContractFrozen,'--accelerator-geometry-profile-id',$script:oaGeometryProfileId,'--contract',$contract,'--frozen-input-manifest',$freezeManifestPath,'--output',$gem)|Out-Null
       $mapping=@($plan.physical_to_local_electrode_id.PSObject.Properties|Sort-Object {[int]$_.Name}|ForEach-Object{"$($_.Name):$($_.Value)"})-join','
-      Invoke-ProjectPython -Arguments @('-m','msplatform.backends.simion.native_corridor_geometry','--accelerator-component-contract',$script:oaComponentContractFrozen,'--accelerator-geometry-profile-id',$script:oaGeometryProfileId,'--contract',$contract,'--output',$mappedGem,'--physical-to-local-map',$mapping)|Out-Null
+      Invoke-ProjectPython -Arguments @('-m','msplatform.applications.mr_corridor_preparation','geometry','--accelerator-component-contract',$script:oaComponentContractFrozen,'--accelerator-geometry-profile-id',$script:oaGeometryProfileId,'--contract',$contract,'--frozen-input-manifest',$freezeManifestPath,'--output',$mappedGem,'--physical-to-local-map',$mapping)|Out-Null
       & (Join-Path $PSScriptRoot 'run_gem2pa.ps1') -SimionExe $simion -GemPath $mappedGem -OutputPaPath $rawScratch 2>&1|Set-Content -LiteralPath $buildLog
       Publish-NativeCorridorBuiltMember -ScratchPath (Join-Path $scratchDirectory 'mrtof_analyzer_corridor.pa#') -DestinationPath (Join-Path $buildDirectory 'mrtof_analyzer_corridor.pa#')
     }
@@ -438,7 +438,7 @@ if(-not$PackagePath){
       FrozenInputDirectory=$frozenDirectory;WorkspaceRoot=$workspaceRoot;ArtifactRoot=$artifactRoot;StoreRoot=$storeRoot;PythonExe=$python
       ContractPath=$contract;RunId=$RunId;SimionExe=$simion
     }})
-    & $python -I -B -m msplatform.backends.simion.pa_family_cache --action run-corridor-qualification --store-root $storeRoot `
+    & $python -I -B -m msplatform.applications.pa_family_worker --action run-corridor-qualification --store-root $storeRoot `
       --workspace-root $workspaceRoot --artifact-root $artifactRoot --python-exe $python --powershell-exe (Get-Process -Id $PID).Path `
       --host-state-path ([string]$pathContext.host_resource_state_path) --policy-path (Join-Path $executionResources 'host_resource_policy.json') `
       --execution-root (Join-Path $workspaceRoot 'artifacts\platform\execution_aliases') --entry-script $PSCommandPath --action-request $requestPath
@@ -463,7 +463,7 @@ try{
     if(-not(Test-Path -LiteralPath $path -PathType Leaf)-or[int64](Get-Item -LiteralPath $path).Length-ne[int64]$record.bytes-or
        (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash-ne[string]$record.sha256){throw "Frozen input identity differs: $path"}
   }
-  $probe=(@(Invoke-ProjectPython -Arguments @('-m','msplatform.backends.simion.pa_family_cache','--action','store-probe','--store-root',$storeRoot,'--identity',$identityPath,'--filenames',($familyMembers-join',')))-join"`n")|ConvertFrom-Json -Depth 30
+  $probe=(@(Invoke-ProjectPython -Arguments @('-m','msplatform.applications.pa_family_worker','--action','store-probe','--store-root',$storeRoot,'--identity',$identityPath,'--filenames',($familyMembers-join',')))-join"`n")|ConvertFrom-Json -Depth 30
   if([string]$probe.disposition-notin@('hit','miss')){throw "Native-corridor cache is unusable: $($probe.detail)"}
   $cacheKey=[string]$probe.cache_key
   [int64]$remainingPeakBytes=0;$coarseRaw='';$coarseOrigin=''
@@ -473,7 +473,7 @@ try{
     $recipe=Get-Content -LiteralPath $recipePath -Raw -Encoding UTF8|ConvertFrom-Json -Depth 30
     $coarseKey=([string]$recipe.coarse_raw_generation_identity.cache_key).ToUpperInvariant()
     $coarseGeneration=([string]$recipe.coarse_raw_generation_identity.generation_sha256).ToUpperInvariant()
-    $coarseResolved=(@(Invoke-ProjectPython -Arguments @('-m','msplatform.backends.simion.pa_family_cache','--action','store-resolve-generation','--store-root',$storeRoot,'--cache-key',$coarseKey,'--generation-sha256',$coarseGeneration))-join"`n")|ConvertFrom-Json -Depth 30
+    $coarseResolved=(@(Invoke-ProjectPython -Arguments @('-m','msplatform.applications.pa_family_worker','--action','store-resolve-generation','--store-root',$storeRoot,'--cache-key',$coarseKey,'--generation-sha256',$coarseGeneration))-join"`n")|ConvertFrom-Json -Depth 30
     $coarseGenerationDirectory=[string]$coarseResolved.generation_directory
     $coarseManifest=Get-Content -LiteralPath ([string]$coarseResolved.manifest_path) -Raw -Encoding UTF8|ConvertFrom-Json -Depth 30
     $coarseRaw=Join-Path $coarseGenerationDirectory ([string]$recipe.coarse_raw_member.name)

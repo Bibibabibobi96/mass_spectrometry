@@ -14,8 +14,9 @@ from tests.contracts.test_support.legacy_plan5_geometry import load_legacy_oatof
 from msplatform.components.single_reflection_oa_tof.design_compilation import EnvelopeReviewRequired
 from msplatform.components.single_reflection_oa_tof.split_projection import project_split_component_requests
 from msplatform.contracts.machine_contracts import load_json, sha256
-from msplatform.workflows.oa_tof_design.design_inputs import write_candidate as _write_candidate
-from msplatform.compute.oa_simion_inputs import SimionInputsRequest, prepare_simion_inputs
+from msplatform.applications.oa_design import write_design_materials as _write_candidate
+from msplatform.inputs.oa_simion_inputs import SimionInputsRequest
+from msplatform.applications.oa_simion_inputs import prepare_simion_inputs
 from msplatform.components.single_reflection_oa_tof.consumer_routing import verify_routing_coverage
 
 from tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_support.candidate_fixtures import (
@@ -40,7 +41,7 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
         envelope = load_json(PROJECT_ROOT / "config/optimization_envelope.json")
         proposal = {"values": values}
         before = copy.deepcopy((baseline, proposal, request, catalog, envelope))
-        actual, changes, derived = compile_design_proposal(baseline, proposal, request,
+        actual, changes, derived = compile_design_proposal(baseline, values, request,
                                                           catalog=catalog, envelope=envelope)
         self.assertEqual(actual, expected)
         self.assertEqual(changes, report["changed_variables"])
@@ -82,14 +83,14 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             root_path = Path(root)
             request_path = root_path / "design_request.json"
-            proposal_path = root_path / "candidate_proposal.json"
+            proposal_path = root_path / "design_change.json"
             request_path.write_text(json.dumps(request), encoding="utf-8")
             proposal_path.write_text(
                 json.dumps(
                     {
-                        "schema_version": 1,
-                        "role": "design_candidate_proposal",
-                        "candidate_id": "stable_resolved_identity",
+                        "schema_version": 2,
+                        "role": "oa_tof_approved_design_change",
+                        "proposal_id": "stable_resolved_identity",
                         "project_id": "single_reflection_oa_tof_mass_analyzer",
                         "request": {
                             "path": str(request_path),
@@ -103,13 +104,19 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
             first = write_candidate(proposal_path, root_path / "run_a" / "contracts")[1]
             second = write_candidate(proposal_path, root_path / "run_b" / "contracts")[1]
             self.assertEqual(first.read_bytes(), second.read_bytes())
+            self.assertEqual({path.name for path in first.parent.iterdir()},
+                {'baseline.json','resolved_geometry.json','solver_numerics.json','design_diff.json'})
+            diff=load_json(first.with_name('design_diff.json'))
+            self.assertEqual((diff['schema_version'],diff['role']),(2,'oa_tof_design_diff'))
+            self.assertEqual(diff['source_proposal_id'],'stable_resolved_identity')
+            self.assertNotIn('candidate_id',diff)
             inputs = load_json(first)["inputs"]
             self.assertEqual(
-                inputs["baseline"], "run_input:candidate_baseline.json"
+                inputs["baseline"], "run_input:baseline.json"
             )
             self.assertEqual(
                 inputs["solver_numerics"],
-                "run_input:candidate_solver_numerics.json",
+                "run_input:solver_numerics.json",
             )
             self.assertNotIn(str(root_path.resolve()), first.read_text(encoding="utf-8"))
 
@@ -280,23 +287,28 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
             self.assertIn("adjustable accelerator_ring_width_mm=6.0", program.read_text(encoding="utf-8"))
 
 
+
+
+
+
     def test_missing_consumer_route_is_rejected(self):
-        consumer_contract = load_json(PROJECT_ROOT / "config" / "candidate_consumers.json")
+        consumer_contract = load_json(PROJECT_ROOT / "config" / "two_zone_consumer_routing.json")
         variable_catalog = load_json(PROJECT_ROOT / "config" / "design_variables.json")
         del consumer_contract["consumers"]["simion"]
-        with self.assertRaisesRegex(ValueError, "candidate consumer routing is incomplete"):
+        with self.assertRaisesRegex(ValueError, "OA two-zone consumer routing is incomplete"):
             verify_routing_coverage(consumer_contract, variable_catalog)
 
 
-    def test_legacy_placeholder_layout_source_is_nonphysical_and_has_fixed_slot_order(self):
-        gem = (PROJECT_ROOT.parents[1] / "adapters/simion/resources" / "candidate_layout_placeholder.gem").read_text(encoding="utf-8")
-        builder = (PROJECT_ROOT.parents[1] / "adapters/simion/resources" / "build_candidate_layout_placeholders.ps1").read_text(encoding="utf-8")
+    def test_oa_placeholder_layout_source_is_nonphysical_and_has_fixed_slot_order(self):
+        gem = (PROJECT_ROOT.parents[1] / "adapters/simion/resources" / "oa_layout_placeholder.gem").read_text(encoding="utf-8")
+        builder = (PROJECT_ROOT.parents[1] / "adapters/simion/resources" / "build_oa_layout_placeholders.lua").read_text(encoding="utf-8")
         self.assertIn("Non-physical PA", gem)
         self.assertNotIn("2240", gem)
         self.assertNotIn("524", gem)
         self.assertIn("flight_tube_ground.pa0', 'reflectron.pa0', 'accelerator.pa0', 'detector_ground.pa0", builder)
-        self.assertIn("physical_model = $false", builder)
-        self.assertIn("build_candidate_layout_placeholders.lua", builder)
+        self.assertIn("OA_LAYOUT_PLACEHOLDERS=PASS", builder)
+        self.assertNotIn("refine", builder.lower())
+        self.assertFalse((PROJECT_ROOT.parents[1]/"adapters/simion/resources/build_candidate_layout_placeholders.ps1").exists())
 
 
     def _explicit_numerics_proposal(self, root):
@@ -304,9 +316,9 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
         request.update(constraints=[], design_variables=[])
         request_path = root / "design_request.json"
         request_path.write_text(json.dumps(request), encoding="utf-8")
-        proposal = root / "candidate_proposal.json"
-        proposal.write_text(json.dumps(dict(schema_version=1, role="design_candidate_proposal",
-            candidate_id="explicit_numerics", project_id="single_reflection_oa_tof_mass_analyzer",
+        proposal = root / "design_change.json"
+        proposal.write_text(json.dumps(dict(schema_version=2, role="oa_tof_approved_design_change",
+            proposal_id="explicit_numerics", project_id="single_reflection_oa_tof_mass_analyzer",
             request=dict(path=str(request_path), sha256=sha256(request_path)), values=[])), encoding="utf-8")
         return proposal
 
@@ -323,7 +335,7 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
             external.write_bytes(payload)
             baseline, resolved, report = write_candidate(proposal, root / "explicit", solver_numerics_contract=external)
             self.assertEqual(external.read_bytes(), payload)
-            frozen = resolved.with_name("candidate_solver_numerics.json")
+            frozen = resolved.with_name("solver_numerics.json")
             self.assertEqual(frozen.read_bytes(), payload)
             document = load_json(resolved)
             self.assertEqual(document["comsol_runtime"], numerics["comsol"])
@@ -336,7 +348,7 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
             default = load_json(default_resolved)
             for key in ("geometry_mm", "electrodes_V", "particle_source", "coordinate_convention", "validation_target", "particle_count_policy", "rings"):
                 self.assertEqual(document[key], default[key])
-            self.assertEqual(default_resolved.with_name("candidate_solver_numerics.json").read_bytes(),
+            self.assertEqual(default_resolved.with_name("solver_numerics.json").read_bytes(),
                              (PROJECT_ROOT / "config/solver_numerics.json").read_bytes())
             original = resolved.read_bytes()
             external.write_text("{}", encoding="utf-8")
@@ -444,5 +456,48 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
                         write_candidate(proposal, root / ("output" + str(index)), solver_numerics_contract=source)
 
 
-if __name__ == "__main__":
-    unittest.main()
+
+    def test_v2_materials_bind_current_change_and_keep_shared_100_ion_source(self):
+        from msplatform.applications.oa_design import prepare_design_materials
+        from msplatform.storage import ArtifactStore
+        from tests.contracts.test_simion_layout_registration import registered_layout_fixture
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);author=root/'author';author.mkdir()
+            self.candidate_run_inputs(author)
+            change=author/'design_change.json';request=author/'design_request.json'
+            authored={p:p.read_bytes() for p in author.iterdir()}
+            layout=registered_layout_fixture(root/'layout',ArtifactStore(root/'store'),layout_kind='oa_tof_four_slot')
+            args=dict(particle_source_seed=20260713,layout_reference_path=layout,science_root=REPO_ROOT,
+                artifact_project_root=root/'prepared')
+            materials=prepare_design_materials(request,'20261203_120000__test__cross__approved-design',**args)
+            self.assertEqual(materials['design_proposal']['path'],str(change))
+            self.assertEqual(materials['design_proposal']['sha256'],sha256(change))
+            self.assertEqual(load_json(change)['schema_version'],2)
+            self.assertNotIn('candidate_id',load_json(change))
+            report=load_json(Path(materials['design_diff']['path']))
+            self.assertEqual(report['source_proposal_schema_version'],2)
+            self.assertEqual(report['provenance']['proposal']['sha256'],sha256(change))
+            self.assertEqual(report['provenance']['request']['sha256'],sha256(request))
+            self.assertEqual(materials['source_ion']['sha256'],
+                '6287A54475008111A7F8AF87329F8AD08911066A564C508CFD424577D693229E')
+            self.assertEqual(len(Path(materials['source_ion']['path']).read_bytes().splitlines()),100)
+            self.assertEqual({p:p.read_bytes() for p in authored},authored)
+            snapshot={p:p.read_bytes() for p in (root/'prepared').rglob('*') if p.is_file()}
+            bad=load_json(change);bad['schema_version']=2.0;change.write_text(json.dumps(bad),encoding='utf8')
+            with self.assertRaisesRegex(ValueError,'author inputs changed'):
+                prepare_design_materials(request,'20261203_120000__test__cross__approved-design',**args)
+            self.assertEqual({p:p.read_bytes() for p in snapshot},snapshot)
+
+
+    def test_two_zone_routing_is_current_static_input_and_rejects_retired_identity(self):
+        contract=load_json(PROJECT_ROOT/'config/two_zone_consumer_routing.json')
+        catalog=load_json(PROJECT_ROOT/'config/design_variables.json')
+        before=copy.deepcopy(contract)
+        verify_routing_coverage(contract,catalog)
+        self.assertEqual(contract,before)
+        self.assertEqual(set(contract['consumers']),{'comsol','simion'})
+        self.assertTrue(all(value['entrypoint']=='msplatform.compute.api.calculate' for value in contract['consumers'].values()))
+        for fields in (dict(schema_version=1),dict(schema_version=True),dict(schema_version=2.0),dict(role='oa_tof_candidate_consumer_contract')):
+            with self.subTest(fields=fields),self.assertRaisesRegex(ValueError,'unsupported OA two-zone'):
+                verify_routing_coverage(dict(contract,**fields),catalog)
+        self.assertFalse((PROJECT_ROOT/'config/candidate_consumers.json').exists())

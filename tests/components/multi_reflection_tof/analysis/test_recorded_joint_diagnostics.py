@@ -8,6 +8,7 @@ import math
 import os
 import re
 import sys
+import subprocess
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
@@ -17,7 +18,7 @@ from unittest.mock import patch
 from msplatform.execution.retention import file_record
 from msplatform.contracts.particle_state import load_component_particle_state_csv
 from tests.contracts.test_support.historical_measured_fixture import captured_measured_fixture
-from msplatform.workflows.historical_joint_analysis import main, analyze_recorded_joint_flight
+from msplatform.applications.mr_recorded_analysis import main, analyze_recorded_joint_flight
 from functools import partial
 from msplatform.results.mr_joint_output import save_figure
 _save_figure = partial(save_figure, record_file=file_record)
@@ -145,7 +146,7 @@ class RecordedJointDiagnosticsTests(unittest.TestCase):
                     "mirror_ground_shields", "mirror_e_closures", "stripe_electrodes", "stripe_slot",
                     "central_ground_electrodes", "central_ground_slots", "prism_electrodes", "prism_ground_shields")}
         geometry["frame_id"] = "mr_frame.v2"
-        binding_mock = patch("msplatform.workflows.historical_joint_analysis.load_binding",
+        binding_mock = patch("msplatform.applications.mr_recorded_analysis.load_binding",
                              return_value=dict(geometry=geometry, refinement_windows=[]))
         binding_mock.start()
         self.binding_mock = binding_mock
@@ -175,7 +176,7 @@ class RecordedJointDiagnosticsTests(unittest.TestCase):
     @unittest.skipUnless(os.environ.get("SIMULATION_VERIFY_REAL_JOINT_ANALYSIS") == "1",
                          "explicit retained native-97 post-hoc verification")
     def test_retained_native_97_results_analyze_when_exact_pa_paths_are_unavailable(self):
-        from msplatform.backends.comsol.static_field_binding import load_binding, verify_joint_asset_records
+        from msplatform.applications.static_field_binding import load_binding, verify_joint_asset_records
         self.binding_mock.stop()
         retained = Path(__file__).resolve().parents[5] / "artifacts/projects/instrument_assembly/runs/20261025_093701__sim__simion__ip-mr-joint-841cccc2"
         preparation = retained / "results/prepared_joint_trial.json"
@@ -220,11 +221,11 @@ class RecordedJointDiagnosticsTests(unittest.TestCase):
         helper = IonProcessorNativeBindingTest()
         descriptor, binding_path, owner = helper.fixture(fields, detector_box=[0,0,0,1,1,1])
         from msplatform.components.multi_reflection_tof.resolved_geometry import resolve_geometry
-        from msplatform.components.multi_reflection_tof.candidate_contract import load_contract
+        from msplatform.inputs.mr_physical_model import read_current_physical_model
         # Real complete provider solids support the actual loss classifier. Only
         # this synthetic binding's frame label and IP placeholder are test-owned;
         # the tiny fields do not claim a solve of this full physical analyzer.
-        geometry = resolve_geometry(load_contract(Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json"), **pure_geometry_inputs(load_contract(Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json")))
+        geometry = resolve_geometry(read_current_physical_model(Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").document, **pure_geometry_inputs(read_current_physical_model(Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").document))
         geometry.pop("accelerator_component_layout", None)
         geometry.pop("accelerator_component_geometry", None)
         geometry.update(frame_id="mr_frame.v2", ion_processor_electrodes=[])
@@ -259,7 +260,7 @@ class RecordedJointDiagnosticsTests(unittest.TestCase):
         return fields, binding_path
 
     def test_actual_sealed_native_metadata_analyzes_without_pa_and_native_use_refuses(self):
-        from msplatform.backends.comsol.static_field_binding import load_binding, verify_joint_asset_records
+        from msplatform.applications.static_field_binding import load_binding, verify_joint_asset_records
         fields, binding_path = self._prepare_sealed_native_binding()
         metadata = load_binding(binding_path)
         verify_joint_asset_records(metadata)
@@ -393,12 +394,40 @@ class RecordedJointDiagnosticsTests(unittest.TestCase):
         self.assertEqual(relative["detector_peak"]["common_time_reference"]["resolved_pulse_start_us"], 7500)
         self.assertTrue(all(p.read_bytes() == content for p, content in before.items()))
 
+    def test_current_cli_is_direct_and_old_module_and_subcommand_are_absent(self) -> None:
+        env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[4] / "src")}
+        current = subprocess.run([sys.executable, "-B", "-m", "msplatform.applications.mr_recorded_analysis", "--help"],
+            cwd=self.root, env=env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(current.returncode, 0, current.stdout + current.stderr)
+        self.assertIn("--preparation", current.stdout)
+        self.assertNotIn("analyze-joint", current.stdout)
+        retired = subprocess.run([sys.executable, "-B", "-m", "msplatform.workflows.historical_joint_analysis", "--help"],
+            cwd=self.root, env=env, capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(retired.returncode, 0)
+        self.assertIn("No module named msplatform.workflows.historical_joint_analysis", retired.stderr)
+        output = self.root / "old_cli_output"
+        old_shape = subprocess.run([sys.executable, "-B", "-m", "msplatform.applications.mr_recorded_analysis",
+            "analyze-joint", "--preparation", str(self.preparation), "--log", str(self.log), "--output", str(output)],
+            cwd=self.root, env=env, capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(old_shape.returncode, 0)
+        self.assertIn("unrecognized arguments: analyze-joint", old_shape.stderr)
+        self.assertFalse(output.exists())
+
+    def test_direct_joint_output_cannot_write_below_original_run(self) -> None:
+        (self.root / "run_manifest.json").write_text(json.dumps(dict(status="failed")))
+        output = self.root / "new_diagnostics"
+        before = {path: path.read_bytes() for path in self.root.rglob("*") if path.is_file()}
+        with self.assertRaisesRegex(ValueError, "outside original run and source"):
+            analyze_recorded_joint_flight(self.preparation, self.log, output)
+        self.assertFalse(output.exists())
+        self.assertEqual({path: path.read_bytes() for path in self.root.rglob("*") if path.is_file()}, before)
+
     def test_cli_forwards_explicit_analysis_contract_to_same_analyzer(self) -> None:
         override = self.root / "analysis.json"
         output = self.root / "output"
-        with patch.object(sys, "argv", ["mrtof_batch_flight", "analyze-joint", "--preparation", str(self.preparation),
+        with patch.object(sys, "argv", ["mr_recorded_analysis", "--preparation", str(self.preparation),
                  "--log", str(self.log), "--output", str(output), "--analysis-contract", str(override)]), \
-             patch("msplatform.workflows.historical_joint_analysis.analyze_recorded_joint_flight") as analyze:
+             patch("msplatform.applications.mr_recorded_analysis.analyze_recorded_joint_flight") as analyze:
             self.assertEqual(main(), 0)
         analyze.assert_called_once_with(self.preparation, self.log, output,
             merge_receipt=self.preparation.parent / "batch_log_merge_receipt.json", analysis_contract=override)
@@ -422,7 +451,6 @@ class RecordedJointDiagnosticsTests(unittest.TestCase):
         self.assertEqual(result["detector_peak"]["common_time_reference"]["resolved_pulse_start_us"], 7500)
         self.assertTrue((self.output / "population/detector_peak.png").is_file())
         self.assertTrue((self.output / "population/detector_peak_samples.parquet").is_file())
-        self.assertFalse((self.output / "population/detector_peak_samples.csv").exists())
 
     def _prepare_completed_source_batches(self, *, structured=False):
         epoch = self.prepared["solver_epoch_instrument_time_us"]

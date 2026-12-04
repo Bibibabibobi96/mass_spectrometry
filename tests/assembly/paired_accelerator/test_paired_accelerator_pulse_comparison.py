@@ -5,6 +5,8 @@ import csv
 import json
 import math
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -12,7 +14,7 @@ from unittest.mock import patch
 from msplatform.analysis.paired_accelerator_pulse import (
     COMSOL_COLUMNS, FIELDS, SIMION_COLUMNS, SOURCE_COLUMNS, compare_paired_accelerator_pulse,
 )
-from msplatform.workflows.paired_accelerator_pulse.runtime import COLUMNS
+from msplatform.adapters.simion.paired_pulse import COLUMNS
 
 
 class PairedPulseComparisonTests(unittest.TestCase):
@@ -37,7 +39,7 @@ class PairedPulseComparisonTests(unittest.TestCase):
                                    original_birth_time_us=pid / 100, terminal_reason=""))
             simion.append(dict(simion[-4], event="source_state"))
             simion.append(dict(simion[-2], event="terminal", requested_time_us="", terminal_reason="observation_window_complete"))
-        plan = dict(schema_version=1, role="paired_accelerator_pulse_plan", source_csv=dict(path="source.csv"),
+        plan = dict(schema_version=2, role="paired_accelerator_pulse_plan", source_csv=dict(path="source.csv"),
                     selected_particle_ids=[9, 2], particle_count=2, mass_amu=100, charge_state=1,
                     source_time_us=50, observation_times_us=[50, 51, 52, 53],
                     clock_epoch_id="original_unique_clock", instrument_epoch_us=0, frame_id="oatof_global",
@@ -49,9 +51,73 @@ class PairedPulseComparisonTests(unittest.TestCase):
         return path, plan, comsol, simion
 
     def compare(self, root: Path, plan: Path, comsol: list[dict], simion: list[dict]) -> dict:
+        from msplatform.results.paired_pulse_observations import write_observations
         self.write_csv(root / "comsol.csv", COMSOL_COLUMNS, comsol)
-        self.write_csv(root / "simion.csv", SIMION_COLUMNS, simion)
-        return compare_paired_accelerator_pulse(plan, root / "comsol.csv", root / "simion.csv", root / "out")
+        samples = write_observations(root / "simion.parquet", [{key: str(row[key]) for key in SIMION_COLUMNS} for row in simion])
+        receipt = root / "baseline.json"
+        receipt.write_text(json.dumps(dict(schema_version=2, role="paired_accelerator_pulse_simion_collection", phase="baseline", native_complete=True, samples=samples)))
+        return compare_paired_accelerator_pulse(plan, root / "comsol.csv", receipt, root / "out")
+
+    def test_public_csv_export_reads_the_only_scientific_table_and_does_not_replace_files(self):
+        import pyarrow.parquet as pq
+        from msplatform.results.export import export_csv
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            plan, _, comsol, simion = self.fixture(root)
+            report = self.compare(root, plan, comsol, simion)
+            publication = root / 'out'
+            reference = publication / 'paired_pulse_comparison.json'
+            table = publication / report['differences_table']['path']
+            before = {path: path.read_bytes() for path in publication.iterdir()}
+            target = root / 'diagnostic.csv'
+            argv = [sys.executable, '-I', '-B', '-m', 'msplatform', 'results', 'export-csv',
+                    '--kind', 'paired-pulse-differences', '--reference', str(reference), '--output', str(target)]
+            completed = subprocess.run(argv, cwd=root, capture_output=True, text=True, timeout=30)
+            self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+            with target.open(newline='', encoding='utf8') as stream:
+                csv_rows = list(csv.DictReader(stream))
+            canonical = pq.read_table(table).to_pylist()
+            self.assertEqual(len(csv_rows), len(canonical))
+            for exported, row in zip(csv_rows, canonical, strict=True):
+                self.assertEqual(int(exported['particle_id']), row['particle_id'])
+                self.assertEqual(float(exported['requested_time_us']), row['requested_time_us'])
+                self.assertEqual(exported['field'], row['field'])
+                self.assertEqual(float(exported['simion_minus_comsol']), row['simion_minus_comsol'])
+            original = target.read_bytes()
+            with self.assertRaises((FileExistsError, ValueError)):
+                export_csv('paired-pulse-differences', reference, target)
+            self.assertEqual(target.read_bytes(), original)
+            self.assertEqual({path: path.read_bytes() for path in publication.iterdir()}, before)
+
+    def test_public_export_preserves_original_simion_observation_states(self):
+        from msplatform.results.export import export_csv
+        from msplatform.results.paired_pulse_observations import read_observations
+
+        with tempfile.TemporaryDirectory() as temporary:
+            outside = Path(temporary)
+            root = outside / 'native'
+            root.mkdir()
+            plan, _, comsol, simion = self.fixture(root)
+            self.compare(root, plan, comsol, simion)
+            reference = root / 'baseline.json'
+            samples = json.loads(reference.read_text())['samples']
+            source = Path(samples['path'])
+            before = (reference.read_bytes(), source.read_bytes())
+            target = outside / 'external.csv'
+            export_csv('paired-pulse-observations', reference, target)
+            with target.open(newline='', encoding='utf8') as stream:
+                rows = list(csv.DictReader(stream))
+            canonical = read_observations(samples)
+            self.assertEqual(len(rows), len(canonical))
+            for record, original in zip(rows, canonical, strict=True):
+                self.assertEqual((int(record['particle_id']), record['event']), (original['particle_id'], original['event']))
+                if original['event'] == 'terminal':
+                    self.assertEqual(record['requested_time_us'], '')
+                    self.assertEqual(record['terminal_reason'], original['terminal_reason'])
+            with self.assertRaises(ValueError):
+                export_csv('paired-pulse-observations', reference, root / 'internal.csv')
+            self.assertEqual((reference.read_bytes(), source.read_bytes()), before)
 
     def test_original_ids_outer_pair_known_differences_order_and_read_once(self):
         self.assertEqual(tuple(COLUMNS), SIMION_COLUMNS)
@@ -67,13 +133,13 @@ class PairedPulseComparisonTests(unittest.TestCase):
             native_open = Path.open
 
             def counted(path, *args, **kwargs):
-                if path.name in ("comsol.csv", "simion.csv") and (not args or args[0] == "r"):
+                if path.name == "comsol.csv" and (not args or args[0] == "r"):
                     opened.append(path.name)
                 return native_open(path, *args, **kwargs)
 
             with patch.object(Path, "open", counted):
                 report = self.compare(root, plan, comsol, simion)
-            self.assertCountEqual(opened, ["comsol.csv", "simion.csv"])
+            self.assertEqual(opened, ["comsol.csv"])
             self.assertEqual(report["qualification"], "diagnostic_only")
             self.assertEqual(report["fields"]["x_mm"]["finite_pair_count"], 8)
             self.assertEqual(report["fields"]["x_mm"]["max_abs"], 4)
@@ -81,8 +147,8 @@ class PairedPulseComparisonTests(unittest.TestCase):
             self.assertEqual(report["fields"]["vy_m_per_s"]["max_abs"], 0)
             for key in ("original_mother_particle_ids", "original_birth_times_us", "uncontinued_mother_particle_ids"):
                 self.assertEqual(report[key], original[key])
-            with Path(report["differences_csv"]).open(newline="") as handle:
-                diffs = list(csv.DictReader(handle))
+            import pyarrow.parquet as pq
+            diffs = pq.read_table(root / "out" / report["differences_table"]["path"]).to_pylist()
             self.assertEqual(len(diffs), 48)
             self.assertEqual({int(row["particle_id"]) for row in diffs}, {9, 2})
             self.assertEqual(json.loads((root / "out/paired_pulse_comparison.json").read_text()), report)
@@ -109,13 +175,46 @@ class PairedPulseComparisonTests(unittest.TestCase):
             self.assertEqual(report["availability"]["simion"]["nonfinite_state"], 1)
             self.assertEqual(report["fields"]["x_mm"]["finite_pair_count"], 5)
             self.assertEqual(report["fields"]["vz_m_per_s"]["finite_pair_count"], 4)
-            with Path(report["differences_csv"]).open(newline="") as handle:
-                differences = list(csv.DictReader(handle))
+            import pyarrow.parquet as pq
+            differences = pq.read_table(root / "out" / report["differences_table"]["path"]).to_pylist()
             self.assertEqual(len(differences), 48)
             missed = [row for row in differences if row["simion_availability"] == "missed_time"]
             self.assertEqual(len(missed), 6)
-            self.assertTrue(all(row["simion_minus_comsol"] == "" for row in missed))
+            self.assertTrue(all(row["simion_minus_comsol"] is None for row in missed))
             self.assertTrue(all(row["simion_terminal_reason"] == "unknown" for row in differences))
+
+    def test_guarded_typed_batches_and_tamper_rejection(self):
+        from msplatform.results.paired_pulse_differences import open_paired_pulse_differences
+        from msplatform.io.manifest_records import file_record
+        import pyarrow as pa
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            plan, _, comsol, simion = self.fixture(root)
+            before = {p: p.read_bytes() for p in (plan, root / "source.csv")}
+            report = self.compare(root, plan, comsol, simion)
+            reference = file_record(root / "out/paired_pulse_comparison.json")
+            with open_paired_pulse_differences(reference, batch_size=7) as (schema, batches):
+                batches = list(batches)
+                self.assertEqual(sum(b.num_rows for b in batches), 48)
+                self.assertGreater(len(batches), 1)
+                self.assertEqual(pa.Table.from_batches(batches, schema=schema)["particle_id"].to_pylist()[:6], [9] * 6)
+            self.assertFalse((root / "out/paired_pulse_differences.csv").exists())
+            self.assertEqual(before, {p: p.read_bytes() for p in before})
+            data = root / "out" / report["differences_table"]["path"]
+            data.write_bytes(data.read_bytes() + b"tamper")
+            with self.assertRaises((ValueError, AssertionError, OSError)):
+                with open_paired_pulse_differences(reference, batch_size=7):
+                    self.fail("tampered table was accepted")
+
+    def test_old_plan_cannot_start_new_comparison(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            plan, document, comsol, simion = self.fixture(root)
+            document["schema_version"] = 1
+            plan.write_text(json.dumps(document), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                self.compare(root, plan, comsol, simion)
+            self.assertFalse((root / "out").exists())
 
     def test_initial_identity_clock_birth_duplicates_and_units_rejected(self):
         scenarios = ("missing_initial", "initial_6d", "initial_nan", "source_state", "clock", "birth", "duplicate", "foreign", "units")
@@ -159,10 +258,11 @@ class PairedPulseComparisonTests(unittest.TestCase):
             self.assertEqual(report["availability"]["comsol"]["missing_record"], 2)
             self.assertEqual(report["availability"]["simion"]["missing_record"], 2)
             self.assertEqual(report["fields"]["x_mm"]["finite_pair_count"], 6)
-            with Path(report["differences_csv"]).open(newline="") as handle:
-                missing = [row for row in csv.DictReader(handle) if row["requested_time_us"] == "53.0"]
+            import pyarrow.parquet as pq
+            missing = [row for row in pq.read_table(root / "out" / report["differences_table"]["path"]).to_pylist()
+                       if row["requested_time_us"] == 53.0]
             self.assertEqual(len(missing), 12)
-            self.assertTrue(all(row["simion_value"] == row["comsol_value"] == row["simion_minus_comsol"] == ""
+            self.assertTrue(all(row["simion_value"] == row["comsol_value"] == row["simion_minus_comsol"] is None
                                 for row in missing))
 
 

@@ -6,7 +6,7 @@
 `components.orthogonal_accelerator.ideal_field.two_zone_ideal_field()` 从既有 OA 理论生成 `model_id=orthogonal_accelerator.two_zone_piecewise_uniform.v1` 的公共 `FieldProvider`。局部 frame 为 `orthogonal_accelerator_repeller_to_exit_si_v1`，原点在排斥极、+z 朝出口；两区使用显式 SI 电场区间，区外显式为零 E/B，区间内下界含、上界不含。`trace_particles(..., field_provider=...)` 核对其与 resolved `field_source` 完全一致后交给同一个 DOP853；也可只由序列化合同重建。该模型不含边缘场、碰撞、空间电荷或相对论修正，当前通用作者 TOML 编译器仍只接受参考均匀场。
 
 `tests/components/orthogonal_accelerator/analysis/test_ideal_field_tracing.py` 的实际案例使用独立匀加速/能量守恒公式给出预期穿面时间、终态和速度，不调用被测积分器构造 oracle。100 V/50 V/0 V、4 mm/6 mm 与 2 mm 漂移的 +1、100 u 案例已实测通过；终态时间误差约 1.87e-13 s，速度误差约 3.86e-6 m/s。它只验证此具名理想模型，不授予原生几何、任意拼接、RF 或其他组件能力。
-当前参考作者配方采用 schema3，显式 `species` 注册表分别声明 `species_id`、`species_kind`、
+当前参考作者输入采用 schema3，显式 `species` 注册表分别声明 `species_id`、`species_kind`、
 质量和带符号电荷态；初态以 species_id 引用，解析后物理值必须与注册表一致。
 电子必须明确声明 `electron`、电荷态 −1，并使用版本化电子质量；负离子明确为 `ion`，不由电荷推断种类。
 参考示例的正离子、负离子和电子验证限于非相对论真空均匀场，不代表电子碰撞或原生求解器资格。
@@ -57,19 +57,15 @@ C:\msplatform-env\Scripts\python.exe -m pip install (Join-Path $taskBuild "dist\
 ```powershell
 C:\msplatform-env\Scripts\msplatform.exe --help
 C:\msplatform-env\Scripts\msplatform.exe validate .\uniform_e.toml
-C:\msplatform-env\Scripts\msplatform.exe run .\uniform_e.toml --artifact-root C:\msplatform-data\study
-C:\msplatform-env\Scripts\msplatform.exe results inspect <run_id> --artifact-root C:\msplatform-data\study
+C:\msplatform-env\Scripts\msplatform.exe run .\uniform_e.toml --artifact-root C:\msplatform-data\reference
+C:\msplatform-env\Scripts\msplatform.exe results inspect <run_id> --artifact-root C:\msplatform-data\reference
 ```
 
-`python -m msplatform` 使用相同入口。作者输入用 `msplatform.inputs.tracing_author.read_trace_author`，
-SI 追踪接口用 `msplatform.tracing.trace_particles`，规范结果用 `msplatform.applications.tracing.inspect_results`。
-解析场追踪可将 SI 输入直接交给 `msplatform.compute.api` 的
-`calculate(ReferenceTraceRequest(inputs), artifact_root=...)`。直接请求不要求作者文件、
-装配或研究目录，有独立的 resolved 快照和 Store 结果；作者哈希在无作者文件时为 null。
-直接 tracer 消费已解析的 SI 科学数据；作者输入与身份由 `read_trace_author` 和 `validate_trace_input` 检查。
-`read_trace_author(path)` 单次读取外部 TOML，返回对象的 `source_bytes` 保留该次不可变字节快照；
-run 使用同一快照解析、归档 `author.toml` 并计算 provenance 的 `author_sha256`。
-外部文件随后改变只影响下一次运行；来源字节哈希与排除 label 的科学缓存身份分别记录。
+`python -m msplatform` 使用同一入口。`compute.api.calculate` 接受
+`ReferenceTraceRequest(inputs)` 并写入显式 Store。`inputs.tracing_author.read_trace_author`
+只从外部读一次参考 TOML，解析、`author.toml` 归档及 `author_sha256` 共用同一字节。
+直接 SI 请求记录解析快照，作者 SHA 为 null。显示标签独立于科学缓存身份。
+可从 `applications.tracing.inspect_results` 按运行 ID 冷读取结果并复算统计。
 可用 `--source-revision <完整SHA>` 显式记录构建来源；未提供时标记来源 SHA 不可用，
 不从研究目录猜测源码来源。该记录不决定物理缓存命中。
 
@@ -82,23 +78,24 @@ run 使用同一快照解析、归档 `author.toml` 并计算 provenance 的 `au
 独立发布。追踪请求可将返回值设为 `field_reference`，并声明自己需要的同一场。
 Store 验证身份和文件并持有 claim。缺失或不兼容的显式引用在准入前失败。
 
-## 原生配方与当前验证边界
+## 原生追踪与验证边界
 
-同一 `validate`/`run` 和 `run_recipe` 接受schema2原生配方，作者输入仍只读取一次。
-Python 可将完整已解析的 schema2 输入冻结为 `msplatform.inputs.native_trace_request.NativeTraceRequest`，
-经共享 `compute.api.calculate` 直接提交，同时提供当前原生 ExecutionContext、Store 与预算。
-现有资源内容和身份仍需完整。只在实际读取作者文件时归档其原字节并填作者 SHA。
-安装包 `msplatform.examples` 中的 `oa_split_tof_native_small_v1.toml`、
-`rf_split_oatof_native_small_v1.toml` 与 `oa_split_tof_comsol_small_v1.toml` 给出明确Study引用；
-复制时保留对应JSON，不能只复制TOML。独立OA和下游TOF连续追踪，原birth与pulse/epoch保留。
+`msplatform validate` 和 `run` 接受单份 schema 4 JSON。输入直接声明组件、装配、驱动、
+物理、原始释放、观察和数值控制。`inputs.native_trace_request.NativeTraceRequest`
+接收已解析的冻结资源，再由 `compute.api.calculate` 提交同一个计算。
+运行记录科学身份 `input_id`。通过作者文件提交时，`author.json` 和 `author_sha256`
+来自本次读取的原字节；冻结资源随解析快照记录。已封存的 v2 结果可在对应冷读入口核验，
+旧追踪作者文件无法提交新运行。
 
-`oa_split_tof_mass_scan_small_v1.toml` 给出同质量+1/+2、N=3/2的非空物种集合。
-第一物种保留单物种例的全部原始请求，第二物种使用独立ID4/5和每粒子0.5权重；
-样本数与丰度分开。以相同 `run` 命令执行，无需手动拼接批次；真实小N结果与复用资格仍查迁移记录。
+安装包 `msplatform.examples` 提供 OA–TOF、RF–OA–TOF 和 COMSOL 的 `*_small_v1.json`。
+复制所选 JSON 即可预检。独立 OA 和下游 TOF 的连续追踪保留原始出生和 pulse/epoch。
+`oa_split_tof_mass_scan_small_v1.json` 使用同质量的 +1 和 +2 两物种，粒子数分别为 3 和 2。
+第一物种沿用单物种原始请求，第二物种保留 ID 4 和 5 及每粒子 0.5 权重。
+两组按同一提交入口处理。
 
 原生运行必须同时提供 `--execution-environment <部署JSON> --profile <工程profile> --workspace <原生owner工作区>`，
 另指定与原生 `workspace/artifacts` 分离的 `--artifact-root` 和正整数 `--reserve-bytes`。
-部署使用既有ExecutionContext/阶段策略/共享host调度；科学值来自唯一冻结Study。
+部署使用既有ExecutionContext/阶段策略/共享host调度；科学值来自本次冻结的原生输入。
 `validate` 返回 resolved与capabilities：implemented只说明编译路径，host_available只说明工具可用，
 native_verified=false不代表原生求解已验证。实际逐组合证据查[迁移记录](development/architecture-migration.md)。
 当前 SIMION 和 COMSOL 原生追踪预检拒绝 electron；正、负 ion 的真空预检并不赋予碰撞模型或仪器性能资格。
@@ -121,37 +118,39 @@ Store只拥有小原生引用缓存与完整科学结果；PA/MPH继续由原执
 
 SIMION原生配方可在 `[field_source.reference]` 显式选择已发布的 `fields`：
 `path` 为相对于作者TOML的manifest路径，`sha256` 为该manifest摘要，`product_id = "fields"`。
-预检从同一冻结Study重建模型，核对drive/clock、几何、数值配置、场设计与全部工作点成员；
+预检从同一冻结输入重建模型，核对drive/clock、几何、数值配置、场设计与全部工作点成员；
 执行全程持有原owner保护并跳过几何构建、模型准备和求场。缺件或不匹配时明确拒绝，不回退求场。
 来源producer与当前tracer实现分别记入provenance；路径本身不决定科学身份。
 这项科学场准入不代表任意历史PA文件均可直接交供应商重开，运行载体仍须符合公共原生输入隔离合同。
 
-split原生SIMION运行由同一workflow将旧静态ground PA族转换为独立运行载体：
-`grounded_runtime.prepare_grounded_runtime_fields` 在新owner内按冻结几何重新生成私有PA#，
+分体 SIMION 追踪通过 `applications.analytic_ground.prepare_grounded_runtime_fields`
+按照冻结几何生成独立运行载体和私有 PA#，
 对已证明的零电极Dirichlet与齐次外边界Neumann条件构造全新零势PA，保留电极及FSS并独立冷开核验；
 不重开原已发布PA族，不执行Refine，不改原source/drive。派生与原producer均保护到Fly结束。
-部署stage policy须显式声明 `prepare_grounded_runtime_fields` 的预算与保留类别，科学配方不保存这些工程设置。
+部署阶段策略显式声明 `prepare_grounded_runtime_fields` 的预算和保留类别。
 该派生的小引用缓存由ArtifactStore管理，原始及派生PA分别由其既有原生owner管理删除。
 
 ## 补偿作者来源
 
-补偿 Study 的 `model_input_sources.compensation_provenance` 可显式绑定相对 Study 路径与 SHA-256。
-该小文件冻结原 resolved Recipe、原模型、轴向响应样本、原场、完整拟合和新 drive 摘要；加载时保存原字节。
+补偿输入用 `model_input_sources.compensation_provenance` 绑定相对于作者 JSON 的路径与 SHA-256。
+该文件冻结已解析原输入、原模型、轴向样本、原场、完整拟合与新驱动摘要。加载保留原字节。
 消费前在同一 ArtifactStore 与执行 workspace 下保护实际样本和原场，重编原模型、重算拟合并核验新模型仅作声明的电极变化。
 同 Store 的必要来源资产绑定运行，外部来源仍由其原 owner 管理。新场阶段可在受管 owner 中使用已认证响应基
 组合新电压，再审计并发布与新模型绑定的完整 FieldBundle；该路径的软件测试不等于真实 SIMION 场或补偿准确度已验证。
 
-可在安装环境中以同一 Store 检查来源：
+用显式轴样本引用和原作者输入生成补偿配置。生成后可独立预检、提交和对照已发布结果。
 
 ```powershell
-python -m msplatform validate <recipe.toml> --artifact-root <store> --execution-environment <environment.json> --profile <profile> --workspace <workspace>
+msplatform reflectron-compensate --author .\native.json --axis-samples .\axis-reference.json --instance-id tof --output-name fitted.json --artifact-root .\store --execution-environment .\environment.json --profile local --workspace .\workspace
+msplatform validate .\fitted.json --artifact-root .\store --execution-environment .\environment.json --profile local --workspace .\workspace
+msplatform reflectron-compare .\comparison.json --artifact-root .\store
 ```
 
 ## 局部原出生研究
 
-原生 Study 版本2可在完整 parent 组件和连接之外显式给出 `local_scope`；装配仍保留被选区域与外部的边界关系。
+原生输入可在完整 parent 组件和连接之外显式给出 `local_scope`；装配仍保留被选区域与外部的边界关系。
 单 MR 的独立原出生路径要求显式 vacuum、观测面列表、真实 neutral sampled FieldBundle、
-`frozen_sampled_field` 数值标记及与该 Study 完全一致的模型和时钟。历史上游出口状态不自动成为新出生。
+`frozen_sampled_field` 数值标记及与该输入完全一致的模型和时钟。历史上游出口状态不自动成为新出生。
 公开准入会重新核对场的生产来源和几何；真实单 MR 场及商业求解器结果需单独验证。
 观测时间恰为出生时，记录使用原生 initialize 的实际六维状态；寿命内其他选定时间使用已接受步的插值，缺失或不完整记录不发布为完整结果。
 
@@ -162,7 +161,7 @@ SIMION split OA–TOF 的配方可以在 `[recording]` 明确声明单个
 `field_interventions = [{id = "base", selector = "real"}, {id = "drift", selector = "ideal:drift.ez"}]`。
 两者不可同时出现，case ID 必须唯一。selector 支持 `real` 和 `ideal:` 后以 `+` 组合的
 `accel.ez`、`drift.ez`、`stage1.ez`、`stage2.ez`、`reflectron.ez` 或 `all.ez`；
-不支持的分量会在运行前拒绝。COMSOL scalar-world 先应用完整采样场，再按所选区域替换轴向分量。轴向值取实际已编译 Study 的电压与几何，其他方向的场保留原求解值。
+不支持的分量会在运行前拒绝。COMSOL scalar-world 先应用完整采样场，再按所选区域替换轴向分量。轴向值取实际已编译输入 的电压与几何，其他方向的场保留原求解值。
 
 case 集合使用同一个冻结原出生母群和场，分别保存完整 SI 结果与阶段回执；`inspect_results` 逐 case
 重读和核对统计及初态，返回 collection，而不会把相同粒子 ID 合并为一个母群。case 执行和统计的
@@ -195,19 +194,19 @@ attribution_status/method 显式不可用；原生码、实体ID和诊断不丢�
 `provenance.field.reused` 和 `provenance.batches[].reused` 报告实际命中，不能只看路径存在。
 缓存和存储限制见[ArtifactStore](ARTIFACT_STORE.md)，实际测试证据见[迁移记录](development/architecture-migration.md)。
 
-对已录制的 OA 探测器事件，峰分析默认输出统计、谱产品及图。确有逐粒子检查需要时，可显式导出
+对已录制的 OA 探测器事件，峰分析默认将统计、谱产品及图发布到显式 ArtifactStore。确有逐粒子检查需要时，可显式发布
 `detected_observations.parquet`。该观察只覆盖选中的检测事件，包含原表来源、行数、ID 依据、所用列、
 检测器坐标归一化及实际偏移。冷读沿用表中的局部坐标与来源记录。完整母群仍应从对应原始证据取得。
 
 ```powershell
-python -I -m msplatform.workflows.oa_tof_design.single_reflection_analysis single recorded-events.csv --mass 524 --output detector-analysis --export-detected-observations
+python -I -m msplatform oa-peak single recorded-events.csv --mass 524 --artifact-root detector-store --reserve-bytes 16777216 --export-detected-observations
 ```
 
 ## 双锥 SDS 回调采样
 
-单双锥 Study 可显式选择 SIMION 原生场和 SDS 气体。气体请求冻结环境作者、已发布
+单一双锥原生输入可显式选择 SIMION 原生场和 SDS 气体。气体请求冻结环境作者、已发布
 COMSOL `gas_field` 及 SDS 输入身份；运行准入时在来源保护下重读实际 CFD 数据并核对几何与环境。
-Study 必须明确源到器件的刚体变换、原出生母群、驱动、网格和物理数值；当前 SDS 支持显式正离子、
+输入须明确源到器件的刚体变换、原出生母群、驱动、网格和物理数值；当前 SDS 支持显式正离子、
 零出生时间、原始编号和单位权重。
 
 `recording.mode = "actual_callback_samples"` 使用显式 `sample_interval_us` 与 `end_time_us`。
@@ -217,10 +216,10 @@ Study 必须明确源到器件的刚体变换、原出生母群、驱动、网�
 
 ## 原生追踪的工程执行控制
 
-Python `run_recipe(..., tracing_execution={...})` 可显式提供 `unit_size`、
+Python `calculate(request, tracing_execution={...})` 可显式提供 `unit_size`、
 `recovery_reference` 和 `dispatch_profiles`；CLI 对应 `--tracing-execution <json>`。
 旧 `--tracking-execution`、`tracking_execution=` 和 SIMION `track()` 公开名已退出，不能启动新运行。
-这些是执行与恢复声明，不写入科学 Study。
+这些字段随执行和恢复记录保存。
 `recovery_reference` 是明确的历史轨迹 manifest 文件记录，运行时会在来源保护下验证；
 失败或中断 predecessor 的单位索引与所需记录须由封存停止证据保护；短进程 guard 和 RF→IP 公共 Store 惰性部分重放已验证；
 跨资产且缺独立来源保护的输入明确拒绝，商业原生重放未验证；
@@ -230,13 +229,13 @@ Python `run_recipe(..., tracing_execution={...})` 可显式提供 `unit_size`、
 
 ## 独立 OA 焦点研究
 
-原始焦点 campaign 可由 Study 的 `model_input_sources.oa_focus_campaign` 显式指定相对路径和 SHA-256；
+原始焦点 campaign 可由原生 JSON 的 `model_input_sources.oa_focus_campaign` 显式指定相对路径和 SHA-256；
 `oa_focus_campaign_birth_request` 只声明时钟、源组件、species ID、出生原点和权重，粒子 release_spec
-从同一冻结 campaign 解析。Study 仍须明确追踪截止与观察时间，旧 campaign 未给出这些值时不自动猜测。
+从同一冻结 campaign 解析。原生输入须明确追踪截止与观察时间，旧 campaign 未给出这些值时不自动猜测。
 运行使用原 mirror-X、`surface=none` 的独立 OA 模型，分别记录 exit/focus 两面及实际终态；
 由明确的 SIMION 安装选取并冻结其 TestPlane 文件。最终 run 冻结原作者、组件合同、实际模型、
-本次原出生 packet、模型坐标出生行和认证面合同，供 `oa_focus_store_analysis.publish_focus_analysis`
-受保护冷读分析。
+本次原出生 packet、模型坐标出生行和认证面合同。用 `msplatform oa-focus-analyze-trace` 提交同一 Store
+中已完成的运行 ID，独立发布受保护的冷读分析。
 
 公共 Store 与真实分析链已有3粒子惰性求解器测试；TestPlane和原生进程均为测试替身，
 且合成运动不满足原campaign能量验收。这不是商业 SIMION native 运行或物理准确度资格。

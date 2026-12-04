@@ -26,14 +26,17 @@ from msplatform.analysis.peak_metrics import (
     compute_paired_tof_delta_source_metrics,
     compute_source_mapping_metrics,
 )
-from msplatform.workflows.oa_tof_design.single_reflection_analysis import analyze_comparison, audit_simion_recording
-from msplatform.compute.oa_peak_analysis import DEFAULT_DETECTOR_CENTER_X_MM, analyze_single, read_particle_table
+from msplatform.applications.oa_peak_analysis import calculate_peak_comparison
+from msplatform.inputs.oa_peak_comparison import OaPeakComparisonRequest
+from msplatform.storage import ArtifactStore
+from msplatform.analysis.single_reflection_peak_analysis import audit_simion_recording
+from msplatform.applications.oa_peak_analysis import DEFAULT_DETECTOR_CENTER_X_MM, _write_single, read_particle_table
 from msplatform.results.historical_mass_spectrum import (
     _normalized_simion_rows as canonical_simion_rows,
     load_mode, read_mass_spectrum_inputs,
 )
 from msplatform.analysis.spectra.calibration import fit_calibration
-from msplatform.compute.mass_spectrum import analyze_mass_spectrum as analyze_mass_tables
+from msplatform.applications.mass_spectrum import analyze_mass_spectrum as analyze_mass_tables
 from msplatform.analysis.oa_truncation import _common_intersection_masks
 from msplatform.applications.oa_truncation import _paired_frames
 
@@ -50,6 +53,15 @@ def canonical_mass_spectrum(mode, comsol, simion, output, geometry, *, python_ve
 def analyze_mass_spectrum(mode, comsol, simion, output):
     return canonical_mass_spectrum(mode, comsol, simion, output,
         ANALYSIS_DIR.parent / "config/resolved_geometry.json", python_version=platform.python_version())
+
+
+def _compare(left, right, store_root, mass, **options):
+    published = calculate_peak_comparison(OaPeakComparisonRequest(left, right, mass, **options),
+                                        artifact_store=ArtifactStore(store_root), budget_bytes=20_000_000)
+    path = Path(published["store_run_path"])
+    result = json.loads((path / "comparison_metrics.json").read_text(encoding="utf-8"))
+    result["_test_store_run"] = path
+    return result
 
 
 class PeakMetricsTest(unittest.TestCase):
@@ -424,7 +436,7 @@ class SourceMappingAndBootstrapTest(unittest.TestCase):
             root = Path(temporary)
             source = root / "particles.csv"
             pd.DataFrame({"Ion": [3, 7, 11], "TofUs": tof}).to_csv(source, index=False)
-            result = analyze_single(source, root / "output", 524.0)
+            result = _write_single(source, root / "output", 524.0)
             spectrum_columns = pd.read_parquet(root / "output" / "spectra.parquet").columns.tolist()
 
         metadata = result["metrics"]["analysis_metadata"]
@@ -666,7 +678,7 @@ class SourceMappingAndBootstrapTest(unittest.TestCase):
                 frame.to_csv(simion, index=False)
                 result = subprocess.run([
                     sys.executable, "-B", "-c",
-                    "import sys;from pathlib import Path;from msplatform.compute.mass_spectrum import analyze_mass_spectrum;from msplatform.results.historical_mass_spectrum import read_mass_spectrum_inputs;p=list(map(Path,sys.argv[1:]));analyze_mass_spectrum(**read_mass_spectrum_inputs(p[0],p[1],p[2],p[4]),output_dir=p[3],python_version='test')",
+                    "import sys;from pathlib import Path;from msplatform.applications.mass_spectrum import analyze_mass_spectrum;from msplatform.results.historical_mass_spectrum import read_mass_spectrum_inputs;p=list(map(Path,sys.argv[1:]));analyze_mass_spectrum(**read_mass_spectrum_inputs(p[0],p[1],p[2],p[4]),output_dir=p[3],python_version='test')",
                     str(mode), str(comsol), str(simion), str(root / "output"),
                     str(ANALYSIS_DIR.parent / "config/resolved_geometry.json"),
                 ], cwd=ANALYSIS_DIR.parents[2], capture_output=True, text=True, timeout=60)
@@ -704,7 +716,7 @@ class SourceMappingAndBootstrapTest(unittest.TestCase):
                 canonical_mass_spectrum(mode, comsol, simion, root / "missing", root / "missing.json", python_version="test")
             self.assertFalse((root / "missing").exists())
 
-    def test_wide_mass_spectrum_analysis_writes_candidate_outputs(self) -> None:
+    def test_wide_mass_spectrum_analysis_writes_recorded_outputs(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             mode_path, comsol_dir, simion_path = self._mass_spectrum_inputs(root)
@@ -715,6 +727,7 @@ class SourceMappingAndBootstrapTest(unittest.TestCase):
             self.assertEqual(result["python"], platform.python_version())
             saved = json.loads((output / "mass_spectrum_metrics.json").read_text(encoding="utf-8"))
             self.assertEqual(saved["python"], result["python"])
+            self.assertEqual((saved["schema_version"], saved["role"]), (4, "oa_tof_recorded_mass_spectrum_analysis"))
             self.assertEqual(result["status"], "PASS")
             self.assertFalse(result["resolution_claim_allowed"])
             metadata = result["analysis_metadata"]
@@ -779,7 +792,7 @@ class SourceMappingAndBootstrapTest(unittest.TestCase):
             output_path = temporary_path / "result"
             left.to_csv(left_path, index=False)
             right.to_csv(right_path, index=False)
-            result = analyze_comparison(
+            result = _compare(
                 left_path,
                 right_path,
                 output_path,
@@ -789,8 +802,10 @@ class SourceMappingAndBootstrapTest(unittest.TestCase):
                 paired_particle_ids_required=True,
             )
 
+            output_path = result["_test_store_run"]
             self.assertTrue((output_path / "detector_landing_comparison.png").is_file())
-            self.assertTrue((output_path / "detector_landing_particles.csv").is_file())
+            self.assertTrue((output_path / "detector_landing_particles.parquet").is_file())
+            self.assertFalse((output_path / "detector_landing_particles.csv").exists())
 
         detector = result["comparison"]["detector_landing"]
         for side in ("left", "right"):
@@ -811,7 +826,7 @@ class SourceMappingAndBootstrapTest(unittest.TestCase):
             right_path = temporary_path / "right.csv"
             left.to_csv(left_path, index=False)
             right.to_csv(right_path, index=False)
-            result = analyze_comparison(
+            result = _compare(
                 left_path,
                 right_path,
                 temporary_path / "result",
@@ -840,9 +855,9 @@ class SourceMappingAndBootstrapTest(unittest.TestCase):
                 # Independent runs may reuse real IDs or receive import-only IDs.
                 # Neither is permission to resample paired particle indices.
                 with self.assertRaisesRegex(ValueError, "requires explicit paired"):
-                    analyze_comparison(root / "left.csv", root / "right.csv", root / "result",
+                    _compare(root / "left.csv", root / "right.csv", root / "result",
                                        524.0, bootstrap_resamples=20)
-                self.assertFalse((root / "result").exists())
+                self.assertFalse(list((root / "result").rglob("run_manifest.json")))
 
     def test_paired_comparison_rejects_generated_or_reordered_ids(self) -> None:
         left = pd.DataFrame({"Ion": [4, 10, 22], "TofUs": [71.9, 72.0, 72.1]})
@@ -856,9 +871,9 @@ class SourceMappingAndBootstrapTest(unittest.TestCase):
                 left_frame.to_csv(root / "left.csv", index=False)
                 right_frame.to_csv(root / "right.csv", index=False)
                 with self.assertRaisesRegex(ValueError, message):
-                    analyze_comparison(root / "left.csv", root / "right.csv", root / "result",
+                    _compare(root / "left.csv", root / "right.csv", root / "result",
                                        524.0, paired_particle_ids_required=True, bootstrap_resamples=20)
-                self.assertFalse((root / "result").exists())
+                self.assertFalse(list((root / "result").rglob("run_manifest.json")))
 
     def test_explicit_paired_comparison_publishes_bootstrap(self) -> None:
         particle_ids = 4 + 3 * np.arange(31)
@@ -867,10 +882,10 @@ class SourceMappingAndBootstrapTest(unittest.TestCase):
             root = Path(temporary)
             frame.to_csv(root / "left.csv", index=False)
             frame.to_csv(root / "right.csv", index=False)
-            result = analyze_comparison(root / "left.csv", root / "right.csv", root / "result",
+            result = _compare(root / "left.csv", root / "right.csv", root / "result",
                                         524.0, paired_particle_ids_required=True,
                                         bootstrap_resamples=12, bootstrap_seed=7)
-            self.assertTrue((root / "result" / "comparison_metrics.json").is_file())
+            self.assertTrue((result["_test_store_run"] / "comparison_metrics.json").is_file())
         self.assertEqual(result["comparison"]["sample_relationship"], "paired_fixed_particles")
         self.assertAlmostEqual(result["comparison"]["paired_standardized_tof_correlation"], 1.0)
         bootstrap = result["comparison"]["paired_bootstrap"]
@@ -933,7 +948,7 @@ class PeakResultProtocolTests(unittest.TestCase):
             root = Path(temporary)
             for version in (True, 3.0, 2, 5, "4"):
                 with self.subTest(version=version), self.assertRaisesRegex(ValueError, "schema_version"):
-                    analyze_single(root / "absent.csv", root / "output", 524.,
+                    _write_single(root / "absent.csv", root / "output", 524.,
                                    result_schema_version=version)
                 self.assertFalse((root / "output").exists())
 
@@ -950,8 +965,8 @@ class PeakResultProtocolTests(unittest.TestCase):
             source = root / "events.csv"
             original = b"Ion,TofUs\n3,71.0000\n7,71.0001\n11,71.0002\n"
             source.write_bytes(original)
-            legacy = analyze_single(source, root / "legacy", 524.)
-            strict = analyze_single(source, root / "strict", 524., result_schema_version=4)
+            legacy = _write_single(source, root / "legacy", 524.)
+            strict = _write_single(source, root / "strict", 524., result_schema_version=4)
             self.assertEqual(legacy["schema_version"], 3)
             self.assertEqual(legacy["metrics"]["analysis_metadata"]["schema_version"], 1)
             self.assertIn("mass_resolution", legacy["metrics"])

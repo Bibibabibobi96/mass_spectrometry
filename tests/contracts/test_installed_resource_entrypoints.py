@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import os
 from pathlib import Path
 import shutil
@@ -11,10 +10,6 @@ import unittest
 
 
 REPO = Path(__file__).resolve().parents[2]
-ENTRIES = {
-    "candidate": "adapters/simion/resources/register_candidate_layout_template.ps1",
-    "responses": "workflows/resources/compare_responses.ps1",
-}
 
 
 @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 is required")
@@ -60,56 +55,30 @@ class InstalledResourceEntrypointTests(unittest.TestCase):
     def tearDownClass(cls) -> None:
         cls.temporary.cleanup()
 
-    def invoke(self, name: str, arguments: list[str]) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
-            [
-                shutil.which("pwsh") or "pwsh",
-                "-NoProfile",
-                "-NonInteractive",
-                "-File",
-                str(self.package / ENTRIES[name]),
-                "-WorkspaceRoot",
-                str(self.workspace),
-                "-PythonExe",
-                str(self.python),
-                *arguments,
-            ],
-            cwd=self.caller,
-            env=self.environment,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=30,
-        )
-
     def assert_boundary(self, result: subprocess.CompletedProcess[str], sentinel: str) -> None:
         output = result.stdout + result.stderr
         self.assertNotEqual(result.returncode, 0, output)
         self.assertIn(sentinel, output)
         self.assertNotIn("external PYTHONPATH was consumed", output)
 
-    def test_comparison_entries_load_installed_support(self) -> None:
-        support = self.package / "execution/resources/run_artifact_support.ps1"
-        support.write_text("throw 'INSTALLED_COMPARISON_SUPPORT'\n", encoding="utf-8")
-        self.assertFalse((self.package / "workflows/resources/compare_cross_solver.ps1").exists())
-        cases = {
-            "responses": [
-                "-ComsolRunId", "unused", "-SimionRunId", "unused", "-L1RunId", "unused",
-            ],
-        }
-        for name, arguments in cases.items():
-            with self.subTest(entry=name):
-                result = self.invoke(
-                    name,
-                    [*arguments, "-ArtifactRootPath", str(self.artifacts),
-                     "-StoreWorkerRequest", str(self.root / "unused-store-request.json")],
-                )
-                self.assert_boundary(result, "INSTALLED_COMPARISON_SUPPORT")
+    def test_response_application_replaces_retired_installed_resource(self) -> None:
+        self.assertFalse((self.package/'workflows/resources/compare_responses.ps1').exists())
+        self.assertFalse((self.package/'workflows/rf_mass_filter/response_comparison.py').exists())
+        code = (
+            "from pathlib import Path; import importlib.util, sys; "
+            "spec = importlib.util.find_spec('msplatform.applications.rf_response_comparison'); "
+            "assert Path(spec.origin).is_relative_to(Path(sys.argv[1])); "
+            "assert importlib.util.find_spec('msplatform.workflows') is None; "
+            "print('INSTALLED_RESPONSE_OWNER')"
+        )
+        result=subprocess.run([str(self.python),'-I','-B','-c',code,str(self.package)],
+            cwd=self.caller,env=self.environment,capture_output=True,text=True,timeout=30)
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        self.assertIn('INSTALLED_RESPONSE_OWNER',result.stdout)
 
-    def test_compensation_uses_public_workflow_without_retired_powershell_entry(self) -> None:
+    def test_compensation_uses_public_calculation_without_retired_powershell_entry(self) -> None:
         self.assertFalse((self.package / "workflows/resources/execute_oatof_compensation.ps1").exists())
-        self.assertTrue((self.package / "workflows/reflectron_compensation.py").is_file())
+        self.assertTrue((self.package / "compute/reflectron_compensation.py").is_file())
         self.assertTrue((self.package / "analysis/reflectron_voltage_fit.py").is_file())
 
     def test_freezer_copies_actual_installed_sources(self) -> None:
@@ -146,27 +115,15 @@ class InstalledResourceEntrypointTests(unittest.TestCase):
             (code_root / "src/msplatform/components/rf_multipole/transport_comparison.py").is_file()
         )
 
-    def test_candidate_registration_reaches_installed_structure_verifier(self) -> None:
-        verifier = self.package / "adapters/simion/resources/verify_iob_runtime_contract.ps1"
-        verifier.write_text("throw 'INSTALLED_CANDIDATE_VERIFIER'\n", encoding="utf-8")
-        source = self.root / "candidate-source"
-        source.mkdir()
-        (source / "layout.iob").write_bytes(b"software fixture, not an IOB")
-        (source / "layout.con").write_bytes(b"software fixture, not a CON")
-        result = self.invoke(
-            "candidate",
-            [
-                "-SourceIobPath", str(source / "layout.iob"),
-                "-SourceConPath", str(source / "layout.con"),
-                "-RunId", "20261124_120000__build__simion__template-registration",
-                "-ArtifactProjectRoot", str(self.artifacts / "candidate"),
-            ],
-        )
-        self.assert_boundary(result, "INSTALLED_CANDIDATE_VERIFIER")
-        run_config = (self.artifacts / "candidate/runs/20261124_120000__build__simion__template-registration/run_config.json")
-        document = json.loads(run_config.read_text(encoding="utf-8-sig"))
-        self.assertTrue(document["source_is_user_created_layout"])
-        self.assertNotIn("source_is_user_created_nonformal_layout", document)
+    def test_oa_registration_uses_isolated_installed_python(self) -> None:
+        for name in ('register_candidate_layout_template.ps1','build_candidate_layout_placeholders.ps1'):
+            self.assertFalse((self.package/'adapters/simion/resources'/name).exists())
+        code = ("from pathlib import Path; "
+                "from msplatform.compute.simion_layout_registration import SimionLayoutRegistrationRequest; "
+                "SimionLayoutRegistrationRequest(Path('layout.iob'),Path('layout.con'),Path('source'),False,'oa_tof_four_slot')")
+        result=subprocess.run([str(self.python),'-I','-B','-c',code],cwd=self.caller,
+            env=self.environment,capture_output=True,text=True,timeout=30)
+        self.assert_boundary(result,'explicit GUI creation and reopen confirmation is required')
 
     def test_multipole_registration_uses_isolated_installed_python(self) -> None:
         self.assertFalse((self.package / 'workflows/resources/register_simion_layout_template.ps1').exists())

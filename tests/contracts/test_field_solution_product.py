@@ -27,7 +27,7 @@ class FieldSolutionProductTests(unittest.TestCase):
         return dict(manifest=file_record(manifest, 'required_evidence'), product_id='solution')
 
     def test_both_versions_keep_original_bytes_names_and_sealed_identity(self):
-        from msplatform.backends.simion.scalar_sample_binding import _small_product
+        from msplatform.results.scalar_sample_lineage import read_metadata_product
 
         for version, key in ((1, 'backend'), (2, 'field_solver')):
             with self.subTest(version=version), tempfile.TemporaryDirectory() as temporary:
@@ -39,7 +39,7 @@ class FieldSolutionProductTests(unittest.TestCase):
                     source = read_field_solution_product(reference)
                     self.assertEqual(field_solution_solver(source), 'comsol')
                     self.assertIs(read_field_solution_product(source), source)
-                    _, selected, _ = _small_product(reference, 'field_solution', ('reopen_solution',))
+                    _, selected, _ = read_metadata_product(reference, 'field_solution', ('reopen_solution',))
                     self.assertEqual(selected['schema_version'], version)
                     self.assertEqual(selected['metadata'], before)
                 self.assertEqual(source.product_schema_version, version)
@@ -168,7 +168,8 @@ class CurrentComsolFieldSolutionProducts(unittest.TestCase):
                               prepared_manifest=prepared)
                 recovered = pulse._execute_basis_recovery(session_for('basis-recovery', 'basis'), source=source,
                     inputs=inputs, model=model, report=products['background']['data']['solve_pulse_basis'],
-                    computed=computed, limits={}, failed_manifest=failed)
+                    computed=computed, limits={}, failed_manifest=failed,
+                    captured_at="2026-12-03T00:00:00+00:00")
                 numerics = write(root/'numerics.json', {'kind': 'comsol_stationary_default'})
                 cold = stationary._execute_recovery(session_for('stationary-recovery', 'stationary'), source=source,
                     failed_manifest=failed, selected_output=model, numeric_record=numerics,

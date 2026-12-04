@@ -5,23 +5,27 @@ import json
 from collections.abc import Mapping
 
 from msplatform.assembly.model import Assembly
+from msplatform.assembly.resolve_assembly import validate_composition_plan_contract
 from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.io.manifest_records import record_path, require_completed_terminal_publication, verify_record
 from msplatform.results.artifacts import OpenedArtifact
 
 
-_RETIRED_PROJECT = 'single_reflection_oa_tof_mass_analyzer'
+_RETIRED_COMPONENT = 'single_reflection_oa_tof_mass_analyzer'
 
 
 def require_supported_plan(plan: Mapping) -> None:
-    """Reject the retired composite by declared project identity only."""
+    """Admit current v9 scope and reject the retired physical composite identity."""
     if not isinstance(plan, Mapping) or not isinstance(plan.get('components'), Mapping) or not plan['components']:
         raise ValueError('COMSOL native execution requires complete Assembly component provenance')
     for component in plan['components'].values():
-        if not isinstance(component, Mapping) or not isinstance(component.get('project_id'), str) or not component['project_id']:
-            raise ValueError('COMSOL native execution requires explicit component project identities')
-        if component['project_id'] == _RETIRED_PROJECT:
-            raise ValueError('retired composite project cannot start new COMSOL native execution')
+        if (not isinstance(component, Mapping) or type(component.get('schema_version')) is not int
+                or component['schema_version'] != 5 or not isinstance(component.get('component_id'), str)
+                or not component['component_id'] or 'project_id' in component):
+            raise ValueError('COMSOL native execution requires explicit component physical identities')
+        if component['component_id'] == _RETIRED_COMPONENT:
+            raise ValueError('retired composite component cannot start new COMSOL native execution')
+    validate_composition_plan_contract(dict(plan))
 
 
 def require_supported_assembly(assembly: Assembly) -> None:

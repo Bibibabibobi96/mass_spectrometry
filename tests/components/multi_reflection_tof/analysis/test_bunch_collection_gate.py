@@ -1,6 +1,6 @@
 import unittest
 
-from msplatform.workflows.oa_mr.collection_gate import accepted_receipt, evaluate
+from msplatform.components.multi_reflection_tof.collection_gate import accepted_receipt, evaluate
 
 
 class BunchCollectionGateTest(unittest.TestCase):
@@ -23,6 +23,17 @@ class BunchCollectionGateTest(unittest.TestCase):
 
 
 class BunchCollectionGateRegressionTest(unittest.TestCase):
+    def test_old_oa_mr_entries_are_absent_and_collection_has_one_component_owner(self):
+        import importlib.util
+        for name in ("prism_trial", "native_system_runtime", "collection_gate", "source_z_energy_timing_diagnostic"):
+            try:
+                spec = importlib.util.find_spec("msplatform.workflows.oa_mr." + name)
+            except ModuleNotFoundError:
+                spec = None
+            self.assertIsNone(spec, name)
+        self.assertEqual(evaluate.__module__, "msplatform.components.multi_reflection_tof.collection_gate")
+        self.assertEqual(accepted_receipt.__module__, "msplatform.components.multi_reflection_tof.collection_gate")
+
     def test_invalid_rates_and_receipt_policy(self) -> None:
         for value in (None, "0.8", float("nan"), float("inf"), -0.01, 1.01):
             with self.subTest(value=value):
@@ -48,7 +59,7 @@ class BunchCollectionGateRegressionTest(unittest.TestCase):
                 with self.subTest(cohort=cohort):
                     observation.write_text(json.dumps({"cohort_analysis": cohort}), encoding="utf-8")
                     completed = subprocess.run(
-                        [sys.executable, "-m", "msplatform.workflows.oa_mr.collection_gate",
+                        [sys.executable, "-m", "msplatform.applications.oa_mr_collection",
                          "--observation", str(observation), "--output", str(output)],
                         capture_output=True, text=True, check=True,
                         cwd=Path(__file__).resolve().parents[4], timeout=30)

@@ -7,7 +7,7 @@ from unittest.mock import patch
 from tests.contracts import test_generic_scalar_tracing_managed as managed
 from tests.contracts.test_support import generic_scalar_renamed as fixture
 from msplatform import assembly, components
-from msplatform.backends.simion.operations import compile_geometry
+from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry as compile_geometry
 from msplatform.contracts.machine_contracts import ContractError
 
 

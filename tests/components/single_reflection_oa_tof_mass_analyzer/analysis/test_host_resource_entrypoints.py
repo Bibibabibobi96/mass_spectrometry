@@ -15,7 +15,7 @@ PROJECT = Path(__file__).resolve().parents[4] / "src/msplatform/components/singl
 
 def _entry_relative(relative: str) -> str:
     if relative == "verify_project.ps1":
-        return "src/msplatform/workflows/resources/oatof_verify.ps1"
+        return "tools/repository/oatof_verify.ps1"
     if relative.startswith("workflows/"):
         return "src/msplatform/workflows/resources/" + relative.rsplit("/", 1)[-1]
     if relative.startswith("simion/workbench/"):
@@ -88,8 +88,6 @@ foreach($name in @('Save-RunEnvironment','Restore-RunEnvironment')){
                 MASS_SPECTROMETRY_ARTIFACT_ROOT=str(root/"artifacts"),
                 MASS_SPECTROMETRY_EXECUTION_ROOT=str(root/"execution"),
                 MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH=str(root/"host.sqlite3"))
-            if installed == "src/msplatform/adapters/simion/resources/run_ideal_field_diagnostic.ps1":
-                arguments = ["-WorkspaceRoot", str(root), "-ArtifactRootPath", str(root / "artifacts"), *arguments]
             result = subprocess.run(
                 ["pwsh", "-NoProfile", "-NonInteractive", "-File", str(target), *arguments],
                 capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, check=False, env=environment, cwd=root,
@@ -105,21 +103,10 @@ foreach($name in @('Save-RunEnvironment','Restore-RunEnvironment')){
             return output
 
     def test_gate_selects_role_before_work_and_releases_on_failure(self) -> None:
-        for activity, role in (
-            ("", "GATE"),
-            ("-ParameterizedGeometrySmoke", "SIMION"),
-            ("-CandidateComsolSync", "COMSOL"),
-            ("-CandidateCadReport", "GATE"),
-            ("-RecordedReleaseVerification", "COMSOL"),
-        ):
-            with self.subTest(activity=activity):
-                arguments = activity.split() if activity else []
-                output = self.run_failure("verify_project.ps1", arguments)
-                self.assertEqual(output.count(f"TEST_LEASE_ENTER={role}"), 1, output)
-                self.assertEqual(output.count(f"TEST_LEASE_EXIT={role}"), 1, output)
-                self.assertIn("oatof_lifecycle_preflight.ps1", output)
-                stage = "prepare"
-                self.assertIn(f"TEST_LEASE_STAGE={stage}", output)
+        output = self.run_failure("verify_project.ps1", ["-PreflightOnly"])
+        self.assertEqual(output.count("TEST_LEASE_ENTER=GATE"), 1, output)
+        self.assertEqual(output.count("TEST_LEASE_EXIT=GATE"), 1, output)
+        self.assertIn("TEST_LEASE_STAGE=prepare", output)
 
     def test_deep_lua_transport_uses_frozen_root_and_preserves_unknown_writer(self) -> None:
         script = r"""
@@ -286,7 +273,7 @@ foreach($nested in @($false,$true)) {
                 self.assertIn("HANDOFF=PASS", result.stdout)
 
     def test_direct_flights_have_stage_boundaries_and_builder_marks_real_refine(self) -> None:
-        smoke = (PROJECT.parents[3] / "src/msplatform/workflows/parameterized_geometry_smoke.py").read_text(encoding="utf-8")
+        smoke = (PROJECT.parents[3] / "src/msplatform/adapters/simion/oa_ideal_grid.py").read_text(encoding="utf-8")
         self.assertIn('role="SIMION", stage="pa_refine"', smoke)
         self.assertIn('role="SIMION", stage="flight"', smoke)
         self.assertLess(smoke.index('"single_particle_fly"'), smoke.index('role="SIMION", stage="flight"'))
@@ -299,19 +286,19 @@ foreach($nested in @($false,$true)) {
         iob_line = next(line for line in builder.splitlines() if "Invoke-SimionLua" in line and "build_oatof_iob.lua" in line)
         self.assertNotIn("-Refines", iob_line)
         self.assertFalse((PROJECT.parents[1] / "adapters/simion/resources/run_n100_transport.ps1").exists())
-        flight = (PROJECT.parents[1] / "adapters/simion/resources/run_candidate_flight.ps1").read_text(encoding="utf-8")
+        flight = (PROJECT.parents[1] / "adapters/simion/resources/run_oa_flight.ps1").read_text(encoding="utf-8")
         self.assertLess(flight.index("Enter-HostExecutionLease -Role SIMION -Stage flight"),
                         flight.index("Invoke-RepositoryManagedPythonProcess"))
 
     def test_frozen_scheduler_closure_uses_bound_python_and_shared_inheritance(self) -> None:
-        from msplatform.workflows.oa_candidate.candidate_source_closure import (
-            freeze_candidate_source_closure, verify_candidate_source_closure,
+        from msplatform.execution.oa_source_closure import (
+            freeze_oa_source_closure, verify_oa_source_closure,
         )
         with tempfile.TemporaryDirectory(prefix="oa_frozen_resource_test_") as directory:
             root = Path(directory)
             code = root / "code"
-            closure = freeze_candidate_source_closure(code, root / "artifacts", Path(sys.executable), science_root=Path(__file__).resolve().parents[4])
-            verify_candidate_source_closure(closure)
+            closure = freeze_oa_source_closure(code, root / "artifacts", Path(sys.executable), science_root=Path(__file__).resolve().parents[4])
+            verify_oa_source_closure(closure)
             self.assertTrue((code / "src/msplatform/execution/host_resource_scheduler.py").is_file())
             self.assertTrue((code / "src/msplatform/execution/resources/host_resource_policy.json").is_file())
             self.assertTrue((code / "src/msplatform/execution/resources/resource_process_support.ps1").is_file())
@@ -344,7 +331,7 @@ try {
   $child=Enter-HostExecutionLease -Role SIMION -Stage flight
   if(-not $child.inherited -or $child.token -ne $lease.token){throw 'Nested grant duplicated'}
   Exit-HostExecutionLease -Lease $child
-  $flight='./src/msplatform/adapters/simion/resources/run_candidate_flight.ps1'
+  $flight='./src/msplatform/adapters/simion/resources/run_oa_flight.ps1'
   if(-not(Test-Path -LiteralPath $flight)){throw 'Frozen guarded flight action missing'}
   if(Test-Path -LiteralPath './src/msplatform/adapters/simion/resources/run_n100_transport.ps1'){
     throw 'Retired N100 wrapper unexpectedly frozen'

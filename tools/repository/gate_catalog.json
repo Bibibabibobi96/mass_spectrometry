@@ -48,7 +48,7 @@
           "reason": "installed_execution_dependency_changed"
         },
         {
-          "exact": "src/msplatform/workflows/oa_tof_design/source_comparison.py",
+          "regex": "^src/msplatform/(?:applications/oa_ideal_(?:source|worker|worker_context|case|acceptance|slope|replay)|inputs/oa_ideal_source_experiment|analysis/oa_ideal_source_conclusions|assembly/models/oa_tof/ideal_source_(?:comparison|working_points))\\.py$",
           "reason": "installed_tof_host_entry_consumer_changed"
         }
       ],
@@ -433,14 +433,6 @@
           "reason": "static_field_comparison_consumer_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/field_comparison.py",
-          "reason": "retired_field_comparison_changed"
-        },
-        {
-          "exact": "tests/simion/test_field_comparison.py",
-          "reason": "static_field_comparison_consumer_changed"
-        },
-        {
           "exact": "tests/analysis/test_static_field_comparison.py",
           "reason": "static_field_comparison_consumer_changed"
         },
@@ -449,7 +441,7 @@
           "reason": "static_field_comparison_consumer_changed"
         },
         {
-          "regex": "^src/msplatform/(?:(?:applications|results|contracts)/rf_stationary(?:_samples)?|components/rf_multipole/stationary_field_sampling|adapters/(?:comsol/rf_stationary_field|simion/rf_stationary_samples))\\.py$",
+          "regex": "^src/msplatform/(?:applications/rf_stationary(?:_samples)?|(?:contracts|results|adapters/simion)/rf_stationary_samples|components/rf_multipole/stationary_field_sampling)\\.py$",
           "reason": "static_field_comparison_consumer_changed"
         },
         {
@@ -585,7 +577,7 @@
           "reason": "rf_comsol_test_support_changed"
         },
         {
-          "exact": "src/msplatform/applications/rf_comparison_admission.py",
+          "regex": "^src/msplatform/(?:(?:applications/(?:rf_comparison_admission|rf_transport_analysis|rf_series_comparison|rf_source_comparison)|results/(?:rf_comparison_sources|rf_source_comparison)|analysis/particles/(?:rf_transport_comparison|rf_source_comparison))\\.py|execution/resources/rf_store_worker\\.ps1)$",
           "reason": "rf_recorded_comparison_changed"
         },
         {
@@ -601,15 +593,15 @@
           "reason": "octupole_tests_changed"
         },
         {
-          "exact": "src/msplatform/inputs/rf_design.py",
+          "regex": "^src/msplatform/(?:inputs/rf_design|applications/rf_profile_authoring)\\.py$",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "exact": "src/msplatform/inputs/rf_runtime.py",
+          "regex": "^src/msplatform/(?:inputs/rf_runtime|applications/rf_profile_authoring)\\.py$",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "exact": "src/msplatform/applications/rf_resource_budget.py",
+          "regex": "^src/msplatform/(?:applications/rf_resource_budget|inputs/rf_budget)\\.py$",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
@@ -664,10 +656,7 @@
           "exact": "src/msplatform/contracts/schemas/multipole_resolved_design.schema.json",
           "reason": "owned_domain_schema_changed"
         },
-        {
-          "exact": "src/msplatform/contracts/schemas/multipole_transport_experiment_campaign.schema.json",
-          "reason": "owned_domain_schema_changed"
-        },
+
         {
           "regex": "^src/msplatform/contracts/(?!README\\.md$|test_[^/]+\\.(?:py|ps1)$)",
           "reason": "machine_contracts_direct_dependency_changed"
@@ -847,10 +836,7 @@
           "exact": "src/msplatform/contracts/schemas/multipole_resolved_design.schema.json",
           "reason": "specialized_schema_metadata_changed"
         },
-        {
-          "exact": "src/msplatform/contracts/schemas/multipole_transport_experiment_campaign.schema.json",
-          "reason": "specialized_schema_metadata_changed"
-        },
+
         {
           "exact": "src/msplatform/contracts/schemas/oatof_experiment_campaign.schema.json",
           "reason": "specialized_schema_metadata_changed"
@@ -888,11 +874,19 @@
           "reason": "specialized_schema_metadata_changed"
         },
         {
+          "exact": "src/msplatform/contracts/schemas/oa_three_zone_c3_input.schema.json",
+          "reason": "specialized_schema_metadata_changed"
+        },
+        {
           "exact": "src/msplatform/contracts/schemas/oa_three_zone_resolved_design.schema.json",
           "reason": "specialized_schema_metadata_changed"
         },
         {
           "exact": "src/msplatform/contracts/schemas/oa_parameter_search_decision.schema.json",
+          "reason": "specialized_schema_metadata_changed"
+        },
+        {
+          "regex": "^src/msplatform/(?:inputs/oa_ideal_selection\\.py|applications/oa_three_zone_design\\.py)$",
           "reason": "specialized_schema_metadata_changed"
         },
         {
@@ -988,11 +982,11 @@
           "reason": "cloc_contract_tests_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/dual_cone_transport_execution.py",
+          "exact": "src/msplatform/adapters/simion/dual_cone_transport_operations.py",
           "reason": "dual_cone_transport_operation_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/dual_cone_transport.py",
+          "exact": "src/msplatform/adapters/simion/dual_cone_input_files.py",
           "reason": "dual_cone_transport_operation_changed"
         },
         {
@@ -1004,7 +998,7 @@
           "reason": "dual_cone_grid_projection_changed"
         },
         {
-          "exact": "src/msplatform/workflows/dual_cone_transport.py",
+          "regex": "^src/msplatform/(?:applications|inputs)/(?:sds_collision_source|sds_preparation)\\.py$",
           "reason": "dual_cone_transport_operation_changed"
         },
         {
@@ -1020,7 +1014,7 @@
           "reason": "dual_cone_transport_operation_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/dual_cone_stages.py",
+          "regex": "^src/msplatform/(?:adapters/simion/dual_cone_model_projection|applications/dual_cone_native|results/dual_cone_stage_source)\\.py$",
           "reason": "dual_cone_independent_stage_projection_changed"
         },
         {
@@ -1038,10 +1032,6 @@
         {
           "regex": "^tests/contracts/test_support/installed_(?:strict_json|workbench_seed|static_field|recorded_birth|sfi_consumer)_probe\\.py$",
           "reason": "installed_probe_support_changed"
-        },
-        {
-          "exact": "src/msplatform/workflows/config/assembly_registry.json",
-          "reason": "assembly_execution_contract_changed"
         },
         {
           "exact": "src/msplatform/execution/resources/runtime_dependencies.json",
@@ -1102,7 +1092,7 @@
         ],
         "dependencies": [
           {
-            "matches": [{"regex": "^src/msplatform/(?:applications/simion_layout_(?:registration|materialization)|adapters/simion/layout_registration|compute/simion_layout_registration|contracts/simion_layout|results/simion_layout_registration)\\.py$", "reason": "explicit_simion_layout_product_consumers"}],
+            "matches": [{"regex": "^src/msplatform/(?:applications/simion_layout_(?:registration|materialization)|adapters/simion/layout_registration|compute/simion_layout_registration|results/simion_layout_registration)\\.py$", "reason": "explicit_simion_layout_product_consumers"}],
             "modules": ["tests/contracts/test_simion_layout_registration.py", "tests/contracts/test_installed_resource_entrypoints.py"],
             "dependency_profile": "locked"
           },
@@ -1115,22 +1105,6 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [
-              {
-                "regex": "^src/msplatform/(?:applications/(?:rf_comparison_admission|rf_interface_assessment|rf_paired_source)|inputs/rf_interface_assessment|results/(?:rf_source_comparison|rf_response_comparison|rf_particle_event_census)|components/rf_multipole/interface_particle_source)\\.py$",
-                "reason": "rf_recorded_interfaces_and_census_consumers_changed"
-              }
-            ],
-            "modules": [
-              "tests/components/rf_multipole_ion_optics/analysis/test_rf_recorded_comparison_store.py",
-              "tests/components/rf_multipole_ion_optics/analysis/test_rf_interface_assessment_store.py",
-              "tests/components/rf_multipole_ion_optics/analysis/test_generate_interface_particle_table.py",
-              "tests/components/rf_multipole_ion_optics/analysis/test_mass_filter_response_comparison.py",
-              "tests/components/rf_multipole_ion_optics/analysis/test_same_solver_numerical_convergence.py"
-            ],
-            "dependency_profile": "locked"
-          },
-          {
             "matches": [{"exact": "src/msplatform/adapters/comsol/gas_flow.py", "reason": "comsol_gas_model_evidence_reader_changed"}],
             "modules": ["tests/contracts/test_comsol_gas_flow.py"],
             "dependency_profile": "locked"
@@ -1138,7 +1112,17 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:(?:analysis|applications|inputs)/oa_truncation\\.py|results/(?:export|oa_truncation)\\.py|components/single_reflection_oa_tof/config/truncation_settings\\.json)$",
+                "regex": "^src/msplatform/(?:applications/artifact_layout_verification|adapters/simion/recorded_pa_layout|contracts/immutable_pa_parity|execution/verify_artifact_layout)\\.py$",
+                "reason": "artifact_layout_read_only_consumer_changed"
+              }
+            ],
+            "modules": ["tests/contracts/test_verify_artifact_layout.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {
+          "regex": "^src/msplatform/(?:(?:analysis|applications|inputs)/oa_truncation\\.py|results/(?:export|oa_truncation)\\.py|components/single_reflection_oa_tof/config/truncation_settings\\.json)$",
                 "reason": "oa_truncation_consumer_changed"
               }
             ],
@@ -1153,16 +1137,8 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:analysis/(?:mass_spectrum|spectra/(?:__init__|calibration|widths|mass_spectrum))|compute/mass_spectrum|visualization/(?:__init__|mass_spectrum)|results/(?:historical_)?mass_spectrum|execution/historical_mass_spectrum_worker|workflows/historical_mass_analysis|contracts/particle_identity)\\.py$",
+                "regex": "^src/msplatform/(?:analysis/(?:mass_spectrum|spectra/(?:__init__|calibration|widths|mass_spectrum))|applications/(?:mass_spectrum|historical_mass_spectrum_worker|historical_mass_analysis)|visualization/(?:__init__|mass_spectrum)|results/(?:historical_)?mass_spectrum|contracts/particle_identity)\\.py$",
                 "reason": "historical_mass_pipeline_changed"
-              },
-              {
-                "exact": "src/msplatform/workflows/single_reflection_mass_spectrum_study.py",
-                "reason": "retired_mass_producer_deleted"
-              },
-              {
-                "exact": "src/msplatform/workflows/resources/run_mass_spectrum_candidate.ps1",
-                "reason": "retired_mass_entry_deleted"
               }
             ],
             "modules": [
@@ -1175,7 +1151,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:workflows/reflectron_compensation|analysis/reflectron_compensation|analysis/reflectron_voltage_fit|backends/simion/reflectron_response_binding)\\.py$",
+                "regex": "^src/msplatform/(?:(?:applications|compute|analysis)/reflectron_compensation|analysis/reflectron_voltage_fit|(?:applications|adapters/simion)/reflectron_response|results/axis_response_samples)\\.py$",
                 "reason": "current_reflectron_pipeline_changed"
               },
               {
@@ -1186,7 +1162,9 @@
             "modules": [
               "tests/contracts/test_reflectron_response_binding.py",
               "tests/contracts/test_reflectron_compensation_analysis.py",
-              "tests/contracts/test_compensation_recipe_guard.py"
+              "tests/contracts/test_compensation_source_guard.py",
+              "tests/contracts/test_axis_response_samples.py",
+              "tests/contracts/test_reflectron_axis_export.py"
             ],
             "dependency_profile": "locked"
           },
@@ -1228,20 +1206,17 @@
                 "reason": "public_cli_validation_changed"
               },
               {
-                "exact": "src/msplatform/workflows/tracing.py",
+                "exact": "src/msplatform/applications/tracing.py",
                 "reason": "public_trace_dispatch_changed"
               },
               {
                 "exact": "src/msplatform/inputs/tracing_author.py",
-                "reason": "trace_author_snapshot_changed"
+                "reason": "public_trace_source_capture_changed"
               }
             ],
             "modules": [
               "tests/contracts/test_cli_validation.py",
-              "tests/contracts/test_trace_author_entry.py",
-              "tests/contracts/test_compute_sampling.py",
-              "tests/contracts/test_native_compute_request.py",
-              "tests/contracts/test_installed_scientific_core.py"
+              "tests/contracts/test_public_trace_entry.py"
             ],
             "dependency_profile": "locked"
           },
@@ -1288,10 +1263,6 @@
                 "reason": "reference_chain_changed"
               },
               {
-                "exact": "src/msplatform/inputs/reference_trace_contract.py",
-                "reason": "reference_author_contract_changed"
-              },
-              {
                 "exact": "src/msplatform/results/particle_data.py",
                 "reason": "reference_chain_changed"
               },
@@ -1300,7 +1271,7 @@
                 "reason": "reference_constants_changed"
               },
               {
-                "regex": "^src/msplatform/(?:workflows/reference_tracing|compute/(?:reference_trace|api|inputs|sampling|__init__))\\.py$",
+                "regex": "^src/msplatform/(?:compute/(?:reference_trace|api|inputs|sampling|__init__))\\.py$",
                 "reason": "reference_chain_changed"
               },
               {
@@ -1308,8 +1279,12 @@
                 "reason": "reference_research_author_changed"
               },
               {
-                "exact": "src/msplatform/workflows/tracing.py",
+                "exact": "src/msplatform/applications/tracing.py",
                 "reason": "public_tracing_changed"
+              },
+              {
+                "exact": "src/msplatform/results/managed_trace.py",
+                "reason": "published_trace_reanalysis_changed"
               },
               {
                 "exact": "src/msplatform/results/model.py",
@@ -1330,7 +1305,7 @@
               "tests/contracts/test_compute_sampling.py",
               "tests/contracts/test_reference_field_products.py",
               "tests/contracts/test_artifact_store.py",
-              "tests/contracts/test_reference_workflow.py"
+              "tests/contracts/test_reference_trace_execution.py"
             ],
             "dependency_profile": "locked"
           },
@@ -1475,7 +1450,7 @@
                 "reason": "ip_gas_regions_changed"
               },
               {
-                "exact": "src/msplatform/applications/ip_native_preparation.py",
+                "regex": "^src/msplatform/(?:applications/ip_native_preparation|inputs/ip_native_inputs)\\.py$",
                 "reason": "ip_gas_preparation_changed"
               },
               {
@@ -1504,7 +1479,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:adapters/comsol/gas_flow|compute/gas_flow|components/dual_cone_tandem_quadrupole/gas_flow_request)\\.(?:py|ps1)$",
+                "regex": "^src/msplatform/(?:adapters/comsol/gas_flow|compute/gas_flow|components/dual_cone_tandem_quadrupole/gas_flow_request|adapters/comsol/matlab/(?:build_and_solve_axisymmetric_gas_flow|run_axisymmetric_gas_flow))\\.(?:py|m)$",
                 "reason": "dual_cone_gas_calculation_changed"
               },
               {
@@ -1525,7 +1500,8 @@
               "tests/components/dual_cone_tandem_quadrupole/test_dual_cone_stages.py",
               "tests/components/dual_cone_tandem_quadrupole/test_dual_cone_managed_stages.py",
               "tests/components/dual_cone_tandem_quadrupole/test_dual_cone_transport_execution.py",
-              "tests/components/dual_cone_tandem_quadrupole/test_dual_cone_transport.py"
+              "tests/components/dual_cone_tandem_quadrupole/test_dual_cone_transport.py",
+              "tests/components/dual_cone_tandem_quadrupole/test_sds_preparation.py"
             ],
             "dependency_profile": "locked"
           },
@@ -1609,10 +1585,7 @@
                 "exact": "src/msplatform/contracts/schemas/multipole_resolved_design.schema.json",
                 "reason": "specialized_schema_metadata_changed"
               },
-              {
-                "exact": "src/msplatform/contracts/schemas/multipole_transport_experiment_campaign.schema.json",
-                "reason": "specialized_schema_metadata_changed"
-              },
+
               {
                 "exact": "src/msplatform/contracts/schemas/oatof_experiment_campaign.schema.json",
                 "reason": "specialized_schema_metadata_changed"
@@ -1650,11 +1623,19 @@
                 "reason": "specialized_schema_metadata_changed"
               },
               {
+                "exact": "src/msplatform/contracts/schemas/oa_three_zone_c3_input.schema.json",
+                "reason": "specialized_schema_metadata_changed"
+              },
+              {
                 "exact": "src/msplatform/contracts/schemas/oa_three_zone_resolved_design.schema.json",
                 "reason": "specialized_schema_metadata_changed"
               },
               {
                 "exact": "src/msplatform/contracts/schemas/oa_parameter_search_decision.schema.json",
+                "reason": "specialized_schema_metadata_changed"
+              },
+              {
+                "regex": "^src/msplatform/(?:inputs/oa_ideal_selection\\.py|applications/oa_three_zone_design\\.py)$",
                 "reason": "specialized_schema_metadata_changed"
               }
             ],
@@ -1814,27 +1795,25 @@
           },
           {
             "matches": [
+
               {
-                "exact": "src/msplatform/workflows/multipole_ip/continuous.py",
-                "reason": "retired_rf_ip_entry_deleted"
-              },
-              {
-                "exact": "src/msplatform/backends/simion/tracing_execution.py",
+                "exact": "src/msplatform/adapters/simion/tracing_execution.py",
                 "reason": "birth_admission_changed"
               },
               {
-                "regex": "^src/msplatform/(?:workflows/native_tracing|inputs/native_trace_contract|backends/simion/rf_tracing_execution)\\.py$",
+                "regex": "^src/msplatform/(?:applications/(?:native_tracing|simion_tracing_execution|ip_hs1_admission|tracing_field_binding)|inputs/native_trace_contract|inputs/tracing_author)\\.py$",
                 "reason": "public_rf_ip_dispatch_changed"
               },
               {
-                "regex": "^tests/contracts/test_support/(?:rf_ip_native_recipe|rf_ip_inert_field)\\.py$",
+                "regex": "^tests/contracts/test_support/(?:rf_ip_native_input|rf_ip_inert_field)\\.py$",
                 "reason": "public_rf_ip_fixture_changed"
               }
             ],
             "modules": [
               "tests/contracts/test_simion_birth_admission.py",
+              "tests/contracts/test_simion_tracing_execution.py",
               "tests/contracts/test_public_rf_ip.py",
-              "tests/contracts/test_public_rf_ip_recipe.py",
+              "tests/contracts/test_public_rf_ip_input.py",
               "tests/contracts/test_public_rf_ip_field_reference.py",
               "tests/contracts/test_public_rf_ip_store.py",
               "tests/contracts/test_public_hs1_authority.py",
@@ -1869,7 +1848,6 @@
             ],
             "modules": [
               "tests/contracts/test_peak_spectrum_product.py",
-              "tests/contracts/test_source_mapping_bin_product.py",
               "tests/contracts/test_native_detector_analysis.py",
               "tests/contracts/test_historical_comsol_report.py"
             ],
@@ -1937,31 +1915,15 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/examples/oa_split_tof_mass_scan_small_v1\\.(?:json|toml)$", "reason": "public_mass_scan_example_changed"}],
+            "matches": [{"exact": "src/msplatform/examples/oa_split_tof_mass_scan_small_v1.json", "reason": "public_mass_scan_example_changed"}],
             "modules": ["tests/contracts/test_native_mass_scan_example.py"],
-            "dependency_profile": "locked"
-          },
-          {
-            "matches": [
-              {"exact": "src/msplatform/adapters/simion/prepared_model.py", "reason": "prepared_simion_model_reader_changed"},
-              {"exact": "src/msplatform/adapters/simion/field_identity.py", "reason": "simion_downstream_spatial_identity_changed"}
-            ],
-            "modules": [
-              "tests/contracts/test_simion_prepared_model.py",
-              "tests/contracts/test_simion_model_open.py",
-              "tests/contracts/test_simion_fields_execution.py",
-              "tests/contracts/test_simion_field_guards.py",
-              "tests/contracts/test_native_compute_request.py",
-              "tests/contracts/test_compensated_full_store.py",
-              "tests/contracts/test_installed_scientific_core.py"
-            ],
             "dependency_profile": "locked"
           },
           {
             "matches": [
               {"exact": "src/msplatform/adapters/simion/field_bank.py", "reason": "simion_field_bank_protocol_changed"},
               {"exact": "src/msplatform/adapters/simion/field_identity.py", "reason": "simion_working_point_member_identity_changed"},
-              {"exact": "src/msplatform/backends/simion/tracing_program.py", "reason": "simion_discovery_rendering_changed"}
+              {"exact": "src/msplatform/adapters/simion/tracing_program.py", "reason": "simion_discovery_rendering_changed"}
             ],
             "modules": [
               "tests/contracts/test_simion_field_bank.py",
@@ -1985,8 +1947,8 @@
             "matches": [{"exact": "src/msplatform/inputs/native_trace_assets.py", "reason": "native_manifest_freeze_consumers"},
                         {"exact": "src/msplatform/inputs/dual_cone_tracing.py", "reason": "sds_complete_cohort_admission"}],
             "modules": [
-              "tests/contracts/test_dual_cone_recipe.py",
-              "tests/contracts/test_public_sds_store.py"
+              "tests/contracts/test_public_sds_store.py",
+              "tests/contracts/test_public_sds_options.py"
             ],
             "dependency_profile": "locked"
           },
@@ -2004,6 +1966,11 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [{"regex": "^src/msplatform/(?:results/(?:field_solution_product|comsol_field_source)|applications/scalar_world_tracing)\\.py$", "reason": "scalar_world_source_binding_changed"}],
+            "modules": ["tests/contracts/test_scalar_workflow.py"],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [{"regex": "^src/msplatform/(?:compute/trajectory_analysis|results/simion_trajectory|contracts/particle_source_provenance)\\.py$", "reason": "published_trajectory_consumer_changed"}],
             "modules": [
               "tests/contracts/test_simion_trajectory_analysis.py",
@@ -2015,35 +1982,70 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [
-              {"exact": "src/msplatform/inputs/native_trace_request.py", "reason": "native_trace_request_changed"},
-              {"exact": "src/msplatform/inputs/native_trace_contract.py", "reason": "native_trace_contract_changed"}
-            ],
+            "matches": [{"regex": "^src/msplatform/(?:inputs/(?:native_trace_request|tracing_author)|compute/trace_input)\\.py$", "reason": "trace_input_boundary_changed"}],
             "modules": [
               "tests/contracts/test_native_compute_request.py",
-              "tests/contracts/test_native_recipe.py",
-              "tests/contracts/test_native_species.py",
-              "tests/contracts/test_comsol_workflow.py",
-              "tests/contracts/test_public_sds_options.py",
-              "tests/contracts/test_public_recorded_birth.py",
+              "tests/contracts/test_native_execution.py",
+              "tests/contracts/test_scientific_core_boundaries.py",
               "tests/contracts/test_public_rf_ip_store.py",
+              "tests/contracts/test_public_ip_mr_trace.py",
               "tests/contracts/test_public_sds_store.py",
+              "tests/contracts/test_dual_cone_author.py",
               "tests/contracts/test_installed_scientific_core.py"
             ],
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:results/single_reflection_particle_table|compute/oa_peak_analysis|workflows/historical_comsol_detector)\\.py$", "reason": "detected_observation_product_changed"}],
+            "matches": [
+              {
+                "regex": "^src/msplatform/(?:inputs/oa_peak_comparison|applications/oa_peak_analysis|results/oa_peak_comparison_tables)\\.py$",
+                "reason": "oa_typed_peak_product_changed"
+              }
+            ],
+            "modules": [
+              "tests/contracts/test_oa_peak_comparison_store.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"regex": "^src/msplatform/(?:inputs/oa_peak_single|applications/(?:oa_peak_analysis|oa_detector_analysis))\\.py$", "reason": "oa_single_and_recording_actual_consumers_changed"}],
+            "modules": ["tests/contracts/test_oa_peak_file_analysis.py", "tests/contracts/test_detected_observation_export.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {
+                "regex": "^src/msplatform/(?:inputs/mr_condition_grid|applications/mr_condition_(?:grid|sources|terminal|resume|execution)|components/multi_reflection_tof/condition_grid|analysis/mr_condition_comparison|results/mr_(?:workpoint_checkpoint|condition_records)|contracts/schemas/mr_condition_grid_input\\.schema)\\.(?:py|json)$",
+                "reason": "mr_current_condition_grid_consumers_changed"
+              },
+              {
+                "regex": "^src/msplatform/(?:applications/resources/mr_condition\\.ps1|components/multi_reflection_tof/config/(?:condition_grid|mr_condition_store_policy)\\.json)$",
+                "reason": "mr_current_condition_execution_changed"
+              }
+            ],
+            "modules": [
+              "tests/components/multi_reflection_tof/analysis/test_mr_condition_execution.py",
+              "tests/contracts/test_mr_condition_grid.py",
+              "tests/contracts/test_mr_condition_sources.py",
+              "tests/contracts/test_mr_condition_terminal.py",
+              "tests/contracts/test_mr_reusable_stripe.py",
+              "tests/components/multi_reflection_tof/analysis/test_mr_condition_resume.py",
+              "tests/components/multi_reflection_tof/analysis/test_downstream_workpoint_checkpoint.py",
+              "tests/components/multi_reflection_tof/analysis/test_source_z_energy_timing_diagnostic.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"regex": "^src/msplatform/(?:results/(?:single_reflection_particle_table|historical_comsol_source)|inputs/oa_detector_analysis|applications/(?:oa_detector_analysis|oa_peak_analysis|oa_historical_detector))\\.py$", "reason": "detected_observation_product_changed"}],
             "modules": [
               "tests/contracts/test_detected_observation_export.py",
-              "tests/contracts/test_source_mapping_bin_product.py",
               "tests/contracts/test_historical_comsol_report.py",
               "tests/contracts/test_installed_scientific_core.py"
             ],
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:results/paired_source_mapping|workflows/oa_tof_design/single_reflection_analysis|(?:applications|compute)/oa_cross_solver_reanalysis|(?:inputs|results)/oa_export_comparison)\\.py$", "reason": "paired_source_mapping_chain_changed"}],
+            "matches": [{"regex": "^src/msplatform/(?:results/paired_source_mapping)\\.py$", "reason": "paired_source_mapping_chain_changed"}],
             "modules": [
               "tests/contracts/test_paired_source_mapping.py",
               "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_peak_metrics.py",
@@ -2115,7 +2117,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/backends/simion/(?:scalar_sample_binding|carrier_rf_pulse_scalar_binding|ip_mr_scalar_binding|tracing_program|rf_tracing_program|tracing_execution|operations)\\.py$",
+                "regex": "^src/msplatform/(?:applications/(?:ip_mr_scalar_sources|linear_scalar_fields|pulsed_scalar_fields|scalar_samples|scalar_world_tracing|simion_tracing_execution)|assembly/scalar_representation|adapters/comsol/ip_mr_scalar_basis|results/scalar_sample_lineage|adapters/simion/(?:scalar_samples|tracing_program|rf_tracing_program|tracing_execution|tracing_workbench)|backends/simion/operations)\\.py$",
                 "reason": "scalar_refinement_consumer_changed"
               }
             ],
@@ -2200,23 +2202,10 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"exact": "src/msplatform/adapters/simion/trajectory_quality.py", "reason": "simion_program_quality_changed"}],
-            "modules": ["tests/contracts/test_simion_trajectory_quality.py"],
-            "dependency_profile": "locked"
-          },
-          {
-            "matches": [{"exact": "src/msplatform/adapters/simion/model_types.py", "reason": "simion_model_types_changed"}],
-            "modules": [
-              "tests/contracts/test_simion_model_types.py",
-              "tests/contracts/test_simion_prepared_model.py",
-              "tests/contracts/test_ip_mr_scalar_basis.py"
-            ],
-            "dependency_profile": "locked"
-          },
-          {
-            "matches": [{"exact": "src/msplatform/adapters/simion/model_execution.py", "reason": "simion_model_worker_changed"}],
+            "matches": [{"regex": "^src/msplatform/(?:adapters/simion/model_execution|applications/simion_model_execution)\\.py$", "reason": "simion_model_worker_changed"}],
             "modules": [
               "tests/contracts/test_simion_model_execution.py",
+              "tests/contracts/test_simion_model_open.py",
               "tests/execution/test_model_store_protection.py",
               "tests/contracts/test_platform_api.py",
               "tests/contracts/test_installed_scientific_core.py"
@@ -2262,9 +2251,10 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"exact": "src/msplatform/adapters/simion/runtime_materialization.py", "reason": "simion_runtime_materialization_changed"}],
+            "matches": [{"exact": "src/msplatform/adapters/simion/resources/build_oatof_simion_runtime.ps1", "reason": "oa_runtime_builder_changed"}],
             "modules": [
-              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_stage_formal_simion_runtime.py",
+              "tests/contracts/test_oa_two_zone_simion.py",
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_historical_simion_delivery.py",
               "tests/contracts/test_installed_scientific_core.py"
             ],
             "dependency_profile": "locked"
@@ -2490,11 +2480,11 @@
                 "reason": "dual_cone_gas_sampling_changed"
               },
               {
-                "exact": "src/msplatform/backends/simion/dual_cone_transport_execution.py",
+                "exact": "src/msplatform/adapters/simion/dual_cone_transport_operations.py",
                 "reason": "dual_cone_transport_operation_changed"
               },
               {
-                "exact": "src/msplatform/backends/simion/dual_cone_transport.py",
+                "exact": "src/msplatform/adapters/simion/dual_cone_input_files.py",
                 "reason": "dual_cone_transport_operation_changed"
               },
               {
@@ -2506,7 +2496,7 @@
                 "reason": "dual_cone_grid_projection_changed"
               },
               {
-                "exact": "src/msplatform/workflows/dual_cone_transport.py",
+                "regex": "^src/msplatform/(?:applications|inputs)/(?:sds_collision_source|sds_preparation)\\.py$",
                 "reason": "dual_cone_transport_operation_changed"
               },
               {
@@ -2538,19 +2528,15 @@
                 "reason": "dual_cone_native_operation_dependency_changed"
               },
               {
-                "exact": "src/msplatform/backends/simion/dual_cone_stage_execution.py",
+                "exact": "src/msplatform/adapters/simion/dual_cone_stage_operations.py",
                 "reason": "dual_cone_managed_independent_stages_changed"
               },
               {
-                "exact": "src/msplatform/adapters/simion/dual_cone_model_projection.py",
-                "reason": "dual_cone_geometry_projection_changed"
-              },
-              {
-                "exact": "src/msplatform/workflows/dual_cone_stages.py",
+                "exact": "src/msplatform/applications/dual_cone_native.py",
                 "reason": "dual_cone_managed_independent_stages_changed"
               },
               {
-                "exact": "src/msplatform/backends/simion/dual_cone_stages.py",
+                "regex": "^src/msplatform/(?:adapters/simion/dual_cone_model_projection|results/dual_cone_stage_source)\\.py$",
                 "reason": "dual_cone_independent_stage_projection_changed"
               },
               {
@@ -2561,6 +2547,7 @@
             "modules": [
               "tests/components/dual_cone_tandem_quadrupole/test_dual_cone_transport_execution.py",
               "tests/components/dual_cone_tandem_quadrupole/test_dual_cone_transport.py",
+              "tests/components/dual_cone_tandem_quadrupole/test_sds_preparation.py",
               "tests/components/dual_cone_tandem_quadrupole/test_dual_cone_stages.py",
               "tests/components/dual_cone_tandem_quadrupole/test_dual_cone_iob.py",
               "tests/components/dual_cone_tandem_quadrupole/test_dual_cone_placement.py",
@@ -2591,7 +2578,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:(?:applications|adapters/simion)/(?:assembly_fields|rf_fields)|backends/simion/(?:rf_field_execution|field_closure|operations|model))\\.py$",
+                "regex": "^src/msplatform/(?:(?:applications|adapters/simion)/(?:assembly_fields|rf_fields)|applications/field_admission|adapters/simion/(?:field_binding|field_identity|field_audit)|results/field_solution_product|backends/simion/operations)\\.py$",
                 "reason": "independent_oa_field_stage_changed"
               },
               {
@@ -2734,7 +2721,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/backends/simion/(?:carrier_rf_pulse_scalar_binding|operations|tracing_(?:execution|units|program|field_observation))\\.py$",
+                "regex": "^src/msplatform/(?:applications/(?:pulsed_scalar_fields|scalar_samples|scalar_world_tracing|simion_tracing_execution)|assembly/scalar_representation|adapters/simion/(?:scalar_samples|tracing_execution|tracing_program)|backends/simion/(?:operations|tracing_(?:units|field_observation)))\\.py$",
                 "reason": "carrier_rf_pulse_scalar_actual_consumer_changed"
               },
               {
@@ -2742,7 +2729,7 @@
                 "reason": "carrier_rf_pulse_scalar_runtime_changed"
               },
               {
-                "regex": "^src/msplatform/(?:particle_release/authoring\\.py|workflows/native_tracing\\.py|backends/simion/compiler\\.py)$",
+                "regex": "^src/msplatform/(?:particle_release/(?:authoring|realization)|applications/native_tracing(?:_admission)?|adapters/simion/geometry_compiler)\\.py$",
                 "reason": "current_public_recorded_birth_changed"
               }
             ],
@@ -2751,7 +2738,7 @@
               "tests/contracts/test_carrier_rf_pulse_scalar_runtime.py",
               "tests/contracts/test_carrier_rf_pulse_scalar_sheets.py",
               "tests/contracts/test_carrier_rf_pulse_scalar_tracing.py",
-              "tests/contracts/test_sfi_recorded_birth_entry.py",
+              "tests/contracts/test_retired_recorded_birth_entry.py",
               "tests/contracts/test_public_recorded_birth.py"
             ],
             "dependency_profile": "locked"
@@ -2771,7 +2758,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:backends/simion/(?:assembly_geometry|ip_geometry|model|native_plans|generic_scalar_binding|operations|rf_tracing_execution|rf_tracing_program|tracing_execution|tracing_units)|adapters/simion/(?:model_execution|collision_hs1))\\.py$",
+                "regex": "^src/msplatform/(?:applications/(?:linear_scalar_fields|ip_hs1_admission|tracing_field_binding|tracing_recovery|simion_tracing_execution)|backends/simion/(?:ip_geometry|operations)|adapters/simion/(?:assembly_geometry|model_execution|collision_hs1|native_plans|prepared_model|tracing_execution|rf_tracing_program|tracing_workbench|tracing_units)|results/simion_tracing_units)\\.py$",
                 "reason": "neutral_ip_geometry_schedule_consumer_changed"
               },
               {
@@ -2803,7 +2790,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/backends/simion/(?:assembly_geometry|mr_geometry)\\.py$",
+                "regex": "^src/msplatform/(?:adapters/simion/assembly_geometry|backends/simion/mr_geometry)\\.py$",
                 "reason": "neutral_mr_primitive_emitter_changed"
               },
               {
@@ -2823,7 +2810,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:components/cad_geometry|adapters/cadquery/(?:step|geometry)|adapters/simion/rf_fields|backends/simion/(?:assembly_geometry|generic_geometry|generic_scalar_binding|model|rf_field_execution|neutral_sampled_field))\\.py$",
+                "regex": "^src/msplatform/(?:components/cad_geometry|adapters/cadquery/(?:step|geometry)|adapters/simion/(?:assembly_geometry|rf_fields)|applications/linear_scalar_fields|backends/simion/(?:generic_geometry|model|rf_field_execution|neutral_sampled_field))\\.py$",
                 "reason": "canonical_contact_geometry_or_workpoint_changed"
               }
             ],
@@ -2846,12 +2833,9 @@
           },
           {
             "matches": [
+
               {
-                "exact": "src/msplatform/workflows/multipole_ip/continuous.py",
-                "reason": "retired_rf_ip_entry_deleted"
-              },
-              {
-                "exact": "src/msplatform/backends/simion/operations.py",
+                "exact": "src/msplatform/applications/simion_operations.py",
                 "reason": "continuous_tracing_public_operation_changed"
               }
             ],
@@ -2863,7 +2847,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:applications/assembly_fields|adapters/simion/(?:resources|native_surface_state|standalone_pa_composition|assembly_fields)|backends/simion/(?:generic_geometry|assembly_geometry|model|field_closure|generic_scalar_binding|neutral_sampled_field|operations|rf_tracing_execution|rf_tracing_program|rf_tracing_collection|tracing_execution|tracing_collection|tracing_units|native_plans|ip_mr_collision_lineage|scalar_sample_binding|collision_overlay|source))\\.py$",
+                "regex": "^src/msplatform/(?:applications/(?:assembly_fields|field_admission|linear_scalar_fields|scalar_samples|ip_hs1_admission|tracing_field_binding|tracing_recovery|simion_tracing_execution)|assembly/scalar_representation|adapters/simion/(?:assembly_geometry|scalar_samples|resources|native_surface_state|standalone_pa_composition|assembly_fields|generic_geometry|prepared_model|field_binding|tracing_execution|rf_tracing_program|tracing_workbench|terminal_recording|native_plans|collision_pa|tracing_units|tracing_field_observation|tracing_observations|rf_tracing_collection|tracing_collection)|results/(?:field_solution_product|scalar_sample_lineage|terminal_facts|simion_tracing_units|flight_census)|backends/simion/(?:neutral_sampled_field|operations|ip_mr_collision_lineage|source))\\.py$",
                 "reason": "generic_sampled_simion_consumer_changed"
               },
               {
@@ -2917,7 +2901,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:applications/ip_mr_fields|adapters/simion/(?:resources|ip_mr_field_transport)|backends/simion/(?:ip_mr_(?:field_execution|collision_lineage|collision_priority|scalar_binding|tracing_admission)|rf_tracing_execution|field_closure|operations))\\.py$",
+                "regex": "^src/msplatform/(?:applications/(?:ip_mr_fields|ip_mr_scalar_sources|field_admission|ip_hs1_admission|tracing_field_binding)|adapters/simion/(?:resources|ip_mr_field_transport|field_binding)|results/field_solution_product|backends/simion/(?:ip_mr_(?:collision_lineage|collision_priority|tracing_admission)|operations))\\.py$",
                 "reason": "sampled_ip_mr_field_consumer_changed"
               },
               {
@@ -2943,7 +2927,6 @@
           },
           {
             "matches": [
-              {"exact": "src/msplatform/workflows/native_evidence.py", "reason": "native_worker_evidence_changed"},
               {"exact": "src/msplatform/execution/native_worker_evidence.py", "reason": "native_worker_evidence_changed"}
             ],
             "modules": [
@@ -2982,16 +2965,12 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/workflows/config/assembly_registry.json",
-                "reason": "assembly_execution_contract_changed"
-              },
-              {
                 "exact": "src/msplatform/execution/resources/runtime_dependencies.json",
                 "reason": "assembly_execution_contract_changed"
               }
             ],
             "modules": [
-              "tests/contracts/test_sfi_recorded_birth_entry.py",
+              "tests/contracts/test_retired_recorded_birth_entry.py",
               "tests/contracts/test_execution_compiler.py"
             ],
             "dependency_profile": "locked"
@@ -3067,7 +3046,7 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:assembly/models/oa_tof/paired_static_field|compute/paired_static_field|workflows/paired_accelerator_static_field/(?:preparation|store_workflow))\\.py$", "reason": "paired_static_calculation_changed"}],
+            "matches": [{"regex": "^src/msplatform/(?:assembly/models/oa_tof/paired_static_field|compute/paired_static_field|applications/paired_static_(?:field|preparation))\\.py$", "reason": "paired_static_calculation_changed"}],
             "modules": [
               "tests/contracts/test_paired_static_public_store.py",
               "tests/contracts/test_paired_static_physical.py",
@@ -3078,12 +3057,17 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/adapters/comsol/matlab/(?:private/oatof_(?:execute_model|build_saved_particle_solution)|oatof_finalize_saved_solution|trace_oatof_two_zone_model|run_candidate_contract_build)\\.m$", "reason": "oa_managed_comsol_installed_resources_changed"}],
+            "matches": [{"regex": "^src/msplatform/adapters/comsol/matlab/(?:private/oatof_(?:execute_model|build_saved_particle_solution)|oatof_finalize_saved_solution|trace_oatof_two_zone_model)\\.m$", "reason": "oa_managed_comsol_installed_resources_changed"}],
             "modules": ["tests/contracts/test_installed_scientific_core.py"],
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:(?:compute|applications)/(?:oa_two_zone_(?:comsol|simion))|results/oa_two_zone_products|adapters/simion/oa_two_zone_evaluation)\\.py$", "reason": "independent_oa_two_zone_calculation_changed"}],
+            "matches": [{"regex": "^src/msplatform/(?:applications/(?:oa_focus_results|oa_focus_adjustment|oa_focus_flight)|adapters/simion/oa_focus_(?:source|events)|results/oa_focus|compute/oa_focus|components/orthogonal_accelerator/focus_(?:source|result|voltage_adjustment))\\.py$", "reason": "explicit_oa_focus_analysis_changed"}],
+            "modules": ["tests/contracts/test_oa_focus_store_analysis.py", "tests/contracts/test_public_oa_focus_store.py", "tests/contracts/test_installed_scientific_core.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"regex": "^src/msplatform/(?:(?:compute|applications)/oa_two_zone_(?:comsol|simion)|results/oa_two_zone_products|adapters/simion/oa_two_zone_evaluation)\\.py$", "reason": "independent_oa_two_zone_calculation_changed"}],
             "modules": [
               "tests/contracts/test_oa_two_zone_cli.py",
               "tests/contracts/test_oa_two_zone_simion.py",
@@ -3103,12 +3087,7 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"exact": "src/msplatform/applications/historical_oa_focus_receipt.py", "reason": "historical_oa_mr_receipt_changed"}],
-            "modules": ["tests/contracts/test_historical_oa_focus_receipt.py", "tests/contracts/test_installed_scientific_core.py"],
-            "dependency_profile": "locked"
-          },
-          {
-            "matches": [{"exact": "src/msplatform/workflows/historical_field_diagnostic.py", "reason": "oa_historical_sweep_results_changed"}],
+            "matches": [{"regex": "^src/msplatform/(?:applications/oa_field_reanalysis|results/oa_field_diagnostic_tables)\\.py$", "reason": "oa_recorded_field_table_consumer_changed"}],
             "modules": ["tests/contracts/test_historical_field_diagnostic.py"],
             "dependency_profile": "locked"
           },
@@ -3158,11 +3137,11 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/workflows/native_tracing.py",
+                "exact": "src/msplatform/applications/native_tracing.py",
                 "reason": "current_public_tracing_changed"
               },
               {
-                "regex": "^src/msplatform/(?:(?:backends/simion/(?:native_plans|tracing_execution|tracing_program|tracing_collection|downstream_fields_worker))|adapters/simion/downstream_fields_worker)\\.py$",
+                "regex": "^src/msplatform/(?:adapters/simion/(?:native_plans|tracing_execution|tracing_program|downstream_fields_worker|tracing_collection)|applications/(?:native_tracing_admission|simion_tracing_execution)|results/flight_census)\\.py$",
                 "reason": "current_tracing_backend_changed"
               }
             ],
@@ -3187,7 +3166,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:adapters/(?:comsol|simion)/paired_static_sample_facts\\.py|adapters/comsol/(?:paired_static_model_source\\.py|matlab/build_and_export_paired_accelerator_field\\.m)|adapters/simion/resources/export_paired_accelerator_field\\.lua|backends/simion/paired_static_store\\.py)$",
+                "regex": "^src/msplatform/(?:adapters/(?:comsol|simion)/paired_static_sample_facts\\.py|adapters/comsol/(?:paired_static_model_source\\.py|matlab/build_and_export_paired_accelerator_field\\.m)|adapters/simion/resources/export_paired_accelerator_field\\.lua|applications/(?:paired_static_field|paired_static_simion)\\.py)$",
                 "reason": "paired_static_sample_facts_changed"
               }
             ],
@@ -3419,7 +3398,6 @@
           "test_scalar_pa_payload": 0.032916,
           "test_scalar_pa_reinit": 0.043689,
           "test_scientific_core_boundaries": 10.447943,
-          "test_sfi_recorded_birth_entry": 303.775984,
           "test_carrier_rf_pulse_scalar_binding": 9.163098,
           "test_carrier_rf_pulse_scalar_refinement": 54.983852,
           "test_carrier_rf_pulse_scalar_runtime": 0.012883,
@@ -3464,6 +3442,10 @@
       "dependency_profile": "locked",
       "repository_gate_group": "regression",
       "matches": [
+        {
+          "regex": "^src/msplatform/adapters/simion/(?:rf_tracing_collection|tracing_collection|tracing_observations)\\.py$",
+          "reason": "simion_native_collection_changed"
+        },
         {
           "prefix": "tests/simion/",
           "reason": "simion_tests_changed"
@@ -3513,7 +3495,7 @@
           "reason": "canonical_whole_unit_recovery_changed"
         },
         {
-          "regex": "^src/msplatform/(?:adapters/simion/(?:gem_primitives|rf_geometry|aperture)|contracts/transport_interface)\\.py$",
+          "regex": "^src/msplatform/(?:adapters/simion/(?:gem_primitives|rf_geometry)|contracts/transport_interface|backends/simion/aperture)\\.py$",
           "reason": "canonical_simion_compilation_changed"
         },
         {
@@ -3740,21 +3722,26 @@
       "dependency_profile": "locked",
       "repository_gate_group": "regression",
       "matches": [
+        {"exact": "src/msplatform/results/rf_run_status.py", "reason": "rf_recorded_status_changed"},
         {"regex": "^src/msplatform/(?:applications/rf_simion_source|adapters/simion/rf_(?:source_projection|ion11_source))\\.py$", "reason": "rf_simion_source_actual_consumer_changed"},
+        {
+          "regex": "^src/msplatform/(?:analysis|applications)/rf_transport_evidence\\.py$",
+          "reason": "rf_transport_evidence_decision_changed"
+        },
         {
           "regex": "^src/msplatform/(?:applications/rf_exit_diagnostic|analysis/particles/rf_exit_(?:figures|state)|results/rf_exit_state)\\.py$",
           "reason": "rf_exit_diagnostics_changed"
         },
         {
-          "regex": "^src/msplatform/(?:analysis|applications)/rf_transport_evidence\\.py$",
-          "reason": "rf_transport_evidence_decision_changed"
+          "regex": "^src/msplatform/applications/(?:rf_design_publication\\.py|resources/rf_design_publication\\.ps1)$",
+          "reason": "rf_design_publication_changed"
         },
         {
           "exact": "tests/comsol/test_unclassified_support.py",
           "reason": "rf_comsol_test_support_changed"
         },
         {
-          "exact": "src/msplatform/applications/rf_comparison_admission.py",
+          "regex": "^src/msplatform/(?:(?:applications/(?:rf_comparison_admission|rf_transport_analysis|rf_series_comparison|rf_source_comparison)|results/(?:rf_comparison_sources|rf_source_comparison)|analysis/particles/(?:rf_transport_comparison|rf_source_comparison))\\.py|execution/resources/rf_store_worker\\.ps1)$",
           "reason": "rf_recorded_comparison_changed"
         },
         {
@@ -3762,11 +3749,15 @@
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "exact": "src/msplatform/inputs/rf_runtime.py",
+          "regex": "^src/msplatform/applications/rf_profile_authoring\\.py$",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "exact": "src/msplatform/applications/rf_resource_budget.py",
+          "regex": "^src/msplatform/(?:inputs/rf_runtime|applications/rf_profile_authoring)\\.py$",
+          "reason": "installed_rf_configuration_or_analysis_changed"
+        },
+        {
+          "regex": "^src/msplatform/(?:applications/rf_resource_budget|inputs/rf_budget)\\.py$",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
@@ -3845,10 +3836,7 @@
           "exact": "src/msplatform/adapters/simion/resources/voltage_waveforms.lua",
           "reason": "simion_backend_dependency_changed"
         },
-        {
-          "prefix": "src/msplatform/workflows/multipole_ip/",
-          "reason": "canonical_multipole_ip_changed"
-        },
+
         {
           "regex": "^src/msplatform/(?:adapters/simion/rf_observations|applications/rf_observations|components/rf_multipole/interface_geometry)\\.py$",
           "reason": "canonical_rf_exit_observation_changed"
@@ -3874,12 +3862,8 @@
           "reason": "installed_rf_stationary_field_changed"
         },
         {
-          "regex": "^src/msplatform/(?:(?:applications|results|contracts)/rf_stationary(?:_samples)?|components/rf_multipole/stationary_field_sampling|adapters/(?:comsol/rf_stationary_field|simion/rf_stationary_samples))\\.py$",
-          "reason": "installed_rf_stationary_samples_changed"
-        },
-        {
-          "regex": "^src/msplatform/(?:(?:applications/rf_field_(?:checkpoint|reuse)|adapters/simion/rf_field_checkpoint)\\.py|adapters/simion/resources/rf_field_checkpoint_smoke\\.ps1)$",
-          "reason": "installed_rf_field_checkpoint_changed"
+          "regex": "^src/msplatform/(?:applications/rf_stationary(?:_samples)?|(?:contracts|results|adapters/simion)/rf_stationary_samples)\\.py$",
+          "reason": "installed_rf_stationary_owners_changed"
         },
         {
           "exact": "src/msplatform/components/rf_multipole/finite_extraction.py",
@@ -3926,6 +3910,21 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [{"regex": "^src/msplatform/(?:applications/(?:rf_comparison_admission|rf_series_comparison)|results/rf_comparison_sources|analysis/particles/rf_transport_comparison)\\.py$", "reason": "rf_recorded_comparison_domain_changed"}],
+            "modules": ["tests/components/rf_multipole_ion_optics/domain/test_recorded_rf_analysis.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"regex": "^src/msplatform/(?:applications/rf_comparison_admission|results/rf_run_status)\\.py$", "reason": "rf_recorded_status_changed"}],
+            "modules": ["tests/components/rf_multipole_ion_optics/domain/test_recorded_run_status.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"exact": "src/msplatform/inputs/rf_runtime.py", "reason": "rf_current_runtime_and_retired_author_changed"}],
+            "modules": ["tests/components/rf_multipole_ion_optics/domain/test_retired_rf_author_selection.py"],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [
               {
                 "regex": "^src/msplatform/(?:applications/rf_simion_source|adapters/simion/rf_(?:source_projection|ion11_source))\\.py$",
@@ -3940,27 +3939,31 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:applications/rf_exit_diagnostic|analysis/particles/rf_exit_(?:figures|state)|results/rf_exit_state)\\.py$", "reason": "rf_exit_diagnostics_changed"}],
-            "modules": ["tests/components/rf_multipole_ion_optics/domain/test_exit_state_plot.py", "tests/components/rf_multipole_ion_optics/domain/test_recorded_run_status.py"],
-            "dependency_profile": "locked"
-          },
-          {
             "matches": [{"regex": "^src/msplatform/(?:analysis|applications)/rf_transport_evidence\\.py$", "reason": "rf_transport_evidence_decision_changed"}],
             "modules": ["tests/components/rf_multipole_ion_optics/domain/test_evaluate_transport_evidence.py"],
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:(?:applications|results|contracts)/rf_stationary(?:_samples)?|components/rf_multipole/stationary_field_sampling|adapters/(?:comsol/rf_stationary_field|simion/rf_stationary_samples))\\.py$", "reason": "rf_stationary_member_output_changed"}],
-            "modules": [
-              "tests/components/rf_multipole_ion_optics/domain/test_stationary_field_sampling.py",
-              "tests/components/rf_multipole_ion_optics/domain/test_rf_stationary_field_solve.py",
-              "tests/components/rf_multipole_ion_optics/domain/test_rf_stationary_store_sources.py"
-            ],
+            "matches": [{"regex": "^src/msplatform/(?:applications/rf_exit_diagnostic|analysis/particles/rf_exit_(?:figures|state)|results/rf_exit_state)\\.py$", "reason": "rf_exit_diagnostics_changed"}],
+            "modules": ["tests/components/rf_multipole_ion_optics/domain/test_exit_state_plot.py"],
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:(?:applications/rf_field_(?:checkpoint|reuse)|adapters/simion/rf_field_checkpoint)\\.py|adapters/simion/resources/rf_field_checkpoint_smoke\\.ps1)$", "reason": "installed_rf_field_checkpoint_changed"}],
-            "modules": ["tests/components/rf_multipole_ion_optics/domain/test_simion_field_checkpoint_store.py"],
+            "matches": [{"regex": "^src/msplatform/(?:applications/rf_resource_budget|inputs/rf_budget)\\.py$", "reason": "rf_resource_budget_contract_changed"}],
+            "modules": ["tests/components/rf_multipole_ion_optics/domain/test_budget_ownership.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"regex": "^src/msplatform/applications/(?:rf_design_publication\\.py|resources/rf_design_publication\\.ps1)$", "reason": "rf_design_publication_changed"}],
+            "modules": ["tests/components/rf_multipole_ion_optics/domain/test_published_design_freshness.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"regex": "^src/msplatform/(?:applications/rf_stationary(?:_samples)?|(?:contracts|results|adapters/simion)/rf_stationary_samples|components/rf_multipole/stationary_field_sampling)\\.py$", "reason": "rf_stationary_member_output_changed"}],
+            "modules": [
+              "tests/components/rf_multipole_ion_optics/domain/test_stationary_field_sampling.py",
+              "tests/components/rf_multipole_ion_optics/domain/test_rf_stationary_field_solve.py"
+            ],
             "dependency_profile": "locked"
           },
           {
@@ -4072,10 +4075,6 @@
           "reason": "integration_schema_changed"
         },
         {
-          "exact": "src/msplatform/contracts/schemas/assembly_registry.schema.json",
-          "reason": "integration_schema_changed"
-        },
-        {
           "exact": "src/msplatform/contracts/schemas/resolved_connection.schema.json",
           "reason": "integration_schema_changed"
         },
@@ -4088,8 +4087,12 @@
           "reason": "canonical_port_mating_changed"
         },
         {
-          "exact": "src/msplatform/workflows/connection_inputs.py",
-          "reason": "installed_connection_input_adapter_changed"
+          "regex": "^src/msplatform/(?:applications|inputs|results)/(?:assembly|connection)\\.py$",
+          "reason": "installed_connection_source_or_verification_changed"
+        },
+        {
+          "regex": "^src/msplatform/contracts/schemas/(?:assembly_composition_(?:authoring|v3|v4)|composition_plan_v[78]|component_port_v3|connection_profile_v2|connection_profile_registry_v2|port_connection_validation)\\.schema\\.json$",
+          "reason": "current_assembly_and_connection_contract_changed"
         },
         {
           "exact": "src/msplatform/io/file_identity.py",
@@ -4116,6 +4119,10 @@
       "repository_gate_group": "regression",
       "matches": [
         {
+          "regex": "^src/msplatform/(?:applications/(?:assembly_fields|native_tracing|simion_operations|simion_tracing_execution)\\.py|inputs/native_trace_(?:assets|contract)\\.py|adapters/simion/(?:assembly_geometry|generic_geometry|field_worker|tracing_workbench|tracing_program|rf_tracing_(?:program|collection)|tracing_collection|terminal_recording)\\.py|adapters/simion/resources/(?:build_tracing_iob|iob_core|build_dirichlet_patch_operating_pa|export_detached_standalone_pa|scalar_field_adapter|split_scalar_field|native_terminal_recording)\\.lua)$",
+          "reason": "native_assembly_workpoint_consumer_changed"
+        },
+        {
           "exact": "tests/components/orthogonal_accelerator/__init__.py",
           "reason": "accelerator_shared_test_fixture_changed"
         },
@@ -4132,15 +4139,15 @@
           "reason": "integration_ip_provider_fixture_changed"
         },
         {
-          "exact": "src/msplatform/inputs/rf_design.py",
+          "regex": "^src/msplatform/(?:inputs/rf_design|applications/rf_profile_authoring)\\.py$",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "exact": "src/msplatform/inputs/rf_runtime.py",
+          "regex": "^src/msplatform/(?:inputs/rf_runtime|applications/rf_profile_authoring)\\.py$",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "exact": "src/msplatform/applications/rf_resource_budget.py",
+          "regex": "^src/msplatform/(?:applications/rf_resource_budget|inputs/rf_budget)\\.py$",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
@@ -4148,11 +4155,11 @@
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/collision_overlay.py",
+          "exact": "src/msplatform/adapters/simion/collision_pa.py",
           "reason": "collision_overlay_binding_consumer_changed"
         },
         {
-          "exact": "src/msplatform/backends/comsol/static_field_binding.py",
+          "exact": "src/msplatform/applications/static_field_binding.py",
           "reason": "collision_overlay_binding_consumer_changed"
         },
         {
@@ -4167,10 +4174,7 @@
           "exact": "src/msplatform/adapters/simion/particle_source_wire.py",
           "reason": "installed_source_serialization_changed"
         },
-        {
-          "regex": "^src/msplatform/workflows/mr_design/(?!test_)[^/]+\\.py$",
-          "reason": "mr_design_provider_changed"
-        },
+
         {
           "prefix": "tests/particle_release/",
           "reason": "source_release_dependency_changed"
@@ -4247,16 +4251,13 @@
           "regex": "^src/msplatform/results/(?:field_sources|single_reflection_source|single_reflection_continuation)\\.py$",
           "reason": "single_reflection_result_adapter_changed"
         },
-        {
-          "prefix": "src/msplatform/workflows/multipole_ip/",
-          "reason": "canonical_multipole_ip_changed"
-        },
+
         {
           "regex": "^src/msplatform/(?:adapters/simion/rf_observations|applications/rf_observations|components/rf_multipole/interface_geometry)\\.py$",
           "reason": "canonical_rf_exit_observation_changed"
         },
         {
-          "exact": "src/msplatform/workflows/historical_joint_analysis.py",
+          "regex": "^src/msplatform/applications/(?:joint_analysis|mr_recorded_analysis|mr_analysis_contract)\\.py$",
           "reason": "historical_joint_publication_changed"
         },
         {
@@ -4264,7 +4265,7 @@
           "reason": "installed_particle_batching_dependency_changed"
         },
         {
-          "exact": "src/msplatform/analysis/mr_observations.py",
+          "regex": "^src/msplatform/(?:analysis|adapters/simion)/mr_observations\\.py$",
           "reason": "installed_mr_recorded_observations_changed"
         },
         {
@@ -4272,11 +4273,11 @@
           "reason": "scientific_csv_reader_changed"
         },
         {
-          "regex": "^src/msplatform/(?:analysis/paired_accelerator_pulse|adapters/comsol/prepulse_replay)\\.py$",
+          "regex": "^src/msplatform/(?:analysis/paired_accelerator_pulse|adapters/comsol/prepulse_replay|results/paired_pulse_(?:differences|observations))\\.py$",
           "reason": "installed_paired_pulse_analysis_changed"
         },
         {
-          "regex": "^src/msplatform/(?:workflows/oa_focus_analysis|workflows/oa_focus_fast_adjust|workflows/oa_focus_mr_runtime_receipt)\\.py$",
+          "regex": "^src/msplatform/(?:(?:applications/(?:oa_focus_adjustment|oa_focus_handoff|oa_focus_results|oa_focus_flight)|adapters/simion/oa_focus_(?:source|events)|results/oa_focus|compute/oa_focus))\\.py$",
           "reason": "installed_oa_focus_dependency_changed"
         },
         {
@@ -4300,8 +4301,12 @@
           "reason": "installed_comsol_mesh_consumer_changed"
         },
         {
-          "exact": "src/msplatform/applications/ip_native_preparation.py",
+          "regex": "^src/msplatform/(?:applications/ip_native_preparation|inputs/ip_native_inputs)\\.py$",
           "reason": "ip_preparation_actual_consumers_changed"
+        },
+        {
+          "regex": "^src/msplatform/(?:applications/mr_batch_continuation\\.py|results/mr_batch_continuation\\.py|adapters/simion/mr_observations\\.py|applications/resources/oa_mr_continuous_stage\\.ps1)$",
+          "reason": "oa_mr_batch_continuation_changed"
         },
         {
           "prefix": "tests/assembly/",
@@ -4322,10 +4327,6 @@
         {
           "exact": "tools/repository/verify_integration.ps1",
           "reason": "integration_repository_gate_changed"
-        },
-        {
-          "exact": "src/msplatform/workflows/config/guide_oa_three_zone_functional_plan.json",
-          "reason": "installed_assembly_recipe_changed"
         },
         {
           "exact": "src/msplatform/adapters/simion/resources/compose_standalone_pa.lua",
@@ -4395,6 +4396,31 @@
         "module_parameter": "SelectedTestModules",
         "dependencies": [
           {
+            "matches": [{"regex": "^src/msplatform/(?:applications/(?:assembly_fields|simion_operations)|adapters/simion/(?:assembly_geometry|generic_geometry|field_worker)|adapters/simion/resources/build_dirichlet_patch_operating_pa)\\.(?:py|lua)$", "reason": "native_assembly_geometry_or_workpoint_changed"}],
+            "modules": ["tests/contracts/test_simion_assembly_background_workpoints.py", "tests/contracts/test_simion_assembly_local_geometry.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"regex": "^src/msplatform/(?:applications/simion_tracing_execution|adapters/simion/(?:tracing_workbench|resources/(?:build_tracing_iob|iob_core|export_detached_standalone_pa)))\\.(?:py|lua)$", "reason": "native_assembly_workbench_consumer_changed"}],
+            "modules": ["tests/contracts/test_assembly_pulse_workbench.py", "tests/contracts/test_simion_assembly_collision_carrier_plan.py", "tests/simion/test_projection_collision_carrier.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"regex": "^src/msplatform/adapters/simion/(?:tracing_program|rf_tracing_program|resources/(?:scalar_field_adapter|split_scalar_field))\\.(?:py|lua)$", "reason": "native_assembly_pulse_adapter_changed"}],
+            "modules": ["tests/contracts/test_simion_assembly_pulse_selection.py", "tests/contracts/test_assembly_accepted_observations.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"regex": "^src/msplatform/(?:applications/simion_tracing_execution\\.py|adapters/simion/(?:(?:rf_tracing_collection|tracing_collection|terminal_recording)\\.py|resources/native_terminal_recording\\.lua))$", "reason": "native_assembly_observation_consumer_changed"}],
+            "modules": ["tests/contracts/test_assembly_observation_collection.py", "tests/contracts/test_neutral_particle_evidence.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"regex": "^src/msplatform/(?:applications/native_tracing|inputs/native_trace_(?:assets|contract))\\.py$", "reason": "native_assembly_workpoint_authoring_changed"}],
+            "modules": ["tests/contracts/test_assembly_workpoint_references.py", "tests/contracts/test_shared_electrostatic_domain.py"],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [{"exact": "src/msplatform/execution/native_source_guard.py", "reason": "stopped_store_evidence_changed"}],
             "modules": ["tests/execution/test_stopped_store_evidence.py"],
             "dependency_profile": "locked"
@@ -4407,19 +4433,19 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/backends/simion/rf_oa_compiler.py",
+                "exact": "src/msplatform/adapters/simion/rf_oa_compiler.py",
                 "reason": "rf_oa_geometry_actual_consumer_changed"
               },
               {
-                "exact": "src/msplatform/backends/simion/oa_compiler.py",
+                "exact": "src/msplatform/adapters/simion/oa_compiler.py",
                 "reason": "rf_oa_geometry_actual_consumer_changed"
               },
               {
-                "exact": "src/msplatform/backends/simion/operations.py",
+                "exact": "src/msplatform/applications/simion_operations.py",
                 "reason": "rf_oa_geometry_actual_consumer_changed"
               },
               {
-                "exact": "src/msplatform/backends/simion/native_plans.py",
+                "exact": "src/msplatform/adapters/simion/native_plans.py",
                 "reason": "rf_oa_geometry_actual_consumer_changed"
               },
               {
@@ -4443,11 +4469,11 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/backends/simion/ip_compiler.py",
+                "exact": "src/msplatform/adapters/simion/ip_compiler.py",
                 "reason": "joint_ip_compiler_consumer_changed"
               },
               {
-                "exact": "src/msplatform/backends/simion/ip_assembly_geometry.py",
+                "regex": "^src/msplatform/(?:adapters/simion/ip_geometry|components/ion_processor/registration)\\.py$",
                 "reason": "joint_ip_compiler_consumer_changed"
               },
               {
@@ -4468,7 +4494,7 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/backends/simion/collision_overlay.py",
+                "exact": "src/msplatform/adapters/simion/collision_pa.py",
                 "reason": "collision_overlay_binding_consumer_changed"
               }
             ],
@@ -4486,13 +4512,26 @@
                 "reason": "oa_mr_store_resource_profiles_changed"
               },
               {
-                "exact": "src/msplatform/workflows/oa_mr/store_workflow.py",
+                "exact": "src/msplatform/applications/oa_mr.py",
                 "reason": "oa_mr_store_resource_profiles_changed"
               }
             ],
             "modules": [
               "tests/assembly/oa_mr_execute/test_oa_mr_execute.py",
               "tests/assembly/oa_mr_execute/test_oa_mr_store_workflow.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {
+                "regex": "^src/msplatform/(?:applications/mr_batch_continuation\\.py|results/mr_batch_continuation\\.py|adapters/simion/mr_observations\\.py|applications/resources/oa_mr_continuous_stage\\.ps1)$",
+                "reason": "oa_mr_batch_continuation_changed"
+              }
+            ],
+            "modules": [
+              "tests/assembly/oa_mr_execute/test_oa_mr_execute.py",
+              "tests/execution/test_dependencies.py"
             ],
             "dependency_profile": "locked"
           },
@@ -4529,11 +4568,25 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/backends/simion/bare_frontend_geometry.py",
-                "reason": "installed_bare_frontend_geometry_changed"
+                "exact": "src/msplatform/applications/joint_analysis.py",
+                "reason": "historical_joint_publication_changed"
               }
             ],
             "modules": [
+              "tests/assembly/accelerator_interface/test_cross_component_retirement.py",
+              "tests/execution/test_historical_joint_publication.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {
+                "regex": "^src/msplatform/adapters/simion/(?:geometry_compiler|rf_oa_compiler)\\.py$",
+                "reason": "current_assembly_geometry_projection_changed"
+              }
+            ],
+            "modules": [
+              "tests/contracts/test_bare_frontend_geometry.py",
               "tests/assembly/single_reflection/test_single_reflection_geometry.py",
               "tests/execution/test_dependencies.py"
             ],
@@ -4542,11 +4595,11 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/workflows/native_tracing.py",
+                "exact": "src/msplatform/applications/native_tracing.py",
                 "reason": "current_public_tracing_changed"
               },
               {
-                "regex": "^src/msplatform/(?:(?:backends/simion/(?:native_plans|tracing_execution|tracing_program|tracing_collection|downstream_fields_worker))|adapters/simion/downstream_fields_worker)\\.py$",
+                "regex": "^src/msplatform/(?:adapters/simion/(?:native_plans|tracing_execution|tracing_program|downstream_fields_worker|tracing_collection)|applications/(?:native_tracing_admission|simion_tracing_execution)|results/flight_census)\\.py$",
                 "reason": "current_tracing_backend_changed"
               }
             ],
@@ -4662,7 +4715,7 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/applications/ip_native_preparation.py",
+                "regex": "^src/msplatform/(?:applications/ip_native_preparation|inputs/ip_native_inputs)\\.py$",
                 "reason": "ip_preparation_actual_consumers_changed"
               }
             ],
@@ -4709,9 +4762,69 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [{"exact": "src/msplatform/adapters/simion/trajectory_quality.py", "reason": "simion_program_quality_changed"}],
+            "modules": ["tests/contracts/test_simion_trajectory_quality.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"exact": "src/msplatform/adapters/simion/model_types.py", "reason": "simion_model_types_changed"}],
+            "modules": [
+              "tests/contracts/test_simion_model_types.py",
+              "tests/contracts/test_simion_prepared_model.py",
+              "tests/contracts/test_ip_mr_scalar_basis.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [
               {
-                "exact": "src/msplatform/workflows/paired_accelerator_static_field/preparation.py",
+                "regex": "^src/msplatform/(?:applications/paired_accelerator_pulse(?:_inputs)?|compute/paired_accelerator_pulse|execution/paired_pulse_worker|results/paired_pulse_stages|adapters/(?:comsol|simion)/paired_pulse)\\.py$",
+                "reason": "paired_pulse_calculation_changed"
+              },
+              {
+                "regex": "^src/msplatform/(?:applications/resources/paired_pulse_phase|adapters/simion/resources/(?:paired_pulse_iob_verification|run_paired_pulse_baseline|run_paired_pulse_replay)|adapters/comsol/launcher/run_paired_pulse)\\.ps1$",
+                "reason": "paired_pulse_phase_runtime_changed"
+              }
+            ],
+            "modules": [
+              "tests/contracts/test_paired_current_pulse_observation.py",
+              "tests/assembly/paired_accelerator/test_paired_accelerator_owner_recovery.py",
+              "tests/assembly/paired_accelerator/test_paired_accelerator_pulse_preparation.py",
+              "tests/assembly/paired_accelerator/test_paired_accelerator_pulse_runtime.py",
+              "tests/assembly/paired_accelerator/test_paired_accelerator_pulse_execute.py",
+              "tests/assembly/paired_accelerator/test_paired_pulse_composition.py",
+              "tests/execution/test_dependencies.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {
+                "regex": "^src/msplatform/(?:analysis/paired_accelerator_pulse|results/paired_pulse_differences)\\.py$",
+                "reason": "paired_pulse_difference_product_changed"
+              }
+            ],
+            "modules": ["tests/assembly/paired_accelerator/test_paired_accelerator_pulse_comparison.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {
+                "exact": "src/msplatform/results/paired_pulse_observations.py",
+                "reason": "paired_pulse_observation_product_changed"
+              }
+            ],
+            "modules": [
+              "tests/assembly/paired_accelerator/test_paired_accelerator_pulse_comparison.py",
+              "tests/assembly/paired_accelerator/test_paired_accelerator_pulse_runtime.py",
+              "tests/assembly/paired_accelerator/test_paired_pulse_observations.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {
+                "exact": "src/msplatform/applications/paired_static_preparation.py",
                 "reason": "paired_source_preparation_fixture_changed"
               },
               {
@@ -4724,6 +4837,7 @@
               }
             ],
             "modules": [
+              "tests/contracts/test_paired_current_prepared_model.py",
               "tests/assembly/paired_accelerator/test_paired_accelerator_pulse_preparation.py"
             ],
             "dependency_profile": "locked"
@@ -4731,7 +4845,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:adapters/(?:comsol|simion)/paired_static_sample_facts|compute/paired_static_field|backends/simion/paired_static_store)\\.py$",
+                "regex": "^src/msplatform/(?:adapters/(?:comsol|simion)/paired_static_sample_facts|compute/paired_static_field|applications/(?:paired_static_field|paired_static_simion))\\.py$",
                 "reason": "paired_static_decoder_closure_changed"
               }
             ],
@@ -4778,6 +4892,10 @@
       "project_id": "orthogonal_accelerator",
       "matches": [
         {
+          "exact": "tools/repository/oa_verify.ps1",
+          "reason": "oa_verify_dispatch_changed"
+        },
+        {
           "prefix": "tests/components/orthogonal_accelerator/",
           "reason": "orthogonal_accelerator_tests_changed"
         },
@@ -4814,11 +4932,11 @@
           "reason": "installed_oa_provider_changed"
         },
         {
-          "regex": "^src/msplatform/(?:backends/simion/(?:oa_compiler|oa_focus_source|oa_focus_plan|two_zone_candidate|rectangular_accelerator|bare_three_zone_component)|adapters/simion/(?:accelerator_renderer|accelerator_projection))\\.py$",
+          "regex": "^src/msplatform/backends/simion/(?:oa_compiler|two_zone_candidate|rectangular_accelerator|bare_three_zone_component|accelerator_renderer|accelerator_projection)\\.py$",
           "reason": "installed_oa_backend_changed"
         },
         {
-          "regex": "^src/msplatform/(?:workflows/oa_focus_analysis|workflows/oa_focus_fast_adjust|workflows/oa_focus_mr_runtime_receipt)\\.py$",
+          "regex": "^src/msplatform/(?:(?:applications/(?:oa_focus_adjustment|oa_focus_handoff|oa_focus_results|oa_focus_flight)|adapters/simion/oa_focus_(?:source|events)|results/oa_focus|compute/oa_focus))\\.py$",
           "reason": "installed_oa_focus_dependency_changed"
         },
         {
@@ -4838,13 +4956,13 @@
           "reason": "shared_oa_physical_consumer_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/bare_frontend_geometry.py",
+          "exact": "src/msplatform/adapters/simion/rf_oa_compiler.py",
           "reason": "shared_oa_physical_consumer_changed"
         }
       ],
       "command": {
         "runner": "powershell",
-        "script": "src/msplatform/workflows/resources/oa_verify.ps1",
+        "script": "tools/repository/oa_verify.ps1",
         "parameters": {
           "PythonExe": "{python}"
         }
@@ -4857,6 +4975,11 @@
       "repository_gate_group": "regression",
       "project_id": "multi_reflection_tof",
       "matches": [
+        {"exact": "src/msplatform/applications/oa_mr_trial.py", "reason": "mr_prism_trial_consumer_changed"},
+        {
+          "exact": "src/msplatform/results/mr_peak_output.py",
+          "reason": "mr_measured_component_peak_output_changed"
+        },
         {
           "exact": "tools/repository/mr_verify.ps1",
           "reason": "mr_repository_gate_dispatch_changed"
@@ -4882,40 +5005,52 @@
           "reason": "multi_reflection_tof_test_changed"
         },
         {
-          "exact": "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1",
+          "exact": "src/msplatform/applications/resources/mr_workpoint_iteration.ps1",
           "reason": "mr_workpoint_runner_changed"
+        },
+        {
+          "exact": "src/msplatform/applications/resources/mr_workpoint_assessment.ps1",
+          "reason": "mr_workpoint_assessment_changed"
+        },
+        {
+          "regex": "^src/msplatform/(?:applications/mr_native_family\\.py|adapters/simion/resources/build_mr_native_family\\.ps1)$",
+          "reason": "mr_native_family_changed"
         },
         {
           "regex": "^src/msplatform/(?:applications/mr_workpoint_control|components/multi_reflection_tof/workpoint_controller_state)\\.py$",
           "reason": "mr_workpoint_actual_consumers"
         },
         {
+          "regex": "^src/msplatform/(?:applications/mr_workpoint_(?:observation|recovery|trial)|components/multi_reflection_tof/workpoint_decisions|results/historical_joint_source)\\.py$",
+          "reason": "mr_workpoint_actual_consumers"
+        },
+        {
+          "regex": "^src/msplatform/(?:applications/(?:mr_stripe_seed|mr_fixed_grid_correction|resources/(?:dual_stripe_operating_seed|mirror_fixed_grid_voltage_correction)_action)|components/multi_reflection_tof/(?:stripe_operating_seed|fixed_grid_voltage_(?:point|correction))|results/mr_stripe_records)\\.(?:py|ps1)$",
+          "reason": "mr_current_science_action_changed"
+        },
+        {
           "exact": "src/msplatform/results/mr_reference.py",
           "reason": "mr_reference_evidence_changed"
+        },
+        {
+          "exact": "src/msplatform/applications/mr_field_authority.py",
+          "reason": "mr_reference_field_authority_changed"
         },
         {
           "regex": "^src/msplatform/(?:assembly/models/mr_static_field|adapters/comsol/static_field_source|adapters/simion/(?:refine_numerics|collision_pa|scalar_binding_transport))\\.py$",
           "reason": "mr_static_field_current_owners_changed"
         },
         {
-          "exact": "src/msplatform/workflows/resources/run_native_corridor_bunch_screening.ps1",
-          "reason": "mr_bunch_screening_runner_changed"
+          "regex": "^src/msplatform/applications/mr_(?:bunch_screening|screening_admission|screening_cohort)\\.py$",
+          "reason": "mr_bunch_screening_owner_changed"
         },
         {
-          "regex": "^src/msplatform/workflows/resources/run_(?:dual_stripe_operating_seed|mirror_exact_k_operating_point|two_prism_segmented_(?:continuation|coverage))\\.ps1$",
+          "regex": "^src/msplatform/(?:applications/resources/(?:mirror_exact_k_operating_point_action|mr_mirror_geometry_action))\\.ps1$",
           "reason": "mr_selected_source_runner_changed"
         },
-        {"regex": "^src/msplatform/(?:(?:applications|results)/mr_bunch_source|components/multi_reflection_tof/bunch_(?:source|timing)|contracts/source_phase_space)\\.py$", "reason": "mr_bunch_schedule_current_owner_changed"},
-        {"exact": "src/msplatform/applications/resources/freeze_bunch_pulse_schedule_action.ps1", "reason": "mr_bunch_schedule_current_worker_changed"},
-        {"exact": "src/msplatform/applications/resources/single_center_timestep_convergence_action.ps1", "reason": "mr_timestep_current_runner_changed"},
-        {"regex": "^src/msplatform/(?:analysis/mr_timestep_convergence|applications/mr_timestep_convergence|results/mr_timestep_runs)\\.py$", "reason": "mr_timestep_current_science_or_result_changed"},
         {
-          "exact": "src/msplatform/applications/resources/mr_mirror_geometry_action.ps1",
-          "reason": "mr_mirror_current_runner_changed"
-        },
-        {
-          "regex": "^src/msplatform/(?:applications/mr_mirror_(?:geometry|search)|results/mr_mirror_family|components/multi_reflection_tof/(?:mirror_family_(?:receipt|selection)|physical_model))\\.py$",
-          "reason": "mr_mirror_current_science_or_result_changed"
+          "regex": "^src/msplatform/(?:applications/mr_prism_(?:coverage|continuation)|results/mr_prism_records)\\.py$",
+          "reason": "mr_recorded_prism_actions_changed"
         },
         {
           "exact": "src/msplatform/components/orthogonal_accelerator/provider.py",
@@ -4926,23 +5061,23 @@
           "reason": "oa_mr_roundtrip_consumer_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/mr_compiler.py",
+          "exact": "src/msplatform/adapters/simion/mr_compiler.py",
           "reason": "mr_joint_compiler_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/collision_overlay.py",
+          "exact": "src/msplatform/adapters/simion/collision_pa.py",
           "reason": "collision_overlay_binding_consumer_changed"
         },
         {
-          "exact": "src/msplatform/backends/comsol/static_field_binding.py",
+          "exact": "src/msplatform/applications/static_field_binding.py",
           "reason": "collision_overlay_binding_consumer_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/mr_prepared_field.py",
+          "regex": "^src/msplatform/(?:adapters/simion/(?:static_field_codec|field_audit_queries)|applications/(?:mr_replacement_field|mr_field_audit_preparation)|analysis/mr_field_audit)\\.py$",
           "reason": "installed_mr_prepared_field_changed"
         },
         {
-          "regex": "^src/msplatform/(?:results/mr_cad_delivery|execution/stage_sources|contracts/mr_cad_delivery|inputs/mr_operations|assembly/models/mr_cad|components/multi_reflection_tof/cad_(?:parts|pose|semantics))\\.py$",
+          "regex": "^src/msplatform/(?:results/mr_cad_delivery|components/multi_reflection_tof/cad_(?:parts|pose|semantics))\\.py$",
           "reason": "installed_complete_mr_oa_cad_parts_changed"
         },
         {
@@ -4950,7 +5085,7 @@
           "reason": "installed_mr_l0_math_changed"
         },
         {
-          "prefix": "src/msplatform/workflows/mr_design/",
+          "exact": "src/msplatform/applications/mr_mirror_search.py",
           "reason": "installed_mr_design_search_changed"
         },
         {
@@ -4958,31 +5093,35 @@
           "reason": "installed_mr_neutral_geometry_dependency_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/mr_geometry.py",
+          "exact": "src/msplatform/adapters/simion/mr_geometry.py",
           "reason": "installed_mr_native_geometry_dependency_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/native_system_geometry.py",
+          "exact": "src/msplatform/adapters/simion/native_system_geometry.py",
           "reason": "installed_mr_native_system_geometry_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/native_corridor_plan.py",
+          "exact": "src/msplatform/adapters/simion/native_corridor_plan.py",
           "reason": "installed_mr_corridor_plan_changed"
+        },
+        {
+          "regex": "^src/msplatform/(?:applications/(?:mr_corridor_preparation|mr_response_bank_worker|mr_coarse_basis_identity)\\.py|adapters/simion/(?:mr_corridor_(?:geometry|identity)|mr_response_bank)\\.py|adapters/simion/resources/run_native_corridor_(?:qualification|response_bank)\\.ps1|results/mr_corridor_inputs\\.py)$",
+          "reason": "installed_mr_corridor_preparation_changed"
         },
         {
           "exact": "src/msplatform/backends/simion/native_static_field_provider.py",
           "reason": "installed_mr_native_provider_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/assembled_field_plan.py",
+          "regex": "^src/msplatform/(?:applications/mr_replacement_field|components/ion_processor/assembly_geometry|adapters/simion/mr_geometry)\\.py$",
           "reason": "installed_mr_assembled_field_plan_changed"
         },
         {
-          "exact": "src/msplatform/adapters/simion/ip_geometry.py",
+          "exact": "src/msplatform/backends/simion/ip_geometry.py",
           "reason": "installed_mr_ip_geometry_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/mr_bunch_source.py",
+          "regex": "^src/msplatform/(?:applications/mr_bunch_source|results/mr_bunch_source|components/multi_reflection_tof/bunch_(?:source|timing)|contracts/source_phase_space|adapters/simion/particle_source_wire)\\.py$",
           "reason": "installed_mr_bunch_source_changed"
         },
         {
@@ -5030,11 +5169,11 @@
           "reason": "installed_particle_batching_dependency_changed"
         },
         {
-          "exact": "src/msplatform/workflows/historical_joint_analysis.py",
-          "reason": "historical_joint_analysis_changed"
+          "regex": "^src/msplatform/applications/(?:joint_analysis|mr_recorded_analysis|mr_analysis_contract)\\.py$",
+          "reason": "recorded_joint_analysis_changed"
         },
         {
-          "exact": "src/msplatform/analysis/mr_observations.py",
+          "regex": "^src/msplatform/(?:analysis|adapters/simion)/mr_observations\\.py$",
           "reason": "installed_mr_recorded_observations_changed"
         },
         {
@@ -5042,7 +5181,7 @@
           "reason": "scientific_csv_reader_changed"
         },
         {
-          "regex": "^src/msplatform/(?:workflows/oa_focus_analysis|workflows/oa_focus_fast_adjust|workflows/oa_focus_mr_runtime_receipt)\\.py$",
+          "regex": "^src/msplatform/(?:(?:applications/(?:oa_focus_adjustment|oa_focus_handoff|oa_focus_results|oa_focus_flight)|adapters/simion/oa_focus_(?:source|events)|results/oa_focus|compute/oa_focus))\\.py$",
           "reason": "installed_oa_focus_dependency_changed"
         },
         {
@@ -5074,6 +5213,10 @@
           "reason": "installed_mr_stripe_math_changed"
         },
         {
+          "exact": "src/msplatform/applications/mr_native_dual_stripe.py",
+          "reason": "mr_native_stripe_actual_consumer_changed"
+        },
+        {
           "regex": "^src/msplatform/(?:backends/simion/operating_pa_cache|adapters/simion/pa_identity)\\.py$",
           "reason": "installed_standalone_pa_authority_changed"
         },
@@ -5098,11 +5241,19 @@
           "reason": "mr_provider_and_gem_consumer_changed"
         },
         {
+          "regex": "^src/msplatform/(?:applications/(?:mr_corridor_preparation|mr_response_bank_worker|mr_coarse_basis_identity)\\.py|adapters/simion/(?:mr_corridor_(?:geometry|identity)|mr_response_bank)\\.py|adapters/simion/resources/run_native_corridor_(?:qualification|response_bank)\\.ps1|results/mr_corridor_inputs\\.py)$",
+          "reason": "mr_corridor_preparation_consumers_changed"
+        },
+        {
           "exact": "src/msplatform/components/multi_reflection_tof/provider.py",
           "reason": "mr_provider_and_gem_consumer_changed"
         },
         {
-          "exact": "src/msplatform/components/multi_reflection_tof/candidate_contract.py",
+          "regex": "^src/msplatform/(?:applications/mr_batch_continuation\\.py|results/mr_batch_continuation\\.py|adapters/simion/mr_observations\\.py|applications/resources/oa_mr_continuous_stage\\.ps1)$",
+          "reason": "oa_mr_batch_continuation_changed"
+        },
+        {
+          "exact": "src/msplatform/components/multi_reflection_tof/physical_model.py",
           "reason": "mr_provider_and_gem_consumer_changed"
         },
         {
@@ -5179,9 +5330,8 @@
           "test_mirror_real_field_voltage_family": 0.028012,
           "test_mrtof_batch_continuation": 5.160641,
           "test_mrtof_batch_flight": 0.020733,
-          "test_native_candidate_campaign_runner": 109.006384,
-          "test_native_candidate_chain_runner": 53.851094,
-          "test_native_candidate_condition_runner": 4.135545,
+          "test_mr_workpoint_assessment": 53.851094,
+          "test_mr_condition_execution": 4.135545,
           "test_native_corridor_bunch_screening_runner": 17.563455,
           "test_native_corridor_freeze": 110.973265,
           "test_native_corridor_plan": 45.488761,
@@ -5205,7 +5355,7 @@
           "test_recorded_joint_trial": 10.104926,
           "test_resolved_cad_export": 1.303717,
           "test_scientific_event_io": 12.745246,
-          "test_simion_candidate_reference": 208.008099,
+          "test_mr_transport_physics": 208.008099,
           "test_simion_event_analysis": 0.783749,
           "test_single_center_timestep_convergence": 0.102503,
           "test_source_z_energy_timing_diagnostic": 6.240162,
@@ -5241,36 +5391,6 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:(?:analysis|applications)/ip_prism_recorded_focus|inputs/ip_prism_recorded|results/ip_prism_(?:recorded_focus|focus_sources)|visualization/ip_prism_(?:focus|transport))\\.py$", "reason": "recorded_ip_prism_focus_changed"}],
-            "modules": [
-              "tests/components/multi_reflection_tof/analysis/test_ip_prism_focus_diagnostics.py",
-              "tests/components/multi_reflection_tof/analysis/test_ip_prism_distance_study.py",
-              "tests/components/multi_reflection_tof/analysis/test_ip_prism_local_diagnostics.py"
-            ],
-            "dependency_profile": "locked"
-          },
-          {
-            "matches": [{"regex": "^src/msplatform/(?:(?:analysis|applications|results|visualization)/ip_prism_recorded_aperture|inputs/ip_prism_aperture)\\.py$", "reason": "recorded_ip_prism_aperture_changed"}],
-            "modules": ["tests/components/multi_reflection_tof/analysis/test_ip_prism_aperture_diagnostics.py"],
-            "dependency_profile": "locked"
-          },
-          {
-            "matches": [{"regex": "^src/msplatform/(?:adapters/simion|applications|inputs|results)/ip_prism_replay\\.py$", "reason": "recorded_ip_prism_replay_changed"}],
-            "modules": [
-              "tests/components/multi_reflection_tof/analysis/test_ip_prism_distance_runner.py",
-              "tests/components/multi_reflection_tof/analysis/test_ip_prism_distance_study.py"
-            ],
-            "dependency_profile": "locked"
-          },
-          {
-            "matches": [{"regex": "^src/msplatform/(?:(?:analysis|applications|inputs|results|visualization)/ip_prism_distance_observations|(?:applications|visualization)/ip_prism_distance_field|results/ip_prism_contacts)\\.py$", "reason": "recorded_ip_prism_distance_changed"}],
-            "modules": [
-              "tests/components/multi_reflection_tof/analysis/test_ip_prism_local_diagnostics.py",
-              "tests/components/multi_reflection_tof/analysis/test_ip_prism_local_field_diagnostics.py"
-            ],
-            "dependency_profile": "locked"
-          },
-          {
             "matches": [{"regex": "^src/msplatform/(?:applications/ip_prism_field_theory|results/(?:export|ip_prism_records))\\.py$", "reason": "mr_ip_prism_field_theory_products_changed"}],
             "modules": ["tests/components/multi_reflection_tof/analysis/test_ip_prism_field_theory.py"],
             "dependency_profile": "locked"
@@ -5285,6 +5405,33 @@
             "modules": [
               "tests/components/multi_reflection_tof/analysis/test_measured_component_analysis.py",
               "tests/components/multi_reflection_tof/analysis/test_recorded_joint_diagnostics.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {
+                "regex": "^src/msplatform/(?:applications/(?:mr_corridor_preparation|mr_response_bank_worker|mr_coarse_basis_identity)\\.py|adapters/simion/(?:mr_corridor_(?:geometry|identity)|mr_response_bank)\\.py|adapters/simion/resources/run_native_corridor_(?:qualification|response_bank)\\.ps1|results/mr_corridor_inputs\\.py)$",
+                "reason": "mr_corridor_preparation_consumers_changed"
+              }
+            ],
+            "modules": [
+              "tests/components/multi_reflection_tof/analysis/test_native_corridor_freeze.py",
+              "tests/components/multi_reflection_tof/analysis/test_native_corridor_plan.py",
+              "tests/components/multi_reflection_tof/analysis/test_native_corridor_qualification_runner.py",
+              "tests/components/multi_reflection_tof/analysis/test_native_corridor_response_bank.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {
+                "regex": "^src/msplatform/(?:applications/mr_batch_continuation\\.py|results/mr_batch_continuation\\.py|adapters/simion/mr_observations\\.py|applications/resources/oa_mr_continuous_stage\\.ps1)$",
+                "reason": "oa_mr_batch_continuation_changed"
+              }
+            ],
+            "modules": [
+              "tests/components/multi_reflection_tof/analysis/test_mrtof_batch_continuation.py"
             ],
             "dependency_profile": "locked"
           },
@@ -5307,11 +5454,11 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/backends/simion/mr_compiler.py",
+                "exact": "src/msplatform/adapters/simion/mr_compiler.py",
                 "reason": "mr_joint_compiler_consumer_changed"
               },
               {
-                "exact": "src/msplatform/backends/simion/mr_geometry.py",
+                "exact": "src/msplatform/adapters/simion/mr_geometry.py",
                 "reason": "mr_joint_compiler_consumer_changed"
               },
               {
@@ -5336,7 +5483,7 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/backends/simion/collision_overlay.py",
+                "exact": "src/msplatform/adapters/simion/collision_pa.py",
                 "reason": "collision_overlay_binding_consumer_changed"
               }
             ],
@@ -5383,7 +5530,24 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/backends/simion/mr_prepared_field.py",
+                "regex": "^src/msplatform/applications/(?:joint_analysis|mr_recorded_analysis|mr_analysis_contract)\\.py$",
+                "reason": "recorded_joint_analysis_changed"
+              },
+              {
+                "exact": "src/msplatform/results/mr_peak_output.py",
+                "reason": "mr_measured_component_peak_output_changed"
+              }
+            ],
+            "modules": [
+              "tests/components/multi_reflection_tof/analysis/test_measured_component_analysis.py",
+              "tests/components/multi_reflection_tof/analysis/test_recorded_joint_diagnostics.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {
+                "regex": "^src/msplatform/(?:adapters/simion/(?:static_field_codec|field_audit_queries)|applications/(?:mr_replacement_field|mr_field_audit_preparation)|analysis/mr_field_audit)\\.py$",
                 "reason": "installed_mr_prepared_field_changed"
               }
             ],
@@ -5409,12 +5573,31 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/workflows/mr_design/downstream_workpoint.py",
+                "exact": "src/msplatform/applications/mr_workpoint_observation.py",
                 "reason": "mr_workpoint_actual_consumers"
               }
             ],
             "modules": [
               "tests/components/multi_reflection_tof/analysis/test_downstream_workpoint_iteration.py",
+              "tests/components/multi_reflection_tof/analysis/test_downstream_workpoint_checkpoint.py",
+              "tests/components/multi_reflection_tof/analysis/test_downstream_workpoint_iteration_runner.py",
+              "tests/components/multi_reflection_tof/analysis/test_mr_prism_model.py",
+              "tests/components/multi_reflection_tof/analysis/test_recorded_joint_trial.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {
+                "exact": "src/msplatform/applications/mr_workpoint_recovery.py",
+                "reason": "mr_workpoint_actual_consumers"
+              },
+              {
+                "exact": "src/msplatform/applications/mr_workpoint_trial.py",
+                "reason": "mr_workpoint_actual_consumers"
+              }
+            ],
+            "modules": [
               "tests/components/multi_reflection_tof/analysis/test_downstream_workpoint_checkpoint.py",
               "tests/components/multi_reflection_tof/analysis/test_downstream_workpoint_iteration_runner.py"
             ],
@@ -5423,7 +5606,61 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1",
+                "regex": "^src/msplatform/(?:applications/(?:mr_fixed_grid_correction|resources/mirror_fixed_grid_voltage_correction_action)|components/multi_reflection_tof/fixed_grid_voltage_(?:point|correction))\\.(?:py|ps1)$",
+                "reason": "mr_fixed_grid_current_action_consumers"
+              }
+            ],
+            "modules": [
+              "tests/components/multi_reflection_tof/analysis/test_mirror_fixed_grid_voltage_correction.py",
+              "tests/components/multi_reflection_tof/analysis/test_mirror_fixed_grid_voltage_point.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {
+                "regex": "^src/msplatform/(?:applications/(?:mr_stripe_seed|mr_native_dual_stripe)|components/multi_reflection_tof/stripe_operating_seed|results/mr_stripe_records)\\.py$",
+                "reason": "mr_stripe_current_action_consumers"
+              }
+            ],
+            "modules": [
+              "tests/components/multi_reflection_tof/analysis/test_dual_stripe_l0_math.py",
+              "tests/components/multi_reflection_tof/analysis/test_fixed_grid_mirror_stripe_handoff.py",
+              "tests/components/multi_reflection_tof/analysis/test_mirror_l0_l1_runner.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {
+                "exact": "src/msplatform/components/multi_reflection_tof/workpoint_decisions.py",
+                "reason": "mr_workpoint_actual_consumers"
+              }
+            ],
+            "modules": [
+              "tests/components/multi_reflection_tof/analysis/test_downstream_workpoint_iteration.py",
+              "tests/components/multi_reflection_tof/analysis/test_downstream_workpoint_checkpoint.py",
+              "tests/components/multi_reflection_tof/analysis/test_downstream_workpoint_iteration_runner.py",
+              "tests/components/multi_reflection_tof/analysis/test_workpoint_controller_state.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {
+                "exact": "src/msplatform/results/historical_joint_source.py",
+                "reason": "mr_exact_historical_results_reader_consumers"
+              }
+            ],
+            "modules": [
+              "tests/components/multi_reflection_tof/analysis/test_recorded_joint_trial.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {
+                "exact": "src/msplatform/applications/resources/mr_workpoint_iteration.ps1",
                 "reason": "mr_workpoint_actual_consumers"
               }
             ],
@@ -5437,11 +5674,39 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/workflows/resources/run_native_corridor_bunch_screening.ps1",
+                "exact": "src/msplatform/applications/resources/mr_workpoint_assessment.ps1",
+                "reason": "mr_workpoint_assessment_actual_consumers"
+              }
+            ],
+            "modules": [
+              "tests/components/multi_reflection_tof/analysis/test_mr_workpoint_assessment.py",
+              "tests/components/multi_reflection_tof/analysis/test_mr_condition_execution.py",
+              "tests/contracts/test_mr_condition_terminal.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {
+                "regex": "^src/msplatform/(?:applications/mr_native_family\\.py|adapters/simion/resources/build_mr_native_family\\.ps1)$",
+                "reason": "mr_native_family_actual_consumers"
+              }
+            ],
+            "modules": [
+              "tests/components/multi_reflection_tof/analysis/test_mr_native_family.py",
+              "tests/assembly/oa_mr_execute/test_oa_mr_store_workflow.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {
+                "regex": "^src/msplatform/applications/mr_(?:bunch_screening|screening_admission|screening_cohort)\\.py$",
                 "reason": "mr_bunch_screening_actual_consumer_changed"
               }
             ],
             "modules": [
+              "tests/components/multi_reflection_tof/analysis/test_native_corridor_bunch_screening_application.py",
               "tests/components/multi_reflection_tof/analysis/test_native_corridor_bunch_screening_runner.py"
             ],
             "dependency_profile": "locked"
@@ -5455,7 +5720,7 @@
             ],
             "modules": [
               "tests/assembly/multi_reflection_tof/analysis/test_assembly_interface.py",
-              "tests/components/multi_reflection_tof/analysis/test_simion_candidate_reference.py"
+              "tests/components/multi_reflection_tof/analysis/test_mr_transport_physics.py"
             ],
             "dependency_profile": "locked"
           },
@@ -5471,7 +5736,7 @@
               "tests/components/multi_reflection_tof/analysis/test_fixed_grid_mirror_stripe_handoff.py",
               "tests/components/multi_reflection_tof/analysis/test_joint_mirror_stripe_l0.py",
               "tests/components/multi_reflection_tof/analysis/test_mirror_exact_k_operating_point.py",
-              "tests/components/multi_reflection_tof/analysis/test_simion_candidate_reference.py",
+              "tests/components/multi_reflection_tof/analysis/test_mr_transport_physics.py",
               "tests/components/multi_reflection_tof/analysis/test_two_prism_segmented_transport.py",
               "tests/components/multi_reflection_tof/analysis/test_two_prism_segmented_voltage_seed.py",
               "tests/components/multi_reflection_tof/analysis/test_mirror_l0_l1_runner.py",
@@ -5482,12 +5747,12 @@
           {
             "matches": [
               {
-                "prefix": "src/msplatform/workflows/mr_design/",
+                "exact": "src/msplatform/applications/mr_mirror_search.py",
                 "reason": "installed_mr_design_search_changed"
               }
             ],
             "modules": [
-              "tests/components/multi_reflection_tof/analysis/test_simion_candidate_reference.py",
+              "tests/components/multi_reflection_tof/analysis/test_mr_transport_physics.py",
               "tests/components/multi_reflection_tof/analysis/test_mirror_l0_l1_runner.py",
               "tests/components/multi_reflection_tof/analysis/test_dual_stripe_l0_math.py",
               "tests/components/multi_reflection_tof/analysis/test_fixed_grid_mirror_stripe_handoff.py",
@@ -5498,19 +5763,15 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/workflows/resources/dual_stripe_operating_seed_action.ps1",
+                "exact": "src/msplatform/applications/resources/dual_stripe_operating_seed_action.ps1",
                 "reason": "mr_mirror_selected_source_runner_changed"
               },
               {
-                "exact": "src/msplatform/workflows/resources/mirror_exact_k_operating_point_action.ps1",
+                "exact": "src/msplatform/applications/resources/mirror_exact_k_operating_point_action.ps1",
                 "reason": "mr_mirror_selected_source_runner_changed"
               },
               {
-                "exact": "src/msplatform/workflows/resources/two_prism_segmented_continuation_action.ps1",
-                "reason": "mr_mirror_selected_source_runner_changed"
-              },
-              {
-                "exact": "src/msplatform/workflows/resources/two_prism_segmented_coverage_action.ps1",
+                "exact": "src/msplatform/applications/resources/mr_mirror_geometry_action.ps1",
                 "reason": "mr_mirror_selected_source_runner_changed"
               }
             ],
@@ -5522,46 +5783,15 @@
           },
           {
             "matches": [
-              {"regex": "^src/msplatform/(?:(?:applications|results)/mr_bunch_source|components/multi_reflection_tof/bunch_(?:source|timing)|contracts/source_phase_space)\\.py$", "reason": "mr_bunch_schedule_current_owner_changed"},
-              {"exact": "src/msplatform/applications/resources/freeze_bunch_pulse_schedule_action.ps1", "reason": "mr_bunch_schedule_current_worker_changed"},
-              {"exact": "src/msplatform/adapters/simion/particle_source_wire.py", "reason": "mr_bunch_selected_interval_wire_changed"}
+              {
+                "regex": "^src/msplatform/(?:applications/mr_prism_(?:coverage|continuation)|results/mr_prism_records)\\.py$",
+                "reason": "mr_recorded_prism_actions_changed"
+              }
             ],
             "modules": [
-              "tests/components/multi_reflection_tof/analysis/test_bunch_source_and_schedule.py",
-              "tests/components/multi_reflection_tof/analysis/test_mr_study_store.py",
-              "tests/components/multi_reflection_tof/analysis/test_mrtof_batch_flight.py",
-              "tests/components/multi_reflection_tof/analysis/test_two_prism_simion_trial.py",
-              "tests/components/multi_reflection_tof/analysis/test_native_corridor_bunch_screening_runner.py",
-              "tests/components/multi_reflection_tof/analysis/test_source_z_energy_timing_diagnostic.py"
+              "tests/components/multi_reflection_tof/analysis/test_mr_prism_actions.py",
+              "tests/components/multi_reflection_tof/analysis/test_mr_prism_records.py"
             ],
-            "dependency_profile": "locked"
-          },
-          {
-            "matches": [
-              {"exact": "src/msplatform/applications/resources/single_center_timestep_convergence_action.ps1", "reason": "mr_timestep_current_runner_changed"},
-              {"regex": "^src/msplatform/(?:analysis/mr_timestep_convergence|applications/mr_timestep_convergence|results/mr_timestep_runs)\\.py$", "reason": "mr_timestep_current_science_or_result_changed"}
-            ],
-            "modules": [
-              "tests/components/multi_reflection_tof/analysis/test_single_center_timestep_convergence.py",
-              "tests/components/multi_reflection_tof/analysis/test_mr_study_store.py"
-            ],
-            "dependency_profile": "locked"
-          },
-          {
-            "matches": [
-              {"exact": "src/msplatform/applications/resources/mr_mirror_geometry_action.ps1", "reason": "mr_mirror_current_runner_changed"},
-              {"regex": "^src/msplatform/(?:applications/mr_mirror_(?:geometry|search)|results/mr_mirror_family|components/multi_reflection_tof/(?:mirror_family_(?:receipt|selection)|physical_model))\\.py$", "reason": "mr_mirror_current_science_or_result_changed"}
-            ],
-            "modules": [
-              "tests/components/multi_reflection_tof/analysis/test_mirror_family_current.py",
-              "tests/components/multi_reflection_tof/analysis/test_mirror_geometry_action.py",
-              "tests/components/multi_reflection_tof/analysis/test_mirror_l0_l1_runner.py"
-            ],
-            "dependency_profile": "locked"
-          },
-          {
-            "matches": [{"regex": "^src/msplatform/(?:applications/mr_mirror_(?:geometry|search)|components/multi_reflection_tof/mirror_family_selection)\\.py$", "reason": "mr_mirror_family_dispatch_changed"}],
-            "modules": ["tests/components/multi_reflection_tof/analysis/test_mirror_family_dispatch.py"],
             "dependency_profile": "locked"
           },
           {
@@ -5624,30 +5854,32 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:results/mr_cad_delivery|execution/stage_sources|contracts/mr_cad_delivery|inputs/mr_operations|assembly/models/mr_cad|components/multi_reflection_tof/cad_(?:parts|pose|semantics))\\.py$",
+                "regex": "^src/msplatform/(?:results/mr_cad_delivery|components/multi_reflection_tof/cad_(?:parts|pose|semantics))\\.py$",
                 "reason": "installed_complete_mr_oa_cad_parts_changed"
-              },
-              {
-                "exact": "src/msplatform/applications/resources/mr_cad_worker.ps1",
-                "reason": "mr_cad_native_worker_changed"
-
               }
             ],
             "modules": [
-              "tests/components/multi_reflection_tof/analysis/test_resolved_cad_export.py",
-              "tests/contracts/test_mr_step_only.py"
+              "tests/components/multi_reflection_tof/analysis/test_resolved_cad_export.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"regex": "^src/msplatform/(?:applications/mr_mirror_(?:geometry|search)|components/multi_reflection_tof/mirror_family_selection)\\.py$", "reason": "mr_mirror_family_dispatch_changed"}],
+            "modules": [
+              "tests/components/multi_reflection_tof/analysis/test_mirror_family_dispatch.py",
+              "tests/components/multi_reflection_tof/analysis/test_mirror_geometry_action.py"
             ],
             "dependency_profile": "locked"
           },
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:components/multi_reflection_tof|workflows/mr_design)/mirror_l1\\.py$",
+                "regex": "^src/msplatform/components/multi_reflection_tof/mirror_l1\\.py$",
                 "reason": "mr_l1_scientific_owner_changed"
               }
             ],
             "modules": [
-              "tests/components/multi_reflection_tof/analysis/test_simion_candidate_reference.py",
+              "tests/components/multi_reflection_tof/analysis/test_mr_transport_physics.py",
               "tests/components/multi_reflection_tof/analysis/test_mirror_exact_k_operating_point.py",
               "tests/components/multi_reflection_tof/analysis/test_mirror_l0_l1_runner.py"
             ],
@@ -5656,7 +5888,7 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/components/multi_reflection_tof/prism_l0.py",
+                "regex": "^src/msplatform/components/multi_reflection_tof/(?:prism_l0|segmented_transport)\\.py$",
                 "reason": "installed_mr_prism_phase_math_changed"
               }
             ],
@@ -5713,7 +5945,7 @@
               "tests/components/multi_reflection_tof/analysis/test_prism_analytic.py",
               "tests/components/multi_reflection_tof/analysis/test_prism_mirror_transport.py",
               "tests/components/multi_reflection_tof/analysis/test_prism_runner_contract_matrix.py",
-              "tests/components/multi_reflection_tof/analysis/test_simion_candidate_reference.py",
+              "tests/components/multi_reflection_tof/analysis/test_mr_transport_physics.py",
               "tests/components/multi_reflection_tof/analysis/test_simion_event_analysis.py",
               "tests/components/multi_reflection_tof/analysis/test_static_field_binding.py",
               "tests/components/multi_reflection_tof/analysis/test_static_workpoint_iteration.py",
@@ -5736,29 +5968,15 @@
               "tests/components/multi_reflection_tof/analysis/test_dual_stripe_l0_math.py",
               "tests/components/multi_reflection_tof/analysis/test_fixed_grid_mirror_stripe_handoff.py",
               "tests/components/multi_reflection_tof/analysis/test_joint_mirror_stripe_l0.py",
-              "tests/components/multi_reflection_tof/analysis/test_simion_candidate_reference.py"
+              "tests/components/multi_reflection_tof/analysis/test_mr_transport_physics.py"
             ],
             "dependency_profile": "locked"
           },
+
           {
             "matches": [
               {
-                "exact": "src/msplatform/workflows/mr_design/dual_stripe_operating_seed.py",
-                "reason": "mr_prism_phase_actual_consumer_changed"
-              }
-            ],
-            "modules": [
-              "tests/components/multi_reflection_tof/analysis/test_dual_stripe_l0_math.py",
-              "tests/components/multi_reflection_tof/analysis/test_fixed_grid_mirror_stripe_handoff.py",
-              "tests/components/multi_reflection_tof/analysis/test_mirror_l0_l1_runner.py",
-              "tests/components/multi_reflection_tof/analysis/test_prism_runner_contract_matrix.py"
-            ],
-            "dependency_profile": "locked"
-          },
-          {
-            "matches": [
-              {
-                "exact": "src/msplatform/workflows/mr_design/mirror_exact_k_operating_point.py",
+                "regex": "^src/msplatform/(?:components/multi_reflection_tof/mirror_exact_k|applications/mr_exact_k|results/mr_exact_k_records)\\.py$",
                 "reason": "mr_prism_phase_actual_consumer_changed"
               }
             ],
@@ -5772,7 +5990,7 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/results/mr_reference.py",
+                "regex": "^src/msplatform/(?:results/mr_reference|applications/mr_field_authority)\\.py$",
                 "reason": "mr_voltage_source_changed"
               },
               {
@@ -5783,7 +6001,7 @@
             "modules": [
               "tests/components/multi_reflection_tof/analysis/test_corridor_field_provider.py",
               "tests/components/multi_reflection_tof/analysis/test_native_static_field_provider.py",
-              "tests/components/multi_reflection_tof/analysis/test_native_candidate_chain_runner.py",
+              "tests/components/multi_reflection_tof/analysis/test_mr_workpoint_assessment.py",
               "tests/components/multi_reflection_tof/analysis/test_downstream_workpoint_iteration_runner.py"
             ],
             "dependency_profile": "locked"
@@ -5803,8 +6021,8 @@
                 "reason": "mr_reference_evidence_changed"
               },
               {
-                "exact": "src/msplatform/workflows/mr_design/execution_contract.py",
-                "reason": "mr_execution_contract_changed"
+                "regex": "^src/msplatform/(?:applications/mr_interface_proposal|results/mr_interface_energy)\\.py$",
+                "reason": "mr_interface_proposal_and_history_changed"
               }
             ],
             "modules": [
@@ -5818,6 +6036,36 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [{"regex": "^src/msplatform/(?:(?:analysis|applications)/ip_prism_recorded_focus|inputs/ip_prism_recorded|results/ip_prism_(?:recorded_focus|focus_sources)|visualization/ip_prism_(?:focus|transport))\\.py$", "reason": "recorded_ip_prism_focus_changed"}],
+            "modules": [
+              "tests/components/multi_reflection_tof/analysis/test_ip_prism_focus_diagnostics.py",
+              "tests/components/multi_reflection_tof/analysis/test_ip_prism_distance_study.py",
+              "tests/components/multi_reflection_tof/analysis/test_ip_prism_local_diagnostics.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"regex": "^src/msplatform/(?:(?:analysis|applications|results|visualization)/ip_prism_recorded_aperture|inputs/ip_prism_aperture)\\.py$", "reason": "recorded_ip_prism_aperture_changed"}],
+            "modules": ["tests/components/multi_reflection_tof/analysis/test_ip_prism_aperture_diagnostics.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"regex": "^src/msplatform/(?:adapters/simion|applications|inputs|results)/ip_prism_replay\\.py$", "reason": "recorded_ip_prism_replay_changed"}],
+            "modules": [
+              "tests/components/multi_reflection_tof/analysis/test_ip_prism_distance_runner.py",
+              "tests/components/multi_reflection_tof/analysis/test_ip_prism_distance_study.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"regex": "^src/msplatform/(?:(?:analysis|applications|inputs|results|visualization)/ip_prism_distance_observations|(?:applications|visualization)/ip_prism_distance_field|results/ip_prism_contacts)\\.py$", "reason": "recorded_ip_prism_distance_changed"}],
+            "modules": [
+              "tests/components/multi_reflection_tof/analysis/test_ip_prism_local_diagnostics.py",
+              "tests/components/multi_reflection_tof/analysis/test_ip_prism_local_field_diagnostics.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [
               {
                 "regex": "^src/msplatform/(?:analysis/mr_event_analysis|applications/mr_event_report|results/mr_event_source)\\.py$",
@@ -5826,20 +6074,21 @@
             ],
             "modules": [
               "tests/components/multi_reflection_tof/analysis/test_scientific_event_io.py",
-              "tests/components/multi_reflection_tof/analysis/test_simion_candidate_reference.py",
+              "tests/components/multi_reflection_tof/analysis/test_mr_transport_physics.py",
               "tests/components/multi_reflection_tof/analysis/test_simion_event_analysis.py"
             ],
             "dependency_profile": "locked"
           },
           {
             "matches": [
-              {
-                "exact": "src/msplatform/workflows/oa_mr/prism_trial.py",
-                "reason": "mr_prism_phase_actual_consumer_changed"
-              },
+
               {
                 "exact": "src/msplatform/adapters/simion/scalar_binding_transport.py",
                 "reason": "mr_prism_phase_actual_consumer_changed"
+              },
+              {
+                "exact": "src/msplatform/applications/oa_mr_trial.py",
+                "reason": "mr_prism_trial_consumer_changed"
               }
             ],
             "modules": [
@@ -5855,7 +6104,7 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/workflows/mr_design/two_prism_segmented_transport.py",
+                "regex": "^src/msplatform/(?:components/multi_reflection_tof/(?:segmented_transport|two_prism_transport|prism_voltage_(?:source|seed|coverage|continuation))|applications/mr_prism_(?:source|coverage|continuation))\\.py$",
                 "reason": "mr_prism_phase_actual_consumer_changed"
               }
             ],
@@ -5884,10 +6133,10 @@
               "tests/components/multi_reflection_tof/analysis/test_measured_component_source.py",
               "tests/components/multi_reflection_tof/analysis/test_mirror_exact_k_operating_point.py",
               "tests/components/multi_reflection_tof/analysis/test_mirror_l0_l1_runner.py",
-              "tests/components/multi_reflection_tof/analysis/test_native_candidate_condition_runner.py",
+              "tests/components/multi_reflection_tof/analysis/test_mr_condition_execution.py",
               "tests/components/multi_reflection_tof/analysis/test_recorded_joint_trial.py",
               "tests/components/multi_reflection_tof/analysis/test_prism_runner_contract_matrix.py",
-              "tests/components/multi_reflection_tof/analysis/test_simion_candidate_reference.py",
+              "tests/components/multi_reflection_tof/analysis/test_mr_transport_physics.py",
               "tests/components/multi_reflection_tof/analysis/test_static_field_binding.py",
               "tests/components/multi_reflection_tof/analysis/test_static_workpoint_iteration.py",
               "tests/components/multi_reflection_tof/analysis/test_two_prism_simion_trial.py"
@@ -5897,25 +6146,17 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/workflows/resources/dual_stripe_operating_seed_action.ps1",
+                "exact": "src/msplatform/applications/resources/dual_stripe_operating_seed_action.ps1",
                 "reason": "mr_stripe_selected_source_runner_changed"
               },
               {
-                "exact": "src/msplatform/workflows/resources/mirror_exact_k_operating_point_action.ps1",
-                "reason": "mr_stripe_selected_source_runner_changed"
-              },
-              {
-                "exact": "src/msplatform/workflows/resources/two_prism_segmented_continuation_action.ps1",
-                "reason": "mr_stripe_selected_source_runner_changed"
-              },
-              {
-                "exact": "src/msplatform/workflows/resources/two_prism_segmented_coverage_action.ps1",
+                "exact": "src/msplatform/applications/resources/mirror_exact_k_operating_point_action.ps1",
                 "reason": "mr_stripe_selected_source_runner_changed"
               }
             ],
             "modules": [
               "tests/components/multi_reflection_tof/analysis/test_managed_analysis_runner_contracts.py",
-              "tests/components/multi_reflection_tof/analysis/test_native_candidate_condition_runner.py"
+              "tests/components/multi_reflection_tof/analysis/test_mr_condition_execution.py"
             ],
             "dependency_profile": "locked"
           },
@@ -5946,7 +6187,7 @@
                 "reason": "mr_provider_and_gem_consumer_changed"
               },
               {
-                "exact": "src/msplatform/components/multi_reflection_tof/candidate_contract.py",
+                "exact": "src/msplatform/components/multi_reflection_tof/physical_model.py",
                 "reason": "mr_provider_and_gem_consumer_changed"
               },
               {
@@ -5958,7 +6199,7 @@
                 "reason": "mr_provider_and_gem_consumer_changed"
               },
               {
-                "exact": "src/msplatform/backends/simion/native_system_geometry.py",
+                "exact": "src/msplatform/adapters/simion/native_system_geometry.py",
                 "reason": "mr_provider_and_gem_consumer_changed"
               }
             ],
@@ -5966,7 +6207,7 @@
               "tests/components/multi_reflection_tof/analysis/test_mr_provider_freeze.py",
               "tests/components/multi_reflection_tof/analysis/test_mr_provider_trial_transport.py",
               "tests/assembly/multi_reflection_tof/analysis/test_assembly_interface.py",
-              "tests/components/multi_reflection_tof/analysis/test_simion_candidate_reference.py",
+              "tests/components/multi_reflection_tof/analysis/test_mr_transport_physics.py",
               "tests/components/multi_reflection_tof/analysis/test_two_prism_simion_trial.py",
               "tests/components/multi_reflection_tof/analysis/test_gap2_fixed_design.py"
             ],
@@ -5975,7 +6216,7 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/backends/simion/mr_geometry.py",
+                "exact": "src/msplatform/adapters/simion/mr_geometry.py",
                 "reason": "mr_provider_and_gem_consumer_changed"
               }
             ],
@@ -5983,7 +6224,7 @@
               "tests/components/multi_reflection_tof/analysis/test_mr_provider_freeze.py",
               "tests/components/multi_reflection_tof/analysis/test_mr_provider_trial_transport.py",
               "tests/assembly/multi_reflection_tof/analysis/test_assembly_interface.py",
-              "tests/components/multi_reflection_tof/analysis/test_simion_candidate_reference.py",
+              "tests/components/multi_reflection_tof/analysis/test_mr_transport_physics.py",
               "tests/components/multi_reflection_tof/analysis/test_two_prism_simion_trial.py",
               "tests/components/multi_reflection_tof/analysis/test_dual_stripe_l0_math.py",
               "tests/assembly/multi_reflection_tof/analysis/test_ion_processor_assembly.py",
@@ -6027,29 +6268,33 @@
       "repository_gate_group": "regression",
       "project_id": "single_reflection_oa_tof_mass_analyzer",
       "matches": [
-        {
-          "regex": "^src/msplatform/(?:(?:applications|inputs|results)/oa_saved_(?:axis_field|vector_field|trajectory)\\.py|adapters/(?:comsol|simion)/oa_axis_sampling\\.py|adapters/comsol/matlab/export_(?:axis_field_profiles|selected_particle_trajectories|accelerator_vector_field_samples)\\.m|adapters/simion/resources/export_(?:axis_field_profiles|accelerator_vector_field_samples)\\.lua)$",
-          "reason": "oa_saved_field_sampling_changed"
-        },
-        {
-          "regex": "^src/msplatform/(?:(?:compute|applications)/oa_cross_solver_reanalysis|(?:inputs|results)/oa_export_comparison|results/oa_cross_solver_history)\\.py$",
-          "reason": "oa_recorded_field_comparison_changed"
-        },
         {"exact": "src/msplatform/results/pa_producer_handoffs.py", "reason": "pa_producer_result_reader_changed"},
         {
-          "regex": "^src/msplatform/(?:analysis|applications|inputs)/oa_longitudinal_closure\\.py$",
-          "reason": "oa_longitudinal_closure_source_changed"
+          "regex": "^src/msplatform/(?:applications/oa_field_diagnostics|results/oa_field_diagnostic_tables)\\.py$",
+          "reason": "oa_native_field_table_consumer_changed"
         },
         {
           "regex": "^src/msplatform/(?:applications/oa_ideal_acceptance|results/oa_ideal_source)\\.py$",
           "reason": "oa_ideal_acceptance_result_changed"
         },
         {
+          "regex": "^src/msplatform/(?:applications/oa_cross_solver_reanalysis|(?:inputs|results)/oa_export_comparison|(?:analysis|applications|inputs)/oa_longitudinal_closure)\\.py$",
+          "reason": "oa_recorded_field_comparison_changed"
+        },
+        {
+          "regex": "^src/msplatform/(?:(?:applications|inputs|results)/oa_saved_(?:axis_field|vector_field|trajectory)\\.py|adapters/(?:comsol|simion)/oa_axis_sampling\\.py|adapters/comsol/matlab/export_(?:axis_field_profiles|selected_particle_trajectories|accelerator_vector_field_samples)\\.m|adapters/simion/resources/export_(?:axis_field_profiles|accelerator_vector_field_samples)\\.lua)$",
+          "reason": "oa_saved_field_sampling_changed"
+        },
+        {
           "regex": "^src/msplatform/(?:(?:applications/(?:oa_ideal_publication|oa_two_zone_benchmark|oa_three_zone_(?:oracle|response|search|robustness|design))|inputs/(?:oa_ideal_(?:numerics|design|selection)|oa_two_zone_benchmark|oa_three_zone_(?:oracle|response))|assembly/models/oa_tof/(?:ideal_time_of_flight|ideal_root_solver|paired_control_derivative|three_zone_(?:numerics|oracle|response|search|robustness|resolved_design))|results/oa_ideal_evaluations)\\.py|contracts/schemas/(?:oa_ideal_numerics|oa_two_zone_benchmark_input|oa_three_zone_(?:oracle_input|response_input|extension_decision|search_input|robustness_input|working_point|c3_input|resolved_design)|oa_parameter_search_decision)\\.schema\\.json)$",
           "reason": "named_oa_ideal_calculations_changed"
         },
         {
-          "regex": "^src/msplatform/(?:(?:compute|applications)/(?:oa_two_zone_(?:comsol|simion))|adapters/comsol/oa_two_zone_model|adapters/simion/oa_two_zone_evaluation|results/oa_two_zone_products)\\.py$",
+          "exact": "tools/repository/oatof_verify.ps1",
+          "reason": "oatof_verify_dispatch_changed"
+        },
+        {
+          "regex": "^src/msplatform/(?:(?:compute|applications)/oa_two_zone_(?:comsol|simion)|adapters/comsol/oa_two_zone_model|adapters/simion/oa_two_zone_evaluation|results/oa_two_zone_products)\\.py$",
           "reason": "independent_oa_two_zone_calculation_changed"
         },
         {
@@ -6065,7 +6310,7 @@
           "reason": "installed_detector_census_consumer_changed"
         },
         {
-          "exact": "src/msplatform/compute/oa_simion_detector.py",
+          "regex": "^src/msplatform/(?:inputs/oa_simion_detector|applications/oa_recorded_census)\\.py$",
           "reason": "oa_simion_detector_calculation_changed"
         },
         {
@@ -6081,7 +6326,7 @@
           "reason": "installed_mass_spectrum_algorithms_changed"
         },
         {
-          "regex": "^src/msplatform/(?:compute/mass_spectrum|visualization/mass_spectrum)\\.py$",
+          "regex": "^src/msplatform/(?:applications/(?:mass_spectrum|historical_mass_analysis|historical_mass_spectrum_worker)|visualization/mass_spectrum)\\.py$",
           "reason": "installed_mass_spectrum_application_changed"
         },
         {
@@ -6113,15 +6358,19 @@
           "reason": "field_comparison_dependency_changed"
         },
         {
-          "regex": "^src/msplatform/(?:compute/oa_(?:detector_analysis|peak_analysis)|results/peak_spectrum)\\.py$",
+          "regex": "^src/msplatform/(?:(?:compute|applications)/oa_(?:detector_analysis|peak_analysis|historical_detector)|results/peak_spectrum)\\.py$",
           "reason": "oa_detector_calculation_changed"
         },
         {
-          "regex": "^src/msplatform/(?:workflows/oa_candidate/(?:candidate_source_closure|candidate_simion_stage|radial_compaction)\\.py|workflows/resources/verify_geometry_contract\\.ps1|adapters/simion/resources/(?:build_oatof_simion_runtime|run_candidate_flight)\\.ps1|particle_release/dotnet_gaussian_box_ion11\\.py)$",
+          "regex": "^src/msplatform/(?:(?:execution/oa_source_closure|applications/oa_radial|results/oa_radial_particles|compute/oa_radial|applications/oa_two_zone_simion)\\.py|adapters/simion/resources/(?:build_oatof_simion_runtime|run_oa_flight)\\.ps1|particle_release/dotnet_gaussian_box_ion11\\.py)$",
           "reason": "oa_managed_geometry_and_release_changed"
         },
         {
-          "regex": "^src/msplatform/workflows/(?:field_idealization_sweep|historical_field_diagnostic)\\.py$",
+          "exact": "tools/repository/verify_oa_geometry.ps1",
+          "reason": "oa_managed_geometry_and_release_changed"
+        },
+        {
+          "regex": "^src/msplatform/(?:applications/oa_field_diagnostics|compute/oa_field_diagnostics|applications/oa_field_reanalysis)\\.py$",
           "reason": "oa_shared_sweep_results_changed"
         },
         {
@@ -6181,12 +6430,20 @@
           "reason": "owned_domain_schema_changed"
         },
         {
+          "exact": "src/msplatform/contracts/schemas/oa_three_zone_c3_input.schema.json",
+          "reason": "owned_domain_schema_changed"
+        },
+        {
           "exact": "src/msplatform/contracts/schemas/oa_three_zone_resolved_design.schema.json",
           "reason": "owned_domain_schema_changed"
         },
         {
           "exact": "src/msplatform/contracts/schemas/oa_parameter_search_decision.schema.json",
           "reason": "owned_domain_schema_changed"
+        },
+        {
+          "regex": "^src/msplatform/(?:inputs/oa_ideal_selection|applications/oa_three_zone_design|assembly/models/oa_tof/three_zone_resolved_design)\\.py$",
+          "reason": "oa_three_zone_design_source_changed"
         },
         {
           "exact": "src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m",
@@ -6208,12 +6465,9 @@
           "regex": "^src/msplatform/(?:assembly/models/oa_tof/|components/single_reflection_tof/reflectron_theory\\.py$)",
           "reason": "joint_oa_tof_science_changed"
         },
+
         {
-          "prefix": "src/msplatform/workflows/oa_tof_design/",
-          "reason": "installed_tof_design_workflow_changed"
-        },
-        {
-          "regex": "^src/msplatform/(?:compute/(?:api|oa_design|oa_acceptance|oa_simion_inputs)|applications/oa_design|adapters/simion/tof_geometry|workflows/oa_candidate/(?:compile_candidate_design|prepare_candidate_consumers))\\.py$",
+          "regex": "^src/msplatform/(?:compute/(?:api|oa_design|oa_acceptance|oa_simion_inputs))\\.py$",
           "reason": "direct_oa_compute_and_retired_design_entry_changed"
         },
         {
@@ -6221,7 +6475,7 @@
           "reason": "installed_tof_backend_changed"
         },
         {
-          "regex": "^src/msplatform/(?:workflows/oa_focus_analysis|workflows/oa_focus_fast_adjust|workflows/oa_focus_mr_runtime_receipt)\\.py$",
+          "regex": "^src/msplatform/(?:(?:applications/(?:oa_focus_adjustment|oa_focus_handoff|oa_focus_results|oa_focus_flight)|adapters/simion/oa_focus_(?:source|events)|results/oa_focus|compute/oa_focus))\\.py$",
           "reason": "installed_oa_focus_dependency_changed"
         },
         {
@@ -6253,7 +6507,7 @@
           "reason": "paired_static_sample_facts_changed"
         },
         {
-          "exact": "src/msplatform/workflows/paired_accelerator_static_field/preparation.py",
+          "exact": "src/msplatform/applications/paired_static_preparation.py",
           "reason": "oa_static_source_provider_preparation_changed"
         },
         {
@@ -6263,7 +6517,7 @@
       ],
       "command": {
         "runner": "powershell",
-        "script": "src/msplatform/workflows/resources/oatof_verify.ps1",
+        "script": "tools/repository/oatof_verify.ps1",
         "parameters": {
           "PythonExe": "{python}"
         }
@@ -6278,6 +6532,32 @@
         "module_parameter": "SelectedTestModules",
         "dependencies": [
           {
+            "matches": [{"exact": "src/msplatform/results/pa_producer_handoffs.py", "reason": "pa_producer_result_reader_changed"}],
+            "modules": ["tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_managed_oa_pa.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"regex": "^src/msplatform/(?:applications/oa_field_diagnostics|results/oa_field_diagnostic_tables)\\.py$", "reason": "oa_native_field_table_consumer_changed"}],
+            "modules": [
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_field_idealization_sweep_store.py",
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_ideal_field_matrix_store.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"regex": "^src/msplatform/(?:applications/oa_ideal_acceptance|results/oa_ideal_source)\\.py$", "reason": "oa_ideal_acceptance_result_changed"}],
+            "modules": ["tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_ideal_acceptance_workflow.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"regex": "^src/msplatform/(?:applications/oa_cross_solver_reanalysis|(?:inputs|results)/oa_export_comparison)\\.py$", "reason": "oa_recorded_field_comparison_changed"}],
+            "modules": [
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_field_comparison_contracts.py",
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_formal_diagnostics_store.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [{"regex": "^src/msplatform/(?:(?:applications|inputs|results)/oa_saved_(?:axis_field|vector_field|trajectory)\\.py|adapters/(?:comsol|simion)/oa_axis_sampling\\.py|adapters/comsol/matlab/export_(?:axis_field_profiles|selected_particle_trajectories|accelerator_vector_field_samples)\\.m|adapters/simion/resources/export_(?:axis_field_profiles|accelerator_vector_field_samples)\\.lua)$", "reason": "oa_saved_field_sampling_changed"}],
             "modules": [
               "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_oa_axis_sampling.py",
@@ -6289,31 +6569,16 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:(?:compute|applications)/oa_cross_solver_reanalysis|(?:inputs|results)/oa_export_comparison|results/oa_cross_solver_history)\\.py$", "reason": "oa_recorded_field_comparison_changed"}],
-            "modules": [
-              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_field_comparison_contracts.py",
-              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_formal_diagnostics_store.py"
-            ],
-            "dependency_profile": "locked"
-          },
-          {
-            "matches": [{"exact": "src/msplatform/results/pa_producer_handoffs.py", "reason": "pa_producer_result_reader_changed"}],
-            "modules": ["tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_managed_candidate_pa.py"],
-            "dependency_profile": "locked"
-          },
-          {
-            "matches": [{"regex": "^src/msplatform/(?:analysis|applications|inputs)/oa_longitudinal_closure\\.py$", "reason": "oa_longitudinal_closure_source_changed"}],
-            "modules": ["tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_oa_longitudinal_closure.py"],
-            "dependency_profile": "locked"
-          },
-          {
-            "matches": [{"regex": "^src/msplatform/(?:applications/oa_ideal_acceptance|results/oa_ideal_source)\\.py$", "reason": "oa_ideal_acceptance_result_changed"}],
-            "modules": ["tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_ideal_acceptance_workflow.py"],
-            "dependency_profile": "locked"
-          },
-          {
             "matches": [{"regex": "^src/msplatform/(?:(?:applications/(?:oa_ideal_publication|oa_two_zone_benchmark|oa_three_zone_(?:oracle|response|search|robustness|design))|inputs/(?:oa_ideal_(?:numerics|design|selection)|oa_two_zone_benchmark|oa_three_zone_(?:oracle|response))|assembly/models/oa_tof/(?:ideal_time_of_flight|ideal_root_solver|paired_control_derivative|three_zone_(?:numerics|oracle|response|search|robustness|resolved_design))|results/oa_ideal_evaluations)\\.py|contracts/schemas/(?:oa_ideal_numerics|oa_two_zone_benchmark_input|oa_three_zone_(?:oracle_input|response_input|extension_decision|search_input|robustness_input|working_point|c3_input|resolved_design)|oa_parameter_search_decision)\\.schema\\.json)$", "reason": "named_oa_ideal_calculations_changed"}],
             "modules": ["tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_three_zone_ideal_theory.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"exact": "tools/repository/verify_oa_geometry.ps1", "reason": "oa_managed_geometry_and_release_changed"}],
+            "modules": [
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_formal_reference_workflow_layout.py",
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_historical_simion_delivery.py"
+            ],
             "dependency_profile": "locked"
           },
           {
@@ -6325,17 +6590,17 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:workflows/oa_tof_design/design_inputs\\.py|components/single_reflection_oa_tof/config/execution_profiles\\.json)$", "reason": "authorized_oa_design_inputs_changed"}],
+            "matches": [{"regex": "^src/msplatform/(?:components/single_reflection_oa_tof/config/execution_profiles\\.json)$", "reason": "authorized_oa_design_inputs_changed"}],
             "modules": [
               "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_candidate_design.py",
-              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_experiment_campaign.py",
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_midgrid_comparison.py",
               "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_oa_direct_composition.py",
               "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_oa_installed_paths.py"
             ],
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:adapters/comsol/matlab/(?:private/oatof_(?:execute_model|build_saved_particle_solution)|oatof_finalize_saved_solution|run_oatof_model|trace_oatof_two_zone_model|run_candidate_contract_build)\\.m|workflows/oa_candidate/candidate_source_closure\\.py)$", "reason": "oa_managed_comsol_model_and_source_closure_changed"}],
+            "matches": [{"regex": "^src/msplatform/(?:adapters/comsol/matlab/(?:private/oatof_(?:execute_model|build_saved_particle_solution)|oatof_finalize_saved_solution|run_oatof_model|trace_oatof_two_zone_model)\\.m|execution/oa_source_closure\\.py)$", "reason": "oa_managed_comsol_model_and_source_closure_changed"}],
             "modules": [
               "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_two_zone_comsol_calculation.py",
               "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_oa_installed_paths.py"
@@ -6343,15 +6608,15 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:workflows/oa_candidate/(?:candidate_simion_stage|radial_compaction)\\.py|adapters/simion/resources/(?:build_oatof_simion_runtime|run_candidate_flight)\\.ps1|particle_release/dotnet_gaussian_box_ion11\\.py)$", "reason": "oa_prepared_ion_delivery_changed"}],
+            "matches": [{"regex": "^src/msplatform/(?:(?:applications/oa_radial|results/oa_radial_particles|compute/oa_radial|applications/oa_two_zone_simion)\\.py|adapters/simion/resources/(?:build_oatof_simion_runtime|run_oa_flight)\\.ps1|particle_release/dotnet_gaussian_box_ion11\\.py)$", "reason": "oa_prepared_ion_delivery_changed"}],
             "modules": [
-              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_managed_candidate_pa.py",
-              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_radial_compaction_campaign.py"
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_managed_oa_pa.py",
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_radial_compaction_records.py"
             ],
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/workflows/(?:field_idealization_sweep|historical_field_diagnostic)\\.py$", "reason": "oa_shared_sweep_results_changed"}],
+            "matches": [{"regex": "^src/msplatform/(?:applications/oa_field_diagnostics|compute/oa_field_diagnostics|applications/oa_field_reanalysis)\\.py$", "reason": "oa_shared_sweep_results_changed"}],
             "modules": ["tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_field_idealization_sweep_store.py"],
             "dependency_profile": "locked"
           },
@@ -6366,21 +6631,44 @@
                 "reason": "installed_detector_census_consumer_changed"
               },
               {
-                "exact": "src/msplatform/compute/oa_simion_detector.py",
+                "regex": "^src/msplatform/(?:inputs/oa_simion_detector|applications/oa_recorded_census)\\.py$",
                 "reason": "oa_simion_detector_calculation_changed"
+              },
+              {
+                "regex": "^src/msplatform/(?:(?:analysis|inputs|results)/oa_grid_phase|applications/oa_accelerator_field)\\.py$",
+                "reason": "oa_grid_phase_publication_changed"
               }
             ],
             "modules": [
               "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_solver_diagnostics.py",
-              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_radial_compaction_campaign.py",
-              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_candidate_n100_transport.py"
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_radial_compaction_records.py",
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_oa_two_zone_transport.py",
+              "tests/contracts/test_oa_grid_phase_analysis.py"
             ],
             "dependency_profile": "locked"
           },
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:compute/oa_(?:detector_analysis|peak_analysis)|results/peak_spectrum)\\.py$",
+                "regex": "^src/msplatform/(?:(?:analysis|inputs|results)/oa_transverse_field|applications/(?:oa_accelerator_field|oa_saved_transverse_field))\\.py$",
+                "reason": "oa_transverse_field_publication_changed"
+              }
+            ],
+            "modules": ["tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_accelerator_transverse_field_uniformity.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"exact": "src/msplatform/applications/oa_longitudinal_theory.py", "reason": "oa_longitudinal_analytic_report_changed"}],
+            "modules": [
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_axial_ideal_closure.py",
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_longitudinal_prediction_validation.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {
+                "regex": "^src/msplatform/(?:(?:compute|applications)/oa_(?:detector_analysis|peak_analysis|historical_detector)|results/peak_spectrum)\\.py$",
                 "reason": "oa_detector_calculation_changed"
               },
               {
@@ -6403,7 +6691,7 @@
             ],
             "modules": [
               "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_two_zone_comsol_calculation.py",
-              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_managed_candidate_pa.py"
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_managed_oa_pa.py"
             ],
             "dependency_profile": "locked"
           },
@@ -6436,20 +6724,24 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/workflows/oa_tof_design/experiment_campaign.py",
-                "reason": "campaign_leaf_and_canonical_consumers"
+                "exact": "src/msplatform/applications/oa_midgrid_comparison.py",
+                "reason": "midgrid_comparison_publication_changed"
               },
               {
-                "exact": "src/msplatform/workflows/oa_tof_design/run_campaign.py",
-                "reason": "campaign_command_changed"
+                "exact": "src/msplatform/results/oa_midgrid_selection.py",
+                "reason": "midgrid_comparison_reader_changed"
               },
               {
-                "exact": "src/msplatform/contracts/schemas/oatof_experiment_campaign.schema.json",
-                "reason": "campaign_author_contract_changed"
+                "exact": "src/msplatform/components/single_reflection_oa_tof/midgrid_variation.py",
+                "reason": "midgrid_point_derivation_changed"
+              },
+              {
+                "exact": "src/msplatform/contracts/schemas/oa_midgrid_point_table.schema.json",
+                "reason": "midgrid_point_table_contract_changed"
               }
             ],
             "modules": [
-              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_experiment_campaign.py",
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_midgrid_comparison.py",
               "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_oa_direct_composition.py"
             ],
             "dependency_profile": "locked"
@@ -6465,7 +6757,7 @@
                 "reason": "shared_lifecycle_test_fixture_changed"
               }
             ],
-            "modules": ["tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_managed_candidate_pa.py"],
+            "modules": ["tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_managed_oa_pa.py"],
             "dependency_profile": "locked"
           },
           {
@@ -6538,7 +6830,7 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/workflows/paired_accelerator_static_field/preparation.py",
+                "exact": "src/msplatform/applications/paired_static_preparation.py",
                 "reason": "oa_static_source_provider_preparation_changed"
               },
               {
@@ -6556,7 +6848,7 @@
       "owner": "single_reflection_oa_tof_mass_analyzer",
       "repository_gate_command": {
         "runner": "powershell",
-        "script": "src/msplatform/workflows/resources/oatof_verify.ps1",
+        "script": "tools/repository/oatof_verify.ps1",
         "parameters": {
           "PythonExe": "{python}",
           "PreflightOnly": true
@@ -6580,7 +6872,7 @@
           "test_candidate_legacy_reuse": 0.051711,
           "test_compare_vector_field_samples": 4.123447,
           "test_comsol_accelerator_projection": 0.011699,
-          "test_experiment_campaign": 8.129428,
+          "test_midgrid_comparison": 8.129428,
           "test_exported_axis_field_integrator": 0.340755,
           "test_field_comparison_contracts": 2.540099,
           "test_finite_interval_design_compiler": 0.640038,
@@ -6589,7 +6881,7 @@
           "test_generate_particle_source": 0.181856,
           "test_governed_run_entrypoints": 0.002178,
           "test_host_resource_entrypoints": 21.315039,
-          "test_ideal_acceptance_300mm_simion_candidate": 4.271372,
+          "test_ideal_three_zone_design": 4.271372,
           "test_ideal_acceptance_density": 2.13963,
           "test_ideal_acceptance_design": 0.012743,
           "test_ideal_acceptance_linear_design": 0.053158,
@@ -6600,36 +6892,36 @@
           "test_ideal_source_comparison_plot": 1.600828,
           "test_ideal_source_experiment": 3.166204,
           "test_longitudinal_prediction_validation": 0.001398,
-          "test_managed_candidate_pa": 162.321971,
+          "test_managed_oa_pa": 162.321971,
           "test_native_stage_completion": 0.006496,
           "test_oatof_longitudinal_independent": 0.102646,
           "test_oatof_longitudinal_theory": 0.025805,
           "test_paired_accelerator_field_adapters": 0.001448,
           "test_paired_accelerator_pulse_adapter": 0.000953,
           "test_paired_accelerator_static_field_prepare": 1.226951,
-          "test_paper1_c3_j3_mapping": 2.802056,
+          "test_nonlinear_focus_controls": 2.802056,
           "test_paper1_c3_j3_real_field_analysis": 0.15902,
           "test_paper1_c4_locked_prediction": 0.016066,
           "test_linear_physical_control": 0.001572,
           "test_paper1_connector_gap_residual": 0.245333,
           "test_paper1_focusability": 0.112953,
           "test_bounded_physical_control_pool": 0.075396,
-          "test_paper1_j2_real_field_selection": 0.013192,
-          "test_paper1_j2_real_field_sensitivity": 0.000565,
+          "test_real_field_selection": 0.013192,
+          "test_paired_field_sensitivity": 0.000565,
           "test_particle_source_policy": 3.075717,
           "test_peak_metrics": 19.732539,
           "test_physical_geometry": 0.019803,
           "test_publish_formal_release": 2.828896,
-          "test_radial_compaction_campaign": 44.900854,
+          "test_radial_compaction_records": 44.900854,
           "test_required_component_port": 0.018715,
           "test_simion_component_pa_plan": 0.140915,
           "test_simion_delivery_source": 9.917197,
           "test_solver_diagnostics": 7.658331,
           "test_square_cylindrical_axis_target": 1.200675,
-          "test_stage_formal_simion_runtime": 0.02783,
           "test_static_partition_entry": 8.225596,
           "test_sync_geometry_contract": 0.099424,
           "test_three_zone_ideal_theory": 0.527316,
+          "test_explicit_three_zone_design": 1.010002,
           "test_validate_simion_pa_family": 0.005762,
           "test_oatof_analyzer_component": 0.000676,
           "test_finite_pulse_field_superposition_contract": 0.000674
@@ -6644,11 +6936,17 @@
         "rf_multipole_generated_publications"
       ],
       "matches": [
-        {"regex": "^src/msplatform/(?:applications/rf_transport\\.py|inputs/rf_transport\\.py|compute/rf_transport\\.py|execution/resources/rf_store_worker\\.ps1|applications/resources/rf_(?:interface|mass_filter)_(?:simion|comsol)_stage\\.ps1|adapters/(?:comsol/launcher/run_finite_3d_transport|simion/resources/run_simion_finite_3d_transport)\\.ps1)$", "reason": "rf_transport_current_worker_changed"},
-        {"regex": "^src/msplatform/(?:(?:applications/rf_(?:phase_diagnostics|interface_assessment)|inputs/rf_phase_diagnostics)|components/rf_multipole/integration_assessment|results/rf_phase_tracks|(?:analysis/particles|visualization)/rf_phase_differences)\\.py$", "reason": "rf_phase_diagnostic_actual_consumer_changed"},
+        {"regex": "^src/msplatform/(?:(?:applications/(?:rf_comparison_admission|rf_series_comparison|rf_source_comparison)|inputs/rf_recorded_comparison|results/(?:rf_comparison_sources|rf_source_comparison)|analysis/particles/(?:rf_transport_comparison|rf_source_comparison))\\.py)$", "reason": "rf_recorded_comparison_actual_consumer_changed"},
+        {"regex": "^src/msplatform/(?:applications/(?:rf_transport(?:_analysis)?\\.py|resources/rf_interface_(?:comsol|simion)_stage\\.ps1)|adapters/comsol/launcher/rf_interface_task\\.ps1)$", "reason": "rf_interface_current_stage_workers_changed"},
+        {"regex": "^src/msplatform/(?:(?:applications|compute|inputs)/rf_mass_filter_l1|components/rf_multipole/mass_filter_l1|applications/_rf_mass_filter_l1_worker|execution/native_source_guard)\\.py$", "reason": "rf_l1_checkpoint_consumer_changed"},
+        {"regex": "^src/msplatform/(?:(?:applications|inputs)/rf_(?:phase_diagnostics|interface_assessment)|components/rf_multipole/integration_assessment|results/rf_phase_tracks|(?:analysis/particles|visualization)/rf_phase_differences)\\.py$", "reason": "rf_phase_diagnostic_actual_consumer_changed"},
+        {"regex": "^src/msplatform/(?:(?:applications/rf_mass_(?:scan_source|filter_evaluation)|results/rf_mass_filter_scan|inputs/rf_mass_scan|applications/_rf_(?:mass_scan_source|(?:simion_)?mass_filter_evaluation)_worker|particle_release/paired_mass_scan)\\.py)$", "reason": "rf_mass_filter_generation_and_evaluation_changed"},
+        {"regex": "^src/msplatform/results/rf_cross_solver_census\\.py$", "reason": "rf_cross_solver_handoff_product_changed"},
+        {"regex": "^src/msplatform/(?:(?:applications|results|visualization)/rf_response_comparison\\.py|results/rf_mass_filter_response\\.py|components/rf_multipole/mass_(?:response_comparison|filter_reference|filter_functional)\\.py|execution/portable_run_inputs\\.py)$", "reason": "rf_mass_response_actual_consumer_changed"},
+        {"regex": "^src/msplatform/(?:(?:applications|results)/rf_numerical_convergence\\.py|results/rf_particle_event_census\\.py|components/rf_multipole/numerical_convergence\\.py|execution/resources/analysis_run_lifecycle\\.ps1)$", "reason": "rf_numerical_convergence_actual_consumer_changed"},
         {"regex": "^src/msplatform/(?:applications/rf_simion_source|adapters/simion/rf_(?:source_projection|ion11_source))\\.py$", "reason": "rf_simion_source_actual_consumer_changed"},
         {
-          "exact": "src/msplatform/applications/rf_comparison_admission.py",
+          "regex": "^src/msplatform/(?:(?:applications/(?:rf_comparison_admission|rf_transport_analysis|rf_series_comparison|rf_source_comparison)|results/(?:rf_comparison_sources|rf_source_comparison)|analysis/particles/(?:rf_transport_comparison|rf_source_comparison))\\.py|execution/resources/rf_store_worker\\.ps1)$",
           "reason": "rf_recorded_comparison_changed"
         },
         {
@@ -6660,8 +6958,12 @@
           "reason": "shared_lifecycle_test_fixture_changed"
         },
         {
-          "exact": "src/msplatform/workflows/resources/comsol_solver_numerics.ps1",
+          "exact": "src/msplatform/applications/resources/rf_comsol_numerics.ps1",
           "reason": "quadrupole_numerics_consumer_changed"
+        },
+        {
+          "regex": "^src/msplatform/(?:applications/resources/rf_(?:mass_filter_(?:comsol|simion)_stage|simion_run_inputs)|adapters/comsol/launcher/rf_mass_filter_scan|adapters/simion/resources/rf_run_config)\\.ps1$",
+          "reason": "rf_mass_filter_native_resource_changed"
         },
         {
           "exact": "tools/repository/verify_rf_multipole.ps1",
@@ -6672,15 +6974,15 @@
           "reason": "installed_run_artifact_support_changed"
         },
         {
-          "exact": "src/msplatform/inputs/rf_design.py",
+          "regex": "^src/msplatform/(?:inputs/rf_design|applications/rf_profile_authoring)\\.py$",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "exact": "src/msplatform/inputs/rf_runtime.py",
+          "regex": "^src/msplatform/(?:inputs/rf_runtime|applications/rf_profile_authoring)\\.py$",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "exact": "src/msplatform/applications/rf_resource_budget.py",
+          "regex": "^src/msplatform/(?:applications/rf_resource_budget|inputs/rf_budget)\\.py$",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
@@ -6708,7 +7010,19 @@
           "reason": "installed_particle_state_comparison_changed"
         },
         {
-          "regex": "^src/msplatform/(?:components/rf_multipole/transport_comparison|applications/rf_cross_solver|results/rf_cross_solver)\\.py$",
+          "exact": "src/msplatform/components/rf_multipole/transport_comparison.py",
+          "reason": "installed_rf_transport_comparison_changed"
+        },
+        {
+          "exact": "src/msplatform/analysis/particle_state_comparison.py",
+          "reason": "installed_rf_transport_comparison_changed"
+        },
+        {
+          "exact": "src/msplatform/applications/rf_cross_solver.py",
+          "reason": "installed_rf_transport_comparison_changed"
+        },
+        {
+          "exact": "src/msplatform/results/rf_cross_solver.py",
           "reason": "installed_rf_transport_comparison_changed"
         },
         {
@@ -6791,10 +7105,7 @@
           "exact": "src/msplatform/contracts/schemas/multipole_resolved_design.schema.json",
           "reason": "owned_domain_schema_changed"
         },
-        {
-          "exact": "src/msplatform/contracts/schemas/multipole_transport_experiment_campaign.schema.json",
-          "reason": "owned_domain_schema_changed"
-        },
+
         {
           "exact": "src/msplatform/adapters/comsol/matlab/configure_comsol_mesh.m",
           "reason": "shared_comsol_mesh_consumer_changed"
@@ -6843,10 +7154,7 @@
           "regex": "^src/msplatform/(?:adapters/simion/particle_batch_io|execution/partitioning)\\.py$",
           "reason": "installed_particle_batching_dependency_changed"
         },
-        {
-          "regex": "^src/msplatform/(?:applications/(_)?rf_mass_filter_[a-z_]+|inputs/rf_mass_filter_l1|components/rf_multipole/mass_filter_l1|compute/rf_mass_filter_l1)\\.py$",
-          "reason": "installed_rf_mass_filter_science_changed"
-        },
+
         {
           "exact": "src/msplatform/execution/inputs.py",
           "reason": "installed_frozen_python_executor_changed"
@@ -6863,9 +7171,8 @@
           "exact": "src/msplatform/components/rf_multipole/finite_extraction.py",
           "reason": "installed_rf_finite_extraction_changed"
         },
-        {"regex": "^src/msplatform/(?:(?:applications|results|visualization)/rf_response_comparison\\.py|components/rf_multipole/mass_(?:response_comparison|filter_reference)\\.py|execution/portable_run_inputs\\.py)$", "reason": "rf_mass_response_actual_consumer_changed"},
         {
-          "regex": "^src/msplatform/(?:(?:applications|results)/rf_numerical_convergence\\.py|components/rf_multipole/numerical_convergence\\.py|execution/resources/analysis_run_lifecycle\\.ps1)$",
+          "exact": "src/msplatform/applications/rf_numerical_convergence.py",
           "reason": "installed_rf_convergence_comparison_changed"
         },
         {
@@ -6935,11 +7242,48 @@
             "modules": ["tests/components/rf_multipole_ion_optics/analysis/test_same_solver_numerical_convergence.py"],
             "dependency_profile": "locked"
           },
-          {"matches": [{"regex": "^src/msplatform/(?:applications/rf_transport\\.py|inputs/rf_transport\\.py|compute/rf_transport\\.py|execution/resources/rf_store_worker\\.ps1|applications/resources/rf_(?:interface|mass_filter)_(?:simion|comsol)_stage\\.ps1|adapters/(?:comsol/launcher/run_finite_3d_transport|simion/resources/run_simion_finite_3d_transport)\\.ps1)$", "reason": "rf_transport_current_worker_changed"}], "modules": ["tests/components/rf_multipole_ion_optics/analysis/test_comsol_finite_request.py", "tests/components/rf_multipole_ion_optics/analysis/test_dual_backend_finite_workers.py", "tests/components/rf_multipole_ion_optics/analysis/test_installed_worker_resources.py", "tests/components/rf_multipole_ion_optics/analysis/test_rf_store_worker_lifecycle.py"], "dependency_profile": "locked"},
+          {
+            "matches": [{"regex": "^src/msplatform/(?:(?:applications/(?:rf_comparison_admission|rf_series_comparison|rf_source_comparison)|inputs/rf_recorded_comparison|results/(?:rf_comparison_sources|rf_source_comparison)|analysis/particles/(?:rf_transport_comparison|rf_source_comparison))\\.py)$", "reason": "rf_recorded_comparison_actual_consumer_changed"}],
+            "modules": ["tests/components/rf_multipole_ion_optics/analysis/test_rf_recorded_comparison_store.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"regex": "^src/msplatform/(?:applications/(?:rf_transport(?:_analysis)?\\.py|resources/rf_interface_(?:comsol|simion)_stage\\.ps1)|adapters/comsol/launcher/rf_interface_task\\.ps1)$", "reason": "rf_interface_current_stage_workers_changed"}],
+            "modules": [
+              "tests/components/rf_multipole_ion_optics/analysis/test_interface_installed_bootstrap.py",
+              "tests/components/rf_multipole_ion_optics/analysis/test_interface_postprocess_child.py",
+              "tests/components/rf_multipole_ion_optics/analysis/test_interface_public_owner.py",
+              "tests/components/rf_multipole_ion_optics/analysis/test_rf_finite_run_authorization.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"regex": "^src/msplatform/(?:(?:applications|compute|inputs)/rf_mass_filter_l1|components/rf_multipole/mass_filter_l1|applications/_rf_mass_filter_l1_worker|execution/native_source_guard)\\.py$", "reason": "rf_l1_checkpoint_consumer_changed"}],
+            "modules": [
+              "tests/components/rf_multipole_ion_optics/analysis/test_rf_l1_response_product.py",
+              "tests/components/rf_multipole_ion_optics/analysis/test_rf_l1_store_lifecycle.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"exact": "src/msplatform/applications/_rf_mass_scan_source_worker.py", "reason": "rf_scan_source_worker_actual_consumer_changed"}],
+            "modules": ["tests/components/rf_multipole_ion_optics/analysis/test_rf_mass_scan_source.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"exact": "src/msplatform/applications/_rf_mass_filter_evaluation_worker.py", "reason": "rf_comsol_filter_worker_actual_consumer_changed"}],
+            "modules": ["tests/components/rf_multipole_ion_optics/analysis/test_rf_mass_filter_comsol_worker.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"exact": "src/msplatform/applications/_rf_simion_mass_filter_evaluation_worker.py", "reason": "rf_simion_filter_worker_actual_consumer_changed"}],
+            "modules": ["tests/components/rf_multipole_ion_optics/analysis/test_rf_mass_filter_simion_worker.py"],
+            "dependency_profile": "locked"
+          },
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:(?:applications/rf_(?:phase_diagnostics|interface_assessment)|inputs/rf_phase_diagnostics)|components/rf_multipole/integration_assessment|results/rf_phase_tracks|(?:analysis/particles|visualization)/rf_phase_differences)\\.py$",
+                "regex": "^src/msplatform/(?:(?:applications|inputs)/rf_(?:phase_diagnostics|interface_assessment)|components/rf_multipole/integration_assessment|results/rf_phase_tracks|(?:analysis/particles|visualization)/rf_phase_differences)\\.py$",
                 "reason": "rf_phase_diagnostic_actual_consumer_changed"
               }
             ],
@@ -6951,13 +7295,31 @@
           {
             "matches": [
               {
+                "regex": "^src/msplatform/(?:(?:applications|results)/rf_numerical_convergence\\.py|results/rf_particle_event_census\\.py|components/rf_multipole/numerical_convergence\\.py|execution/resources/analysis_run_lifecycle\\.ps1)$",
+                "reason": "rf_numerical_convergence_actual_consumer_changed"
+              }
+            ],
+            "modules": [
+              "tests/components/rf_multipole_ion_optics/analysis/test_same_solver_numerical_convergence.py",
+              "tests/components/rf_multipole_ion_optics/analysis/test_frozen_particle_policy_package.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {
                 "regex": "^src/msplatform/(?:applications/rf_simion_source|adapters/simion/rf_(?:source_projection|ion11_source))\\.py$",
                 "reason": "rf_simion_source_actual_consumer_changed"
+              },
+              {
+                "regex": "^src/msplatform/(?:applications/resources/rf_(?:mass_filter_simion_stage|simion_run_inputs)|adapters/simion/resources/rf_run_config)\\.ps1$",
+                "reason": "rf_mass_filter_simion_resource_changed"
               }
             ],
             "modules": [
               "tests/components/rf_multipole_ion_optics/analysis/test_mass_filter_simion_contract.py",
-              "tests/components/rf_multipole_ion_optics/analysis/test_simion_transport_runner_source.py"
+              "tests/components/rf_multipole_ion_optics/analysis/test_simion_transport_runner_source.py",
+              "tests/components/rf_multipole_ion_optics/analysis/test_rf_mass_filter_simion_worker.py"
             ],
             "dependency_profile": "locked"
           },
@@ -7028,22 +7390,38 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:components/rf_multipole/transport_comparison|applications/rf_cross_solver|results/rf_cross_solver)\\.py$",
+                "exact": "src/msplatform/components/rf_multipole/transport_comparison.py",
+                "reason": "installed_rf_transport_comparison_changed"
+              },
+              {
+                "exact": "src/msplatform/analysis/particle_state_comparison.py",
+                "reason": "installed_rf_transport_comparison_changed"
+              },
+              {
+                "exact": "src/msplatform/applications/rf_cross_solver.py",
+                "reason": "installed_rf_transport_comparison_changed"
+              },
+              {
+                "exact": "src/msplatform/results/rf_cross_solver.py",
                 "reason": "installed_rf_transport_comparison_changed"
               }
             ],
             "modules": [
               "tests/components/rf_multipole_ion_optics/analysis/test_compare_particle_state_evidence.py",
-              "tests/components/rf_multipole_ion_optics/analysis/test_cross_solver_gate_contract.py",
-              "tests/components/rf_multipole_ion_optics/analysis/test_phase4_design_consumer.py"
+              "tests/components/rf_multipole_ion_optics/analysis/test_phase4_design_consumer.py",
+              "tests/components/rf_multipole_ion_optics/analysis/test_cross_solver_gate_contract.py"
             ],
             "dependency_profile": "locked"
           },
           {
             "matches": [
               {
-                "exact": "src/msplatform/workflows/resources/comsol_solver_numerics.ps1",
+                "exact": "src/msplatform/applications/resources/rf_comsol_numerics.ps1",
                 "reason": "quadrupole_comsol_numerics_changed"
+              },
+              {
+                "regex": "^src/msplatform/(?:applications/resources/rf_mass_filter_comsol_stage|adapters/comsol/launcher/rf_mass_filter_scan)\\.ps1$",
+                "reason": "rf_mass_filter_comsol_resource_changed"
               },
               {
                 "exact": "src/msplatform/components/rf_multipole/variants/quadrupole/config/comsol_solver_numerics.json",
@@ -7052,7 +7430,8 @@
             ],
             "modules": [
               "tests/components/rf_multipole_ion_optics/analysis/test_comsol_workflow_architecture_contract.py",
-              "tests/components/rf_multipole_ion_optics/analysis/test_comsol_mass_filter_contract.py"
+              "tests/components/rf_multipole_ion_optics/analysis/test_comsol_mass_filter_contract.py",
+              "tests/components/rf_multipole_ion_optics/analysis/test_rf_mass_filter_comsol_worker.py"
             ],
             "dependency_profile": "locked"
           },
@@ -7120,10 +7499,6 @@
               {
                 "exact": "src/msplatform/components/rf_multipole/finite_length_transport.py",
                 "reason": "installed_rf_mass_filter_science_changed"
-              },
-              {
-                "regex": "^src/msplatform/(?:applications/(_)?rf_mass_filter_[a-z_]+|inputs/rf_mass_filter_l1|components/rf_multipole/mass_filter_l1|compute/rf_mass_filter_l1)\\.py$",
-                "reason": "installed_rf_mass_filter_science_changed"
               }
             ],
             "modules": [
@@ -7174,11 +7549,12 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:(?:applications|results|visualization)/rf_response_comparison\\.py|components/rf_multipole/mass_(?:response_comparison|filter_reference)\\.py|execution/portable_run_inputs\\.py)$",
+                "regex": "^src/msplatform/(?:(?:applications|results|visualization)/rf_response_comparison\\.py|results/rf_mass_filter_response\\.py|components/rf_multipole/mass_(?:response_comparison|filter_reference|filter_functional)\\.py|execution/portable_run_inputs\\.py)$",
                 "reason": "installed_rf_mass_response_comparison_changed"
               }
             ],
             "modules": [
+              "tests/components/rf_multipole_ion_optics/analysis/test_rf_response_product.py",
               "tests/components/rf_multipole_ion_optics/analysis/test_mass_filter_response_comparison.py",
               "tests/components/rf_multipole_ion_optics/analysis/test_same_solver_numerical_convergence.py"
             ],
@@ -7187,7 +7563,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:(?:applications|results)/rf_numerical_convergence\\.py|components/rf_multipole/numerical_convergence\\.py|execution/resources/analysis_run_lifecycle\\.ps1)$",
+                "exact": "src/msplatform/applications/rf_numerical_convergence.py",
                 "reason": "installed_rf_paired_convergence_changed"
               },
               {
@@ -7287,7 +7663,7 @@
       "repository_gate_group": "regression",
       "matches": [
         {
-          "exact": "src/msplatform/applications/rf_comparison_admission.py",
+          "regex": "^src/msplatform/(?:(?:applications/(?:rf_comparison_admission|rf_transport_analysis|rf_series_comparison|rf_source_comparison)|results/(?:rf_comparison_sources|rf_source_comparison)|analysis/particles/(?:rf_transport_comparison|rf_source_comparison))\\.py|execution/resources/rf_store_worker\\.ps1)$",
           "reason": "rf_recorded_comparison_changed"
         },
         {
@@ -7295,15 +7671,15 @@
           "reason": "rf_production_probe_changed"
         },
         {
-          "exact": "src/msplatform/inputs/rf_design.py",
+          "regex": "^src/msplatform/(?:inputs/rf_design|applications/rf_profile_authoring)\\.py$",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "exact": "src/msplatform/inputs/rf_runtime.py",
+          "regex": "^src/msplatform/(?:inputs/rf_runtime|applications/rf_profile_authoring)\\.py$",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "exact": "src/msplatform/applications/rf_resource_budget.py",
+          "regex": "^src/msplatform/(?:applications/rf_resource_budget|inputs/rf_budget)\\.py$",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
@@ -7382,10 +7758,7 @@
           "exact": "src/msplatform/contracts/schemas/multipole_resolved_design.schema.json",
           "reason": "owned_domain_schema_changed"
         },
-        {
-          "exact": "src/msplatform/contracts/schemas/multipole_transport_experiment_campaign.schema.json",
-          "reason": "owned_domain_schema_changed"
-        },
+
         {
           "regex": "^src/msplatform/contracts/(?!README\\.md$|test_[^/]+\\.(?:py|ps1)$)",
           "reason": "machine_contracts_direct_dependency_changed"
@@ -7444,7 +7817,7 @@
       "repository_gate_group": "regression",
       "matches": [
         {
-          "exact": "src/msplatform/applications/rf_comparison_admission.py",
+          "regex": "^src/msplatform/(?:(?:applications/(?:rf_comparison_admission|rf_transport_analysis|rf_series_comparison|rf_source_comparison)|results/(?:rf_comparison_sources|rf_source_comparison)|analysis/particles/(?:rf_transport_comparison|rf_source_comparison))\\.py|execution/resources/rf_store_worker\\.ps1)$",
           "reason": "rf_recorded_comparison_changed"
         },
         {
@@ -7452,15 +7825,15 @@
           "reason": "rf_production_probe_changed"
         },
         {
-          "exact": "src/msplatform/inputs/rf_design.py",
+          "regex": "^src/msplatform/(?:inputs/rf_design|applications/rf_profile_authoring)\\.py$",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "exact": "src/msplatform/inputs/rf_runtime.py",
+          "regex": "^src/msplatform/(?:inputs/rf_runtime|applications/rf_profile_authoring)\\.py$",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "exact": "src/msplatform/applications/rf_resource_budget.py",
+          "regex": "^src/msplatform/(?:applications/rf_resource_budget|inputs/rf_budget)\\.py$",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
@@ -7539,10 +7912,7 @@
           "exact": "src/msplatform/contracts/schemas/multipole_resolved_design.schema.json",
           "reason": "owned_domain_schema_changed"
         },
-        {
-          "exact": "src/msplatform/contracts/schemas/multipole_transport_experiment_campaign.schema.json",
-          "reason": "owned_domain_schema_changed"
-        },
+
         {
           "regex": "^src/msplatform/contracts/(?!README\\.md$|test_[^/]+\\.(?:py|ps1)$)",
           "reason": "machine_contracts_direct_dependency_changed"
@@ -7601,21 +7971,35 @@
       "repository_gate_group": "regression",
       "project_id": "ion_processor",
       "matches": [
-        {"regex": "^src/msplatform/(?:applications/(?:ion_processor|ip_native_preparation|ip_field_reference)|compute/ion_processor|adapters/simion/ip_evaluation)\\.py$|^src/msplatform/adapters/simion/resources/evaluate_ion_processor\\.ps1$", "reason": "ion_processor_native_calculation_changed"},
-        {"regex": "^src/msplatform/(?:inputs|applications|analysis|results|adapters/simion)/ip_gui_replay\\.py$|^src/msplatform/adapters/simion/resources/ip_gui_replay_native\\.ps1$", "reason": "ion_processor_gui_replay_changed"},
         {"exact": "src/msplatform/visualization/ip_field_diagnostics.py", "reason": "ion_processor_field_visualization_changed"},
         {"exact": "src/msplatform/results/ip_frozen_runtime.py", "reason": "ion_processor_frozen_runtime_changed"},
         {
-          "regex": "^src/msplatform/(?:(?:analysis|visualization)/ip_extraction_force_budget|components/ion_processor/force_(?:geometry|protocol)|results/ip_force_budget)\\.py$",
-          "reason": "ion_processor_force_budget_changed"
+          "regex": "^src/msplatform/(?:(?:analysis|results)/ip_field_diagnostics|(?:(?:analysis|visualization)/ip_extraction_force_budget|components/ion_processor/force_(?:geometry|protocol)|results/ip_force_budget))\\.py$",
+          "reason": "ion_processor_field_diagnostic_changed"
         },
         {
-          "regex": "^src/msplatform/(?:analysis|results)/ip_field_diagnostics\\.py$",
-          "reason": "ion_processor_field_diagnostic_changed"
+          "exact": "tools/repository/ip_verify.ps1",
+          "reason": "ip_verify_dispatch_changed"
+        },
+        {
+          "regex": "^src/msplatform/(?:inputs/ion_processor_records|compute/ion_processor|applications/(?:ion_processor|ip_diagnostics)|results/(?:ip_diagnostics|ip_recorded_case)|analysis/ip_section_diagnostics)\\.py$",
+          "reason": "ion_processor_typed_population_changed"
+        },
+        {
+          "regex": "^src/msplatform/(?:(?:inputs|applications|analysis)/ip_geometry_comparison|analysis/ip_(?:geometry_figures|aperture_acceptance)|results/ip_geometry_(?:evidence|comparison))\\.py$",
+          "reason": "ion_processor_geometry_comparison_changed"
         },
         {
           "regex": "^src/msplatform/(?:(?:inputs|results)/ip_extraction_response|applications/ip_recorded_comparison)\\.py$",
           "reason": "ion_processor_extraction_response_changed"
+        },
+        {
+          "regex": "^src/msplatform/(?:inputs|applications|analysis|results|adapters/simion)/ip_gui_replay\\.py$",
+          "reason": "ion_processor_gui_replay_changed"
+        },
+        {
+          "regex": "^src/msplatform/(?:applications/ip_(?:batch_(?:continuation|dispatch|materialization|merge|restore)|native_preparation)\\.py|analysis/ip_batch_observations\\.py|adapters/simion/ip_evaluation\\.py|adapters/simion/resources/evaluate_ion_processor\\.ps1)$",
+          "reason": "ion_processor_batch_execution_changed"
         },
         {
           "prefix": "tests/components/ion_processor/",
@@ -7630,11 +8014,11 @@
           "reason": "ip_joint_geometry_consumer_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/ip_assembly_geometry.py",
+          "regex": "^src/msplatform/(?:adapters/simion/ip_geometry|components/ion_processor/registration)\\.py$",
           "reason": "ip_joint_geometry_consumer_changed"
         },
         {
-          "exact": "src/msplatform/adapters/simion/ip_geometry.py",
+          "exact": "src/msplatform/backends/simion/ip_geometry.py",
           "reason": "ip_joint_geometry_consumer_changed"
         },
         {
@@ -7662,7 +8046,7 @@
           "reason": "ip_functional_event_validation_changed"
         },
         {
-          "regex": "^src/msplatform/(?:analysis/ip_(?:diagnostics|section_diagnostics)|applications/ip_(?:diagnostics|population_analysis|post_extraction_diagnostics)|compute/ion_processor|inputs/ion_processor_records|results/ip_(?:diagnostics|recorded_case|particle_state)|contracts/particle_events|applications/ip_native_preparation)\\.py$",
+          "regex": "^src/msplatform/(?:analysis/ip_(?:diagnostics|section_diagnostics)|applications/ip_(?:diagnostics|population_analysis|post_extraction_diagnostics|native_preparation)|compute/ion_processor|inputs/ion_processor_records|results/ip_(?:diagnostics|recorded_case|particle_state)|contracts/particle_events|adapters/simion/ip_gui_replay)\\.py$",
           "reason": "ip_functional_canonical_product_changed"
         },
         {
@@ -7681,10 +8065,7 @@
           "exact": "src/msplatform/adapters/simion/gas_runtime.py",
           "reason": "ip_gas_compiler_changed"
         },
-        {
-          "prefix": "src/msplatform/workflows/ion_processor/",
-          "reason": "ion_processor_preparation_changed"
-        },
+
         {
           "exact": "src/msplatform/adapters/simion/collision_hs1.py",
           "reason": "official_hs1_adapter_changed"
@@ -7783,28 +8164,31 @@
         "module_parameter": "SelectedTestModules",
         "dependencies": [
           {
-            "matches": [{"regex": "^src/msplatform/(?:inputs|applications|analysis|results|adapters/simion)/ip_gui_replay\\.py$|^src/msplatform/adapters/simion/resources/ip_gui_replay_native\\.ps1$", "reason": "ion_processor_gui_replay_changed"}],
-            "modules": ["tests/components/ion_processor/test_gui_replay.py", "tests/components/ion_processor/test_gui_replay_plan.py", "tests/components/ion_processor/test_workbench_paths.py", "tests/components/ion_processor/test_execution_contract.py"],
-            "dependency_profile": "locked"
-          },
-          {
-            "matches": [{"regex": "^src/msplatform/(?:applications/(?:ion_processor|ip_native_preparation|ip_field_reference)|compute/ion_processor|adapters/simion/ip_evaluation)\\.py$|^src/msplatform/adapters/simion/resources/evaluate_ion_processor\\.ps1$", "reason": "ion_processor_native_calculation_changed"}],
-            "modules": ["tests/components/ion_processor/test_native_calculation.py", "tests/components/ion_processor/test_execution_contract.py", "tests/components/ion_processor/test_frozen_prepare_resources.py"],
-            "dependency_profile": "locked"
-          },
-          {
             "matches": [{"exact": "src/msplatform/results/ip_frozen_runtime.py", "reason": "ion_processor_frozen_runtime_changed"}],
             "modules": ["tests/components/ion_processor/test_batching.py", "tests/components/ion_processor/test_gui_replay.py"],
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:(?:analysis|visualization)/ip_extraction_force_budget|components/ion_processor/force_(?:geometry|protocol)|results/ip_force_budget)\\.py$", "reason": "ion_processor_force_budget_consumers_changed"}],
-            "modules": ["tests/components/ion_processor/test_extraction_force_budget.py", "tests/components/ion_processor/test_geometry_comparison.py"],
+            "matches": [{"regex": "^src/msplatform/(?:analysis|results)/ip_field_diagnostics\\.py$", "reason": "ion_processor_field_table_consumers_changed"}, {"exact": "src/msplatform/visualization/ip_field_diagnostics.py", "reason": "ion_processor_field_visualization_changed"}],
+            "modules": ["tests/components/ion_processor/test_field_diagnostics.py", "tests/components/ion_processor/test_section_diagnostics.py"],
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:analysis|results)/ip_field_diagnostics\\.py$", "reason": "ion_processor_field_table_consumers_changed"}, {"exact": "src/msplatform/visualization/ip_field_diagnostics.py", "reason": "ion_processor_field_visualization_changed"}],
-            "modules": ["tests/components/ion_processor/test_field_diagnostics.py", "tests/components/ion_processor/test_section_diagnostics.py"],
+            "matches": [{"regex": "^src/msplatform/(?:(?:analysis|visualization)/ip_extraction_force_budget|components/ion_processor/force_(?:geometry|protocol)|results/ip_force_budget)\\.py$", "reason": "ion_processor_force_budget_consumers_changed"}],
+            "modules": [
+              "tests/components/ion_processor/test_extraction_force_budget.py",
+              "tests/components/ion_processor/test_geometry_comparison.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"exact": "src/msplatform/applications/ip_diagnostics.py", "reason": "ion_processor_diagnostic_publication_consumers_changed"}],
+            "modules": [
+              "tests/components/ion_processor/test_field_diagnostics.py",
+              "tests/components/ion_processor/test_extraction_force_budget.py",
+              "tests/components/ion_processor/test_geometry_comparison.py",
+              "tests/components/ion_processor/test_section_diagnostics.py"
+            ],
             "dependency_profile": "locked"
           }
         ]
@@ -7820,6 +8204,10 @@
         {
           "exact": "src/msplatform/applications/comsol_gas_flow.py",
           "reason": "dual_cone_gas_calculation_changed"
+        },
+        {
+          "exact": "tools/repository/dual_cone_verify.ps1",
+          "reason": "dual_cone_verify_dispatch_changed"
         },
         {
           "exact": "src/msplatform/components/dual_cone_tandem_quadrupole/gas_field.py",
@@ -7838,7 +8226,7 @@
           "reason": "dual_cone_gas_sampling_changed"
         },
         {
-          "regex": "^src/msplatform/(?:adapters/comsol/gas_flow|compute/gas_flow|components/dual_cone_tandem_quadrupole/gas_flow_request)\\.(?:py|ps1)$",
+          "regex": "^src/msplatform/(?:adapters/comsol/gas_flow|compute/gas_flow|components/dual_cone_tandem_quadrupole/gas_flow_request|adapters/comsol/matlab/(?:build_and_solve_axisymmetric_gas_flow|run_axisymmetric_gas_flow))\\.(?:py|m)$",
           "reason": "dual_cone_gas_calculation_changed"
         },
         {
@@ -7854,7 +8242,11 @@
           "reason": "dual_cone_tandem_quadrupole_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/dual_cone_transport.py",
+          "exact": "src/msplatform/adapters/simion/dual_cone_input_files.py",
+          "reason": "installed_dual_cone_preparation_changed"
+        },
+        {
+          "regex": "^src/msplatform/(?:applications|inputs)/sds_preparation\\.py$",
           "reason": "installed_dual_cone_preparation_changed"
         },
         {
@@ -7902,7 +8294,7 @@
           "reason": "shared_simion_rf_drive_dependency_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/dual_cone_transport_execution.py",
+          "exact": "src/msplatform/adapters/simion/dual_cone_transport_operations.py",
           "reason": "dual_cone_transport_operation_changed"
         },
         {
@@ -7913,10 +8305,7 @@
           "exact": "src/msplatform/adapters/simion/dual_cone_grid.py",
           "reason": "dual_cone_grid_projection_changed"
         },
-        {
-          "exact": "src/msplatform/workflows/dual_cone_transport.py",
-          "reason": "dual_cone_transport_operation_changed"
-        },
+
         {
           "exact": "src/msplatform/analysis/terminal_plane.py",
           "reason": "dual_cone_transport_operation_changed"
@@ -7942,7 +8331,7 @@
           "reason": "dual_cone_native_operation_dependency_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/dual_cone_stages.py",
+          "regex": "^src/msplatform/(?:adapters/simion/dual_cone_model_projection|applications/dual_cone_native|results/dual_cone_stage_source)\\.py$",
           "reason": "dual_cone_independent_stage_projection_changed"
         },
         {
@@ -7952,7 +8341,7 @@
       ],
       "command": {
         "runner": "powershell",
-        "script": "src/msplatform/workflows/resources/dual_cone_verify.ps1",
+        "script": "tools/repository/dual_cone_verify.ps1",
         "parameters": {
           "PythonExe": "{python}",
           "RuffHandledByParent": true

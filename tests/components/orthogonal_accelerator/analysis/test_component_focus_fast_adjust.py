@@ -8,7 +8,7 @@ from pathlib import Path
 from msplatform.components.orthogonal_accelerator.focus_campaign import geometry_profile_identity
 from msplatform.components.orthogonal_accelerator.focus_voltage_adjustment import _candidate_campaign, _tier
 
-from msplatform.workflows.oa_focus_fast_adjust import (
+from msplatform.applications.oa_focus_adjustment import (
     initialize, record_analysis,
 )
 
@@ -71,7 +71,7 @@ class ComponentFocusFastAdjustTests(unittest.TestCase):
         return path
 
     def test_explicit_profile_authority_cannot_mix_state_or_analysis(self) -> None:
-        from msplatform.workflows.oa_focus_fast_adjust import ComponentFocusFastAdjustError
+        from msplatform.applications.oa_focus_adjustment import ComponentFocusFastAdjustError
         profile = _geometry_profile()
         other = dict(profile)
         other["gap_2_mm"] += 1.0
@@ -160,36 +160,29 @@ class ComponentFocusFastAdjustTests(unittest.TestCase):
         self.assertEqual(candidate["operating_point"]["finite_3d_gain_correction_v"], 25.0)
 
     def test_runner_reuses_existing_pa_and_applies_retention(self) -> None:
-        resources = PROJECT.parents[1] / "workflows/resources"
-        runner = (resources / "component_focus_fast_adjust_action.ps1").read_text(encoding="utf-8")
-        self.assertEqual(runner.count("-Module msplatform.workflows.oa_focus_fast_adjust"), 6)
-        self.assertNotIn("Push-Location $repoRoot", runner)
-        self.assertEqual(runner.count("'--component-contract',$componentContract"), 6)
-        workflow = (PROJECT.parents[1] / "workflows/oa_focus_component.py").read_text(encoding="utf-8")
-        self.assertIn("msplatform.workflows.oa_focus_component", runner)
-        self.assertNotIn("run_component_focus_pa.ps1", runner)
-        self.assertNotIn("Gap1VoltageDropBoundsV", runner)
-        self.assertNotIn("New-RunPackage", runner)
-        self.assertNotIn("Apply-RunArtifactRetention", runner)
-        self.assertIn("oa_focus_action_publication", runner)
-        self.assertIn("best_campaign.json", runner)
-        self.assertIn("InitialAnalysisPath=flight_run", workflow)
-        self.assertIn("MR runtime receipt is withheld", workflow)
+        app = (PROJECT.parents[1]/'applications/oa_focus_adjustment.py').read_text(encoding='utf8')
+        owner = (PROJECT.parents[1]/'applications/resources/mr_condition.ps1').read_text(encoding='utf8')
+        self.assertIn('result = evaluate(FocusFlightRequest', app)
+        self.assertIn('maximum_trials', app)
+        self.assertIn('best_campaign.json', app)
+        self.assertIn('accepted_campaign.json', app)
+        self.assertIn('failure.failure_output_paths', app)
+        self.assertNotIn('run_component_focus_pa.ps1', app)
+        self.assertNotIn('New-RunPackage', app)
+        self.assertIn('msplatform.cli oa-focus-adjustment --request', owner)
+        self.assertNotIn("action='fast-adjust'", owner)
+        self.assertFalse((PROJECT.parents[1]/'workflows/oa_focus_fast_adjust.py').exists())
+        self.assertFalse((PROJECT.parents[1]/'workflows/resources/component_focus_fast_adjust_action.ps1').exists())
 
     def test_controller_and_contrast_use_installed_resources_and_forward_explicit_roots(self) -> None:
-        resources = PROJECT.parents[1] / "workflows/resources"
-        profile = json.loads((PROJECT / "config/execution_profiles.json").read_text(encoding="utf-8"))["profiles"][0]
-        self.assertEqual(profile["steps"][0]["shell"], "python")
-        self.assertEqual(profile["steps"][0]["entrypoint"], "src/msplatform/workflows/oa_focus_component.py")
-        self.assertIn("--powershell-exe", profile["steps"][0]["arguments"])
-        for name in ("component_focus_fast_adjust_action.ps1", "component_focus_field_contrast_action.ps1"):
-            source = (resources / name).read_text(encoding="utf-8")
-            self.assertIn("$simionResources=Join-Path $packageRoot 'adapters/simion/resources'", source)
-            self.assertIn("--workspace-root $workspaceRoot --store-root $artifactRoot", source)
-            self.assertNotIn("New-RunPackage", source)
-        controller = (resources / "component_focus_fast_adjust_action.ps1").read_text(encoding="utf-8")
-        self.assertIn("Initialize-FocusFrozenPython -PackageRoot $packageRoot", controller)
-        self.assertIn("& $python -I -B -c", controller)
+        for name in ('oa_focus_adjustment.py','oa_focus_field_contrast.py'):
+            source=(PROJECT.parents[1]/'applications'/name).read_text(encoding='utf8')
+            self.assertIn('artifact_store=artifact_store',source)
+            self.assertIn('context=child_context',source)
+            self.assertIn('flight_context_before_deadline',source)
+        flight=(PROJECT.parents[1]/'applications/oa_focus_flight.py').read_text(encoding='utf8')
+        self.assertIn('wall-clock budget exhausted',flight)
+        self.assertIn('trial_policy_',flight)
 
 
 if __name__ == "__main__":

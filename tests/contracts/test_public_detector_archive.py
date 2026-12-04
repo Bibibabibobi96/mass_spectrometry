@@ -6,7 +6,7 @@ import unittest
 from types import SimpleNamespace
 
 from msplatform.io.manifest_records import file_record
-from msplatform.workflows.native_tracing import _archive_comsol_detector_contract
+from msplatform.applications.native_tracing import _archive_comsol_detector_contract
 
 
 class DetectorArchiveTests(unittest.TestCase):

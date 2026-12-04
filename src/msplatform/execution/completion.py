@@ -75,11 +75,14 @@ def append_native_stage_completion(
                     "resource_release_id": release_id})
             else:
                 receipt = _load(receipt_path)
-                if receipt.get("schema_version") != 1 or receipt.get("role") != role or receipt.get("run_id") != run_id:
+                oa_flight = role == "oatof_managed_flight_process_result"
+                oa_managed = oa_flight or role == "oatof_component_build_completion"
+                version = 2 if oa_flight else 1
+                if receipt.get("schema_version") != version or receipt.get("role") != role or receipt.get("run_id") != run_id:
                     raise RuntimeError(f"native completion identity differs: {receipt_path}")
-                if role in {"oatof_component_build_completion", "oatof_candidate_flight_process_result"} and receipt.get("context_sha256") != context_sha256:
+                if oa_managed and receipt.get("context_sha256") != context_sha256:
                     raise RuntimeError(f"native completion scientific context differs: {receipt_path}")
-                if role == "oatof_candidate_flight_process_result":
+                if oa_flight:
                     operations = [{"operation_id": "flight", "observation": {
                         "exit_confirmed": receipt.get("native_exit_confirmed", False),
                         "returncode": receipt.get("native_returncode")},
@@ -89,7 +92,7 @@ def append_native_stage_completion(
                 for operation in operations:
                     managed = None
                     observation = operation["observation"]
-                    if role in {"oatof_component_build_completion", "oatof_candidate_flight_process_result"}:
+                    if oa_managed:
                         managed = operation.get("managed_process_completion") or {}
                         if (managed.get("schema_version") != 1
                                 or managed.get("role") != "repository_managed_python_completion"

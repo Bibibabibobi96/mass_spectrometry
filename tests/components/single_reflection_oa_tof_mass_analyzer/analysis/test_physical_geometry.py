@@ -17,7 +17,7 @@ import unittest
 
 from msplatform.components.single_reflection_oa_tof.geometry_contract import resolve_electrode_geometry
 from msplatform.applications.oa_design import PROJECT_ROOT, resolve_contract
-from msplatform.backends.simion.oatof_inputs import lua_value, render_resolved_lua
+from msplatform.adapters.simion.oatof_inputs import lua_value, render_resolved_lua
 from msplatform.adapters.simion.tof_geometry import resolve_physical_geometry
 
 from msplatform.adapters.simion.resources import gem_template_path, gem_template_text, native_resource_path

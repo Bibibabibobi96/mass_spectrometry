@@ -9,8 +9,8 @@ from pathlib import Path
 from tests.contracts import test_ip_mr_model as model_fixture
 from tests.contracts.test_simion_native_plans import LUA
 from tests.components.ion_processor.test_functional import HS1_SOURCE_FIXTURE
-from msplatform.backends.simion.model import RF_IP_PHYSICS, compile_prepared_model
-from msplatform.backends.simion.rf_tracing_execution import prepare_ip_mr_hs1, prepare_rf_ip_hs1
+from msplatform.adapters.simion.prepared_model import RF_IP_PHYSICS, compile_prepared_model
+from msplatform.applications.ip_hs1_admission import prepare_ip_mr_hs1, prepare_rf_ip_hs1
 from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.adapters.simion.lua_serialization import lua_value
 from msplatform.contracts.gas import BoxDomain
@@ -25,12 +25,12 @@ class IpMrHs1BindingTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from msplatform.assembly.factory import assemble
-        from msplatform.backends.simion.mr_compiler import compile_complete_mr_geometry
+        from msplatform.adapters.simion.mr_compiler import compile_complete_mr_geometry
         from msplatform.components.catalog import resolve_component
         root = Path(__file__).resolve().parents[2]
         fixture = json.loads((root / 'tests/contracts/test_support/ip_mr_current_requests.json').read_text(encoding='utf8'))
         parts = {name: resolve_component(value) for name, value in fixture['component_requests'].items()}
-        assembly = assemble(fixture['recipe'], parts)
+        assembly = assemble(fixture['composition'], parts)
         compiled = compile_complete_mr_geometry(assembly, numerics={'domains': {
             'ip': model_fixture.domain(-10., 220., .1), 'analyzer': model_fixture.domain(-1000., 1000., .1),
             'detector': model_fixture.domain(-1000., 1000., .1)}})

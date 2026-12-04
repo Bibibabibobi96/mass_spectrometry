@@ -14,8 +14,8 @@ from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import m
 from tests.contracts.test_support.generic_scalar_owner_harness import make_inert
 from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
-from msplatform.backends.simion import operations
-from msplatform.backends.simion.model import RF_PHYSICS
+from msplatform.applications import simion_operations as operations
+from msplatform.adapters.simion.prepared_model import RF_PHYSICS
 from msplatform.adapters.simion.standalone_pa_composition import PaHeader
 from msplatform.execution.run_session import RunSession
 from msplatform.results.artifacts import open_artifact
@@ -30,7 +30,8 @@ class CanonicalNeutralScheduleManagedTests(unittest.TestCase):
   large=case.compile_complete(assembly);g=large.frontend_geometry;offset=[9960,7745,9990]
   witnesses=[dict(instance_id=x['instance_id'],electrode_group_id=x['electrode_group_id'],gu=[n-d for n,d in zip(x['gu'],offset,strict=True)]) for x in g['metal_witnesses']]
   frame=assembly.composition_plan['assembly_frame_id'];num=dict(representation='neutral_world_collision',domain=dict(frame_id=frame,minimum_mm=[-4,-225.5,-1],maximum_mm=[5.6,-34,7]),pitch_mm=.1,boundary='native_zero_neumann',metal_witnesses=witnesses,void_witnesses=[[0,0,0],[40,1907,40]])
-  compiled=operations.compile_geometry(assembly,numerics=num)
+  from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
+  compiled=compile_assembly_geometry(assembly,numerics=num)
   snapshot=dict(composition_plan=assembly.composition_plan,components_resolved=assembly.components_resolved,components_source=assembly.components_source)
   projection=project_assembly_geometry(snapshot,outer_box_mm={'min':[-1000]*3,'max':[1000]*3})
   groups=[(row['instance_id'],row['electrode_group_id']) for row in projection['electrode_groups']]
@@ -125,7 +126,8 @@ class CanonicalNeutralScheduleManagedTests(unittest.TestCase):
      vendor=Path(directory)/'hs1_vendor.lua';vendor.write_text(HS1_SOURCE_FIXTURE,encoding='utf8')
      hs1={'bath_domain':box((0,-10,-10),(211,10,10)),'outer_domain':box((-10000,-10000,-10000),(10000,10000,10000)),'vendor_record':file_record(vendor),'numerics':{'seed':42,'hs1_steps_per_mfp':20},'environment_record':environment_record(directory,pressure_pa=0,temperature_k=300,bulk_velocity_m_s=[0,0,0]),'environment_instance_id':'ion_processor'}
      hs1_propagation=copy.deepcopy(propagation);hs1_propagation['dynamics']['collisions']='hs1'
-     from msplatform.backends.simion.rf_tracing_execution import admit_neutral_sampled_tracing_fields, prepare_neutral_ip_hs1
+     from msplatform.applications.neutral_sampled_fields import admit_neutral_sampled_tracing_fields
+     from msplatform.applications.ip_hs1_admission import prepare_neutral_ip_hs1
      actual_admission=admit_neutral_sampled_tracing_fields(field.reference)
      self.assertEqual(actual_admission['basis']['bases']['0']['refinement_windows'][0]['active_box_mm'],[[4.25,4.75],[-200,-150],[0,6]])
      gas=prepare_neutral_ip_hs1(actual_admission['model'],hs1,basis=actual_admission['basis'])
@@ -175,7 +177,7 @@ class CanonicalNeutralScheduleManagedTests(unittest.TestCase):
     selected_paths={str(open_artifact(row['reference'],expected_kind='scalar_field_samples').data_path(key).resolve()) for row in samples.values() for key in ('field_v','field_valid','grid')}
     selected_paths.update(str(open_artifact(ref,expected_kind='scalar_field_samples').data_path(key).resolve()) for ref in window_samples.values() for key in ('field_v','field_valid','grid'))
     for guard in tracing_guards:self.assertTrue(selected_paths <= guard)
-    from msplatform.backends.simion.native_source_guard import guard_simion_native_source
+    from msplatform.adapters.simion.native_source_guard import guard_simion_native_source
     with guard_simion_native_source(field.reference, expected_kind='field_bundle',
                              expected_artifact_root=context.workspace/'artifacts', artifact_store=store) as held:
      self.assertEqual(held.reference,field.reference)

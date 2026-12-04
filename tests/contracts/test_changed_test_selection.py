@@ -822,15 +822,15 @@ foreach($scope in @('Owner','Repository')){
             self.assertEqual(len(selected), len(cases))
             return selected
 
-    def test_reference_chain_sources_select_actual_contracts(self) -> None:
+    def test_reference_chain_sources_and_recipe_select_contracts(self) -> None:
         paths = ["research/reference_trace/inputs/uniform_e.toml", "src/msplatform/contracts/particle_physics.py",
                  "src/msplatform/inputs/reference_trace_contract.py", "src/msplatform/fields/__init__.py",
                  "src/msplatform/tracing/__init__.py", "src/msplatform/storage/store.py",
                  "src/msplatform/results/particle_data.py", "src/msplatform/results/model.py",
-                 "src/msplatform/workflows/tracing.py", "src/msplatform/compute/reference_trace.py",
+                 "src/msplatform/applications/tracing.py", "src/msplatform/compute/reference_trace.py",
                  "src/msplatform/cli.py", "src/msplatform/__main__.py"]
         expected = {f"tests/contracts/test_{name}.py" for name in
-                    ("reference_trace_input", "reference_tracing", "artifact_store", "reference_workflow")}
+                    ("reference_recipe", "reference_tracing", "artifact_store", "reference_workflow")}
         cases = [dict(stage="machine_contracts", paths=[path]) for path in paths]
         for path, result in zip(paths, self.selections(REPO_ROOT, cases, owner_filter=True), strict=True):
             with self.subTest(path=path):
@@ -843,7 +843,7 @@ foreach($scope in @('Owner','Repository')){
         paths = ["src/msplatform/storage/store.py", "src/msplatform/execution/owner.py",
                  "src/msplatform/execution/run_session.py", "src/msplatform/execution/processes.py",
                  "src/msplatform/execution/native_source_guard.py", "src/msplatform/cli.py",
-                 "src/msplatform/workflows/tracing.py", "src/msplatform/inputs/tracing_author.py",
+                 "src/msplatform/applications/tracing.py", "src/msplatform/inputs/tracing_author.py",
                  "src/msplatform/analysis/peak_metrics.py"]
         selected = self.selections(REPO_ROOT, [dict(stage="machine_contracts", paths=[path])
                                                for path in paths])
@@ -852,7 +852,7 @@ foreach($scope in @('Owner','Repository')){
                 self.assertTrue(store_tests <= set(row["Modules"]))
                 self.assertEqual(len(row["Modules"]), len(set(row["Modules"])))
         public_tests = {"tests/contracts/test_cli_validation.py",
-                        "tests/contracts/test_trace_author_entry.py"}
+                        "tests/contracts/test_public_trace_entry.py"}
         for row in selected[5:8]:
             self.assertTrue(public_tests <= set(row["Modules"]))
         self.assertFalse((store_tests | public_tests) & set(selected[-1]["Modules"]))
@@ -860,11 +860,11 @@ foreach($scope in @('Owner','Repository')){
     def test_sampled_ip_mr_field_changes_select_actual_consumers(self) -> None:
         paths = [
             "src/msplatform/backends/simion/" + name + ".py"
-            for name in ("ip_mr_collision_lineage",
-                         "ip_mr_collision_priority", "ip_mr_scalar_binding",
-                         "field_closure", "operations")
+            for name in ("ip_mr_collision_lineage", "ip_mr_collision_priority", "operations")
         ] + ["src/msplatform/adapters/simion/resources.py", "src/msplatform/adapters/simion/ip_mr_field_transport.py",
-             "src/msplatform/applications/ip_mr_fields.py"] + [
+             "src/msplatform/applications/ip_mr_fields.py", "src/msplatform/applications/ip_mr_scalar_sources.py",
+             "src/msplatform/applications/field_admission.py", "src/msplatform/adapters/simion/field_binding.py",
+             "src/msplatform/results/field_solution_product.py"] + [
             "src/msplatform/adapters/simion/resources/" + name + ".lua"
             for name in ("raw_collision_pa", "create_numerical_background",
                          "reopen_numerical_background", "iob_core", "build_geometry_iob")
@@ -880,11 +880,16 @@ foreach($scope in @('Owner','Repository')){
                 self.assertEqual(result["Reason"], "declared_owner_module_dependencies")
 
     def test_dual_cone_operation_and_terminal_analysis_select_actual_consumers(self) -> None:
-        paths = ["src/msplatform/backends/simion/dual_cone_stage_execution.py",
-                 "src/msplatform/workflows/dual_cone_stages.py",
-                 "src/msplatform/backends/simion/dual_cone_stages.py",
-                 "src/msplatform/workflows/dual_cone_transport.py",
-                 "src/msplatform/backends/simion/dual_cone_transport_execution.py",
+        paths = ["src/msplatform/adapters/simion/dual_cone_stage_operations.py",
+                 "src/msplatform/applications/dual_cone_native.py",
+                 "src/msplatform/applications/sds_collision_source.py",
+                 "src/msplatform/inputs/sds_collision_source.py",
+                 "src/msplatform/applications/sds_preparation.py",
+                 "src/msplatform/inputs/sds_preparation.py",
+                 "src/msplatform/adapters/simion/dual_cone_input_files.py",
+                 "src/msplatform/results/dual_cone_stage_source.py",
+                 "src/msplatform/adapters/simion/dual_cone_model_projection.py",
+                 "src/msplatform/adapters/simion/dual_cone_transport_operations.py",
                  "src/msplatform/adapters/simion/dual_cone_geometry.py",
                  "src/msplatform/adapters/simion/dual_cone_grid.py",
                  "src/msplatform/analysis/terminal_plane.py"]
@@ -893,15 +898,15 @@ foreach($scope in @('Owner','Repository')){
         selected = self.selections(REPO_ROOT, cases)
         for result in selected[:-1]:
             for name in ("test_dual_cone_transport_execution", "test_dual_cone_transport",
-                         "test_dual_cone_stages", "test_dual_cone_managed_stages"):
+                         "test_dual_cone_stages", "test_dual_cone_managed_stages", "test_sds_preparation"):
                 self.assertIn(f"tests/components/dual_cone_tandem_quadrupole/{name}.py", result["Modules"])
         self.assertEqual(selected[-1]["Modules"], ["tests/simion/test_analyze_terminal_plane.py"])
 
     def test_single_reflection_workflow_changes_select_actual_owner_consumers(self) -> None:
         consumers = {
-            'src/msplatform/backends/simion/field_validation.py': 'tests/contracts/test_simion_field_workbench.py',
-            'src/msplatform/backends/simion/tracing_execution.py': 'tests/contracts/test_simion_tracing_execution.py',
-            'src/msplatform/workflows/native_tracing.py': 'tests/contracts/test_public_recorded_birth.py',
+            'src/msplatform/adapters/simion/field_validation.py': 'tests/contracts/test_simion_field_workbench.py',
+            'src/msplatform/adapters/simion/tracing_execution.py': 'tests/contracts/test_simion_tracing_execution.py',
+            'src/msplatform/applications/native_tracing.py': 'tests/contracts/test_public_recorded_birth.py',
         }
         for path, module in consumers.items():
             with self.subTest(path=path):
@@ -921,7 +926,7 @@ foreach($scope in @('Owner','Repository')){
                 if not (REPO_ROOT / path).is_file():
                     self.assertIsNone(result)
                     continue
-                self.assertIn('tests/contracts/test_sfi_recorded_birth_entry.py', result['Modules'])
+                self.assertIn('tests/contracts/test_retired_recorded_birth_entry.py', result['Modules'])
                 self.assertIn('tests/contracts/test_execution_compiler.py', result['Modules'])
                 self.assertEqual(result['Reason'], 'declared_owner_module_dependencies')
 
@@ -1003,15 +1008,18 @@ $selected=Get-GateChangedTests -Route $route -RepoRoot $PWD.Path -KnownTestRoots
     def test_mr_workpoint_sources_augment_core_with_actual_consumers(self) -> None:
         stage = "multi_reflection_tof_static"
         dependencies = (
-            ("src/msplatform/workflows/mr_design/workpoint_controller.py", (
-                "test_workpoint_controller_state", "test_downstream_workpoint_iteration_runner",
-                "test_simion_candidate_reference", "test_mirror_l0_l1_runner", "test_dual_stripe_l0_math",
-                "test_fixed_grid_mirror_stripe_handoff", "test_prism_runner_contract_matrix")),
-            ("src/msplatform/workflows/mr_design/downstream_workpoint.py", ("test_downstream_workpoint_iteration",
+            ("src/msplatform/applications/mr_workpoint_control.py", (
+                "test_workpoint_controller_state", "test_downstream_workpoint_iteration_runner")),
+            ("src/msplatform/applications/mr_workpoint_observation.py", ("test_downstream_workpoint_iteration",
              "test_downstream_workpoint_checkpoint", "test_downstream_workpoint_iteration_runner",
-             "test_simion_candidate_reference", "test_mirror_l0_l1_runner", "test_dual_stripe_l0_math",
-             "test_fixed_grid_mirror_stripe_handoff", "test_prism_runner_contract_matrix")),
-            ("src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1",
+             "test_mr_prism_model", "test_recorded_joint_trial")),
+            ("src/msplatform/applications/mr_workpoint_recovery.py", (
+                "test_downstream_workpoint_checkpoint", "test_downstream_workpoint_iteration_runner")),
+            ("src/msplatform/components/multi_reflection_tof/workpoint_decisions.py", ("test_downstream_workpoint_iteration",
+             "test_downstream_workpoint_checkpoint", "test_downstream_workpoint_iteration_runner",
+             "test_workpoint_controller_state")),
+            ("src/msplatform/results/historical_joint_source.py", ("test_recorded_joint_trial",)),
+            ("src/msplatform/applications/resources/mr_workpoint_iteration.ps1",
              ("test_downstream_workpoint_iteration_runner", "test_static_workpoint_iteration", "test_prism_runner_contract_matrix")),
         )
         with tempfile.TemporaryDirectory(prefix="mr_source_augmentation_") as directory:
@@ -1057,22 +1065,22 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
     def test_installed_mirror_l0_and_search_augment_core_with_actual_consumers(self) -> None:
         stage = 'multi_reflection_tof_static'
         domain = 'src/msplatform/components/multi_reflection_tof/mirror_l0.py'
-        workflow = 'src/msplatform/workflows/mr_design/__init__.py'
+        workflow = 'src/msplatform/applications/mr_mirror_search.py'
         math_modules = sorted(f"{MR}/analysis/{name}.py" for name in (
             'test_dual_stripe_l0_math', 'test_fixed_grid_mirror_stripe_handoff',
             'test_joint_mirror_stripe_l0', 'test_mirror_exact_k_operating_point',
-            'test_simion_candidate_reference', 'test_two_prism_segmented_transport',
+            'test_mr_transport_physics', 'test_two_prism_segmented_transport',
             'test_two_prism_segmented_voltage_seed', 'test_mirror_l0_l1_runner',
             'test_prism_runner_contract_matrix'))
         search_modules = sorted(f"{MR}/analysis/{name}.py" for name in (
-            'test_simion_candidate_reference', 'test_mirror_l0_l1_runner',
+            'test_mr_transport_physics', 'test_mirror_l0_l1_runner',
             'test_dual_stripe_l0_math', 'test_fixed_grid_mirror_stripe_handoff',
             'test_prism_runner_contract_matrix'))
         runner_modules = sorted(f"{MR}/analysis/{name}.py" for name in (
             'test_mirror_l0_l1_runner', 'test_prism_runner_contract_matrix'))
         stripe_runner_modules = sorted([*runner_modules,
             f"{MR}/analysis/test_managed_analysis_runner_contracts.py",
-            f"{MR}/analysis/test_native_candidate_condition_runner.py"])
+            f"{MR}/analysis/test_mr_condition_execution.py"])
         changed_test = f"{MR}/analysis/test_two_prism_segmented_coverage.py"
         cases = [
             dict(stage=stage, paths=[domain], modules=math_modules),
@@ -1083,12 +1091,11 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
         ]
         for runner in ('dual_stripe_operating_seed_action.ps1',
                        'mirror_exact_k_operating_point_action.ps1',
-                       'two_prism_segmented_continuation_action.ps1',
-                       'two_prism_segmented_coverage_action.ps1'):
-            cases.append(dict(stage=stage, paths=[f"src/msplatform/workflows/resources/{runner}"], modules=stripe_runner_modules))
-        cases.append(dict(stage=stage, paths=["src/msplatform/applications/resources/mr_mirror_geometry_action.ps1"],
-                          modules=sorted(f"{MR}/analysis/{name}.py" for name in (
-                              'test_mirror_family_current', 'test_mirror_geometry_action', 'test_mirror_l0_l1_runner'))))
+                       'mr_mirror_geometry_action.ps1'):
+            # Only the two remaining Stripe runners gain these two tests.
+            expected = (runner_modules if runner == 'mr_mirror_geometry_action.ps1'
+                        else stripe_runner_modules)
+            cases.append(dict(stage=stage, paths=[f"src/msplatform/applications/resources/{runner}"], modules=expected))
         # Combination and runner mappings use the existing selector boundary in
         # one host. Keep real public CLI coverage for each new canonical path.
         for case, selected in zip(cases, self.selections(REPO_ROOT, cases), strict=True):
@@ -1168,7 +1175,7 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
                 'test_prism_analytic',
                 'test_prism_mirror_transport',
                 'test_prism_runner_contract_matrix',
-                'test_simion_candidate_reference',
+                'test_mr_transport_physics',
                 'test_simion_event_analysis',
                 'test_static_field_binding',
                 'test_static_workpoint_iteration',
@@ -1211,45 +1218,22 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
             'test_dual_stripe_l0_math', 'test_fixed_grid_mirror_stripe_handoff',
             'test_joint_mirror_stripe_l0', 'test_managed_analysis_runner_contracts',
             'test_measured_component_source', 'test_mirror_exact_k_operating_point',
-            'test_mirror_l0_l1_runner', 'test_native_candidate_condition_runner',
+            'test_mirror_l0_l1_runner', 'test_mr_condition_execution',
             'test_recorded_joint_trial', 'test_prism_runner_contract_matrix',
-            'test_simion_candidate_reference', 'test_static_field_binding',
+            'test_mr_transport_physics', 'test_static_field_binding',
             'test_static_workpoint_iteration', 'test_two_prism_simion_trial',
         ]
         consumers = {
             'dual_stripe_l0': stripe_consumers,
-            'dual_stripe_operating_seed': [
-                'test_dual_stripe_l0_math',
-                'test_fixed_grid_mirror_stripe_handoff',
-                'test_mirror_l0_l1_runner',
-                'test_prism_runner_contract_matrix',
-                'test_simion_candidate_reference',
-            ],
-            'joint_flight_preparation': [
-                'test_ip_prism_distance_study',
-                'test_ip_prism_aperture_diagnostics',
-                'test_ion_processor_energy_comparison',
-                'test_joint_flight_preparation',
-                'test_prepare_accelerator_interface',
-                'test_recorded_joint_trial',
-            ],
-            'mirror_exact_k_operating_point': [
-                'test_dual_stripe_l0_math', 'test_fixed_grid_mirror_stripe_handoff',
-                'test_mirror_exact_k_operating_point', 'test_mirror_l0_l1_runner',
-                'test_prism_runner_contract_matrix', 'test_simion_candidate_reference',
-            ],
+            'dual_stripe_operating_seed': ['test_dual_stripe_l0_math', 'test_fixed_grid_mirror_stripe_handoff', 'test_mirror_l0_l1_runner'],
+            'joint_flight_preparation': ['test_joint_flight_preparation', 'test_recorded_joint_trial'],
+            'mirror_exact_k_operating_point': ['test_mirror_exact_k_operating_point', 'test_mirror_l0_l1_runner', 'test_prism_runner_contract_matrix'],
             'simion_event_analysis': [
                 'test_scientific_event_io',
-                'test_simion_candidate_reference',
+                'test_mr_transport_physics',
                 'test_simion_event_analysis',
             ],
-            'two_prism_segmented_transport': [
-                'test_dual_stripe_l0_math', 'test_fixed_grid_mirror_stripe_handoff',
-                'test_mirror_l0_l1_runner', 'test_prism_runner_contract_matrix',
-                'test_simion_candidate_reference', 'test_two_prism_segmented_coverage',
-                'test_two_prism_segmented_transport', 'test_two_prism_segmented_voltage_continuation',
-                'test_two_prism_segmented_voltage_seed',
-            ],
+            'two_prism_segmented_transport': ['test_two_prism_segmented_coverage', 'test_two_prism_segmented_transport', 'test_two_prism_segmented_voltage_continuation', 'test_two_prism_segmented_voltage_seed'],
             'two_prism_simion_trial': [
                 'test_downstream_fixed_grid_workpoint',
                 'test_mr_provider_trial_transport',
@@ -1259,16 +1243,21 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
                 'test_two_prism_simion_trial',
             ],
         }
-        prepared = {"joint_flight_preparation": "src/msplatform/backends/simion/mr_field_audit.py",
+        prepared = {"joint_flight_preparation": "src/msplatform/applications/mr_field_audit_preparation.py",
+                    "dual_stripe_operating_seed": "src/msplatform/applications/mr_stripe_seed.py",
+                    "mirror_exact_k_operating_point": "src/msplatform/applications/mr_exact_k.py",
+                    "two_prism_segmented_transport": "src/msplatform/components/multi_reflection_tof/two_prism_transport.py",
                     "drift_phase_contract": "src/msplatform/contracts/drift_phase_contract.py",
                     "simion_event_analysis": "src/msplatform/analysis/mr_event_analysis.py",
-                    "two_prism_simion_trial": "src/msplatform/workflows/oa_mr/prism_trial.py"}
+                    "two_prism_simion_trial": "src/msplatform/applications/oa_mr_trial.py"}
         def source_path(name):
             if name in prepared:
                 return prepared[name]
             if name in dependencies or name == 'dual_stripe_l0':
                 return canonical + name + '.py'
-            return 'src/msplatform/workflows/mr_design/' + name + '.py'
+            raise AssertionError('unmapped active MR consumer: ' + name)
+        for name in consumers:
+            self.assertTrue((REPO_ROOT / source_path(name)).is_file(), source_path(name))
         cases.extend(dict(stage=stage, paths=[source_path(name)],
                           modules=(None if modules is None else
                                    sorted(f"{MR}/analysis/{module}.py" for module in modules)))
@@ -1288,7 +1277,7 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
     def test_installed_mr_stripe_and_native_analysis_select_actual_consumers(self) -> None:
         stage = 'multi_reflection_tof_static'
         canonical = 'src/msplatform/components/multi_reflection_tof/dual_stripe_l0.py'
-        workflow = 'src/msplatform/workflows/mr_design/__init__.py'
+        workflow = 'src/msplatform/applications/mr_mirror_search.py'
         stripe_names = [
             'test_downstream_fixed_grid_workpoint',
             'test_downstream_workpoint_iteration',
@@ -1299,10 +1288,10 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
             'test_measured_component_source',
             'test_mirror_exact_k_operating_point',
             'test_mirror_l0_l1_runner',
-            'test_native_candidate_condition_runner',
+            'test_mr_condition_execution',
             'test_recorded_joint_trial',
             'test_prism_runner_contract_matrix',
-            'test_simion_candidate_reference',
+            'test_mr_transport_physics',
             'test_static_field_binding',
             'test_static_workpoint_iteration',
             'test_two_prism_simion_trial',
@@ -1312,12 +1301,12 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
             'test_fixed_grid_mirror_stripe_handoff',
             'test_mirror_l0_l1_runner',
             'test_prism_runner_contract_matrix',
-            'test_simion_candidate_reference',
+            'test_mr_transport_physics',
         ]
         runner_names = [
             'test_managed_analysis_runner_contracts',
             'test_mirror_l0_l1_runner',
-            'test_native_candidate_condition_runner',
+            'test_mr_condition_execution',
             'test_prism_runner_contract_matrix',
         ]
         cases = [
@@ -1331,10 +1320,8 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
         for runner in [
             'dual_stripe_operating_seed_action.ps1',
             'mirror_exact_k_operating_point_action.ps1',
-            'two_prism_segmented_continuation_action.ps1',
-            'two_prism_segmented_coverage_action.ps1',
         ]:
-            cases.append(dict(stage=stage, paths=['src/msplatform/workflows/resources/' + runner], modules=runner_names))
+            cases.append(dict(stage=stage, paths=[f'src/msplatform/applications/resources/{runner}'], modules=runner_names))
         for case in cases:
             if case['modules'] is not None:
                 case['modules'] = sorted(f"{MR}/analysis/{name}.py" for name in case['modules'])
@@ -1347,6 +1334,21 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
                     self.assertEqual(len(selected['Modules']), len(set(selected['Modules'])))
                     self.assertFalse(selected['CompleteOwner'])
                     self.assertFalse(selected['OnlyTestModules'])
+
+    def test_recorded_prism_actions_select_the_direct_and_cold_read_contracts(self) -> None:
+        stage = 'multi_reflection_tof_static'
+        modules = [f'{MR}/analysis/test_mr_prism_actions.py', f'{MR}/analysis/test_mr_prism_records.py']
+        scientific_modules = [f'{MR}/analysis/test_two_prism_segmented_{name}.py' for name in (
+            'coverage', 'transport', 'voltage_continuation', 'voltage_seed')]
+        sources = [f'src/msplatform/applications/mr_prism_{kind}.py' for kind in ('coverage', 'continuation')]
+        cases = [dict(stage=stage, paths=[path]) for path in (*sources, 'src/msplatform/results/mr_prism_records.py')]
+        cases.append(dict(stage=stage, paths=['src/msplatform/workflows/resources/two_prism_segmented_coverage_action.ps1']))
+        selections = self.selections(REPO_ROOT, cases)
+        for case, selected in zip(cases[:-1], selections[:-1], strict=True):
+            expected = modules + scientific_modules if case['paths'][0] in sources else modules
+            self.assertCountEqual(selected['Modules'], expected)
+            self.assertFalse(selected['CompleteOwner'])
+        self.assertIsNone(selections[-1])
 
     def test_full_scope_skips_a_missing_discovery_root(self) -> None:
         with tempfile.TemporaryDirectory(prefix="missing_test_root_") as directory:
@@ -1455,13 +1457,18 @@ $results|ConvertTo-Json -Depth 8 -Compress
             "test_published_design_freshness", "test_simion_runner_contract")}
         cases = [("src/msplatform/components/rf_multipole/" + name + ".py", science)
                  for name in ("mass_filter_theory", "finite_length_transport")]
-        cases += [("src/msplatform/workflows/rf_mass_filter/" + name + ".py", science)
-                  for name in ("__init__", "reference", "finite_length")]
+        response = {f"{RF}/analysis/{name}.py" for name in (
+            "test_mass_filter_response_comparison", "test_rf_response_product",
+            "test_same_solver_numerical_convergence")}
+        cases += [("src/msplatform/components/rf_multipole/" + name + ".py", response)
+                  for name in ("mass_filter_reference", "mass_filter_functional")]
         cases += [("src/msplatform/execution/" + name, executor) for name in (
             "inputs.py", "resources/__init__.py", "resources/frozen_python_package.ps1")]
         transport = {f"{RF}/analysis/{name}.py" for name in (
-            "test_compare_particle_state_evidence", "test_cross_solver_gate_contract", "test_phase4_design_consumer")}
+            "test_compare_particle_state_evidence", "test_phase4_design_consumer", "test_cross_solver_gate_contract")}
         cases.append(("src/msplatform/components/rf_multipole/transport_comparison.py", transport))
+        cases.append(("src/msplatform/analysis/particle_state_comparison.py",
+                      transport | {f"{RF}/analysis/test_same_solver_numerical_convergence.py"}))
         cases.append(("src/msplatform/applications/rf_cross_solver.py", transport))
         cases.append(("src/msplatform/results/rf_cross_solver.py", transport))
         with tempfile.TemporaryDirectory(prefix="installed_rf_consumer_plans_") as directory:
@@ -1475,7 +1482,7 @@ $results|ConvertTo-Json -Depth 8 -Compress
                     self.assertEqual(parameters["Level"], "Core")
                     self.assertCountEqual(parameters["ChangedTestModules"],
                         [name[:-3].replace("/", ".") for name in expected])
-                    if expected == transport:
+                    if transport <= expected:
                         common = common_stage(stages)["command"]["arguments"]
                         self.assertIn("tests/contracts/test_installed_scientific_core.py", common)
                         self.assertIn("tests/contracts/test_scientific_core_boundaries.py", common)
@@ -1527,7 +1534,7 @@ $results|ConvertTo-Json -Depth 8 -Compress
                             self.assertIn("tests.components.rf_multipole_ion_optics.analysis.test_rf_event_original_witness", modules)
                     else:
                         for name in ("test_reflectron_response_binding", "test_reflectron_compensation_analysis",
-                                     "test_compensation_recipe_guard"):
+                                     "test_compensation_source_guard"):
                             self.assertIn(f"tests/contracts/{name}.py", common)
 
     def test_canonical_file_identity_selects_frozen_project_consumers(self) -> None:
@@ -1569,7 +1576,7 @@ $results|ConvertTo-Json -Depth 8 -Compress
     def test_mr_prepared_field_selects_its_actual_project_consumer(self) -> None:
         with tempfile.TemporaryDirectory(prefix="mr_prepared_field_plan_") as directory:
             request = Path(directory) / "plan.json"
-            write_planned_request(REPO_ROOT, request, ["src/msplatform/backends/simion/mr_prepared_field.py"])
+            write_planned_request(REPO_ROOT, request, ["src/msplatform/adapters/simion/static_field_codec.py"])
             stages = {row["name"]: row for row in json.loads(
                 request.read_text(encoding="utf-8-sig"))["stages"] if row["selected"]}
             parameters = stages["multi_reflection_tof_static"]["command"]["parameters"]
@@ -1627,7 +1634,7 @@ $results|ConvertTo-Json -Depth 8 -Compress
 
     def test_current_mass_spectrum_pipeline_selects_its_actual_product_consumers(self) -> None:
         paths = ('src/msplatform/analysis/spectra/mass_spectrum.py',
-                 'src/msplatform/compute/mass_spectrum.py', 'src/msplatform/results/mass_spectrum.py')
+                 'src/msplatform/applications/mass_spectrum.py', 'src/msplatform/results/mass_spectrum.py')
         expected = {'tests/contracts/test_historical_mass_analysis.py',
                     'tests/contracts/test_mass_spectrum_products.py',
                     'tests/contracts/test_retired_comsol_execution.py'}
@@ -1642,8 +1649,8 @@ $results|ConvertTo-Json -Depth 8 -Compress
     def test_oa_dependencies_select_current_consumers_in_real_plans(self) -> None:
         cases = {
             'src/msplatform/execution/resources/frozen_python_package.ps1': {
-                'test_two_zone_comsol_calculation', 'test_managed_candidate_pa'},
-            'tests/contracts/test_support/source_copy.py': {'test_managed_candidate_pa'},
+                'test_two_zone_comsol_calculation', 'test_managed_oa_pa'},
+            'tests/contracts/test_support/source_copy.py': {'test_managed_oa_pa'},
             'src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m': {
                 'test_two_zone_comsol_calculation', 'test_paired_accelerator_field_adapters'},
         }
@@ -1706,7 +1713,7 @@ $results|ConvertTo-Json -Depth 8 -Compress
                             for module in stage["command"].get("parameters", {}).get("SelectedTestModules", [])}
                         expected = {project + "test_two_zone_comsol_calculation"}
                         if path == "src/msplatform/execution/resources/frozen_python_package.ps1":
-                            expected.add(project + "test_managed_candidate_pa")
+                            expected.add(project + "test_managed_oa_pa")
                         if path == "src/msplatform/results/single_reflection_particle_table.py":
                             expected.update({project + "test_peak_metrics", project + "test_candidate_postprocess_workflow",
                                              project + "test_analyze_comsol_detector_events",
@@ -1755,7 +1762,7 @@ $results|ConvertTo-Json -Depth 8 -Compress
         rf_test = f"{RF}/analysis/test_mass_filter_l1.py"
         cases = [("mr_mixed", ["src/msplatform/components/multi_reflection_tof/unknown_partition_probe.py", mr_test]),
                  ("rf_mixed", ["src/msplatform/components/rf_multipole/unknown_partition_probe.ps1", rf_test]),
-                 ("rf_gate", ["src/msplatform/workflows/resources/verify_project.ps1"]),
+                 ("rf_gate", ["tools/repository/verify_rf_multipole.ps1"]),
                  ("rf_deleted", [f"{RF}/analysis/test_deleted_partition_probe.py"]),
                  ("rf_shared", [f"{RF}/test_support/partition_probe.py"])]
         with tempfile.TemporaryDirectory(prefix="partition_core_plans_") as directory:
@@ -1839,7 +1846,7 @@ $four=@('src/msplatform/components/rf_multipole/docs/COMSOL.md',$compiler,
  'src/msplatform/components/rf_multipole/variants/quadrupole/config/comsol_solver_numerics.json')
 $cases=@(@{name='four';paths=$four},@{name='deleted';paths=@($compiler)},
  @{name='renamed';paths=@($compiler,'src/msplatform/components/rf_multipole/runtime/unknown_new_name.ps1')},
- @{name='other';paths=@('src/msplatform/workflows/rf_runtime_profiles.py')},
+ @{name='other';paths=@('src/msplatform/inputs/rf_runtime.py')},
  @{name='docs';paths=@('src/msplatform/components/rf_multipole/docs/COMSOL.md')})
 $result=@(foreach($case in $cases){
  $selected=@{};foreach($stage in @('rf_multipole_domain_tests','instrument_assembly',
@@ -1979,7 +1986,7 @@ ConvertTo-Json -InputObject $results -Depth 12 -Compress
 
     def test_rf_gate_consumer_mapping_keeps_real_dispatch_failure_propagation(self) -> None:
         self._assert_mapped_modules_keep_real_dispatch_failure_propagation(
-            ["test_cross_solver_gate_contract"], "src/msplatform/workflows/resources/verify_project.ps1")
+            ["test_cross_solver_gate_contract"], "tools/repository/verify_rf_multipole.ps1")
 
     def _assert_mapped_modules_keep_real_dispatch_failure_propagation(self, names, changed_path) -> None:
         with tempfile.TemporaryDirectory(prefix="numerics_route_dispatch_") as directory:
@@ -2070,7 +2077,7 @@ Invoke-GateCatalogCommand -Command $command -RepoRoot $PWD.Path -PythonExe __PYT
             RF + "/analysis/test_comsol_owner_finalization.py",
             RF + "/analysis/test_owner_finalization_recovery.py",
             RF + "/analysis/test_simion_powershell_owner.py",
-            "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_managed_candidate_pa.py",
+            "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_managed_oa_pa.py",
             "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_compensation_powershell_adapter.py",
             ip + "test_owner_finalization_recovery.py",
         ]
@@ -2138,25 +2145,47 @@ Invoke-GateCatalogCommand -Command $command -RepoRoot $PWD.Path -PythonExe __PYT
         ])
         self.assertIsNone(old_selection)
 
+    def test_recorded_rf_owners_select_existing_domain_tests(self) -> None:
+        prefix = "tests/components/rf_multipole_ion_optics/domain/"
+        cases = (
+            ("src/msplatform/results/rf_comparison_sources.py", "test_recorded_rf_analysis.py"),
+            ("src/msplatform/results/rf_run_status.py", "test_recorded_run_status.py"),
+            ("src/msplatform/inputs/rf_runtime.py", "test_retired_rf_author_selection.py"),
+        )
+        requests = [dict(stage="rf_multipole_domain_tests", paths=[path]) for path, _ in cases]
+        for (path, test), selected in zip(cases, self.selections(REPO_ROOT, requests), strict=True):
+            with self.subTest(path=path):
+                self.assertTrue((REPO_ROOT / path).is_file())
+                self.assertIsNotNone(selected)
+                self.assertIn(prefix + test, selected["Modules"])
+                self.assertTrue(all((REPO_ROOT / module).is_file() for module in selected["Modules"]))
+                self.assertEqual(len(selected["Modules"]), len(set(selected["Modules"])))
+
     def test_simion_stage_adapters_select_their_moved_consumers(self) -> None:
+        prefix = "src/msplatform/adapters/simion/"
         modules = {
-            "field_worker": ["tests/contracts/test_simion_field_worker.py",
-                             "tests/contracts/test_store_field_worker.py"],
-            "geometry_execution": ["tests/contracts/test_geometry_execution.py",
-                                   "tests/contracts/test_joint_geometry_plan.py",
-                                   "tests/contracts/test_platform_api.py"],
-            "runtime_materialization": ["tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_stage_formal_simion_runtime.py"],
-            "rf_batch_completion": ["tests/components/rf_multipole_ion_optics/domain/test_simion_batch_completion.py",
-                                    "tests/contracts/test_simion_tracing_units.py"],
+            prefix + "field_worker.py": ["tests/contracts/test_simion_field_worker.py",
+                                         "tests/contracts/test_store_field_worker.py",
+                                         "tests/contracts/test_compensated_store_action.py",
+                                         "tests/contracts/test_simion_field_action.py",
+                                         "tests/contracts/test_simion_fields_execution.py"],
+            prefix + "geometry_execution.py": ["tests/contracts/test_geometry_execution.py",
+                                               "tests/contracts/test_joint_geometry_plan.py",
+                                               "tests/contracts/test_platform_api.py"],
+            prefix + "resources/build_oatof_simion_runtime.ps1": [
+                "tests/contracts/test_oa_two_zone_simion.py",
+                "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_historical_simion_delivery.py"],
+            prefix + "rf_batch_completion.py": ["tests/components/rf_multipole_ion_optics/domain/test_simion_batch_completion.py",
+                                                "tests/contracts/test_simion_tracing_units.py"],
         }
-        cases = [dict(stage="machine_contracts", paths=[f"src/msplatform/adapters/simion/{name}.py"])
-                 for name in modules]
+        cases = [dict(stage="machine_contracts", paths=[path]) for path in modules]
         shared = [f"tests/contracts/test_{name}.py" for name in (
             "architecture_inventory", "installed_scientific_core", "python_dependency_contract",
             "scientific_core_boundaries")]
         for expected, selection in zip(modules.values(), self.selections(REPO_ROOT, cases), strict=True):
             self.assertIsNotNone(selection)
             self.assertCountEqual(selection["Modules"], expected + shared)
+            self.assertTrue(all((REPO_ROOT / path).is_file() for path in selection["Modules"]))
 
     def test_independent_oa_and_downstream_field_select_actual_readers_and_workers(self) -> None:
         oa_owner = "single_reflection_oa_tof_mass_analyzer_static"
@@ -2164,8 +2193,8 @@ Invoke-GateCatalogCommand -Command $command -RepoRoot $PWD.Path -PythonExe __PYT
         cases = (
             ("machine_contracts", "src/msplatform/results/oa_two_zone_products.py",
              {"tests/contracts/test_artifact_reader.py", "tests/contracts/test_installed_scientific_core.py"}),
-            (oa_owner, "src/msplatform/workflows/oa_tof_design/experiment_campaign.py",
-             {oa_tests + "test_oa_direct_composition.py", oa_tests + "test_experiment_campaign.py"}),
+            (oa_owner, "src/msplatform/applications/oa_three_zone_search.py",
+             {oa_tests + "test_three_zone_ideal_theory.py"}),
             ("machine_contracts", "src/msplatform/adapters/simion/downstream_fields_worker.py",
              {"tests/contracts/test_simion_fields_execution.py", "tests/contracts/test_compensated_full_store.py"}),
             ("machine_contracts", "src/msplatform/applications/rf_fields.py",
@@ -2400,25 +2429,23 @@ Invoke-GateCatalogCommand -Command $command -RepoRoot $PWD.Path -PythonExe __PYT
         project = root / owner
         for directory in ("config", "docs"):
             (project / directory).mkdir(parents=True, exist_ok=True)
-        workflow_resources = root / "src/msplatform/workflows/resources"
-        workflow_resources.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(REPO_ROOT / "src/msplatform/workflows/resources/oatof_verify.ps1",
-                        workflow_resources / "oatof_verify.ps1")
+        shutil.copyfile(REPO_ROOT / "tools/repository/oatof_verify.ps1",
+                        common / "oatof_verify.ps1")
         (project / "config/project.json").write_text(
             '{"project_id":"single_reflection_oa_tof_mass_analyzer","lifecycle_status":"formal_revalidation_pending"}', encoding="utf-8")
-        (workflow_resources / "oatof_lifecycle_preflight.ps1").write_text(
-            "Add-Content -LiteralPath $env:LEAF_EVENTS -Value 'preflight'\n", encoding="utf-8")
-        (workflow_resources / "verify_geometry_contract.ps1").write_text(
+        (common / "verify_oa_geometry.ps1").write_text(
             "# Inert geometry prerequisite for owner transport only.\n", encoding="utf-8")
-        for source in ("src/msplatform/workflows/oa_tof_design/resolve_geometry.py",
-                       "src/msplatform/workflows/oa_tof_design/sync_geometry_contract.py",
+        for source in ("src/msplatform/applications/oa_design.py",
+                       "src/msplatform/applications/oa_geometry_publication.py",
                        "src/msplatform/components/single_reflection_tof/reflectron_theory.py",
                        "src/msplatform/assembly/models/oa_tof/accelerator_reflectron.py",
                        "src/msplatform/components/orthogonal_accelerator/accelerator_time_focus.py"):
             path = root / source
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("# Inert theory prerequisite for owner transport only.\n", encoding="utf-8")
-        for package in ("src/msplatform", "src/msplatform/workflows", "src/msplatform/workflows/oa_tof_design",
+        (root / "src/msplatform/applications/oa_design.py").write_text(
+            "import os\nfrom pathlib import Path\nPath(os.environ['LEAF_EVENTS']).write_text('preflight\\n')\n", encoding="utf-8")
+        for package in ("src/msplatform",
                         "src/msplatform/components", "src/msplatform/components/single_reflection_oa_tof",
                         "src/msplatform/components/single_reflection_tof", "src/msplatform/components/orthogonal_accelerator",
                         "src/msplatform/assembly", "src/msplatform/assembly/models", "src/msplatform/assembly/models/oa_tof"):
@@ -2432,9 +2459,9 @@ Invoke-GateCatalogCommand -Command $command -RepoRoot $PWD.Path -PythonExe __PYT
             item.pop("runtime_dependencies_path", None)
         peer["matches"] = [dict(exact="tests/contracts/test_cross_owner.py", reason="fixture_cross_owner_test")]
         catalog["routes"] = [route, peer]
-        design = "src/msplatform/workflows/oa_tof_design"
+        design = "src/msplatform/applications"
         dependency = next(x for x in route["test_selection"]["dependencies"]
-                          if any(m.get("exact") == design + "/experiment_campaign.py" for m in x["matches"]))
+                          if any(m.get("reason") == "named_oa_ideal_calculations_changed" for m in x["matches"]))
         modules = dependency["modules"]
         unrelated = "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_unrelated.py"
         (root / "tests/components/single_reflection_oa_tof_mass_analyzer/simion").mkdir(parents=True)
@@ -2443,11 +2470,11 @@ Invoke-GateCatalogCommand -Command $command -RepoRoot $PWD.Path -PythonExe __PYT
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("import os,unittest\nclass Probe(unittest.TestCase):\n"
                             " def test_probe(self): self.assertFalse(os.environ.get('LEAF_FAIL') == __name__, 'LEAF_FAILURE_PROPAGATED')\n", encoding="utf-8")
-        leaf = design + "/experiment_campaign.py"
+        leaf = design + "/oa_three_zone_search.py"
         second = design + "/second_leaf.py"
         (root / leaf).write_text("# Declared production leaf.\n", encoding="utf-8")
         (root / second).write_text("# Fixture-only second declared dependency.\n", encoding="utf-8")
-        (root / design / "unmapped.py").write_text("# Unknown production change.\n", encoding="utf-8")
+        (project / "unmapped.py").write_text("# Unknown production change.\n", encoding="utf-8")
         (project / "docs/PROJECT.md").write_text("# Fixture docs\n", encoding="utf-8")
         route["test_selection"]["dependencies"].append(dict(
             matches=[dict(exact=second, reason="fixture_second_leaf")],
@@ -2479,8 +2506,8 @@ Invoke-GateCatalogCommand -Command $command -RepoRoot $PWD.Path -PythonExe __PYT
                         dict(name="cross_owner", paths=[leaf, "tests/contracts/test_cross_owner.py"]),
                         dict(name="mapped_union", paths=[leaf, second]),
                         dict(name="complete_test_union", paths=[leaf, "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_unrelated.py"]),
-                        dict(name="unknown", paths=["src/msplatform/workflows/oa_tof_design/unmapped.py"]),
-                        dict(name="mixed_unknown", paths=[leaf, "src/msplatform/workflows/oa_tof_design/unmapped.py"]),
+                        dict(name="unknown", paths=["src/msplatform/components/single_reflection_oa_tof/unmapped.py"]),
+                        dict(name="mixed_unknown", paths=[leaf, "src/msplatform/components/single_reflection_oa_tof/unmapped.py"]),
                         dict(name="deleted", paths=[leaf]), dict(name="owner", scope="Owner"),
                         dict(name="repository", scope="Repository")]
             (root / "probes.json").write_text(json.dumps(requests), encoding="utf-8")
@@ -2488,7 +2515,7 @@ Invoke-GateCatalogCommand -Command $command -RepoRoot $PWD.Path -PythonExe __PYT
             script.write_text(r"""param($Root,$Python)
 $ErrorActionPreference='Stop';$reports=@{}
 foreach($probe in (Get-Content (Join-Path $Root 'probes.json') -Raw|ConvertFrom-Json)){
- $plan=Join-Path $Root ($probe.name+'.json');$source=Join-Path $Root 'src/msplatform/workflows/oa_tof_design/experiment_campaign.py'
+ $plan=Join-Path $Root ($probe.name+'.json');$source=Join-Path $Root 'src/msplatform/applications/oa_three_zone_search.py'
  if($probe.name-eq'deleted'){Remove-Item -LiteralPath $source}
  try{
   if($probe.name-eq'owner'){& (Join-Path $Root 'tools/repository/verify.ps1') -Scope Owner -Owner single_reflection_oa_tof_mass_analyzer -PythonExe $Python -PlanOnly -PlanPath $plan|Out-Null}
@@ -2537,8 +2564,8 @@ $reports|ConvertTo-Json -Depth 100|Set-Content -LiteralPath (Join-Path $Root 'pl
                 "src/msplatform/components/orthogonal_accelerator/two_zone_geometry.py",
                 "src/msplatform/components/single_reflection_tof/reflectron_theory.py",
                 "src/msplatform/assembly/models/oa_tof/accelerator_reflectron.py",
-                "src/msplatform/components/single_reflection_oa_tof/config/candidates/accelerator_grid_aligned_strict_focus.json",
-                "src/msplatform/components/single_reflection_oa_tof/config/candidates/oatof_longitudinal_coupled_reference.json",
+                "src/msplatform/components/single_reflection_oa_tof/config/validation/accelerator_grid_aligned_strict_focus.json",
+                "src/msplatform/components/single_reflection_oa_tof/config/validation/oatof_longitudinal_coupled_reference.json",
                 "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_oatof_longitudinal_theory.py",
             ):
                 target = root / relative
@@ -2675,7 +2702,7 @@ $reports|ConvertTo-Json -Depth 100|Set-Content -LiteralPath (Join-Path $Root 'pl
             )
             for prefix in (MR, RF):
                 owner_script = ("tools/repository/mr_verify.ps1" if prefix == MR
-                                else "src/msplatform/workflows/resources/verify_project.ps1")
+                                else "tools/repository/verify_rf_multipole.ps1")
                 (root / owner_script).write_text(
                     "param($Level,$PythonExe,$StructuralVariant,$FreshnessPrevalidated,$PowerShellSyntaxPrevalidated,$RegistryPrevalidated,"
                     "[string[]]$ChangedTestModules)\n"
@@ -2737,7 +2764,7 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
                 (RF, "rf_multipole_quadrupole_static"),
             )):
                 owner_script = ("tools/repository/mr_verify.ps1" if prefix == MR
-                                else "src/msplatform/workflows/resources/verify_project.ps1")
+                                else "tools/repository/verify_rf_multipole.ps1")
                 shutil.copyfile(REPO_ROOT / owner_script, root / owner_script)
                 if prefix == MR:
                     # This test exercises the changed-module wiring, not the
@@ -2833,9 +2860,9 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
         controller_consumers = [MR + "/analysis/" + name + ".py" for name in (
             "test_dual_stripe_l0_math", "test_fixed_grid_mirror_stripe_handoff",
             "test_mirror_l0_l1_runner", "test_prism_runner_contract_matrix",
-            "test_simion_candidate_reference")]
+            "test_mr_transport_physics")]
         paths = ["src/msplatform/results/mr_reference.py",
-                 "src/msplatform/workflows/mr_design/execution_contract.py",
+                 "src/msplatform/applications/mr_interface_proposal.py",
                  "src/msplatform/backends/simion/mr_field_audit.py",
                  "src/msplatform/analysis/mr_field_audit.py"]
         for path, selected in zip(paths, self.selections(REPO_ROOT,
@@ -2845,7 +2872,7 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
                 if path.endswith("mr_reference.py"):
                     expected += [MR + "/analysis/" + name + ".py" for name in (
                         "test_corridor_field_provider", "test_native_static_field_provider",
-                        "test_native_candidate_chain_runner", "test_downstream_workpoint_iteration_runner")]
+                        "test_mr_workpoint_assessment", "test_downstream_workpoint_iteration_runner")]
                 self.assertCountEqual(selected["Modules"], expected)
                 self.assertEqual(len(selected["Modules"]), len(set(selected["Modules"])))
 
@@ -2864,7 +2891,7 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
             'src/msplatform/backends/simion/assembly_geometry.py',
             'src/msplatform/backends/simion/generic_scalar_binding.py',
             'src/msplatform/adapters/simion/model_execution.py',
-            'src/msplatform/backends/simion/native_plans.py',
+            'src/msplatform/adapters/simion/native_plans.py',
             'src/msplatform/adapters/simion/resources/build_model_iob.lua',
             'src/msplatform/adapters/simion/resources/native_drive.lua',
             'src/msplatform/components/ion_processor/timing.py',
@@ -2888,7 +2915,7 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
                  'src/msplatform/backends/simion/assembly_geometry.py',
                  'src/msplatform/backends/simion/generic_scalar_binding.py',
                  'src/msplatform/backends/simion/model.py',
-                 'src/msplatform/backends/simion/neutral_sampled_field.py',
+                 'src/msplatform/applications/neutral_sampled_fields.py',
                  'src/msplatform/analysis/peak_metrics.py']
         selected = self.selections(REPO_ROOT, [dict(stage='machine_contracts', paths=[path]) for path in paths])
         for row in selected[:-1]:
@@ -2903,7 +2930,7 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
 
     def test_neutral_polygon_and_inert_grouping_select_actual_consumers(self) -> None:
         paths = [
-            'src/msplatform/backends/simion/mr_geometry.py',
+            'src/msplatform/adapters/simion/mr_geometry.py',
             'src/msplatform/components/shape_query.py',
             'tests/contracts/test_support/generic_scalar_owner_harness.py',
         ]
@@ -2917,15 +2944,15 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
         } <= set(selected[2]['Modules']))
 
     def test_rf_ip_consumer_and_birth_admission_select_actual_consumers(self) -> None:
-        source = 'src/msplatform/workflows/native_tracing.py'
-        backend = 'src/msplatform/backends/simion/tracing_execution.py'
-        public = 'tests/contracts/test_public_rf_ip_recipe.py'
+        source = 'src/msplatform/applications/native_tracing.py'
+        backend = 'src/msplatform/adapters/simion/tracing_execution.py'
+        public = 'tests/contracts/test_public_rf_ip_input.py'
         selected = self.selections(REPO_ROOT, [
             dict(stage='machine_contracts', paths=[source]),
             dict(stage='machine_contracts', paths=[backend]),
             dict(stage='machine_contracts', paths=[public])])
         self.assertTrue({'tests/contracts/test_simion_birth_admission.py',
-                         'tests/contracts/test_public_rf_ip_recipe.py',
+                         'tests/contracts/test_public_rf_ip_input.py',
                          'tests/contracts/test_public_rf_ip_store.py',
                          'tests/contracts/test_installed_scientific_core.py'} <= set(selected[0]['Modules']))
         self.assertIn('tests/contracts/test_simion_tracing_execution.py', selected[1]['Modules'])
@@ -2976,7 +3003,7 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
                                 capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=60)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         oa = self.selections(REPO_ROOT, [dict(stage='instrument_assembly',
-            paths=['src/msplatform/backends/simion/oa_compiler.py'])])[0]
+            paths=['src/msplatform/adapters/simion/oa_compiler.py'])])[0]
         self.assertIn('tests/assembly/rf_oa_compiler/test_rf_oa_compiler.py', oa['Modules'])
         mr = self.selections(REPO_ROOT, [dict(
             stage='multi_reflection_tof_static', paths=[paths[0]])])[0]
@@ -3036,13 +3063,13 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
         mr = "multi_reflection_tof_static"
         mr_test = MR + "/analysis/test_mr_compiler.py"
         cases = [
-            dict(stage=common, paths=["src/msplatform/backends/simion/operations.py"]),
+            dict(stage=common, paths=["src/msplatform/applications/simion_operations.py"]),
             dict(stage=common, paths=["src/msplatform/adapters/simion/resources/iob_core.lua"]),
             dict(stage=common, paths=["tests/assembly/rf_ip/test_ip_compiler.py"]),
             dict(stage=common, paths=["tests/components/dual_cone_tandem_quadrupole/test_dual_cone_iob.py"]),
-            dict(stage=integration, paths=["src/msplatform/backends/simion/ip_compiler.py"]),
+            dict(stage=integration, paths=["src/msplatform/adapters/simion/ip_compiler.py"]),
             dict(stage=integration, paths=["src/msplatform/components/ion_processor/provider.py"]),
-            dict(stage=mr, paths=["src/msplatform/backends/simion/mr_compiler.py"]),
+            dict(stage=mr, paths=["src/msplatform/adapters/simion/mr_compiler.py"]),
             dict(stage=mr, paths=[MR + "/analysis/fixtures/mr_legacy_analyzer.gem.txt"]),
             dict(stage=common, paths=["src/msplatform/gas/field.py"]),
         ]
@@ -3083,7 +3110,8 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
             ". " + powershell_literal(REPO_ROOT / "tools/repository/gate_catalog_support.ps1") + "; "
             "$r=@(Read-GateCatalog -RepoRoot $PWD.Path|Where-Object stage -eq "
             "'ion_processor_static')[0]; "
-            "foreach($p in @('src/msplatform/backends/simion/ip_assembly_geometry.py',"
+            "foreach($p in @('src/msplatform/adapters/simion/ip_geometry.py',"
+            "'src/msplatform/components/ion_processor/registration.py',"
             "'src/msplatform/components/ion_processor/assembly_interface.py')) "
             "{if(-not (Get-ChangedRouteReason -Route $r -Paths @($p))){throw $p}}"
         )

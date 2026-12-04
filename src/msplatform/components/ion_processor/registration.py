@@ -1,5 +1,6 @@
 """IP source-validated Assembly and complete physical-member capability."""
 import copy
+import json
 from msplatform.components.registry import ProviderDescriptor
 from msplatform.contracts.machine_contracts import ContractError
 
@@ -12,7 +13,9 @@ def validate(source,resolved,interface):
     expected,canonical=resolve(source,interface.get('geometry_profile_id'))
     if type(resolved.get('schema_version')) is not int or resolved.get('schema_version') != expected.get('schema_version'):
         raise ContractError('IP resolved design version differs from its explicit source')
-    if expected!=resolved or canonical!=interface:
+    if (json.dumps(expected, sort_keys=True, separators=(",", ":"), allow_nan=False)
+            != json.dumps(resolved, sort_keys=True, separators=(",", ":"), allow_nan=False)
+            or canonical != interface):
         raise ContractError('IP resolved design or interface differs from explicit source')
 
 def members(resolved,interface):

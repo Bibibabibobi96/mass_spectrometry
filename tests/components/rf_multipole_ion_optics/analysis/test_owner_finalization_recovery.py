@@ -6,7 +6,7 @@ import subprocess
 import sys
 import unittest
 
-from msplatform.workflows import rf_native_transport as transport
+from msplatform.applications import rf_transport as transport
 from tests.components.rf_multipole_ion_optics.analysis.test_rf_store_worker_lifecycle import RfStoreWorkerFixture
 
 
@@ -24,10 +24,13 @@ class OwnerFinalizationRecoveryTests(RfStoreWorkerFixture):
             manifest = build_run_manifest(config, "success", output_paths=[run / "data"])
             (run / "run_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
             seal()
-        command = [sys.executable, "-m", "msplatform.workflows.rf_native_transport", "resume",
-            "--asset-id", asset, "--workspace", str(self.root / "workspace"),
-            "--execution-environment", str(self.environment), "--environment-profile", "test",
-            "--artifact-root", str(self.store.root), "-RunId", run_id]
+        host = self.root/"host-context.json"
+        host.write_text(json.dumps({key: str(getattr(self.context, key)) for key in (
+            "workspace", "python_executable", "powershell_executable", "host_state_path", "policy_path")}))
+        command = [sys.executable, "-m", "msplatform.cli", "recover-store-stage",
+            "--stage-asset-id", asset, "--artifact-root", str(self.store.root),
+            "--project", "rf_multipole_ion_optics", "--mode", "resolved_design_transport",
+            "--host-context", str(host)]
         environment = dict(os.environ, PYTHONPATH=str(Path(transport.__file__).resolve().parents[2]),
             PYTHONIOENCODING="utf-8",
             MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN="", MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID="",

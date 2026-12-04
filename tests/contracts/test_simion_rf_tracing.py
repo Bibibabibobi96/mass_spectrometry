@@ -14,10 +14,10 @@ from msplatform.contracts.particle_physics import AMU_KG,ELEMENTARY_CHARGE_C,kin
 from tests.contracts.test_simion_rf_prepared_model import rf_inputs
 from tests.contracts.test_component_particle_state import valid_row
 from tests.contracts.test_simion_prepared_model import LUA
-from msplatform.backends.simion.model import compile_prepared_model,RF_PHYSICS
-from msplatform.backends.simion.tracing_execution import plan_tracing_execution
-from msplatform.backends.simion.rf_tracing_program import render_rf_controls
-from msplatform.backends.simion.rf_tracing_execution import plan_rf_tracing_workbench
+from msplatform.adapters.simion.prepared_model import compile_prepared_model,RF_PHYSICS
+from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
+from msplatform.adapters.simion.rf_tracing_program import render_rf_controls
+from msplatform.adapters.simion.tracing_workbench import plan_rf_tracing_workbench
 from msplatform.adapters.simion.lua_serialization import lua_value
 from msplatform.execution.resources import resource_path
 from msplatform.io.manifest_records import file_record
@@ -96,7 +96,7 @@ class RfTracingTests(unittest.TestCase):
 
     @unittest.skipUnless(LUA.is_file(),'plain Lua interpreter unavailable')
     def test_callback_permissions_and_outside_instance_terminal_keep_full_mother(self):
-        from msplatform.backends.simion.rf_tracing_collection import collect_rf_tracing_logs
+        from msplatform.adapters.simion.rf_tracing_collection import collect_rf_tracing_logs
         _,model,_,plan=plan_case()
         controls=render_rf_controls(model,plan,assets={},native_sources={})
         stub='''local current='load'
@@ -207,7 +207,7 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
         from tests.contracts.test_simion_rf_fields import model_source,session_for,execute,store_scope
         from msplatform.execution import owner,run_session,capacity_policy
         from msplatform.execution.context import ExecutionContext
-        from msplatform.backends.simion import trace_particles
+        from msplatform.applications.simion_operations import trace_particles
         from msplatform.results.artifacts import open_artifact
         from msplatform.storage import ArtifactStore
         with tempfile.TemporaryDirectory() as directory:
@@ -362,7 +362,7 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
         self.assertEqual([row['charge_state'] for row in plan['rows']],[1,-2])
         self.assertEqual([row['mass_amu'] for row in plan['rows']],[100.,200.])
         self.assertEqual([row['particle_weight'] for row in plan['rows']],[2.5,4.])
-        poses={r['instance_id']:r['transform'] for r in compiled.frontend_geometry['composition_plan']['recipe']['instances']}
+        poses={r['instance_id']:r['transform'] for r in compiled.frontend_geometry['composition_plan']['composition']['instances']}
         for source,row in zip(packet['rows'],plan['rows'],strict=True):
             pose=poses[source['source_component_id']]
             for i,axis in enumerate('xyz'):
@@ -401,13 +401,13 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
             self.assertNotIn('refine',str([op['arguments'] for op in projected.operations]).lower())
     @unittest.skipUnless(LUA.is_file(),'plain Lua interpreter unavailable')
     def test_rf_program_plane_recrossing_cap_and_cut_keep_accepted_endpoint(self):
-        from msplatform.backends.simion.rf_tracing_collection import collect_rf_tracing_logs
+        from msplatform.adapters.simion.rf_tracing_collection import collect_rf_tracing_logs
         compiled,model,packet,clocks,propagation,numerics=rf_tracing_case()
         component=compiled.frontend_geometry['composition_plan']['components']['first']
         port=component['ports']['mechanical_exit']
         # The native positions below use the independent matrix oracle, while
         # the production observer uses its existing proper-plane transform.
-        transform=next(r['transform'] for r in compiled.frontend_geometry['composition_plan']['recipe']['instances'] if r['instance_id']=='first')
+        transform=next(r['transform'] for r in compiled.frontend_geometry['composition_plan']['composition']['instances'] if r['instance_id']=='first')
         center=[sum(transform['rotation'][i][j]*port['center_mm'][j] for j in range(3))+transform['translation_mm'][i] for i in range(3)]
         normal=[sum(transform['rotation'][i][j]*port['outward_normal'][j] for j in range(3)) for i in range(3)]
         for row in packet['rows']:
@@ -479,7 +479,7 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
         self.assertLessEqual(step,.01)
 
     def test_collector_preserves_unknown_and_deadline_endpoints_without_calling_tof_taxonomy(self):
-        from msplatform.backends.simion.rf_tracing_collection import collect_rf_tracing_logs
+        from msplatform.adapters.simion.rf_tracing_collection import collect_rf_tracing_logs
         _,model,_,plan=plan_case()
         controls=render_rf_controls(model,plan,assets={},native_sources={})
         lines=['RF_DYNAMICS_V1: {"grouped":1,"repulsion":"none","relativity":0,"segment_global":1}']
@@ -537,9 +537,19 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
             path.write_text('\n'.join(lines[:1]+lines[2:])+'\n')
             with self.assertRaisesRegex(ValueError,'actual births'):collect_rf_tracing_logs([path],**args)
     def test_recovery_fingerprint_binds_rf_renderer_and_full_mother(self):
-        from msplatform.backends.simion.tracing_units import tracing_applicability
+        from msplatform.applications.tracing_recovery import tracing_applicability
         _,_,_,plan=plan_case(unit_size=1)
         before=tracing_applicability(plan)
+        from unittest.mock import patch
+        from msplatform.adapters.simion import rf_tracing_program, tracing_workbench
+        original_read=Path.read_bytes
+        for module in (rf_tracing_program, tracing_workbench):
+            selected=Path(module.__file__).resolve()
+            def changed_source(path):
+                value=original_read(path)
+                return value+b'\n# tool source changed' if path.resolve()==selected else value
+            with self.subTest(module=module.__name__), patch.object(Path,'read_bytes',changed_source):
+                self.assertNotEqual(tracing_applicability(plan),before)
         changed=copy.deepcopy(plan);changed['source_provenance']['mother_records'][0]['particle_weight']+=1
         self.assertNotEqual(tracing_applicability(changed),before)
         changed=copy.deepcopy(plan);changed['numerics']['rf_steps_per_period']+=1

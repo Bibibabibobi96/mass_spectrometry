@@ -1,4 +1,7 @@
+from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
+from tests.contracts.test_support.split_rf_fixture import compiled_split_facts
 """Public artifact admission fixtures; no native solve or field qualification."""
+from msplatform.applications.assembly_fields import admit_split_field_facts
 import copy
 import json
 import tempfile
@@ -9,10 +12,9 @@ from msplatform import assembly as assembly_api, components as component_api, ex
 from msplatform import particle_release as particle_release_api
 from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
-from msplatform.backends.simion.model import PHYSICS, compile_prepared_model
-from msplatform.adapters.simion.prepared_model import model_geometry
-from msplatform.backends.simion.native_plans import plan_solve_fields
-from msplatform.backends.simion.carrier_rf_pulse_scalar_binding import _group_vectors, resolve_carrier_rf_pulse_scalar_basis
+from msplatform.adapters.simion.prepared_model import PHYSICS, compile_prepared_model, model_geometry
+from msplatform.adapters.simion.native_plans import plan_solve_fields
+from msplatform.applications.pulsed_scalar_fields import _group_vectors, resolve_carrier_rf_pulse_scalar_basis
 from msplatform.adapters.simion.standalone_pa_composition import PaHeader
 from msplatform.execution.terminal_publication import publish_terminal_state
 from msplatform.io.manifest_records import file_record
@@ -24,22 +26,22 @@ SOLUTION={'study_tag':'std1','solution_tag':'sol1','dataset_tag':'dset1','datase
 class CarrierRfPulseScalarAdmissionTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.root=Path(self.tmp.name)
-        case=example_api.load_example('rf_split_oatof_native_small_v1')
-        parts={key:component_api.resolve_component(value) for key,value in case.component_requests.items()}
-        assembly=assembly_api.assemble(case.recipe,parts)
+        case=example_api.load_example_document('rf_split_oatof_native_small_v1')
+        parts={key:component_api.resolve_component(value) for key,value in case['component_requests'].items()}
+        assembly=assembly_api.assemble(case['composition'],parts)
         self.snapshot=dict(composition_plan=assembly.composition_plan,components_resolved=assembly.components_resolved,components_source=assembly.components_source)
         # Canonical split identity binder; no scalar-world execution is started.
-        from msplatform.backends.simion.compiler import compile_geometry
-        geometry_numerics=copy.deepcopy(case.geometry_numerics)
+        from msplatform.adapters.simion.geometry_compiler import compile_geometry
+        geometry_numerics=copy.deepcopy(case['numerics']['geometry'])
         geometry_numerics['geometry_build']['detector']['max_mib']=128.
-        compiled=compile_geometry(dict(composition_plan=assembly.composition_plan,
-            components_resolved=assembly.components_resolved),numerics=geometry_numerics)
-        packet=particle_release_api.sample_release(case.release).to_dict()
+        compiled=compile_geometry(admit_split_geometry_facts(dict(composition_plan=assembly.composition_plan,
+            components_resolved=assembly.components_resolved)),numerics=geometry_numerics)
+        packet=particle_release_api.sample_release(case['release']).to_dict()
         pulse=dict(mode='timed',time_us=10.,width_us=2.)
-        drive=dict(groups=case.drive['groups'], pulse=pulse, clock=dict(packet['clock'],phase_reference_instrument_time_us=0.))
-        self.model=compile_prepared_model(compiled,compiled.components_resolved,drive=drive,physics=PHYSICS)
-        numerics=copy.deepcopy(case.field_numerics);numerics.pop('downstream_convergence_v')
-        self.design=plan_solve_fields(self.model,numerics=numerics)['field_design'];self.geometry=model_geometry(self.model, downstream_drive=True).frontend_geometry
+        drive=dict(groups=case['drive']['groups'], pulse=pulse, clock=dict(packet['clock'],phase_reference_instrument_time_us=0.))
+        self.model=compile_prepared_model(compiled,compiled.components_resolved,drive=drive,physics=PHYSICS, split_facts=compiled_split_facts(compiled))
+        numerics=copy.deepcopy(case['numerics']['fields']);numerics.pop('downstream_convergence_v')
+        self.design=plan_solve_fields(self.model,numerics=numerics, field_facts=admit_split_field_facts(self.model, rf_reference_voltage_v=(numerics).get("rf_reference_voltage_v")))['field_design'];self.geometry=model_geometry(self.model, downstream_drive=True).frontend_geometry
         self.flight=dict(pulse=pulse,maximum_flight_us=200.,maximum_step_us=.001,trajectory_quality=17,rf_steps_per_period=80)
         self.projection=project_assembly_geometry(self.snapshot,outer_box_mm={'min':[-10000]*3,'max':[10000]*3})
         self.vectors,_=_group_vectors(self.model.document['drive'])
@@ -64,8 +66,7 @@ class CarrierRfPulseScalarAdmissionTests(unittest.TestCase):
         return {'manifest':file_record(run/'run_manifest.json'),'product_id':product_id}
 
     def make_geometry(self):
-        version=getattr(self,'wire_version',1)
-        payload={'schema_version':version,'role':'run_artifact_workflow_request' if version==1 else 'managed_stage_request', **({'package':{},'prepared':{}} if version==1 else {'stage':{},'action':{}}), 'payload':{'action':'build_comsol_geometry','assembly':self.snapshot,'projection':self.projection}}
+        payload={'schema_version':1,'role':'run_artifact_workflow_request','package':{},'prepared':{},'payload':{'action':'build_comsol_geometry','assembly':self.snapshot,'projection':self.projection}}
         return self.publish('geometry','geometry_artifact',{'projection':self.projection},{'backend':'comsol','scope':'geometry_only','native_reopen_verified':True},{'execution_request':payload})
 
     def make_sample(self,name):
@@ -88,38 +89,30 @@ class CarrierRfPulseScalarAdmissionTests(unittest.TestCase):
     def resolve(self):
         return resolve_carrier_rf_pulse_scalar_basis(model=self.model,geometry=self.geometry,field_design=self.design,flight=self.flight,geometry_artifact=self.geometry_ref,samples=self.sample_refs)
 
-    def test_frozen_geometry_requests_accept_exact_versions_and_reject_mixed_wire(self):
-        for version in (1, 2):
-            with self.subTest(version=version):
-                fixture = type(self)(methodName='runTest')
-                fixture.wire_version = version
-                fixture.setUp()
-                self.addCleanup(fixture.doCleanups)
-                resolved = fixture.resolve()
-                self.assertIsNotNone(resolved)
-                # Re-freeze the same source with an invalid cross-version role.
-                wrong = dict(schema_version=version,
-                    role='managed_stage_request' if version == 1 else 'run_artifact_workflow_request',
-                    **({'package': {}, 'prepared': {}} if version == 1 else {'stage': {}, 'action': {}}),
-                    payload=dict(action='build_comsol_geometry', assembly=fixture.snapshot, projection=fixture.projection))
-                fixture.geometry_ref = fixture.publish('mixed-wire', 'geometry_artifact',
-                    {'projection': fixture.projection},
-                    {'backend': 'comsol', 'scope': 'geometry_only', 'native_reopen_verified': True},
-                    {'execution_request': wrong})
-                with self.assertRaisesRegex(ValueError, 'stage wire role or version'):
-                    fixture.resolve()
-
     def test_real_compiled_model_and_published_artifacts(self):
         actual=self.resolve();self.assertEqual(set(actual['bases']),{'carrier','rf_reference','pulse_delta'});self.assertEqual(actual['scope'],'identity_admission_only_not_coverage_or_qualification');self.assertNotEqual(actual['bases']['carrier']['grid']['origin_mm'],actual['bases']['rf_reference']['grid']['origin_mm']);self.assertEqual(actual['carrier_exterior_voltage_v'],7.)
 
+    def test_current_v2_geometry_request_and_mixed_wire_refusal(self):
+        payload={'schema_version':2,'role':'managed_stage_request','stage':{},'action':{},
+                 'payload':{'action':'build_comsol_geometry','assembly':self.snapshot,'projection':self.projection}}
+        def geometry(name, request):
+            return self.publish(name,'geometry_artifact',{'projection':self.projection},
+                {'backend':'comsol','scope':'geometry_only','native_reopen_verified':True},
+                {'execution_request':request})
+        self.geometry_ref=geometry('geometry_v2',payload)
+        self.assertEqual(self.resolve()['scope'],'identity_admission_only_not_coverage_or_qualification')
+        self.geometry_ref=geometry('geometry_mixed',dict(payload,package={}))
+        with self.assertRaisesRegex(ValueError,'fields differ'):
+            self.resolve()
+
     def test_split_identity_admission_does_not_enable_scalar_world_execution(self):
-        from msplatform.backends.simion.tracing_execution import _resolve_scalar_basis
+        from msplatform.applications.scalar_tracing_admission import resolve_scalar_basis
         plan = dict(propagation=dict(scope='continuous_assembly'), rows=[{}], observations={})
         with self.assertRaisesRegex(ValueError, 'only OA and TOF without RF'):
-            _resolve_scalar_basis(None, self.model, plan,
+            resolve_scalar_basis(None, self.model, plan,
                                   dict(geometry_artifact=self.geometry_ref, samples=self.sample_refs))
         from tests.contracts.test_support.legacy_plan5_geometry import load_legacy_geometry
-        with self.assertRaisesRegex(ValueError, 'composition plan6'):
+        with self.assertRaisesRegex(ValueError, 'composition plan9'):
             resolve_carrier_rf_pulse_scalar_basis(model=self.model,
                 geometry=load_legacy_geometry()[2].frontend_geometry,
                 field_design=self.design, flight=self.flight,
@@ -213,7 +206,7 @@ class CarrierRfPulseScalarAdmissionTests(unittest.TestCase):
 
     def test_different_physical_pose_is_rejected(self):
         changed=copy.deepcopy(self.snapshot)
-        changed['composition_plan']['recipe']['instances'][0]['transform']['translation_mm'][0]+=1.
+        changed['composition_plan']['composition']['instances'][0]['transform']['translation_mm'][0]+=1.
         other=self.publish('different-pose','geometry_artifact',{'projection':self.projection},{'backend':'comsol','scope':'geometry_only','native_reopen_verified':True},{'execution_request':{'schema_version':1,'role':'run_artifact_workflow_request','package':{},'prepared':{},'payload':{'action':'build_comsol_geometry','assembly':changed,'projection':self.projection}}})
         self.geometry_ref=other
         with self.assertRaises(ValueError):self.resolve()

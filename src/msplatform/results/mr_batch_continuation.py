@@ -1,10 +1,11 @@
 """Read-only projection of sealed MR-TOF batch-continuation evidence."""
 from __future__ import annotations
 
+import argparse
 import json
 from pathlib import Path
 import re
-from typing import Any
+from typing import Any, Mapping
 
 from msplatform.contracts.machine_contracts import ContractError
 from msplatform.io.file_identity import file_sha256
@@ -17,7 +18,7 @@ REQUIRED_INPUT_ROLES = (
 )
 
 
-def _load_object(path: Path, label: str) -> dict[str, Any]:
+def read_continuation_object(path: Path, label: str) -> dict[str, Any]:
     try:
         value = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
@@ -57,7 +58,7 @@ def continuation_protection_projection(predecessor_run_dir: Path) -> dict[str, A
             return loaded[run]
         manifest_path, config_path = run / "run_manifest.json", run / "run_config.json"
         require_completed_terminal_publication(manifest_path)
-        manifest = _load_object(manifest_path, "continuation protection manifest")
+        manifest = read_continuation_object(manifest_path, "continuation protection manifest")
         if (manifest.get("role") != "simulation_run_manifest"
                 or manifest.get("status") not in {"success", "failed", "interrupted"}
                 or manifest.get("run_id") != run.name):
@@ -66,7 +67,7 @@ def continuation_protection_projection(predecessor_run_dir: Path) -> dict[str, A
         if not isinstance(record, dict) or record_path(record, base_dir=run) != config_path:
             raise ContractError("continuation protection run configuration is unbound")
         verify_record("continuation protection run configuration", record, base_dir=run)
-        config = _load_object(config_path, "continuation protection run configuration")
+        config = read_continuation_object(config_path, "continuation protection run configuration")
         if any(manifest.get(key) != config.get(key) for key in ("run_id", "project", "mode")):
             raise ContractError("continuation protection owner identity differs")
         if not isinstance(manifest.get("inputs"), dict) or not isinstance(manifest.get("outputs"), list):
@@ -103,7 +104,7 @@ def continuation_protection_projection(predecessor_run_dir: Path) -> dict[str, A
         trial_record = parent["inputs"].get("prepared_joint_trial")
         if isinstance(trial_record, dict) and trial_record.get("exists"):
             verify_record("continuation prepared trial", trial_record, base_dir=run)
-            trial = _load_object(record_path(trial_record, base_dir=run), "continuation prepared trial")
+            trial = read_continuation_object(record_path(trial_record, base_dir=run), "continuation prepared trial")
             for role in ("voltage_waveforms", "trajectory_contract"):
                 record = trial.get(role)
                 if isinstance(record, dict) and record.get("path"):
@@ -145,7 +146,7 @@ def continuation_protection_projection(predecessor_run_dir: Path) -> dict[str, A
             if role == "continuation_parent_manifest":
                 prior_path = path
             else:
-                plan = _load_object(path, "continuation replay plan")
+                plan = read_continuation_object(path, "continuation replay plan")
                 prior_path = Path(plan["predecessor"]["run_dir"]).resolve() / "run_manifest.json"
                 if file_sha256(prior_path) != str(plan["predecessor"]["manifest_sha256"]).upper():
                     raise ContractError("continuation replay plan predecessor differs")
@@ -159,7 +160,7 @@ def continuation_protection_projection(predecessor_run_dir: Path) -> dict[str, A
             path = record_path(record, base_dir=run)
             if path.name in {"owner_exit.json", "batch_receipt.json"} and path.is_file():
                 try:
-                    declared = _load_object(path, "batch scientific output declaration").get("scientific_event_output")
+                    declared = read_continuation_object(path, "batch scientific output declaration").get("scientific_event_output")
                 except ContractError:
                     declared = None
                 if declared is not None:
@@ -176,3 +177,66 @@ def continuation_protection_projection(predecessor_run_dir: Path) -> dict[str, A
                 files.add(path)
     manifests = {str(run / "run_manifest.json"): file_sha256(run / "run_manifest.json") for run in sorted(runs)}
     return {"run_directories": sorted(map(str, runs)), "files": sorted(map(str, files)), "manifests": manifests}
+
+
+def bound_parent_input(
+    *, parent_inputs: Mapping[str, Any], manifest: Mapping[str, Any], role: str,
+) -> dict[str, str]:
+    """Read one predecessor config input only through its manifest record."""
+    value = parent_inputs.get(role)
+    records = manifest.get("inputs")
+    record = records.get(role) if isinstance(records, dict) else None
+    if not isinstance(value, str) or not isinstance(record, dict):
+        raise ContractError(f"MR-TOF predecessor lacks frozen input: {role}")
+    digest = record.get("sha256")
+    if (
+        not isinstance(record.get("path"), str)
+        or not isinstance(digest, str)
+        or len(digest) != 64
+        or not record.get("exists")
+    ):
+        raise ContractError(f"MR-TOF predecessor frozen input differs: {role}")
+    try:
+        verify_record(role, record)
+        path = record_path(record)
+    except (AssertionError, OSError, ValueError) as exc:
+        raise ContractError(f"MR-TOF predecessor frozen input differs: {role}") from exc
+    return {"path": str(path), "sha256": digest.upper()}
+
+
+def bound_scientific_output(declaration,manifest,run):
+    if not isinstance(declaration,dict) or not declaration.get("events_path"): return None
+    result=dict(declaration)
+    records=[*manifest.get("inputs",{}).values(),*manifest.get("outputs",[])]
+    for key,record_key in (("events_path","events_record"),("trajectory_path","trajectory_record")):
+        if not declaration.get(key): continue
+        path=Path(declaration[key]).resolve()
+        matches=[record for record in records if isinstance(record,dict) and record.get("path") and record_path(record,base_dir=run)==path]
+        if len(matches)!=1 or not path.is_file(): return None
+        result[record_key]=dict(matches[0],path=str(path))
+    return result
+
+
+def owner_exit_complete(path: Path, index: int) -> bool:
+    if not path.is_file():
+        return False
+    try:
+        record = read_continuation_object(path, "SIMION batch owner exit")
+    except ContractError:
+        return False
+    return (record.get("schema_version") == 1 and record.get("role") == "simion_batch_owner_exit"
+            and type(record.get("batch_index")) is int and record["batch_index"] == index
+            and record.get("completed") is True and type(record.get("exit_code")) is int
+            and record["exit_code"] == 0)
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--predecessor-run-dir", required=True, type=Path)
+    args = parser.parse_args(argv)
+    print(json.dumps(continuation_protection_projection(args.predecessor_run_dir)))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

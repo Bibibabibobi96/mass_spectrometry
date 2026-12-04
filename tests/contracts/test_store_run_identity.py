@@ -133,6 +133,7 @@ else:
         with tempfile.TemporaryDirectory(prefix='store-run-id-') as directory:
             store = ArtifactStore(Path(directory) / 'store')
             run_id = '20261127_180000__test__python__unique'
+            self.assertIsNone(store.native_run_status(run_id))
             with self.assertRaisesRegex(ValueError, 'only valid for a native stage'):
                 with store.inplace_asset('field', 'not-a-native-stage', run_id=run_id):
                     self.fail('non-native asset consumed a native run ID')
@@ -151,8 +152,10 @@ else:
             winners = [value for value in results if value is not None]
             self.assertEqual(len(winners), 1)
             self.assertEqual(store.asset_status(winners[0])['state'], 'ready')
+            self.assertEqual(store.native_run_status(run_id), store.asset_status(winners[0]))
             self.assertEqual(len(list((store.root / 'assets/native_stage').glob('*/*'))), 1)
             store.collect(1_000_000)
+            self.assertEqual(store.native_run_status(run_id)['state'], 'deleted')
             with self.assertRaises(FileExistsError):
                 with store.inplace_asset('native_stage', 'different-key', run_id=run_id):
                     self.fail('a collected run ID was reused')
@@ -161,6 +164,7 @@ else:
                 (path / 'evidence').write_bytes(b'failure')
                 seal(failure_reason='explicit failure')
             self.assertEqual(store.asset_status(asset)['state'], 'failed')
+            self.assertEqual(store.native_run_status(failed_id), store.asset_status(asset))
             with self.assertRaises(FileExistsError):
                 with store.inplace_asset('native_stage', 'another-key', run_id=failed_id):
                     self.fail('a failed run ID was reused')

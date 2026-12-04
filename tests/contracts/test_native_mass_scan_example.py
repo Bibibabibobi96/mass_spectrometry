@@ -1,32 +1,24 @@
 """Public small-N mass scan input contract; no native result is asserted."""
 import copy
+import json
 from pathlib import Path
-import tomllib
 import unittest
 
-from msplatform.examples import load_example
 from msplatform.inputs.tracing_author import read_trace_author
 from msplatform.particle_release.authoring import prepare_mass_scan
-from msplatform.workflows.native_tracing import preflight_native
+from msplatform.applications.native_tracing import preflight_native
 
 
 EXAMPLES = Path(__file__).resolve().parents[2]/'src/msplatform/examples'
 
 
 class NativeMassScanExampleTests(unittest.TestCase):
-    def test_retired_mass_scan_module_cannot_start(self):
-        import importlib.util
-        import runpy
-        self.assertIsNone(importlib.util.find_spec("msplatform.workflows.mass_scan"))
-        with self.assertRaises(ImportError):
-            runpy.run_module("msplatform.workflows.mass_scan", run_name="__main__")
-
     def test_original_science_and_recording_are_identical(self):
-        original=load_example('oa_split_tof_native_small_v1').document
-        example=load_example('oa_split_tof_mass_scan_small_v1').document
-        self.assertEqual(original.pop('name'), 'oa_split_tof_native_small_v1')
-        self.assertEqual(example.pop('name'), 'oa_split_tof_mass_scan_small_v1')
+        original=json.loads((EXAMPLES/'oa_split_tof_native_small_v1.json').read_text(encoding='utf8'))
+        example=json.loads((EXAMPLES/'oa_split_tof_mass_scan_small_v1.json').read_text(encoding='utf8'))
         scan=example.pop('release'); old_release=original.pop('release')
+        self.assertIn('mass_scan', example.pop('label'))
+        original.pop('label')
         self.assertEqual(example, original)
         self.assertEqual(scan['species_requests'][0],old_release)
         second=copy.deepcopy(scan['species_requests'][1])
@@ -41,19 +33,13 @@ class NativeMassScanExampleTests(unittest.TestCase):
         second['particle_ids']=old_release['particle_ids']
         second['relative_weights']=old_release['relative_weights']
         self.assertEqual(second,old_release)
-        first_toml=tomllib.loads((EXAMPLES/'oa_split_tof_native_small_v1.toml').read_text(encoding='utf8'))
-        scan_toml=tomllib.loads((EXAMPLES/'oa_split_tof_mass_scan_small_v1.toml').read_text(encoding='utf8'))
-        self.assertIn('mass_scan',scan_toml['label'])
-        for value in (first_toml,scan_toml):
-            value.pop('label');value.pop('study')
-        self.assertEqual(first_toml,scan_toml)
 
     def test_public_preflight_and_complete_original_population(self):
-        loaded=read_trace_author(EXAMPLES/'oa_split_tof_mass_scan_small_v1.toml').to_dict()
+        loaded=read_trace_author(EXAMPLES/'oa_split_tof_mass_scan_small_v1.json').to_dict()
         report=preflight_native(loaded)
         self.assertTrue(report['implemented'])
         self.assertFalse(report['native_verified'])
-        requests=loaded['study']['document']['release']
+        requests=loaded['resolved_release']
         realization=prepare_mass_scan(requests)
         self.assertEqual([len(item.rows) for item in realization],[3,2])
         rows=[row for item in realization for row in item.rows]

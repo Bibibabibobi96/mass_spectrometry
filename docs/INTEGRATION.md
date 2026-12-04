@@ -114,7 +114,7 @@ entries selected Python only through their explicit argument or
 `SIMULATION_PYTHON_EXE`; those historical checks did not establish native flight.
 The RF–IP segmented producer and its dedicated entries have since been retired.
 Current RF–IP execution starts from original births through the public
-trace author snapshot and tracing owner, not through a successor PowerShell alias.
+TraceAuthorSnapshot and tracing owner, not through a successor PowerShell alias.
 
 The accelerator-interface preparation and IP–MR materialization implementations now
 belong to `msplatform.workflows.accelerator_interface`; the integration tree
@@ -388,10 +388,9 @@ CAD and SIMION are parallel projections; STEP is not a mandatory intermediate
 for solving fields. Ideal zero-thickness surfaces are not made mechanical solids.
 STEP snapshots explicitly retain each component's source design and revalidate
 source→resolved/interface before export; missing sources and resolved-geometry
-tampering fail closed. Paired-static minimal frozen materialization no longer
-requires unrelated `solve_mr_corridor_field.m`, and resource checks compare ownership,
-bytes and task content rather than checkout absolute paths. These are directed
-software checks, not a new native CAD/COMSOL qualification.
+tampering fail closed. Paired-static materialization freezes its own field
+resources. Resource checks compare ownership, bytes and task content. Native
+CAD and COMSOL qualification require their own execution evidence.
 
 Component resolution and complete physical-member traversal now use registered
 provider callbacks instead of central provider/project switch bodies. Each
@@ -648,7 +647,7 @@ providers in one grounded parent; its supported poses are signed axis permutatio
 and finite member witnesses do not prove global collision freedom or field coupling.
 RF–OA remains geometry-only and OA–MR fields/track remain unsupported.
 Continuous original-birth RF–IP and RF–IP–MR tracing uses the public
-trace author snapshot, explicit complete field reference and one typed gas environment.
+TraceAuthorSnapshot, explicit complete field reference and one typed gas environment.
 The [public tracing contract](TRACING.md) preserves particle identity, birth and
 instrument clock without cross-component re-release; selected field and native
 capability checks remain fail-closed. The former `multipole_ip` package, its
@@ -684,13 +683,11 @@ PowerShell entry consumes that installed owner and the former integration
 runtime file and empty Python-package declaration were removed. After correcting
 that declaration, both consumer suites passed 35 tests in 139.064 seconds with
 one optional skip, including frozen closure and invalid-source refusals.
-Paired pulse preparation and native-consumer helpers have their sole owners
-at `msplatform.workflows.paired_accelerator_pulse.prepare` and `.runtime`.
-`store_workflow` now owns the ArtifactStore parent and native-stage lifecycle;
-the installed scientific controller and `-RuntimeModule` continue consuming those
-helpers without the former `New-RunPackage`／capacity／`ResumeFinalization` owner.
-The former standalone PowerShell entry and paired `run_artifact_workflow`
-registration are retired; shared execution owners used by other workflows remain.
+The installed `msplatform paired-accelerator-pulse` command and the typed
+`PairedAcceleratorPulseRequest` use the same application and ArtifactStore path.
+The application selects explicit inputs, binds a COMSOL task, and submits the
+requested baseline, replay, solver and comparison operations through the common
+managed stages. The SIMION and COMSOL adapters run their respective operations.
 
 OA–MR now
 uses the same installed HostContext/process and short-PA resources with explicit
@@ -888,7 +885,7 @@ machines/device pressure. R01–R20 are not globally closed by this delivery.
 
 ## 装配与公共机制
 
-[配方解析](ASSEMBLY.md#配方解析)冻结完整父配方与组件直接位姿；默认运行其全部实例，局部范围必须显式派生。
+[装配组成与计划](ASSEMBLY.md#装配组成与计划)冻结完整装配与组件直接位姿。默认运行全部实例，局部范围必须显式派生。
 当前plan的`layout_only`不表示各求解器已支持任意器件；不支持的组件明确拒绝，不自动选择最新整机。
 Current version-5 layouts support complete, independently placed components without invented edges; see the
 [connection contract](COMPONENT_CONNECTION_ARCHITECTURE.md#配方实验和工作流).
@@ -1164,7 +1161,7 @@ RF相位和唯一仪器时钟；换范围不重新投影已记录状态或重新
 | 独立工作场 | 成员级PA复用、实际电极电压及显式COMSOL投影；场、轨迹和数值资格分开 |
 | 阶段与完整批恢复 | [统一恢复规则](DEVELOPMENT_STANDARDS.md#昂贵阶段复用与中断恢复)；不拼接中断粒子片段 |
 | 执行与观测 | [公共调度](REPOSITORY_OPERATIONS.md#主机资源实现)，普通预算告警不终止健康求解 |
-| 完成事实与终态 | [SIMION适配](SIMION_BACKEND.md#原生完成事实)与[公共收尾](../tools/repository/README.md)，不把完成行当科学成功 |
+| 完成事实与终态 | [SIMION适配](SIMION_ADAPTER.md#原生完成事实)与[公共收尾](../tools/repository/README.md)，不把完成行当科学成功 |
 | 母群、事件与统计 | [公共释放](PARTICLE_RELEASE.md)、[分析函数](../tests/analysis/README.md)；科学分母与判据仍由项目定义 |
 | 碰撞生命周期 | IP保留HS1加载／冻结／复位；机制复用不授予碰撞物理资格 |
 
@@ -1309,8 +1306,8 @@ through the planner and source freezing before recovery; this does not establish
 recorded pre-pulse verification or native acceptance.
 
 可选原生场观测由已绑定`validation_contract`中的`native_field_observation`显式请求；
-规格校验见[`validate_native_field_observation`](../src/msplatform/backends/simion/tracing_program.py)，
-实际冻结与批次选择见[`field_evidence._field_observation`](../src/msplatform/backends/simion/field_evidence.py)。
+规格校验见[`validate_native_field_observation`](../src/msplatform/adapters/simion/tracing_program.py)，
+实际批次选择与场观测收集见[`tracing_execution._collect_unit_field_observation`](../src/msplatform/adapters/simion/tracing_execution.py)。
 省略时不插入观测；请求时只记录实际查询，不改变源、场控制或积分步。软件测试不代替真实Fly读数与GUI验收。
 
 普通源和`recorded_pre_pulse_state`共用同一装配；未声明`pulse_decision`时消费全部实际timed pre-state，
@@ -1630,17 +1627,15 @@ N3薄片局部探针与carrier发布不构成完整场、工作台或Fly验收�
 
 ## 共同场与有限脉冲
 
-共同静态场旧 PowerShell owner 已退役；当前 [Store API](../src/msplatform/workflows/paired_accelerator_static_field/store_workflow.py) 按明确请求消费同一OA-only实体、ON电压、边界、数值box和样点。
-`-Request -DryRun`仅准备，原生执行另须`-SolverAuthorized`和显式预算。
-`-ComsolSourceManifest`选择已保存prepared或solved来源：prepared只补solve，solved只导出，不重建几何／mesh。
+共同静态场由 `msplatform paired-static-field` 进入[应用实现](../src/msplatform/applications/paired_static_field.py)，按明确请求消费同一 OA-only 实体、ON 电压、边界、数值 box 和样点。命令需要显式执行环境和容量预算。
+`--comsol-source` 与 `--source-manifest` 选择已保存的 COMSOL 来源。`failed_prepared` 补求解，`saved_model` 从已解模型导出，`saved_samples` 直接执行样本准入。
 同BVP且原采样、CSV与native facts完整匹配时直接借用原导出，不读取／哈希MPH或启动COMSOL；
 采样改变或导出缺失才重开保存模型。已声明损坏的输出不静默回退，模型始终归原producer。
 
-[有限脉冲 Store owner](../src/msplatform/workflows/paired_accelerator_pulse/store_workflow.py)只接受显式static producer、实录源、绝对观察时刻与numerics；
+[有限脉冲应用](../src/msplatform/applications/paired_accelerator_pulse.py)接受显式静态场来源、实录源、绝对观察时刻和数值控制。
 脉冲、物种、原母群和OFF电压从原权威派生。`predecessor_manifest`按完成事实复用阶段和完整批，
 已发布CSV直接分析，保存模型只补缺失导出。完整输出按原ID与时刻外配对，只发布`diagnostic_only`差异。
-Python owner 组合一次 `standalone_native_store` 与 `run_managed_stage`；科学 controller 保留原准备、
-IOB build/reopen、整批 Fly／replay、保存 CPT 导出和比较，不再拥有旧 run package、容量台账或公共收尾。
+应用用同一个 Store 管理准备、IOB 生成和重开、整批 Fly 与 replay、保存的 CPT 导出和比较。
 Current paired-pulse comparison is owned by installed
 `msplatform.analysis.paired_accelerator_pulse`; Cartesian pre-pulse replay export and its
 `python -m msplatform.adapters.comsol.prepulse_replay` CLI are owned by the COMSOL backend.
@@ -1698,11 +1693,11 @@ installation and native coupled-field/continuous-flight acceptance remain OPEN.
 
 ## OA／IP接口准备与绑定
 
-当前 [MR接口准备工作流](../src/msplatform/workflows/mr_design/accelerator_interface.py)通过公共 `ExecutionContext`／`ArtifactStore` 调用 [Assembly提供者选择](../src/msplatform/assembly/accelerator_interface.py)，仅根据已封存MR参考发布OA或IP接口需求提案，保留能量每电荷（V）、焦点位置（mm）、坐标系和参考manifest身份；它不生成出口接力、新源、场或飞行。实际几何与连续追踪由作者显式构造 Assembly 与原始出生 追踪作者快照，场数据和工程条件仍须明确提供。旧私有 PowerShell package／capacity／finalization owner 已退役；历史联合记录只由公共历史分析入口只读收尾，不把恢复当作新飞行。
+当前 [MR 接口提案](../src/msplatform/applications/mr_interface_proposal.py)通过公共 `ExecutionContext`／`ArtifactStore` 调用 [Assembly 提供者选择](../src/msplatform/assembly/accelerator_interface.py)。提案根据已封存 MR 参考发布 OA 或 IP 接口需求，保留能量每电荷（V）、焦点位置（mm）、坐标系和参考 manifest 身份。几何与连续追踪由作者显式构造 Assembly 与原始出生 TraceAuthorSnapshot，并提供场数据和工程条件。历史联合记录由公共历史分析入口只读处理。
 
 此前 Changed 验证23项PASS是旧接口的软件历史证据，不构成当前组件或原生资格。
 
-历史 MP→IP 分段接力及其恢复参数已退役；相关旧manifest仍可按原身份只读。当前跨组件追踪通过公共 追踪作者快照 从显式原始出生母群连续执行，不将旧出口状态重标为新源。
+历史 MP→IP 分段接力及其恢复参数已退役；相关旧manifest仍可按原身份只读。当前跨组件追踪通过公共 TraceAuthorSnapshot 从显式原始出生母群连续执行，不将旧出口状态重标为新源。
 
 完整MP／IP／MR父plan可派生IP／MR局部范围；同一完整IP接口同时发布guide_inlet与extraction_exit。
 MR-local几何、原IP→MR直接位姿和唯一clock保持，不按锚点反算放置。真实115429准备已完成81粒子源的
@@ -1778,7 +1773,7 @@ publication. Its unchanged checkpoint, completion, logs and raw results remain
 capacity-sealed and pinned; this is not a published successful workflow.
 The full-geometry failure and the diagnostic's publication failure remain open
 records. The new
-[surface-state contract](SIMION_BACKEND.md#native-fractional-surface-state)
+[surface-state contract](SIMION_ADAPTER.md#native-fractional-surface-state)
 has focused software coverage, with final composed native geometry/model and
 continuous-flight acceptance still pending. These observations grant no field,
 convergence, transmission or instrument-performance qualification.
@@ -1984,7 +1979,7 @@ step at serialization precision, with identical paired 6D and slot. Both cases
 retain raw pre/post flag -1 and unknown physical cause; no time is rewritten and
 no terminal state is replaced by a callback. These are separate N1 mechanism
 checks, not N100 replacement, all-component traversal, detector, convergence or
-accuracy acceptance. The [shared contract](SIMION_BACKEND.md#shared-native-terminal-evidence)
+accuracy acceptance. The [shared contract](SIMION_ADAPTER.md#shared-native-terminal-evidence)
 keeps native reason evidence, state completeness and scientific observations
 separate. The later serializer's NaN/Inf refusal is software-tested; these native
 finite-state runs do not qualify that failure path.
@@ -2522,7 +2517,7 @@ evidence. No OA is synthesized to resolve this scope distinction.
 
 ## 历史 IP→MR 记录分析
 
-`msplatform.workflows.historical_joint_analysis.publish_joint_analysis` 是当前 Store 发布 API：显式接收执行上下文、原 `run_manifest.json`、需保护的上游 manifest、可选分析合同、ArtifactStore、run ID、容量承诺和 retention。它在同一源图保护范围内核对终态、原始 ID、时钟和停写事实；显式合同冻结到本次 run 后才用于分析，不重飞、不复制 PA 或改写原 run。直接分析函数 `analyze_recorded_joint_flight` 不负责 Store 发布。
+`msplatform.applications.joint_analysis.publish_joint_analysis` 接收执行上下文、原 `run_manifest.json`、需保护的上游 manifest、可选分析合同、ArtifactStore、run ID、容量承诺和 retention。它在同一源图保护范围内核对终态、原始 ID、时钟和停写事实，并冻结显式分析合同。`msplatform.applications.mr_recorded_analysis.analyze_recorded_joint_flight` 仅处理已记录的数据。
 
 旧 `prepared_joint_execute.ps1`、`prepared_joint.analysis_inputs` 及其私有 PowerShell owner 已删除。恢复只走公共执行／Store 的既有持久完成记录，不重建旧 owner；未知 writer 必须先确认完成。继承容量会话和父 owner 的责任不因历史分析而转移。
 
@@ -2584,7 +2579,7 @@ RF的9³、N1 fresh＋reuse原生机制验收（66.228秒）只见[RF项目记�
 
 ## 真实多极杆→IP状态交接
 
-旧 MP→IP 出口接力 producer、请求 schema 和 PowerShell 入口已退役。既有迁移测试和已发布记录是历史证据；当前公共 追踪作者快照 以明确原始出生源、统一 clock 与 GasEnvironment 运行连续装配，不从终态重建源。历史记录保持原身份，不赋予新的原生或科学资格。
+旧 MP→IP 出口接力 producer、请求 schema 和 PowerShell 入口已退役。既有迁移测试和已发布记录是历史证据；当前公共 TraceAuthorSnapshot 以明确原始出生源、统一 clock 与 GasEnvironment 运行连续装配，不从终态重建源。历史记录保持原身份，不赋予新的原生或科学资格。
 
 100 Da原工况213053：100终态完整，74进入HP、0捕获、0提取，接受检查未通过，无出口群所以未执行MR。
 不能把`solver_stop`或径向边界直接命名为实物撞壁，具体机制与联合边缘场仍未获物理资格。
@@ -2652,7 +2647,7 @@ prepared-joint分析fixture保留原45秒期限和六种场景，调用公共ACK
 改造前记录的L1为24/24阶段通过、1337.500秒。完整L2主体44/45阶段通过、1578.351秒，RF失败责任阶段
 修正后以正式quadrupole Static完整复验通过（298.011秒）；原失败整轮不改写为PASS。
 正常FullJoint的原CLI重复收尾4.401秒通过，子summary／manifest及父manifest字节均未改；不重飞、不求场。
-集成测试入口的模块枚举及Changed选择边界见[入口说明](ASSEMBLY.md#活动工作流)；
+集成测试入口的模块枚举及 Changed 选择边界见[活动计算入口](ASSEMBLY.md#活动计算入口)；
 未执行模块和未选阶段不计为通过，机器摘要只记录本轮实际阶段结果。
 
 ## 实施与退出条件
@@ -2682,8 +2677,7 @@ IP→MR 的 FullJoint 在求场前验证设计 manifest 绑定的来源 receipt�
 ## Paired 静场／脉冲的 Store 收尾
 
 两条当前 Python owner 均由 ArtifactStore 与 `run_managed_stage` 保存实际原生完成／释放事实和稳定的冻结输入路径。
-静场使用 `recover_paired_static_publication`；脉冲分别使用 `recover_paired_pulse_stage` 与
-`recover_paired_pulse_publication` 重放明确 ID 的已有终态发布，不进入源、求场或飞行，重复调用无新增原生副作用。
+静场和脉冲共用 `msplatform recover-store-stage` 接续明确 ID 的已有终态发布。重复调用不会再次准备源、求场或飞行。
 失败 stage 保留原始科学失败与收尾原因，未知 writer／未确认 host release 不释放保护、不提升为成功。
 显式父 manifest 仅引用已绑定完成证据；静场已有完整同身份导出可跳过相应原生采样／求解，
 脉冲只复用父 run 的已完成阶段和完整批。源、物理支持域、商业授权和原父终态保持原合同。
@@ -2831,7 +2825,7 @@ diagnostics; this is not a controlled performance comparison. Full Repository
 and the 15-minute target remain open.
 ### 历史联合分析 Store 准入
 
-当前公开入口是 `msplatform.workflows.historical_joint_analysis.publish_joint_analysis`。它保护显式原 run 与上游 owner，校验停写和完整原始 ID 证据，并把外部分析合同冻结到新 Store run；分析只消费该副本。原生日志、FLY2、准备记录和原始科学状态不改写。旧 `prepared_joint.source`、`prepared_joint.analysis_inputs` 和对应 PowerShell 执行／恢复入口均已退出；新飞行不从这些历史出口重释放。
+当前 Store 发布入口是 `msplatform.applications.joint_analysis.publish_joint_analysis`。它保护显式原 run 与上游 owner，校验停写和完整原始 ID 证据，并把外部分析合同冻结到新 Store run。分析消费冻结副本，原生日志、FLY2、准备记录和科学状态作为原始证据保留。
 
 下列历史软件数字只描述当时已退役实现，不是当前 SHA 的验收：旧实现曾通过两个准入测试（0.432 s）、13 方法检查点（227.497 s）及当时双发行检查，未执行新的原生求解。当前实现证据以批次 C 唯一迁移记录为准。准入或分析不授予科学资格。
 
@@ -2863,7 +2857,7 @@ zero unclassified; full language counts/filter remain in task evidence.
 
 ### Installed recorded-joint diagnostics
 
-`msplatform.workflows.historical_joint_analysis` owns the existing recorded
+`msplatform.applications.mr_recorded_analysis` owns recorded
 analysis, using canonical measured-population/loss policy and
 `analysis.mr_observations` event/trajectory adapters. Neutral scientific
 CSV and figure export each have one installed owner. All five replaced root
@@ -2901,7 +2895,7 @@ the original scientific definitions; no native propagation was performed here.
 Official CLOC 2.10, e4fecc11 to this slice: total +2, production 0, tests +2,
 zero unclassified; full language counts/filter remain in task evidence.
 
-Modern Program-based paired-pulse preparation/runtime use the installed tracing quality validator; its documented range and CLI distinction are described in [public SIMION controls](SIMION_BACKEND.md#program-owned-trajectory-quality). Frozen defaults and other numerical/physics guards remain unchanged. This update has plain-Lua/software evidence only and adds no native qualification.
+Modern Program-based paired-pulse preparation/runtime use the installed tracing quality validator; its documented range and CLI distinction are described in [public SIMION controls](SIMION_ADAPTER.md#program-owned-trajectory-quality). Frozen defaults and other numerical/physics guards remain unchanged. This update has plain-Lua/software evidence only and adds no native qualification.
 
 
 ### Shared initial-state record reader
@@ -3093,9 +3087,9 @@ evidence requirements remain. New OA/TOF trajectories use the public Study chain
 the new chain does not inherit the former Candidate/Formal grade.
 
 The former `ip_mr_chain` registry and `accelerator_interface -FullJoint` route
-are removed. Recorded-joint analysis and Store publication belong to
-`historical_joint_analysis`; its former admission and PowerShell adapter are also
-removed. OA–MR interface preparation is not particle propagation. Historical
+are removed. Recorded-joint analysis belongs to
+`msplatform.applications.mr_recorded_analysis`, with Store publication in
+`msplatform.applications.joint_analysis`. Historical
 population/frame/clock readers remain read-only.
 
 ## 当前 paired 静态场／脉冲 Store 入口
@@ -3109,16 +3103,27 @@ population/frame/clock readers remain read-only.
 msplatform paired-static-field common-bvp.json --comsol-source saved_samples --source-manifest published/run_manifest.json --execution-environment environment.json --profile paired --workspace ./workspace --artifact-root ./store --run-id 20261202_120000__test__python__paired-static --reserve-bytes 33554432
 ```
 
-`recover_paired_static_publication(context, artifact_store=..., stage_asset_id=..., store_run_id=...)`
-仅重新发布原终态，并保留原执行状态。
+静态场作者输入使用 schema 3，并通过 `prepared_model` 引用同一 Store 发布的 SIMION `model` 产品。
+该输入从所选已发布模型取得 OA 几何、坐标与电极电压。`recover-store-stage` 保留原执行终态。
 
-`msplatform.workflows.paired_accelerator_pulse.store_workflow.run_paired_pulse_comparison`
-接收同一组 Store／run 参数；`dry_run=True`仅准备，原生执行要求 `solver_authorized=True`、显式
-`execution_budget_path` 和相同的正 `committed_new_bytes`。可选 `predecessor_manifest` 保持原父身份并只复用已完成阶段／完整批。
-`recover_paired_pulse_stage(artifact_store=..., native_stage_asset_id=..., context=...)` 与
-`recover_paired_pulse_publication(artifact_store=..., store_run_id=...)`只恢复已有终态发布，不重新执行科学 controller。
-原静态场和有限脉冲独立 PowerShell run owner 均已退役；共享 `run_artifact_workflow.ps1` 和
-`execution.owner.resume_finalization` 现已在全部生产消费者清零后删除。通用 `run_managed_stage`、当前 Store 恢复和旧 GC 不在该退役范围内。
+`calculate(PairedAcceleratorPulseRequest(author_record, "prepare"), ...)` 通过同一个 Store 准备有限脉冲输入。
+脉冲作者输入采用 schema 2。`static_field_manifest` 指向已求解配对静场的 `run_manifest.json`；
+`source.trajectory` 指向同 Store 的 `trajectory_result`，`source.instance_id`、`source.frame_id` 和
+`source.capture_time_us` 须对应实际记录的脉冲观测。发现模式从已发布轨迹验证明确绑定的 pilot 和胜出时刻，
+按冻结决策顺序保留合格粒子及原始母群。两种模式都需要实测六维状态与原出生身份。
+原生执行使用 `"execute"`，并需要 `solver_authorized=True` 和一份与正 `committed_new_bytes` 相符的 `execution_budget_path`。
+执行可附带显式 `predecessor_manifest`，仅复用经核验的完成阶段和完整粒子批。
+阶段与终态发布通过共有 Run/Store 恢复，不重放已完成的原生运算。
+
+```powershell
+msplatform paired-accelerator-pulse pulse.json --mode prepare --execution-environment environment.json --profile paired --workspace ./workspace --artifact-root ./store --run-id 20261202_120000__test__python__paired-pulse --reserve-bytes 33554432
+```
+
+配对差值表随报告发布为 Parquet。如需 CSV，从发布目录外显式导出。
+
+```powershell
+msplatform results export-csv --kind paired-pulse-differences --reference published/paired_pulse_comparison.json --output ./comparison.csv --artifact-root ./store
+```
 
 上述新解、已保存解、样本复用、failed prepared 原位重开及脉冲准备／失败／零原生发布恢复验证均为受控惰性软件测试，
 不是商业 COMSOL/SIMION 求解证据。本次最终定向选择为55个父测试：54 PASS、1个既有可选历史资产skip；

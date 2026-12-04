@@ -32,8 +32,8 @@ def resolve(design, profile):
     outgoing = dict(surface_kind='aperture_outer_face', center_mm=[0., 0., z],
         outward_normal=[0,0,1], wall_thickness_mm=details['anode_thickness'],
         cross_section=dict(shape='circle', radius_mm=details['anode_aperture_radius']))
-    interface = dict(schema_version=3, role='component_geometry_interface',
-        project_id=_ID, variant_id='transverse_helical_filament', geometry_profile_id=_PROFILE,
+    interface = dict(schema_version=5, role='component_geometry_interface',
+        component_id=_ID, variant_id='transverse_helical_filament', geometry_profile_id=_PROFILE,
         local_frame_id=filament['frame_id'], length_unit='mm', ports=dict(axial_exit=outgoing),
         component_electrodes=[dict(electrode_group_id=key,role=key) for key in resolved['shapes']])
     return resolved, interface

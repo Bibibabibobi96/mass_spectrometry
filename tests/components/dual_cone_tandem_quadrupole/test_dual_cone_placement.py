@@ -1,6 +1,4 @@
 """Actual dual-cone projections with explicit source and device rigid frames."""
-from msplatform.adapters.simion import dual_cone_geometry as native_geometry
-from msplatform.adapters.simion import dual_cone_model_projection as native_projection
 
 import copy
 import csv
@@ -12,9 +10,12 @@ import unittest
 
 from tests.contracts.test_support.dual_cone_transport import CONFIG, LUA, native_request, request
 from tests.components.dual_cone_tandem_quadrupole.test_dual_cone_stages import CLOCK, geometry
-from msplatform.backends.simion import dual_cone_stages as stages
-from msplatform.backends.simion.dual_cone_transport import _materialize_gas_source, _render_run_config, source_placement
-from msplatform.backends.simion.model import RF_PHYSICS
+from msplatform.adapters.simion import dual_cone_model_projection as projection
+from msplatform.applications.sds_preparation import _materialize_gas_source
+from msplatform.adapters.simion.dual_cone_input_files import _render_run_config
+from msplatform.assembly.dual_cone_source_placement import source_placement
+from msplatform.adapters.simion.dual_cone_geometry import device_placement, native_instance_pose
+from msplatform.adapters.simion.prepared_model import RF_PHYSICS
 from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.contracts.rigid_transform import FramedPosition, FramedVector, RigidTransform
 
@@ -126,46 +127,48 @@ print('INSTALLS='..installs..' SEEDS='..#seeds)
     def test_single_array_pose_preserves_local_geometry_and_places_points_once(self):
         values = request()
         selected = pose(values)
-        legacy = native_projection.plan_geometry_stage(resolved=values['resolved'], numerics=values['numerics'])
-        placed = native_projection.plan_geometry_stage(resolved=values['resolved'], numerics=values['numerics'], placement=selected)
+        legacy = projection.plan_geometry_stage(resolved=values['resolved'], numerics=values['numerics'])
+        placed = projection.plan_geometry_stage(resolved=values['resolved'], numerics=values['numerics'], placement=selected)
         self.assertEqual(legacy['projection'], placed['projection'])
-        array, native = native_geometry.native_instance_pose(values['resolved'], values['numerics'], selected)
+        array, native = native_instance_pose(values['resolved'], values['numerics'], selected)
         self.assertEqual(native['scale'], 1)
         transform = RigidTransform.from_contract(array)
         # Local (1,2,3) is embedded in the old PA by (25.5,25.5,2).
         actual = transform.transform_position(FramedPosition(transform.from_frame_id, (26.5,27.5,5)))
         self.assertEqual(actual.coordinates_mm, (14,-10,30))
         self.assertEqual(selected.transform_vector(FramedVector(selected.from_frame_id,(1,2,3))).components,(2,-3,-1))
-        _, original = native_geometry.native_instance_pose(values['resolved'], values['numerics'])
+        _, original = native_instance_pose(values['resolved'], values['numerics'])
         self.assertEqual([original[key] for key in ('x_mm','y_mm','z_mm','az_deg','el_deg','rt_deg')], [0]*6)
         arguments = dict(electric_field=values['science']['electric_field'], clock=CLOCK, physics=RF_PHYSICS)
-        unplaced = stages.plan_model_stage(geometry(), **arguments)['projection']
-        model = stages.plan_model_stage(geometry(), placement=selected, **arguments)['projection']
+        unplaced = projection.plan_model_stage(geometry(), **arguments)['projection']
+        model = projection.plan_model_stage(geometry(), placement=selected, **arguments)['projection']
         self.assertNotEqual(unplaced['identity_sha256'], model['identity_sha256'])
         self.assertEqual(unplaced['geometry'], model['geometry'])
-        self.assertEqual(stages.require_model_projection(model), model)
+        self.assertEqual(projection.require_model_projection(model), model)
 
     def test_explicit_source_registration_reuses_original_frame_and_rejects_invalid_pose(self):
         values = request()
         original = copy.deepcopy(values)
         selected = pose(values)
         with self.assertRaisesRegex(ValueError, 'source frame'):
-            source_placement(values['resolved'],values['numerics'],values['source_spec'],placement=selected)
-        transform, registered = source_placement(values['resolved'],values['numerics'],values['source_spec'],
-            placement=selected,source_to_device=registration(values))
+            source_placement(values['source_spec'], device_placement(values['resolved'],values['numerics'],selected))
+        transform, registered = source_placement(values['source_spec'], device_placement(values['resolved'],values['numerics'],selected),
+            source_to_device=registration(values))
         self.assertEqual(registered.from_frame_id, values['source_spec']['frame_id'])
         self.assertEqual(transform.to_frame_id, selected.to_frame_id)
         self.assertEqual(values, original)
         bad = selected.to_contract()
         bad['rotation'][0][0] = 1
         with self.assertRaises(ValueError):
-            native_geometry.device_placement(values['resolved'],values['numerics'],bad)
+            device_placement(values['resolved'],values['numerics'],bad)
         with self.assertRaisesRegex(ValueError, 'frame binding'):
-            source_placement(values['resolved'],values['numerics'],values['source_spec'],
-                placement=selected,source_to_device=selected)
+            source_placement(values['source_spec'], device_placement(values['resolved'],values['numerics'],selected),
+                source_to_device=selected)
 
     @unittest.skipUnless(LUA.is_file(), 'plain Lua unavailable; no native fallback')
     def test_same_sample_source_rigid_projection_birth_and_pa_local_containment(self):
+        from msplatform.assembly.dual_cone_source_placement import source_placement
+        from msplatform.adapters.simion.dual_cone_geometry import device_placement
         values = request()
         values['source_spec']['common_time_of_birth_s'] = 2e-6
         values['source_spec']['species']['charge_state'] = -1
@@ -175,6 +178,11 @@ print('INSTALLS='..installs..' SEEDS='..#seeds)
             release.write_text(json.dumps(values['source_spec']))
             runs = []
             for name,extra in (('legacy',{}),('posed',dict(placement=pose(values),source_to_device=registration(values,(.2,-.1,0))))):
+                if 'source_to_device' in extra:
+                    world,local = source_placement(values['source_spec'],
+                        device_placement(values['resolved'],values['numerics'],extra['placement']),
+                        source_to_device=extra.pop('source_to_device'))
+                    extra.update(source_world=world,source_registration=local)
                 frozen,solver = root/name/'input',root/name/'solver'
                 frozen.mkdir(parents=True);solver.mkdir()
                 _,states,_ = _materialize_gas_source(frozen=frozen,solver=solver,resolved=values['resolved'],
@@ -201,10 +209,13 @@ print('INSTALLS='..installs..' SEEDS='..#seeds)
             result=subprocess.run([str(LUA),str(script)],cwd=root,capture_output=True,text=True,timeout=30)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
             frozen,solver=root/'bad/input',root/'bad/solver';frozen.mkdir(parents=True);solver.mkdir()
+            bad_world,bad_local = source_placement(values['source_spec'],
+                device_placement(values['resolved'],values['numerics'],pose(values)),
+                source_to_device=registration(values,(100,0,0)))
             with self.assertRaisesRegex(ValueError,'device-local upstream plenum'):
                 _materialize_gas_source(frozen=frozen,solver=solver,resolved=values['resolved'],
                     numerics=values['numerics'],gas_science=json.loads((CONFIG/'gas_flow_science.json').read_text()),
-                    source_spec_path=release,placement=pose(values),source_to_device=registration(values,(100,0,0)))
+                    source_spec_path=release,placement=pose(values),source_world=bad_world,source_registration=bad_local)
 
     @unittest.skipUnless(LUA.is_file(), 'plain Lua unavailable; no native fallback')
     def test_actual_program_inverse_points_rotated_gas_velocity_and_local_terminal(self):
@@ -247,23 +258,19 @@ segment.terminate_run();print('POSED_GAS_AND_TERMINAL=PASS')
             self.assertIn('POSED_GAS_AND_TERMINAL=PASS',result.stdout)
 
     def test_c0_rejects_unconsumed_source_registration_without_creating_output(self):
-        from msplatform.backends.simion.dual_cone_transport import prepare_transport
-
-        values = request()
+        from msplatform.inputs.sds_preparation import C0InputPreparationRequest
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / 'rejected'
-            with self.assertRaisesRegex(ValueError, 'fixed device-local C0 smoke source'):
-                prepare_transport(output, mode='c0_gem_smoke',
+            with self.assertRaises(TypeError):
+                C0InputPreparationRequest(output_dir=output,
                     resolved_path=CONFIG/'resolved_geometry.json', numerics_path=CONFIG/'simion_solver_numerics.json',
                     science_path=CONFIG/'ion_transport_science.json', interface_path=CONFIG/'gas_field_interface.json',
-                    gas_science_path=CONFIG/'gas_flow_science.json', environment_path=CONFIG/'gas_environment.json',
-                    source_spec_path=CONFIG/'cylindrical_particle_source.json',
-                    placement=pose(values), source_to_device=registration(values))
+                    environment_path=CONFIG/'gas_environment.json', source_to_device_path=Path(directory)/'registration.json')
             self.assertFalse(output.exists())
 
     def test_local_terminal_metrics_and_active_plot_read_frozen_pose_without_rewriting_raw_rows(self):
         from msplatform.analysis.terminal_plane import analyze_terminal_plane, REQUIRED_COLUMNS
-        from msplatform.workflows.dual_cone_trajectory_projection import trajectory_tracks
+        from msplatform.adapters.simion.dual_cone_trajectory import trajectory_tracks
 
         selected = pose(request())
         with tempfile.TemporaryDirectory() as directory:

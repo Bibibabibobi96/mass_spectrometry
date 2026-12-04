@@ -16,7 +16,7 @@
 | 构造母群、释放与粒子身份 | [离子释放](../docs/PARTICLE_RELEASE.md) |
 | 计算峰宽、比较场或配对粒子数据 | [公共分析](../tests/analysis/README.md) |
 | 维护COMSOL启动器与共享小模型 | [COMSOL实现](../docs/COMSOL_BACKEND.md) |
-| 维护SIMION执行、PA缓存、批次与恢复 | [SIMION实现](../docs/SIMION_BACKEND.md)；批次协调使用 `Invoke-SimionBatchPhase`，科学物化和接受条件由调用方提供 |
+| 维护SIMION执行、PA缓存、批次与恢复 | [SIMION实现](../docs/SIMION_ADAPTER.md)；批次协调使用 `Invoke-SimionBatchPhase`，科学物化和接受条件由调用方提供 |
 | 维护STEP导入、SolidWorks生成和引用检查 | [SolidWorks桥接](../docs/SOLIDWORKS.md) |
 | 定位源码、产物、执行表示与主机库 | [路径机制](../docs/PATHS.md#公共运行根与原生执行表示)；身份使用持久位置，原生参数使用本次执行表示 |
 
@@ -192,7 +192,7 @@ The same published software fixture used 336 hash calls instead of 430, with
 tamper, source-protection and unqualified-relocation refusals retained. These
 fixture counts do not predict production throughput or the Repository budget.
 
-Continuous original-birth RF–IP and RF–IP–MR tracing uses the public 追踪作者快照 and explicit field reference with one frozen gas environment. Prior continuous consumer fixture results remain historical software evidence; they do not establish native qualification.
+Continuous original-birth RF–IP and RF–IP–MR tracing uses the public TraceAuthorSnapshot and explicit field reference with one frozen gas environment. Prior continuous consumer fixture results remain historical software evidence; they do not establish native qualification.
 
 For unmirrored 3D scalar arrays, the runtime first requires the query inside the
 closed stored box, then checks the stored part of the conservative derivative
@@ -302,12 +302,11 @@ from msplatform.storage import ArtifactStore
 
 workspace = (Path.cwd() / "my_study").resolve()
 workspace.mkdir(parents=True, exist_ok=True)
-study = examples.load_example("rf_split_oatof_native_small_v1")
+example = examples.load_example_document("rf_split_oatof_native_small_v1")
 parts = {name: components.resolve_component(request)
-         for name, request in study.component_requests.items()}
-assembly = assembly_api.assemble(study.recipe, parts)
-# 可打印 study.to_dict() 查看／另存完整版本化请求、配方、位姿与数值。
-options = study.cad_export
+         for name, request in example["component_requests"].items()}
+assembly = assembly_api.assemble(example["composition"], parts)
+options = dict(representation="physical_solids", write_pcurves=True, precision_mode=0)
 print(json.dumps(options, indent=2))
 # 当前展开值：representation="physical_solids", write_pcurves=True, precision_mode=0。
 # 这是CAD表示／STEP写出选项，不是场网格或求解精度。
@@ -696,7 +695,7 @@ Ion-release and assembly compatibility aliases have retired. Active imports, CLI
 跨语言模块字符串还在以下具名入口出现，分别用于实际导入或冻结后的来源探针；不能仅凭AST清单删除桥：
 
 - `projects/rf_multipole_ion_optics/workflows/interface_readiness/run_comsol.ps1`、`run_simion.ps1`：粒子物理与源模块。
-- `projects/rf_multipole_ion_optics/workflows/same_solver_convergence/run_comparison.ps1`：粒子物理来源探针。
+- `msplatform rf-numerical-convergence` 使用当前同求解器数值比较应用及其显式源记录。
 - `projects/rf_multipole_ion_optics/workflows/mass_filter_reference/compare_responses.ps1`、`run_comsol.ps1`、`run_simion.ps1`：峰形模块来源探针。
 - `projects/rf_multipole_ion_optics/runtime/run_simion_finite_3d_transport.ps1`：内嵌Python的schema校验。
 - OA 结构与径向计算直接用 `msplatform.particle_release.dotnet_gaussian_box_ion11` 生成冻结 ION；SIMION 运行时在校验来源后复制已准备的原字节。
@@ -722,7 +721,7 @@ The RF-specific `common.contracts.particle_state` bridge has been removed. The 1
 event protocol and canonical source CSV reader belong to
 `msplatform.components.rf_multipole.event_table`; SIMION ION11 decoding belongs to
 `msplatform.adapters.simion.rf_ion11_source`. The real CLI is
-`python -m msplatform.workflows.rf_event_table_validation`. These RF events remain
+`python -m msplatform.applications.rf_event_validation`. These RF events remain
 distinct from neutral handoff states. Active callers and frozen selectors use the
 installed owners; historical frozen snapshots retain their original bytes.
 The migration retains the original energy helper, angle arithmetic, IDs and failure
@@ -841,7 +840,7 @@ RF四极复用已有分片参数：前置执行原Static的合同与科学软件
 不会按RF总tests目录重复domain／六极／八极的已注册职责；未知测试根仍沿原owner保守发现。
 RF的official／interface现指向同一组四个authority路径，Freshness只检查该发布一次；
 interface正式workflow、mass-filter及各结构变体的独立检查保留，真实发布字节漂移仍拒绝。
-RF `verify_project.ps1` 变化还选择真实跨求解器门禁消费者测试，保留 Core 并追加该模块；
+RF `tools/repository/verify_rf_multipole.ps1` 变化会选择实际跨求解器门禁测试，保留 Core 并追加对应模块。
 回归检查实际职责与输入参数、所选测试的非零传播，不锁已退役的重复调用次数。
 按同次实测模块成本重放旧／新最长片：MR523.404→432.484秒、集成530.083→467.003秒、
 单反射430.631→430.258秒、RF四极716.775→179.213秒；这些是排程预测，未计前置和启动成本，不是整轮实测收益。
@@ -899,13 +898,13 @@ partitions. The existing cost/benefit threshold, exact module coverage, prerequi
 resource limits and inherited-worker cap remain in force. This does not establish the
 full-suite performance target.
 
-`common.gate_unittest`按实际结果回调输出逐实体outcome与独立invocation起止收据；
+`tools.repository.gate_unittest`按实际结果回调输出逐实体outcome与独立invocation起止收据；
 源码相对路径及类/方法组成`test_key`，stage、随机invocation和源码SHA分别作为执行与版本元数据，
 不以短模块ID去重。fixture/loader、subtest、skip原因和未完成分别保留；record_count含子实体，
 不能当作unittest的tests_run。旧duration信号继续可读，但没有outcome的历史记录保持unknown。
 并行组在日志清理前解析，单阶段inline沿同一解析器汇总；不完整收据或无效信号作为证据错误暴露，
 不覆盖已有执行失败。显式`--outcomes-path`可另发布该次调用的独立JSON，子进程不继承该路径。
-`python -m common.gate_outcome_report report --summary <摘要> --output <新报告>`生成只读对账输入，
+`python -m tools.repository.gate_outcome_report report --summary <摘要> --output <新报告>`生成只读对账输入，
 `compare --left <报告> --right <报告> --output <新对账>`保留重复尝试，分别报告outcome、
 版本/skip理由、单端执行和stage未执行差异；不调度测试，也不把旧unknown补成PASS。
 CI两种范围上传独立的`*_gate_test_outcomes.json`，与原摘要、精确source/workflow身份及环境绑定。

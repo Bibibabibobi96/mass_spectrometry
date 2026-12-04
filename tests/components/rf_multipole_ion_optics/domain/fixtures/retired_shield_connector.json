@@ -1,0 +1,167 @@
+{
+  "role": "retired_generator_software_witness_not_native_qualification",
+  "cases": {
+    "regular": {
+      "inputs": {
+        "electrode_id": 9,
+        "sleeve_x_min_mm": -68.3,
+        "sleeve_x_max_mm": -67.8,
+        "flange_thickness_mm": 4.0,
+        "center_y_mm": 0.0,
+        "center_z_mm": -18.42918680341103,
+        "outer_radius_mm": 20.776,
+        "inner_radius_mm": 20.276,
+        "aperture_width_mm": 1.0,
+        "aperture_height_mm": 0.9,
+        "cell_mm_xyz": {
+          "x": 0.2,
+          "y": 0.2,
+          "z": 0.2
+        },
+        "pa_origin_x_mm": -70.0,
+        "pa_origin_y_mm": -21.2,
+        "pa_origin_z_mm": -39.7
+      },
+      "gem_text": "  e(9) { fill {\n    within { locate(-67.8,0,-18.4291868034,1,90) { cylinder(0,0,0,20.776,,0.5) } }\n    notin_inside { locate(-67.6,0,-18.4291868034,1,90) { cylinder(0,0,0,20.276,,0.9) } }\n  } }\n  e(9) { fill {\n    within { locate(-63.8,0,-18.4291868034,1,90) { cylinder(0,0,0,20.776,,4) } }\n    notin_inside_or_on { centered_box3D(-65.8,0,-18.4291868034,4.4,1,0.9) }\n  } }",
+      "contract": {
+        "topology": "grounded_circular_sleeve_with_apertured_flange",
+        "shield_potential_V": 0.0,
+        "grounded_sleeve_length_mm": 0.5,
+        "flange_thickness_mm": 4.0,
+        "full_radial_enclosure": true,
+        "shared_ground_electrode_id": 9,
+        "aperture_discretization": {
+          "schema_version": 3,
+          "role": "simion_rectangular_aperture_discretization",
+          "mechanical_width_mm": 1.0,
+          "mechanical_height_mm": 0.9,
+          "cell_mm_xyz": {
+            "x": 0.2,
+            "y": 0.2,
+            "z": 0.2
+          },
+          "normal_axis": "x",
+          "center_mm": {
+            "x": -65.8,
+            "y": 0.0,
+            "z": -18.429186803411
+          },
+          "pa_origin_mm": {
+            "x": -70.0,
+            "y": -21.2,
+            "z": -39.7
+          },
+          "boolean_boundary_policy": "exclude_shape_inside_or_on_v1",
+          "numerical_carve_width_mm": 1.0,
+          "numerical_carve_height_mm": 0.9,
+          "compiled_pa_open_column_check_required": true,
+          "flange_min_mm": -67.8,
+          "flange_max_mm": -63.8,
+          "grid_alignment": {
+            "width_cells": 5.0,
+            "height_cells": 4.5,
+            "width_is_integer_cell_multiple": true,
+            "height_is_integer_cell_multiple": false,
+            "edge_grid_coordinates": {
+              "y_min": 103.5,
+              "y_max": 108.5,
+              "z_min": 104.104065982945,
+              "z_max": 108.604065982945
+            },
+            "edges_on_grid_nodes": {
+              "y_min": false,
+              "y_max": false,
+              "z_min": false,
+              "z_max": false
+            },
+            "warnings": [
+              "aperture_height_not_integer_cell_multiple",
+              "aperture_z_edges_not_on_grid_nodes"
+            ]
+          }
+        }
+      }
+    },
+    "one_cell": {
+      "inputs": {
+        "electrode_id": 9,
+        "sleeve_x_min_mm": -68.3,
+        "sleeve_x_max_mm": -67.8,
+        "flange_thickness_mm": 4.0,
+        "center_y_mm": 0.0,
+        "center_z_mm": -18.4,
+        "outer_radius_mm": 20.776,
+        "inner_radius_mm": 20.276,
+        "aperture_width_mm": 0.5,
+        "aperture_height_mm": 0.2,
+        "cell_mm_xyz": {
+          "x": 0.2,
+          "y": 0.2,
+          "z": 0.2
+        },
+        "pa_origin_x_mm": -70.0,
+        "pa_origin_y_mm": -2.0,
+        "pa_origin_z_mm": -20.5
+      },
+      "gem_text": "  e(9) { fill {\n    within { locate(-67.8,0,-18.4,1,90) { cylinder(0,0,0,20.776,,0.5) } }\n    notin_inside { locate(-67.6,0,-18.4,1,90) { cylinder(0,0,0,20.276,,0.9) } }\n  } }\n  e(9) { fill {\n    within { locate(-63.8,0,-18.4,1,90) { cylinder(0,0,0,20.776,,4) } }\n    notin_inside_or_on { centered_box3D(-65.8,0,-18.4,4.4,0.5,0.2) }\n  } }",
+      "contract": {
+        "topology": "grounded_circular_sleeve_with_apertured_flange",
+        "shield_potential_V": 0.0,
+        "grounded_sleeve_length_mm": 0.5,
+        "flange_thickness_mm": 4.0,
+        "full_radial_enclosure": true,
+        "shared_ground_electrode_id": 9,
+        "aperture_discretization": {
+          "schema_version": 3,
+          "role": "simion_rectangular_aperture_discretization",
+          "mechanical_width_mm": 0.5,
+          "mechanical_height_mm": 0.2,
+          "cell_mm_xyz": {
+            "x": 0.2,
+            "y": 0.2,
+            "z": 0.2
+          },
+          "normal_axis": "x",
+          "center_mm": {
+            "x": -65.8,
+            "y": 0.0,
+            "z": -18.4
+          },
+          "pa_origin_mm": {
+            "x": -70.0,
+            "y": -2.0,
+            "z": -20.5
+          },
+          "boolean_boundary_policy": "exclude_shape_inside_or_on_v1",
+          "numerical_carve_width_mm": 0.5,
+          "numerical_carve_height_mm": 0.2,
+          "compiled_pa_open_column_check_required": true,
+          "flange_min_mm": -67.8,
+          "flange_max_mm": -63.8,
+          "grid_alignment": {
+            "width_cells": 2.5,
+            "height_cells": 1.0,
+            "width_is_integer_cell_multiple": false,
+            "height_is_integer_cell_multiple": true,
+            "edge_grid_coordinates": {
+              "y_min": 8.75,
+              "y_max": 11.25,
+              "z_min": 10.0,
+              "z_max": 11.0
+            },
+            "edges_on_grid_nodes": {
+              "y_min": false,
+              "y_max": false,
+              "z_min": true,
+              "z_max": true
+            },
+            "warnings": [
+              "aperture_width_not_integer_cell_multiple",
+              "aperture_y_edges_not_on_grid_nodes"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

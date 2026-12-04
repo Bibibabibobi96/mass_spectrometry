@@ -97,7 +97,7 @@ def execute_sampling(session, *, source_reference, limits):
         samples,receipt,proof=sample_saved_field(session,model_record=original['model'],contract_path=contract,
             matlab=matlab,launcher=launcher,sources=[*records,*original.values(),*frozen_analysis],limits=limits)
         with guarded_input_records([*code_records,*frozen_analysis]):
-            report=analyze_output.analyze_transverse_field(samples,contract,output_dir=session.run_dir/'results')
+            report=analyze_output._write_transverse_field(samples,contract,output_dir=session.run_dir/'results')
         # Existing analysis inputs are preserved as references after Store relocation.
         for record in report['inputs'].values():
             record['path']=str(session.canonical_path(Path(record['path'])))

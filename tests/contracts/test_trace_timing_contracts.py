@@ -4,7 +4,7 @@ import copy
 import unittest
 from msplatform.contracts.clock import seconds_to_microseconds, validate_drive_clock
 from msplatform.contracts.pulse import validate_pulse_timing
-from msplatform.backends.simion.model import _validate_timing
+from msplatform.adapters.simion.prepared_model import _validate_timing
 
 
 class TraceTimingContractsTests(unittest.TestCase):
@@ -72,15 +72,13 @@ class TraceTimingContractsTests(unittest.TestCase):
 
 class AssemblyIdentityContractsTests(unittest.TestCase):
     def test_exact_order_repeats_and_rejected_sequences(self):
-        import msplatform.inputs.tracing_author as recipes
         from msplatform.assembly.identity import assembly_name
         self.assertEqual(assembly_name(['rf','oa','rf']),'rf__oa__rf')
         self.assertNotEqual(assembly_name(['rf','oa']),assembly_name(['oa','rf']))
-        self.assertFalse(hasattr(recipes,'assembly_name'))
         for value in (None,[],(),[''],['RF'],['a-b'],[True],[1]):
             with self.subTest(value=value),self.assertRaises(ValueError):assembly_name(value)
 
-    def test_actual_recipe_consumers_keep_allowed_identity_edge(self):
+    def test_current_trace_consumers_keep_allowed_identity_edge(self):
         from pathlib import Path
         from tests.contracts.test_scientific_core_boundaries import core_boundary_errors
         root=Path(__file__).resolve().parents[2]

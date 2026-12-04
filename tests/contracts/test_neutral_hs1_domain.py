@@ -3,7 +3,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from msplatform.backends.simion import rf_tracing_execution as subject
+from msplatform.applications import ip_hs1_admission as subject
 
 
 class NeutralHs1DomainTests(unittest.TestCase):

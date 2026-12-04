@@ -8,7 +8,8 @@ import unittest
 from pathlib import Path
 
 from msplatform.assembly.factory import assemble
-from msplatform.backends.simion.ip_compiler import _inside_ip_electrode, _rf_physical_bounds, compile_ip_assembly_geometry
+from msplatform.adapters.simion.ip_compiler import _rf_physical_bounds, compile_ip_assembly_geometry
+from msplatform.components.ion_processor.convex_geometry import contains_electrode as _inside_ip_electrode
 from msplatform.components.catalog import resolve_component
 from msplatform.components.rf_multipole.electrode_topology import build_electrode_topology
 
@@ -22,7 +23,7 @@ class IpCompilerTests(unittest.TestCase):
         example = json.loads((ROOT / "src/msplatform/examples/rf_split_oatof_native_small_v1.json").read_text(encoding="utf-8"))
         rf = resolve_component(example["component_requests"]["multipole"])
         ip = resolve_component(dict(provider_id="ion_processor", design=dict(baseline=baseline)))
-        recipe = copy.deepcopy(example["recipe"])
+        recipe = copy.deepcopy(example["composition"])
         recipe["instances"] = recipe["instances"][:2]
         recipe["containments"] = []
         rf_row, ip_row = recipe["instances"]
@@ -153,7 +154,7 @@ class IpCompilerTests(unittest.TestCase):
             compile_ip_assembly_geometry(unconnected, numerics=self.numerics)
 
     def test_unconnected_continuous_rf_oa_refuses(self):
-        from msplatform.backends.simion.rf_oa_compiler import compile_rf_oa_geometry
+        from msplatform.adapters.simion.rf_oa_compiler import compile_rf_oa_geometry
         from msplatform.components.orthogonal_accelerator.geometry_members import iter_geometry_members
         example = json.loads((ROOT / "src/msplatform/examples/oa_two_three_geometric_v1.json").read_text(encoding="utf-8"))
         oa = resolve_component(example["component_requests"]["three"])

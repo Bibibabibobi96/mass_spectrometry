@@ -2,11 +2,9 @@
 
 ## 组件唯一 owner 与旧项目退役
 
-现行几何、气体/HS1/SDS 科学输入、数值合同、轨迹投影和当前文档均由本组件目录持有；
-SIMION/Lua 后端、COMSOL/MATLAB 资源和具名 workflow 继续使用已有安装包实现。三个 PowerShell
-薄适配器及软件验收入口位于 `msplatform.workflows/resources/dual_cone_*.ps1`，测试统一位于
-`tests/components/dual_cone_tandem_quadrupole/`。旧
-`projects/dual_cone_tandem_quadrupole/` 已无活动文件，不保留转发实现或第二套 runner。
+现行几何、气体／HS1／SDS 科学输入、数值合同和当前文档由本组件持有。已安装的 `msplatform run` 通过
+`applications.dual_cone_native` 提交原生阶段，由 SIMION 和 COMSOL 适配器完成技术操作。
+软件验收入口为 [`dual_cone_verify.ps1`](../../../../../tools/repository/dual_cone_verify.ps1)，定向测试位于 `tests/components/dual_cone_tandem_quadrupole/`。
 原科学配置逐字节不变；双锥入口共轴锥切声明、出口平端、七电极、原生边界和历史证据均未改变。
 
 本次 PowerShell Static 软件验收发现共享执行编译器仍从旧项目根解析 descriptor/profile；
@@ -90,12 +88,13 @@ fluid-count checks. The eight gas-flow contract tests passed; this correction
 does not imply that historical exports contained infinity or grant native
 collision or CFD qualification.
 
-The pure preparation implementation is `msplatform.backends.simion.dual_cone_transport.prepare_transport`;
-its Program is an installed SIMION resource. Explicit transport/release/interface contracts remain research
-inputs. The public operation can consume a published gas-field reference using its original frozen data and
-contracts; producer geometry and gas science must match the selected transport inputs. It does not interpret
-gas pressure as an electric field or perform PA refinement/Fly. Uniform-gas runtime preparation remains a
-separate explicitly identified control. The old project implementation and serializer bridge are retired.
+The pure preparation operations use `calculate(C0InputPreparationRequest(...))` or
+`calculate(SDSUniformInputPreparationRequest(...))`. Each writes an explicit preparation receipt and freezes its
+actual inputs and installed SIMION resources. The fixed C0 prepares one device-local ion without collisions.
+The prescribed uniform-rear control prepares the explicit release and SDS inputs. Published CFD gas for a saved-field
+Fly is admitted by the managed tracing application, which verifies the producer geometry, gas science and original
+environment. `sds-collision-source` can also project a published Store gas field to runtime files for inspection.
+The pure operations finish before PA refinement or Fly.
 
 A reproduced pre-existing defect accepted a COMSOL runtime manifest made for different producer geometry;
 the migrated preparation now rejects that mismatch. An inert direct-Program initialization test also
@@ -283,7 +282,7 @@ See [CAD usage](CAD.md) for the profile and normal installed entrypoints.
 
 ### Independent managed stages and saved-field consumption
 
-`msplatform.workflows.dual_cone_stages` exposes `build_geometry`, `prepare_model`,
+`msplatform.applications.dual_cone_native` exposes `build_geometry`, `prepare_model`,
 `solve_fields` and `trace_from_saved_fields`. Each calls the existing managed owner and
 RunSession with its actual operation graph; no second result/lease/cache owner is
 introduced. Geometry and model require zero gas, SDS or sampled-source inputs.
@@ -337,6 +336,8 @@ Published gas data is read through `msplatform.results.gas_field`, including the
 successful-manifest format and its original frozen scientific records. Missing historical inputs do not
 fall back to current project defaults. The gas product excludes MPH from offline data consumption;
 explicit model reexport instead requires published model identity and native writer/release closure.
+For SDS transport, `applications.dual_cone_native` admits that record against the requested environment
+and binds its source through the stage. The component owns projection of the gas field onto its interface.
 The source migration and the separately frozen installed native acceptance below are distinct epochs; neither grants scientific qualification.
 
 
@@ -345,7 +346,7 @@ The source migration and the separately frozen installed native acceptance below
 [碰撞模型](../../../../../src/msplatform/components/rf_multipole/docs/theory/collisions.md)。
 
 Dual-cone geometry and gas-source projection are installed in
-`msplatform.components.dual_cone_tandem_quadrupole`; exported gas data validation is owned by `msplatform.components.dual_cone_tandem_quadrupole.gas_field_validation`. The joint gas runtime compiler/materializer is `msplatform.adapters.simion.gas_runtime`; the published-product workflow composes the existing projection and materializer. Fractional GEM compilation is installed in
+`msplatform.components.dual_cone_tandem_quadrupole`; exported gas data validation is owned by `msplatform.components.dual_cone_tandem_quadrupole.gas_field_validation`. The joint gas runtime compiler and materializer live in `msplatform.adapters.simion.gas_runtime`. Fractional GEM compilation is installed in
 `msplatform.adapters.simion.dual_cone_geometry`。杆数组与杆 GEM 分别直接复用
 `msplatform.components.rf_multipole.round_rod_geometry` 和 `msplatform.adapters.simion.rf_geometry`，
 旧项目内五个对应模块已退役且无转发桥。resolved JSON、GEM 与均匀场 Lua 已逐字节对照；
@@ -507,7 +508,7 @@ continuation 解或裸 CSV 都不是可执行证据入口。
 ## 机器能力与解析输入
 
 气流命令读取显式 baseline 与解析几何。应用冻结本次科学输入并核对新鲜度，失配在原生调用前拒绝。
-能力查询与执行编译见[公共合同](../../../../../tools/repository/README.md#执行dry-run)；READY 仅描述声明条件。
+能力查询见[公共合同](../../../../../tools/repository/README.md#能力查询与输入诊断)。查询只描述声明条件。
 
 ### Gas-field data contract ownership
 
@@ -615,14 +616,11 @@ random-stream equivalence.
 
 Current numerical inputs explicitly select pa.grid_points_xyz and cell_mm_xyz. Actual spans are (N-1)*cell; numerical array embedding is independent of world placement. Symmetric margins and exact span/cell tiling are not required. Default103/103/245 preserves default GEM bytes. Full metal containment is checked; source/observation coverage belongs to consumption stages. Counts/cell/embedding bind geometry/model/basis identities, while source/cadence remain independent. Missing counts reject without supplementation. Historical inputs/results remain unchanged; no native qualification is inferred.
 
-### Explicit target composition
+### Explicit stage inputs
 
-`msplatform.workflows.dual_cone_stages.plan_to(target=..., request=..., available=...)`
-and `run_to(plan, context=...)` compose the existing geometry/model/fields/trajectory
-stages. Request groups use those same stage arguments without context or predecessor
-references. `available` explicitly selects published products; absent prerequisites
-are built only from supplied request groups, while missing, changed or conflicting
-references fail rather than selecting another run or silently recomputing fields.
+The public native trace request uses the existing geometry, model, field and trajectory
+stages. Its selected calculation and protected Store references determine each stage's
+inputs. The published product readers reject missing, changed or conflicting references.
 Explicit saved geometry, model and field products must also agree on their device-to-world
 placement and named frames, including the established default embedding when placement is
 omitted. Equal local PA geometry does not erase a conflicting saved world pose. An explicit
@@ -630,16 +628,12 @@ new model request still permits the existing deliberate model/basis rebind path.
 
 Geometry/model/fields do not require source, gas or SDS. A trajectory from saved
 fields calls only the existing tracing-model build/reopen and Fly; changed drive
-uses the existing model binding and explicit basis-reuse audit, whose actual tool
-compatibility is checked by the backend at execution. A plan is not native proof.
-Planning acquires no lease or tool; execution revalidates products and the selected
-small request-file authorities before invoking the unchanged stage owners.
+uses the existing model binding and explicit basis-reuse audit. Execution verifies the
+tool identity, the selected small input files and the protected products before each stage.
 
-An explicitly supplied complete trajectory can be selected with no context or
-solver only when no competing new scientific request is supplied. This does not
-claim a general trajectory-compatibility comparator. Historical results are unchanged.
-The new software tests use inert outputs through the actual managed owners; the
-independent native multi-process chain and scientific qualification remain OPEN.
+A sealed trajectory can be reopened through the existing product reader. The stage
+tests use inert outputs with the actual managed owners. The independent native
+multi-process chain and scientific qualification remain open.
 
 The composed target/boundary modules passed 27 parents and 180 successful records
 in 95.039 seconds. The independently reviewed R3 private source also passed both
@@ -846,7 +840,7 @@ The COMSOL gas-flow, fresh SIMION transport and four independent dual-cone stage
 explicit `ArtifactStore` or the caller's matching managed parent scope. Source guards and claims cover
 published gas, selected fields and original producers before standalone admission; the installed
 `msplatform gas-flow` command submits a `GasFlowRequest` through the same `calculate` API and selects
-an explicit `--artifact-root`. Operation graphs, original particle IDs, clocks, native failure
+`<workspace>/store`. Operation graphs, original particle IDs, clocks, native failure
 records and saved-field reuse are unchanged.
 
 The real inert COMSOL Store case passed fresh publication, failed-export model reexport and author

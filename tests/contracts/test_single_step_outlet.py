@@ -43,7 +43,7 @@ class SingleStepOutletTests(TestCase):
         root = Path(__file__).resolve().parents[2]
         for relative in (
             'tools/repository/verify_toolchain.ps1',
-            'src/msplatform/workflows/resources/verify_geometry_contract.ps1',
+            'tools/repository/verify_oa_geometry.ps1',
         ):
             with self.subTest(relative=relative):
                 text = (root / relative).read_text(encoding='utf-8').lower()

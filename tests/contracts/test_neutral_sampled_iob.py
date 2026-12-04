@@ -6,7 +6,6 @@ import pathlib
 import subprocess
 import tempfile
 import unittest
-from msplatform.adapters.simion.lua_serialization import lua_value
 from msplatform.adapters.simion.resources import native_resource_path
 from tests.contracts.test_dual_cone_iob import HARNESS
 
@@ -23,7 +22,11 @@ class NeutralSampledIobTests(unittest.TestCase):
      r['electrode_witness_ids']=[1]
      side=pa.with_suffix('.pa-surf');side.write_bytes(b'inert');w=root/(name+'.csv');w.write_text('0,0,0,.25,nil,nil\n');r.update(fractional_surface=str(side),surface_witnesses=str(w))
     rows.append(r)
-   spec=dict(schema_version=1,role='neutral_sampled_collision_iob_build',collision_roles=dict(zip(('background','world'),names)),instances=rows,seed_iob=str(seed),output_iob=str(out),empty_particle_control=str(control),bootstrap_paths=[str(root/f'iob_seed_placeholder_{i:02d}.pa0') for i in range(1,3)])
+   from msplatform.adapters.simion.neutral_sampled_fields import single_world_instances, collision_iob_spec, render_iob_spec
+   geometry=dict(physical_samples=rows[1]['physical_samples'],electrode_witness_ids=rows[1]['electrode_witness_ids'])
+   task=dict(source_records={'surface_witnesses':{'path':rows[1]['surface_witnesses']}})
+   rows=single_world_instances(geometry,rows[0]['grid'],[0,0,0],{'path':rows[0]['path']},{'path':rows[1]['path']},task,pathlib.Path(rows[1]['path']))
+   spec=collision_iob_spec(rows,seed=seed,iob=out,control=control,multi=False)
    code=(HARNESS.replace("electrode_numbers=spec.instances[1].response_ids}","electrode_numbers={},refinable=false}")
     .replace('function result:point(x,y,z)return 1,x==0 end',"function result:point(x,y,z)if (self.path or self.filename or ''):find('vacuum',1,true) then if failure=='background' then return 0,true end;return 0,false end;return 1,x==0 end\n function result:points()local i=-1;return function() i=i+1;if i<27 then return i%3,math.floor(i/3)%3,math.floor(i/9) end end end")
     .replace("function result:surface_info()if failure=='surface' then return .5,nil,nil end;return .25,nil,nil end", 'function result:surface_info()if (self.path or self.filename or ""):find("detector",1,true) and failure:find("empty",1,true) then if failure=="empty_nonzero" then return .5,nil,nil end;return nil,nil,nil end;if failure=="surface" then return .5,nil,nil end;return .25,nil,nil end')
@@ -50,7 +53,7 @@ end
    script=root/'harness.lua';script.write_text(code);request=root/'spec.lua'
    native=root/'native.lua';native.write_text('return function(path) return path end',encoding='utf8')
    def run(mode,value,failure='valid'):
-    request.write_text('return '+lua_value(value),encoding='utf8')
+    request.write_text(render_iob_spec(value),encoding='utf8')
     return subprocess.run([str(lua),str(script),str(request),mode,failure,str(native),str(native_resource_path('iob_core.lua').parent)],cwd=root,capture_output=True,text=True,encoding='utf8',timeout=30)
    for mode,marker in [('build_geometry','NEUTRAL_SAMPLED_COLLISION_IOB=PASS'),('verify_geometry','NEUTRAL_SAMPLED_COLLISION_IOB_REOPEN=PASS')]:
     p=run(mode,spec);self.assertEqual(p.returncode,0,p.stderr);self.assertIn(marker,p.stdout)

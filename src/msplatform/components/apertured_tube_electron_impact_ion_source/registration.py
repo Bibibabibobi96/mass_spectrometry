@@ -26,8 +26,8 @@ def resolve(design, profile):
                     outward_normal=[0, 0, direction], wall_thickness_mm=thickness,
                     cross_section=dict(shape='circle', radius_mm=geom['electrode_aperture_radius']))
 
-    return resolved, dict(schema_version=3, role='component_geometry_interface',
-        project_id=_ID, variant_id='apertured_tube_electron_impact', geometry_profile_id=_PROFILE,
+    return resolved, dict(schema_version=5, role='component_geometry_interface',
+        component_id=_ID, variant_id='apertured_tube_electron_impact', geometry_profile_id=_PROFILE,
         local_frame_id=_FRAME, length_unit='mm',
         ports=dict(axial_entry=port(-thickness, -1), axial_exit=port(exit_z, 1)),
         component_electrodes=[dict(electrode_group_id=name, role=name) for name in ('cathode', 'anode')])

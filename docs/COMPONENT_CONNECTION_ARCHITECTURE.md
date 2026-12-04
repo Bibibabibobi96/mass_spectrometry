@@ -19,7 +19,8 @@
 
 跨组件组装的固定实现位于`src/msplatform/assembly/`与`src/msplatform/workflows/`：前者负责连接、
 几何装配和状态交接的中立解析，后者承载具名联合物理工作流，不增加无独立职责的容器。
-`assembly_id=instrument_assembly`是Assembly workflow注册表的稳定owner；科学配方、plan与既有产物继续使用各自的`integration_id=instrument_assembly`身份。
+现行 Assembly 作者 v5 使用 `assembly_definition_id`，实例引用 Component v5 的 `component_id`。
+计划 v9 保留 `instance_id` 与物理位姿。原生 `assembly_id` 由实际装配内容计算，历史计划的身份按原版本只读。
 它不是硬件项目，不加入器件项目注册表；组件身份继续归原组件。
 新组合通过配方表达，不再按组件组合、杆数、间隙或每次运行新增源码目录。
 只有实际功能实施时才创建需要的目录，不预建空层，也不新增平行的顶层`assemblies/`。
@@ -54,13 +55,10 @@ simulation_repo/
 
 配方是轻量、版本化的作者合同；它引用提供者并声明组件实例、变体选择、端口连线、直接刚体位姿、
 连接器、驱动绑定和各连接的物理耦合模式。配方不携带运行路径、run ID、求解结果或复制的器件模型。
-局部组件名加实例身份构成装配身份；同一项目可以出现多个实例，不能仅凭`project_id`去重。
+实例通过 `instance_id` 区分，同一 `component_id` 可出现于多个实例。组件解析器由 `provider_id` 选择。
 
-For current version-5 layout plans, complete components may have explicit independent poses and an empty
-connection list. Geometry/CAD does not require an invented mechanical connection. Every declared connection
-still undergoes the existing port, normal and gap checks; a layout alone supplies no field-coupling or
-continuous-flight qualification. Each backend continues to require the connections its physical operation needs.
-Legacy version-3/4 plans retain their earlier connection requirements.
+v5 作者和 v9 计划允许独立位姿及空连接列表。几何与 CAD 可分别使用各组件的原位姿。已声明的连接
+仍校验端面、法向和间隙，具体求场和连续追踪各自执行其物理准入。历史计划保留原版本的连接要求。
 
 每个实例分别绑定自己的提供者请求／resolved设计与工作点；同一提供者的不同实例可以采用不同尺寸、
 结构变体、电压、RF频率／相位及气体条件，不修改项目全局默认来依次冒充多个器件。相同设计可以复用同一
@@ -340,7 +338,7 @@ profile显式选择一种物理模式：
    开启。缓存是可删除性能层，run仍冻结输入、验证报告和所用PA身份。
 
 本节描述耦合设计和验收边界，不维护公共代码消费者数量或当前物理资格。
-已存在的无器件假设 PA 构建与场比较机制直接复用[公共 SIMION 实现](SIMION_BACKEND.md)。
+已存在的无器件假设 PA 构建与场比较机制直接复用[公共 SIMION 实现](SIMION_ADAPTER.md)。
 器件局部域、portal、实例启停和接受阈值仍由消费者拥有；不能重新建立公共构建器的项目私有副本。
 
 ## 实现入口

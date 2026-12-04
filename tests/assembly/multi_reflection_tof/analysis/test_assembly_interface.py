@@ -9,12 +9,12 @@ from msplatform.contracts.machine_contracts import validate_schema
 
 from msplatform.components.multi_reflection_tof.assembly_interface import resolve_assembly_interface
 from msplatform.components.multi_reflection_tof.resolved_geometry import resolve_geometry
-from msplatform.components.multi_reflection_tof.candidate_contract import load_contract
+from msplatform.inputs.mr_physical_model import read_current_physical_model
 
 
 @lru_cache(maxsize=1)
 def complete_geometry():
-    return resolve_geometry(load_contract(Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json"), **pure_geometry_inputs(load_contract(Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json")))
+    return resolve_geometry(read_current_physical_model(Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").document, **pure_geometry_inputs(read_current_physical_model(Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").document))
 
 
 def geometry():
@@ -50,7 +50,7 @@ class PrismEntryInterfaceTests(unittest.TestCase):
 
     def test_provider_emits_complete_current_groups_from_explicit_authority(self):
         from msplatform.components.multi_reflection_tof.provider import resolve_component
-        contract = load_contract(Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json")
+        contract = read_current_physical_model(Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").document
         authority = pure_geometry_inputs(contract)
         design = {"contract": contract, "accelerator_requirements": authority["accelerator_requirements"],
                   "geometry_profile": authority["geometry_profile"]}
@@ -97,10 +97,7 @@ class PrismEntryInterfaceTests(unittest.TestCase):
         import json
         from tempfile import TemporaryDirectory
         from msplatform.components.multi_reflection_tof.physical_model import validate_physical_model
-        from msplatform.inputs.mr_physical_model import read_current_physical_model
-        contract = read_current_physical_model(
-            Path(__file__).resolve().parents[3] / "components/multi_reflection_tof/analysis/test_support/mr_current_physical_model.json"
-        ).document
+        contract = read_current_physical_model(Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").document
         cases = {"valid": copy.deepcopy(contract)}
         for name in ("project", "count", "width", "energy", "voltage", "source_acceptance"):
             cases[name] = copy.deepcopy(contract)

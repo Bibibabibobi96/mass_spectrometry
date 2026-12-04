@@ -77,23 +77,6 @@ if($Fail){exit 1}
         return ["-ProjectId", "rf_multipole_ion_optics", "-ResolvedRuntimeProfilePath", str(self.runtime), *extra]
 
     def run_worker(self, run_id, *extra):
-        from msplatform.inputs.rf_runtime import resolve_runtime_profile
-        from msplatform.io.manifest_records import file_record
-        repo = Path(__file__).resolve().parents[4]
-        runtime = resolve_runtime_profile(repo, "rf_multipole_ion_optics", "quadrupole_no_acceleration_full_length")
-        runtime["retention_class"] = "compact"
-        budget = runtime["engineering_budget"]["inline_contract"]
-        budget["pilot_authorization"]["authorized"] = True
-        budget["pilot_authorization"]["scope"].update(allowed_solvers=["comsol"], authorized_run_id=run_id)
-        # The real scientific source is admitted; only the transport worker is inert.
-        budget["pilot_authorization"]["limits"] = dict(
-            wall_clock_seconds_by_solver=dict(comsol=120, simion=120), transient_run_directory_bytes=268435456,
-            process_tree_working_set_bytes=2147483648, minimum_system_available_memory_bytes=1048576,
-            compact_final_retained_bytes=67108864, automatic_retry_count=0)
-        authority = self.root / "worker-budget.json"
-        authority.write_text(json.dumps(budget), encoding="utf-8")
-        runtime["engineering_budget"].update(path=str(authority), sha256=file_record(authority)["sha256"])
-        self.runtime.write_text(json.dumps(runtime), encoding="utf-8")
         return transport._run_native("finite-comsol", self.arguments("-RunId", run_id, *extra),
             context=self.context, artifact_store=self.store, script_path=self.worker)
 

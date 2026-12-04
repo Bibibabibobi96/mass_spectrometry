@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from msplatform.assembly.models import mr_static_field as _physical
-from msplatform.contracts.machine_contracts import CandidateContractError
+from msplatform.contracts.machine_contracts import ModelContractError
 
 
 def _static_solver_numerics(solver: Mapping[str, Any]) -> dict[str, Any]:
@@ -33,22 +33,22 @@ def _static_solver_numerics(solver: Mapping[str, Any]) -> dict[str, Any]:
     while pending:
         node = pending.pop()
         if node["path"] in nodes:
-            raise CandidateContractError("duplicate sealed solver node")
+            raise ModelContractError("duplicate sealed solver node")
         nodes[node["path"]] = node
         pending.extend(node["children"])
 
     def value(path: str, name: str) -> Any:
         rows = [p for p in nodes[path]["properties"] if p["name"] == name]
         if len(rows) != 1 or rows[0]["read_error"]:
-            raise CandidateContractError(f"sealed solver property unavailable: {path}/{name}")
+            raise ModelContractError(f"sealed solver property unavailable: {path}/{name}")
         return rows[0]["value"]
 
     stat, fc, it, mg, var = "sol1/s1", "sol1/s1/fc1", "sol1/s1/i1", "sol1/s1/i1/mg1", "sol1/v1"
     if value(it, "linsolver") != "cg":
-        raise CandidateContractError("ordinary scalar solver tree is not the reviewed CG/mg1 path")
+        raise ModelContractError("ordinary scalar solver tree is not the reviewed CG/mg1 path")
     mesh = value("std1/stat", "mesh")
     if len(mesh) != 2 or mesh[0] != "geom1":
-        raise CandidateContractError("sealed Study does not bind one geom1 mesh")
+        raise ModelContractError("sealed Study does not bind one geom1 mesh")
     properties = {
         "fc_solver": (fc,"linsolver"), "iterative_solver": (it,"linsolver"),
         "mg_prefun": (mg,"prefun"), "mg_cycle": (mg,"mgcycle"), "mg_amgauto": (mg,"amgauto"),
@@ -61,7 +61,7 @@ def _static_solver_numerics(solver: Mapping[str, Any]) -> dict[str, Any]:
     result = {key: value(*pair) for key, pair in properties.items()}
     use_stol = value("std1/stat", "usestol")
     if use_stol not in ("on", "off"):
-        raise CandidateContractError("sealed Study tolerance switch is invalid")
+        raise ModelContractError("sealed Study tolerance switch is invalid")
     result.update(active_mesh_tag=mesh[1], fc_active=nodes[fc]["is_active"],
                   iterative_active=nodes[it]["is_active"], multigrid_active=nodes[mg]["is_active"],
                   study_usestol=use_stol == "on")
@@ -69,11 +69,10 @@ def _static_solver_numerics(solver: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _parameterized_static_plan(binding: Mapping[str, Any], manifest: Path,
-                               records: Mapping[str, Any], diagnostic: dict[str, Any] | None, *, record: Callable[[Path, Path], dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any]]:
+                               records: Mapping[str, Any], diagnostic: dict[str, Any] | None, *, record: Callable[[Path, Path], dict[str, Any]], compile_request: Callable) -> tuple[dict[str, Any], dict[str, Any]]:
     """Separate the saved mesh origin from a real parameterized solve; no equivalence claim."""
     from msplatform.components.multi_reflection_tof.operating_authority import load_object as _load_object, finite as _finite
     from msplatform.components.multi_reflection_tof.candidate_voltage import PS_GROUPS, candidate_authority
-    from msplatform.adapters.comsol.corridor_field import compile_request
     def read_sealed(owner: Path, path: Path) -> dict[str, Any]:
         record(owner, path)
         return _load_object(path)
@@ -96,12 +95,12 @@ def _parameterized_static_plan(binding: Mapping[str, Any], manifest: Path,
         try:
             target = candidate_authority(source, candidate["target_ps_voltages_v"])
         except (KeyError, TypeError, ValueError) as exc:
-            raise CandidateContractError("parameterized field lacks its declared PS target") from exc
+            raise ModelContractError("parameterized field lacks its declared PS target") from exc
         changed_ids = [i for i, (old, new) in enumerate(zip(
             source["analyzer_electrode_voltages_v"], target["analyzer_electrode_voltages_v"], strict=True), 1) if old != new]
         if (target != authority or solve["parameter"]["electrode_ids"] not in [list(ids) for ids in PS_GROUPS.values()]
                 or not set(solve["parameter"]["electrode_ids"]) <= set(changed_ids)):
-            raise CandidateContractError("parameterized field differs from declared full PS authority")
+            raise ModelContractError("parameterized field differs from declared full PS authority")
     if (Path(export["source_run"]).resolve() != source_manifest.parent.resolve()
             or not result.get("field_solved") or result.get("status") != "success"
             or authority != binding["authority"] or geometry != binding["geometry"]
@@ -116,10 +115,10 @@ def _parameterized_static_plan(binding: Mapping[str, Any], manifest: Path,
             or solved.get("solnum") != export.get("solnum") or export.get("solnum") != 1
             or solved.get("values_v") != authority["analyzer_electrode_voltages_v"][solve["parameter"]["electrode_ids"][0]-1]
             or solve.get("potential_order") != "2"):
-        raise CandidateContractError("parameterized field actual source/geometry/voltages/solution differs")
+        raise ModelContractError("parameterized field actual source/geometry/voltages/solution differs")
     for key in ("active_mesh_tag", "solution_tag", "dataset_tag"):
         if export[key] != solve[key] or (key in binding["grid"] and export[key] != binding["grid"][key]):
-            raise CandidateContractError("parameterized field mesh/dataset differs from export")
+            raise ModelContractError("parameterized field mesh/dataset differs from export")
     before = read_sealed(source_manifest, source_manifest.parent / "results" / "solver_before.json")
     after = read_sealed(source_manifest, source_manifest.parent / "results" / "solver_after.json")
     before_solver = _static_solver_numerics(before)
@@ -135,15 +134,15 @@ def _parameterized_static_plan(binding: Mapping[str, Any], manifest: Path,
                 or stopping.get("stationary_control_unchanged") != "stat"
                 or stopping.get("stationary_stol_not_explicitly_set") is not True
                 or solver["stationary_stol"] not in (before_solver["stationary_stol"], tolerance)):
-            raise CandidateContractError("parameterized field changed undeclared stopping controls")
+            raise ModelContractError("parameterized field changed undeclared stopping controls")
         expected_solver.update(study_stol=tolerance, stationary_stol=solver["stationary_stol"])
     if solver != expected_solver or solver["active_mesh_tag"] != result["active_mesh_tag"]:
-        raise CandidateContractError("parameterized field changed actual solver/mesh")
+        raise ModelContractError("parameterized field changed actual solver/mesh")
     grid_request = read_sealed(export_manifest, export_manifest.parent / "inputs" / "grid_authority.json")
     plan = compile_request(grid_request)
     if (Path(solve["source_mph"]).resolve() != Path(plan["source_mph_record"]["path"]).resolve()
             or int(result["tetrahedra"]) != plan["expected_tetrahedra"]):
-        raise CandidateContractError("parameterized field saved mesh origin differs")
+        raise ModelContractError("parameterized field saved mesh origin differs")
     # The grid request identifies the saved mesh, not this solve's voltage
     # target. Use the actual full authority verified above for consumption.
     plan = {**plan, "candidate_authority": copy.deepcopy(authority)}
@@ -162,11 +161,10 @@ def _parameterized_static_plan(binding: Mapping[str, Any], manifest: Path,
 
 
 def _strict_saved_static_plan(binding: Mapping[str, Any], manifest: Path,
-                              records: Mapping[str, Any], diagnostic: dict[str, Any] | None, *, record: Callable[[Path, Path], dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any]]:
+                              records: Mapping[str, Any], diagnostic: dict[str, Any] | None, *, record: Callable[[Path, Path], dict[str, Any]], compile_request: Callable) -> tuple[dict[str, Any], dict[str, Any]]:
     """Consume an honestly sealed saved-field rerun; stopping changes are not mesh origins."""
     from msplatform.components.multi_reflection_tof.operating_authority import load_object as _load_object, finite as _finite
     from msplatform.components.multi_reflection_tof.candidate_voltage import PS_GROUPS
-    from msplatform.adapters.comsol.corridor_field import compile_request
     def read(owner: Path, path: Path) -> dict[str, Any]:
         record(owner, path)
         return _load_object(path)
@@ -177,13 +175,13 @@ def _strict_saved_static_plan(binding: Mapping[str, Any], manifest: Path,
     read(manifest, source_manifest)
     export = read(export_manifest, export_manifest.parent / "inputs" / "diagnostic_plan.json")
     if export.get("role") != "once_only_read_only_strict_s2_scalar_export":
-        raise CandidateContractError("strict saved field export role differs")
+        raise ModelContractError("strict saved field export role differs")
     source = source_manifest.parent
     solve = read(source_manifest, source / "inputs" / "diagnostic_plan.json")
     result = read(source_manifest, source / "results" / "result.json")
     roles = [item for item in solve["source_runs"] if item["role"] == "s2"]
     if len(roles) != 1:
-        raise CandidateContractError("strict saved field requires one original S2 source")
+        raise ModelContractError("strict saved field requires one original S2 source")
     original = roles[0]
     authority = read(source_manifest, Path(original["frozen_input"]))
     geometry = read(source_manifest, Path(original["resolved_geometry"]))
@@ -196,7 +194,7 @@ def _strict_saved_static_plan(binding: Mapping[str, Any], manifest: Path,
             or any(tolerance > _finite(before[key], key) for key in stopping)
             or {k: v for k, v in before.items() if k not in stopping}
             != {k: v for k, v in solver.items() if k not in stopping}):
-        raise CandidateContractError("strict saved field changed undeclared solver controls")
+        raise ModelContractError("strict saved field changed undeclared solver controls")
     values = authority["analyzer_electrode_voltages_v"]
     if (Path(export["source_run"]).resolve() != source.resolve()
             or not result.get("field_solved") or result.get("status") != "success"
@@ -209,12 +207,12 @@ def _strict_saved_static_plan(binding: Mapping[str, Any], manifest: Path,
             or original["expected_voltages_v"] != values
             or solved.get("solnum") != export["solnum"] or export["solnum"] != 1
             or solve["solution_number"] != export["solnum"] or solve.get("potential_order") != "2"):
-        raise CandidateContractError("strict saved field source/voltages/solution differs")
+        raise ModelContractError("strict saved field source/voltages/solution differs")
     for key, actual in (("active_mesh_tag", result["active_mesh_tag"]),
                         ("solution_tag", solved["solution"]), ("dataset_tag", solved["dataset"])):
         if (export[key] != actual or (key != "active_mesh_tag" and solve[key] != actual)
                 or (key in binding["grid"] and binding["grid"][key] != actual)):
-            raise CandidateContractError("strict saved field mesh/dataset differs")
+            raise ModelContractError("strict saved field mesh/dataset differs")
     old_manifest = Path(original["manifest"])
     read(source_manifest, old_manifest)
     original_run = Path(original["mph"]).parent.parent
@@ -226,10 +224,10 @@ def _strict_saved_static_plan(binding: Mapping[str, Any], manifest: Path,
             or origin.get("parameter", {}).get("electrode_ids") != list(PS_GROUPS["s2"])
             or int(result["tetrahedra"]) != plan["expected_tetrahedra"]
             or solver["active_mesh_tag"] != result["active_mesh_tag"]):
-        raise CandidateContractError("strict saved field mesh origin differs")
+        raise ModelContractError("strict saved field mesh origin differs")
     expected_model = source / "comsol" / solve["strict_mph_name"]
     if Path(export["source_mph"]).resolve() != expected_model.resolve():
-        raise CandidateContractError("strict saved field model differs from solved output")
+        raise ModelContractError("strict saved field model differs from solved output")
     model_record = record(source_manifest, expected_model)
     if diagnostic is not None:
         diagnostic.update(source_model_manifest=str(source_manifest), source_export_manifest=str(export_manifest),
@@ -241,24 +239,23 @@ def _strict_saved_static_plan(binding: Mapping[str, Any], manifest: Path,
 
 def scalar_binding_problem(binding: Mapping[str, Any], materialization: Mapping[str, Any],
                             binding_path: str, source_diagnostic: dict[str, Any] | None = None, *,
-                            record: Callable[[Path, Path], dict[str, Any]]) -> dict[str, Any]:
+                            record: Callable[[Path, Path], dict[str, Any]], compile_request: Callable) -> dict[str, Any]:
     """The existing resolved-binding family projection, shared by response validation."""
     from msplatform.components.multi_reflection_tof.operating_authority import load_object as _load_object
-    from msplatform.io.manifest_records import named_manifest_record
     from msplatform.components.multi_reflection_tof.candidate_voltage import PS_GROUPS
-    from msplatform.adapters.comsol.corridor_field import compile_request
+    from msplatform.io.manifest_records import named_manifest_record
     manifest = Path(binding["export_manifest"])
     records = _load_object(manifest)["inputs"]
     parameterized = {"source_export_manifest", "parameter_source_manifest"} <= set(records)
     strict_saved = {"source_export_manifest", "source_model_manifest"} <= set(records)
     plans = [r for r in records.values() if Path(r["path"]).name in ("plan.json", "diagnostic_plan.json")]
     if not parameterized and not strict_saved and len(plans) != 1:
-        raise CandidateContractError("static field must bind exactly one sealed export plan")
+        raise ModelContractError("static field must bind exactly one sealed export plan")
     if strict_saved:
-        plan, solver = _strict_saved_static_plan(binding, manifest, records, source_diagnostic, record=record)
+        plan, solver = _strict_saved_static_plan(binding, manifest, records, source_diagnostic, record=record, compile_request=compile_request)
         export_plan = None
     elif parameterized:
-        plan, solver = _parameterized_static_plan(binding, manifest, records, source_diagnostic, record=record)
+        plan, solver = _parameterized_static_plan(binding, manifest, records, source_diagnostic, record=record, compile_request=compile_request)
         export_plan = None
     else:
         plan_path = Path(plans[0]["path"])
@@ -273,7 +270,7 @@ def scalar_binding_problem(binding: Mapping[str, Any], materialization: Mapping[
         record(manifest, after_path)
         solver = _static_solver_numerics(_load_object(solver_path))
         if solver != _static_solver_numerics(_load_object(after_path)):
-            raise CandidateContractError("candidate solve changed sealed solver numerics")
+            raise ModelContractError("candidate solve changed sealed solver numerics")
     elif not parameterized and not strict_saved:
         # A read-only request to the existing compiler, not a provider run/identity.
         request = {key: export_plan[key] for key in (
@@ -285,7 +282,7 @@ def scalar_binding_problem(binding: Mapping[str, Any], materialization: Mapping[
         source_manifest = Path(request["source_field_manifest"])
         source_records = _load_object(source_manifest)["outputs"]
         solver_path = Path(named_manifest_record(source_records, "solver_configured.json", "source solver readback",
-                                                error_type=CandidateContractError)["path"])
+                                                error_type=ModelContractError)["path"])
         record(source_manifest, solver_path)
         solver = _static_solver_numerics(_load_object(solver_path))
     if not parameterized and not strict_saved:

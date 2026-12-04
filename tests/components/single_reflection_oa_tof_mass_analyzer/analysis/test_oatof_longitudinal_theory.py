@@ -71,7 +71,7 @@ class OatofLongitudinalTheoryTest(unittest.TestCase):
             solve_coupled_reflectron_fields, PhysicsContractError)
         from msplatform.components.orthogonal_accelerator.three_zone_ideal_theory import (
             AffineSource, OuterGeometry, derive_three_zone_state)
-        from msplatform.components.single_reflection_oa_tof.three_zone_ideal_theory import (
+        from msplatform.assembly.models.oa_tof.ideal_time_of_flight import (
             InnerSolution, ReflectronGeometry, compute_time_derivatives)
         source = AffineSource.from_velocity(mass_to_charge_th=100., center_extraction_position_mm=1.498375640839315,
             center_velocity_m_per_s=-2.9323518410018137, velocity_slope_m_per_s_per_mm=228.80604377795845)
@@ -94,7 +94,7 @@ class OatofLongitudinalTheoryTest(unittest.TestCase):
         import copy
         for name in ("oatof_oaaccelerator_coupling", "reflectron_dual_stage_solver"):
             self.assertIsNone(importlib.util.find_spec("msplatform.components.single_reflection_oa_tof." + name))
-        contract = json.loads((PROJECT_DIR / "config/candidates/oatof_longitudinal_coupled_reference.json").read_text(encoding="utf-8"))
+        contract = json.loads((PROJECT_DIR / "config/validation/oatof_longitudinal_coupled_reference.json").read_text(encoding="utf-8"))
         changed = copy.deepcopy(contract)
         changed["design"]["oa_accelerator"]["variant_id"] = "three_zone"
         with self.assertRaisesRegex(ValueError, "two-zone OA only"):
@@ -220,11 +220,11 @@ class OatofLongitudinalTheoryTest(unittest.TestCase):
             analytic_second, _five_point_second(function, 2000.0, h), places=10
         )
 
-    def test_coupled_candidate_is_diagnostic_and_not_baseline_equivalent(self) -> None:
+    def test_coupled_longitudinal_diagnostic_exposes_baseline_differences(self) -> None:
         path = (
             PROJECT_DIR
             / "config"
-            / "candidates"
+            / "validation"
             / "oatof_longitudinal_coupled_reference.json"
         )
         contract = json.loads(path.read_text(encoding="utf-8"))
@@ -245,7 +245,7 @@ class OatofLongitudinalTheoryTest(unittest.TestCase):
             (
                 PROJECT_DIR
                 / "config"
-                / "candidates"
+                / "validation"
                 / "oatof_longitudinal_coupled_reference.json"
             ).read_text(encoding="utf-8")
         )
@@ -275,7 +275,7 @@ class OatofLongitudinalTheoryTest(unittest.TestCase):
             (
                 PROJECT_DIR
                 / "config"
-                / "candidates"
+                / "validation"
                 / "oatof_longitudinal_coupled_reference.json"
             ).read_text(encoding="utf-8")
         )

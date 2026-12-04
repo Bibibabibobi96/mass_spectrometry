@@ -10,7 +10,7 @@ import tempfile
 import unittest
 
 PROJECT = Path(__file__).resolve().parents[4] / "src" / "msplatform" / "components" / "rf_multipole"
-CLI = PROJECT.parents[3] / "src/msplatform/workflows/resources/run_comsol.ps1"
+CLI = PROJECT.parents[3] / "src/msplatform/applications/resources/rf_interface_comsol_stage.ps1"
 PROFILES = PROJECT / "config/execution_profiles.json"
 
 
@@ -48,8 +48,10 @@ class InterfacePublicOwnerTests(unittest.TestCase):
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 $t=$null;$e=$null;$ast=[Management.Automation.Language.Parser]::ParseFile(CLI,[ref]$t,[ref]$e)
 if($e.Count){throw 'entry parse error'}
+$engineAst=[Management.Automation.Language.Parser]::ParseFile(ENGINE,[ref]$t,[ref]$e)
 foreach($name in @('Read-InterfaceExecutionLimits','Invoke-InterfaceComsolTask')){
- $function=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq$name},$true)
+ $selectedAst=if($name-eq'Invoke-InterfaceComsolTask'){$engineAst}else{$ast}
+ $function=$selectedAst.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq$name},$true)
  . ([ScriptBlock]::Create($function.Extent.Text))
 }
 $Limits=Read-InterfaceExecutionLimits LIMITS
@@ -72,7 +74,7 @@ if($script:requestedPaths.Count-ne8-or$script:requestedPaths[-1]-cne(Join-Path R
 if(@($script:requestedPaths|Select-Object -Unique).Count-ne$script:requestedPaths.Count){throw 'GUI native input/output path plan contains a duplicate'}
 if($script:requestedPaths[6]-cne(Join-Path ROOT 'results')-or[Environment]::GetEnvironmentVariable($observationName,'Process')-cne(Join-Path (Join-Path ROOT 'execution') 'results')){throw 'owned observation root was not projected by the actual native context'}
 if($state.calls.Count-ne2-or@($state.calls|Where-Object{-not$_.wrapper_returned}).Count){throw 'actual wrapper return facts missing'}
-""".replace('CLI', literal(CLI)).replace('LIMITS', literal(limits)).replace('MISSING', literal(root/'absent.json')).replace('ROOT', literal(root)).replace('PYTHON', literal(sys.executable))
+""".replace('ENGINE', literal(PROJECT.parents[3] / 'src/msplatform/adapters/comsol/launcher/rf_interface_task.ps1')).replace('CLI', literal(CLI)).replace('LIMITS', literal(limits)).replace('MISSING', literal(root/'absent.json')).replace('ROOT', literal(root)).replace('PYTHON', literal(sys.executable))
             self.run_ps(command)
 
     def test_frozen_metrics_and_state_contract_execute_actual_cli_modules(self):
@@ -137,7 +139,7 @@ foreach($name in @('metricsExecution','stateContractExecution')){
             command = r"""
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 . (Join-Path REPO 'src/msplatform/execution/resources/run_artifact_support.ps1')
-. (Join-Path REPO 'src/msplatform/workflows/resources/rf_store_worker.ps1')
+. (Join-Path REPO 'src/msplatform/execution/resources/rf_store_worker.ps1')
 $t=$null;$e=$null;$ast=[Management.Automation.Language.Parser]::ParseFile(ENTRY,[ref]$t,[ref]$e)
 $function=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Write-InterfaceCompletion'},$true)
 . ([scriptblock]::Create($function.Extent.Text))
@@ -209,18 +211,20 @@ foreach($case in @('gui_failed','gui_succeeded','metadata_missing')){
 }
 """.replace('ENTRY', literal(CLI)).replace('ROOT', literal(directory))
             self.run_ps(command)
-    def test_real_profile_exposes_required_file_binding(self):
-        from tools.repository.compile_execution_plan import _binding_authorities, _resolved_inputs
-        profile = next(p for p in json.loads(PROFILES.read_text(encoding="utf-8"))["profiles"]
-                       if p["profile_id"] == "quadrupole_transport_interface_readiness_candidate")
-        self.assertIn("comsol_execution_limits_path", profile["required_bindings"])
-        self.assertEqual(profile["binding_types"]["comsol_execution_limits_path"], "file")
-        step = next(s for s in profile["steps"] if s["step_id"] == "comsol_run")
-        self.assertEqual(step["arguments"][step["arguments"].index("-LimitsPath")+1], "{comsol_execution_limits_path}")
+    def test_direct_interface_owner_reads_explicit_limits_and_refuses_missing_or_invalid_files(self):
+        from msplatform.execution.rf_worker import _limits_from_interface
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory)/"limits.json"
-            _, unavailable = _resolved_inputs(profile, PROJECT, {"comsol_execution_limits_path": str(path)})
-            self.assertTrue(any("comsol_execution_limits_path" in reason for reason in unavailable))
-            path.write_text('{"wall_clock_seconds":17}', encoding="utf-8")
-            records, _ = _binding_authorities(profile, {"comsol_execution_limits_path": str(path)})
-            self.assertEqual(records[0]["name"], "comsol_execution_limits_path")
+            path=Path(directory)/"limits.json"
+            with self.assertRaisesRegex(ValueError,"explicit LimitsPath"):
+                _limits_from_interface([])
+            with self.assertRaises(FileNotFoundError):
+                _limits_from_interface(["-LimitsPath",str(path)])
+            values=dict(wall_clock_seconds=17,transient_run_directory_bytes=8192,
+                process_tree_working_set_bytes=4096,minimum_system_available_memory_bytes=1024)
+            path.write_text(json.dumps(values),encoding="utf-8")
+            self.assertEqual(_limits_from_interface(["-LimitsPath",str(path)]),values)
+            for field in values:
+                for invalid in (0,-1,True,"17"):
+                    changed=dict(values);changed[field]=invalid;path.write_text(json.dumps(changed),encoding="utf-8")
+                    with self.subTest(field=field,value=invalid),self.assertRaisesRegex(ValueError,"Limits document differs"):
+                        _limits_from_interface(["-LimitsPath",str(path)])

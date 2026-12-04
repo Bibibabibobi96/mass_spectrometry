@@ -6,9 +6,7 @@ from msplatform.contracts.drift_phase_contract import (
     OPPOSITE_MIRROR_TURN,
     resolve_drift_phase_contract,
 )
-from msplatform.components.multi_reflection_tof.candidate_contract import (
-    CandidateContractError,
-)
+from msplatform.contracts.machine_contracts import ModelContractError
 
 
 class DriftPhaseContractTest(unittest.TestCase):
@@ -27,7 +25,7 @@ class DriftPhaseContractTest(unittest.TestCase):
 
     def test_missing_or_same_turn_phase_fails_closed(self) -> None:
         for phase in (None, "same_positive_mirror_turn"):
-            with self.subTest(phase=phase), self.assertRaises(CandidateContractError):
+            with self.subTest(phase=phase), self.assertRaises(ModelContractError):
                 resolve_drift_phase_contract({
                     "nominal": {
                         "target_drift_period_ratio": 25.5,
@@ -46,7 +44,7 @@ class DriftPhaseContractTest(unittest.TestCase):
         self.assertEqual(resolved.target_half_oscillation_count, 63)
 
     def test_integer_ratio_conflicts_with_opposite_turn_symmetry(self) -> None:
-        with self.assertRaisesRegex(CandidateContractError, "half-integer"):
+        with self.assertRaisesRegex(ModelContractError, "half-integer"):
             resolve_drift_phase_contract({
                 "nominal": {
                     "target_drift_period_ratio": 25,

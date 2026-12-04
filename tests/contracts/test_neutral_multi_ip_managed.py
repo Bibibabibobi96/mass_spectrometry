@@ -16,10 +16,10 @@ from msplatform.assembly.factory import assemble
 from msplatform.components.catalog import resolve_component
 from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
-from msplatform.backends.simion import operations
-from msplatform.backends.simion.model import RF_PHYSICS
+from msplatform.applications import simion_operations as operations
+from msplatform.adapters.simion.prepared_model import RF_PHYSICS
 from msplatform.adapters.simion.standalone_pa_composition import PaHeader
-from msplatform.backends.simion.rf_tracing_execution import admit_neutral_sampled_tracing_fields
+from msplatform.applications.neutral_sampled_fields import admit_neutral_sampled_tracing_fields
 from msplatform.execution.run_session import RunSession
 from msplatform.io.file_identity import file_sha256
 from msplatform.results.artifacts import open_artifact
@@ -33,14 +33,15 @@ class MultiIpPublicFieldTests(unittest.TestCase):
   raw=json.loads((ROOT/'tests/contracts/test_support/ip_mr_current_requests.json').read_text(encoding='utf8'))
   other=copy.deepcopy(raw['component_requests']['ion_processor'])
   for key in other['design']['baseline']['schedule']:other['design']['baseline']['schedule'][key]+=10
-  component=resolve_component(other);recipe=copy.deepcopy(case.assembly.composition_plan['recipe'])
+  component=resolve_component(other);recipe=copy.deepcopy(case.assembly.composition_plan['composition'])
   second=copy.deepcopy(recipe['instances'][0]);second['instance_id']='renamed_second';second['transform']['translation_mm'][0]+=20
   recipe['instances']=[second,recipe['instances'][0]];recipe['connections']=[]
   assembly=assemble(recipe,{'ion_processor':case.component,'renamed_second':component})
   large=case.compile_complete(assembly);g=large.frontend_geometry;offset=[9960,7745,9990]
   witnesses=[dict(instance_id=x['instance_id'],electrode_group_id=x['electrode_group_id'],gu=[n-d for n,d in zip(x['gu'],offset,strict=True)]) for x in g['metal_witnesses']]
   frame=assembly.composition_plan['assembly_frame_id'];num=dict(representation='neutral_world_collision',domain=dict(frame_id=frame,minimum_mm=[-4,-225.5,-1],maximum_mm=[24,-34,7]),pitch_mm=.1,boundary='native_zero_neumann',metal_witnesses=witnesses,void_witnesses=[[0,0,0],[40,1907,40]])
-  compiled=operations.compile_geometry(assembly,numerics=num);self.assertEqual(len(compiled.frontend_geometry['members']),30)
+  from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
+  compiled=compile_assembly_geometry(assembly,numerics=num);self.assertEqual(len(compiled.frontend_geometry['members']),30)
   snapshot=dict(composition_plan=assembly.composition_plan,components_resolved=assembly.components_resolved,components_source=assembly.components_source)
   projection=project_assembly_geometry(snapshot,outer_box_mm={'min':[-1000]*3,'max':[1000]*3});groups=[(r['instance_id'],r['electrode_group_id']) for r in projection['electrode_groups']]
   self.assertEqual(len(groups),30)

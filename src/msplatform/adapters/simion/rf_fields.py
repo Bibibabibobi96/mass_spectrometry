@@ -7,12 +7,8 @@ from pathlib import Path
 from typing import Mapping
 
 from msplatform.io.file_identity import canonical_json_sha256, guarded_file_identity
-from typing import TYPE_CHECKING
-if TYPE_CHECKING:
-    from msplatform.backends.simion.field_closure import FieldModelSource
 from msplatform.adapters.simion.model_types import CompiledPreparedModel
-from msplatform.backends.simion.model import RF_PHYSICS, RF_IP_PHYSICS
-from msplatform.adapters.simion.prepared_model import model_geometry, require_prepared_model
+from msplatform.adapters.simion.prepared_model import model_geometry, require_prepared_model, RF_PHYSICS, RF_IP_PHYSICS
 
 
 REPRESENTATION = 'producer_owned_rf_fractional_family'
@@ -108,15 +104,15 @@ def plan_rf_fields(model, *, numerics: Mapping, reuse_fields_reference=None) -> 
                 numerical_domains=names, numerics=dict(numerics), reuse_requested=reuse_fields_reference is not None)
 
 
-def rf_spatial_identity(source, *, numerics, tool_identity, auditor_identity) -> dict:
+def rf_spatial_identity(model: CompiledPreparedModel, native_assets: Mapping, *, numerics, tool_identity, auditor_identity) -> dict:
     """Bind the linear spatial operator, not RF phase, particle source or clock."""
-    geometry = model_geometry(source.model).frontend_geometry
+    geometry = model_geometry(model).frontend_geometry
     records = lambda rows: [dict(bytes=r['bytes'], sha256=str(r['sha256']).upper()) for r in rows]
     result = dict(schema_version=1, role=_field_contract(geometry)[1],
         raw_geometry={name: records([row['raw_record'], *row['surface_records'], *([row['state_record']] if 'state_record' in row else [])])
-                      for name, row in source.native_assets.items()},
+                      for name, row in native_assets.items()},
         numerical_domains=_field_domains(geometry), electrode_bindings=(geometry['electrode_mapping'] if geometry.get('role') == 'simion_neutral_world_collision_geometry' else geometry['electrode_bindings']),
-        physics=require_prepared_model(source.model)['physics'], numerics=dict(numerics),
+        physics=require_prepared_model(model)['physics'], numerics=dict(numerics),
         tool_identity=dict(tool_identity), auditor_identity=auditor_identity)
     if geometry.get('role') == 'simion_neutral_world_collision_geometry':
         result['world_domain'] = geometry['domain']
@@ -149,13 +145,13 @@ def static_world_voltage_vector(model: CompiledPreparedModel) -> list[dict[str, 
     return [{'electrode_id': electrode, 'voltage_v': result[electrode]} for electrode in sorted(result)]
 
 
-def static_world_operating_identity(source: FieldModelSource, *, numerics: Mapping,
-                                    tool_identity: Mapping, auditor_identity: Mapping) -> dict:
+def static_world_operating_identity(model: CompiledPreparedModel, native_assets: Mapping, *,
+                                    numerics: Mapping, tool_identity: Mapping, auditor_identity: Mapping) -> dict:
     """Bind the exact static voltage vector as well as the spatial operator."""
-    spatial = rf_spatial_identity(source, numerics=numerics, tool_identity=tool_identity,
+    spatial = rf_spatial_identity(model, native_assets, numerics=numerics, tool_identity=tool_identity,
                                   auditor_identity=auditor_identity)
     result = dict(schema_version=1, role='simion_static_world_operating_identity',
-                  spatial_operator=spatial, voltages=static_world_voltage_vector(source.model))
+                  spatial_operator=spatial, voltages=static_world_voltage_vector(model))
     return dict(result, identity_sha256=canonical_json_sha256(result))
 
 

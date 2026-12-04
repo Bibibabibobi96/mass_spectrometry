@@ -14,13 +14,9 @@ import subprocess
 import tempfile
 import unittest
 
-from msplatform.backends.simion.mr_geometry import (
-    _mirror_lines,
-    _prism_ground_shield_lines,
-    _stripe_lines,
-)
+from msplatform.adapters.simion.mr_geometry import _mirror_lines, _prism_ground_shield_lines, _stripe_lines
 from msplatform.components.multi_reflection_tof.resolved_geometry import resolve_geometry
-from msplatform.components.multi_reflection_tof.candidate_contract import load_contract
+from msplatform.inputs.mr_physical_model import read_current_physical_model
 
 
 PROJECT = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"
@@ -40,7 +36,7 @@ class NativeGemSlotTest(unittest.TestCase):
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         cls.pa_type = module.PA
-        cls.resolved = resolve_geometry(load_contract(PROJECT.parents[3] / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json"), **pure_geometry_inputs(load_contract(PROJECT.parents[3] / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json")))
+        cls.resolved = resolve_geometry(read_current_physical_model(PROJECT.parents[3] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").document, **pure_geometry_inputs(read_current_physical_model(PROJECT.parents[3] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").document))
 
     def compile_shapes(self, lines: list[str], origin: tuple[float, float, float],
                        dimensions: tuple[int, int, int], mesh_mm: tuple[float, float, float] = (2.0, 2.0, 2.0)):

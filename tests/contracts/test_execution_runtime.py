@@ -995,8 +995,8 @@ class NormalOwnerTests(unittest.TestCase):
 
 
     def test_recorded_birth_authority_uses_store_claim_and_preserves_parent(self):
-        from msplatform.adapters.simion.model_execution import _protected_source
-        from msplatform.backends.simion.tracing_execution import validate_birth_authority
+        from msplatform.applications.simion_model_execution import _protected_source
+        from msplatform.applications.native_tracing_admission import validate_birth_authority
         from msplatform.contracts.clock import ClockIdentity
         from msplatform.execution import owner
         from msplatform.io.manifest_records import file_record

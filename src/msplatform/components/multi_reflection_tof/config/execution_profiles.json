@@ -4,9 +4,9 @@
   "project_id": "multi_reflection_tof",
   "profiles": [
     {
-      "profile_id": "native_condition",
+      "profile_id": "condition_grid",
       "capability_id": "multiple_reflection_mass_analysis",
-      "mode": "native_condition",
+      "mode": "condition_grid",
       "supported_objectives": [
         "detection_fraction",
         "target_oscillation_fraction",
@@ -38,42 +38,44 @@
         "validation_report"
       ],
       "required_bindings": [
-        "condition_path",
+        "conditions_path",
         "context_path",
         "composition_plan_path",
         "artifact_root",
-        "powershell_path"
+        "host_context",
+        "condition_origin"
       ],
       "binding_types": {
-        "condition_path": "file",
+        "conditions_path": "file",
         "context_path": "file",
         "composition_plan_path": "file",
         "artifact_root": "directory",
-        "powershell_path": "string"
+        "host_context": "file",
+        "condition_origin": "string"
       },
       "steps": [
         {
           "step_id": "native_run",
           "kind": "run",
           "shell": "python",
-          "entrypoint": "src/msplatform/workflows/mr_native_condition.py",
-          "run_id_template": "{timestamp}__sim__simion__native-condition",
+          "entrypoint": "src/msplatform/cli.py",
+          "run_id_template": "{timestamp}__sim__simion__mr-condition-grid",
           "arguments": [
-            "condition",
+            "mr-condition-grid",
             "--run-id",
             "{native_run_id}",
-            "--condition-path",
-            "{condition_path}",
-            "--context-path",
+            "--conditions",
+            "{conditions_path}",
+            "--condition-context",
             "{context_path}",
-            "--composition-plan-path",
+            "--composition-plan",
             "{composition_plan_path}",
-            "--store-root",
+            "--artifact-root",
             "{artifact_root}",
-            "--workspace-root",
-            "{repository_root}",
-            "--powershell-exe",
-            "{powershell_path}"
+            "--host-context",
+            "{host_context}",
+            "--origin",
+            "{condition_origin}"
           ]
         }
       ],
@@ -81,22 +83,14 @@
         "ArtifactRoot selects the Store; scientific-child recovery consumes only explicit Store manifests and run directories.",
         "The Store owner performs publication and recovery; plan readiness does not establish native execution or scientific qualification."
       ],
-      "purpose": "candidate_condition",
+      "purpose": "condition_grid",
       "action": "run",
       "tools": [
         "simion",
         "python"
       ],
-      "model": "平行镜双条带MR-TOF原生候选条件",
-      "scientific_status": "not_evaluated",
-      "runtime_binding": {
-        "entrypoint": "src/msplatform/workflows/mr_design/execution_binding.py",
-        "required_bindings": [
-          "condition_path",
-          "context_path",
-          "composition_plan_path"
-        ]
-      }
+      "model": "平行镜双条带 MR-TOF 原生工况",
+      "scientific_status": "not_evaluated"
     }
   ]
 }

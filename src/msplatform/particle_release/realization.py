@@ -1,0 +1,35 @@
+"""Resolve exact original births from one frozen particle release contract."""
+from pathlib import Path
+
+from msplatform.io.manifest_records import file_record
+
+
+def realize_particle_release(release, *, resource_root=None):
+    from msplatform.particle_release import load_recorded_release, sample_release
+    if release["role"] == "canonical_mass_scan_request":
+        from msplatform.particle_release.authoring import prepare_mass_scan
+        return prepare_mass_scan(release)
+    if release["role"] == "canonical_recorded_birth_request":
+        if resource_root is None:
+            raise ValueError("recorded birth requires the frozen resource directory")
+        from msplatform.contracts.clock import ClockIdentity
+        source = Path(resource_root) / "recorded_birth.csv"
+        record = file_record(source)
+        expected = release["source_record"]
+        if record["bytes"] != expected["bytes"] or record["sha256"].upper() != expected["sha256"].upper():
+            raise ValueError("recorded birth snapshot differs from its frozen source")
+        species = release["species"]
+        packet = load_recorded_release(record, clock=ClockIdentity(**release["clock"]),
+            frame_id=release["frame_id"], source_component_id=release["source_component_id"],
+            species_id=release["species_id"], species_kind=species["species_kind"],
+            relative_weights=release["relative_weights"], instrument_origin_us=release["instrument_origin_us"],
+            expected_particle_ids=release["particle_ids"])
+        if any(row["mass_amu"] != species["mass_amu"] or row["charge_state"] != species["charge_state"]
+               for row in packet["rows"]):
+            raise ValueError("recorded birth rows differ from the explicit species")
+        return [packet]
+    return [sample_release(release)]
+
+
+def particle_document(particles):
+    return particles.to_dict() if hasattr(particles, "to_dict") else particles

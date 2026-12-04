@@ -27,9 +27,7 @@ from msplatform.components.multi_reflection_tof.dual_stripe_l0 import (
 from msplatform.components.multi_reflection_tof.resolved_geometry import (
     compile_dual_stripe_path_length_evaluator,
 )
-from msplatform.components.multi_reflection_tof.candidate_contract import (
-    CandidateContractError,
-)
+from msplatform.contracts.machine_contracts import ModelContractError
 
 
 NATIVE_SHAPE_BRANCH_STATUS = "native_geometry_spatial_return_branch"
@@ -100,15 +98,15 @@ def _finite(value: object, label: str) -> float:
     try:
         result = float(value)
     except (TypeError, ValueError) as error:
-        raise CandidateContractError(f"{label} must be numeric") from error
+        raise ModelContractError(f"{label} must be numeric") from error
     if not math.isfinite(result):
-        raise CandidateContractError(f"{label} must be finite")
+        raise ModelContractError(f"{label} must be finite")
     return result
 
 
 def _positive_integer(value: object, label: str) -> int:
     if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
-        raise CandidateContractError(f"{label} must be a positive integer")
+        raise ModelContractError(f"{label} must be a positive integer")
     return value
 
 
@@ -128,7 +126,7 @@ def _geometry_projection(contract: dict[str, Any]) -> dict[str, Any]:
             ],
         }
     except (KeyError, TypeError) as error:
-        raise CandidateContractError("native Stripe geometry identity projection is incomplete") from error
+        raise ModelContractError("native Stripe geometry identity projection is incomplete") from error
 
 
 def native_stripe_geometry_projection_sha256(contract: dict[str, Any]) -> str:
@@ -142,9 +140,9 @@ def _reference_coefficients(contract: dict[str, Any]) -> tuple[float, ...]:
             "published_printed_reference_c0_to_c5"
         ]
     except (KeyError, TypeError) as error:
-        raise CandidateContractError("native Stripe branch locator lacks its paper reference") from error
+        raise ModelContractError("native Stripe branch locator lacks its paper reference") from error
     if not isinstance(values, (list, tuple)) or len(values) != 6:
-        raise CandidateContractError("native Stripe paper branch locator requires c0..c5")
+        raise ModelContractError("native Stripe paper branch locator requires c0..c5")
     return tuple(_finite(value, "native Stripe branch reference coefficient") for value in values)
 
 
@@ -152,9 +150,9 @@ def _settings(contract: dict[str, Any]) -> dict[str, Any]:
     block = contract.get("dual_stripe_l0")
     settings = block.get("native_spatial_shape_branch") if isinstance(block, dict) else None
     if not isinstance(settings, dict) or settings.get("status") != NATIVE_SHAPE_BRANCH_STATUS:
-        raise CandidateContractError("native Stripe spatial-shape branch contract is incomplete")
+        raise ModelContractError("native Stripe spatial-shape branch contract is incomplete")
     if settings.get("reference_ratio_authority") != NATIVE_SHAPE_REFERENCE_AUTHORITY:
-        raise CandidateContractError("native Stripe branch reference-ratio authority is unsupported")
+        raise ModelContractError("native Stripe branch reference-ratio authority is unsupported")
     return settings
 
 
@@ -180,7 +178,7 @@ def _numerics(contract: dict[str, Any], settings: dict[str, Any]) -> NativeStrip
             ),
         )
     except (KeyError, TypeError) as error:
-        raise CandidateContractError(
+        raise ModelContractError(
             "native Stripe spatial-shape numerical controls are incomplete"
         ) from error
 
@@ -188,10 +186,10 @@ def _numerics(contract: dict[str, Any], settings: dict[str, Any]) -> NativeStrip
 def _kappa_prime_tolerance(contract: dict[str, Any]) -> float:
     values = contract["dual_stripe_l0"]["operating_seed_search"].get("residual_tolerances")
     if not isinstance(values, list) or len(values) != 2:
-        raise CandidateContractError("Stripe seed residual tolerances must identify K and kappa-prime")
+        raise ModelContractError("Stripe seed residual tolerances must identify K and kappa-prime")
     tolerance = _finite(values[1], "native Stripe kappa-prime numerical tolerance")
     if tolerance <= 0.0:
-        raise CandidateContractError("native Stripe kappa-prime numerical tolerance must be positive")
+        raise ModelContractError("native Stripe kappa-prime numerical tolerance must be positive")
     return tolerance
 
 
@@ -218,7 +216,7 @@ def _evaluate_native_shape(
     deltas = (delta(0, 1.0), delta(1, 1.0))
     denominator = deltas[0] + relative_action_weight_ratio * deltas[1]
     if denominator == 0.0:
-        raise CandidateContractError("native Stripe serialized ratio has zero normalization")
+        raise ModelContractError("native Stripe serialized ratio has zero normalization")
 
     def profile(eta: float) -> float:
         return (
@@ -260,7 +258,7 @@ def build_native_stripe_shape_selection(contract: dict[str, Any]) -> NativeStrip
     )
     tolerance = _kappa_prime_tolerance(contract)
     if abs(root.kappa_prime) > tolerance:
-        raise CandidateContractError(
+        raise ModelContractError(
             "native Stripe spatial-shape root exceeds its kappa-prime numerical gate"
         )
     return NativeStripeShapeSelection(
@@ -278,9 +276,9 @@ def load_native_stripe_shape_selection(
 ) -> NativeStripeShapeSelection:
     """Load and validate one serialized shape selection against its contract."""
     if not isinstance(value, dict) or value.get("schema_version") != 1:
-        raise CandidateContractError("native Stripe shape receipt must use schema version 1")
+        raise ModelContractError("native Stripe shape receipt must use schema version 1")
     if value.get("status") != NATIVE_SHAPE_BRANCH_STATUS:
-        raise CandidateContractError("native Stripe shape receipt has the wrong status")
+        raise ModelContractError("native Stripe shape receipt has the wrong status")
     settings = _settings(contract)
     coefficients = _reference_coefficients(contract)
     scales = identify_manufactured_basis_path_scales(
@@ -306,7 +304,7 @@ def load_native_stripe_shape_selection(
         or canonical_json_sha256(serialized_scales)
         != canonical_json_sha256(asdict(scales))
     ):
-        raise CandidateContractError("native Stripe shape geometry or branch-locator identity changed")
+        raise ModelContractError("native Stripe shape geometry or branch-locator identity changed")
 
     numerics = _numerics(contract, settings)
     numerics_receipt = value.get("numerics")
@@ -314,15 +312,15 @@ def load_native_stripe_shape_selection(
         numerics_receipt.get(name) != expected
         for name, expected in asdict(numerics).items()
     ):
-        raise CandidateContractError("native Stripe shape numerical controls differ from the contract")
+        raise ModelContractError("native Stripe shape numerical controls differ from the contract")
     root_value = value.get("spatial_shape_root")
     if not isinstance(root_value, dict):
-        raise CandidateContractError("native Stripe shape receipt lacks its solved root")
+        raise ModelContractError("native Stripe shape receipt lacks its solved root")
 
     def pair(name: str) -> tuple[float, float]:
         items = root_value.get(name)
         if not isinstance(items, (list, tuple)) or len(items) != 2:
-            raise CandidateContractError(f"native Stripe shape root {name} must have two values")
+            raise ModelContractError(f"native Stripe shape root {name} must have two values")
         return tuple(_finite(item, f"native Stripe shape root {name}") for item in items)
 
     root = NativeStripeSpatialShapeRoot(
@@ -395,7 +393,7 @@ def load_native_stripe_shape_selection(
         )
         or not root.root_bracket[0] <= root.relative_action_weight_ratio <= root.root_bracket[1]
     ):
-        raise CandidateContractError("native Stripe shape root conflicts with its contract or numerical gate")
+        raise ModelContractError("native Stripe shape root conflicts with its contract or numerical gate")
     gate = value.get("kappa_prime_numerical_gate")
     if (
         not isinstance(gate, dict)
@@ -405,7 +403,7 @@ def load_native_stripe_shape_selection(
         or gate.get("source")
         != "dual_stripe_l0.operating_seed_search.residual_tolerances[1]"
     ):
-        raise CandidateContractError("native Stripe shape receipt lacks its kappa-prime gate")
+        raise ModelContractError("native Stripe shape receipt lacks its kappa-prime gate")
     return NativeStripeShapeSelection(
         shape_root=root,
         geometry_projection_sha256=geometry_sha,

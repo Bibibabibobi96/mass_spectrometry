@@ -9,32 +9,39 @@ from unittest.mock import patch
 
 import numpy as np
 
-from msplatform.workflows.mr_design.fixed_grid_workpoint import (
-    _trial,
-    _static_field_problem,
-    _native_static_binding_problem,
-    _sealed_native_trial_binding,
-    _center_source_projection,
-    _trajectory_physics_identity,
-    assert_trial_matches_jacobian,
-    audit,
+from msplatform.applications.mr_workpoint_observation import (
+    read_trial_observation, trajectory_physics_identity, assert_trial_matches_jacobian,
+)
+from msplatform.applications.mr_workpoint_audit import audit
+from msplatform.assembly.models.oa_mr_flight import selected_center_source_projection
+from msplatform.applications.static_field_binding import (
+    workpoint_field_problem, native_workpoint_field_problem, read_sealed_native_trial_binding,
 )
 from msplatform.components.multi_reflection_tof.workpoint_math import (
     RESIDUAL_NAMES, UNKNOWN_NAMES, solve_linearized_step, resolve_numerics, resolve_active_stripe_axes,
 )
 from msplatform.io.file_identity import file_sha256
 from msplatform.adapters.comsol.static_field_source import scalar_binding_problem
-from msplatform.backends.comsol import static_field_binding as _source_records
-from msplatform.components.multi_reflection_tof.candidate_contract import (
-    CandidateContractError,
-)
+from msplatform.applications import mr_corridor_field
+from msplatform.results import static_field_lineage as _source_records
+from msplatform.contracts.machine_contracts import ModelContractError
 
 RUNNER = Path(__file__).resolve().parents[4] / "src/msplatform/workflows/resources" / "run_downstream_fixed_grid_workpoint.ps1"
 
 
 class DownstreamFixedGridWorkpointTests(unittest.TestCase):
+    def test_workpoint_field_admission_has_one_current_owner(self):
+        from msplatform.applications import static_field_binding as current
+        import importlib.util
+        self.assertIsNone(importlib.util.find_spec('msplatform.workflows.mr_design.fixed_grid_workpoint'))
+        for name in ("workpoint_field_problem", "read_sealed_native_trial_binding", "original_native_consumer_layout",
+                     "native_workpoint_field_problem", "assert_native_provider_storage_resume"):
+            self.assertEqual(getattr(current, name).__module__, current.__name__)
+        from msplatform.applications.mr_workpoint_audit import _IMPLEMENTATIONS
+        self.assertIn("applications/static_field_binding.py", _IMPLEMENTATIONS)
+
     def test_native_source_validation_keeps_precedence_and_layout_read_order(self):
-        module = "msplatform.workflows.mr_design.fixed_grid_workpoint"
+        module = "msplatform.applications.static_field_binding"
         binding = dict(mode="native_static_pa", authority={"analyzer_electrode_voltages_v": [0.] * 20},
                        instances=[], consumer_view={"kind": "x_symmetry_plane"})
         materialization = dict(analyzer_electrode_voltages_v=[0.] * 20,
@@ -65,9 +72,9 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
                 raise ValueError("layout read failed")
 
             with self.subTest(defect=defect), patch(module + "._bunch_center_source_state", side_effect=source_state), \
-                    patch(module + "._native_original_consumer_layout", side_effect=layout):
+                    patch(module + ".original_native_consumer_layout", side_effect=layout):
                 with self.assertRaisesRegex((ValueError, KeyError), message):
-                    _native_static_binding_problem(bad_binding, bad_materialization, canonical_consumer_layout=True)
+                    native_workpoint_field_problem(bad_binding, bad_materialization, canonical_consumer_layout=True)
                 self.assertEqual(trace, reads)
 
     def test_trajectory_anchor_numeric_representation_only_is_canonical(self):
@@ -80,7 +87,7 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
             def identity(value):
                 path.write_text(json.dumps(value), encoding="utf-8")
                 sha = file_sha256(path)
-                return _trajectory_physics_identity({"inputs": {"trajectory_numerics_contract": {
+                return trajectory_physics_identity({"inputs": {"trajectory_numerics_contract": {
                     "path": str(path), "bytes": path.stat().st_size, "sha256": sha}}}, sha)
 
             baseline = identity(contract)
@@ -98,7 +105,7 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
     def test_center_storage_projection_preserves_original_problem_without_pa_reads(self):
         import hashlib
         from tests.components.multi_reflection_tof.analysis.test_static_field_binding import NativeAxisMaterializationTest
-        from msplatform.backends.comsol.static_field_binding import load_binding
+        from msplatform.applications.static_field_binding import load_binding
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             bank = NativeAxisMaterializationTest()
@@ -114,7 +121,8 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
             run = root/'view'; (run/'inputs').mkdir(parents=True); (run/'results').mkdir()
             (run/'inputs/numerical_contract.json').write_text(json.dumps(contract))
             provider.prepare_run(plan, run)
-            cropped = provider.binding_spec(plan, run)
+            from msplatform.adapters.simion.mr_static_field import binding_spec
+            cropped = binding_spec(plan, run)
             thin = copy.deepcopy(full); thin['consumer_view'] = view
             for level, spec, label in zip([thin, *thin['refinement_windows']],
                     [cropped['parent'], *cropped['refinement_windows']], ['parent', *plan['window_labels']], strict=True):
@@ -132,27 +140,27 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
             mat = dict(analyzer_electrode_voltages_v=full['authority']['analyzer_electrode_voltages_v'],
                 stripe_biases_v=[0., 0.], prism_voltages_v=[0., 0.],
                 source_position_project_mm=[0., -55., 0.], source_direction_project=[0., 1., 0.])
-            expected = _native_static_binding_problem(full, mat)
-            self.assertNotEqual(expected, _native_static_binding_problem(thin, mat))
+            expected = native_workpoint_field_problem(full, mat)
+            self.assertNotEqual(expected, native_workpoint_field_problem(thin, mat))
             # Historical heavy PA payloads can be retired; only sealed small provenance is consumed.
             for level in [descriptor['parent'], *descriptor['refinement_windows']]:
                 Path(level['pa_path']).unlink()
                 Path(level['surface_path']).unlink()
-            self.assertEqual(expected, _native_static_binding_problem(thin, mat, canonical_consumer_layout=True))
-            from msplatform.workflows.mr_design.fixed_grid_workpoint import assert_native_provider_storage_resume
+            self.assertEqual(expected, native_workpoint_field_problem(thin, mat, canonical_consumer_layout=True))
+            from msplatform.applications.static_field_binding import assert_native_provider_storage_resume
             previous_request = dict(schema_version=1, role=provider.ROLE, candidate_voltages_v={'s1': 0.},
                 source_binding_path=str(bank.base_path), source_field_manifest=full['manifest'],
                 numerical_contract_path=str(bank.contract_path), response_basis_paths={})
             current_request = dict(previous_request, source_binding_path='sealed_view.json',
                 source_field_manifest=thin['manifest'], numerical_contract_path=str(contract_path))
-            with patch('msplatform.workflows.mr_design.fixed_grid_workpoint.load_binding', return_value=thin):
+            with patch('msplatform.applications.static_field_binding.load_binding', return_value=thin):
                 assert_native_provider_storage_resume(previous_request, current_request)
                 for change in ('candidate_voltages_v', 'mirror_contract_path', 'response_basis_paths'):
                     bad = dict(current_request); bad[change] = {'extra': 1.}
                     with self.assertRaises(ValueError):
                         assert_native_provider_storage_resume(previous_request, bad)
                 bad = copy.deepcopy(thin); bad['authority']['analyzer_electrode_voltages_v'][10] = 1.
-                with patch('msplatform.workflows.mr_design.fixed_grid_workpoint.load_binding', return_value=bad):
+                with patch('msplatform.applications.static_field_binding.load_binding', return_value=bad):
                     with self.assertRaisesRegex(ValueError, 'voltage anchor'):
                         assert_native_provider_storage_resume(previous_request, current_request)
             composed = copy.deepcopy(thin)
@@ -176,11 +184,11 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
             paths = [*composed_dir.iterdir(), run/'inputs/numerical_contract.json']
             composed_manifest.write_text(json.dumps(dict(status='success', outputs=[dict(path=str(p.resolve()),
                 bytes=p.stat().st_size, sha256=hashlib.sha256(p.read_bytes()).hexdigest()) for p in paths])))
-            self.assertEqual(expected, _native_static_binding_problem(composed, mat, canonical_consumer_layout=True))
+            self.assertEqual(expected, native_workpoint_field_problem(composed, mat, canonical_consumer_layout=True))
             for key in ('source_position_project_mm', 'source_direction_project'):
                 changed = copy.deepcopy(mat); changed[key][0] = .01
                 with self.assertRaisesRegex(ValueError, 'actual source'):
-                    _native_static_binding_problem(thin, changed, canonical_consumer_layout=True)
+                    native_workpoint_field_problem(thin, changed, canonical_consumer_layout=True)
             for change in ('pitch', 'stopping', 'window'):
                 bad = copy.deepcopy(thin)
                 if change == 'pitch':
@@ -190,9 +198,9 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
                 else:
                     bad['refinement_windows'][0]['active_box_mm'][1][0] += .01
                 with self.assertRaises(ValueError):
-                    _native_static_binding_problem(bad, mat, canonical_consumer_layout=True)
+                    native_workpoint_field_problem(bad, mat, canonical_consumer_layout=True)
             bad = copy.deepcopy(thin); bad['instances'][1]['record']['sha256'] = 'f'*64
-            self.assertNotEqual(expected, _native_static_binding_problem(bad, mat, canonical_consumer_layout=True))
+            self.assertNotEqual(expected, native_workpoint_field_problem(bad, mat, canonical_consumer_layout=True))
             changed_plan = Path(thin['refinement_windows'][0]['sources']['numerical_plan'])
             value = json.loads(changed_plan.read_text())
             value.update(parent_manifest=thin['manifest'], parent_pa=thin['sources']['scalar_pa'])
@@ -203,12 +211,12 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
                                   sha256=hashlib.sha256(changed_plan.read_bytes()).hexdigest())
             (run/'run_manifest.json').write_text(json.dumps(dict(status='success', outputs=records)))
             with self.assertRaisesRegex(ValueError, 'parent boundary ancestry'):
-                _native_static_binding_problem(thin, mat, canonical_consumer_layout=True)
+                native_workpoint_field_problem(thin, mat, canonical_consumer_layout=True)
 
     def test_sealed_native_history_validates_actual_multiwindow_ancestry(self):
         """Historical projection validates small identities, not retired PA bytes."""
         from msplatform.analysis.mr_observations import _collision_geometry_projection
-        module = "msplatform.workflows.mr_design.fixed_grid_workpoint"
+        module = "msplatform.applications.static_field_binding"
         cases = (([3, 3, 0], None), ([0], None), ([3, 3, 0], "unknown"),
                  ([3, 3, 0], "missing"), ([1, 3, 0], "self"), ([2, 1, 0], "cycle"),
                  ([3, 3, 0], "manifest"), ([3, 3, 0], "authority"), ([3, 3, 0], "outside"))
@@ -274,10 +282,10 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
                 mat = dict(collision_geometry=_collision_geometry_projection(geometry))
                 with patch(module + "._load_object", side_effect=lambda p: documents[Path(p)]), patch(module + ".verify_record"):
                     if invalid:
-                        with self.assertRaises((CandidateContractError, KeyError)):
-                            _sealed_native_trial_binding(field, manifest, mat)
+                        with self.assertRaises((ModelContractError, KeyError)):
+                            read_sealed_native_trial_binding(field, manifest, mat)
                     else:
-                        actual = _sealed_native_trial_binding(field, manifest, mat)
+                        actual = read_sealed_native_trial_binding(field, manifest, mat)
                         self.assertEqual(len(actual["refinement_windows"]), len(parents))
                         self.assertEqual(actual["authority"], authority)
 
@@ -289,10 +297,10 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
                        refinement_windows=[dict(name="local", grid={}, active_box_mm=[[-1, 1]] * 3,
                            native_solver_numerics={**numerics, "boundary_mode": "x_mirror_five_faces"})])
         mat = dict(analyzer_electrode_voltages_v=[0.] * 20, stripe_biases_v=[0., 0.], prism_voltages_v=[0., 0.])
-        first = _native_static_binding_problem(binding, mat)
+        first = native_workpoint_field_problem(binding, mat)
         changed = copy.deepcopy(binding)
         changed["refinement_windows"][0]["native_solver_numerics"]["convergence_v"] = 1e-7
-        self.assertNotEqual(first, _native_static_binding_problem(changed, mat))
+        self.assertNotEqual(first, native_workpoint_field_problem(changed, mat))
         self.assertEqual(first["refinement_windows"][0]["solver_numerics"]["convergence_v"], 1e-5)
 
     def test_native_static_ps_float_record_uses_existing_compatibility_only(self):
@@ -304,18 +312,18 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
                        grid={}, native_solver_numerics=numerics, instances=[], refinement_windows=[])
         mat = dict(analyzer_electrode_voltages_v=list(values), stripe_biases_v=[0., 0.],
                    prism_voltages_v=[values[15], 0.])
-        expected = _native_static_binding_problem(binding, mat)
+        expected = native_workpoint_field_problem(binding, mat)
         mat["analyzer_electrode_voltages_v"][15] = mat["prism_voltages_v"][0] = 189.862546420874
-        self.assertEqual(_native_static_binding_problem(binding, mat), expected)
+        self.assertEqual(native_workpoint_field_problem(binding, mat), expected)
         for electrode, delta in ((15, 2e-9), (1, 3.41e-13)):
             with self.subTest(electrode=electrode):
                 changed = copy.deepcopy(mat)
                 changed["analyzer_electrode_voltages_v"][electrode] += delta
                 with self.assertRaisesRegex(ValueError, "full voltages"):
-                    _native_static_binding_problem(binding, changed)
+                    native_workpoint_field_problem(binding, changed)
         mat["prism_voltages_v"][0] += 2e-9
         with self.assertRaisesRegex(ValueError, "P/S voltages"):
-            _native_static_binding_problem(binding, mat)
+            native_workpoint_field_problem(binding, mat)
 
     def test_admitted_scalar_family_keeps_exact_voltages_and_grid_without_source_reads(self):
         from msplatform.assembly.models.mr_static_field import scalar_binding_problem_from_admitted_sources
@@ -345,7 +353,7 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
                 elif change == 'grid': invalid_plan['export_grid']['pitch_mm'][0] = .25
                 elif change == 'source_voltage': invalid_plan['candidate_authority']['analyzer_electrode_voltages_v'][0] += 1
                 else: invalid_materialization['analyzer_electrode_voltages_v'][0] += 1
-                with self.subTest(change=change), self.assertRaises(CandidateContractError):
+                with self.subTest(change=change), self.assertRaises(ModelContractError):
                     scalar_binding_problem_from_admitted_sources(binding, invalid_materialization, invalid_plan, solver)
         self.assertEqual((binding, materialization, plan, solver), before)
 
@@ -394,10 +402,10 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
                     source_mph_record={"path": "mesh/original.mph"}, expected_tetrahedra=7,
                     source_dataset={"solution_tag": "sol1", "dataset_tag": "dset1"})
         with patch("msplatform.components.multi_reflection_tof.operating_authority.load_object", side_effect=lambda p: copy.deepcopy(data[p.as_posix()])), \
-             patch("msplatform.backends.comsol.static_field_binding._record", side_effect=lambda owner, p: {"path": str(p), "bytes": 7}), \
-             patch("msplatform.adapters.comsol.corridor_field.compile_request", return_value=plan):
+             patch("msplatform.results.static_field_lineage._record", side_effect=lambda owner, p: {"path": str(p), "bytes": 7}), \
+             patch("msplatform.applications.mr_corridor_field.compile_request", return_value=plan):
             diagnostic = {}
-            family = scalar_binding_problem(binding, receipt, "binding.json", diagnostic, record=_source_records._record)
+            family = scalar_binding_problem(binding, receipt, "binding.json", diagnostic, record=_source_records._record, compile_request=mr_corridor_field.compile_request)
             self.assertEqual(family["solver_numerics"], after)
             self.assertEqual(diagnostic["solver_before"], before)
             self.assertEqual(family["source_mesh_record"]["path"], "mesh/original.mph")
@@ -413,8 +421,8 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
             for path, key, wrong in changes:
                 previous = data[path][key]
                 data[path][key] = wrong
-                with self.subTest(path=path, key=key), self.assertRaises(CandidateContractError):
-                    scalar_binding_problem(binding, receipt, "binding.json", record=_source_records._record)
+                with self.subTest(path=path, key=key), self.assertRaises(ModelContractError):
+                    scalar_binding_problem(binding, receipt, "binding.json", record=_source_records._record, compile_request=mr_corridor_field.compile_request)
                 data[path][key] = previous
 
     def test_parameterized_projection_uses_real_solve_without_claiming_operator_equivalence(self):
@@ -455,10 +463,10 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
                 "source_mph_record": {"path": "mesh/original.mph"}, "expected_tetrahedra": 7,
                 "source_dataset": {"dataset_tag": "dset1", "solution_tag": "sol1"}}
         with patch("msplatform.components.multi_reflection_tof.operating_authority.load_object", side_effect=lambda p: copy.deepcopy(data[p.as_posix()])), \
-             patch("msplatform.backends.comsol.static_field_binding._record", side_effect=lambda owner, p: {"path": str(p), "bytes": 7}), \
-             patch("msplatform.adapters.comsol.corridor_field.compile_request", return_value=plan) as compile_plan:
+             patch("msplatform.results.static_field_lineage._record", side_effect=lambda owner, p: {"path": str(p), "bytes": 7}), \
+             patch("msplatform.applications.mr_corridor_field.compile_request", return_value=plan) as compile_plan:
             diagnostic = {}
-            family = scalar_binding_problem(binding, receipt, "binding.json", diagnostic, record=_source_records._record)
+            family = scalar_binding_problem(binding, receipt, "binding.json", diagnostic, record=_source_records._record, compile_request=mr_corridor_field.compile_request)
             self.assertEqual(family["source_mesh_record"]["path"], "mesh/original.mph")
             self.assertEqual(Path(diagnostic["actual_model_record"]["path"]), Path("actual/field.mph"))
             self.assertIn("not_established", diagnostic["qualification"])
@@ -475,13 +483,13 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
             for path, key, wrong in changes:
                 original = data[path][key]
                 data[path][key] = wrong
-                with self.subTest(path=path, key=key), self.assertRaises(CandidateContractError):
-                    scalar_binding_problem(binding, receipt, "binding.json", record=_source_records._record)
+                with self.subTest(path=path, key=key), self.assertRaises(ModelContractError):
+                    scalar_binding_problem(binding, receipt, "binding.json", record=_source_records._record, compile_request=mr_corridor_field.compile_request)
                 data[path][key] = original
             changed_grid = copy.deepcopy(binding)
             changed_grid["grid"]["pitch_mm"] = [.5, .125, .25]
-            with self.assertRaisesRegex(CandidateContractError, "grid differs"):
-                scalar_binding_problem(changed_grid, receipt, "binding.json", record=_source_records._record)
+            with self.assertRaisesRegex(ModelContractError, "grid differs"):
+                scalar_binding_problem(changed_grid, receipt, "binding.json", record=_source_records._record, compile_request=mr_corridor_field.compile_request)
 
             # Actual stage015 source shape: one parameter, a declared full PS
             # target, and Study-controlled stopping tightened after the solve.
@@ -503,14 +511,14 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
             after = {**solver, "study_stol": 1e-11, "stationary_stol": 1e-11}
             data["actual/results/solver_after.json"] = after
             diagnostic = {}
-            family = scalar_binding_problem(binding, receipt, "binding.json", diagnostic, record=_source_records._record)
+            family = scalar_binding_problem(binding, receipt, "binding.json", diagnostic, record=_source_records._record, compile_request=mr_corridor_field.compile_request)
             self.assertEqual(family["solver_numerics"], after)
             self.assertEqual(diagnostic["actual_solver_numerics"], after)
             self.assertEqual(family["source_mesh_record"], plan["source_mph_record"])
             self.assertEqual(plan["candidate_authority"], data["actual/inputs/source_authority.json"])
             self.assertEqual(data["actual/results/solver_before.json"]["study_stol"], 1e-9)
             after["stationary_stol"] = 1e-9
-            self.assertEqual(scalar_binding_problem(binding, receipt, "binding.json", record=_source_records._record)["solver_numerics"], after)
+            self.assertEqual(scalar_binding_problem(binding, receipt, "binding.json", record=_source_records._record, compile_request=mr_corridor_field.compile_request)["solver_numerics"], after)
             after["stationary_stol"] = 1e-11
             changes = [("actual/results/parameter_readback.json", "changed_physical_ids", [11, 12]),
                        ("actual/results/parameter_readback.json", "changed_physical_ids", [1, 11, 12, 13, 14, 16, 17]),
@@ -523,22 +531,20 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
             for path, key, wrong in changes:
                 previous = data[path][key]
                 data[path][key] = wrong
-                with self.subTest(path=path, key=key), self.assertRaises(CandidateContractError):
-                    scalar_binding_problem(binding, receipt, "binding.json", record=_source_records._record)
+                with self.subTest(path=path, key=key), self.assertRaises(ModelContractError):
+                    scalar_binding_problem(binding, receipt, "binding.json", record=_source_records._record, compile_request=mr_corridor_field.compile_request)
                 data[path][key] = previous
             solve["strict_stopping"]["study_stol"] = 1e-8
-            with self.assertRaisesRegex(CandidateContractError, "stopping"):
-                scalar_binding_problem(binding, receipt, "binding.json", record=_source_records._record)
+            with self.assertRaisesRegex(ModelContractError, "stopping"):
+                scalar_binding_problem(binding, receipt, "binding.json", record=_source_records._record, compile_request=mr_corridor_field.compile_request)
             solve["strict_stopping"]["study_stol"] = 1e-11
             del solve["qualification_candidate"]
-            with self.assertRaises(CandidateContractError):
-                scalar_binding_problem(binding, receipt, "binding.json", record=_source_records._record)
+            with self.assertRaises(ModelContractError):
+                scalar_binding_problem(binding, receipt, "binding.json", record=_source_records._record, compile_request=mr_corridor_field.compile_request)
 
     @staticmethod
     def _declared_center():
-        from msplatform.workflows.oa_mr.prism_trial import (
-            _bunch_center_source_state, _source_release_record,
-        )
+        from msplatform.assembly.models.oa_mr_flight import _bunch_center_source_state, _source_release_record
         materialization = {
             "source_cohort_role": "controlled_diagnostic",
             "source_selection": {"role": "contiguous_frozen_source_diagnostic_selection"},
@@ -558,15 +564,15 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
         child = copy.deepcopy(mother)
         child["source_expected_particle_ids"] = [1]
         child["fly2_sha256"] = "different-queue"
-        self.assertEqual(_center_source_projection(mother, observation),
-                         _center_source_projection(child, observation))
+        self.assertEqual(selected_center_source_projection(mother, observation),
+                         selected_center_source_projection(child, observation))
         for field, value in (("frame_id", "other_frame"), ("clock_basis", "other_clock")):
             changed = copy.deepcopy(child)
             changed["source_cohort"][field] = value
             if field == "clock_basis":
                 changed["source_clock_basis"] = value
-            self.assertNotEqual(_center_source_projection(mother, observation),
-                                _center_source_projection(changed, observation))
+            self.assertNotEqual(selected_center_source_projection(mother, observation),
+                                selected_center_source_projection(changed, observation))
 
     def test_selected_center_projection_rejects_changed_release_state(self):
         materialization, observation = self._declared_center()
@@ -574,12 +580,12 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
                            ("particle_mass_th", 525.), ("charge_state", 2), ("time_us", 1.)):
             changed = copy.deepcopy(observation)
             changed["source_release_state"][key] = value
-            with self.subTest(key=key), self.assertRaises(CandidateContractError):
-                _center_source_projection(materialization, changed)
+            with self.subTest(key=key), self.assertRaises(ModelContractError):
+                selected_center_source_projection(materialization, changed)
         changed = copy.deepcopy(materialization)
         changed["source_clock_basis"] = "other_clock"
-        with self.assertRaises(CandidateContractError):
-            _center_source_projection(changed, observation)
+        with self.assertRaises(ModelContractError):
+            selected_center_source_projection(changed, observation)
 
     def test_trial_center_projection_and_plain_queue_identity(self):
         baseline, _, _ = self._fixture()
@@ -602,7 +608,7 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
                     path.write_text(json.dumps(value), encoding='utf-8')
                     record.update(bytes=path.stat().st_size, sha256=file_sha256(path))
                 manifest.write_text(json.dumps(document), encoding='utf-8')
-            a, b = [_trial(path) for path in manifests]
+            a, b = [read_trial_observation(path) for path in manifests]
             self.assertEqual(a['frozen_problem'], b['frozen_problem'])
             self.assertNotEqual(a['consumer_projection']['fly2_sha256'], b['consumer_projection']['fly2_sha256'])
             for manifest in manifests:
@@ -614,7 +620,7 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
                 path.write_text(json.dumps(value), encoding='utf-8')
                 record.update(bytes=path.stat().st_size, sha256=file_sha256(path))
                 manifest.write_text(json.dumps(document), encoding='utf-8')
-            a, b = [_trial(path) for path in manifests]
+            a, b = [read_trial_observation(path) for path in manifests]
             self.assertNotEqual(a['frozen_problem'], b['frozen_problem'])
 
     def test_affine_field_retains_scientific_family_and_actual_voltage_authority(self):
@@ -628,19 +634,19 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
         receipt = {"field_binding": {"mode": "comsol_static_scalar_v", "path": "combined.json"},
                    "analyzer_electrode_voltages_v": values.copy(), "stripe_biases_v": [-27., 54.],
                    "prism_voltages_v": [190., -190.]}
-        module = "msplatform.workflows.mr_design.fixed_grid_workpoint"
+        module = "msplatform.applications.static_field_binding"
         with patch(module + ".load_binding", return_value=binding):
             for representation in ("exploratory_affine_s_responses", "exploratory_affine_ps_responses",
                                    "exploratory_materialized_affine_ps_responses"):
                 binding["representation"] = representation
                 with self.subTest(representation=representation):
-                    problem = _static_field_problem(receipt)
+                    problem = workpoint_field_problem(receipt)
                     problem.pop("geometry_sha256")
                     self.assertEqual(problem, binding["response_family"])
                     bad = copy.deepcopy(receipt)
                     bad["prism_voltages_v"][0] += 1.
-                    with self.assertRaises(CandidateContractError):
-                        _static_field_problem(bad)
+                    with self.assertRaises(ModelContractError):
+                        workpoint_field_problem(bad)
 
     def test_materialized_response_retains_family_and_checks_all_actual_voltages(self):
         values = [0.] * 20
@@ -653,9 +659,9 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
         receipt = {"field_binding": {"mode": "comsol_static_scalar_v", "path": "materialized.json"},
                    "analyzer_electrode_voltages_v": values.copy(), "stripe_biases_v": [-27., 54.],
                    "prism_voltages_v": [190., -190.]}
-        module = "msplatform.workflows.mr_design.fixed_grid_workpoint"
-        with patch(module + ".load_binding", return_value=binding), patch(module + ".scalar_binding_problem") as direct:
-            problem = _static_field_problem(receipt)
+        module = "msplatform.applications.static_field_binding"
+        with patch(module + ".load_binding", return_value=binding), patch(module + "._comsol_source.scalar_binding_problem") as direct:
+            problem = workpoint_field_problem(receipt)
             problem.pop("geometry_sha256")
             self.assertEqual(problem, binding["response_family"])
             direct.assert_not_called()
@@ -663,11 +669,11 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
                                  ("analyzer_electrode_voltages_v", 3)):
                 bad = copy.deepcopy(receipt)
                 bad[field][index] += 1.
-                with self.subTest(field=field), self.assertRaises(CandidateContractError):
-                    _static_field_problem(bad)
+                with self.subTest(field=field), self.assertRaises(ModelContractError):
+                    workpoint_field_problem(bad)
 
     def test_static_family_compares_geometry_content_not_export_json_bytes(self):
-        module = "msplatform.workflows.mr_design.fixed_grid_workpoint"
+        module = "msplatform.applications.static_field_binding"
         receipt = {"field_binding": {"mode": "comsol_static_scalar_v", "path": "field.json"}}
         geometry = {"slot_mm": 4., "origin_mm": [0., -55., 0.]}
         variants = [json.loads(json.dumps(geometry, indent=2)),
@@ -676,8 +682,8 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
         for index, resolved in enumerate(variants):
             family = {"geometry_sha256": f"sealed-bytes-{index}", "solver_numerics": {"mesh": "mesh6"}}
             with patch(module + ".load_binding", return_value={"geometry": resolved}), \
-                 patch(module + ".scalar_binding_problem", return_value=family):
-                problems.append(_static_field_problem(receipt))
+                 patch(module + "._comsol_source.scalar_binding_problem", return_value=family):
+                problems.append(workpoint_field_problem(receipt))
         self.assertEqual(problems[0], problems[1])
         self.assertEqual(problems[0], problems[2])
         for changed in ({"slot_mm": 5., "origin_mm": [0., -55., 0.]}, geometry):
@@ -685,27 +691,203 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
             if changed == geometry:
                 family["solver_numerics"]["mesh"] = "mesh5"
             with patch(module + ".load_binding", return_value={"geometry": changed}), \
-                 patch(module + ".scalar_binding_problem", return_value=family):
-                self.assertNotEqual(problems[0], _static_field_problem(receipt))
+                 patch(module + "._comsol_source.scalar_binding_problem", return_value=family):
+                self.assertNotEqual(problems[0], workpoint_field_problem(receipt))
 
     def test_runner_uses_explicit_installed_execution_context(self) -> None:
-        source = RUNNER.read_text(encoding="utf-8-sig")
-        for parameter in ("WorkspaceRoot", "ArtifactRoot", "PythonExe"):
-            self.assertIn(f"[Parameter(Mandatory)][string]${parameter}", source)
-        self.assertIn("& $python -I -B -m msplatform.workflows.mr_design.fixed_grid_workpoint", source)
-        self.assertIn("Join-Path $packageRoot 'components\\multi_reflection_tof\\simion_candidate_two_zone.json'", source)
+        import inspect
+        from msplatform.applications import mr_workpoint_audit as owner
+        self.assertFalse(RUNNER.exists())
+        source = inspect.getsource(owner._fixed_grid_action)
+        self.assertIn("executable=session.context.python_executable", source)
+        self.assertIn("'-I', '-B', '-m', 'msplatform.applications.mr_workpoint_audit'", source)
         for retired in (".venv", "SIMULATION_PYTHON_EXE", "PYTHONPATH", "Invoke-RunToolRootContext"):
             self.assertNotIn(retired, source)
 
     def test_runner_uses_parent_store_and_source_guards(self) -> None:
-        source = RUNNER.read_text(encoding="utf-8-sig")
-        for token in ("PackagePath", "Protect-FixedGridSourceRun", "Enter-RunTerminalConsumptionGuard"):
-            self.assertIn(token, source)
-        for token in ("-CapacityLedgerLifecycleEnabled", "Enter-ArtifactWorkflowCapacitySession",
-                      "Update-ArtifactWorkflowCapacitySession", "Exit-ArtifactWorkflowCapacitySession",
-                      "Write-VerifiedRunManifest", "Complete-FailedRun"):
-            self.assertNotIn(token, source)
-        self.assertNotIn("Invoke-ArtifactCapacityGate", source)
+        import inspect
+        from msplatform.applications import mr_workpoint_audit as owner
+        source = inspect.getsource(owner.execute_fixed_grid)
+        self.assertIn("current_managed_native_store()", source)
+        self.assertIn("_hold_trial_sources(stack, manifest_paths)", source)
+        self.assertIn("run_managed_stage", source)
+        for retired in ("standalone_native_store", "New-RunPackage", "Enter-ArtifactWorkflowCapacitySession"):
+            self.assertNotIn(retired, source)
+
+    def test_source_guards_preserve_terminal_lock_and_unused_payload_without_hashing(self):
+        from contextlib import ExitStack
+        from msplatform.applications import mr_workpoint_audit as owner
+        from msplatform.execution.file_lock import process_file_lock
+        from msplatform.execution.terminal_publication import TERMINAL_LOCK_NAME
+        from msplatform.io import file_identity
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            payload, config, observation = root / 'unused.pa', root / 'run_config.json', root / 'observation.json'
+            payload.write_bytes(b'original historical payload')
+            config.write_text('{}')
+            observation.write_text('{}')
+            manifest = root / 'run_manifest.json'
+            manifest.write_text(json.dumps(dict(outputs=[dict(path=str(payload)),dict(path=str(observation))], inputs={}, run_config=dict(path=str(config)))))
+            with ExitStack() as stack, patch.object(file_identity,'file_sha256',side_effect=AssertionError('unexpected payload hashing')):
+                self.assertEqual(owner._hold_trial_sources(stack,[manifest]),5)
+                for path in (payload, config, observation, manifest):
+                    with self.assertRaises(PermissionError):
+                        path.write_bytes(b'changed')
+                with self.assertRaises(TimeoutError):
+                    with process_file_lock(root / TERMINAL_LOCK_NAME,timeout_seconds=0):
+                        pass
+            self.assertEqual(payload.read_bytes(),b'original historical payload')
+            payload.write_bytes(b'released')
+
+    def test_source_guard_refuses_pending_publication_before_manifest_read(self):
+        from contextlib import ExitStack
+        from msplatform.applications import mr_workpoint_audit as owner
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);manifest=root/'run_manifest.json'
+            manifest.write_text('{}');(root/'.run_terminal_publication.json').write_text('{}')
+            with ExitStack() as stack,patch.object(owner,'_load_object',side_effect=AssertionError('early manifest read')):
+                with self.assertRaisesRegex(ValueError,'publication is incomplete'):
+                    owner._hold_trial_sources(stack,[manifest])
+
+    def test_real_installed_fixed_grid_worker_preserves_five_trial_proposal(self):
+        """Real software worker; injected lifecycle is not Store publication authority."""
+        from types import SimpleNamespace
+        from tests.components.multi_reflection_tof.analysis.test_bunch_source_and_schedule import BunchSourceAndScheduleTest
+        from msplatform.applications import mr_workpoint_audit as owner
+        from msplatform.execution import owner as lifecycle
+        import sys
+        import os
+        baseline, perturbations, _ = self._fixture()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifests = [self._write_trial(root / f'flight_{i}', trial) for i,trial in enumerate((baseline,*perturbations))]
+            for manifest in manifests:
+                document = json.loads(manifest.read_text())
+                document['inputs'] = {}  # Exact terminal-guard manifest shape; no fake Store readiness.
+                manifest.write_text(json.dumps(document))
+            contract = root / 'contract.json'
+            contract.write_text(json.dumps(self._contract()))
+            session = BunchSourceAndScheduleTest()._inert_source_session(root / 'software-action')
+            session.capacity_session = dict(status='active',lease_id='inert-existing-capacity')
+            arguments = dict(BaselineManifest=str(manifests[0]), ContractPath=str(contract), RunId='same-run',
+                PythonExe=sys.executable, WorkspaceRoot=str(root), ArtifactRoot=str(root / 'not-a-store'),
+                **dict(zip(owner._PERTURBATION_ARGUMENTS,map(str,manifests[1:]),strict=True)))
+            original = {path:path.read_bytes() for path in [contract,*manifests]}
+            context, store = SimpleNamespace(python_executable=Path(sys.executable).resolve()), object()
+            launches=[]
+            def run_stage(*args,**kwargs):
+                launches.append(kwargs)
+                for path in manifests:
+                    with self.assertRaises(PermissionError):path.write_bytes(b'changed')
+                return kwargs['action'](session)
+            with patch.object(lifecycle,'current_managed_native_store',return_value={'store':store}), \
+                    patch.object(lifecycle,'run_managed_stage',side_effect=run_stage):
+                result = owner.execute_fixed_grid(context,artifact_store=store,run_id='same-run',arguments=arguments,
+                    policy={'policy':1},retention={'class':'solver_review'},limits={'threads':1},committed_new_bytes=12345)
+            self.assertEqual(result['status'],'success')
+            launch=launches[0]
+            self.assertEqual(launch['descriptor'],dict(project='multi_reflection_tof',mode='downstream_fixed_grid_workpoint',software=['Python 3.11','NumPy']))
+            self.assertEqual(launch['expected_operation_ids'],['fixed_grid_action'])
+            self.assertEqual(launch['committed_new_bytes'],12345)
+            self.assertEqual(Path(launch['action_record']['path']),Path(owner.__file__).resolve())
+            self.assertIs(launch['action'].func,owner._fixed_grid_action)
+            self.assertEqual(len(session.calls),1)
+            self.assertEqual(session.calls[0][0],'fixed_grid_action')
+            self.assertEqual(session.calls[0][1]['arguments'][:4],['-I','-B','-m','msplatform.applications.mr_workpoint_audit'])
+            proposal_path=session.result_dir/'downstream_fixed_grid_workpoint.json'
+            expected=owner.audit(session.input_dir/'workpoint_definition.json')
+            self.assertEqual(proposal_path.read_bytes(),(json.dumps(expected,indent=2)+'\n').replace('\n',os.linesep).encode())
+            self.assertEqual({path:path.read_bytes() for path in original},original)
+            self.assertEqual(len(list((session.input_dir/'trials').rglob('*.json'))),20)
+            self.assertFalse((root/'not-a-store').exists())
+
+    def test_fixed_grid_installed_worker_refuses_tampered_trial_before_proposal(self):
+        from tests.components.multi_reflection_tof.analysis.test_bunch_source_and_schedule import BunchSourceAndScheduleTest
+        from msplatform.applications import mr_workpoint_audit as owner
+        baseline, perturbations, _ = self._fixture()
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            manifests=[self._write_trial(root/f'flight_{i}',trial) for i,trial in enumerate((baseline,*perturbations))]
+            observation=manifests[-1].parent/'two_prism_trial_observation.json'
+            observation.write_bytes(observation.read_bytes()+b' ')
+            before=observation.read_bytes()
+            contract=root/'contract.json';contract.write_text(json.dumps(self._contract()))
+            session=BunchSourceAndScheduleTest()._inert_source_session(root/'software-action')
+            session.capacity_session=dict(status='active',lease_id='inert-existing-capacity')
+            arguments=dict(BaselineManifest=str(manifests[0]),**dict(zip(owner._PERTURBATION_ARGUMENTS,map(str,manifests[1:]),strict=True)))
+            result=owner._fixed_grid_action(session,arguments=arguments,contract=contract,source_guard_count=0,limits={'threads':1})
+            self.assertEqual(result['status'],'failed')
+            self.assertEqual(result['summary']['failure_stage'],'audit_five_trials')
+            self.assertEqual(result['summary']['reason'],'Downstream fixed-grid workpoint audit failed.')
+            self.assertFalse((session.result_dir/'downstream_fixed_grid_workpoint.json').exists())
+            self.assertTrue((session.log_dir/'operation_0001.stderr.log').read_bytes())
+            self.assertEqual(observation.read_bytes(),before)
+
+    def test_fixed_grid_request_refuses_wrong_scope_and_partial_or_mixed_sources(self):
+        from types import SimpleNamespace
+        from msplatform.applications import mr_workpoint_audit as owner
+        from msplatform.execution import owner as lifecycle
+        import sys
+        store=object();context=SimpleNamespace(python_executable=Path(sys.executable).resolve())
+        base=dict(RunId='same-run',PythonExe=sys.executable,WorkspaceRoot='inert',ArtifactRoot='inert',BaselineManifest='missing.json')
+        cases=[(None,{}),({'store':object()},{}),({'store':store},{'Stripe1PerturbationManifest':'one.json'}),
+               ({'store':store},{'PriorWorkpointManifest':'prior.json','Stripe1PerturbationManifest':'one.json'}),
+               ({'store':store},{'script_name':'retired.ps1'})]
+        for scope,extra in cases:
+            with self.subTest(extra=extra),patch.object(lifecycle,'current_managed_native_store',return_value=scope), \
+                    patch.object(lifecycle,'run_managed_stage') as managed:
+                with self.assertRaises(ValueError):
+                    owner.execute_fixed_grid(context,artifact_store=store,run_id='same-run',arguments=dict(base,**extra),
+                        policy={},retention={},limits={},committed_new_bytes=1)
+                managed.assert_not_called()
+
+    def test_fixed_grid_worker_records_only_explicit_files_with_common_owner_subtree(self):
+        """Use the real record validator; this software fixture publishes no Store Stage."""
+        import os
+        from tests.components.multi_reflection_tof.analysis.test_bunch_source_and_schedule import BunchSourceAndScheduleTest
+        from msplatform.applications import mr_workpoint_audit as owner
+        from msplatform.execution.processes import _prepare_process_request
+        from msplatform.io.manifest_records import file_record
+        baseline, perturbations, _ = self._fixture()
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            manifests=[self._write_trial(root/f'flight_{i}',trial) for i,trial in enumerate((baseline,*perturbations))]
+            contract=root/'contract.json';contract.write_text(json.dumps(self._contract()))
+            session=BunchSourceAndScheduleTest()._inert_source_session(root/'software-action')
+            session.capacity_session=dict(status='active',lease_id='inert-existing-capacity')
+            # This exact subtree is created by the real common Store owner.
+            authority=session.input_dir/'owner';authority.mkdir()
+            (authority/'action.py').write_bytes(Path(owner.__file__).read_bytes())
+            unrelated=session.input_dir/'not-consumed.json';unrelated.write_text('{}')
+            session.context.workspace=root
+            session.context.host_state_path=root/'unused-host.sqlite3'
+            session.context.policy_path=root/'unused-policy.json'
+            actual=session.run_process;validated=[]
+            def run_validated(operation_id,**kwargs):
+                options=dict(executable=kwargs['executable'],arguments=kwargs['arguments'],working_directory=session.run_dir,
+                    run_directory=session.artifact_run_dir,stdout_path=session.log_dir/'stdout.log',stderr_path=session.log_dir/'stderr.log',
+                    usage_path=session.log_dir/'usage.json',role=kwargs['role'],stage=kwargs['stage'],run_id='inert-software-run',
+                    limits=kwargs['limits'],immutable_input_records=kwargs['immutable_input_records'])
+                with patch.dict(os.environ,{'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN':''}):
+                    prepared=_prepare_process_request(session.context,**options)
+                    validated.append(prepared['immutable_input_records'])
+                    for bad in ([*kwargs['immutable_input_records'],file_record(authority,'required_evidence')],
+                                [*kwargs['immutable_input_records'],kwargs['immutable_input_records'][0]]):
+                        with self.assertRaisesRegex(ValueError,'unique absolute frozen file records'):
+                            _prepare_process_request(session.context,**dict(options,immutable_input_records=bad))
+                return actual(operation_id,**kwargs)
+            session.run_process=run_validated
+            arguments=dict(BaselineManifest=str(manifests[0]),**dict(zip(owner._PERTURBATION_ARGUMENTS,map(str,manifests[1:]),strict=True)))
+            result=owner._fixed_grid_action(session,arguments=arguments,contract=contract,source_guard_count=0,limits={'threads':1})
+            self.assertEqual(result['status'],'success')
+            self.assertEqual(len(validated),1)
+            records=validated[0]
+            paths=[Path(record['path']).resolve() for record in records]
+            self.assertEqual(len(paths),len(set(map(lambda path:str(path).casefold(),paths))))
+            self.assertNotIn(authority.resolve(),paths)
+            self.assertNotIn(unrelated.resolve(),paths)
+            self.assertTrue(all(record['exists'] is True and Path(record['path']).is_file() for record in records))
+            self.assertFalse(session.context.host_state_path.exists())
 
     @staticmethod
     def _fixture():
@@ -754,7 +936,7 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
     def test_rejects_non_single_axis_perturbation(self) -> None:
         baseline, perturbations, _jacobian = self._fixture()
         perturbations[0]["voltages_v"][1] += 0.1
-        with self.assertRaisesRegex(CandidateContractError, "change only"):
+        with self.assertRaisesRegex(ModelContractError, "change only"):
             solve_linearized_step(
                 baseline,
                 perturbations,
@@ -791,7 +973,7 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
     def test_rejects_zero_step(self) -> None:
         baseline, perturbations, _ = self._fixture()
         perturbations[0]["voltages_v"] = list(baseline["voltages_v"])
-        with self.assertRaisesRegex(CandidateContractError, "nonzero step"):
+        with self.assertRaisesRegex(ModelContractError, "nonzero step"):
             solve_linearized_step(
                 baseline, perturbations,
                 lower_bounds_v=[-100, 1, 1, -400], upper_bounds_v=[-1, 100, 400, -1],
@@ -803,7 +985,7 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
     def test_rejects_changed_frozen_problem(self) -> None:
         baseline, perturbations, _jacobian = self._fixture()
         perturbations[3]["frozen_problem"] = {"target_k": 24.5}
-        with self.assertRaisesRegex(CandidateContractError, "frozen physical problem"):
+        with self.assertRaisesRegex(ModelContractError, "frozen physical problem"):
             solve_linearized_step(
                 baseline,
                 perturbations,
@@ -818,7 +1000,7 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
 
     @staticmethod
     def _contract():
-        path = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json"
+        path = Path(__file__).with_name("fixtures") / "mr_physical_model_v1.json"
         contract = json.loads(path.read_text(encoding="utf-8-sig"))
         contract["downstream_fixed_grid_workpoint_profile"]["active_stripe_axes"] = list(UNKNOWN_NAMES[:2])
         # Synthetic frozen trials below deliberately describe K=25.5.
@@ -907,7 +1089,7 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
                     reviewed_path.write_bytes(reviewed_path.read_bytes().replace(b" ", b"\t", 1))
                 if tamper_resolved:
                     contract_path.write_bytes(contract_path.read_bytes().replace(b" ", b"\t", 1))
-                return _trial(path)
+                return read_trial_observation(path)
 
             original = self._contract()
             original["downstream_fixed_grid_workpoint_profile"]["automatic_iteration"].pop(
@@ -927,7 +1109,7 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
                 science_changed[section] = {"changed_physics": index}
                 self.assertNotEqual(anchor["frozen_problem"],
                                     load(index, science_changed)["frozen_problem"])
-            with self.assertRaisesRegex(CandidateContractError, "identity differs"):
+            with self.assertRaisesRegex(ModelContractError, "identity differs"):
                 load(6, changed, wrong_reviewed_hash=True)
 
             effective = copy.deepcopy(changed)
@@ -945,7 +1127,7 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
             other_reviewed_physics["source"] = {"changed_physics": True}
             self.assertNotEqual(seed["frozen_problem"],
                                 load(10, effective, reviewed=other_reviewed_physics)["frozen_problem"])
-            with self.assertRaisesRegex(CandidateContractError, "identity differs"):
+            with self.assertRaisesRegex(ModelContractError, "identity differs"):
                 load(11, effective, reviewed=reviewed_seed, wrong_reviewed_hash=True)
             for index, mutation in ((12, "tamper_reviewed"), (13, "tamper_resolved")):
                 with self.subTest(mutation=mutation), self.assertRaisesRegex(AssertionError, "SHA-256"):
@@ -984,10 +1166,10 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
         self.assertEqual(result["lower_bounds_v"][1], 0.0)
         self.assertEqual(result["upper_bounds_v"][1], 0.0)
         baseline["voltages_v"][1] = 0.001
-        with self.assertRaisesRegex(CandidateContractError, "inactive S2"):
+        with self.assertRaisesRegex(ModelContractError, "inactive S2"):
             resolve_numerics(contract, baseline)
         for names in (None, [], ["s1"], ["stripe_2_voltage_v"], ["stripe_1_voltage_v"] * 2):
-            with self.subTest(names=names), self.assertRaises(CandidateContractError):
+            with self.subTest(names=names), self.assertRaises(ModelContractError):
                 resolve_active_stripe_axes({"active_stripe_axes": names})
 
     def test_audit_reads_materialized_stripes_freezes_projection_and_ignores_unused_pa(self):
@@ -1011,11 +1193,11 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
             changed_contract = self._contract()
             changed_contract["nominal"]["target_drift_period_ratio"] = 24.5
             contract_path.write_text(json.dumps(changed_contract), encoding="utf-8")
-            with self.assertRaisesRegex(CandidateContractError, "target K"):
+            with self.assertRaisesRegex(ModelContractError, "target K"):
                 audit(definition_path)
             definition["maximum_abs_step_v"] = [99]*4
             definition_path.write_text(json.dumps(definition), encoding="utf-8")
-            with self.assertRaisesRegex(CandidateContractError, "overrides"):
+            with self.assertRaisesRegex(ModelContractError, "overrides"):
                 audit(definition_path)
 
     def test_iteration_rejects_changed_source_offset_and_profile(self):
@@ -1051,7 +1233,7 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
             manifest["run_config"].update(bytes=config_path.stat().st_size, sha256=file_sha256(config_path))
             manifest_path.write_text(json.dumps(manifest))
             with self.assertRaisesRegex(Exception, "mode and receipt disagree"):
-                _trial(manifest_path)
+                read_trial_observation(manifest_path)
             receipt = manifest_path.parent / "native_corridor_runtime_family.json"
             receipt.write_text(json.dumps({
                 "schema_version": 1, "role": "mrtof_private_native_corridor_family", "status": "prepared",
@@ -1062,12 +1244,12 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
             manifest["outputs"].append({"path": str(receipt), "exists": True,
                                         "bytes": receipt.stat().st_size, "sha256": file_sha256(receipt)})
             manifest_path.write_text(json.dumps(manifest))
-            trial = _trial(manifest_path, Path(temp) / "frozen")
+            trial = read_trial_observation(manifest_path, Path(temp) / "frozen")
             self.assertEqual(trial["frozen_problem"]["native_bank_identity"]["cache_key"], "A" * 64)
             self.assertTrue((Path(temp) / "frozen" / receipt.name).is_file())
             receipt.write_text("{}")
             with self.assertRaises(Exception):
-                _trial(manifest_path)
+                read_trial_observation(manifest_path)
 
     def test_trial_rejects_consumed_output_corruption(self):
         baseline, _, _ = self._fixture()
@@ -1075,10 +1257,10 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
             manifest = self._write_trial(Path(temp) / "trial", baseline)
             (manifest.parent / "two_prism_trial_observation.json").write_text("{}", encoding="utf-8")
             with self.assertRaisesRegex(AssertionError, "byte count"):
-                _trial(manifest)
+                read_trial_observation(manifest)
 
     def test_native_history_uses_bound_small_evidence_not_retired_payload(self):
-        from msplatform.backends.comsol.static_field_binding import load_binding, verify_joint_asset_records
+        from msplatform.applications.static_field_binding import load_binding, verify_joint_asset_records
         from msplatform.analysis.mr_observations import _collision_geometry_projection
 
         baseline, _, _ = self._fixture()
@@ -1136,7 +1318,7 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
             manifest["inputs"] = {"static_field_binding": binding_record}
             manifest["outputs"][1] = record(materialization_path, mat)
             trial_path.write_text(json.dumps(manifest), encoding="utf-8")
-            original = _trial(trial_path)
+            original = read_trial_observation(trial_path)
             self.assertEqual(original["frozen_problem"]["static_field_problem"]["grid"], grid)
             # A current stopping policy remains analyzable from its sealed small
             # contract after PA retirement, and must match the flown readback.
@@ -1154,13 +1336,13 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
                 surface="fractional", boundary_mode="grounded_enclosure")
             manifest["outputs"][1] = record(materialization_path, mat)
             trial_path.write_text(json.dumps(manifest), encoding="utf-8")
-            strict = _trial(trial_path)
+            strict = read_trial_observation(trial_path)
             self.assertEqual(strict["frozen_problem"]["static_field_problem"]["solver_numerics"]["convergence_v"], 1e-5)
             mat["field_binding"]["native_solver_numerics"]["convergence_v"] = 1e-7
             manifest["outputs"][1] = record(materialization_path, mat)
             trial_path.write_text(json.dumps(manifest), encoding="utf-8")
-            with self.assertRaisesRegex(CandidateContractError, "parent stopping identity"):
-                _trial(trial_path)
+            with self.assertRaisesRegex(ModelContractError, "parent stopping identity"):
+                read_trial_observation(trial_path)
             for key in ("numerical_contract_path", "refine_stopping", "convergence_v"):
                 plan.pop(key)
             records["numerical_plan"] = record(Path(sources["numerical_plan"]), plan)
@@ -1184,13 +1366,13 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
             manifest["inputs"]["static_field_binding"] = record(binding_path, descriptor)
             manifest["outputs"][1] = record(materialization_path, mat)
             trial_path.write_text(json.dumps(manifest), encoding="utf-8")
-            self.assertEqual(_trial(trial_path)["frozen_problem"]["static_field_problem"]["grid"], grid)
+            self.assertEqual(read_trial_observation(trial_path)["frozen_problem"]["static_field_problem"]["grid"], grid)
             summary["refine_completed"] = False
             extra[0] = record(owner/"summary.json", summary)
             owner_manifest.write_text(json.dumps(dict(status="success", outputs=[
                 *(r for n, r in records.items() if n != "surface"), *extra])), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "non-generation evidence"):
-                _trial(trial_path)
+                read_trial_observation(trial_path)
             records["surface"] = surface_record
             sources["surface"] = surface_record["path"]
             parent["surface_path"] = sources["surface"]
@@ -1202,8 +1384,8 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
             bad_config["provenance"]["upstream_manifest_verification"]["geometry"]["instances"][1]["origin_mm"][1] = 1.
             manifest["run_config"] = record(trial_path.parent / "run_config.json", bad_config)
             trial_path.write_text(json.dumps(manifest), encoding="utf-8")
-            with self.assertRaisesRegex(CandidateContractError, "collision instances"):
-                _trial(trial_path)
+            with self.assertRaisesRegex(ModelContractError, "collision instances"):
+                read_trial_observation(trial_path)
             manifest["run_config"] = record(trial_path.parent / "run_config.json", config)
             trial_path.write_text(json.dumps(manifest), encoding="utf-8")
             # Metadata stays usable after retirement; actual field consumption
@@ -1215,31 +1397,31 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
             # A binding not sealed by the flight is never trusted.
             manifest["inputs"] = {}
             trial_path.write_text(json.dumps(manifest), encoding="utf-8")
-            with self.assertRaisesRegex(CandidateContractError, "bound static field"):
-                _trial(trial_path)
+            with self.assertRaisesRegex(ModelContractError, "bound static field"):
+                read_trial_observation(trial_path)
             manifest["inputs"] = {"static_field_binding": binding_record}
             trial_path.write_text(json.dumps(manifest), encoding="utf-8")
             authority_path = Path(sources["voltage_authority"])
             authority_path.write_text(json.dumps({"analyzer_electrode_voltages_v": [1.] * 20}), encoding="utf-8")
             with self.assertRaisesRegex(AssertionError, "voltage_authority"):
-                _trial(trial_path)
+                read_trial_observation(trial_path)
             authority_path.write_text(json.dumps(authority), encoding="utf-8")
             binding_path.write_text("{}", encoding="utf-8")
             with self.assertRaisesRegex(AssertionError, "static_field_binding"):
-                _trial(trial_path)
+                read_trial_observation(trial_path)
             binding_path.write_text(json.dumps(descriptor), encoding="utf-8")
             bad = copy.deepcopy(mat)
             bad["field_binding"]["grid"]["pitch_mm"][1] = .25
             manifest["outputs"][1] = record(materialization_path, bad)
             trial_path.write_text(json.dumps(manifest), encoding="utf-8")
-            with self.assertRaisesRegex(CandidateContractError, "grid or source"):
-                _trial(trial_path)
+            with self.assertRaisesRegex(ModelContractError, "grid or source"):
+                read_trial_observation(trial_path)
             bad = copy.deepcopy(mat)
             bad["analyzer_electrode_voltages_v"][0] = 1.
             manifest["outputs"][1] = record(materialization_path, bad)
             trial_path.write_text(json.dumps(manifest), encoding="utf-8")
-            with self.assertRaisesRegex(CandidateContractError, "full voltages"):
-                _trial(trial_path)
+            with self.assertRaisesRegex(ModelContractError, "full voltages"):
+                read_trial_observation(trial_path)
 
     def test_trial_rejects_inconsistent_observed_prism_voltage(self):
         baseline, _, _ = self._fixture()
@@ -1253,13 +1435,13 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
             path.write_text(json.dumps(observation), encoding="utf-8")
             record.update(bytes=path.stat().st_size, sha256=file_sha256(path))
             manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
-            with self.assertRaisesRegex(CandidateContractError, "observed prism"):
-                _trial(manifest_path)
+            with self.assertRaisesRegex(ModelContractError, "observed prism"):
+                read_trial_observation(manifest_path)
 
     def test_rank_deficiency_does_not_publish_proposal(self):
         baseline, perturbations, _ = self._fixture()
         perturbations[3]["residual_vector"] = baseline["residual_vector"]
-        with self.assertRaisesRegex(CandidateContractError, "not square exact"):
+        with self.assertRaisesRegex(ModelContractError, "not square exact"):
             solve_linearized_step(
                 baseline, perturbations, lower_bounds_v=[-100, 1, 100, -300],
                 upper_bounds_v=[-1, 100, 300, -100], parameter_scales_v=[25, 50, 190, 190],

@@ -28,10 +28,9 @@ if(-not$blocked-or$NativeOperations.Count-ne1){throw 'Unknown native exit was re
         self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
 
     def test_real_consumers_share_release_and_completion_and_remove_private_terminal_paths(self):
-        resources = REPO / "src/msplatform/workflows/resources"
         for workflow in ("interface_readiness", "mass_filter_reference"):
-            name = "run_mass_filter_simion.ps1" if workflow == "mass_filter_reference" else "run_simion.ps1"
-            source = (resources / name).read_text()
+            path = REPO / "src/msplatform/applications/resources/rf_mass_filter_simion_stage.ps1" if workflow == "mass_filter_reference" else REPO / "src/msplatform/applications/resources/rf_interface_simion_stage.ps1"
+            source = path.read_text()
             for token in ("Write-RfStoreWorkerCompletion", "Get-RfSimionStoppedWriterCompletion",
                           "NativeOperations=$nativePreparation", "Initialize-RfStoreSimionPreparedField"):
                 self.assertIn(token, source)

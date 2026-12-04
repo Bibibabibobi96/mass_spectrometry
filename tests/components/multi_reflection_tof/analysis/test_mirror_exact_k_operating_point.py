@@ -10,11 +10,11 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from msplatform.workflows.mr_design import dual_stripe_operating_seed
+from msplatform.applications import mr_stripe_seed as dual_stripe_operating_seed
 from msplatform.components.multi_reflection_tof.dual_stripe_l0 import (
     materialize_native_stripe_spatial_return_root,
 )
-from msplatform.workflows.mr_design.mirror_exact_k_operating_point import (
+from msplatform.components.multi_reflection_tof.mirror_exact_k import (
     exact_k_contract_projection,
     EXACT_K_SELECTOR_STATUS,
     ManagedExactKOperatingPoint,
@@ -31,12 +31,10 @@ from msplatform.components.multi_reflection_tof.stripe_shape_selection import (
     load_native_stripe_shape_selection,
     native_stripe_geometry_projection_sha256,
 )
-from msplatform.components.multi_reflection_tof.candidate_contract import (
-    CandidateContractError,
-)
+from msplatform.contracts.machine_contracts import ModelContractError
 
 
-CONTRACT = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json"
+CONTRACT = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json"
 
 
 class MirrorExactKOperatingPointTest(unittest.TestCase):
@@ -101,7 +99,7 @@ class MirrorExactKOperatingPointTest(unittest.TestCase):
         del malformed["prism_transport"]["two_prism_injection_l0"][
             "low_field_angle_and_positive_mirror_turn_authority"
         ]
-        with self.assertRaises(CandidateContractError):
+        with self.assertRaises(ModelContractError):
             exact_k_contract_projection(malformed)
 
     def test_td_over_t0_uses_exact_orthogonal_energy_partition_with_axial_width(self) -> None:
@@ -196,7 +194,7 @@ print('MR_STRIPE_SCIENCE_COLD_IMPORT=PASS')
     def test_native_shape_loader_rejects_old_or_changed_authority(self) -> None:
         old = copy.deepcopy(self.shape.receipt())
         old["schema_version"] = 0
-        with self.assertRaises(CandidateContractError):
+        with self.assertRaises(ModelContractError):
             load_native_stripe_shape_selection(old, self.contract)
 
         changed = copy.deepcopy(self.shape.receipt())
@@ -204,7 +202,7 @@ print('MR_STRIPE_SCIENCE_COLD_IMPORT=PASS')
         changed["kappa_prime_numerical_gate"]["actual_abs_residual"] = abs(
             changed["spatial_shape_root"]["kappa_prime"]
         )
-        with self.assertRaises(CandidateContractError):
+        with self.assertRaises(ModelContractError):
             load_native_stripe_shape_selection(changed, self.contract)
 
     def test_native_shape_contract_rejects_missing_or_invalid_controls(self) -> None:
@@ -212,14 +210,14 @@ print('MR_STRIPE_SCIENCE_COLD_IMPORT=PASS')
         del missing["dual_stripe_l0"]["native_spatial_shape_branch"][
             "root_absolute_tolerance"
         ]
-        with self.assertRaises(CandidateContractError):
+        with self.assertRaises(ModelContractError):
             build_native_stripe_shape_selection(missing)
 
         invalid = copy.deepcopy(self.contract)
         invalid["dual_stripe_l0"]["native_spatial_shape_branch"][
             "maximum_root_iterations"
         ] = True
-        with self.assertRaises(CandidateContractError):
+        with self.assertRaises(ModelContractError):
             build_native_stripe_shape_selection(invalid)
 
     def test_exact_k_downstream_seed_materializes_native_shape_without_paper_inverse(self) -> None:
@@ -258,17 +256,17 @@ print('MR_STRIPE_SCIENCE_COLD_IMPORT=PASS')
                 return_value=managed,
             ),
             patch.object(
-                dual_stripe_operating_seed,
+                dual_stripe_operating_seed.science,
                 "_evaluate_exact_k_seed_consistency",
                 return_value=consistency,
             ),
             patch.object(
-                dual_stripe_operating_seed,
+                dual_stripe_operating_seed.science,
                 "solve_dimensionless_paper_target",
                 side_effect=forbidden,
             ),
             patch.object(
-                dual_stripe_operating_seed,
+                dual_stripe_operating_seed.science,
                 "derive_manufactured_basis_voltage_seed",
                 side_effect=forbidden,
             ),

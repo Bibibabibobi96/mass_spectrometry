@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import stat
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -11,7 +13,8 @@ import unittest
 
 from msplatform.io.file_identity import file_sha256
 from tests.simion.test_pa_family_cache import identity, write_historical_family
-from tests.test_support.historical_capacity_witness import record_historical_object
+from msplatform.applications import pa_family_store
+from msplatform.storage import ArtifactStore
 
 
 REPO = Path(__file__).resolve().parents[2]
@@ -19,43 +22,44 @@ REPO = Path(__file__).resolve().parents[2]
 
 class NativeFastAdjustRuntimeSupportTests(unittest.TestCase):
     def test_governed_transaction_uses_guarded_private_copy_without_generation(self):
-        from tests.test_support.capacity_protection_witness import write_lease
         from tests.simion.test_pa_family_cache import HistoricalPAFamilyCacheTests
-        from msplatform.execution import capacity_ledger
-
         fixture = HistoricalPAFamilyCacheTests()
         fixture.setUp()
         self.addCleanup(fixture.tearDown)
         root = fixture.root
-        artifacts = root/'artifacts'
-        artifacts.mkdir()
-        capacity_ledger.initialize_capacity_ledger(artifacts, objects=[])
-        cache = artifacts/'platform/simion/pa_family_cache'
-        run = artifacts/'projects/fixture/runs/fixture'
+        store = ArtifactStore(root/'store')
+        reservation = store.reserve(4096)
+        lease_id = reservation.__enter__()
+        self.addCleanup(reservation.__exit__, None, None, None)
+        run = store.root/'runs/fixture'
         run.mkdir(parents=True)
         producer = run/'run_config.json'
         producer.write_text(json.dumps(dict(run_id='fixture', project='fixture')), encoding='utf-8')
-        record_historical_object(artifacts, path=run, object_class='light_evidence',
-            bytes_count=producer.stat().st_size, owner='runtime-fixture')
-        (fixture.source/'field.response1.pa').write_bytes(b'inert PA bytes')
-        (fixture.source/'field.pa1').write_bytes(b'inert PA bytes')
-        exporter = root / "export.lua"
-        exporter.write_text("-- inert exporter identity", encoding="utf-8")
-        names = ("field.pa#", "field.response1.pa", "responses.json")
-        recipe = dict(schema_version=2, source_location="build_scratch", receipt_name="responses.json",
-            exporter_path=str(exporter), exports=[dict(response_id=1, source_name="field.pa1", standalone_name="field.response1.pa")])
-        sealed = write_historical_family(cache, identity(), fixture.source, names,
-            owner='runtime-fixture', producer_run_config=producer, response_receipt=recipe,
-            scratch_sources={'field.pa1':fixture.source/'field.pa1'}, publish=False)
-        # No source native family is available. Only the actual sealed owner
-        # inventory, raw array and detached response may supply the copy.
+        exporter = root/'export.lua'
+        exporter.write_text('-- inert exporter identity', encoding='utf-8')
+        names = ('field.pa#', 'field.response1.pa', 'responses.json')
+        recipe = dict(schema_version=2, source_location='build_scratch', receipt_name='responses.json',
+            exporter_path=str(exporter), exports=[dict(response_id=1, source_name='field.pa1', standalone_name='field.response1.pa')])
+        first = pa_family_store.advance_store_pa_family_transaction(store, identity(), names, response_receipt=recipe)
+        (first.build_directory/'field.pa#').write_bytes(b'raw')
+        (first.build_directory/'field.response1.pa').write_bytes(b'inert PA bytes')
+        (first.scratch_directory/'field.pa1').write_bytes(b'inert PA bytes')
+        sealed = pa_family_store.advance_store_pa_family_transaction(store, identity(), names, response_receipt=recipe)
+        transaction = json.loads((sealed.transaction_directory/'transaction.json').read_text(encoding='utf-8'))
         (sealed.scratch_directory/'field.pa1').chmod(stat.S_IWRITE)
         (sealed.scratch_directory/'field.pa1').unlink()
-        write_lease(artifacts, lease_id="runtime-fixture", owner="runtime-fixture",
-            protected_cache_keys=[sealed.cache_key], protected_paths=[run])
-        session = dict(role="artifact_workflow_capacity_session", status="active", artifact_root=str(artifacts),
-            lease_id="runtime-fixture", owner="runtime-fixture", protected_paths=[str(run)])
-        (root / "session.json").write_text(json.dumps(session), encoding="utf-8")
+        session = dict(role='store_native_stage_capacity', status='active', artifact_root=str(store.root),
+            lease_id=lease_id, owner='store-native:fixture')
+        (root/'session.json').write_text(json.dumps(session), encoding='utf-8')
+        ArtifactStore(root/'foreign-store')
+        native_history = root/'historical-native.pa1'
+        native_history.write_bytes(b'inert PA bytes')
+        archived = write_historical_family(root/'history', identity(), sealed.build_directory, names,
+            owner='historical-fixture', producer_run_config=producer, response_receipt=recipe,
+            scratch_sources={'field.pa1': native_history}, publish=False)
+        archived_path = archived.transaction_directory/'transaction.json'
+        archived_bytes = archived_path.read_bytes()
+        (store.root/'work/historical-transaction.json').write_bytes(archived_bytes)
         before = {p.name: file_sha256(p) for p in sealed.build_directory.iterdir()}
         shim = root / "native.ps1"
         shim.write_text(r'''
@@ -70,25 +74,47 @@ if($args[4]-notin@('--controller','--append')){throw 'Unexpected software native
 ''', encoding="utf-8")
         driver = root / "driver.ps1"
         driver.write_text(r'''
-param($Repo,$Python,$Root,$Transaction,$Key,$Inventory,$Owner,$Producer,$Shim)
+param($Repo,$Python,$Root,$Transaction,$Key,$Inventory,$Owner,$Producer,$Shim,$StoreRoot)
 $ErrorActionPreference='Stop'
 . (Join-Path $Repo 'src/msplatform/adapters/simion/resources/native_fast_adjust_runtime_support.ps1')
 function Get-HostResourceBudget {param($Role,$Stage);return @{}}
 function Update-HostResourceStage {param($Lease,$Stage,$Budget,$RetainedMemoryBytes);return $Lease}
 function Invoke-RunToolRootContext {param($RepoRoot,$Operation);Push-Location $RepoRoot;try{&$Operation}finally{Pop-Location}}
 $base=@{TransactionPath=$Transaction;ExpectedCacheKey=$Key;ExpectedInventorySha256=$Inventory;ExpectedOwner=$Owner;
- ProducerRunConfig=$Producer;CapacitySessionPath=(Join-Path $Root 'session.json');ReceiptName='responses.json';RawName='field.pa#';
+ StoreRoot=$StoreRoot;ProducerRunConfig=$Producer;StoreCapacitySessionPath=(Join-Path $Root 'session.json');ReceiptName='responses.json';RawName='field.pa#';
  ExpectedResponseIds=@(1);Python=$Python;RepoRoot=$Repo;SimionExe=$Shim;ResourceLease=@{fixture=$true};RunId='fixture'}
+$preflight=@{};foreach($name in @('TransactionPath','ExpectedCacheKey','ExpectedInventorySha256','ExpectedOwner','StoreRoot','ProducerRunConfig','StoreCapacitySessionPath','ReceiptName','RawName','ExpectedResponseIds','Python','RepoRoot')){$preflight[$name]=$base[$name]}
+$checked=Get-NativeFastAdjustRuntimeSource @preflight -FamilyPrefix 'preflight'
+if($checked.cache_key-ne$Key){throw 'Installed once preflight selected the wrong source'}
+if(Test-Path -LiteralPath (Join-Path $Root 'closure-imported.txt')){throw 'Installed branch used the explicit closure'}
+$preflight.ExpectedInventorySha256='F'*64
+$failed=$false;try{$null=Get-NativeFastAdjustRuntimeSource @preflight -FamilyPrefix 'bad-installed'}catch{$failed=$true}
+if(-not$failed){throw 'Installed branch accepted wrong inventory'}
+$preflight.ExpectedInventorySha256=$Inventory
+$preflight.SourceClosureRoot=Join-Path $Root 'missing-closure'
+$failed=$false;try{$null=Get-NativeFastAdjustRuntimeSource @preflight -FamilyPrefix 'missing'}catch{$failed=$true}
+if(-not$failed){throw 'Missing explicit closure fell back to the installation'}
+$preflight.SourceClosureRoot=Join-Path $Root 'closure'
+$checked=Get-NativeFastAdjustRuntimeSource @preflight -FamilyPrefix 'closure'
+if($checked.cache_key-ne$Key-or-not(Test-Path -LiteralPath (Join-Path $Root 'closure-imported.txt'))){throw 'Explicit closure was not selected'}
+$base.SourceClosureRoot=$preflight.SourceClosureRoot
 $rows=@()
-foreach($label in @('valid','wrong-owner','wrong-inventory','wrong-session')){
+foreach($label in @('valid','wrong-owner','wrong-inventory','wrong-session','wrong-root','wrong-lease','historical')){
  $args=@{}+$base
  if($label-eq'wrong-owner'){$args.ExpectedOwner='other-owner'}
  if($label-eq'wrong-inventory'){$args.ExpectedInventorySha256='F'*64}
  if($label-eq'wrong-session'){
-  $session=Get-Content $base.CapacitySessionPath -Raw|ConvertFrom-Json -AsHashtable
+  $session=Get-Content $base.StoreCapacitySessionPath -Raw|ConvertFrom-Json -AsHashtable
   $session.owner='other-workflow';$session|ConvertTo-Json|Set-Content (Join-Path $Root 'wrong-session.json')
-  $args.CapacitySessionPath=Join-Path $Root 'wrong-session.json'
+  $args.StoreCapacitySessionPath=Join-Path $Root 'wrong-session.json'
  }
+ if($label-eq'wrong-root'){$args.StoreRoot=Join-Path $Root 'foreign-store'}
+ if($label-eq'wrong-lease'){
+  $session=Get-Content $base.StoreCapacitySessionPath -Raw|ConvertFrom-Json -AsHashtable
+  $session.lease_id='false-reservation';$session|ConvertTo-Json|Set-Content (Join-Path $Root 'wrong-lease.json')
+  $args.StoreCapacitySessionPath=Join-Path $Root 'wrong-lease.json'
+ }
+ if($label-eq'historical'){$args.TransactionPath=Join-Path $StoreRoot 'work/historical-transaction.json'}
  $ops=[Collections.Generic.List[object]]::new()
  try{
   $result=New-NativeFastAdjustRuntimeFamily @args -FamilyPrefix $label -DestinationDirectory (Join-Path $Root $label) `
@@ -101,10 +127,24 @@ foreach($label in @('valid','wrong-owner','wrong-inventory','wrong-session')){
 }
 $rows|ConvertTo-Json -Depth 32|Set-Content (Join-Path $Root 'report.json')
 ''', encoding="utf-8")
+        closure = root / 'closure' / 'src' / 'msplatform'
+        shutil.copytree(REPO / 'src/msplatform', closure, ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
+        worker = closure / 'applications/pa_family_worker.py'
+        closure_marker = root / 'closure-imported.txt'
+        frozen_text = worker.read_text(encoding='utf-8')
+        worker.write_text(frozen_text.replace('from __future__ import annotations',
+            'from __future__ import annotations\nfrom pathlib import Path as _MarkerPath\n_MarkerPath('+repr(str(closure_marker))+').write_text("selected")', 1), encoding='utf-8')
+        hostile = root / 'hostile'; package = hostile / 'msplatform' / 'applications'; package.mkdir(parents=True)
+        (hostile / 'msplatform' / '__init__.py').write_text('')
+        (package / '__init__.py').write_text('')
+        marker = root / 'hostile-imported.txt'
+        (package / 'pa_family_worker.py').write_text(f"import sys; from pathlib import Path; Path({str(marker)!r}).write_text(repr(sys.argv))\n")
+        environment = dict(os.environ, PYTHONPATH=str(hostile), PYTHONOPTIMIZE='2')
         process = subprocess.run(["pwsh", "-NoProfile", "-File", str(driver), str(REPO), sys.executable,
             str(root), str(sealed.transaction_directory / "transaction.json"), sealed.cache_key, sealed.inventory_sha256,
-            'runtime-fixture', str(producer), str(shim)], cwd=REPO,
+            transaction['owner'], str(producer), str(shim), str(store.root)], cwd=REPO, env=environment,
             capture_output=True, text=True, encoding="utf-8", check=False, timeout=90)
+        self.assertFalse(marker.exists(), marker.read_text() if marker.exists() else '')
         self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
         rows = json.loads((root / "report.json").read_text(encoding="utf-8-sig"))
         self.assertEqual(rows[0]["status"], "pass", (rows, process.stdout, process.stderr))
@@ -116,8 +156,19 @@ $rows|ConvertTo-Json -Depth 32|Set-Content (Join-Path $Root 'report.json')
         for row in rows[1:]:
             self.assertEqual(row["status"], "rejected", row)
             self.assertEqual(row["operations"], [])
+            self.assertFalse((root/row["label"]).exists())
         self.assertEqual(before, {p.name: file_sha256(p) for p in sealed.build_directory.iterdir()})
-        self.assertFalse(list(cache.rglob("cache_manifest.json")))
+        self.assertFalse(list(store.root.rglob("cache_manifest.json")))
+        self.assertEqual(archived_path.read_bytes(), archived_bytes)
+
+    def test_optimized_python_cannot_remove_runtime_source_admission(self):
+        code = ("import sys; sys.path.insert(0,sys.argv[1]); "
+                "from msplatform.applications.pa_family_worker import _runtime_source; "
+                "_runtime_source(['x','receipt.json','field.pa#','1','key','hash','Published','','','','missing','once',''])")
+        result = subprocess.run([sys.executable, '-I', '-O', '-c', code, str(REPO/'src')],
+                                cwd=REPO, timeout=30, capture_output=True, text=True, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('runtime requires an explicit existing Store', result.stderr)
 
     def test_private_namespaces_collisions_defaults_and_native_failure_receipts(self):
         with tempfile.TemporaryDirectory(prefix="native_family_namespace_") as directory:
@@ -131,16 +182,28 @@ $rows|ConvertTo-Json -Depth 32|Set-Content (Join-Path $Root 'report.json')
                              "standalone_name": "field.response1.pa"}],
             }
             names = ("field.pa#", "field.response1.pa", "responses.json")
-            cache = root / "cache"
-            source = root/'source'
-            source.mkdir()
-            (source/'field.pa#').write_bytes(b'fixture:field.pa#')
-            (source/'field.response1.pa').write_bytes(b'fixture:field.response1.pa')
-            native_source = root/'native.pa1'
+            store = ArtifactStore(root/'store')
+            first = pa_family_store.advance_store_pa_family_transaction(store, identity(), names, response_receipt=recipe)
+            (first.build_directory/'field.pa#').write_bytes(b'fixture:field.pa#')
+            (first.build_directory/'field.response1.pa').write_bytes(b'fixture:field.response1.pa')
+            (first.scratch_directory/'field.pa1').write_bytes(b'fixture native response')
+            sealed = pa_family_store.advance_store_pa_family_transaction(store, identity(), names, response_receipt=recipe)
+            log = root/'native.log'
+            log.write_text('inert reopen fixture', encoding='utf-8')
+            evidence = dict(schema_version=1, role='simion_pa_family_verification', status='pass',
+                cache_key=sealed.cache_key, inventory_sha256=sealed.inventory_sha256,
+                solver_release='SIMION 2020', verifier_path=str(exporter), verifier_sha256=file_sha256(exporter),
+                verification_output_path=str(log), verification_output_sha256=file_sha256(log))
+            published = pa_family_store.advance_store_pa_family_transaction(store, identity(), names, verification_evidence=evidence)
+            ArtifactStore(root/'foreign-store')
+            native_source = root/'historical-native.pa1'
             native_source.write_bytes(b'fixture native response')
-            published = write_historical_family(cache, identity(), source, names,
-                owner='namespace-test', response_receipt=recipe,
-                scratch_sources={'field.pa1':native_source})
+            historical = write_historical_family(root/'history', identity(), published.generation_directory, names,
+                response_receipt=recipe, scratch_sources={'field.pa1': native_source})
+            (root/'history-path.txt').write_text(str(historical.generation_directory), encoding='utf-8')
+            forged = store.root/'work/forged-generation'
+            import shutil
+            shutil.copytree(published.generation_directory, forged)
             generation = published.generation_directory
             before = {p.name: file_sha256(p) for p in generation.iterdir() if p.is_file()}
             shim = root / "native_fixture.ps1"
@@ -154,7 +217,7 @@ if($env:NATIVE_FIXTURE_FAIL-eq'1'){exit 9}
 """, encoding="utf-8")
             driver = root / "driver.ps1"
             driver.write_text(r"""
-param($Repo,$Python,$Root,$Generation,$Key,$GenerationHash,$Shim)
+param($Repo,$Python,$Root,$Generation,$Key,$GenerationHash,$Shim,$StoreRoot)
 $ErrorActionPreference='Stop'
 . (Join-Path $Repo 'src/msplatform/adapters/simion/resources/native_fast_adjust_runtime_support.ps1')
 # Native execution and admission are fixture adapters here; the tests run
@@ -162,10 +225,24 @@ $ErrorActionPreference='Stop'
 function Get-HostResourceBudget { param($Role,$Stage); return @{} }
 function Update-HostResourceStage { param($Lease,$Stage,$Budget,$RetainedMemoryBytes); return $Lease }
 function Invoke-RunToolRootContext { param($RepoRoot,$Operation); Push-Location $RepoRoot;try{&$Operation}finally{Pop-Location} }
-$base=@{GenerationDirectory=$Generation;ExpectedCacheKey=$Key;ExpectedGenerationSha256=$GenerationHash;
+$base=@{StoreRoot=$StoreRoot;GenerationDirectory=$Generation;ExpectedCacheKey=$Key;ExpectedGenerationSha256=$GenerationHash;
  ReceiptName='responses.json';RawName='field.pa#';ExpectedResponseIds=@(1);Python=$Python;RepoRoot=$Repo;
  SimionExe=$Shim;ResourceLease=@{fixture=$true};RunId='namespace-fixture'}
 $report=[Collections.Generic.List[object]]::new()
+foreach($label in @('foreign-store','false-store','wrong-generation','historical','unowned-generation')){
+ $test=@{}+$base
+ if($label-eq'foreign-store'){$test.StoreRoot=Join-Path $Root 'foreign-store'}
+ if($label-eq'false-store'){$test.StoreRoot=Join-Path $Root 'false-store';New-Item -ItemType Directory $test.StoreRoot|Out-Null}
+ if($label-eq'wrong-generation'){$test.ExpectedGenerationSha256='F'*64}
+ if($label-eq'historical'){$test.GenerationDirectory=[IO.File]::ReadAllText((Join-Path $Root 'history-path.txt'))}
+ if($label-eq'unowned-generation'){$test.GenerationDirectory=Join-Path $StoreRoot 'work/forged-generation'}
+ $dest=Join-Path $Root ($label+'-destination')
+ $ops=[Collections.Generic.List[object]]::new()
+ try{$null=New-NativeFastAdjustRuntimeFamily @test -DestinationDirectory $dest -FamilyPrefix 'rejected' -NativeOperationObservations $ops;throw 'Invalid Store source accepted'}
+ catch{$report.Add(@{label=$label;status='rejected';error=$_.Exception.Message;operations=@($ops.ToArray())})}
+ if(Test-Path -LiteralPath $dest){throw 'Rejected source created its destination'}
+}
+
 function Run-Fixture($Label,$Destination,$Prefix,$Scoped,$Callback=$null){
  $ops=[Collections.Generic.List[object]]::new()
  try{
@@ -190,12 +267,25 @@ $env:NATIVE_FIXTURE_FAIL='1'
 Run-Fixture 'native-failure' (Join-Path $Root 'failed') 'gamma' $true
 $env:NATIVE_FIXTURE_FAIL='0'
 $knownCallback={param($ArgumentList,$OperationId)
+ $claimCode="import sys; from msplatform.storage import ArtifactStore; s=ArtifactStore(sys.argv[1]); db=s._connect(); assert db.execute('SELECT COUNT(*) FROM claims').fetchone()[0]>0; db.close(); assert s.collect(1)['released_bytes']==0"
+ &$Python -B -c $claimCode $StoreRoot
+ if($LASTEXITCODE-ne0){throw 'Published source lost its Store claim during copying'}
  &$Shim @ArgumentList
  return @{observation=@{exit_confirmed=$true;returncode=[int]$LASTEXITCODE};
    managed_process_completion=@{ownership_confirmed=$true;worker_exit_confirmed=$true;launcher_exit_confirmed=$true;
     stdout_drained=$true;stderr_drained=$true}}
 }
 Run-Fixture 'callback-known' (Join-Path $Root 'known') 'known' $true $knownCallback
+$exitedClaimCallback={param($ArgumentList,$OperationId)
+ &$Shim @ArgumentList
+ $bank.source_claim_process.StandardInput.Close()
+ $bank.source_claim_process.WaitForExit()
+ return @{observation=@{exit_confirmed=$true;returncode=[int]$LASTEXITCODE};
+   managed_process_completion=@{ownership_confirmed=$true;worker_exit_confirmed=$true;launcher_exit_confirmed=$true;
+    stdout_drained=$true;stderr_drained=$true}}
+}
+Run-Fixture 'source-claim-exit' (Join-Path $Root 'source-claim-exit') 'claim-exit' $true $exitedClaimCallback
+
 $powershellCallback={param($ArgumentList,$OperationId)
  $out=Join-Path $Root 'native.stdout';$err=Join-Path $Root 'native.stderr'
  $worker=Start-Process -FilePath (Get-Process -Id $PID).Path -WindowStyle Hidden -PassThru `
@@ -232,8 +322,8 @@ $report.ToArray()|ConvertTo-Json -Depth 12|Set-Content -LiteralPath (Join-Path $
 """, encoding="utf-8")
             result = subprocess.run([
                 "pwsh", "-NoLogo", "-NoProfile", "-File", str(driver), str(REPO), sys.executable,
-                str(root), str(generation), published.cache_key, published.generation_sha256, str(shim),
-            ], cwd=REPO, capture_output=True, text=True, check=False, timeout=90)
+                str(root), str(generation), published.cache_key, published.generation_sha256, str(shim), str(store.root),
+            ], cwd=REPO, capture_output=True, text=True, encoding="utf-8", check=False, timeout=90)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             rows = {r["label"]: r for r in json.loads((root / "report.json").read_text(encoding="utf-8-sig"))}
             for label in ("first", "second", "callback-known"):
@@ -242,7 +332,7 @@ $report.ToArray()|ConvertTo-Json -Depth 12|Set-Content -LiteralPath (Join-Path $
                                  [{"exit_confirmed": True, "returncode": 0}] * 2)
             for label, row in rows.items():
                 if label in {"first", "second", "native-failure", "callback-known", "callback-unknown", "unknown-protection",
-                             "powershell-known", "powershell-wrong-identity"}:
+                             "powershell-known", "powershell-wrong-identity", "source-claim-exit"}:
                     continue
                 self.assertEqual(row["status"], "rejected", row)
                 self.assertEqual(row["operations"], [])
@@ -255,6 +345,9 @@ $report.ToArray()|ConvertTo-Json -Depth 12|Set-Content -LiteralPath (Join-Path $
             self.assertEqual(len(rows["powershell-known"]["operations"]), 2)
             self.assertEqual(rows["powershell-wrong-identity"]["status"], "rejected")
             self.assertEqual(len(rows["powershell-wrong-identity"]["operations"]), 1)
+            self.assertEqual(rows['source-claim-exit']['status'], 'rejected')
+            self.assertEqual(len(rows['source-claim-exit']['operations']), 1)
+            self.assertIn('claim holder exited before copy', rows['source-claim-exit']['error'])
             self.assertEqual(len(rows["callback-unknown"]["operations"]), 1)
             self.assertEqual(rows["unknown-protection"], {"label": "unknown-protection",
                 "raw_exists": True, "source_guard_count": 1, "response_created": False})

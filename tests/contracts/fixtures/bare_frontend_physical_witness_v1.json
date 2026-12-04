@@ -1,0 +1,1849 @@
+{
+  "schema_version": 1,
+  "role": "read_only_retired_bare_frontend_physical_witness",
+  "source_sha256": "fa821cc9b059dab04b89c414cb7fad05496b972b46cf8441d02fe8b66c86a196",
+  "source_path": "src/msplatform/backends/simion/bare_frontend_geometry.py",
+  "runtime_input": false,
+  "numerical_abi": "Historical auto-extent PA and eight independent rod slots differ from current explicit parent domain/grounded faces and scientific RF-group slots. Physical facts are compared; GEM byte parity is not claimed.",
+  "historical_input_layout": "Read-only shared guide and variant accelerator inputs plus each case pose/registration; no legacy compiler, reader fallback or active generator.",
+  "historical_inputs": {
+    "guide": {
+      "schema_version": 1,
+      "role": "ion_processor_bare_guide_interface",
+      "frame_id": "multipole_cartesian_z_axis_v1",
+      "length_unit": "mm",
+      "rod_array": {
+        "inscribed_radius_r0": 2,
+        "rod_radius": 0.6,
+        "rod_center_radius": 2.6,
+        "rod_length": 29,
+        "rods": [
+          {
+            "rod_id": 1,
+            "electrode_group": 1,
+            "angle_rad": 0.0,
+            "center_x_mm": 2.6,
+            "center_y_mm": 0.0,
+            "radius_mm": 0.6,
+            "z_min_mm": 0,
+            "z_max_mm": 29,
+            "physical_electrode_id": 1
+          },
+          {
+            "rod_id": 2,
+            "electrode_group": 2,
+            "angle_rad": 0.7853981633974483,
+            "center_x_mm": 1.8384776310850237,
+            "center_y_mm": 1.8384776310850237,
+            "radius_mm": 0.6,
+            "z_min_mm": 0,
+            "z_max_mm": 29,
+            "physical_electrode_id": 2
+          },
+          {
+            "rod_id": 3,
+            "electrode_group": 1,
+            "angle_rad": 1.5707963267948966,
+            "center_x_mm": 1.5920408388915593e-16,
+            "center_y_mm": 2.6,
+            "radius_mm": 0.6,
+            "z_min_mm": 0,
+            "z_max_mm": 29,
+            "physical_electrode_id": 3
+          },
+          {
+            "rod_id": 4,
+            "electrode_group": 2,
+            "angle_rad": 2.356194490192345,
+            "center_x_mm": -1.8384776310850235,
+            "center_y_mm": 1.8384776310850237,
+            "radius_mm": 0.6,
+            "z_min_mm": 0,
+            "z_max_mm": 29,
+            "physical_electrode_id": 4
+          },
+          {
+            "rod_id": 5,
+            "electrode_group": 1,
+            "angle_rad": 3.141592653589793,
+            "center_x_mm": -2.6,
+            "center_y_mm": 3.1840816777831187e-16,
+            "radius_mm": 0.6,
+            "z_min_mm": 0,
+            "z_max_mm": 29,
+            "physical_electrode_id": 5
+          },
+          {
+            "rod_id": 6,
+            "electrode_group": 2,
+            "angle_rad": 3.9269908169872414,
+            "center_x_mm": -1.838477631085024,
+            "center_y_mm": -1.8384776310850235,
+            "radius_mm": 0.6,
+            "z_min_mm": 0,
+            "z_max_mm": 29,
+            "physical_electrode_id": 6
+          },
+          {
+            "rod_id": 7,
+            "electrode_group": 1,
+            "angle_rad": 4.71238898038469,
+            "center_x_mm": -4.776122516674677e-16,
+            "center_y_mm": -2.6,
+            "radius_mm": 0.6,
+            "z_min_mm": 0,
+            "z_max_mm": 29,
+            "physical_electrode_id": 7
+          },
+          {
+            "rod_id": 8,
+            "electrode_group": 2,
+            "angle_rad": 5.497787143782138,
+            "center_x_mm": 1.8384776310850233,
+            "center_y_mm": -1.838477631085024,
+            "radius_mm": 0.6,
+            "z_min_mm": 0,
+            "z_max_mm": 29,
+            "physical_electrode_id": 8
+          }
+        ]
+      },
+      "mechanical_components": {
+        "shield": false,
+        "entrance_plate": false,
+        "exit_plate": false,
+        "reference_sleeve": false
+      },
+      "vacuum": {
+        "pressure_pa": 0,
+        "collision_model": "none",
+        "policy_id": "native_guide_before_hp_vacuum_v1"
+      },
+      "source_envelope_bounds_mm": {
+        "min_mm": [
+          -1,
+          -1,
+          -1.5
+        ],
+        "max_mm": [
+          1,
+          1,
+          3.5
+        ]
+      },
+      "drive": {
+        "waveform": "cosine",
+        "frequency_hz": 3700000,
+        "phase_rad": 0,
+        "rf_amplitude_v": 500,
+        "group_dc_v": [
+          0,
+          0
+        ],
+        "common_mode_v": 0,
+        "group_polarities": {
+          "1": 1,
+          "2": -1
+        }
+      },
+      "guide_exit_surface": {
+        "center_mm": [
+          0,
+          0,
+          29
+        ],
+        "normal": [
+          0,
+          0,
+          1
+        ]
+      }
+    },
+    "accelerator_components": {
+      "two_zone": {
+        "schema_version": 1,
+        "role": "rf_oatof_accelerator_component",
+        "variant_id": "two_zone",
+        "geometry_profile_id": "closed_two_zone_compact_mr_axial_r3_gap1_4mm",
+        "geometry_profile": {
+          "gap_1_mm": 4.0,
+          "gap_2_mm": 30.0,
+          "ring_count": 15,
+          "ring_thickness_z_mm": 1.0,
+          "aperture_width_x_mm": 25.0,
+          "aperture_height_y_mm": 26.0,
+          "qualified_source_envelope_radius_mm": 1.0,
+          "qualified_source_envelope_height_mm": 1.0,
+          "electrode_outer_width_x_mm": 40.0,
+          "electrode_outer_height_y_mm": 30.0,
+          "guard_outer_width_x_mm": 44.0,
+          "guard_outer_height_y_mm": 34.0,
+          "guard_wall_thickness_mm": 1.0,
+          "lateral_clearance_mm": 1.0,
+          "repeller_thickness_z_mm": 2.0,
+          "rear_gap_mm": 1.0
+        },
+        "requirements": {
+          "schema_version": 2,
+          "role": "orthogonal_accelerator_two_zone_requirements",
+          "variant_id": "two_zone",
+          "acceleration_direction": "-z",
+          "source_cylinder": {
+            "radius_mm": 1,
+            "height_mm": 5
+          },
+          "focus": {
+            "mode": "two_zone_time_focus",
+            "focus_plane": "test_plane"
+          },
+          "compaction": {
+            "axes": [
+              "y",
+              "z"
+            ],
+            "objective": "minimize_subject_to_focus"
+          },
+          "local_pa": {
+            "span_mm": [
+              64,
+              64,
+              84
+            ],
+            "mesh_mm_per_gu": [
+              0.25,
+              0.25,
+              0.1
+            ],
+            "exit_z_mm": 6,
+            "margin_z_mm": 6
+          },
+          "placement": {
+            "focus_y_mm": 0,
+            "global_repeller_z_mm": 34,
+            "global_exit_z_mm": 0
+          },
+          "side_entry": {
+            "face": "negative_y",
+            "half_width_x_mm": 1.5,
+            "half_width_z_mm": 1.4
+          }
+        },
+        "transform": {
+          "rotation": [
+            [
+              0,
+              1,
+              0
+            ],
+            [
+              1,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              -1
+            ]
+          ],
+          "translation_mm": [
+            0,
+            0,
+            34
+          ]
+        },
+        "local_electrode_ids": {
+          "15": 9,
+          "22": 10,
+          "23": 11,
+          "24": 27,
+          "26": 12,
+          "27": 13,
+          "28": 14,
+          "29": 15,
+          "30": 16,
+          "31": 17,
+          "32": 18,
+          "33": 19,
+          "34": 20,
+          "35": 21,
+          "36": 22,
+          "37": 23,
+          "38": 24,
+          "39": 25,
+          "40": 26
+        },
+        "electrode_voltages_v": {
+          "15": 0.0,
+          "22": 4400.0,
+          "23": 4000.0,
+          "24": 0.0,
+          "26": 3750.0,
+          "27": 3500.0,
+          "28": 3250.0,
+          "29": 3000.0,
+          "30": 2750.0,
+          "31": 2500.0,
+          "32": 2250.0,
+          "33": 2000.0,
+          "34": 1750.0,
+          "35": 1500.0,
+          "36": 1250.0,
+          "37": 1000.0,
+          "38": 750.0,
+          "39": 500.0,
+          "40": 250.0
+        },
+        "pulse_voltage_policy_id": "all_accelerator_electrodes_zero_before_pulse_v1"
+      },
+      "three_zone": {
+        "schema_version": 1,
+        "role": "rf_oatof_accelerator_component",
+        "variant_id": "three_zone",
+        "geometry_profile_id": "explicit_sectioned_compact_three_zone_fixture",
+        "requirements": {
+          "schema_version": 1,
+          "role": "orthogonal_accelerator_bare_three_zone_requirements",
+          "variant_id": "three_zone",
+          "geometry": {
+            "cross_section": "square",
+            "axis_x_mm": 0.0,
+            "axis_y_mm": 0.0,
+            "shield_center_z_mm": 15.0,
+            "shield_outer_width_mm": 34.0,
+            "shield_inner_width_mm": 32.0,
+            "shield_span_z_mm": 38.0,
+            "negative_x_face_mm": -17.0,
+            "shield_wall_mm": 1.0,
+            "shield_back_z_mm": -4.0,
+            "port_center_y_mm": 0.0,
+            "port_center_z_mm": 2.0,
+            "numerical_port_width_mm": 3.0,
+            "numerical_port_height_mm": 2.8,
+            "electrode_width_mm": 30.0,
+            "bore_width_mm": 26.0,
+            "repeller_front_z_mm": 0.0,
+            "repeller_thickness_mm": 1.0,
+            "grid1_z_mm": 4.0,
+            "intermediate2_z_mm": 14.0,
+            "grid2_z_mm": 34.0,
+            "ring_count": 4,
+            "ring_thickness_mm": 0.5,
+            "ring_z_mm": [
+              6.0,
+              10.0,
+              20.0,
+              28.0
+            ]
+          }
+        },
+        "transform": {
+          "rotation": [
+            [
+              0,
+              1,
+              0
+            ],
+            [
+              1,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              -1
+            ]
+          ],
+          "translation_mm": [
+            0.0,
+            -50.0,
+            34.0
+          ]
+        },
+        "local_electrode_ids": {
+          "1": 9,
+          "2": 10,
+          "3": 11,
+          "4": 17,
+          "5": 16,
+          "6": 12,
+          "7": 13,
+          "8": 14,
+          "9": 15
+        },
+        "electrode_voltages_v": {
+          "1": 0.0,
+          "2": 4400.0,
+          "3": 4000.0,
+          "4": 1800.0,
+          "5": 0.0,
+          "6": 3560.0,
+          "7": 2680.0,
+          "8": 1260.0,
+          "9": 540.0
+        },
+        "pulse_voltage_policy_id": "all_accelerator_electrodes_zero_before_pulse_v1"
+      }
+    }
+  },
+  "physical_provider": {
+    "two_zone": {
+      "schema_version": 2,
+      "coordinate_frame": "accelerator_centered_transverse_local_z_mm",
+      "local_to_pa_translation_mm": [
+        0.0,
+        32.0,
+        0.0
+      ],
+      "acceleration_direction": "-z",
+      "grounded_enclosure": {
+        "component_electrode_id": 15,
+        "local_pa_electrode_id": 1,
+        "outer_box_mm": {
+          "x_min_mm": -22.0,
+          "x_max_mm": 22.0,
+          "y_min_mm": -17.0,
+          "y_max_mm": 17.0,
+          "z_min_mm": 6.0,
+          "z_max_mm": 44.0
+        },
+        "cavity_box_mm": {
+          "x_min_mm": -21.0,
+          "x_max_mm": 21.0,
+          "y_min_mm": -16.0,
+          "y_max_mm": 16.0,
+          "z_min_mm": 6.0,
+          "z_max_mm": 43.0
+        },
+        "exit_opening_box_mm": {
+          "x_min_mm": -12.5,
+          "x_max_mm": 12.5,
+          "y_min_mm": -13.0,
+          "y_max_mm": 13.0,
+          "z_min_mm": 6.0,
+          "z_max_mm": 7.0
+        },
+        "side_entry": {
+          "face": "negative_y",
+          "center_mm": [
+            0.0,
+            -16.5,
+            38.0
+          ],
+          "normal": [
+            0,
+            -1,
+            0
+          ],
+          "half_width_x_mm": 1.5,
+          "half_width_z_mm": 1.4,
+          "physical_cutout_box_mm": [
+            -1.5,
+            -17.0,
+            36.6,
+            1.5,
+            -16.0,
+            39.4
+          ],
+          "component_electrode_id": 15,
+          "scope": "Explicit grounded negative-y side entry; no repeller/cap opening or Fly collision override",
+          "local_pa_electrode_id": 1,
+          "potential_v": 0.0,
+          "boolean_cut_padding_y_mm": 0.25,
+          "boolean_transverse_expansion_mm": 0.0
+        }
+      },
+      "repeller": {
+        "component_electrode_id": 22,
+        "local_pa_electrode_id": 2,
+        "solid_box_mm": {
+          "x_min_mm": -20.0,
+          "x_max_mm": 20.0,
+          "y_min_mm": -15.0,
+          "y_max_mm": 15.0,
+          "z_min_mm": 40.0,
+          "z_max_mm": 42.0
+        }
+      },
+      "grid_supports": [
+        {
+          "component_electrode_id": 23,
+          "local_pa_electrode_id": 3,
+          "frame_outer_box_mm": {
+            "x_min_mm": -20.0,
+            "x_max_mm": 20.0,
+            "y_min_mm": -15.0,
+            "y_max_mm": 15.0,
+            "z_min_mm": 35.5,
+            "z_max_mm": 36.5
+          },
+          "aperture_box_mm": {
+            "x_min_mm": -12.5,
+            "x_max_mm": 12.5,
+            "y_min_mm": -13.0,
+            "y_max_mm": 13.0,
+            "z_min_mm": 35.5,
+            "z_max_mm": 36.5
+          },
+          "ideal_sheet_mm": {
+            "x_min_mm": -12.5,
+            "x_max_mm": 12.5,
+            "y_min_mm": -13.0,
+            "y_max_mm": 13.0,
+            "z_mm": 36.0
+          },
+          "transmission": "ideal_transparent"
+        },
+        {
+          "component_electrode_id": 24,
+          "local_pa_electrode_id": 4,
+          "frame_outer_box_mm": {
+            "x_min_mm": -21.0,
+            "x_max_mm": 21.0,
+            "y_min_mm": -16.0,
+            "y_max_mm": 16.0,
+            "z_min_mm": 5.5,
+            "z_max_mm": 6.5
+          },
+          "aperture_box_mm": {
+            "x_min_mm": -12.5,
+            "x_max_mm": 12.5,
+            "y_min_mm": -13.0,
+            "y_max_mm": 13.0,
+            "z_min_mm": 5.5,
+            "z_max_mm": 6.5
+          },
+          "ideal_sheet_mm": {
+            "x_min_mm": -12.5,
+            "x_max_mm": 12.5,
+            "y_min_mm": -13.0,
+            "y_max_mm": 13.0,
+            "z_mm": 6.0
+          },
+          "transmission": "ideal_transparent"
+        }
+      ],
+      "rings": [
+        {
+          "component_electrode_id": 26,
+          "local_pa_electrode_id": 5,
+          "outer_box_mm": {
+            "x_min_mm": -20.0,
+            "x_max_mm": 20.0,
+            "y_min_mm": -15.0,
+            "y_max_mm": 15.0,
+            "z_min_mm": 33.625,
+            "z_max_mm": 34.625
+          },
+          "aperture_box_mm": {
+            "x_min_mm": -12.5,
+            "x_max_mm": 12.5,
+            "y_min_mm": -13.0,
+            "y_max_mm": 13.0,
+            "z_min_mm": 33.625,
+            "z_max_mm": 34.625
+          }
+        },
+        {
+          "component_electrode_id": 27,
+          "local_pa_electrode_id": 6,
+          "outer_box_mm": {
+            "x_min_mm": -20.0,
+            "x_max_mm": 20.0,
+            "y_min_mm": -15.0,
+            "y_max_mm": 15.0,
+            "z_min_mm": 31.75,
+            "z_max_mm": 32.75
+          },
+          "aperture_box_mm": {
+            "x_min_mm": -12.5,
+            "x_max_mm": 12.5,
+            "y_min_mm": -13.0,
+            "y_max_mm": 13.0,
+            "z_min_mm": 31.75,
+            "z_max_mm": 32.75
+          }
+        },
+        {
+          "component_electrode_id": 28,
+          "local_pa_electrode_id": 7,
+          "outer_box_mm": {
+            "x_min_mm": -20.0,
+            "x_max_mm": 20.0,
+            "y_min_mm": -15.0,
+            "y_max_mm": 15.0,
+            "z_min_mm": 29.875,
+            "z_max_mm": 30.875
+          },
+          "aperture_box_mm": {
+            "x_min_mm": -12.5,
+            "x_max_mm": 12.5,
+            "y_min_mm": -13.0,
+            "y_max_mm": 13.0,
+            "z_min_mm": 29.875,
+            "z_max_mm": 30.875
+          }
+        },
+        {
+          "component_electrode_id": 29,
+          "local_pa_electrode_id": 8,
+          "outer_box_mm": {
+            "x_min_mm": -20.0,
+            "x_max_mm": 20.0,
+            "y_min_mm": -15.0,
+            "y_max_mm": 15.0,
+            "z_min_mm": 28.0,
+            "z_max_mm": 29.0
+          },
+          "aperture_box_mm": {
+            "x_min_mm": -12.5,
+            "x_max_mm": 12.5,
+            "y_min_mm": -13.0,
+            "y_max_mm": 13.0,
+            "z_min_mm": 28.0,
+            "z_max_mm": 29.0
+          }
+        },
+        {
+          "component_electrode_id": 30,
+          "local_pa_electrode_id": 9,
+          "outer_box_mm": {
+            "x_min_mm": -20.0,
+            "x_max_mm": 20.0,
+            "y_min_mm": -15.0,
+            "y_max_mm": 15.0,
+            "z_min_mm": 26.125,
+            "z_max_mm": 27.125
+          },
+          "aperture_box_mm": {
+            "x_min_mm": -12.5,
+            "x_max_mm": 12.5,
+            "y_min_mm": -13.0,
+            "y_max_mm": 13.0,
+            "z_min_mm": 26.125,
+            "z_max_mm": 27.125
+          }
+        },
+        {
+          "component_electrode_id": 31,
+          "local_pa_electrode_id": 10,
+          "outer_box_mm": {
+            "x_min_mm": -20.0,
+            "x_max_mm": 20.0,
+            "y_min_mm": -15.0,
+            "y_max_mm": 15.0,
+            "z_min_mm": 24.25,
+            "z_max_mm": 25.25
+          },
+          "aperture_box_mm": {
+            "x_min_mm": -12.5,
+            "x_max_mm": 12.5,
+            "y_min_mm": -13.0,
+            "y_max_mm": 13.0,
+            "z_min_mm": 24.25,
+            "z_max_mm": 25.25
+          }
+        },
+        {
+          "component_electrode_id": 32,
+          "local_pa_electrode_id": 11,
+          "outer_box_mm": {
+            "x_min_mm": -20.0,
+            "x_max_mm": 20.0,
+            "y_min_mm": -15.0,
+            "y_max_mm": 15.0,
+            "z_min_mm": 22.375,
+            "z_max_mm": 23.375
+          },
+          "aperture_box_mm": {
+            "x_min_mm": -12.5,
+            "x_max_mm": 12.5,
+            "y_min_mm": -13.0,
+            "y_max_mm": 13.0,
+            "z_min_mm": 22.375,
+            "z_max_mm": 23.375
+          }
+        },
+        {
+          "component_electrode_id": 33,
+          "local_pa_electrode_id": 12,
+          "outer_box_mm": {
+            "x_min_mm": -20.0,
+            "x_max_mm": 20.0,
+            "y_min_mm": -15.0,
+            "y_max_mm": 15.0,
+            "z_min_mm": 20.5,
+            "z_max_mm": 21.5
+          },
+          "aperture_box_mm": {
+            "x_min_mm": -12.5,
+            "x_max_mm": 12.5,
+            "y_min_mm": -13.0,
+            "y_max_mm": 13.0,
+            "z_min_mm": 20.5,
+            "z_max_mm": 21.5
+          }
+        },
+        {
+          "component_electrode_id": 34,
+          "local_pa_electrode_id": 13,
+          "outer_box_mm": {
+            "x_min_mm": -20.0,
+            "x_max_mm": 20.0,
+            "y_min_mm": -15.0,
+            "y_max_mm": 15.0,
+            "z_min_mm": 18.625,
+            "z_max_mm": 19.625
+          },
+          "aperture_box_mm": {
+            "x_min_mm": -12.5,
+            "x_max_mm": 12.5,
+            "y_min_mm": -13.0,
+            "y_max_mm": 13.0,
+            "z_min_mm": 18.625,
+            "z_max_mm": 19.625
+          }
+        },
+        {
+          "component_electrode_id": 35,
+          "local_pa_electrode_id": 14,
+          "outer_box_mm": {
+            "x_min_mm": -20.0,
+            "x_max_mm": 20.0,
+            "y_min_mm": -15.0,
+            "y_max_mm": 15.0,
+            "z_min_mm": 16.75,
+            "z_max_mm": 17.75
+          },
+          "aperture_box_mm": {
+            "x_min_mm": -12.5,
+            "x_max_mm": 12.5,
+            "y_min_mm": -13.0,
+            "y_max_mm": 13.0,
+            "z_min_mm": 16.75,
+            "z_max_mm": 17.75
+          }
+        },
+        {
+          "component_electrode_id": 36,
+          "local_pa_electrode_id": 15,
+          "outer_box_mm": {
+            "x_min_mm": -20.0,
+            "x_max_mm": 20.0,
+            "y_min_mm": -15.0,
+            "y_max_mm": 15.0,
+            "z_min_mm": 14.875,
+            "z_max_mm": 15.875
+          },
+          "aperture_box_mm": {
+            "x_min_mm": -12.5,
+            "x_max_mm": 12.5,
+            "y_min_mm": -13.0,
+            "y_max_mm": 13.0,
+            "z_min_mm": 14.875,
+            "z_max_mm": 15.875
+          }
+        },
+        {
+          "component_electrode_id": 37,
+          "local_pa_electrode_id": 16,
+          "outer_box_mm": {
+            "x_min_mm": -20.0,
+            "x_max_mm": 20.0,
+            "y_min_mm": -15.0,
+            "y_max_mm": 15.0,
+            "z_min_mm": 13.0,
+            "z_max_mm": 14.0
+          },
+          "aperture_box_mm": {
+            "x_min_mm": -12.5,
+            "x_max_mm": 12.5,
+            "y_min_mm": -13.0,
+            "y_max_mm": 13.0,
+            "z_min_mm": 13.0,
+            "z_max_mm": 14.0
+          }
+        },
+        {
+          "component_electrode_id": 38,
+          "local_pa_electrode_id": 17,
+          "outer_box_mm": {
+            "x_min_mm": -20.0,
+            "x_max_mm": 20.0,
+            "y_min_mm": -15.0,
+            "y_max_mm": 15.0,
+            "z_min_mm": 11.125,
+            "z_max_mm": 12.125
+          },
+          "aperture_box_mm": {
+            "x_min_mm": -12.5,
+            "x_max_mm": 12.5,
+            "y_min_mm": -13.0,
+            "y_max_mm": 13.0,
+            "z_min_mm": 11.125,
+            "z_max_mm": 12.125
+          }
+        },
+        {
+          "component_electrode_id": 39,
+          "local_pa_electrode_id": 18,
+          "outer_box_mm": {
+            "x_min_mm": -20.0,
+            "x_max_mm": 20.0,
+            "y_min_mm": -15.0,
+            "y_max_mm": 15.0,
+            "z_min_mm": 9.25,
+            "z_max_mm": 10.25
+          },
+          "aperture_box_mm": {
+            "x_min_mm": -12.5,
+            "x_max_mm": 12.5,
+            "y_min_mm": -13.0,
+            "y_max_mm": 13.0,
+            "z_min_mm": 9.25,
+            "z_max_mm": 10.25
+          }
+        },
+        {
+          "component_electrode_id": 40,
+          "local_pa_electrode_id": 19,
+          "outer_box_mm": {
+            "x_min_mm": -20.0,
+            "x_max_mm": 20.0,
+            "y_min_mm": -15.0,
+            "y_max_mm": 15.0,
+            "z_min_mm": 7.375,
+            "z_max_mm": 8.375
+          },
+          "aperture_box_mm": {
+            "x_min_mm": -12.5,
+            "x_max_mm": 12.5,
+            "y_min_mm": -13.0,
+            "y_max_mm": 13.0,
+            "z_min_mm": 7.375,
+            "z_max_mm": 8.375
+          }
+        }
+      ]
+    },
+    "three_zone": {
+      "schema_version": 1,
+      "coordinate_frame": "sectioned_accelerator_cartesian",
+      "representation": "existing_sectioned_provider__ideal_zero_thickness_sheets",
+      "geometry": {
+        "cross_section": "square",
+        "axis_x_mm": 0.0,
+        "axis_y_mm": 0.0,
+        "shield_center_z_mm": 15.0,
+        "shield_outer_width_mm": 34.0,
+        "shield_inner_width_mm": 32.0,
+        "shield_span_z_mm": 38.0,
+        "negative_x_face_mm": -17.0,
+        "shield_wall_mm": 1.0,
+        "shield_back_z_mm": -4.0,
+        "port_center_y_mm": 0.0,
+        "port_center_z_mm": 2.0,
+        "numerical_port_width_mm": 3.0,
+        "numerical_port_height_mm": 2.8,
+        "electrode_width_mm": 30.0,
+        "bore_width_mm": 26.0,
+        "repeller_front_z_mm": 0.0,
+        "repeller_thickness_mm": 1.0,
+        "grid1_z_mm": 4.0,
+        "intermediate2_z_mm": 14.0,
+        "grid2_z_mm": 34.0,
+        "ring_count": 4,
+        "ring_thickness_mm": 0.5,
+        "ring_z_mm": [
+          6.0,
+          10.0,
+          20.0,
+          28.0
+        ]
+      },
+      "electrodes": {
+        "grounded_shield_id": 1,
+        "accelerator_repeller_id": 2,
+        "accelerator_grid1_id": 3,
+        "accelerator_intermediate2_id": 4,
+        "accelerator_grid2_id": 5,
+        "accelerator_ring_ids": [
+          6,
+          7,
+          8,
+          9
+        ]
+      },
+      "repeller": {
+        "component_electrode_id": 2,
+        "solid_box_mm": {
+          "x_min_mm": -15.0,
+          "x_max_mm": 15.0,
+          "y_min_mm": -15.0,
+          "y_max_mm": 15.0,
+          "z_min_mm": -1.0,
+          "z_max_mm": 0.0
+        }
+      },
+      "ideal_sheets": [
+        {
+          "component_electrode_id": 3,
+          "name": "grid1",
+          "grid_z_mm": 4.0,
+          "sheet_box_mm": {
+            "x_min_mm": -15.0,
+            "x_max_mm": 15.0,
+            "y_min_mm": -15.0,
+            "y_max_mm": 15.0,
+            "z_min_mm": 4.0,
+            "z_max_mm": 4.0
+          }
+        },
+        {
+          "component_electrode_id": 4,
+          "name": "intermediate2",
+          "grid_z_mm": 14.0,
+          "sheet_box_mm": {
+            "x_min_mm": -15.0,
+            "x_max_mm": 15.0,
+            "y_min_mm": -15.0,
+            "y_max_mm": 15.0,
+            "z_min_mm": 14.0,
+            "z_max_mm": 14.0
+          }
+        },
+        {
+          "component_electrode_id": 5,
+          "name": "exit",
+          "grid_z_mm": 34.0,
+          "sheet_box_mm": {
+            "x_min_mm": -16.0,
+            "x_max_mm": 16.0,
+            "y_min_mm": -16.0,
+            "y_max_mm": 16.0,
+            "z_min_mm": 34.0,
+            "z_max_mm": 34.0
+          }
+        }
+      ],
+      "first_gap_bounds_mm": {
+        "x_min": -16.0,
+        "x_max": 16.0,
+        "y_min": -16.0,
+        "y_max": 16.0,
+        "z_min": 0.0,
+        "z_max": 4.0
+      },
+      "first_gap_region": "shield_cavity_between_repeller_and_grid1__not_a_support_aperture",
+      "generated_entrance_sleeve": false,
+      "generated_entrance_plate": false
+    }
+  },
+  "current_component_requests": {
+    "multipole": {
+      "provider_id": "rf_multipole",
+      "design": {
+        "schema_version": 4,
+        "role": "multipole_design_request",
+        "request_id": "octupole_bare_mechanical_base",
+        "identity": {
+          "project_id": "rf_multipole_ion_optics",
+          "family_id": "rf_multipole_ion_optics",
+          "radial_order_n": 4,
+          "electrode_count": 8
+        },
+        "units": {
+          "length": "mm",
+          "voltage": "V",
+          "frequency": "Hz",
+          "phase": "rad",
+          "energy": "eV"
+        },
+        "coordinate": {
+          "coordinate_id": "multipole.cartesian.z_axis.v1",
+          "axial_axis": "+z",
+          "orientation_rad": 0.0
+        },
+        "geometry_mm": {
+          "inscribed_radius_r0": 2,
+          "rod_radius_ratio": 0.3,
+          "rod_z_min": 0,
+          "rod_z_max": 29,
+          "numerical_domain": {
+            "radius_mm": 21.0,
+            "z_min_mm": -2.5,
+            "z_max_mm": 82.1,
+            "working_region_radius_mm": 3.6
+          },
+          "observations": {
+            "release_plane_z_mm": -1.5,
+            "handoff_plane_z_mm": 80.6,
+            "census_plane_z_mm": 81.1,
+            "acceptance_radius_mm": 3.6
+          }
+        },
+        "drive": {
+          "waveform": "cosine",
+          "rf_amplitude_V_zero_to_peak_per_group": 500,
+          "dc_amplitude_V_per_group": 0.0,
+          "common_mode_offset_V": 0,
+          "frequency_Hz": 3700000,
+          "phase_rad": 0
+        },
+        "axial_drive": {
+          "topology": "none"
+        },
+        "static_electrodes_V": {
+          "role": "bare_multipole_static_electrodes"
+        },
+        "particle_source": {
+          "energy_model": {
+            "kind": "monoenergetic",
+            "kinetic_energy_eV": 2.0
+          },
+          "charge_state": 1
+        },
+        "segmentation": {
+          "strategy": "off"
+        }
+      }
+    },
+    "two_zone": {
+      "provider_id": "orthogonal_accelerator",
+      "design": {
+        "requirements": {
+          "schema_version": 2,
+          "role": "orthogonal_accelerator_two_zone_requirements",
+          "variant_id": "two_zone",
+          "acceleration_direction": "-z",
+          "source_cylinder": {
+            "radius_mm": 1,
+            "height_mm": 5
+          },
+          "focus": {
+            "mode": "two_zone_time_focus",
+            "focus_plane": "test_plane"
+          },
+          "compaction": {
+            "axes": [
+              "y",
+              "z"
+            ],
+            "objective": "minimize_subject_to_focus"
+          },
+          "local_pa": {
+            "span_mm": [
+              64,
+              64,
+              84
+            ],
+            "mesh_mm_per_gu": [
+              0.25,
+              0.25,
+              0.1
+            ],
+            "exit_z_mm": 6,
+            "margin_z_mm": 6
+          },
+          "placement": {
+            "focus_y_mm": 0,
+            "global_repeller_z_mm": 34,
+            "global_exit_z_mm": 0
+          },
+          "side_entry": {
+            "face": "negative_y",
+            "half_width_x_mm": 1.5,
+            "half_width_z_mm": 1.4
+          }
+        },
+        "geometry_profile": {
+          "gap_1_mm": 4.0,
+          "gap_2_mm": 30.0,
+          "ring_count": 15,
+          "ring_thickness_z_mm": 1.0,
+          "aperture_width_x_mm": 25.0,
+          "aperture_height_y_mm": 26.0,
+          "qualified_source_envelope_radius_mm": 1.0,
+          "qualified_source_envelope_height_mm": 1.0,
+          "electrode_outer_width_x_mm": 40.0,
+          "electrode_outer_height_y_mm": 30.0,
+          "guard_outer_width_x_mm": 44.0,
+          "guard_outer_height_y_mm": 34.0,
+          "guard_wall_thickness_mm": 1.0,
+          "lateral_clearance_mm": 1.0,
+          "repeller_thickness_z_mm": 2.0,
+          "rear_gap_mm": 1.0
+        }
+      },
+      "geometry_profile_id": "closed_two_zone_compact_mr_axial_r3_gap1_4mm"
+    },
+    "three_zone": {
+      "provider_id": "orthogonal_accelerator",
+      "design": {
+        "requirements": {
+          "schema_version": 1,
+          "role": "orthogonal_accelerator_bare_three_zone_requirements",
+          "variant_id": "three_zone",
+          "geometry": {
+            "cross_section": "square",
+            "axis_x_mm": 0.0,
+            "axis_y_mm": 0.0,
+            "shield_center_z_mm": 15.0,
+            "shield_outer_width_mm": 34.0,
+            "shield_inner_width_mm": 32.0,
+            "shield_span_z_mm": 38.0,
+            "negative_x_face_mm": -17.0,
+            "shield_wall_mm": 1.0,
+            "shield_back_z_mm": -4.0,
+            "port_center_y_mm": 0.0,
+            "port_center_z_mm": 2.0,
+            "numerical_port_width_mm": 3.0,
+            "numerical_port_height_mm": 2.8,
+            "electrode_width_mm": 30.0,
+            "bore_width_mm": 26.0,
+            "repeller_front_z_mm": 0.0,
+            "repeller_thickness_mm": 1.0,
+            "grid1_z_mm": 4.0,
+            "intermediate2_z_mm": 14.0,
+            "grid2_z_mm": 34.0,
+            "ring_count": 4,
+            "ring_thickness_mm": 0.5,
+            "ring_z_mm": [
+              6.0,
+              10.0,
+              20.0,
+              28.0
+            ]
+          }
+        }
+      }
+    }
+  },
+  "cases": {
+    "two_zone_oatof": {
+      "variant": "two_zone",
+      "old_target_solver_frame": null,
+      "old_component_transform": {
+        "rotation": [
+          [
+            0,
+            1,
+            0
+          ],
+          [
+            1,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            -1
+          ]
+        ],
+        "translation_mm": [
+          0,
+          0,
+          34
+        ]
+      },
+      "old_connection": {
+        "spatial_registration": {
+          "rotation_upstream_to_downstream": [
+            [
+              0,
+              0,
+              1
+            ],
+            [
+              1,
+              0,
+              0
+            ],
+            [
+              0,
+              1,
+              0
+            ]
+          ],
+          "translation_mm": [
+            -47,
+            0,
+            2
+          ]
+        },
+        "connector": {
+          "length_mm": 1
+        }
+      },
+      "old_gem_sha256": "720b196fa925bd9d9eb81bbc97a073a24ed2facc932c18fd06fa90603561496b",
+      "old_numerical_abi": {
+        "frame_id": "oatof_global",
+        "cell_mm_xyz": {
+          "x": 1.0,
+          "y": 1.0,
+          "z": 0.1
+        },
+        "dimensions": {
+          "nx": 69,
+          "ny": 47,
+          "nz": 388
+        },
+        "instance_bounds_mm": {
+          "x_min": -50.0,
+          "x_max": 18.0,
+          "y_min": -23.0,
+          "y_max": 23.0,
+          "z_min": -4.1,
+          "z_max": 34.6
+        },
+        "instance_origin_mm": {
+          "x": -50.0,
+          "y": -23.0,
+          "z": -4.1
+        },
+        "guide_exit_center_mm": {
+          "x": -18,
+          "y": 0,
+          "z": 2
+        },
+        "source_exit_center_mm": {
+          "x": -17.0,
+          "y": 0.0,
+          "z": 2.0
+        },
+        "electrodes": {
+          "multipole_rod_ids": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "grounded_shield_id": 9,
+          "accelerator_repeller_id": 10,
+          "accelerator_grid1_id": 11,
+          "accelerator_ring_ids": [
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26
+          ],
+          "accelerator_grid2_id": 27
+        }
+      },
+      "old_world_geometry": {
+        "actual_bounds_mm": {
+          "x_min": -17.0,
+          "x_max": 17.0,
+          "y_min": -22.0,
+          "y_max": 22.0,
+          "z_min": -4.0,
+          "z_max": 34.5
+        },
+        "planes": {
+          "repeller": 0.0,
+          "grid1": 4.0,
+          "exit": 34.0
+        },
+        "port": {
+          "center_mm": [
+            -16.5,
+            0.0,
+            2.0
+          ],
+          "negative_x_face_mm": -17.0,
+          "wall_thickness_mm": 1.0,
+          "width_mm": 3.0,
+          "height_mm": 2.8
+        }
+      },
+      "current_composition": {
+        "schema_version": 3,
+        "role": "assembly_composition",
+        "integration_id": "bare_witness_two_zone_oatof",
+        "assembly_frame_id": "oatof_global",
+        "position_tolerance_mm": 1e-08,
+        "angular_tolerance_rad": 1e-10,
+        "instances": [
+          {
+            "instance_id": "multipole",
+            "project_id": "rf_multipole_ion_optics",
+            "transform": {
+              "schema_version": 1,
+              "role": "rigid_transform",
+              "from_frame_id": "multipole.cartesian.z_axis.v1",
+              "to_frame_id": "oatof_global",
+              "rotation": [
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ]
+              ],
+              "translation_mm": [
+                -47,
+                0,
+                2
+              ]
+            }
+          },
+          {
+            "instance_id": "oa",
+            "project_id": "orthogonal_accelerator",
+            "transform": {
+              "schema_version": 1,
+              "role": "rigid_transform",
+              "from_frame_id": "orthogonal_accelerator_exit_origin_v1",
+              "to_frame_id": "oatof_global",
+              "rotation": [
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ]
+              ],
+              "translation_mm": [
+                0,
+                0,
+                34
+              ]
+            }
+          }
+        ],
+        "connections": [
+          {
+            "connection_id": "rf_oa",
+            "upstream": {
+              "instance_id": "multipole",
+              "port_id": "mechanical_exit"
+            },
+            "downstream": {
+              "instance_id": "oa",
+              "port_id": "side_entry"
+            },
+            "gap_mm": 1.0,
+            "coupling_mode": "monolithic_joint_solve"
+          }
+        ]
+      }
+    },
+    "two_zone_mr": {
+      "variant": "two_zone",
+      "old_target_solver_frame": "mrtof_global_cartesian",
+      "old_component_transform": {
+        "rotation": [
+          [
+            1,
+            0,
+            0
+          ],
+          [
+            0,
+            1,
+            0
+          ],
+          [
+            0,
+            0,
+            1
+          ]
+        ],
+        "translation_mm": [
+          0,
+          0,
+          -34
+        ]
+      },
+      "old_connection": {
+        "spatial_registration": {
+          "rotation_upstream_to_downstream": [
+            [
+              1,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              1
+            ],
+            [
+              0,
+              -1,
+              0
+            ]
+          ],
+          "translation_mm": [
+            0,
+            -47,
+            -2
+          ]
+        },
+        "connector": {
+          "length_mm": 1
+        }
+      },
+      "old_gem_sha256": "90a8b6e6135c8dc9ce40ee27f340c5b3f924c40e97cada5ed93fc072d73d3919",
+      "old_numerical_abi": {
+        "frame_id": "mrtof_global_cartesian",
+        "cell_mm_xyz": {
+          "x": 1.0,
+          "y": 1.0,
+          "z": 0.1
+        },
+        "dimensions": {
+          "nx": 47,
+          "ny": 69,
+          "nz": 388
+        },
+        "instance_bounds_mm": {
+          "x_min": -23.0,
+          "x_max": 23.0,
+          "y_min": -50.0,
+          "y_max": 18.0,
+          "z_min": -34.6,
+          "z_max": 4.1
+        },
+        "instance_origin_mm": {
+          "x": -23.0,
+          "y": -50.0,
+          "z": -34.6
+        },
+        "guide_exit_center_mm": {
+          "x": 0,
+          "y": -18,
+          "z": -2
+        },
+        "source_exit_center_mm": {
+          "x": 0.0,
+          "y": -17.0,
+          "z": -2.0
+        },
+        "electrodes": {
+          "multipole_rod_ids": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "grounded_shield_id": 9,
+          "accelerator_repeller_id": 10,
+          "accelerator_grid1_id": 11,
+          "accelerator_ring_ids": [
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26
+          ],
+          "accelerator_grid2_id": 27
+        }
+      },
+      "old_world_geometry": {
+        "actual_bounds_mm": {
+          "x_min": -22.0,
+          "x_max": 22.0,
+          "y_min": -17.0,
+          "y_max": 17.0,
+          "z_min": -34.5,
+          "z_max": 4.0
+        },
+        "planes": {
+          "repeller": 0.0,
+          "grid1": -4.0,
+          "exit": -34.0
+        },
+        "port": {
+          "center_mm": [
+            0.0,
+            -16.5,
+            -2.0
+          ],
+          "normal_axis": "y",
+          "flange_min_mm": -17.0,
+          "flange_max_mm": -16.0,
+          "boolean_boundary_policy": "exclude_shape_inside_only_v1",
+          "wall_thickness_mm": 1.0,
+          "width_mm": 3.0,
+          "height_mm": 2.8
+        }
+      },
+      "current_composition": {
+        "schema_version": 3,
+        "role": "assembly_composition",
+        "integration_id": "bare_witness_two_zone_mr",
+        "assembly_frame_id": "mrtof_global_cartesian",
+        "position_tolerance_mm": 1e-08,
+        "angular_tolerance_rad": 1e-10,
+        "instances": [
+          {
+            "instance_id": "multipole",
+            "project_id": "rf_multipole_ion_optics",
+            "transform": {
+              "schema_version": 1,
+              "role": "rigid_transform",
+              "from_frame_id": "multipole.cartesian.z_axis.v1",
+              "to_frame_id": "mrtof_global_cartesian",
+              "rotation": [
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ]
+              ],
+              "translation_mm": [
+                0,
+                -47,
+                -2
+              ]
+            }
+          },
+          {
+            "instance_id": "oa",
+            "project_id": "orthogonal_accelerator",
+            "transform": {
+              "schema_version": 1,
+              "role": "rigid_transform",
+              "from_frame_id": "orthogonal_accelerator_exit_origin_v1",
+              "to_frame_id": "mrtof_global_cartesian",
+              "rotation": [
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ]
+              ],
+              "translation_mm": [
+                0,
+                0,
+                -34
+              ]
+            }
+          }
+        ],
+        "connections": [
+          {
+            "connection_id": "rf_oa",
+            "upstream": {
+              "instance_id": "multipole",
+              "port_id": "mechanical_exit"
+            },
+            "downstream": {
+              "instance_id": "oa",
+              "port_id": "side_entry"
+            },
+            "gap_mm": 1.0,
+            "coupling_mode": "monolithic_joint_solve"
+          }
+        ]
+      }
+    },
+    "three_zone_mr": {
+      "variant": "three_zone",
+      "old_target_solver_frame": "mrtof_global_cartesian",
+      "old_component_transform": {
+        "rotation": [
+          [
+            0,
+            1,
+            0
+          ],
+          [
+            1,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            -1
+          ]
+        ],
+        "translation_mm": [
+          0.0,
+          -50.0,
+          34.0
+        ]
+      },
+      "old_connection": {
+        "spatial_registration": {
+          "rotation_upstream_to_downstream": [
+            [
+              0,
+              -1,
+              0
+            ],
+            [
+              0,
+              0,
+              1
+            ],
+            [
+              -1,
+              0,
+              0
+            ]
+          ],
+          "translation_mm": [
+            0.0,
+            -97.0,
+            32.0
+          ]
+        },
+        "connector": {
+          "length_mm": 1.0
+        }
+      },
+      "old_gem_sha256": "abfa4c328df65499df3638626df7cab30dd264a3ca53ea50037a27f7bd1f55d2",
+      "old_numerical_abi": {
+        "frame_id": "mrtof_global_cartesian",
+        "cell_mm_xyz": {
+          "x": 1.0,
+          "y": 1.0,
+          "z": 0.1
+        },
+        "dimensions": {
+          "nx": 37,
+          "ny": 69,
+          "nz": 383
+        },
+        "instance_bounds_mm": {
+          "x_min": -18.0,
+          "x_max": 18.0,
+          "y_min": -100.0,
+          "y_max": -32.0,
+          "z_min": -0.1,
+          "z_max": 38.1
+        },
+        "instance_origin_mm": {
+          "x": -18.0,
+          "y": -100.0,
+          "z": -0.1
+        },
+        "guide_exit_center_mm": {
+          "x": 0.0,
+          "y": -68.0,
+          "z": 32.0
+        },
+        "source_exit_center_mm": {
+          "x": 0.0,
+          "y": -67.0,
+          "z": 32.0
+        },
+        "electrodes": {
+          "multipole_rod_ids": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "grounded_shield_id": 9,
+          "accelerator_repeller_id": 10,
+          "accelerator_grid1_id": 11,
+          "accelerator_ring_ids": [
+            12,
+            13,
+            14,
+            15
+          ],
+          "accelerator_grid2_id": 16,
+          "accelerator_intermediate2_id": 17
+        }
+      },
+      "old_world_geometry": {
+        "actual_bounds_mm": {
+          "x_min": -17.0,
+          "x_max": 17.0,
+          "y_min": -67.0,
+          "y_max": -33.0,
+          "z_min": 0.0,
+          "z_max": 38.0
+        },
+        "planes": {
+          "repeller": 34.0,
+          "grid1": 30.0,
+          "intermediate2": 20.0,
+          "exit": 0.0
+        },
+        "port": {
+          "normal_axis": "y",
+          "flange_min_mm": -67.0,
+          "flange_max_mm": -66.0,
+          "center_mm": [
+            0.0,
+            -66.5,
+            32.0
+          ],
+          "width_mm": 3.0,
+          "height_mm": 2.8,
+          "wall_thickness_mm": 1.0,
+          "boolean_boundary_policy": "exclude_shape_inside_or_on_v1"
+        }
+      },
+      "current_composition": {
+        "schema_version": 3,
+        "role": "assembly_composition",
+        "integration_id": "bare_witness_three_zone_mr",
+        "assembly_frame_id": "mrtof_global_cartesian",
+        "position_tolerance_mm": 1e-08,
+        "angular_tolerance_rad": 1e-10,
+        "instances": [
+          {
+            "instance_id": "multipole",
+            "project_id": "rf_multipole_ion_optics",
+            "transform": {
+              "schema_version": 1,
+              "role": "rigid_transform",
+              "from_frame_id": "multipole.cartesian.z_axis.v1",
+              "to_frame_id": "mrtof_global_cartesian",
+              "rotation": [
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ]
+              ],
+              "translation_mm": [
+                0.0,
+                -97.0,
+                32.0
+              ]
+            }
+          },
+          {
+            "instance_id": "oa",
+            "project_id": "orthogonal_accelerator",
+            "transform": {
+              "schema_version": 1,
+              "role": "rigid_transform",
+              "from_frame_id": "sectioned_accelerator_cartesian",
+              "to_frame_id": "mrtof_global_cartesian",
+              "rotation": [
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  -1
+                ]
+              ],
+              "translation_mm": [
+                0.0,
+                -50.0,
+                34.0
+              ]
+            }
+          }
+        ],
+        "connections": [
+          {
+            "connection_id": "rf_oa",
+            "upstream": {
+              "instance_id": "multipole",
+              "port_id": "mechanical_exit"
+            },
+            "downstream": {
+              "instance_id": "oa",
+              "port_id": "side_entry"
+            },
+            "gap_mm": 1.0,
+            "coupling_mode": "monolithic_joint_solve"
+          }
+        ]
+      }
+    }
+  },
+  "port_reference": "The historical port.center_mm is the wall mid-plane. Current Assembly side_entry uses the unchanged outer face, recorded as negative_x_face_mm or flange_min_mm. These reference planes differ by half the original wall thickness."
+}

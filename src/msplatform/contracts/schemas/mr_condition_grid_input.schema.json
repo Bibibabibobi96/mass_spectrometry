@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://msplatform.local/schemas/mr_condition_grid_input.schema.json",
+  "title": "Explicit finite ordered MR K and accelerator-y conditions",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "role",
+    "conditions"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "role": {
+      "const": "mr_condition_grid_input"
+    },
+    "conditions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "K",
+          "accelerator_y"
+        ],
+        "properties": {
+          "K": {
+            "type": "number"
+          },
+          "accelerator_y": {
+            "type": "number"
+          }
+        }
+      }
+    }
+  }
+}

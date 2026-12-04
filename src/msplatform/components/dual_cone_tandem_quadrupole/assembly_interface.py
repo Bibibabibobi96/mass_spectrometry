@@ -13,8 +13,8 @@ def build_assembly_interface(resolved, *, geometry_profile_id=None):
     geometry = resolved['geometry_mm']
     first, plate = geometry['first_cone'], geometry['downstream_aperture_plate']
     groups = dict.fromkeys(member['electrode_group_id'] for member in iter_geometry_members(resolved))
-    result = dict(schema_version=3, role='component_geometry_interface',
-        project_id=resolved['project_id'], variant_id='dual_cone_tandem_quadrupole',
+    result = dict(schema_version=5, role='component_geometry_interface',
+        component_id=resolved['project_id'], variant_id='dual_cone_tandem_quadrupole',
         geometry_profile_id=profile, local_frame_id=resolved['coordinate_frame']['frame_id'], length_unit='mm',
         ports=dict(
             axial_entry=dict(surface_kind='aperture_outer_face',
@@ -28,5 +28,5 @@ def build_assembly_interface(resolved, *, geometry_profile_id=None):
                 wall_thickness_mm=plate['thickness_mm'])),
         component_electrodes=[dict(electrode_group_id=group,
             role='rf_phase' if '_group_' in group else group) for group in groups])
-    validate_schema(result, 'component_geometry_interface_v3.schema.json')
+    validate_schema(result, 'component_geometry_interface_v5.schema.json')
     return result

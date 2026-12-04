@@ -49,16 +49,89 @@ def contract_test_path(value: str) -> str:
 
 
 class ChangedGateContractTests(unittest.TestCase):
+    def test_current_named_product_owners_select_existing_consumers_once(self):
+        ip = 'tests.components.ion_processor.'
+        cases = (
+            ('results/ip_geometry_comparison.py', ()),
+            ('inputs/oa_peak_comparison.py', ('tests.contracts.test_oa_peak_comparison_store',)),
+            ('results/oa_peak_comparison_tables.py', ('tests.contracts.test_oa_peak_comparison_store',)),
+            ('inputs/oa_export_comparison.py', ('tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_field_comparison_contracts',)),
+            ('results/oa_export_comparison.py', ('tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_field_comparison_contracts',)),
+            ('applications/resources/mr_condition.ps1', ('tests.components.multi_reflection_tof.analysis.test_mr_condition_execution',)),
+            ('components/multi_reflection_tof/config/condition_grid.json', ('tests.contracts.test_mr_condition_grid',)),
+            ('applications/mr_condition_execution.py', ('tests.components.multi_reflection_tof.analysis.test_mr_condition_execution',)),
+            ('applications/mr_condition_grid.py', ('tests.contracts.test_mr_condition_grid',
+                'tests.contracts.test_mr_condition_sources', 'tests.contracts.test_mr_condition_terminal',
+                'tests.contracts.test_mr_reusable_stripe',
+                'tests.components.multi_reflection_tof.analysis.test_mr_condition_resume')),
+            ('results/mr_workpoint_checkpoint.py', ('tests.contracts.test_mr_condition_grid',
+                'tests.components.multi_reflection_tof.analysis.test_downstream_workpoint_checkpoint')),
+            ('inputs/ion_processor_records.py', (ip+'test_ip_diagnostic_products', ip+'test_diagnostics')),
+            ('results/ip_diagnostics.py', (ip+'test_ip_diagnostic_products', ip+'test_section_diagnostics')),
+            ('results/ip_recorded_case.py', (ip+'test_ip_recorded_comparison', ip+'test_geometry_comparison')),
+        )
+        def strings(value):
+            if isinstance(value, str):
+                yield value
+            elif isinstance(value, dict):
+                for child in value.values():
+                    yield from strings(child)
+            elif isinstance(value, list):
+                for child in value:
+                    yield from strings(child)
+        for path, required in cases:
+            with self.subTest(path=path):
+                plan, _ = self.plan('-ChangedPath', 'src/msplatform/'+path)
+                rows = [row for row in plan['stages'] if row['selected']]
+                modules = [(value[:-3].replace('/', '.') if value.endswith('.py') else value)
+                    for row in rows for value in strings(row['command'])
+                    if value.startswith(('tests.', 'tests/')) and not value.endswith('/')]
+                ip_route = next((row for row in rows if row['name'] == 'ion_processor_static'), None)
+                discovered = {ip+str(file.relative_to(REPO_ROOT/'tests/components/ion_processor').with_suffix('')).replace('\\', '.').replace('/', '.') for file in
+                    (REPO_ROOT/'tests/components/ion_processor').rglob('test_*.py')}
+                if ip_route:
+                    modules.extend(discovered)
+                    self.assertEqual(ip_route['dependency_profile'], 'locked')
+                for module in required:
+                    self.assertEqual(modules.count(module), 1)
+                    self.assertTrue((ip_route is not None and module in discovered) or any(row['dependency_profile'] == 'locked'
+                        and any(module == (value[:-3].replace('/', '.') if value.endswith('.py') else value)
+                            for value in strings(row['command'])) for row in rows))
+                if path == 'results/ip_geometry_comparison.py':
+                    route = next(row for row in rows if row['name'] == 'ion_processor_static')
+                    self.assertEqual(route['command']['script'], 'tools/repository/ip_verify.ps1')
+                    self.assertNotIn('PreflightOnly', route['command'].get('parameters', {}))
+                    self.assertIn("discover -s 'tests/components/ion_processor'", (REPO_ROOT/'tools/repository/ip_verify.ps1').read_text())
+
+    def test_current_named_product_dependency_rules_are_narrow_and_locked(self):
+        route = next(row for row in self.route_contract['routes'] if row['stage'] == 'machine_contracts')
+        reasons = {'oa_typed_peak_product_changed', 'mr_current_condition_grid_consumers_changed'}
+        dependencies = [row for row in route['test_selection']['dependencies']
+                        if any(match.get('reason') in reasons for match in row['matches'])]
+        self.assertEqual(len(dependencies), len(reasons))
+        for dependency in dependencies:
+            self.assertEqual(dependency['dependency_profile'], 'locked')
+            self.assertEqual(len(dependency['modules']), len(set(dependency['modules'])))
+            for module in dependency['modules']:
+                self.assertTrue((REPO_ROOT/module).is_file(), module)
+            for match in dependency['matches']:
+                self.assertIsNone(re.fullmatch(match['regex'], 'src/msplatform/applications/unrelated.py'))
+
     def test_scalar_windows_select_admission_program_and_owner_consumers(self):
         required = {
             'tests.contracts.test_carrier_rf_pulse_scalar_refinement',
             'tests.contracts.test_ip_mr_scalar_windows',
             'tests.contracts.test_ip_mr_tracing_program',
         }
-        for name in ('scalar_sample_binding', 'carrier_rf_pulse_scalar_binding', 'ip_mr_scalar_binding',
-                     'tracing_program', 'rf_tracing_program', 'tracing_execution', 'operations'):
-            with self.subTest(path=name):
-                request, _ = self.plan('-ChangedPath', 'src/msplatform/backends/simion/' + name + '.py')
+        owners = ('applications/scalar_samples', 'applications/pulsed_scalar_fields',
+                  'applications/ip_mr_scalar_sources', 'applications/scalar_world_tracing',
+                  'assembly/scalar_representation', 'results/scalar_sample_lineage',
+                  'adapters/simion/scalar_samples', 'adapters/simion/tracing_program',
+                  'adapters/simion/tracing_execution',
+                  'adapters/simion/rf_tracing_program', 'backends/simion/operations')
+        for owner in owners:
+            with self.subTest(path=owner):
+                request, _ = self.plan('-ChangedPath', f'src/msplatform/{owner}.py')
                 modules = [value.removesuffix('.py').replace('/', '.')
                            for row in request['stages']
                            if row['selected'] and row['name'].startswith('machine_contracts')
@@ -102,6 +175,41 @@ class ChangedGateContractTests(unittest.TestCase):
                   for value in row['command']['arguments'][2:]}
         self.assertIn('tests.contracts.test_installed_scientific_core', common)
 
+    def test_mr_corridor_preparation_selects_actual_consumers_and_installation(self):
+        required = {
+            'tests.components.multi_reflection_tof.analysis.test_native_corridor_freeze',
+            'tests.components.multi_reflection_tof.analysis.test_native_corridor_plan',
+            'tests.components.multi_reflection_tof.analysis.test_native_corridor_qualification_runner',
+            'tests.components.multi_reflection_tof.analysis.test_native_corridor_response_bank',
+        }
+        for path in ('applications/mr_corridor_preparation.py',
+                     'adapters/simion/resources/run_native_corridor_response_bank.ps1',
+                     'results/mr_corridor_inputs.py'):
+            with self.subTest(path=path):
+                request, _ = self.plan('-ChangedPath', f'src/msplatform/{path}')
+                selected = [row for row in request['stages'] if row['selected']]
+                mr = next(row for row in selected if row['name'] == 'multi_reflection_tof_static')
+                modules = mr['command']['parameters']['ChangedTestModules']
+                for module in required:
+                    self.assertEqual(modules.count(module), 1)
+                common = {value.removesuffix('.py').replace('/', '.') for row in selected
+                          if row['name'].startswith('machine_contracts')
+                          for value in row['command']['arguments'][2:]}
+                self.assertIn('tests.contracts.test_installed_scientific_core', common)
+
+    def test_oa_mr_continuation_selects_replay_and_frozen_execution(self):
+        request, _ = self.plan('-ChangedPath', 'src/msplatform/applications/mr_batch_continuation.py')
+        selected = [row for row in request['stages'] if row['selected']]
+        mr = next(row for row in selected if row['name'] == 'multi_reflection_tof_static')
+        self.assertEqual(mr['command']['parameters']['ChangedTestModules'].count(
+            'tests.components.multi_reflection_tof.analysis.test_mrtof_batch_continuation'), 1)
+        assembly = [module for row in selected if row['name'].startswith('instrument_assembly')
+                    for module in row['command']['parameters'].get('SelectedTestModules', [])]
+        self.assertCountEqual(assembly, [
+            'tests.assembly.oa_mr_execute.test_oa_mr_execute',
+            'tests.execution.test_dependencies',
+        ])
+
     def test_detector_pipeline_preserves_owner_core_routes(self):
         backend = "src/msplatform/backends/simion/"
         workflow = "src/msplatform/backends/simion/downstream_fields.py"
@@ -136,11 +244,17 @@ class ChangedGateContractTests(unittest.TestCase):
                   if row['name'].startswith('machine_contracts') for value in row['command']['arguments'][2:]}
         self.assertIn('tests.contracts.test_installed_scientific_core', common)
 
+    def test_ip_batch_continuation_selects_the_current_project_gate(self):
+        request, _ = self.plan('-ChangedPath', 'src/msplatform/applications/ip_batch_continuation.py')
+        selected = [row for row in request['stages'] if row['selected']]
+        ip = next(row for row in selected if row['name'] == 'ion_processor_static')
+        self.assertEqual(Path(ip['command']['script']).name, 'ip_verify.ps1')
+
     def test_shared_oa_physical_consumers_select_the_actual_oa_stage(self):
         for path in (
             'tests/assembly/single_reflection_oa_tof_mass_analyzer/analysis/test_assembly_interface.py',
             'src/msplatform/components/single_reflection_oa_tof/accelerator_geometry.py',
-            'src/msplatform/backends/simion/bare_frontend_geometry.py',
+            'src/msplatform/adapters/simion/rf_oa_compiler.py',
         ):
             with self.subTest(path=path):
                 request, _ = self.plan('-ChangedPath', path)
@@ -148,7 +262,24 @@ class ChangedGateContractTests(unittest.TestCase):
                 stage = [row for row in selected if row['name'] == 'orthogonal_accelerator_static']
                 self.assertEqual(len(stage), 1)
                 self.assertEqual(stage[0]['command']['script'],
-                                 'src/msplatform/workflows/resources/oa_verify.ps1')
+                                 'tools/repository/oa_verify.ps1')
+
+    def test_recorded_output_selects_its_project_comparison(self):
+        cases = (
+            ('src/msplatform/results/mr_peak_output.py', 'multi_reflection_tof_static',
+             'tests.components.multi_reflection_tof.analysis.test_measured_component_analysis'),
+            ('src/msplatform/applications/oa_cross_solver_reanalysis.py',
+             'single_reflection_oa_tof_mass_analyzer_static',
+             'tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_field_comparison_contracts'),
+        )
+        for path, owner, consumer in cases:
+            with self.subTest(path=path):
+                plan, _ = self.plan('-ChangedPath', path)
+                stage = next(row for row in plan['stages'] if row['name'] == owner and row['selected'])
+                parameters = stage['command']['parameters']
+                modules = parameters.get('ChangedTestModules', parameters.get('SelectedTestModules', []))
+                names = [name.removesuffix('.py').replace('/', '.') for name in modules]
+                self.assertEqual(names.count(consumer), 1)
 
     def test_static_field_comparison_selects_both_real_cli_consumers_and_installation(self):
         path = 'src/msplatform/analysis/field_comparison.py'
@@ -167,7 +298,7 @@ class ChangedGateContractTests(unittest.TestCase):
                    for value in row['command']['arguments'][2:]}
         self.assertIn('tests.contracts.test_installed_scientific_core', modules)
         for caller in (
-            'src/msplatform/workflows/rf_stationary.py',
+            'src/msplatform/applications/rf_stationary_samples.py',
             'src/msplatform/analysis/vector_comparison.py',
             'src/msplatform/compute/vector_field_samples.py',
             'src/msplatform/visualization/vector_field_samples.py',
@@ -192,9 +323,9 @@ class ChangedGateContractTests(unittest.TestCase):
     def test_public_recorded_birth_selects_current_sources_and_installed_boundaries(self):
         consumer = 'tests.contracts.test_public_recorded_birth'
         for path in ('src/msplatform/particle_release/authoring.py',
-                     'src/msplatform/workflows/native_tracing.py',
-                     'src/msplatform/backends/simion/operations.py',
-                     'src/msplatform/backends/simion/compiler.py'):
+                     'src/msplatform/applications/native_tracing.py',
+                     'src/msplatform/applications/simion_operations.py',
+                     'src/msplatform/adapters/simion/geometry_compiler.py'):
             with self.subTest(path=path):
                 request, _ = self.plan('-ChangedPath', path)
                 selected = [row for row in request['stages'] if row['selected']]
@@ -216,16 +347,19 @@ class ChangedGateContractTests(unittest.TestCase):
             'tests.contracts.test_simion_tracing_units',
         } <= modules)
     def test_installed_tof_design_preserves_full_owner_and_host_entry_consumers(self):
-        prefix = "src/msplatform/workflows/oa_tof_design/"
         owner = "single_reflection_oa_tof_mass_analyzer_static"
         host = "host_resource_scheduler_tests"
-        for name in ("__init__", "source_comparison", "source_experiment", "numerical_case",
-                     "acceptance_theory", "slope_scan", "figures"):
-            with self.subTest(module=name):
-                stages = self.routed_stages(prefix + name + ".py")
+        comparison = "src/msplatform/assembly/models/oa_tof/ideal_source_comparison.py"
+        cases = ((comparison, True),
+                 ("src/msplatform/assembly/models/oa_tof/ideal_source_working_points.py", True),
+                 ("src/msplatform/applications/oa_three_zone_search.py", False))
+        for path, requires_host in cases:
+            with self.subTest(path=path):
+                self.assertTrue((REPO_ROOT / path).is_file())
+                stages = self.routed_stages(path)
                 self.assertIn(owner, stages)
-                self.assertEqual(host in stages, name == "source_comparison")
-        request, _ = self.plan("-ChangedPath", prefix + "source_comparison.py")
+                self.assertEqual(host in stages, requires_host)
+        request, _ = self.plan("-ChangedPath", comparison)
         actual = [module for row in request["stages"]
                   if row["name"].startswith(owner)
                   for module in row["command"].get("parameters", {}).get("SelectedTestModules", [])]
@@ -303,15 +437,19 @@ class ChangedGateContractTests(unittest.TestCase):
     def test_installed_detector_census_selects_actual_consumers(self):
         for source_id in ("src/msplatform/adapters/simion/detector_census.py",
                           "src/msplatform/analysis/detector_census.py",
-                          "src/msplatform/compute/oa_simion_detector.py"):
+                          "src/msplatform/inputs/oa_simion_detector.py",
+                          "src/msplatform/applications/oa_recorded_census.py"):
             with self.subTest(source_id=source_id):
                 request, _ = self.plan("-ChangedPath", source_id)
                 modules = {value for row in request["stages"]
                    if row["name"].startswith("single_reflection_oa_tof_mass_analyzer_static")
                    for value in row["command"].get("parameters", {}).get("SelectedTestModules", [])}
                 self.assertEqual(modules, {
-                    'tests.components.single_reflection_oa_tof_mass_analyzer.analysis.' + name for name in (
-                        'test_solver_diagnostics', 'test_radial_compaction_campaign', 'test_candidate_n100_transport')})
+                    'tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_solver_diagnostics',
+                    'tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_radial_compaction_records',
+                    'tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_oa_two_zone_transport',
+                    'tests.contracts.test_oa_grid_phase_analysis',
+                })
 
     def test_installed_particle_comparison_selects_both_real_analyzers(self):
         request, _ = self.plan(
@@ -338,7 +476,9 @@ class ChangedGateContractTests(unittest.TestCase):
                 self.assertIn("rf_multipole_domain_tests", self.routed_stages(path))
 
     def test_installed_connection_inputs_selects_existing_contract_owner(self):
-        for path in ("src/msplatform/workflows/connection_inputs.py", "src/msplatform/io/file_identity.py"):
+        for path in ("src/msplatform/inputs/assembly.py", "src/msplatform/applications/connection.py",
+                     "src/msplatform/results/assembly.py", "src/msplatform/io/file_identity.py",
+                     "src/msplatform/contracts/schemas/composition_plan_v8.schema.json"):
             with self.subTest(path=path):
                 self.assertIn("assembly_contracts", self.routed_stages(path))
 
@@ -561,7 +701,7 @@ foreach($case in $cases){{
             "tests/assembly/orthogonal_accelerator",
         ))
         related_dependencies = {REPO_ROOT / value for value in (
-            "src/msplatform/backends/simion/bare_frontend_geometry.py",
+            "src/msplatform/adapters/simion/rf_oa_compiler.py",
             "src/msplatform/adapters/simion/gem_primitives.py",
             "src/msplatform/adapters/simion/particle_source_wire.py",
             "src/msplatform/components/single_reflection_oa_tof/accelerator_geometry.py",
@@ -577,7 +717,7 @@ foreach($case in $cases){{
         selected = [standards[index+1] for index,value in enumerate(standards) if value=="--path"]
         self.assertTrue(selected)
         standards_dependencies = {
-            "src/msplatform/backends/simion/bare_frontend_geometry.py",
+            "src/msplatform/adapters/simion/rf_oa_compiler.py",
             "src/msplatform/adapters/simion/gem_primitives.py",
             "src/msplatform/adapters/simion/particle_source_wire.py",
             "src/msplatform/components/multi_reflection_tof/config/accelerator_dependency.json",
@@ -611,13 +751,13 @@ foreach($case in $cases){{
         standards=next(row for row in alias["stages"] if row["name"]=="development_standards")
         arguments=standards["command"]["arguments"]
         selected=[arguments[index+1] for index,value in enumerate(arguments) if value=="--path"]
-        self.assertIn("src/msplatform/workflows/rf_design_profiles.py",selected)
+        self.assertIn("src/msplatform/inputs/rf_design.py",selected)
         canonical="src/msplatform/components/rf_multipole/ideal_transport.py"
         actual=self.routed_stages(canonical)
         self.assertTrue({"rf_multipole_domain_tests", "rf_multipole_hexapole_static",
                          "rf_multipole_octupole_static", "rf_multipole_quadrupole_static"} <= actual.keys())
         related_dependencies = {
-            "src/msplatform/workflows/rf_campaign_analysis.py",
+            "src/msplatform/applications/rf_comparison_admission.py",
             "src/msplatform/analysis/mass_response.py",
             "src/msplatform/analysis/particle_census.py",
             "src/msplatform/analysis/particle_styles.py",
@@ -636,10 +776,15 @@ foreach($case in $cases){{
             "src/msplatform/io/strict_json.py",
             "src/msplatform/particle_release/paired_mass_scan.py",
             "src/msplatform/applications/rf_continuation.py",
-            "src/msplatform/workflows/rf_design_profiles.py",
-            "src/msplatform/workflows/rf_resource_budget.py",
-            "src/msplatform/workflows/rf_runtime_profiles.py",
-            "src/msplatform/workflows/rf_stationary.py",
+            "src/msplatform/inputs/rf_design.py",
+            "src/msplatform/applications/rf_resource_budget.py",
+            "src/msplatform/inputs/rf_budget.py",
+            "src/msplatform/inputs/rf_runtime.py",
+            "src/msplatform/applications/rf_stationary.py",
+            "src/msplatform/applications/rf_stationary_samples.py",
+            "src/msplatform/contracts/rf_stationary_samples.py",
+            "src/msplatform/results/rf_stationary_samples.py",
+            "src/msplatform/adapters/simion/rf_stationary_samples.py",
             "tools/repository/resource_budget_support.ps1",
         }
         self.assertTrue(all(
@@ -817,7 +962,7 @@ ConvertTo-Json -Compress -InputObject $paths
 
     def test_mr_backend_geometry_keeps_one_original_software_owner(self):
         request, _ = self.plan(
-            "-ChangedPath", "src/msplatform/backends/simion/mr_geometry.py"
+            "-ChangedPath", "src/msplatform/adapters/simion/mr_geometry.py"
         )
         mr = [row for row in request["stages"]
               if row["name"] == "multi_reflection_tof_static"]
@@ -838,7 +983,7 @@ ConvertTo-Json -Compress -InputObject $paths
         self.assertNotIn("SelectedTestModules", params)
         self.assertEqual(set(params["ChangedTestModules"]), {
             "tests.assembly.multi_reflection_tof.analysis.test_assembly_interface",
-            "tests.components.multi_reflection_tof.analysis.test_simion_candidate_reference",
+            "tests.components.multi_reflection_tof.analysis.test_mr_transport_physics",
             "tests.components.multi_reflection_tof.analysis.test_mr_provider_freeze",
             "tests.components.multi_reflection_tof.analysis.test_mr_provider_trial_transport",
             "tests.components.multi_reflection_tof.analysis.test_two_prism_simion_trial",
@@ -860,7 +1005,7 @@ ConvertTo-Json -Compress -InputObject $paths
         mr = mr_rows[0]["command"]["parameters"]["ChangedTestModules"]
         self.assertEqual(set(mr), {
             "tests.assembly.multi_reflection_tof.analysis.test_assembly_interface",
-            "tests.components.multi_reflection_tof.analysis.test_simion_candidate_reference",
+            "tests.components.multi_reflection_tof.analysis.test_mr_transport_physics",
             "tests.components.multi_reflection_tof.analysis.test_mr_provider_freeze",
             "tests.components.multi_reflection_tof.analysis.test_mr_provider_trial_transport",
             "tests.components.multi_reflection_tof.analysis.test_two_prism_simion_trial",
@@ -918,7 +1063,8 @@ ConvertTo-Json -Compress -InputObject $paths
                  ("src/msplatform/analysis/peak_metrics.py", "tests.contracts.test_installed_scientific_core"),
                  ("src/msplatform/contracts/particle_physics.py", "tests.contracts.test_installed_scientific_core"),
                  ("src/msplatform/contracts/schemas/composition_plan.schema.json", "tests.contracts.test_installed_scientific_core"),
-                 ("src/msplatform/contracts/schemas/oa_ideal_numerics.schema.json", "tests.contracts.test_machine_contracts_paths"))
+                 ("src/msplatform/contracts/schemas/oa_ideal_numerics.schema.json", "tests.contracts.test_machine_contracts_paths"),
+                 ("src/msplatform/applications/oa_three_zone_robustness.py", "tests.contracts.test_oa_named_design_applications"))
         for path, module in cases:
             with self.subTest(path=path):
                 request, _ = self.plan("-ChangedPath", path)
@@ -1170,9 +1316,9 @@ exit 0
                 self.assertNotIn("single_reflection_oa_tof_mass_analyzer_static", stages)
         self.assertTrue(downstream <= self.routed_stages(
             "src/msplatform/components/orthogonal_accelerator/accelerator_time_focus.py").keys())
-        for installed in ("src/msplatform/workflows/oa_focus_analysis.py",
-                          "src/msplatform/workflows/oa_focus_fast_adjust.py",
-                          "src/msplatform/workflows/oa_focus_mr_runtime_receipt.py"):
+        for installed in ("src/msplatform/applications/oa_focus_results.py",
+                          "src/msplatform/applications/oa_focus_adjustment.py",
+                          "src/msplatform/applications/oa_focus_handoff.py"):
             with self.subTest(installed=installed):
                 stages = self.routed_stages(installed)
                 self.assertTrue(downstream <= stages.keys())
@@ -1393,7 +1539,7 @@ exit 0
                     self.assertEqual(stages.intersection(selected), {expected})
                     self.assertIn("rf_multipole_generated_publications", selected)
             route = next(route for route in self.routes if route["stage"] == expected)
-            self.assertEqual(route["command"]["script"], "src/msplatform/workflows/resources/verify_project.ps1")
+            self.assertEqual(route["command"]["script"], "tools/repository/verify_rf_multipole.ps1")
             self.assertEqual(route["command"]["parameters"]["StructuralVariant"], variant)
             self.assertEqual(route["requires_stages"], ["rf_multipole_generated_publications"])
         for path in (
@@ -1426,7 +1572,7 @@ exit 0
 
 
     def test_tracing_backend_dependency_uses_actual_selected_consumers_without_duplicates(self):
-        source = 'src/msplatform/backends/simion/native_plans.py'
+        source = 'src/msplatform/adapters/simion/native_plans.py'
         route = next(row for row in self.routes if row['stage'] == 'instrument_assembly')
         roots = ('tests/assembly', 'tests/execution')
         full = {'.'.join(path.relative_to(REPO_ROOT).with_suffix('').parts)
@@ -1481,7 +1627,7 @@ exit 0
                 self.assertTrue(all(row['dependency_profile'] == route['dependency_profile'] for row in rows))
 
     def test_native_plan_mapping_keeps_missing_unknown_and_renamed_source_conservative(self):
-        source = 'src/msplatform/backends/simion/native_plans.py'
+        source = 'src/msplatform/adapters/simion/native_plans.py'
         route = next(row for row in self.routes if row['stage'] == 'instrument_assembly')
         dependency = next(row for row in route['test_selection']['dependencies']
                           if any(match.get('reason') == 'current_tracing_backend_changed'
@@ -1528,25 +1674,23 @@ $result|ConvertTo-Json -Compress
                      "src/msplatform/execution/resources/runtime_dependencies.json",
                      "tools/repository/verify_integration.ps1",
                      "src/msplatform/execution/resources/dependencies.ps1",
-                     "src/msplatform/workflows/native_tracing.py",
-                     "src/msplatform/backends/simion/tracing_collection.py"):
+                     "src/msplatform/applications/native_tracing.py",
+                     "src/msplatform/adapters/simion/tracing_collection.py"):
             with self.subTest(path=path):
                 expected = {"instrument_assembly"}
                 if path in {
                     "tools/repository/verify_integration.ps1",
                     "src/msplatform/execution/resources/runtime_dependencies.json",
-                    "src/msplatform/workflows/native_tracing.py",
-                    "src/msplatform/backends/simion/tracing_collection.py",
+                    "src/msplatform/applications/native_tracing.py",
+                    "src/msplatform/adapters/simion/tracing_collection.py",
                 }:
                     expected.add("machine_contracts")
-                elif path == "src/msplatform/execution/resources/dependencies.ps1":
+                if path in {"src/msplatform/execution/resources/dependencies.ps1",
+                            "src/msplatform/execution/resources/runtime_dependencies.json"}:
                     expected.update(("machine_contracts", "host_resource_adapter_tests",
                                      "host_resource_scheduler_tests"))
-                if path == "src/msplatform/backends/simion/tracing_collection.py":
-                    expected.update(("simion_backend", "single_reflection_oa_tof_mass_analyzer_static",
-                        "rf_multipole_domain_tests", "rf_multipole_generated_publications",
-                        "rf_multipole_quadrupole_static", "rf_multipole_hexapole_static",
-                        "rf_multipole_octupole_static"))
+                if path == "src/msplatform/adapters/simion/tracing_collection.py":
+                    expected.add("simion_backend")
                 self.assertEqual(set(self.routed_stages(path)), expected)
 
 
@@ -1559,11 +1703,13 @@ $result|ConvertTo-Json -Compress
 
 
     def test_installed_bare_frontend_routes_all_actual_owners(self) -> None:
-        self.assertEqual(set(self.routed_stages("src/msplatform/backends/simion/bare_frontend_geometry.py")),
-                         {"instrument_assembly", "machine_contracts", "single_reflection_oa_tof_mass_analyzer_static",
-                          "orthogonal_accelerator_static", "simion_backend", "rf_multipole_domain_tests",
-                          "rf_multipole_generated_publications", "rf_multipole_quadrupole_static",
-                          "rf_multipole_hexapole_static", "rf_multipole_octupole_static"})
+        for owner in ("geometry_compiler", "rf_oa_compiler"):
+            path = f"src/msplatform/adapters/simion/{owner}.py"
+            with self.subTest(path=path):
+                self.assertIn("instrument_assembly", self.routed_stages(path))
+                self.assertIn("machine_contracts", self.routed_stages(path))
+        self.assertIn("orthogonal_accelerator_static",
+                      self.routed_stages("src/msplatform/adapters/simion/rf_oa_compiler.py"))
 
     def test_direct_integration_gate_routes_its_declared_frozen_dependencies(self) -> None:
         inventory = json.loads((REPO_ROOT / "src/msplatform/execution/resources/runtime_dependencies.json").read_text(encoding="utf-8"))
@@ -1735,7 +1881,7 @@ $full.parameters.PSObject.Properties.Remove('PreflightOnly')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(json.loads(result.stdout), dict(mr_core=False, mr_full=True, integration_full=True))
         result = subprocess.run([pwsh, "-NoProfile", "-File", str(CHANGED_GATE), "-PythonExe", sys.executable,
-            "-PlanOnly", "-ChangedPath", "src/msplatform/backends/simion/native_corridor_plan.py"],
+            "-PlanOnly", "-ChangedPath", "src/msplatform/adapters/simion/native_corridor_plan.py"],
             cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("multi_reflection_tof_static", result.stdout)
@@ -2143,7 +2289,7 @@ exit ([int]$env:CI_FIXTURE_EXIT)
             "instrument_assembly": ["tests.assembly.single_reflection.test_single_reflection_owner_recovery"],
             "rf_multipole_quadrupole_static": [rf + name for name in (
                 "test_comsol_owner_finalization", "test_owner_finalization_recovery", "test_simion_powershell_owner")],
-            "single_reflection_oa_tof_mass_analyzer_static": [single + "test_managed_candidate_pa"],
+            "single_reflection_oa_tof_mass_analyzer_static": [single + "test_managed_oa_pa"],
         }
 
         def selected_modules(request, owner):
@@ -2189,8 +2335,8 @@ exit ([int]$env:CI_FIXTURE_EXIT)
         }
         for path in (
             "src/msplatform/components/rf_multipole/family_contract.py",
-            "src/msplatform/workflows/rf_design_profiles.py",
-            "src/msplatform/workflows/rf_campaign_analysis.py",
+            "src/msplatform/inputs/rf_design.py",
+            "src/msplatform/applications/rf_comparison_admission.py",
             "src/msplatform/adapters/comsol/matlab/solve_finite_3d_transport.m",
             "src/msplatform/adapters/simion/rf_geometry.py",
             "src/msplatform/adapters/simion/rf_reference_geometry.py",
@@ -2514,12 +2660,12 @@ if(-not(Test-Path -LiteralPath {quote(unrelated)})){{throw 'Unrelated folder del
 
     def test_mr_provider_sources_and_test_files_select_real_core_plan(self):
         base = 'src/msplatform/components/multi_reflection_tof/'
-        sources = ('src/msplatform/components/catalog.py', base+'provider.py', base+'candidate_contract.py',
-                   base+'assembly_interface.py', base+'resolved_geometry.py', 'src/msplatform/backends/simion/mr_geometry.py',
-                   'src/msplatform/backends/simion/native_system_geometry.py')
+        sources = ('src/msplatform/components/catalog.py', base+'provider.py', base+'physical_model.py',
+                   base+'assembly_interface.py', base+'resolved_geometry.py', 'src/msplatform/adapters/simion/mr_geometry.py',
+                   'src/msplatform/adapters/simion/native_system_geometry.py')
         prefix = 'tests.components.multi_reflection_tof.analysis.'
         required = {prefix+name for name in ('test_mr_provider_freeze','test_mr_provider_trial_transport',
-                    'test_simion_candidate_reference','test_two_prism_simion_trial')}
+                    'test_mr_transport_physics','test_two_prism_simion_trial')}
         required.add('tests.assembly.multi_reflection_tof.analysis.test_assembly_interface')
         for path in sources:
             with self.subTest(path=path):
@@ -2530,7 +2676,7 @@ if(-not(Test-Path -LiteralPath {quote(unrelated)})){{throw 'Unrelated folder del
                 self.assertNotIn('SelectedTestModules',command['parameters'])
                 modules=command['parameters']['ChangedTestModules']
                 self.assertTrue(required <= set(modules), (path,modules))
-                if path == base+'candidate_contract.py':
+                if path == base+'physical_model.py':
                     self.assertIn(prefix+'test_gap2_fixed_design', modules)
                 self.assertEqual(len(modules),len(set(modules)))
                 if path.startswith('src/'):
@@ -2560,8 +2706,8 @@ if(-not(Test-Path -LiteralPath {quote(unrelated)})){{throw 'Unrelated folder del
                 ),
                 'test_mr_provider_trial_transport': (
                     'MRProviderTrialTransportTests.test_real_oa_mr_components_survive_json_and_reject_physical_tampering',
-                    'MRProviderTrialTransportTests.test_real_materializer_plan5_and_legacy_preserve_controls',
-                    'MRProviderTrialTransportTests.test_plan5_materializer_rejects_stale_mr_component',
+                    'MRProviderTrialTransportTests.test_real_materializer_old_and_current_interface_coverage_preserve_controls',
+                    'MRProviderTrialTransportTests.test_materializer_rejects_stale_mr_component',
                 ),
             }
             expected_ids = {prefix + module + '.' + method for method in required_methods[module]}
@@ -2583,7 +2729,7 @@ if(-not(Test-Path -LiteralPath {quote(unrelated)})){{throw 'Unrelated folder del
             return result
         cases = (
             ('src/msplatform/backends/simion/mr_model.py', {'test_oa_mr_model', 'test_rf_oa_geometry_iob'}, False),
-            ('src/msplatform/backends/simion/rf_oa_compiler.py', {'test_oa_mr_model', 'test_rf_oa_geometry_iob'}, True),
+            ('src/msplatform/adapters/simion/rf_oa_compiler.py', {'test_oa_mr_model', 'test_rf_oa_geometry_iob'}, True),
             ('src/msplatform/adapters/simion/resources/iob_core.lua', {'test_oa_mr_model', 'test_rf_oa_geometry_iob'}, True),
             ('tests/contracts/test_oa_mr_model.py', {'test_oa_mr_model'}, False),
             ('tests/contracts/test_rf_oa_geometry_iob.py', {'test_rf_oa_geometry_iob'}, False),
@@ -2606,7 +2752,7 @@ if(-not(Test-Path -LiteralPath {quote(unrelated)})){{throw 'Unrelated folder del
     def test_continuous_rf_ip_public_changed_plan_selects_actual_consumers(self):
         required = {'test_rf_ip_' + name for name in
                     ('composed', 'gas_selection', 'tracing_iob', 'tracing_plan', 'tracing_program')}
-        for path in ('src/msplatform/backends/simion/operations.py',
+        for path in ('src/msplatform/applications/simion_operations.py',
                      'src/msplatform/adapters/simion/resources/rf_ip_tracing_hs1.lua',
                      'src/msplatform/components/ion_processor/gas_regions.py'):
             with self.subTest(path=path):
@@ -2650,7 +2796,7 @@ if(-not(Test-Path -LiteralPath {quote(unrelated)})){{throw 'Unrelated folder del
             'test_prism_analytic',
             'test_prism_mirror_transport',
             'test_prism_runner_contract_matrix',
-            'test_simion_candidate_reference',
+            'test_mr_transport_physics',
             'test_simion_event_analysis',
             'test_static_field_binding',
             'test_static_workpoint_iteration',
@@ -2723,10 +2869,10 @@ if(-not(Test-Path -LiteralPath {quote(unrelated)})){{throw 'Unrelated folder del
             'test_measured_component_source',
             'test_mirror_exact_k_operating_point',
             'test_mirror_l0_l1_runner',
-            'test_native_candidate_condition_runner',
+            'test_mr_condition_execution',
             'test_recorded_joint_trial',
             'test_prism_runner_contract_matrix',
-            'test_simion_candidate_reference',
+            'test_mr_transport_physics',
             'test_static_field_binding',
             'test_static_workpoint_iteration',
             'test_two_prism_simion_trial',

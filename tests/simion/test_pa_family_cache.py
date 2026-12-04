@@ -1,7 +1,7 @@
 """Historical PA-family readers and Store schema-3 regression tests."""
 from __future__ import annotations
 
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import redirect_stderr
 from io import StringIO
 import json
 import os
@@ -12,21 +12,22 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import msplatform.backends.simion.pa_family_cache as pa_family_cache
+from msplatform.adapters.simion import pa_family_records as pa_records
+from msplatform.adapters.simion.recorded_pa_family import (
+    read_recorded_pa_family, read_recorded_pa_subset, read_recorded_pa_transaction,
+)
+from msplatform.applications import pa_family_store as store_owner
+from msplatform.applications.pa_family_worker import main
+from msplatform.adapters.simion.pa_identity import PAFamilyCacheError, canonical_pa_family_cache_key
+from msplatform.adapters.simion.pa_family_records import CacheDisposition, pa_family_inventory
+from msplatform.io.file_identity import file_sha256, canonical_json_sha256
+from msplatform.io.manifest_records import file_record, verify_record
 from msplatform.execution import capacity_ledger
 from tests.test_support.historical_capacity_witness import record_historical_object
-from msplatform.execution.immutable_pa_parity import create_xor_parity_bundle
-from msplatform.backends.simion.pa_family_cache import (
-    CacheDisposition,
-    PAFamilyCacheError,
-    canonical_pa_family_cache_key,
-    main,
-    materialize_pa_family_cache,
-    pa_family_inventory,
-    probe_pa_family_cache,
-    validate_pa_family_cache_generation,
-    validate_pa_family_cache_subset,
+from msplatform.execution.immutable_pa_parity import (
+    create_xor_parity_bundle, ALGORITHM as PARITY_ALGORITHM, MANIFEST_FILENAME as PARITY_MANIFEST_NAME,
 )
+
 
 
 def identity() -> dict[str, object]:
@@ -57,35 +58,45 @@ def working_field_identity() -> dict[str, object]:
     return result
 
 
+def _remove_fixture_tree(directory):
+    directory = Path(directory).resolve(strict=True)
+    if directory.name not in {'payload', 'build-scratch'} or directory.parent.parent.name != pa_records.TRANSACTION_DIRECTORY:
+        raise AssertionError('cleanup must stay within the exact historical fixture transaction')
+    for path in directory.rglob('*'):
+        if path.is_file():
+            path.chmod(0o666)
+    shutil.rmtree(directory)
+
+
 def write_historical_family(cache_root, identity_document, source_directory, filenames, *,
         recovery_policy='none', owner='historical-fixture', producer_run_config=None,
         response_receipt=None, scratch_sources=None, publish=True):
     """Write explicit historical bytes for reader/layout fixtures, never production."""
     cache_root = Path(cache_root)
-    (cache_root/pa_family_cache.LOCK_DIRECTORY).mkdir(parents=True, exist_ok=True)
+    (cache_root/pa_records.LOCK_DIRECTORY).mkdir(parents=True, exist_ok=True)
     source_directory = Path(source_directory)
-    names = pa_family_cache._family_names(filenames)
+    names = pa_records._family_names(filenames)
     key = canonical_pa_family_cache_key(identity_document)
-    transaction_directory = cache_root/pa_family_cache.TRANSACTION_DIRECTORY/key
+    transaction_directory = cache_root/pa_records.TRANSACTION_DIRECTORY/key
     payload = transaction_directory/'payload'
     scratch = transaction_directory/'build-scratch'
     payload.mkdir(parents=True, exist_ok=True)
     scratch.mkdir(parents=True, exist_ok=True)
     normalized = (None if response_receipt is None else
-                  pa_family_cache._normalize_response_receipt(response_receipt, names))
+                  pa_records._normalize_response_receipt(response_receipt, names))
     for name in names:
         if normalized is not None and name == normalized['receipt_name']:
             continue
         shutil.copyfile(source_directory/name, payload/name)
     for name, source in (scratch_sources or {}).items():
         shutil.copyfile(source, scratch/name)
-    records = (pa_family_cache._inventory_transaction_payload(payload, names) if normalized is None else
-               pa_family_cache._inventory_with_response_receipt(payload, scratch, names, normalized))
+    records = (store_owner._inventory_transaction_payload(payload, names) if normalized is None else
+               store_owner._inventory_with_response_receipt(payload, scratch, names, normalized))
     for record in records:
-        pa_family_cache._set_file_read_only(payload/record['name'])
-    document = dict(schema_version=1, role=pa_family_cache.TRANSACTION_ROLE, cache_key=key,
+        store_owner._set_file_read_only(payload/record['name'])
+    document = dict(schema_version=1, role=pa_records.TRANSACTION_ROLE, cache_key=key,
         identity=identity_document, filenames=list(names), status='building', owner=owner,
-        files=records, inventory_sha256=pa_family_cache.canonical_json_sha256(records),
+        files=records, inventory_sha256=canonical_json_sha256(records),
         verification=None, generation_sha256=None, published_pin_reason=None,
         retirement=None, last_error=None)
     if normalized is not None:
@@ -93,7 +104,7 @@ def write_historical_family(cache_root, identity_document, source_directory, fil
     if producer_run_config is not None:
         producer_run_config = Path(producer_run_config).resolve(strict=True)
         document['producer'] = dict(run_config_path=str(producer_run_config),
-            run_config_sha256=pa_family_cache.file_sha256(producer_run_config))
+            run_config_sha256=file_sha256(producer_run_config))
     generation = None
     generation_sha256 = None
     if publish:
@@ -103,43 +114,43 @@ def write_historical_family(cache_root, identity_document, source_directory, fil
         try:
             generation_stage = staging/'generation'
             recovery_stage = staging/'recovery'
-            pa_family_cache._copy_payload(payload, generation_stage, names)
+            store_owner._copy_payload(payload, generation_stage, names)
             redundancy = None
             if recovery_policy == 'xor':
                 groups = []
-                for plan in pa_family_cache._redundancy_groups(records):
+                for plan in pa_records._redundancy_groups(records):
                     bundle = recovery_stage/plan['bundle']
                     parity = create_xor_parity_bundle(generation_stage, list(plan['members']), bundle)
-                    groups.append(dict(plan, manifest_sha256=pa_family_cache.file_sha256(
-                        bundle/pa_family_cache.PARITY_MANIFEST_NAME), parity_sha256=parity['parity']['sha256']))
-                redundancy = dict(algorithm=pa_family_cache.PARITY_ALGORITHM, groups=groups)
+                    groups.append(dict(plan, manifest_sha256=file_sha256(
+                        bundle/PARITY_MANIFEST_NAME), parity_sha256=parity['parity']['sha256']))
+                redundancy = dict(algorithm=PARITY_ALGORITHM, groups=groups)
             if redundancy is not None:
                 for path in recovery_stage.rglob('*'):
                     if path.is_file():
-                        pa_family_cache._set_file_read_only(path)
-            manifest = pa_family_cache._manifest(key, identity_document, records, redundancy)
-            pa_family_cache._write_json(generation_stage/pa_family_cache.MANIFEST_NAME, manifest)
-            pa_family_cache._seal_generation_files(generation_stage, manifest)
+                        store_owner._set_file_read_only(path)
+            manifest = pa_records._manifest(key, identity_document, records, redundancy)
+            store_owner._write_json(generation_stage/pa_records.MANIFEST_NAME, manifest)
+            store_owner._seal_generation_files(generation_stage, manifest)
             generation_sha256 = manifest['generation_sha256']
             key_root = cache_root/key
             generation = key_root/'generations'/generation_sha256
             generation.parent.mkdir(parents=True, exist_ok=True)
             os.replace(generation_stage, generation)
             if redundancy is not None:
-                recovery = key_root/pa_family_cache.RECOVERY_DIRECTORY/generation_sha256
+                recovery = key_root/pa_records.RECOVERY_DIRECTORY/generation_sha256
                 recovery.parent.mkdir(parents=True, exist_ok=True)
                 os.replace(recovery_stage, recovery)
-            pa_family_cache._write_json(key_root/pa_family_cache.POINTER_NAME,
+            store_owner._write_json(key_root/pa_records.POINTER_NAME,
                 dict(cache_key=key, generation_sha256=generation_sha256))
             document.update(status='published', generation_sha256=generation_sha256)
         finally:
             shutil.rmtree(staging, ignore_errors=True)
-    pa_family_cache._write_transaction(transaction_directory/pa_family_cache.TRANSACTION_NAME, document)
+    store_owner._write_transaction(transaction_directory/pa_records.TRANSACTION_NAME, document)
     if publish:
         for directory in (payload, scratch):
-            pa_family_cache._remove_tree_writable(directory)
+            _remove_fixture_tree(directory)
             directory.mkdir()
-    return pa_family_cache.TransactionAdvance(cache_key=key, status=document['status'],
+    return pa_records.TransactionAdvance(cache_key=key, status=document['status'],
         action_required='complete' if publish else 'verify', transaction_directory=transaction_directory,
         build_directory=payload, scratch_directory=scratch,
         inventory_sha256=document['inventory_sha256'], generation_sha256=generation_sha256,
@@ -162,98 +173,72 @@ class HistoricalPAFamilyCacheTests(unittest.TestCase):
                 path.chmod(0o666)
         self.temporary.cleanup()
 
-    def test_v1_v2_history_probe_validate_and_materialize_exact_members(self):
+    def _manifest_record(self, generation):
+        return file_record(generation / pa_records.MANIFEST_NAME)
+
+    def test_v1_v2_history_read_exact_members_without_materialization(self):
         for policy, schema in (('none', 1), ('xor', 2)):
             with self.subTest(policy=policy):
-                cache = self.root/('cache-'+policy)
-                published = write_historical_family(cache, identity(), self.source, self.names,
-                                                    recovery_policy=policy)
+                cache = self.root / ('cache-' + policy)
+                published = write_historical_family(cache, identity(), self.source, self.names, recovery_policy=policy)
                 generation = published.generation_directory
-                self.assertEqual(validate_pa_family_cache_generation(generation)['schema_version'], schema)
-                self.assertEqual(probe_pa_family_cache(cache, identity()).disposition, CacheDisposition.HIT)
-                destination = self.root/('consumer-'+policy)
-                destination.mkdir()
-                (destination/'notes.txt').write_text('retained sidecar', encoding='utf-8')
-                output = materialize_pa_family_cache(generation, destination, expected_filenames=self.names)
-                self.assertEqual(pa_family_inventory(destination, self.names),
-                                 pa_family_inventory(self.source, self.names))
-                self.assertEqual(output.source_generation_directory, generation.resolve())
-                self.assertEqual((destination/'notes.txt').read_text(encoding='utf-8'), 'retained sidecar')
-                with self.assertRaisesRegex(PAFamilyCacheError, 'overwrite existing'):
-                    materialize_pa_family_cache(generation, destination, expected_filenames=self.names)
+                before = {str(p.relative_to(cache)): p.read_bytes() for p in cache.rglob('*') if p.is_file()}
+                result = read_recorded_pa_family(self._manifest_record(generation),
+                    expected_cache_key=published.cache_key, expected_filenames=self.names)
+                self.assertEqual(result['schema_version'], schema)
+                self.assertEqual(result['files'], pa_family_inventory(self.source, self.names))
+                self.assertEqual(before, {str(p.relative_to(cache)): p.read_bytes() for p in cache.rglob('*') if p.is_file()})
+                self.assertFalse((self.root / 'consumer').exists())
 
     def test_history_missing_tamper_and_subset_guards(self):
-        missing = write_historical_family(self.root/'missing', identity(), self.source, self.names,
-                                          recovery_policy='xor').generation_directory
-        member = missing/'field.pa1'
+        generation = write_historical_family(self.root/'missing', identity(), self.source, self.names,
+            recovery_policy='xor').generation_directory
+        bound = self._manifest_record(generation)
+        member = generation/'field.pa1'
         member.chmod(0o666)
         member.unlink()
         with self.assertRaises(PAFamilyCacheError):
-            validate_pa_family_cache_generation(missing)
-        self.assertEqual(probe_pa_family_cache(self.root/'missing', identity()).disposition,
-                         CacheDisposition.CORRUPT)
-        tampered = write_historical_family(self.root/'tampered', identity(), self.source, self.names,
-                                           recovery_policy='xor').generation_directory
-        member = tampered/'field.pa1'
-        member.chmod(0o666)
+            read_recorded_pa_family(bound)
+        subset = read_recorded_pa_subset(bound, ['field.pa0'])
+        self.assertEqual(subset['files'], pa_family_inventory(self.source, self.names))
+        with self.assertRaisesRegex(PAFamilyCacheError, 'subset is absent'):
+            read_recorded_pa_subset(bound, ['outside.pa'])
         member.write_bytes(b'XXX')
         with self.assertRaises(PAFamilyCacheError):
-            validate_pa_family_cache_generation(tampered)
-        with self.assertRaisesRegex(PAFamilyCacheError, 'subset is absent'):
-            validate_pa_family_cache_subset(tampered, ['outside.pa'])
-        self.assertEqual(probe_pa_family_cache(self.root/'empty', identity()).disposition,
-                         CacheDisposition.MISS)
+            read_recorded_pa_family(bound)
 
     def test_damaged_history_fails_without_repair_or_cache_state_writes(self):
         cache = self.root/'damaged-read-only'
-        original = write_historical_family(cache, identity(), self.source, self.names,
-                                           recovery_policy='xor').generation_directory
-        member = original/'field.pa1'
+        generation = write_historical_family(cache, identity(), self.source, self.names,
+            recovery_policy='xor').generation_directory
+        bound = self._manifest_record(generation)
+        member = generation/'field.pa1'
         member.chmod(0o666)
         member.write_bytes(b'XXX')
-        def snapshot():
-            return {str(path.relative_to(cache)):pa_family_cache.file_sha256(path)
-                    for path in cache.rglob('*') if path.is_file()}
-        before = snapshot()
+        before = {str(p.relative_to(cache)): p.read_bytes() for p in cache.rglob('*') if p.is_file()}
         with self.assertRaises(PAFamilyCacheError):
-            materialize_pa_family_cache(original, self.root/'refused-damaged',
-                                        expected_filenames=self.names)
-        self.assertEqual(probe_pa_family_cache(cache, identity()).disposition, CacheDisposition.CORRUPT)
-        self.assertEqual(snapshot(), before)
-        self.assertFalse((self.root/'refused-damaged').exists())
+            read_recorded_pa_family(bound)
+        self.assertEqual(before, {str(p.relative_to(cache)): p.read_bytes() for p in cache.rglob('*') if p.is_file()})
 
-    def test_probe_and_transaction_load_do_not_update_legacy_ledger(self):
+    def test_exact_transaction_reader_does_not_update_legacy_ledger(self):
         artifacts = self.root/'artifacts'
         artifacts.mkdir()
         cache = artifacts/'common/simion/pa_family_cache'
         capacity_ledger.initialize_capacity_ledger(artifacts, objects=[])
         published = write_historical_family(cache, identity(), self.source, self.names)
         before = capacity_ledger.load_capacity_ledger(artifacts)
-        transaction = published.transaction_directory/pa_family_cache.TRANSACTION_NAME
-        transaction_before = transaction.read_bytes()
-        self.assertEqual(probe_pa_family_cache(cache, identity()).disposition, CacheDisposition.HIT)
+        transaction = published.transaction_directory / pa_records.TRANSACTION_NAME
+        bound = file_record(transaction)
+        original = transaction.read_bytes()
+        result = read_recorded_pa_transaction(bound)
+        self.assertEqual(result['cache_key'], published.cache_key)
+        self.assertEqual(transaction.read_bytes(), original)
         self.assertEqual(capacity_ledger.load_capacity_ledger(artifacts), before)
-        pa_family_cache.load_pa_family_cache_transaction(cache, published.cache_key)
-        self.assertEqual(transaction.read_bytes(), transaction_before)
-        audit = pa_family_cache.audit_pa_transaction_maintenance(cache)
-        self.assertEqual(audit['checked_count'], 1)
-        self.assertNotIn('runtime_ready_count', audit)
-        self.assertEqual(capacity_ledger.load_capacity_ledger(artifacts), before)
-        self.assertEqual(transaction.read_bytes(), transaction_before)
-        identity_path = self.root/'identity.json'
-        identity_path.write_text(json.dumps(identity()), encoding='utf-8')
-        common = ['--cache-root', str(cache), '--identity', str(identity_path),
-                  '--filenames', ','.join(self.names)]
-        output = StringIO()
-        with redirect_stdout(output):
-            self.assertEqual(main(['--action', 'probe', *common]), 0)
-        self.assertEqual(json.loads(output.getvalue())['disposition'], 'hit')
-        self.assertEqual(capacity_ledger.load_capacity_ledger(artifacts), before)
-        with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
-            main(['--action', 'advance-transaction', *common])
-        self.assertEqual(capacity_ledger.load_capacity_ledger(artifacts), before)
+        transaction.write_text(original.decode('utf-8') + ' ', encoding='utf-8')
+        with self.assertRaises(AssertionError):
+            read_recorded_pa_transaction(bound)
 
-    def test_managed_materialization_preserves_ledger_lease_and_source_state(self):
+    def test_archived_reader_preserves_ledger_lease_and_source_state(self):
         from msplatform.execution import capacity_protection
         from tests.test_support.capacity_protection_witness import write_lease
         artifacts = self.root/'managed-artifacts'
@@ -261,50 +246,38 @@ class HistoricalPAFamilyCacheTests(unittest.TestCase):
         cache = artifacts/'platform/simion/pa_family_cache'
         capacity_ledger.initialize_capacity_ledger(artifacts, objects=[])
         published = write_historical_family(cache, identity(), self.source, self.names)
-        generation = published.generation_directory
         key_root = cache/published.cache_key
         record_historical_object(artifacts, path=key_root, object_class='published_cache',
-            bytes_count=sum(path.stat().st_size for path in key_root.rglob('*') if path.is_file()), status='ready',
+            bytes_count=sum(p.stat().st_size for p in key_root.rglob('*') if p.is_file()), status='ready',
             identity=published.generation_sha256, owner='historical-owner')
-        write_lease(artifacts, lease_id='history-consumer',
-            owner='history-consumer', protected_cache_keys=[published.cache_key])
-        ledger_before = capacity_ledger.load_capacity_ledger(artifacts)
-        leases_before = capacity_protection.load_capacity_protection_leases(artifacts)
-        transaction = published.transaction_directory/pa_family_cache.TRANSACTION_NAME
-        transaction_before = transaction.read_bytes()
-        pointer_before = (key_root/pa_family_cache.POINTER_NAME).read_bytes()
-        source_before = {str(path.relative_to(cache)):pa_family_cache.file_sha256(path)
-                         for path in cache.rglob('*') if path.is_file()}
-        output = materialize_pa_family_cache(generation, self.root/'managed-consumer',
-            expected_filenames=self.names, capacity_lease_id='history-consumer',
-            capacity_lease_owner='history-consumer')
-        self.assertEqual(pa_family_inventory(output.destination_directory, self.names),
-                         pa_family_inventory(self.source, self.names))
-        self.assertEqual(capacity_ledger.load_capacity_ledger(artifacts), ledger_before)
-        self.assertEqual(capacity_protection.load_capacity_protection_leases(artifacts), leases_before)
-        self.assertEqual(transaction.read_bytes(), transaction_before)
-        self.assertEqual((key_root/pa_family_cache.POINTER_NAME).read_bytes(), pointer_before)
-        source_after = {str(path.relative_to(cache)):pa_family_cache.file_sha256(path)
-                        for path in cache.rglob('*') if path.is_file()}
-        self.assertEqual(source_after, source_before)
+        write_lease(artifacts, lease_id='history-consumer', owner='history-consumer',
+                    protected_cache_keys=[published.cache_key])
+        ledger = capacity_ledger.load_capacity_ledger(artifacts)
+        leases = capacity_protection.load_capacity_protection_leases(artifacts)
+        before = {str(p.relative_to(cache)): p.read_bytes() for p in cache.rglob('*') if p.is_file()}
+        read_recorded_pa_family(self._manifest_record(published.generation_directory))
+        self.assertEqual(capacity_ledger.load_capacity_ledger(artifacts), ledger)
+        self.assertEqual(capacity_protection.load_capacity_protection_leases(artifacts), leases)
+        self.assertEqual(before, {str(p.relative_to(cache)): p.read_bytes() for p in cache.rglob('*') if p.is_file()})
 
-    def test_cli_materializes_exact_history_without_overwrite(self):
-        cache = self.root/'cli-cache'
-        write_historical_family(cache, identity(), self.source, self.names)
-        identity_path = self.root/'cli-identity.json'
-        identity_path.write_text(json.dumps(identity()), encoding='utf-8')
-        destination = self.root/'cli-consumer'
-        common = ['--cache-root', str(cache), '--identity', str(identity_path),
-                  '--filenames', ','.join(self.names)]
-        output = StringIO()
-        with redirect_stdout(output):
-            self.assertEqual(main(['--action', 'materialize', *common,
-                                   '--destination-directory', str(destination)]), 0)
-        self.assertEqual(json.loads(output.getvalue())['disposition'], 'materialized')
-        self.assertEqual(pa_family_inventory(destination, self.names),
-                         pa_family_inventory(self.source, self.names))
-        with self.assertRaisesRegex(PAFamilyCacheError, 'overwrite existing'):
-            main(['--action', 'materialize', *common, '--destination-directory', str(destination)])
+    def test_private_worker_refuses_flat_history_actions_and_current_selection(self):
+        from msplatform.storage import ArtifactStore
+        published = write_historical_family(self.root/'history', identity(), self.source, self.names)
+        store = ArtifactStore(self.root/'store')
+        for action in ('probe', 'materialize', 'advance-transaction'):
+            with self.subTest(action=action), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+                main(['--action', action, '--store-root', str(store.root)])
+        with self.assertRaisesRegex(PAFamilyCacheError, 'different Store'):
+            store_owner.select_store_pa_producer_transaction(store,
+                published.transaction_directory/pa_records.TRANSACTION_NAME)
+        transaction = store.root / 'archived.json'
+        transaction.write_bytes((published.transaction_directory/pa_records.TRANSACTION_NAME).read_bytes())
+        with self.assertRaisesRegex(PAFamilyCacheError, 'archived evidence'):
+            store_owner.select_store_pa_producer_transaction(store, transaction)
+        bound = self._manifest_record(published.generation_directory)
+        altered = dict(bound, sha256='F'*64)
+        with self.assertRaises(AssertionError):
+            read_recorded_pa_family(altered)
 
 
 class PAIdentityTests(unittest.TestCase):
@@ -346,51 +319,51 @@ class StorePAFamilyCacheTests(unittest.TestCase):
         evidence.write_text(json.dumps({
             "schema_version": 1, "role": "simion_pa_family_verification", "status": "pass",
             "cache_key": canonical_pa_family_cache_key(identity()),
-            "inventory_sha256": pa_family_cache.canonical_json_sha256(records),
+            "inventory_sha256": canonical_json_sha256(records),
             "verification_output_path": str(log),
         }), encoding="utf-8")
         return evidence
 
     def test_store_publish_reopen_reuse_and_independent_member_slots(self):
-        first = pa_family_cache.publish_store_pa_family_cache(
+        first = store_owner.publish_store_pa_family_cache(
             self.store, identity(), self.source, ["field.pa"], self._evidence(["field.pa"]),
         )
         self.assertEqual(first.disposition, CacheDisposition.PUBLISHED)
         self.assertEqual(first.manifest["schema_version"], 3)
-        repeated = pa_family_cache.publish_store_pa_family_cache(
+        repeated = store_owner.publish_store_pa_family_cache(
             self.store, identity(), self.source, ["field.pa"], self._evidence(["field.pa"]),
         )
         self.assertEqual(repeated.disposition, CacheDisposition.HIT)
         self.assertEqual(repeated.asset_id, first.asset_id)
-        other = pa_family_cache.publish_store_pa_family_cache(
+        other = store_owner.publish_store_pa_family_cache(
             self.store, identity(), self.source, ["other.pa"], self._evidence(["other.pa"]),
         )
         self.assertNotEqual(other.asset_id, first.asset_id)
         self.assertNotEqual(other.store_key, first.store_key)
-        output = pa_family_cache.materialize_store_pa_family_cache(
+        output = store_owner.materialize_store_pa_family_cache(
             self.store, identity(), ["field.pa"], self.root / "consumer",
         )
         self.assertEqual((output.destination_directory / "field.pa").read_bytes(), b"field")
         self.assertFalse((output.destination_directory / "other.pa").exists())
 
     def test_store_missing_and_tampered_payload_fail_closed(self):
-        missing = pa_family_cache.probe_store_pa_family_cache(self.store, identity(), ["field.pa"])
+        missing = store_owner.probe_store_pa_family_cache(self.store, identity(), ["field.pa"])
         self.assertEqual(missing.disposition, CacheDisposition.MISS)
-        published = pa_family_cache.publish_store_pa_family_cache(
+        published = store_owner.publish_store_pa_family_cache(
             self.store, identity(), self.source, ["field.pa"], self._evidence(["field.pa"]),
         )
         member = published.generation_directory / "field.pa"
         member.chmod(stat.S_IWRITE)
         member.write_bytes(b"XXXXX")
-        tampered = pa_family_cache.probe_store_pa_family_cache(self.store, identity(), ["field.pa"])
+        tampered = store_owner.probe_store_pa_family_cache(self.store, identity(), ["field.pa"])
         self.assertEqual(tampered.disposition, CacheDisposition.MISS)
         with self.assertRaises(PAFamilyCacheError):
-            pa_family_cache.materialize_store_pa_family_cache(
+            store_owner.materialize_store_pa_family_cache(
                 self.store, identity(), ["field.pa"], self.root / "refused",
             )
 
     def test_store_claim_and_pin_protect_gc(self):
-        published = pa_family_cache.publish_store_pa_family_cache(
+        published = store_owner.publish_store_pa_family_cache(
             self.store, identity(), self.source, ["field.pa"], self._evidence(["field.pa"]), pin_reason="test pin",
         )
         self.assertEqual(self.store.collect(1)["released_bytes"], 0)
@@ -398,7 +371,7 @@ class StorePAFamilyCacheTests(unittest.TestCase):
             self.store.pin(published.asset_id, False)
             self.assertEqual(self.store.collect(1)["released_bytes"], 0)
         self.assertGreater(self.store.collect(1)["released_bytes"], 0)
-        self.assertEqual(pa_family_cache.probe_store_pa_family_cache(
+        self.assertEqual(store_owner.probe_store_pa_family_cache(
             self.store, identity(), ["field.pa"]).disposition, CacheDisposition.MISS)
 
     def test_store_interrupted_publication_recovers_without_rebuild(self):
@@ -410,12 +383,12 @@ class StorePAFamilyCacheTests(unittest.TestCase):
             return original(source, destination)
         with patch.object(store_module.os, "replace", side_effect=interrupt_asset_replace):
             with self.assertRaisesRegex(OSError, "injected publication interruption"):
-                pa_family_cache.publish_store_pa_family_cache(
+                store_owner.publish_store_pa_family_cache(
                     self.store, identity(), self.source, ["field.pa"], self._evidence(["field.pa"]),
                 )
         recovered = self.store.recover_publications()
         self.assertEqual(len(recovered), 1)
-        probe = pa_family_cache.probe_store_pa_family_cache(self.store, identity(), ["field.pa"])
+        probe = store_owner.probe_store_pa_family_cache(self.store, identity(), ["field.pa"])
         self.assertEqual(probe.disposition, CacheDisposition.HIT)
         self.assertEqual((probe.generation_directory / "field.pa").read_bytes(), b"field")
         self.assertIs(store_module.os.replace, original)
@@ -440,74 +413,222 @@ class StoreTransactionTests(unittest.TestCase):
             "schema_version": 1, "role": "simion_pa_family_verification", "status": "pass",
             "cache_key": state.cache_key, "inventory_sha256": state.inventory_sha256,
             "solver_release": "SIMION 2020", "verifier_path": str(verifier),
-            "verifier_sha256": pa_family_cache.file_sha256(verifier),
-            "verification_output_path": str(log), "verification_output_sha256": pa_family_cache.file_sha256(log),
+            "verifier_sha256": file_sha256(verifier),
+            "verification_output_path": str(log), "verification_output_sha256": file_sha256(log),
         }
 
     def test_store_transaction_resumes_independent_missing_members(self):
         names = ("a.pa#", "b.pa0", "c.pa1")
-        first = pa_family_cache.advance_store_pa_family_transaction(self.store, identity(), names)
+        first = store_owner.advance_store_pa_family_transaction(self.store, identity(), names)
         self.assertEqual(first.action_required, "build")
         self.assertEqual(first.missing_files, names)
+        transaction_path = first.transaction_directory / pa_records.TRANSACTION_NAME
+        key, document = store_owner.select_store_pa_producer_transaction(self.store, transaction_path)
+        self.assertEqual(key, first.cache_key)
+        self.assertEqual(document['store_key'], pa_records.pa_family_store_key(identity(), names))
+        forged = dict(document, store_key='wrong')
+        store_owner._write_transaction(transaction_path, forged)
+        with self.assertRaisesRegex(PAFamilyCacheError, 'Store PA transaction key differs'):
+            store_owner.select_store_pa_producer_transaction(self.store, transaction_path)
+        store_owner._write_transaction(transaction_path, document)
         (first.build_directory / "a.pa#").write_bytes(b"raw")
-        second = pa_family_cache.advance_store_pa_family_transaction(self.store, identity(), names)
+        second = store_owner.advance_store_pa_family_transaction(self.store, identity(), names)
         self.assertEqual(second.action_required, "build")
         self.assertEqual(second.missing_files, ("b.pa0", "c.pa1"))
         self.assertEqual((second.build_directory / "a.pa#").read_bytes(), b"raw")
         (second.build_directory / "b.pa0").write_bytes(b"zero")
         (second.build_directory / "c.pa1").write_bytes(b"one")
-        sealed = pa_family_cache.advance_store_pa_family_transaction(self.store, identity(), names)
+        sealed = store_owner.advance_store_pa_family_transaction(self.store, identity(), names)
         self.assertEqual(sealed.action_required, "verify")
-        published = pa_family_cache.advance_store_pa_family_transaction(
+        published = store_owner.advance_store_pa_family_transaction(
             self.store, identity(), names, verification_evidence=self._evidence(sealed),
         )
         self.assertEqual(published.action_required, "complete")
-        repeated = pa_family_cache.advance_store_pa_family_transaction(self.store, identity(), names)
+        repeated = store_owner.advance_store_pa_family_transaction(self.store, identity(), names)
         self.assertEqual(repeated.action_required, "complete")
         self.assertEqual(repeated.generation_sha256, published.generation_sha256)
         self.assertEqual(repeated.generation_directory, published.generation_directory)
 
+    def test_private_generation_waits_for_explicit_store_publication(self):
+        names = ('a.pa#', 'b.pa0', 'c.pa1')
+        first = store_owner.advance_store_pa_family_transaction(self.store, identity(), names)
+        for name in names:
+            (first.build_directory / name).write_bytes(name.encode())
+        sealed = store_owner.advance_store_pa_family_transaction(self.store, identity(), names)
+        evidence = self._evidence(sealed)
+        asset = json.loads((first.transaction_directory / pa_records.TRANSACTION_NAME).read_text())['owner']
+        key = pa_records.pa_family_store_key(identity(), names)
+        with self.store.adopt_inplace_asset(asset, expected_key=key) as (_, directory, publish):
+            with patch.object(self.store, '_db', side_effect=AssertionError('private worker accessed Store')):
+                private = store_owner.advance_private_pa_family(directory, asset, identity(), names,
+                    verification_evidence=evidence)
+            with self.assertRaises(PAFamilyCacheError):
+                store_owner.advance_private_pa_family(directory, 'wrong', identity(), names)
+            self.assertEqual(private.action_required, 'private_ready')
+            self.assertEqual(private.status, 'prepared')
+            self.assertIsNone(self.store.find_asset(key))
+            pa_records.validate_store_pa_family_cache(private.generation_directory,
+                identity=identity(), expected_filenames=names)
+            from contextlib import ExitStack
+            manifest = pa_records.validate_store_pa_family_cache(private.generation_directory,
+                identity=identity(), expected_filenames=names)
+            before = {'asset': {'generation_sha256': private.generation_sha256}}
+            after = {'asset': {'cache_key': private.cache_key, 'generation_sha256': private.generation_sha256,
+                'generation_directory': str(private.generation_directory), 'source_raw': manifest['files'][0],
+                'source_responses': manifest['files'][1:]}}
+            component = {'identity': identity(), 'expected_files': list(names), 'cache_key': private.cache_key}
+            with ExitStack() as held, self.assertRaises((KeyError, ValueError)):
+                store_owner.validate_ready_pa_publication(self.store, held, before, after, component)
+            completed = store_owner._advance_private_pa_family(asset, directory, identity(), names,
+                receipt=None, verification_evidence=evidence, member_recovery=None,
+                retained_inventory_recovery=None, published_pin_reason=None)
+            self.assertEqual(completed.generation_sha256, private.generation_sha256)
+            publish()
+            self.assertEqual(self.store.collect(100)['released_bytes'], 0)
+        self.assertIsNotNone(self.store.find_asset(key))
+
+    def test_parent_builder_requires_real_stage_claim_and_prior_proof(self):
+        names = ('a.pa#', 'b.pa0', 'c.pa1')
+        with self.store.inplace_asset('native_stage', 'stage') as (stage, root, claim, _):
+            run = root / 'runs' / 'fixture-run'
+            run.mkdir(parents=True)
+            config = run / 'run_config.json'
+            config.write_text('{"run_id":"fixture-run"}', encoding='utf-8')
+            kwargs = dict(producer_run_config=config, stage_asset_id=stage, stage_claim_id=claim)
+            with self.assertRaises(PAFamilyCacheError):
+                with store_owner.hold_store_pa_family_builder(self.store, identity(), names,
+                        **dict(kwargs, stage_claim_id='wrong')):
+                    pass
+            with store_owner.hold_store_pa_family_builder(self.store, identity(), names, **kwargs) as (asset, directory, token, _):
+                self.assertEqual(self.store.asset_status(asset)['state'], 'publishing')
+                self.assertEqual(json.loads((directory / 'transaction.json').read_text())['producer'],
+                    {'run_config_path': str(config), 'run_config_sha256': file_sha256(config)})
+                with self.store._db() as db:
+                    self.assertEqual(db.execute('SELECT asset_id FROM claims WHERE id=?', (token,)).fetchone(),
+                                     (asset,))
+                config.write_text('{"run_id":"fixture-run","inputs":{}}', encoding='utf-8')
+                store_owner.bind_new_pa_builder_config(self.store, asset_id=asset, claim_id=token,
+                    directory=directory, producer_run_config=config, identity=identity(), filenames=names)
+                self.assertEqual(json.loads((directory / 'transaction.json').read_text())['producer']['run_config_sha256'],
+                                 file_sha256(config))
+            with self.assertRaisesRegex(PAFamilyCacheError, 'requires stopped producer proof'):
+                with store_owner.hold_store_pa_family_builder(self.store, identity(), names, **kwargs):
+                    pass
+
+    def test_publication_rejects_wrong_claim_before_any_builder_write(self):
+        names = ('a.pa#', 'b.pa0', 'c.pa1')
+        with self.store.inplace_asset('simion_pa_family', 'first') as (first, _first_dir, first_claim, _):
+            with self.store.inplace_asset('simion_pa_family', 'second') as (second, second_dir, _, _):
+                original = second_dir/'transaction.json'; original.write_bytes(b'unchanged')
+                with self.assertRaisesRegex(PAFamilyCacheError, 'claim, asset and path differ'):
+                    store_owner.publish_held_pa_family(self.store, asset_id=second, claim_id=first_claim,
+                        directory=second_dir, seal=lambda: self.fail('unexpected seal'), identity=identity(),
+                        filenames=names, session=None, operation_id='simion_build', build_completion=self.root/'missing',
+                        context_sha256='a'*64)
+                self.assertEqual(original.read_bytes(), b'unchanged')
+                self.assertEqual(self.store.asset_status(first)['state'], 'publishing')
+                self.assertEqual(self.store.asset_status(second)['state'], 'publishing')
+
+    def test_private_worker_selects_only_parent_stage_descriptor(self):
+        from msplatform.applications.pa_family_store import resolve_private_pa_builder
+        names = ('a.pa#', 'b.pa0', 'c.pa1')
+        with self.store.inplace_asset('native_stage', 'stage') as (stage, root, claim, _):
+            run = root / 'runs' / 'fixture-run'
+            (run / 'inputs').mkdir(parents=True)
+            config = run / 'run_config.json'
+            descriptor = run / 'inputs' / 'private_pa_builders.json'
+            config.write_text(json.dumps({'run_id': run.name, 'inputs': {'pa_builders': str(descriptor)}}), encoding='utf-8')
+            with store_owner.hold_store_pa_family_builder(self.store, identity(), names,
+                    producer_run_config=config, stage_asset_id=stage, stage_claim_id=claim) as (asset, directory, _, _):
+                document = {'schema_version': 1, 'role': 'private_pa_builders', 'run_id': run.name,
+                    'builders': [{'cache_key': canonical_pa_family_cache_key(identity()),
+                                  'asset_id': asset, 'directory': str(directory), 'filenames': list(names)}]}
+                descriptor.write_text(json.dumps(document), encoding='utf-8')
+                self.assertEqual(resolve_private_pa_builder(descriptor, self.store.root, identity(), names), (asset, directory))
+                identity_path = run / 'inputs' / 'identity.json'
+                identity_path.write_text(json.dumps(identity()), encoding='utf-8')
+                from contextlib import redirect_stdout
+                with patch('msplatform.storage.ArtifactStore', side_effect=AssertionError('worker opened Store')):
+                    with redirect_stdout(StringIO()) as output:
+                        self.assertEqual(main(['--action', 'store-advance', '--store-root', str(self.store.root),
+                            '--identity', str(identity_path), '--filenames', ','.join(names),
+                            '--private-builder-descriptor', str(descriptor)]), 0)
+                self.assertEqual(json.loads(output.getvalue())['action_required'], 'build')
+                from msplatform.storage import ArtifactStore
+                other = ArtifactStore(self.root / 'wrong-store')
+                with self.assertRaises(PAFamilyCacheError):
+                    resolve_private_pa_builder(descriptor, other.root, identity(), names)
+                document['builders'][0]['asset_id'] = 'wrong'
+                descriptor.write_text(json.dumps(document), encoding='utf-8')
+                with self.assertRaises(PAFamilyCacheError):
+                    resolve_private_pa_builder(descriptor, self.store.root, identity(), names)
+
+    def test_unsealed_payload_named_by_original_receipt_is_not_moved(self):
+        directory = self.root/'builder'; payload = directory/'payload'; scratch = directory/'build-scratch'
+        payload.mkdir(parents=True); scratch.mkdir()
+        member = payload/'old.pa'; member.write_bytes(b'original')
+        receipt = self.root/'receipt.json'; receipt.write_text(json.dumps({'model': {'path': str(member)}}))
+        manifest = {'inputs': {'receipt': file_record(receipt)}, 'outputs': []}
+        with self.assertRaisesRegex(PAFamilyCacheError, 'receipt binds'):
+            with store_owner._guard_unsealed_source_records(directory, manifest, self.root/'manifest.json'):
+                pass
+        self.assertEqual(member.read_bytes(), b'original')
+        self.assertFalse((directory/'prior-unsealed').exists())
+
+    def test_unsealed_preservation_keeps_bytes_and_refuses_same_source_retry(self):
+        directory = self.root/'builder'; payload = directory/'payload'; scratch = directory/'build-scratch'
+        payload.mkdir(parents=True); scratch.mkdir()
+        (payload/'old.pa').write_bytes(b'old unfinished bytes')
+        previous = {'manifest': {'path':'original-manifest'}, 'snapshot': {'path':'original-snapshot'}}
+        manifest = {'run_id':'fixture-old','inputs':{},'outputs':[]}
+        journal = store_owner._preserve_unsealed_builder(directory, manifest, {'status':'building','files':[]}, previous)
+        self.assertEqual((journal.parent/'payload/old.pa').read_bytes(), b'old unfinished bytes')
+        self.assertEqual(json.loads(journal.read_text())['source_manifest'], previous['manifest'])
+        with self.assertRaisesRegex(PAFamilyCacheError, 'conflicting directory'):
+            store_owner._preserve_unsealed_builder(directory, manifest, {'status':'building','files':[]}, previous)
+        self.assertEqual((journal.parent/'payload/old.pa').read_bytes(), b'old unfinished bytes')
+
     def test_store_transaction_replays_persisted_manifest_after_rename_interruption(self):
         names = ("field.pa",)
-        first = pa_family_cache.advance_store_pa_family_transaction(self.store, identity(), names)
+        first = store_owner.advance_store_pa_family_transaction(self.store, identity(), names)
         (first.build_directory / "field.pa").write_bytes(b"field")
-        sealed = pa_family_cache.advance_store_pa_family_transaction(self.store, identity(), names)
-        original = pa_family_cache.os.replace
+        sealed = store_owner.advance_store_pa_family_transaction(self.store, identity(), names)
+        original = store_owner.os.replace
         def interrupt(source, destination):
             if Path(destination).name == "generation":
                 raise OSError("injected rename interruption")
             return original(source, destination)
-        with patch.object(pa_family_cache.os, "replace", side_effect=interrupt):
+        with patch.object(store_owner.os, "replace", side_effect=interrupt):
             with self.assertRaisesRegex(OSError, "injected rename interruption"):
-                pa_family_cache.advance_store_pa_family_transaction(
+                store_owner.advance_store_pa_family_transaction(
                     self.store, identity(), names, verification_evidence=self._evidence(sealed),
                 )
-        recovered = pa_family_cache.advance_store_pa_family_transaction(self.store, identity(), names)
+        recovered = store_owner.advance_store_pa_family_transaction(self.store, identity(), names)
         self.assertEqual(recovered.action_required, "complete")
         self.assertEqual((recovered.generation_directory / "field.pa").read_bytes(), b"field")
 
     def test_store_transaction_recovers_after_generation_before_store_seal(self):
         names = ("field.pa",)
-        first = pa_family_cache.advance_store_pa_family_transaction(self.store, identity(), names)
+        first = store_owner.advance_store_pa_family_transaction(self.store, identity(), names)
         (first.build_directory / "field.pa").write_bytes(b"field")
-        sealed = pa_family_cache.advance_store_pa_family_transaction(self.store, identity(), names)
+        sealed = store_owner.advance_store_pa_family_transaction(self.store, identity(), names)
         evidence = self._evidence(sealed)
         with patch.object(self.store, "_recover_inplace_asset", side_effect=OSError("injected seal interruption")):
             with self.assertRaisesRegex(OSError, "injected seal interruption"):
-                pa_family_cache.advance_store_pa_family_transaction(
+                store_owner.advance_store_pa_family_transaction(
                     self.store, identity(), names, verification_evidence=evidence,
                 )
-        recovered = pa_family_cache.advance_store_pa_family_transaction(self.store, identity(), names)
+        recovered = store_owner.advance_store_pa_family_transaction(self.store, identity(), names)
         self.assertEqual(recovered.action_required, "complete")
         self.assertEqual((recovered.generation_directory / "field.pa").read_bytes(), b"field")
         self.assertEqual(recovered.missing_files, ())
 
     def test_store_field_audit_uses_claimed_copied_native_evidence(self):
-        from msplatform.backends.simion.field_audit import audit_input_identity, reusable_audit
+        from msplatform.adapters.simion.field_audit import audit_input_identity
         names = ("field.pa",)
-        first = pa_family_cache.advance_store_pa_family_transaction(self.store, identity(), names)
+        first = store_owner.advance_store_pa_family_transaction(self.store, identity(), names)
         (first.build_directory / "field.pa").write_bytes(b"field")
-        sealed = pa_family_cache.advance_store_pa_family_transaction(self.store, identity(), names)
+        sealed = store_owner.advance_store_pa_family_transaction(self.store, identity(), names)
         verifier = self.root / "audit_verifier.lua"
         verifier.write_text("-- audit fixture", encoding="utf-8")
         plan = {
@@ -518,24 +639,41 @@ class StoreTransactionTests(unittest.TestCase):
             "cache_key": sealed.cache_key,
         }
         report = {"status": "pass", "audit_input_sha256": audit_input_identity(plan),
-                  "audit_verifier_sha256": pa_family_cache.file_sha256(verifier)}
+                  "audit_verifier_sha256": file_sha256(verifier)}
         log = self.root / "audit.log"
         log.write_text(json.dumps(report), encoding="utf-8")
         evidence = {
             "schema_version": 1, "role": "simion_pa_family_verification", "status": "pass",
             "cache_key": sealed.cache_key, "inventory_sha256": sealed.inventory_sha256,
             "solver_release": "SIMION 2020", "verifier_path": str(verifier),
-            "verifier_sha256": pa_family_cache.file_sha256(verifier),
-            "verification_output_path": str(log), "verification_output_sha256": pa_family_cache.file_sha256(log),
+            "verifier_sha256": file_sha256(verifier),
+            "verification_output_path": str(log), "verification_output_sha256": file_sha256(log),
         }
-        published = pa_family_cache.advance_store_pa_family_transaction(
+        published = store_owner.advance_store_pa_family_transaction(
             self.store, identity(), names, verification_evidence=evidence,
         )
-        selected = reusable_audit(plan, published.generation_directory, verifier)
-        self.assertIsNotNone(selected)
-        self.assertEqual(Path(selected["path"]), published.generation_directory / "native_reopen.log")
-        plan["domain_id"] = "changed"
-        self.assertIsNone(reusable_audit(plan, published.generation_directory, verifier))
+        with self.store.claim_key(pa_records.pa_family_store_key(identity(), names)) as selected:
+            self.assertIsNotNone(selected)
+            _asset_id, directory = selected
+            generation = store_owner._store_asset_generation(directory)
+            self.assertEqual(generation, published.generation_directory)
+            with patch.object(pa_records, '_verify_payload_record', side_effect=AssertionError('native payload reread')):
+                manifest = pa_records.validate_store_pa_family_cache(
+                    generation, identity=identity(), expected_filenames=names, verify_payload=False)
+            log_path = generation / pa_records.STORE_VERIFICATION_LOG_NAME
+            selected_log = dict(manifest['verification_log'], path=str(log_path))
+            verify_record('copied native audit', selected_log)
+            copied_report = json.loads(log_path.read_text(encoding='utf-8'))
+            self.assertEqual(copied_report['audit_input_sha256'], audit_input_identity(plan))
+            self.assertEqual(copied_report['audit_verifier_sha256'], file_sha256(verifier))
+            self.assertEqual(log_path.read_bytes(), log.read_bytes())
+            plan['domain_id'] = 'changed'
+            self.assertNotEqual(copied_report['audit_input_sha256'], audit_input_identity(plan))
+            log_path.chmod(0o666)
+            log_path.write_text('tampered audit', encoding='utf-8')
+            with self.assertRaises(AssertionError):
+                pa_records.validate_store_pa_family_cache(
+                    generation, identity=identity(), expected_filenames=names, verify_payload=False)
 
     def test_store_response_member_recovery_rebuilds_only_bound_mismatch(self):
         exporter = self.root / "export.lua"
@@ -546,12 +684,12 @@ class StoreTransactionTests(unittest.TestCase):
             "exporter_path": str(exporter),
             "exports": [{"response_id": 1, "source_name": "field.pa1", "standalone_name": "field.response1.pa"}],
         }
-        first = pa_family_cache.advance_store_pa_family_transaction(
+        first = store_owner.advance_store_pa_family_transaction(
             self.store, identity(), names, response_receipt=recipe,
         )
         for name, payload in (("field.pa#", b"raw"), ("field.pa1", b"native"), ("field.response1.pa", b"good")):
             (first.build_directory / name).write_bytes(payload)
-        sealed = pa_family_cache.advance_store_pa_family_transaction(self.store, identity(), names)
+        sealed = store_owner.advance_store_pa_family_transaction(self.store, identity(), names)
         self.assertEqual(sealed.action_required, "verify")
         transaction_path = sealed.transaction_directory / "transaction.json"
         document = json.loads(transaction_path.read_text(encoding="utf-8"))
@@ -560,29 +698,29 @@ class StoreTransactionTests(unittest.TestCase):
         expected = receipt["responses"][0]["standalone"]
         wrong = dict(expected, sha256="A" * 64)
         document["files"] = [wrong if row["name"] == wrong["name"] else row for row in document["files"]]
-        document["inventory_sha256"] = pa_family_cache.canonical_json_sha256(document["files"])
-        pa_family_cache._write_transaction(transaction_path, document)
+        document["inventory_sha256"] = canonical_json_sha256(document["files"])
+        store_owner._write_transaction(transaction_path, document)
         request = {
             "schema_version": 1, "role": "simion_pa_family_member_recovery", "cache_key": document["cache_key"],
             "owner": document["owner"], "inventory_sha256": document["inventory_sha256"],
             "receipt": next(row for row in document["files"] if row["name"] == "responses.json"),
             "members": [{"sealed": wrong, "expected": expected, "receipt_record_path": ["responses", 0, "standalone"]}],
         }
-        recovery = pa_family_cache.advance_store_pa_family_transaction(
+        recovery = store_owner.advance_store_pa_family_transaction(
             self.store, identity(), names, member_recovery=request,
         )
         self.assertEqual(recovery.action_required, "build")
         self.assertEqual(recovery.missing_files, ("field.response1.pa",))
         self.assertFalse((recovery.build_directory / "responses.json").exists())
         self.assertEqual((recovery.build_directory / "field.pa1").read_bytes(), b"native")
-        self.assertEqual(pa_family_cache.pa_family_inventory(recovery.build_directory, ["field.pa#"])[0], original_raw)
+        self.assertEqual(pa_records.pa_family_inventory(recovery.build_directory, ["field.pa#"])[0], original_raw)
         (recovery.build_directory / "field.response1.pa").write_bytes(b"good")
-        replay = pa_family_cache.advance_store_pa_family_transaction(
+        replay = store_owner.advance_store_pa_family_transaction(
             self.store, identity(), names, member_recovery=request,
         )
         self.assertEqual(replay.action_required, "verify")
         self.assertEqual((replay.build_directory / "field.response1.pa").read_bytes(), b"good")
-        published = pa_family_cache.advance_store_pa_family_transaction(
+        published = store_owner.advance_store_pa_family_transaction(
             self.store, identity(), names, verification_evidence=self._evidence(replay),
         )
         self.assertEqual(published.action_required, "complete")

@@ -8,8 +8,7 @@ from pathlib import Path
 from msplatform.contracts.particle_physics import AMU_KG, ELEMENTARY_CHARGE_C, BOLTZMANN_CONSTANT_J_K
 from msplatform.physics import CONSTANTS, GasEnvironment
 from msplatform.assembly.identity import assembly_name
-from msplatform.inputs.reference_trace_contract import validate_reference
-from msplatform.inputs.tracing_author import read_trace_author
+from msplatform.inputs.tracing_author import read_trace_author, validate_trace_input
 from msplatform.tracing import trace_particles
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -43,7 +42,7 @@ class ReferenceTraceInputTests(unittest.TestCase):
             if mode=='old_only':value['recipe_id']=value.pop('input_id')
             elif mode=='double':value['recipe_id']=value['input_id']
             else:value['pipeline_id']=value['input_id']
-            for validate in (validate_reference,preflight,ReferenceTraceRequest):
+            for validate in (validate_trace_input,preflight,ReferenceTraceRequest):
                 with self.subTest(mode=mode,reader=validate.__name__),self.assertRaises(ValueError):
                     validate(value)
 
@@ -71,7 +70,7 @@ class ReferenceTraceInputTests(unittest.TestCase):
                 self.assertEqual(explicit['initial_states'][0]['charge_c'], canonical)
                 alternate = copy.deepcopy(derived)
                 alternate['initial_states'][0]['charge_c'] = float(charge)
-                self.assertEqual(validate_reference(alternate), derived)
+                self.assertEqual(validate_trace_input(alternate), derived)
                 result = trace_particles(alternate)
                 self.assertEqual(result.initial_states[0]['charge_c'], canonical)
                 self.assertEqual(result.terminal_states, trace_particles(derived).terminal_states)
@@ -141,8 +140,8 @@ class ReferenceTraceInputTests(unittest.TestCase):
             else:
                 value['field_source']['time_dependence'] = 'dynamic'
             with self.subTest(mutate=mutate), self.assertRaises(ValueError):
-                validate_reference(value)
-        self.assertEqual(validate_reference(original), original)
+                validate_trace_input(value)
+        self.assertEqual(validate_trace_input(original), original)
 
     def test_all_reference_author_inputs_load(self):
         for name in ('no_field', 'uniform_e', 'uniform_b', 'crossed_e_b'):

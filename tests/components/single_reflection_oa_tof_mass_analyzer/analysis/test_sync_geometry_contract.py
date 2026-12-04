@@ -7,27 +7,14 @@ import json
 from pathlib import Path
 from unittest.mock import patch
 
-from msplatform.workflows.oa_tof_design import sync_geometry_contract
+from msplatform.applications import oa_geometry_publication as sync_geometry_contract
 
-from msplatform.workflows.oa_tof_design.sync_geometry_contract import (
-    PROJECT_ROOT,
-    frozen_fly2_seed,
-    load_contract,
-    render_authority_document,
-    render_optimization_envelope,
-)
-from msplatform.backends.simion.oatof_inputs import render_fly2, render_resolved_lua
-from msplatform.backends.simion import oatof_inputs
-from msplatform.contracts.machine_contracts import sha256
+from msplatform.applications.oa_geometry_publication import PROJECT_ROOT, frozen_fly2_seed, load_contract
+from msplatform.adapters.simion.oatof_inputs import render_fly2, render_resolved_lua
+from msplatform.adapters.simion import oatof_inputs
 from msplatform.adapters.simion.tof_geometry import derive_simion_geometry, resolve_physical_geometry
-from msplatform.components.single_reflection_oa_tof.geometry_contract import serialized, validate_resolved_contract
-from msplatform.applications.oa_design import (
-    BASELINE_PATH,
-    MODE_PATH,
-    NUMERICS_PATH,
-    resolve_contract,
-    resolve_oatof_contract_documents as resolve_contract_documents,
-)
+from msplatform.components.single_reflection_oa_tof.geometry_contract import serialized
+from msplatform.applications.oa_design import BASELINE_PATH, MODE_PATH, NUMERICS_PATH, resolve_contract, resolve_oatof_contract_documents as resolve_contract_documents
 
 
 class SyncGeometryContractTests(unittest.TestCase):
@@ -211,7 +198,7 @@ class SyncGeometryContractTests(unittest.TestCase):
             '{\n  a={\n    true,\n    nil,\n    1.5\n  },\n  ["not valid"]="text"\n}',
         )
         with self.assertRaisesRegex(ValueError, "unsupported oa-TOF resolved contract"):
-            validate_resolved_contract({})
+            oatof_inputs.validate_resolved_contract({})
 
     def test_fly2_seed_remains_a_run_instance_binding(self) -> None:
         contract = load_contract()
@@ -239,47 +226,6 @@ class SyncGeometryContractTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "exactly one"):
                 frozen_fly2_seed(fly2)
 
-    def test_authority_sync_preserves_retired_and_refreshes_active_campaign(self) -> None:
-        campaign = PROJECT_ROOT / "config" / "experiment_campaign.json"
-        envelope_source = render_optimization_envelope()
-        rendered = json.loads(render_authority_document(campaign, envelope_source))
-        self.assertEqual(rendered, json.loads(campaign.read_text(encoding="utf-8")))
-        self.assertEqual(rendered["authorities"]["solver_numerics"]["path"],
-                         "config/formal_solver_numerics.json")
-        active = json.loads(render_authority_document(
-            PROJECT_ROOT / "config/radial_compaction_campaign.json", envelope_source))
-        self.assertEqual(active["authorities"]["solver_numerics"]["path"],
-                         "config/solver_numerics.json")
-        self.assertEqual(active["authorities"]["solver_numerics"]["sha256"],
-                         sha256(PROJECT_ROOT / "config/solver_numerics.json"))
-
-    def test_runtime_authority_drift_is_detected_and_only_its_binding_is_refreshed(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "config").mkdir()
-            campaign = root / "config" / "experiment_campaign.json"
-            runtime = root / "config" / "candidate_runtime.json"
-            campaign_document = json.loads((PROJECT_ROOT / "config" / campaign.name).read_text(encoding="utf-8"))
-            campaign_document.update(status="authorized", execution_authorized=True)
-            campaign_document["authorities"]["solver_numerics"]["path"] = "config/solver_numerics.json"
-            campaign.write_text(json.dumps(campaign_document, indent=2) + "\n", encoding="utf-8")
-            runtime.write_bytes((PROJECT_ROOT / "config" / runtime.name).read_bytes())
-            execution = root / "config" / "execution_profiles.json"
-            execution.write_bytes((PROJECT_ROOT / "config" / execution.name).read_bytes())
-            envelope = render_optimization_envelope()
-            with patch.object(sync_geometry_contract, "PROJECT_ROOT", root):
-                sync_geometry_contract.update(campaign, render_authority_document(campaign, envelope), True)
-                before = campaign.read_bytes()
-                runtime.write_bytes(runtime.read_bytes() + b"\n")
-                rendered = render_authority_document(campaign, envelope)
-                with self.assertRaisesRegex(SystemExit, "STALE=config[/\\\\]experiment_campaign.json"):
-                    sync_geometry_contract.update(campaign, rendered, False)
-                self.assertEqual(campaign.read_bytes(), before)
-                sync_geometry_contract.update(campaign, rendered, True)
-                expected = json.loads(before)
-                expected["authorities"]["candidate_runtime"]["sha256"] = sha256(runtime)
-                self.assertEqual(json.loads(campaign.read_text()), expected)
-                self.assertFalse(sync_geometry_contract.update(campaign, rendered, False))
     def test_retired_activity_contract_names_fail_closed(self) -> None:
         baseline, mode, numerics = [json.loads(path.read_text(encoding="utf-8"))
                                     for path in (BASELINE_PATH, MODE_PATH, NUMERICS_PATH)]

@@ -1,8 +1,14 @@
 """The existing dynamic standalone field-bank protocol projection, without execution."""
 from msplatform.adapters.simion.field_identity import working_point_member_id
-STANDALONE_DYNAMIC_FIELD_BANK_ROLE = "rf_oatof_simion_standalone_dynamic_field_bank"
+
+STANDALONE_DYNAMIC_FIELD_BANK_ROLE = (
+    "rf_oatof_simion_standalone_dynamic_field_bank"
+)
 STANDALONE_DYNAMIC_FIELD_BANK_SCHEMA_VERSION = 2
-STANDALONE_DYNAMIC_FIELD_RUNTIME_REPRESENTATION = "standalone_operating_pa_explicit_dynamic_v1"
+STANDALONE_DYNAMIC_FIELD_RUNTIME_REPRESENTATION = (
+    "standalone_operating_pa_explicit_dynamic_v1"
+)
+
 
 def field_bank(design: dict, domain_ids: list[str]) -> dict:
     """Project the actual working members; no independent field-selection flag."""

@@ -1,5 +1,7 @@
 """Bind the real split-model contract to authenticated response-file records."""
 from __future__ import annotations
+from msplatform.applications.assembly_fields import admit_split_field_facts
+from tests.contracts.test_support.split_rf_fixture import model_split_facts
 
 from contextlib import contextmanager
 import copy
@@ -11,9 +13,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from msplatform.backends.simion.reflectron_response_binding import compile_response_fit, plan_response_axis_sampling, fit_sampled_axis, sample_response_axis, plan_compensated_reflectron
-from msplatform.backends.simion.model import compile_prepared_model
-from msplatform.adapters.simion.prepared_model import model_geometry
+from msplatform.applications.reflectron_response import compile_response_fit, plan_response_axis_sampling, fit_sampled_axis, sample_response_axis, plan_compensated_reflectron
+from msplatform.adapters.simion.prepared_model import compile_prepared_model, model_geometry
 from msplatform.io.manifest_records import file_record
 from msplatform.results.artifacts import open_artifact
 from tests.contracts import test_split_scalar_binding as split_fixture
@@ -175,7 +176,7 @@ class ReflectronResponseBindingTests(unittest.TestCase):
         model, numerics, _clock, _root = public_case()
         requested = {"reference": self.artifact().reference, "fit": {"status": "success",
             "role": "oatof_reflectron_monotone_axis_field_voltage_fit"}, "regularization": 0.0}
-        graph = plan_fields_execution(model, numerics=numerics, compensated_basis=requested)
+        graph = plan_fields_execution(model, numerics=numerics, compensated_basis=requested, field_facts=admit_split_field_facts(model, rf_reference_voltage_v=(numerics).get("rf_reference_voltage_v")))
         self.assertTrue(graph["reuse_requested"])
         self.assertTrue(graph["compensated_basis_requested"])
         self.assertEqual(graph["operation_dependencies"]["compose_reflectron"], ["materialize_geometry"])
@@ -183,10 +184,10 @@ class ReflectronResponseBindingTests(unittest.TestCase):
         self.assertIn("audit_rebiased_downstream", graph["operation_dependencies"]["downstream_fields"])
         with self.assertRaisesRegex(ValueError, "exclusive"):
             plan_fields_execution(model, numerics=numerics, compensated_basis=requested,
-                                  reuse_fields_reference=self.artifact().reference)
+                                  reuse_fields_reference=self.artifact().reference, field_facts=admit_split_field_facts(model, rf_reference_voltage_v=(numerics).get("rf_reference_voltage_v")))
 
     def test_rebias_binds_exact_new_model_and_only_changed_ring_coefficients(self):
-        from msplatform.analysis.reflectron_compensation import compile_compensated_study
+        from msplatform.analysis.reflectron_compensation import compile_compensated_drive
         binding = self.compile()
         original = self.model.document
         groups = original["drive"]["groups"]["tof"]
@@ -201,14 +202,14 @@ class ReflectronResponseBindingTests(unittest.TestCase):
             fit[f"stage{stage}_count"] = count
             fit[f"baseline_stage{stage}_ring_voltages_V"] = values
             fit[f"stage{stage}_ring_voltages_V"] = [values[0] + 1, *values[1:]]
-        author = compile_compensated_study({"drive": original["drive"]}, instance_id="tof", fit=fit)
-        new_model = compile_prepared_model(model_geometry(self.model), original["components_resolved"],
-                                            drive=author["drive"], physics=original["physics"])
+        compensated_drive = compile_compensated_drive(original["drive"], instance_id="tof", fit=fit)
+        new_model = compile_prepared_model(model_geometry(self.model), original["components_resolved"], split_facts=model_split_facts(self.model),
+                                            drive=compensated_drive, physics=original["physics"])
         fake_assets = {"reflectron": {"carrier_record": {"path": "fixture-only.pa"}}}
         options = dict(original_model=self.model, compensated_model=new_model,
             expected_downstream_identity=self.spatial, expected_grid=self.grid,
             expected_frame_id="oatof_global", fit=fit, regularization=0.0001)
-        with patch("msplatform.backends.simion.field_closure.require_downstream_reuse", return_value=(None, fake_assets)):
+        with patch("msplatform.applications.field_admission.require_downstream_reuse", return_value=(None, fake_assets)):
             plan = plan_compensated_reflectron(self.artifact(), **options)
             active = [row for row in plan["responses"] if row["coefficient"] != 0]
             self.assertEqual(len(active), 2)
@@ -219,15 +220,16 @@ class ReflectronResponseBindingTests(unittest.TestCase):
                 plan_compensated_reflectron(self.artifact(), **dict(options, regularization=0.2))
 
     def test_sampling_action_registers_immutable_inputs_and_axis_output(self):
-        from msplatform.backends.simion.reflectron_response_binding import _sample_axis_action
+        from msplatform.applications.reflectron_response import _sample_axis_action
         field = self.artifact()
         root = self.root / "owner"
+        response_count = len(self.compile()["responses"])
         class Session:
             def __init__(self):
-                self.run_dir = root; self.input_dir = root / "inputs"; self.log_dir = root / "logs"
+                self.run_dir = root; self.input_dir = root / "inputs"; self.log_dir = root / "logs"; self.result_dir = root / "results"
                 self.context = SimpleNamespace(tools={"simion": root / "simion.exe"})
                 self.inputs = {}; self.roles = {}; self.calls = []
-                self.input_dir.mkdir(parents=True); self.log_dir.mkdir(parents=True)
+                self.input_dir.mkdir(parents=True); self.log_dir.mkdir(parents=True); self.result_dir.mkdir(parents=True)
             def declare_file(self, path, role):
                 path = Path(path); self.roles[str(path)] = role; return path
             def canonical_path(self, path): return Path(path).resolve()
@@ -235,7 +237,9 @@ class ReflectronResponseBindingTests(unittest.TestCase):
             def run_process(self, operation_id, **kwargs):
                 self.calls.append((operation_id, kwargs))
                 axis = self.run_dir / "simion/axis/response_axis.csv"
-                axis.parent.mkdir(parents=True, exist_ok=True); axis.write_text("x_mm\n0\n", encoding="utf-8")
+                axis.parent.mkdir(parents=True, exist_ok=True)
+                axis.write_text(','.join(['x_mm', *[f'basis_{i}_V' for i in range(1,response_count+1)]]) + '\n' +
+                    ','.join(['0', *['10000']*response_count]) + '\n' + ','.join(['1', *['5000']*response_count]) + '\n', encoding='utf-8')
                 (self.log_dir / "operation_0001.stdout.log").write_text("AXIS_BASIS_EXPORT=PASS\n", encoding="utf-8")
         session = Session()
         result = _sample_axis_action(session, field_reference=field.reference, expected_model=self.model,
@@ -243,12 +247,40 @@ class ReflectronResponseBindingTests(unittest.TestCase):
             regularization=0.0001, maximum_x_mm=1, limits={})
         self.assertEqual(result["status"], "success")
         self.assertEqual(result["manifest_extra_fields"]["products"]["axis"]["kind"], "axis_response_samples")
+        product=result["manifest_extra_fields"]["products"]["axis"]
+        self.assertEqual(product["schema_version"],2)
+        self.assertEqual(set(product["data"]),{"axis_parquet"})
+        self.assertFalse((root/"simion/axis/response_axis.csv").exists())
         operation, call = session.calls[0]
         self.assertEqual(operation, "sample_reflectron_responses")
         immutable = {row["path"] for row in call["immutable_input_records"]}
         self.assertEqual(immutable, {row["path"] for row in session.inputs.values()})
         self.assertEqual(len([name for name in session.inputs if name.startswith("response_")]), len(self.paths) - 1)
         self.assertEqual(session.roles[result["output_paths"][0]], "required_evidence")
+
+    def test_sampling_refuses_changed_declared_implementation_before_native_leaf(self):
+        from msplatform.applications.reflectron_response import _sample_axis_action
+        supplier = self.root / "implementation.py"
+        supplier.write_text("original source", encoding="utf-8")
+        declared = file_record(supplier, "required_evidence")
+        supplier.write_text("changed source", encoding="utf-8")
+        class Session:
+            def __init__(inner):
+                inner.input_dir = self.root / "source-refusal" / "inputs"
+                inner.inputs = {}; inner.calls = []
+            def declare_file(inner, path, role): return Path(path)
+            def canonical_path(inner, path): return Path(path).resolve()
+            def add_input(inner, name, record): inner.inputs[name] = record
+            def run_process(inner, *args, **kwargs): inner.calls.append((args, kwargs))
+        session = Session()
+        with patch("msplatform.applications.reflectron_response._sampling_implementation_records",
+                   return_value={"actual_supplier": declared}):
+            with self.assertRaisesRegex(ValueError, "implementation source differs"):
+                _sample_axis_action(session, field_reference=self.artifact().reference, expected_model=self.model,
+                    expected_downstream_identity=self.spatial, expected_grid=self.grid, expected_frame_id="oatof_global",
+                    regularization=0.0001, maximum_x_mm=1, limits={})
+        self.assertEqual(session.calls, [])
+        self.assertEqual(session.inputs, {})
 
     def test_sampling_admits_source_guard_and_store_owner_before_native_stage(self):
         field = self.artifact()
@@ -313,6 +345,22 @@ class ReflectronResponseBindingTests(unittest.TestCase):
             self.assertEqual(args[1][0].tolist(), [1.0] * count)
             self.assertEqual(args[1][1].tolist(), [0.5] * count)
             self.assertEqual(kwargs, binding["fit_parameters"])
+        from msplatform.results.axis_response_samples import write_axis_response_samples
+        typed=self.root/'axis_response_samples.parquet'
+        write_axis_response_samples(axis,typed,count=count)
+        typed_record=file_record(typed,'required_evidence')
+        document=json.loads(manifest_path.read_text(encoding='utf-8'))
+        document['outputs']=[typed_record]
+        document['products']['axis'].update(schema_version=2,data={'axis_parquet':typed_record})
+        typed_manifest=self.root/'typed_manifest.json';typed_manifest.write_text(json.dumps(document),encoding='utf-8')
+        typed_artifact=open_artifact({'manifest':file_record(typed_manifest),'product_id':'axis'},expected_kind='axis_response_samples')
+        with patch('msplatform.analysis.reflectron_voltage_fit.optimize',return_value={'status':'fixture'}) as typed_optimize:
+            self.assertEqual(fit_sampled_axis(typed_artifact),{'status':'fixture'})
+            typed_args,typed_kwargs=typed_optimize.call_args
+            self.assertEqual(typed_args[0].tolist(),[0.0,1.0])
+            self.assertEqual(typed_args[1][0].tolist(),[1.0]*count)
+            self.assertEqual(typed_args[1][1].tolist(),[0.5]*count)
+            self.assertEqual(typed_kwargs,binding['fit_parameters'])
         axis.write_text("bad\n", encoding="utf-8")
         with self.assertRaises((ValueError, AssertionError)):
             fit_sampled_axis(artifact)
@@ -394,7 +442,7 @@ dofile(""" + lua_value(str(native_resource_path("export_axis_basis.lua"))) + ")\
             for index in range(1, count + 1):
                 drive["groups"][tof_id][f"reflectron_stage{stage}_ring_{index}"]["voltage_v"] = (
                     first + (last - first) * index / (count + 1))
-        self.model = compile_prepared_model(model_geometry(self.model), document["components_resolved"],
+        self.model = compile_prepared_model(model_geometry(self.model), document["components_resolved"], split_facts=model_split_facts(self.model),
                                             drive=drive, physics=document["physics"])
         model_path = self.paths["compiled_model"]
         model_path.write_text(json.dumps(self.model.document), encoding="utf-8")
@@ -411,7 +459,7 @@ dofile(""" + lua_value(str(native_resource_path("export_axis_basis.lua"))) + ")\
         tof_id = document["geometry"]["frontend_geometry"]["tof_instance_id"]
         drive = copy.deepcopy(document["drive"])
         drive["groups"][tof_id]["reflectron_stage1_ring_1"]["voltage_v"] += 1.0
-        self.model = compile_prepared_model(model_geometry(self.model), document["components_resolved"],
+        self.model = compile_prepared_model(model_geometry(self.model), document["components_resolved"], split_facts=model_split_facts(self.model),
                                             drive=drive, physics=document["physics"])
         model_path = self.paths["compiled_model"]
         model_path.write_text(json.dumps(self.model.document), encoding="utf-8")

@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 from typing import Any, Mapping, Sequence
-from msplatform.contracts.machine_contracts import CandidateContractError
-from msplatform.contracts.source_phase_space import finite_source_value, source_vector3, normalize_source_direction
+
+from msplatform.contracts.machine_contracts import ModelContractError
+from msplatform.contracts.source_phase_space import (
+    finite_source_value, source_vector3, normalize_source_direction,
+)
 
 
 def render_restart_fly2(rows: list[dict[str, str]]) -> str:
@@ -122,7 +125,7 @@ def render_bunch_fly2(states: Sequence[Mapping[str, Any]]) -> str:
         direction = normalize_source_direction(source_vector3(state["direction_workbench"], "state direction"))
         charge = state.get("charge_e")
         if type(charge) is not int or charge == 0:
-            raise CandidateContractError("state charge must be a nonzero integer")
+            raise ModelContractError("state charge must be a nonzero integer")
         beams.append({
             "tob": f"{finite_source_value(state['tob_us'], 'state tob'):.17g}",
             "mass": f"{finite_source_value(state['mass_th'], 'state mass'):.17g}",
@@ -134,7 +137,8 @@ def render_bunch_fly2(states: Sequence[Mapping[str, Any]]) -> str:
         })
     return render_standard_beams(beams)
 
+
 def validate_bunch_fly2(fly2_text: str, count: int) -> None:
     """Require the declared source to use one explicit native beam per row."""
     if fly2_text.count("standard_beam {") != count or "circle_distribution" in fly2_text:
-        raise CandidateContractError("bunch Fly2 is not an explicit per-particle source")
+        raise ModelContractError("bunch Fly2 is not an explicit per-particle source")

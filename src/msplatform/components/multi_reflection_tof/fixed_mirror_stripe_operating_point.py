@@ -14,9 +14,7 @@ from msplatform.components.multi_reflection_tof.fixed_grid_mirror_stripe_handoff
     load_fixed_grid_mirror_point,
 )
 from msplatform.components.multi_reflection_tof.mirror_l0 import MirrorL0Design
-from msplatform.components.multi_reflection_tof.candidate_contract import (
-    CandidateContractError,
-)
+from msplatform.contracts.machine_contracts import ModelContractError
 
 
 @dataclass(frozen=True)
@@ -41,9 +39,9 @@ def _object(path: Path, label: str) -> dict[str, Any]:
     try:
         value = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-        raise CandidateContractError(f"{label} is unreadable") from exc
+        raise ModelContractError(f"{label} is unreadable") from exc
     if not isinstance(value, dict):
-        raise CandidateContractError(f"{label} must be an object")
+        raise ModelContractError(f"{label} must be an object")
     return value
 
 
@@ -53,9 +51,9 @@ def _finite(value: Any, label: str) -> float:
     try:
         result = float(value)
     except (TypeError, ValueError) as exc:
-        raise CandidateContractError(f"{label} must be finite") from exc
+        raise ModelContractError(f"{label} must be finite") from exc
     if not math.isfinite(result):
-        raise CandidateContractError(f"{label} must be finite")
+        raise ModelContractError(f"{label} must be finite")
     return result
 
 
@@ -73,7 +71,7 @@ def load_fixed_mirror_stripe_operating_point(
         or manifest.get("mode") != "dual_stripe_fixed_grid_native_downstream_seed"
         or manifest.get("status") != "success"
     ):
-        raise CandidateContractError("fixed-mirror Stripe manifest identity is invalid")
+        raise ModelContractError("fixed-mirror Stripe manifest identity is invalid")
     try:
         verify_record("run_config", manifest["run_config"], base_dir=root)
         for name, record in manifest.get("inputs", {}).items():
@@ -81,43 +79,58 @@ def load_fixed_mirror_stripe_operating_point(
         for index, record in enumerate(manifest.get("outputs", []), start=1):
             verify_record(f"output {index}", record, base_dir=root)
     except (AssertionError, KeyError, TypeError, ValueError) as exc:
-        raise CandidateContractError("fixed-mirror Stripe manifest integrity failed") from exc
+        raise ModelContractError("fixed-mirror Stripe manifest integrity failed") from exc
 
     parent_record = named_manifest_record(
-        manifest.get("inputs"), "parent_fixed_grid_run_manifest.json", "fixed-grid parent", error_type=CandidateContractError,
+        manifest.get("inputs"), "parent_fixed_grid_run_manifest.json", "fixed-grid parent", error_type=ModelContractError,
     )
     contract_record = named_manifest_record(
-        manifest.get("inputs"), "simion_candidate_two_zone.json", "downstream contract", error_type=CandidateContractError,
+        manifest.get("inputs"), "simion_candidate_two_zone.json", "downstream contract", error_type=ModelContractError,
     )
-    summary_record = named_manifest_record(manifest.get("outputs"), "summary.json", "summary", error_type=CandidateContractError)
+    summary_record = named_manifest_record(manifest.get("outputs"), "summary.json", "summary", error_type=ModelContractError)
     parent_path = record_path(parent_record, base_dir=root)
     contract_path = record_path(contract_record, base_dir=root)
     summary_path = record_path(summary_record, base_dir=root)
     parent_manifest = _object(parent_path, "fixed-grid parent manifest")
     summary = _object(summary_path, "fixed-mirror Stripe summary")
-    mirror = load_fixed_grid_mirror_point(
-        parent_path,
-        downstream_contract_path.resolve()
-        if downstream_contract_path is not None
-        else contract_path,
+    if downstream_contract_path is None:
+        mirror = load_fixed_grid_mirror_point(parent_path, contract_path,
+            downstream_record=dict(contract_record, path=str(contract_path)))
+    else:
+        mirror = load_fixed_grid_mirror_point(parent_path, downstream_contract_path.resolve())
+    return decode_fixed_mirror_stripe_operating_point(
+        manifest, parent_manifest, summary, mirror,
+        parent_manifest_sha256=file_sha256(parent_path), scientific_status=summary.get("status"),
     )
+
+
+def decode_fixed_mirror_stripe_operating_point(
+    manifest: Mapping[str, Any], parent_manifest: Mapping[str, Any],
+    summary: Mapping[str, Any], mirror: Any, *, parent_manifest_sha256: str,
+    scientific_status: Any,
+) -> FixedMirrorStripeOperatingPoint:
+    """Decode the original selected point after the caller admits its evidence.
+
+    Current Store callers select scientific_status explicitly. Historical file
+    readers retain their exact recorded status; no field-presence fallback exists.
+    """
     if (
         summary.get("schema_version") != 3
         or summary.get("role")
         != "mrtof_dual_stripe_paper_theory_instance_specific_operating_seed_family"
-        or summary.get("status")
+        or scientific_status
         != "fixed_grid_native_mirror_exact_K_slow_energy_and_spatial_return_inverse_complete"
         or str(summary.get("fixed_grid_manifest_sha256", "")).upper()
-        != file_sha256(parent_path)
+        != str(parent_manifest_sha256).upper()
     ):
-        raise CandidateContractError("fixed-mirror Stripe summary identity is invalid")
+        raise ModelContractError("fixed-mirror Stripe summary identity is invalid")
     seed = summary.get("selected_seed")
     materialized = (
         seed.get("native_spatial_return_materialization")
         if isinstance(seed, Mapping) else None
     )
     if not isinstance(seed, Mapping) or not isinstance(materialized, Mapping):
-        raise CandidateContractError("fixed-mirror Stripe summary lacks its selected materialization")
+        raise ModelContractError("fixed-mirror Stripe summary lacks its selected materialization")
     axial = _finite(seed.get("selected_axial_energy_per_charge_v"), "selected axial energy")
     slow = _finite(seed.get("selected_exact_K_slow_energy_per_charge_v"), "selected slow energy")
     target = _finite(seed.get("target_drift_period_ratio"), "target K")
@@ -137,7 +150,7 @@ def load_fixed_mirror_stripe_operating_point(
         or _finite(materialized.get("continuous_oscillation_count"), "materialized K") != predicted
         or not math.isclose(predicted, target, rel_tol=0.0, abs_tol=1e-12)
     ):
-        raise CandidateContractError("fixed-mirror Stripe selected point is internally inconsistent")
+        raise ModelContractError("fixed-mirror Stripe selected point is internally inconsistent")
     return FixedMirrorStripeOperatingPoint(
         stripe_run_id=str(manifest["run_id"]),
         fixed_grid_run_id=str(parent_manifest["run_id"]),

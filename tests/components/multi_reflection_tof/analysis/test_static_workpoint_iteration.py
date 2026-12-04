@@ -12,19 +12,19 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from msplatform.adapters.comsol import corridor_field
-from msplatform.workflows.mr_design.fixed_grid_workpoint import (
-    _native_static_binding_problem, _static_field_problem, _transport_invariants, assert_trial_matches_jacobian,
-)
-from msplatform.components.multi_reflection_tof.candidate_contract import CandidateContractError
-from msplatform.workflows.oa_mr.prism_trial import (
-    _project_selected_center_observation, analyze_trial,
-)
+from msplatform.applications import mr_corridor_field
+from msplatform.applications.static_field_binding import native_workpoint_field_problem, workpoint_field_problem
+from msplatform.components.multi_reflection_tof.workpoint_math import workpoint_transport_invariants
+from msplatform.applications.mr_workpoint_observation import assert_trial_matches_jacobian
+from msplatform.contracts.machine_contracts import ModelContractError
+from msplatform.analysis.oa_mr_trial import _project_selected_center_observation
+from msplatform.applications.oa_mr_trial import analyze_trial
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 PROJECT = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"
-RUNNER = PROJECT.parents[3] / "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1"
-MODULE = "msplatform.workflows.mr_design.fixed_grid_workpoint"
+RUNNER = PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_iteration.ps1"
+FIELD_MODULE = "msplatform.applications.static_field_binding"
+OBSERVATION_MODULE = "msplatform.applications.mr_workpoint_observation"
 
 
 class NativeStaticIdentityTest(unittest.TestCase):
@@ -46,9 +46,13 @@ class NativeStaticIdentityTest(unittest.TestCase):
                      stripe_biases_v=[-28., 55.], prism_voltages_v=[190., -190.])
         return binding, trial
 
+    def test_retired_workpoint_import_is_absent(self):
+        import importlib.util
+        self.assertIsNone(importlib.util.find_spec('msplatform.workflows.mr_design.fixed_grid_workpoint'))
+
     def test_changed_ps_voltages_preserve_scientific_problem_not_payload_paths(self):
         binding, trial = self.fixture()
-        expected = _native_static_binding_problem(binding, trial)
+        expected = native_workpoint_field_problem(binding, trial)
         for value, ids in ((-29., (11, 12)), (56., (13, 14)), (189., (16,)), (-189., (17,))):
             for electrode in ids:
                 binding["authority"]["analyzer_electrode_voltages_v"][electrode - 1] = value
@@ -56,11 +60,11 @@ class NativeStaticIdentityTest(unittest.TestCase):
         trial.update(stripe_biases_v=[-29., 56.], prism_voltages_v=[189., -189.])
         binding["instances"][0]["record"]["sha256"] = "changed_parent_voltage"
         binding["instances"][1]["record"]["path"] = "/same_asset/new_provenance.pa0"
-        self.assertEqual(expected, _native_static_binding_problem(binding, trial))
+        self.assertEqual(expected, native_workpoint_field_problem(binding, trial))
 
     def test_grid_collision_and_fixed_voltage_changes_change_problem(self):
         binding, trial = self.fixture()
-        expected = _native_static_binding_problem(binding, trial)
+        expected = native_workpoint_field_problem(binding, trial)
         for change in ("grid", "collision", "mirror", "numerics", "window_numerics"):
             other = copy.deepcopy(binding)
             materialization = copy.deepcopy(trial)
@@ -76,13 +80,13 @@ class NativeStaticIdentityTest(unittest.TestCase):
             else:
                 other["authority"]["analyzer_electrode_voltages_v"][1] = -6000.
                 materialization["analyzer_electrode_voltages_v"][1] = -6000.
-            self.assertNotEqual(expected, _native_static_binding_problem(other, materialization))
+            self.assertNotEqual(expected, native_workpoint_field_problem(other, materialization))
 
     def test_mismatched_consumed_voltages_fail(self):
         binding, trial = self.fixture()
         trial["stripe_biases_v"][0] += 1
-        with self.assertRaisesRegex(CandidateContractError, "P/S voltages"):
-            _native_static_binding_problem(binding, trial)
+        with self.assertRaisesRegex(ModelContractError, "P/S voltages"):
+            native_workpoint_field_problem(binding, trial)
 
 
 class StaticFieldIdentityTest(unittest.TestCase):
@@ -150,11 +154,11 @@ class StaticFieldIdentityTest(unittest.TestCase):
             if path.name=="solver_configured.json":
                 return self.solver_tree(solver)
             return solver if path.name=="solver_before.json" or after is None else after
-        with patch(f"{MODULE}.load_binding", return_value=binding), \
-             patch("msplatform.backends.comsol.static_field_binding._record"), \
-             patch.object(corridor_field, "compile_request", return_value=compiled), \
+        with patch(f"{FIELD_MODULE}.load_binding", return_value=binding), \
+             patch(f"{FIELD_MODULE}._record"), \
+             patch.object(mr_corridor_field, "compile_request", return_value=compiled), \
              patch("msplatform.components.multi_reflection_tof.operating_authority.load_object", side_effect=load):
-            return _static_field_problem(materialization)
+            return workpoint_field_problem(materialization)
 
     def test_ordinary_scalar_mesh2_and_provider_have_same_scientific_family(self):
         binding,plan,trial = self.fixture()
@@ -162,10 +166,10 @@ class StaticFieldIdentityTest(unittest.TestCase):
 
     def test_active_mesh_mismatch_or_changed_after_solve_is_rejected(self):
         binding,plan,trial = self.fixture()
-        with self.assertRaisesRegex(CandidateContractError,"actual solver mesh"):
+        with self.assertRaisesRegex(ModelContractError,"actual solver mesh"):
             self.identity(binding,plan,trial,numerics={"active_mesh_tag":"mesh1"})
         after = self.solver_fixture();after["stationary_stol"] = 1e-8
-        with self.assertRaisesRegex(CandidateContractError,"changed sealed solver"):
+        with self.assertRaisesRegex(ModelContractError,"changed sealed solver"):
             self.identity(binding,plan,trial,after=after)
 
     def test_grid_and_geometry_changes_cannot_transport_same_jacobian(self):
@@ -173,7 +177,7 @@ class StaticFieldIdentityTest(unittest.TestCase):
         baseline = self.identity(binding,plan,trial,ordinary=True)
         shifted_binding,shifted_plan = copy.deepcopy(binding),copy.deepcopy(plan)
         shifted_binding["grid"]["origin_mm"][1] += .125
-        with self.assertRaisesRegex(CandidateContractError,"grid differs"):
+        with self.assertRaisesRegex(ModelContractError,"grid differs"):
             self.identity(shifted_binding,plan,trial)
         shifted_plan["export_grid"]["origin_mm"][1] += .125
         self.assertNotEqual(baseline,self.identity(shifted_binding,shifted_plan,trial))
@@ -190,7 +194,7 @@ class StaticFieldIdentityTest(unittest.TestCase):
         def reuse(identity):
             baseline = dict(frozen_problem={"static_field_problem":baseline_identity,"trajectory_profile":"fixed"})
             child = dict(frozen_problem={"static_field_problem":identity,"trajectory_profile":"fixed"})
-            with patch(f"{MODULE}.file_sha256",return_value="fixture"),patch(f"{MODULE}._trial",side_effect=[baseline,child]):
+            with patch(f"{OBSERVATION_MODULE}.file_sha256",return_value="fixture"),patch(f"{OBSERVATION_MODULE}.read_trial_observation",side_effect=[baseline,child]):
                 return assert_trial_matches_jacobian(proposal,Path("/child/run_manifest.json"))
         self.assertEqual(reuse(self.identity(binding,plan,trial))["frozen_problem"]["static_field_problem"],baseline_identity)
         changed = []
@@ -213,7 +217,7 @@ class StaticFieldIdentityTest(unittest.TestCase):
                 t["analyzer_electrode_voltages_v"][1] += 1
             changed.append(self.identity(b,p,t))
         for identity in changed:
-            with self.assertRaisesRegex(CandidateContractError,"Jacobian frozen physical problem"):
+            with self.assertRaisesRegex(ModelContractError,"Jacobian frozen physical problem"):
                 reuse(identity)
 
     def test_candidates_share_family_but_actual_voltage_must_match(self):
@@ -225,7 +229,7 @@ class StaticFieldIdentityTest(unittest.TestCase):
         candidate_trial["prism_voltages_v"][0] += 1
         candidate_trial["analyzer_electrode_voltages_v"][15] += 1
         self.assertEqual(baseline, self.identity(candidate_binding, plan, candidate_trial))
-        with self.assertRaisesRegex(CandidateContractError, "voltages differ"):
+        with self.assertRaisesRegex(ModelContractError, "voltages differ"):
             self.identity(binding, plan, candidate_trial)
 
     def test_saved_mesh_geometry_collision_and_numerics_remain_invariant(self):
@@ -249,7 +253,7 @@ class StaticFieldIdentityTest(unittest.TestCase):
         self.assertNotEqual(baseline,self.identity(changed_binding,plan,changed_trial))
 
     def test_native_projection_unchanged(self):
-        self.assertIsNone(_static_field_problem({}))
+        self.assertIsNone(workpoint_field_problem({}))
 
     def test_sealed_small_provider_trial_identity_without_asset_rehash(self):
         from tests.components.multi_reflection_tof.analysis.test_corridor_field_provider import RefinementWindowProviderTest
@@ -267,7 +271,7 @@ class StaticFieldIdentityTest(unittest.TestCase):
             stripe_biases_v=[-27,54], prism_voltages_v=[191,-190],
             analyzer_electrode_voltages_v=json.loads((run / "inputs/frozen_input.json").read_text())["analyzer_electrode_voltages_v"])
         with patch("msplatform.io.file_identity.file_sha256", side_effect=AssertionError("No asset rehash")):
-            identity = _static_field_problem(materialization)
+            identity = workpoint_field_problem(materialization)
         self.assertEqual(identity["solver_numerics"]["iterative_solver"], "cg")
         self.assertEqual(identity["export_grid"]["pitch_mm"], [.5]*3)
         self.assertGreater(identity["source_mesh_record"]["bytes"], 0)
@@ -288,11 +292,11 @@ class StaticFieldIdentityTest(unittest.TestCase):
             "fixed_mirror_stripe_authority_sha256", "mirror_summary_sha256",
             "reviewed_contract_sha256", "stripe_summary_sha256",
         )}
-        self.assertNotIn("static_field_problem", _transport_invariants({"frozen_problem": frozen}))
+        self.assertNotIn("static_field_problem", workpoint_transport_invariants({"frozen_problem": frozen}))
         frozen["static_field_problem"] = {"source_mesh_record": "one"}
-        before = _transport_invariants({"frozen_problem": frozen})
+        before = workpoint_transport_invariants({"frozen_problem": frozen})
         frozen["static_field_problem"] = {"source_mesh_record": "two"}
-        self.assertNotEqual(before, _transport_invariants({"frozen_problem": frozen}))
+        self.assertNotEqual(before, workpoint_transport_invariants({"frozen_problem": frozen}))
 
 
 class SelectedCenterObservationTest(unittest.TestCase):
@@ -438,8 +442,8 @@ def load_fixture(path, **kwargs):
     return {'authority': {'analyzer_electrode_voltages_v': [0]*10+[-27,-27,54,54,0,191,-190,0,0,0]}}
 def derive_fixture(request, source):
     return compile_fixture(request)['candidate_authority'], {}
-with patch('msplatform.backends.comsol.static_field_binding.load_binding',load_fixture), \
-     patch('msplatform.results.mr_reference.derive_candidate_authority',derive_fixture):
+with patch('msplatform.applications.static_field_binding.load_binding',load_fixture), \
+     patch('msplatform.applications.mr_field_authority.derive_reference_field_authority',derive_fixture):
     sys.argv = ['authority',request_json]
     exec(code)
 """, encoding="utf-8")
@@ -468,7 +472,7 @@ function Invoke-WorkpointScientificChild {param($Kind,$Arguments,$Operation)
 function Invoke-FixturePython {
     $supplied=@($args)
     if($supplied[2]-eq'-m'){
-        if($supplied[3]-ne'msplatform.adapters.comsol.corridor_field'-or
+        if($supplied[3]-ne'msplatform.applications.mr_corridor_field'-or
            $supplied[4]-ne'--resolve-completed-request'-or$supplied[6]-ne'--completed-provider-manifest'){
             throw 'unexpected completed-provider CLI boundary'
         }

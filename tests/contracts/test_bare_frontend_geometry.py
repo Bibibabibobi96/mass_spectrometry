@@ -1,5 +1,7 @@
-"""Canonical bare-guide/OA compiler with explicit profile and no checkout imports."""
+"""One current Assembly compiler; historical numerical ABI/GEM parity is not claimed."""
 import copy
+import hashlib
+import itertools
 import json
 from pathlib import Path
 import subprocess
@@ -7,40 +9,92 @@ import sys
 import sysconfig
 import tempfile
 import unittest
-
-from tests.assembly.frontend.frontend_fixtures import canonical_frontend_fixture
-from msplatform.backends.simion.bare_frontend_geometry import compile_frontend
+from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
+from msplatform.components.catalog import resolve_component
+from msplatform.components.orthogonal_accelerator.geometry_members import iter_geometry_members
+from msplatform.components.shape_query import oa_witness_extent
+from msplatform.contracts.rigid_transform import FramedPosition, RigidTransform
+from tests.assembly.frontend.frontend_fixtures import canonical_bare_assembly_fixture
 
 
 class BareFrontendGeometryTests(unittest.TestCase):
     def test_explicit_two_zone_profile_required_and_science_unchanged(self):
-        guide, connection, component = canonical_frontend_fixture()
-        before = copy.deepcopy((guide,connection,component))
-        gem, contract = compile_frontend(guide,connection,accelerator_component=component,
-            cell_mm_xyz=dict(x=1.,y=1.,z=.1))
-        self.assertEqual((guide,connection,component),before)
-        self.assertEqual(contract["accelerator_component"]["geometry_profile"],component["geometry_profile"])
-        self.assertIn("pa_define",gem)
-        del component["geometry_profile"]
-        with self.assertRaisesRegex(ValueError,"explicit canonical two-zone"):
-            compile_frontend(guide,connection,accelerator_component=component,cell_mm_xyz=dict(x=1.,y=1.,z=.1))
+        from importlib.util import find_spec
+        self.assertIsNone(find_spec('msplatform.backends.simion.bare_frontend_geometry'))
+        self.assertIsNone(find_spec('msplatform.adapters.simion.bare_frontend_geometry'))
+        fields = ('rod_id','electrode_group','angle_rad','center_x_mm','center_y_mm','radius_mm','z_min_mm','z_max_mm')
+        for case_id in ('two_zone_oatof','two_zone_mr','three_zone_mr'):
+            with self.subTest(case=case_id):
+                instrument, numerics, witness = canonical_bare_assembly_fixture(case_id)
+                case = witness['cases'][case_id]
+                before = copy.deepcopy((instrument.components_source, instrument.composition_plan, numerics))
+                compiled = compile_assembly_geometry(instrument, numerics=numerics)
+                self.assertEqual((instrument.components_source, instrument.composition_plan, numerics), before)
+                self.assertEqual(compiled.frontend_geometry['role'], 'simion_rf_oa_geometry')
+                self.assertFalse(witness['runtime_input'])
+                old = witness['historical_inputs']['guide']['rod_array']['rods']
+                current = instrument.components_resolved['multipole']['geometry_mm']
+                self.assertEqual(current['enclosure']['model'], 'bare')
+                self.assertEqual([{k:r[k] for k in fields} for r in current['rod_array']['rods']],
+                                 [{k:r[k] for k in fields} for r in old])
+                poses = {r['instance_id']:RigidTransform.from_contract(r['transform'])
+                         for r in instrument.composition_plan['composition']['instances']}
+                port_face = list(case['old_world_geometry']['port']['center_mm'])
+                mr = case['old_target_solver_frame'] == 'mrtof_global_cartesian'
+                # The recorded aperture center is the wall mid-plane; Assembly
+                # connects at the explicitly recorded mechanical outer face.
+                port_face[1 if mr else 0] = case['old_world_geometry']['port'][
+                    'flange_min_mm' if mr else 'negative_x_face_mm']
+                for name,port,expected in (
+                    ('multipole','mechanical_exit',[case['old_numerical_abi']['guide_exit_center_mm'][a] for a in 'xyz']),
+                    ('oa','side_entry',port_face),
+                ):
+                    center = instrument.components[name].assembly_interface['ports'][port]['center_mm']
+                    actual = poses[name].transform_position(FramedPosition(poses[name].from_frame_id,tuple(center)))
+                    self.assertEqual(list(actual.coordinates_mm), expected)
+                points = []
+                for member in iter_geometry_members(instrument.components_resolved['oa']):
+                    for point in itertools.product(*oa_witness_extent(member['shape'])):
+                        points.append(poses['oa'].transform_position(
+                            FramedPosition(poses['oa'].from_frame_id,tuple(point))).coordinates_mm)
+                bounds = {a+'_'+s:op(p[i] for p in points) for i,a in enumerate('xyz')
+                          for s,op in (('min',min),('max',max))}
+                self.assertEqual(bounds,case['old_world_geometry']['actual_bounds_mm'])
+                bindings = compiled.frontend_geometry['electrode_bindings']['multipole']
+                self.assertIsNone(instrument.components_resolved['multipole']['segmentation']['segmented_rod_array'])
+                self.assertEqual(len(bindings), 2)
+                self.assertEqual(len(set(bindings.values())), 2)
+                self.assertNotEqual(hashlib.sha256(compiled.frontend_gems['parent'].encode()).hexdigest(),case['old_gem_sha256'])
+        request = copy.deepcopy(witness['current_component_requests']['two_zone'])
+        del request['design']['geometry_profile']
+        with self.assertRaisesRegex(ValueError,'geometry_profile'):
+            resolve_component(request)
 
     def test_cold_actual_compiler_never_imports_root_modules(self):
-        guide, connection, component = canonical_frontend_fixture()
+        _,numerics,witness = canonical_bare_assembly_fixture()
+        payload = dict(requests={n:witness['current_component_requests'][k]
+                                for n,k in (('multipole','multipole'),('oa','two_zone'))},
+                       composition=witness['cases']['two_zone_oatof']['current_composition'],numerics=numerics)
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory)/"request.json"
-            path.write_text(json.dumps([guide,connection,component]))
+            path = Path(directory)/'request.json'
+            path.write_text(json.dumps(payload),encoding='utf-8')
             root = Path(__file__).resolve().parents[2]
-            code = """import sys,json
+            code = """import sys,json,importlib.util
 from pathlib import Path
 sys.path[:0]=[sys.argv[1],sys.argv[2]]
-from msplatform.backends.simion.bare_frontend_geometry import compile_frontend
-up,connection,component=json.loads(Path(sys.argv[3]).read_text())
-gem,contract=compile_frontend(up,connection,accelerator_component=component,cell_mm_xyz=dict(x=1.,y=1.,z=.1))
-assert gem and contract['guide_contract']==up
-assert not any(x.split('.')[0]in{'common','projects','integrations'}for x in sys.modules)
-print('COLD_BARE_FRONTEND=PASS')
+from msplatform import assembly,components
+from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
+request=json.loads(Path(sys.argv[3]).read_text(encoding='utf-8'))
+parts={name:components.resolve_component(value) for name,value in request['requests'].items()}
+compiled=compile_assembly_geometry(assembly.assemble(request['composition'],parts),numerics=request['numerics'])
+assert compiled.frontend_gems['parent'] and compiled.frontend_geometry['role']=='simion_rf_oa_geometry'
+assert importlib.util.find_spec('msplatform.backends.simion.bare_frontend_geometry') is None
+assert importlib.util.find_spec('msplatform.adapters.simion.bare_frontend_geometry') is None
+assert not any(x.split('.')[0] in {'common','projects','integrations'} for x in sys.modules)
+print('COLD_CURRENT_ASSEMBLY=PASS')
 """
-            result=subprocess.run([sys.executable,'-I','-S','-c',code,str(root/'src'),sysconfig.get_path('purelib'),str(path)],cwd=directory,capture_output=True,text=True,timeout=30)
+            result = subprocess.run([sys.executable,'-I','-S','-B','-c',code,str(root/'src'),
+                sysconfig.get_path('purelib'),str(path)],cwd=directory,capture_output=True,
+                text=True,encoding='utf-8',timeout=30)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
-            self.assertIn('COLD_BARE_FRONTEND=PASS',result.stdout)
+            self.assertIn('COLD_CURRENT_ASSEMBLY=PASS',result.stdout)

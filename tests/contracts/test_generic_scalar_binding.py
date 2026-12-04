@@ -8,7 +8,7 @@ from tests.contracts import test_static_world_model as toy_fixture
 from tests.contracts import test_carrier_rf_pulse_scalar_binding as fixtures
 from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
-from msplatform.backends.simion.generic_scalar_binding import (
+from msplatform.applications.linear_scalar_fields import (
     compile_linear_terms,
     admit_linear_samples,
 )
@@ -21,8 +21,8 @@ class GenericScalarTests(unittest.TestCase):
         parent = toy_fixture.StaticWorldModelTests(methodName="runTest")
         parent.setUp()
         generic_other_provider.ensure_registered()
-        recipe = copy.deepcopy(parent.assembly.composition_plan["recipe"])
-        recipe["instances"][1]["project_id"] = "toy_other"
+        recipe = copy.deepcopy(parent.assembly.composition_plan["composition"])
+        recipe["instances"][1]["component_id"] = "toy_other"
         first = components.resolve_component(
             {"provider_id": "toy_registered", "design": {"width_mm": 2}}
         )
@@ -69,8 +69,8 @@ class GenericScalarTests(unittest.TestCase):
                 },
             },
         )
-        from msplatform.backends.simion.operations import compile_geometry
-        from msplatform.backends.simion.model import compile_prepared_model, RF_PHYSICS
+        from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry as compile_geometry
+        from msplatform.adapters.simion.prepared_model import compile_prepared_model, RF_PHYSICS
 
         numerics = dict(
             representation="neutral_world_collision",
@@ -227,7 +227,7 @@ class GenericScalarTests(unittest.TestCase):
 
     def test_rename_and_reorder_keyed_vectors(self):
         rename = {"first": "z", "second": "a"}
-        recipe = copy.deepcopy(self.assembly.composition_plan["recipe"])
+        recipe = copy.deepcopy(self.assembly.composition_plan["composition"])
         for instance in recipe["instances"]:
             instance["instance_id"] = rename[instance["instance_id"]]
         recipe["instances"].reverse()
@@ -310,7 +310,7 @@ class GenericScalarTests(unittest.TestCase):
 
     def test_actual_lua_model_and_scalar_adapter(self):
         import os, shutil, subprocess
-        from msplatform.backends.simion.model import render_model_configuration
+        from msplatform.adapters.simion.prepared_model import render_model_configuration
         from msplatform.adapters.simion.resources import native_resource_path
         from msplatform.adapters.simion.lua_serialization import lua_value
 

@@ -13,12 +13,13 @@ from importlib.metadata import version
 import json
 from pathlib import Path
 import re
-from typing import TYPE_CHECKING, Any, Callable, Mapping
+from typing import Any, Callable, Mapping
 
 import numpy as np
 import scipy
 
 from msplatform.io.file_identity import canonical_json_sha256, file_sha256
+from msplatform.inputs.tracing_author import TraceAuthorSnapshot
 from msplatform.results.particle_data import read_particle_data, summarize_particle_data, write_particle_data
 from msplatform.storage import ArtifactStore
 from msplatform.tracing import preflight, trace_particles
@@ -28,9 +29,6 @@ import msplatform.fields as fields_implementation
 import msplatform.tracing as tracer_implementation
 import msplatform.analysis.particle_census as census_implementation
 import msplatform.results.particle_data as data_implementation
-
-if TYPE_CHECKING:
-    from msplatform.inputs.tracing_author import TraceAuthorSnapshot
 
 
 @dataclass(frozen=True, init=False)
@@ -48,8 +46,8 @@ class ReferenceTraceRequest:
             raise ValueError("resolved reference trace must be a mapping")
         document = copy.deepcopy(dict(resolved))
         preflight(document)
-        if 'input_id' in document and document['input_id'] != canonical_json_sha256(
-                {key: value for key, value in document.items() if key not in {'label', 'input_id'}}):
+        if ('input_id' in document and document['input_id'] != canonical_json_sha256(
+                {key: value for key, value in document.items() if key not in {'label', 'input_id'}})):
             raise ValueError('reference input identity differs from its scientific contents')
         object.__setattr__(self, "_document", document)
         object.__setattr__(self, "source_bytes", None)
@@ -145,15 +143,15 @@ def prepare_reference_field(request: ReferenceFieldRequest, *, artifact_root: st
         return ReferenceFieldReference(identity, key)
 
 
-def _claim_field_reference(store, claims, recipe, reference):
-    key = _field_key(recipe['frame_id'], recipe['field_source'])
+def _claim_field_reference(store, claims, inputs, reference):
+    key = _field_key(inputs['frame_id'], inputs['field_source'])
     if reference.task_key != key:
         raise ValueError('field reference differs from requested field, frame or implementation')
     path = claims.enter_context(store.claim_verified(reference.asset_id))
     identity = json.loads((path / 'field_identity.json').read_text(encoding='utf-8'))
-    if identity != {'frame_id': recipe['frame_id'], 'task_key': key}:
+    if identity != {'frame_id': inputs['frame_id'], 'task_key': key}:
         raise ValueError('field reference identity differs from requested field')
-    if json.loads((path / 'field.json').read_text(encoding='utf-8')) != recipe['field_source']:
+    if json.loads((path / 'field.json').read_text(encoding='utf-8')) != inputs['field_source']:
         raise ValueError('field reference payload differs from requested field')
     return reference.asset_id, path
 
@@ -167,13 +165,13 @@ def _implementations() -> dict[str, str]:
             "distribution": version("mass-spectrometry-analysis"), "data_schema": "si_particle_data_3"}
 
 
-def _batch(store: ArtifactStore, recipe: Mapping[str, Any], particle: dict, field_key: str,
+def _batch(store: ArtifactStore, inputs: Mapping[str, Any], particle: dict, field_key: str,
            implementation: dict, cancelled: Callable[[], bool] | None,
            stack: ExitStack) -> tuple[dict, dict]:
-    scientific = {k: recipe[k] for k in ("frame_id", "clock", "constants", "gas_environment", "numerics",
+    scientific = {k: inputs[k] for k in ("frame_id", "clock", "constants", "gas_environment", "numerics",
                                        "surfaces", "recording", "particle_tracer", "species")}
-    if "assembly" in recipe:
-        scientific["assembly"] = recipe["assembly"]
+    if "assembly" in inputs:
+        scientific["assembly"] = inputs["assembly"]
     key = canonical_json_sha256({"role": "complete_particle_batch", "field": field_key,
                                 "input": scientific, "particle": particle, "implementation": implementation})
     cached = stack.enter_context(store.claim_key(key)) if cancelled is None else None
@@ -183,10 +181,10 @@ def _batch(store: ArtifactStore, recipe: Mapping[str, Any], particle: dict, fiel
         data = read_particle_data(path)
         written = 0
     else:
-        batch_recipe = {**recipe, "initial_states": [particle]}
-        result = trace_particles(batch_recipe, cancelled=cancelled)
+        batch_inputs = {**inputs, "initial_states": [particle]}
+        result = trace_particles(batch_inputs, cancelled=cancelled)
         work = store.new_work()
-        write_particle_data(work, result, metadata={"schema_version": 3, "frame_id": recipe["frame_id"], "clock": recipe["clock"], "species": recipe["species"]})
+        write_particle_data(work, result, metadata={"schema_version": 3, "frame_id": inputs["frame_id"], "clock": inputs["clock"], "species": inputs["species"]})
         written = sum(p.stat().st_size for p in work.iterdir() if p.is_file())
         # Failed/cancelled execution is retained as run evidence, never a reusable success cache.
         if result.execution_status == "succeeded":
@@ -211,7 +209,7 @@ def run_reference_trace(request: ReferenceTraceRequest, *, artifact_root: str | 
 The deployment supplies disk watermarks and an optional additional peak budget.
 Numerical failures and cancellation publish explicit incomplete evidence.
 """
-    recipe = request.to_dict()
+    inputs = request.to_dict()
     if source_revision is not None and not re.fullmatch(r"[0-9a-fA-F]{40}", source_revision):
         raise ValueError("source_revision must be an explicit full repository SHA")
     if type(reserve_bytes) is not int or reserve_bytes < 0:
@@ -219,21 +217,21 @@ Numerical failures and cancellation publish explicit incomplete evidence.
     store = ArtifactStore(artifact_root, high_water_bytes=high_water_bytes,
                           low_water_bytes=low_water_bytes, safety_bytes=safety_bytes)
     with ExitStack() as upstream:
-        selected_field = (_claim_field_reference(store, upstream, recipe, request.field_reference)
+        selected_field = (_claim_field_reference(store, upstream, inputs, request.field_reference)
                           if request.field_reference is not None else None)
         run_id, run_work = store.begin_run()
-        _write_json(run_work / "resolved.json", recipe)
+        _write_json(run_work / "resolved.json", inputs)
         if request.source_bytes is not None:
             (run_work / "author.toml").write_bytes(request.source_bytes)
         # Dense samples require 64 bytes/row. Reserve for cache and run copies plus
         # conservative table/container metadata; deployments can increase the peak.
-        estimated = len(recipe["initial_states"]) * (128 * recipe["numerics"]["sample_count"] + 1048576)
+        estimated = len(inputs["initial_states"]) * (128 * inputs["numerics"]["sample_count"] + 1048576)
         budget = max(reserve_bytes, estimated)
         with store.run_writer(run_id):
             try:
                 with store.reserve(budget) as reservation:
                     store.mark_running(run_id)
-                    _execute_recipe(store, recipe, run_work, run_id, reservation, budget, source_revision, cancelled,
+                    _execute_reference(store, inputs, run_work, run_id, reservation, budget, source_revision, cancelled,
                         selected_field=selected_field, input_provenance=request.input_provenance)
             except OSError as error:
                 state = store.run_status(run_id)
@@ -253,12 +251,12 @@ Numerical failures and cancellation publish explicit incomplete evidence.
         return {"run_id": run_id, "artifact_root": str(Path(artifact_root).resolve()), **inspected}
 
 
-def _execute_recipe(store: ArtifactStore, recipe: dict, run_work: Path, run_id: str,
+def _execute_reference(store: ArtifactStore, inputs: dict, run_work: Path, run_id: str,
                     reservation: str, budget: int, source_revision: str | None,
                     cancelled: Callable[[], bool] | None, *, selected_field=None, input_provenance=None) -> None:
     """Compute and publish one admitted run without changing its frozen identity."""
     implementation = _implementations()
-    field_key = _field_key(recipe['frame_id'], recipe['field_source'])
+    field_key = _field_key(inputs['frame_id'], inputs['field_source'])
     stopped = False
 
     def cancellation() -> bool:
@@ -272,16 +270,16 @@ def _execute_recipe(store: ArtifactStore, recipe: dict, run_work: Path, run_id: 
         field_reused = field is not None
         if field is None:
             field_id, field_path, field_bytes = _publish_field(store, claims,
-                ReferenceFieldRequest(recipe['frame_id'], recipe['field_source']), retention='cache')
+                ReferenceFieldRequest(inputs['frame_id'], inputs['field_source']), retention='cache')
             written += field_bytes
         else:
             field_id, field_path = field
         actual_field = json.loads((field_path / "field.json").read_text(encoding="utf-8"))
-        if actual_field != recipe["field_source"]:
-            raise ValueError("published field does not match resolved recipe")
+        if actual_field != inputs["field_source"]:
+            raise ValueError("published field does not match resolved inputs")
         results, batches = [], []
-        for particle in recipe["initial_states"]:
-            data, receipt = _batch(store, {**recipe, "field_source": actual_field}, particle, field_key, implementation,
+        for particle in inputs["initial_states"]:
+            data, receipt = _batch(store, {**inputs, "field_source": actual_field}, particle, field_key, implementation,
                                    cancellation if cancelled else None, claims)
             results.append(data)
             batches.append(receipt)
@@ -290,7 +288,7 @@ def _execute_recipe(store: ArtifactStore, recipe: dict, run_work: Path, run_id: 
             store.reservation_written(reservation, max(0, budget - written))
         merged = merge_trace_batches(results)
         work = run_work
-        write_particle_data(work, merged, metadata={"schema_version": 3, "frame_id": recipe["frame_id"], "clock": recipe["clock"], "species": recipe["species"]})
+        write_particle_data(work, merged, metadata={"schema_version": 3, "frame_id": inputs["frame_id"], "clock": inputs["clock"], "species": inputs["species"]})
         author = work / "author.toml"
         _write_json(work / "provenance.json", {"schema_version": 1, "implementation": implementation,
                     "author_sha256": file_sha256(author) if author.is_file() else None,

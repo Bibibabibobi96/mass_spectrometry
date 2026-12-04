@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from msplatform.components.multi_reflection_tof.candidate_contract import CandidateContractError
+from msplatform.contracts.machine_contracts import ModelContractError
 from msplatform.components.multi_reflection_tof.resolved_geometry import build_two_zone_accelerator_requirements as _build_two_zone_accelerator_requirements
 from msplatform.components.orthogonal_accelerator.two_zone_geometry import validate_geometry_profile
 from msplatform.io.manifest_records import file_record
@@ -23,7 +23,7 @@ def read_accelerator_geometry_authority(contract: dict[str, Any], *, component_c
     try:
         profile = dict(validate_geometry_profile(provider["geometry_profiles"][geometry_profile_id]))
     except (KeyError, TypeError) as error:
-        raise CandidateContractError("explicit OA geometry profile authority is unavailable") from error
+        raise ModelContractError("explicit OA geometry profile authority is unavailable") from error
     return {
         "accelerator_requirements": _build_two_zone_accelerator_requirements(contract, geometry_profile=profile),
         "geometry_profile": profile,

@@ -35,28 +35,6 @@ def resolve_project_root(project_id: str, repo_root: Path = REPO_ROOT) -> Path:
     return existing[0].parents[1]
 
 
-def validate_runtime_binding(
-    profile: dict[str, Any], project_root: Path, repo_root: Path = REPO_ROOT
-) -> Path | None:
-    """Validate a schema-checked profile's optional project resolver declaration."""
-    declaration = profile.get("runtime_binding")
-    if declaration is None:
-        return None
-    if not set(declaration["required_bindings"]) <= set(profile["required_bindings"]):
-        raise ContractError("runtime binding selectors must be required bindings of the execution profile")
-    relative = declaration["entrypoint"]
-    package_owned = relative.startswith(("msplatform/", "src/msplatform/"))
-    entrypoint = (repo_root / "src" / relative if relative.startswith("msplatform/")
-                  else repo_root / relative if relative.startswith("src/msplatform/")
-                  else project_root / relative).resolve()
-    expected_root = repo_root / "src" if package_owned else project_root.resolve()
-    if not entrypoint.is_relative_to(expected_root):
-        raise ContractError("runtime binding entrypoint must remain inside its declared owner")
-    if not entrypoint.is_file():
-        raise ContractError(f"runtime binding entrypoint is missing: {declaration['entrypoint']}")
-    return entrypoint
-
-
 def descriptor_paths(repo_root: Path) -> list[Path]:
     return sorted(path for root in DESCRIPTOR_ROOTS
                   for path in (repo_root / root).glob("*/config/project.json"))
@@ -287,7 +265,6 @@ def validate_descriptor(descriptor: dict[str, Any], path: Path, repo_root: Path)
         profile_ids: set[str] = set()
         profile_keys: set[tuple[str, str]] = set()
         for profile in execution["profiles"]:
-            validate_runtime_binding(profile, project_root, repo_root)
             profile_id = profile["profile_id"]
             if profile_id in profile_ids:
                 raise ContractError(f"{execution_path}: duplicate profile_id {profile_id!r}")
@@ -477,7 +454,7 @@ def serialized(registry: dict[str, Any]) -> str:
 
 def query_capabilities(registry: dict[str, Any], *, repo_root: Path = REPO_ROOT,
                        owner: str | None = None) -> list[dict[str, Any]]:
-    """Derive one view from existing project and Assembly owners, without another registry."""
+    """Derive the capability view from current project descriptors and profiles."""
     result = []
     for project in registry["projects"]:
         identity = project["project_id"]
@@ -496,21 +473,6 @@ def query_capabilities(registry: dict[str, Any], *, repo_root: Path = REPO_ROOT,
                            capabilities=capabilities, profiles=profiles,
                            execution_support="declared_owner_entries" if profiles else "no_registered_physical_entry",
                            limitations=project["known_gaps"]))
-    assembly_path = repo_root/"src/msplatform/workflows/config/assembly_registry.json"
-    if assembly_path.is_file():
-        assemblies = load_json(assembly_path)
-        validate_schema(assemblies, "assembly_registry.schema.json")
-        for assembly in assemblies["assemblies"]:
-            identity = assembly["assembly_id"]
-            if owner is not None and owner != identity:
-                continue
-            for workflow in assembly.get("workflows", []):
-                for relative in [workflow["entrypoint"], *workflow["recipes"]]:
-                    path = (repo_root/relative).resolve()
-                    if not path.is_relative_to((repo_root / "src/msplatform").resolve()) or not path.is_file():
-                        raise ContractError(f"Assembly capability input is outside its owner or missing: {relative}")
-            result.append(dict(owner_kind="assembly", owner_id=identity,
-                               profiles=assembly.get("workflows", [])))
     if owner is not None and not result:
         raise ContractError(f"Unknown capability owner: {owner}")
     return result
@@ -519,8 +481,22 @@ def query_capabilities(registry: dict[str, Any], *, repo_root: Path = REPO_ROOT,
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
-    parser.add_argument("--check", action="store_true")
+    operation = parser.add_mutually_exclusive_group()
+    operation.add_argument("--check", action="store_true")
+    operation.add_argument("--list-capabilities", action="store_true")
+    parser.add_argument("--owner", help="select one exact component in the capability listing")
     args = parser.parse_args()
+    if args.owner is not None and not args.list_capabilities:
+        parser.error("--owner requires --list-capabilities")
+    if args.list_capabilities:
+        try:
+            registry = load_json(args.output)
+            validate_schema(registry, "project_registry.schema.json")
+            result = query_capabilities(registry, owner=args.owner)
+        except (ContractError, OSError, ValueError) as error:
+            parser.exit(2, f"{error}\n")
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+        return
     registry = build_registry()
     expected = serialized(registry)
     output = args.output.resolve()

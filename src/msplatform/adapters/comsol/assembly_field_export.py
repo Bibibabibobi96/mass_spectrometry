@@ -148,7 +148,7 @@ def _export_world_scalar_guarded(solution: Any, *, grid: Mapping[str, Any], cont
             support_source.data_path(key)
     support_original = None
     if support_source is not None:
-        from msplatform.backends.simion.scalar_sample_binding import original_sample_source
+        from msplatform.results.scalar_sample_lineage import original_sample_source
         support_original = original_sample_source(support_source)
     source = open_artifact(solution, expected_kind='field_solution')
     observed = comsol_field_source.validate_field_solution_source(source, readback_validator=validate_solution_readback)
@@ -194,7 +194,8 @@ def _export_world_scalar_guarded(solution: Any, *, grid: Mapping[str, Any], cont
     result = run_managed_stage(context, descriptor=dict(project='instrument_assembly', mode='world_scalar_export', software=['COMSOL', 'MATLAB']),
         run_id=datetime.now().strftime('%Y%m%d_%H%M%S') + '__analysis__comsol__assembly-scalar-' + uuid4().hex[:12],
         payload=payload,
-        committed_new_bytes=stage['limits']['transient_run_directory_bytes'], commitment_inputs=[authority],
+        committed_new_bytes=stage['limits']['transient_run_directory_bytes'],
+        commitment_inputs=[authority, file_record(Path(comsol_field_source.__file__).resolve(), 'required_evidence')],
         retention=stage['artifact_retention'], source_references=source_refs,
         expected_operation_ids=('export_world_scalar',), operation_dependencies={},
         action=partial(execute_export, source=source, manifest_record=reference, grid=resolved,
@@ -470,7 +471,7 @@ def derive_world_scalar_support(samples: Any, *, context: Any,
 def _derive_world_scalar_guarded(source, *, context, stage, authority, publish_prepared_support, prepared_support):
     if source.producer.get('status') != 'success':
         raise ValueError('source samples producer must be successful')
-    from msplatform.backends.simion.scalar_sample_binding import original_sample_source
+    from msplatform.results.scalar_sample_lineage import original_sample_source
     original = original_sample_source(source) or source
     if (source.metadata.get('backend') != 'comsol'
             or source.metadata.get('scope') != 'assembly_world_scalar_samples'

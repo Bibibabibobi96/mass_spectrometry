@@ -1,4 +1,5 @@
 """Pure source-free field-container plans and actual Lua dispatch with inert PAs."""
+from msplatform.applications.assembly_fields import admit_split_field_facts
 import ast
 import copy
 from pathlib import Path
@@ -8,28 +9,31 @@ import unittest
 
 from tests.contracts.test_simion_geometry_compiler import compiler_inputs
 from tests.contracts.test_simion_native_plans import SEED, NATIVE_PATH, LUA
-from msplatform.backends.simion.compiler import compile_geometry
-from msplatform.backends.simion.native_plans import plan_solve_fields, plan_field_workbench, _field_plan
-from msplatform.backends.simion.field_validation import require_supported_split_interfaces
-from msplatform.backends.simion.frontend import frontend_electrode_maps
+from msplatform.adapters.simion.geometry_compiler import compile_geometry
+from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
+from msplatform.assembly.models.oa_tof.split_fields import require_grounded_exit_tables
+from msplatform.adapters.simion.native_plans import plan_solve_fields, plan_field_workbench, _field_plan
+from msplatform.adapters.simion.field_validation import require_supported_split_interfaces
+from msplatform.adapters.simion.frontend import frontend_electrode_maps
 from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.adapters.simion.lua_serialization import lua_value
 
 
 def case(root):
     assembly,numerics,_=compiler_inputs(root/'author')
-    compiled=compile_geometry(assembly,numerics=numerics)
+    geometry_facts=admit_split_geometry_facts(assembly)
+    compiled=compile_geometry(geometry_facts,numerics=numerics)
     domains=copy.deepcopy(numerics['frontend_domains'])
     for domain in domains.values():
         domain['refine_convergence_v']=dict(carrier_off=.001,rf_reference=.002,pulse_delta=.003)
     from msplatform import examples
-    from msplatform.backends.simion.model import compile_prepared_model, PHYSICS
-    study = examples.load_example('rf_split_oatof_native_small_v1')
-    drive = dict(groups=study.drive['groups'], pulse=study.drive['pulse'],
-                 clock=dict(study.drive['clock'], **study.release['clock']))
-    model = compile_prepared_model(compiled, assembly['components_resolved'], drive=drive, physics=PHYSICS)
+    from msplatform.adapters.simion.prepared_model import compile_prepared_model, PHYSICS
+    study = examples.load_example_document('rf_split_oatof_native_small_v1')
+    drive = dict(groups=study['drive']['groups'], pulse=study['drive']['pulse'],
+                 clock=dict(study['drive']['clock'], **study['release']['clock']))
+    model = compile_prepared_model(compiled, assembly['components_resolved'], drive=drive, physics=PHYSICS, split_facts=geometry_facts)
     design=plan_solve_fields(model,
-        numerics=dict(rf_reference_voltage_v=10000.,frontend_domains=domains))['field_design']
+        numerics=dict(rf_reference_voltage_v=10000.,frontend_domains=domains), field_facts=admit_split_field_facts(model, rf_reference_voltage_v=(dict(rf_reference_voltage_v=10000.,frontend_domains=domains)).get("rf_reference_voltage_v")))['field_design']
     carriers={role:dict(path=str(root/(role+'.pa')),bytes=123,sha256='A'*64)
               for role in ('flight_tube','reflectron','accelerator','detector')}
     responses=[]
@@ -39,16 +43,16 @@ def case(root):
             if point['kind']!='carrier_off':
                 responses.append(dict(domain=domain['domain_id'],kind=point['kind'],
                     path=str(root/(point['kind']+'.pa')),grid=grid))
-    return assembly,compiled,design,carriers,responses
+    return assembly,compiled,design,carriers,responses,admit_split_field_facts(model, rf_reference_voltage_v=design.get("rf_reference_voltage_v"))
 
 
 class FieldWorkbenchTests(unittest.TestCase):
     def test_real_geometry_field_projection_is_source_free_and_complete(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
-            assembly,compiled,design,carriers,responses=case(root)
+            assembly,compiled,design,carriers,responses,field_facts=case(root)
             original=copy.deepcopy((compiled,design,carriers,responses))
-            plan=plan_field_workbench(compiled,field_design=design,components_resolved=assembly['components_resolved'],
+            plan=plan_field_workbench(compiled,field_design=design,field_facts=field_facts,components_resolved=assembly['components_resolved'],
                 carriers=carriers,response_fields=responses,run_directory=root/'run',seed_record=SEED,native_path_resource=NATIVE_PATH)
             self.assertEqual((compiled,design,carriers,responses),original)
             self.assertEqual([r['operation_id'] for r in plan.operations],['build_fields','verify_fields'])
@@ -62,37 +66,43 @@ class FieldWorkbenchTests(unittest.TestCase):
             self.assertFalse(any(str(p).endswith('.lua') for p in plan.declared_outputs))
             for wrong in (responses[:-1],responses+[responses[0]]):
                 with self.assertRaisesRegex(ValueError,'cover exactly'):
-                    plan_field_workbench(compiled,field_design=design,components_resolved=assembly['components_resolved'],
+                    plan_field_workbench(compiled,field_design=design,field_facts=field_facts,components_resolved=assembly['components_resolved'],
                         carriers=carriers,response_fields=wrong,run_directory=root/'run',seed_record=SEED,native_path_resource=NATIVE_PATH)
             broken=copy.deepcopy(responses);broken[0]['grid']['nx']+=1
             with self.assertRaisesRegex(ValueError,'response grid'):
-                plan_field_workbench(compiled,field_design=design,components_resolved=assembly['components_resolved'],
+                plan_field_workbench(compiled,field_design=design,field_facts=field_facts,components_resolved=assembly['components_resolved'],
                     carriers=carriers,response_fields=broken,run_directory=root/'run',seed_record=SEED,native_path_resource=NATIVE_PATH)
 
     def test_nonzero_actual_bound_exit_rejected_without_changing_tables(self):
         with tempfile.TemporaryDirectory() as directory:
-            _,compiled,design,_,_=case(Path(directory))
+            _,compiled,design,_,_,field_facts=case(Path(directory))
             _,ids=frontend_electrode_maps(compiled.frontend_geometry)
             for value in (1.,True,float('nan'),None):
                 changed=copy.deepcopy(design)
                 changed['accelerator_voltage_states']['operating_voltages_v'][ids['accelerator_grid2_id']]=value
                 before=copy.deepcopy(changed)
                 with self.subTest(value=value),self.assertRaisesRegex(ValueError,'actual ON'):
-                    require_supported_split_interfaces(compiled.frontend_geometry,changed)
-                with self.assertRaisesRegex(ValueError,'actual ON'):
-                    _field_plan(compiled,changed)
+                    require_grounded_exit_tables(ids['accelerator_grid2_id'],[changed['accelerator_voltage_states']['operating_voltages_v']])
+                with self.assertRaisesRegex(ValueError,'tables differ'):
+                    require_supported_split_interfaces(compiled.frontend_geometry,changed,field_facts=field_facts)
+                with self.assertRaisesRegex(ValueError,'tables differ'):
+                    _field_plan(compiled,changed,field_facts=field_facts)
                 self.assertEqual(repr(changed),repr(before))
 
     def test_original_probe_algorithms_are_single_canonical_implementations(self):
         import importlib.util
-        from msplatform.backends.simion import field_validation
+        from msplatform.adapters.simion import field_validation
         tree=ast.parse(Path(field_validation.__file__).read_text(encoding='utf-8'))
         for name in ('interface_field_probes','native_priority_occupancy_probes'):
             function=getattr(field_validation,name)
-            self.assertEqual(function.__module__,'msplatform.backends.simion.field_validation')
+            self.assertEqual(function.__module__,'msplatform.adapters.simion.field_validation')
             definitions=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name==name]
             self.assertEqual(len(definitions),1)
         self.assertIsNone(importlib.util.find_spec('msplatform.workflows.single_reflection_flight'))
+        for name in ('field_closure', 'field_identity', 'field_audit', 'field_validation'):
+            self.assertIsNone(importlib.util.find_spec('msplatform.backends.simion.' + name))
+        from msplatform.assembly.models.oa_tof.split_fields import require_grounded_exit_tables
+        self.assertEqual(require_grounded_exit_tables.__module__, 'msplatform.assembly.models.oa_tof.split_fields')
 
     @unittest.skipUnless(LUA.is_file(),'plain Lua interpreter unavailable')
     def test_actual_field_modes_preserve_solved_audits_without_source_or_program(self):
@@ -111,23 +121,23 @@ class FieldWorkbenchTests(unittest.TestCase):
     def _check_field_modes(self, faults, *, tracing=False):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
-            assembly,compiled,design,carriers,responses=case(root)
+            assembly,compiled,design,carriers,responses,field_facts=case(root)
             for fault in faults:
                 with self.subTest(fault=fault):
                     folder=root/fault;folder.mkdir()
                     if tracing:
-                        from msplatform.backends.simion.tracing_execution import plan_tracing_workbench
+                        from msplatform.adapters.simion.tracing_execution import plan_tracing_workbench
                         from tests.contracts.test_simion_tracing_execution import TracingExecutionPlanTests
                         fixture=TracingExecutionPlanTests(methodName='runTest'); fixture.setUp()
                         published=folder/'published/fields.iob'; published.parent.mkdir()
                         published.write_bytes(b'PUBLISHED_IOB')
                         published.with_suffix('.fly2').write_text('particles { coordinates = 0 }')
-                        plan=plan_tracing_workbench(compiled,field_design=design,components_resolved=assembly['components_resolved'],
+                        plan=plan_tracing_workbench(compiled,field_design=design,field_facts=field_facts,components_resolved=assembly['components_resolved'],
                             carriers=carriers,response_fields=responses,
                             field_workbench_record=dict(path=str(published),bytes=13,sha256='B'*64),run_directory=folder,
                             program='-- prepared Program',native_source_rows=fixture.plan()['native_source_rows'],native_path_resource=NATIVE_PATH)
                     else:
-                        plan=plan_field_workbench(compiled,field_design=design,components_resolved=assembly['components_resolved'],
+                        plan=plan_field_workbench(compiled,field_design=design,field_facts=field_facts,components_resolved=assembly['components_resolved'],
                             carriers=carriers,response_fields=responses,run_directory=folder,seed_record=SEED,native_path_resource=NATIVE_PATH)
                     for path,text in plan.materializations.items():
                         p=Path(path);p.parent.mkdir(parents=True,exist_ok=True);p.write_text(text,encoding='utf-8',newline='\n')

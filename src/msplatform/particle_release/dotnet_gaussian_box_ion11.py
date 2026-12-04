@@ -113,9 +113,9 @@ def write_particle_source(
     seed: int,
     validator=None,
 ) -> dict[str, Any]:
-    """Write a new ION11 source and call the explicit workflow validator."""
+    """Write a new ION11 source and call the supplied validator."""
     if validator is None:
-        raise ValueError("ION11 writing requires an explicit workflow validator")
+        raise ValueError("ION11 writing requires an explicit validator")
     source_path = Path(source_path)
     source_path.parent.mkdir(parents=True, exist_ok=True)
     arguments = dict(

@@ -1,4 +1,7 @@
 """Split OFF/ON scalar identity and workpoint admission without native execution."""
+
+from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
+from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
 import copy
 import json
 import tempfile
@@ -7,11 +10,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 from msplatform import assembly, components
-from msplatform.backends import simion
 from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
-from msplatform.backends.simion.model import compile_prepared_model
-from msplatform.backends.simion.split_scalar_binding import _workpoints, resolve_split_scalar_basis
-from msplatform.backends.simion.scalar_sample_binding import _co_resident_sources
+from msplatform.adapters.simion.prepared_model import compile_prepared_model
+from msplatform.assembly.models.oa_tof.split_fields import split_scalar_workpoints as _workpoints
+from msplatform.applications.split_scalar_fields import resolve_split_scalar_basis
+from msplatform.applications.scalar_samples import co_resident_sources as _co_resident_sources
 from msplatform.execution.terminal_publication import publish_terminal_state
 from msplatform.io.manifest_records import file_record
 from msplatform.inputs.tracing_author import read_trace_author
@@ -26,15 +29,15 @@ class SplitScalarBindingTests(unittest.TestCase):
         self.helper = fixtures.CarrierRfPulseScalarAdmissionTests()
         self.helper.root = Path(self.tmp.name)
         root = Path(__file__).resolve().parents[2] / "src/msplatform/examples"
-        result = read_trace_author(root / "oa_split_tof_native_small_v1.toml").to_dict()
-        study = result["study"]["document"]
-        parts = {k: components.resolve_component(v) for k, v in study["component_requests"].items()}
-        instrument = assembly.assemble(study["recipe"], parts)
-        compiled = simion.compile_geometry(instrument, numerics=study["numerics"]["geometry"])
-        drive = copy.deepcopy(study["drive"])
+        inputs = read_trace_author(root / "oa_split_tof_native_small_v1.json").to_dict()
+        parts = {k: components.resolve_component(v) for k, v in inputs["component_requests"].items()}
+        instrument = assembly.assemble(inputs["composition"], parts)
+        facts = admit_split_geometry_facts(instrument)
+        compiled = compile_assembly_geometry(instrument, numerics=inputs["numerics"]["geometry"], split_facts=facts)
+        drive = copy.deepcopy(inputs["drive"])
         drive.pop("clock_authority")
-        drive["clock"].update(study["release"]["clock"])
-        self.model = compile_prepared_model(compiled, instrument.components_resolved, drive=drive, physics=study["physics"])
+        drive["clock"].update(inputs["resolved_release"]["clock"])
+        self.model = compile_prepared_model(compiled, instrument.components_resolved, drive=drive, physics=inputs["physics"], split_facts=facts)
         self.helper.snapshot = dict(composition_plan=instrument.composition_plan,
                                     components_resolved=instrument.components_resolved,
                                     components_source=instrument.components_source)
@@ -57,13 +60,13 @@ class SplitScalarBindingTests(unittest.TestCase):
             check_workpoint(self.requests[name])
             return {"grid": copy.deepcopy(self.grid), "reference": name,
                     "field_solution_reference": {"manifest": {"bytes": 1, "sha256": "0"*64}}}
-        with patch("msplatform.backends.simion.split_scalar_binding.verify_scalar_sample", side_effect=verify):
+        with patch("msplatform.applications.split_scalar_fields.verify_scalar_sample", side_effect=verify):
             return resolve_split_scalar_basis(model=self.model, geometry_artifact=self.geometry, samples=self.samples)
 
     def test_active_support_policy_requires_equipotential_v2(self):
         from types import SimpleNamespace
         from unittest.mock import patch
-        from msplatform.backends.simion import scalar_sample_binding as binding
+        from msplatform.applications import scalar_samples as binding
         self.helper.vectors=self.vectors
         reference=self.helper.make_sample('off')
         original = open_artifact(reference, expected_kind='scalar_field_samples')
@@ -83,6 +86,29 @@ class SplitScalarBindingTests(unittest.TestCase):
             metadata['conductor_support_policy']='unique_dirichlet_solid_interiors'
             with self.assertRaisesRegex(ValueError,'unsupported conductor support policy'):
                 binding.verify_scalar_sample({}, self.helper.projection, check_workpoint=lambda _:None)
+
+    def test_real_sample_admission_reads_no_native_model_and_preserves_mask_tamper_refusal(self):
+        from msplatform.applications.scalar_samples import verify_scalar_sample
+        self.helper.vectors=self.vectors
+        reference=self.helper.make_sample('off')
+        item=open_artifact(reference,expected_kind='scalar_field_samples')
+        original_open=Path.open
+        def metadata_only(path,*args,**kwargs):
+            if Path(path).suffix.lower()=='.mph':
+                raise AssertionError('sample admission opened native MPH bytes')
+            return original_open(path,*args,**kwargs)
+        checked=[]
+        with patch.object(Path,'open',metadata_only),patch('subprocess.Popen',side_effect=AssertionError('reader launched process')):
+            result=verify_scalar_sample(reference,self.helper.projection,check_workpoint=lambda request:checked.append(request))
+        self.assertEqual(len(checked),1)
+        self.assertEqual(result['reference'],reference)
+        self.assertEqual(result['grid']['frame_id'],self.helper.projection['assembly_frame_id'])
+        mask=item.data_path('field_valid');original=mask.read_bytes()
+        try:
+            mask.write_bytes(original[:-1]+bytes([original[-1]^1]))
+            with self.assertRaisesRegex(AssertionError,'field_valid SHA-256 changed'):
+                verify_scalar_sample(reference,self.helper.projection,check_workpoint=lambda _:None)
+        finally:mask.write_bytes(original)
 
     def test_two_actual_workpoints_and_physical_geometry(self):
         result = self.resolve()
@@ -110,7 +136,7 @@ class SplitScalarBindingTests(unittest.TestCase):
         snapshot["components_source"]["tof"]["geometry_mm"]["detector_radius"] += 1
         self.geometry = self.helper.publish("forged", "geometry_artifact", {"projection": self.helper.projection},
             {"backend": "comsol", "scope": "geometry_only", "native_reopen_verified": True},
-            {"execution_request": {"schema_version": 1, "role": "run_artifact_workflow_request", "package": {}, "prepared": {}, "payload": {
+            {"execution_request": {"role": "run_artifact_workflow_request", "payload": {
                 "action": "build_comsol_geometry", "assembly": snapshot, "projection": self.helper.projection}}})
         with self.assertRaises(ValueError):
             self.resolve()
@@ -122,11 +148,11 @@ class SplitScalarBindingTests(unittest.TestCase):
         on = dict(fixtures.SOLUTION, study_tag="std2", solution_tag="sol2", dataset_tag="dset2", dataset_solution="sol2")
         keys = ["oa/repeller"]
         report = dict(operation="reopen", compute_calls=0, mesh_identity="mesh1", mesh_element_count=6.27792e6,
-                      maximum_mesh_elements=7.0e6, model_path=str(root / "model.json"), vacuum_domains=[1],
+                      maximum_mesh_elements=7.0e6, model_path=str(root / "native_model.mph"), vacuum_domains=[1],
                       group_keys=keys, off_voltages_v=[0.], on_voltages_v=[2140.], off_solution=off, on_solution=on)
         records = {}
         def store(name, value):
-            path = root / (name + ".json")
+            path = root / ("native_model.mph" if name == "model" else name + ".json")
             path.write_text(json.dumps(value), encoding="utf-8")
             record = file_record(path)
             records[name] = record
@@ -146,9 +172,26 @@ class SplitScalarBindingTests(unittest.TestCase):
                         mode="test_only", status="success", inputs={}, outputs=list(records.values()), products=products)
         publish_terminal_state(root, {"status": "success"}, manifest)
         record = file_record(root / "run_manifest.json")
-        self.assertEqual(_co_resident_sources(record, "on")["metadata"]["solution"], on)
-        from msplatform.backends.simion import scalar_sample_binding as binding
-        original_read = binding._read
+        original_open=Path.open
+        def metadata_only(path, *args, **kwargs):
+            if Path(path).suffix.lower()=='.mph':
+                raise AssertionError('metadata admission opened native MPH bytes')
+            return original_open(path,*args,**kwargs)
+        with patch.object(Path,'open',metadata_only),patch('subprocess.Popen',side_effect=AssertionError('reader launched process')):
+            self.assertEqual(_co_resident_sources(record, "on")["metadata"]["solution"], on)
+            modern=copy.deepcopy(manifest)
+            for product in modern['products'].values():
+                product['schema_version']=2
+                product['metadata'].pop('backend')
+                product['metadata']['field_solver']='comsol'
+            modern_root=self.helper.root/'co_v2';modern_root.mkdir()
+            publish_terminal_state(modern_root,{'status':'success'},modern)
+            modern_record=file_record(modern_root/'run_manifest.json')
+            selected=_co_resident_sources(modern_record,'background')
+            self.assertEqual(selected['schema_version'],2)
+            self.assertEqual(selected['metadata']['field_solver'],'comsol')
+        from msplatform.applications import scalar_samples as binding
+        original_read = binding.read_json_object
         for bad in (True, float('nan'), float('inf'), 1.5, 2**53+1, 0, -1, 7000001):
             with self.subTest(bad_count=bad):
                 def read_bad(path):
@@ -158,7 +201,7 @@ class SplitScalarBindingTests(unittest.TestCase):
                     if Path(path).name == 'solve_pulse_basis.json':
                         row.update(operation='compute',compute_calls=2)
                     return row
-                with patch.object(binding,'_read',side_effect=read_bad), self.assertRaises(ValueError):
+                with patch.object(binding,'read_json_object',side_effect=read_bad), self.assertRaises(ValueError):
                     _co_resident_sources(record, 'background')
         def read_mismatch(path):
             if Path(path).name not in ('solve_pulse_basis.json', 'reopen_pulse_basis.json'):
@@ -167,7 +210,7 @@ class SplitScalarBindingTests(unittest.TestCase):
             if Path(path).name == 'solve_pulse_basis.json':
                 row.update(operation='compute',compute_calls=2,mesh_element_count=6277919.)
             return row
-        with patch.object(binding,'_read',side_effect=read_mismatch), self.assertRaisesRegex(ValueError,'evidence differs'):
+        with patch.object(binding,'read_json_object',side_effect=read_mismatch), self.assertRaisesRegex(ValueError,'evidence differs'):
             _co_resident_sources(record,'background')
         forged = copy.deepcopy(manifest)
         forged['products']['on']['metadata']['solution']['dataset_tag'] = 'dset1'

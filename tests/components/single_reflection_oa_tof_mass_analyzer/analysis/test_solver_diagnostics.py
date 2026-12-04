@@ -16,15 +16,44 @@ from msplatform.adapters.simion import detector_census as simion_detector_census
 from msplatform.analysis import detector_census
 
 from msplatform.analysis.particle_state_comparison import compare_particle_exports
-from msplatform.workflows.oa_tof_design.solver_diagnostics import (
+from msplatform.analysis.oa_solver_diagnostics import (
     build_benchmark_metrics,
     calculate_pulse_timing,
-    compare_field_reports,
+    compare_field_samples,
     mass_spectrum_max_tof_us,
 )
+from msplatform.adapters.simion.field_report import read_field_report
 
 
 class SolverDiagnosticsTest(unittest.TestCase):
+    def test_current_diagnostics_sources_and_retired_entry_are_exact(self) -> None:
+        import importlib.util
+        from msplatform.execution.oa_source_closure import oa_source_paths
+        from msplatform.results.oa_radial_history import ANALYSIS_ONLY_SOURCES, HISTORICAL_ANALYSIS_ONLY_SOURCES
+        repo = Path(__file__).resolve().parents[4]
+        current = {'src/msplatform/applications/oa_recorded_census.py',
+                   'src/msplatform/analysis/oa_solver_diagnostics.py',
+                   'src/msplatform/adapters/simion/field_report.py'}
+        selected = oa_source_paths(repo)
+        peak_sources = {'src/msplatform/inputs/oa_detector_analysis.py',
+                        'src/msplatform/applications/oa_peak_analysis.py',
+                        'src/msplatform/results/single_reflection_particle_table.py',
+                        'src/msplatform/results/peak_spectrum.py',
+                        'src/msplatform/analysis/peak_metrics.py'}
+        self.assertTrue(peak_sources <= selected.keys())
+        self.assertNotIn('src/msplatform/workflows/oa_tof_design/single_reflection_analysis.py', selected)
+        self.assertTrue(current <= selected.keys())
+        self.assertTrue(current <= ANALYSIS_ONLY_SOURCES)
+        old = 'src/msplatform/workflows/oa_tof_design/solver_diagnostics.py'
+        self.assertNotIn(old, selected)
+        self.assertNotIn(old, ANALYSIS_ONLY_SOURCES)
+        self.assertIn(old, HISTORICAL_ANALYSIS_ONLY_SOURCES)
+        try:
+            old_spec = importlib.util.find_spec('msplatform.workflows.oa_tof_design.solver_diagnostics')
+        except ModuleNotFoundError:
+            old_spec = None
+        self.assertIsNone(old_spec)
+
     def test_ion_charge_uses_exact_signed_integer_encodings(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -63,9 +92,9 @@ class SolverDiagnosticsTest(unittest.TestCase):
             ion.write_text("0,524,1.5,0,0,0,0,0,5,1,0\n", encoding="ascii")
             log.write_text("", encoding="utf-8")
             result = subprocess.run([
-                sys.executable, "-B", "-m", "msplatform.workflows.oa_tof_design.solver_diagnostics",
-                "analyze-simion-log", "--log", str(log), "--ion-file", str(ion),
-                "--mode", "test", "--distribution", "fixed", "--allow-incomplete-census", "--particle-csv", str(output),
+                sys.executable, "-B", "-m", "msplatform.cli",
+                "oa-simion-census", "--log", str(log), "--ion-file", str(ion),
+                "--mode", "test", "--distribution", "fixed", "--allow-incomplete-census",
             ], cwd=Path(__file__).resolve().parents[4], capture_output=True, text=True, timeout=60)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("charge_state must be a finite nonzero integer", result.stderr)
@@ -75,8 +104,8 @@ class SolverDiagnosticsTest(unittest.TestCase):
         repo = Path(__file__).resolve().parents[4]
         if not shutil.which("pwsh"):
             self.skipTest("PowerShell wrapper requires pwsh")
-        from msplatform.workflows.oa_candidate.candidate_source_closure import (
-            freeze_candidate_source_closure, verify_candidate_source_closure,
+        from msplatform.execution.oa_source_closure import (
+            freeze_oa_source_closure, verify_oa_source_closure,
         )
         source_id = "src/msplatform/adapters/simion/resources/analyze_ideal_field_log.ps1"
         with tempfile.TemporaryDirectory() as directory:
@@ -84,13 +113,16 @@ class SolverDiagnosticsTest(unittest.TestCase):
             (root / "particles.ion").write_text("0,524,1,0,0,0,0,0,5,1,0\n", encoding="ascii")
             (root / "simion.log").write_text("", encoding="utf-8")
             code = root / "frozen code"
-            closure = freeze_candidate_source_closure(code, root / "artifacts", Path(sys.executable),
+            closure = freeze_oa_source_closure(code, root / "artifacts", Path(sys.executable),
                 science_root=Path(__file__).resolve().parents[4], extra_source_ids=(source_id,))
-            verify_candidate_source_closure(closure)
+            verify_oa_source_closure(closure)
             frozen_source = (code / source_id).read_text(encoding="utf-8")
             self.assertEqual(frozen_source, (repo / source_id).read_text(encoding="utf-8"))
             self.assertIn("[string]$PythonExe", frozen_source)
             self.assertNotIn("Join-Path $repoRoot '.venv", frozen_source)
+            evil = root / "untrusted" / "msplatform"
+            evil.mkdir(parents=True)
+            (evil / "__init__.py").write_text("raise RuntimeError('untrusted package selected')", encoding="utf-8")
             for label, wrapper, selected_python, conflicting_python in (
                 ("live", repo / source_id, sys.executable, str(root / "unavailable-python.exe")),
                 ("frozen", code / source_id, sys.executable, str(root / "unavailable-python.exe")),
@@ -99,18 +131,18 @@ class SolverDiagnosticsTest(unittest.TestCase):
                     quoted_wrapper = str(wrapper).replace("'", "''")
                     command = (
                         f"& '{quoted_wrapper}' -Log simion.log -IonFile particles.ion "
-                        f"-Mode test -Distribution fixed -ParticleCsv {label}.csv -AllowIncompleteCensus "
+                        f"-Mode test -Distribution fixed -AllowIncompleteCensus "
                         f"-PythonExe '{selected_python}' | ConvertTo-Json -Depth 5"
                     )
                     result = subprocess.run(
                         ["pwsh", "-NoProfile", "-Command", command], cwd=root, check=True,
-                        env={**os.environ, "SIMULATION_PYTHON_EXE": conflicting_python},
+                        env={**os.environ, "SIMULATION_PYTHON_EXE": conflicting_python, "PYTHONPATH": str(evil.parent), "PYTHONOPTIMIZE": "1"},
                         capture_output=True, text=True, encoding="utf-8", timeout=60,
                     )
                     report = json.loads(result.stdout)
                     self.assertEqual(report["PeakStatus"], "no_hits")
                     self.assertEqual(report["UnobservedParticleIds"], [1])
-                    self.assertEqual(pd.read_csv(root / f"{label}.csv")["ObservationStatus"].tolist(), ["not_observed"])
+                    self.assertFalse((root / f"{label}.csv").exists())
 
     def _analyze_events(
         self,
@@ -257,8 +289,8 @@ class SolverDiagnosticsTest(unittest.TestCase):
             ion.write_text("0,524,1,0,0,0,0,0,5,1,0\n", encoding="ascii")
             log.write_text("", encoding="utf-8")
             result = subprocess.run([
-                sys.executable, "-B", "-m", "msplatform.workflows.oa_tof_design.solver_diagnostics",
-                "analyze-simion-log", "--log", str(log), "--ion-file", str(ion),
+                sys.executable, "-B", "-m", "msplatform.cli",
+                "oa-simion-census", "--log", str(log), "--ion-file", str(ion),
                 "--mode", "test", "--distribution", "fixed", "--allow-incomplete-census",
             ], cwd=Path(__file__).resolve().parents[4], capture_output=True, text=True, timeout=60, check=True)
             metadata = json.loads(result.stdout)["analysis_metadata"]
@@ -356,7 +388,7 @@ class SolverDiagnosticsTest(unittest.TestCase):
             ).to_csv(path, index=False)
 
             timing = calculate_pulse_timing(
-                path, source_center_x_mm=5.0, target_origin_x_mm=1.0
+                pd.read_csv(path), source_center_x_mm=5.0, target_origin_x_mm=1.0
             )
 
             self.assertEqual(timing["pulse_time_us"], 4.0)
@@ -374,7 +406,7 @@ class SolverDiagnosticsTest(unittest.TestCase):
             ).to_csv(path, index=False)
 
             metrics = build_benchmark_metrics(
-                path,
+                pd.read_csv(path),
                 run_id="run",
                 mass_amu=500,
                 charge_state=1,
@@ -393,7 +425,7 @@ class SolverDiagnosticsTest(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            value = mass_spectrum_max_tof_us(path, 100)
+            value = mass_spectrum_max_tof_us(json.loads(path.read_text(encoding="utf-8")), 100)
 
             self.assertEqual(value, 180.0)
 
@@ -413,7 +445,7 @@ class SolverDiagnosticsTest(unittest.TestCase):
             )
 
             with self.assertRaisesRegex(ValueError, "coverage differs"):
-                compare_field_reports(left, right)
+                compare_field_samples(read_field_report(left), read_field_report(right))
 
 
 if __name__ == "__main__":

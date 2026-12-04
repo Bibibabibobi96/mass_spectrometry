@@ -20,12 +20,12 @@ from msplatform.components.multi_reflection_tof.mirror_family_receipt import (
     FixedHardwareMirrorPoint,
 )
 from msplatform.components.multi_reflection_tof.mirror_l0 import MirrorL0Design
-from msplatform.components.multi_reflection_tof.candidate_contract import (
-    CandidateContractError,
-)
+from msplatform.contracts.machine_contracts import ModelContractError
 from msplatform.contracts.drift_phase_contract import (
     resolve_drift_phase_contract,
 )
+from msplatform.components.multi_reflection_tof.mirror_geometry_parameters import recorded_mirror_model_kind
+from msplatform.io.manifest_records import record_path
 
 
 PROJECT = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"
@@ -49,12 +49,13 @@ DOWNSTREAM_CONTRACT = (
     / "inputs"
     / "simion_candidate_two_zone.json"
 )
-CURRENT_CONTRACT = PROJECT.parents[3] / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json"
+DOWNSTREAM_MANIFEST = DOWNSTREAM_CONTRACT.parents[1] / "run_manifest.json"
+CURRENT_CONTRACT = PROJECT / "config/mr_physical_model_v2.json"
 
 
 class FixedHardwareMirrorPointContractTests(unittest.TestCase):
     def test_exact_k_provenance_declares_current_retention_closure(self) -> None:
-        runner = PROJECT.parents[3] / "src/msplatform/workflows/resources/mirror_exact_k_operating_point_action.ps1"
+        runner = PROJECT.parents[3] / "src/msplatform/applications/resources/mirror_exact_k_operating_point_action.ps1"
         script = r"""
 param($Source)
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
@@ -113,10 +114,10 @@ print('EXACT_K_RETENTION_PROVENANCE=PASS')
             self.assertIn("artifact_retention.json", negative.stderr)
 
     def test_exact_k_and_seed_import_detached_without_fixed_grid_loader(self) -> None:
-        from msplatform.workflows.mr_design import mirror_exact_k_operating_point
-        from msplatform.workflows.mr_design import dual_stripe_operating_seed
+        from msplatform.components.multi_reflection_tof import mirror_exact_k
+        from msplatform.applications import mr_stripe_seed as dual_stripe_operating_seed
 
-        self.assertTrue(mirror_exact_k_operating_point.__file__)
+        self.assertTrue(mirror_exact_k.__file__)
         self.assertTrue(dual_stripe_operating_seed.__file__)
         with tempfile.TemporaryDirectory() as directory:
             detached = Path(directory)
@@ -152,9 +153,8 @@ import importlib
 from pathlib import Path
 import sys
 sys.path[:0] = [sys.argv[1], str(Path(sys.argv[1]) / 'src')]
-prefix = 'msplatform.workflows.mr_design.'
-for name in ('mirror_exact_k_operating_point', 'dual_stripe_operating_seed'):
-    module = importlib.import_module(prefix + name)
+for name in ('msplatform.components.multi_reflection_tof.mirror_exact_k', 'msplatform.applications.mr_exact_k', 'msplatform.applications.mr_stripe_seed'):
+    module = importlib.import_module(name)
     assert Path(module.__file__).is_relative_to(Path(sys.argv[1]))
 assert 'msplatform.components.multi_reflection_tof.fixed_grid_mirror_stripe_handoff' not in sys.modules
 core = importlib.import_module('msplatform.contracts.particle_physics')
@@ -171,13 +171,13 @@ print('detached exact-K and seed import passed')
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_mirror_point_preserves_constructor_values_and_worker_roundtrip(self) -> None:
-        from msplatform.workflows.mr_design import dual_stripe_operating_seed as seed
+        from msplatform.applications import mr_stripe_seed as seed
 
         design = MirrorL0Design(1.5, (0., 2., 4., 6., 8.), (0., -1., -2., 3., 7.), 9., 7.)
         values = (design, (4.25, 5., 5.75), 5., 6.125, 13.696,
                   {"mirror": {"identity": "fixture"}, "limits_v": [-2., 7.]})
         point = FixedHardwareMirrorPoint(*values)
-        self.assertIs(seed.FixedHardwareMirrorPoint, FixedHardwareMirrorPoint)
+        self.assertIs(seed.science.FixedHardwareMirrorPoint, FixedHardwareMirrorPoint)
         self.assertEqual([field.name for field in fields(point)], [
             "design", "energy_points_v", "nominal_energy_per_charge_v",
             "nominal_reduced_period_mm_per_sqrt_v", "nominal_axial_width_w_mm", "contract",
@@ -200,7 +200,7 @@ import sys
 prefix = 'msplatform.components.multi_reflection_tof.'
 class RejectSeed(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path, target=None):
-        if fullname == prefix + 'dual_stripe_operating_seed':
+        if fullname == prefix + 'stripe_operating_seed':
             raise AssertionError('mirror input must not import the Stripe solver')
 sys.meta_path.insert(0, RejectSeed())
 owner = importlib.import_module(prefix + 'mirror_family_receipt')
@@ -208,7 +208,7 @@ handoff = importlib.import_module(prefix + 'fixed_grid_mirror_stripe_handoff')
 point = owner.FixedHardwareMirrorPoint(None, (1., 2., 3.), 2., 4., 5., {})
 assert pickle.loads(pickle.dumps(point)) == point
 assert handoff.FixedHardwareMirrorPoint is owner.FixedHardwareMirrorPoint
-print(json.dumps({'owner': type(point).__module__, 'seed_loaded': prefix + 'dual_stripe_operating_seed' in sys.modules}))
+print(json.dumps({'owner': type(point).__module__, 'seed_loaded': prefix + 'stripe_operating_seed' in sys.modules}))
 """
         result = subprocess.run(
             [sys.executable, "-B", "-c", code], cwd=REPOSITORY,
@@ -222,11 +222,31 @@ print(json.dumps({'owner': type(point).__module__, 'seed_loaded': prefix + 'dual
 
 
 @unittest.skipUnless(
-    R130_MANIFEST.is_file() and DOWNSTREAM_CONTRACT.is_file(),
-    "r130 frozen evidence or its authorized downstream contract is unavailable",
+    all(path.is_file() for path in (R130_MANIFEST, DOWNSTREAM_CONTRACT, DOWNSTREAM_MANIFEST)),
+    "r130 frozen evidence or its bound downstream author record is unavailable",
 )
 class FixedGridMirrorStripeHandoffTests(unittest.TestCase):
     """Mutate one r130 output at a time while retaining manifest integrity."""
+
+    def _recorded_point(self, manifest: Path):
+        source = json.loads(DOWNSTREAM_MANIFEST.read_text(encoding="utf-8-sig"))
+        self.assertEqual((source["project"], source["status"]), ("multi_reflection_tof", "success"))
+        inputs = source["inputs"]
+        records = inputs.values() if isinstance(inputs, dict) else inputs
+        matching = [record for record in records if isinstance(record, dict) and "path" in record
+                    and record_path(record, base_dir=DOWNSTREAM_MANIFEST.parent) == DOWNSTREAM_CONTRACT.resolve()]
+        self.assertEqual(len(matching), 1)
+        record = {**matching[0], "path": str(DOWNSTREAM_CONTRACT.resolve())}
+        return load_fixed_grid_mirror_point(manifest, DOWNSTREAM_CONTRACT, downstream_record=record)
+
+    def _current_downstream_variant(self):
+        archived = json.loads(DOWNSTREAM_CONTRACT.read_text(encoding="utf-8-sig"))
+        current = json.loads(CURRENT_CONTRACT.read_text(encoding="utf-8"))
+        for field in ("schema_version", "role", "status"):
+            archived[field] = current[field]
+        self.assertEqual(recorded_mirror_model_kind(archived["mirror"]["model"]), current["mirror"]["model"])
+        archived["mirror"]["model"] = current["mirror"]["model"]
+        return archived
 
     def _manifest_with_output_mutation(
         self,
@@ -256,7 +276,7 @@ class FixedGridMirrorStripeHandoffTests(unittest.TestCase):
 
     def test_only_consumed_evidence_requires_integrity(self) -> None:
         from unittest import mock
-        from msplatform.workflows.mr_design import fixed_grid_mirror_stripe_handoff as module
+        from msplatform.components.multi_reflection_tof import fixed_grid_mirror_stripe_handoff as module
         with tempfile.TemporaryDirectory() as directory:
             manifest = json.loads(R130_MANIFEST.read_text(encoding="utf-8-sig"))
             consumed = {"fixed_grid_voltage_point.json", "mirror_real_field_period_comparison.json",
@@ -267,9 +287,9 @@ class FixedGridMirrorStripeHandoffTests(unittest.TestCase):
             local = Path(directory) / "run_manifest.json"
             local.write_text(json.dumps(manifest), encoding="utf-8")
             with mock.patch.object(module, "verify_record", wraps=module.verify_record) as verify:
-                point = load_fixed_grid_mirror_point(local, DOWNSTREAM_CONTRACT)
-                self.assertEqual(verify.call_count, 5)
-            self.assertEqual(point, load_fixed_grid_mirror_point(R130_MANIFEST, DOWNSTREAM_CONTRACT))
+                point = self._recorded_point(local)
+                self.assertEqual(verify.call_count, 6)
+            self.assertEqual(point, self._recorded_point(R130_MANIFEST))
 
     def test_each_consumed_record_rejects_missing_tampered_or_replaced_file(self) -> None:
         consumed = {"fixed_grid_voltage_point.json", "mirror_real_field_period_comparison.json",
@@ -287,8 +307,8 @@ class FixedGridMirrorStripeHandoffTests(unittest.TestCase):
                     record["path"] = str(target)
                     local = Path(directory) / "run_manifest.json"
                     local.write_text(json.dumps(manifest), encoding="utf-8")
-                    with self.assertRaisesRegex(CandidateContractError, "integrity failed"):
-                        load_fixed_grid_mirror_point(local, DOWNSTREAM_CONTRACT)
+                    with self.assertRaisesRegex(ModelContractError, "integrity failed"):
+                        self._recorded_point(local)
 
     def test_changed_downstream_contract_requires_intact_frozen_source(self) -> None:
         for change in ("missing", "tampered"):
@@ -306,11 +326,11 @@ class FixedGridMirrorStripeHandoffTests(unittest.TestCase):
                     source.write_bytes(b"{}")
                 local = root / "run_manifest.json"
                 local.write_text(json.dumps(manifest), encoding="utf-8")
-                with self.assertRaisesRegex(CandidateContractError, "changes more than"):
+                with self.assertRaisesRegex(ModelContractError, "changes more than"):
                     load_fixed_grid_mirror_point(local, CURRENT_CONTRACT)
 
     def test_r130_style_evidence_yields_native_real_field_period(self) -> None:
-        point = load_fixed_grid_mirror_point(R130_MANIFEST, DOWNSTREAM_CONTRACT)
+        point = self._recorded_point(R130_MANIFEST)
         self.assertEqual(len(point.energy_points_v), 3)
         self.assertAlmostEqual(point.energy_points_v[1], 4372.010347796, places=9)
         self.assertGreater(point.nominal_reduced_period_mm_per_sqrt_v, 0.0)
@@ -318,16 +338,16 @@ class FixedGridMirrorStripeHandoffTests(unittest.TestCase):
 
     def test_slow_energy_policy_compatibility_does_not_allow_numeric_changes(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
-            altered = json.loads(DOWNSTREAM_CONTRACT.read_text(encoding="utf-8-sig"))
+            altered = self._current_downstream_variant()
             altered["prism_transport"]["energy_partition"]["drift_kinetic_energy_ev"] = 4.9
             contract = Path(temporary) / "contract.json"
             contract.write_text(json.dumps(altered, indent=2) + "\n", encoding="utf-8")
-            with self.assertRaisesRegex(CandidateContractError, "changes more than"):
+            with self.assertRaisesRegex(ModelContractError, "changes more than"):
                 load_fixed_grid_mirror_point(R130_MANIFEST, contract)
 
     def test_target_k_is_a_downstream_stripe_condition(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
-            altered = json.loads(DOWNSTREAM_CONTRACT.read_text(encoding="utf-8-sig"))
+            altered = self._current_downstream_variant()
             altered["nominal"]["target_drift_period_ratio"] = 25.5
             contract = Path(temporary) / "contract.json"
             contract.write_text(json.dumps(altered, indent=2) + "\n", encoding="utf-8")
@@ -339,7 +359,7 @@ class FixedGridMirrorStripeHandoffTests(unittest.TestCase):
 
     def test_prism_shield_design_is_checked_by_assembled_transport_not_mirror_seed(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
-            altered = json.loads(DOWNSTREAM_CONTRACT.read_text(encoding="utf-8-sig"))
+            altered = self._current_downstream_variant()
             altered["prisms"]["ground_shields"][1]["cross_aperture"]["stripe_side_wall_y_mm"] = 0.75
             contract = Path(temporary) / "contract.json"
             contract.write_text(json.dumps(altered, indent=2) + "\n", encoding="utf-8")
@@ -355,8 +375,8 @@ class FixedGridMirrorStripeHandoffTests(unittest.TestCase):
                 Path(temporary), "mirror_real_field_period_comparison.json",
                 lambda payload: payload["energy_centers_ev"].__setitem__(1, payload["energy_centers_ev"][1] + 1.0),
             )
-            with self.assertRaisesRegex(CandidateContractError, "energy nodes differ"):
-                load_fixed_grid_mirror_point(manifest, DOWNSTREAM_CONTRACT)
+            with self.assertRaisesRegex(ModelContractError, "energy nodes differ"):
+                self._recorded_point(manifest)
 
     def test_d_voltage_must_remain_in_selected_center_envelope(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -364,8 +384,8 @@ class FixedGridMirrorStripeHandoffTests(unittest.TestCase):
                 Path(temporary), "fixed_grid_voltage_point.json",
                 lambda payload: payload["mirror_voltages_v"].__setitem__(3, 5000.0),
             )
-            with self.assertRaisesRegex(CandidateContractError, "voltages violate envelope"):
-                load_fixed_grid_mirror_point(manifest, DOWNSTREAM_CONTRACT)
+            with self.assertRaisesRegex(ModelContractError, "voltages violate envelope"):
+                self._recorded_point(manifest)
 
     def test_period_slope_gate_fails_closed(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -373,8 +393,8 @@ class FixedGridMirrorStripeHandoffTests(unittest.TestCase):
                 Path(temporary), "mirror_real_field_period_comparison.json",
                 lambda payload: payload["simion_normalized_period_slopes_per_v"].__setitem__(0, 1.0e-3),
             )
-            with self.assertRaisesRegex(CandidateContractError, "period slopes fail"):
-                load_fixed_grid_mirror_point(manifest, DOWNSTREAM_CONTRACT)
+            with self.assertRaisesRegex(ModelContractError, "period slopes fail"):
+                self._recorded_point(manifest)
 
     def test_native_gamma_gate_fails_closed(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -382,11 +402,11 @@ class FixedGridMirrorStripeHandoffTests(unittest.TestCase):
                 Path(temporary), "native_transverse_l1.json",
                 lambda payload: payload["directions"]["1"].__setitem__("gamma_degrees", 90.02),
             )
-            with self.assertRaisesRegex(CandidateContractError, "gamma physical gate fails"):
-                load_fixed_grid_mirror_point(manifest, DOWNSTREAM_CONTRACT)
+            with self.assertRaisesRegex(ModelContractError, "gamma physical gate fails"):
+                self._recorded_point(manifest)
 
     def test_current_consumer_numerics_preserve_frozen_mirror_initializer(self) -> None:
-        original = load_fixed_grid_mirror_point(R130_MANIFEST, DOWNSTREAM_CONTRACT)
+        original = self._recorded_point(R130_MANIFEST)
         current = load_fixed_grid_mirror_point(R130_MANIFEST, CURRENT_CONTRACT)
         self.assertEqual(current.design, original.design)
         self.assertEqual(current.energy_points_v, original.energy_points_v)
@@ -394,11 +414,11 @@ class FixedGridMirrorStripeHandoffTests(unittest.TestCase):
                          original.nominal_reduced_period_mm_per_sqrt_v)
 
     def test_each_downstream_numeric_update_preserves_mirror_period(self) -> None:
-        original = load_fixed_grid_mirror_point(R130_MANIFEST, DOWNSTREAM_CONTRACT)
+        original = self._recorded_point(R130_MANIFEST)
         current = json.loads(CURRENT_CONTRACT.read_text(encoding="utf-8-sig"))
         for name in ("step", "quantum", "assembled_field", "statistics"):
             with self.subTest(name=name), tempfile.TemporaryDirectory() as temporary:
-                altered = json.loads(DOWNSTREAM_CONTRACT.read_text(encoding="utf-8-sig"))
+                altered = self._current_downstream_variant()
                 if name == "step":
                     altered["simion"]["trajectory_profiles"]["center_screening"]["maximum_step_us"] = 0.004
                 elif name == "statistics":
@@ -419,7 +439,7 @@ class FixedGridMirrorStripeHandoffTests(unittest.TestCase):
             altered["mirror"]["theory_requirements"]["berdnikov_transverse_half_gap_mm"] += 0.01
             contract = Path(temporary) / "contract.json"
             contract.write_text(json.dumps(altered, indent=2) + "\n", encoding="utf-8")
-            with self.assertRaisesRegex(CandidateContractError, "changes more than"):
+            with self.assertRaisesRegex(ModelContractError, "changes more than"):
                 load_fixed_grid_mirror_point(R130_MANIFEST, contract)
 
 

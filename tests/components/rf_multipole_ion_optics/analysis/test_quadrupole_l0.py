@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import copy
 import json
+import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -65,6 +68,22 @@ class MassFilterReferenceContractTests(unittest.TestCase):
         self.assertAlmostEqual(result["a_at_tune_mass"], 0.2298878, delta=1e-7)
         self.assertAlmostEqual(result["dc_differential_V"], 45.52602987935551, delta=1e-12)
         self.assertAlmostEqual(result["rf_differential_V_peak_to_peak"], 559.27168, delta=1e-12)
+
+    def test_explicit_theory_cli_matches_domain_and_old_entry_is_absent(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            positive = subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", "-m", "msplatform",
+                "rf-mass-filter-theory", "--baseline", str(PROJECT_ROOT / "variants/quadrupole/config/baseline.json"),
+                "--mode", str(PROJECT_ROOT / "config/modes/quadrupole_mass_filter_reference.json")],
+                cwd=temporary, capture_output=True, text=True, encoding="utf-8", timeout=30, check=False)
+            self.assertEqual(positive.returncode, 0, positive.stdout + positive.stderr)
+            content, marker = positive.stdout.rstrip().rsplit("\n", 1)
+            self.assertEqual(marker, "QUADRUPOLE_L0_REFERENCE=PASS")
+            self.assertEqual(json.loads(content), REFERENCE.validate_mass_filter_reference(self.baseline, self.mode))
+            retired = subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", "-m",
+                "msplatform.workflows.rf_mass_filter.theory", "--help"], cwd=temporary,
+                capture_output=True, text=True, encoding="utf-8", timeout=30, check=False)
+            self.assertNotEqual(retired.returncode, 0)
+            self.assertIn("No module named", retired.stderr)
 
     def test_ambiguous_or_wrong_voltage_reference_is_rejected(self) -> None:
         changed = copy.deepcopy(self.mode)

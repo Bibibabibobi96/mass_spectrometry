@@ -25,18 +25,14 @@ def compare_resolutions(modes: Mapping[str, Mapping[str, Any]]) -> dict[str, Any
     }
 
 
-def compile_compensated_study(study: Mapping[str, Any], *, instance_id: str, fit: Mapping[str, Any]) -> dict[str, Any]:
-    """Derive a new Study author document by replacing only the fitted ring drives.
-
-    The caller persists the returned document as a new author and binds its
-    bytes in a new recipe; this never changes a resolved recipe or a field.
-    """
-    if not isinstance(study, Mapping) or not isinstance(instance_id, str) or not instance_id:
-        raise ValueError("explicit Study and TOF instance are required")
+def compile_compensated_drive(drive: Mapping[str, Any], *, instance_id: str, fit: Mapping[str, Any]) -> dict[str, Any]:
+    """Copy one drive and replace only its independently verified fitted ring voltages."""
+    if not isinstance(drive, Mapping) or not isinstance(instance_id, str) or not instance_id:
+        raise ValueError("explicit drive and TOF instance are required")
     if not isinstance(fit, Mapping) or fit.get("status") != "success" or fit.get("role") != "oatof_reflectron_monotone_axis_field_voltage_fit":
         raise ValueError("a successful reflectron voltage fit is required")
     try:
-        groups = study["drive"]["groups"][instance_id]
+        groups = drive["groups"][instance_id]
         endpoints = fit["fixed_endpoints_V"]
         mid, back = endpoints["midgrid"], endpoints["backplate"]
         if (not isinstance(groups, Mapping) or endpoints["entrance"] != 0.0 or endpoints["shield"] != 0.0
@@ -45,7 +41,7 @@ def compile_compensated_study(study: Mapping[str, Any], *, instance_id: str, fit
             raise ValueError("fit endpoints are invalid")
         for name, value in (("reflectron_midgrid", mid), ("reflectron_backplate", back)):
             if groups[name] != {"kind": "static", "voltage_v": value}:
-                raise ValueError("fit endpoints differ from the original Study drive")
+                raise ValueError("fit endpoints differ from the original drive")
         replacement = {}
         for stage, lower, upper in ((1, 0.0, mid), (2, mid, back)):
             count = fit[f"stage{stage}_count"]
@@ -62,17 +58,17 @@ def compile_compensated_study(study: Mapping[str, Any], *, instance_id: str, fit
                 name = f"reflectron_stage{stage}_ring_{index}"
                 old = groups[name]
                 if not isinstance(old, Mapping) or set(old) != {"kind", "voltage_v"} or old["kind"] != "static":
-                    raise ValueError("Study reflectron rings must be explicit static drives")
+                    raise ValueError("Reflectron rings must be explicit static drives")
                 from msplatform.contracts.particle_state import binary64_serialization_close
                 if not binary64_serialization_close(float(old["voltage_v"]), float(original)):
-                    raise ValueError("fit baseline differs from the original Study drive")
+                    raise ValueError("fit baseline differs from the original drive")
                 replacement[name] = {"kind": "static", "voltage_v": float(value)}
                 last = value
     except (KeyError, TypeError) as exc:
-        raise ValueError("Study or fit omits explicit reflectron drive fields") from exc
+        raise ValueError("Drive or fit omits explicit reflectron drive fields") from exc
     actual_rings = {name for name in groups if re.fullmatch(r"reflectron_stage[12]_ring_\d+", name)}
     if actual_rings != set(replacement):
-        raise ValueError("fit ring IDs differ from the original Study drive")
-    result = copy.deepcopy(dict(study))
-    result["drive"]["groups"][instance_id].update(replacement)
+        raise ValueError("fit ring IDs differ from the original drive")
+    result = copy.deepcopy(dict(drive))
+    result["groups"][instance_id].update(replacement)
     return result

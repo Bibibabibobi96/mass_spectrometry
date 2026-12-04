@@ -47,7 +47,7 @@
       "modes": [
         "current_design",
         "oa_exported_cross_solver_reanalysis",
-        "design_candidate",
+        "design_parameters",
         "ideal_source_comparison"
       ],
       "metrics": [

@@ -22,14 +22,14 @@ from msplatform.components.multi_reflection_tof.mirror_family_receipt import (
     load_managed_mirror_family,
     mirror_stage_contract_projection,
 )
-from msplatform.components.multi_reflection_tof.candidate_contract import CandidateContractError
+from msplatform.contracts.machine_contracts import ModelContractError
 
 
 PROJECT = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"
-CONTRACT = Path(__file__).with_name("test_support") / "mr_current_physical_model.json"
+CONTRACT = PROJECT.parents[3] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json"
 RUNNER = PROJECT.parents[3] / "src/msplatform/applications/resources/mr_mirror_geometry_action.ps1"
-OPERATING_SEED_RUNNER = PROJECT.parents[3] / "src/msplatform/workflows/resources/dual_stripe_operating_seed_action.ps1"
-EXACT_K_RUNNER = PROJECT.parents[3] / "src/msplatform/workflows/resources/mirror_exact_k_operating_point_action.ps1"
+OPERATING_SEED_RUNNER = PROJECT.parents[3] / "src/msplatform/applications/resources/dual_stripe_operating_seed_action.ps1"
+EXACT_K_RUNNER = PROJECT.parents[3] / "src/msplatform/applications/resources/mirror_exact_k_operating_point_action.ps1"
 VALID_ENERGY_ENVELOPE_MIRROR_VOLTAGES = (
     0.0,
     -5303.6360420719,
@@ -134,7 +134,7 @@ class MirrorL0L1RunnerTests(unittest.TestCase):
             document = json.loads(l1.read_text(encoding="utf-8"))
             document["gamma_target_continuation"]["maximum_gamma_residual_degrees"] = 0.001
             l1.write_text(json.dumps(document), encoding="utf-8")
-            with self.assertRaisesRegex(CandidateContractError, "differs from the frozen contract"):
+            with self.assertRaisesRegex(ModelContractError, "differs from the frozen contract"):
                 summarize_voltage_family(CONTRACT, l0, l1)
 
     def test_summary_rejects_a_receipt_that_does_not_bind_l0(self) -> None:
@@ -143,7 +143,7 @@ class MirrorL0L1RunnerTests(unittest.TestCase):
             document = json.loads(l1.read_text(encoding="utf-8"))
             document["input"]["l0_receipt"]["sha256"] = "0" * 64
             l1.write_text(json.dumps(document), encoding="utf-8")
-            with self.assertRaisesRegex(CandidateContractError, "does not bind"):
+            with self.assertRaisesRegex(ModelContractError, "does not bind"):
                 summarize_voltage_family(CONTRACT, l0, l1)
 
     def test_summary_rejects_failed_probe_convergence(self) -> None:
@@ -152,7 +152,7 @@ class MirrorL0L1RunnerTests(unittest.TestCase):
             document = json.loads(l1.read_text(encoding="utf-8"))
             document["gamma_target_probe_convergence"]["status"] = "fail"
             l1.write_text(json.dumps(document), encoding="utf-8")
-            with self.assertRaisesRegex(CandidateContractError, "probe convergence"):
+            with self.assertRaisesRegex(ModelContractError, "probe convergence"):
                 summarize_voltage_family(CONTRACT, l0, l1)
 
     def test_runner_uses_only_the_current_managed_worker(self) -> None:
@@ -186,7 +186,8 @@ class MirrorL0L1RunnerTests(unittest.TestCase):
             "ExactKRunManifest",
             "parent_exact_k_run_manifest.json",
             "dual_stripe_exact_k_downstream_seed",
-            "--exact-k-manifest",
+            "msplatform.applications.mr_stripe_seed",
+            "--package",
             "MRTOF_DUAL_STRIPE_EXACT_K_OPERATING_SEED",
         ):
             self.assertIn(token, source)
@@ -197,7 +198,8 @@ class MirrorL0L1RunnerTests(unittest.TestCase):
             "FixedGridRunManifest",
             "parent_fixed_grid_run_manifest.json",
             "dual_stripe_fixed_grid_native_downstream_seed",
-            "--fixed-grid-manifest",
+            "msplatform.applications.mr_stripe_seed",
+            "--package",
             "fixed_grid_mirror_stripe_handoff.py",
             "MRTOF_DUAL_STRIPE_FIXED_GRID_OPERATING_SEED",
         ):
@@ -325,7 +327,7 @@ class MirrorL0L1RunnerTests(unittest.TestCase):
             manifest = self._managed_manifest(Path(temporary), frozen_source=original)
             before = manifest.read_bytes()
             frozen = manifest.parent / "inputs/physical_model.json"
-            with self.assertRaises(CandidateContractError):
+            with self.assertRaises(ModelContractError):
                 load_managed_mirror_family(manifest, CONTRACT)
             self.assertEqual(frozen.read_bytes(), original.read_bytes())
             self.assertEqual(manifest.read_bytes(), before)
@@ -337,7 +339,7 @@ class MirrorL0L1RunnerTests(unittest.TestCase):
             del historical["accelerator"]["detector_return_path"]
             historical["dual_stripe"]["physical_electrode_count"] = 2
             manifest = self._managed_manifest(root, historical)
-            with self.assertRaises(CandidateContractError):
+            with self.assertRaises(ModelContractError):
                 load_managed_mirror_family(manifest, CONTRACT)
 
     def test_historical_contract_without_current_downstream_keeps_full_validation(self) -> None:
@@ -346,7 +348,7 @@ class MirrorL0L1RunnerTests(unittest.TestCase):
             historical = json.loads(CONTRACT.read_text(encoding="utf-8"))
             del historical["accelerator"]["detector_return_path"]
             manifest = self._managed_manifest(root, historical)
-            with self.assertRaisesRegex(CandidateContractError, "detector return"):
+            with self.assertRaisesRegex(ModelContractError, "detector return"):
                 load_managed_mirror_family(manifest)
 
     def test_downstream_consumer_rejects_post_manifest_tampering(self) -> None:
@@ -354,7 +356,7 @@ class MirrorL0L1RunnerTests(unittest.TestCase):
             root = Path(temporary)
             manifest = self._managed_manifest(root)
             (root / "summary.json").write_text("{}\n", encoding="utf-8")
-            with self.assertRaisesRegex(CandidateContractError, "integrity failed"):
+            with self.assertRaisesRegex(ModelContractError, "integrity failed"):
                 load_managed_mirror_family(manifest)
 
     def test_downstream_consumer_rejects_frozen_contract_byte_tampering(self) -> None:
@@ -365,7 +367,7 @@ class MirrorL0L1RunnerTests(unittest.TestCase):
             frozen_contract.write_bytes(frozen_contract.read_bytes() + b"\n")
             downstream_contract = root / "downstream_contract.json"
             shutil.copyfile(CONTRACT, downstream_contract)
-            with self.assertRaisesRegex(CandidateContractError, "integrity failed"):
+            with self.assertRaisesRegex(ModelContractError, "integrity failed"):
                 load_managed_mirror_family(manifest, downstream_contract)
 
     def test_downstream_consumer_rejects_a_changed_mirror_projection(self) -> None:
@@ -387,7 +389,7 @@ class MirrorL0L1RunnerTests(unittest.TestCase):
                 document = json.loads(CONTRACT.read_text(encoding="utf-8"))
                 mutate(document)
                 downstream_contract.write_text(json.dumps(document) + "\n", encoding="utf-8")
-                with self.assertRaisesRegex(CandidateContractError, "mirror-stage inputs"):
+                with self.assertRaisesRegex(ModelContractError, "mirror-stage inputs"):
                     load_managed_mirror_family(manifest, downstream_contract)
 
     def test_downstream_exact_k_selection_controls_are_not_parent_mirror_inputs(self) -> None:

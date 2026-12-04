@@ -11,10 +11,10 @@ from unittest.mock import patch
 
 from tests.contracts import test_generic_scalar_binding as fixture
 from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import make_context
-from msplatform.backends.simion import operations
-from msplatform.backends.simion.generic_scalar_binding import admit_linear_samples
-from msplatform.backends.simion.model import RF_PHYSICS
-from msplatform.backends.simion.native_plans import plan_geometry_build
+from msplatform.applications import simion_operations as operations
+from msplatform.applications.linear_scalar_fields import admit_linear_samples
+from msplatform.adapters.simion.prepared_model import RF_PHYSICS
+from msplatform.adapters.simion.geometry_plan import plan_geometry_build
 from msplatform.adapters.simion.resources import structural_seed_path
 from msplatform.execution.run_session import RunSession
 from msplatform.io.manifest_records import file_record
@@ -212,7 +212,7 @@ class GenericScalarManagedTests(unittest.TestCase):
                     samples=case.samples,
                 )
                 # Evaluate the same owner-published model through the real Lua consumer and adapter.
-                from msplatform.backends.simion.field_closure import load_field_model
+                from msplatform.applications.field_admission import load_field_model
 
                 case.model = load_field_model(model.reference).model
                 case.model_reference = model.reference
@@ -225,7 +225,8 @@ class GenericScalarManagedTests(unittest.TestCase):
                 sample_paths={str(open_artifact(row['reference'],expected_kind='scalar_field_samples').data_path(key).resolve()) for row in case.samples.values() for key in ('field_v','field_valid','grid')}
                 self.assertEqual(len(field_guards),6)
                 for guarded in field_guards:self.assertTrue(sample_paths <= guarded)
-                from msplatform.backends.simion import generic_geometry, mr_geometry
+                from msplatform.adapters.simion import generic_geometry
+                from msplatform.adapters.simion import mr_geometry
                 from msplatform.components import cad_geometry
                 from msplatform.adapters.cadquery import geometry as cadquery_geometry
                 for module in (generic_geometry, mr_geometry, cad_geometry, cadquery_geometry):

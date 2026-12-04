@@ -4,7 +4,7 @@ import json
 import unittest
 from tests.components.orthogonal_accelerator.analysis import test_component_focus_analysis as fixtures
 
-from msplatform.workflows import oa_focus_analysis as draft
+from msplatform.applications import oa_focus_results as draft
 from msplatform.components.orthogonal_accelerator import focus_theory
 
 def _geometry_profile():

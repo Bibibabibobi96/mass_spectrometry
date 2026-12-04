@@ -31,15 +31,15 @@ def exercise_published_ip_mr_tracing(test, fields, context, tmp, store):
     """Actual public owner/action and generated Lua; native process leaf is inert."""
     import ast,json,os,sys
     from unittest.mock import patch
-    from msplatform.backends.simion import operations
-    from msplatform.backends.simion.ip_mr_tracing_admission import admit_ip_mr_tracing_fields
+    from msplatform.applications import simion_operations as operations
+    from msplatform.applications.ip_mr_tracing_admission import admit_ip_mr_tracing_fields
     from msplatform import examples as example_api, particle_release as particle_release_api
     from msplatform.contracts.gas import BoxDomain
     from tests.components.ion_processor.test_functional import HS1_SOURCE_FIXTURE
     root=Path(tmp)/'public_tracing_fixture';root.mkdir()
     ref=fields.reference;admit_ip_mr_tracing_fields(ref)
     box=lambda lo,hi:BoxDomain(lo,hi,(True,True,True),(True,True,True))
-    packet=particle_release_api.sample_release(example_api.load_example('rf_split_oatof_native_small_v1').release).to_dict()
+    packet=particle_release_api.sample_release(example_api.load_example_document('rf_split_oatof_native_small_v1')['release']).to_dict()
     vendor=root/'vendor.lua';vendor.write_text(HS1_SOURCE_FIXTURE,encoding='utf8')
     environment_source=Path(__file__).resolve().parents[2]/'src/msplatform/components/ion_processor/config/gas_environment.json'
     author=json.loads(environment_source.read_text(encoding='utf8'));author['outer_state']=dict(pressure_pa=4,temperature_k=300,bulk_velocity_m_s=[1,2,3])
@@ -106,7 +106,7 @@ class SampledTracingProducerTests(unittest.TestCase):
         limits=dict(wall_clock_seconds=120,transient_run_directory_bytes=16777216,process_tree_working_set_bytes=536870912,minimum_system_available_memory_bytes=1,compact_final_retained_bytes=16777216,automatic_retry_count=0)
         with retained_on_failure() as tmp, fixture.build_sampled_field_fixture(tmp) as selected:
             ids=selected['expected_operation_ids'];prepared=selected['prepared'];observed=[]
-            from msplatform.backends.simion.ip_mr_collision_lineage import collision_conversion_result
+            from msplatform.adapters.simion.collision_conversion import collision_conversion_result
             plan=prepared['geometry_plan'];self.assertEqual(len(plan['tasks']),4);task=plan['tasks'][0]
             output=Path(task['output_path']);output.parent.mkdir(parents=True,exist_ok=True);output.write_bytes(b'INERT')
             surface=output.with_suffix('.pa-surf');surface.write_bytes(b'INERT')
@@ -126,12 +126,12 @@ class SampledTracingProducerTests(unittest.TestCase):
             self.assertEqual(fields.metadata['field_representation'],'assembly_sampled_basis_with_collision_geometry')
             self.assertEqual(fields.metadata['source_status'],'not_requested');self.assertEqual(observed,list(ids))
             self.assertIn('collision_iob_spec',fields.data_records);self.assertIn('zero_particle_format_control',fields.data_records)
-            from msplatform.backends.simion.ip_mr_tracing_admission import admit_ip_mr_tracing_fields
-            from msplatform.backends.simion.rf_tracing_execution import plan_ip_mr_tracing_workbench
+            from msplatform.applications.ip_mr_tracing_admission import admit_ip_mr_tracing_fields
+            from msplatform.adapters.simion.tracing_workbench import plan_ip_mr_tracing_workbench
             from msplatform.adapters.simion.prepared_model import model_geometry
             from msplatform.execution.resources import resource_path
-            from msplatform.backends.simion.ip_mr_tracing_admission import _verified_solution_manifest
-            from msplatform.backends.simion import ip_mr_tracing_admission as admission_module
+            from msplatform.applications.ip_mr_tracing_admission import _verified_solution_manifest
+            from msplatform.applications import ip_mr_tracing_admission as admission_module
             actual_open=Path.open
             def no_mph_open(path,*args,**kwargs):
                 if path.suffix.lower()=='.mph': raise AssertionError('tracing must not read MPH')
@@ -180,7 +180,7 @@ class SampledTracingProducerTests(unittest.TestCase):
                     admit_ip_mr_tracing_fields(fields.reference)
             self.assertEqual(len(admission['basis']['bases']),17)
             self.assertEqual(len(admission['priority']['instances']),5)
-            from msplatform.backends.simion.ip_mr_tracing_admission import protect_ip_mr_tracing_fields
+            from msplatform.applications.ip_mr_tracing_admission import protect_ip_mr_tracing_fields
             protected={}
             def protect_action(session):
                 first = Path(admission["immutable_input_records"][0]["path"])
@@ -277,7 +277,7 @@ class PurposeScopedSolutionManifestTests(unittest.TestCase):
 
     def test_missing_tampered_failed_and_wrong_kind_refuse(self):
         import copy, json
-        from msplatform.backends.simion.ip_mr_tracing_admission import _verified_solution_manifest
+        from msplatform.applications.ip_mr_tracing_admission import _verified_solution_manifest
         from msplatform.io.manifest_records import file_record
         sample = open_artifact(self.sample_refs['carrier'], expected_kind='scalar_field_samples')
         record = dict(sample.data_records['field_solution_manifest'], path=str(sample.data_path('field_solution_manifest')))
@@ -290,7 +290,7 @@ class PurposeScopedSolutionManifestTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'solution reference differs'):
             _verified_solution_manifest(sample,relocated_ref)
         from types import SimpleNamespace
-        from msplatform.backends.simion.scalar_sample_binding import _small_product
+        from msplatform.results.scalar_sample_lineage import read_metadata_product
         from msplatform.execution.terminal_publication import publish_terminal_state
         original_doc=json.loads(Path(record['path']).read_text(encoding='utf8'))
         original_doc['products']['alternate']=copy.deepcopy(original_doc['products']['solution'])
@@ -298,7 +298,7 @@ class PurposeScopedSolutionManifestTests(unittest.TestCase):
         publish_terminal_state(alternate_dir,{'status':'success'},original_doc)
         alternate_record=file_record(alternate_dir/'run_manifest.json')
         alternate_ref={'manifest':alternate_record,'product_id':'alternate'}
-        _small_product(alternate_ref,'field_solution',())
+        read_metadata_product(alternate_ref,'field_solution',())
         alternate_sample=SimpleNamespace(data_records={'field_solution_manifest':alternate_record},
             data_locations={'field_solution_manifest':alternate_dir/'run_manifest.json'})
         with self.assertRaisesRegex(ValueError,'solution product identity differs'):

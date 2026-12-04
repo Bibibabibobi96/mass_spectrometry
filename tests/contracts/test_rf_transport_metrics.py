@@ -1,6 +1,6 @@
 """Actual RF metrics CLI consumes explicit canonical records without native work."""
 import csv
-import importlib
+from importlib import import_module
 import json
 from pathlib import Path
 import subprocess
@@ -11,6 +11,7 @@ import unittest
 from msplatform.components.rf_multipole.transport_metrics import derive
 from msplatform.results.rf_transport import read_rf_transport_rows
 from tests.components.rf_multipole_ion_optics.domain.test_analyze_comsol_transport_metrics import scenario
+from tests.test_support.retirement import module_is_retired
 
 
 def _write_rows(path, rows):
@@ -28,9 +29,11 @@ class RfTransportMetricsCliTests(unittest.TestCase):
             "msplatform.backends.simion.transport_result",
         ):
             with self.subTest(module=retired):
+                self.assertTrue(module_is_retired(retired))
                 with self.assertRaises(ModuleNotFoundError) as error:
-                    importlib.import_module(retired)
-                self.assertTrue(error.exception.name == retired or retired.startswith(error.exception.name + "."))
+                    import_module(retired)
+                missing = error.exception.name
+                self.assertTrue(missing and (missing == retired or retired.startswith(missing + ".")))
 
     def test_current_cli_preserves_large_original_ids_and_all_inputs(self):
         state, events, resolved, numerics = scenario([

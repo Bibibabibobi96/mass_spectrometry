@@ -109,8 +109,8 @@ def step_member_names(assembly: Mapping, members) -> dict[tuple[str, str], str]:
     for member in members:
         instance, identity = member['instance_id'], member['member_id']
         key = (instance, identity)
-        project = assembly['composition_plan']['components'][instance]['project_id']
-        if project == 'rf_multipole_ion_optics':
+        component_id = assembly['composition_plan']['components'][instance]['component_id']
+        if component_id == 'rf_multipole_ion_optics':
             row = assembly['components_resolved'][instance]
             for part in identity.split('/')[1:]:
                 row = row[int(part)] if isinstance(row, list) else row[part]

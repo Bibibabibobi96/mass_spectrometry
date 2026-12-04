@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from typing import Any
 from msplatform.io.file_identity import file_sha256
-from msplatform.contracts.machine_contracts import CandidateContractError
+from msplatform.contracts.machine_contracts import ModelContractError
 
 _PROJECT = "multi_reflection_tof"
 _MODE = "finite_3d_two_prism_voltage_trial"
@@ -21,9 +21,9 @@ def _load_object(path: Path, label: str) -> dict[str, Any]:
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
-        raise CandidateContractError(f"{label} is unreadable: {path}") from error
+        raise ModelContractError(f"{label} is unreadable: {path}") from error
     if not isinstance(value, dict):
-        raise CandidateContractError(f"{label} must be an object: {path}")
+        raise ModelContractError(f"{label} must be an object: {path}")
     return value
 
 def _manifest_record(manifest: dict[str, Any], path: Path, label: str) -> dict[str, Any]:
@@ -35,21 +35,21 @@ def _manifest_record(manifest: dict[str, Any], path: Path, label: str) -> dict[s
         and Path(record["path"]).resolve() == resolved
     ]
     if len(records) != 1:
-        raise CandidateContractError(f"{label} is not uniquely bound by the run manifest")
+        raise ModelContractError(f"{label} is not uniquely bound by the run manifest")
     record = records[0]
     if (
         not path.is_file()
         or path.stat().st_size != int(record.get("bytes", -1))
         or file_sha256(path).lower() != str(record.get("sha256", "")).lower()
     ):
-        raise CandidateContractError(f"{label} differs from its run-manifest record")
+        raise ModelContractError(f"{label} differs from its run-manifest record")
     return record
 
 
 def _input_identity(manifest: dict[str, Any]) -> dict[str, Any]:
     inputs = manifest.get("inputs")
     if not isinstance(inputs, dict):
-        raise CandidateContractError("run manifest has no input bindings")
+        raise ModelContractError("run manifest has no input bindings")
     identity: dict[str, Any] = {}
     for name in _IDENTITY_INPUTS:
         record = inputs.get(name)
@@ -57,7 +57,7 @@ def _input_identity(manifest: dict[str, Any]) -> dict[str, Any]:
             identity[name] = None
             continue
         if not isinstance(record, dict) or not isinstance(record.get("sha256"), str):
-            raise CandidateContractError(f"run manifest lacks input identity: {name}")
+            raise ModelContractError(f"run manifest lacks input identity: {name}")
         identity[name] = {
             "bytes": int(record.get("bytes", -1)),
             "sha256": record["sha256"].lower(),
@@ -78,7 +78,7 @@ def _read_run(run_dir: Path) -> dict[str, Any]:
         or manifest.get("mode") != _MODE
         or manifest.get("status") != "success"
     ):
-        raise CandidateContractError("each convergence input must be a successful MR-TOF trial")
+        raise ModelContractError("each convergence input must be a successful MR-TOF trial")
     config = _load_object(config_path, "run config")
     summary = _load_object(summary_path, "run summary")
     trial = _load_object(trial_path, "trial materialization")
@@ -98,7 +98,7 @@ def _read_run(run_dir: Path) -> dict[str, Any]:
         or trial.get("source_selection") is not None
         or observation.get("status") != "full_drift_observed"
     ):
-        raise CandidateContractError("convergence input is not a completed unselected single-centre flight")
+        raise ModelContractError("convergence input is not a completed unselected single-centre flight")
     diagnostic = observation.get("static_return_diagnostic")
     if (
         not isinstance(diagnostic, dict)
@@ -109,7 +109,7 @@ def _read_run(run_dir: Path) -> dict[str, Any]:
         != ["drift_phase_return", "return_p2_entry", "return_p2_pass",
             "return_positive_mirror_turn", "detector"]
     ):
-        raise CandidateContractError("single-centre run does not prove the current natural-return topology")
+        raise ModelContractError("single-centre run does not prove the current natural-return topology")
     return {
         "run_id": str(manifest.get("run_id")), "run_dir": str(run_dir),
         "trial": trial, "config": config, "input_identity": _input_identity(manifest),

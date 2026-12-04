@@ -17,6 +17,27 @@ COMSOL = Path(__file__).resolve().parents[4] / 'src/msplatform/adapters/comsol/m
 
 
 class PairedFieldAdapterTests(unittest.TestCase):
+    def test_comsol_scope_reads_actual_prepared_composition(self):
+        import re
+        from tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_paired_accelerator_static_field_prepare import PairedAcceleratorStaticFieldPrepareTests
+        from msplatform.applications.paired_static_preparation import prepare
+        fixture = PairedAcceleratorStaticFieldPrepareTests()
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory); request=fixture._request(root)
+            plan=prepare(fixture._write_request(root,request),root/'output')
+            source=COMSOL.read_text(encoding='utf-8-sig')
+            matches=re.findall(r'(?m)^instances=scope\.([A-Za-z_][A-Za-z_0-9]*)\.instances;',source)
+            self.assertEqual(matches,['composition'])
+            scope=plan['composition_plan']
+            self.assertIn(scope['schema_version'],(7,8))
+            self.assertNotIn('recipe',scope)
+            instances=scope[matches[0]]['instances']
+            selected=[row for row in instances if row['instance_id']==plan['oatof_instance_id']]
+            self.assertEqual(len(selected),1)
+            self.assertEqual(scope['scope']['instance_ids'],[plan['oatof_instance_id']])
+            self.assertIn("model=mphload(SavedModelPath,tag);",source)
+            self.assertIn("read_mesh_contract(model,plan);",source)
+
     def lua_case(self, root, *, points=None, overrides='', outside=False, native_field='-2,6,-4', suffix='.pa'):
         points_path = root/'points.csv'
         points_path.write_text(points or 'point_id,x_mm,y_mm,z_mm\n8,10.5,22,31\n7,11,24,31.5\n', encoding='utf-8')

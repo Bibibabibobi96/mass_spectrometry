@@ -22,6 +22,7 @@ RUFF_PROJECTS = (
 )
 OA = "orthogonal_accelerator"
 MR = "multi_reflection_tof"
+IP = "ion_processor"
 PWSH = shutil.which("pwsh")
 
 
@@ -39,6 +40,7 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
             RUFF_PROJECTS[2]: "dual_cone_verify.ps1",
             OA: "oa_verify.ps1",
             MR: "mr_verify.ps1",
+            IP: "ip_verify.ps1",
         }
         resources = self.root / "src/msplatform/workflows/resources"
         resources.mkdir(parents=True, exist_ok=True)
@@ -63,7 +65,8 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
         for project, script_name in self.gate_scripts.items():
             target = self.root / "src/msplatform/components" / project
             target.mkdir(parents=True, exist_ok=True)
-            relative = "tools/repository" if (project in RUFF_PROJECTS[:2] or project == MR) else "src/msplatform/workflows/resources"
+            repo_tool = project in (*RUFF_PROJECTS, IP, OA, MR)
+            relative = "tools/repository" if repo_tool else "src/msplatform/workflows/resources"
             source_path = REPO / relative / script_name
             source = source_path.read_text(encoding="utf-8")
             destination = self.root / relative / script_name
@@ -95,14 +98,14 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
         (self.root/"lua_probe.ps1").write_text("exit 0\n", encoding="utf-8")
         lua = self.root / "tests/components" / MR / "simion"
         lua.mkdir(parents=True)
-        for name in ("test_candidate_plane_events.lua", "test_candidate_voltage_map.lua",
+        for name in ("test_mr_transport_plane_events.lua", "test_mr_electrode_voltages.lua",
                      "test_mirror_cycle_counter.lua"):
             (lua / name).write_text("-- inert plain-Lua dispatch fixture\n", encoding="utf-8")
 
     def run_gate(self, project, *arguments, fail="", automatic_lua=False, lua_directory=None, lua_temporary=None):
         if project == OA and not automatic_lua:
             arguments = (*arguments, "-LuaExe", str(self.root/"lua_probe.ps1"))
-        relative = "tools/repository" if (project in RUFF_PROJECTS[:2] or project == MR) else "src/msplatform/workflows/resources"
+        relative = "tools/repository" if project in (*RUFF_PROJECTS, IP, OA, MR) else "src/msplatform/workflows/resources"
         return subprocess.run(
             [PWSH, "-NoProfile", "-File", str(self.root / relative / self.gate_scripts[project]),
              "-PythonExe", sys.executable, *arguments], cwd=self.root,
@@ -143,6 +146,46 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
                 self.assertNotEqual(absent.returncode, 0)
                 self.assertEqual(self.calls(), [])
 
+    def test_relocated_oa_gate_keeps_discovery_and_rejects_retired_entry(self):
+        direct = self.run_gate(OA)
+        self.assertEqual(direct.returncode, 0, direct.stdout + direct.stderr)
+        self.assertIn("PROJECT_GATE=PASS PROJECT=orthogonal_accelerator", direct.stdout)
+        calls = [row for row in self.calls() if row[0] == "gate_unittest"]
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][1:], ["discover", "-s",
+                         str(self.root / "tests/components/orthogonal_accelerator/analysis"), "-p", "test_*.py"])
+        self.log.unlink()
+        failed = self.run_gate(OA, fail="gate_unittest")
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertIn("GATE_FIXTURE_EXIT=7", failed.stderr)
+        self.assertNotIn("PROJECT_GATE=PASS", failed.stdout)
+        self.log.unlink()
+        rejected = self.run_gate(OA, "-Level", "Candidate")
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertEqual(self.calls(), [])
+        old = REPO / "src/msplatform/workflows/resources/oa_verify.ps1"
+        self.assertFalse(old.exists())
+        absent = subprocess.run([PWSH, "-NoProfile", "-File", str(old)],
+                                cwd=self.root, capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(absent.returncode, 0)
+        self.assertEqual(self.calls(), [])
+
+    def test_relocated_dual_cone_and_ip_select_project_and_propagate_failure(self):
+        for project in (RUFF_PROJECTS[2], IP):
+            with self.subTest(project=project):
+                self.log.unlink(missing_ok=True)
+                args = ("-RuffHandledByParent",) if project == RUFF_PROJECTS[2] else ()
+                result = self.run_gate(project, *args)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn(f"PROJECT_GATE=PASS PROJECT={project} LEVEL=Static", result.stdout)
+                calls = [row for row in self.calls() if row[0] == "gate_unittest"]
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(calls[0][1:], ["discover", "-s", f"tests/components/{project}", "-p", "test_*.py"])
+                self.log.unlink()
+                failed = self.run_gate(project, *args, fail="gate_unittest")
+                self.assertNotEqual(failed.returncode, 0)
+                self.assertNotIn("PROJECT_GATE=PASS", failed.stdout)
+
     def calls(self):
         return [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
 
@@ -161,13 +204,17 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
                 else:
                     expected_ruff += [
                         "src/msplatform/adapters/simion/dual_cone_geometry.py",
-                        "src/msplatform/backends/simion/dual_cone_transport.py",
-                        "src/msplatform/backends/simion/dual_cone_transport_execution.py",
-                        "src/msplatform/backends/simion/dual_cone_stages.py",
-                        "src/msplatform/backends/simion/dual_cone_stage_execution.py",
+                        "src/msplatform/adapters/simion/dual_cone_input_files.py",
+                        "src/msplatform/inputs/sds_preparation.py",
+                        "src/msplatform/applications/sds_preparation.py",
+                        "src/msplatform/adapters/simion/dual_cone_transport_operations.py",
+                        "src/msplatform/adapters/simion/dual_cone_model_projection.py",
+                        "src/msplatform/adapters/simion/dual_cone_stage_operations.py",
                         "src/msplatform/adapters/comsol/gas_flow.py",
-                        "src/msplatform/workflows/dual_cone_transport.py",
-                        "src/msplatform/workflows/dual_cone_stages.py",
+                        "src/msplatform/inputs/sds_collision_source.py",
+                        "src/msplatform/applications/sds_collision_source.py",
+                        "src/msplatform/applications/dual_cone_native.py",
+                        "src/msplatform/results/dual_cone_stage_source.py",
                     ]
                 expected_ruff.append(f"tests/components/{project}")
                 self.assertEqual(ruff, [["ruff", "check", *expected_ruff]])
@@ -238,9 +285,9 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
         print("PROJECT_GATE_SOFTWARE_LUA=" + str(lua.resolve()))
         resources = [
             *(f"tests/components/{MR}/simion/{name}" for name in (
-                "test_candidate_plane_events.lua", "test_candidate_voltage_map.lua", "test_mirror_cycle_counter.lua")),
-            "src/msplatform/adapters/simion/resources/mrtof_candidate.lua",
-            "src/msplatform/adapters/simion/resources/candidate_voltage_map.lua",
+                "test_mr_transport_plane_events.lua", "test_mr_electrode_voltages.lua", "test_mirror_cycle_counter.lua")),
+            "src/msplatform/adapters/simion/resources/mr_transport.lua",
+            "src/msplatform/adapters/simion/resources/mr_electrode_voltages.lua",
             "src/msplatform/adapters/simion/resources/mirror_cycle_counter.lua",
             "src/msplatform/adapters/simion/resources/scientific_event_csv.lua",
             "src/msplatform/adapters/simion/resources/scientific_event_reconciliation.lua",
@@ -267,7 +314,7 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
                 result = self.run_gate(project, *args, automatic_lua=True, lua_directory=lua.parent, lua_temporary=lua_temporary)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 if project == MR:
-                    for marker in ("CANDIDATE_PLANE_EVENTS=PASS", "CANDIDATE_VOLTAGE_MAP=PASS",
+                    for marker in ("MR_TRANSPORT_PLANE_EVENTS=PASS", "MR_ELECTRODE_VOLTAGES=PASS",
                                    "PASS mirror_cycle_counter:"):
                         self.assertIn(marker, result.stdout)
                     self.assertNotIn("MRTOF_PLAIN_LUA=SKIP", result.stdout)
@@ -285,7 +332,7 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
                 self.assertNotEqual(missing.returncode, 0)
                 self.assertIn("Explicit Lua executable is missing", missing.stderr)
                 self.assertNotIn("PROJECT_GATE=PASS", missing.stdout)
-            dependency = self.root / ("src/msplatform/adapters/simion/resources/candidate_voltage_map.lua" if project == MR
+            dependency = self.root / ("src/msplatform/adapters/simion/resources/mr_electrode_voltages.lua" if project == MR
                                       else "src/msplatform/adapters/simion/resources/two_zone_accelerator.gem")
             payload = dependency.read_bytes()
             dependency.unlink()

@@ -9,7 +9,7 @@ from msplatform.components.multi_reflection_tof.mirror_l1 import (
     refine_l0_gamma_intersection,
     screen_l1_fixed_geometry,
 )
-from msplatform.contracts.machine_contracts import CandidateContractError
+from msplatform.contracts.machine_contracts import ModelContractError
 from msplatform.components.multi_reflection_tof.physical_model import derive_mirror_voltage_bounds, derive_operating_energy_envelope
 
 
@@ -28,7 +28,7 @@ def _screen_family_member(arguments: tuple[object, ...]) -> dict[str, object]:
             design, tuple(float(value) for value in energies),
             float(position_probe_mm), float(angle_probe_rad),
         )
-    except (CandidateContractError, OverflowError, ValueError) as exc:
+    except (ModelContractError, OverflowError, ValueError) as exc:
         result = {"status": "l1_screen_failed", "failure_reason": str(exc)}
     result["l0_restart_index"] = int(index)
     result["l0_normalized_period_slopes_per_v"] = receipt.get("normalized_period_slopes_per_v")
@@ -64,7 +64,7 @@ def _refine_gamma_family_seed(arguments: tuple[object, ...]) -> dict[str, object
             float(gamma_tolerance),
             int(maximum_evaluations),
         )
-    except (CandidateContractError, OverflowError, ValueError) as exc:
+    except (ModelContractError, OverflowError, ValueError) as exc:
         return {
             "status": "gamma_target_intersection_seed_rejected",
             "source_l0_restart_index": restart_index,
@@ -89,7 +89,7 @@ def screen_l1_family(
         if receipt.get("status") == "l0_voltage_family_member_not_l1_validated"
     ]
     if not accepted:
-        raise CandidateContractError("L1 family screen requires at least one accepted L0 family member")
+        raise ModelContractError("L1 family screen requires at least one accepted L0 family member")
     jobs = [
         (index, receipt, energy_points_v, position_probe_mm, angle_probe_rad)
         for index, receipt in accepted
@@ -172,7 +172,7 @@ def select_gamma_continuation_pair(
             ) ** 0.5
             pairs.append((distance, first, second))
     if not pairs:
-        raise CandidateContractError("no stable L0-family screen pair brackets the target gamma")
+        raise ModelContractError("no stable L0-family screen pair brackets the target gamma")
     _distance, first, second = min(pairs, key=lambda item: item[0])
     return tuple(sorted((first, second), key=lambda item: float(item["electrode_voltages_v"][-1])))
 
@@ -289,7 +289,7 @@ def select_mapping_family(receipt: dict[str, object], contract: dict[str, object
         roots.append(candidate)
     qualified = [item for item in roots if item["probe_convergence"]["status"] == "pass"]
     if not qualified:
-        raise CandidateContractError("no distinct gamma-target root passed the declared probe convergence")
+        raise ModelContractError("no distinct gamma-target root passed the declared probe convergence")
 
     nominal_key = str(float(energies[1]))
 

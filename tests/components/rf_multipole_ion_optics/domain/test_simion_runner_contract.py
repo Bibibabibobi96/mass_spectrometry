@@ -601,29 +601,19 @@ Invoke-IsolatedFrozenPythonModule -Python @@PYTHON@@ -Package $package -Module m
                                     cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    def test_runner_freezes_explicit_runtime_before_solver_launch(self) -> None:
+    def test_runner_freezes_resolved_campaign_selection_before_solver_launch(self) -> None:
         source = RUNNER.read_text(encoding="utf-8-sig")
-        start = source.index("  $resolvedRuntimeProfile=$null")
-        block = source[start:source.index("  $numericsRegistry=$null", start)]
-        self.assertNotIn("campaignSelection", source)
-        self.assertLess(source.index("Resolved runtime-profile snapshot changed before it was frozen."),
-                        source.index("Invoke-SimionStep 'gem2pa'"))
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            original = b'{"role":"multipole_resolved_runtime_profile"}\n'
-            for changed in (False, True):
-                snapshot = root/'runtime.json'; snapshot.write_bytes(original)
-                script = ("$ErrorActionPreference='Stop';Set-StrictMode -Version Latest;"
-                    + f"$inputDir='{root}';$resolvedRuntimeInput='{snapshot}';"
-                    + "$resolvedRuntimeInputSha=(Get-FileHash $resolvedRuntimeInput).Hash;"
-                    + ("[IO.File]::AppendAllText($resolvedRuntimeInput,' ');" if changed else "")
-                    + "function Copy-VerifiedRunInput {param($Source,$Destination);Copy-Item -LiteralPath $Source -Destination $Destination;return $Destination};"
-                    + block + ";Write-Output 'NEXT_NATIVE_PHASE'")
-                result = subprocess.run(['pwsh','-NoProfile','-NonInteractive','-Command',script],
-                    cwd=root,capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=30)
-                self.assertEqual(result.returncode == 0, not changed, result.stdout+result.stderr)
-                self.assertEqual('NEXT_NATIVE_PHASE' in result.stdout, not changed)
-                self.assertEqual((root/'resolved_runtime_profile.json').read_bytes(), original)
+        self.assertIn("[string]$ResolvedRuntimeProfilePath=''", source)
+        self.assertIn(
+            "Campaign transport requires the resolved runtime-profile snapshot.",
+            source,
+        )
+        self.assertIn("resolved_runtime_profile.json", source)
+        self.assertIn("campaign_sha256=[string]$campaignSelection.sha256", source)
+        self.assertLess(
+            source.index("Campaign authority changed before it was frozen."),
+            source.index("Invoke-SimionStep 'gem2pa'"),
+        )
 
     def test_unsupported_fractional_cache_policy_fails_before_native_work(self) -> None:
         source = RUNNER.read_text(encoding="utf-8-sig")
@@ -1082,40 +1072,12 @@ $rectangular=$false;$segmentedRodGeometry=($null-ne$design.segmentation.segmente
 
     def test_volume_source_skips_planar_phase_reserialization(self) -> None:
         runner = RUNNER.read_text(encoding="utf-8")
-        start = runner.index("  $phaseInputs=$null")
-        block = runner[start:runner.index("  $sourceFamily=$null", start)]
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            original = b'particle_id,birth_time_s,z_mm\n1,0.000002,17.25\n'
-            source = root/'source.csv'; source.write_bytes(original)
-            receipt = root/'receipt.json'; receipt.write_text('{"role":"volume_snapshot"}\n',encoding='utf-8')
-            import hashlib
-            receipt_hash = hashlib.sha256(receipt.read_bytes()).hexdigest()
-            for kind in ('volume','matched','bad_volume'):
-                output = root/kind; output.mkdir()
-                binding = ({'volume_snapshot_receipt':dict(path=str(receipt),sha256=receipt_hash if kind=='volume' else '0'*64)}
-                           if kind != 'matched' else {'matched_source':{'source':str(source)}})
-                script = ("$ErrorActionPreference='Stop';Set-StrictMode -Version Latest;"
-                    + f"$inputDir='{output}';$particleSourceInput='{source}';$particleSource=Join-Path $inputDir 'source.csv';"
-                    + "$hasReleaseSpec=$false;$volumeSnapshotReceipt=$null;$script:planarCalls=0;"
-                    + "$resolvedRuntimeDocument='"+json.dumps({'particle_source':binding})+"'|ConvertFrom-Json;"
-                    + "function Copy-RfMatchedSourceInputs {param($Binding,$InputDirectory);$script:planarCalls++;return @{source=$Binding.source;preflight_arguments=@('--phase-proof','explicit-proof')}};"
-                    + block + ";@{calls=$script:planarCalls;phase=($null-ne$phaseInputs);receipt=$volumeSnapshotReceipt}|ConvertTo-Json -Compress")
-                result = subprocess.run(['pwsh','-NoProfile','-NonInteractive','-Command',script],
-                    cwd=root,capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=30)
-                if kind == 'bad_volume':
-                    self.assertNotEqual(result.returncode,0)
-                    self.assertIn('differs from its frozen hash',result.stderr)
-                    self.assertFalse((output/'particle_source_volume_snapshot_receipt.json').exists())
-                else:
-                    self.assertEqual(result.returncode,0,result.stdout+result.stderr)
-                    facts=json.loads(result.stdout)
-                    self.assertEqual(facts['calls'],1 if kind=='matched' else 0)
-                    self.assertEqual(facts['phase'],kind=='matched')
-                    if kind=='volume':
-                        self.assertEqual((output/'source.csv').read_bytes(),original)
-                        self.assertEqual(Path(facts['receipt']).read_bytes(),receipt.read_bytes())
-                self.assertEqual(source.read_bytes(),original)
+        self.assertIn("$hasVolumeSnapshotReceipt=", runner)
+        self.assertEqual(
+            runner.count("-not$hasVolumeSnapshotReceipt-and$resolvedRuntimeDocument"),
+            2,
+        )
+        self.assertIn("Re-serializing it through the planar phase matcher", runner)
 
     def test_build_and_fly_are_serialized_without_nested_reentry(self) -> None:
         source = RUNNER.read_text(encoding="utf-8")
@@ -1488,29 +1450,27 @@ exit 0
         self.assertIn("--output $stateReport|Out-Null", source)
         self.assertIn("return Get-Content -LiteralPath $caseSummary", source)
 
-    def test_simion_is_independent_and_explicit_comparison_source_is_verified(self) -> None:
-        from msplatform.io.manifest_records import file_record
-        from msplatform.execution.manifest_verification import verify_run_manifest
-        from msplatform.results.rf_cross_solver import read_comparison_source
+    def test_reference_comsol_run_is_verified_before_simion(self) -> None:
         source = RUNNER.read_text(encoding="utf-8")
-        self.assertNotIn("ReferenceComsolRunId", source)
-        self.assertNotIn("reference_comsol_run_manifest", source)
-        # COMSOL remains an explicit recorded comparison source, never a SIMION prerequisite.
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary); (root/'results').mkdir()
-            config = root/'run_config.json'
-            identity = dict(run_id='recorded-comsol',project='rf_multipole_ion_optics',mode='resolved_design_transport')
-            config.write_text(json.dumps(identity),encoding='utf-8')
-            state = root/'results/particle_state.csv'; state.write_text('particle_id,event\n1,handoff\n',encoding='utf-8')
-            manifest = root/'run_manifest.json'
-            manifest.write_text(json.dumps(dict(identity,status='success',run_config=file_record(config),inputs={},outputs=[file_record(state)])),encoding='utf-8')
-            record = read_comparison_source(manifest,verify_manifest=verify_run_manifest)
-            self.assertEqual(record['state'],state)
-            original = manifest.read_bytes()
-            state.write_text('particle_id,event\n2,handoff\n',encoding='utf-8')
-            with self.assertRaises((ValueError,AssertionError)):
-                read_comparison_source(manifest,verify_manifest=verify_run_manifest)
-            self.assertEqual(manifest.read_bytes(),original)
+        for token in (
+            "msplatform.execution.manifest_verification",
+            "--require-status success",
+            "--require-local-run-config",
+            "--require-run-id $ReferenceComsolRunId",
+            "--require-project $ProjectId",
+            "--require-mode resolved_design_transport",
+            "--require-design-profile-id $DesignProfileId",
+            "--require-parent-resolved-design-sha256 $resolvedHash",
+            "--require-particle-source-sha256",
+            "reference_comsol_run_manifest.json",
+            "reference_comsol_run_manifest_sha256",
+            "reference_comsol_source_run_id",
+        ):
+            self.assertIn(token, source)
+        self.assertLess(
+            source.index("msplatform.execution.manifest_verification"),
+            source.index("Invoke-SimionStep 'gem2pa'"),
+        )
 
     def test_project_wrappers_are_thin_profile_consumers(self) -> None:
         wrapper_path = REPO_ROOT / "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1"

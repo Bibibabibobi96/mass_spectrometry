@@ -371,13 +371,13 @@ def _constraint_passes(value: float, operator: str, threshold: float) -> bool:
 
 
 
-def compile_design_proposal(baseline: dict[str, Any], proposal: dict[str, Any], request: dict[str, Any], *,
+def compile_design_proposal(baseline: dict[str, Any], proposed_values: list[dict[str, Any]], request: dict[str, Any], *,
                             catalog: dict[str, Any], envelope: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
     """Compile explicit OA design values and constraints without file or run ownership."""
     definitions = {item["variable_id"]: item for item in catalog["variables"]}
     requested = set(request["design_variables"])
     values: dict[str, dict[str, Any]] = {}
-    for item in proposal["values"]:
+    for item in proposed_values:
         variable_id = item["variable"]
         if variable_id in values:
             raise ValueError(f"duplicate candidate variable: {variable_id}")

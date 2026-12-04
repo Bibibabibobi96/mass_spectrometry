@@ -11,8 +11,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[4] / "src" / "msplatform" / "com
 REPO_ROOT = PROJECT_ROOT.parents[3]
 EXECUTION_SUPPORT = REPO_ROOT / "src/msplatform/adapters/simion/resources/simion_execution.ps1"
 INSPECT_SCRIPT = REPO_ROOT / "src/msplatform/adapters/simion/resources/inspect_builtin_quad_reference.lua"
-INTERFACE_RUNNER = REPO_ROOT / "src/msplatform/workflows/resources/run_simion.ps1"
-MASS_FILTER_RUNNER = REPO_ROOT / "src/msplatform/workflows/resources/run_mass_filter_simion.ps1"
+INTERFACE_RUNNER = REPO_ROOT / "src/msplatform/applications/resources/rf_interface_simion_stage.ps1"
+MASS_FILTER_RUNNER = REPO_ROOT / "src/msplatform/applications/resources/rf_mass_filter_simion_stage.ps1"
 
 IOB_EVIDENCE_NAMES = (
     "simion_iob_stdout.txt",
@@ -55,7 +55,7 @@ function Invoke-ResourceBudgetedProcess {
 }
 $seed=Join-Path $env:RF_TEST_TEMP 'registered_seed.pa0';'software-only seed'|Set-Content $seed
 $operations=[Collections.Generic.List[object]]::new();$caught=$false
-try{Initialize-RfSimionPreparedBatch -SimionExe unused -CandidateDir $env:RF_TEST_TEMP -IobPath (Join-Path $env:RF_TEST_TEMP 'fixture.iob') -Fly2Path source.fly2 `
+try{Initialize-RfSimionPreparedBatch -SimionExe unused -RunDirectory $env:RF_TEST_TEMP -IobPath (Join-Path $env:RF_TEST_TEMP 'fixture.iob') -Fly2Path source.fly2 `
  -IobBuilderScript builder.lua -ProgramSourcePath program.lua -RunConfigLua config.lua -InspectScript inspect.lua -IobReport report.txt `
  -LogDir $env:RF_TEST_TEMP -RfDriveKernelPath kernel.lua -ControllerPath 'C:\permanent\quad_monolithic.pa0' -NativeOperations $operations -TemplateSeedPaPath $seed}
 catch{if(-not$_.Exception.Message.Contains('IOB runtime contract failed with exit code 7')){throw};$caught=$true}

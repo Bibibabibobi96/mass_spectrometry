@@ -109,12 +109,12 @@ class WehneltCadProfileTests(TestCase):
         world='whole_instrument'
         transform = RigidTransform(component.assembly_interface['local_frame_id'], world,
                                    ((0,-1,0),(1,0,0),(0,0,1)), (3.,4.,5.))
-        recipe = dict(schema_version=1, role='assembly_recipe', integration_id='instrument_assembly',
-            recipe_id='placed_gun', assembly_frame_id=world, position_tolerance_mm=1e-8,
+        composition = dict(schema_version=3, role='assembly_composition', integration_id='instrument_assembly',
+            assembly_frame_id=world, position_tolerance_mm=1e-8,
             angular_tolerance_rad=1e-8, instances=[dict(instance_id='gun', project_id=project,
                                                        transform=transform.to_contract())], connections=[])
         settings = dict(write_pcurves=True,precision_mode=0)
-        assembly = assemble(recipe,{'gun':component})
+        assembly = assemble(composition,{'gun':component})
         planned = plan_step_export(assembly,format='step',options=dict(representation='physical_solids',**settings))
         with TemporaryDirectory() as root:
             step=Path(root)/'assembly.step'

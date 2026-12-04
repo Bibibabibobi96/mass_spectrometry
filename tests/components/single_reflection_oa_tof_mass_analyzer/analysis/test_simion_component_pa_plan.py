@@ -10,8 +10,9 @@ from unittest.mock import patch
 from msplatform.io.file_identity import file_sha256
 
 from msplatform.adapters.simion.tof_geometry import derive_simion_geometry, resolve_physical_geometry
-from msplatform.backends.simion.simion_component_pa_plan import (
-    compile_component_pa_plan, sum_component_commitments,
+from msplatform.execution.oa_pa_commitment import sum_component_commitments
+from msplatform.adapters.simion.oa_component_pa import (
+    compile_component_pa_plan,
 )
 
 
@@ -58,7 +59,7 @@ class ComponentPaPlanTests(unittest.TestCase):
                              file_sha256(REPO / contract))
         def changed_contract(path):
             return "A" * 64 if Path(path) == REPO / contract else file_sha256(path)
-        with patch("msplatform.backends.simion.simion_component_pa_plan.file_sha256",
+        with patch("msplatform.adapters.simion.oa_component_pa.file_sha256",
                    side_effect=changed_contract):
             after = {item["role"]: item for item in self.plan()["components"]}
         for role in ("accelerator", "reflectron"):

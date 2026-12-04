@@ -1,10 +1,40 @@
-"""Explicit MR scientific calculation requests."""
+"""Explicit inputs shared by MR scientific calculations and CAD delivery."""
+
 from dataclasses import dataclass
 from pathlib import Path
+from collections.abc import Mapping
+
 
 @dataclass(frozen=True)
 class MirrorFamilyRequest:
     contract: Path
+
+
+@dataclass(frozen=True)
+class ExactKOperatingPointRequest:
+    mirror_manifest: Path
+    contract: Path | None = None
+
+
+@dataclass(frozen=True)
+class StripeOperatingSeedRequest:
+    mirror_manifest: Path | None = None
+    exact_k_manifest: Path | None = None
+    fixed_grid_manifest: Path | None = None
+    existing_seed_manifest: Path | None = None
+    accelerator_contract: Path | None = None
+    accelerator_geometry_profile_id: str | None = None
+    contract: Path | None = None
+
+
+@dataclass(frozen=True)
+class FixedGridVoltageCorrectionRequest:
+    coarse_refinement_run: Path
+    fixed_grid_run: Path
+    native_l1_run: Path | None = None
+    gamma_gradient_source_run: Path | None = None
+    source_correction_run: Path | None = None
+    secant_fixed_grid_run: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -20,3 +50,8 @@ class BunchPulseScheduleRequest:
     pilot_log: Path
     guard_us: float
     pulse_off_time_us: float | None = None
+
+
+@dataclass(frozen=True)
+class MrNativeFamilyRequest:
+    response_bank_manifest: Mapping

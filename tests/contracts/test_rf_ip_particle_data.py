@@ -8,9 +8,9 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from msplatform.backends.simion.terminal_evidence import append_terminal_recorder
-from msplatform.backends.simion.tracing_collection import collect_tracing_logs
-from msplatform.backends.simion.tracing_execution import _publish_split_particle_data
+from msplatform.adapters.simion.terminal_recording import append_terminal_recorder
+from msplatform.adapters.simion.tracing_collection import collect_tracing_logs
+from msplatform.applications.simion_tracing_execution import _publish_split_particle_data
 from msplatform.io.manifest_records import file_record
 from msplatform.results.particle_data import read_particle_data
 from tests.contracts.test_support.species import fixture_ion_species_from_amu
@@ -75,7 +75,7 @@ print('status,Fly completed. 1 splats')
                 flight=flight,batches=[batch],cohort_scope='partition')
             self.assertFalse(unit['native_complete'])
             self.assertEqual(unit['census']['mother_particle_ids'],[7,8])
-            from msplatform.backends.simion.tracing_units import _validate_completed_unit
+            from msplatform.adapters.simion.tracing_units import _validate_completed_unit
             receipt=root/'inert_process.json'
             receipt.write_text(json.dumps(dict(observation=dict(exit_code=0,resource_budget_exceeded=False,
                 root_process_id=1,root_process_started_at_utc_ticks=1),
@@ -121,7 +121,7 @@ print('status,Fly completed. 1 splats')
             plan=dict(expected_operation_ids=['tracing_fly'],rows=[source],species=fixture_ion_species_from_amu([source]),
                 flight=flight,observations=dict(plane_observations=[],observation_times_us=[0.,1.]))
             clock=dict(clock_epoch_id='epoch',authority_sha256='a'*64)
-            with patch('msplatform.backends.simion.tracing_execution.windows_binary_version',return_value='inert-fixture'):
+            with patch('msplatform.applications.simion_tracing_execution.windows_binary_version',return_value='inert-fixture'):
                 result,_=_publish_split_particle_data(session,plan,collection,dict(native_frame_id='world'),
                     dict(drive=dict(clock=clock)),identity,{})
             data=read_particle_data(root/'particle_data')

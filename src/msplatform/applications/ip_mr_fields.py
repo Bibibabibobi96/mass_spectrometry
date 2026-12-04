@@ -1,4 +1,4 @@
-"""Admit IP–MR sampled fields and publish through the existing Store action."""
+"""Admit IP鈥揗R sampled fields and publish through the existing Store action."""
 from __future__ import annotations
 from msplatform.contracts.stage_wire import stage_wire_version
 
@@ -10,10 +10,12 @@ from typing import Any, Mapping
 from msplatform.assembly.model import Assembly
 from msplatform.components.catalog import _from_provider
 from msplatform.io.manifest_records import record_path, verify_record
-from msplatform.backends.simion.field_closure import load_field_model
-from msplatform.backends.simion.ip_mr_scalar_binding import resolve_ip_mr_scalar_basis
-from msplatform.backends.simion.scalar_sample_binding import _small_product, _read
-from msplatform.backends.simion.ip_mr_collision_lineage import plan_collision_conversions
+from msplatform.applications.field_admission import load_field_model
+
+from msplatform.applications.ip_mr_scalar_sources import resolve_ip_mr_scalar_basis
+from msplatform.results.scalar_sample_lineage import read_json_object, read_metadata_product
+from msplatform.applications.collision_sources import plan_collision_conversions
+from msplatform.applications.ip_mr_collision import compile_ip_mr_priority
 
 
 from msplatform.adapters.simion.ip_mr_field_transport import _priority_projection, execute_ip_mr_collision_preparation
@@ -29,8 +31,8 @@ def prepare_ip_mr_field_inputs(model_reference: Mapping[str, Any], *, scalar_fie
     request_record=manifest['inputs']['execution_request']
     verify_record('prepared model execution request',request_record,base_dir=model_manifest.parent)
     model_request=dict(request_record,path=str(record_path(request_record,base_dir=model_manifest.parent)))
-    request=_read(Path(model_request['path']))
-    stage_wire_version(request, "request")
+    request=read_json_object(Path(model_request['path']))
+    stage_wire_version(request, 'request')
     if request['payload'].get('action')!='prepare_model':
         raise ValueError('prepared model source request differs')
     geometry_reference=request['payload']['geometry']
@@ -52,18 +54,18 @@ def prepare_ip_mr_field_inputs(model_reference: Mapping[str, Any], *, scalar_fie
         task['raw_path']=actual['raw_geometry']['path']
     if not isinstance(scalar_field_basis,Mapping) or not {'geometry_artifact','operator','samples'}<=scalar_field_basis.keys() or set(scalar_field_basis)-{'geometry_artifact','operator','samples','refinement_windows'}:
         raise ValueError('explicit scalar basis geometry, operator and samples required')
-    producer,geometry_product,location=_small_product(scalar_field_basis['geometry_artifact'],'geometry_artifact',('projection',))
+    producer,geometry_product,location=read_metadata_product(scalar_field_basis['geometry_artifact'],'geometry_artifact',('projection',))
     request_record=producer['inputs']['execution_request']
     verify_record('COMSOL geometry execution request',request_record,base_dir=location.parent)
-    request=_read(record_path(request_record,base_dir=location.parent))
-    stage_wire_version(request, "request")
+    request=read_json_object(record_path(request_record,base_dir=location.parent))
+    stage_wire_version(request, 'request')
     if request['payload'].get('action')!='build_comsol_geometry':
         raise ValueError('COMSOL geometry source request differs')
     snapshot=request['payload']['assembly'];layout=snapshot['composition_plan']
-    provider_ids={'rf_multipole_ion_optics':'rf_multipole',
+    provider_ids_by_component={'rf_multipole_ion_optics':'rf_multipole',
         'ion_processor':'ion_processor',
         'multi_reflection_tof':'multi_reflection_tof'}
-    components={name:_from_provider(provider_ids[layout['components'][name]['project_id']],
+    components={name:_from_provider(provider_ids_by_component[layout['components'][name]['component_id']],
         snapshot['components_resolved'][name],layout['components'][name],source_design=snapshot['components_source'][name])
         for name in layout['scope']['instance_ids']}
     assembly=Assembly(layout,components)
@@ -86,12 +88,12 @@ def prepare_ip_mr_field_inputs(model_reference: Mapping[str, Any], *, scalar_fie
             guards.extend(level['records'].values())
             small_names=('projection','request','report','reopen_geometry','reopen_solution',
                          'geometry_validation','field_solution_manifest')
-            _,sample_product,sample_path=_small_product(level['reference'],'scalar_field_samples',small_names)
+            _,sample_product,sample_path=read_metadata_product(level['reference'],'scalar_field_samples',small_names)
             for name in small_names:
                 record=sample_product['data'][name]
                 guards.append(dict(record,path=str(record_path(record,base_dir=sample_path.parent))))
             solution_names=('request','projection','geometry_validation','reopen_geometry','reopen_solution')
-            _,solution_product,solution_path=_small_product(level['field_solution_reference'],'field_solution',solution_names)
+            _,solution_product,solution_path=read_metadata_product(level['field_solution_reference'],'field_solution',solution_names)
             for name in solution_names:
                 record=solution_product['data'][name]
                 guards.append(dict(record,path=str(record_path(record,base_dir=solution_path.parent))))
@@ -106,7 +108,7 @@ def prepare_ip_mr_field_inputs(model_reference: Mapping[str, Any], *, scalar_fie
         return result
     unique_refs=unique(references)
     unique_guards=unique([dict(row,retention_role=row.get('retention_role','required_evidence')) for row in guards])
-    priority_projection=_priority_projection(source.model,binding,priority_evidence)
+    priority_projection=_priority_projection(source.model,binding,priority_evidence,priority_validator=compile_ip_mr_priority)
     ids=[name for task in plan['tasks'] for name in (task['build_operation'],task['verify_operation'])]
     ids.extend(['background_build','background_verify','collision_iob_build','collision_iob_verify'])
     return dict(model=source.model,prepared_source=source.artifact.reference,geometry_plan=plan,binding=binding,
@@ -116,7 +118,7 @@ def prepare_ip_mr_field_inputs(model_reference: Mapping[str, Any], *, scalar_fie
 
 
 def _protect_input_sources(session: Any, plan: Mapping[str, Any]) -> None:
-    from msplatform.adapters.simion.model_execution import _protected_source
+    from msplatform.applications.simion_model_execution import _protected_source
 
     references = [plan['prepared_source']['manifest']]
     references.extend(row['manifest_record'] for row in plan['source_references'])
@@ -189,18 +191,25 @@ def execute_ip_mr_sampled_fields(session, *, model_reference: Mapping[str, Any],
         return path
 
     frozen=session.input_dir/'native_sources'
-    from msplatform.applications import ip_mr_fields
-    from msplatform.adapters.simion import ip_mr_field_transport
-    import msplatform.backends.simion.field_closure as field_closure
-    import msplatform.backends.simion.ip_mr_collision_lineage as ip_mr_collision_lineage
-    import msplatform.backends.simion.ip_mr_collision_priority as ip_mr_collision_priority
-    import msplatform.backends.simion.ip_mr_scalar_binding as ip_mr_scalar_binding
-    import msplatform.backends.simion.scalar_sample_binding as scalar_sample_binding
+    from msplatform.applications import field_admission, ip_mr_fields
+    from msplatform.adapters.simion import field_binding, ip_mr_field_transport
+    from msplatform.applications import collision_sources, ip_mr_collision as collision_admission
+    from msplatform.adapters.simion import collision_conversion, ip_mr_collision as collision_native
+    from msplatform.assembly import ip_mr_collision_priority as collision_clearance
+    import msplatform.applications.ip_mr_scalar_sources as ip_mr_scalar_binding
+    from msplatform.applications import scalar_samples
+    from msplatform.assembly import scalar_representation
+    from msplatform.results import scalar_sample_lineage
+    from msplatform.adapters.simion import scalar_samples as native_scalar_samples
     from msplatform.adapters.simion import native_surface_state
+    from msplatform.results import field_solution_product
     code_guards=[]
-    sources = {module.__name__.rsplit('.',1)[-1]: Path(module.__file__).resolve(strict=True)
-               for module in (ip_mr_fields, ip_mr_collision_lineage, ip_mr_collision_priority,
-                              ip_mr_scalar_binding, scalar_sample_binding, field_closure, native_surface_state)}
+    modules = (ip_mr_fields, collision_sources, collision_admission, collision_conversion,
+               collision_native, collision_clearance, ip_mr_scalar_binding, scalar_samples,
+               scalar_representation, scalar_sample_lineage, native_scalar_samples, field_admission,
+               field_binding, field_solution_product, native_surface_state)
+    sources = {module.__name__.rsplit('.', 1)[-1]: Path(module.__file__).resolve(strict=True)
+               for module in modules}
     sources.update(ip_mr_field_transport.collision_preparation_source_paths())
     for name, path in sources.items():
         original=file_record(path,'required_evidence')
@@ -288,12 +297,12 @@ def prepare_reused_ip_mr_collisions(model_reference, *, scalar_field_basis, prio
                 or source.metadata.get('field_status') != 'available'
                 or source.metadata.get('source_status') != 'not_requested'):
             raise ValueError('collision reuse requires successful sampled field producers')
-        manifest=_read(source.manifest_location)
+        manifest=read_json_object(source.manifest_location)
         producer_request=manifest['inputs']['execution_request']
         verify_record('collision producer request',producer_request,base_dir=source.manifest_location.parent)
         request_path=record_path(producer_request,base_dir=source.manifest_location.parent)
-        request=_read(request_path)
-        stage_wire_version(request, "request")
+        request=read_json_object(request_path)
+        stage_wire_version(request, 'request')
         if request['payload'].get('action')!='solve_fields':
             raise ValueError('collision producer workflow request differs')
     if producer.metadata.get('collision_producer_reference') is not None:
@@ -307,7 +316,7 @@ def prepare_reused_ip_mr_collisions(model_reference, *, scalar_field_basis, prio
             selected=plan['prepared_records'][key]; existing=source.data_records[key]
             if any(str(selected[k]).lower()!=str(existing[k]).lower() for k in ('bytes','sha256')):
                 raise ValueError('collision reuse prepared record differs: '+key)
-        policy=_read(source.data_locations['collision_priority'])
+        policy=read_json_object(source.data_locations['collision_priority'])
         if plan['priority_projection']['verified_priority'] != policy:
             raise ValueError('collision reuse priority or background grid differs')
     excluded = {'compiled_model', 'clock_authority', 'instrument_epoch', 'sampled_basis'}
@@ -338,7 +347,7 @@ def prepare_reused_ip_mr_collisions(model_reference, *, scalar_field_basis, prio
 
 def execute_reused_ip_mr_collisions(session, *, model_reference, scalar_field_basis, priority_evidence, reuse_reference):
     """Publish an independently admitted basis using protected original collisions."""
-    from msplatform.adapters.simion.model_execution import _protected_source
+    from msplatform.applications.simion_model_execution import _protected_source
     from msplatform.io.manifest_records import freeze_file
     from msplatform.io.manifest_records import file_record
     plan=prepare_reused_ip_mr_collisions(model_reference,scalar_field_basis=scalar_field_basis,

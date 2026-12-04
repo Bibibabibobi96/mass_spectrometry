@@ -112,11 +112,11 @@ $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 . (Join-Path $env:RF_TEST_REPO 'src/msplatform/adapters/simion/resources/simion_field_checkpoint_support.ps1')
 function Initialize-RfSimionPaBasis {throw 'valid predecessor field must not be refined'}
 $script:layouts=0
-function Initialize-RfSimionPreparedBatch {param($SimionExe,$CandidateDir,$IobPath,$Fly2Path,$IobBuilderScript,$ProgramSourcePath,$RunConfigLua,$InspectScript,$IobReport,$LogDir,$RfDriveKernelPath,$NativeOperations,$ControllerPath)
+function Initialize-RfSimionPreparedBatch {param($SimionExe,$RunDirectory,$IobPath,$Fly2Path,$IobBuilderScript,$ProgramSourcePath,$RunConfigLua,$InspectScript,$IobReport,$LogDir,$RfDriveKernelPath,$NativeOperations,$ControllerPath)
  $script:layouts++;if($ControllerPath-cne(Join-Path $env:RF_TEST_PARENT 'simion/quad_monolithic.pa0')){throw 'original controller not bound'}
  if($IobPath-cne(Join-Path $env:RF_TEST_CHILD 'simion/quad_monolithic.iob')){throw 'layout save/inspect must use permanent physical IOB'}
  if(-not(Test-Path $IobPath)){throw 'required template absent'}}
-$child=$env:RF_TEST_CHILD;$alias=Join-Path (Split-Path $child -Parent) 'short-execution-alias';$preparation=@{SimionExe='not-started';CandidateDir=(Join-Path $alias 'simion');IobPath=(Join-Path $alias 'simion/quad_monolithic.iob');Fly2Path='unused';IobBuilderScript='unused';ProgramSourcePath=$env:RF_TEST_PROGRAM;RunConfigLua='unused';InspectScript='unused';IobReport='unused';LogDir='unused';RfDriveKernelPath='unused'}
+$child=$env:RF_TEST_CHILD;$alias=Join-Path (Split-Path $child -Parent) 'short-execution-alias';$preparation=@{SimionExe='not-started';RunDirectory=(Join-Path $alias 'simion');IobPath=(Join-Path $alias 'simion/quad_monolithic.iob');Fly2Path='unused';IobBuilderScript='unused';ProgramSourcePath=$env:RF_TEST_PROGRAM;RunConfigLua='unused';InspectScript='unused';IobReport='unused';LogDir='unused';RfDriveKernelPath='unused'}
 $context=Initialize-RfStoreSimionPreparedField -Package @{run_dir=$alias;artifact_run_dir=$child} -IdentityPath $env:RF_TEST_IDENTITY -Preparation $preparation -HostLease @{} -TemplateIobPath $env:RF_TEST_TEMPLATE -TemplateConPath ([IO.Path]::ChangeExtension($env:RF_TEST_TEMPLATE,'.con')) -PythonExe $env:RF_TEST_PYTHON -RepositoryRoot $env:RF_TEST_REPO -NativeOperations ([Collections.Generic.List[object]]::new()) -SourceRunPath $env:RF_TEST_PARENT
 try{
  $expected=[int]$env:RF_TEST_LAYOUTS;if($script:layouts-ne$expected){throw 'layout rebuilt unnecessarily or missing'}

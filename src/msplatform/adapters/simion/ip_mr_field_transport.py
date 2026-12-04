@@ -13,12 +13,11 @@ from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.resources import resource_path
 from msplatform.execution.run_paths import project_run_path
 from msplatform.io.manifest_records import file_record
-from msplatform.backends.simion.ip_mr_collision_lineage import collision_conversion_result
-from msplatform.backends.simion.ip_mr_collision_priority import project_ip_mr_collision_iob
+from msplatform.adapters.simion.collision_conversion import collision_conversion_result
+from msplatform.adapters.simion.ip_mr_collision import project_collision_iob
 from msplatform.adapters.simion.native_io import apply_native_io_mode
 from msplatform.adapters.simion.resources import native_resource_path, structural_seed_path
 from msplatform.adapters.simion.lua_serialization import lua_value
-
 
 
 def collision_preparation_source_paths() -> dict[str, Path]:
@@ -29,11 +28,10 @@ def collision_preparation_source_paths() -> dict[str, Path]:
 
 
 def _priority_projection(model: Any, binding: Mapping[str, Any],
-                         priority_evidence: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
+                         priority_evidence: Mapping[str, Mapping[str, Any]], *, priority_validator=None) -> dict[str, Any]:
     """Validate explicit background/slot geometry without materializing an output."""
     from msplatform.adapters.simion.prepared_model import model_geometry
-    from msplatform.adapters.simion import iob_placement
-    from msplatform.backends.simion.ip_mr_collision_priority import compile_ip_mr_priority
+    from msplatform.adapters.simion.iob_placement import rigid_iob_placement
     if not isinstance(priority_evidence,Mapping) or set(priority_evidence)!={'boxes_record','clearance_record','source_record'}:
         raise ValueError('explicit numerical boxes and clearance/source evidence required')
     grid=binding['grid'];origin=grid['origin_mm'];pitch=grid['pitch_mm'];dims=grid['dimensions']
@@ -41,7 +39,7 @@ def _priority_projection(model: Any, binding: Mapping[str, Any],
     compiled=model_geometry(model);geo=compiled.frontend_geometry
     projects=geo['composition_plan']['components'];selected=geo['composition_plan']['scope']['instance_ids']
     def component(project: str) -> str:
-        values=[name for name in selected if projects[name]['project_id']==project]
+        values=[name for name in selected if projects[name]['component_id']==project]
         if len(values)!=1:raise ValueError('one explicitly selected '+project+' required')
         return values[0]
     rf=component('rf_multipole_ion_optics');ip=component('ion_processor')
@@ -56,8 +54,10 @@ def _priority_projection(model: Any, binding: Mapping[str, Any],
         domain=geo['numerical_domains'][name];pose=geo['asset_poses'][name]
         instances.append(dict(role=name,instance_index=index,priority_number=index,
             grid={**domain['dimensions'],**{'d'+a+'_mm':domain['cell_mm_xyz'][a] for a in 'xyz'}},
-            rotation=pose['rotation'],placement=iob_placement.rigid_iob_placement(pose,origin_mm=[domain['instance_origin_mm'][a] for a in 'xyz'])))
-    verified=compile_ip_mr_priority(compiled,instances=instances,roles=roles,background_bounds_mm=background_bounds,**dict(priority_evidence))
+            rotation=pose['rotation'],placement=rigid_iob_placement(pose,origin_mm=[domain['instance_origin_mm'][a] for a in 'xyz'])))
+    if not callable(priority_validator):
+        raise ValueError('IP-MR priority requires explicit source and clearance admission')
+    verified=priority_validator(compiled,instances=instances,roles=roles,background_bounds_mm=background_bounds,**dict(priority_evidence))
     return dict(compiled=compiled,grid=copy.deepcopy(grid),roles=roles,instances=instances,
                 background_bounds_mm=background_bounds,verified_priority=verified)
 
@@ -75,8 +75,8 @@ def execute_ip_mr_collision_preparation(session, *, plan, priority_evidence, lim
 
     priority=plan['priority_projection']
     grid=priority['grid'];pitch=grid['pitch_mm'];dims=grid['dimensions']
-    compiled=priority['compiled'];roles=priority['roles'];instances=priority['instances']
-    background_id=roles['background'];background_bounds=priority['background_bounds_mm']
+    compiled=priority['compiled'];roles=priority['roles']
+    background_id=roles['background']
 
     frozen=session.input_dir/'native_sources'
     native_names=('raw_collision_pa.lua','create_numerical_background.lua','reopen_numerical_background.lua',
@@ -152,8 +152,7 @@ def execute_ip_mr_collision_preparation(session, *, plan, priority_evidence, lim
     iob=owned(owned_root/'simion/collision/collision.iob','solver_native_binary')
     owned(iob.with_suffix('.fly2'),'required_evidence')
     for index in range(1,6):owned(seed.parent/f'iob_seed_placeholder_{index:02d}.pa0','solver_native_binary')
-    selected_spec=project_ip_mr_collision_iob(compiled,instances=instances,roles=roles,background_bounds_mm=background_bounds,
-        **dict(priority_evidence),asset_records=collision_records,seed_record=seed_record,empty_control_record=control_record,output_iob=iob)
+    selected_spec=project_collision_iob(compiled,policy=priority['verified_priority'],asset_records=collision_records,seed_record=seed_record,empty_control_record=control_record,output_iob=iob)
     policy_path=owned(session.input_dir/'collision_priority.json','required_evidence')
     policy_path.write_text(json.dumps(selected_spec['policy'],allow_nan=False,indent=2)+'\n',encoding='utf8')
     policy_record=file_record(session.canonical_path(policy_path),'required_evidence');session.add_input('collision_priority',policy_record)

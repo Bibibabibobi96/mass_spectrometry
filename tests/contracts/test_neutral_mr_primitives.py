@@ -4,12 +4,12 @@ import json
 import unittest
 from pathlib import Path
 
-from msplatform.backends.simion import assembly_geometry as subject
+from msplatform.adapters.simion import assembly_geometry as subject
 from msplatform.assembly.factory import assemble
 from msplatform.components.catalog import resolve_component
 from msplatform.components.geometry_members import assembly_geometry_members
 from msplatform.contracts.rigid_transform import RigidTransform
-from msplatform.backends.simion.mr_geometry import _extrude_polygon_bands
+from msplatform.adapters.simion.mr_geometry import _extrude_polygon_bands
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -17,7 +17,7 @@ class NeutralMrPrimitivesTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         fixture = json.loads((ROOT / 'tests/contracts/test_support/ip_mr_current_requests.json').read_text(encoding='utf8'))
-        assembly = assemble(fixture['recipe'], {k: resolve_component(v) for k, v in fixture['component_requests'].items()})
+        assembly = assemble(fixture['composition'], {k: resolve_component(v) for k, v in fixture['component_requests'].items()})
         cls.members = [m for m in assembly_geometry_members(dict(composition_plan=assembly.composition_plan,
             components_resolved=assembly.components_resolved, components_source=assembly.components_source)) if m['instance_id'] == 'mrtof']
 
@@ -72,7 +72,7 @@ class NeutralMrPrimitivesTests(unittest.TestCase):
         members = [copy.deepcopy(self.members[0]), copy.deepcopy(self.members[0])]
         members[1]['electrode_group_id'] = 'different_group'
         with self.assertRaisesRegex((ValueError,RuntimeError), 'overlap' if importlib.util.find_spec('cadquery') else 'optional cad-step'):
-            subject._render_assembly_members_gem({'composition_plan': {'recipe': {'assembly_frame_id': 'world'}}}, members,
+            subject._render_assembly_members_gem({'composition_plan': {'composition': {'assembly_frame_id': 'world'}}}, members,
                 domain={'frame_id': 'world', 'minimum_mm': [-2000]*3, 'maximum_mm': [2000]*3},
                 pitch_mm=1, boundary='native_zero_neumann')
 

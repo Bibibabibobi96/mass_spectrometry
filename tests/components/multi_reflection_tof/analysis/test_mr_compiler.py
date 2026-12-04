@@ -15,7 +15,7 @@ class CompleteMRGeometryTest(unittest.TestCase):
         )
         from msplatform.components.catalog import resolve_component
         from msplatform.assembly.factory import assemble
-        from msplatform.backends.simion.mr_compiler import compile_complete_mr_geometry
+        from msplatform.adapters.simion.mr_compiler import compile_complete_mr_geometry
 
         _, plan, contract = _plans()
         a = geometry_authority(contract)
@@ -57,8 +57,8 @@ class CompleteMRGeometryTest(unittest.TestCase):
             ass, numerics={"domains": dict.fromkeys(("oa", "analyzer", "detector"), d)}
         )
         import copy
-        from msplatform.backends.simion.mr_geometry import _analyzer_geometry_lines
-        from msplatform.backends.simion.mr_compiler import _require_contained
+        from msplatform.adapters.simion.mr_geometry import _analyzer_geometry_lines
+        from msplatform.adapters.simion.mr_compiler import _require_contained
 
         mr_id = next(
             k
@@ -121,7 +121,7 @@ class CompleteMRGeometryTest(unittest.TestCase):
             "remaining members and native namespace unverified",
             meta["raw_witness_scope"]["analyzer"],
         )
-        from msplatform.backends.simion.mr_compiler import (
+        from msplatform.adapters.simion.mr_compiler import (
             _mr_samples,
             _detector_samples,
         )
@@ -251,7 +251,7 @@ class CompleteMRGeometryTest(unittest.TestCase):
             ass.components_resolved[mr_id]["mirror_inner_shield_slot"],
         )
         import json
-        from msplatform.backends.simion.oa_focus_plan import derive
+        from msplatform.applications.oa_focus_model import derive_focus_pa
         from msplatform.components.orthogonal_accelerator.two_zone_geometry import (
             load_geometry_profile,
         )
@@ -263,7 +263,7 @@ class CompleteMRGeometryTest(unittest.TestCase):
         profile_id = json.loads(campaign.read_text(encoding="utf-8"))[
             "geometry_profile_id"
         ]
-        provider = derive(
+        provider = derive_focus_pa(
             campaign,
             geometry_profile=load_geometry_profile(profile_id),
             mesh_mm_per_gu=[0.25, 0.25, 0.1],

@@ -1,7 +1,7 @@
 """Synthetic software fixtures for bounded native observation parsing."""
 import copy,json,tempfile,unittest
 from pathlib import Path
-from msplatform.backends.simion import tracing_field_observation as module
+from msplatform.adapters.simion import tracing_field_observation as module
 class ObservationTest(unittest.TestCase):
  def setUp(self):
   self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup);self.path=Path(self.temp.name)
@@ -44,7 +44,7 @@ class ObservationTest(unittest.TestCase):
   got=self.parse(self.lines([self.row(0)]))
   self.assertEqual(got['queries'][0]['particle_id'],11)
  def test_public_unit_adapter_generated_and_reused_context(self):
-  from msplatform.backends.simion.tracing_execution import _collect_unit_field_observation
+  from msplatform.adapters.simion.tracing_execution import _collect_unit_field_observation
   a=self.path/'anchor.log';b=self.path/'other.log';a.write_text(self.lines([self.row(0)]));b.write_text('')
   metadata={'specification':self.spec,'context':self.ctx}
   cases=[dict(self.cases[0],build_metadata={'native_field_observation':metadata}),self.cases[1]]
@@ -62,7 +62,7 @@ class ObservationTest(unittest.TestCase):
   if not original.LUA.is_file():self.skipTest('inert Lua interpreter unavailable')
   case=original.SingleReflectionProgramTests('test_bounded_field_observer_preserves_actual_callback_math_and_records_final_overrides')
   case.setUp();self.addCleanup(case.doCleanups)
-  build=case.build;run=subprocess.run;metadata=[];outputs=[]
+  build=case.build_bound_observation_program;run=subprocess.run;metadata=[];outputs=[]
   def capture_build(*args,**kwargs):
    value={};kwargs['build_metadata']=value
    if kwargs.get('field_observation') is not None:
@@ -73,7 +73,7 @@ class ObservationTest(unittest.TestCase):
    return result
   def capture_run(*args,**kwargs):
    result=run(*args,**kwargs);outputs.append(result.stdout);return result
-  with patch.object(case,'build',side_effect=capture_build),patch.object(original.subprocess,'run',side_effect=capture_run):
+  with patch.object(case,'build_bound_observation_program',side_effect=capture_build),patch.object(original.subprocess,'run',side_effect=capture_run):
    case.test_bounded_field_observer_preserves_actual_callback_math_and_records_final_overrides()
   actual=next(x for x in outputs if 'TRACE: applied_field_observation_header ' in x and 'OBSERVATION_READ_COUNTS' in x)
   bound=metadata[0]['native_field_observation'];spec=bound['specification'];context=bound['context']

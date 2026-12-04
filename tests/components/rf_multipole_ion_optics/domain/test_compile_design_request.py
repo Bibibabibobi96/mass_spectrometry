@@ -74,7 +74,7 @@ def design_request(structural_variant_id: str = "quadrupole", segmentation: dict
 
 def multipole_catalog(project_id: str, request_contract: str) -> dict:
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "role": "project_design_variable_catalog",
         "project_id": project_id,
         "family_id": "rf_multipole_ion_optics",
@@ -90,7 +90,7 @@ def multipole_catalog(project_id: str, request_contract: str) -> dict:
                 "unit": "mm",
                 "minimum": 1.0,
                 "maximum": 10.0,
-                "compile_status": "candidate_contract",
+                "compile_status": "compiler_governed",
                 "rebuild_effects": [
                     "resolved",
                     "comsol",

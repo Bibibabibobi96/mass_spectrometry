@@ -1,5 +1,6 @@
 """Protect a published native owner product during cross-stage consumption."""
 from __future__ import annotations
+from msplatform.contracts.stage_wire import stage_wire_version
 
 from msplatform.contracts.field_solution import validate_field_solution_metadata
 
@@ -9,10 +10,9 @@ import json
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from msplatform.contracts.stage_wire import stage_wire_version
-
 from msplatform.execution.file_lock import shared_process_file_lock
 from msplatform.execution.terminal_publication import TERMINAL_LOCK_NAME
+from msplatform.io.strict_json import load_json_object
 from msplatform.io.file_identity import guarded_file_identity
 from msplatform.io.manifest_records import record_path, validate_file_record
 from msplatform.results.artifacts import OpenedArtifact, open_artifact
@@ -135,9 +135,29 @@ def guard_formal_v1(manifest_record: Mapping[str, Any], *, project_id: str,
         yield manifest, paths
 
 
+def registered_store_stage(store, manifest_record):
+    """Resolve an exact manifest to its same-Store registered writer seal."""
+    record = validate_file_record(manifest_record, 'Store source manifest')
+    path = record_path(record).resolve(strict=True)
+    try:
+        parts = path.relative_to(store.root.resolve()).parts
+    except ValueError as error:
+        raise ValueError('Store source must belong to the selected Store') from error
+    if (len(parts) != 7 or parts[:2] != ('assets', 'native_stage') or parts[4] != 'runs'
+            or parts[6] != 'run_manifest.json'):
+        raise ValueError('Store source requires its exact registered Store stage manifest')
+    with store._db() as db:
+        row = db.execute('SELECT path,state,work,records,failure FROM assets WHERE id=?', (parts[3],)).fetchone()
+        registered = db.execute('SELECT asset_id FROM native_run_ids WHERE run_id=?', (parts[5],)).fetchone()
+    if (row is None or registered != (parts[3],) or row[0] != Path(*parts[:4]).as_posix()
+            or not row[2].startswith('inplace:')):
+        raise ValueError('Store source stage has no exact registered writer identity')
+    return path, parts[3], row
+
+
 @contextmanager
-def guard_stopped_store_evidence(store, manifest_record: Mapping[str, Any]):
-    """Hold stopped failed/interrupted evidence and dynamically selected manifest records.
+def _guard_store_stage_evidence(store, manifest_record: Mapping[str, Any], *, ready: bool, scientific: bool = False, registered_stage=None):
+    """Hold a proved terminal Store stage and selected manifest-bound records.
 
     Failed assets are not eligible for Store GC. This guard never promotes them
     to ready or treats its output as a successful result. The yielded selector
@@ -152,15 +172,25 @@ def guard_stopped_store_evidence(store, manifest_record: Mapping[str, Any]):
     parts = path.relative_to(store.root).parts
     if len(parts) < 6:
         raise ValueError('failed Store stage path differs')
-    with store._db() as db:
-        row = db.execute('SELECT path,state,records,work,failure FROM assets WHERE id=?', (parts[3],)).fetchone()
-    if row is None or row[1] != 'failed' or not row[3].startswith('inplace:') or not row[4]:
-        raise ValueError('failed Store stage is not sealed evidence')
+    if registered_stage is None:
+        with store._db() as db:
+            row = db.execute('SELECT path,state,records,work,failure FROM assets WHERE id=?', (parts[3],)).fetchone()
+    else:
+        registered_path, asset_id, registered_row = registered_stage
+        if registered_path != path or asset_id != parts[3]:
+            raise ValueError('registered stage proof differs from selected manifest')
+        # Registration has work before records; the guard's native row uses the reverse.
+        row = (registered_row[0], registered_row[1], registered_row[3], registered_row[2], registered_row[4])
+    expected_state = 'ready' if ready else 'failed'
+    if row is None or row[1] != expected_state or not row[3].startswith('inplace:') or (not ready and not row[4]):
+        raise ValueError('Store stage is not sealed evidence of the required state')
     asset = store.root / row[0]
     if asset != store.root.joinpath(*parts[:4]):
         raise ValueError('failed Store stage identity differs')
     sealed = json.loads(row[2])
     with ExitStack() as stack:
+        if ready and stack.enter_context(store.claim_verified(parts[3])) != asset:
+            raise ValueError('ready Store stage claim identity differs')
         held = set()
         def hold(record):
             value = validate_file_record(record, 'failed stage evidence')
@@ -176,20 +206,25 @@ def guard_stopped_store_evidence(store, manifest_record: Mapping[str, Any]):
                 held.add(item)
             return item
         hold(manifest_record)
-        manifest = json.loads(path.read_text(encoding='utf-8-sig'))
+        manifest = load_json_object(path)
         status = manifest.get('status')
-        if status not in {'failed', 'interrupted'}:
-            raise ValueError('Store stage is not a stopped failed or interrupted terminal')
+        if status not in ({'success'} if ready else {'failed', 'interrupted'}):
+            raise ValueError('Store stage terminal status differs from its sealed state')
         outputs = manifest['outputs']
         inputs = manifest.get('inputs', {})
         if not isinstance(outputs, list) or not isinstance(inputs, dict):
             raise ValueError('stopped stage manifest records differ')
-        def hold_records(records, *, outputs_only=False):
+        def hold_records(records, *, outputs_only=False, declared_outputs=False):
             if not isinstance(records, (list, tuple)) or not records:
                 raise ValueError('explicit stopped-stage records are required')
             candidates = outputs if outputs_only else [*outputs, *inputs.values()]
             for record in records:
-                if candidates.count(record) != 1:
+                if declared_outputs:
+                    item = record_path(record).resolve(strict=True)
+                    if (ready or not item.is_relative_to(path.parent)
+                            or completion['file_roles'].get(str(item)) != record.get('retention_role')):
+                        raise ValueError('selected output is not declared by the stopped writer')
+                elif candidates.count(record) != 1:
                     raise ValueError('selected record is not uniquely bound by the stopped manifest')
                 hold(record)
         for record in manifest.get('inputs', {}).values():
@@ -201,26 +236,73 @@ def guard_stopped_store_evidence(store, manifest_record: Mapping[str, Any]):
             matches = [record for record in outputs if Path(record['path']).name == name]
             if len(matches) != 1:
                 raise ValueError('failed stage lacks unique ' + name)
-            return json.loads(hold(matches[0]).read_text(encoding='utf-8-sig'))
+            selected = hold(matches[0])
+            if scientific and selected != path.parent / ('summary.json' if name == 'summary.json' else 'results/execution_completion.json'):
+                raise ValueError('scientific stage has a noncanonical terminal member')
+            return load_json_object(selected)
         completion = output('execution_completion.json')
         version = stage_wire_version(completion, 'completion')
         summary = output('summary.json')
         if (completion.get('status') != status or completion.get('run_id') != manifest.get('run_id')
                 or summary.get('run_id') != manifest.get('run_id') or summary.get('writers_stopped') is not True):
-            raise ValueError('failed stage writer completion differs')
-        reason = native_stage_failure_reason(completion)
-        historical_reason = str(completion.get('exception') or status)
-        if row[4] != reason and (version != 1 or row[4] != historical_reason):
-            raise ValueError('failed stage writer completion differs')
+            raise ValueError('stage writer completion differs')
+        if not ready:
+            reason = native_stage_failure_reason(completion)
+            historical_reason = str(completion.get('exception') or status)
+            if row[4] != reason and (version != 1 or row[4] != historical_reason):
+                raise ValueError('stage writer completion differs')
+        if ready or scientific:
+            from msplatform.contracts.stage_wire import request_stage_action
+            request_record = inputs.get('execution_request')
+            request = load_json_object(hold(request_record))
+            stage, _ = request_stage_action(request)
+            if stage_wire_version(request, 'request') != 2 or stage_wire_version(completion, 'completion') != 2:
+                raise ValueError('current Store stage requires version 2 evidence')
+            def same_identity(left, right):
+                return isinstance(left, dict) and isinstance(right, dict) and all(
+                    left.get(key) == right.get(key) for key in ('path', 'exists', 'bytes', 'sha256'))
+            if (stage.get('run_id') != manifest.get('run_id') or stage.get('project') != manifest.get('project')
+                    or stage.get('mode') != manifest.get('mode') or completion.get('project') != manifest.get('project')
+                    or not same_identity(completion.get('execution_request'), request_record)
+                    or not same_identity(completion.get('run_config'), manifest.get('run_config'))):
+                raise ValueError('current Store stage request or completion identity differs')
+            hold(manifest['run_config'])
         writer = completion['writer_completion']
         operations = writer['operations']
+        if ready and not scientific and not operations:
+            raise ValueError('stage lacks an observed native operation')
+        if scientific:
+            from msplatform.io.manifest_records import require_completed_terminal_publication
+            require_completed_terminal_publication(path)
+            config = load_json_object(hold(manifest['run_config']))
+            if (type(manifest.get('schema_version')) is not int or manifest['schema_version'] != 2
+                    or manifest.get('role') != 'simulation_run_manifest'
+                    or manifest.get('run_id') != path.parent.name
+                    or record_path(request_record) != path.parent / 'inputs/execution_request.json'
+                    or record_path(manifest['run_config']) != path.parent / 'run_config.json'
+                    or request.get('paths', {}).get('artifact_root') != str(store.root)
+                    or request.get('expected_operation_ids') != [] or operations != []
+                    or writer.get('resource_releases') != [] or summary.get('status') != status
+                    or any(config.get(name) != manifest.get(name) for name in ('run_id', 'project', 'mode'))):
+                raise ValueError('scientific stage request, configuration or writer proof differs')
+        expected_ids = tuple(request.get('expected_operation_ids', ())) if ready else tuple(
+            item['operation_id'] for item in operations)
+        if ready and (len(expected_ids) != len(set(expected_ids))
+                or set(expected_ids) != {item['operation_id'] for item in operations}
+                or any(item['observation'].get('returncode') != 0 for item in operations)):
+            raise ValueError('successful stage does not prove every expected operation')
         validate_writer_completion(writers_stopped=summary['writers_stopped'],
-            expected_operation_ids=tuple(item['operation_id'] for item in operations),
+            expected_operation_ids=expected_ids,
             operations=operations, resource_releases=writer['resource_releases'])
         with store._db() as db:
             bindings = db.execute('''SELECT b.operation_id,b.state,b.worker_pid,b.worker_started,b.completion,
                 b.host_token,b.host_state_path,b.host_file_id,b.id FROM native_bindings b
                 JOIN native_binding_controls c ON c.binding_id=b.id WHERE c.control_id=?''', (row[3][8:],)).fetchall()
+        if scientific:
+            with store._db() as db:
+                any_binding = db.execute('SELECT 1 FROM native_binding_controls WHERE control_id=?', (row[3][8:],)).fetchone()
+            if any_binding:
+                raise ValueError('scientific stage claims a native binding')
         if not operations and bindings:
             raise ValueError('stopped stage has native bindings without observed operations')
         if any(item[1] != 'complete' or not item[4] for item in bindings):
@@ -263,15 +345,49 @@ def guard_stopped_store_evidence(store, manifest_record: Mapping[str, Any]):
                     != release.get('completion_receipt', {}).get('host_release')):
                 raise ValueError('failed stage host release proof differs')
         yield manifest, hold_records
+        if scientific:
+            require_completed_terminal_publication(path)
 
 
 @contextmanager
-def guard_failed_store_evidence(store, manifest_record: Mapping[str, Any], selected_output: Mapping[str, Any]):
+def guard_stopped_store_evidence(store, manifest_record: Mapping[str, Any]):
+    """Hold exact failed/interrupted evidence after its original writer stopped."""
+    with _guard_store_stage_evidence(store, manifest_record, ready=False) as evidence:
+        yield evidence
+
+
+@contextmanager
+def guard_ready_store_evidence(store, manifest_record: Mapping[str, Any]):
+    """Claim and hold a successful v2 stage with matching writer/host bindings."""
+    with _guard_store_stage_evidence(store, manifest_record, ready=True) as evidence:
+        yield evidence
+
+
+@contextmanager
+def guard_scientific_store_evidence(store, manifest_record: Mapping[str, Any], *, allow_failed=False):
+    """Hold a current zero-operation publication using the common Store proof.
+
+    This admission cannot authorize native work or historical wire formats.
+    """
+    record = validate_file_record(manifest_record, 'scientific stage manifest')
+    registered = registered_store_stage(store, record)
+    path, _, row = registered
+    from msplatform.io.manifest_records import require_completed_terminal_publication
+    require_completed_terminal_publication(path)
+    if row[1] not in ({'ready', 'failed'} if allow_failed else {'ready'}):
+        raise ValueError('scientific source is not sealed in the required terminal state')
+    with _guard_store_stage_evidence(store, record, ready=row[1] == 'ready', scientific=True, registered_stage=registered) as evidence:
+        yield evidence
+
+
+@contextmanager
+def guard_failed_store_evidence(store, manifest_record: Mapping[str, Any], selected_output: Mapping[str, Any],
+                                *, declared_output=False):
     """Hold one sealed failed stage and its selected manifest-bound output."""
     with guard_stopped_store_evidence(store, manifest_record) as (manifest, hold_records):
-        if manifest['status'] != 'failed' or manifest['outputs'].count(selected_output) != 1:
+        if manifest['status'] != 'failed' or (not declared_output and manifest['outputs'].count(selected_output) != 1):
             raise ValueError('selected output is not bound by the failed manifest')
-        hold_records([selected_output], outputs_only=True)
+        hold_records([selected_output], outputs_only=not declared_output, declared_outputs=declared_output)
         yield manifest
 
 
@@ -328,13 +444,15 @@ def guard_tracing_recovery(store, manifest_record: Mapping[str, Any], *, raw_roo
 @contextmanager
 def guard_native_source(reference: Mapping[str, Any], *, expected_kind: str,
                         expected_artifact_root: Path, artifact_store=None,
-                        asset_ids: set[str] | None = None, _retain: bool = True,
+                        asset_ids: set[str] | None = None, require_registered_stage: bool = False,
+                        _retain: bool = True,
                         _family_guard=None) -> Iterator[OpenedArtifact]:
     """Verify and hold precisely the declared product files until consumption ends.
 
     Store products retain a verified claim. Historical sources are opened
     read-only using their frozen manifest and exact file handles, without a
-    legacy ledger. Keep this context alive through downstream admission and
+    legacy ledger. A current-only caller requests a registered stage in the
+    selected Store. Keep this context alive through downstream admission and
     reads; native children must hold their own immutable input guards.
     """
     if not isinstance(reference, Mapping) or set(reference) != {"manifest", "product_id"}:
@@ -348,7 +466,12 @@ def guard_native_source(reference: Mapping[str, Any], *, expected_kind: str,
     store = artifact_store if artifact_store is not None else (scope["store"] if scope else None)
     if retain and store is not scope['store']:
         raise ValueError('native source must use the retaining parent Store')
-    candidate = record_path(validate_file_record(reference["manifest"], "native source manifest"))
+    manifest_record = validate_file_record(reference["manifest"], "native source manifest")
+    candidate = record_path(manifest_record)
+    if require_registered_stage:
+        if store is None or not candidate.is_absolute():
+            raise ValueError("native source requires the selected Store and its exact stage manifest")
+        candidate, _, _ = registered_store_stage(store, manifest_record)
     if store is not None and candidate.is_absolute() and candidate.resolve().is_relative_to(store.root / "assets"):
         resolved = candidate.resolve(strict=True)
         parts = resolved.relative_to(store.root).parts
@@ -450,7 +573,13 @@ def guard_native_source(reference: Mapping[str, Any], *, expected_kind: str,
                 if (expected_kind != 'field_solution' or not isinstance(failed_source, dict)
                         or set(failed_source) != {'manifest', 'selected_output'}):
                     raise ValueError('failed source identity differs')
-                stack.enter_context(guard_failed_store_evidence(store, failed_source['manifest'], failed_source['selected_output']))
+                meta = product['metadata']
+                declared_output = (meta.get('scope') == 'co_resident_stationary_workpoint'
+                                   and meta.get('identity_basis') == 'identity_captured_after_failed_python_validation')
+                stopped = stack.enter_context(guard_failed_store_evidence(
+                    store, failed_source['manifest'], failed_source['selected_output'], declared_output=declared_output))
+                if declared_output and (stopped.get('project'), stopped.get('mode')) != ('instrument_assembly', 'pulse_basis'):
+                    raise ValueError('recovered pulse field has an unrelated failed source')
                 selected = validate_file_record(failed_source['selected_output'], 'failed source output')
                 borrowed[record_path(selected).resolve(strict=True)] = (selected['bytes'], str(selected['sha256']).upper())
             artifact = open_artifact(reference, expected_kind=expected_kind)
@@ -504,7 +633,6 @@ def guard_native_source(reference: Mapping[str, Any], *, expected_kind: str,
     if not raw_root.is_absolute():
         raise ValueError("native owner artifact root must be absolute")
     raw_root = raw_root.resolve(strict=True)
-    manifest_record = validate_file_record(reference["manifest"], "native source manifest")
     manifest_path = record_path(manifest_record)
     if not manifest_path.is_absolute() or manifest_path.name != "run_manifest.json":
         raise ValueError("native source requires an absolute owner run manifest")

@@ -6,9 +6,8 @@ from pathlib import Path
 from tests.contracts import test_neutral_ip_primitives as fixture
 from msplatform.assembly.factory import assemble
 from msplatform.components.catalog import resolve_component
-from msplatform.backends.simion.model import RF_PHYSICS, compile_prepared_model
-from msplatform.adapters.simion.prepared_model import require_prepared_model
-from msplatform.backends.simion.generic_scalar_binding import compile_linear_terms
+from msplatform.adapters.simion.prepared_model import RF_PHYSICS, compile_prepared_model, require_prepared_model
+from msplatform.applications.linear_scalar_fields import compile_linear_terms
 from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
 from msplatform.io.file_identity import file_sha256
@@ -21,7 +20,7 @@ class MultiIpScheduleTests(unittest.TestCase):
   other=copy.deepcopy(raw['component_requests']['ion_processor'])
   for key in other['design']['baseline']['schedule']:other['design']['baseline']['schedule'][key]+=10
   component=resolve_component(other)
-  recipe=copy.deepcopy(case.assembly.composition_plan['recipe']);extra=copy.deepcopy(recipe['instances'][0]);extra['instance_id']='second_ip';extra['transform']['translation_mm'][0]+=20;recipe['instances'].append(extra);recipe['connections']=[]
+  recipe=copy.deepcopy(case.assembly.composition_plan['composition']);extra=copy.deepcopy(recipe['instances'][0]);extra['instance_id']='second_ip';extra['transform']['translation_mm'][0]+=20;recipe['instances'].append(extra);recipe['connections']=[]
   assembly=assemble(recipe,{'ion_processor':case.component,'second_ip':component});geometry=case.compile_complete(assembly)
   self.assertEqual(len(geometry.frontend_geometry['members']),30)
   clock={'clock_epoch_id':'instrument_clock_epoch_v1','authority_sha256':file_sha256(ROOT/'src/msplatform/examples/instrument_epoch_v1.json')}
@@ -34,7 +33,7 @@ class MultiIpScheduleTests(unittest.TestCase):
   drive={'groups':drives,'clock':dict(clock,phase_reference_instrument_time_us=0.),'ip_schedules':schedules}
   model=compile_prepared_model(geometry,assembly.components_resolved,drive=drive,physics=RF_PHYSICS);document=require_prepared_model(model)
   self.assertEqual(len(document['native_drive_rows']),30);self.assertEqual(set(document['drive']['ip_schedules']),set(drives))
-  from msplatform.backends.simion.rf_tracing_execution import prepare_neutral_ip_hs1
+  from msplatform.applications.ip_hs1_admission import prepare_neutral_ip_hs1
   from msplatform.contracts.gas import BoxDomain
   from tests.contracts.test_support.ip_hs1_author import environment_record
   from msplatform.io.manifest_records import file_record
@@ -68,7 +67,7 @@ class MultiIpScheduleTests(unittest.TestCase):
   with self.assertRaisesRegex(ValueError,'span'):compile_linear_terms(projection,document['drive'],dict(list(samples.items())[1:]))
 
   # Rename and declaration reorder preserve instance-scoped physical authority.
-  from msplatform.backends.simion.operations import compile_geometry
+  from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry as compile_geometry
   rename={'ion_processor':'z_first','second_ip':'a_second'}
   new_recipe=copy.deepcopy(recipe);new_recipe['instances'].reverse()
   for row in new_recipe['instances']:row['instance_id']=rename[row['instance_id']]
@@ -83,7 +82,7 @@ class MultiIpScheduleTests(unittest.TestCase):
 
   # Generated Program executes both distinct schedules through the shared Lua drive.
   import ast,os,shutil,subprocess,tempfile
-  from msplatform.backends.simion.rf_tracing_program import render_rf_controls
+  from msplatform.adapters.simion.rf_tracing_program import render_rf_controls
   from msplatform.adapters.simion.resources import native_resource_path
   from msplatform.adapters.simion.lua_serialization import lua_value
   private=Path(__file__).resolve().parents[2]/'src/msplatform/adapters/simion/resources/model_drive.lua'
@@ -107,7 +106,7 @@ class MultiIpScheduleTests(unittest.TestCase):
    result= subprocess.run([lua,str(path)],cwd=temp,capture_output=True,text=True,encoding='utf8',timeout=30);self.assertEqual(result.returncode,0,result.stdout+result.stderr);self.assertIn('MULTI_IP_PROGRAM=PASS',result.stdout)
 
   # The actual model readback wrapper must sample edges from both schedules.
-  from msplatform.backends.simion.model import render_model_configuration
+  from msplatform.adapters.simion.prepared_model import render_model_configuration
   with tempfile.TemporaryDirectory() as temp:
    root=Path(temp);wrapper=root/'build_model_iob.lua';wrapper.write_text((private.parent/'build_model_iob.lua').read_text(encoding='utf8'),encoding='utf8')
    (root/'iob_core.lua').write_text('return function() end\n',encoding='utf8')

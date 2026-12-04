@@ -3,8 +3,8 @@ import copy
 import unittest
 
 from tests.contracts import test_ip_mr_model as fixture_models
-from msplatform.backends.simion.electrode_contract import scientific_multipole_drive as native_drive
-from msplatform.backends.simion.model import RF_IP_PHYSICS, compile_prepared_model
+from msplatform.adapters.simion.electrode_projection import scientific_multipole_drive as native_drive
+from msplatform.adapters.simion.prepared_model import RF_IP_PHYSICS, compile_prepared_model
 from msplatform.components.rf_multipole.drive import scientific_multipole_drive as component_drive
 
 
@@ -28,7 +28,7 @@ class RfComponentDriveTests(unittest.TestCase):
             native_drive(self.resolved, incomplete)
 
     def test_carrier_static_and_rf_group_values(self):
-        from msplatform.backends.simion.electrode_contract import scientific_multipole_voltages
+        from msplatform.adapters.simion.electrode_projection import scientific_multipole_voltages
         from msplatform.components.rf_multipole.electrode_topology import build_electrode_topology
         carrier, groups = scientific_multipole_voltages(self.resolved, self.mapping)
         drives = component_drive(self.resolved)

@@ -41,9 +41,7 @@ class IpPreparationTests(unittest.TestCase):
             configuration_files=self.authorities, hs1_source=self.vendor)
 
     def test_materializer_is_the_actual_application_and_old_method_is_absent(self) -> None:
-        retired=Path(materializer.__file__).parents[1]/'workflows/ion_processor'
-        for name in ('preparation.py','functional.py','native_functional.py','field_reference.py'):
-            self.assertFalse((retired/name).exists(),name)
+        self.assertFalse((Path(materializer.__file__).parents[1] / "workflows/ion_processor").exists())
         self.assertEqual(validate_native_config.__module__, "msplatform.inputs.ip_native_inputs")
         self.assertEqual(materializer.materialize_inputs.__module__, "msplatform.applications.ip_native_preparation")
         self.assertEqual(materializer.compile_source.__module__, "msplatform.applications.ip_native_preparation")
@@ -53,7 +51,7 @@ class IpPreparationTests(unittest.TestCase):
             "runpy.run_module('msplatform.workflows.ion_processor.preparation',run_name='__main__')",
             str(source)], cwd=self.root, capture_output=True, text=True, timeout=30)
         self.assertNotEqual(refused.returncode, 0)
-        self.assertIn("No module named msplatform.workflows.ion_processor.preparation", refused.stderr)
+        self.assertIn("ModuleNotFoundError", refused.stderr)
         self.assertEqual(list(self.run.iterdir()), [])
 
     def test_actual_private_cli_prepares_from_detached_source_and_missing_resource_refuses(self) -> None:
@@ -85,8 +83,7 @@ class IpPreparationTests(unittest.TestCase):
         self.assertFalse(any((run/"simion").glob("*.pa*")))
         self.assertTrue((run/"inputs/code/src/msplatform/applications/ip_native_preparation.py").is_file())
         self.assertTrue((run/"inputs/code/src/msplatform/inputs/ip_native_inputs.py").is_file())
-        for retired in ('functional.py','preparation.py','native_functional.py','field_reference.py'):
-            self.assertFalse((run/'inputs/code/src/msplatform/workflows/ion_processor'/retired).exists())
+        self.assertFalse((run/"inputs/code/src/msplatform/workflows/ion_processor").exists())
         (author/"src/msplatform/adapters/simion/resources/collision_hs1_gas.lua").unlink()
         refused, failure = invoke("missing-cli")
         self.assertNotEqual(failure.returncode, 0)

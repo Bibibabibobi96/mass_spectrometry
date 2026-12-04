@@ -264,7 +264,7 @@ function Enter-IonProcessorNativeFlightGuards {
  $script:freshCalls++
 }
 foreach($case in @(@{native='';templates=$false},@{native='explicit-parent';templates=$false},@{native='';templates=$true})){
- $NativeFieldRun=$case.native;$wholeUnitReplay=$true;$nativeFlightGuardContext=$null;$script:freshCalls=0
+ $NativeFieldRun=$case.native;$partialContinuation=$true;$nativeFlightGuardContext=$null;$script:freshCalls=0
  $resolvedModel=@{native_field=@{directory=$Root;source_manifest=$null}};$dispatchArguments=@()
  if(-not$case.templates){$resolvedModel.native_field.source_manifest='published-parent'}
  $iobPreparation=@{requires_vendor_templates=$case.templates;native_pa0_record=@{path='owned-by-field-provider'}}
@@ -297,7 +297,7 @@ $context=@{timer=[Diagnostics.Stopwatch]::StartNew();stage='prepare';stage_start
 Set-IonProcessorRunStage -Context $context -Stage flight
 $summary=@{execution_status='failed';data_validity='unknown';science_status='unknown'}
 Set-IonProcessorRunObservation -Summary $summary -Context $context -Run $Root -NativeCompleted $false -WritersStopped $true -FailureStage flight -FailureReason 'worker sentinel'
-if($summary.failure_stage-ne'flight'-or$summary.failure_reason-ne'worker sentinel'-or$summary.recovery_action-notmatch'whole-unit replay'-or$summary.result_path-ne(Join-Path $Root 'run_manifest.json')-or$summary.phase_durations_seconds.Count-ne2-or$summary.total_elapsed_seconds-lt0){throw 'failure observation incomplete'}
+if($summary.failure_stage-ne'flight'-or$summary.failure_reason-ne'worker sentinel'-or$summary.recovery_action-notmatch'ContinuationPredecessorManifestPath'-or$summary.result_path-ne(Join-Path $Root 'run_manifest.json')-or$summary.phase_durations_seconds.Count-ne2-or$summary.total_elapsed_seconds-lt0){throw 'failure observation incomplete'}
 Set-IonProcessorRunObservation -Summary $summary -Context $context -Run $Root -NativeCompleted $false -WritersStopped $false -FailureStage flight
 if($summary.recovery_action-notmatch'confirm native writer completion'){throw 'unknown writer authorized recovery'}
 Set-IonProcessorRunObservation -Summary $summary -Context $context -Run $Root -NativeCompleted $true -WritersStopped $true
@@ -389,7 +389,7 @@ $node=$ast.Find({param($a)$a-is[Management.Automation.Language.AssignmentStateme
 if($null-eq$node-or$ast.Extent.Text-notmatch'Invoke-SimionBatchPhase.*-PrepareRemaining \$prepareRemaining'){throw 'public phase not wired'}
 $batchPlanPath=Join-Path $Root 'batches.json'
 @{batches=@(@{index=1;count=2},@{index=2;count=2},@{index=3;count=2})}|ConvertTo-Json -Depth 5|Set-Content $batchPlanPath
-$observedIndex=$null;$wholeUnitReplay=$true;$replayKeys=@('batch_0002')
+$observedIndex=$null;$partialContinuation=$true;$replayKeys=@('batch_0002')
 function New-IonProcessorProcessSpecification {param($Batch) return @{name=('batch_'+$Batch.index);scheduler_batch=$Batch}}
 Invoke-Expression $node.Extent.Text
 $result=& $prepareRemaining $null
@@ -483,7 +483,7 @@ $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 $errors=$null;$ast=[Management.Automation.Language.Parser]::ParseFile($Runner,[ref]$null,[ref]$errors)
 if($errors.Count){throw ($errors|Out-String)}
 $run=$Root;$dispatchPath=Join-Path $Root 'results/dispatch.json';$batchPlanPath=Join-Path $Root 'results/batches.json';$profilesPath=Join-Path $Root 'results/profiles.json'
-$wholeUnitReplay=$true;$partialPlan=@{units=@(1..8|ForEach-Object{
+$partialContinuation=$true;$partialPlan=@{units=@(1..8|ForEach-Object{
  @{key=('batch_{0:D4}'-f$_);action=$(if($_-in@(2,4,8)){'replay'}else{'reuse'})}
 })}
 $python=$Python
@@ -528,7 +528,7 @@ function Start-InitialObservationProcess {param($DispatchPlanPath,$ProcessSpecif
   observed_peak_process_tree_working_set_bytes=[long]1GB;observed_process_cpu_percent=$scenarioCpu;
   observed_background_cpu_percent=0;available_memory_bytes=[long]10GB;total_physical_memory_bytes=[long]20GB;process_record=$record}
 }
-$setup=$ast.Find({param($a)$a-is[Management.Automation.Language.IfStatementAst]-and$a.Clauses[0].Item1.Extent.Text-eq'$wholeUnitReplay'-and$a.Extent.Text.Contains('$fixedArguments=')},$true)
+$setup=$ast.Find({param($a)$a-is[Management.Automation.Language.IfStatementAst]-and$a.Clauses[0].Item1.Extent.Text-eq'$partialContinuation'-and$a.Extent.Text.Contains('$fixedArguments=')},$true)
 $emptyProfilesPath=$profilesPath;$profilesPath=Join-Path $Root 'results/covering_profiles.json'
 Invoke-Expression $setup.Extent.Text
 $covered=Get-Content $dispatchPath -Raw|ConvertFrom-Json

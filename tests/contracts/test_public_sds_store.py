@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from msplatform.io.manifest_records import file_record
-from tests.contracts.test_support.dual_cone_native_recipe import CONFIG, write_dual_cone_recipe_fixture
+from tests.contracts.test_support.dual_cone_native_author import CONFIG, write_dual_cone_author_fixture
 
 
 class PublicSdsStoreTests(unittest.TestCase):
@@ -19,13 +19,13 @@ class PublicSdsStoreTests(unittest.TestCase):
         from msplatform.components.dual_cone_tandem_quadrupole.gas_flow_request import resolve_gas_flow_request
         from msplatform.execution.capacity_ledger import initialize_capacity_ledger
         from tests.test_support.historical_capacity_witness import record_historical_object
-        from msplatform.inputs.tracing_author import read_trace_author
+        from msplatform.inputs.tracing_author import read_trace_author, bind_native_trace_author
         from msplatform.compute.api import calculate
-        from msplatform.inputs.native_trace_request import NativeTraceRequest
         from tests.components.dual_cone_tandem_quadrupole.test_gas_flow_contract import _write_fixture
         from tests.contracts.test_execution_runtime import NormalOwnerTests
         from tests.contracts.test_terminal_evidence import row, wire
-        from msplatform.backends.simion.dual_cone_transport import source_placement
+        from msplatform.assembly.dual_cone_source_placement import source_placement
+        from msplatform.adapters.simion.dual_cone_geometry import device_placement
         from msplatform.particle_release.source_rows import transform_source_rows
 
         with tempfile.TemporaryDirectory() as directory:
@@ -71,16 +71,17 @@ class PublicSdsStoreTests(unittest.TestCase):
                 products={'gas_field':dict(schema_version=1,kind='gas_field',status='complete',metadata={'backend':'comsol',
                     'claim_scope':'inert_test_not_native'},data=records)},**identity)))
             record_historical_object(artifact_root,path=source,object_class='light_evidence',bytes_count=sum(p.stat().st_size for p in source.iterdir()),status='ready',owner='inert-gas')
-            author=write_dual_cone_recipe_fixture(root/'author');request_path=author.parent/'sds_request.json'
+            author=write_dual_cone_author_fixture(root/'author');request_path=author.parent/'sds_request.json'
             sds_request=json.loads(request_path.read_text());sds_request['gas_field_reference']=dict(
                 path=os.path.relpath(manifest,author.parent).replace('\\','/'),sha256=file_record(manifest)['sha256'],product_id='gas_field')
             request_bytes=json.dumps(sds_request).encode();request_path.write_bytes(request_bytes)
-            text=author.read_text(); old=text.split('sha256 = "')[-1].split('"')[0]
-            author.write_text(text.replace(old,hashlib.sha256(request_bytes).hexdigest().upper()),encoding='utf8')
+            author_document = json.loads(author.read_text(encoding='utf8'))
+            author_document['gas_environment']['sha256'] = hashlib.sha256(request_bytes).hexdigest().upper()
+            author.write_text(json.dumps(author_document), encoding='utf8')
             loaded=read_trace_author(author);calls=[]
             from contextlib import ExitStack
             from types import SimpleNamespace
-            from msplatform.backends.simion.dual_cone_stage_execution import _protect_product
+            from msplatform.adapters.simion.dual_cone_stage_operations import _protect_product
             from msplatform.execution.owner import managed_native_store
             from msplatform.results.artifacts import open_artifact
             from msplatform.storage import ArtifactStore
@@ -115,10 +116,10 @@ class PublicSdsStoreTests(unittest.TestCase):
                     if 'verify' not in args:(tracing/'transport.iob').write_bytes(b'inert')
                     out+='DUAL_CONE_TRACING_IOB=PASS\nDUAL_CONE_TRACING_IOB_REOPEN=PASS\n'
                 elif 'fly' in args:
-                    from msplatform.workflows.native_tracing import compile_sds_inputs, _assembly
+                    from msplatform.applications.native_tracing import compile_sds_inputs, _assembly
                     plan=compile_sds_inputs(loaded.to_dict(),_assembly(loaded.to_dict()))
                     with (run/'transport/input/cylindrical_particle_source.csv').open(newline='') as stream:source_rows=list(csv.DictReader(stream))
-                    world,_=source_placement(plan['resolved'],plan['numerics'],plan['source'],placement=plan['placement'],source_to_device=plan['source_to_device'])
+                    world,_=source_placement(plan['source'],device_placement(plan['resolved'],plan['numerics'],plan['placement']),source_to_device=plan['source_to_device'])
                     projected=transform_source_rows(source_rows,world);output=run/'transport/results';lines=[]; samples=[];finals=[]
                     for index,item in enumerate(projected,1):
                         xyz={axis+'_mm':float(item['position_'+axis+'_mm']) for axis in 'xyz'}
@@ -143,9 +144,9 @@ class PublicSdsStoreTests(unittest.TestCase):
                 return dict(observation=dict(exit_code=0,root_process_id=os.getpid(),root_process_started_at_utc_ticks=12345),host_release=dict(inherited=False,token='inert',error=None,result=dict(status='released',token='inert')))
             with patch('msplatform.execution.run_session.run_observed_process',side_effect=observed),\
                     patch('msplatform.execution.executable_identity.windows_binary_version',return_value='inert'):
-                result=calculate(NativeTraceRequest.from_author(loaded),context=context,artifact_root=root/'store',reserve_bytes=256*1024**2)
+                result=calculate(bind_native_trace_author(loaded),context=context,artifact_root=root/'store',reserve_bytes=256*1024**2)
                 first_calls=len(calls)
-                repeated=calculate(NativeTraceRequest.from_author(loaded),context=context,artifact_root=root/'store',reserve_bytes=256*1024**2)
+                repeated=calculate(bind_native_trace_author(loaded),context=context,artifact_root=root/'store',reserve_bytes=256*1024**2)
             self.assertEqual(result['run_state']['execution_status'],'succeeded')
             self.assertEqual(result['run_state']['publication_status'],'ready')
             self.assertEqual(set(result['provenance']['stages']),{'geometry','model','fields','trace'})

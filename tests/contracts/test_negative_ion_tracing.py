@@ -5,9 +5,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from msplatform.backends.simion.rf_tracing_program import render_rf_controls
-from msplatform.backends.simion.tracing_collection import collect_tracing_logs
-from msplatform.backends.simion.tracing_execution import plan_tracing_execution
+from msplatform.adapters.simion.rf_tracing_program import render_rf_controls
+from msplatform.adapters.simion.tracing_collection import collect_tracing_logs
+from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
 from tests.contracts.test_simion_rf_tracing import rf_tracing_case
 from tests.contracts.test_support.terminal_evidence_fixture import terminal_wire_lines
 

@@ -6,7 +6,7 @@ from msplatform.components.orthogonal_accelerator.sectioned_geometry import reso
 import copy
 import unittest
 
-from msplatform.backends.simion.bare_three_zone_component import (
+from msplatform.adapters.simion.bare_three_zone_electrodes import (
     render_bare_three_zone_electrode_body,
 )
 from msplatform.adapters.simion.accelerator_renderer import render_accelerator_local_geometry

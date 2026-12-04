@@ -6,11 +6,10 @@ import copy
 import unittest
 from pathlib import Path
 
-from msplatform.backends.simion.mr_geometry import resolve_mr_geometry as resolve_geometry
-from msplatform.backends.simion.two_zone_candidate import resolve_closed_two_zone_electrodes
-from msplatform.components.multi_reflection_tof.candidate_contract import (
-    CandidateContractError, load_contract,
-)
+from msplatform.adapters.simion.mr_geometry import resolve_mr_geometry as resolve_geometry
+from msplatform.adapters.simion.two_zone_electrodes import resolve_closed_two_zone_electrodes
+from msplatform.contracts.machine_contracts import ModelContractError
+from msplatform.inputs.mr_physical_model import read_current_physical_model
 
 
 PROJECT = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"
@@ -18,7 +17,7 @@ PROJECT = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi
 
 class PrismShieldExitExtensionTest(unittest.TestCase):
     def setUp(self) -> None:
-        self.contract = load_contract(PROJECT.parents[3] / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json")
+        self.contract = read_current_physical_model(PROJECT.parents[3] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").document
         # Small solver-neutral fixture in the existing OA resolved projection.
         authority = geometry_authority(self.contract)
         oa = resolve_closed_two_zone_electrodes(
@@ -69,7 +68,7 @@ class PrismShieldExitExtensionTest(unittest.TestCase):
 
     def test_missing_assembly_or_support_fails(self) -> None:
         for assembly in (None, {}, {"accelerator_resolved_electrodes": {}}):
-            with self.subTest(assembly=assembly), self.assertRaises(CandidateContractError):
+            with self.subTest(assembly=assembly), self.assertRaises(ModelContractError):
                 resolve_geometry(self.candidate(), accelerator_assembly=assembly, accelerator_geometry_authority=geometry_authority(self.candidate()))
 
     def test_nonpositive_nonfinite_or_unknown_candidate_input_fails(self) -> None:
@@ -77,17 +76,17 @@ class PrismShieldExitExtensionTest(unittest.TestCase):
                           {"clearance_mm": float("inf")}, {"clearance_mm": 1, "end_z_mm": -1.5}, None):
             contract = self.candidate()
             contract["prisms"]["ground_shields"][0]["extension_to_accelerator_exit"] = extension
-            with self.subTest(extension=extension), self.assertRaises(CandidateContractError):
+            with self.subTest(extension=extension), self.assertRaises(ModelContractError):
                 resolve_geometry(contract, accelerator_assembly=self.assembly, accelerator_geometry_authority=geometry_authority(contract))
 
     def test_other_shield_and_nonextension_endpoint_fail(self) -> None:
         contract = copy.deepcopy(self.contract)
         contract["prisms"]["ground_shields"][1]["extension_to_accelerator_exit"] = {"clearance_mm": 1}
-        with self.assertRaises(CandidateContractError):
+        with self.assertRaises(ModelContractError):
             resolve_geometry(contract, accelerator_assembly=self.assembly, accelerator_geometry_authority=geometry_authority(contract))
         assembly = copy.deepcopy(self.assembly)
         assembly["accelerator_iob_origin_mm"][2] = -40
-        with self.assertRaises(CandidateContractError):
+        with self.assertRaises(ModelContractError):
             resolve_geometry(self.candidate(), accelerator_assembly=assembly, accelerator_geometry_authority=geometry_authority(self.candidate()))
 
 

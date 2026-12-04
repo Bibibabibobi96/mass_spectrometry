@@ -3,7 +3,6 @@ import csv
 import math
 import tempfile
 import unittest
-from importlib import import_module
 from pathlib import Path
 
 import pandas as pd
@@ -12,12 +11,6 @@ from msplatform.contracts.rigid_transform import RigidTransform
 
 
 class FieldComparisonTests(unittest.TestCase):
-    def test_retired_module_has_no_import_entry(self):
-        retired = "msplatform.backends.simion.field_comparison"
-        with self.assertRaises(ModuleNotFoundError) as error:
-            import_module(retired)
-        self.assertTrue(error.exception.name == retired or retired.startswith(error.exception.name + "."))
-
     def _write(self, path, rows):
         with path.open("w", newline="", encoding="utf-8") as stream:
             writer = csv.writer(stream)

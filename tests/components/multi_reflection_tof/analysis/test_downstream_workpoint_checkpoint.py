@@ -7,12 +7,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from msplatform.workflows.mr_design.downstream_workpoint_checkpoint import (
+from msplatform.applications.mr_workpoint_recovery import (
     reconstruct_checkpoint,
 )
-from msplatform.workflows.mr_design.downstream_workpoint import (
-    decide_iteration,
-)
+from msplatform.components.multi_reflection_tof.workpoint_decisions import decide_iteration
 
 
 def write_json(path: Path, value: object) -> Path:

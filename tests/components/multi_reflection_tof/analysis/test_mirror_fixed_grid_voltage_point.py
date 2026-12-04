@@ -6,12 +6,10 @@ import unittest
 from pathlib import Path
 
 from msplatform.io.file_identity import file_sha256
-from msplatform.workflows.mr_design.mirror_fixed_grid_voltage_point import (
+from msplatform.components.multi_reflection_tof.fixed_grid_voltage_point import (
     build_fixed_grid_point_receipt,
 )
-from msplatform.components.multi_reflection_tof.candidate_contract import (
-    CandidateContractError,
-)
+from msplatform.contracts.machine_contracts import ModelContractError
 
 
 class FixedGridVoltagePointTests(unittest.TestCase):
@@ -21,7 +19,6 @@ class FixedGridVoltagePointTests(unittest.TestCase):
             family = root / "family.json"
             contract = root / "contract.json"
             correction = root / "correction.json"
-            output = root / "point.json"
             family.write_text(json.dumps({
                 "voltage_bounds_v": {
                     "mirror_B": [-10000, 10000], "mirror_C": [-5000, 5000],
@@ -51,7 +48,7 @@ class FixedGridVoltagePointTests(unittest.TestCase):
             }))
             result = build_fixed_grid_point_receipt(
                 correction_path=correction, family_path=family,
-                contract_path=contract, output_path=output,
+                contract_path=contract,
             )
             self.assertEqual(result["role"], "mrtof_fixed_grid_mirror_voltage_point")
             self.assertIn("not_a_candidate", result["qualification"])
@@ -85,10 +82,10 @@ class FixedGridVoltagePointTests(unittest.TestCase):
                     "coarse_normalized_period_slopes_per_v": [0, 0, 0],
                 },
             }))
-            with self.assertRaisesRegex(CandidateContractError, "out of bounds"):
+            with self.assertRaisesRegex(ModelContractError, "out of bounds"):
                 build_fixed_grid_point_receipt(
                     correction_path=correction, family_path=family,
-                    contract_path=contract, output_path=root / "point.json",
+                    contract_path=contract,
                 )
 
     def test_secant_model_proposal_becomes_an_independent_validation_point(self) -> None:
@@ -97,7 +94,6 @@ class FixedGridVoltagePointTests(unittest.TestCase):
             family = root / "family.json"
             contract = root / "contract.json"
             correction = root / "correction.json"
-            output = root / "point.json"
             family.write_text(json.dumps({
                 "voltage_bounds_v": {
                     "mirror_B": [-10000, 10000], "mirror_C": [-5000, 5000],
@@ -123,7 +119,7 @@ class FixedGridVoltagePointTests(unittest.TestCase):
             }))
             result = build_fixed_grid_point_receipt(
                 correction_path=correction, family_path=family,
-                contract_path=contract, output_path=output,
+                contract_path=contract,
             )
             self.assertEqual(result["mirror_E_step_from_source_v"], 2.0)
             self.assertEqual(result["discrepancy_model_independent_voltage_chord_count"], 2)

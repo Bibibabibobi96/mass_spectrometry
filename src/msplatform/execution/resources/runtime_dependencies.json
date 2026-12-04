@@ -24,15 +24,50 @@
       ],
       "files": [
         {
-          "id": "msplatform_workflows_oa_mr_ps1",
-          "source_repo_path": "src/msplatform/workflows/resources/oa_mr.ps1",
+          "id": "oa_mr_continuous_stage",
+          "source_repo_path": "src/msplatform/applications/resources/oa_mr_continuous_stage.ps1",
           "consumers": [
             "oa_mr"
           ]
         },
         {
-          "id": "msplatform_workflows_paired_accelerator_pulse_controller_ps1",
-          "source_repo_path": "src/msplatform/workflows/resources/paired_accelerator_pulse_controller.ps1",
+          "id": "oa_mr_simion_transport",
+          "source_repo_path": "src/msplatform/adapters/simion/resources/oa_mr_transport.ps1",
+          "consumers": [
+            "oa_mr"
+          ]
+        },
+        {
+          "id": "paired_pulse_phase_transport",
+          "source_repo_path": "src/msplatform/applications/resources/paired_pulse_phase.ps1",
+          "consumers": [
+            "paired_accelerator_pulse"
+          ]
+        },
+        {
+          "id": "paired_pulse_iob_verification",
+          "source_repo_path": "src/msplatform/adapters/simion/resources/paired_pulse_iob_verification.ps1",
+          "consumers": [
+            "paired_accelerator_pulse"
+          ]
+        },
+        {
+          "id": "paired_pulse_simion_baseline",
+          "source_repo_path": "src/msplatform/adapters/simion/resources/run_paired_pulse_baseline.ps1",
+          "consumers": [
+            "paired_accelerator_pulse"
+          ]
+        },
+        {
+          "id": "paired_pulse_simion_replay",
+          "source_repo_path": "src/msplatform/adapters/simion/resources/run_paired_pulse_replay.ps1",
+          "consumers": [
+            "paired_accelerator_pulse"
+          ]
+        },
+        {
+          "id": "paired_pulse_comsol",
+          "source_repo_path": "src/msplatform/adapters/comsol/launcher/run_paired_pulse.ps1",
           "consumers": [
             "paired_accelerator_pulse"
           ]
@@ -40,13 +75,6 @@
         {
           "id": "orthogonal_accelerator_component_contract",
           "source_repo_path": "src/msplatform/components/orthogonal_accelerator/component_contract.json",
-          "consumers": [
-            "oa_mr"
-          ]
-        },
-        {
-          "id": "assembly_registry",
-          "source_repo_path": "src/msplatform/workflows/config/assembly_registry.json",
           "consumers": [
             "oa_mr"
           ]
@@ -88,22 +116,22 @@
           ]
         },
         {
-          "id": "msplatform_simion_resources_mrtof_candidate_lua",
-          "source_repo_path": "src/msplatform/adapters/simion/resources/mrtof_candidate.lua",
+          "id": "msplatform_simion_resources_mr_transport_lua",
+          "source_repo_path": "src/msplatform/adapters/simion/resources/mr_transport.lua",
           "consumers": [
             "oa_mr"
           ]
         },
         {
-          "id": "msplatform_simion_resources_candidate_voltage_map_lua",
-          "source_repo_path": "src/msplatform/adapters/simion/resources/candidate_voltage_map.lua",
+          "id": "msplatform_simion_resources_mr_electrode_voltages_lua",
+          "source_repo_path": "src/msplatform/adapters/simion/resources/mr_electrode_voltages.lua",
           "consumers": [
             "oa_mr"
           ]
         },
         {
-          "id": "msplatform_components_mr_simion_candidate_two_zone_json",
-          "source_repo_path": "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json",
+          "id": "msplatform_components_mr_physical_model_v2_json",
+          "source_repo_path": "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json",
           "consumers": [
             "oa_mr"
           ]

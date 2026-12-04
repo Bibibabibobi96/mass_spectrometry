@@ -5,7 +5,7 @@ from pathlib import Path
 
 from tools.repository.repository_root import REPO_ROOT
 from msplatform.contracts.machine_contracts import ContractError, load_json, validate_schema
-from msplatform.workflows.design_request import validate_request
+from msplatform.inputs.design_request import validate_request
 
 
 HERE = Path(__file__).resolve().parent / "fixtures"

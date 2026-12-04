@@ -9,7 +9,7 @@ from msplatform.components.multi_reflection_tof.prism_l0 import (
     derive_first_prism_l0,
     ray_segment_intersection_yz,
 )
-from msplatform.components.multi_reflection_tof.candidate_contract import load_contract
+from msplatform.inputs.mr_physical_model import read_current_physical_model
 
 
 PROJECT = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"
@@ -17,7 +17,7 @@ PROJECT = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi
 
 class FirstPrismL0Test(unittest.TestCase):
     def setUp(self) -> None:
-        self.contract = load_contract(PROJECT.parents[3] / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json")
+        self.contract = read_current_physical_model(PROJECT.parents[3] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").document
 
     def test_derives_total_energy_partition_triangle_crossings_and_static_seed(self) -> None:
         self.contract["accelerator"]["focus_y_anchor"]["project_y_mm"] = -45.0

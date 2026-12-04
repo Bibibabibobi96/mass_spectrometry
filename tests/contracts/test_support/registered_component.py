@@ -6,7 +6,7 @@ def resolve(source,profile):
     if set(source)!={'width_mm'} or type(source['width_mm']) not in (int,float) or source['width_mm']<=0:
         raise ContractError('toy width must be explicitly positive')
     width=source['width_mm']
-    interface=dict(schema_version=3,role='component_geometry_interface',project_id='toy_registered',variant_id='box_union',
+    interface=dict(schema_version=5,role='component_geometry_interface',component_id='toy_registered',variant_id='box_union',
         geometry_profile_id=profile,local_frame_id='toy_local',length_unit='mm',
         ports={'out':dict(surface_kind='aperture_outer_face',center_mm=[0,0,width/2],outward_normal=[0,0,1],
             wall_thickness_mm=1,cross_section=dict(shape='rectangle',width_mm=1,height_mm=1,width_axis=[1,0,0],height_axis=[0,1,0]))},

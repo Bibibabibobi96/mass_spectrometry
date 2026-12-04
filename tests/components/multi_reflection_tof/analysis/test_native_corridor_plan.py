@@ -6,29 +6,32 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from msplatform.backends.simion import native_corridor_plan
-from msplatform.backends.simion.native_corridor_plan import derive_native_corridor_plan
-from msplatform.backends.simion.mr_geometry import validate_generation_grid_pitch
-from msplatform.backends.simion.native_corridor_response_bank import (
-    NATIVE_RESPONSE_NAMES,
-    RAW_NAME,
-    RECEIPT_NAME,
-    STANDALONE_RESPONSE_NAMES,
+from msplatform.adapters.simion import native_corridor_plan
+from msplatform.adapters.simion.native_corridor_plan import derive_native_corridor_plan
+from msplatform.contracts.native_grid import validate_generation_grid_pitch
+from msplatform.adapters.simion.mr_response_bank import (
+    NATIVE_RESPONSE_NAMES, RAW_NAME, RECEIPT_NAME, STANDALONE_RESPONSE_NAMES,
     response_bank_filenames,
 )
-from msplatform.backends.simion.native_corridor_geometry import (
-    build_native_corridor_gem,
-)
-from msplatform.components.multi_reflection_tof.candidate_contract import (
-    CandidateContractError,
-)
+from msplatform.adapters.simion.mr_corridor_geometry import build_native_corridor_gem
+from msplatform.inputs.mr_physical_model import read_current_physical_model
+from msplatform.contracts.machine_contracts import ModelContractError
 
 
 PROJECT = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"
-CONTRACT = PROJECT.parents[3] / 'src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json'
+CONTRACT = PROJECT/'config/mr_physical_model_v2.json'
 
 
 class NativeCorridorPlanTest(unittest.TestCase):
+    def test_current_transport_resources_have_no_retired_locators(self) -> None:
+        from msplatform.adapters.simion.resources import native_resource_path
+        for name in ("mr_transport.lua", "mr_electrode_voltages.lua"):
+            self.assertTrue(native_resource_path(name).is_file())
+        for name in ("mrtof_candidate.lua", "candidate_voltage_map.lua"):
+            with self.assertRaisesRegex(ValueError, "unsupported SIMION native resource"):
+                native_resource_path(name)
+            self.assertFalse((PROJECT.parents[3] / "src/msplatform/adapters/simion/resources" / name).exists())
+
     def test_generation_quantum_checks_new_grids_without_restricting_old_consumers(self):
         from msplatform.assembly.models.mr_static_field import validate_scalar_grid_pitch_mm
         contract = json.loads(CONTRACT.read_text(encoding='utf-8-sig'))
@@ -39,10 +42,10 @@ class NativeCorridorPlanTest(unittest.TestCase):
         legacy = [.125, .03125, .0625]
         self.assertEqual(validate_scalar_grid_pitch_mm({'pitch_mm': legacy}), legacy)
         for invalid in (.005, .0125, .03125, .0625, .125, 0, -1, True, float('nan'), float('inf')):
-            with self.subTest(invalid=invalid), self.assertRaises(CandidateContractError):
+            with self.subTest(invalid=invalid), self.assertRaises(ModelContractError):
                 validate_generation_grid_pitch(contract, [invalid, .1, .2])
         del contract['simion']['numerical_profiles']['grid_generation']
-        with self.assertRaisesRegex(CandidateContractError, 'spacing_quantum_mm contract'):
+        with self.assertRaisesRegex(ModelContractError, 'spacing_quantum_mm contract'):
             validate_generation_grid_pitch(contract, [.1] * 3)
 
     def test_new_corridor_rejects_nonquantized_mesh_and_unaligned_extent(self):
@@ -52,11 +55,11 @@ class NativeCorridorPlanTest(unittest.TestCase):
                 contract['simion']['native_corridor']['mesh_mm_per_gu'] = mesh
                 path = Path(directory) / 'contract.json'
                 path.write_text(json.dumps(contract))
-                with self.assertRaisesRegex(CandidateContractError, message):
-                    derive_native_corridor_plan(path, accelerator_geometry_authority=geometry_authority(path))
+                with self.assertRaisesRegex(ModelContractError, message):
+                    derive_native_corridor_plan(read_current_physical_model(path).document, accelerator_geometry_authority=geometry_authority(path))
 
     def test_native_corridor_is_derived_directly_from_resolved_geometry(self) -> None:
-        plan = derive_native_corridor_plan(CONTRACT, accelerator_geometry_authority=geometry_authority(CONTRACT))
+        plan = derive_native_corridor_plan(read_current_physical_model(CONTRACT).document, accelerator_geometry_authority=geometry_authority(CONTRACT))
         self.assertEqual(plan['box_project_mm'], [0.0, -147.0, -330.0, 20.0, 463.0, 330.0])
         self.assertNotIn('source_plan', plan)
         self.assertNotIn('source_boxes', plan)
@@ -74,7 +77,7 @@ class NativeCorridorPlanTest(unittest.TestCase):
         self.assertNotIn('analyzer_local_refinement_plan', source)
 
     def test_mr_cache_cannot_build_an_accelerator(self) -> None:
-        source = (PROJECT.parents[3] / 'src/msplatform/backends/simion/native_corridor_identity.py').read_text(encoding='utf-8-sig')
+        source = (PROJECT.parents[3] / 'src/msplatform/adapters/simion/mr_corridor_identity.py').read_text(encoding='utf-8-sig')
         self.assertNotIn('"accelerator"', source)
         self.assertNotIn('standalone_response', source)
         self.assertNotIn('build_accelerator_gem', source)
@@ -92,7 +95,7 @@ class NativeCorridorPlanTest(unittest.TestCase):
         self.assertNotIn('mrtof_analyzer_corridor.pa0', names)
 
     def test_corridor_gem_is_emitted_from_resolved_contract(self) -> None:
-        text = build_native_corridor_gem(CONTRACT, accelerator_geometry_authority=geometry_authority(CONTRACT))
+        text = build_native_corridor_gem(read_current_physical_model(CONTRACT).document, CONTRACT, accelerator_geometry_authority=geometry_authority(CONTRACT))
         self.assertIn('grid_shape=81,3051,3301', text)
         self.assertIn('pa_define(81,3051,3301,planar,x,', text)
         self.assertIn('locate(0,147,330)', text)
@@ -108,12 +111,12 @@ class NativeCorridorPlanTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'contract.json'
             path.write_text(json.dumps(contract), encoding='utf-8')
-            with self.assertRaisesRegex(CandidateContractError, 'surface mode'):
-                derive_native_corridor_plan(path, accelerator_geometry_authority=geometry_authority(path))
+            with self.assertRaisesRegex(ModelContractError, 'surface mode'):
+                derive_native_corridor_plan(read_current_physical_model(path).document, accelerator_geometry_authority=geometry_authority(path))
 
     def test_response_gem_biases_only_requested_physical_electrodes(self) -> None:
         text = build_native_corridor_gem(
-            CONTRACT,
+            read_current_physical_model(CONTRACT).document, CONTRACT,
             physical_electrode_voltages_v={2: 10_000.0, 7: 10_000.0},
         accelerator_geometry_authority=geometry_authority(CONTRACT))
         self.assertNotIn('e(2)', text)
@@ -122,10 +125,10 @@ class NativeCorridorPlanTest(unittest.TestCase):
         self.assertIn('e(0)', text)
 
     def test_runtime_gem_writes_local_ids_without_a_full_array_remap(self) -> None:
-        plan = derive_native_corridor_plan(CONTRACT, accelerator_geometry_authority=geometry_authority(CONTRACT))
+        plan = derive_native_corridor_plan(read_current_physical_model(CONTRACT).document, accelerator_geometry_authority=geometry_authority(CONTRACT))
         mapping = {int(key): int(value) for key, value in plan['physical_to_local_electrode_id'].items()}
         text = build_native_corridor_gem(
-            CONTRACT,
+            read_current_physical_model(CONTRACT).document, CONTRACT,
             physical_to_local_electrode_id=mapping,
         accelerator_geometry_authority=geometry_authority(CONTRACT))
         for identifier in range(1, 9):
@@ -133,7 +136,7 @@ class NativeCorridorPlanTest(unittest.TestCase):
         self.assertNotIn('e(20)', text)
 
     def test_candidate_consumes_role_sidecar_and_adjusts_native_corridor(self) -> None:
-        source = (PROJECT.parents[3] / 'src/msplatform/adapters/simion/resources/mrtof_candidate.lua').read_text(encoding='utf-8-sig')
+        source = (PROJECT.parents[3] / 'src/msplatform/adapters/simion/resources/mr_transport.lua').read_text(encoding='utf-8-sig')
         self.assertIn("program_path:gsub('%.lua$', '.priority.lua')", source)
         self.assertIn("native_corridor_instances[expected_role] = index", source)
         self.assertIn('for index,role in ipairs(expected_roles) do', source)
@@ -168,7 +171,8 @@ class NativeCorridorPlanTest(unittest.TestCase):
 
     def test_end_to_end_runner_produces_each_full_response_from_coarse_basis(self) -> None:
         source = (PROJECT.parents[3] / 'src/msplatform/adapters/simion/resources' / 'run_native_corridor_qualification.ps1').read_text(encoding='utf-8-sig')
-        self.assertIn("'-m','msplatform.backends.simion.pa_family_cache'", source)
+        self.assertIn("'-m','msplatform.applications.pa_family_worker'", source)
+        self.assertNotIn('msplatform.backends.simion.pa_family_cache', source)
         self.assertIn("--action','store-probe'", source)
         self.assertIn("'--action','store-advance'", source)
         self.assertNotIn("'--action','advance-transaction'", source)
@@ -210,7 +214,9 @@ class NativeCorridorPlanTest(unittest.TestCase):
         self.assertNotIn('Invoke-ArtifactCapacityGate', source)
         self.assertNotIn('RequiredHeadroomBytes', source)
         self.assertNotIn('MaximumNewArtifactBytes', source)
-        self.assertIn('native_corridor_geometry', source)
+        self.assertIn("'msplatform.applications.mr_corridor_preparation','geometry'", source)
+        self.assertNotIn('msplatform.backends.simion.native_corridor_geometry', source)
+        self.assertEqual(source.count("'--frozen-input-manifest',$freezeManifestPath"), 3)
         self.assertIn("'--physical-to-local-map',$mapping", source)
         self.assertNotIn('remap_pa_electrode_ids.lua', source)
         self.assertNotIn('[Parameter(Mandatory)][string]$RawGeometryPath', source)

@@ -12,41 +12,14 @@ from msplatform.adapters.simion.native_completion import retention_api
 from msplatform.execution.manifest_publication import publish_run_manifest
 from msplatform.io.manifest_records import file_record
 from msplatform.storage.store import ArtifactStore
-from msplatform.workflows.historical_comsol_detector import (
+from msplatform.applications.oa_historical_detector import (
     publish_failed_historical_comsol_report, publish_historical_comsol_report,
 )
 from tests.contracts.test_support.historical_mass_fixture import PROJECT
 
 
 class HistoricalComsolReportTests(unittest.TestCase):
-    @unittest.skipUnless(os.name == "nt", "Windows file identity guard")
-    def test_recorded_source_bins_share_one_typed_product(self):
-        import numpy as np
-        from msplatform.compute.oa_peak_analysis import analyze_single, read_particle_table, load_contract
-        from msplatform.analysis.single_reflection_peak_analysis import analyze_peak_frame
-        from msplatform.results.peak_spectrum import read_report_source_mapping_bins
-        original=Path(r'C:\Users\Liao\mass_spectrometry\artifacts\projects\single_reflection_oa_tof_mass_analyzer\runs\20260729_112246__sim__cross__vnext-n1000-r2\results\comsol_particles.csv')
-        if not original.is_file(): self.skipTest('historical observed particles unavailable')
-        saved=original.read_bytes()
-        with tempfile.TemporaryDirectory() as directory:
-            root=Path(directory);subset=b'\n'.join(saved.splitlines()[:101])+b'\n';source=self.make_source(root,events_bytes=subset)
-            store=ArtifactStore(root/'store',high_water_bytes=100_000_000,low_water_bytes=80_000_000,safety_bytes=0)
-            run,published=publish_historical_comsol_report(file_record(source/'run_manifest.json'),mode='design_candidate',request_output='results/request.json',events_output='results/events.csv',analysis_contract_input='analysis_contract',geometry_input='geometry',store=store,reserve_bytes=20_000_000)
-            analyze_single(source/'results/events.csv',root/'single',524,label='sealed fixture',result_schema_version=4)
-            left=read_report_source_mapping_bins(published/'results/metrics.json')
-            right=read_report_source_mapping_bins(root/'single/metrics.json')
-            self.assertEqual(left.schema.names,right.schema.names)
-            frame,_=read_particle_table(source/'results/events.csv');_,settings=load_contract()
-            _,_,arrays=analyze_peak_frame(frame,524,settings,result_schema_version=4)
-            for name, key in [('initial_z_bin_center_mm','z_bin_center_mm'),('particle_count','z_bin_particle_count'),('mean_tof_us','z_bin_mean_tof_us'),('std_tof_ns','z_bin_std_tof_ns')]:
-                np.testing.assert_array_equal(left[name].to_numpy(),right[name].to_numpy())
-                np.testing.assert_array_equal(left[name].to_numpy(),arrays[key])
-            for output in (published/'results',root/'single'):
-                self.assertFalse((output/'source_mapping_bins.csv').exists())
-                self.assertTrue((output/'source_mapping_bins.parquet').is_file())
-            self.assertEqual(original.read_bytes(),saved)
-
-    def make_source(self, root, events_bytes=None):
+    def make_source(self, root):
         source = root / "20261101_100000__sim__comsol__fixture"
         (source / "inputs").mkdir(parents=True)
         (source / "results").mkdir()
@@ -55,10 +28,7 @@ class HistoricalComsolReportTests(unittest.TestCase):
         geometry.write_bytes((PROJECT / "config/resolved_geometry.json").read_bytes())
         contract.write_bytes((PROJECT / "config/analysis_contract.json").read_bytes())
         events = source / "results/events.csv"
-        if events_bytes is None:
-            events.write_text("Ion,TofUs\n" + "".join(f"{i},{70 + i * 0.00001}\n" for i in range(1,101)), encoding="utf-8")
-        else:
-            events.write_bytes(events_bytes)
+        events.write_text("Ion,TofUs\n" + "".join(f"{i},{70 + i * 0.00001}\n" for i in range(1,101)), encoding="utf-8")
         request = source / "results/request.json"
         request.write_text(json.dumps(dict(schema_version=1, role="oatof_comsol_detector_events_analysis_request",
             solver="COMSOL", label="sealed fixture", nominal_mass_Da=524, raw_events_csv=str(events),
@@ -78,7 +48,7 @@ class HistoricalComsolReportTests(unittest.TestCase):
                 "msplatform.workflows.oa_candidate.run_candidate", "--postprocess-from", "old", "--run-id", "new"],
                 cwd=directory, capture_output=True, text=True, encoding="utf-8", timeout=30, check=False)
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn("No module named msplatform.workflows.oa_candidate.run_candidate", result.stderr)
+            self.assertIn("No module named 'msplatform.workflows'", result.stderr)
             self.assertEqual(list(Path(directory).iterdir()), [])
 
     def test_published_report_and_source_tamper(self):
@@ -98,8 +68,8 @@ class HistoricalComsolReportTests(unittest.TestCase):
             self.assertFalse((published / "results/particles_normalized.csv").exists())
             self.assertFalse((published / "results/detected_observations.parquet").exists())
             self.assertTrue((published / "results/peak_overview.png").is_file())
-            from msplatform.compute.oa_peak_analysis import analyze_single
-            original = analyze_single(source / "results/events.csv", root / "baseline", 524,
+            from msplatform.applications.oa_peak_analysis import _write_single
+            original = _write_single(source / "results/events.csv", root / "baseline", 524,
                                       label="sealed fixture", result_schema_version=4)
             self.assertEqual(metrics["metrics"], original["metrics"])
             self.assertEqual(metrics["input"], original["input"])
@@ -123,7 +93,7 @@ class HistoricalComsolReportTests(unittest.TestCase):
                 with self.assertRaises(PermissionError):
                     (source / "results/events.csv").write_text("changed", encoding="utf-8")
                 return plot_single(*args, **kwargs)
-            with patch("msplatform.workflows.historical_comsol_detector.plot_single", side_effect=checked_plot):
+            with patch("msplatform.applications.oa_historical_detector.plot_single", side_effect=checked_plot):
                 publish_historical_comsol_report(file_record(source / "run_manifest.json"), mode="design_candidate",
                     request_output="results/request.json", events_output="results/events.csv",
                     analysis_contract_input="analysis_contract", geometry_input="geometry",
@@ -273,6 +243,75 @@ class HistoricalComsolReportTests(unittest.TestCase):
                         request_output="results/request.json", events_output="results/events.csv",
                         analysis_contract_input="analysis_contract", geometry_input="geometry",
                         store=store, reserve_bytes=20_000_000)
+
+    def test_sealed_two_zone_extraction_versions_and_native_claims_are_strict(self):
+        from msplatform.io.file_identity import guarded_file_identity
+        from msplatform.results.historical_comsol_source import read_sealed_two_zone_extraction_validation
+        import copy
+        original=dict(candidate_model_validation="passed",parent_model_saved=False,
+            native_particle_solve_count=0,native_field_solve_count=0,nP=100,nDet=100)
+        current=dict(schema_version=2,role="oa_tof_two_zone_saved_extraction",two_zone_model_validation="passed",
+            parent_model_saved=False,native_particle_solve_count=0,native_field_solve_count=0,nP=100,nDet=100)
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/"recorded_validation.json"
+            for version in (original,current):
+                path.write_text(json.dumps(version),encoding="utf-8");record=file_record(path);before=path.read_bytes()
+                with guarded_file_identity(path,expected_bytes=record["bytes"],expected_sha256=record["sha256"]):
+                    result=read_sealed_two_zone_extraction_validation(json.loads(path.read_text(encoding="utf-8")))
+                self.assertEqual(result["particle_count"],100);self.assertEqual(result["native_particle_solve_count"],0)
+                self.assertEqual(path.read_bytes(),before)
+            for key,value in (("schema_version",1),("role","another-role"),("nP",99),("nDet",99),
+                              ("native_particle_solve_count",1),("native_field_solve_count",1),
+                              ("parent_model_saved",True),("two_zone_model_validation","failed"),("candidate_model_validation","passed")):
+                with self.subTest(key=key):
+                    document=copy.deepcopy(current);document[key]=value
+                    with self.assertRaises(ValueError):read_sealed_two_zone_extraction_validation(document)
+
+    def test_failed_cold_execution_uses_exact_shared_versioned_decoder(self):
+        import copy
+        from msplatform.results.historical_comsol_source import _failed_cold_execution_entrypoint
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);original=root/"historical_detector_extraction.py";original.write_text("# exact held cold action\n",encoding="utf-8")
+            frozen=root/"action.py";frozen.write_bytes(original.read_bytes())
+            descriptor=dict(project="single_reflection_oa_tof_mass_analyzer",mode="saved_detector_extraction",run_id="cold-fixture")
+            action=dict(entrypoint=file_record(frozen),source_entrypoint=file_record(original))
+            for version in (1,2):
+                document=dict(schema_version=version,role="run_artifact_workflow_request" if version==1 else "managed_stage_request",
+                    payload={"action":"reextract_oatof_saved_solution"},expected_operation_ids=["reextract_saved_detector"])
+                document.update({"package" if version==1 else "stage":descriptor,"prepared" if version==1 else "action":action})
+                self.assertEqual(_failed_cold_execution_entrypoint(document,"cold-fixture"),file_record(frozen))
+                for arm in ("mixed","wrong_role","project","mode","run","action","operations","source_hash","source_bytes"):
+                    with self.subTest(version=version,arm=arm):
+                        value=copy.deepcopy(document);stage=value["package" if version==1 else "stage"];prepared=value["prepared" if version==1 else "action"]
+                        if arm=="mixed":value["stage" if version==1 else "package"]={}
+                        elif arm=="wrong_role":value["role"]="managed_stage_request" if version==1 else "run_artifact_workflow_request"
+                        elif arm in ("project","mode"):stage[arm]="wrong"
+                        elif arm=="run":stage["run_id"]="other"
+                        elif arm=="action":value["payload"]["action"]="other"
+                        elif arm=="operations":value["expected_operation_ids"]=["other"]
+                        elif arm=="source_hash":prepared["source_entrypoint"]["sha256"]="0"*64
+                        else:prepared["source_entrypoint"]["bytes"]+=1
+                        with self.assertRaises(ValueError):_failed_cold_execution_entrypoint(value,"cold-fixture")
+
+    def test_retired_publisher_module_cannot_start_and_result_decoder_is_cold(self):
+        with tempfile.TemporaryDirectory() as directory:
+            environment=dict(os.environ,PYTHONPATH=str(Path(__file__).resolve().parents[2]/"src"))
+            result=subprocess.run([sys.executable,"-m","msplatform.workflows.historical_comsol_detector"],
+                cwd=directory,env=environment,capture_output=True,text=True,encoding="utf-8",timeout=30,check=False)
+            self.assertNotEqual(result.returncode,0)
+            self.assertIn("No module named 'msplatform.workflows'",result.stderr)
+            code="""import importlib.abc,sys
+class Cold(importlib.abc.MetaPathFinder):
+ def find_spec(self,fullname,path=None,target=None):
+  if fullname.startswith(('msplatform.workflows','msplatform.applications','msplatform.adapters','msplatform.execution')):
+   raise RuntimeError('forbidden inverse import: '+fullname)
+sys.meta_path.insert(0,Cold())
+import msplatform.results.historical_comsol_source
+"""
+            result=subprocess.run([sys.executable,"-c",code],cwd=directory,env=environment,
+                capture_output=True,text=True,encoding="utf-8",timeout=30,check=False)
+            self.assertEqual(result.returncode,0,result.stderr)
+            self.assertEqual(list(Path(directory).iterdir()),[])
 
 
 if __name__ == "__main__":

@@ -9,7 +9,7 @@ from typing import Any
 from msplatform.io.file_identity import file_sha256
 from msplatform.io.manifest_records import verify_record
 from msplatform.io.strict_json import load_json_object
-from msplatform.contracts.machine_contracts import CandidateContractError
+from msplatform.contracts.machine_contracts import ModelContractError
 
 
 L0_STATUS = "l0_voltage_family_member_not_l1_validated"
@@ -20,16 +20,16 @@ GAMMA_SELECTION_STATUS = (
 
 
 def _load_json(path: Path, label: str) -> dict[str, Any]:
-    return load_json_object(path, error_type=CandidateContractError)
+    return load_json_object(path, error_type=ModelContractError)
 
 
 def _finite_float(value: object, label: str) -> float:
     try:
         result = float(value)
     except (TypeError, ValueError) as error:
-        raise CandidateContractError(f"{label} must be numeric") from error
+        raise ModelContractError(f"{label} must be numeric") from error
     if not math.isfinite(result):
-        raise CandidateContractError(f"{label} must be finite")
+        raise ModelContractError(f"{label} must be finite")
     return result
 
 
@@ -43,35 +43,35 @@ def validate_and_summarize(l0_path: Path, l1_path: Path, *, physical_model_recor
     contract_sha256 = physical_model_record["sha256"].upper()
     l0_sha256 = file_sha256(l0_path)
     if l0.get("status") != L0_STATUS:
-        raise CandidateContractError(f"L0 receipt status is not accepted: {l0.get('status')}")
+        raise ModelContractError(f"L0 receipt status is not accepted: {l0.get('status')}")
     if l1.get("status") != L1_STATUS:
-        raise CandidateContractError(f"L1 receipt status is not accepted: {l1.get('status')}")
+        raise ModelContractError(f"L1 receipt status is not accepted: {l1.get('status')}")
     if l0.get("input", {}).get("contract_sha256") != contract_sha256:
-        raise CandidateContractError("L0 receipt does not bind the frozen contract")
+        raise ModelContractError("L0 receipt does not bind the frozen contract")
     if l1.get("input", {}).get("contract", {}).get("sha256") != contract_sha256:
-        raise CandidateContractError("L1 receipt does not bind the frozen contract")
+        raise ModelContractError("L1 receipt does not bind the frozen contract")
     if l1.get("input", {}).get("l0_receipt", {}).get("sha256") != l0_sha256:
-        raise CandidateContractError("L1 receipt does not bind the supplied L0 receipt")
+        raise ModelContractError("L1 receipt does not bind the supplied L0 receipt")
 
     search = l0.get("parallel_restart_search")
     if not isinstance(search, dict):
-        raise CandidateContractError("L0 receipt omits parallel_restart_search")
+        raise ModelContractError("L0 receipt omits parallel_restart_search")
     profile, l1_profile = search_profile, screen_profile
     restart_count = int(search.get("restart_count", -1))
     if restart_count != int(profile["restart_count"]):
-        raise CandidateContractError("L0 restart count differs from the frozen search profile")
+        raise ModelContractError("L0 restart count differs from the frozen search profile")
     accepted_indices = search.get("accepted_l0_restart_indices")
     if not isinstance(accepted_indices, list) or not accepted_indices:
-        raise CandidateContractError("L0 search accepted no family member")
+        raise ModelContractError("L0 search accepted no family member")
     if any(not isinstance(index, int) or index < 0 or index >= restart_count for index in accepted_indices):
-        raise CandidateContractError("L0 accepted restart indices are invalid")
+        raise ModelContractError("L0 accepted restart indices are invalid")
 
     continuation = l1.get("gamma_target_continuation")
     convergence = l1.get("gamma_target_probe_convergence")
     if not isinstance(continuation, dict) or continuation.get("status") != GAMMA_SELECTION_STATUS:
-        raise CandidateContractError("L1 gamma-target continuation did not pass")
+        raise ModelContractError("L1 gamma-target continuation did not pass")
     if not isinstance(convergence, dict) or convergence.get("status") != "pass":
-        raise CandidateContractError("L1 finite-difference probe convergence did not pass")
+        raise ModelContractError("L1 finite-difference probe convergence did not pass")
     residual_degrees = abs(_finite_float(continuation.get("gamma_residual_degrees"), "gamma residual"))
     residual_limit_degrees = _finite_float(
         l1_profile["maximum_gamma_target_residual_degrees"], "contract gamma residual limit"
@@ -83,43 +83,43 @@ def validate_and_summarize(l0_path: Path, l1_path: Path, *, physical_model_recor
         rel_tol=0.0,
         abs_tol=0.0,
     ):
-        raise CandidateContractError("L1 gamma residual limit differs from the frozen contract")
+        raise ModelContractError("L1 gamma residual limit differs from the frozen contract")
     if residual_degrees > residual_limit_degrees:
-        raise CandidateContractError("L1 gamma residual exceeds its declared tolerance")
+        raise ModelContractError("L1 gamma residual exceeds its declared tolerance")
 
     selected = continuation.get("l0_receipt")
     if not isinstance(selected, dict):
-        raise CandidateContractError("L1 continuation omits its selected L0-family member")
+        raise ModelContractError("L1 continuation omits its selected L0-family member")
     voltages = selected.get("electrode_voltages_v")
     slopes = selected.get("normalized_period_slopes_per_v")
     if not isinstance(voltages, list) or len(voltages) != 5:
-        raise CandidateContractError("selected mirror voltage vector must contain A--E")
+        raise ModelContractError("selected mirror voltage vector must contain A--E")
     if not isinstance(slopes, list) or len(slopes) != 3:
-        raise CandidateContractError("selected mirror receipt must report three local period slopes")
+        raise ModelContractError("selected mirror receipt must report three local period slopes")
     voltages_v = [_finite_float(value, "mirror voltage") for value in voltages]
     slopes_per_v = [_finite_float(value, "normalized period slope") for value in slopes]
     if voltages_v[0] != 0.0:
-        raise CandidateContractError("mirror electrode A must remain grounded")
+        raise ModelContractError("mirror electrode A must remain grounded")
     energies_v = list(energy_nodes_v)
     if voltages_v[-1] <= max(energies_v):
-        raise CandidateContractError("mirror electrode E must remain above the maximum energy node")
+        raise ModelContractError("mirror electrode E must remain above the maximum energy node")
     lower_bounds, upper_bounds = voltage_bounds_v
     if any(not low <= value <= high for value, low, high in zip(voltages_v[1:], lower_bounds, upper_bounds, strict=True)):
-        raise CandidateContractError("selected mirror member violates the derived voltage envelope")
+        raise ModelContractError("selected mirror member violates the derived voltage envelope")
     slope_limit = _finite_float(selected.get("maximum_abs_normalized_period_slope_per_v"), "slope limit")
     maximum_abs_slope = max(abs(value) for value in slopes_per_v)
     if maximum_abs_slope > slope_limit:
-        raise CandidateContractError("selected mirror member exceeds the L0 slope tolerance")
+        raise ModelContractError("selected mirror member exceeds the L0 slope tolerance")
 
     stable_count = int(l1.get("l1_stable_count", -1))
     if int(l1.get("l0_accepted_count", -1)) != len(accepted_indices) or stable_count <= 0:
-        raise CandidateContractError("L1 family counts are inconsistent or contain no stable member")
+        raise ModelContractError("L1 family counts are inconsistent or contain no stable member")
     root_family = l1.get("gamma_target_root_family")
     if root_family is None:
         gamma_root_count = 1
     else:
         if not isinstance(root_family, dict):
-            raise CandidateContractError("L1 gamma-target root family must be an object")
+            raise ModelContractError("L1 gamma-target root family must be an object")
         roots = root_family.get("roots")
         if (
             root_family.get("status") != "complete_stable_seed_intersection_family__downstream_selection_pending"
@@ -128,7 +128,7 @@ def validate_and_summarize(l0_path: Path, l1_path: Path, *, physical_model_recor
             or len(roots) != int(root_family.get("probe_converged_root_count", -1))
             or not roots
         ):
-            raise CandidateContractError("L1 gamma-target root family is incomplete or internally inconsistent")
+            raise ModelContractError("L1 gamma-target root family is incomplete or internally inconsistent")
         gamma_root_count = len(roots)
     return {
         "schema_version": 1,

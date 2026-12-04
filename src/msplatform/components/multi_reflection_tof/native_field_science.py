@@ -8,7 +8,7 @@ from pathlib import Path
 import json
 
 from .candidate_voltage import PS_GROUPS, candidate_authority
-from .candidate_contract import CandidateContractError
+from msplatform.contracts.machine_contracts import ModelContractError
 from .operating_authority import vector as _finite_vector
 
 RESPONSE_NORMALIZATION_V = 10000.0
@@ -165,21 +165,35 @@ def _te1_reference(path: Path) -> tuple[dict[str, Any], float, list[float], list
         or reference.get("qualification") != "diagnostic_only__complete_3d_detector_response_pending"
         or reference.get("mode") != "TE1"
     ):
-        raise CandidateContractError("reference must be one schema-1 TE1 variation")
+        raise ModelContractError("reference must be one schema-1 TE1 variation")
     try:
         coordinate = float(reference["coordinate"])
     except (KeyError, TypeError, ValueError) as error:
-        raise CandidateContractError("reference TE1 coordinate is invalid") from error
+        raise ModelContractError("reference TE1 coordinate is invalid") from error
     if not math.isfinite(coordinate) or coordinate == 0.0:
-        raise CandidateContractError("reference TE1 coordinate must be finite and nonzero")
+        raise ModelContractError("reference TE1 coordinate must be finite and nonzero")
     base = _finite_vector(reference.get("base_mirror_voltages_v"), 5, "base voltages")
     target = _finite_vector(reference.get("target_mirror_voltages_v"), 5, "target voltages")
     delta = _finite_vector(reference.get("voltage_delta_v"), 4, "voltage delta")
     if base[0] != 0.0 or target[0] != 0.0:
-        raise CandidateContractError("mirror ground voltage must remain zero")
+        raise ModelContractError("mirror ground voltage must remain zero")
     if any(
         not math.isclose(target[index + 1] - base[index + 1], delta[index], rel_tol=0.0, abs_tol=1e-9)
         for index in range(4)
     ):
-        raise CandidateContractError("reference TE1 variation delta is inconsistent")
+        raise ModelContractError("reference TE1 variation delta is inconsistent")
     return reference, coordinate, base, delta
+
+
+def check_mirror_parent_bounds(geometry: dict[str, Any], bounds: list[float]) -> None:
+    """The x-mirrored parent must contain every changed mirror conductor AABB."""
+    for key in ("mirror_electrodes", "mirror_ground_shields", "mirror_e_closures"):
+        for solid in geometry[key]:
+            box = solid["box"]
+            if (
+                len(box) != 6
+                or not all(math.isfinite(v) for v in box)
+                or max(abs(box[0]), abs(box[3])) > bounds[3]
+                or any(box[a] < bounds[a] or box[a + 3] > bounds[a + 3] for a in (1, 2))
+            ):
+                raise ValueError("new mirror conductor lies outside the grounded parent grid")

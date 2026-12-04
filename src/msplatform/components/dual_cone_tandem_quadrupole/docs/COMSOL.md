@@ -116,12 +116,12 @@ python -m msplatform.components.dual_cone_tandem_quadrupole.gas_field_validation
 
 验证器检查身份、哈希、字段与行序、规则网格、有限值、理想气体密度闭合、质量守恒和出口压力。`Kn > 0.1` 时仍可保留结果作失效诊断，但验证摘要会把定量连续介质声明标为不允许；这提示后续需要 DSMC/混合方法，而不是把连续介质结果当成可靠真值。
 
-验证通过后，用项目工作流把 CSV 编译为自包含、带哈希的 SIMION Lua 场和严格 manifest：
+从选定 Store 中已发布的 COMSOL 气场生成两份 SIMION 技术输入。引用文件包含原 manifest FileRecord 和 `product_id`。
 
 ```powershell
-src\msplatform\workflows\resources\dual_cone_build_gas_runtime.ps1 `
-  -ComsolRunDirectory <published_run_directory> -InterfacePath <explicit_interface_json> `
-  -OutputDir <explicit_output_directory> -PythonExe <installed_python>
+msplatform sds-collision-source `
+  --source-reference '<gas-field-reference.json>' --interface '<gas-field-interface.json>' `
+  --artifact-root '<artifact-store>' --output-dir '<technical-output-directory>'
 ```
 
 编译器将径向速度映射到三维笛卡尔分量，切割单元按上述有效角点权重处理；无有效流体支撑或越出治理域时不作外推或最近邻填充；具体的终态码与错误行为见 [SIMION 气体场接口](SIMION.md#气体场接口)。
@@ -147,15 +147,10 @@ transport/ownership and retains the existing physics/API expressions rather than
 
 ## Current joint gas runtime projection
 
-The existing validation CLI above remains the source-quality owner. Current
-SIMION preparation then uses component `gas_field.prepare_cfd_gas_field` and
-backend `gas_runtime.materialize_gas_runtime`; the PowerShell entry calls the
-installed `workflows.dual_cone_transport` CLI and its `prepare_published_gas_runtime` composition.
-It accepts the explicit published reference, interface and output directory and does
-not acquire an execution owner or launch COMSOL/SIMION. Explicit CSV/metadata/three source records remain supported,
-without inventing a producer manifest. An optional actual published producer
-reference is retained and checked; malformed or mismatched explicit references
-do not fall back to direct data. Original CFD files, source EOS and raw axis
-values are preserved. The current compiled interface is version2 with one joint
-sample function and explicit per-source numerical policy; it does not reopen
-COMSOL or change the field producer's original qualification.
+The installed command and typed `SDSCollisionSourceRequest` use the same component
+`gas_field.prepare_cfd_gas_field` and adapter `gas_runtime.materialize_gas_runtime`.
+The original producer reference and its source files stay guarded until conversion finishes.
+The Lua runtime and manifest are written outside the immutable Store. The version 2
+interface preserves the source equation of state and raw axis values and exposes one
+joint sampling function with an explicit numerical policy. Archived field records
+have a separate, guarded read path.

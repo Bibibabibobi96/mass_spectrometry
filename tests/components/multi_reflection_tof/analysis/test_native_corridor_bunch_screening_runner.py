@@ -3,7 +3,6 @@ from __future__ import annotations
 from pathlib import Path
 import json
 import shutil
-import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -12,208 +11,66 @@ import sys
 
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
-RUNNER = Path(__file__).resolve().parents[4] / "src/msplatform/workflows/resources" / "run_native_corridor_bunch_screening.ps1"
 
 
 class NativeCorridorBunchScreeningRunnerTest(unittest.TestCase):
-    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 is required")
-    def test_new_child_is_strict_but_read_only_evidence_accepts_complete_identity_pairs(self):
-        source = RUNNER.read_text(encoding="utf-8")
-        start = source.index("function Assert-VerifiedManifest {")
-        helper = source[start:source.index("\nfunction ", start + 1)]
-        old = ("multi_reflection_tof", "finite_3d_two_prism_voltage_trial")
-        new = ("instrument_assembly", "oa_mr")
+
+
+
+
+
+
+
+
+
+
+
+    def test_recorded_cohort_identity_and_field_are_checked_without_mutation(self):
+        from msplatform.applications.mr_screening_cohort import validate_recorded_cohort
+        summary = dict(source_particle_count=3, stripe_biases_v=[1., 2.], prism_voltages_v=[3., 4.],
+            source_cohort=dict(mother_particle_count=1000,
+                selection=dict(parent_particle_states_sha256='a'*64, particle_ids=[14, 28, 91])),
+            accelerator_pulse=dict(mode='static'), terminal_states=['unknown', 'lost', 'arrived'])
+        source = dict(particle_count=100, mother_particle_count=1000, particle_states_sha256='a'*64)
         with TemporaryDirectory() as directory:
-            manifest = Path(directory) / "manifest.json"
-            for owner, mode, historical, accepted in (
-                (*old, True, True), (*new, True, True), (*new, False, True),
-                (*old, False, False), (old[0], new[1], True, False),
-                (new[0], old[1], True, False),
-            ):
-                with self.subTest(owner=owner, mode=mode, historical=historical):
-                    manifest.write_text(json.dumps({"project": owner, "mode": mode}), encoding="utf-8")
-                    script = (
-                        "$ErrorActionPreference='Stop';Set-StrictMode -Version Latest;"
-                        "$repoRoot='repo';$python='Invoke-IdentityVerifier';"
-                        + helper + "\n"
-                        + "function Invoke-IdentityVerifier {"
-                        + "if($args[0]-cne'-I'-or$args[1]-cne'-B'-or$args[2]-cne'-c'-or$args[3]-cne'from msplatform.execution.manifest_verification import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)'){throw 'Wrong canonical manifest verifier'};"
-                        + "if($args[5]-cne'--require-status'-or$args[6]-cne'success'){throw 'Wrong manifest status selector'};"
-                        + "$d=Get-Content -LiteralPath $args[4] -Raw|ConvertFrom-Json;"
-                        + "$p=$args[[array]::IndexOf($args,'--require-project')+1];"
-                        + "$m=$args[[array]::IndexOf($args,'--require-mode')+1];"
-                        + "$global:LASTEXITCODE=[int]($p-ne$d.project-or$m-ne$d.mode)};"
-                        + f"Assert-VerifiedManifest -ManifestPath '{str(manifest).replace(chr(39), chr(39)*2)}' "
-                        + "-Status success -Mode oa_mr -Owner instrument_assembly "
-                        + f"-ReadOnlyFlightEvidence:${str(historical).lower()}"
-                    )
-                    result = subprocess.run(["pwsh", "-NoProfile", "-Command", script],
-                                            cwd=REPO_ROOT, capture_output=True, text=True,
-                                            encoding="utf-8", errors="replace", timeout=30)
-                    self.assertEqual(result.returncode == 0, accepted, result.stdout + result.stderr)
+            root = Path(directory)
+            paths = [root/name for name in ('summary.json', 'source.json', 'config.json', 'field.json', 'other.json')]
+            summary_path, source_path, config_path, field, other = paths
+            field.write_text('field identity', encoding='utf-8')
+            other.write_text('different field', encoding='utf-8')
+            config_path.write_text(json.dumps(dict(inputs=dict(static_field_binding=str(field)))), encoding='utf-8')
+            source_path.write_text(json.dumps(source), encoding='utf-8')
+            def validate(value, expected_field=field):
+                summary_path.write_text(json.dumps(value), encoding='utf-8')
+                before = {p: p.read_bytes() for p in paths}
+                try:
+                    validate_recorded_cohort(summary_path, source_path, particle_count=3,
+                        voltages_v=[1, 2, 3, 4], config_path=config_path, field_binding_path=expected_field)
+                finally:
+                    self.assertEqual(before, {p: p.read_bytes() for p in paths})
+            validate(summary)
+            for key, value in (('source_particle_count', True), ('source_particle_count', 2),
+                               ('stripe_biases_v', [1., 9.]), ('accelerator_pulse', dict(mode='timed'))):
+                broken = copy.deepcopy(summary); broken[key] = value
+                with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                    validate(broken)
+            for key, value in (('mother_particle_count', 100),
+                               ('selection', dict(parent_particle_states_sha256='b'*64))):
+                broken = copy.deepcopy(summary); broken['source_cohort'][key] = value
+                with self.subTest(key=key), self.assertRaises(ValueError):
+                    validate(broken)
+            with self.assertRaisesRegex(ValueError, 'actual static field'):
+                validate(summary, other)
 
-    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 is required")
-    def test_public_entry_requires_explicit_execution_context_before_reading_scientific_inputs(self) -> None:
-        arguments = [RUNNER, "-WorkpointRunPath", "absent", "-BunchSourceReceiptPath", "absent",
-                     "-CompositionPlanPath", "absent", "-WorkspaceRoot", str(REPO_ROOT),
-                     "-ArtifactRoot", str(REPO_ROOT.parent / "artifacts"), "-PackagePath", "absent"]
-        def invoke(label, *extra):
-            try:
-                return subprocess.run([shutil.which("pwsh"), "-NoProfile", "-NonInteractive", "-File", *map(str, arguments), *extra],
-                    cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
-            except subprocess.TimeoutExpired as error:
-                error.add_note(f"{label} pwsh call exceeded its 30-second budget")
-                raise
 
-        missing = invoke("Missing-Python")
-        explicit = invoke("Explicit-Python", "-PythonExe", sys.executable)
-        self.assertNotEqual(missing.returncode, 0)
-        self.assertIn("PythonExe", missing.stderr)
-        self.assertNotEqual(explicit.returncode, 0)
-        self.assertNotIn("native_corridor_runtime_support", explicit.stderr)
-        self.assertIn("absent", explicit.stderr)
-        source = RUNNER.read_text(encoding="utf-8-sig")
-        self.assertNotIn("SIMULATION_PYTHON_EXE", source)
-        self.assertNotIn("PYTHONPATH", source)
 
-    def test_screening_runs_one_static_cohort_from_checkpointed_family(self) -> None:
-        source = RUNNER.read_text(encoding="utf-8-sig")
-        for token in (
-            "Open-NativeCorridorRuntimeCheckpoint -Session $nativeRuntimeSession",
-            "NativeRuntimeCheckpoint=$checkpoint",
-            "NativeSystemRuntimeBundlePath=$nativeSystemRuntimeBundlePath",
-            "[string]$InitialCohortRunPath=''",
-            "[ValidateSet(3,13,100,1000)][int]$CohortParticleCount=1000",
-            "$cohortRunId=New-CohortRunId",
-            "BunchParticleIdMax=$CohortParticleCount",
-            "RetainGuiWorkbench=$true",
-            "[string]$MirrorVoltageVariationPath=''",
-            "$cohortArguments.MirrorVoltageVariationPath=$mirrorVoltageVariation",
-            "one_checkpointed_native_fast_adjust_family__no_pa_copy_or_refine",
-            "accelerator_field_mode='static'",
-            "Suspend-NativeCorridorRuntimeSession -Session $nativeRuntimeSession",
-            "[Parameter(Mandatory)][string]$PackagePath",
-            "MASS_SPECTROMETRY_OA_MR_BROKER_DIRECTORY",
-        ):
-            self.assertIn(token, source)
-        self.assertNotIn("New-NativeCorridorRuntimeFamily", source)
-        self.assertEqual(source.count("RetainGuiWorkbench=$true"), 1)
-        self.assertNotIn("AcceleratorPulseSchedulePath", source)
-        self.assertNotIn("run_freeze_bunch_pulse_schedule.ps1", source)
-        for retired in ("New-RunPackage", "ArtifactWorkflowCapacitySession", "Apply-RunArtifactRetention",
-                        "Write-VerifiedRunManifest", "Complete-FailedRun"):
-            self.assertNotIn(retired, source)
-
-    def test_workpoint_mirror_variation_is_inherited_when_not_explicit(self) -> None:
-        source = RUNNER.read_text(encoding="utf-8-sig")
-        self.assertIn(
-            "$mirrorInputs.terminal_time_mirror_voltage_variation",
-            source,
-        )
-        self.assertIn(
-            "$cohortArguments.MirrorVoltageVariationPath=$mirrorVoltageVariation",
-            source,
-        )
-
-    def test_controlled_diagnostic_sizes_are_explicit(self) -> None:
-        source = RUNNER.read_text(encoding="utf-8-sig")
-        self.assertIn("[switch]$FocusDiagnosticOnly", source)
-        self.assertIn(
-            "[ValidateSet('','focus_z','slow_energy','controlled_aberration')]",
-            source,
-        )
-        self.assertIn(
-            "$requiredDiagnosticCount = if($DiagnosticPurpose -eq 'controlled_aberration'){13}",
-            source,
-        )
-        self.assertIn(
-            "focus_z/slow_energy use N=3 and controlled_aberration uses N=13.",
-            source,
-        )
-
-    def test_numerical_probe_can_override_only_the_trajectory_step_scale(self) -> None:
-        source = RUNNER.read_text(encoding="utf-8-sig")
-        self.assertIn("[Nullable[double]]$TrajectoryStepScaleOverride=$null", source)
-        self.assertIn("TrajectoryStepScaleOverride must be finite and positive.", source)
-        self.assertIn(
-            "TrajectoryStepScale=$(if($null-eq$trajectoryStepScale){[double]$problem.trajectory_step_scale}else{$trajectoryStepScale})",
-            source,
-        )
-
-    def test_source_center_y_must_match_workpoint_accelerator_pose(self) -> None:
-        source = RUNNER.read_text(encoding="utf-8-sig")
-        self.assertIn("$contractData.accelerator.focus_y_anchor.project_y_mm", source)
-        self.assertIn("$sourceData.nominal_center_state.position_workbench_mm[1]", source)
-        self.assertIn("source centre does not match the workpoint accelerator y pose", source)
-
-    def test_native_bunch_flights_forward_only_the_bound_system_bundle(self) -> None:
-        source = RUNNER.read_text(encoding="utf-8-sig")
-        self.assertIn("Workpoint has no native system runtime bundle identity.", source)
-        self.assertIn("NativeSystemRuntimeBundlePath=$nativeSystemRuntimeBundlePath", source)
-        self.assertIn("Workpoint must bind an OA accelerator provider receipt.", source)
-        self.assertIn("$cohortArguments.AcceleratorProviderReceiptPath=$providerReceipt", source)
-        self.assertNotIn("AcceleratorRunPath", source)
-        self.assertIn("$centerConfig.inputs.accelerator_run_manifest", source)
-        self.assertNotIn("LocalWorkbenchRunPath=[string]$problem.local_workbench", source)
-
-    def test_bunch_flights_reuse_the_workpoint_frozen_contract(self) -> None:
-        source = RUNNER.read_text(encoding="utf-8-sig")
-        self.assertIn("$workpointContract=(Resolve-Path -LiteralPath (Join-Path $workpointRun 'inputs\\contract.json')).Path", source)
-        self.assertIn("Workpoint frozen contract identity differs from its physical-problem identity.", source)
-        self.assertEqual(source.count("ContractPath=$workpointContract"), 1)
-
-    def test_legacy_warning_handoff_is_reselected_from_verified_history(self) -> None:
-        source = RUNNER.read_text(encoding="utf-8-sig")
-        self.assertIn("if($handoffData.status-ne'within_tolerance')", source)
-        self.assertIn("Get-VerifiedManifestOutput -ManifestPath $workpointManifest -Name 'iteration_history.json'", source)
-        self.assertIn("--select-best-physical-workpoint','--history',$history", source)
-        self.assertIn("$handoffData.status-ne'within_tolerance'", source)
-
-    def test_verified_initial_static_cohort_can_resume_without_reflight(self) -> None:
-        source = RUNNER.read_text(encoding="utf-8-sig")
-        self.assertIn("if($null-ne$initialCohortRun)", source)
-        self.assertIn(
-            "$cohortSummary.source_cohort.mother_particle_count-ne[int]$sourceData.mother_particle_count",
-            source,
-        )
-        self.assertNotIn(
-            "$cohortSummary.source_cohort.mother_particle_count-ne[int]$sourceData.particle_count",
-            source,
-        )
-        self.assertIn("source_cohort.selection.parent_particle_states_sha256", source)
-        self.assertIn("$cohortVoltages=@($cohortSummary.stripe_biases_v)+@($cohortSummary.prism_voltages_v)", source)
-        self.assertIn("Cohort run does not bind the requested source, workpoint voltages, and static accelerator mode.", source)
-        self.assertLess(source.index("if($null-ne$initialCohortRun)"), source.index("$brokerRequest=Join-Path $brokerDirectory"))
-        self.assertNotIn("New-ShortPaCopy", source)
-
-    def test_incomplete_cohort_can_use_common_batch_continuation(self) -> None:
-        source = RUNNER.read_text(encoding="utf-8-sig")
-        for token in (
-            "[string]$CohortBatchContinuationRunPath=''",
-            "$cohortArguments.BatchContinuationRunPath=$CohortBatchContinuationRunPath",
-        ):
-            self.assertIn(token, source)
-
-    def test_static_cohort_collection_gate_is_the_only_downstream_gate(self) -> None:
-        source = RUNNER.read_text(encoding="utf-8-sig")
-        self.assertIn("stop_below_collection_hard_minimum", source)
-        self.assertIn("[bool]$cohortGateData.hard_stop", source)
-        self.assertNotIn("pilotGate", source)
-
-    def test_cohort_run_id_keeps_revision_at_the_end(self) -> None:
-        source = RUNNER.read_text(encoding="utf-8-sig")
-        self.assertIn("function New-CohortRunId", source)
-        self.assertIn("$cohortRunId=New-CohortRunId", source)
-        self.assertNotIn('$RunId+"__n$CohortParticleCount-static"', source)
 
 
     def _selected_static_center(self, *, mismatch=False, duplicate=False, manifest_only=False):
         shell = shutil.which("pwsh")
         if shell is None:
             self.skipTest("PowerShell 7 is required for selected-centre fixtures")
-        source = RUNNER.read_text(encoding="utf-8-sig")
-        start = source.index("function Read-SelectedStaticCenter {")
-        helper = source[start:source.index("\nfunction ", start + 1)]
+        from msplatform.applications import mr_screening_admission as admission
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / "results").mkdir()
@@ -232,7 +89,7 @@ class NativeCorridorBunchScreeningRunnerTest(unittest.TestCase):
                 }), encoding="utf-8")
                 (child / "run_config.json").write_text(json.dumps({"selected_child": index}),
                                                        encoding="utf-8")
-                (child / "run_manifest.json").write_text("{}", encoding="utf-8")
+                (child / "run_manifest.json").write_text(json.dumps({"project": "instrument_assembly", "mode": "oa_mr"}), encoding="utf-8")
                 children.append({"child_manifest": str(child / "run_manifest.json")})
                 if not manifest_only:
                     children[-1]["materialization"] = str(materialization)
@@ -245,21 +102,14 @@ class NativeCorridorBunchScreeningRunnerTest(unittest.TestCase):
                 "selected_workpoint": {
                     "field_binding": {"mode": "native_static_pa" if manifest_only else "comsol_static_scalar_v", "path": str(bindings[0])},
                     "voltages_v": [-27, 54, 999 if mismatch else 192, -190]}}), encoding="utf-8")
-            quote = lambda path: str(path).replace("'", "''")
-            script = (
-                "Set-StrictMode -Version Latest;$ErrorActionPreference='Stop'\n" + helper
-                + "function Assert-VerifiedManifest {param($ManifestPath,$Status,$Mode,$Owner,$ConsumedOutput,[switch]$ReadOnlyFlightEvidence)}\n"
-                + "function Get-VerifiedManifestOutput {param($ManifestPath,$Name) return (Join-Path (Split-Path -Parent $ManifestPath) ('results/'+$Name))}\n"
-                + f"$handoff=Get-Content '{quote(handoff)}' -Raw|ConvertFrom-Json -AsHashtable;"
-                + "$caught='';$selected=$null;"
-                + f"try {{$selected=Read-SelectedStaticCenter -WorkpointRun '{quote(root)}' -Handoff $handoff}}"
-                + " catch {$caught=$_.Exception.Message};"
-                + "@{caught=$caught;child=$(if($selected){$selected.config.selected_child}else{0})}|ConvertTo-Json -Compress"
-            )
-            result = subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", script],
-                                    cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", timeout=30, check=False)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            return json.loads(result.stdout)
+            def output(manifest, name):
+                return manifest.parent / 'results' / name
+            with patch.object(admission, 'manifest_output', side_effect=output), patch.object(admission, 'verify_run_manifest'):
+                try:
+                    selected = admission.selected_static_center(root, json.loads(handoff.read_text()))
+                    return {"caught": "", "child": selected['config']['selected_child']}
+                except ValueError as error:
+                    return {"caught": str(error), "child": 0}
 
     def test_static_handoff_selects_actual_earlier_center_not_latest_field(self):
         self.assertEqual(self._selected_static_center(), {"caught": "", "child": 1})
@@ -277,55 +127,8 @@ class NativeCorridorBunchScreeningRunnerTest(unittest.TestCase):
         self.assertEqual(result["child"], 0)
         self.assertIn("one actual centre child", result["caught"])
 
-    def test_static_dispatch_forwards_binding_without_native_runtime(self):
-        shell = shutil.which("pwsh")
-        if shell is None:
-            self.skipTest("PowerShell 7 is required for dispatch fixture")
-        source = RUNNER.read_text(encoding="utf-8-sig")
-        start = source.index("  $cohortArguments=@{")
-        end = source.index("  if($null-ne$mirrorVoltageVariation)", start)
-        script = (
-            "Set-StrictMode -Version Latest;$ErrorActionPreference='Stop';"
-            "$problem=@{geometry='geometry';mirror='mirror';stripe='stripe';trajectory_profile='center_screening';trajectory_step_scale=1;source_y_offset_mm=0};"
-            "$nativeSystemRuntimeBundlePath='';$bankRun='';$capacitySession=@{};"
-            "$sourceReceipt='source';$CohortParticleCount=13;$workpointContract='contract';"
-            "$voltages=@(-27,54,191,-190);$trajectoryStepScale=$null;$cohortRunId='cohort';$python='fixture';$workspaceRoot='workspace';"
-            "$staticFieldMode=$true;$FieldBindingPath='selected-actual-field';$providerReceipt='oa';$CompositionPlanPath='parent-plan';$LocalScopePath='';\n"
-            "$configuration=@{inputs=@{accelerator_component_contract='selected-fixture-authority'}};$oaGeometryProfileId='selected-fixture-profile';$oaComponentContract='selected-fixture-authority';\n"
-            + source[start:end]
-            + "$cohortArguments|ConvertTo-Json -Depth 5 -Compress"
-        )
-        result = subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", script],
-                                cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", timeout=30, check=False)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        arguments = json.loads(result.stdout)
-        self.assertEqual(arguments["FieldBindingPath"], "selected-actual-field")
-        self.assertEqual(arguments["BunchSourceReceiptPath"], "source")
-        self.assertEqual(arguments["AcceleratorProviderReceiptPath"], "oa")
-        self.assertEqual(arguments["CompositionPlanPath"], "parent-plan")
-        self.assertNotIn("NativeCorridorBankRunPath", arguments)
-        self.assertNotIn("NativeSystemRuntimeBundlePath", arguments)
 
 
-    def test_native_field_mode_detection_does_not_require_static_marker(self):
-        shell = shutil.which("pwsh")
-        if shell is None:
-            self.skipTest("PowerShell 7 is required for mode-detection fixture")
-        source = RUNNER.read_text(encoding="utf-8-sig")
-        statement = next(line for line in source.splitlines()
-                         if line.startswith("$staticFieldMode="))
-        script = (
-            "Set-StrictMode -Version Latest;$ErrorActionPreference='Stop';$modes=@();"
-            "foreach($parameters in @(@{native_recovery_problem=@{}},"
-            "@{corridor_field='native_full_corridor_at_0p25_mm'},"
-            "@{corridor_field='comsol_static_scalar_v'},@{corridor_field='native_static_pa'})){"
-            "$workpointConfig=@{parameters=$parameters};" + statement
-            + ";$modes+=@($staticFieldMode)};ConvertTo-Json -InputObject $modes -Compress"
-        )
-        completed = subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", script],
-                                   cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", timeout=30, check=False)
-        self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.assertEqual(json.loads(completed.stdout), [False, False, True, True])
 
     def _static_problem(self, *, missing_review=False, wrong_geometry=False, wrong_source=False,
                         owner_mode="resolved_engineering_cad_export", missing_geometry_key=False,
@@ -333,10 +136,7 @@ class NativeCorridorBunchScreeningRunnerTest(unittest.TestCase):
         shell = shutil.which("pwsh")
         if shell is None:
             self.skipTest("PowerShell 7 is required")
-        source = RUNNER.read_text(encoding="utf-8-sig")
-        start = source.index("function Read-StaticCenterProblem {")
-        helper = source[start:source.index("\nfunction ", start + 1)]
-        support = REPO_ROOT / "src/msplatform/execution/resources/run_artifact_support.ps1"
+        from msplatform.applications import mr_screening_admission as admission
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
             review = root / "review"
@@ -373,19 +173,15 @@ class NativeCorridorBunchScreeningRunnerTest(unittest.TestCase):
                 "config": {"inputs": {"accelerator_run_manifest": str(oa / "run_manifest.json"),
                     "accelerator_provider_receipt": str(frozen_receipt), "bunch_source_receipt": str(frozen_source),
                     "mirror_run_manifest": str(root / "mirror/run_manifest.json"), "stripe_run_manifest": str(root / "stripe/run_manifest.json")}}}), encoding="utf-8")
-            quote = lambda p: str(p).replace("'", "''")
-            script = (
-                f". '{quote(support)}';$projectId='multi_reflection_tof';\n" + helper
-                + "function Get-VerifiedManifestOutput {param($ManifestPath,$Name) Join-Path (Split-Path -Parent $ManifestPath) ('results/'+$Name)}\n"
-                + "function Invoke-ProjectPython {param($Arguments) $a=Get-Content $Arguments[2] -Raw|ConvertFrom-Json -AsHashtable;$b=Get-Content $Arguments[3] -Raw|ConvertFrom-Json -AsHashtable;if($a.source_y_offset_mm-ne$b.source_y_offset_mm){throw 'Screening source physical state differs: source_y_offset_mm'}}\n"
-                + f"$selected=Get-Content '{quote(selected)}' -Raw|ConvertFrom-Json -AsHashtable;$caught='';$value=$null;"
-                + f"try{{$value=Read-StaticCenterProblem -Selected $selected -ContractPath '{quote(contract)}' -SourceReceipt '{quote(mother)}' -GeometryReviewRun '{'' if missing_review else quote(review)}'}}catch{{$caught=$_.Exception.Message}};"
-                + "@{caught=$caught;value=$value}|ConvertTo-Json -Depth 8 -Compress"
-            )
-            result = subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", script], cwd=REPO_ROOT,
-                                    capture_output=True, text=True, encoding="utf-8", timeout=30, check=False)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            return json.loads(result.stdout)
+            def source_check(actual, frozen, provider):
+                if json.loads(actual.read_text())['source_y_offset_mm'] != json.loads(frozen.read_text())['source_y_offset_mm']:
+                    raise ValueError('Screening source physical state differs: source_y_offset_mm')
+            with patch.object(admission, 'manifest_output', side_effect=lambda manifest, name: manifest.parent / 'results' / name), patch.object(admission, 'validate_source_physics', side_effect=source_check):
+                try:
+                    value = admission.static_center_problem(json.loads(selected.read_text()), contract, mother, None if missing_review else review)
+                    return {"caught": "", "value": value}
+                except ValueError as error:
+                    return {"caught": str(error), "value": None}
 
     def test_native_static_problem_transports_original_owners_and_scaled_profile(self):
         result = self._static_problem()
@@ -414,13 +210,9 @@ class NativeCorridorBunchScreeningRunnerTest(unittest.TestCase):
         self.assertIn("physical state differs", self._static_problem(wrong_source=True)["caught"])
 
     def _te1_field_preflight(self, mutation=None, *, variation_enabled=True, center_view=False):
-        from msplatform.backends.comsol import static_field_binding as fields
-        from msplatform.results import mr_reference as provider
+        from msplatform.applications import static_field_binding as fields
         from msplatform.components.multi_reflection_tof import candidate_voltage
-        from msplatform.workflows.mr_design import fixed_grid_workpoint as workpoint
-        text = RUNNER.read_text(encoding="utf-8-sig")
-        helper = text.split("function Assert-StaticScreeningField {", 1)[1].split("\nfunction ", 1)[0]
-        code = helper.split("$code=@'\n", 1)[1].split("\n'@", 1)[0]
+        from msplatform.applications import mr_screening_admission as admission
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
             center_path, actual_path, source_path = [root / name for name in ("center.json", "actual.json", "source.json")]
@@ -518,13 +310,13 @@ class NativeCorridorBunchScreeningRunnerTest(unittest.TestCase):
                 return expected, {}
             def load(path):
                 return actual if path == actual_path else center
-            with patch.object(fields, "load_binding", side_effect=load), patch.object(fields, "_record") as record, \
-                    patch.object(provider, "derive_candidate_authority", side_effect=derive), \
-                    patch.object(workpoint, "_native_original_consumer_layout", return_value=original_layout), \
+            with patch.object(admission, "load_binding", side_effect=load), patch.object(admission, "_record") as record, \
+                    patch.object(admission, "derive_reference_field_authority", side_effect=derive), \
+                    patch.object(fields, "original_native_consumer_layout", return_value=original_layout), \
                     patch.object(sys, "argv", ["check", str(center_path), str(actual_path),
                                                str(variation) if variation_enabled else "",
                                                "active-contract", json.dumps(values), str(materialization_path)]):
-                exec(compile(code, str(RUNNER), "exec"), {})
+                admission.validate_static_field({"materialization": {"field_binding": {"mode": "native_static_pa", "path": str(center_path)}}, "materialization_path": str(materialization_path)}, actual_path, str(variation) if variation_enabled else "", "active-contract", values)
                 record.assert_called_once_with(Path(actual["manifest"]), request_path)
 
     def test_native_te1_rebinding_retains_anchor_and_accepts_declared_mirror_change(self):
@@ -559,30 +351,16 @@ class NativeCorridorBunchScreeningRunnerTest(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 is required")
     def test_comsol_screening_still_rejects_different_field_bytes(self):
-        text = RUNNER.read_text(encoding="utf-8-sig")
-        start = text.index("function Assert-StaticScreeningField {")
-        helper = text[start:text.index("\nfunction ", start + 1)]
+        from msplatform.applications.mr_screening_admission import validate_static_field
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
-            center, other, variation = [root / name for name in ("center.json", "other.json", "variation.json")]
-            center.write_text("{}", encoding="utf-8")
-            other.write_text('{"different":true}', encoding="utf-8")
-            variation.write_text("{}", encoding="utf-8")
-            for mode, declared in (("comsol_static_scalar_v", ""), ("comsol_static_scalar_v", str(variation))):
-                script = helper + (f"\n$selected=@{{materialization=@{{field_binding=@{{mode='{mode}';path='{center}'}}}}}};"
-                                   f"try{{Assert-StaticScreeningField -Selected $selected -BindingPath '{other}' "
-                                   f"-Variation '{declared}' -ContractPath 'contract' -Voltages @(1,2,3,4);exit 1}}"
-                                   "catch{Write-Output $_.Exception.Message;exit 0}")
-                result = subprocess.run([shutil.which("pwsh"), "-NoProfile", "-NonInteractive", "-Command", script],
-                                        cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", timeout=30, check=False)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertIn("cannot rebind", result.stdout)
+            center, other = root / 'center.json', root / 'other.json'
+            center.write_text('{}'); other.write_text('{"different":true}')
+            with self.assertRaisesRegex(ValueError, 'cannot rebind'):
+                validate_static_field({'materialization': {'field_binding': {'mode': 'comsol_static_scalar_v', 'path': str(center)}}}, other, '', Path('contract'), [1,2,3,4])
 
     def _source_physical_comparison(self, mutation=None):
-        from msplatform.applications import mr_bunch_source as sources
-        text = RUNNER.read_text(encoding="utf-8-sig")
-        start = text.index("  $sourceCode=@'\n") + len("  $sourceCode=@'\n")
-        code = text[start:text.index("\n'@", start)]
+        from msplatform.applications import mr_screening_admission as admission
         definition = {
             "coordinate_semantics": {"workbench_from_project": "identity"},
             "center_rule": "resolved_provider_accelerator_release_position", "field_cache_dependency": "none",
@@ -630,9 +408,9 @@ class NativeCorridorBunchScreeningRunnerTest(unittest.TestCase):
                 data["accelerator_provider_receipt"] = {"path": str(provider_path)}
             current = root / "current_oa.json"
             current.write_text(json.dumps(provider), encoding="utf-8")
-            with patch.object(sources, "load_verified_bunch_source_receipt", side_effect=[actual, mother]), \
+            with patch.object(admission, "load_verified_bunch_source_receipt", side_effect=[actual, mother]), \
                     patch.object(sys, "argv", ["check", "formal", "mother", str(current)]):
-                exec(compile(code, str(RUNNER), "exec"), {})
+                admission.validate_source_physics(Path('formal'), Path('mother'), current)
 
     def test_formal_source_may_differ_in_role_sampling_and_owner_with_same_physics(self):
         self._source_physical_comparison()
@@ -653,63 +431,47 @@ if __name__ == "__main__":
 
 
 class SelectedOaAuthorityInputTests(unittest.TestCase):
-    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 is required")
-    def test_new_dispatch_verifies_exact_oa_input_and_historical_read_does_not_construct(self):
-        import hashlib
-        from msplatform.io.manifest_records import file_record
+    pass
 
-        source = RUNNER.read_text(encoding="utf-8-sig")
-        start = source.index("  $oaComponentContract=$null;$oaGeometryProfileId=$null")
-        block = source[start:source.index("\n  if($null-eq$mirrorVoltageVariation", start)]
-        start = source.index("function Invoke-ProjectPython {")
-        helper = source[start:source.index("\nfunction ", start + 1)]
-        transport = (REPO_ROOT / "src/msplatform/execution/resources/run_artifact_support.ps1").read_text(encoding="utf-8-sig")
-        start = transport.index("function Get-RunPythonImportRoots {")
-        roots = transport[start:transport.index("\nfunction ", start + 1)]
-        with TemporaryDirectory() as directory:
-            root = Path(directory)
-            authority = root / "oa.json"
-            original = (REPO_ROOT / "src/msplatform/components/orthogonal_accelerator/component_contract.json").read_bytes()
-            configuration = root / "run_config.json"
-            manifest = root / "run_manifest.json"
-            for case in ("new", "missing_record", "tampered", "historical"):
-                with self.subTest(case=case):
-                    authority.write_bytes(original)
-                    value = {"schema_version": 1, "run_id": "authority-fixture", "project": "instrument_assembly", "mode": "oa_mr",
-                             "inputs": {"accelerator_component_contract": str(authority)},
-                             "parameters": {"accelerator_geometry_profile_id": "closed_two_zone_compact_mr_axial_r3_gap1_4mm"}}
-                    configuration.write_text(json.dumps(value), encoding="utf-8")
-                    document = {"schema_version": 1, "status": "success", "run_id": value["run_id"],
-                                "project": value["project"], "mode": value["mode"], "run_config": file_record(configuration),
-                                "inputs": {"accelerator_component_contract": file_record(authority)}, "outputs": []}
-                    if case == "missing_record":
-                        document["inputs"].clear()
-                    if case == "historical":
-                        value["inputs"].clear()
-                        value["parameters"].clear()
-                        configuration.write_text(json.dumps(value), encoding="utf-8")
-                        document["run_config"] = file_record(configuration)
-                        document["inputs"].clear()
-                    manifest.write_text(json.dumps(document), encoding="utf-8")
-                    if case == "tampered":
-                        authority.write_bytes(original + b" ")
-                    script = root / "check.ps1"
-                    script.write_text(
-                        "param($Repo,$Python,$Root)\nSet-StrictMode -Version Latest;$ErrorActionPreference='Stop';"
-                        "$repoRoot=$Repo;$python=$Python;$staticFieldMode=$false;"
-                        + ("$initialCohortRun='historical';" if case == "historical" else "$initialCohortRun=$null;")
-                        + "$workpointConfig=Get-Content (Join-Path $Root 'run_config.json') -Raw|ConvertFrom-Json -AsHashtable;"
-                        "$workpointManifest=Join-Path $Root 'run_manifest.json';\n" + roots + "\n" + helper + "\n" + block
-                        + "\n@{contract=$oaComponentContract;profile=$oaGeometryProfileId}|ConvertTo-Json -Compress\n",
-                        encoding="utf-8", newline="\n",
-                    )
-                    result = subprocess.run([shutil.which("pwsh"), "-NoProfile", "-File", str(script), str(REPO_ROOT), sys.executable, str(root)],
-                                            cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, check=False)
-                    self.assertEqual(result.returncode == 0, case in {"new", "historical"}, result.stdout + result.stderr)
-                    if case == "historical":
-                        self.assertEqual(json.loads(result.stdout), {"contract": None, "profile": None})
-                        self.assertNotIn("MANIFEST_VERIFY", result.stdout)
-                    elif case == "new":
-                        self.assertIn("SCOPE=consumer_projection", result.stdout)
-                        self.assertEqual(json.loads(result.stdout.splitlines()[-1])["contract"], str(authority))
-                    self.assertEqual(hashlib.sha256(authority.read_bytes()).hexdigest(), hashlib.sha256(original + (b" " if case == "tampered" else b"")).hexdigest())
+
+class ScreeningAdmissionAuthorityTests(unittest.TestCase):
+    def test_exact_manifest_selection_rejects_tamper_and_drive_mismatch(self):
+        from msplatform.applications.mr_screening_admission import selected_static_center
+        from msplatform.io.manifest_records import file_record
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            child = root / 'child'
+            child.mkdir()
+            materialization = child / 'two_prism_trial_materialization.json'
+            binding = child / 'binding.json'
+            binding.write_text('{}')
+            value = {'stripe_biases_v': [-27, 54], 'prism_voltages_v': [192, -190],
+                     'field_binding': {'mode': 'comsol_static_scalar_v', 'path': str(binding)}}
+            materialization.write_text(json.dumps(value))
+            config = child / 'run_config.json'
+            config.write_text(json.dumps({'schema_version': 1, 'run_id': 'center',
+                'project': 'instrument_assembly', 'mode': 'oa_mr', 'inputs': {}, 'parameters': {}}))
+            manifest = child / 'run_manifest.json'
+            manifest.write_text(json.dumps({'schema_version': 1, 'run_id': 'center', 'status': 'success',
+                'project': 'instrument_assembly', 'mode': 'oa_mr', 'run_config': file_record(config),
+                'inputs': {}, 'outputs': [file_record(materialization)]}))
+            lineage = root / 'iteration_lineage.json'
+            lineage.write_text(json.dumps({'children': [{'child_manifest': str(manifest)}]}))
+            (root / 'run_manifest.json').write_text(json.dumps({'outputs': [file_record(lineage)]}))
+            handoff = {'selected_workpoint': {'field_binding': value['field_binding'],
+                       'voltages_v': [-27, 54, 192, -190]}}
+            before = {path: path.read_bytes() for path in root.rglob('*') if path.is_file()}
+            self.assertEqual(selected_static_center(root, handoff)['manifest'], str(manifest))
+            handoff['selected_workpoint']['voltages_v'][2] = 999
+            with self.assertRaisesRegex(ValueError, 'different P/S'):
+                selected_static_center(root, handoff)
+            self.assertTrue(all(path.read_bytes() == data for path, data in before.items()))
+            materialization.write_text(json.dumps(dict(value, stripe_biases_v=[0, 0])))
+            with self.assertRaises((ValueError, AssertionError)):
+                selected_static_center(root, handoff)
+
+    def test_lower_field_api_rejects_invalid_voltages_before_reading_any_field(self):
+        from msplatform.applications.mr_screening_admission import validate_static_field
+        for values in ([1, 2, 3], [1, 2, 3, float('nan')], [1, 2, 3, True]):
+            with self.subTest(values=values), self.assertRaises(ValueError):
+                validate_static_field({}, Path('absent'), '', Path('absent'), values)

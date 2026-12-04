@@ -323,7 +323,7 @@ def make_fixture(root: Path, *, refinement_windows: bool = False):
     from msplatform.execution.owner import run_managed_stage
     from msplatform.io.manifest_records import file_record
     from msplatform.inputs.tracing_author import read_trace_author
-    from msplatform.workflows.native_tracing import preflight_native
+    from msplatform.applications.native_tracing import preflight_native
 
     root = Path(root).resolve()
     context, budget, retention = make_context(root)
@@ -331,7 +331,7 @@ def make_fixture(root: Path, *, refinement_windows: bool = False):
         raise ValueError("refinement_windows must be a boolean")
     scalar = registered_scalar_fixture(context, budget, retention)
     try:
-        author = Path(str(files("msplatform.examples").joinpath("rf_split_oatof_native_small_v1.toml")))
+        author = Path(str(files("msplatform.examples").joinpath("rf_split_oatof_native_small_v1.json")))
         recipe = read_trace_author(author)
 
         def preflight_action(session):

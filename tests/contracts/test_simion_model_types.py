@@ -13,20 +13,17 @@ class SimionModelTypesTests(unittest.TestCase):
             'CompiledSimionGeometry', 'GeometryArtifact', 'FieldBundle',
             'PreparedModelArtifact', 'NativeStagePlan', 'CompiledPreparedModel',
         )
-        old_modules = ('msplatform.backends.simion.compiler', 'msplatform.backends.simion')
         for name in names:
             with self.subTest(name=name):
                 self.assertEqual(getattr(types, name).__module__, 'msplatform.adapters.simion.model_types')
-                for module_name in old_modules:
-                    self.assertFalse(hasattr(importlib.import_module(module_name), name))
         with self.assertRaises(ModuleNotFoundError):
             importlib.import_module('msplatform.backends.simion.artifacts')
 
     def test_prepared_model_keeps_wire_bytes_and_independent_views(self):
         from msplatform.adapters.simion.model_types import CompiledPreparedModel
-        from msplatform.backends.simion import model
+        from msplatform.adapters.simion import prepared_model
 
-        self.assertIs(model.CompiledPreparedModel, CompiledPreparedModel)
+        self.assertIs(prepared_model.CompiledPreparedModel, CompiledPreparedModel)
         wire = '{"field_status":"not_solved"}'
         value = CompiledPreparedModel(wire)
         document = value.document

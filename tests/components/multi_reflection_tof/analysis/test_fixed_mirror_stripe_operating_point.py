@@ -9,9 +9,7 @@ from msplatform.components.multi_reflection_tof.fixed_mirror_stripe_operating_po
     build_downstream_authority_receipt,
     load_fixed_mirror_stripe_operating_point,
 )
-from msplatform.components.multi_reflection_tof.candidate_contract import (
-    CandidateContractError,
-)
+from msplatform.contracts.machine_contracts import ModelContractError
 
 
 PROJECT = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"
@@ -80,7 +78,7 @@ class FixedMirrorStripeOperatingPointTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             altered = Path(directory) / "run_manifest.json"
             altered.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-            with self.assertRaisesRegex(CandidateContractError, "identity is invalid"):
+            with self.assertRaisesRegex(ModelContractError, "identity is invalid"):
                 load_fixed_mirror_stripe_operating_point(altered)
 
     def test_compact_receipt_exposes_one_shared_downstream_energy_partition(self) -> None:

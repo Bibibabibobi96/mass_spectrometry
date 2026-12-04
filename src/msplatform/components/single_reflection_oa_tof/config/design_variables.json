@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "role": "project_design_variable_catalog",
   "project_id": "single_reflection_oa_tof_mass_analyzer",
   "optimization_strategy": "expandable_reference_envelope_compaction",
@@ -16,7 +16,7 @@
       "optimization_role": "accelerator_bidirectional",
       "json_pointer": "/geometry_mm/accelerator_ring_thickness",
       "unit": "mm", "minimum": 0.1, "maximum": 10.0,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": ["resolved", "comsol", "simion", "cad"]
     },
     {
@@ -26,7 +26,7 @@
       "optimization_role": "accelerator_bidirectional",
       "json_pointer": "/geometry_mm/accelerator_ring_width",
       "unit": "mm", "minimum": 0.1, "maximum": 50.0,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": ["resolved", "comsol", "simion", "cad"]
     },
     {
@@ -36,7 +36,7 @@
       "optimization_role": "accelerator_bidirectional",
       "json_pointer": "/geometry_mm/accelerator_insulation_gap",
       "unit": "mm", "minimum": 0.1, "maximum": 50.0,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": ["resolved", "comsol", "simion", "cad"]
     },
     {
@@ -46,7 +46,7 @@
       "optimization_role": "accelerator_bidirectional",
       "json_pointer": "/geometry_derivation/accelerator/d1_mm",
       "unit": "mm", "minimum": 0.2, "maximum": 100.0,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": ["theory", "resolved", "comsol", "simion", "cad"]
     },
     {
@@ -56,7 +56,7 @@
       "optimization_role": "accelerator_bidirectional",
       "json_pointer": "/geometry_derivation/accelerator/d2_mm",
       "unit": "mm", "minimum": 0.2, "maximum": 300.0,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": ["theory", "resolved", "comsol", "simion", "cad"]
     },
     {
@@ -66,7 +66,7 @@
       "optimization_role": "accelerator_bidirectional",
       "json_pointer": "/rings/accelerator_count",
       "unit": "count", "minimum": 1, "maximum": 100,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": ["theory", "resolved", "comsol", "simion", "cad"]
     },
     {
@@ -76,7 +76,7 @@
       "optimization_role": "accelerator_bidirectional",
       "json_pointer": "/geometry_mm/accelerator_bore_half",
       "unit": "mm", "minimum": 0.5, "maximum": 100.0,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": ["resolved", "comsol", "simion", "cad"]
     },
     {
@@ -86,7 +86,7 @@
       "optimization_role": "accelerator_bidirectional",
       "json_pointer": "/geometry_mm/accelerator_shield_wall",
       "unit": "mm", "minimum": 0.1, "maximum": 100.0,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": ["resolved", "comsol", "simion", "cad"]
     },
     {
@@ -96,7 +96,7 @@
       "optimization_role": "accelerator_bidirectional",
       "json_pointer": "/geometry_mm/accelerator_rear_clearance",
       "unit": "mm", "minimum": 0.0, "maximum": 100.0,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": ["resolved", "comsol", "simion", "cad"]
     },
     {
@@ -106,7 +106,7 @@
       "optimization_role": "accelerator_bidirectional",
       "json_pointer": "/geometry_mm/accelerator_repeller_thickness",
       "unit": "mm", "minimum": 0.1, "maximum": 20.0,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": ["resolved", "comsol", "simion", "cad"]
     },
     {
@@ -116,7 +116,7 @@
       "optimization_role": "accelerator_bidirectional",
       "json_pointer": "/geometry_mm/accelerator_front_vacuum_margin",
       "unit": "mm", "minimum": 0.0, "maximum": 50.0,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": ["resolved", "simion"]
     },
     {
@@ -126,7 +126,7 @@
       "optimization_role": "accelerator_bidirectional",
       "json_pointer": "/geometry_mm/accelerator_exit_grid_half_width",
       "unit": "mm", "minimum": 0.5, "maximum": 200.0,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": ["resolved", "comsol", "simion", "cad"]
     },
     {
@@ -136,7 +136,7 @@
       "optimization_role": "tof_envelope",
       "json_pointer": "/geometry_mm/L_flight",
       "unit": "mm", "minimum": 250.0, "maximum": 5000.0,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": ["theory", "resolved", "comsol", "simion", "cad"]
     },
     {
@@ -146,7 +146,7 @@
       "optimization_role": "tof_envelope",
       "json_pointer": "/particle_source/size_z_mm",
       "unit": "mm", "minimum": 0.01, "maximum": 100.0,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": ["theory", "resolved", "comsol", "simion"]
     },
     {
@@ -156,7 +156,7 @@
       "optimization_role": "tof_envelope",
       "json_pointer": "/geometry_mm/L_stage1",
       "unit": "mm", "minimum": 1.0, "maximum": 2000.0,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": ["theory", "resolved", "comsol", "simion", "cad"]
     },
     {
@@ -166,7 +166,7 @@
       "optimization_role": "tof_internal",
       "json_pointer": "/geometry_mm/bore_r",
       "unit": "mm", "minimum": 1.0, "maximum": 1000.0,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": ["resolved", "comsol", "simion", "cad"]
     },
     {
@@ -176,7 +176,7 @@
       "optimization_role": "tof_internal",
       "json_pointer": "/geometry_mm/ring_outer_r",
       "unit": "mm", "minimum": 2.0, "maximum": 1200.0,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": ["resolved", "comsol", "simion", "cad"]
     },
     {
@@ -186,7 +186,7 @@
       "optimization_role": "tof_internal",
       "json_pointer": "/geometry_mm/ring_thickness",
       "unit": "mm", "minimum": 0.1, "maximum": 20.0,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": ["resolved", "comsol", "simion", "cad"]
     },
     {
@@ -196,7 +196,7 @@
       "optimization_role": "tof_internal",
       "json_pointer": "/rings/stage1_count",
       "unit": "count", "minimum": 1, "maximum": 100,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": ["resolved", "comsol", "simion", "cad"]
     },
     {
@@ -206,7 +206,7 @@
       "optimization_role": "tof_internal",
       "json_pointer": "/rings/stage2_count",
       "unit": "count", "minimum": 1, "maximum": 100,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": ["resolved", "comsol", "simion", "cad"]
     },
     {
@@ -216,7 +216,7 @@
       "optimization_role": "tof_internal",
       "json_pointer": "/geometry_mm/flight_tube_r",
       "unit": "mm", "minimum": 3.0, "maximum": 1500.0,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": ["resolved", "comsol", "simion", "cad"]
     },
     {
@@ -226,7 +226,7 @@
       "optimization_role": "tof_internal",
       "json_pointer": "/geometry_mm/flight_tube_wall",
       "unit": "mm", "minimum": 0.1, "maximum": 100.0,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": ["resolved", "comsol", "simion", "cad"]
     },
     {
@@ -236,7 +236,7 @@
       "optimization_role": "tof_internal",
       "json_pointer": "/geometry_mm/shield_endcap_thickness",
       "unit": "mm", "minimum": 0.1, "maximum": 100.0,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": ["resolved", "comsol", "simion", "cad"]
     },
     {
@@ -246,7 +246,7 @@
       "optimization_role": "tof_internal",
       "json_pointer": "/geometry_mm/shield_near_endcap_gap",
       "unit": "mm", "minimum": 0.0, "maximum": 500.0,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": ["resolved", "comsol", "simion", "cad"]
     },
     {
@@ -256,7 +256,7 @@
       "optimization_role": "tof_internal",
       "json_pointer": "/geometry_mm/shield_axial_gap",
       "unit": "mm", "minimum": 0.0, "maximum": 500.0,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": ["resolved", "comsol", "simion", "cad"]
     },
     {
@@ -266,7 +266,7 @@
       "optimization_role": "accelerator_bidirectional",
       "json_pointer": "/electrodes_V/repeller",
       "unit": "V", "minimum": -10000.0, "maximum": 10000.0,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": ["theory", "resolved", "comsol", "simion"]
     },
     {
@@ -276,7 +276,7 @@
       "optimization_role": "accelerator_bidirectional",
       "json_pointer": "/electrodes_V/grid1",
       "unit": "V", "minimum": -10000.0, "maximum": 10000.0,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": ["theory", "resolved", "comsol", "simion"]
     },
     {
@@ -286,7 +286,7 @@
       "optimization_role": "compensation",
       "json_pointer": "/electrodes_V/midgrid",
       "unit": "V", "minimum": -10000.0, "maximum": 10000.0,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": ["theory", "resolved", "comsol", "simion"]
     },
     {
@@ -296,7 +296,7 @@
       "optimization_role": "compensation",
       "json_pointer": "/electrodes_V/backplate",
       "unit": "V", "minimum": -10000.0, "maximum": 10000.0,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": ["theory", "resolved", "comsol", "simion"]
     }
   ],

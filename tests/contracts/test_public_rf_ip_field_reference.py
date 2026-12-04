@@ -7,18 +7,18 @@ from types import SimpleNamespace
 import unittest
 
 from msplatform.adapters.simion.rf_fields import _domain_labels, plan_rf_fields, rf_spatial_identity
-from msplatform.backends.simion.field_closure import require_rf_reuse
+from msplatform.applications.field_admission import require_rf_reuse
 from msplatform.io.manifest_records import file_record
 from msplatform.inputs.tracing_author import read_trace_author
-from msplatform.workflows.native_tracing import compile_simion_model
-from tests.contracts.test_support.rf_ip_native_recipe import write_rf_ip_recipe_fixture
+from msplatform.applications.native_tracing import compile_simion_model
+from tests.contracts.test_support.rf_ip_native_input import write_rf_ip_author_fixture
 
 
 def original_field_fixture(root: Path):
     """Construct explicit owner-bound family and software-only process receipts."""
-    author=write_rf_ip_recipe_fixture(root/'author');recipe=read_trace_author(author).to_dict()
+    author=write_rf_ip_author_fixture(root/'author');recipe=read_trace_author(author).to_dict()
     model=compile_simion_model(recipe);document=model.document;geometry=document['geometry']['frontend_geometry']
-    numerics=recipe['study']['document']['numerics']['fields']
+    numerics=recipe['numerics']['fields']
     plan_rf_fields(model,numerics=numerics)
     family=root/'family';family.mkdir();records={}
     def put(key,name,payload):
@@ -34,7 +34,7 @@ def original_field_fixture(root: Path):
     put('witness','witness.csv',b'INERT_NOT_SIMION_WITNESS')
     source=SimpleNamespace(model=model,native_assets={'parent':dict(raw_record=records['rf_ip.pa#'],
                                                                   surface_records=[records['rf_ip.pa-surf']])})
-    identity=rf_spatial_identity(source,numerics=numerics,
+    identity=rf_spatial_identity(source.model,source.native_assets,numerics=numerics,
         tool_identity=dict(bytes=5,sha256='A'*64),auditor_identity=dict(bytes=5,sha256='B'*64))
     put('spatial_identity','spatial_identity.json',identity)
     put('field_native_receipts','field_native_receipts.json',[dict(operation_id='refine_parent',
@@ -56,10 +56,10 @@ class PublicRfIpFieldReferenceTests(unittest.TestCase):
     def test_original_family_and_missing_or_changed_members(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);reference,identity,geometry,model,numerics=original_field_fixture(root)
-            from msplatform.workflows.simion_field_reference import admit_simion_field_reference
-            recipe=read_trace_author(root/'author/author.toml').to_dict()
+            from msplatform.applications.tracing_field_selection import admit_simion_field_reference
+            recipe=read_trace_author(root/'author/author.json').to_dict()
             clock=json.loads((Path(__file__).resolve().parents[2]/'src/msplatform/examples/instrument_clock_authority_v1.json').read_text(encoding='utf8'))
-            admitted=admit_simion_field_reference(recipe['study']['document'],reference=reference,
+            admitted=admit_simion_field_reference(recipe,reference=reference,
                 clock_authority=clock,expected_model=model,field_numerics=numerics)
             self.assertEqual(admitted.reference['manifest']['sha256'],reference['manifest']['sha256'])
             _,_,assets=require_rf_reuse(reference,identity=identity,geometry=geometry)
@@ -90,12 +90,12 @@ class PublicRfIpFieldReferenceTests(unittest.TestCase):
                 require_rf_reuse(dict(manifest=file_record(manifest,'required_evidence'),product_id='fields'),identity=identity,geometry=geometry)
 
     def test_strict_admission_rejects_forged_clock_spatial_and_borrowed(self):
-        from msplatform.workflows.simion_field_reference import admit_simion_field_reference
+        from msplatform.applications.tracing_field_selection import admit_simion_field_reference
         from msplatform.io.file_identity import canonical_json_sha256
         for mutation in ('clock','spatial_hash','domains','bindings','borrowed','numerics'):
             with self.subTest(mutation=mutation), tempfile.TemporaryDirectory() as directory:
                 root=Path(directory);reference,_,_,model,numerics=original_field_fixture(root)
-                recipe=read_trace_author(root/'author/author.toml').to_dict()
+                recipe=read_trace_author(root/'author/author.json').to_dict()
                 clock=json.loads((Path(__file__).resolve().parents[2]/'src/msplatform/examples/instrument_clock_authority_v1.json').read_text(encoding='utf8'))
                 manifest=Path(reference['manifest']['path']);document=json.loads(manifest.read_text(encoding='utf8'))
                 metadata=document['products']['fields']['metadata'];spatial=metadata['spatial_identity']
@@ -111,5 +111,5 @@ class PublicRfIpFieldReferenceTests(unittest.TestCase):
                 manifest.write_text(json.dumps(document),encoding='utf8')
                 bad=dict(manifest=file_record(manifest,'required_evidence'),product_id='fields')
                 with self.assertRaises(ValueError):
-                    admit_simion_field_reference(recipe['study']['document'],reference=bad,
+                    admit_simion_field_reference(recipe,reference=bad,
                         clock_authority=clock,expected_model=model,field_numerics=numerics)

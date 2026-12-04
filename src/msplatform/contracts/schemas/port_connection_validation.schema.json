@@ -1,0 +1,464 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mass-spectrometry.local/schemas/port_connection_validation.schema.json",
+  "title": "Validated current pair geometry and physical boundary agreement",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "role",
+    "integration_id",
+    "selection",
+    "sources",
+    "coupling_mode",
+    "spatial_registration",
+    "connector",
+    "port_geometry",
+    "transition_aperture",
+    "effective_clear_radius_mm",
+    "potential_alignment",
+    "clock_alignment",
+    "field_ownership_segments",
+    "compatibility"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 2
+    },
+    "role": {
+      "const": "validated_port_connection"
+    },
+    "integration_id": {
+      "$ref": "#/$defs/identifier"
+    },
+    "selection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "upstream_project_id",
+        "upstream_port_id",
+        "downstream_project_id",
+        "downstream_port_id",
+        "connection_profile_id"
+      ],
+      "properties": {
+        "upstream_project_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "upstream_port_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "downstream_project_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "downstream_port_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "connection_profile_id": {
+          "$ref": "#/$defs/identifier"
+        }
+      }
+    },
+    "sources": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "profile_sha256",
+        "upstream_port",
+        "downstream_port",
+        "upstream_authority",
+        "downstream_authority"
+      ],
+      "properties": {
+        "profile_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "profile_registry": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path",
+            "exists",
+            "bytes",
+            "sha256"
+          ],
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1
+            },
+            "exists": {
+              "const": true
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[A-F0-9]{64}$"
+            }
+          }
+        },
+        "upstream_port": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path",
+            "exists",
+            "bytes",
+            "sha256"
+          ],
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1
+            },
+            "exists": {
+              "const": true
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[A-F0-9]{64}$"
+            }
+          }
+        },
+        "downstream_port": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path",
+            "exists",
+            "bytes",
+            "sha256"
+          ],
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1
+            },
+            "exists": {
+              "const": true
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[A-F0-9]{64}$"
+            }
+          }
+        },
+        "upstream_authority": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path",
+            "exists",
+            "bytes",
+            "sha256"
+          ],
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1
+            },
+            "exists": {
+              "const": true
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[A-F0-9]{64}$"
+            }
+          }
+        },
+        "downstream_authority": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path",
+            "exists",
+            "bytes",
+            "sha256"
+          ],
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1
+            },
+            "exists": {
+              "const": true
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[A-F0-9]{64}$"
+            }
+          }
+        }
+      }
+    },
+    "coupling_mode": {
+      "enum": [
+        "state_handoff",
+        "field_overlap",
+        "monolithic_joint_solve"
+      ]
+    },
+    "spatial_registration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rotation_upstream_to_downstream",
+        "translation_mm",
+        "expected_gap_mm",
+        "position_tolerance_mm",
+        "angular_tolerance_rad",
+        "actual_gap_mm",
+        "transformed_upstream_normal"
+      ],
+      "properties": {
+        "rotation_upstream_to_downstream": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "$ref": "#/$defs/vector3"
+          }
+        },
+        "translation_mm": {
+          "$ref": "#/$defs/vector3"
+        },
+        "expected_gap_mm": {
+          "type": "number",
+          "minimum": 0
+        },
+        "position_tolerance_mm": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "angular_tolerance_rad": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "actual_gap_mm": {
+          "type": "number",
+          "minimum": 0
+        },
+        "transformed_upstream_normal": {
+          "$ref": "#/$defs/vector3"
+        }
+      }
+    },
+    "connector": {
+      "$ref": "https://mass-spectrometry.local/schemas/connection_profile.schema.json#/properties/connector"
+    },
+    "port_geometry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "upstream",
+        "downstream"
+      ],
+      "properties": {
+        "upstream": {
+          "$ref": "#/$defs/materialized_port_geometry"
+        },
+        "downstream": {
+          "$ref": "#/$defs/materialized_port_geometry"
+        }
+      }
+    },
+    "transition_aperture": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "shape",
+        "coordinate_frame_id",
+        "center_mm",
+        "surface_normal",
+        "full_width_mm",
+        "full_height_mm",
+        "width_axis",
+        "height_axis"
+      ],
+      "properties": {
+        "shape": {
+          "const": "rectangle"
+        },
+        "coordinate_frame_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "center_mm": {
+          "$ref": "#/$defs/vector3"
+        },
+        "surface_normal": {
+          "$ref": "#/$defs/vector3"
+        },
+        "full_width_mm": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "full_height_mm": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "width_axis": {
+          "$ref": "#/$defs/vector3"
+        },
+        "height_axis": {
+          "$ref": "#/$defs/vector3"
+        }
+      }
+    },
+    "effective_clear_radius_mm": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "potential_alignment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "tolerance_V",
+        "actual_step_V"
+      ],
+      "properties": {
+        "mode": {
+          "enum": [
+            "continuous",
+            "declared_step"
+          ]
+        },
+        "tolerance_V": {
+          "type": "number",
+          "minimum": 0
+        },
+        "declared_step_V": {
+          "type": "number"
+        },
+        "actual_step_V": {
+          "type": "number"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "declared_step"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "declared_step_V"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "declared_step_V"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "clock_alignment": {
+      "$ref": "https://mass-spectrometry.local/schemas/connection_profile.schema.json#/properties/clock_alignment"
+    },
+    "field_ownership_segments": {
+      "$ref": "https://mass-spectrometry.local/schemas/connection_profile.schema.json#/properties/field_ownership_segments"
+    },
+    "compatibility": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "checks"
+      ],
+      "properties": {
+        "status": {
+          "const": "pass"
+        },
+        "checks": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/identifier"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[A-F0-9]{64}$"
+    },
+    "vector3": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": {
+        "type": "number"
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "sha256"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "materialized_port_geometry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "coordinate_frame",
+        "mating_surface",
+        "clock"
+      ],
+      "properties": {
+        "coordinate_frame": {
+          "$ref": "https://mass-spectrometry.local/schemas/component_port_v3.schema.json#/properties/coordinate_frame"
+        },
+        "mating_surface": {
+          "$ref": "https://mass-spectrometry.local/schemas/component_port_v3.schema.json#/properties/mating_surface"
+        },
+        "clock": {
+          "$ref": "https://mass-spectrometry.local/schemas/component_port_v3.schema.json#/properties/clock"
+        }
+      }
+    }
+  }
+}

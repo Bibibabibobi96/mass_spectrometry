@@ -75,3 +75,15 @@ def normalize_simion_solver_numerics(
     spacing = result.pop("cell_mm") if has_legacy else result["cell_mm_xyz"]
     result["cell_mm_xyz"] = normalize_cell_mm_xyz(spacing)
     return result
+
+
+def require_box_contains(bounds_mm, lower_mm, upper_mm):
+    """Require a physical envelope inside validated numerical bounds in mm.
+
+    Preserve the established 1e-9 mm boundary allowance; the body is unchanged.
+    The caller owns finite, increasing numerical box validation.
+    """
+    if any(lower_mm[index] < bounds_mm[axis+'_min'] - 1e-9
+           or upper_mm[index] > bounds_mm[axis+'_max'] + 1e-9
+           for index,axis in enumerate('xyz')):
+        raise ValueError('PA bounds clip a provider physical envelope')

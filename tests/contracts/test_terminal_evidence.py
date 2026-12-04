@@ -5,10 +5,11 @@ import tempfile
 from pathlib import Path
 import unittest
 
-from msplatform.backends.simion.terminal_evidence import (
-    attach_terminal_evidence, collect_terminal_evidence, parse_terminal_wire, reconcile_terminal_evidence,
+from msplatform.adapters.simion.terminal_recording import (
+    attach_terminal_evidence, collect_terminal_evidence, parse_terminal_wire,
     render_terminal_6d_rec,
 )
+from msplatform.results.terminal_facts import reconcile_terminal_evidence
 
 
 def row(event='terminate', seq=4, **changes):
@@ -26,6 +27,13 @@ def wire(value):
 
 
 class TerminalEvidenceTests(unittest.TestCase):
+    def test_current_technical_and_fact_owners_retire_old_module(self):
+        import importlib.util
+        from msplatform.adapters.simion.terminal_recording import append_terminal_recorder
+        self.assertIsNone(importlib.util.find_spec('msplatform.backends.simion.terminal_evidence'))
+        self.assertEqual(append_terminal_recorder.__module__, 'msplatform.adapters.simion.terminal_recording')
+        self.assertEqual(reconcile_terminal_evidence.__module__, 'msplatform.results.terminal_facts')
+
     def test_unordered_transport_uses_capture_order_and_isolates_ions(self):
         records=[row('initialize',1),row('other_actions_before',2),row('other_actions_after',3),row()]
         other=row('initialize',1,particle_id=91,ion=2)
@@ -180,7 +188,7 @@ class TerminalEvidenceTests(unittest.TestCase):
                 reconcile_terminal_evidence(terminal, row('other_actions_before', 2, ion_run=2))
 
     def test_explicit_internal_callbacks_leave_legacy_binding_unchanged(self):
-        from msplatform.backends.simion.terminal_evidence import append_terminal_recorder
+        from msplatform.adapters.simion.terminal_recording import append_terminal_recorder
 
         callbacks = dict(particle_id='original_particle_id', source_origin_us='source_birth',
                          pipeline_clock_us='elapsed_clock', instrument_time_us='elapsed_clock')

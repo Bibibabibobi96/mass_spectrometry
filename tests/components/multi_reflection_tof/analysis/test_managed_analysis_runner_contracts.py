@@ -4,10 +4,8 @@ from __future__ import annotations
 
 import unittest
 import json
-import os
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -24,40 +22,21 @@ CASES = {
             "[Parameter(Mandatory)][string]$PackagePath",
             "BunchSourceRunManifest",
             "StaticPilotRunManifest",
-            "$GuardUs=[double]$studyArguments['GuardUs']",
+            "$GuardUs=[double]$actionInputs['GuardUs']",
             "PulseOffTimeUs",
             "--require-mode deterministic_bunch_source_materialization",
             "Get-VerifiedOutputRecord",
             "static pilot trial receipt",
             "static pilot log",
             "Copy-VerifiedRunInput",
-            "--package",
+            "--pulse-off-time-us",
             "caller_common_envelope_verified_against_this_cohort",
             "mr_bunch_source",
-            "msplatform.applications.mr_bunch_source",
+            "freeze-schedule",
             "bunch_global_pulse_schedule.json",
             "solver_execution='none'",
         ),
         "forbidden": ("simion.exe", "run_iob", "refine"),
-    },
-    "publish_bunch_source": {
-        "path": "src/msplatform/workflows/resources/run_publish_bunch_source.ps1",
-        "session": "store",
-        "required": (
-            "[Parameter(Mandatory)][string]$SourceDefinitionPath",
-            "[Parameter(Mandatory)][string]$GeometryContractPath",
-            "Copy-VerifiedRunInput -Source $sourceDefinition",
-            "Copy-VerifiedRunInput -Source $geometryContract",
-            "--geometry-contract $frozenGeometry",
-            "[Parameter(Mandatory)][string]$PackagePath",
-            "Write-RunJson -Path $summary",
-            "bunch_source_states.csv",
-            "bunch_source.fly2",
-            "bunch_source_receipt.json",
-            "solver_execution='none'",
-        ),
-        "forbidden": ("simion.exe", "run_iob", "refine", "Apply-RunArtifactRetention",
-                      "Enter-ArtifactWorkflowCapacitySession", "Complete-RunArtifactPowerShellOwner"),
     },
     "single_center_timestep": {
         "path": "src/msplatform/applications/resources/single_center_timestep_convergence_action.ps1",
@@ -102,7 +81,7 @@ class ManagedAnalysisRunnerContractTests(unittest.TestCase):
         shell = shutil.which("pwsh")
         if shell is None:
             self.skipTest("PowerShell 7 is required for the production identity regression")
-        source = (PROJECT.parents[3] / "src/msplatform/workflows/resources/run_native_candidate_chain.ps1").read_text(encoding="utf-8-sig")
+        source = (PROJECT.parents[3] / "src/msplatform/applications/resources/mr_workpoint_assessment.ps1").read_text(encoding="utf-8-sig")
         start = source.index("$manifestData=Get-Content")
         check = source[start:source.index("$standardName=", start)]
         valid = {"status": "success", "project": "instrument_assembly", "mode": "oa_mr"}
@@ -139,112 +118,50 @@ class ManagedAnalysisRunnerContractTests(unittest.TestCase):
                         self.assertNotIn("IDENTITY_ACCEPTED", result.stdout)
                         self.assertIn("Source diagnostic requires a successful MRTOF flight manifest.", result.stdout)
 
-    def test_default_contracts_resolve_beside_the_installed_workflow_resources(self) -> None:
-        runners = (
-            "run_downstream_fixed_grid_workpoint.ps1",
-            "dual_stripe_operating_seed_action.ps1",
-            "mirror_exact_k_operating_point_action.ps1",
-            "run_native_candidate_chain.ps1",
-            "two_prism_segmented_coverage_action.ps1",
-        )
+    def test_default_contracts_resolve_beside_the_installed_runner_resources(self) -> None:
+        runners = {
+            "dual_stripe_operating_seed_action.ps1": "applications",
+            "mirror_exact_k_operating_point_action.ps1": "applications",
+            "mr_workpoint_assessment.ps1": "applications",
+        }
         default = (
             "Join-Path $packageRoot "
-            "'components\\multi_reflection_tof\\simion_candidate_two_zone.json'"
+            "'components\\multi_reflection_tof\\config\\mr_physical_model_v2.json'"
         )
-        for runner in runners:
+        for runner, owner in runners.items():
             with self.subTest(runner=runner):
-                source = (PROJECT.parents[3] / "src/msplatform/workflows/resources" / runner).read_text(
+                source = (PROJECT.parents[3] / "src/msplatform" / owner / "resources" / runner).read_text(
                     encoding="utf-8-sig"
                 )
                 self.assertEqual(source.count(default), 1)
                 self.assertNotIn("Join-Path $PSScriptRoot '..\\..\\src", source)
-                if runner != "run_native_candidate_chain.ps1":
+                if runner != "mr_workpoint_assessment.ps1":
                     self.assertIn("if ($ContractPath)", source)
                 if runner not in {
-                    "run_downstream_fixed_grid_workpoint.ps1",
-                    "run_native_candidate_chain.ps1",
+                            "mr_workpoint_assessment.ps1",
                 }:
                     self.assertIn("Resolve-Path -LiteralPath $ContractPath", source)
 
+    def test_exact_k_current_model_archive_is_named_by_its_actual_role(self) -> None:
+        source = (PROJECT.parents[3] / "src/msplatform/applications/resources/mirror_exact_k_operating_point_action.ps1").read_text(encoding="utf-8-sig")
+        self.assertIn("-Destination (Join-Path $inputDir 'mr_physical_model_v2.json')", source)
+        self.assertIn("physical_model = $frozenContract", source)
+        self.assertNotIn("simion_candidate_two_zone.json", source)
+        self.assertNotIn("candidate_contract = $frozenContract", source)
+        self.assertIn("'-m', 'msplatform.applications.mr_exact_k'", source)
+        self.assertIn("'--package', $PackagePath", source)
+
     def test_runners_require_explicit_context_and_use_isolated_installed_python(self) -> None:
-        runners = [case["path"] for case in CASES.values() if case.get("session") is not False] + [
-            "src/msplatform/workflows/resources/two_prism_segmented_continuation_action.ps1",
-            "src/msplatform/workflows/resources/two_prism_segmented_coverage_action.ps1",
-        ]
+        runners = [case["path"] for case in CASES.values() if case.get("session") is not False]
         for runner in runners:
             with self.subTest(runner=runner):
                 source = (PROJECT.parents[3] / runner).read_text(encoding="utf-8-sig")
-                required = (("PythonExe", "PackagePath") if "two_prism_segmented_" in runner
-                            else ("WorkspaceRoot", "ArtifactRoot", "PythonExe"))
-                for parameter in required:
+                for parameter in ("WorkspaceRoot", "ArtifactRoot", "PythonExe"):
                     self.assertIn(f"[Parameter(Mandatory)][string]${parameter}", source)
                 for forbidden in (".venv", "PYTHONPATH", "SIMULATION_PYTHON_EXE", "Get-RunPythonImportRoots"):
                     self.assertNotIn(forbidden, source)
                 self.assertIn("from pathlib import Path;import msplatform", source)
                 self.assertIn("run_artifact_support.ps1", source)
-
-    def test_real_pwsh_preflights_reject_missing_inputs_without_checkout_or_pythonpath(self) -> None:
-        shell = shutil.which("pwsh")
-        if shell is None:
-            self.skipTest("PowerShell 7 is required")
-        resource_root = PROJECT.parents[3] / "src/msplatform/workflows/resources"
-        arguments = {
-            "two_prism_segmented_continuation_action.ps1": [
-                "-CoverageRunManifest", "missing.json", "-AngleToleranceDeg", "1",
-                "-PositiveMirrorTurnYToleranceMm", "1", "-P2RootToleranceV", "1",
-                "-InitialP1StepV", "1", "-MinimumP1StepV", "1", "-MaximumP1StepV", "1",
-                "-P1StepGrowthFactor", "1", "-P2InitialHalfWidthV", "1",
-                "-P2BracketExpansionFactor", "1", "-P2BracketMaximumExpansions", "1",
-                "-MaximumInnerIterations", "1", "-MaximumOuterIterations", "1",
-                "-MaximumTransportEvaluations", "1", "-MaximumNodesPerDirection", "1",
-                "-RelativeTolerance", "1", "-AbsoluteTolerance", "1",
-                "-MaximumStepMmPerSqrtV", "1", "-EventSamplesPerStep", "1",
-                "-RootTimeToleranceMmPerSqrtV", "1", "-BoundaryRootToleranceMm", "1",
-                "-MomentumToleranceSqrtV", "1", "-NormalEnergyToleranceV", "1",
-                "-MaximumSteps", "1", "-StageAMaximumReducedTimeMmPerSqrtV", "1",
-                "-StageBMaximumReducedTimeMmPerSqrtV", "1",
-            ],
-            "two_prism_segmented_coverage_action.ps1": [
-                "-AcceleratorComponentContractPath", "missing-oa.json",
-                "-AcceleratorGeometryProfileId", "profile", "-FixedMirrorStripeRunManifest", "missing.json",
-                "-AcceleratorExitRunManifest", "missing-exit.json", "-SobolSampleCount", "1",
-                "-LocalP1ValuesV", "1", "-LocalP2ValuesV", "1", "-WorkerCount", "1",
-                "-RelativeTolerance", "1", "-AbsoluteTolerance", "1",
-                "-MaximumStepMmPerSqrtV", "1", "-EventSamplesPerStep", "1",
-                "-RootTimeToleranceMmPerSqrtV", "1", "-BoundaryRootToleranceMm", "1",
-                "-MomentumToleranceSqrtV", "1", "-NormalEnergyToleranceV", "1",
-                "-MaximumSteps", "1", "-StageAMaximumReducedTimeMmPerSqrtV", "1",
-                "-StageBMaximumReducedTimeMmPerSqrtV", "1",
-            ],
-            "run_publish_bunch_source.ps1": [
-                "-SourceDefinitionPath", "missing-source.json", "-GeometryContractPath", "missing-geometry.json",
-                "-AcceleratorProviderReceiptPath", "missing-provider.json",
-            ],
-        }
-        with TemporaryDirectory() as directory:
-            root = Path(directory)
-            foreign = root / "foreign/msplatform"
-            foreign.mkdir(parents=True)
-            (foreign / "__init__.py").write_text("raise RuntimeError('foreign PYTHONPATH loaded')\n", encoding="utf-8")
-            action_package = root / "action-package.json"
-            action_package.write_text(json.dumps({"project_root": str(root)}), encoding="utf-8")
-            for name, specific in arguments.items():
-                with self.subTest(runner=name):
-                    context_arguments = (["-PackagePath", str(action_package)]
-                        if "two_prism_segmented_" in name else
-                        ["-WorkspaceRoot", str(root), "-ArtifactRoot", str(root / "artifacts")])
-                    result = subprocess.run(
-                        [
-                            shell, "-NoProfile", "-NonInteractive", "-File", str(resource_root / name),
-                            *specific, *context_arguments, "-PythonExe", sys.executable,
-                        ],
-                        cwd=root, env=dict(os.environ, PYTHONPATH=str(foreign.parent)),
-                        capture_output=True, text=True, encoding="utf-8", errors="replace",
-                        timeout=30, check=False,
-                    )
-                    self.assertNotEqual(result.returncode, 0)
-                    self.assertNotIn("foreign PYTHONPATH loaded", result.stdout + result.stderr)
-                    self.assertFalse((root / "artifacts").exists())
 
     def test_runner_contract_matrix(self) -> None:
         for name, case in CASES.items():

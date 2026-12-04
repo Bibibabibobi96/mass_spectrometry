@@ -95,26 +95,21 @@ try {
   }
 
   $parseErrors = @()
-  $mrRunnerNames = @(
-    'native_candidate_condition_action.ps1',
-    'run_downstream_workpoint_iteration.ps1', 'run_native_corridor_bunch_screening.ps1',
-    'two_prism_segmented_coverage_action.ps1',
-    'mirror_fixed_grid_voltage_correction_action.ps1', 'run_downstream_fixed_grid_workpoint.ps1',
-    'run_native_candidate_chain.ps1', 'dual_stripe_operating_seed_action.ps1',
-    'mirror_exact_k_operating_point_action.ps1', 'two_prism_segmented_continuation_action.ps1',
-    'native_candidate_campaign_action.ps1',
-    'single_center_timestep_convergence_action.ps1',
-    'run_publish_bunch_source.ps1', 'ip_prism_distance_study_action.ps1',
-    'freeze_bunch_pulse_schedule_action.ps1'
-  )
   $runnerPaths = @(
     Get-Item -LiteralPath $PSCommandPath
-    Get-ChildItem -LiteralPath (Join-Path $repoRoot 'src/msplatform/workflows/resources') -Filter '*.ps1' -File |
-      Where-Object { $_.Name -in $mrRunnerNames }
+    Get-Item -LiteralPath (Join-Path $repoRoot 'src/msplatform/applications/resources/mr_condition.ps1')
+    Get-Item -LiteralPath (Join-Path $repoRoot 'src/msplatform/applications/resources/mr_workpoint_iteration.ps1')
+    Get-Item -LiteralPath (Join-Path $repoRoot 'src/msplatform/applications/resources/mr_workpoint_assessment.ps1')
+    Get-Item -LiteralPath (Join-Path $repoRoot 'src/msplatform/adapters/simion/resources/build_mr_native_family.ps1')
+    Get-Item -LiteralPath (Join-Path $repoRoot 'src/msplatform/applications/resources/mr_mirror_geometry_action.ps1')
+    Get-Item -LiteralPath (Join-Path $repoRoot 'src/msplatform/applications/resources/dual_stripe_operating_seed_action.ps1')
+    Get-Item -LiteralPath (Join-Path $repoRoot 'src/msplatform/applications/resources/mirror_fixed_grid_voltage_correction_action.ps1')
+    Get-Item -LiteralPath (Join-Path $repoRoot 'src/msplatform/applications/resources/mirror_exact_k_operating_point_action.ps1')
+    Get-Item -LiteralPath (Join-Path $repoRoot 'src/msplatform/applications/resources/single_center_timestep_convergence_action.ps1')
+    Get-Item -LiteralPath (Join-Path $repoRoot 'src/msplatform/applications/resources/freeze_bunch_pulse_schedule_action.ps1')
     Get-ChildItem -LiteralPath (Join-Path $repoRoot 'src/msplatform/adapters/simion/resources') -Filter 'run_native_*.ps1' -File |
       Where-Object { $_.Name -in @('run_native_analyzer_coarse_raw.ps1', 'run_native_corridor_qualification.ps1', 'run_native_corridor_response_bank.ps1') }
     Get-Item -LiteralPath (Join-Path $repoRoot 'src/msplatform/adapters/comsol/launcher/run_corridor_field_provider.ps1')
-    Get-Item -LiteralPath (Join-Path $repoRoot 'src/msplatform/applications/resources/mr_mirror_geometry_action.ps1')
   )
   $runnerPaths | ForEach-Object {
     $tokens = $null
@@ -145,8 +140,8 @@ try {
     Push-Location $repoRoot
     try {
       foreach ($name in @(
-        'test_candidate_plane_events.lua',
-        'test_candidate_voltage_map.lua',
+        'test_mr_transport_plane_events.lua',
+        'test_mr_electrode_voltages.lua',
         'test_mirror_cycle_counter.lua'
       )) {
         & $LuaExe (Join-Path $testRoot "simion\$name") $repoRoot

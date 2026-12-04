@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 from msplatform.inputs.tracing_author import read_trace_author
-from msplatform.workflows.native_tracing import preflight_native
+from msplatform.applications.native_tracing import preflight_native
 
 
 EXAMPLES = Path(__file__).resolve().parents[2]/'src/msplatform/examples'

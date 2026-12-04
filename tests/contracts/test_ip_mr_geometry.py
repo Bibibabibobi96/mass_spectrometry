@@ -9,10 +9,10 @@ from pathlib import Path
 
 from msplatform.assembly.factory import assemble
 from msplatform.components.catalog import resolve_component
-from msplatform.backends.simion.mr_compiler import compile_complete_mr_geometry, _polygon_mirror_witness
+from msplatform.adapters.simion.mr_compiler import compile_complete_mr_geometry, _polygon_mirror_witness
 from msplatform.io.file_identity import canonical_json_sha256
-from msplatform.backends.simion.operations import compile_geometry
-from msplatform.backends.simion.native_plans import plan_geometry_build
+from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry as compile_geometry
+from msplatform.adapters.simion.geometry_plan import plan_geometry_build
 from msplatform.adapters.simion.resources import structural_seed_path
 from msplatform.io.manifest_records import file_record
 from msplatform.adapters.simion.resources import native_resource_path
@@ -83,7 +83,7 @@ class IpMrGeometryTests(unittest.TestCase):
         rf=resolve_component(example['component_requests']['multipole'])
         self.assertEqual(rf.assembly_interface['ports']['mechanical_exit']['center_mm'][2],79.6)
         components={name:resolve_component(request) for name,request in fixture['component_requests'].items()}
-        components['multipole']=rf;recipe=copy.deepcopy(fixture['recipe'])
+        components['multipole']=rf;recipe=copy.deepcopy(fixture['composition'])
         recipe['instances'].insert(0,dict(instance_id='multipole',project_id='rf_multipole_ion_optics',transform=dict(
             schema_version=1,role='rigid_transform',from_frame_id=rf.assembly_interface['local_frame_id'],
             to_frame_id=recipe['assembly_frame_id'],rotation=[[0,-1,0],[0,0,1],[-1,0,0]],translation_mm=[0,-305.6,3])))
@@ -136,7 +136,7 @@ class IpMrGeometryTests(unittest.TestCase):
         # Full component requests and recipe captured from the selected canonical
         # IP60/MR case; this fixture supplies inputs, not a second geometry formula.
         fixture=json.loads((Path(__file__).parent/'test_support/ip_mr_current_requests.json').read_text(encoding='utf8'))
-        recipe=fixture['recipe']; components={name:resolve_component(request) for name,request in fixture['component_requests'].items()}
+        recipe=fixture['composition']; components={name:resolve_component(request) for name,request in fixture['component_requests'].items()}
         original=copy.deepcopy((recipe,components,fixture))
         assembly=assemble(recipe,components)
         def domain(lo,hi,pitch):

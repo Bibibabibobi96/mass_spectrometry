@@ -15,12 +15,11 @@ class MrLocalAssemblyTests(unittest.TestCase):
     def test_real_geometry_and_explicit_software_workpoint_compile(self):
         # Pure geometry/model only; the zero workpoint is a software test input,
         # not an instrument field, refinement, native run or precision claim.
-        from msplatform.backends.simion.operations import compile_geometry
-        from msplatform.backends.simion.model import RF_PHYSICS, compile_prepared_model
-        from msplatform.adapters.simion.prepared_model import require_prepared_model
+        from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry as compile_geometry
+        from msplatform.adapters.simion.prepared_model import RF_PHYSICS, compile_prepared_model, require_prepared_model
         author = json.loads((ROOT / 'tests/contracts/test_support/ip_mr_current_requests.json').read_text(encoding='utf-8'))
         providers = {key: resolve_component(value) for key, value in author['component_requests'].items()}
-        assembly = assemble(author['recipe'], providers, local_scope=dict(instance_ids=['mrtof'],
+        assembly = assemble(author['composition'], providers, local_scope=dict(instance_ids=['mrtof'],
             research_scope='software witness discovery', boundary_assumptions='explicit sampled field'))
         fixture = json.loads((ROOT / 'tests/contracts/test_support/mr_local_witnesses.json').read_text(encoding='utf-8'))
         origin, pitch = fixture['domain']['minimum_mm'], fixture['pitch_mm']
@@ -46,7 +45,7 @@ class MrLocalAssemblyTests(unittest.TestCase):
     def test_selected_mr_keeps_real_geometry_and_declared_boundary(self):
         fixture = json.loads((ROOT / 'tests/contracts/test_support/ip_mr_current_requests.json').read_text(encoding='utf-8'))
         providers = {key: resolve_component(value) for key, value in fixture['component_requests'].items()}
-        assembly = assemble(fixture['recipe'], providers, local_scope=dict(instance_ids=['mrtof'],
+        assembly = assemble(fixture['composition'], providers, local_scope=dict(instance_ids=['mrtof'],
             research_scope='local MR original-birth field study',
             boundary_assumptions='external field and independent local particle release are explicit'))
         scope = assembly.composition_plan['scope']

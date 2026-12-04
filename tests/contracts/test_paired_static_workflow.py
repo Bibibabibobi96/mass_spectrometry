@@ -10,7 +10,7 @@ from msplatform.compute.paired_static_field import PairedStaticFieldRequest
 from tests.components.single_reflection_oa_tof_mass_analyzer.analysis import test_paired_accelerator_static_field_prepare as preparation
 
 
-_OPERATION = 'msplatform.workflows.paired_accelerator_static_field.store_workflow.'
+_OPERATION = 'msplatform.applications.paired_static_field.'
 
 
 class PairedStaticWorkflowAdmissionTests(unittest.TestCase):
@@ -62,7 +62,7 @@ class PairedStaticWorkflowAdmissionTests(unittest.TestCase):
 
     def test_typed_source_choice_has_no_implicit_fallback_or_execution_identity(self):
         import dataclasses
-        from msplatform.workflows.paired_accelerator_static_field import store_workflow
+        from msplatform.applications import paired_static_field as store_workflow
         path = Path('explicit-common-bvp.json')
         source = Path('explicit-sealed-manifest.json')
         self.assertFalse(hasattr(store_workflow, 'run_paired_static_comparison'))
@@ -104,7 +104,7 @@ class PairedStaticWorkflowAdmissionTests(unittest.TestCase):
         import sys
         from types import SimpleNamespace
         from msplatform.io.manifest_records import file_record
-        from msplatform.workflows.paired_accelerator_static_field import store_workflow as workflow
+        from msplatform.applications import paired_static_field as workflow
         from msplatform.compute import paired_static_field
 
         from msplatform.adapters.comsol.paired_static_sample_facts import read_sample_facts as comsol_facts
@@ -173,7 +173,7 @@ class PairedStaticWorkflowAdmissionTests(unittest.TestCase):
             caller = file_record(Path(paired_static_field.__file__), 'required_evidence')
             records = {name:file_record(Path(record['path']),'required_evidence') for name,record in request['source_records'].items()}
             with patch.object(workflow,'run_paired_static_simion',side_effect=simion), \
-                 patch.object(workflow,'require_launcher_completion'):
+                 patch('msplatform.adapters.comsol.paired_static_execution.require_launcher_completion'):
                 result = workflow._action(session,caller_record=caller,request_record=file_record(request_path,'required_evidence'),
                     source_records=records,source_base=author,limits={},sample_fact_decoders=decoders)
             self.assertEqual(result['status'],'success')

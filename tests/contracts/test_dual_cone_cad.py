@@ -1,5 +1,4 @@
 """Declared dual-cone physical members, explicit Assembly and STEP projection."""
-from msplatform.adapters.simion import dual_cone_model_projection as native_projection
 import copy
 import json
 import math
@@ -27,8 +26,7 @@ def instrument():
     part = components.resolve_component(dict(provider_id='dual_cone_tandem_quadrupole', design=source()))
     pose = RigidTransform(part.assembly_interface['local_frame_id'], 'cad_lab',
                           ((0, 1, 0), (0, 0, -1), (-1, 0, 0)), (12, -7, 31))
-    recipe = dict(schema_version=1, role='assembly_recipe', integration_id='instrument_assembly',
-        recipe_id='declared_dual_cone_cad', assembly_frame_id='cad_lab',
+    recipe = dict(schema_version=3, role='assembly_composition', integration_id='instrument_assembly', assembly_frame_id='cad_lab',
         position_tolerance_mm=1e-9, angular_tolerance_rad=1e-12,
         instances=[dict(instance_id='interface', project_id=part.assembly_interface['project_id'],
                         transform=pose.to_contract())], connections=[])
@@ -87,13 +85,13 @@ class DualConeCadTests(unittest.TestCase):
 
     def test_cad_groups_match_existing_prepared_model_scientific_identity(self):
         from tests.contracts.test_dual_cone_stages import CLOCK
-        from msplatform.backends.simion.dual_cone_stages import plan_model_stage
-        from msplatform.backends.simion.model import RF_PHYSICS
+        from msplatform.adapters.simion.dual_cone_model_projection import plan_geometry_stage, plan_model_stage
+        from msplatform.adapters.simion.prepared_model import RF_PHYSICS
 
         part = instrument().components['interface']
         numerics = json.loads((CONFIG/'simion_solver_numerics.json').read_text())
         science = json.loads((CONFIG/'ion_transport_science.json').read_text())
-        geometry = native_projection.plan_geometry_stage(resolved=part.resolved_design, numerics=numerics)['projection']
+        geometry = plan_geometry_stage(resolved=part.resolved_design, numerics=numerics)['projection']
         model = plan_model_stage(geometry, electric_field=science['electric_field'], clock=CLOCK, physics=RF_PHYSICS)['projection']
         expected = {row['electrode_group_id'] for row in model['native_drive_rows']}
         actual = {row['electrode_group_id'] for row in assembly_geometry_members(snapshot())}
@@ -152,7 +150,7 @@ class DualConeCadTests(unittest.TestCase):
 
         value = snapshot()
         before = copy.deepcopy(value)
-        transform = RigidTransform.from_contract(value['composition_plan']['recipe']['instances'][0]['transform'])
+        transform = RigidTransform.from_contract(value['composition_plan']['composition']['instances'][0]['transform'])
         local_probes = [('first_aperture', (0, 0, 0), False),
                         ('second_aperture', (0, 0, 3), False),
                         ('plate_aperture', (0, 0, 110.47), False),

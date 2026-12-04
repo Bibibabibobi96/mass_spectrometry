@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "role": "oa_tof_structural_design_parameters",
+  "mode": "design_parameters",
+  "purpose": "Build and cross-check an isolated design candidate without modifying or promoting formal assets",
+  "particle": {
+    "mass_amu": 524.0,
+    "charge_state": 1,
+    "structural_check_count": 100
+  },
+  "acceptance": {
+    "scope": "structural_build_and_contract",
+    "required_stages": [
+      "comsol_candidate",
+      "simion_candidate",
+      "cad_candidate"
+    ],
+    "performance_claim_allowed": false,
+    "automatic_promotion": false
+  },
+  "current_validated_extent": {
+    "zero_change_reference_reproduction": true,
+    "nonzero_design_variables": ["reflectron_midgrid_voltage"],
+    "reason": "The commercial end-to-end structural gate passed for the 1601 V reflectron midgrid runtime point as well as zero-change reference reproduction"
+  }
+}

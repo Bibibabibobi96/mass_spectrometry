@@ -9,10 +9,10 @@ import tempfile
 import unittest
 
 from tests.contracts import test_ip_mr_model as models
-from msplatform.backends.simion.model import RF_IP_PHYSICS, compile_prepared_model
+from msplatform.adapters.simion.prepared_model import RF_IP_PHYSICS, compile_prepared_model
 from msplatform.adapters.simion.resources import native_resource_path
 
-from msplatform.backends.simion import rf_tracing_program as renderer
+from msplatform.adapters.simion import rf_tracing_program as renderer
 LUA = Path(os.environ.get('SIMION_LUA_EXE') or shutil.which('lua') or shutil.which('lua5.1') or 'C:/Program Files/SIMION-2020/lua.exe')
 
 
@@ -258,7 +258,7 @@ end
             self.assertIn('IP_MR_PROGRAM_INERT_LUA=PASS',run.stdout)
             # Actual generated IP–MR Program, committed samples and original mother census.
             import json
-            from msplatform.backends.simion.tracing_collection import collect_tracing_logs
+            from msplatform.adapters.simion.tracing_collection import collect_tracing_logs
             plan2=copy.deepcopy(plan)
             plan2['flight']['observation_times_us']=[4.25]
             source=[]
@@ -271,7 +271,7 @@ end
             resources2=dict(resources,**{'rf_tracing.lua':native_resource_path('rf_tracing.lua').read_text(encoding='utf8')})
             rendered=renderer.render_rf_controls(self.model,plan2,assets={},native_sources=resources2,
                 scalar_bindings=bindings,slot_domains=[*names,None])
-            from msplatform.backends.simion.terminal_evidence import append_terminal_recorder, parse_terminal_wire
+            from msplatform.adapters.simion.terminal_recording import append_terminal_recorder, parse_terminal_wire
             recorded=append_terminal_recorder(rendered['program'],recorder_source=native_resource_path('native_terminal_recording.lua').read_text(encoding='utf8'),native_run='test-ip-mr')
             continuation=r"""
 ion_run=1;ion_time_of_birth=0
@@ -386,7 +386,7 @@ print('status,Fly completed. 2 splats')
             plan2['observations']['plane_observations']=[definition]
             rendered=renderer.render_rf_controls(self.model,plan2,assets={},native_sources=resources2,
                 scalar_bindings=bindings,slot_domains=[*names,None])
-            from msplatform.backends.simion.tracing_program import _lua_value
+            from msplatform.adapters.simion.tracing_program import _lua_value
             plane_case=r"""
 local center=__CENTER__;local normal=__NORMAL__
 segment.initialize_run()

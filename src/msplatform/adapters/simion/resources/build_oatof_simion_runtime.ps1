@@ -5,13 +5,14 @@ param(
   [string]$TemplateIob = '',
   [string]$RunId = '',
   [string]$ContractPath = '',
-  [string]$CandidateBaselinePath = '',
-  [string]$CandidateTextDir = '',
+  [string]$BaselinePath = '',
+  [string]$GeneratedTextDir = '',
   [string]$ParticleSeed = '',
   [string]$SourceIonPath = '',
   [Parameter(Mandatory)][string]$StoreCapacitySessionPath,
   [Parameter(Mandatory)][string]$ComponentPlanPath,
   [string]$ProducerHandoffPath = '',
+  [string]$PrivateBuilderDescriptorPath = '',
   [Parameter(Mandatory)][string]$CompletionPath,
   [Parameter(Mandatory)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$ContextSha256,
   [Parameter(Mandatory)][ValidateSet(100,1000)][int]$ParticleCount,
@@ -55,7 +56,7 @@ assert all(math.isfinite(float(v)) for row in path.read_text(encoding='ascii').s
   } finally {$guard.Dispose()}
 }
 $workspaceRoot = Split-Path -Parent $repoRoot
-# Candidate execution freezes this script below runs/<run_id>/inputs/code. In
+# Managed OA execution freezes this script below runs/<run_id>/inputs/code. In
 # that layout PSScriptRoot no longer identifies the workspace, so the caller
 # supplies the already-frozen artifact project root.
 $artifactRoot = if ([string]::IsNullOrWhiteSpace($ArtifactProjectRoot)) { '' } else { [IO.Path]::GetFullPath($ArtifactProjectRoot) }
@@ -87,8 +88,8 @@ if($env:MASS_SPECTROMETRY_RUN_DIRECTORY-or$env:MASS_SPECTROMETRY_RUN_EXECUTION_D
       throw 'Build execution alias differs from the declared canonical run.'
     }
   }
-  $pathNames=@('CompletionPath','OutputDir','TemplateIob','ContractPath','CandidateBaselinePath',
-    'CandidateTextDir','SourceIonPath','StoreCapacitySessionPath','ComponentPlanPath','ProducerHandoffPath')|
+  $pathNames=@('CompletionPath','OutputDir','TemplateIob','ContractPath','BaselinePath',
+    'GeneratedTextDir','SourceIonPath','StoreCapacitySessionPath','ComponentPlanPath','ProducerHandoffPath','PrivateBuilderDescriptorPath')|
     Where-Object{-not[string]::IsNullOrWhiteSpace([string](Get-Variable -Name $_ -ValueOnly))}
   $paths=@($pathNames|ForEach-Object{[string](Get-Variable -Name $_ -ValueOnly)})
   $persistent=Project-RunPath -Paths $paths -ArtifactRunDir $executionRun -RunDir $canonicalRun -Python $python
@@ -103,7 +104,7 @@ try {
 if ([string]::IsNullOrWhiteSpace($TemplateIob)) { throw 'Runtime build requires an explicit frozen non-release TemplateIob.' }
 if ($TemplateIob -match '(?i)formal') { throw 'Runtime TemplateIob must not reference a historical release path.' }
 if (-not $DeferRunFinalization) {
-  throw 'PA construction requires the managed Candidate workflow and its active Store stage.'
+  throw 'PA construction requires an active Store capacity session for this managed OA run.'
 }
 if ($ParticleSeed -notmatch '^-?\d+$') { throw 'ParticleSeed is required and must be an explicit integer run-instance input.' }
 $particleSeedValue = [int]$ParticleSeed
@@ -113,11 +114,11 @@ if ([string]::IsNullOrWhiteSpace($SourceIonPath)) {
 if ([string]::IsNullOrWhiteSpace($ContractPath)) { throw 'Runtime build requires an explicit resolved ContractPath.' }
 $contractPath = [IO.Path]::GetFullPath($ContractPath)
 if (-not (Test-Path -LiteralPath $contractPath -PathType Leaf)) { throw "Runtime ContractPath is missing: $contractPath" }
-if ([string]::IsNullOrWhiteSpace($CandidateBaselinePath) -or [string]::IsNullOrWhiteSpace($CandidateTextDir)) {
-  throw 'Runtime build requires CandidateBaselinePath and CandidateTextDir with ContractPath.'
+if ([string]::IsNullOrWhiteSpace($BaselinePath) -or [string]::IsNullOrWhiteSpace($GeneratedTextDir)) {
+  throw 'Runtime build requires BaselinePath and GeneratedTextDir with ContractPath.'
 }
-$baselinePath = [IO.Path]::GetFullPath($CandidateBaselinePath)
-$textDir = [IO.Path]::GetFullPath($CandidateTextDir)
+$baselinePath = [IO.Path]::GetFullPath($BaselinePath)
+$textDir = [IO.Path]::GetFullPath($GeneratedTextDir)
 if (-not (Test-Path -LiteralPath $baselinePath -PathType Leaf)) { throw "Runtime baseline is missing: $baselinePath" }
 foreach ($name in @('oatof_resolved.lua','oatof_ideal_grounded.lua','oatof_ideal_grounded.fly2')) {
   if (-not (Test-Path -LiteralPath (Join-Path $textDir $name) -PathType Leaf)) {
@@ -144,7 +145,7 @@ $storeRoot=[IO.Path]::GetFullPath([string]$storeSession.artifact_root)
 $planCode=@'
 import json,sys
 from pathlib import Path
-from msplatform.backends.simion.simion_component_pa_plan import compile_component_pa_plan
+from msplatform.adapters.simion.oa_component_pa import compile_component_pa_plan
 contract,plan,repo,exe=map(Path,sys.argv[1:])
 actual=compile_component_pa_plan(json.loads(contract.read_text(encoding='utf-8-sig')),repository_root=repo,simion_exe=exe)
 assert actual==json.loads(plan.read_text(encoding='utf-8-sig')), 'frozen component plan differs from the actual builder sources or geometry'
@@ -411,7 +412,7 @@ function Invoke-ComponentCache([string[]]$Arguments,[string]$Name) {
   $operation=@{operation_id=('cache_'+$Name);operation_kind='python_metadata';
     observation=@{exit_confirmed=$false;returncode=$null};managed_process_completion=$null}
   $nativeOperations.Add($operation)
-  $code='from msplatform.execution.host_resource_python import await_managed_process_start; await_managed_process_start(); import runpy; runpy.run_module("msplatform.backends.simion.pa_family_cache",run_name="__main__")'
+  $code='from msplatform.execution.host_resource_python import await_managed_process_start; await_managed_process_start(); from msplatform.applications.pa_family_worker import main; raise SystemExit(main())'
   $script:allOperationsStopped=$false
   try{
     $operation.managed_process_completion=Invoke-RepositoryManagedPythonProcess -Python $python `
@@ -455,15 +456,26 @@ foreach($component in $componentPlan.components){
     $producerComponent.response_build_completion=$handoff.response_build_completion
   }
   $private=$null
+  $privatePending=$false
   $privateArguments=@{
-    ExpectedCacheKey=[string]$component.cache_key;ReceiptName=($stem+'.standalone_responses.json');RawName=($stem+'.pa#');
+    StoreRoot=$storeRoot;ExpectedCacheKey=[string]$component.cache_key;ReceiptName=($stem+'.standalone_responses.json');RawName=($stem+'.pa#');
     FamilyPrefix=$stem;ExpectedResponseIds=@($component.response_ids|ForEach-Object{[int]$_});
-    DestinationDirectory=$runtimeOutput;RequireEmptyFamilyNamespace=$true;Python=$python;RepoRoot=$repoRoot;
+    DestinationDirectory=$runtimeOutput;RequireEmptyFamilyNamespace=$true;Python=$python;RepoRoot=$repoRoot;SourceClosureRoot=$repoRoot;
     SimionExe=$SimionExe;ResourceLease=$hostExecutionLease;RunId=$RunId;NativeOperationObservations=$nativeOperations;
     InvokeNativeOperation={param($ArgumentList,$OperationId) Invoke-OwnedSimionArguments -ArgumentList $ArgumentList -OperationId $OperationId}
   }
-  $probe=Invoke-ComponentCache ($cacheArgs+@('--action','store-probe')) ($role+'_probe')
+  $privateBuilder=$null
+  if($PrivateBuilderDescriptorPath){
+    $descriptor=Get-Content -LiteralPath $PrivateBuilderDescriptorPath -Raw|ConvertFrom-Json -Depth 80
+    $matches=@($descriptor.builders|Where-Object{$_.cache_key-eq$component.cache_key})
+    if($matches.Count-gt1){throw 'Private component builder key is ambiguous.'}
+    if($matches.Count-eq1){$privateBuilder=$matches[0]}
+  }
+  $probe=if($null-ne$privateBuilder){@{disposition='miss'}}else{Invoke-ComponentCache ($cacheArgs+@('--action','store-probe')) ($role+'_probe')}
   $cacheHit=$probe.disposition-eq'hit'
+  if($PrivateBuilderDescriptorPath-and$null-eq$privateBuilder-and-not$cacheHit){
+    throw "Planned ready component disappeared before use: $role"
+  }
   if($null-ne$handoff-and$cacheHit){throw 'Producer handoff cannot replace a published component; select ordinary published reuse.'}
   if(-not$cacheHit){
     if($probe.disposition-ne'miss'){throw "Component cache cannot be reused: $role $($probe.disposition)"}
@@ -474,12 +486,14 @@ foreach($component in $componentPlan.components){
       exporter_path=(Join-Path $repoRoot 'src/msplatform/adapters/simion/resources/export_standalone_pa.lua');source_location='build_scratch';
       exports=@($component.response_ids|ForEach-Object{@{response_id=[int]$_;source_name=($stem+'.pa'+$_);standalone_name=($stem+'.response'+$_+'.pa')}})
     }
-    $transactionArgs=$cacheArgs+@('--action','store-advance','--pin-reason','OA-TOF candidate native component PA and detached responses')
+    $transactionArgs=$cacheArgs+@('--action','store-advance','--pin-reason','OA-TOF native component PA and detached responses')
+    if($null-ne$privateBuilder){$transactionArgs+=@('--private-builder-descriptor',$PrivateBuilderDescriptorPath)}
     if($null-ne$handoff){
       if($handoff.has_sealed_inventory-and-not$handoff.response_build_complete){
         throw "Sealed component $role lacks manifest-bound completed response-build evidence. Preserve the exact Store builder asset; recovery requires its frozen producer handoff and native completion proof."
       }
-      $transaction=Invoke-ComponentCache $transactionArgs ($role+'_handoff')
+      $handoffArguments=if($null-ne$privateBuilder){$transactionArgs+@('--response-receipt',$recipePath)}else{$transactionArgs}
+      $transaction=Invoke-ComponentCache $handoffArguments ($role+'_handoff')
     }else{
       $transaction=Invoke-ComponentCache ($transactionArgs+@('--response-receipt',$recipePath)) ($role+'_begin')
     }
@@ -548,10 +562,12 @@ foreach($component in $componentPlan.components){
       if($transaction.action_required-ne'complete'){
         if($transaction.action_required-ne'verify'){throw 'Component transaction did not reach verification.'}
         if($null-eq$verificationOutput){
+          $privateOwnerArguments=@{}
+          if($null-ne$privateBuilder){$privateOwnerArguments.PrivateBuilderDescriptorPath=$PrivateBuilderDescriptorPath}
           $private=New-NativeFastAdjustRuntimeFamily @privateArguments `
             -TransactionPath (Join-Path $transaction.transaction_directory 'transaction.json') `
             -ExpectedInventorySha256 ([string]$transaction.inventory_sha256) -ExpectedOwner ([string]$transaction.owner) `
-            -ProducerRunConfig (Join-Path $runRoot 'run_config.json') -StoreCapacitySessionPath $StoreCapacitySessionPath `
+            -ProducerRunConfig (Join-Path $runRoot 'run_config.json') -StoreCapacitySessionPath $StoreCapacitySessionPath @privateOwnerArguments `
             -GetResponseVerificationArguments {
               param($FamilyStem,$StandalonePath,$ResponseId)
               return @('--nogui','--noprompt','lua',$verifier,$FamilyStem,$runtimeOutput,[string]$component.response_ids.Count)+
@@ -574,7 +590,8 @@ foreach($component in $componentPlan.components){
         }
         $transaction=Invoke-ComponentCache ($transactionArgs+@('--verification-evidence',$evidence)) ($role+'_publish')
       }
-      if($transaction.action_required-ne'complete'){throw 'Component transaction did not publish.'}
+      if($transaction.action_required-ne'complete'-and$transaction.action_required-ne'private_ready'){throw 'Component transaction did not reach its declared state.'}
+      $privatePending=$transaction.action_required-eq'private_ready'
       $probe=$transaction
     }finally{
       if($null-ne$scratchAlias-and$script:allOperationsStopped){Remove-RunExecutionAlias -ExecutionAlias $scratchAlias.execution_alias -TargetDirectory $scratch}
@@ -582,10 +599,19 @@ foreach($component in $componentPlan.components){
   }
   if($null-eq$private){
     $privateArguments.ResourceLease=$hostExecutionLease
-    $private=New-NativeFastAdjustRuntimeFamily @privateArguments -GenerationDirectory ([string]$probe.generation_directory) `
-      -ExpectedGenerationSha256 ([string]$probe.generation_sha256)
+    if($privatePending){
+      $private=New-NativeFastAdjustRuntimeFamily @privateArguments `
+        -TransactionPath (Join-Path $probe.transaction_directory 'transaction.json') `
+        -ExpectedInventorySha256 ([string]$probe.inventory_sha256) -ExpectedOwner ([string]$probe.owner) `
+        -ProducerRunConfig (Join-Path $runRoot 'run_config.json') -StoreCapacitySessionPath $StoreCapacitySessionPath `
+        -PrivateBuilderDescriptorPath $PrivateBuilderDescriptorPath
+      $private.receipt.generation_sha256=[string]$probe.generation_sha256
+    }else{
+      $private=New-NativeFastAdjustRuntimeFamily @privateArguments -GenerationDirectory ([string]$probe.generation_directory) `
+        -ExpectedGenerationSha256 ([string]$probe.generation_sha256)
+    }
   }else{
-    $private.receipt.generation_directory=[string]$probe.generation_directory
+    $private.receipt.generation_directory=if($privatePending){$null}else{[string]$probe.generation_directory}
     $private.receipt.generation_sha256=[string]$probe.generation_sha256
   }
   $hostExecutionLease=$private.resource_lease
@@ -599,7 +625,8 @@ foreach($component in $componentPlan.components){
   Invoke-SimionLua (Join-Path $repoRoot 'src/msplatform/adapters/simion/resources/voltageize_pa0.lua') (@($private.controller_path,$adjusted)+$assignments)
   Move-Item -LiteralPath $adjusted -Destination $private.controller_path -Force
   $private.receipt.controller_path=Join-Path $outputFull ($stem+'.pa0')
-  $componentReceipts+=@{role=$role;source='published_standalone_responses';cache_hit=$cacheHit;
+  $componentSource=if($privatePending){'private_pending_standalone_responses'}else{'published_standalone_responses'}
+  $componentReceipts+=@{role=$role;source=$componentSource;cache_hit=$cacheHit;
     controller_path=$private.receipt.controller_path;asset=$private.receipt;wall_seconds=$watch.Elapsed.TotalSeconds}
 }
 

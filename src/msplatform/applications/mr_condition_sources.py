@@ -1,0 +1,298 @@
+"""Same-Store, stopped-source admission for the finite MR condition calculation."""
+from __future__ import annotations
+
+from collections.abc import Mapping
+from contextlib import contextmanager, ExitStack
+import json
+import math
+from pathlib import Path
+
+from msplatform.io.strict_json import load_json_object
+from msplatform.results.mr_condition_records import MrProviderReuse
+from msplatform.contracts.stage_wire import request_stage_action, stage_wire_version
+from msplatform.execution.native_source_guard import guard_ready_store_evidence, guard_stopped_store_evidence, guard_scientific_store_evidence
+from msplatform.io.manifest_records import (file_record, guarded_input_records, record_path,
+    validate_file_record)
+
+
+def _read(path):
+    return load_json_object(Path(path))
+
+
+def _same_record(left, right):
+    return (record_path(left).resolve(strict=True) == record_path(right).resolve(strict=True)
+            and left['bytes'] == right['bytes'] and left['sha256'].lower() == right['sha256'].lower())
+
+
+@contextmanager
+def _hold_publication(store, manifest_record, *, project, mode, allow_failed=False, producer_source=None):
+    """Select MR scientific members after the shared current Store admission."""
+    path = record_path(manifest_record).resolve(strict=True)
+    with ExitStack() as stack:
+        manifest, hold = stack.enter_context(guard_scientific_store_evidence(
+            store, manifest_record, allow_failed=allow_failed))
+        if manifest.get('project') != project or manifest.get('mode') != mode:
+            raise ValueError('MR source project, mode or terminal identity differs')
+        inputs = manifest.get('inputs', {})
+        outputs = manifest.get('outputs', [])
+        def selected(relative, *, output=True):
+            target = path.parent / relative
+            candidates = outputs if output else list(inputs.values())
+            matches = [record for record in candidates if record_path(record, base_dir=path.parent).resolve(strict=True) == target]
+            if len(matches) != 1:
+                raise ValueError('MR source lacks its unique canonical member: ' + relative)
+            hold(matches, outputs_only=output)
+            return matches[0]
+        summary = _read(record_path(selected('summary.json')))
+        request = _read(record_path(inputs['execution_request']))
+        _, action = request_stage_action(request)
+        if producer_source is not None:
+            current = validate_file_record(producer_source, 'current named MR provider owner')
+            stack.enter_context(guarded_input_records((current,)))
+            source = action.get('source_entrypoint')
+            frozen = action.get('entrypoint')
+            if (action.get('owner_kind') != 'managed_action' or not isinstance(source, Mapping)
+                    or not isinstance(frozen, Mapping) or source['bytes'] != current['bytes']
+                    or source['sha256'].lower() != current['sha256'].lower()
+                    or frozen['bytes'] != current['bytes'] or frozen['sha256'].lower() != current['sha256'].lower()
+                    or Path(source['path']).name != Path(current['path']).name
+                    or inputs.get('owner_authority_0') != frozen):
+                raise ValueError('MR provider was not published by the current named handoff implementation')
+            hold([frozen])
+        yield manifest, summary, selected
+
+
+def _finite(value, label):
+    if type(value) not in (int, float) or not math.isfinite(value):
+        raise ValueError(label + ' must be a finite number')
+    return float(value)
+
+
+def _provider_physics(receipt, entry):
+    if (type(receipt.get('schema_version')) is not int or receipt['schema_version'] != 1
+            or receipt.get('role') != 'orthogonal_accelerator_mrtof_runtime_receipt'
+            or receipt.get('status') != 'published_standalone_response_bank'):
+        raise ValueError('MR provider receipt is not the current accepted OA handoff')
+    projection = receipt['mrtof_projection']; accepted = projection['accepted_release']
+    acceptance = projection['provider_exit_energy_acceptance']
+    if (acceptance.get('passed') is not True
+            or any(acceptance[group].get(key) is not True for group in ('center_particle', 'cohort')
+                   for key in ('slow_energy_passed', 'axial_energy_passed', 'transverse_energy_passed', 'transverse_velocity_bias_passed'))
+            or any(_finite(acceptance['tolerances'][key], key) < 0 for key in
+                   ('maximum_exit_transverse_energy_error_per_charge_v', 'maximum_exit_transverse_velocity_bias_mm_per_us'))):
+        raise ValueError('MR provider lacks the center and cohort energy acceptance')
+    slow = _finite(accepted['slow_energy_center_per_charge_v'], 'slow energy')
+    offset = _finite(projection['required_source_y_offset_from_accelerator_axis_mm'], 'source y offset')
+    if (abs(slow-_finite(entry.release_slow_energy_per_charge_v, 'selected slow energy')) > 1e-12
+            or abs(offset-_finite(entry.required_source_y_offset_mm, 'selected y offset')) > 1e-12):
+        raise ValueError('MR provider differs from the selected exact-K energy or required source offset')
+    width = _finite(accepted['slow_energy_full_width_per_charge_v'], 'energy width')
+    mass = _finite(accepted['mass_th'], 'mass')
+    charge = _finite(accepted['charge_e'], 'charge')
+    geometry = accepted['geometry']; direction = accepted['nominal_direction']
+    if (width < 0 or mass <= 0 or charge == 0 or int(charge) != charge
+            or _finite(accepted['angular_full_width_deg'], 'angular width') != 0
+            or geometry.get('shape') != 'cylinder' or geometry.get('axis') != 'y'
+            or _finite(geometry['radius_mm'], 'radius') != .5 or _finite(geometry['height_mm'], 'height') != 1.
+            or not isinstance(direction, list) or direction != [0, 1, 0]
+            or not isinstance(geometry['center_mm'], list) or len(geometry['center_mm']) != 3):
+        raise ValueError('MR provider accepted release geometry or species differs')
+    for value in [*direction, *geometry['center_mm']]:
+        _finite(value, 'release coordinate')
+    # Full geometry/direction/species binding is against the actual frozen release,
+    # not a reconstructed mass or a default direction.
+    return accepted
+
+
+@contextmanager
+def hold_provider(store, point, entry):
+    if isinstance(entry, Mapping):
+        entry = MrProviderReuse(**entry)
+    if not isinstance(entry, MrProviderReuse) or _finite(entry.K, 'provider K') != _finite(point.K, 'condition K'):
+        raise ValueError('MR provider is not the selected K-specific entry')
+    from msplatform.applications import oa_focus_handoff
+    owner_source = file_record(Path(oa_focus_handoff.__file__).resolve())
+    with ExitStack() as stack:
+        manifest, summary, selected = stack.enter_context(_hold_publication(store, entry.manifest,
+            project='orthogonal_accelerator', mode='component_focus_mr_handoff',
+            producer_source=owner_source))
+        receipt_record = selected('results/mrtof_runtime_receipt.json')
+        if (not _same_record(entry.runtime_receipt, receipt_record)
+                or summary.get('role') != 'orthogonal_accelerator_focus_mr_handoff'
+                or not _same_record(summary['runtime_receipt'], receipt_record)):
+            raise ValueError('MR provider selected summary or receipt identity differs')
+        receipt = _read(record_path(receipt_record)); accepted = _provider_physics(receipt, entry)
+        campaign_record = validate_file_record(receipt['resolved_campaign'], 'provider campaign')
+        # Read the producer's actual frozen bytes. The external author path in
+        # the receipt is provenance; it need not remain a live mutable source.
+        frozen_campaign = [record for name, record in manifest['inputs'].items()
+            if name.startswith('handoff_source_') and record.get('bytes') == campaign_record['bytes']
+            and record.get('sha256', '').lower() == campaign_record['sha256'].lower()]
+        if len(frozen_campaign) != 1:
+            raise ValueError('Provider release source was not uniquely frozen by its current handoff')
+        frozen_path = record_path(frozen_campaign[0]).resolve(strict=True)
+        source_root = record_path(entry.manifest).parent/'inputs/handoff_sources'
+        if not frozen_path.is_relative_to(source_root):
+            raise ValueError('Provider release source escapes its actual frozen source members')
+        stack.enter_context(guarded_input_records((frozen_campaign[0],)))
+        release = _read(frozen_path)['release_spec']
+        species = release['species']; sampling = release['sampling']
+        charge = species['charge_state']
+        expected = dict(slow_energy_center_per_charge_v=sampling['kinetic_energy']['center_ev']/abs(charge),
+            slow_energy_full_width_per_charge_v=sampling['kinetic_energy']['full_width_ev']/abs(charge),
+            mass_th=species['mass_amu'], charge_e=charge, nominal_direction=sampling['nominal_direction'],
+            angular_full_width_deg=sampling['angular_full_width_deg'], geometry=release['geometry'])
+        for name in ('slow_energy_center_per_charge_v', 'slow_energy_full_width_per_charge_v', 'mass_th', 'charge_e', 'angular_full_width_deg'):
+            if abs(_finite(accepted[name], name)-_finite(expected[name], name)) > 1e-12:
+                raise ValueError('OA provider release differs from its exact frozen species or energy')
+        for actual, original in zip([*accepted['nominal_direction'], *accepted['geometry']['center_mm']],
+                                    [*expected['nominal_direction'], *expected['geometry']['center_mm']], strict=True):
+            if abs(_finite(actual, 'release position/direction')-_finite(original, 'frozen position/direction')) > 1e-12:
+                raise ValueError('OA provider geometry or direction differs from its frozen release')
+        private = receipt.get('private_runtime_checkpoint')
+        runtime = None if private is None else private.get('checkpoint')
+        if entry.runtime_checkpoint is not None and (runtime is None or not _same_record(entry.runtime_checkpoint, runtime)):
+            raise ValueError('Explicit provider runtime checkpoint differs from its actual receipt')
+        if runtime is not None:
+            parent_record = receipt['pa_child_manifest']
+            parent, hold = stack.enter_context(guard_ready_store_evidence(store, parent_record))
+            if parent.get('project') != 'orthogonal_accelerator' or parent.get('mode') != 'component_focus_pa_build':
+                raise ValueError('Provider runtime checkpoint has a different PA producer')
+            hold([runtime], outputs_only=True)
+            checkpoint = _read(record_path(runtime))
+            if (checkpoint.get('role') != 'orthogonal_accelerator_shared_runtime_checkpoint'
+                    or checkpoint.get('status') != 'prepared' or checkpoint.get('cache_key') != receipt['pa_family']['cache_key']
+                    or checkpoint.get('generation_sha256') != receipt['pa_family']['generation_sha256']
+                    or checkpoint.get('directory') != private.get('directory')):
+                raise ValueError('Provider runtime checkpoint identity differs')
+        yield MrProviderReuse(entry.K, entry.manifest, entry.runtime_receipt,
+            entry.release_slow_energy_per_charge_v, entry.required_source_y_offset_mm, runtime)
+
+
+@contextmanager
+def hold_checkpoint(store, record, request, source_records):
+    if not isinstance(record, Mapping) or set(record) != {'manifest', 'checkpoint'}:
+        raise ValueError('Current grid continuation requires explicit manifest and checkpoint records')
+    current_grid = file_record(Path(__file__).with_name('mr_condition_grid.py'), 'required_evidence')
+    core = source_records.get('code:msplatform.applications.mr_condition_grid')
+    if not isinstance(core, Mapping) or not _same_record(core, current_grid):
+        raise ValueError('Grid continuation requires the actual current controller source identity')
+    with ExitStack() as stack:
+        verify = stack.enter_context(guarded_input_records(source_records.values()))
+        manifest, _, selected = stack.enter_context(_hold_publication(store, record['manifest'],
+            project='multi_reflection_tof', mode='mr_condition_grid', allow_failed=True))
+        actual = selected('results/condition_grid_checkpoint.json')
+        if not _same_record(record['checkpoint'], actual):
+            raise ValueError('Selected checkpoint is not the exact canonical current grid output')
+        state = _read(record_path(actual))
+        if (type(state.get('schema_version')) is not int or state['schema_version'] != 2
+                or state.get('role') != 'mr_condition_grid_checkpoint' or state.get('origin') != request.origin
+                or state.get('input_identities') != source_records):
+            raise ValueError('Current grid checkpoint source identity or version differs')
+        for name, original in source_records.items():
+            frozen = manifest['inputs'].get('condition_grid:'+name)
+            if (not isinstance(frozen, Mapping) or frozen['bytes'] != original['bytes']
+                    or frozen['sha256'].lower() != original['sha256'].lower()):
+                raise ValueError('Grid checkpoint did not freeze its exact current source inputs')
+        verify()
+        yield state
+        verify()
+
+
+def absolute_stage_record(record, base=None):
+    value = validate_file_record(record, 'condition resume record')
+    path = record_path(value, base_dir=base).resolve(strict=True)
+    return dict(value, path=str(path))
+
+
+
+def same_stage_record(left, right, base=None):
+    a, b = absolute_stage_record(left, base), absolute_stage_record(right, base)
+    return (a['path'], a['bytes'], a['sha256'].upper()) == (b['path'], b['bytes'], b['sha256'].upper())
+
+
+
+def stage_output(stack, manifest, hold, name):
+    matches = [record for record in manifest.get('outputs', ())
+               if isinstance(record, Mapping) and Path(str(record.get('path', ''))).name == name]
+    if len(matches) != 1:
+        raise ValueError('Resume source requires exactly one bound ' + name)
+    hold(matches, outputs_only=True)
+    return matches[0], _read(matches[0]['path'])
+
+
+
+def enter_native_stage(stack, store, record, *, mode=None, ready=None):
+    record = absolute_stage_record(record)
+    path = Path(record['path'])
+    if (path.name != 'run_manifest.json'
+            or not path.is_relative_to(store.root / 'assets' / 'native_stage')):
+        raise ValueError('Condition resume requires a registered same-Store native manifest')
+    registered = store.native_run_status(path.parent.name)
+    if (registered is None or registered['path'] / 'runs' / path.parent.name / 'run_manifest.json' != path
+            or registered['state'] not in ('ready', 'failed')):
+        raise ValueError('Condition resume source is not registered sealed same-Store evidence')
+    is_ready = registered['state'] == 'ready'
+    if ready is not None and ready != is_ready:
+        raise ValueError('Condition resume source has the wrong sealed state')
+    guard = guard_ready_store_evidence if is_ready else guard_stopped_store_evidence
+    manifest, hold = stack.enter_context(guard(store, record))
+    if (manifest.get('schema_version') != 2 or manifest.get('role') != 'simulation_run_manifest'
+            or manifest.get('run_id') != path.parent.name
+            or (mode is not None and manifest.get('mode') != mode)):
+        raise ValueError('Condition resume source identity differs from its current registered role')
+    config_record = absolute_stage_record(manifest.get('run_config'), path.parent)
+    if Path(config_record['path']) != path.parent / 'run_config.json':
+        raise ValueError('Resume source configuration escapes its own run')
+    stack.enter_context(guarded_input_records([config_record]))
+    config = _read(config_record['path'])
+    if any(config.get(name) != manifest.get(name) for name in ('run_id','project','mode')):
+        raise ValueError('Resume source configuration identity differs')
+    request_record = manifest.get('inputs', {}).get('execution_request')
+    if not isinstance(request_record, Mapping):
+        raise ValueError('Current resume source lacks its execution request')
+    hold([request_record])
+    request = _read(request_record['path'])
+    _, completion = stage_output(stack, manifest, hold, 'execution_completion.json')
+    if stage_wire_version(request, 'request') != 2 or stage_wire_version(completion, 'completion') != 2:
+        raise ValueError('Historical checkpoint wire cannot authorize a current condition resume')
+    stage, _ = request_stage_action(request)
+    if any(stage.get(name) != manifest.get(name) for name in ('run_id','project','mode')):
+        raise ValueError('Resume source execution request identity differs')
+    if (completion.get('project') != manifest.get('project')
+            or not same_stage_record(completion.get('execution_request'), request_record, path.parent)
+            or not same_stage_record(completion.get('run_config'), manifest['run_config'], path.parent)):
+        raise ValueError('Resume source completion does not bind its exact request/configuration')
+    _, summary = stage_output(stack, manifest, hold, 'summary.json')
+    return record, manifest, config, summary, hold
+
+
+
+def registered_native_manifest_record(store, value):
+    """Resolve one explicit handoff path against its registered immutable seal.
+
+    This is not a filesystem discovery or freshly hashed replacement identity.
+    The caller must immediately enter the existing ready Store evidence guard.
+    """
+    if not isinstance(value, str) or not value or not Path(value).is_absolute():
+        raise ValueError('Resume handoff requires an explicit absolute native manifest path')
+    path = Path(value).resolve(strict=True)
+    registered = store.native_run_status(path.parent.name)
+    if (path.name != 'run_manifest.json' or registered is None
+            or registered['state'] != 'ready'
+            or registered['path'] / 'runs' / path.parent.name / path.name != path
+            or not path.is_relative_to(store.root / 'assets' / 'native_stage')):
+        raise ValueError('Resume handoff is not a registered ready same-Store native manifest')
+    with store._db() as db:
+        row = db.execute('SELECT path,state,work,records FROM assets WHERE id=?',
+                         (registered['asset_id'],)).fetchone()
+    if (row is None or row[1] != 'ready' or not row[2].startswith('inplace:')
+            or (store.root / row[0]).resolve(strict=True) != registered['path']):
+        raise ValueError('Resume handoff catalogue seal differs from its registered native identity')
+    records = json.loads(row[3])
+    selected = records.get(path.relative_to(registered['path']).as_posix())
+    if not isinstance(selected, Mapping):
+        raise ValueError('Resume handoff manifest is absent from its immutable catalogue seal')
+    return dict(validate_file_record(dict(selected, path=str(path), exists=True),
+                                    'sealed resume handoff manifest'),
+                retention_role='required_evidence')

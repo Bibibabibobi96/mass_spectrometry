@@ -4,7 +4,7 @@ import json
 import tempfile
 from pathlib import Path
 from msplatform.contracts.machine_contracts import load_json, sha256
-from msplatform.workflows.oa_tof_design.design_inputs import compile_proposal, write_candidate
+from msplatform.applications.oa_design import compile_approved_design, write_design_materials
 
 PROJECT_ROOT=Path(__file__).resolve().parents[5]/"src/msplatform/components/single_reflection_oa_tof"
 REPO_ROOT=Path(__file__).resolve().parents[5]
@@ -51,6 +51,7 @@ class CandidateFixtures:
 
     def base_request(self):
             request = load_json(REPO_ROOT / "tests" / "contracts" / "fixtures" / "oa_tof_500da_r30000.example.json")
+            request["target"]["mode"] = "design_parameters"
             request["status"] = "approved"
             request["approval"] = {"approved_by": "owner", "approved_on": "2026-07-20"}
             return request
@@ -62,27 +63,27 @@ class CandidateFixtures:
                 proposal_path = root_path / "proposal.json"
                 request_path.write_text(json.dumps(request), encoding="utf-8")
                 proposal = {
-                    "schema_version": 1,
-                    "role": "design_candidate_proposal",
-                    "candidate_id": "test_candidate",
+                    "schema_version": 2,
+                    "role": "oa_tof_approved_design_change",
+                    "proposal_id": "test_candidate",
                     "project_id": "single_reflection_oa_tof_mass_analyzer",
                     "request": {"path": str(request_path), "sha256": sha256(request_path)},
                     "values": values,
                 }
                 proposal_path.write_text(json.dumps(proposal), encoding="utf-8")
                 if not write:
-                    return compile_proposal(proposal_path, science_root=REPO_ROOT)
+                    return compile_approved_design(proposal_path, science_root=REPO_ROOT)
                 output = root_path / "candidate"
-                paths = write_candidate(proposal_path, output, science_root=REPO_ROOT)
+                paths = write_design_materials(proposal_path, output, science_root=REPO_ROOT)
                 return [load_json(path) for path in paths]
 
     def candidate_run_inputs(self, root_path):
-            baseline = root_path / "candidate_baseline.json"
-            resolved = root_path / "candidate_resolved_geometry.json"
-            numerics = root_path / "candidate_solver_numerics.json"
-            diff = root_path / "candidate_diff.json"
+            baseline = root_path / "baseline.json"
+            resolved = root_path / "resolved_geometry.json"
+            numerics = root_path / "solver_numerics.json"
+            diff = root_path / "design_diff.json"
             request = root_path / "design_request.json"
-            proposal = root_path / "candidate_proposal.json"
+            proposal = root_path / "design_change.json"
             baseline.write_text((PROJECT_ROOT / "config" / "baseline.json").read_text(encoding="utf-8"), encoding="utf-8")
             numerics.write_text((PROJECT_ROOT / "config" / "solver_numerics.json").read_text(encoding="utf-8"), encoding="utf-8")
             resolved_contract = load_json(PROJECT_ROOT / "config" / "resolved_geometry.json")
@@ -92,7 +93,7 @@ class CandidateFixtures:
             resolved_contract["inputs"]["solver_numerics_sha256"] = sha256(numerics)
             resolved.write_text(json.dumps(resolved_contract), encoding="utf-8")
             request_contract = self.base_request()
-            request_contract["target"]["mode"] = "design_candidate"
+            request_contract["target"]["mode"] = "design_parameters"
             request_contract["operating_points"] = [{"mass": {"value": 524, "unit": "Da"}, "charge_state": 1}]
             request_contract["objectives"] = [
                 {"metric": "transmission_fraction", "operator": "maximize", "value": None,
@@ -102,17 +103,19 @@ class CandidateFixtures:
             request_contract["design_variables"] = []
             request.write_text(json.dumps(request_contract), encoding="utf-8")
             proposal_contract = {
-                "schema_version": 1,
-                "role": "design_candidate_proposal",
-                "candidate_id": "test_candidate",
+                "schema_version": 2,
+                "role": "oa_tof_approved_design_change",
+                "proposal_id": "test_candidate",
                 "project_id": "single_reflection_oa_tof_mass_analyzer",
                 "request": {"path": str(request.resolve()), "sha256": sha256(request)},
                 "values": [],
             }
             proposal.write_text(json.dumps(proposal_contract), encoding="utf-8")
             diff.write_text(json.dumps({
-                "role": "oa_tof_candidate_contract_diff",
-                "candidate_id": "test_candidate",
+                "schema_version": 2,
+                "role": "oa_tof_design_diff",
+                "source_proposal_id": "test_candidate",
+                "source_proposal_schema_version": 2,
                 "request_id": request_contract["request_id"],
                 "changed_variables": [],
                 "provenance": {

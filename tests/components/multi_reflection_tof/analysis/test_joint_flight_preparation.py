@@ -7,14 +7,15 @@ import unittest
 from unittest.mock import patch
 import json
 
-from msplatform.backends.simion.mr_prepared_field import audit_field_coverage
+from msplatform.analysis.mr_field_audit import audit_field_coverage
 from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.execution.retention import file_record
 from msplatform.io.file_identity import file_sha256
 
-from msplatform.backends.simion.mr_field_audit import (
-    _lua, freeze_field_reference,
-    prepare_interface_field_audit, prepare_event_field_audit,
+from msplatform.adapters.simion.field_audit_queries import _lua
+from msplatform.applications.mr_field_audit_preparation import (
+    freeze_field_reference,
+    prepare_interface_field_audit,
 )
 from msplatform.analysis.mr_field_audit import (
     summarize_interface_field_audit, summarize_event_field_audit,
@@ -25,30 +26,56 @@ PROJECT = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi
 
 class JointPreparationTests(unittest.TestCase):
     def test_provider_voltage_projection_freezes_injected_public_waveforms(self):
+        """The current native-drive kernel remains the only 15-electrode math owner."""
+        import math
         from tests.components.ion_processor.test_functional import load_config
-        from msplatform.backends.simion.provider_voltage_projection import project_provider_voltages
-        REPO = PROJECT.parents[3]
+        from msplatform.adapters.simion.lua_serialization import lua_value
+        from msplatform.io.manifest_records import freeze_file
+        from msplatform.execution.lua_process import run_lua_program
+        from msplatform.io.manifest_records import verify_record
         lua = shutil.which('lua') or shutil.which('lua5.1') or 'C:/Program Files/SIMION-2020/lua.exe'
         if not Path(lua).is_file():
             self.skipTest('plain Lua unavailable')
         with tempfile.TemporaryDirectory() as directory:
             inputs = Path(directory)
-            shutil.copyfile(PROJECT / 'config/ion_processor_dependency.json', inputs / 'accelerator_dependency.json')
             source = load_config()
-            request = dict(policies=dict(energy_adjustment='preserve_measured_workpoint'),
-                target=dict(axial_energy_per_charge_v=4000),
-                current_measured_baseline=dict(directional_energy=dict(z=dict(mean=4000))))
-            for rejected in (inputs / "lua5.1.exe", inputs / "simion.exe"):
-                if rejected.name == "simion.exe":
-                    rejected.write_bytes(b"INERT_NOT_AN_EXECUTABLE")
-                with self.subTest(rejected_interpreter=rejected.name):
-                    with self.assertRaisesRegex(ValueError, "explicit plain Lua interpreter"):
-                        project_provider_voltages(source, request, inputs, rejected)
-            result = project_provider_voltages(source, request, inputs, Path(lua))
-            self.assertEqual(result['values_v15'][4:8], [3100,4900,3100,4900])
-            self.assertEqual(Path(result['source_voltage_waveforms']['path']).read_bytes(),
-                (REPO / 'src/msplatform/adapters/simion/resources/voltage_waveforms.lua').read_bytes())
-            self.assertEqual(json.loads((inputs / 'provider_voltage_projection.json').read_text()), result)
+            config = {name: source[name] for name in ('baseline','native_operating_point','native_timing')}
+            original = json.dumps(config,sort_keys=True)
+            schedule = freeze_file(native_resource_path('native_drive.lua'),inputs/'native_drive.lua')
+            waveforms = freeze_file(native_resource_path('voltage_waveforms.lua'),inputs/'voltage_waveforms.lua')
+            when = max(source['baseline']['schedule']['lift_end_us'],source['native_timing']['pulse_start_us'])
+            program = inputs/'evaluate_current_drive.lua'
+            program.write_text('local w=assert(loadfile('+lua_value(waveforms['path'])+'))()\n'
+                'local d=assert(loadfile('+lua_value(schedule['path'])+'))(w)\n'
+                'local v=d.voltages('+lua_value(config)+','+lua_value(when)+',0)\n'
+                'assert(#v==15);local out={} for i=1,15 do out[i]=string.format("%.17g",assert(v[i])) end;print(table.concat(out,","))\n',encoding='utf-8')
+            values = [float(token) for token in run_lua_program(Path(lua),program,inputs).strip().split(',')]
+            self.assertEqual(values,[0,0,5,5,3100,4900,3100,4900,25,4005,3999,0,4050,3100,5])
+            self.assertTrue(all(math.isfinite(value) for value in values))
+            self.assertGreaterEqual(when,source['native_timing']['pulse_start_us'])
+            self.assertEqual(json.dumps(config,sort_keys=True),original)
+            for name, record in (('native_drive.lua',schedule),('voltage_waveforms.lua',waveforms)):
+                self.assertEqual(Path(record['path']).read_bytes(),native_resource_path(name).read_bytes())
+                verify_record(name,record)
+            saved = Path(waveforms['path']).read_bytes()
+            Path(waveforms['path']).write_text('return {}',encoding='utf-8')
+            with self.assertRaises(AssertionError):
+                verify_record('injected waveform',waveforms)
+            with self.assertRaises(subprocess.CalledProcessError) as refused:
+                run_lua_program(Path(lua),program,inputs)
+            self.assertIn('voltage_waveforms must provide cubic_transition',refused.exception.stderr)
+            Path(waveforms['path']).write_bytes(saved)
+            verify_record('restored original waveform',waveforms)
+            self.assertFalse((inputs/'provider_voltage_projection.json').exists())
+
+    def test_old_provider_projection_publisher_is_not_an_active_authority(self):
+        import importlib.util
+        try:
+            old_spec=importlib.util.find_spec('msplatform.backends.simion.provider_voltage_projection')
+        except ModuleNotFoundError:
+            old_spec=None
+        self.assertIsNone(old_spec)
+
 
     def test_accelerator_interface_has_no_private_powershell_run_id_owner(self):
         entry = PROJECT.parents[3] / 'src/msplatform/workflows/resources/accelerator_interface.ps1'
@@ -56,7 +83,7 @@ class JointPreparationTests(unittest.TestCase):
 
     def test_reference_json_binds_real_compiler_and_derives_timeout_without_lua_numerics(self):
         import copy
-        from msplatform.backends.simion.prototype_materialization import _full_path_timeout_us
+        from msplatform.components.multi_reflection_tof.bunch_timing import _full_path_timeout_us
         from msplatform.contracts.drift_phase_contract import OPPOSITE_MIRROR_TURN
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -104,7 +131,7 @@ class JointPreparationTests(unittest.TestCase):
                     (reference/"results/two_prism_trial_materialization.json").write_text(json.dumps(materialization))
                     inputs = root/case
                     inputs.mkdir()
-                    with patch("msplatform.backends.simion.mr_field_audit.verified_reference",
+                    with patch("msplatform.applications.mr_field_audit_preparation.verified_reference",
                                side_effect=lambda owner,relative:owner/relative):
                         if case != "valid":
                             with self.assertRaises(ValueError):
@@ -179,7 +206,7 @@ print('OA_BUILDER_MOCK=PASS')
                 (root / 'operating.lua').write_text('return ' + _lua(scenario), encoding='utf-8')
                 result = subprocess.run(
                     [lua, str(root / 'fixture.lua'), str(root), str(native_resource_path("build_native_corridor_iob.lua")),
-                     str(PROJECT.parents[3] / 'src/msplatform/adapters/simion/resources/candidate_voltage_map.lua'), str(root / 'priority.lua'),
+                     str(PROJECT.parents[3] / 'src/msplatform/adapters/simion/resources/mr_electrode_voltages.lua'), str(root / 'priority.lua'),
                      invalid],
                     cwd=root, capture_output=True, text=True, timeout=30, check=False)
                 if invalid in ('none', 'static'):
@@ -292,6 +319,10 @@ print('OA_BUILDER_MOCK=PASS')
                     self.assertFalse(any(Path(call.args[0]).name.startswith('processor.pa')
                                          for call in hash_file.call_args_list))
                     request = json.loads(Path(result['request']['path']).read_text())
+                    # One original particle plus its centroid query; this is not population N.
+                    self.assertEqual(request['coverage']['sample_count'], 2)
+                    self.assertEqual(request['schema_version'], 2)
+                    self.assertEqual(set(request['implementations']), {'application', 'native_queries', 'analysis'})
                     self.assertEqual(len(result['guard_paths']), 16)
                     self.assertEqual(set(request['inputs']['source_controls']), set(control_names))
                     self.assertEqual(Path(result['guard_paths'][0]).name, 'processor.pa0')
@@ -347,7 +378,11 @@ print('OA_BUILDER_MOCK=PASS')
             self.assertEqual(completed.returncode,0,completed.stdout+completed.stderr)
             raw = Path(result['raw_output']).read_bytes()
             report = summarize_interface_field_audit(Path(result['raw_output']).parent)
-            self.assertFalse((Path(result['raw_output']).parent / 'joint_flight_preparation.py').exists())
+            self.assertEqual(request['schema_version'], 2)
+            self.assertEqual(set(request['implementations']), {'application', 'native_queries', 'analysis'})
+            from msplatform.applications import mr_field_audit_preparation
+            self.assertEqual((Path(result['raw_output']).parent / 'joint_flight_preparation.py').read_bytes(),
+                             Path(mr_field_audit_preparation.__file__).read_bytes())
             self.assertEqual(report['particle_count'],2)
             self.assertEqual(report['mean_delta_phi_constant_v'],99)
             self.assertEqual(report['max_abs_delta_phi_without_constant_v'],1)
@@ -359,6 +394,58 @@ print('OA_BUILDER_MOCK=PASS')
             self.assertEqual(raw,Path(result['raw_output']).read_bytes())
             with Path(result['raw_output']).open(newline='') as handle:
                 self.assertEqual([r['source_phi_v'] for r in csv.DictReader(handle)],['1','3','2'])
+
+    def test_coverage_preserves_all_frozen_first_match_and_halo_vectors(self):
+        path = Path(__file__).parents[1] / "fixtures/mr_interface_coverage_vectors.json"
+        frozen = path.read_bytes()
+        vectors = json.loads(frozen)["cases"]
+        self.assertEqual(len(vectors), 11)
+        for case in vectors:
+            with self.subTest(case=case["case"]):
+                try:
+                    actual = dict(return_value=audit_field_coverage(case["points"], case["windows"]))
+                except ValueError as error:
+                    actual = dict(exception_type="builtins.ValueError", exception_message=str(error))
+                expected = dict(case["expected"])
+                if "return" in expected:
+                    expected["return_value"] = expected.pop("return")
+                self.assertEqual(actual, expected)
+        self.assertEqual(path.read_bytes(), frozen)
+
+    def test_audit_cold_requests_require_current_sources_without_legacy_fallback(self):
+        import copy
+        from msplatform.applications import mr_field_audit_preparation as app
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sources = app._freeze_implementations(root)
+            for filename, role, reader in (
+                ("request.json", "mrtof_interface_field_audit_request", summarize_interface_field_audit),
+                ("event_audit_request.json", "mrtof_actual_probe_event_field_audit_request", summarize_event_field_audit),
+            ):
+                request = dict(schema_version=2, role=role, implementations=sources)
+                path = root / filename
+                incomplete = copy.deepcopy(request)
+                del incomplete["implementations"]["native_queries"]
+                path.write_text(json.dumps(incomplete))
+                with self.assertRaisesRegex(ValueError, "all three actual implementation"):
+                    reader(root)
+                wrong_version = dict(request, schema_version=3)
+                path.write_text(json.dumps(wrong_version))
+                with self.assertRaisesRegex(ValueError, "unsupported MR field audit request"):
+                    reader(root)
+                frozen = Path(sources["native_queries"]["path"])
+                original = frozen.read_bytes()
+                frozen.write_bytes(original + b"# changed source\n")
+                path.write_text(json.dumps(request))
+                with self.assertRaisesRegex(AssertionError, "changed|mismatch"):
+                    reader(root)
+                frozen.write_bytes(original)
+                # Exact v1 is a separate cold-reader arm, never v2 fallback.
+                legacy = dict(schema_version=1, role=role)
+                from msplatform.analysis.mr_field_audit import _verify_preparation_implementations
+                before = json.dumps(legacy).encode()
+                _verify_preparation_implementations(legacy, role)
+                self.assertEqual(json.dumps(legacy).encode(), before)
 
     def test_interface_audit_rejects_shadowed_route_or_missing_gradient_halo(self):
         grid = dict(origin_mm=[0,-2,-2],pitch_mm=[.1,.1,.1],dimensions=[21,41,41],symmetry='x')
@@ -372,23 +459,20 @@ print('OA_BUILDER_MOCK=PASS')
 
     def test_actual_event_audit_binds_original_6d_queries_selected_fields_and_retains_nonzero_phi(self):
         import csv
+        from msplatform.analysis.mr_field_audit import event_audit_points
+        from msplatform.adapters.simion.field_audit_queries import route_event_field_queries, write_event_field_queries
+        from msplatform.analysis.event_energy import sampled_event_energy
+        from msplatform.applications import mr_field_audit_preparation
+        self.assertFalse(hasattr(mr_field_audit_preparation,"prepare_event_field_audit"))
         lua = shutil.which('lua') or shutil.which('lua5.1') or 'C:/Program Files/SIMION-2020/lua.exe'
         if not Path(lua).is_file():
             self.skipTest('plain Lua unavailable')
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            def write(name,value):
-                path=root/name;path.write_text(json.dumps(value));return path
             canonical=root/'state.csv'
             canonical.write_text('particle_id,mass_amu,charge_state,instrument_time_us,position_x_mm,position_y_mm,position_z_mm,velocity_x_m_s,velocity_y_m_s,velocity_z_m_s\n1,524,1,7500.5,0,0,0,0,0,-10000\n')
-            source=write('source.json',dict(role='mrtof_measured_exit_centroid_probe_source',
-                outputs=dict(component_particle_state=file_record(canonical))))
             adapter=root/'adapter.lua'
             adapter.write_text("return function(level,mode) assert(mode=='raw_sample' and level.refinement_windows==nil);local phi=level.scalar_pa=='ip.pa' and 11 or (level.scalar_pa=='mirror.pa' and 17 or 13);return function() return phi,1,2,3 end end")
-            binding_path=write('binding.json',dict(candidate='actual_probe'))
-            prep=write('prepared.json',dict(source_mode='centroid_probe',expected_particle_ids=[1],
-                field_binding=file_record(binding_path),field_consumer_adapter=file_record(adapter)))
-            flight=root/'flight.log';flight.write_text('synthetic natural N1 evidence, no solver called')
             events=[dict(kind=kind,t_us=7501+i,x_mm=0,y_mm=0,z_mm=z,vx_mm_us=0,vy_mm_us=.1,vz_mm_us=-10)
                     for i,(kind,z) in enumerate((('clean',0),('p2_low_field_crossing',3),('mirror_turn',6)))]
             csv_path=root/'probe_event_states.csv'
@@ -398,10 +482,6 @@ print('OA_BUILDER_MOCK=PASS')
                 for e in events:
                     writer.writerow(dict(event=e['kind'],instrument_time_us=e['t_us'],**{k:e[k] for k in keys[2:]}))
             source_state=dict(position_mm=[0,0,0],velocity_mm_per_us=[0,0,-10],instrument_time_us=7500.5,mass_amu=524,charge_state=1)
-            projection=write('controller_projection.json',dict(role='mrtof_measured_exit_centroid_controller_projection',
-                inputs=dict(preparation=file_record(prep),source_receipt=file_record(source),log=file_record(flight)),
-                outputs=dict(probe_event_states=file_record(csv_path)),observation=dict(events=events),
-                materialization=dict(source_center_state=source_state)))
             grid=dict(origin_mm=[0,-2,-2],pitch_mm=[.1,.1,.1],dimensions=[21,41,101],symmetry='x')
             def level(name,path,box):
                 return dict(name=name,mode='native_static_pa',grid=grid,active_box_mm=box,
@@ -411,30 +491,33 @@ print('OA_BUILDER_MOCK=PASS')
                 level('positive_integer_grid_a','mirror.pa',[[-1,1],[-1,1],[5,7]]),
                 level('covered_local','covered.pa',[[-1,1],[-1,1],[-1,7]])])
             target=root/'audit'
-            module='msplatform.backends.comsol.static_field_binding.load_binding'
-            with patch(module,return_value=binding):
-                plan=prepare_event_field_audit(projection,binding_path,target)
+            with csv_path.open(newline='') as handle:rows=list(csv.DictReader(handle))
+            with canonical.open(newline='') as handle:canonical_rows=list(csv.DictReader(handle))
+            mass,charge,points=event_audit_points(rows,events,source_state,canonical_rows)
+            jobs=route_event_field_queries(points,binding,mass=mass,charge=charge)
+            target.mkdir()
+            plan=dict(points=points,jobs=write_event_field_queries(jobs,target,scalar_adapter_path=str(adapter)))
             self.assertEqual([j['rank_zero_based'] for j in plan['jobs']],[0,2,1])
             self.assertEqual([p['event'] for p in plan['points']],['source_centroid','clean','p2_low_field_crossing','mirror_turn'])
             fixture=root/'mock.lua';fixture.write_text("local program,request=unpack(arg);arg={'--',request};dofile(program)")
             for job in plan['jobs']:
                 completed=subprocess.run([lua,str(fixture),job['program'],job['request']['path']],cwd=root,timeout=30,capture_output=True,text=True,check=False)
                 self.assertEqual(completed.returncode,0,completed.stdout+completed.stderr)
-            ledger=summarize_event_field_audit(target)
-            self.assertEqual([p['phi_v'] for p in ledger['samples']],[11,11,13,17])
-            self.assertEqual(ledger['samples'][2]['velocity_mm_per_us'],[0,.1,-10])
-            self.assertEqual(ledger['samples'][2]['instrument_time_us'],7502)
-            self.assertEqual(ledger['samples'][2]['field_name'],'covered_local')
-            self.assertAlmostEqual(ledger['samples'][2]['k_over_q_plus_phi_v'],ledger['samples'][2]['kinetic_energy_per_charge_ev']+13)
-            self.assertNotEqual(ledger['samples'][2]['delta_h_from_source_centroid_v'],0)
-            self.assertIsNone(ledger['tolerance'])
-            wrong=write('wrong_binding.json',dict(candidate='not_the_probe'))
-            with self.assertRaisesRegex(ValueError,'actual probe field binding'):
-                prepare_event_field_audit(projection,wrong,root/'bad_binding')
-            events[1]['z_mm']=3.5
-            value=json.loads(projection.read_text());value['observation']['events']=events;projection.write_text(json.dumps(value))
-            with patch(module,return_value=binding),self.assertRaisesRegex(ValueError,'actual observed 6D'):
-                prepare_event_field_audit(projection,binding_path,root/'bad_state')
+            actual={}
+            for job in plan['jobs']:
+                with Path(job['raw_output']).open(newline='') as handle:
+                    for row in csv.DictReader(handle):actual[row['sample_id']]={key:float(value) for key,value in row.items() if key!='sample_id'}
+            samples,baseline=sampled_event_energy(points,actual)
+            self.assertEqual([p['phi_v'] for p in samples],[11,11,13,17])
+            self.assertEqual(samples[2]['velocity_mm_per_us'],[0,.1,-10])
+            self.assertEqual(samples[2]['instrument_time_us'],7502)
+            self.assertEqual(samples[2]['field_name'],'covered_local')
+            self.assertAlmostEqual(samples[2]['k_over_q_plus_phi_v'],samples[2]['kinetic_energy_per_charge_ev']+13)
+            self.assertNotEqual(samples[2]['delta_h_from_source_centroid_v'],0)
+            self.assertEqual(baseline,samples[0]['k_over_q_plus_phi_v'])
+            changed=[dict(event) for event in events];changed[1]['z_mm']=3.5
+            with self.assertRaisesRegex(ValueError,'actual observed 6D'):
+                event_audit_points(rows,changed,source_state,canonical_rows)
 
 
 if __name__ == '__main__':

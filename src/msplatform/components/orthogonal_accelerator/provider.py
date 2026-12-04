@@ -22,7 +22,7 @@ def resolve_component(design: Mapping[str, Any], *, geometry_profile_id: str | N
         geometry = resolved["geometry"]
         x, y = geometry["axis_x_mm"], geometry["axis_y_mm"]
         radius = geometry["shield_outer_width_mm"] / 2
-        interface.update(schema_version=4, vacuum_domains=[], material_bounds_mm={
+        interface.update(schema_version=5, vacuum_domains=[], material_bounds_mm={
             "min": [x-radius, y-radius, geometry["shield_back_z_mm"]],
             "max": [x+radius, y+radius, geometry["grid2_z_mm"]],
         })

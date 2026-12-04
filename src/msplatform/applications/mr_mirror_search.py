@@ -12,7 +12,7 @@ import os
 import random
 from typing import Iterable
 
-from msplatform.contracts.machine_contracts import CandidateContractError
+from msplatform.contracts.machine_contracts import ModelContractError
 from msplatform.components.multi_reflection_tof.mirror_l0 import global_l0_family_search
 
 
@@ -31,7 +31,7 @@ def map_l1_family_jobs(worker, jobs, maximum_workers):
     """Resolve the existing L1 process count and retain input job order."""
     worker_count = min(len(jobs), int(maximum_workers), os.cpu_count() or 1)
     if worker_count <= 0:
-        raise CandidateContractError("L1 family screen requires a positive worker count")
+        raise ModelContractError("L1 family screen requires a positive worker count")
     return _ordered_process_map(worker, jobs, worker_count=worker_count), worker_count
 
 
@@ -60,10 +60,10 @@ def parallel_global_l0_family_search(
     L1 selection deliberately remains a separate stage.
     """
     if not isinstance(base_random_seed, int) or restart_count <= 0 or maximum_workers <= 0:
-        raise CandidateContractError("parallel L0 search needs an integer base seed and positive restart/worker counts")
+        raise ModelContractError("parallel L0 search needs an integer base seed and positive restart/worker counts")
     worker_count = min(restart_count, maximum_workers)
     if maximum_local_function_evaluations <= 0:
-        raise CandidateContractError("parallel L0 search needs positive local function-evaluation budget")
+        raise ModelContractError("parallel L0 search needs positive local function-evaluation budget")
     generator = random.Random(base_random_seed)
     restart_seeds = [generator.randrange(2**32) for _ in range(restart_count)]
     common = (

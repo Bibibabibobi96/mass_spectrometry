@@ -23,7 +23,8 @@ $executionResources=Join-Path $packageRoot 'execution/resources'
 . (Join-Path $executionResources 'run_artifact_support.ps1')
 . (Join-Path $executionResources 'host_execution_lease.ps1') -HostContext $hostContext
 . (Join-Path $executionResources 'resource_process_support.ps1')
-$module='msplatform.backends.simion.native_static_field_provider'
+$compiler='msplatform.applications.mr_native_field'
+$module='msplatform.applications.mr_native_field'
 function Exit-NativeProviderHostStage {
     param([Parameter(Mandatory)]$Lease)
     $released=Exit-HostResourceStage -Lease $Lease -PassThru
@@ -33,7 +34,7 @@ function Exit-NativeProviderHostStage {
 }
 $RequestPath=(Resolve-Path -LiteralPath $RequestPath).Path
 $compiled=& {
-    & $python -I -B -m $module --request $RequestPath
+    & $python -I -B -m $compiler --request $RequestPath
     if($LASTEXITCODE-ne0){throw 'Native static request compilation failed.'}
 }
 $plan=($compiled-join"`n")|ConvertFrom-Json -AsHashtable
@@ -67,11 +68,11 @@ try{
             else{foreach($file in Get-ChildItem -LiteralPath $path -File -Recurse){$sourceGuards.Add([IO.File]::Open($file.FullName,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read))}}
         }else{$sourceGuards.Add([IO.File]::Open((Resolve-Path -LiteralPath $path).Path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read))}
     }
-    $copies=[ordered]@{request=$RequestPath;launcher=$PSCommandPath;compiler=(Join-Path $packageRoot 'backends/simion/native_static_field_provider.py');geometry_emitter=(Join-Path $packageRoot 'backends/simion/native_system_geometry.py');analyzer_shapes=(Join-Path $packageRoot 'backends/simion/mr_geometry.py');candidate_authority=(Join-Path $packageRoot 'results/mr_reference.py');candidate_voltage=(Join-Path $packageRoot 'components/multi_reflection_tof/candidate_voltage.py');sealed_records=(Join-Path $packageRoot 'io/manifest_records.py');mr_static_field_policy=(Join-Path $packageRoot 'assembly/models/mr_static_field.py');refine_numerics=(Join-Path $packageRoot 'adapters/simion/refine_numerics.py');comsol_static_field_source=(Join-Path $packageRoot 'adapters/comsol/static_field_source.py');scalar_binding_transport=(Join-Path $packageRoot 'adapters/simion/scalar_binding_transport.py');lua_serialization=(Join-Path $packageRoot 'adapters/simion/lua_serialization.py');pa_identity=(Join-Path $packageRoot 'adapters/simion/pa_identity.py');binding_loader=(Join-Path $packageRoot 'backends/comsol/static_field_binding.py');scalar_adapter=(Join-Path $packageRoot 'adapters/simion/resources/scalar_field_adapter.lua');builder=(Join-Path $PSScriptRoot 'build_dirichlet_patch_basis.lua');executor=(Join-Path $executionResources 'resource_process_support.ps1')}
+    $copies=[ordered]@{request=$RequestPath;launcher=$PSCommandPath;compiler=(Join-Path $packageRoot 'applications/mr_native_field.py');native_field_adapter=(Join-Path $packageRoot 'adapters/simion/mr_static_field.py');native_field_science=(Join-Path $packageRoot 'components/multi_reflection_tof/native_field_science.py');static_field_codec=(Join-Path $packageRoot 'adapters/simion/static_field_codec.py');geometry_emitter=(Join-Path $packageRoot 'adapters/simion/native_system_geometry.py');analyzer_shapes=(Join-Path $packageRoot 'adapters/simion/mr_geometry.py');reference_field_authority=(Join-Path $packageRoot 'applications/mr_field_authority.py');reference_field_records=(Join-Path $packageRoot 'results/mr_reference.py');recorded_model_admission=(Join-Path $packageRoot 'applications/mr_physical_model.py');recorded_model_records=(Join-Path $packageRoot 'results/mr_physical_model.py');physical_model=(Join-Path $packageRoot 'components/multi_reflection_tof/physical_model.py');physical_model_input=(Join-Path $packageRoot 'inputs/mr_physical_model.py');candidate_voltage=(Join-Path $packageRoot 'components/multi_reflection_tof/candidate_voltage.py');sealed_records=(Join-Path $packageRoot 'io/manifest_records.py');mr_static_field_policy=(Join-Path $packageRoot 'assembly/models/mr_static_field.py');refine_numerics=(Join-Path $packageRoot 'adapters/simion/refine_numerics.py');comsol_static_field_source=(Join-Path $packageRoot 'adapters/comsol/static_field_source.py');scalar_binding_transport=(Join-Path $packageRoot 'adapters/simion/scalar_binding_transport.py');lua_serialization=(Join-Path $packageRoot 'adapters/simion/lua_serialization.py');pa_identity=(Join-Path $packageRoot 'adapters/simion/pa_identity.py');binding_loader=(Join-Path $packageRoot 'applications/static_field_binding.py');sealed_lineage=(Join-Path $packageRoot 'results/static_field_lineage.py');scalar_adapter=(Join-Path $packageRoot 'adapters/simion/resources/scalar_field_adapter.lua');builder=(Join-Path $PSScriptRoot 'build_dirichlet_patch_basis.lua');executor=(Join-Path $executionResources 'resource_process_support.ps1')}
     foreach($key in $plan.inputs.Keys){$copies[$key]=$plan.inputs[$key]}
     if($plan.ContainsKey('collision_build')){
         $copies.geometry_resolver=Join-Path $packageRoot 'components/multi_reflection_tof/resolved_geometry.py'
-        $copies.geometry_contract_loader=Join-Path $packageRoot 'components/multi_reflection_tof/candidate_contract.py'
+        $copies.geometry_contract_loader=Join-Path $packageRoot 'components/multi_reflection_tof/physical_model.py'
         $copies.oa_physical_geometry=Join-Path $packageRoot 'components/orthogonal_accelerator/two_zone_geometry.py'
         $copies.oa_time_focus=Join-Path $packageRoot 'components/orthogonal_accelerator/accelerator_time_focus.py'
         $copies.mr_geometry_contract=Join-Path $packageRoot 'components/multi_reflection_tof/geometry_contract.py'
@@ -81,8 +82,10 @@ try{
         $copies.oa_sectioned_geometry=Join-Path $packageRoot 'components/orthogonal_accelerator/sectioned_geometry.py'
     }
     $copies.crop_adapter=Join-Path $PSScriptRoot 'crop_native_static_field.lua'
-    foreach($name in @('two_zone_candidate','rectangular_accelerator','bare_three_zone_component')){$copies["oa_backend_$name"]=Join-Path $packageRoot ("backends/simion/$name.py")}
-    $copies.collision_overlay=Join-Path $packageRoot 'backends/simion/collision_overlay.py'
+    $copies.oa_native_electrodes=Join-Path $packageRoot 'adapters/simion/two_zone_electrodes.py'
+    $copies.oa_gem_encoder=Join-Path $packageRoot 'adapters/simion/rectangular_accelerator.py'
+    $copies.native_grid_plan=Join-Path $packageRoot 'adapters/simion/native_corridor_plan.py'
+    $copies.oa_three_zone_electrodes=Join-Path $packageRoot 'adapters/simion/bare_three_zone_electrodes.py'
     $copies.collision_pa=Join-Path $packageRoot 'adapters/simion/collision_pa.py'
     if($isComposition){$copies.composer=Join-Path $packageRoot 'adapters/simion/standalone_pa_composition.py'}
     $frozen=[ordered]@{}
@@ -96,12 +99,12 @@ try{
     $frozen.plan=$planPath
     $stage='prepare_native_field'
     & {
-        & $python -I -B -m $module --plan $planPath --run-directory $RunDirectory --prepare
+        & $python -I -B -m $compiler --plan $planPath --run-directory $RunDirectory --prepare
         if($LASTEXITCODE-ne0){throw 'Target native field preparation failed.'}
     }
     $plan=Get-Content -LiteralPath $planPath -Raw|ConvertFrom-Json -AsHashtable
     $nativeInputs=& {
-        $text=& $python -I -B -c 'import json,sys;from pathlib import Path;from msplatform.backends.simion.native_static_field_provider import native_input_binding,read;print(json.dumps(native_input_binding(read(Path(sys.argv[1])),Path(sys.argv[2]))))' $planPath $RunDirectory
+        $text=& $python -I -B -c 'import json,sys;from pathlib import Path;from msplatform.applications.mr_native_field import native_input_binding;from msplatform.adapters.simion.mr_static_field import read;print(json.dumps(native_input_binding(read(Path(sys.argv[1])),Path(sys.argv[2]))))' $planPath $RunDirectory
         if($LASTEXITCODE-ne0){throw 'Native input metadata selection failed.'}
         ($text-join"`n")|ConvertFrom-Json -Depth 50
     }
@@ -114,7 +117,7 @@ try{
     }
     if(-not$isComposition){
         & {
-            & $python -I -B -c 'import sys;from pathlib import Path;from msplatform.backends.simion.native_static_field_provider import read,verify_native_provider_inputs;verify_native_provider_inputs(read(Path(sys.argv[1])),Path(sys.argv[2]));print("NATIVE_INPUT_ASSETS=PASS")' $planPath $RunDirectory
+            & $python -I -B -c 'import sys;from pathlib import Path;from msplatform.applications.mr_native_field import verify_native_provider_inputs;from msplatform.adapters.simion.mr_static_field import read;verify_native_provider_inputs(read(Path(sys.argv[1])),Path(sys.argv[2]));print("NATIVE_INPUT_ASSETS=PASS")' $planPath $RunDirectory
             if($LASTEXITCODE-ne0){throw 'Native input asset verification failed before vendor use.'}
         }
     }
@@ -148,7 +151,10 @@ try{
     if($plan.ContainsKey('consumer_view')){$cfg.parameters.collision_role1='unchanged full source collision PA';$cfg.parameters.consumer_view=$plan.consumer_view}
     if($isResponse){$cfg.parameters.response_basis=$plan.response_basis;$cfg.parameters.fly_authorized=$false}
     Write-RunJson -Path $pkg.run_config -Value $cfg -Depth 40
-    foreach($name in @('two_zone_candidate','rectangular_accelerator','bare_three_zone_component')){$copies["oa_backend_$name"]=Join-Path $packageRoot ("backends/simion/$name.py")}
+    $copies.oa_native_electrodes=Join-Path $packageRoot 'adapters/simion/two_zone_electrodes.py'
+    $copies.oa_gem_encoder=Join-Path $packageRoot 'adapters/simion/rectangular_accelerator.py'
+    $copies.native_grid_plan=Join-Path $packageRoot 'adapters/simion/native_corridor_plan.py'
+    $copies.oa_three_zone_electrodes=Join-Path $packageRoot 'adapters/simion/bare_three_zone_electrodes.py'
     if($isComposition){
         $budget=Get-HostResourceBudget -Role GATE -Stage prepare
         $budget.io_slots=1 # Bulk sequential PA reads/writes; still a light, bounded-memory stage.

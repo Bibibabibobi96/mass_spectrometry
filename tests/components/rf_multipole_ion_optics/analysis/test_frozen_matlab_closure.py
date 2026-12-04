@@ -17,8 +17,8 @@ class FrozenMatlabClosureTests(unittest.TestCase):
     def run_boundary(self, workflow, missing=False, release_gate=False):
         missing_path = ('src/msplatform/adapters/comsol/matlab/visit_rf_particle_windows.m'
                         if missing is True else missing if missing else None)
-        runner_name = 'run_comsol.ps1' if workflow == 'interface_readiness' else 'run_mass_filter_comsol.ps1'
-        runner = REPO / 'src/msplatform/workflows/resources' / runner_name
+        runner = (REPO / 'src/msplatform/applications/resources/rf_interface_comsol_stage.ps1'
+                  if workflow == 'interface_readiness' else REPO / 'src/msplatform/applications/resources/rf_mass_filter_comsol_stage.ps1')
         support = REPO / 'src/msplatform/execution/resources/frozen_python_package.ps1'
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -80,6 +80,12 @@ exit 0
             result = subprocess.run(['pwsh','-NoProfile','-File',str(script)], cwd=root,
                                     timeout=30,capture_output=True,text=True,encoding='utf-8',errors='replace')
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+
+    def test_mass_filter_named_worker_keeps_frozen_matlab_and_launcher(self):
+        self.run_boundary('mass_filter_reference')
+
+    def test_mass_filter_missing_frozen_launcher_fails_before_native_selection(self):
+        self.run_boundary('mass_filter_reference', missing='src/msplatform/adapters/comsol/launcher/rf_mass_filter_scan.ps1')
 
     def test_real_wrapper_selects_only_frozen_matlab_task_after_source_removal(self):
         self.run_boundary('interface_readiness')

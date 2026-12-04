@@ -1,15 +1,16 @@
 """Split OA鈥揟OF native collector keeps full mixed-mass mother identities."""
-from msplatform.adapters.simion import prepared_model as prepared_reader
+from msplatform.applications.assembly_fields import admit_split_field_facts
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import subprocess
 import unittest
 from unittest.mock import patch
 
-from msplatform.backends.simion.tracing_collection import _collect_tracing_logs, read_plane_observations
-from msplatform.backends.simion.tracing_program import _instrument_plane_observations
-from msplatform.backends.simion.tracing_execution import _split_tracing_contract
-from msplatform.backends.simion.tracing_program import _bound_tracing_model, _native_field_analyzer_config
+from msplatform.adapters.simion.tracing_collection import _collect_tracing_logs
+from msplatform.adapters.simion.tracing_observations import read_plane_observations
+from msplatform.adapters.simion.tracing_program import _instrument_plane_observations
+from msplatform.adapters.simion.tracing_execution import _split_tracing_contract
+from msplatform.adapters.simion.tracing_program import _bound_tracing_model, _native_field_analyzer_config
 
 
 def source(pid, mass, charge):
@@ -29,10 +30,10 @@ def native_particle(index, pid):
 
 class SplitTofTracingTests(unittest.TestCase):
     def test_planner_rejects_id_above_lua_log_abi_before_field_work(self):
-        from msplatform.backends.simion.tracing_execution import plan_tracing_execution
+        from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
         from types import SimpleNamespace
-        with patch('msplatform.backends.simion.tracing_execution.require_prepared_model', return_value={}),\
-             patch('msplatform.backends.simion.tracing_execution.model_geometry', return_value=SimpleNamespace(frontend_geometry={})):
+        with patch('msplatform.adapters.simion.tracing_execution.require_prepared_model', return_value={}),\
+             patch('msplatform.adapters.simion.tracing_execution.model_geometry', return_value=SimpleNamespace(frontend_geometry={})):
             with self.assertRaisesRegex(ValueError, '2147483647'):
                 plan_tracing_execution(None, particles={'rows':[{'particle_id':2**31}]}, clock_records={},
                     propagation={}, observations={}, numerics={})
@@ -46,7 +47,7 @@ class SplitTofTracingTests(unittest.TestCase):
         self.assertEqual(result.stdout.splitlines(), ['2147483647', '-2147483648'])
 
     def test_complete_tof_guard_is_limited_to_actual_instrument(self):
-        from msplatform.backends.simion.tracing_execution import _guard_complete_tof_flight
+        from msplatform.adapters.simion.tracing_execution import _guard_complete_tof_flight
         composite = dict(role='frontend_geometry', composition_plan=dict(scope=dict(instance_ids=['analyzer']),
             components=dict(analyzer=dict(project_id='single_reflection_oa_tof_mass_analyzer'))))
         split = dict(role='simion_split_oa_tof_geometry')
@@ -60,7 +61,7 @@ class SplitTofTracingTests(unittest.TestCase):
         _guard_complete_tof_flight(unrelated, dict(scope='state_relaunch'))
 
     def test_split_birth_source_and_real_pose(self):
-        from msplatform.backends.simion.tracing_execution import _birth_states, _validate_split_birth_instance
+        from msplatform.adapters.simion.tracing_execution import _birth_states, _validate_split_birth_instance
         components = {'rf': dict(project_id='rf_multipole_ion_optics', local_frame_id='rf_frame'),
                       'oa': dict(project_id='orthogonal_accelerator', local_frame_id='oa_frame'),
                       'tof': dict(project_id='single_reflection_tof', local_frame_id='tof_frame')}
@@ -76,15 +77,15 @@ class SplitTofTracingTests(unittest.TestCase):
         _validate_split_birth_instance(geometry, [row])
         with self.assertRaises(ValueError):
             _validate_split_birth_instance(geometry, [dict(row, source_component_id='oa')])
-        with patch('msplatform.backends.simion.tracing_execution.validate_birth_source', return_value=([row], None, None)),\
-             patch('msplatform.backends.simion.tracing_execution.validate_component_particle_state_rows'):
+        with patch('msplatform.adapters.simion.tracing_execution._validate_birth_source', return_value=([row], None, None)),\
+             patch('msplatform.adapters.simion.tracing_execution.validate_component_particle_state_rows'):
             projected, _, _ = _birth_states({}, geometry)
         self.assertEqual(projected[0]['position_x_mm'], 7.)
         self.assertEqual(projected[0]['frame_id'], 'world')
 
     def test_real_split_prepared_model_binds_tracing_field_and_analyzer(self):
-        from msplatform.backends.simion import model as model_module
-        from msplatform.backends.simion.native_plans import plan_solve_fields
+        from msplatform.adapters.simion import prepared_model as model_module
+        from msplatform.adapters.simion.native_plans import plan_solve_fields
         from tests.contracts.test_split_tof_simion import SplitTofSimionTests
         produced = []
         original = model_module.compile_prepared_model
@@ -94,42 +95,47 @@ class SplitTofTracingTests(unittest.TestCase):
             return result
         with patch.object(model_module, 'compile_prepared_model', side_effect=capture):
             SplitTofSimionTests('test_split_two_component_geometry_uses_real_provider_snapshots').test_split_two_component_geometry_uses_real_provider_snapshots()
-        model = next(item for item in produced if prepared_reader.model_geometry(item).frontend_geometry.get('role') == 'simion_split_oa_tof_geometry')
-        doc = prepared_reader.require_prepared_model(model)
-        geometry = prepared_reader.model_geometry(model, downstream_drive=True).frontend_geometry
+        model = next(item for item in produced if model_module.model_geometry(item).frontend_geometry.get('role') == 'simion_split_oa_tof_geometry')
+        doc = model_module.require_prepared_model(model)
+        geometry = model_module.model_geometry(model, downstream_drive=True).frontend_geometry
         flight = dict(pulse=doc['drive']['pulse'], maximum_flight_us=10., maximum_step_us=.1, trajectory_quality=8)
         numerics = dict(parent=dict(refine_convergence_v=dict(carrier_off=.01, pulse_delta=.01)))
-        design = plan_solve_fields(model, numerics=dict(frontend_domains=numerics))['field_design']
-        self.assertEqual(_bound_tracing_model(model, {}, doc['components_resolved']['tof'], geometry, design, flight), doc)
+        from functools import partial
+        from tests.contracts.test_support.split_rf_fixture import model_split_facts
+        split_facts = model_split_facts(model)
+        field_facts = admit_split_field_facts(model)
+        design = plan_solve_fields(model, numerics=dict(frontend_domains=numerics), field_facts=field_facts)['field_design']
+        bound_tracing_model = partial(_bound_tracing_model, split_facts=split_facts, field_facts=field_facts)
+        self.assertEqual(bound_tracing_model(model, {}, doc['components_resolved']['tof'], geometry, design, flight), doc)
         reference = doc['drive']['pulse']
         discovery = {'phase': 'discovery', 'author': {'mode': 'discover',
             'width_us': reference['width_us'],
             'candidate_times_us': [reference['time_us'], reference['time_us'] + 1.]}}
         pilot = dict(flight, pulse={'mode': 'held_off'})
-        self.assertEqual(_bound_tracing_model(model, {}, doc['components_resolved']['tof'],
+        self.assertEqual(bound_tracing_model(model, {}, doc['components_resolved']['tof'],
             geometry, design, pilot, discovery), doc)
         with self.assertRaises(ValueError):
-            _bound_tracing_model(model, {}, doc['components_resolved']['tof'], geometry, design, pilot)
+            bound_tracing_model(model, {}, doc['components_resolved']['tof'], geometry, design, pilot)
         with self.assertRaises(ValueError):
-            _bound_tracing_model(model, {}, doc['components_resolved']['tof'], geometry, design,
+            bound_tracing_model(model, {}, doc['components_resolved']['tof'], geometry, design,
                 pilot, dict(discovery, phase='selected'))
         selected = dict(discovery, phase='selected')
         identity = {'path': 'bound_manifest', 'bytes': 1, 'sha256': 'A'*64}
         with self.assertRaisesRegex(ValueError, 'explicit application admission callback'):
-            _bound_tracing_model(model, {}, doc['components_resolved']['tof'], geometry, design,
+            bound_tracing_model(model, {}, doc['components_resolved']['tof'], geometry, design,
                 flight, selected, identity, 'field')
         from unittest.mock import Mock
         resolver = Mock(return_value={'effective_pulse': reference})
-        self.assertEqual(_bound_tracing_model(model, {}, doc['components_resolved']['tof'],
+        self.assertEqual(bound_tracing_model(model, {}, doc['components_resolved']['tof'],
             geometry, design, flight, selected, identity, 'field', resolver), doc)
         resolver.assert_called_once_with(selected, model, field_manifest_record=identity, field_product_id='field')
         resolver.return_value = {'effective_pulse': {'mode': 'held_off'}}
         with self.assertRaisesRegex(ValueError, 'tracing pulse differs'):
-            _bound_tracing_model(model, {}, doc['components_resolved']['tof'], geometry, design,
+            bound_tracing_model(model, {}, doc['components_resolved']['tof'], geometry, design,
                 flight, selected, identity, 'field', resolver)
         wrong = dict(discovery, author=dict(discovery['author'], width_us=reference['width_us'] + 1.))
         with self.assertRaises(ValueError):
-            _bound_tracing_model(model, {}, doc['components_resolved']['tof'], geometry, design, pilot, wrong)
+            bound_tracing_model(model, {}, doc['components_resolved']['tof'], geometry, design, pilot, wrong)
         _, config = _native_field_analyzer_config({}, design, geometry, doc['components_resolved']['tof'], model_document=doc)
         self.assertEqual(config['instance_roles']['detector'], 4)
         self.assertEqual(config['geometry']['detector_z_mm'], geometry['detector_active_face']['native']['center_mm'][2])
@@ -139,8 +145,9 @@ class SplitTofTracingTests(unittest.TestCase):
         from msplatform.adapters.simion.field_identity import working_point_member_id
         from msplatform.adapters.simion.resources import native_resource_path
         from msplatform.execution.resources import resource_path
-        from msplatform.backends.simion.tracing_execution import _render_tracing_controls
+        from msplatform.adapters.simion.tracing_execution import _render_tracing_controls
         from tests.contracts.test_split_scalar_tracing import basis
+        render_tracing_controls = partial(_render_tracing_controls, split_facts=split_facts, field_facts=field_facts)
         with TemporaryDirectory() as directory:
             root = Path(directory)
             record = lambda name: dict(path=str(root/name), exists=True, bytes=123, sha256='a'*64)
@@ -166,14 +173,14 @@ class SplitTofTracingTests(unittest.TestCase):
                         absolute_deadlines_us_by_particle_id={1:10.}, scalar_field_basis=scalar,
                         observations=dict(plane_observations=[]),
                         propagation=dict(consumed_plane_events=[], stop=None))
-            rendered = _render_tracing_controls(model, plan, field_design=design, stored_bank=field_bank(design,domains),
+            rendered = render_tracing_controls(model, plan, field_design=design, stored_bank=field_bank(design,domains),
                 frontend_records=frontend, downstream_assets=downstream, downstream_receipt=record('audit.json'), native_sources=sources)
             self.assertEqual(rendered['build_metadata']['instance_roles'],
                 dict(background=1,flight_tube=2,reflectron=3,accelerator=4,detector=5))
             self.assertIn('local single_flight_accelerator_instance_index=4', rendered['program'])
             self.assertIn('local single_flight_detector_instance_index=5', rendered['program'])
             plan['observations']['field_intervention'] = {'id': 'ideal', 'selector': 'ideal:reflectron.ez'}
-            diagnostic = _render_tracing_controls(model, plan, field_design=design, stored_bank=field_bank(design,domains),
+            diagnostic = render_tracing_controls(model, plan, field_design=design, stored_bank=field_bank(design,domains),
                 frontend_records=frontend, downstream_assets=downstream, downstream_receipt=record('audit.json'), native_sources=sources)
             self.assertIn('ideal_reflectron_stage1_axial=true', diagnostic['program'])
             self.assertIn('ideal_reflectron_stage2_axial=true', diagnostic['program'])
@@ -225,16 +232,16 @@ end
             four_plan.pop('scalar_field_basis')
             four_plan['flight']['detector_instance'] = 4
             four_plan['observations'].pop('field_intervention')
-            four_base = _render_tracing_controls(model, four_plan, field_design=design, stored_bank=field_bank(design,domains),
+            four_base = render_tracing_controls(model, four_plan, field_design=design, stored_bank=field_bank(design,domains),
                 frontend_records=frontend, downstream_assets=downstream, downstream_receipt=record('audit.json'), native_sources=sources)
             four_plan['observations']['field_intervention'] = {'id': 'ideal', 'selector': 'ideal:reflectron.ez'}
-            four_ideal = _render_tracing_controls(model, four_plan, field_design=design, stored_bank=field_bank(design,domains),
+            four_ideal = render_tracing_controls(model, four_plan, field_design=design, stored_bank=field_bank(design,domains),
                 frontend_records=frontend, downstream_assets=downstream, downstream_receipt=record('audit.json'), native_sources=sources)
             plan['observations']['field_intervention'] = {'id': 'full', 'selector': 'ideal:reflectron.full'}
-            full = _render_tracing_controls(model, plan, field_design=design, stored_bank=field_bank(design,domains),
+            full = render_tracing_controls(model, plan, field_design=design, stored_bank=field_bank(design,domains),
                 frontend_records=frontend, downstream_assets=downstream, downstream_receipt=record('audit.json'), native_sources=sources)
             four_plan['observations']['field_intervention'] = {'id': 'full', 'selector': 'ideal:reflectron.full'}
-            four_full = _render_tracing_controls(model, four_plan, field_design=design, stored_bank=field_bank(design,domains),
+            four_full = render_tracing_controls(model, four_plan, field_design=design, stored_bank=field_bank(design,domains),
                 frontend_records=frontend, downstream_assets=downstream, downstream_receipt=record('audit.json'), native_sources=sources)
             for label, output, slot in (('real', rendered, 3), ('axial', diagnostic, 3), ('full', full, 3),
                                          ('real', four_base, 2), ('axial', four_ideal, 2), ('full', four_full, 2)):
@@ -248,7 +255,7 @@ end
                     self.assertIn('SCALAR_INTERVENTION_CALLBACK=PASS', executed.stdout)
 
     def test_split_plan_requires_actual_detector_and_rejects_relaunch(self):
-        from msplatform.backends.simion.tracing_execution import plan_tracing_execution
+        from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
         from types import SimpleNamespace
         geometry = dict(detector_active_face=dict(instance_id='tof', surface_id='detector_active_face'),
                         downstream_pa_instances=[dict(role='detector', workbench_index=9)])
@@ -265,8 +272,8 @@ end
         with self.assertRaises(ValueError):
             _split_tracing_contract(geometry, propagation, dict(plane_observations=[]))
         geometry['role'] = 'simion_split_oa_tof_geometry'
-        with patch('msplatform.backends.simion.tracing_execution.require_prepared_model', return_value={}),\
-             patch('msplatform.backends.simion.tracing_execution.model_geometry', return_value=SimpleNamespace(frontend_geometry=geometry)):
+        with patch('msplatform.adapters.simion.tracing_execution.require_prepared_model', return_value={}),\
+             patch('msplatform.adapters.simion.tracing_execution.model_geometry', return_value=SimpleNamespace(frontend_geometry=geometry)):
             with self.assertRaisesRegex(ValueError, 'original births'):
                 plan_tracing_execution(None, particles={'role':'retired_state_handoff','rows':[]}, clock_records={},
                     propagation=dict(propagation, scope='state_relaunch'), observations=observations, numerics={})
@@ -279,7 +286,7 @@ end
         geometry = dict(role='simion_split_oa_tof_geometry', native_frame_id='world',
             detector_active_face=dict(instance_id='tof', surface_id='detector_active_face', native_frame_id='world', native=face),
             composition_plan=dict(scope=dict(instance_ids=['tof']), components=dict(tof=dict(local_frame_id='world', ports={})),
-                                  recipe=dict(instances=[dict(instance_id='tof', transform=transform)])))
+                                  composition=dict(instances=[dict(instance_id='tof', transform=transform)])))
         definition = dict(schema_version=2, observation_id='detector', source_instance_id='tof',
                           surface_id='detector_active_face', max_records=8)
         skeleton = '''segment={}

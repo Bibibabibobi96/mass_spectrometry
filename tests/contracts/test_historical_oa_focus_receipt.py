@@ -1,7 +1,9 @@
 """Exact read-only decoding of a v1 OA-to-MR historical receipt."""
-from importlib.util import find_spec
 import json
+import importlib.util
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -10,15 +12,6 @@ from msplatform.applications.historical_oa_focus_receipt import read_historical_
 
 
 class HistoricalOaReceiptTests(unittest.TestCase):
-    def test_retired_owner_cannot_be_imported_or_resolved_for_execution(self):
-        retired = "msplatform.workflows.historical_oa_focus_receipt"
-        try:
-            spec = find_spec(retired)
-        except ModuleNotFoundError as error:
-            self.assertEqual(error.name, "msplatform.workflows")
-        else:
-            self.assertIsNone(spec)
-
     def test_success_only_and_tamper_rejection_preserve_original_bytes(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)/'historic';(root/'results').mkdir(parents=True)
@@ -36,20 +29,31 @@ class HistoricalOaReceiptTests(unittest.TestCase):
             result=read_historical_oa_mr_receipt(source_manifest=manifest)
             self.assertEqual(result['original_receipt'],original)
             self.assertEqual(result['interpretation'],'historical_only_referenced_payloads_not_verified')
+            self.assertEqual(result['source_manifest'],file_record(manifest,'required_evidence'))
+            self.assertEqual(result['source_receipt']['sha256'],file_record(receipt)['sha256'])
             self.assertEqual(before,{p:p.read_bytes() for p in before})
-            self.assertEqual(result['source_manifest'], file_record(manifest, 'required_evidence'))
-            self.assertEqual(result['source_receipt']['sha256'], file_record(receipt)['sha256'])
-            altered = dict(original, role='current_oa_mr_receipt')
-            receipt.write_text(json.dumps(altered), encoding='utf8')
-            value['outputs'] = [file_record(receipt)]
-            manifest.write_text(json.dumps(value), encoding='utf8')
-            with self.assertRaisesRegex(ValueError, 'historical OA-to-MR receipt identity differs'):
-                read_historical_oa_mr_receipt(source_manifest=manifest)
-            receipt.write_bytes(before[receipt])
-            manifest.write_bytes(before[manifest])
-            value['outputs'] = [file_record(receipt)]
+            for key,replacement in [('schema_version',2),('role','current_oa_mr_receipt'),
+                                    ('status','success'),('mrtof_projection',None)]:
+                changed=dict(original);changed[key]=replacement
+                receipt.write_text(json.dumps(changed),encoding='utf8')
+                value['outputs']=[file_record(receipt)]
+                manifest.write_text(json.dumps(value),encoding='utf8')
+                with self.subTest(key=key),self.assertRaises(ValueError):
+                    read_historical_oa_mr_receipt(source_manifest=manifest)
+            receipt.write_bytes(before[receipt]);manifest.write_bytes(before[manifest])
             receipt.write_text('{}',encoding='utf8')
             with self.assertRaises((ValueError,OSError)):
                 read_historical_oa_mr_receipt(source_manifest=manifest)
             receipt.write_bytes(before[receipt]);value['status']='failed';manifest.write_text(json.dumps(value),encoding='utf8')
             with self.assertRaises(ValueError):read_historical_oa_mr_receipt(source_manifest=manifest)
+
+    def test_retired_module_has_no_import_or_executable_entry(self):
+        retired='msplatform.workflows.historical_oa_focus_receipt'
+        self.assertIsNone(importlib.util.find_spec(retired))
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            result=subprocess.run([sys.executable,'-I','-B','-m',retired],
+                cwd=root,capture_output=True,timeout=20,check=False)
+            self.assertNotEqual(result.returncode,0)
+            self.assertIn(b'No module named '+retired.encode(),result.stderr)
+            self.assertEqual(list(root.iterdir()),[])

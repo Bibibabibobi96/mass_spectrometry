@@ -1,6 +1,24 @@
 {
-  "schema_version": 1,
-  "name": "oa_split_tof_native_small_v1",
+  "schema_version": 4,
+  "constants_version": "repository_particle_physics_v1",
+  "label": "OA TOF split technical small N",
+  "particle_tracer": "simion",
+  "field_assembly_strategy": "native_domain_composition",
+  "particle_field_coupling": "external_given_field",
+  "field_source": {
+    "kind": "simion_native"
+  },
+  "recording": {
+    "mode": "observation_times",
+    "observation_times_us": [
+      0.0,
+      80.0,
+      100.0
+    ]
+  },
+  "gas_environment": {
+    "status": "vacuum"
+  },
   "component_requests": {
     "oa": {
       "provider_id": "orthogonal_accelerator",
@@ -102,180 +120,6 @@
       }
     }
   },
-  "recipe": {
-    "schema_version": 2,
-    "role": "assembly_recipe",
-    "integration_id": "instrument_assembly",
-    "recipe_id": "oa_split_tof_native_small_v1",
-    "assembly_frame_id": "oatof_global",
-    "position_tolerance_mm": 1e-08,
-    "angular_tolerance_rad": 1e-10,
-    "instances": [
-      {
-        "instance_id": "oa",
-        "project_id": "orthogonal_accelerator",
-        "transform": {
-          "schema_version": 1,
-          "role": "rigid_transform",
-          "from_frame_id": "sectioned_accelerator_cartesian",
-          "to_frame_id": "oatof_global",
-          "rotation": [
-            [
-              1,
-              0,
-              0
-            ],
-            [
-              0,
-              1,
-              0
-            ],
-            [
-              0,
-              0,
-              1
-            ]
-          ],
-          "translation_mm": [
-            0,
-            0,
-            0
-          ]
-        }
-      },
-      {
-        "instance_id": "tof",
-        "project_id": "single_reflection_tof",
-        "transform": {
-          "schema_version": 1,
-          "role": "rigid_transform",
-          "from_frame_id": "single_reflection_tof_cartesian",
-          "to_frame_id": "oatof_global",
-          "rotation": [
-            [
-              1,
-              0,
-              0
-            ],
-            [
-              0,
-              1,
-              0
-            ],
-            [
-              0,
-              0,
-              1
-            ]
-          ],
-          "translation_mm": [
-            0,
-            0,
-            0
-          ]
-        }
-      }
-    ],
-    "connections": [],
-    "containments": [
-      {
-        "relation_id": "oa_in_flight_tube",
-        "contained_instance_id": "oa",
-        "container_instance_id": "tof",
-        "domain_id": "flight_tube_cavity",
-        "coupling_mode": "monolithic_joint_solve"
-      }
-    ]
-  },
-  "numerics": {
-    "geometry": {
-      "frontend_domains": {
-        "parent": {
-          "cell_mm_xyz": {
-            "x": 2.0,
-            "y": 2.0,
-            "z": 0.1
-          },
-          "pa_bounds_mm": {
-            "x_min": -172.01362184380704,
-            "x_max": 61.986378156192956,
-            "y_min": -75.0,
-            "y_max": 75.0,
-            "z_min": -41.92918680341103,
-            "z_max": 278.070813196589
-          }
-        }
-      },
-      "geometry_build": {
-        "accelerator": {
-          "cell_xy_mm": 0.25,
-          "cell_z_mm": 0.05,
-          "vacuum_margin_mm": 0.0,
-          "back_domain_margin_mm": 0.0,
-          "front_domain_margin_mm": 0.0,
-          "grid_phase_z_mm": 0.0,
-          "max_gib": 3.5
-        },
-        "reflectron": {
-          "cell_axial_mm": 0.25,
-          "cell_radial_mm": 1.0,
-          "max_gib": 0.5
-        },
-        "flight_tube": {
-          "cell_axial_mm": 1.0,
-          "cell_radial_mm": 1.0,
-          "max_gib": 0.1
-        },
-        "detector": {
-          "margin_xy_mm": 1.0,
-          "max_mib": 128.0
-        }
-      },
-      "detector_marker": {
-        "role": "GUI-visible numerical absorber marking the detector active plane; not the mechanical detector body",
-        "active_plane_z_mm": 0.0,
-        "active_radius_mm": 40.0,
-        "absorber_thickness_mm": 0.1,
-        "front_margin_z_mm": 0.2,
-        "back_margin_z_mm": 0.05,
-        "cell_xy_mm": 0.5,
-        "cell_z_mm": 0.01,
-        "crossing_step_control_enabled": true,
-        "capture_arm_distance_mm": 100.0,
-        "capture_depth_mm": 0.02
-      }
-    },
-    "fields": {
-      "downstream_convergence_v": {
-        "flight_tube": 1e-05,
-        "reflectron": 1e-05,
-        "detector": 1e-05
-      },
-      "frontend_domains": {
-        "parent": {
-          "refine_convergence_v": {
-            "carrier_off": 1e-05,
-            "pulse_delta": 1e-05
-          }
-        }
-      }
-    },
-    "tracing": {
-      "end_policy": {
-        "maximum_particle_age_us": 100.0
-      },
-      "simion": {
-        "maximum_step_us": 0.01,
-        "trajectory_quality": 0
-      }
-    }
-  },
-  "cad_export": {
-    "representation": "physical_solids",
-    "write_pcurves": true,
-    "precision_mode": 0
-  },
-  "claim_limit": "Technical small-N author input; no native execution, clearance, field accuracy, statistical or qualification claim.",
   "drive": {
     "pulse": {
       "mode": "timed",
@@ -496,13 +340,6 @@
     "boundary_policy": "native_zero_neumann",
     "pulse_voltage_policy_id": "all_accelerator_electrodes_zero_before_pulse_v1"
   },
-  "model_input_sources": {
-    "clock_epoch": "Versioned 32-byte zero epoch; unchanged bytes from 20261025 single-reflection-recovery-preflight; authority path reauthored for this package example.",
-    "pulse": "Explicit timing retained from 20261103 phase02-v6-map-a request10; not an accuracy or optimization claim.",
-    "release": "New three-particle technical combination of OA box from resolved rf_oatof_functional_v1 and mass_spectrum.json mz100_z1 sampling seed 20260713, Gaussian 5 +/- 0.4 eV, positive-energy rejection; first 3 of 1000 deterministic mother. Existing OA generator emits ION11 mass/position/energy at .8E precision; public repository_particle_physics_v1 converts energy to velocity. Native initialized birth equivalence remains unverified; this combination is not a historical mass-study qualification.",
-    "field_numerics": "Frontend stopping settings and RF reference retained from phase02-v6-map-a request SHA256 aa6f33a05f9d3470ac12102f49506c74757181aceab0a558e67cc897d58b1393; grid comes only from geometry numerics. Downstream convergence is a new explicit 1e-5 V fixed-field functional policy; historical native defaults are not claimed equal. No field-grid or trajectory accuracy qualification.",
-    "split_geometry": "Split projections and OA electrical record derived from rf_oatof_functional_v1.json without changing physical values. The detector/OA shield overlap is retained; containment does not imply collision-free geometry. OA ON values derive from resolve_accelerator_electrical_design of that source; OFF policy and instance groups explicit. This two-component OA source is a new combination."
-  },
   "release": {
     "schema_version": 1,
     "role": "canonical_birth_source_request",
@@ -551,6 +388,180 @@
       1,
       2,
       3
+    ]
+  },
+  "numerics": {
+    "geometry": {
+      "frontend_domains": {
+        "parent": {
+          "cell_mm_xyz": {
+            "x": 2.0,
+            "y": 2.0,
+            "z": 0.1
+          },
+          "pa_bounds_mm": {
+            "x_min": -172.01362184380704,
+            "x_max": 61.986378156192956,
+            "y_min": -75.0,
+            "y_max": 75.0,
+            "z_min": -41.92918680341103,
+            "z_max": 278.070813196589
+          }
+        }
+      },
+      "geometry_build": {
+        "accelerator": {
+          "cell_xy_mm": 0.25,
+          "cell_z_mm": 0.05,
+          "vacuum_margin_mm": 0.0,
+          "back_domain_margin_mm": 0.0,
+          "front_domain_margin_mm": 0.0,
+          "grid_phase_z_mm": 0.0,
+          "max_gib": 3.5
+        },
+        "reflectron": {
+          "cell_axial_mm": 0.25,
+          "cell_radial_mm": 1.0,
+          "max_gib": 0.5
+        },
+        "flight_tube": {
+          "cell_axial_mm": 1.0,
+          "cell_radial_mm": 1.0,
+          "max_gib": 0.1
+        },
+        "detector": {
+          "margin_xy_mm": 1.0,
+          "max_mib": 128.0
+        }
+      },
+      "detector_marker": {
+        "role": "GUI-visible numerical absorber marking the detector active plane; not the mechanical detector body",
+        "active_plane_z_mm": 0.0,
+        "active_radius_mm": 40.0,
+        "absorber_thickness_mm": 0.1,
+        "front_margin_z_mm": 0.2,
+        "back_margin_z_mm": 0.05,
+        "cell_xy_mm": 0.5,
+        "cell_z_mm": 0.01,
+        "crossing_step_control_enabled": true,
+        "capture_arm_distance_mm": 100.0,
+        "capture_depth_mm": 0.02
+      }
+    },
+    "fields": {
+      "downstream_convergence_v": {
+        "flight_tube": 1e-05,
+        "reflectron": 1e-05,
+        "detector": 1e-05
+      },
+      "frontend_domains": {
+        "parent": {
+          "refine_convergence_v": {
+            "carrier_off": 1e-05,
+            "pulse_delta": 1e-05
+          }
+        }
+      }
+    },
+    "tracing": {
+      "end_policy": {
+        "maximum_particle_age_us": 100.0
+      },
+      "simion": {
+        "maximum_step_us": 0.01,
+        "trajectory_quality": 0
+      }
+    }
+  },
+  "model_input_sources": {
+    "clock_epoch": "Versioned 32-byte zero epoch; unchanged bytes from 20261025 single-reflection-recovery-preflight; authority path reauthored for this package example.",
+    "pulse": "Explicit timing retained from 20261103 phase02-v6-map-a request10; not an accuracy or optimization claim.",
+    "release": "New three-particle technical combination of OA box from resolved rf_oatof_functional_v1 and mass_spectrum.json mz100_z1 sampling seed 20260713, Gaussian 5 +/- 0.4 eV, positive-energy rejection; first 3 of 1000 deterministic mother. Existing OA generator emits ION11 mass/position/energy at .8E precision; public repository_particle_physics_v1 converts energy to velocity. Native initialized birth equivalence remains unverified; this combination is not a historical mass-study qualification.",
+    "field_numerics": "Frontend stopping settings and RF reference retained from phase02-v6-map-a request SHA256 aa6f33a05f9d3470ac12102f49506c74757181aceab0a558e67cc897d58b1393; grid comes only from geometry numerics. Downstream convergence is a new explicit 1e-5 V fixed-field functional policy; historical native defaults are not claimed equal. No field-grid or trajectory accuracy qualification.",
+    "split_geometry": "Split projections and OA electrical record derived from rf_oatof_functional_v1.json without changing physical values. The detector/OA shield overlap is retained; containment does not imply collision-free geometry. OA ON values derive from resolve_accelerator_electrical_design of that source; OFF policy and instance groups explicit. This two-component OA source is a new combination."
+  },
+  "composition": {
+    "schema_version": 5,
+    "role": "assembly_composition",
+    "assembly_definition_id": "instrument_assembly",
+    "assembly_frame_id": "oatof_global",
+    "position_tolerance_mm": 1e-08,
+    "angular_tolerance_rad": 1e-10,
+    "instances": [
+      {
+        "instance_id": "oa",
+        "component_id": "orthogonal_accelerator",
+        "transform": {
+          "schema_version": 1,
+          "role": "rigid_transform",
+          "from_frame_id": "sectioned_accelerator_cartesian",
+          "to_frame_id": "oatof_global",
+          "rotation": [
+            [
+              1,
+              0,
+              0
+            ],
+            [
+              0,
+              1,
+              0
+            ],
+            [
+              0,
+              0,
+              1
+            ]
+          ],
+          "translation_mm": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      {
+        "instance_id": "tof",
+        "component_id": "single_reflection_tof",
+        "transform": {
+          "schema_version": 1,
+          "role": "rigid_transform",
+          "from_frame_id": "single_reflection_tof_cartesian",
+          "to_frame_id": "oatof_global",
+          "rotation": [
+            [
+              1,
+              0,
+              0
+            ],
+            [
+              0,
+              1,
+              0
+            ],
+            [
+              0,
+              0,
+              1
+            ]
+          ],
+          "translation_mm": [
+            0,
+            0,
+            0
+          ]
+        }
+      }
+    ],
+    "connections": [],
+    "containments": [
+      {
+        "relation_id": "oa_in_flight_tube",
+        "contained_instance_id": "oa",
+        "container_instance_id": "tof",
+        "domain_id": "flight_tube_cavity",
+        "coupling_mode": "monolithic_joint_solve"
+      }
     ]
   }
 }

@@ -8,7 +8,8 @@ from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from msplatform.backends.simion.tracing_units import inspect_tracing_recovery, select_tracing_recovery_records
+from msplatform.applications.tracing_recovery import inspect_tracing_recovery
+from msplatform.results.simion_tracing_units import select_tracing_recovery_records
 from msplatform.execution.native_source_guard import guard_tracing_recovery
 from msplatform.io.manifest_records import file_record
 from tests.contracts.test_support.tracing_recovery_store_fixture import create_stopped_tracing
@@ -23,7 +24,7 @@ class TracingRecoveryBoundaryTests(unittest.TestCase):
 
     def test_public_recovery_is_held_before_internal_planning(self):
         from types import SimpleNamespace
-        from msplatform.backends.simion import operations
+        from msplatform.applications import simion_operations as operations
         events = []
         def guarded(*args, **kwargs):
             events.append("guard")

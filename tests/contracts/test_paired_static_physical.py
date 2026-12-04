@@ -25,6 +25,13 @@ class PairedStaticPhysicalTests(unittest.TestCase):
         old = plan(3, legacy)
         expected = paired_accelerator_model._role_voltages(modern)
         self.assertEqual(paired_accelerator_model._role_voltages(old), expected)
+        for version in (7, 8):
+            with self.subTest(current_plan=version):
+                current = plan(version, canonical)
+                self.assertEqual(paired_accelerator_model._role_voltages(current), expected)
+                current['native_geometry_compilation']['electrode_bindings']['oa'] = legacy
+                with self.assertRaises(ValueError):
+                    paired_accelerator_model._role_voltages(current)
         mutations = [lambda p: p['native_geometry_compilation']['electrode_bindings']['oa'].pop('grounded_shield_id'),
                      lambda p: p['native_geometry_compilation']['electrode_bindings']['oa'].update(common_ground=1),
                      lambda p: p['native_geometry_compilation']['electrode_bindings']['oa'].update(accelerator_ring_ids=[7, 6]),
@@ -69,7 +76,7 @@ class PairedStaticPhysicalTests(unittest.TestCase):
                         validate_samples(plan,actual)
 
     def test_saved_bvp_reuses_only_equivalent_physical_inputs(self):
-        from msplatform.workflows.paired_accelerator_static_field.preparation import prepare
+        from msplatform.applications.paired_static_preparation import prepare
         from tests.components.single_reflection_oa_tof_mass_analyzer.analysis import test_paired_accelerator_static_field_prepare as fixtures
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);fixture=fixtures.PairedAcceleratorStaticFieldPrepareTests()

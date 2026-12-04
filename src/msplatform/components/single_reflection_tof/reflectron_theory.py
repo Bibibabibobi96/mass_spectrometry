@@ -525,3 +525,19 @@ def derive(contract: Mapping[str, Any]) -> dict[str, Any]:
                 float(half_range),
             )
     return result
+
+
+def validate_linear_response_baseline(parameters: Mapping[str, Any], drive: Mapping[str, Any]) -> None:
+    """Require the actual positive monotone endpoint and linear-divider response anchor."""
+    from msplatform.contracts.particle_state import binary64_serialization_close
+    mid, back = parameters["midgrid_voltage_v"], parameters["backplate_voltage_v"]
+    if not 0.0 < mid <= back:
+        raise ValueError("reflectron fit requires positive, nondecreasing endpoint voltages")
+    for stage, first, last in ((1, 0.0, mid), (2, mid, back)):
+        count_in_stage = parameters[f"stage{stage}_count"]
+        for index in range(1, count_in_stage + 1):
+            row = drive[f"reflectron_stage{stage}_ring_{index}"]
+            expected_voltage = first + (last - first) * index / (count_in_stage + 1)
+            if (set(row) != {"kind", "voltage_v"} or row["kind"] != "static"
+                    or not binary64_serialization_close(float(row["voltage_v"]), expected_voltage)):
+                raise ValueError("reflectron fit currently requires the declared linear-divider baseline")

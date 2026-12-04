@@ -1,6 +1,5 @@
 """Read frozen PA producer handoffs and their public terminal evidence."""
 from __future__ import annotations
-from msplatform.contracts.stage_wire import stage_wire_version
 
 from pathlib import Path
 
@@ -14,6 +13,9 @@ def load_pa_producer_handoffs(path: Path, run_root: Path, *, expected_cache_keys
     if not path.resolve().is_relative_to(run_root / "inputs"):
         raise ValueError("PA producer handoff map must be a frozen input of this run")
     document = load_json(path)
+    if document.get('schema_version') == 2:
+        return _load_stopped_handoffs(document, run_root, expected_cache_keys=expected_cache_keys,
+                                      store_capacity=store_capacity, record_validator=record_validator)
     if (document.get("schema_version") != 1 or document.get("role") != "oatof_pa_producer_handoffs"
             or document.get("run_id") != run_root.name or not isinstance(document.get("entries"), dict)
             or not document["entries"] or not isinstance(document.get("declared_cache_keys"), list)
@@ -41,10 +43,14 @@ def load_pa_producer_handoffs(path: Path, run_root: Path, *, expected_cache_keys
             evidence[name] = load_json(Path(record["path"]))
         owner_result = load_json(Path(records["owner_result"]["path"]))
         transaction_record = evidence["transaction_record"]
-        predecessor = (Path(transaction_record["producer"]["run_config_path"]).resolve().parent if "store_key" not in transaction_record
-                       else Path(owner_result.get("run_directory", "")).resolve())
-        stage_wire_version(owner_result, "result")
-        if (owner_result.get("stage") != "complete"
+        if "store_key" not in transaction_record:
+            raise ValueError("PA handoff requires a current Store transaction")
+        predecessor = Path(owner_result.get("run_directory", "")).resolve()
+        producer_store = Path(store_capacity["artifact_root"]).resolve()
+        if not predecessor.is_relative_to(producer_store / "assets/native_stage"):
+            raise ValueError("PA predecessor must belong to this Store")
+        if (owner_result.get("schema_version") != 1 or owner_result.get("role") != "run_artifact_workflow_result"
+                or owner_result.get("stage") != "complete"
                 or any(owner_result.get(flag) is not True for flag in ("terminal_published", "capacity_finalized", "lease_released"))
                 or Path(owner_result.get("run_directory", "")).resolve() != predecessor
                 or owner_result.get("stopped_payload_receipt") != evidence["stopped_receipt"]
@@ -146,6 +152,47 @@ def load_pa_producer_handoffs(path: Path, run_root: Path, *, expected_cache_keys
     return result
 
 
+def _load_stopped_handoffs(document, run_root, *, expected_cache_keys, store_capacity, record_validator):
+    """Decode only already-frozen unsealed stopped-source evidence."""
+    from msplatform.contracts.stage_wire import stage_wire_version
+
+    declared = document.get('declared_cache_keys')
+    entries = document.get('entries')
+    if (document.get('role') != 'oatof_pa_producer_handoffs' or document.get('run_id') != run_root.name
+            or not isinstance(declared, list) or declared != sorted(set(declared))
+            or not isinstance(entries, dict) or not entries or not set(entries) <= set(declared)
+            or not expected_cache_keys <= set(declared)
+            or store_capacity.get('role') != 'store_native_stage_capacity' or store_capacity.get('status') != 'active'
+            or not run_root.is_relative_to(Path(store_capacity.get('artifact_root', '')).resolve())):
+        raise ValueError('stopped PA handoff map identity differs')
+    result = {}
+    for key, entry in entries.items():
+        if not isinstance(entry, dict) or set(entry) != {'result', 'manifest', 'snapshot'}:
+            raise ValueError('stopped PA handoff evidence fields differ')
+        values = {}
+        for name, record in entry.items():
+            if not Path(record['path']).resolve().is_relative_to(run_root / 'inputs'):
+                raise ValueError('stopped PA evidence is outside frozen inputs')
+            record_validator(name, record)
+            values[name] = load_json(Path(record['path']))
+        owner, manifest, transaction = values['result'], values['manifest'], values['snapshot']
+        if (stage_wire_version(owner, 'result') != 2 or owner.get('status') not in {'failed', 'interrupted'}
+                or owner.get('stage') != 'complete' or owner.get('writers_confirmed') is not True
+                or manifest.get('status') != owner['status'] or transaction.get('cache_key') != key
+                or transaction.get('status') != 'building' or transaction.get('files')
+                or Path(owner['manifest']['path']).resolve() != Path(entry['manifest']['source_path']).resolve()
+                or any(owner['manifest'][field] != entry['manifest'][field] for field in ('bytes', 'sha256'))):
+            raise ValueError('frozen stopped PA source identities differ')
+        matches = [row for row in manifest.get('outputs', [])
+                   if Path(row['path']).resolve() == Path(entry['snapshot']['source_path']).resolve()]
+        if len(matches) != 1 or any(matches[0][field] != entry['snapshot'][field] for field in ('bytes', 'sha256')):
+            raise ValueError('frozen PA snapshot is not bound by its original manifest')
+        if key in expected_cache_keys:
+            result[key] = dict(request_path=str(entry['snapshot']['path']), response_build_complete=False,
+                               has_sealed_inventory=False, response_build_completion=None)
+    return result
+
+
 def plan_pa_producer_handoffs(pairs: list[tuple[Path, Path]], *, expected_cache_keys: set[str], artifact_root: Path, select_transaction) -> dict:
     """Read explicit small owner inputs before admission; never inspect a PA."""
     from msplatform.io.manifest_records import file_record
@@ -154,7 +201,7 @@ def plan_pa_producer_handoffs(pairs: list[tuple[Path, Path]], *, expected_cache_
     sources, records, protected = {}, {}, set()
     for transaction_path, result_path in pairs:
         transaction_path, result_path = transaction_path.resolve(strict=True), result_path.resolve(strict=True)
-        key, transaction = select_transaction(transaction_path, artifact_root)
+        key, transaction = select_transaction(transaction_path)
         if key not in expected_cache_keys:
             raise ValueError("PA producer handoff key is absent from the compiled component plans")
         source = dict(transaction_path=str(transaction_path), owner_result_path=str(result_path))
@@ -163,10 +210,13 @@ def plan_pa_producer_handoffs(pairs: list[tuple[Path, Path]], *, expected_cache_
                 raise ValueError("PA producer handoff has conflicting inputs for the same cache key")
             continue
         result = load_json(result_path)
-        predecessor = (Path(transaction["producer"]["run_config_path"]).resolve().parent if "store_key" not in transaction
-                       else Path(result.get("run_directory", "")).resolve())
-        stage_wire_version(result, "result")
+        if "store_key" not in transaction:
+            raise ValueError("PA handoff requires a current Store transaction")
+        predecessor = Path(result.get("run_directory", "")).resolve()
+        if not predecessor.is_relative_to(artifact_root / "assets/native_stage"):
+            raise ValueError("PA predecessor must belong to this Store")
         if (transaction["status"] not in {"building", "prepared"}
+                or result.get("schema_version") != 1 or result.get("role") != "run_artifact_workflow_result"
                 or result.get("stage") != "complete" or not isinstance(result.get("stopped_payload_receipt"), dict)
                 or Path(result.get("run_directory", "")).resolve() != predecessor
                 or any(result.get(flag) is not True for flag in ("terminal_published", "capacity_finalized", "lease_released"))):

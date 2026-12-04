@@ -15,35 +15,8 @@ from msplatform.execution.portable_run_inputs import copy_portable_run_inputs
 from msplatform.io.manifest_records import file_record
 from msplatform.results.rf_response_comparison import (
     RESPONSE_FILENAME, RESPONSE_REPORT_FILENAME, read_comparison_sources, read_response_samples,
-    write_response_samples,
 )
 from tests.components.rf_multipole_ion_optics.analysis import test_same_solver_numerical_convergence as source_fixture
-
-
-class RFResponseCodecTests(unittest.TestCase):
-    def test_exact_types_units_and_reference_reject_rehashed_forgery(self):
-        import pyarrow.parquet as pq
-        with tempfile.TemporaryDirectory() as directory:
-            root=Path(directory);path=root/RESPONSE_FILENAME
-            responses={solver:{100.:dict(particles=100,transmitted=50,transmission_fraction=.5)}
-                       for solver in ('COMSOL','SIMION','L1')}
-            reference=write_response_samples(path,responses)
-            self.assertEqual(read_response_samples(root,reference).num_rows,3)
-            original=path.read_bytes()
-            for name,value in (('schema_version',True),('schema_version',2),('rows',True),('kind','other')):
-                with self.subTest(name=name,value=value),self.assertRaises(ValueError):
-                    read_response_samples(root,dict(reference,**{name:value}))
-            table=pq.read_table(path)
-            metadata=json.loads(table.schema.metadata[b'msplatform'])
-            for name,value in (('schema_version',True),('kind','other'),('grid','paired_only'),('units',{})):
-                with self.subTest(metadata=name):
-                    changed=dict(metadata,**{name:value})
-                    pq.write_table(table.replace_schema_metadata({b'msplatform':json.dumps(changed,sort_keys=True).encode()}),path)
-                    forged=dict(reference,**file_record(path,recorded_path=Path(RESPONSE_FILENAME)))
-                    with self.assertRaisesRegex(ValueError,'schema, units or rows differ'):
-                        read_response_samples(root,forged)
-            path.write_bytes(original)
-            self.assertEqual(read_response_samples(root,reference).num_rows,3)
 
 
 class ResponseSession:

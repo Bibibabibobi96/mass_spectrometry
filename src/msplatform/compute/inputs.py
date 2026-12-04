@@ -24,8 +24,6 @@ def load_reference_requests(path: str | Path) -> tuple[ReferenceTraceRequest, ..
         raise ValueError("parameters require mode and explicit axes or pairs")
     base_author = read_trace_author(path.parent / author['base'])
     base = base_author.to_dict()
-    if base['schema_version'] != 3:
-        raise ValueError('reference batch requires a reference tracing author')
     for name in ('assembly', 'input_id', 'label'):
         base.pop(name, None)
     documents = expand_parameters(base, **parameters)

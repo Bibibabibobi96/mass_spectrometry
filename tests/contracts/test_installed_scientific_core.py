@@ -49,6 +49,47 @@ def retained_installed_workspace():
     else:
         shutil.rmtree(directory)
 
+RETIRED_PACKAGE_PATHS = (
+    'msplatform/backends/',
+    'msplatform/recipes/',
+    'msplatform/workflows/',
+    'msplatform/exporters/',
+    'msplatform/execution/mr_workpoint_control.py',
+    'msplatform/execution/_rf_mass_filter_evaluation_worker.py',
+    'msplatform/execution/_rf_mass_filter_l1_worker.py',
+    'msplatform/execution/_rf_mass_scan_source_worker.py',
+    'msplatform/execution/_rf_simion_mass_filter_evaluation_worker.py',
+    'msplatform/workflows/oa_candidate/',
+    'msplatform/workflows/oa_tof_design/run_theory.py',
+    'msplatform/workflows/oa_tof_design/three_zone_theory_experiment.py',
+    'msplatform/workflows/oa_tof_design/three_zone_theory_numeric_execution.py',
+    'msplatform/workflows/oa_tof_design/source_comparison.py',
+    'msplatform/workflows/oa_tof_design/source_experiment.py',
+    'msplatform/workflows/oa_tof_design/single_reflection_analysis.py',
+    'msplatform/workflows/oa_tof_design/science_paths.py',
+    'msplatform/workflows/oa_tof_design/design_inputs.py',
+    'msplatform/workflows/oa_tof_design/particle_source.py',
+    'msplatform/workflows/oa_tof_design/analyze_accelerator_grid_phase.py',
+    'msplatform/workflows/oa_tof_design/analyze_accelerator_transverse_field_uniformity.py',
+    'msplatform/workflows/oa_tof_design/ideal_acceptance_300mm_simion_candidate.py',
+    'msplatform/workflows/oa_tof_design/three_zone_t5_simion_candidate.py',
+    'msplatform/workflows/historical_oa_focus_receipt.py',
+    'msplatform/workflows/oa_focus_mr_runtime_receipt.py',
+    'msplatform/components/single_reflection_oa_tof/config/candidate_consumers.json',
+    'msplatform/adapters/comsol/matlab/oatof_validate_candidate_solution.m',
+    'msplatform/adapters/comsol/matlab/candidate_field.m',
+    'msplatform/components/single_reflection_oa_tof/three_zone_ideal_theory.py',
+    'msplatform/components/single_reflection_oa_tof/three_zone_ideal_root_solver.py',
+    'msplatform/components/single_reflection_oa_tof/ideal_acceptance_density.py',
+    'msplatform/components/single_reflection_oa_tof/ideal_acceptance_design.py',
+    'msplatform/components/single_reflection_oa_tof/ideal_acceptance_experiment.py',
+    'msplatform/components/single_reflection_oa_tof/ideal_acceptance_linear_design.py',
+    'msplatform/components/single_reflection_oa_tof/ideal_acceptance_theory.py',
+    'msplatform/components/single_reflection_oa_tof/ideal_source_comparison.py',
+    'msplatform/components/single_reflection_oa_tof/ideal_source_working_points.py',
+    'msplatform/components/single_reflection_oa_tof/ideal_source_experiment.py',
+)
+
 # This runs with -I in a clean installed environment, without repository imports.
 _INSTALLED_IMPORT_CHECKS = r"""
 import copy
@@ -128,7 +169,7 @@ import numpy as np
 from urllib.parse import urljoin
 from msplatform.particle_release.release import generate_release_states, materialize_release, validate_materialized_release
 from msplatform.assembly.resolve_assembly import compile_assembly_layout, derive_assembly_scope
-from msplatform.workflows.connection_inputs import resolve_assembly_recipe, verify_composition_plan
+from msplatform.applications.assembly import compile_assembly_files, verify_assembly_plan_file
 from msplatform.analysis.peak_metrics import AnalysisSettings, compute_time_peak_metrics
 from msplatform.analysis.peak_metrics import compute_nominal_mass_peak_metrics
 from msplatform.analysis.spectra.widths import half_height_width
@@ -175,6 +216,23 @@ assert environment.powershell_executable == root/'explicit-pwsh.exe'
 assert environment.workspace == root/'machine-study'
 assert not environment.workspace.exists()
 fixture = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8'))
+# Both wheel and sdist probes enforce the same explicit retired-root boundary.
+installed_retirement_root = pathlib.Path(sysconfig.get_path('purelib')).resolve()
+for retired_path in fixture['retired_package_paths']:
+    assert not (installed_retirement_root / retired_path.rstrip('/')).exists(), retired_path
+for retired_owner in ('msplatform.backends', 'msplatform.recipes', 'msplatform.workflows', 'msplatform.exporters'):
+    assert installed_missing_module(retired_owner), retired_owner
+for retired_stem in ('backends', 'recipes', 'workflows', 'exporters'):
+    assert not list((installed_retirement_root/'msplatform').glob(retired_stem+'*')), retired_stem
+for worker in ('_rf_mass_filter_evaluation_worker', '_rf_mass_filter_l1_worker',
+               '_rf_mass_scan_source_worker', '_rf_simion_mass_filter_evaluation_worker'):
+    current = 'msplatform.applications.' + worker
+    active = installed_find_spec(current)
+    assert active is not None and pathlib.Path(active.origin).resolve().is_relative_to(installed_retirement_root), current
+    retired = 'msplatform.execution.' + worker
+    negative = subprocess.run([sys.executable, '-I', '-B', '-m', retired, '--help'],
+                              cwd=root, capture_output=True, timeout=30)
+    assert negative.returncode != 0 and b'No module named' in negative.stderr, retired
 assert not root.is_relative_to(pathlib.Path(fixture['repo_root']))
 blocked_source_roots = [pathlib.Path(fixture['repo_root']).resolve(),
                        (root/'source-offline').resolve(), (root/'sdist-offline').resolve()]
@@ -195,11 +253,7 @@ sys.meta_path.insert(0, RejectRepositoryImports())
 # REFERENCE_TRACING_INSTALLED_BEGIN
 with section_timing('reference_tracing', sys.argv[2]):
     from msplatform.compute.api import ReferenceTraceRequest, calculate
-    from msplatform.inputs.tracing_author import read_trace_author as reference_load
-    assert installed_missing_module('msplatform.recipes')
-    assert installed_missing_module('msplatform.recipes.reference')
-    assert installed_missing_module('msplatform.recipes.native_assets')
-    assert installed_missing_module('msplatform.recipes.dual_cone')
+    from msplatform.inputs.tracing_author import read_trace_author as reference_load, bind_native_trace_author
     from msplatform.results.particle_data import read_particle_data as reference_read
     reference_recipe = root / 'installed_reference_uniform_e.toml'
     reference_artifacts = root / ('reference-artifacts-' + sys.argv[2])
@@ -216,13 +270,48 @@ with section_timing('reference_tracing', sys.argv[2]):
     reference_module = json.loads(reference_command([sys.executable, '-I', '-m', 'msplatform',
                                                      'validate', str(reference_recipe)]))
     assert reference_module == reference_resolved == reference_load(reference_recipe).to_dict()
+    # Exercise the public batch entry in each ordinary installed distribution.
+    batch_parameters = root / ('reference-batch-' + sys.argv[2] + '.toml')
+    batch_parameters.write_text('base = "installed_reference_uniform_e.toml"\n[parameters]\nmode = "zip"\n'
+        '[parameters.axes]\n"initial_states.0.velocity_m_s" = [[5000.0, 0.0, 0.0], [10000.0, 0.0, 0.0]]\n'
+        '"numerics.end_time_s" = [0.000001, 0.0000005]\n', encoding='utf-8')
+    batch_author = reference_recipe.read_bytes()
+    batch_parameter_bytes = batch_parameters.read_bytes()
+    batch_results = json.loads(reference_command([str(reference_console), 'run-batch', str(batch_parameters),
+        '--artifact-root', str(root / ('reference-batch-artifacts-' + sys.argv[2]))]))
+    assert len(batch_results) == 2
+    for ordinal, (result, velocity, end_time) in enumerate(zip(batch_results, (5000.0, 10000.0), (1e-6, 5e-7), strict=True), 1):
+        source = result['provenance']['input_sources']
+        assert source == dict(ordinal=ordinal, mode='zip',
+            parameters_sha256=hashlib.sha256(batch_parameter_bytes).hexdigest().upper(),
+            base_author_sha256=hashlib.sha256(batch_author).hexdigest().upper())
+        assert result['provenance']['author_sha256'] is None
+        resolved = json.loads((pathlib.Path(result['run_path']) / 'resolved.json').read_text(encoding='utf-8'))
+        expected = copy.deepcopy({key: value for key, value in reference_resolved.items()
+                                  if key not in {'assembly', 'label', 'input_id'}})
+        expected['initial_states'][0]['velocity_m_s'] = [velocity, 0.0, 0.0]
+        expected['numerics']['end_time_s'] = end_time
+        assert resolved == expected
+        data = reference_read(pathlib.Path(result['run_path']))
+        assert len(data['initial_states']) == len(data['terminal_states']) == 1
+        initial, terminal = data['initial_states'][0], data['terminal_states'][0]
+        assert terminal['particle_id'] == initial['particle_id']
+        elapsed = terminal['time_s'] - initial['time_s']
+        assert initial['velocity_m_s'][0] == velocity
+        assert abs(terminal['time_s'] - end_time) < 1e-15
+        acceleration = initial['charge_c'] * reference_resolved['field_source']['electric_field_v_m'][0] / initial['mass_kg']
+        assert abs(terminal['velocity_m_s'][0] - (velocity + acceleration * elapsed)) < 1e-7
+        expected_position = initial['position_m'][0] + velocity * elapsed + .5 * acceleration * elapsed**2
+        assert abs(terminal['position_m'][0] - expected_position) < 1e-10
+    assert reference_recipe.read_bytes() == batch_author
+    assert batch_parameters.read_bytes() == batch_parameter_bytes
     direct_reference = ReferenceTraceRequest({key: value for key, value in reference_resolved.items()
                                              if key not in {'assembly', 'label', 'input_id'}})
     direct_result = calculate(direct_reference, artifact_root=root / ('reference-direct-' + sys.argv[2]))
     assert direct_result['summary']['census']['counts']['detected'] == 1
     assert direct_result['provenance']['author_sha256'] is None
     assert not (pathlib.Path(direct_result['run_path']) / 'author.toml').exists()
-    assert importlib.util.find_spec('msplatform.workflows.reference_tracing') is None
+    assert installed_find_spec('msplatform.workflows.reference_tracing') is None
     reference_run_command = [str(reference_console), 'run', str(reference_recipe), '--artifact-root', str(reference_artifacts)]
     reference_first = json.loads(reference_command(reference_run_command))
     reference_second = json.loads(reference_command(reference_run_command))
@@ -318,27 +407,46 @@ with section_timing('b_native_preflight', sys.argv[2]):
     import importlib.util
     from importlib.resources import files as installed_files
     from msplatform import assembly as installed_assembly, components as installed_components, examples as installed_examples
-    from msplatform.backends import simion as installed_simion
+    from msplatform.adapters import simion as installed_simion
     from msplatform.contracts.machine_contracts import ContractError as InstalledContractError
     from msplatform.inputs.tracing_author import read_trace_author as installed_load_recipe
     from msplatform.particle_release.authoring import prepare_mass_scan as installed_prepare_mass_scan
-    from msplatform.workflows.native_tracing import preflight_native as installed_preflight
+    assert installed_missing_module('msplatform.workflows.mass_scan')
+    from msplatform.applications.native_tracing import preflight_native as installed_preflight
     from msplatform.inputs.native_trace_request import NativeTraceRequest as InstalledNativeTraceRequest
+    assert installed_missing_module('msplatform.recipes.native')
     installed_expected = json.loads((root / 'installed_b_resource_hashes.json').read_text(encoding='utf-8'))
     installed_package = installed_files('msplatform.examples')
     installed_purelib = pathlib.Path(sysconfig.get_path('purelib')).resolve()
     for module_name, symbols in {
         'msplatform.applications.historical_oa_focus_receipt': ('read_historical_oa_mr_receipt',),
-        'msplatform.workflows.oa_focus_store_analysis': ('publish_focus_analysis', 'recover_focus_analysis_publication', 'guard_focus_analysis'),
-        'msplatform.workflows.historical_comsol_detector': ('publish_historical_comsol_report', 'publish_failed_historical_comsol_report', 'publish_failed_extracted_comsol_report', 'publish_extracted_comsol_report'),
+        'msplatform.applications.rf_simion_source': ('render_canonical_source',),
+        'msplatform.adapters.simion.rf_source_projection': ('render_canonical_rows',),
+        'msplatform.adapters.simion.rf_ion11_source': ('render_ion11_fly2', 'render_ion11_source_states'),
+        'msplatform.applications.oa_focus_results': ('publish_focus_analysis', 'guard_focus_original_birth'),
+        'msplatform.results.oa_focus': ('guard_focus_analysis',),
+        'msplatform.compute.oa_focus': ('FocusTraceAnalysisRequest', 'FocusAdjustmentStepRequest', 'FocusMrHandoffRequest'),
+        'msplatform.applications.oa_focus_handoff': ('publish_focus_handoff',),
+        'msplatform.assembly.models.oa_mr': ('project_accepted_focus_to_mr',),
+        'msplatform.applications.oa_historical_detector': ('publish_historical_comsol_report', 'publish_failed_historical_comsol_report', 'publish_failed_extracted_comsol_report', 'publish_extracted_comsol_report'),
         'msplatform.adapters.comsol.historical_detector_extraction': ('extract_historical_detector',),
         'msplatform.applications.native_detector_analysis': ('publish_native_detector_peak', 'publish_public_run_detector_peak'),
         'msplatform.analysis.native_detector_peak': ('analyze_native_detector_peak',),
+        'msplatform.inputs.ip_geometry_comparison': ('IonProcessorGeometryComparisonRequest', 'read_geometry_comparison_request'),
+        'msplatform.applications.ip_geometry_comparison': ('compare_ion_processor_geometry',),
+        'msplatform.applications.oa_truncation': ('calculate_truncation',),
+        'msplatform.inputs.oa_truncation': ('OaTruncationRequest',),
+        'msplatform.applications.oa_cross_solver_reanalysis': ('compare_field_profiles', 'compare_particle_trajectories'),
+        'msplatform.applications.artifact_layout_verification': ('run_layout_verification',),
+        'msplatform.applications.dual_cone_trajectory_projection': ('run_projection',),
+        'msplatform.applications.mr_field_execution': ('run_provider',),
+        'msplatform.execution.powershell_action': ('action',),
+        'msplatform.components.multi_reflection_tof.segmented_transport': ('propagate_segmented_hamiltonian',),
         'msplatform.results.public_detector_contract': ('read_public_detector_contract',),
         'msplatform.adapters.simion.collision_hs1': ('adapt_hs1_for_repeat_fly',),
         'msplatform.adapters.simion.field_worker': ('main',),
         'msplatform.adapters.simion.geometry_execution': ('execute_geometry',),
-        'msplatform.adapters.simion.model_execution': ('execute_model',),
+        'msplatform.applications.simion_model_execution': ('execute_model', 'prepare_view', 'execute_simion_open_model'),
         'msplatform.adapters.simion.collision_pa': ('collision_pa_header',),
         'msplatform.adapters.simion.scalar_pa_payload': ('finalize_scalar_pair',),
         'msplatform.adapters.simion.paired_static_sample_facts': ('read_sample_facts',),
@@ -348,22 +456,17 @@ with section_timing('b_native_preflight', sys.argv[2]):
         'msplatform.assembly.models.mr_static_field': ('scalar_binding_problem_from_admitted_sources',),
         'msplatform.adapters.simion.refine_numerics': ('resolve_native_refine_numerics', 'native_refine_options', 'native_refine_identity_matches'),
         'msplatform.adapters.simion.rf_batch_completion': ('main',),
-        'msplatform.adapters.simion.runtime_materialization': ('stage_verified_simion_runtime',),
-        'msplatform.adapters.simion.model_types': ('CompiledPreparedModel',),
+        'msplatform.results.oa_simion_history': ('read_historical_simion_delivery',),
     }.items():
         module = importlib.import_module(module_name)
         assert pathlib.Path(module.__file__).resolve().is_relative_to(installed_purelib)
         assert all(callable(getattr(module, symbol)) for symbol in symbols)
-    assert installed_missing_module('msplatform.workflows.historical_oa_focus_receipt')
-    assert installed_missing_module('msplatform.compute.native_trace')
-    assert installed_missing_module('msplatform.recipes.native')
-    assert installed_missing_module('msplatform.adapters.solidworks.saved_comsol_model')
     for retired_native_stage in ('collision_hs1', 'field_worker', 'geometry_execution', 'model_execution',
-                                 'rf_batch_completion', 'runtime_materialization', 'pa_identity', 'scalar_pa_payload',
-                                 'standalone_pa_response_set', 'standalone_pa_family_cli', 'artifacts'):
-        assert importlib.util.find_spec('msplatform.backends.simion.' + retired_native_stage) is None
+                                 'rf_batch_completion', 'pa_identity', 'scalar_pa_payload',
+                                 'standalone_pa_response_set', 'standalone_pa_family_cli'):
+        assert installed_find_spec('msplatform.backends.simion.' + retired_native_stage) is None
     installed_refine = importlib.import_module('msplatform.adapters.simion.refine_numerics')
-    retired_refine_owner = importlib.import_module('msplatform.backends.comsol.static_field_binding')
+    retired_refine_owner = importlib.import_module('msplatform.applications.static_field_binding')
     for refine_symbol in ('resolve_native_refine_numerics', 'native_refine_options', 'native_refine_identity_matches'):
         assert not hasattr(retired_refine_owner, refine_symbol)
     refine_request = {'simion': {'numerical_profiles': {'native_static_field':
@@ -371,7 +474,9 @@ with section_timing('b_native_preflight', sys.argv[2]):
     installed_refine_identity = installed_refine.resolve_native_refine_numerics(refine_request)
     assert installed_refine.native_refine_options(installed_refine_identity) == {'convergence': 0.1, 'skipped_point': False}
     assert not installed_refine.native_refine_identity_matches(dict(installed_refine_identity, refine_skipped_point=True), installed_refine_identity)
-    assert importlib.util.find_spec('msplatform.workflows.oa_candidate.candidate_cad_stage') is None
+    assert installed_find_spec('msplatform.workflows.oa_candidate') is None
+    assert installed_find_spec('msplatform.adapters.solidworks.saved_comsol_model') is None
+    assert installed_find_spec('msplatform.adapters.solidworks.import_step_to_solidworks') is None
     comsol_cad_dir = installed_purelib/'msplatform/adapters/comsol/matlab'
     solidworks_cad_dir = installed_purelib/'msplatform/adapters/solidworks/resources'
     for saved_cad_name in ('ms_export_oatof_to_solidworks.m', 'export_oatof_cad_step.m', 'oatof_cad_export_manifest.m'):
@@ -384,7 +489,7 @@ with section_timing('b_native_preflight', sys.argv[2]):
     from msplatform.io.manifest_records import file_record
     from msplatform.results.public_detector_contract import read_public_detector_contract
     from msplatform.storage import ArtifactStore as DetectorContractStore
-    from msplatform.workflows.native_tracing import _archive_comsol_detector_contract
+    from msplatform.applications.native_tracing import _archive_comsol_detector_contract
     detector_contract_store = DetectorContractStore(root / ('installed-detector-contract-' + sys.argv[2]),
         high_water_bytes=10_000_000, low_water_bytes=8_000_000, safety_bytes=0)
     detector_producer = root / ('detector-contract-source-' + sys.argv[2])
@@ -415,33 +520,33 @@ with section_timing('b_native_preflight', sys.argv[2]):
     assert focus_observer_resource.is_file() and focus_observer_resource.resolve().is_relative_to(installed_purelib)
     for resource_name in ('reextract_oatof_saved_solution.m', 'oatof_postprocess_saved_solution.m',
                           'oatof_export_detector_events.m', 'oatof_particle_plot_view.m',
-                          'oatof_create_result_nodes.m', 'oatof_validate_candidate_solution.m'):
+                          'oatof_create_result_nodes.m', 'oatof_validate_two_zone_solution.m'):
         resource_path = installed_comsol_resource(resource_name)
         assert resource_path.is_file() and resource_path.resolve().is_relative_to(installed_purelib)
     for installed_name in ('oa_split_tof_native_small_v1', 'rf_split_oatof_native_small_v1',
-                           'oa_split_tof_mass_scan_small_v1'):
-        for installed_ext in ('toml', 'json'):
-            installed_resource = installed_package.joinpath(installed_name + '.' + installed_ext)
-            assert pathlib.Path(str(installed_resource)).resolve().is_relative_to(installed_purelib)
-            assert hashlib.sha256(installed_resource.read_bytes()).hexdigest() == installed_expected[installed_name + '.' + installed_ext]
-        installed_path = pathlib.Path(str(installed_package.joinpath(installed_name + '.toml')))
+                           'oa_split_tof_comsol_small_v1', 'oa_split_tof_mass_scan_small_v1'):
+        installed_filename = installed_name + '.json'
+        installed_resource = installed_package.joinpath(installed_filename)
+        installed_path = pathlib.Path(str(installed_resource))
+        assert installed_path.resolve().is_relative_to(installed_purelib)
+        assert hashlib.sha256(installed_resource.read_bytes()).hexdigest() == installed_expected[installed_filename]
+        assert not installed_package.joinpath(installed_name + '.toml').is_file()
         installed_author = installed_load_recipe(installed_path)
         installed_recipe = installed_author.to_dict()
         assert InstalledNativeTraceRequest(installed_recipe).source_bytes is None
-        assert InstalledNativeTraceRequest.from_author(installed_author).source_bytes == installed_path.read_bytes()
-        assert not hasattr(importlib.import_module('msplatform.workflows.native_tracing'), 'NativeTraceRequest')
-        assert installed_recipe['schema_version'] == 2
+        assert bind_native_trace_author(installed_author).source_bytes == installed_path.read_bytes()
+        assert not hasattr(importlib.import_module('msplatform.applications.native_tracing'), 'NativeTraceRequest')
+        assert installed_recipe['schema_version'] == 4
         installed_capability = installed_preflight(installed_recipe)
         assert installed_capability['implemented'] is True and installed_capability['native_verified'] is False
         installed_cli = json.loads(reference_command([str(reference_console), 'validate', str(installed_path)]))
         installed_module = json.loads(reference_command([sys.executable, '-I', '-m', 'msplatform', 'validate', str(installed_path)]))
         assert installed_cli == installed_module == {'resolved': installed_recipe, 'capabilities': installed_capability}
-        installed_study = installed_recipe['study']['document']
-        installed_projects = {item['project_id'] for item in installed_study['recipe']['instances']}
+        installed_projects = {item['project_id'] for item in installed_recipe['composition']['instances']}
         assert {'orthogonal_accelerator', 'single_reflection_tof'} <= installed_projects
         assert 'single_reflection_oa_tof_mass_analyzer' not in installed_projects
         if installed_name == 'oa_split_tof_mass_scan_small_v1':
-            installed_batches = installed_prepare_mass_scan(installed_study['release'])
+            installed_batches = installed_prepare_mass_scan(installed_recipe['resolved_release'])
             assert [len(batch.rows) for batch in installed_batches] == [3, 2]
             installed_rows = [row for batch in installed_batches for row in batch.rows]
             assert [row['particle_id'] for row in installed_rows] == [1, 2, 3, 4, 5]
@@ -451,10 +556,10 @@ with section_timing('b_native_preflight', sys.argv[2]):
             print('INSTALLED_B_MASS_SCAN=PASS source_batches=3,2 ids=1,2,3,4,5 charges=1,2 native_run=0', flush=True)
     # Explicit recorded-birth author, resolved and consumed through the current
     # public recipe. This software probe does not invoke a native tracer.
-    import base64 as recorded_base64, copy as recorded_copy, csv as recorded_csv, re as recorded_re
+    import base64 as recorded_base64, copy as recorded_copy, csv as recorded_csv
     from msplatform.particle_release import sample_release as recorded_sample_release
     from msplatform.particle_release.cylinder import CANONICAL_COLUMNS as recorded_columns
-    from msplatform.workflows.native_tracing import _realizations as recorded_realizations
+    from msplatform.particle_release.realization import realize_particle_release as recorded_realizations
     recorded_root = root / ('public-recorded-birth-' + sys.argv[2]); recorded_root.mkdir()
     recorded_name = 'oa_split_tof_native_small_v1'
     recorded_study = json.loads(installed_package.joinpath(recorded_name + '.json').read_bytes())
@@ -473,12 +578,8 @@ with section_timing('b_native_preflight', sys.argv[2]):
         species=recorded_release['release_spec']['species'], source_component_id=recorded_release['source_component_id'],
         frame_id=recorded_release['release_spec']['frame_id'], relative_weights=recorded_release['relative_weights'],
         particle_ids=[row['particle_id'] for row in recorded_rows])
-    recorded_study_bytes = json.dumps(recorded_study).encode('utf-8')
-    (recorded_root / (recorded_name + '.json')).write_bytes(recorded_study_bytes)
-    recorded_toml = installed_package.joinpath(recorded_name + '.toml').read_text(encoding='utf-8')
-    recorded_toml = recorded_re.sub(r'(?m)^sha256 = "[a-fA-F0-9]{64}"',
-        'sha256 = "' + hashlib.sha256(recorded_study_bytes).hexdigest() + '"', recorded_toml, count=1)
-    recorded_author = recorded_root / (recorded_name + '.toml'); recorded_author.write_text(recorded_toml, encoding='utf-8')
+    recorded_author = recorded_root / (recorded_name + '.json')
+    recorded_author.write_bytes(json.dumps(recorded_study).encode('utf-8'))
     recorded_recipe = installed_load_recipe(recorded_author).to_dict()
     recorded_capability = installed_preflight(recorded_recipe)
     assert recorded_capability['implemented'] is True and recorded_capability['native_verified'] is False
@@ -487,7 +588,7 @@ with section_timing('b_native_preflight', sys.argv[2]):
     recorded_frozen = recorded_root / 'frozen'; recorded_frozen.mkdir()
     (recorded_frozen / 'recorded_birth.csv').write_bytes(recorded_base64.b64decode(
         recorded_recipe['resource_snapshots']['recorded_birth.csv']['bytes_base64'], validate=True))
-    recorded_packet = recorded_realizations(recorded_study['release'], resource_root=recorded_frozen)[0]
+    recorded_packet = recorded_realizations(recorded_recipe['resolved_release'], resource_root=recorded_frozen)[0]
     assert recorded_packet['recorded_source']['species_kind'] == 'ion'
     assert [row['particle_id'] for row in recorded_packet['rows']] == [1, 2, 3]
     assert all(row['state_event'] == 'source_birth' and row['instrument_time_us'] == 1.25 for row in recorded_packet['rows'])
@@ -501,8 +602,6 @@ with section_timing('b_native_preflight', sys.argv[2]):
     else: raise AssertionError('recorded source accepted tampered author bytes')
     print('INSTALLED_PUBLIC_RECORDED_BIRTH=PASS ids=1,2,3 origin_us=1.25 tamper_rejected=1 native=none', flush=True)
     assert installed_missing_module('msplatform.workflows.single_reflection_flight')
-    assert installed_missing_module('msplatform.applications.rf_recorded_comparison')
-    assert installed_missing_module('msplatform.workflows.rf_interface_readiness')
     for retired_tracing_module in (
         'msplatform.backends.simion.tracking_execution',
         'msplatform.backends.simion.tracking_program',
@@ -520,11 +619,42 @@ with section_timing('b_native_preflight', sys.argv[2]):
                                'msplatform.backends.simion.frontend_fields',
                                'msplatform.backends.simion.downstream_fields'):
         assert installed_missing_module(retired_sfi_module), retired_sfi_module
-    assert installed_missing_module('msplatform.workflows.native_detector_analysis')
     assert installed_missing_module('msplatform.workflows.prepared_joint')
     assert installed_missing_module('msplatform.workflows.prepared_joint.analysis_inputs')
+    assert installed_missing_module('msplatform.workflows.historical_oa_focus_receipt')
+    for retired_module in ('msplatform.workflows.native_detector_analysis',
+            'msplatform.workflows.mr_design.prism_mirror_transport',
+            'msplatform.workflows.ion_processor.geometry_comparison',
+            'msplatform.workflows.ion_processor.aperture_acceptance_diagnostics',
+            'msplatform.workflows.ion_processor.preparation',
+            'msplatform.workflows.dual_cone_trajectory_projection',
+            'msplatform.workflows.oa_tof_design.truncation_diagnostics',
+            'msplatform.workflows.oa_tof_design.particle_source',
+            'msplatform.workflows.oa_tof_design.compare_field_profiles',
+            'msplatform.workflows.oa_tof_design.compare_particle_trajectories',
+            'msplatform.workflows.oa_tof_design.analyze_longitudinal_closure',
+            'msplatform.workflows.oa_tof_design.verify_axial_ideal_closure',
+            'msplatform.workflows.oa_tof_design.validate_longitudinal_prediction',
+            'msplatform.workflows.oa_tof_design.analyze_accelerator_transverse_field_uniformity',
+            'msplatform.workflows.rf_mass_filter',
+            'msplatform.workflows.rf_mass_filter.response_comparison',
+            'msplatform.workflows.rf_interface_readiness.generate_particle_table',
+            'msplatform.workflows.rf_interface_readiness.particle_source_policy',
+            'msplatform.backends.simion.verify_artifact_layout',
+            'msplatform.backends.simion.transport_result',
+            'msplatform.backends.simion.rf_assembly_interface',
+            'msplatform.backends.simion.prototype_materialization',
+            'msplatform.backends.simion.rf_grounded_shield',
+            'msplatform.backends.simion.field_comparison'):
+        assert installed_missing_module(retired_module), retired_module
+    assert installed_missing_module('msplatform.backends.simion.rf_particle_source')
+    assert installed_missing_module('msplatform.workflows.rf_mass_filter.render_simion_source')
     assert not (installed_purelib / 'msplatform/workflows/resources/prepared_joint_execute.ps1').exists()
     assert not (installed_purelib / 'msplatform/workflows/resources/single_reflection_flight.ps1').exists()
+    for retired_resource in ('compare_responses.ps1', 'ip_verify.ps1', 'dual_cone_verify.ps1',
+                             'verify_project.ps1', 'ei_verify.ps1', 'wehnelt_verify.ps1', 'mr_verify.ps1',
+                             'engineering_budget.ps1', 'run_publish_bunch_source.ps1'):
+        assert not (installed_purelib / 'msplatform/workflows/resources' / retired_resource).exists(), retired_resource
     assert installed_missing_module('msplatform.workflows.oa_formal')
     assert installed_missing_module('msplatform.workflows.oa_formal.prepare_formal_promotion')
     assert installed_missing_module('msplatform.workflows.oa_formal.verify_geometry_derivation')
@@ -553,15 +683,14 @@ with section_timing('b_native_preflight', sys.argv[2]):
     assert installed_missing_module('msplatform.components.single_reflection_oa_tof.provider')
     assert installed_missing_module('msplatform.components.single_reflection_oa_tof.registration')
     try:
-        installed_examples.load_example('rf_oatof_functional_v1')
+        installed_examples.load_example_document('rf_oatof_functional_v1')
     except ValueError as error:
         assert 'unknown example' in str(error)
     else:
         raise AssertionError('legacy composite author remains registered')
     assert not pathlib.Path(installed_examples.__file__).with_name('rf_oatof_functional_v1.json').exists()
-    assert importlib.util.find_spec('msplatform.backends.simion.mass_spectrum') is None
-    assert installed_missing_module('msplatform.workflows.mass_scan')
-    for installed_name in ('msplatform.workflows.native_tracing','msplatform.particle_release.authoring','msplatform.backends.simion.operations'):
+    assert installed_find_spec('msplatform.backends.simion.mass_spectrum') is None
+    for installed_name in ('msplatform.applications.native_tracing','msplatform.particle_release.authoring','msplatform.results.model','msplatform.results.particle_data','msplatform.applications.simion_operations'):
         assert pathlib.Path(sys.modules[installed_name].__file__).resolve().is_relative_to(installed_purelib), installed_name
     from msplatform.results import single_reflection_continuation as installed_continuation
     import inspect as installed_inspect
@@ -584,7 +713,7 @@ with section_timing('historical_mass_analysis', sys.argv[2]):
     from msplatform.execution.resources import resource_path as history_resource
     from msplatform.results.historical_mass_spectrum import OUTPUT_NAMES as history_outputs
     from msplatform.storage import ArtifactStore as history_store
-    from msplatform.workflows.historical_mass_analysis import analyze_recorded_mass_spectrum as history_analyze
+    from msplatform.applications.historical_mass_analysis import analyze_recorded_mass_spectrum as history_analyze
     history_fixture = json.loads((root / 'installed_history_fixture.json').read_text(encoding='utf-8'))
     history_source = pathlib.Path(history_fixture['source'])
     history_before = {str(path.relative_to(history_source)): hashlib.sha256(path.read_bytes()).hexdigest()
@@ -620,14 +749,15 @@ with section_timing('historical_mass_analysis', sys.argv[2]):
 # HISTORICAL_FIELD_ANALYSIS_INSTALLED_BEGIN
 with section_timing('historical_field_analysis', sys.argv[2]):
     from msplatform.storage import ArtifactStore as sweep_store_type
-    from msplatform.workflows.historical_field_diagnostic import analyze_recorded_field_sweep as sweep_analyze
+    from msplatform.compute.oa_field_reanalysis import OaFieldSweepReanalysisRequest, reanalyze_oa_field_sweep
+    from msplatform.io.manifest_records import file_record as sweep_record
     sweep_input = json.loads((root / 'installed_sweep_fixture.json').read_text(encoding='utf-8'))
     sweep_source = pathlib.Path(sweep_input['source'])
     sweep_before = {str(path.relative_to(sweep_source)): hashlib.sha256(path.read_bytes()).hexdigest()
                     for path in sweep_source.rglob('*') if path.is_file()}
     sweep_store = sweep_store_type(root / ('sweep-store-' + sys.argv[2]))
-    sweep_result = sweep_analyze(source_manifest=sweep_source / 'run_manifest.json',
-                                 artifact_store=sweep_store, budget_bytes=4*1024*1024)
+    sweep_result = reanalyze_oa_field_sweep(OaFieldSweepReanalysisRequest(sweep_record(sweep_source / 'run_manifest.json')),
+                                           artifact_store=sweep_store, budget_bytes=4*1024*1024)
     sweep_run = sweep_store.inspect_run(sweep_result['store_run_id'])
     sweep_summary = json.loads((sweep_run / 'summary.json').read_text(encoding='utf-8'))
     assert [(case['case_id'], case['detected']) for case in sweep_summary['cases']] == [('actual', 1), ('ideal', 0)]
@@ -639,8 +769,8 @@ with section_timing('historical_field_analysis', sys.argv[2]):
     with sweep_store._db() as sweep_db:
         assert sweep_db.execute('SELECT COUNT(*) FROM reservations').fetchone()[0] == 0
     bad_sweep_store = sweep_store_type(root / ('bad-sweep-store-' + sys.argv[2]))
-    try: sweep_analyze(source_manifest=pathlib.Path(sweep_input['tampered']) / 'run_manifest.json',
-                       artifact_store=bad_sweep_store, budget_bytes=4*1024*1024)
+    try: reanalyze_oa_field_sweep(OaFieldSweepReanalysisRequest(sweep_record(pathlib.Path(sweep_input['tampered']) / 'run_manifest.json')),
+                                           artifact_store=bad_sweep_store, budget_bytes=4*1024*1024)
     except (ValueError, FileNotFoundError): pass
     else: raise AssertionError('tampered historical field sweep was accepted')
     with bad_sweep_store._db() as sweep_db:
@@ -697,17 +827,12 @@ with section_timing('rf_event_protocol', sys.argv[2]):
         assert path == rfe_purelib.joinpath(*name.split('.')).with_suffix('.py'), (name, path)
     assert rf_observation_application.event_table is rfe_events
     assert rf_observation_application.project_exit_observation_plan is rf_observation_adapter.project_exit_observation_plan
-    assert not hasattr(rf_observation_application, 'PARTICLE_STATE_COLUMNS')
-    assert installed_missing_module('msplatform.backends.simion.rf_observations')
-    assert installed_missing_module('msplatform.backends.simion.rf_field_checkpoint')
-    assert installed_missing_module('msplatform.backends.simion.rf_layout_template')
-    assert not (rfe_purelib / 'msplatform/workflows/resources/register_simion_layout_template.ps1').exists()
-    assert not (rfe_purelib / 'msplatform/components/rf_multipole/config/simion_layout_template.json').exists()
     assert rfe_events.PARTICLE_STATE_COLUMNS[0] == 'particle_id'
     assert rfe_events.kinetic_energy_ev is rfe_physics.kinetic_energy_ev
     assert not hasattr(rfe_ion11, 'read_canonical_rf_source_expectations')
     for relative in ('common/contracts/particle_state.py', 'projects/rf_multipole_ion_optics/analysis/rf_event_table_validation.py',
-                     'projects/rf_multipole_ion_optics/simion/ion11_source_adapter.py'):
+                     'projects/rf_multipole_ion_optics/simion/ion11_source_adapter.py',
+                     'msplatform/workflows/rf_event_table_validation.py'):
         assert not (rfe_purelib/relative).exists(), relative
     rfe_witness = fixture['rf_event_old_capture']
     rfe_records = {record['case']: record for record in rfe_witness['records']}
@@ -849,6 +974,46 @@ native_resource_path('export_axis_basis.lua')
     finally: rfe_held.rename(rfe_export)
     assert rfe_export.read_bytes() == rfe_export_bytes
 # RF_EVENT_PROTOCOL_INSTALLED_END
+# RF_RECORDED_REPORTS_INSTALLED_BEGIN
+with section_timing('rf-recorded-reports', sys.argv[2]):
+    rf_reports = root / ('rf-recorded-reports-' + sys.argv[2]); rf_reports.mkdir()
+    rf_tables = rf_reports / 'recorded.csv'
+    rf_tables.write_text('particle_id,event,status,axial_z_mm,transverse_x_mm,transverse_y_mm,radial_position_mm,divergence_angle_deg,kinetic_energy_eV,elapsed_time_us\n'
+                         '7,source,alive,0,0.1,0.2,0.224,0,2,0\n'
+                         '7,handoff,transmitted,20,0.1,0.2,0.224,0.1,2.4,8\n', encoding='utf-8')
+    rf_metrics = rf_reports / 'metrics.json'
+    rf_metrics.write_text(json.dumps(dict(primary_case_id='rf',control_case_id='dc',cases={
+        'rf':dict(transmission_fraction=0.9),'dc':dict(transmission_fraction=0.2)})),encoding='utf-8')
+    rf_evidence = rf_reports / 'evidence.json'
+    rf_evidence.write_text(json.dumps(dict(schema_version=1,role='multipole_transport_evidence_contract',
+        project_id='fixture',design_profile_id='reference',evaluation='rf_vs_zero_rf',
+        thresholds=dict(minimum_primary_transmission=0.8,minimum_transmission_improvement=0.5))),encoding='utf-8')
+    rf_reports_before = {path:path.read_bytes() for path in (rf_tables,rf_metrics,rf_evidence)}
+    rf_exec = [sys.executable,'-I','-B','-m']
+    rf_png, rf_figure = rf_reports/'figure.png', rf_reports/'figure.json'
+    rf_plot = rf_exec + ['msplatform.applications.rf_exit_diagnostic','--series',f'one={rf_tables}=source-1',
+        '--output',str(rf_png),'--title','Recorded exit population','--purpose','fixture','--manifest']
+    rf_child = subprocess.run(rf_plot+[str(rf_figure)],cwd=rf_reports,capture_output=True,timeout=30)
+    assert rf_child.returncode==0,rf_child.stderr
+    rf_document = json.loads(rf_figure.read_text(encoding='utf-8'))
+    assert rf_png.read_bytes().startswith(b'\x89PNG\r\n\x1a\n')
+    assert rf_document['series'][0]['selection']['selected_particle_count']==1
+    assert rf_document['series'][0]['canonical_state']['sha256']==hashlib.sha256(rf_tables.read_bytes()).hexdigest().upper()
+    rf_child = subprocess.run(rf_plot+[str(rf_tables)],cwd=rf_reports,capture_output=True,timeout=30)
+    assert rf_child.returncode!=0 and b'cannot replace a source table' in rf_child.stderr
+    rf_decision = rf_reports/'decision.json'
+    rf_score = rf_exec + ['msplatform.applications.rf_transport_evidence','--project-id','fixture','--design-profile-id','reference',
+        '--metrics',str(rf_metrics),'--evidence',str(rf_evidence),'--output']
+    rf_child = subprocess.run(rf_score+[str(rf_decision)],cwd=rf_reports,capture_output=True,timeout=30)
+    assert rf_child.returncode==0 and json.loads(rf_decision.read_text(encoding='utf-8'))['status']=='PASS',rf_child.stderr
+    rf_child = subprocess.run(rf_score+[str(rf_metrics)],cwd=rf_reports,capture_output=True,timeout=30)
+    assert rf_child.returncode!=0 and b'aliases a declared input' in rf_child.stderr
+    for rf_old in ('rf_exit_state_plot','rf_transport_evidence'):
+        rf_child = subprocess.run(rf_exec+['msplatform.workflows.'+rf_old,'--help'],cwd=rf_reports,capture_output=True,timeout=30)
+        assert rf_child.returncode!=0 and b'No module named' in rf_child.stderr,rf_child.stderr
+    assert {path:path.read_bytes() for path in rf_reports_before}==rf_reports_before
+    print('INSTALLED_RF_RECORDED_REPORTS=PASS',flush=True)
+# RF_RECORDED_REPORTS_INSTALLED_END
 # IP_ANALYZER_INSTALLED_BEGIN
 with section_timing('ip_legacy_analyzer', sys.argv[2]):
     import base64 as ipa_base64
@@ -1309,7 +1474,7 @@ with section_timing('ip_missing_owners', sys.argv[2]):
             ipm_held.rename(ipm_file)
         assert ipm_file.read_bytes()==ipm_original
     for ipm_retired in ('analysis','diagnostics','section_diagnostics','post_extraction_diagnostics'):
-        assert importlib.util.find_spec('msplatform.workflows.ion_processor.'+ipm_retired) is None
+        assert installed_missing_module('msplatform.workflows.ion_processor.'+ipm_retired)
         assert not (rfe_purelib/'msplatform/workflows/ion_processor'/ (ipm_retired+'.py')).exists()
     for ipm_legacy in ('diagnostics.py','section_diagnostics.py','post_extraction_diagnostics.py','field_diagnostics.py','extraction_force_budget.py'):
         assert not (rfe_purelib/'projects/ion_processor/analysis'/ipm_legacy).exists()
@@ -1326,9 +1491,9 @@ with section_timing('tof_mass_spectrum', sys.argv[2]):
     from msplatform.results import mass_spectrum as tms_products
     from msplatform.results import single_reflection_particle_table as tms_reader
     tms_purelib = pathlib.Path(sysconfig.get_path('purelib')).resolve()
-    tms_names = ('msplatform.results.historical_mass_spectrum', 'msplatform.results.single_reflection_particle_table', 'msplatform.compute.mass_spectrum')
-    assert importlib.util.find_spec('msplatform.workflows.single_reflection_mass_spectrum') is None
-    assert importlib.util.find_spec('msplatform.analysis.mass_spectrum') is None
+    tms_names = ('msplatform.results.historical_mass_spectrum', 'msplatform.results.single_reflection_particle_table', 'msplatform.applications.mass_spectrum')
+    assert installed_find_spec('msplatform.workflows.single_reflection_mass_spectrum') is None
+    assert installed_find_spec('msplatform.analysis.mass_spectrum') is None
     tms_modules = (tms_owner, tms_reader, tms_fit)
     tms_files = tuple(pathlib.Path(module.__file__).resolve() for module in tms_modules)
     for name, path in zip(tms_names, tms_files, strict=True):
@@ -1375,12 +1540,12 @@ with section_timing('tof_mass_spectrum', sys.argv[2]):
     assert json.loads(tms_metrics_raw) == tms_result
     assert tms_result['python'] == tms_platform.python_version()
     tms_expected = tms_old['result']
-    assert tms_result['schema_version'] == 3
+    assert (tms_result['schema_version'], tms_result['role']) == (4, 'oa_tof_recorded_mass_spectrum_analysis')
     assert tms_result['species_count'] == len({row['species_id'] for row in tms_expected['species']})
     assert set(tms_result['inputs']) == set(tms_expected['inputs']) | {'resolved_geometry'}
     assert tms_result['inputs']['resolved_geometry'] == hashlib.sha256(tms_before[tms_geometry]).hexdigest().upper()
     assert {key:value for key,value in tms_result['inputs'].items() if key != 'resolved_geometry'} == tms_expected['inputs']
-    tms_common = {'python','inputs','schema_version','tables','species_count','species','peak_shape_comparisons'}
+    tms_common = {'python','inputs','schema_version','role','tables','species_count','species','peak_shape_comparisons'}
     assert {key:value for key,value in tms_result.items() if key not in tms_common} == {key:value for key,value in tms_expected.items() if key not in tms_common}
     tms_metrics_record = tms_old['outputs']['mass_spectrum_metrics.json']
     tms_old_metrics = tms_base64.b64decode(tms_metrics_record['base64'],validate=True)
@@ -1456,22 +1621,24 @@ importlib.import_module(sys.argv[2])
 # TOF_MASS_SPECTRUM_INSTALLED_END
 # TOF_MASS_STUDY_INSTALLED_BEGIN
 with section_timing('tof_mass_study', sys.argv[2]):
-    from msplatform.workflows import historical_mass_analysis as mass_study
-    from msplatform.execution import historical_mass_spectrum_worker as mass_worker
+    from msplatform.applications import historical_mass_analysis as mass_reader_application
+    from msplatform.applications import historical_mass_spectrum_worker as mass_worker
     from msplatform.results import historical_mass_spectrum as mass_reader
-    from msplatform.adapters.simion.runtime_materialization import stage_verified_simion_runtime
     runtime_purelib = pathlib.Path(sysconfig.get_path('purelib'))
     assert not (runtime_purelib / 'msplatform/backends/simion/formal_runtime.py').exists()
     assert not (runtime_purelib / 'msplatform/workflows/oa_formal/stage_formal_simion_runtime.py').exists()
+    assert not (runtime_purelib / 'msplatform/adapters/simion/runtime_materialization.py').exists()
     installed_root = pathlib.Path(sysconfig.get_path('purelib')).resolve()
-    for module in (mass_study, mass_worker, mass_reader):
+    for module in (mass_reader_application, mass_worker, mass_reader):
         assert pathlib.Path(module.__file__).resolve().is_relative_to(installed_root)
     assert (installed_root/'msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1').is_file()
     study_root = root/('tof-mass-study-'+sys.argv[2]);study_root.mkdir()
     for retired in ('msplatform.workflows.single_reflection_mass_spectrum_study',
                     'msplatform.workflows.single_reflection_mass_spectrum_worker',
-                    'msplatform.backends.comsol.oatof_retrace', 'msplatform.backends.simion.mass_spectrum'):
-        assert importlib.util.find_spec(retired) is None, retired
+                    'msplatform.backends.comsol.oatof_retrace', 'msplatform.backends.simion.mass_spectrum',
+                    'msplatform.workflows.historical_mass_analysis', 'msplatform.execution.historical_mass_spectrum_worker',
+                    'msplatform.compute.mass_spectrum'):
+        assert installed_missing_module(retired), retired
     completion_path = study_root/'completion.json'
     completion_path.write_text(json.dumps(dict(schema_version=1,role='comsol_launcher_completion',
         run_id='installed-study',operations=[dict(observation=dict(exit_confirmed=True,returncode=0,
@@ -1482,25 +1649,15 @@ with section_timing('tof_mass_study', sys.argv[2]):
     try: mass_reader._historical_comsol_completion(completion_path,run_id='wrong-run')
     except ValueError: pass
     else: raise AssertionError('historical completion accepted wrong run identity')
-    formal_project = study_root/'formal-project';(formal_project/'formal/simion').mkdir(parents=True)
-    iob = formal_project/'formal/simion/oatof_ideal_grounded.iob';iob.write_bytes(b'installed IOB fixture')
-    iob_record = dict(bytes=len(iob.read_bytes()),sha256=hashlib.sha256(iob.read_bytes()).hexdigest().upper())
-    (formal_project/'formal/asset_manifest.json').write_text(json.dumps(dict(schema_version=1,
-        role='formal_asset_manifest',project=mass_study.PROJECT,release_id='installed-formal',assets={
-            'iob':dict(path='simion/oatof_ideal_grounded.iob',**iob_record)})),encoding='utf-8')
-    receipt,staged = stage_verified_simion_runtime(artifact_project_root=formal_project,
-        destination=formal_project/'scratch/runtime',receipt=study_root/'runtime-receipt.json',
-        project_id=mass_study.PROJECT)
-    assert receipt['release_id'] == 'installed-formal' and len(staged) == 1
-    assert staged[0].read_bytes() == iob.read_bytes()
-    (formal_project/'formal/simion/oatof_ideal_grounded.iob').write_bytes(b'tampered')
-    try:
-        stage_verified_simion_runtime(artifact_project_root=formal_project,
-            destination=formal_project/'scratch/tampered-runtime',receipt=study_root/'tampered-receipt.json',
-            project_id=mass_study.PROJECT)
-    except ValueError as exc: assert 'guarded file byte count does not match' in str(exc)
-    else: raise AssertionError('tampered Formal SIMION payload accepted')
-    assert not (formal_project/'scratch/tampered-runtime').exists()
+    from msplatform.results.oa_simion_history import read_historical_simion_delivery
+    from msplatform.io.manifest_records import file_record as stable_record
+    stable_fixture = fixture['oa_historical_simion_delivery']
+    original = pathlib.Path(stable_fixture['root'])
+    before = {p.relative_to(original):p.read_bytes() for p in original.rglob('*') if p.is_file()}
+    stable = pathlib.Path(stable_fixture['stable'])
+    delivery = read_historical_simion_delivery(stable_record(stable), formal_root=pathlib.Path(stable_fixture['formal']))
+    assert set(delivery['required_paths'])=={'iob','con','program','fly2','ion'} and len(delivery['records'])==6
+    assert before=={p.relative_to(original):p.read_bytes() for p in original.rglob('*') if p.is_file()}
     print('TOF_MASS_STUDY_INSTALLED=PASS ARM='+sys.argv[2],flush=True)
 # TOF_MASS_STUDY_INSTALLED_END
 # Retained single-reflection checkpoint diagnostics are installed independently
@@ -1531,13 +1688,118 @@ for retired_module in (
     "msplatform.backends.simion.cooled_frontend_geometry",
     "msplatform.backends.simion.ip_frontend_geometry",
     "msplatform.backends.simion.rf_finite_geometry",
+    "msplatform.backends.simion.assembly_geometry",
+    "msplatform.backends.simion.dual_cone_geometry",
+    "msplatform.backends.simion.oa_focus_source",
+    "msplatform.workflows.oa_focus_analysis",
+    "msplatform.workflows.rf_stationary",
+    "msplatform.workflows.connection_inputs",
+    "msplatform.backends.simion.rf_tracing_program",
+    "msplatform.backends.simion.rf_tracing_execution",
+    "msplatform.backends.simion.gas_runtime",
+    "msplatform.backends.simion.terminal_evidence",
+    "msplatform.backends.simion.mr_observations",
+    "msplatform.backends.simion.mr_event_analysis",
+    "msplatform.backends.simion.rf_observations",
+    "msplatform.backends.simion.rf_field_checkpoint",
+    "msplatform.backends.simion.rf_continuation",
+    "msplatform.backends.simion.model_view_preparation",
+    "msplatform.backends.simion.bare_frontend_geometry",
+    "msplatform.adapters.simion.bare_frontend_geometry",
+    "msplatform.workflows.rf_batch_continuation",
+    "msplatform.compute.oa_detector_analysis",
+    "msplatform.compute.oa_peak_analysis",
+    "msplatform.workflows.historical_comsol_detector",
+    "msplatform.workflows.oa_tof_design.paper1_c4_locked_prediction",
+    "msplatform.backends.simion.rf_tracing_collection",
+    "msplatform.backends.simion.tracing_collection",
+    "msplatform.backends.simion.ip_assembly_geometry",
+    "msplatform.backends.simion.ip_mr_geometry",
+    "msplatform.backends.simion.particle_data",
+    "msplatform.backends.simion.particle_batching",
+    "msplatform.backends.simion.mr_bunch_source",
+    "msplatform.backends.simion.dual_cone_stages",
+    "msplatform.backends.simion.dual_cone_stage_execution",
+    "msplatform.backends.simion.dual_cone_transport_execution",
+    "msplatform.backends.simion.dual_cone_transport",
+    "msplatform.backends.simion.dual_cone_particle_data",
+    "msplatform.backends.simion.mrtof_batch_flight",
+    "msplatform.backends.simion.tracing_field_observation",
+    "msplatform.backends.simion.tracing_units",
+    "msplatform.execution.workflow_publication",
+    "msplatform.workflows.mr_design.mirror_exact_k_operating_point",
+    "msplatform.workflows.rf_mass_filter.research",
+    "msplatform.workflows.rf_mass_filter.finite_length",
+    "msplatform.workflows.rf_mass_filter.reference",
+    "msplatform.workflows.dual_cone_transport",
+    "msplatform.workflows.oa_tof_design.three_zone_t5_simion_candidate",
+    "msplatform.workflows.oa_tof_design.ideal_acceptance_300mm_simion_candidate",
+    "msplatform.workflows.oa_tof_design.paper1_c3_j3_mapping",
+    "msplatform.workflows.oa_tof_design.paper1_c3_j3_publish",
+    "msplatform.workflows.oa_tof_design.analyze_square_cylindrical_axis_target",
+    "msplatform.workflows.oa_tof_design.paper1_c3_j3_real_field_analysis",
+    "msplatform.workflows.oa_tof_design.analyze_ideal_acceptance_aperture_campaign",
+    "msplatform.workflows.oa_tof_design.analyze_ideal_acceptance_aperture_full_flight",
+    "msplatform.workflows.oa_tof_design.publish_ideal_acceptance_aperture_comparison",
+    "msplatform.workflows.ion_processor.gui_replay",
+    "msplatform.backends.simion.ip_gui_replay",
+    "msplatform.compute.oa_mr",
     "msplatform.backends.simion.numerics",
     "msplatform.adapters.simion.numerics",
     "msplatform.workflows.rf_simion_geometry",
     "msplatform.analysis.vector_field_samples",
 ):
     assert installed_find_spec(retired_module) is None, retired_module
-from msplatform.backends.simion import tracing_program as installed_tracing_program
+for gui_module in ('inputs.ip_gui_replay', 'applications.ip_gui_replay', 'adapters.simion.ip_gui_replay',
+                   'analysis.ip_gui_replay', 'results.ip_gui_replay'):
+    gui_spec = installed_find_spec('msplatform.' + gui_module)
+    assert gui_spec and pathlib.Path(gui_spec.origin).resolve().is_relative_to(
+        pathlib.Path(sysconfig.get_path('purelib')).resolve()), gui_module
+mr_events = root / ('installed-mr-events-' + sys.argv[2])
+mr_events.mkdir()
+mr_contract = mr_events / 'derived.json'
+mr_contract.write_text(json.dumps({
+    'particle_source': {'center_particle_count': 1},
+    'nominal': {'target_drift_period_ratio': 25.5,
+                'fast_path_symmetry': 'opposite_mirror_turn__z_reflected_nonoverlapping'},
+}), encoding='utf-8')
+mr_fly2 = mr_events / 'center.fly2'
+mr_fly2.write_text('particles { standard_beam { n = 1 } }\n', encoding='utf-8')
+mr_source_manifest = mr_events / 'source.json'
+mr_source_manifest.write_text(json.dumps({
+    'schema_version': 2,
+    'derived_contract': {'filename': mr_contract.name, 'sha256': hashlib.sha256(mr_contract.read_bytes()).hexdigest()},
+    'center_fly2': {'filename': mr_fly2.name, 'sha256': hashlib.sha256(mr_fly2.read_bytes()).hexdigest(),
+                    'particle_count_contract_key': 'center_particle_count', 'particle_count': 1,
+                    'expected_particle_ids': [1], 'expected_particle_ids_sha256': hashlib.sha256(b'[1]').hexdigest()},
+}), encoding='utf-8')
+mr_log = mr_events / 'native.log'
+mr_log.write_text(
+    'MRTOF_EVENT terminal ion=1 splat=-1 t_us=100 turns=2 x_mm=0 y_mm=0 z_mm=0 '
+    'vx_mm_us=0 vy_mm_us=0 vz_mm_us=0 central_crossings=2\nstatus,Fly completed. 1 splats\n',
+    encoding='utf-8',
+)
+mr_originals = {path: path.read_bytes() for path in (mr_contract, mr_fly2, mr_source_manifest, mr_log)}
+mr_report = mr_events / 'report.json'
+mr_report_cli = [sys.executable, '-I', '-B', '-X', 'utf8', '-m', 'msplatform.cli', 'mr-recorded-event-report',
+                 '--log', str(mr_log), '--output', str(mr_report), '--recorded-input-manifest',
+                 str(mr_source_manifest), '--recorded-source-key', 'center_fly2']
+mr_result = subprocess.run(mr_report_cli, cwd=mr_events, capture_output=True, text=True, encoding='utf-8', timeout=30)
+assert mr_result.returncode == 0 and 'MRTOF_EVENT_ANALYSIS=PASS' in mr_result.stdout, (mr_result.stdout, mr_result.stderr)
+mr_data = json.loads(mr_report.read_bytes())
+assert mr_data['particle_terminal_count'] == 1 and mr_data['event_integrity_passed'] is True
+assert mr_data['log_sha256'] == hashlib.sha256(mr_originals[mr_log]).hexdigest()
+assert all(path.read_bytes() == raw for path, raw in mr_originals.items())
+mr_alias = mr_events / 'log-alias.json'
+mr_alias.hardlink_to(mr_log)
+for mr_rejected_path in (*mr_originals, mr_alias):
+    mr_rejected_cli = list(mr_report_cli)
+    mr_rejected_cli[mr_rejected_cli.index('--output') + 1] = str(mr_rejected_path)
+    mr_rejected_report = subprocess.run(mr_rejected_cli, cwd=mr_events, capture_output=True,
+        text=True, encoding='utf-8', timeout=30, check=False)
+    assert mr_rejected_report.returncode == 1 and 'report output aliases a recorded input' in mr_rejected_report.stdout
+    assert all(path.read_bytes() == raw for path, raw in mr_originals.items()) and mr_alias.samefile(mr_log)
+from msplatform.adapters.simion import tracing_program as installed_tracing_program
 assert not hasattr(installed_tracing_program, "build_local_frontend_program")
 assert callable(installed_tracing_program._resolve_standalone_dynamic_field_bank)
 assert not hasattr(installed_tracing_program, 'STANDALONE_DYNAMIC_FIELD_BANK_ROLE')
@@ -1551,8 +1813,13 @@ assert installed_field_bank.field_bank({'working_points': [{'kind': 'off'}]}, ['
                        'carrier_pa_basename': 'frontend.carrier_off.pa'}],
 }
 from msplatform.adapters.simion.resources import NATIVE_RESOURCES as installed_native_resources
-assert importlib.util.find_spec('msplatform.backends.simion.resources') is None
+assert installed_find_spec('msplatform.backends.simion.resources') is None
 simion_pure = pathlib.Path(sysconfig.get_path('purelib')).resolve()
+simion_resources = simion_pure / 'msplatform/adapters/simion/resources'
+for retired_resource in ('mrtof_candidate.lua', 'candidate_voltage_map.lua'):
+    assert not (simion_resources / retired_resource).exists(), retired_resource
+for current_resource in ('mr_transport.lua', 'mr_electrode_voltages.lua'):
+    assert (simion_resources / current_resource).is_file(), current_resource
 for simion_owner_name in (
     'native_io', 'workbench_seed', 'lua_serialization',
     'native_surface_state', 'standalone_pa_composition', 'ion_table',
@@ -1560,8 +1827,8 @@ for simion_owner_name in (
     'tof_electrode_mapping', 'native_completion',
     'rf_geometry', 'rf_reference_geometry',
 ):
-    assert importlib.util.find_spec('msplatform.backends.simion.' + simion_owner_name) is None
-    simion_spec = importlib.util.find_spec('msplatform.adapters.simion.' + simion_owner_name)
+    assert installed_find_spec('msplatform.backends.simion.' + simion_owner_name) is None
+    simion_spec = installed_find_spec('msplatform.adapters.simion.' + simion_owner_name)
     assert pathlib.Path(simion_spec.origin).resolve() == simion_pure / 'msplatform' / 'adapters' / 'simion' / (simion_owner_name + '.py')
 from msplatform.contracts import transport_interface as installed_transport_interface
 assert pathlib.Path(installed_transport_interface.__file__).resolve() == simion_pure / 'msplatform/contracts/transport_interface.py'
@@ -1569,7 +1836,7 @@ assert installed_transport_interface.normalize_cell_mm_xyz(.2) == {'x':.2,'y':.2
 assert not {"cooled_frontend.lua", "sample_cooled_field.lua"} & installed_native_resources
 from importlib.resources import files as installed_resource_files
 for retired_resource in ("cooled_frontend.lua", "sample_cooled_field.lua"):
-    assert not installed_resource_files("msplatform.backends.simion").joinpath("resources", retired_resource).is_file()
+    assert not (simion_pure / "msplatform/backends/simion/resources" / retired_resource).is_file()
 
 # IP exact CSG sections: pure installed geometry, not a renderer or native PA.
 from msplatform.components.ion_processor import section_geometry as ip_sections
@@ -1647,7 +1914,6 @@ assert gas_field_api.sample_gas(r_z,FramedPosition('gas_local',(.5,0,.5))).state
 assert gas_field_api.sample_gas(r_z,FramedPosition('gas_local',(1,0,1))).state.status == 'no_data'
 assert gas_field_api.sample_gas(r_z,FramedPosition('gas_local',(0,0,.5))).state.bulk_velocity_m_s == (0,0,100)
 from msplatform.adapters.simion import gas_runtime as gas_runtime_api
-assert importlib.util.find_spec('msplatform.backends.simion.gas_runtime') is None
 generated_gas = gas_runtime_api.compile_gas_runtime(r_z)
 assert "local nr,nz=2,2" in generated_gas and "geometry_support_not_separately_proved" in generated_gas
 assert "function field.sample" in gas_runtime_api.compile_gas_runtime(uniform,placement=placement)
@@ -1686,7 +1952,7 @@ for name, module in tuple(sys.modules.items()):
         assert origin.is_relative_to(pathlib.Path(sys.prefix).resolve()), (name, origin)
         assert origin.is_relative_to(pathlib.Path(sysconfig.get_path('purelib')).resolve()), (name, origin)
         origins[name] = str(origin)
-assert {'msplatform.workflows.connection_inputs', 'msplatform.adapters.simion.rf_observations',
+assert {'msplatform.applications.assembly', 'msplatform.adapters.simion.rf_observations',
         'msplatform.applications.rf_observations',
         'msplatform.particle_release.release', 'msplatform.assembly.resolve_assembly',
         'msplatform.analysis.peak_metrics', 'msplatform.contracts.machine_contracts',
@@ -1728,7 +1994,6 @@ from msplatform.components.dual_cone_tandem_quadrupole.gas_field import prepare_
 from msplatform.adapters.simion.gas_runtime import materialize_gas_runtime
 from msplatform.contracts.gas import GasSpecies
 from msplatform.adapters.simion.dual_cone_geometry import render_gem
-assert installed_missing_module('msplatform.backends.simion.dual_cone_geometry')
 cone = fixture['dual_cone']
 assert resolve_geometry(cone['baseline']) == cone['resolved']
 assert render_gem(cone['resolved'], cone['numerics']) == cone['gem']
@@ -1751,44 +2016,53 @@ for retired in ('gas_runtime.py','uniform_gas_runtime.py'):
     assert not pathlib.Path(cone_gas_module.__file__).with_name(retired).exists()
 assert 'sample' in cone['gas_field_interface']['runtime_artifact_contract']['runtime_lua_required_functions']
 
-from msplatform.backends.simion import dual_cone_transport
-assert pathlib.Path(dual_cone_transport.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')))
+from msplatform.applications import sds_preparation as cone_preparation
+from msplatform.adapters.simion import dual_cone_input_files as cone_input_wire
+from msplatform.inputs.sds_preparation import C0InputPreparationRequest, SDSUniformInputPreparationRequest
+assert pathlib.Path(cone_preparation.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')))
+assert not (pathlib.Path(sysconfig.get_path('purelib'))/'msplatform/workflows/resources/dual_cone_prepare.ps1').exists()
 cone_input = root / ('cone-input-' + sys.argv[2])
 cone_input.mkdir()
-for name in ('resolved','numerics','ion_transport_science','gas_field_interface','gas_flow_science','gas_environment','source_spec'):
+for name in ('resolved','numerics','ion_transport_science','gas_field_interface','gas_flow_science','gas_environment','source_spec','uniform_rear_gas_field'):
     (cone_input/(name+'.json')).write_text(json.dumps(cone[name]), encoding='utf-8')
+cone_author = dict(resolved_path=cone_input/'resolved.json',numerics_path=cone_input/'numerics.json',
+    science_path=cone_input/'ion_transport_science.json',interface_path=cone_input/'gas_field_interface.json',
+    environment_path=cone_input/'gas_environment.json')
 # GAS_AND_MR_INSTALLED_CONSUMERS_BEGIN
 # Original pre-migration witness cases; source SHA is recorded below.
 gm_mr_original=fixture['mr_prepared_field_old_witness']['cases']
-import msplatform.backends.simion.mr_prepared_field as gm_installed_mr
-import msplatform.workflows.dual_cone_transport as gm_installed_gas_workflow
+from msplatform.adapters.simion import static_field_codec as gm_mr_wire
+from msplatform.applications import mr_replacement_field as gm_mr_replacement
+from msplatform.analysis import mr_field_audit as gm_mr_coverage
+import msplatform.applications.sds_collision_source as gm_installed_gas_projection
 gm_purelib=pathlib.Path(sysconfig.get_path('purelib')).resolve()
-for gm_owner in (gm_installed_mr,gm_installed_gas_workflow,dual_cone_transport):
+for gm_owner in (gm_mr_wire,gm_mr_replacement,gm_mr_coverage,gm_installed_gas_projection,cone_preparation,cone_input_wire):
     assert pathlib.Path(gm_owner.__file__).resolve().is_relative_to(gm_purelib)
-assert gm_installed_mr.compile_memory_consumer_crops(*gm_mr_original['crop_valid']['inputs'])==gm_mr_original['crop_valid']['old']['return']
+assert not (gm_purelib/'msplatform/backends/simion/mr_prepared_field.py').exists()
+assert gm_mr_wire.compile_memory_consumer_crops(*gm_mr_original['crop_valid']['inputs'])==gm_mr_original['crop_valid']['old']['return']
 # Explicit fixed inert vectors: original test contract, not native qualification.
 gm_coverage_vectors=fixture['mr_interface_coverage_vectors']['cases']
 assert len(gm_coverage_vectors)==11 and len({case['case'] for case in gm_coverage_vectors})==11
 gm_coverage_before=copy.deepcopy(gm_coverage_vectors)
 for gm_coverage_case in gm_coverage_vectors:
-    try: gm_coverage_actual={'return':gm_installed_mr.audit_field_coverage(gm_coverage_case['points'],gm_coverage_case['windows'])}
+    try: gm_coverage_actual={'return':gm_mr_coverage.audit_field_coverage(gm_coverage_case['points'],gm_coverage_case['windows'])}
     except Exception as gm_coverage_error: gm_coverage_actual={'exception_type':type(gm_coverage_error).__module__+'.'+type(gm_coverage_error).__qualname__,'exception_message':str(gm_coverage_error)}
     assert gm_coverage_actual==gm_coverage_case['expected'],(gm_coverage_case['case'],gm_coverage_actual,gm_coverage_case['expected'])
 assert gm_coverage_vectors==gm_coverage_before
-try: gm_installed_mr.validate_candidate_binding(*gm_mr_original['candidate_role']['inputs'])
+try: gm_mr_replacement.validate_candidate_binding(*gm_mr_original['candidate_role']['inputs'])
 except ValueError as gm_error: assert str(gm_error)==gm_mr_original['candidate_role']['old']['exception']['message']
 else: raise AssertionError('invalid candidate role accepted')
 # Existing sealed synthetic IP binding; actual loader/operator, no mocks or solver.
-from msplatform.backends.comsol.static_field_binding import load_binding as gm_load_binding
+from msplatform.applications.static_field_binding import load_binding as gm_load_binding
 from msplatform.components.multi_reflection_tof.candidate_voltage import candidate_authority as gm_candidate_authority
 gm_operator_binding=gm_load_binding(pathlib.Path(fixture['mr_prepared_field_operator_binding']))
 gm_operator_candidate=copy.deepcopy(gm_operator_binding)
 gm_expected_candidate=dict(s1=1.0,s2=2.0,p1=3.0,p2=4.0)
 gm_operator_candidate['authority']=gm_candidate_authority(gm_operator_binding['authority'],gm_expected_candidate)
-assert gm_installed_mr.validate_candidate_binding(gm_operator_candidate,gm_operator_binding)==gm_expected_candidate
+assert gm_mr_replacement.validate_candidate_binding(gm_operator_candidate,gm_operator_binding)==gm_expected_candidate
 for gm_kind in ('four','five'):
     gm_layout_case=gm_mr_original['layout_'+gm_kind];gm_projection_case=gm_mr_original['projection_'+gm_kind]
-    gm_actual=gm_installed_mr.collision_workbench_layout(*gm_layout_case['inputs'])
+    gm_actual=gm_mr_wire.collision_workbench_layout(*gm_layout_case['inputs'])
     gm_expected=copy.deepcopy(gm_layout_case['old']['return'])
     assert gm_expected['priority']['accelerator_provider']=='dual_pressure_rectilinear_ion_processor'
     gm_expected['priority']['accelerator_provider']='ion_processor'
@@ -1799,40 +2073,48 @@ for gm_kind in ('four','five'):
     gm_projection_expected=copy.deepcopy(gm_projection_case['old']['return'])
     assert gm_projection_expected['accelerator_provider']=='dual_pressure_rectilinear_ion_processor'
     gm_projection_expected['accelerator_provider']='ion_processor'
-    assert gm_installed_mr.native_projection(*gm_projection_case['inputs'])==gm_projection_expected
+    assert gm_mr_wire.native_projection(*gm_projection_case['inputs'])==gm_projection_expected
     gm_seed_bytes=gm_actual_seed.read_bytes(); gm_held=gm_actual_seed.with_suffix('.missing-installed-probe')
     assert not gm_held.exists(); gm_actual_seed.rename(gm_held)
     try:
-        gm_seed_code="import json,sys;from msplatform.backends.simion.mr_prepared_field import collision_workbench_layout;collision_workbench_layout(json.loads(sys.argv[1]))"
+        gm_seed_code="import json,sys;from msplatform.adapters.simion.static_field_codec import collision_workbench_layout;collision_workbench_layout(json.loads(sys.argv[1]))"
         gm_seed_absent=subprocess.run([sys.executable,'-I','-B','-X','utf8','-c',gm_seed_code,json.dumps(gm_layout_case['inputs'][0])],cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30,check=False)
         assert gm_seed_absent.returncode!=0 and ('installed SIMION structural seed is missing: '+gm_expected_seed) in gm_seed_absent.stderr,gm_seed_absent.stdout+gm_seed_absent.stderr
     finally: gm_held.rename(gm_actual_seed)
     assert gm_actual_seed.read_bytes()==gm_seed_bytes
-# Both explicit CLI selections use the same pre-existing published-gas fixture.
-gm_gas_reference=copy.deepcopy(fixture['gas_field_reference'])
-assert 'retention_role' not in gm_gas_reference['manifest']
-gm_gas_reference['manifest']['retention_role']='required_evidence'
+# The current API and CLI consume the same held, explicitly inert Store product.
+from msplatform.compute.api import calculate as gm_calculate
+from msplatform.inputs.sds_collision_source import SDSCollisionSourceRequest
+from msplatform.storage import ArtifactStore as GmStore
+gm_gas_reference=fixture['gas_field_reference']
+gm_gas_store=pathlib.Path(fixture['gas_field_store_root'])
 gm_gas_ref_path=root/('gas-runtime-reference-'+sys.argv[2]+'.json');gm_gas_ref_path.write_text(json.dumps(gm_gas_reference),encoding='utf-8')
 gm_gas_ref_before=gm_gas_ref_path.read_bytes();gm_gas_manifest_path=pathlib.Path(fixture['gas_field_reference']['manifest']['path']);gm_gas_run=gm_gas_manifest_path.parent
-gm_gas_source_before={p:p.read_bytes() for p in gm_gas_run.iterdir() if p.is_file()}
+gm_gas_source_before={p:p.read_bytes() for p in gm_gas_run.rglob('*') if p.is_file()}
 gm_gas_out=root/('installed-gas-runtime-'+sys.argv[2]);gm_gas_out.mkdir()
-gm_gas_cli=[sys.executable,'-I','-B','-X','utf8','-m','msplatform.workflows.dual_cone_transport']
-# The inherited 10x10 synthetic gas product spans 0..9 mm on each axis.
+gm_gas_cli=[sys.executable,'-I','-B','-X','utf8','-m','msplatform.cli','sds-collision-source']
 gm_gas_interface=copy.deepcopy(cone['gas_field_interface'])
-gm_gas_interface['runtime_artifact_contract']['domain'].update(minimum_z_mm=0.0,maximum_z_mm=9.0,minimum_radius_mm=0.0,maximum_radius_mm=9.0)
 gm_gas_interface_path=root/('gas-runtime-interface-'+sys.argv[2]+'.json')
 gm_gas_interface_path.write_text(json.dumps(gm_gas_interface),encoding='utf-8')
 gm_gas_interface_before=gm_gas_interface_path.read_bytes()
-gm_gas_common=['--interface',str(gm_gas_interface_path),'--output-dir',str(gm_gas_out)]
-gm_gas_outputs=[]
-for gm_selector in (['--source-reference',str(gm_gas_ref_path)],['--comsol-run-directory',str(gm_gas_run)]):
-    gm_run=subprocess.run(gm_gas_cli+gm_selector+gm_gas_common,cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30,check=False)
-    assert gm_run.returncode==0 and 'SIMION_GAS_FIELD_MANIFEST=' in gm_run.stdout,gm_run.stdout+gm_run.stderr
-    gm_gas_outputs.append(tuple((gm_gas_out/name).read_bytes() for name in ('gas_field_runtime.lua','gas_field_manifest.json')))
-assert gm_gas_outputs[0]==gm_gas_outputs[1]
-assert json.loads(gm_gas_outputs[0][1])['source']['producer_reference']==gm_gas_reference
+gm_gas_args=['--interface',str(gm_gas_interface_path),'--output-dir',str(gm_gas_out),'--artifact-root',str(gm_gas_store)]
+gm_gas_api=gm_calculate(SDSCollisionSourceRequest(gm_gas_ref_path,gm_gas_interface_path,gm_gas_out),
+                       artifact_store=GmStore(gm_gas_store))
+gm_output_names=('gas_field_runtime.lua','gas_field_manifest.json')
+gm_gas_outputs=tuple((gm_gas_out/name).read_bytes() for name in gm_output_names)
+gm_run=subprocess.run(gm_gas_cli+['--source-reference',str(gm_gas_ref_path)]+gm_gas_args,cwd=root,
+    capture_output=True,text=True,encoding='utf-8',timeout=30,check=False)
+assert gm_run.returncode==0,gm_run.stdout+gm_run.stderr
+gm_gas_cli_receipt=json.loads(gm_run.stdout)
+assert gm_gas_cli_receipt=={**gm_gas_api,'manifest':str(gm_gas_api['manifest'])}
+assert tuple((gm_gas_out/name).read_bytes() for name in gm_output_names)==gm_gas_outputs
+assert json.loads(gm_gas_outputs[1])['source']['producer_reference']==gm_gas_reference
+gm_rejected=subprocess.run(gm_gas_cli+['--comsol-run-directory',str(gm_gas_run)]+gm_gas_args,cwd=root,
+    capture_output=True,text=True,encoding='utf-8',timeout=30,check=False)
+assert gm_rejected.returncode!=0 and '--source-reference' in gm_rejected.stderr
+assert not (gm_purelib/'msplatform/workflows/resources/dual_cone_build_gas_runtime.ps1').exists()
 assert gm_gas_ref_path.read_bytes()==gm_gas_ref_before and all(p.read_bytes()==data for p,data in gm_gas_source_before.items()) and gm_gas_interface_path.read_bytes()==gm_gas_interface_before
-for gm_module in (gm_installed_gas_workflow,gm_installed_mr):
+for gm_module in (gm_mr_wire, gm_mr_replacement, gm_mr_coverage):
     gm_module_path=pathlib.Path(gm_module.__file__).resolve();gm_module_bytes=gm_module_path.read_bytes();gm_held=gm_module_path.with_suffix('.missing-installed-probe')
     assert not gm_held.exists();gm_module_path.rename(gm_held)
     try:
@@ -1850,11 +2132,9 @@ for interval in (1,2):
     numerical_path = cone_input/('numerics-'+str(interval)+'.json')
     numerical_path.write_text(json.dumps(numerical), encoding='utf-8')
     cone_output = root / ('cone-c0-'+sys.argv[2]+'-'+str(interval))
-    receipt = dual_cone_transport.prepare_transport(cone_output, mode='c0_gem_smoke',
-        resolved_path=cone_input/'resolved.json', numerics_path=numerical_path,
-        science_path=cone_input/'ion_transport_science.json', interface_path=cone_input/'gas_field_interface.json',
-        gas_science_path=cone_input/'gas_flow_science.json', environment_path=cone_input/'gas_environment.json',
-        source_spec_path=cone_input/'source_spec.json')
+    receipt = gm_calculate(C0InputPreparationRequest(output_dir=cone_output,
+        **dict(cone_author,numerics_path=numerical_path)))
+    assert receipt['physical_model']=='collisionless_c0'
     assert receipt['qualified_evidence'] is False and receipt['collision_model']=='none'
     assert not list(cone_output.rglob('*.pa*'))
     for name in ('rf_drive_kernel','simion_program'):
@@ -1867,21 +2147,14 @@ assert configs[0].replace('trajectory_sample_interval_us=1,','trajectory_sample_
 for name in ('dual_cone_tandem.gem','c0_smoke.fly2','source_states.lua','gas_assisted_transport.lua','simion_rf_drive.lua'):
     assert (cone_outputs[0]/'solver/simion'/name).read_bytes()==(cone_outputs[1]/'solver/simion'/name).read_bytes()
 # Explicit installed projections; these are not completed native stages.
-from msplatform.backends.simion import dual_cone_stages as dual_stage_api
-from msplatform.workflows import dual_cone_transport as dual_stage_workflow
-from msplatform.adapters.simion import dual_cone_model_projection as dual_geometry_projection
-from msplatform.adapters.simion.dual_cone_geometry import native_instance_pose as dual_geometry_instance_pose
-assert pathlib.Path(dual_geometry_projection.__file__).resolve().is_relative_to(
-    pathlib.Path(sysconfig.get_path('purelib')).resolve())
-assert not hasattr(dual_stage_api, 'plan_geometry_stage')
-assert not hasattr(dual_stage_api, 'native_instance_pose')
-from msplatform.backends.simion.model import RF_PHYSICS as dual_stage_physics
+from msplatform.adapters.simion import dual_cone_model_projection as dual_stage_api
+from msplatform.adapters.simion.dual_cone_geometry import native_instance_pose
+from msplatform.adapters.simion.prepared_model import RF_PHYSICS as dual_stage_physics
 from importlib.resources import files as dual_stage_files
 assert pathlib.Path(dual_stage_api.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')))
-assert pathlib.Path(dual_stage_workflow.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')))
 dual_stage_numbers={key:copy.deepcopy(cone['numerics'][key]) for key in ('schema_version','role','pa','workbench')}
 dual_stage_numbers['pa'].pop('refine_policy')
-dual_stage_geometry=dual_geometry_projection.plan_geometry_stage(resolved=cone['resolved'],numerics=dual_stage_numbers)
+dual_stage_geometry=dual_stage_api.plan_geometry_stage(resolved=cone['resolved'],numerics=dual_stage_numbers)
 assert dual_stage_geometry['sampled_particles']==0 and dual_stage_geometry['refine_calls']==0
 assert dual_stage_geometry['fly_calls']==0 and dual_stage_geometry['native_status']=='not_executed'
 dual_stage_authority=json.loads(dual_stage_files('msplatform.examples').joinpath('instrument_clock_authority_v1.json').read_text())
@@ -1895,27 +2168,30 @@ assert 'simion_model_drive' in dual_stage_api.render_model_stage_configuration(d
 from msplatform.contracts.rigid_transform import RigidTransform as DualPose, FramedPosition as DualPoint
 local_frame=cone['resolved']['coordinate_frame']['frame_id']
 placed_transform=DualPose(local_frame,'installed_lab',((0,1,0),(0,0,-1),(-1,0,0)),(12,-7,31))
-placed_geometry=dual_geometry_projection.plan_geometry_stage(resolved=cone['resolved'],numerics=dual_stage_numbers,placement=placed_transform)
+placed_geometry=dual_stage_api.plan_geometry_stage(resolved=cone['resolved'],numerics=dual_stage_numbers,placement=placed_transform)
 assert placed_geometry['projection']==dual_stage_geometry['projection']
 placed_model=dual_stage_api.plan_model_stage(dual_stage_geometry['projection'],electric_field=cone['ion_transport_science']['electric_field'],clock=dual_stage_clock,physics=dual_stage_physics,placement=placed_transform)['projection']
 assert placed_model['geometry']==dual_stage_model['projection']['geometry']
 assert placed_model['identity_sha256']!=dual_stage_model['projection']['identity_sha256']
-array_pose,native_pose=dual_geometry_instance_pose(cone['resolved'],cone['numerics'],placed_transform)
+array_pose,native_pose=native_instance_pose(cone['resolved'],cone['numerics'],placed_transform)
 array_transform=DualPose.from_contract(array_pose)
 assert array_transform.transform_position(DualPoint(array_transform.from_frame_id,(26.5,27.5,5))).coordinates_mm==(14,-10,30)
 registration=DualPose(cone['source_spec']['frame_id'],local_frame,((1,0,0),(0,1,0),(0,0,1)),(0,0,0))
+from msplatform.assembly.dual_cone_source_placement import source_placement as dual_source_placement
+from msplatform.adapters.simion.dual_cone_geometry import device_placement as dual_device_placement
+device_to_world=dual_device_placement(cone['resolved'],cone['numerics'],placed_transform)
 try:
-    dual_cone_transport.source_placement(cone['resolved'],cone['numerics'],cone['source_spec'],placement=placed_transform)
+    dual_source_placement(cone['source_spec'],device_to_world)
 except ValueError as error:
     assert 'source frame' in str(error)
 else:raise AssertionError('posed source accepted an unbound frame')
-source_world,_=dual_cone_transport.source_placement(cone['resolved'],cone['numerics'],cone['source_spec'],placement=placed_transform,source_to_device=registration)
+source_world,source_registration=dual_source_placement(cone['source_spec'],device_to_world,source_to_device=registration)
 assert source_world.from_frame_id==cone['source_spec']['frame_id'] and source_world.to_frame_id=='installed_lab'
 from msplatform import components as dual_components, assembly as dual_assembly
 from msplatform.components.geometry_members import assembly_geometry_members as dual_cad_members
 from msplatform.adapters.cadquery import geometry as dual_cad_geometry, step as dual_cad_step
 from msplatform.adapters.cadquery.step import step_member_names as dual_cad_names
-assert importlib.util.find_spec('msplatform.exporters') is None
+assert installed_find_spec('msplatform.exporters') is None
 assert all(pathlib.Path(module.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')).resolve())
            for module in (dual_cad_geometry, dual_cad_step))
 from msplatform.components.dual_cone_tandem_quadrupole import geometry_members as dual_member_owner, assembly_interface as dual_port_owner
@@ -1923,7 +2199,7 @@ for module in (dual_member_owner,dual_port_owner):
     assert pathlib.Path(module.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')))
 dual_component=dual_components.resolve_component(dict(provider_id='dual_cone_tandem_quadrupole',design=cone['baseline']))
 assert dual_component.resolved_design==cone['resolved']
-dual_recipe=dict(schema_version=1,role='assembly_recipe',integration_id='instrument_assembly',recipe_id='installed_dual_cone_cad',assembly_frame_id='installed_lab',position_tolerance_mm=1e-9,angular_tolerance_rad=1e-12,instances=[dict(instance_id='interface',project_id=dual_component.assembly_interface['project_id'],transform=placed_transform.to_contract())],connections=[])
+dual_recipe=dict(schema_version=3,role='assembly_composition',integration_id='instrument_assembly',assembly_frame_id='installed_lab',position_tolerance_mm=1e-9,angular_tolerance_rad=1e-12,instances=[dict(instance_id='interface',project_id=dual_component.assembly_interface['project_id'],transform=placed_transform.to_contract())],connections=[])
 dual_instrument=dual_assembly.assemble(dual_recipe,{'interface':dual_component})
 dual_snapshot=dict(composition_plan=dual_instrument.composition_plan,components_resolved=dual_instrument.components_resolved,components_source=dual_instrument.components_source)
 dual_members=dual_cad_members(dual_snapshot)
@@ -1933,52 +2209,91 @@ assert dual_component.port('axial_entry')['cross_section']['radius_mm']==1
 assert dual_component.port('axial_exit')['center_mm']==[0,0,110.72]
 
 rejected_c0=root/('cone-rejected-registration-'+sys.argv[2])
+placement_file=cone_input/'placement.json'
+placement_file.write_text(json.dumps(placed_transform.to_contract()),encoding='utf-8')
+registration_file=cone_input/'registration.json'
+registration_file.write_text(json.dumps(registration.to_contract()),encoding='utf-8')
 try:
-    dual_cone_transport.prepare_transport(rejected_c0,mode='c0_gem_smoke',
-        resolved_path=cone_input/'resolved.json',numerics_path=cone_input/'numerics.json',
-        science_path=cone_input/'ion_transport_science.json',interface_path=cone_input/'gas_field_interface.json',
-        gas_science_path=cone_input/'gas_flow_science.json',environment_path=cone_input/'gas_environment.json',source_spec_path=cone_input/'source_spec.json',
-        placement=placed_transform,source_to_device=registration)
-except ValueError as error:
-    assert 'fixed device-local C0 smoke source' in str(error)
+    C0InputPreparationRequest(output_dir=rejected_c0,**cone_author,placement_path=placement_file,
+                              source_to_device_path=registration_file)
+except TypeError as error:
+    assert 'source_to_device_path' in str(error)
 else:raise AssertionError('fixed C0 source silently accepted an unused registration')
 assert not rejected_c0.exists()
 placed_c0=root/('cone-placed-c0-'+sys.argv[2])
-dual_cone_transport.prepare_transport(placed_c0,mode='c0_gem_smoke',
-    resolved_path=cone_input/'resolved.json',numerics_path=cone_input/'numerics.json',
-    science_path=cone_input/'ion_transport_science.json',interface_path=cone_input/'gas_field_interface.json',
-    gas_science_path=cone_input/'gas_flow_science.json',environment_path=cone_input/'gas_environment.json',source_spec_path=cone_input/'source_spec.json',placement=placed_transform)
+sds_cli=[sys.executable,'-I','-B','-X','utf8','-m','msplatform.cli']
+sds_common_args=sum((['--'+option,str(cone_author[key])] for option,key in (
+    ('resolved','resolved_path'),('numerics','numerics_path'),('science','science_path'),
+    ('interface','interface_path'),('environment','environment_path'))),[])
+placed_cli=subprocess.run(sds_cli+['sds-prepare-collisionless',*sds_common_args,'--placement',str(placement_file),
+    '--output-dir',str(placed_c0)],cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30,check=False)
+assert placed_cli.returncode==0,placed_cli.stdout+placed_cli.stderr
+assert json.loads(placed_cli.stdout)['physical_model']=='collisionless_c0'
 assert json.loads((placed_c0/'input/placement.json').read_text())==placed_transform.to_contract()
 assert 'device_placement=' in (placed_c0/'solver/simion/run_config.lua').read_text()
 
-assert callable(dual_stage_workflow.run_gas_assisted_transport)
-from msplatform.workflows import dual_cone_stages as dual_managed_api
-from msplatform.backends.simion import dual_cone_stage_execution as dual_managed_execution
+from msplatform.applications import dual_cone_native as dual_managed_api
+from msplatform.adapters.simion import dual_cone_stage_operations as dual_managed_execution
 for module in (dual_managed_api,dual_managed_execution):
     assert pathlib.Path(module.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')))
 for name in ('build_geometry','prepare_model','solve_fields','trace_from_saved_fields'):
     assert callable(getattr(dual_managed_api,name))
-# Named target planning uses the same installed stages, without owner or tools.
-assert callable(dual_managed_api.plan_to) and callable(dual_managed_api.run_to)
-dual_target_geometry=dual_managed_api.plan_to(target='geometry',request={
-    'geometry':dict(resolved=cone['resolved'],numerics=dual_stage_numbers)})
-assert dual_target_geometry['stages']==['geometry']
-assert dual_target_geometry['request_authorities']==[]
-try:dual_managed_api.run_to(dual_target_geometry)
-except ValueError as error:assert 'execution context' in str(error)
-else:raise AssertionError('native target accepted without execution context')
-# Ordinary installed source-only preparation: explicit uniform control and inert
-# external SDS files, never a vendor Fly or a claimed CFD/ion result.
+for old_cone_module in (
+    'msplatform.workflows.dual_cone_stages', 'msplatform.workflows.dual_cone_transport',
+    'msplatform.workflows.dual_cone_trajectory_projection',
+    'msplatform.backends.simion.dual_cone_geometry', 'msplatform.backends.simion.dual_cone_iob',
+    'msplatform.backends.simion.dual_cone_particle_data',
+    'msplatform.recipes.dual_cone',
+    'msplatform.backends.simion.dual_cone_stage_execution', 'msplatform.backends.simion.dual_cone_stages',
+    'msplatform.backends.simion.dual_cone_transport', 'msplatform.backends.simion.dual_cone_transport_execution',
+):
+    assert installed_missing_module(old_cone_module), old_cone_module
+for old_cone_runner in ('dual_cone_prepare.ps1','dual_cone_build_gas_runtime.ps1','dual_cone_verify.ps1',
+                        'dual_cone_axisymmetric_gas_flow.ps1'):
+    assert not (gm_purelib/'msplatform/workflows/resources'/old_cone_runner).exists(), old_cone_runner
+# Ordinary installed uniform preparation and saved-field wire use inert fixture data.
 dual_sds=root/('inert-sds-'+sys.argv[2]);dual_sds.mkdir()
-for name in dual_cone_transport.SDS_FILES:
+for name in cone_input_wire.SDS_FILES:
     (dual_sds/name).write_text('INERT_SDS_NOT_VENDOR')
+uniform_args=dict(gas_science_path=cone_input/'gas_flow_science.json',source_spec_path=cone_input/'source_spec.json',
+    uniform_spec_path=cone_input/'uniform_rear_gas_field.json',collision_sds_dir=dual_sds)
+uniform_output=root/('cone-uniform-'+sys.argv[2])
+uniform_request=SDSUniformInputPreparationRequest(output_dir=uniform_output,**cone_author,**uniform_args)
+uniform_receipt=gm_calculate(uniform_request)
+assert uniform_receipt['physical_model']=='prescribed_uniform_rear_sds' and not uniform_receipt['qualified_evidence']
+uniform_cli_args=sum((['--'+option,str(uniform_args[key])] for option,key in (
+    ('gas-science','gas_science_path'),('source-spec','source_spec_path'),
+    ('uniform-spec','uniform_spec_path'),('collision-sds-dir','collision_sds_dir'))),[])
+uniform_cli_output=root/('cone-uniform-cli-'+sys.argv[2])
+uniform_cli=subprocess.run(sds_cli+['sds-prepare-uniform',*sds_common_args,*uniform_cli_args,
+    '--output-dir',str(uniform_cli_output)],cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30,check=False)
+assert uniform_cli.returncode==0,uniform_cli.stdout+uniform_cli.stderr
+assert json.loads(uniform_cli.stdout)['physical_model']==uniform_receipt['physical_model']
+assert (uniform_output/'input/cylindrical_particle_source.csv').read_bytes()==(uniform_cli_output/'input/cylindrical_particle_source.csv').read_bytes()
+
+from msplatform.results.gas_field import read_gas_field as read_cone_gas
+from msplatform.applications.dual_cone_native import admit_sds_gas_field as admit_cone_gas
+from msplatform.execution.native_source_guard import guard_native_source as guard_cone_gas
+bound_store=GmStore(gm_gas_store)
+saved_manifest=read_cone_gas(gm_gas_reference).artifact
+bound_science=cone_input/'saved-ion-transport-science.json'
+bound_science.write_text(json.dumps(dict(cone['ion_transport_science'],
+    electric_field=dual_stage_model['projection']['electric_field'])),encoding='utf-8')
+saved_inputs=dict(cone_author,resolved_path=saved_manifest.data_path('geometry'),science_path=bound_science,
+    environment_path=saved_manifest.data_path('environment'),gas_science_path=saved_manifest.data_path('science_author'),
+    source_spec_path=uniform_args['source_spec_path'],collision_sds_dir=dual_sds)
 dual_source_only=root/('cone-source-only-'+sys.argv[2])
-dual_source_receipt=dual_cone_transport.prepare_transport(dual_source_only,mode='gas_assisted_transport',
-    resolved_path=cone_input/'resolved.json',numerics_path=cone_input/'numerics.json',
-    science_path=cone_input/'ion_transport_science.json',interface_path=cone_input/'gas_field_interface.json',
-    gas_science_path=cone_input/'gas_flow_science.json',environment_path=cone_input/'gas_environment.json',source_spec_path=cone_input/'source_spec.json',
-    gas_field_manifest=root/'uniform-manifest.json',collision_sds_dir=dual_sds,
-    materialize_geometry=False,model_projection=dual_stage_model['projection'])
+placed_source_only=root/('cone-placed-source-only-'+sys.argv[2])
+with guard_cone_gas(gm_gas_reference,expected_kind='gas_field',expected_artifact_root=bound_store.root,
+                    artifact_store=bound_store) as held:
+    admitted,cone_gas,cone_gas_metadata,_=admit_cone_gas(held.reference,environment_bytes=saved_inputs['environment_path'].read_bytes(),
+        resolved=cone['resolved'],interface=cone['gas_field_interface'])
+    dual_source_receipt=cone_preparation.prepare_saved_fly_files(dual_source_only,**saved_inputs,
+        admitted_gas=admitted,gas_field=cone_gas,gas_metadata=cone_gas_metadata,model_projection=dual_stage_model['projection'])
+    cone_preparation.prepare_saved_fly_files(placed_source_only,**saved_inputs,
+        admitted_gas=admitted,gas_field=cone_gas,gas_metadata=cone_gas_metadata,model_projection=placed_model,
+        source_to_device=registration.to_contract(),source_world=source_world.to_contract(),
+        source_registration=source_registration.to_contract())
 assert 'gem' not in dual_source_receipt['inputs']
 assert not list(dual_source_only.rglob('*.gem')) and not list(dual_source_only.rglob('*.pa*'))
 import csv as dual_source_csv_reader
@@ -1991,13 +2306,6 @@ for name in ('model_drive.lua','pulse_timing_hook.lua','voltage_waveforms.lua'):
     assert pathlib.Path(record['frozen_path']).read_bytes()==pathlib.Path(record['source_path']).read_bytes()
 assert (dual_source_only/'solver/simion/model_drive_configuration.lua').is_file()
 assert 'model_configuration=' in (dual_source_only/'solver/simion/run_config.lua').read_text()
-placed_source_only=root/('cone-placed-source-only-'+sys.argv[2])
-placed_receipt=dual_cone_transport.prepare_transport(placed_source_only,mode='gas_assisted_transport',
-    resolved_path=cone_input/'resolved.json',numerics_path=cone_input/'numerics.json',
-    science_path=cone_input/'ion_transport_science.json',interface_path=cone_input/'gas_field_interface.json',
-    gas_science_path=cone_input/'gas_flow_science.json',environment_path=cone_input/'gas_environment.json',source_spec_path=cone_input/'source_spec.json',
-    gas_field_manifest=root/'uniform-manifest.json',collision_sds_dir=dual_sds,
-    materialize_geometry=False,model_projection=placed_model,source_to_device=registration.to_contract())
 assert (placed_source_only/'input/cylindrical_particle_source.csv').read_bytes()==(dual_source_only/'input/cylindrical_particle_source.csv').read_bytes()
 assert json.loads((placed_source_only/'input/placement.json').read_text())==placed_transform.to_contract()
 assert json.loads((placed_source_only/'input/source_to_device.json').read_text())==registration.to_contract()
@@ -2006,22 +2314,18 @@ assert not list(placed_source_only.rglob('*.gem')) and not list(placed_source_on
 
 
 from msplatform.components.multi_reflection_tof.candidate_voltage import candidate_authority
-from msplatform.results import mr_reference as installed_mr_reference
-mr_reference_path = pathlib.Path(installed_mr_reference.__file__).resolve()
-assert mr_reference_path == pathlib.Path(sysconfig.get_path('purelib')).resolve()/'msplatform/results/mr_reference.py'
-assert importlib.util.find_spec('msplatform.backends.comsol.candidate_authority') is None
-assert callable(installed_mr_reference.derive_candidate_authority)
+from msplatform.applications import mr_field_authority as installed_mr_authority
+mr_authority_path = pathlib.Path(installed_mr_authority.__file__).resolve()
+assert mr_authority_path == pathlib.Path(sysconfig.get_path('purelib')).resolve()/'msplatform/applications/mr_field_authority.py'
+assert installed_find_spec('msplatform.backends.comsol.candidate_authority') is None
+assert callable(installed_mr_authority.derive_reference_field_authority)
 from msplatform.adapters.comsol import corridor_field
 assert callable(corridor_field.compile_request)
 from msplatform.adapters.comsol import rf_stationary_field
 assert callable(rf_stationary_field.run_field_operations)
-from msplatform.workflows import rf_stationary
+from msplatform.applications import rf_stationary
 from msplatform import cli as installed_cli
 assert not hasattr(rf_stationary, 'main') and not hasattr(rf_stationary, '_build_parser')
-rf_retired_name = 'msplatform.workflows.rf_mass_filter.research'
-rf_old = subprocess.run([sys.executable, '-I', '-m', rf_retired_name, '--help'],
-                        cwd=root, capture_output=True, text=True, timeout=30)
-assert rf_old.returncode != 0 and 'No module named' in rf_old.stderr and rf_retired_name in rf_old.stderr
 rf_parser_args = ['rf-stationary', 'solve-comsol']
 for flag in ('budget', 'run-id', 'source-id', 'workspace', 'python', 'powershell', 'host-state', 'policy',
              'artifact-root', 'resolved-runtime', 'preregistration', 'science-task', 'sampling-plan',
@@ -2070,6 +2374,8 @@ wehnelt_preflight = installed_capabilities(dict(schema_version=1, operation='bui
 assert wehnelt_preflight['contract_status'] == 'accepted' and wehnelt_preflight['native_qualification'] == 'not_granted'
 assert wehnelt_preflight['validator'] == ('msplatform.components.transverse_helical_filament_wehnelt_electron_gun'
     '.build_request.resolve_wehnelt_build_request')
+import msplatform.compute.wehnelt_model as wehnelt_compute
+assert not hasattr(wehnelt_compute, 'load_compiled_wehnelt_inputs')
 assert not hasattr(wehnelt_adapter, 'load_compiled_wehnelt_inputs')
 assert not hasattr(wehnelt_adapter, 'resolve_wehnelt_build_request')
 assert not hasattr(gas_adapter, 'main') and not hasattr(gas_adapter, 'compiled_gas_flow_paths')
@@ -2096,14 +2402,14 @@ gas_package = pathlib.Path(installed_cli.__file__).resolve().parent
 assert not (gas_package / 'workflows/resources/dual_cone_axisymmetric_gas_flow.ps1').exists()
 # Retired cross-component standalone injection is absent from both installed interfaces.
 for ip_retired in ('ip_handoff','ip_exit'):
-    assert importlib.util.find_spec('msplatform.backends.simion.' + ip_retired) is None
+    assert installed_find_spec('msplatform.backends.simion.' + ip_retired) is None
 from msplatform.adapters.simion import resources as installed_simion_resources_module
 simion_adapter_dir = pathlib.Path(installed_simion_resources_module.__file__).resolve().parent
 assert not (simion_adapter_dir / 'resources' / 'ip_injected_source.schema.json').exists()
 
 # Process a small pre-recorded detector cohort with the published calculation API.
-from msplatform.compute.oa_detector_analysis import DetectorAnalysisRequest
-assert importlib.util.find_spec('msplatform.workflows.oa_tof_design.comsol_detector_events') is None
+from msplatform.inputs.oa_detector_analysis import DetectorAnalysisRequest
+assert installed_find_spec('msplatform.workflows.oa_tof_design.comsol_detector_events') is None
 detector_input = root / ('d-detector-input-' + sys.argv[2])
 detector_input.mkdir()
 detector_events = detector_input / 'events.csv'
@@ -2124,11 +2430,20 @@ assert detector_receipt['status'] == 'PASS' and detector_metrics['metrics']['par
 assert detector_metrics['detected_observation_export'] is None
 assert not (detector_output / 'particles_normalized.csv').exists()
 assert not (detector_output / 'detected_observations.parquet').exists()
-from msplatform.compute.oa_peak_analysis import analyze_single as installed_analyze_peak
+from msplatform.applications import oa_peak_analysis as installed_peaks
+from msplatform.inputs.oa_peak_single import OaPeakSingleRequest
+from msplatform.storage import ArtifactStore as InstalledPeakStore
 from msplatform.results.single_reflection_particle_table import read_detected_observation_export, read_particle_table
-optional_detector_output = detector_input / 'explicit-observations'
-optional_detector = installed_analyze_peak(detector_events, optional_detector_output, 524.0,
-    detector_center_x_mm=1.5, detector_center_y_mm=-2.0, export_detected_observations=True)
+assert not hasattr(installed_peaks, 'analyze_single') and not hasattr(installed_peaks, 'analyze_simion_recording')
+optional_detector_store = InstalledPeakStore(root / ('explicit-observations-' + sys.argv[2]))
+optional_detector_run = installed_calculate(OaPeakSingleRequest(detector_events, 524.0,
+    detector_center_x_mm=1.5, detector_center_y_mm=-2.0, export_detected_observations=True),
+    artifact_store=optional_detector_store, budget_bytes=16_777_216)
+assert optional_detector_run['status'] == 'PASS'
+optional_metric_path = pathlib.Path(optional_detector_run['metrics']['path'])
+assert optional_metric_path.is_relative_to(optional_detector_store.inspect_run(optional_detector_run['store_run_id']))
+optional_detector_output = optional_metric_path.parent
+optional_detector = json.loads(optional_metric_path.read_text(encoding='utf-8'))
 optional_ref = optional_detector['detected_observation_export']
 optional_rows, optional_metadata = read_detected_observation_export(optional_detector_output, optional_ref)
 assert optional_rows['particle_id'].tolist() == [1, 2, 3]
@@ -2138,13 +2453,16 @@ optional_reread, _ = read_particle_table(optional_detector_output / optional_ref
 assert optional_reread.equals(optional_rows)
 from msplatform.results.peak_spectrum import read_peak_spectrum
 from msplatform.results import paired_source_mapping as installed_paired_mapping
-from msplatform.workflows.oa_tof_design.single_reflection_analysis import analyze_comparison as installed_compare_sources
+from msplatform.inputs.oa_peak_comparison import OaPeakComparisonRequest
+from msplatform.compute.api import calculate as installed_calculate_peak
 assert pathlib.Path(installed_paired_mapping.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')).resolve())
 paired_input = root / ('paired-recorded-input-' + sys.argv[2] + '.csv')
 paired_input.write_text('Ion,TofUs,X0Mm,Y0Mm,Z0Mm,EnergyEv\n9007199254740993,5,0,0,0,5\n17,5.01,0.125,0,-1,5\n91,5.02,0.25,0,1,5\n', encoding='utf-8')
-paired_analysis = root / ('paired-source-comparison-' + sys.argv[2])
-paired_report = installed_compare_sources(paired_input, paired_input, paired_analysis, 524., 'COMSOL', 'SIMION',
-    paired_particle_ids_required=True)
+paired_store = InstalledPeakStore(root / ('paired-source-store-' + sys.argv[2]))
+paired_result = installed_calculate_peak(OaPeakComparisonRequest(paired_input, paired_input, 524., 'COMSOL', 'SIMION',
+    paired_particle_ids_required=True), artifact_store=paired_store, budget_bytes=20_000_000)
+paired_analysis = paired_store.inspect_run(paired_result['store_run_id'])
+paired_report = json.loads((paired_analysis/'comparison_metrics.json').read_text(encoding='utf-8'))
 paired_table = installed_paired_mapping.read_paired_source_mapping(paired_analysis, paired_report['source_mapping_product'],
     expected_labels=('COMSOL', 'SIMION'), columns=['particle_id', 'SIMION_minus_COMSOL_tof_ns'])
 assert paired_table['particle_id'].to_pylist() == [9007199254740993, 17, 91]
@@ -2157,12 +2475,11 @@ assert not (detector_output / 'spectra.csv').exists()
 assert detector_receipt['raw_events']['sha256'] == hashlib.sha256(detector_events.read_bytes()).hexdigest().upper()
 assert detector_events.read_text(encoding='utf-8') == detector_payload
 from msplatform.adapters.comsol.resources import native_resource_directory, native_resource_path, native_resource_text
-import msplatform.backends.comsol as comsol_backend
 import msplatform.adapters.comsol as comsol_adapter
 matlab_directory = native_resource_directory().resolve()
 assert matlab_directory == pathlib.Path(comsol_adapter.__file__).resolve().parent / "matlab"
 assert matlab_directory.is_relative_to(pathlib.Path(sysconfig.get_path("purelib")).resolve())
-assert importlib.util.find_spec('msplatform.backends.comsol.resources') is None
+assert installed_find_spec('msplatform.backends.comsol.resources') is None
 comsol_pure = pathlib.Path(sysconfig.get_path('purelib')).resolve()
 for owner_name in (
     'native_execution', 'model_execution', 'ei_model',
@@ -2173,12 +2490,12 @@ for owner_name in (
     'historical_detector_extraction', 'paired_static_model', 'paired_static_model_source', 'paired_static_sample_facts',
     'prepulse_replay', 'rf_stationary_field', 'corridor_field',
 ):
-    assert importlib.util.find_spec('msplatform.backends.comsol.' + owner_name) is None
-    owner_spec = importlib.util.find_spec('msplatform.adapters.comsol.' + owner_name)
+    assert installed_find_spec('msplatform.backends.comsol.' + owner_name) is None
+    owner_spec = installed_find_spec('msplatform.adapters.comsol.' + owner_name)
     assert pathlib.Path(owner_spec.origin).resolve() == comsol_pure / 'msplatform' / 'adapters' / 'comsol' / (owner_name + '.py')
-assert importlib.util.find_spec('msplatform.backends.comsol.rf_finite_extraction') is None
-assert not (pathlib.Path(comsol_backend.__file__).resolve().parent / "matlab").exists()
-assert not (pathlib.Path(comsol_backend.__file__).resolve().parent / "launcher").exists()
+assert installed_find_spec('msplatform.backends.comsol.rf_finite_extraction') is None
+assert not (comsol_pure / "msplatform/backends/comsol/matlab").exists()
+assert not (comsol_pure / "msplatform/backends/comsol/launcher").exists()
 assert (matlab_directory / 'private/oatof_execute_model.m').is_file()
 assert (matlab_directory / 'private/oatof_build_saved_particle_solution.m').is_file()
 assert (matlab_directory / 'oatof_finalize_saved_solution.m').is_file()
@@ -2355,11 +2672,12 @@ assert asm_encoder_path.read_bytes() == asm_encoder_bytes
 for retired_wehnelt_resource in ('build_wehnelt_build_only_task.m', 'write_wehnelt_build_only_report.m'):
     assert retired_wehnelt_resource not in NATIVE_RESOURCES
     assert not (matlab_directory/retired_wehnelt_resource).exists()
-from msplatform.components.multi_reflection_tof.candidate_contract import load_contract
-assert callable(load_contract)
+from msplatform.inputs.mr_physical_model import read_current_physical_model
+assert callable(read_current_physical_model)
 candidate = candidate_authority({'analyzer_electrode_voltages_v': [0.]*20}, dict(s1=1., s2=2., p1=3., p2=4.))
 assert [candidate['analyzer_electrode_voltages_v'][i-1] for i in (11,12,13,14,16,17)] == [1.,1.,2.,2.,3.,4.]
-assert 'mphload' in native_resource_text('solve_mr_corridor_field.m')
+corridor_task = native_resource_text('solve_mr_corridor_field.m')
+assert 'mphload' in corridor_task and 'MRTOF_CORRIDOR_FIELD_COMPLETE_NO_FLIGHT_QUALIFICATION' in corridor_task
 assert 'SIMION' in native_resource_text('export_corridor_scalar_field.m')
 for name in ('build_and_export_paired_accelerator_field.m', 'oatof_build_accelerator_geometry.m',
              'build_sectioned_geometry.m', 'build_accelerator_grids.m', 'run_paired_accelerator_pulse.m',
@@ -2400,6 +2718,7 @@ assert hashlib.sha256(render_ip_gem(projection).encode()).hexdigest() == ip['gem
 # Existing scientific source compiler and explicit unsolved input materializer.
 # HS1 is an explicit source input (inert by default); no vendor/physics execution is claimed.
 from msplatform.applications import ip_native_preparation as ip_preparation
+from msplatform.inputs import ip_native_inputs as ip_input_owner
 from msplatform.adapters.simion.collision_hs1 import adapt_hs1_for_repeat_fly
 compiled_ip = ip_preparation.compile_source(ip['preparation_config'])
 assert len(compiled_ip['states']) == ip['source']['particle_count']
@@ -2429,6 +2748,7 @@ from msplatform.components.ion_processor import native_geometry as ip_design_own
 from msplatform.adapters.simion import ip_geometry as ip_geometry_owner
 ip_purelib = pathlib.Path(sysconfig.get_path('purelib')).resolve()
 assert pathlib.Path(ip_preparation.__file__).resolve() == ip_purelib/'msplatform/applications/ip_native_preparation.py'
+assert pathlib.Path(ip_input_owner.__file__).resolve() == ip_purelib/'msplatform/inputs/ip_native_inputs.py'
 assert pathlib.Path(ip_design_owner.__file__).resolve() == ip_purelib/'msplatform/components/ion_processor/native_geometry.py'
 assert pathlib.Path(ip_geometry_owner.__file__).resolve() == ip_purelib/'msplatform/adapters/simion/ip_geometry.py'
 ip_choice = {name: ip['preparation_config']['numerics'][name] for name in ('native_grid_mm', 'native_aux_segments')}
@@ -2482,14 +2802,15 @@ try:
     assert not list(ip_missing_output.iterdir())
 finally: hidden_ip_resource.rename(missing_ip_resource)
 # Actual canonical manifest-CLI projection of explicit inert owner records.
-from msplatform.applications import ip_field_adoption as field_reference
+from msplatform.applications import ip_field_adoption
+assert not (pathlib.Path(sysconfig.get_path('purelib'))/'msplatform/workflows/ion_processor/field_reference.py').exists()
 ip_reference_child = root / ('ip-reference-child-' + sys.argv[2])
 for directory in ('inputs', 'simion'):
     (ip_reference_child/directory).mkdir(parents=True, exist_ok=True)
 ip_reference_parent = pathlib.Path(ip['field_reference_parent'])
 shutil.copyfile(ip_reference_parent/'simion/processor.gem', ip_reference_child/'simion/processor.gem')
 ip_reference_model = copy.deepcopy(ip['field_reference_model'])
-reference_result = field_reference.bind_native_field(ip_reference_child, ip_reference_model, ip_reference_parent)
+reference_result = ip_field_adoption.bind_native_field(ip_reference_child, ip_reference_model, ip_reference_parent)
 assert reference_result['native_field_manifest'] == str(ip_reference_parent/'run_manifest.json')
 reference_receipt = json.loads((ip_reference_child/'inputs/native_field_consumption.json').read_text())
 assert len(reference_receipt['family_records']) == 18
@@ -2497,7 +2818,7 @@ assert reference_receipt['payload_validation'] == 'launcher_immutable_source_gua
 assert not list((ip_reference_child/'simion').glob('*.pa*'))
 (ip_reference_child/'inputs/resolved_model.json').write_text(json.dumps(ip['field_reference_model']), encoding='utf-8')
 (ip_reference_child/'run_config.json').write_text('{"inputs":{"existing":"keep"}}', encoding='utf-8')
-field_reference.adopt_native_field(ip_reference_child, ip_reference_parent)
+ip_field_adoption.adopt_native_field(ip_reference_child, ip_reference_parent)
 assert json.loads((ip_reference_child/'run_config.json').read_text())['inputs']['existing'] == 'keep'
 # The actual installed canonical verifier also rejects an incomplete owner publication.
 reference_journal = ip_reference_parent / '.run_terminal_publication.json'
@@ -2505,16 +2826,16 @@ reference_journal_before = reference_journal.read_bytes() if reference_journal.e
 reference_journal.write_text('{}', encoding='utf-8')
 try:
     import subprocess
-    try: field_reference.bind_native_field(ip_reference_child, copy.deepcopy(ip['field_reference_model']), ip_reference_parent)
+    try: ip_field_adoption.bind_native_field(ip_reference_child, copy.deepcopy(ip['field_reference_model']), ip_reference_parent)
     except ValueError as error:
         assert str(error) == 'run terminal publication is incomplete; replay its journal'
     else: raise AssertionError('incomplete owner publication was accepted')
 finally:
     if reference_journal_before is None: reference_journal.unlink()
     else: reference_journal.write_bytes(reference_journal_before)
-# Verify the installed field adoption uses the common manifest verifier.
+# Verify the installed application uses the actual typed verifier.
 from msplatform.execution import manifest_verification
-assert field_reference.verify_run_manifest is manifest_verification.verify_run_manifest
+assert ip_field_adoption.verify_run_manifest is manifest_verification.verify_run_manifest
 assert reference_receipt['verification'].startswith('RUN_MANIFEST_VERIFY=PASS SCOPE=consumer_projection ')
 assert reference_receipt['verification'].endswith('\n')
 verifier_path = pathlib.Path(manifest_verification.__file__).resolve()
@@ -2528,7 +2849,7 @@ try:
     assert missing_verifier.returncode != 0 and 'manifest_verification' in missing_verifier.stderr
 finally: hidden_verifier.rename(verifier_path)
 # A missing canonical owner must not fall back to the retired repository body.
-reference_module_path = pathlib.Path(field_reference.__file__)
+reference_module_path = pathlib.Path(ip_field_adoption.__file__)
 hidden_reference_module = reference_module_path.with_name(reference_module_path.name+'.missing')
 reference_module_path.rename(hidden_reference_module)
 try:
@@ -2538,25 +2859,13 @@ try:
         cwd=root, capture_output=True, text=True, timeout=30)
     assert missing_reference.returncode != 0 and 'ip_field_adoption' in missing_reference.stderr
 finally: hidden_reference_module.rename(reference_module_path)
-for retired_module in ('workflows.ion_processor.field_reference', 'workflows.ion_processor.preparation',
-                       'workflows.ion_processor.functional', 'workflows.ion_processor.native_functional',
-                       'workflows.ion_processor.gui_replay', 'backends.simion.ip_batching',
-                       'backends.simion.ip_gui_replay'):
-    retired = subprocess.run([sys.executable,'-I','-m',f'msplatform.{retired_module}','--help'],
-                            cwd=root, capture_output=True, text=True, timeout=30)
-    assert retired.returncode != 0 and retired_module in retired.stderr
-from importlib import import_module
-for gui_module in ('inputs.ip_gui_replay', 'applications.ip_gui_replay', 'adapters.simion.ip_gui_replay',
-                   'analysis.ip_gui_replay', 'results.ip_gui_replay'):
-    imported = import_module(f'msplatform.{gui_module}')
-    assert pathlib.Path(imported.__file__).resolve().is_relative_to(ip_purelib / 'msplatform')
 from msplatform.components.ion_processor.timing import derive_native_timing
 from importlib.resources import files
 from msplatform.adapters.simion.resources import native_resource_path
 timing = derive_native_timing(ip['baseline'])
 assert math.isclose(timing['primary_quench_us'], 7500.)
 assert math.isclose(timing['pulse_start_us'], 7500.135135135135)
-assert files('msplatform.backends.simion').joinpath('resources', 'native_drive.lua').read_bytes() == ip['native_drive'].encode('utf-8')
+assert native_resource_path('native_drive.lua').read_bytes() == ip['native_drive'].encode('utf-8')
 for name, count, digest in (
     ('export_paired_accelerator_field.lua', 3746, 'ccf136da2821ec93c1cbcb6335863da1494e041b36860b3011a12cbc30919c29'),
     ('paired_accelerator_pulse.lua', 5516, '007c7847319ced4ebdaf99f0309e819d06c62a96607a1ed1808ce2352029aaf9'),
@@ -2578,14 +2887,16 @@ from msplatform.components.ion_processor.guide_interface import export_guide_con
 from msplatform.contracts.rigid_transform import RigidTransform
 guide = export_guide_contract(dict(ip['model'], native_projection=projection), ip['identities'])
 assert len(guide['rod_array']['rods']) == 8
-from msplatform.workflows.paired_accelerator_static_field.preparation import prepare as prepare_paired_field
-from msplatform.workflows.paired_accelerator_static_field import store_workflow as paired_store
+from msplatform.applications.paired_static_preparation import prepare as prepare_paired_field
+from msplatform.applications import paired_static_field as paired_store
 from msplatform.compute.paired_static_field import PairedStaticFieldRequest
 assert pathlib.Path(paired_store.__file__).resolve().is_relative_to(installed_purelib)
 assert pathlib.Path(prepare_paired_field.__code__.co_filename).resolve().is_relative_to(installed_purelib)
-assert callable(paired_store.recover_paired_static_publication)
+from msplatform.execution.owner import recover_store_stage
+assert callable(recover_store_stage)
 assert not hasattr(paired_store, 'run_paired_static_comparison')
 assert installed_missing_module('msplatform.backends.comsol.paired_static_field')
+assert installed_missing_module('msplatform.workflows.paired_accelerator_static_field')
 assert installed_missing_module('msplatform.workflows.paired_accelerator_static_field.runtime')
 assert not (installed_purelib/'msplatform/workflows/resources/paired_accelerator_static_field.ps1').exists()
 paired = fixture['paired_static']
@@ -2629,6 +2940,59 @@ with section_timing('independent_oa_two_zone_entrypoints', sys.argv[2]):
     assert oa_refusal.returncode == 2 and 'invalid choice' in oa_refusal.stderr, oa_refusal.stderr
     assert not oa_missing.exists()
 
+with section_timing('current_layout_and_migrated_entries', sys.argv[2]):
+    from msplatform.results import simion_layout_registration as layout_results
+    from msplatform.compute import ion_processor as ip_compute, mr_analysis, oa_mr, oa_mr_timing, oa_radial, rf_transport
+    for installed_module in (layout_results, ip_compute, mr_analysis, oa_mr, oa_mr_timing, oa_radial, rf_transport):
+        assert pathlib.Path(installed_module.__file__).resolve().is_relative_to(installed_purelib)
+    for kind, layout_reference in fixture['current_layouts'].items():
+        registered = layout_results.read_layout_registration(layout_reference, expected_layout_kind=kind)
+        names = layout_results.layout_bundle_names(kind)
+        assert {name: registered.data_path(name).name for name in names} == names
+        assert registered.producer['status'] == 'success' and registered.metadata['physical_model'] is False
+        try:
+            layout_results.read_layout_registration(dict(layout_reference, product_id='retired_layout'), expected_layout_kind=kind)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError('unbound layout id was accepted')
+    for file in ('run_oa_flight.ps1', 'evaluate_ion_processor.ps1', 'oa_mr_transport.ps1', 'build_oa_layout_placeholders.lua'):
+        assert files('msplatform.adapters.simion').joinpath('resources', file).is_file()
+    assert files('msplatform.applications').joinpath('resources', 'oa_mr_continuous_stage.ps1').is_file()
+    for file in ('run_candidate_flight.ps1', 'register_candidate_layout_template.ps1', 'build_candidate_layout_placeholders.ps1'):
+        assert not files('msplatform.adapters.simion').joinpath('resources', file).is_file()
+    for file in ('oa_mr.ps1', 'ip_functional.ps1', 'register_simion_layout_template.ps1',
+                 'paired_accelerator_pulse_controller.ps1'):
+        assert not files('msplatform').joinpath('workflows', 'resources', file).is_file()
+    for retired in ('msplatform.workflows.mr_study_store', 'msplatform.workflows.oa_mr',
+                    'msplatform.workflows.oa_candidate', 'msplatform.workflows.ion_processor.native_functional',
+                    'msplatform.workflows.native_tracing', 'msplatform.backends.simion.rf_layout_template',
+                    'msplatform.workflows.native_evidence', 'msplatform.workflows.tracing',
+                    'msplatform.workflows.oa_tof_design.run_campaign', 'msplatform.workflows.oa_tof_design.experiment_campaign',
+                    'msplatform.workflows.historical_field_diagnostic', 'msplatform.workflows.oa_recorded_release_diagnostics',
+                    'msplatform.backends.simion.operations', 'msplatform.backends.simion.reflectron_response_binding',
+                    'msplatform.backends.simion.field_closure', 'msplatform.backends.simion.field_validation',
+                    'msplatform.backends.simion.field_identity', 'msplatform.backends.simion.field_audit',
+                    'msplatform.workflows.rf_native_transport', 'msplatform.backends.comsol.static_field_binding',
+                    'msplatform.backends.simion.native_static_field_provider',
+                    'msplatform.backends.simion.ip_mr_scalar_binding', 'msplatform.backends.simion.paired_static_store',
+                    'msplatform.workflows.paired_accelerator_static_field.store_workflow',
+                    'msplatform.workflows.paired_accelerator_pulse',
+                    'msplatform.workflows.oa_focus_store_analysis',
+                    'msplatform.workflows.scalar_tracing', 'msplatform.recipes', 'msplatform.compute.native_trace',
+                    'msplatform.backends.simion.scalar_sample_binding',
+                    'msplatform.backends.simion.carrier_rf_pulse_scalar_binding',
+                    'msplatform.backends.simion.generic_scalar_binding',
+                    'msplatform.backends.simion.pa_family_cache',
+                    'msplatform.backends.simion.simion_component_pa_plan',
+                    'msplatform.backends.simion.grounded_runtime', 'msplatform.backends.simion.native_analyzer_coarse_raw',
+                    'msplatform.examples.study',
+                    'msplatform.backends.simion.oa_focus_controller_store'):
+        assert installed_missing_module(retired), retired
+    retired_mr_cli = subprocess.run([sys.executable, '-I', '-B', '-m', 'msplatform.workflows.mr_study_store', '--help'],
+        cwd=root, capture_output=True, text=True, encoding='utf-8', timeout=30, check=False)
+    assert retired_mr_cli.returncode and 'No module named' in retired_mr_cli.stderr, retired_mr_cli.stderr
+
 with section_timing('independent_assembly_field_entries', sys.argv[2]):
     from msplatform.adapters.simion import downstream_fields_worker, rf_fields as simion_rf_fields
     from msplatform.adapters.simion import ip_mr_field_transport
@@ -2637,15 +3001,6 @@ with section_timing('independent_assembly_field_entries', sys.argv[2]):
     for installed_module in (downstream_fields_worker, simion_rf_fields, managed_rf_fields, ip_mr_field_transport, ip_mr_fields):
         assert pathlib.Path(installed_module.__file__).resolve().is_relative_to(installed_purelib)
     assert installed_missing_module('msplatform.backends.simion.downstream_fields_worker')
-    from msplatform.adapters.simion import field_identity, prepared_model
-    for installed_module in (field_identity, prepared_model):
-        assert pathlib.Path(installed_module.__file__).resolve().is_relative_to(installed_purelib)
-    retired_field_reader = importlib.import_module('msplatform.backends.simion.field_closure')
-    retired_model_reader = importlib.import_module('msplatform.backends.simion.model')
-    assert not hasattr(retired_field_reader, 'downstream_identity')
-    assert not hasattr(retired_model_reader, 'model_geometry')
-    assert not hasattr(retired_model_reader, 'require_prepared_model')
-    assert callable(prepared_model.model_geometry) and callable(prepared_model.require_prepared_model)
     assert installed_missing_module('msplatform.backends.simion.rf_field_execution')
     assert installed_missing_module('msplatform.backends.simion.ip_mr_field_execution')
 
@@ -2675,19 +3030,19 @@ for mutation in ('strategy', 'count'):
     except ValueError: pass
     else: raise AssertionError('invalid source accepted')
 
-recipe, components = fixture['recipe'], fixture['components']
+recipe, components = fixture['composition'], fixture['components']
 before = copy.deepcopy((recipe, components))
 parent = compile_assembly_layout(recipe, components)
-connection_recipe, connection_components = root/'connection-recipe.json', root/'connection-components.json'
+connection_recipe, connection_components = root/'assembly-composition.json', root/'connection-components.json'
 connection_recipe.write_text(json.dumps(recipe), encoding='utf-8')
 connection_components.write_text(json.dumps(components), encoding='utf-8')
-file_plan = resolve_assembly_recipe(connection_recipe, connection_components, root)
+file_plan = compile_assembly_files(connection_recipe, connection_components, root)
 assert {key:value for key,value in file_plan.items() if key != 'input_files'} == parent
 connection_plan = root/'connection-plan.json'
 connection_plan.write_text(json.dumps(file_plan), encoding='utf-8')
-verify_composition_plan(connection_plan, source_root=root)
+verify_assembly_plan_file(connection_plan, source_root=root)
 connection_components.unlink()
-try: verify_composition_plan(connection_plan, source_root=root)
+try: verify_assembly_plan_file(connection_plan, source_root=root)
 except machine_contracts.ContractError as error: assert 'missing' in str(error)
 else: raise AssertionError('missing connection provider file accepted')
 assert (recipe, components) == before
@@ -2701,9 +3056,9 @@ snapshot = copy.deepcopy(parent)
 declaration = dict(instance_ids=['guide'], research_scope='installed guide test',
                    boundary_assumptions='downstream metal omitted')
 local = derive_assembly_scope(parent, local_scope=declaration)
-assert parent == snapshot and local['recipe'] == parent['recipe']
+assert parent == snapshot and local['composition'] == parent['composition']
 provider = fixture['provider_layout']
-actual = compile_assembly_layout(provider['recipe'], provider['components'])
+actual = compile_assembly_layout(provider['composition'], provider['components'])
 assert actual == provider['expected_layout']
 assert actual['connection_checks'][0]['gap_mm'] == 1.
 assert {item['project_id'] for item in provider['components'].values()} == {'rf_multipole_ion_optics'}
@@ -2711,8 +3066,8 @@ assert {item['project_id'] for item in provider['components'].values()} == {'rf_
 real = fixture['rf_oa_layout']
 assert {item['project_id'] for item in real['components'].values()} == {'rf_multipole_ion_optics', 'orthogonal_accelerator'}
 assert all(item['schema_version'] == 3 for item in real['components'].values())
-real_plan = compile_assembly_layout(real['recipe'], real['components'])
-assert real_plan == real['expected_layout'] and real_plan['schema_version'] == 5
+real_plan = compile_assembly_layout(real['composition'], real['components'])
+assert real_plan == real['expected_layout'] and real_plan['schema_version'] == 7
 assert real_plan['connection_checks'][0]['gap_mm'] == 1.
 for record in real['provider_inputs'].values():
     assert hashlib.sha256((root / record['path']).read_bytes()).hexdigest() == record['sha256']
@@ -2810,43 +3165,48 @@ assert reference_count > 0
 from unittest.mock import patch
 from msplatform import assembly as assembly_api, components as component_api, examples as example_api
 from msplatform import particle_release as particle_release_api
-from msplatform.backends import simion as simion_api
+from msplatform.applications import simion_operations as simion_api
+from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
+from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
+from msplatform.applications.assembly_fields import admit_split_field_facts
 with patch('subprocess.Popen', side_effect=AssertionError('hidden native action')), \
      patch.object(pathlib.Path, 'mkdir', side_effect=AssertionError('hidden workspace creation')), \
      patch.object(pathlib.Path, 'write_text', side_effect=AssertionError('hidden file write')):
     import importlib.util
-    study = example_api.load_example('rf_split_oatof_native_small_v1')
-    release = particle_release_api.sample_release(study.release)
+    study = example_api.load_example_document('rf_split_oatof_native_small_v1')
+    release = particle_release_api.sample_release(study['release'])
     assert len(release.rows) == 3 and isinstance(release, particle_release_api.ReleaseRealization)
-    assert study.release['mother_particle_count'] == 100
-    assert importlib.util.find_spec('msplatform.api') is None
-    actual_components = {name:component_api.resolve_component(request) for name,request in study.component_requests.items()}
-    actual_assembly = assembly_api.assemble(study.recipe, actual_components)
+    assert study['release']['mother_particle_count'] == 100
+    assert installed_find_spec('msplatform.api') is None
+    actual_components = {name:component_api.resolve_component(request) for name,request in study['component_requests'].items()}
+    actual_assembly = assembly_api.assemble(study['composition'], actual_components)
     # Read the same independent components through the installed author entry.
     from msplatform.inputs.tracing_author import read_trace_author as installed_load_recipe
-    split_path = pathlib.Path(example_api.__file__).with_name('rf_split_oatof_native_small_v1.toml')
+    split_path = pathlib.Path(example_api.__file__).with_name('rf_split_oatof_native_small_v1.json')
     split_recipe = installed_load_recipe(split_path).to_dict()
-    split_study = split_recipe['study']['document']
+    split_study = split_recipe
     split_components = {name:component_api.resolve_component(request)
                         for name,request in split_study['component_requests'].items()}
-    split_assembly = assembly_api.assemble(split_study['recipe'], split_components)
-    actual_geometry = simion_api.compile_geometry(split_assembly, numerics=split_study['numerics']['geometry'])
+    split_assembly = assembly_api.assemble(split_study['composition'], split_components)
+    split_facts = admit_split_geometry_facts(split_assembly)
+    actual_geometry = compile_assembly_geometry(split_assembly, numerics=split_study['numerics']['geometry'], split_facts=split_facts)
     independent_study = copy.deepcopy(split_study)
     original_release = copy.deepcopy(split_study['release'])
     independent_study['release'] = {'deliberately_invalid_release_not_a_geometry_input': True}
     independent_components = {name:component_api.resolve_component(request)
                               for name,request in independent_study['component_requests'].items()}
-    independent_assembly = assembly_api.assemble(independent_study['recipe'], independent_components)
-    independent_geometry = simion_api.compile_geometry(independent_assembly, numerics=independent_study['numerics']['geometry'])
+    independent_assembly = assembly_api.assemble(independent_study['composition'], independent_components)
+    independent_geometry = compile_assembly_geometry(independent_assembly, numerics=independent_study['numerics']['geometry'],
+        split_facts=admit_split_geometry_facts(independent_assembly))
     assert independent_geometry == actual_geometry
     assert split_study['release'] == original_release
-    oa_study = example_api.load_example('oa_two_three_geometric_v1')
+    oa_study = example_api.load_example_document('oa_two_three_geometric_v1')
     oa_components = {name:component_api.resolve_component(request)
-                     for name,request in oa_study.component_requests.items()}
-    oa_assembly = assembly_api.assemble(oa_study.recipe, oa_components)
+                     for name,request in oa_study['component_requests'].items()}
+    oa_assembly = assembly_api.assemble(oa_study['composition'], oa_components)
     assert oa_assembly.composition_plan['stage'] == 'layout_only'
     assert oa_assembly.composition_plan['scope']['connection_ids'] == []
-    retired_oa_author = copy.deepcopy(oa_study.recipe)
+    retired_oa_author = copy.deepcopy(oa_study['composition'])
     retired_oa_author['connections'] = [dict(connection_id='two_to_three',
         upstream=dict(instance_id='two', port_id='axial_exit'),
         downstream=dict(instance_id='three', port_id='side_entry'), gap_mm=1., coupling_mode='state_handoff')]
@@ -2881,8 +3241,8 @@ with patch('subprocess.Popen', side_effect=AssertionError('hidden native action'
         assert 'outer box' in str(error)
     else:
         raise AssertionError('COMSOL geometry accepted a clipped domain before native admission')
-    from msplatform.backends.simion.oa_compiler import _extent
-    from msplatform.backends.simion.model import compile_prepared_model, RF_PHYSICS
+    from msplatform.adapters.simion.oa_compiler import _extent
+    from msplatform.adapters.simion.prepared_model import compile_prepared_model, RF_PHYSICS
     oa_domains = {}
     for instance, design in oa_assembly.components_resolved.items():
         from msplatform.components.orthogonal_accelerator.geometry_members import iter_geometry_members
@@ -2890,7 +3250,7 @@ with patch('subprocess.Popen', side_effect=AssertionError('hidden native action'
         bounds = {axis+suffix:fn(b[i][j] for b in extents)+margin for i,axis in enumerate('xyz')
                   for suffix,j,fn,margin in [('_min',0,min,-1.),('_max',1,max,1.)]}
         oa_domains[instance] = dict(cell_mm_xyz=dict(x=.25,y=.25,z=.1),pa_bounds_mm=bounds)
-    oa_geometry = simion_api.compile_geometry(oa_assembly, numerics=dict(component_domains=oa_domains))
+    oa_geometry = compile_assembly_geometry(oa_assembly, numerics=dict(component_domains=oa_domains))
     oa_drive = dict(clock=dict(clock_epoch_id='installed-OA-model',authority_sha256='A'*64,
         phase_reference_instrument_time_us=0.),groups={instance:{group:dict(kind='static',
         voltage_v=0. if group=='grounded_shield' else 1234.+index) for index,group in enumerate(mapping)}
@@ -2902,7 +3262,7 @@ with patch('subprocess.Popen', side_effect=AssertionError('hidden native action'
     from msplatform.adapters.simion.assembly_fields import plan_fields_execution
     from msplatform.applications.assembly_fields import execute_fields
     assert callable(execute_fields)
-    assert importlib.util.find_spec('msplatform.backends.simion.field_execution') is None
+    assert installed_find_spec('msplatform.backends.simion.field_execution') is None
     oa_field_graph=plan_fields_execution(oa_model,numerics=dict(refine_policy='vendor_default'))
     assert oa_field_graph['expected_operation_ids']==['materialize_geometry','refine_two','refine_three','audit_fields']
     assert plan_fields_execution(oa_model,numerics=dict(refine_policy='vendor_default'),reuse_fields_reference={})['expected_operation_ids']==['audit_fields']
@@ -2910,14 +3270,14 @@ with patch('subprocess.Popen', side_effect=AssertionError('hidden native action'
     try: compile_prepared_model(oa_geometry,oa_assembly.components_resolved,drive=oa_invalid,physics=RF_PHYSICS)
     except ValueError: pass
     else: raise AssertionError('installed OA model accepted a missing actual group')
-    rf_only = assembly_api.assemble(actual_assembly.composition_plan['recipe'], actual_components,
+    rf_only = assembly_api.assemble(actual_assembly.composition_plan['composition'], actual_components,
         local_scope=dict(instance_ids=['multipole'], research_scope='installed independent RF only',
                          boundary_assumptions='explicit local scope; retain complete parent'))
-    rf_geometry = simion_api.compile_geometry(rf_only, numerics=dict(component_domains={
+    rf_geometry = compile_assembly_geometry(rf_only, numerics=dict(component_domains={
         'multipole':dict(cell_mm_xyz=dict(x=.2,y=.2,z=.1))}))
     assert rf_geometry.frontend_geometry['role'] == 'simion_independent_rf_geometry'
     assert set(rf_geometry.frontend_gems) == {'multipole'} and not rf_geometry.downstream_specs
-    from msplatform.backends.simion.model import compile_prepared_model, project_resolved_drive, RF_PHYSICS
+    from msplatform.adapters.simion.prepared_model import compile_prepared_model, project_resolved_drive, RF_PHYSICS
     rf_model_components = {name:rf_geometry.components_resolved[name] for name in rf_geometry.frontend_geometry['composition_plan']['scope']['instance_ids']}
     rf_model_drive = project_resolved_drive(rf_geometry, rf_model_components,
         clock=dict(clock_epoch_id='installed-RF-model-fixture', authority_sha256='A'*64,
@@ -2930,8 +3290,8 @@ with patch('subprocess.Popen', side_effect=AssertionError('hidden native action'
     rf_query = query_capabilities(dict(schema_version=1, operation='prepare_model', arguments=dict(
         compiled=rf_geometry, components_resolved=rf_model_components, drive=rf_model_drive, physics=RF_PHYSICS)))
     assert rf_query['contract_status'] == 'accepted' and rf_query['native_qualification'] == 'not_granted'
-    assert rf_query['validator'] == 'msplatform.backends.simion.model.compile_prepared_model'
-    from msplatform.backends.simion.native_plans import plan_model_preparation
+    assert rf_query['validator'] == 'msplatform.adapters.simion.prepared_model.compile_prepared_model'
+    from msplatform.adapters.simion.native_plans import plan_model_preparation
     from msplatform.adapters.simion.resources import structural_seed_path
     from msplatform.execution.resources import resource_path
     from msplatform.io.manifest_records import file_record
@@ -2958,8 +3318,8 @@ with patch('subprocess.Popen', side_effect=AssertionError('hidden native action'
     import msplatform
     for name in ['refine_rf_field_family.lua','audit_rf_field_family.lua']:
         assert native_resource_path(name).is_file() and native_resource_path(name).is_relative_to(pathlib.Path(msplatform.__file__).parent)
-    from msplatform.backends.simion.tracing_execution import plan_tracing_execution
-    from msplatform.backends.simion.rf_tracing_program import render_rf_controls
+    from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
+    from msplatform.adapters.simion.rf_tracing_program import render_rf_controls
     rf_state=copy.deepcopy(state_row)
     rf_state.update(parent_particle_id=None,source_component_id='multipole',target_component_id='multipole',
         frame_id=rf_geometry.frontend_geometry['composition_plan']['components']['multipole']['local_frame_id'],
@@ -3008,8 +3368,11 @@ with patch('subprocess.Popen', side_effect=AssertionError('hidden native action'
     model_drive = copy.deepcopy(split_study['drive'])
     model_drive.pop('clock_authority')
     model_drive['clock'].update(clock_epoch_id='installed-software-fixture', authority_sha256='A'*64)
-    planned_model = compile_prepared_model(actual_geometry, model_components, drive=model_drive, physics=split_study['physics'])
-    planned_fields = plan_fields_execution(planned_model, numerics=split_study['numerics']['fields'])
+    planned_model = compile_prepared_model(actual_geometry, model_components, drive=model_drive, physics=split_study['physics'],
+        split_facts=split_facts)
+    selected_numerics = split_study['numerics']['fields']
+    split_fields = admit_split_field_facts(planned_model, rf_reference_voltage_v=selected_numerics.get('rf_reference_voltage_v'))
+    planned_fields = plan_fields_execution(planned_model, numerics=selected_numerics, field_facts=split_fields)
     assert len(planned_fields['expected_operation_ids']) == 8
     assert planned_fields['expected_operation_ids'][-2:] == ['build_fields','verify_fields']
 # Full installed RF–IP geometry request; the baseline comes from the existing
@@ -3022,10 +3385,10 @@ assert ip_prism_path == ip_comsol_pure/'msplatform/adapters/comsol/ip_prism.py'
 ip_comsol_baseline = copy.deepcopy(ip['baseline'])
 ip_comsol_baseline['physical_design_selection'] = {'native_grid_mm':.1,'native_aux_segments':60}
 ip_comsol_baseline['electrode_contours'] = copy.deepcopy(ip['formed_contours'])
-ip_comsol_rf = component_api.resolve_component(study.component_requests['multipole'])
+ip_comsol_rf = component_api.resolve_component(study['component_requests']['multipole'])
 ip_comsol_ip = component_api.resolve_component(dict(provider_id='ion_processor',
     design=dict(baseline=ip_comsol_baseline)))
-ip_comsol_recipe = study.recipe
+ip_comsol_recipe = study['composition']
 ip_comsol_rf_row, ip_comsol_ip_row = ip_comsol_recipe['instances']
 ip_comsol_rf_row['transform']['translation_mm'] = [-ip_comsol_rf.assembly_interface['ports']['mechanical_exit']['center_mm'][2],0,0]
 ip_comsol_ip_row.update(instance_id='ion_processor',project_id='ion_processor')
@@ -3073,7 +3436,7 @@ from msplatform.adapters.simion import scalar_fill as installed_scalar_fill
 from msplatform.adapters.simion.standalone_pa_composition import PaHeader
 scalar_fill_path = pathlib.Path(installed_scalar_fill.__file__).resolve()
 from msplatform.assembly import scalar_interiors as installed_scalar_interiors
-assert importlib.util.find_spec('msplatform.backends.comsol.assembly_scalar_fill') is None
+assert installed_find_spec('msplatform.backends.comsol.assembly_scalar_fill') is None
 scalar_interiors_path = pathlib.Path(installed_scalar_interiors.__file__).resolve()
 scalar_pure = pathlib.Path(sysconfig.get_path('purelib')).resolve()
 assert scalar_fill_path == scalar_pure/'msplatform/adapters/simion/scalar_fill.py'
@@ -3137,7 +3500,7 @@ assert {name:len(actual_components[name].assembly_interface['component_electrode
         for name in ('oa','tof')} == {'oa':25,'tof':18}
 assert len(actual_geometry.downstream_specs) == 3 and all(actual_geometry.frontend_gems.values())
 # Explicit inert RF wire fixture exercises the installed parser, not SIMION.
-from msplatform.backends.simion.rf_tracing_collection import collect_rf_tracing_logs
+from msplatform.adapters.simion.rf_tracing_collection import collect_rf_tracing_logs
 wire_source=rf_tracing_plan['rows'][0]
 rf_control=render_rf_controls(rf_model,rf_tracing_plan,assets={},native_sources={})
 wire_birth=dict(event='source_release',reason='none',particle_id=wire_source['particle_id'],ion=1,
@@ -3169,24 +3532,34 @@ from msplatform.execution.resources import resource_path
 from msplatform.io.manifest_records import file_record
 from msplatform.execution.terminal_publication import publish_terminal_state
 
-# Explicit inert records exercise actual installed paired analysis and Cartesian CLI.
+# Explicit inert records exercise installed paired analysis and current Cartesian preparation.
 from msplatform.analysis.paired_accelerator_pulse import compare_paired_accelerator_pulse
-from msplatform.adapters.comsol.prepulse_replay import build_comsol_prepulse_replay
+from msplatform.adapters.comsol import prepulse_replay
+from msplatform.applications.paired_accelerator_pulse_inputs import select_current_prepulse_states
+from msplatform.results.artifacts import open_artifact
 paired_fixture = fixture['paired_pulse_analysis']
 paired_output = root/('paired-analysis-'+sys.argv[2])
 paired_output.mkdir()
-replay_metadata = build_comsol_prepulse_replay(pathlib.Path(paired_fixture['collection']),
-    pathlib.Path(paired_fixture['geometry']), paired_output/'release.csv', paired_output/'metadata.json',
-    mass_amu=100, charge_state=1, pulse_decision_path=pathlib.Path(paired_fixture['decision']))
-assert (paired_output/'release.csv').read_text(encoding='utf-8') == paired_fixture['expected_release']
-serialized_replay_metadata = json.loads((paired_output/'metadata.json').read_text(encoding='utf-8'))
-for key in ('selection','clock_epoch_id','species','selection_basis','coordinate_frame',
-            'maximum_energy_round_trip_error_eV','maximum_velocity_serialization_error_m_per_s'):
-    assert serialized_replay_metadata[key] == paired_fixture['expected_metadata'][key], key
+source = open_artifact(paired_fixture['trajectory'], expected_kind='trajectory_result')
+selection = select_current_prepulse_states(source, static_plan=paired_fixture['static_plan'],
+    capture_time_us=paired_fixture['capture_time_us'])
+replay_metadata = prepulse_replay.write_pulse_cartesian_release(selection, frame_id=paired_fixture['static_plan']['coordinate_frame'],
+    release_output_path=paired_output/'release.csv', metadata_output_path=paired_output/'metadata.json')
+assert replay_metadata['selected_particle_ids'] == [7, 99, 123]
+import csv
+with (paired_output/'release.csv').open(newline='',encoding='utf-8') as stream:
+    paired_rows = list(csv.DictReader(stream))
+assert [int(row['particle_id']) for row in paired_rows] == [7, 99, 123]
+assert all([float(row[key]) for key in ('x_mm','y_mm','z_mm','vx_m_per_s','vy_m_per_s','vz_m_per_s')]
+           == [1., -2., -18., 1000., -2000., 3000.] for row in paired_rows)
 comparison_report = compare_paired_accelerator_pulse(pathlib.Path(paired_fixture['plan']),
     pathlib.Path(paired_fixture['comsol']), pathlib.Path(paired_fixture['simion']), paired_output/'comparison')
-assert (paired_output/'comparison/paired_pulse_differences.csv').read_text(encoding='utf-8') == paired_fixture['expected_differences']
-assert {k:v for k,v in comparison_report.items() if k!='differences_csv'} == {k:v for k,v in paired_fixture['expected_comparison'].items() if k!='differences_csv'}
+from msplatform.results.export import export_csv
+comparison_dir = paired_output/'comparison'
+assert not (comparison_dir/'paired_pulse_differences.csv').exists()
+export_csv('paired-pulse-differences', comparison_dir/'paired_pulse_comparison.json', paired_output/'differences.csv')
+assert (paired_output/'differences.csv').read_text(encoding='utf-8') == paired_fixture['expected_differences']
+assert {k:v for k,v in comparison_report.items() if k!='differences_table'} == {k:v for k,v in paired_fixture['expected_comparison'].items() if k!='differences_table'}
 assert comparison_report['qualification'] == 'diagnostic_only'
 for module_name in ('msplatform.analysis.paired_accelerator_pulse','msplatform.adapters.comsol.prepulse_replay'):
     assert pathlib.Path(sys.modules[module_name].__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')).resolve())
@@ -3208,14 +3581,11 @@ assert pathlib.Path(replay.__file__).resolve().is_relative_to(pathlib.Path(sysco
 sys.argv=['msplatform.adapters.comsol.prepulse_replay',*sys.argv[1:]]
 runpy.run_module(sys.argv[0],run_name='__main__')
 """
-cli_result = subprocess.run([sys.executable,'-I','-c',cli_bootstrap,json.dumps([str(p) for p in blocked_source_roots]),
-    '--collection',paired_fixture['collection'],'--geometry',paired_fixture['geometry'],
-    '--release-output',str(paired_output/'cli-release.csv'),'--metadata-output',str(paired_output/'cli-metadata.json'),
-    '--mass-amu','100','--charge-state','1','--pulse-decision',paired_fixture['decision']],
+cli_result = subprocess.run([sys.executable,'-I','-c',cli_bootstrap,json.dumps([str(p) for p in blocked_source_roots]),'--help'],
     cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30)
-assert cli_result.returncode == 0,cli_result.stdout+cli_result.stderr
-assert 'COMSOL_PREPULSE_REPLAY_INPUT=PASS PARTICLES=1' in cli_result.stdout
-assert (paired_output/'cli-release.csv').read_bytes() == (paired_output/'release.csv').read_bytes()
+assert cli_result.returncode != 0,cli_result.stdout+cli_result.stderr
+assert 'historical pre-pulse export command is retired' in cli_result.stderr
+assert not hasattr(prepulse_replay, 'build_comsol_prepulse_replay')
 
 # A declared software data fixture checks installed reading, not native science.
 read_root = root/('published_contract_fixture_' + sys.argv[2])
@@ -3229,7 +3599,7 @@ publish_terminal_state(read_root, {'status':'failed'}, read_manifest)
 artifact_reference = dict(manifest=file_record(read_root/'run_manifest.json'),product_id='contract')
 with patch('subprocess.Popen', side_effect=AssertionError('read started native action')), \
      patch.object(pathlib.Path, 'write_text', side_effect=AssertionError('read wrote data')):
-    assert importlib.util.find_spec('msplatform.api') is None
+    assert installed_find_spec('msplatform.api') is None
     from msplatform.results.artifacts import open_artifact
     reopened = open_artifact(artifact_reference,expected_kind='trajectory_result')
     assert reopened.data_path('state') == (root/'neutral-state.csv').resolve()
@@ -3302,38 +3672,13 @@ assert mr_cad_path==pathlib.Path(sysconfig.get_path('purelib')).resolve()/'mspla
 from msplatform.results import mr_cad_delivery as mr_cad_product
 from msplatform.applications import cad_execution as cad_worker
 cad_pure = pathlib.Path(sysconfig.get_path('purelib')).resolve()
-assert importlib.util.find_spec('msplatform.applications.mr_cad_delivery') is None
+assert installed_find_spec('msplatform.applications.mr_cad_delivery') is None
+assert installed_find_spec('msplatform.applications.mr_cad_worker') is None
 assert not (cad_pure/'msplatform/applications/resources/mr_cad_worker.ps1').exists()
 assert not (cad_pure/'msplatform/workflows/resources/resolved_cad_export_action.ps1').exists()
 assert not (cad_pure/'msplatform/adapters/solidworks/resources/mr_cad_worker.ps1').exists()
-assert importlib.util.find_spec('msplatform.adapters.solidworks.mr_cad_worker') is None
-assert importlib.util.find_spec('msplatform.compute.mr_cad_delivery') is None
-assert (cad_pure/'msplatform/applications/resources/mr_mirror_geometry_action.ps1').is_file()
-assert not (cad_pure/'msplatform/workflows/resources/mirror_l0_l1_candidate_action.ps1').exists()
-assert importlib.util.find_spec('msplatform.applications.mr_mirror_geometry') is not None
-assert (cad_pure/'msplatform/applications/resources/single_center_timestep_convergence_action.ps1').is_file()
-assert not (cad_pure/'msplatform/workflows/resources/single_center_timestep_convergence_action.ps1').exists()
-assert importlib.util.find_spec('msplatform.applications.mr_timestep_convergence') is not None
-assert importlib.util.find_spec('msplatform.workflows.mr_design.single_center_timestep_convergence') is None
-mr_timestep_help = subprocess.run([sys.executable,'-I','-B','-m','msplatform','mr-timestep-convergence','--help'],
-                                  cwd=root,capture_output=True,timeout=30)
-assert mr_timestep_help.returncode == 0 and b'--request' in mr_timestep_help.stdout, mr_timestep_help.stderr
-assert (cad_pure/'msplatform/applications/resources/freeze_bunch_pulse_schedule_action.ps1').is_file()
-assert not (cad_pure/'msplatform/workflows/resources/freeze_bunch_pulse_schedule_action.ps1').exists()
-from msplatform.applications import mr_bunch_source as mr_bunch_application
-from msplatform.components.multi_reflection_tof import bunch_timing as mr_bunch_timing
-from msplatform.results import mr_bunch_source as mr_bunch_product
-assert pathlib.Path(mr_bunch_application.__file__).resolve() == cad_pure/'msplatform/applications/mr_bunch_source.py'
-assert pathlib.Path(mr_bunch_timing.__file__).resolve() == cad_pure/'msplatform/components/multi_reflection_tof/bunch_timing.py'
-assert pathlib.Path(mr_bunch_product.__file__).resolve() == cad_pure/'msplatform/results/mr_bunch_source.py'
-mr_bunch_help = subprocess.run([sys.executable,'-I','-B','-m','msplatform','mr-bunch-pulse-schedule','--help'],
-                               cwd=root,capture_output=True,timeout=30)
-assert mr_bunch_help.returncode == 0 and b'--request' in mr_bunch_help.stdout, mr_bunch_help.stderr
-mr_bunch_retired = subprocess.run([sys.executable,'-I','-B','-m','msplatform.backends.simion.mr_bunch_source',
-                                  'freeze-schedule','--help'],cwd=root,capture_output=True,timeout=30)
-assert mr_bunch_retired.returncode != 0, mr_bunch_retired.stdout
-for old_mirror in ('mirror_l0_hardware_candidate', 'mirror_l0_l1_hardware_candidate', 'mirror_l0_l1_run_summary'):
-    assert importlib.util.find_spec('msplatform.workflows.mr_design.'+old_mirror) is None
+assert installed_find_spec('msplatform.adapters.solidworks.mr_cad_worker') is None
+assert installed_find_spec('msplatform.compute.mr_cad_delivery') is None
 mr_cad_cli = subprocess.run([sys.executable,'-I','-B','-m','msplatform','mr-cad-delivery','--help'],
                             cwd=root, capture_output=True, timeout=30)
 assert mr_cad_cli.returncode == 2 and b'invalid choice' in mr_cad_cli.stderr, mr_cad_cli.stderr
@@ -3343,9 +3688,9 @@ assert mr_cad_old_cli.returncode != 0 and b'No module named' in mr_cad_old_cli.s
 assert pathlib.Path(mr_cad_product.__file__).resolve() == cad_pure/'msplatform/results/mr_cad_delivery.py'
 assert pathlib.Path(cad_worker.__file__).resolve() == cad_pure/'msplatform/applications/cad_execution.py'
 assert 'from msplatform.applications.cad_execution import export_worker' in cad_worker.WORKER_CODE
-assert importlib.util.find_spec('msplatform.exporters') is None
+assert installed_find_spec('msplatform.exporters') is None
 for old_cad_module in ('msplatform.applications.solidworks', 'msplatform.applications.solidworks_worker'):
-    assert importlib.util.find_spec(old_cad_module) is None, old_cad_module
+    assert installed_find_spec(old_cad_module) is None, old_cad_module
 assert mr_cad_path.stat().st_size==mr_cad_fixture['module_bytes']
 assert hashlib.sha256(mr_cad_path.read_bytes()).hexdigest()==mr_cad_fixture['module_sha256']
 mr_cad_inputs=copy.deepcopy((mr_cad_fixture['geometry'],mr_cad_fixture['authority']))
@@ -3411,7 +3756,7 @@ from inspect import signature as installed_signature
 assert not hasattr(installed_historical_state_selection, 'prepare_handoff_states')
 assert not hasattr(installed_historical_state_selection, 'HandoffResult')
 assert 'source_reference' not in installed_signature(simion_api.trace_particles).parameters
-assert importlib.util.find_spec('msplatform.assembly.ip_mr_handoff') is None
+assert installed_find_spec('msplatform.assembly.ip_mr_handoff') is None
 clock = ClockIdentity(comparison['authority']['clock_epoch_id'],comparison['authority']['authority']['sha256'])
 provenance = copy.deepcopy(comparison['historical_provenance'])
 mother_records = comparison_mother_records(comparison['mother_records'])
@@ -3451,8 +3796,8 @@ with patch('subprocess.Popen',side_effect=AssertionError('comparison launched to
     from msplatform.compute.api import calculate as installed_compute
     from msplatform.compute.trajectory_analysis import TrajectoryAnalysisRequest, TrajectoryComparisonRequest
     from msplatform.results.trajectory_product import read_trajectory_product
-    assert find_spec('msplatform.backends.simion.trajectory_analysis') is None
-    assert find_spec('msplatform.backends.simion.trajectory_comparison') is None
+    assert installed_find_spec('msplatform.backends.simion.trajectory_analysis') is None
+    assert installed_find_spec('msplatform.backends.simion.trajectory_comparison') is None
     installed_trajectory_v1 = read_trajectory_product(comparison_ref)
     installed_trajectory_v2 = read_trajectory_product(comparison_v2_ref)
     assert installed_trajectory_v1.product_schema_version == 1 and installed_trajectory_v2.product_schema_version == 2
@@ -3475,7 +3820,7 @@ print('INSTALLED_PUBLIC_COMPARISON=PASS')
 from msplatform.compute import rf_transport_metrics as installed_rf_metrics
 from msplatform.results import rf_transport as installed_rf_transport
 assert callable(installed_rf_metrics.main) and callable(installed_rf_transport.read_rf_transport_rows)
-assert importlib.util.find_spec('msplatform.backends.comsol.rf_transport_metrics') is None
+assert installed_find_spec('msplatform.backends.comsol.rf_transport_metrics') is None
 import msplatform.examples
 example_path = pathlib.Path(msplatform.examples.__file__).with_name('rf_split_oatof_native_small_v1.json')
 # RF_FINITE_EXTRACTION_INSTALLED_BEGIN
@@ -3510,11 +3855,11 @@ print('INSTALLED_RF_FINITE_EXTRACTION=PASS')
 
 # Exercise current public native Recipes and their direct backend owners.
 from msplatform.inputs.tracing_author import read_trace_author as sfi_load_recipe
-from msplatform.workflows.native_tracing import (_realizations as sfi_realizations,
-    preflight_native as sfi_preflight, compile_simion_model as sfi_compile_model)
+from msplatform.particle_release.realization import realize_particle_release as sfi_realizations
+from msplatform.applications.native_tracing import preflight_native as sfi_preflight, compile_simion_model as sfi_compile_model
 from msplatform.adapters.simion.prepared_model import model_geometry as sfi_model_geometry
-from msplatform.backends.simion import native_plans as sfi_native_plans
-from msplatform.backends.simion.native_plans import plan_solve_fields as sfi_plan_fields
+from msplatform.adapters.simion import native_plans as sfi_native_plans
+from msplatform.adapters.simion.native_plans import plan_solve_fields as sfi_plan_fields
 workflow_modes = []
 # Retired handoff producer is absent; public original-birth tracing is covered below.
 assert installed_missing_module('msplatform.workflows.multipole_ip.prepare')
@@ -3582,7 +3927,7 @@ try:
 finally:
     gas_policy_backup.rename(gas_policy_path)
 
-from msplatform.workflows import historical_joint_analysis as admission_module
+from msplatform.applications import joint_analysis as admission_module
 from msplatform.storage.store import ArtifactStore as AdmissionStore
 import msplatform.contracts.trajectory_recording as recording_module
 assert pathlib.Path(admission_module.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')))
@@ -3727,14 +4072,14 @@ for case in fixture['single_reflection_workflow']:
     inputs.mkdir(parents=True)
     loaded = sfi_load_recipe(case['author'])
     recipe = loaded.to_dict()
-    assert recipe['schema_version'] == case['version'] == 2
+    assert recipe['schema_version'] == case['version'] == 4
     capability = sfi_preflight(recipe)
     assert capability['implemented'] is True and capability['native_verified'] is False
     frozen = prepared_run/'frozen'
     frozen.mkdir()
     for name, snapshot in recipe['resource_snapshots'].items():
         (frozen/name).write_bytes(base64.b64decode(snapshot['bytes_base64'], validate=True))
-    packets = sfi_realizations(recipe['study']['document']['release'], resource_root=frozen)
+    packets = sfi_realizations(recipe['resolved_release'], resource_root=frozen)
     assert len(packets) == 1
     packet = packets[0].to_dict() if hasattr(packets[0], 'to_dict') else packets[0]
     assert len(packet['rows']) == case['particle_count']
@@ -3743,9 +4088,10 @@ for case in fixture['single_reflection_workflow']:
     model = sfi_compile_model(recipe)
     assert model.document['model_identity_sha256'] == case['model_identity_sha256']
     compiled = sfi_model_geometry(model)
-    field_numerics = copy.deepcopy(recipe['study']['document']['numerics']['fields'])
+    field_numerics = copy.deepcopy(recipe['numerics']['fields'])
     field_numerics.pop('downstream_convergence_v')
-    native_field_plan = sfi_plan_fields(model, numerics=field_numerics)
+    sfi_field_facts = admit_split_field_facts(model, rf_reference_voltage_v=field_numerics.get('rf_reference_voltage_v'))
+    native_field_plan = sfi_plan_fields(model, numerics=field_numerics, field_facts=sfi_field_facts)
     field_design = native_field_plan['field_design']
     for domain in field_design['domains']:
         domain['gem_sha256'] = domain['gem_sha256'].upper()
@@ -3771,7 +4117,7 @@ producer_backup=producer_path.with_suffix('.absent')
 producer_path.rename(producer_backup)
 try:
     missing_producer=subprocess.run([sys.executable,'-I','-c',
-        'from msplatform.backends.simion import native_plans'],
+        'from msplatform.adapters.simion import native_plans'],
         cwd=root,capture_output=True,timeout=30)
     assert missing_producer.returncode!=0 and b'native_plans' in missing_producer.stderr
 finally:
@@ -3779,7 +4125,7 @@ finally:
 
 # Read an exact historical native-log fixture through the installed collector.
 collection_case = fixture['single_reflection_historical_collection']
-from msplatform.backends.simion.tracing_collection import collect_tracing_logs
+from msplatform.adapters.simion.tracing_collection import collect_tracing_logs
 collection_source_rows = {int(pid):row for pid,row in collection_case['source_rows'].items()}
 actual_collection = collect_tracing_logs([pathlib.Path(collection_case['log'])],
     source_rows=collection_source_rows, source_provenance=collection_case['source_provenance'],
@@ -3805,8 +4151,8 @@ else:
     raise AssertionError('installed collector accepted missing native completion')
 
 # Current runs use the v2 tracing index; legacy v1 is only an exact historical read.
-from msplatform.backends.simion.tracing_units import (inspect_tracing_recovery,prepare_tracing_recovery,
-    select_tracing_recovery_records)
+from msplatform.applications.tracing_recovery import inspect_tracing_recovery, prepare_tracing_recovery
+from msplatform.results.simion_tracing_units import select_tracing_recovery_records
 from msplatform.execution import partitioning as batch_partition
 continuation_case=fixture['single_reflection_continuation'][int(sys.argv[2])]
 inspected=inspect_tracing_recovery(continuation_case['plan'],continuation_case['reference'])
@@ -3884,20 +4230,25 @@ def offline_only(event,args):
         target=pathlib.Path(args[0]).resolve()
         if any(target.is_relative_to(path) for path in blocked):raise AssertionError('author source read: '+str(target))
 sys.addaudithook(offline_only)
-spec=importlib.util.find_spec('msplatform.workflows.historical_joint_analysis')
+assert not (pathlib.Path(sysconfig.get_path('purelib'))/'msplatform/workflows/historical_joint_analysis.py').exists()
+spec=importlib.util.find_spec('msplatform.applications.mr_recorded_analysis')
 assert pathlib.Path(spec.origin).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')).resolve())
 sys.argv=['diagnostics',*sys.argv[1:]]
-try:runpy.run_module('msplatform.workflows.historical_joint_analysis',run_name='__main__')
+try:runpy.run_module('msplatform.applications.mr_recorded_analysis',run_name='__main__')
 except SystemExit as error:
     if error.code not in (0,None):raise
 assert all(pathlib.Path(module.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')).resolve())
     for name,module in sys.modules.items() if name.startswith('msplatform.') and getattr(module,'__file__',None))
 print('INSTALLED_MR_ANALYSIS=PASS')
 """
+old_mr_analysis = subprocess.run(
+    [sys.executable,'-I','-m','msplatform.workflows.historical_joint_analysis','--help'],
+    cwd=root,capture_output=True,timeout=30)
+assert old_mr_analysis.returncode!=0 and b'msplatform.workflows.historical_joint_analysis' in old_mr_analysis.stderr
 for case in fixture['recorded_joint_diagnostics']:
     output = root / ('installed-mr-' + case['kind'] + '-' + sys.argv[2])
     arguments = [sys.executable,'-I','-c',mr_child,json.dumps([str(value) for value in blocked_source_roots]),
-        'analyze-joint','--preparation',case['preparation'],'--log',case['log'],'--output',str(output)]
+        '--preparation',case['preparation'],'--log',case['log'],'--output',str(output)]
     completed = subprocess.run(arguments,cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=60)
     assert completed.returncode==0 and 'INSTALLED_MR_ANALYSIS=PASS' in completed.stdout, completed.stdout+completed.stderr
     result=json.loads((output/'diagnostics_receipt.json').read_text(encoding='utf-8'))
@@ -4021,7 +4372,7 @@ class PureKernelOnly(importlib.abc.MetaPathFinder):
 sys.meta_path.insert(0,PureKernelOnly())
 import numpy as np
 from msplatform.components.orthogonal_accelerator.three_zone_ideal_theory import AffineSource,OuterGeometry,derive_three_zone_state
-from msplatform.components.single_reflection_oa_tof import three_zone_ideal_theory as theory,three_zone_ideal_root_solver as roots
+from msplatform.assembly.models.oa_tof import ideal_time_of_flight as theory,ideal_root_solver as roots
 purelib=Path(request['purelib']).resolve()
 origins={module.__name__:str(Path(module.__file__).resolve()) for module in (theory,roots)}
 assert all(Path(value).is_relative_to(purelib) for value in origins.values()),origins
@@ -4092,7 +4443,7 @@ class PureSource(importlib.abc.MetaPathFinder):
   if any(fullname==name or fullname.startswith(name+'.') for name in ('common','projects','integrations','msplatform.backends','msplatform.execution')):raise AssertionError('TOF source imported host/checkout: '+fullname)
 sys.meta_path.insert(0,PureSource())
 import numpy as np
-from msplatform.assembly.models.oa_tof import ideal_source_comparison as source,ideal_acceptance_theory as acceptance
+from msplatform.components.single_reflection_oa_tof import ideal_source_comparison as source,ideal_acceptance_theory as acceptance
 from msplatform.components.orthogonal_accelerator.three_zone_ideal_theory import AffineSource,ThreeZoneState
 from msplatform.assembly.models.oa_tof.ideal_time_of_flight import ReflectronGeometry,InnerSolution
 from msplatform.analysis.peak_metrics import AnalysisSettings
@@ -4398,7 +4749,8 @@ print('INSTALLED_RF_TRANSPORT_WORKFLOW=PASS')
 # RF_TRANSPORT_WORKFLOW_INSTALLED_END
 
 # MR_PUBLIC_PROVIDER_INSTALLED_BEGIN
-mrp_request = fixture['mr_public_provider']
+mrp_request = copy.deepcopy(fixture['mr_public_provider'])
+mrp_author_sha256 = mrp_request.pop('author_sha256')
 mrp_fixture_before = copy.deepcopy(mrp_request)
 from msplatform import components as mrp_components
 from msplatform.capabilities import capabilities as mrp_capabilities
@@ -4467,6 +4819,32 @@ try:
 finally:
     mrp_held.rename(mrp_owner)
 assert mrp_owner.read_bytes() == mrp_bytes
+mrp_package = mrp_purelib / 'msplatform'
+mrp_author = mrp_package / 'components/multi_reflection_tof/config/mr_physical_model_v2.json'
+mrp_oa_source = mrp_package / 'components/orthogonal_accelerator/component_contract.json'
+mrp_author_bytes = mrp_author.read_bytes()
+assert hashlib.sha256(mrp_author_bytes).hexdigest() == mrp_author_sha256
+assert not (mrp_author.parent.parent / 'simion_candidate_two_zone.json').exists()
+mrp_corridor_output = root / ('mr-corridor-' + sys.argv[2] + '.gem')
+mrp_corridor_command = [sys.executable, '-I', '-B', '-m',
+    'msplatform.applications.mr_corridor_preparation', 'geometry',
+    '--contract', str(mrp_author), '--accelerator-component-contract', str(mrp_oa_source),
+    '--accelerator-geometry-profile-id', mrp_request['geometry_profile_id'], '--output']
+mrp_corridor = subprocess.run([*mrp_corridor_command, str(mrp_corridor_output)],
+    cwd=root, capture_output=True, text=True, encoding='utf-8', timeout=30, check=False)
+assert mrp_corridor.returncode == 0, mrp_corridor.stdout + mrp_corridor.stderr
+assert 'native full-flight corridor' in mrp_corridor_output.read_text(encoding='utf-8')
+mrp_corridor_alias = subprocess.run([*mrp_corridor_command, str(mrp_author)],
+    cwd=root, capture_output=True, text=True, encoding='utf-8', timeout=30, check=False)
+assert mrp_corridor_alias.returncode != 0 and 'aliases a declared input' in mrp_corridor_alias.stderr
+assert mrp_author.read_bytes() == mrp_author_bytes
+for mrp_retired in ('native_corridor_geometry', 'native_corridor_identity',
+                    'native_corridor_freeze', 'native_corridor_response_bank'):
+    mrp_old = subprocess.run([sys.executable, '-I', '-B', '-m',
+        'msplatform.backends.simion.' + mrp_retired, '--help'],
+        cwd=root, capture_output=True, text=True, encoding='utf-8', timeout=30, check=False)
+    assert mrp_old.returncode != 0 and 'No module named' in mrp_old.stderr, mrp_old.stderr
+print('INSTALLED_MR_CORRIDOR_INPUTS=PASS')
 print('INSTALLED_MR_PUBLIC_PROVIDER=PASS')
 # MR_PUBLIC_PROVIDER_INSTALLED_END
 
@@ -4542,9 +4920,9 @@ print('INSTALLED_MR_INTERFACE=PASS cases=16')
 # MR_INTERFACE_INSTALLED_END
 
 # MR_BACKEND_GEOMETRY_INSTALLED_BEGIN
-from msplatform.backends.simion import mr_geometry as mr_gem_owner
+from msplatform.adapters.simion import mr_geometry as mr_gem_owner
 assert pathlib.Path(mr_gem_owner.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')).resolve())
-assert importlib.util.find_spec('msplatform.components.multi_reflection_tof.analyzer_candidate_geometry') is None
+assert installed_find_spec('msplatform.components.multi_reflection_tof.analyzer_candidate_geometry') is None
 mr_gem_fixture = fixture['mr_backend_geometry']
 mr_gem_input_before = pathlib.Path(sys.argv[1]).read_bytes()
 for mr_gem_case in mr_gem_fixture['cases']:
@@ -4562,7 +4940,7 @@ mr_gem_held = mr_gem_module.with_name(mr_gem_module.name + '.missing-test-held')
 mr_gem_module.rename(mr_gem_held)
 try:
     mr_gem_missing = subprocess.run([sys.executable, '-I', '-B', '-c',
-        'import msplatform.backends.simion.mr_geometry'], cwd=root, capture_output=True,
+        'import msplatform.adapters.simion.mr_geometry'], cwd=root, capture_output=True,
         text=True, encoding='utf-8', timeout=30, check=False)
     assert mr_gem_missing.returncode != 0 and 'mr_geometry' in mr_gem_missing.stderr, mr_gem_missing.stderr
     missing_rejected.append('mr_backend_geometry')
@@ -4753,7 +5131,7 @@ print('INSTALLED_FIELD_COMPARISON=PASS')# FIELD_COMPARISON_INSTALLED_END
 
 
 # Provider-specific recorded analysis: actual explicit fixture and its unchanged protocol2 report.
-from msplatform.workflows import oa_focus_analysis as focus_analysis
+from msplatform.applications import oa_focus_results as focus_analysis
 focus_fixture=fixture['oa_focus_analysis']
 focus_actual=focus_analysis.analyze(pathlib.Path(focus_fixture['events']),
     pathlib.Path(focus_fixture['release_receipt']),pathlib.Path(focus_fixture['campaign']),
@@ -4763,7 +5141,7 @@ assert focus_actual['schema_version']==2 and focus_actual['focus_particle_count'
 focus_contract=root/('focus-contract-'+sys.argv[2]+'.json')
 focus_contract.write_text(json.dumps(focus_fixture['component_contract']),encoding='utf-8')
 focus_output=root/('focus-analysis-'+sys.argv[2]+'.json')
-focus_arguments=[sys.executable,'-I','-B','-m','msplatform.workflows.oa_focus_analysis',
+focus_arguments=[sys.executable,'-I','-B','-m','msplatform.applications.oa_focus_results',
     '--events',focus_fixture['events'],'--release-receipt',focus_fixture['release_receipt'],
     '--campaign',focus_fixture['campaign'],'--component-contract',str(focus_contract),'--output',str(focus_output)]
 focus_cli=subprocess.run(focus_arguments,cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30)
@@ -4777,14 +5155,14 @@ focus_module.rename(focus_hidden)
 try:
     focus_missing=subprocess.run([sys.executable,'-I','-B','-m',focus_analysis.__name__],cwd=root,
         capture_output=True,text=True,encoding='utf-8',timeout=30)
-    assert focus_missing.returncode!=0 and 'focus_analysis' in focus_missing.stderr,focus_missing.stderr
+    assert focus_missing.returncode!=0 and 'oa_focus_results' in focus_missing.stderr,focus_missing.stderr
 finally:focus_hidden.rename(focus_module)
 assert focus_module.read_bytes()==focus_bytes
 missing_rejected.append('oa_focus_analysis')
 print('INSTALLED_OA_FOCUS_ANALYSIS=PASS')
 
 # Synthetic source materialization; actual installed asset, header and support verification.
-from msplatform.backends.simion import collision_overlay as installed_collision
+from msplatform.applications import static_field_binding as installed_collision
 collision_module=pathlib.Path(installed_collision.__file__).resolve()
 assert collision_module.is_relative_to(pathlib.Path(sysconfig.get_path('purelib')).resolve())
 assert all(not collision_module.is_relative_to(path) for path in blocked_source_roots)
@@ -4801,9 +5179,9 @@ def reject_author(event, values):
         path=pathlib.Path(os.fsdecode(values[0])).resolve()
         if any(path.is_relative_to(source) for source in blocked): raise AssertionError('author source read: '+str(path))
 sys.addaudithook(reject_author)
-collision=importlib.import_module('msplatform.backends.simion.collision_overlay')
+collision=importlib.import_module('msplatform.applications.static_field_binding')
 collision_header=importlib.import_module('msplatform.adapters.simion.collision_pa')
-binding_module=importlib.import_module('msplatform.backends.comsol.static_field_binding')
+binding_module=importlib.import_module('msplatform.applications.static_field_binding')
 purelib=pathlib.Path(sysconfig.get_path('purelib')).resolve()
 assert all(pathlib.Path(module.__file__).resolve().is_relative_to(purelib) for module in (collision,collision_header,binding_module))
 assert not hasattr(collision,'collision_pa_header')
@@ -4850,7 +5228,7 @@ assert not collision_held.exists()
 collision_module.rename(collision_held)
 try:
     collision_missing=subprocess.run(collision_args,cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30,check=False)
-    assert collision_missing.returncode!=0 and "No module named 'msplatform.backends.simion.collision_overlay'" in collision_missing.stderr,collision_missing.stderr
+    assert collision_missing.returncode!=0 and "No module named 'msplatform.applications.static_field_binding'" in collision_missing.stderr,collision_missing.stderr
 finally:
     collision_held.rename(collision_module)
 assert collision_module.read_bytes()==collision_bytes
@@ -4889,7 +5267,8 @@ sys.addaudithook(reject)
 module=importlib.import_module('msplatform.analysis.detector_census')
 reader=importlib.import_module('msplatform.adapters.simion.detector_census')
 from msplatform.compute.api import calculate
-from msplatform.compute.oa_simion_detector import SimionDetectorAnalysisRequest
+from msplatform.inputs.oa_simion_detector import SimionDetectorAnalysisRequest
+assert importlib.util.find_spec('msplatform.compute.oa_simion_detector') is None
 for imported in (module,reader):
     assert pathlib.Path(imported.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')).resolve())
 fixture=json.loads((work/'expected.json').read_text(encoding='utf-8'))
@@ -4921,9 +5300,11 @@ for name,old in fixture['cases'].items():
         assert csv==old['csv_text'].encode('utf-8') and hashlib.sha256(csv).hexdigest()==old['csv_sha256'],name
         assert list(table.columns)==old['columns'] and [str(value) for value in table.dtypes]==old['dtypes'],name
         if name=='computed':
-            report=work/'computed-particles.csv'
-            assert calculate(SimionDetectorAnalysisRequest(log,ion,report,'test','fixed',radius,allow))==expected
-            assert report.read_bytes()==csv
+            before=set(work.iterdir())
+            result=calculate(SimionDetectorAnalysisRequest(log,ion,'test','fixed',radius,allow))
+            assert result['summary']==expected
+            assert result['particles'].equals(table)
+            assert set(work.iterdir())==before
     check_inputs()
 print('INSTALLED_DETECTOR_CENSUS=PASS')
 """
@@ -4948,97 +5329,63 @@ missing_rejected.append('detector_census')
 print('INSTALLED_DETECTOR_CENSUS=PASS')
 
 
-# Real installed OA receipt consumer, using synthetic metadata-valid payloads.
-from msplatform.workflows import oa_focus_mr_runtime_receipt as oa_mr_receipt
+# Exact archived OA-to-MR receipt is data only; the old writer is unavailable.
+from msplatform.applications import historical_oa_focus_receipt as oa_mr_receipt
 receipt_fixture=fixture['oa_mr_runtime_receipt']
 receipt_module=pathlib.Path(oa_mr_receipt.__file__).resolve()
 assert receipt_module.is_relative_to(pathlib.Path(sysconfig.get_path('purelib')).resolve())
-assert all(not receipt_module.is_relative_to(source) for source in blocked_source_roots)
-receipt_output=pathlib.Path(receipt_fixture['output'])
-receipt_args=['--workflow-receipt',receipt_fixture['workflow_receipt_path'],
-    '--pa-result',receipt_fixture['pa_result_path'],'--pa-manifest',receipt_fixture['pa_manifest_path'],
-    '--campaign',receipt_fixture['campaign_path'],'--plan',receipt_fixture['plan_path'],
-    '--output',str(receipt_output)]
-receipt_command=[sys.executable,'-I','-B','-X','utf8','-m',oa_mr_receipt.__name__,*receipt_args]
-receipt_fixture_root=pathlib.Path(receipt_fixture['workflow_receipt_path']).parent
-receipt_store_root=pathlib.Path(receipt_fixture['store_root'])
-receipt_inventory_roots=(receipt_fixture_root,receipt_store_root)
-receipt_store_control=receipt_store_root/'control'
-
-def receipt_inventory():
-    return {str(path): (path.stat().st_size,hashlib.sha256(path.read_bytes()).hexdigest())
-        for inventory_root in receipt_inventory_roots
-        for path in inventory_root.rglob('*') if path.is_file() and path != receipt_output
-        and not path.is_relative_to(receipt_store_control) and not path.name.startswith('catalog.sqlite')}
-
-receipt_before=receipt_inventory()
-assert not receipt_output.exists()
-receipt_cli=subprocess.run(receipt_command,cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30,check=False)
-assert receipt_cli.returncode==0 and 'ORTHOGONAL_ACCELERATOR_MRTOF_RUNTIME_RECEIPT=PASS' in receipt_cli.stdout,receipt_cli.stdout+receipt_cli.stderr
-receipt_bytes=receipt_output.read_bytes()
-assert json.loads(receipt_bytes)==receipt_fixture['expected']
-receipt_repeat=subprocess.run(receipt_command,cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30,check=False)
-assert receipt_repeat.returncode!=0 and 'already exists' in receipt_repeat.stdout+receipt_repeat.stderr
-assert receipt_output.read_bytes()==receipt_bytes
-receipt_output.unlink()
-for receipt_label,receipt_path,receipt_reason in (
-    ('pa-result',pathlib.Path(receipt_fixture['pa_result_path']),'provider PA result'),
-    ('flight-manifest',receipt_fixture_root/'flight/run_manifest.json','selected provider flight manifest'),
-    ('flight-analysis',receipt_fixture_root/'flight/results/focus_analysis.json','selected provider flight analysis')):
-    receipt_original=receipt_path.read_bytes()
+assert hashlib.sha256(receipt_module.read_bytes()).hexdigest()==receipt_fixture['implementation_sha256']
+receipt_manifest=pathlib.Path(receipt_fixture['manifest'])
+receipt_source=pathlib.Path(receipt_fixture['receipt'])
+receipt_originals={p:p.read_bytes() for p in (receipt_manifest,receipt_source,pathlib.Path(receipt_fixture['config']))}
+receipt_guard=r"""
+import json,pathlib,sys
+from msplatform.applications.historical_oa_focus_receipt import read_historical_oa_mr_receipt
+def forbid_native(event,args):
+ if event=='subprocess.Popen':raise AssertionError('historical receipt launched a process')
+sys.addaudithook(forbid_native)
+result=read_historical_oa_mr_receipt(source_manifest=pathlib.Path(sys.argv[1]))
+print(json.dumps(result,sort_keys=True))
+"""
+receipt_command=[sys.executable,'-I','-B','-X','utf8','-c',receipt_guard,str(receipt_manifest)]
+receipt_read=subprocess.run(receipt_command,cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30,check=False)
+assert receipt_read.returncode==0,receipt_read.stdout+receipt_read.stderr
+receipt_result=json.loads(receipt_read.stdout)
+assert receipt_result['original_receipt']==receipt_fixture['expected']
+assert receipt_result['role']=='historical_oa_mr_receipt_evidence'
+assert receipt_result['interpretation']=='historical_only_referenced_payloads_not_verified'
+assert receipt_originals=={p:p.read_bytes() for p in receipt_originals}
+for receipt_bad_path,receipt_bad_bytes in (
+    (receipt_source,receipt_originals[receipt_source]+b'tamper'),
+    (receipt_manifest,json.dumps(dict(json.loads(receipt_originals[receipt_manifest]),status='failed')).encode('utf-8'))):
     try:
-        receipt_path.write_bytes(receipt_original+b' ')
-        receipt_failed=subprocess.run(receipt_command,cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30,check=False)
-        assert receipt_failed.returncode!=0 and receipt_reason in receipt_failed.stdout+receipt_failed.stderr,(receipt_label,receipt_failed.stdout,receipt_failed.stderr)
-        assert not receipt_output.exists()
-    finally:
-        receipt_path.write_bytes(receipt_original)
+        receipt_bad_path.write_bytes(receipt_bad_bytes)
+        rejected=subprocess.run(receipt_command,cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30,check=False)
+        assert rejected.returncode!=0,rejected.stdout+rejected.stderr
+    finally:receipt_bad_path.write_bytes(receipt_originals[receipt_bad_path])
 receipt_held=receipt_module.with_name(receipt_module.name+'.missing')
 receipt_module_bytes=receipt_module.read_bytes()
 assert not receipt_held.exists()
 receipt_module.rename(receipt_held)
 try:
     receipt_missing=subprocess.run(receipt_command,cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30,check=False)
-    assert receipt_missing.returncode!=0 and ('No module named' in receipt_missing.stderr or 'ModuleNotFoundError' in receipt_missing.stderr),receipt_missing.stderr
-finally:
-    receipt_held.rename(receipt_module)
+    assert receipt_missing.returncode!=0 and 'msplatform.applications.historical_oa_focus_receipt' in receipt_missing.stderr,receipt_missing.stderr
+finally:receipt_held.rename(receipt_module)
 assert receipt_module.read_bytes()==receipt_module_bytes
-receipt_guard=r"""
-import importlib, json, os, pathlib, runpy, sys, sysconfig
-blocked=[pathlib.Path(p).resolve() for p in json.loads(sys.argv[1])]
-payloads={os.path.normcase(str(pathlib.Path(p).resolve())) for p in json.loads(sys.argv[2])}
-def reject(event,values):
-    if event=='open' and values and isinstance(values[0],(str,bytes,os.PathLike)):
-        path=pathlib.Path(os.fsdecode(values[0])).resolve()
-        if any(path.is_relative_to(source) for source in blocked): raise RuntimeError('author source read forbidden')
-        if os.path.normcase(str(path)) in payloads: raise RuntimeError('PA payload read forbidden')
-sys.addaudithook(reject)
-module=importlib.import_module('msplatform.workflows.oa_focus_mr_runtime_receipt')
-assert pathlib.Path(module.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')).resolve())
-sys.modules.pop(module.__name__)
-sys.argv=[module.__name__,*sys.argv[3:]]
-runpy.run_module(module.__name__,run_name='__main__')
-"""
-receipt_pas=[str(path.resolve()) for directory in (pathlib.Path(receipt_fixture['generation']),receipt_fixture_root/'runtime')
-    for path in directory.rglob('*') if path.is_file() and '.pa' in path.name.lower()]
-assert receipt_pas
-receipt_guarded=subprocess.run([sys.executable,'-I','-B','-X','utf8','-c',receipt_guard,
-    json.dumps([str(path) for path in blocked_source_roots]),json.dumps(receipt_pas),*receipt_args],
-    cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30,check=False)
-assert receipt_guarded.returncode==0 and 'ORTHOGONAL_ACCELERATOR_MRTOF_RUNTIME_RECEIPT=PASS' in receipt_guarded.stdout,receipt_guarded.stdout+receipt_guarded.stderr
-assert receipt_output.read_bytes()==receipt_bytes
-receipt_output.unlink()
-assert receipt_inventory()==receipt_before
-missing_rejected.append('oa_focus_mr_runtime_receipt')
-print('INSTALLED_OA_MR_RUNTIME_RECEIPT=PASS')
+assert receipt_originals=={p:p.read_bytes() for p in receipt_originals}
+assert installed_missing_module('msplatform.workflows.oa_focus_mr_runtime_receipt')
+assert installed_missing_module('msplatform.workflows.historical_oa_focus_receipt')
+missing_rejected.append('historical_oa_focus_receipt')
+print('INSTALLED_HISTORICAL_OA_MR_RECEIPT=PASS')
 
 
 for label, missing_path, action in (
     ('comsol_launcher', comsol_resource_path('run_comsol_r2025b.ps1'), lambda:comsol_resource_path('run_comsol_r2025b.ps1')),
     ('ei_builder', comsol_resource_path('ms_stage1_ei_source.m'), lambda:comsol_resource_path('ms_stage1_ei_source.m')),
     ('wehnelt_builder', comsol_resource_path('build_wehnelt_model.m'), lambda:comsol_resource_path('build_wehnelt_model.m')),
-    ('example', example_path, lambda:example_api.load_example('rf_split_oatof_native_small_v1')),
-    ('gem', gem_template_path('reflectron'), lambda:simion_api.compile_geometry(split_assembly,numerics=split_study['numerics']['geometry'])),
+    ('example', example_path, lambda:example_api.load_example_document('rf_split_oatof_native_small_v1')),
+    ('gem', gem_template_path('reflectron'), lambda:compile_assembly_geometry(split_assembly,
+        numerics=split_study['numerics']['geometry'],split_facts=split_facts)),
     ('powershell', resource_path('process_owner.ps1'), lambda:resource_path('process_owner.ps1')),
     ('lua', native_resource_path('build_geometry_iob.lua'), lambda:native_resource_path('build_geometry_iob.lua')),
     ('paired_pulse_lua', native_resource_path('paired_accelerator_pulse.lua'), lambda:native_resource_path('paired_accelerator_pulse.lua')),
@@ -5072,7 +5419,7 @@ schema_path.rename(hidden_schema)
 try:
     import subprocess
     failed = subprocess.run([sys.executable,'-I','-c',
-        "from msplatform import components as component_api, examples as example_api; component_api.resolve_component(example_api.load_example('rf_split_oatof_native_small_v1').component_requests['multipole'])"],
+        "from msplatform import components as component_api, examples as example_api; component_api.resolve_component(example_api.load_example_document('rf_split_oatof_native_small_v1')['component_requests']['multipole'])"],
         cwd=root, capture_output=True, timeout=30)
     failed_output = (failed.stdout+failed.stderr).decode('utf-8', errors='backslashreplace')
     assert failed.returncode != 0 and schema_path.name in failed_output, failed_output
@@ -5480,20 +5827,22 @@ print('INSTALLED_IP_CONTINUATION_READER=PASS')
 # REFLECTRON_FIT_INSTALLED_BEGIN
 from msplatform.analysis import reflectron_voltage_fit as reflectron_math
 from msplatform.analysis import reflectron_compensation as reflectron_compensation_analysis
-from msplatform.workflows import reflectron_compensation as reflectron_compensation_workflow
-from msplatform.backends.simion import reflectron_response_binding as reflectron_response
+from msplatform.applications import reflectron_compensation as reflectron_compensation_application
+from msplatform.applications import reflectron_response
 reflectron_fixture = fixture['reflectron_fit']
 for reflectron_module in (reflectron_math, reflectron_compensation_analysis,
-                         reflectron_compensation_workflow, reflectron_response):
+                         reflectron_compensation_application, reflectron_response):
     assert pathlib.Path(reflectron_module.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')).resolve())
 assert hashlib.sha256(pathlib.Path(reflectron_math.__file__).read_bytes()).hexdigest() == reflectron_fixture['analysis_sha256']
 for retired in ('msplatform.backends.simion.optimize_reflectron_ring_voltages',
+                'msplatform.backends.simion.reflectron_response_binding',
                 'msplatform.workflows.oa_candidate.run_compensation'):
     assert installed_missing_module(retired), retired
 assert not (installed_purelib / 'msplatform/workflows/resources/execute_oatof_compensation.ps1').exists()
-assert callable(reflectron_compensation_analysis.compile_compensated_study)
-assert callable(reflectron_compensation_workflow.compare_compensated_runs)
-assert callable(reflectron_compensation_workflow.run_compensation_study)
+assert callable(reflectron_compensation_analysis.compile_compensated_drive)
+assert callable(reflectron_compensation_application.compare_compensated_runs)
+assert callable(reflectron_compensation_application.prepare_compensated_author)
+assert callable(reflectron_compensation_application.write_compensated_author)
 assert callable(reflectron_response.sample_response_axis) and callable(reflectron_response.fit_sampled_axis)
 reflectron_root = root / ('reflectron-fit-' + sys.argv[2]); reflectron_root.mkdir()
 reflectron_files = {}
@@ -5514,6 +5863,32 @@ for reflectron_label, reflectron_regularization in (('zero', 0.), ('default_expl
     assert reflectron_result == json.loads(reflectron_files[reflectron_label+'.json'].read_text(encoding='utf-8'))
     assert np.all(np.diff(reflectron_result['stage1_ring_voltages_V']) >= 0)
     assert np.all(np.diff(reflectron_result['stage2_ring_voltages_V']) >= 0)
+from msplatform.io.manifest_records import file_record
+from msplatform.results.axis_response_samples import FILENAME as reflectron_axis_filename
+from msplatform.results.axis_response_samples import read_axis_response_table, write_axis_response_samples
+reflectron_publication = reflectron_root / 'published'
+reflectron_publication.mkdir()
+reflectron_parquet = reflectron_publication / reflectron_axis_filename
+write_axis_response_samples(reflectron_files['synthetic_axis_basis.csv'], reflectron_parquet,
+                            count=len(reflectron_columns))
+reflectron_table_record = file_record(reflectron_parquet)
+reflectron_manifest = reflectron_publication / 'run_manifest.json'
+reflectron_manifest.write_text(json.dumps(dict(schema_version=2, role='simulation_run_manifest',
+    run_id='installed-reflectron-axis-response', status='success', inputs={}, outputs=[reflectron_table_record],
+    products={'axis': dict(schema_version=2, kind='axis_response_samples', status='complete',
+        metadata=dict(position_unit='mm', samples_unit='V', basis_normalization_v=10000.0,
+                      binding={'responses': [{'response_id': index} for index in range(1,len(reflectron_columns)+1)]}),
+        data={'axis_parquet': reflectron_table_record})})), encoding='utf-8')
+reflectron_table = read_axis_response_table(dict(manifest=file_record(reflectron_manifest), product_id='axis'))
+assert reflectron_table.column_names == ['x_mm', *reflectron_columns]
+reflectron_csv = reflectron_root / 'exported-axis.csv'
+reflectron_cli = subprocess.run([sys.executable,'-I','-B','-m','msplatform','results','export-csv',
+    '--kind','reflectron-axis-samples','--reference',str(reflectron_manifest),'--output',str(reflectron_csv)],
+    cwd=reflectron_root, capture_output=True, text=True, timeout=30)
+assert reflectron_cli.returncode == 0, reflectron_cli.stderr
+with reflectron_csv.open('r',encoding='utf-8',newline='') as stream:
+    assert [{name:float(value) for name,value in row.items()} for row in csv.DictReader(stream)] == reflectron_table.to_pylist()
+assert sorted(path.name for path in reflectron_publication.iterdir()) == sorted(('run_manifest.json', reflectron_axis_filename))
 missing_rejected.append('reflectron_fit')
 print('INSTALLED_REFLECTRON_FIT=PASS')
 # REFLECTRON_FIT_INSTALLED_END
@@ -5522,6 +5897,7 @@ print('INSTALLED_REFLECTRON_FIT=PASS')
 from msplatform.applications import rf_response_comparison as rf_response_app
 from msplatform.components.rf_multipole.mass_response_comparison import evaluate_response_comparison
 from msplatform.results import rf_response_comparison as rf_response
+from msplatform.results.rf_mass_filter_response import read_recorded_response_csv
 from msplatform.visualization.rf_response_comparison import plot_comparison as rf_response_plot
 rf_response_fixture=fixture['rf_response_comparison']
 rf_response_module=pathlib.Path(rf_response.__file__).resolve()
@@ -5537,8 +5913,7 @@ for rf_response_name,rf_response_record in rf_response_fixture['inputs'].items()
     rf_response_path.write_bytes(rf_response_bytes);rf_response_inputs[rf_response_name]=rf_response_path
 rf_response_source_metrics={name:json.loads(rf_response_inputs[name.lower()+'_metrics'].read_text(encoding='utf-8'))
                             for name in ('COMSOL','SIMION','L1')}
-rf_response_sources={name:rf_response.read_response(rf_response_inputs[name.lower()+'_response'])
-                     for name in ('COMSOL','SIMION','L1')}
+rf_response_sources={name:read_recorded_response_csv(rf_response_inputs[name.lower()+'_response']) for name in ('COMSOL','SIMION','L1')}
 rf_response_rows,rf_response_metrics=evaluate_response_comparison(
     rf_response_sources,
     json.loads(rf_response_inputs['baseline'].read_text(encoding='utf-8')),
@@ -5599,7 +5974,7 @@ print('INSTALLED_RF_RESPONSE_COMPARISON=PASS')
 # RF_MANAGED_L1_INSTALLED_BEGIN
 from unittest.mock import patch as rf_l1_patch
 from msplatform.applications import rf_mass_filter_l1 as rf_l1
-from msplatform.analysis import rf_mass_filter_l1 as rf_l1_analysis
+from msplatform.components.rf_multipole import mass_filter_l1 as rf_l1_analysis
 from msplatform.inputs.rf_mass_filter_l1 import IdealRFMassFilterRequest
 from msplatform.components.rf_multipole import finite_length_transport as rf_l1_kernel
 from msplatform.results.rf_mass_filter_response import read_response_reference as rf_l1_read_response
@@ -5861,8 +6236,8 @@ def main():
     authors=json.loads(sys.argv[1]);directory=pathlib.Path(sys.argv[2]);guards(authors)
     expected=origins()
     m=importlib.import_module(NAMES[0]);w=importlib.import_module(NAMES[1])
-    from msplatform.components.multi_reflection_tof.candidate_contract import CandidateContractError
-    assert m.CandidateContractError is CandidateContractError and w.CandidateContractError is CandidateContractError
+    from msplatform.contracts.machine_contracts import ModelContractError
+    assert m.ModelContractError is ModelContractError and w.ModelContractError is ModelContractError
     assert m.step_response(0.)==.5 and m.step_response_derivative(0.)==.5
     design=m.MirrorL0Design(15.,(0.,164.5,226.5,258.5,288.5),(0.,-500.,2000.,3500.,7000.),320.,7000.)
     for z in (20.,164.5,250.,319.):
@@ -5875,7 +6250,7 @@ def main():
     for call in (lambda:m.effective_axial_width_mm(4000.,0.),lambda:m.turning_point_mm(0.,design),
                  lambda:m.normalized_period_slope_per_v(design,4000.,0.)):
         try:call()
-        except CandidateContractError:pass
+        except ModelContractError:pass
         else:raise AssertionError('original invalid input accepted')
     slopes=m.three_point_normalized_period_slopes_per_v(design,(3900.,4000.,4100.),1.)
     assert len(slopes)==3 and all(math.isfinite(v) for v in slopes)
@@ -5931,7 +6306,7 @@ print('INSTALLED_MR_L0_DOMAIN_WORKFLOW=PASS')
 
 # SCALAR_ADAPTER_INSTALLED_BEGIN
 # Software-only PA API fixture; production compiler/resource own serialization/routing.
-import msplatform.backends.comsol.static_field_binding as scalar_compiler
+import msplatform.applications.static_field_binding as scalar_compiler
 import msplatform.adapters.simion.resources as scalar_resources
 from msplatform.adapters.simion import scalar_binding_transport as scalar_wire
 scalar_fixture=fixture['scalar_adapter']
@@ -5940,12 +6315,12 @@ scalar_module_path=pathlib.Path(scalar_compiler.__file__).resolve()
 scalar_wire_path=pathlib.Path(scalar_wire.__file__).resolve()
 scalar_resources_module_path=pathlib.Path(scalar_resources.__file__).resolve()
 scalar_resource_path=scalar_resources.native_resource_path('scalar_field_adapter.lua').resolve()
-assert scalar_module_path==scalar_purelib/'msplatform/backends/comsol/static_field_binding.py'
+assert scalar_module_path==scalar_purelib/'msplatform/applications/static_field_binding.py'
 assert scalar_wire_path==scalar_purelib/'msplatform/adapters/simion/scalar_binding_transport.py'
 assert scalar_resources_module_path==scalar_purelib/'msplatform/adapters/simion/resources.py'
 assert scalar_resource_path==scalar_purelib/'msplatform/adapters/simion/resources/scalar_field_adapter.lua'
 assert not (scalar_purelib/'msplatform/components/multi_reflection_tof/resources/scalar_field_adapter.lua').exists()
-for scalar_relative,scalar_path in (('backends/comsol/static_field_binding.py',scalar_module_path),
+for scalar_relative,scalar_path in (('applications/static_field_binding.py',scalar_module_path),
                                     ('adapters/simion/scalar_binding_transport.py',scalar_wire_path),
                                     ('adapters/simion/resources.py',scalar_resources_module_path),
                                     ('adapters/simion/resources/scalar_field_adapter.lua',scalar_resource_path)):
@@ -6005,7 +6380,7 @@ import unittest as prism_unittest
 from msplatform.components.multi_reflection_tof import prism_l0 as prism_l0_api
 from msplatform.components.multi_reflection_tof import prism_analytic as prism_analytic_api
 from msplatform.contracts import drift_phase_contract as prism_phase_api
-from msplatform.components.multi_reflection_tof.candidate_contract import CandidateContractError as prism_contract_error
+from msplatform.contracts.machine_contracts import ModelContractError as prism_contract_error
 prism_fixture=fixture['mr_prism_phase']
 prism_purelib=pathlib.Path(sysconfig.get_paths()['purelib']).resolve()
 for prism_name,prism_module in (('prism_l0',prism_l0_api),('prism_analytic',prism_analytic_api),('drift_phase_contract',prism_phase_api)):
@@ -6103,14 +6478,21 @@ def main():
     sys.meta_path.insert(0,StripePureOnly())
     stripe_fixture=json.loads(pathlib.Path(sys.argv[2]).read_text(encoding='utf-8'))
     stripe_api=importlib.import_module('msplatform.components.multi_reflection_tof.dual_stripe_l0')
-    stripe_workflow=importlib.import_module('msplatform.workflows.mr_design')
-    from msplatform.components.multi_reflection_tof.candidate_contract import CandidateContractError as stripe_error
+    stripe_application=importlib.import_module('msplatform.applications.mr_native_dual_stripe')
+    stripe_retired='msplatform.workflows.mr_design'
+    try:
+        importlib.import_module(stripe_retired)
+    except ModuleNotFoundError as missing:
+        assert missing.name in (stripe_retired, 'msplatform.workflows')
+    else:
+        raise AssertionError('installed Stripe exposed a retired owner')
+    from msplatform.contracts.machine_contracts import ModelContractError as stripe_error
     stripe_check=unittest.TestCase()
     stripe_purelib=pathlib.Path(sysconfig.get_path('purelib')).resolve()
     stripe_origins={}
     for stripe_name,stripe_module,stripe_relative in (
         ('dual_stripe_l0',stripe_api,'msplatform/components/multi_reflection_tof/dual_stripe_l0.py'),
-        ('mr_design',stripe_workflow,'msplatform/workflows/mr_design/__init__.py')):
+        ('mr_native_dual_stripe',stripe_application,'msplatform/applications/mr_native_dual_stripe.py')):
         stripe_path=pathlib.Path(stripe_module.__file__).resolve()
         assert stripe_path==stripe_purelib/stripe_relative
         stripe_bytes=stripe_path.read_bytes()
@@ -6159,7 +6541,7 @@ def main():
         with stripe_check.assertRaises(stripe_error):
             stripe_api.analyze_dual_stripe_l0(stripe_first['contract'],stripe_biases,**stripe_first['pure_geometry_inputs'])
     with stripe_check.assertRaises(stripe_error):
-        stripe_workflow.analyze_native_dual_stripe_l0(
+        stripe_application.analyze_native_dual_stripe_l0(
             stripe_first['contract'],(0.,60.),accelerator_geometry_authority={})
     stripe_check.assertAlmostEqual(stripe_api.endpoint_regularized_kappa(lambda eta:eta),2.,places=8)
     stripe_check.assertAlmostEqual(stripe_api.endpoint_regularized_kappa_at_turn(lambda eta:eta,1.21),2.2,places=8)
@@ -6182,7 +6564,7 @@ def main():
         entry_y_mm=stripe_api.project_y_from_theory_drift_mm(stripe_shape_contract,0.),
         drift_length_l_mm=340.,drift_direction_sign=1.,
         reference_relative_action_weight_ratio=stripe_basis.reference_relative_action_weight_ratio,
-        geometry_input_identity_source='config/simion_candidate_two_zone.json#dual_stripe.theory_profile',
+        geometry_input_identity_source='config/mr_physical_model_v2.json#dual_stripe.theory_profile',
         numerics=stripe_numerics)
     stripe_check.assertAlmostEqual(stripe_shape.relative_action_weight_ratio,-1.9981408612,places=8)
     stripe_check.assertAlmostEqual(stripe_shape.kappa_1,1.4889697387,places=8)
@@ -6273,8 +6655,12 @@ def main():
     sys.meta_path.insert(0,PAInstalledOnly())
     pa_fixture=json.loads(pathlib.Path(sys.argv[2]).read_text(encoding='utf-8'))
     pa_api=importlib.import_module('msplatform.adapters.simion.pa_identity')
+    pa_store=importlib.import_module('msplatform.applications.pa_family_store')
     pa_resources=importlib.import_module('msplatform.adapters.simion.resources')
     pa_purelib=pathlib.Path(sysconfig.get_path('purelib')).resolve()
+    assert pathlib.Path(pa_store.__file__).resolve()==pa_purelib/'msplatform/applications/pa_family_store.py'
+    assert callable(pa_store.compose_operating_pa_group)
+    assert not (pa_purelib/'msplatform/backends/simion/operating_pa_cache.py').exists()
     pa_module=pathlib.Path(pa_api.__file__).resolve()
     assert pa_module==pa_purelib/'msplatform/adapters/simion/pa_identity.py'
     pa_source=pa_module.read_bytes()
@@ -6372,11 +6758,11 @@ def main():
     sys.meta_path.insert(0,PureOnly())
     fixture=json.loads(pathlib.Path(sys.argv[2]).read_text(encoding='utf-8'))
     names=('ideal_acceptance_design','ideal_acceptance_density','ideal_acceptance_linear_design','ideal_acceptance_experiment')
-    modules={name:importlib.import_module('msplatform.assembly.models.oa_tof.'+name) for name in names}
+    modules={name:importlib.import_module('msplatform.components.single_reflection_oa_tof.'+name) for name in names}
     purelib=pathlib.Path(sysconfig.get_path('purelib')).resolve();origins={}
     for name,module in modules.items():
         path=pathlib.Path(module.__file__).resolve()
-        assert path==purelib/'msplatform/assembly/models/oa_tof'/(name+'.py')
+        assert path==purelib/'msplatform/components/single_reflection_oa_tof'/(name+'.py')
         content=path.read_bytes()
         assert len(content)==fixture['sources'][name]['bytes']
         assert hashlib.sha256(content).hexdigest()==fixture['sources'][name]['sha256']
@@ -7035,7 +7421,7 @@ class InstalledScientificCoreTests(unittest.TestCase):
         tof_acceptance_input['sources']={}
         for tof_acceptance_name in ('ideal_acceptance_design','ideal_acceptance_density',
                                     'ideal_acceptance_linear_design','ideal_acceptance_experiment'):
-            tof_acceptance_source=REPO_ROOT/'src/msplatform/assembly/models/oa_tof'/(tof_acceptance_name+'.py')
+            tof_acceptance_source=REPO_ROOT/'src/msplatform/components/single_reflection_oa_tof'/(tof_acceptance_name+'.py')
             tof_acceptance_body=tof_acceptance_source.read_bytes()
             tof_acceptance_input['sources'][tof_acceptance_name]=dict(bytes=len(tof_acceptance_body),sha256=hashlib.sha256(tof_acceptance_body).hexdigest())
         return tof_acceptance_input
@@ -7058,9 +7444,11 @@ class InstalledScientificCoreTests(unittest.TestCase):
     def stripe_probe_fixture():
         """Serialize explicit original Stripe cases; clients never read author inputs."""
         import copy
-        from msplatform.components.multi_reflection_tof.candidate_contract import load_contract
+        from msplatform.inputs.mr_physical_model import read_current_physical_model
         from tests.components.multi_reflection_tof.test_support.mr_geometry_inputs import pure_geometry_inputs
-        stripe_contract=load_contract(REPO_ROOT/'src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json')
+        stripe_contract=read_current_physical_model(
+            REPO_ROOT/'src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json'
+        ).document
         stripe_converging=copy.deepcopy(stripe_contract)
         stripe_converging['mirror']['convergence_transform']={'angle_deg':.025688744787259285,'pivot_y_mm':0.}
         stripe_converging['downstream_fixed_grid_workpoint_profile']['active_stripe_axes']=['stripe_1_voltage_v']
@@ -7075,7 +7463,7 @@ class InstalledScientificCoreTests(unittest.TestCase):
         stripe_sources={}
         for stripe_name,stripe_relative in (
             ('dual_stripe_l0','components/multi_reflection_tof/dual_stripe_l0.py'),
-            ('mr_design','workflows/mr_design/__init__.py')):
+            ('mr_native_dual_stripe','applications/mr_native_dual_stripe.py')):
             stripe_content=(REPO_ROOT/'src/msplatform'/stripe_relative).read_bytes()
             stripe_sources[stripe_name]=dict(bytes=len(stripe_content),sha256=hashlib.sha256(stripe_content).hexdigest())
         return dict(sources=stripe_sources,responses=stripe_responses,
@@ -7110,9 +7498,11 @@ class InstalledScientificCoreTests(unittest.TestCase):
     @staticmethod
     def prism_phase_probe_fixture():
         """Transport explicit original MR reference inputs, never author paths to clients."""
-        from msplatform.components.multi_reflection_tof.candidate_contract import load_contract as prism_load_contract
+        from msplatform.inputs.mr_physical_model import read_current_physical_model
         from tests.components.multi_reflection_tof.analysis.test_prism_analytic import PrismAnalyticTest as prism_reference
-        prism_contract = prism_load_contract(REPO_ROOT/'src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json')
+        prism_contract = read_current_physical_model(
+            REPO_ROOT/'src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json'
+        ).document
         prism_contract['accelerator']['focus_y_anchor']['project_y_mm'] = -45.0
         prism_trace, prism_direction, prism_beta = prism_reference._right_angle_trace()
         assert prism_trace.status == 'transmitted'
@@ -7149,7 +7539,7 @@ class InstalledScientificCoreTests(unittest.TestCase):
                                       bytes=len(scalar_provider_bytes),
                                       sha256=hashlib.sha256(scalar_provider_bytes).hexdigest())
         scalar_source_records = {}
-        for scalar_relative in ('backends/comsol/static_field_binding.py', 'adapters/simion/scalar_binding_transport.py',
+        for scalar_relative in ('applications/static_field_binding.py', 'adapters/simion/scalar_binding_transport.py',
                                 'adapters/simion/resources.py',
                                 'adapters/simion/resources/scalar_field_adapter.lua'):
             scalar_source_bytes = (REPO_ROOT/'src/msplatform'/scalar_relative).read_bytes()
@@ -7176,6 +7566,38 @@ class InstalledScientificCoreTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, stdout + stderr)
         print(f'INSTALLED_CORE_COMMAND_SECONDS={time.perf_counter() - started:.3f} COMMAND={arguments[:3]}')
         return stdout
+
+    def test_retired_owner_lookup_distinguishes_absent_parent_from_live_dependency_failure(self) -> None:
+        import ast
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        function = next(node for node in ast.parse(INSTALLED_PROBE).body
+                        if isinstance(node, ast.FunctionDef) and node.name == 'installed_find_spec')
+        finder = Mock()
+        namespace = {'importlib': SimpleNamespace(util=SimpleNamespace(find_spec=finder))}
+        exec(compile(ast.Module(body=[function], type_ignores=[]), '<actual-installed-resolver>', 'exec'), namespace)
+        resolve = namespace['installed_find_spec']
+        finder.side_effect = ModuleNotFoundError('absent parent', name='msplatform.backends')
+        self.assertIsNone(resolve('msplatform.backends.simion.native_io'))
+        finder.side_effect = ModuleNotFoundError('missing current dependency', name='scipy')
+        with self.assertRaises(ModuleNotFoundError):
+            resolve('msplatform.adapters.simion.native_io')
+        finder.side_effect = None
+        marker = object()
+        finder.return_value = marker
+        self.assertIs(resolve('msplatform.adapters.simion.native_io'), marker)
+
+    def test_archive_rejects_retired_roots_resources_and_named_oa_entries(self) -> None:
+        for prefix in ('', 'distribution/src/'):
+            for retired in RETIRED_PACKAGE_PATHS:
+                member = retired + 'unexpected.py' if retired.endswith('/') else retired
+                with self.subTest(member=prefix+member), self.assertRaises(AssertionError):
+                    self.assert_distribution_member(prefix+member)
+            for near in ('backends_v2/native.py', 'recipes.py', 'recipes_archive/data.json'):
+                with self.subTest(near=near), self.assertRaises(AssertionError):
+                    self.assert_distribution_member(prefix+'msplatform/'+near)
+        self.assert_distribution_member('msplatform/applications/historical_oa_focus_receipt.py')
+        self.assert_distribution_member('distribution/src/msplatform/assembly/models/oa_tof/ideal_time_of_flight.py')
 
     def test_installed_sections_resolve_shared_imports(self) -> None:
         """Check both complete and reference-only probe source without building a wheel."""
@@ -7347,7 +7769,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
         import importlib
         from types import SimpleNamespace
         from unittest.mock import patch
-        from msplatform.backends import simion as simion_api
+        from msplatform.applications import simion_operations as simion_api
         from msplatform.io.manifest_records import file_record
         from msplatform.execution.terminal_publication import publish_terminal_state
         statements = ast.parse(INSTALLED_PROBE).body
@@ -7355,7 +7777,8 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
                      and any(isinstance(target,ast.Name) and target.id=='comparison' for target in node.targets))
         end = next(i for i,node in enumerate(statements[start:],start) if isinstance(node,ast.Import)
                    and any(alias.name=='msplatform.examples' for alias in node.names))
-        code = compile(ast.Module(body=statements[start:end],type_ignores=[]),'<actual-installed-comparison-probe>','exec')
+        resolver = next(node for node in statements if isinstance(node, ast.FunctionDef) and node.name == 'installed_find_spec')
+        code = compile(ast.Module(body=[resolver, *statements[start:end]],type_ignores=[]),'<actual-installed-comparison-probe>','exec')
         with tempfile.TemporaryDirectory() as directory:
             namespace = dict(root=Path(directory),fixture=json.loads(json.dumps({'comparison':self.comparison_probe_fixture()})),
                 sys=SimpleNamespace(argv=['probe','fixture.json','0']),file_record=file_record,
@@ -7449,7 +7872,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
 
     def single_reflection_continuation_probe_fixture(self) -> list[dict]:
         from tests.contracts.test_simion_tracing_execution import TracingExecutionPlanTests
-        from msplatform.backends.simion.tracing_units import prepare_tracing_recovery, tracing_applicability
+        from msplatform.applications.tracing_recovery import prepare_tracing_recovery, tracing_applicability
         from msplatform.io.manifest_records import file_record
 
         cases=[]
@@ -7508,7 +7931,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
 
     def recorded_joint_diagnostics_probe_fixture(self) -> list[dict]:
         from tests.components.multi_reflection_tof.analysis.test_recorded_joint_diagnostics import RecordedJointDiagnosticsTests
-        from msplatform.backends.simion.mrtof_batch_flight import _merge_structured_batches
+        from msplatform.applications.mr_batch_events import merge_declared_batches
         result = []
         for structured in (False, True):
             case = RecordedJointDiagnosticsTests()
@@ -7518,7 +7941,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
             pairs = case._prepare_completed_source_batches(structured=structured)
             if structured:
                 receipts = [json.loads(receipt.read_text(encoding='utf-8')) for _, receipt in pairs]
-                merge = _merge_structured_batches(batches=[(log, 0, 1) for log, _ in pairs],
+                merge = merge_declared_batches(batches=[(log, 0, 1) for log, _ in pairs],
                     declarations=[receipt['scientific_event_output'] for receipt in receipts],
                     particle_count=2, particle_id_min=1, output_path=case.log,
                     receipt_path=case.root/'batch_log_merge_receipt.json',
@@ -7535,7 +7958,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
 
     def single_reflection_historical_collection_probe_fixture(self) -> dict:
         from tests.contracts.test_simion_tracing_execution import TracingExecutionPlanTests
-        from msplatform.backends.simion.tracing_collection import collect_tracing_logs
+        from msplatform.adapters.simion.tracing_collection import collect_tracing_logs
 
         case = TracingExecutionPlanTests(methodName='runTest')
         case.setUp()
@@ -7569,34 +7992,22 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
                 error="source must be a historical joint flight" if scenario == "wrong_owner" else "complete original-ID"))
         return result
 
-    def gas_field_probe_fixture(self, root: Path) -> dict:
-        from tests.components.dual_cone_tandem_quadrupole.test_gas_flow_contract import (
-            PROJECT_ROOT, _write_fixture,
-        )
-        from msplatform.io.manifest_records import file_record
-        producer = root / "published-gas-field"
-        producer.mkdir()
-        csv_path, metadata = _write_fixture(producer)
-        inputs = {"gas_flow_science": file_record(producer / "science_resolved.json")}
-        for name in ("comsol_solver_numerics", "resolved_geometry"):
-            target = producer / (name + ".json")
-            target.write_bytes((PROJECT_ROOT / "config" / target.name).read_bytes())
-            inputs[name] = file_record(target)
-        manifest = producer / "run_manifest.json"
-        manifest.write_text(json.dumps(dict(schema_version=2, role="simulation_run_manifest",
-            project="dual_cone_tandem_quadrupole", mode="axisymmetric_gas_flow_screening",
-            run_id="installed-gas-reader", status="success", inputs=inputs,
-            outputs=[file_record(csv_path), file_record(metadata)])), encoding="utf-8")
-        return dict(manifest=file_record(manifest), product_id="gas_field")
+    def gas_field_probe_fixture(self, root: Path) -> tuple[dict, str]:
+        from msplatform.storage import ArtifactStore
+        from tests.contracts.test_support.dual_cone_current_gas import current_gas_fixture
+
+        store = ArtifactStore(root / "installed-gas-store")
+        result = current_gas_fixture(store, cover_transport_domain=True)
+        return result["reference"], str(store.root)
 
     def single_reflection_workflow_probe_fixture(self, root: Path) -> list[dict]:
         import base64
         import csv
-        import re
         from msplatform.particle_release import sample_release
         from msplatform.particle_release.cylinder import CANONICAL_COLUMNS
         from msplatform.inputs.tracing_author import read_trace_author
-        from msplatform.workflows.native_tracing import _realizations, compile_simion_model
+        from msplatform.applications.native_tracing import compile_simion_model
+        from msplatform.particle_release.realization import realize_particle_release
         from msplatform.adapters.simion.prepared_model import model_geometry
 
         cases = []
@@ -7606,7 +8017,6 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
             name = 'oa_split_tof_native_small_v1'
             source = REPO_ROOT/'src/msplatform/examples'
             study = json.loads((source/(name+'.json')).read_bytes())
-            author_text = (source/(name+'.toml')).read_text(encoding='utf-8')
             if kind == 'recorded_birth':
                 release = study['release']
                 generated = sample_release(release).to_dict()['realization']['generator_rows']
@@ -7621,18 +8031,14 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
                     species_id=release['species_id'],species=release['release_spec']['species'],
                     source_component_id=release['source_component_id'],frame_id=release['release_spec']['frame_id'],
                     relative_weights=release['relative_weights'],particle_ids=[row['particle_id'] for row in generated])
-            content = json.dumps(study).encode('utf-8')
-            (case_root/(name+'.json')).write_bytes(content)
-            author_text = re.sub(r'(?m)^sha256 = "[a-fA-F0-9]{64}"',
-                'sha256 = "'+hashlib.sha256(content).hexdigest()+'"',author_text,count=1)
-            author = case_root/(name+'.toml')
-            author.write_text(author_text,encoding='utf-8')
+            author = case_root/(name+'.json')
+            author.write_bytes(json.dumps(study).encode('utf-8'))
             recipe = read_trace_author(author).to_dict()
             frozen = case_root/'frozen'
             frozen.mkdir()
             for resource,snapshot in recipe['resource_snapshots'].items():
                 (frozen/resource).write_bytes(base64.b64decode(snapshot['bytes_base64'],validate=True))
-            packet = _realizations(recipe['study']['document']['release'],resource_root=frozen)[0]
+            packet = realize_particle_release(recipe['resolved_release'],resource_root=frozen)[0]
             document = packet.to_dict() if hasattr(packet,'to_dict') else packet
             model = compile_simion_model(recipe)
             compiled = model_geometry(model)
@@ -7980,7 +8386,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
             original.doCleanups()
 
     def rf_l1_managed_probe_fixture(self, root: Path) -> dict:
-        from msplatform.analysis import rf_mass_filter_l1 as finite_length
+        from msplatform.components.rf_multipole import mass_filter_l1 as finite_length
         project = REPO_ROOT / "src/msplatform/components/rf_multipole"
         selected = dict(baseline=project / "variants/quadrupole/config/baseline.json",
                         resolved=project / "variants/quadrupole/config/resolved_design_mass_filter.json",
@@ -8023,8 +8429,10 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
         from msplatform.components.multi_reflection_tof.resolved_geometry import (
             resolve_geometry, build_two_zone_accelerator_requirements)
         from msplatform.components.orthogonal_accelerator.two_zone_geometry import validate_geometry_profile
-        from msplatform.components.multi_reflection_tof.candidate_contract import load_contract
-        contract = load_contract(REPO_ROOT / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json")
+        from msplatform.inputs.mr_physical_model import read_current_physical_model
+        contract = read_current_physical_model(
+            REPO_ROOT / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json"
+        ).document
         provider_path = REPO_ROOT / "src/msplatform/components/orthogonal_accelerator/component_contract.json"
         provider_bytes = provider_path.read_bytes()
         profile_id = "closed_two_zone_compact_mr_axial_r3_gap1_4mm"
@@ -8053,14 +8461,14 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
                     profile_source=dict(bytes=len(provider_bytes), sha256=hashlib.sha256(provider_bytes).hexdigest()))
 
     def mr_public_provider_probe_fixture(self) -> dict:
-        from msplatform.components.multi_reflection_tof.candidate_contract import load_contract
+        from msplatform.inputs.mr_physical_model import read_current_physical_model
         from msplatform.io.file_identity import canonical_json_sha256
         from tests.components.multi_reflection_tof.test_support.mr_geometry_inputs import geometry_authority
-        mrp_contract_path = REPO_ROOT / 'src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json'
+        mrp_contract_path = REPO_ROOT / 'src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json'
         mrp_oa_path = REPO_ROOT / 'src/msplatform/components/orthogonal_accelerator/component_contract.json'
         mrp_contract_bytes, mrp_oa_bytes = mrp_contract_path.read_bytes(), mrp_oa_path.read_bytes()
-        assert hashlib.sha256(mrp_contract_bytes).hexdigest() == '4190b275888d31c875e40295b94fb7dd0de049cd1dd68ff1d87d1040b4569e48'
-        mrp_contract = load_contract(mrp_contract_path)
+        assert hashlib.sha256(mrp_contract_bytes).hexdigest() == '0f8a4ec6d66e4556b7fe0cac9d8368bc8788ebbfced0662789538ec4fbbe475a'
+        mrp_contract = read_current_physical_model(mrp_contract_path).document
         mrp_authority = geometry_authority(mrp_contract)
         assert mrp_authority['geometry_profile_id'] == 'closed_two_zone_compact_mr_axial_r3_gap1_4mm'
         # Pin the physical profile used by this witness. The same source also
@@ -8071,6 +8479,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
                                                    sha256=hashlib.sha256(mrp_oa_bytes).hexdigest())]
         assert mrp_contract_path.read_bytes() == mrp_contract_bytes and mrp_oa_path.read_bytes() == mrp_oa_bytes
         return dict(provider_id='multi_reflection_tof', geometry_profile_id=mrp_authority['geometry_profile_id'],
+                    author_sha256=hashlib.sha256(mrp_contract_bytes).hexdigest(),
                     design=dict(contract=mrp_contract, accelerator_requirements=mrp_authority['accelerator_requirements'],
                                 geometry_profile=mrp_authority['geometry_profile']))
 
@@ -8262,69 +8671,45 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
         return cases
 
     def oa_mr_runtime_receipt_probe_fixture(self, work):
-        from unittest import mock
-        from tests.components.orthogonal_accelerator.analysis import test_component_focus_workflow as fixtures
+        """Seal an explicit historical receipt; never invoke its retired writer."""
+        from msplatform.io.manifest_records import file_record
+        from msplatform.applications import historical_oa_focus_receipt
         work.mkdir(parents=True, exist_ok=False)
-        base = work / 'fixture'
-        base.mkdir()
-        case = fixtures.ComponentFocusWorkflowTests('test_mr_runtime_receipt_projects_only_small_provider_identity_records')
-        case.setUp()
-        original = fixtures.project
-        captured = {}
-
-        def capture(**kwargs):
-            result = original(**kwargs)
-            captured.update({key: str(value) for key, value in kwargs.items()})
-            return result
-
-        class Keep:
-            def __enter__(self):
-                return str(base)
-            def __exit__(self, *unused):
-                return False
-
-        try:
-            with mock.patch.object(fixtures.tempfile, 'TemporaryDirectory', return_value=Keep()), mock.patch.object(fixtures, 'project', side_effect=capture):
-                case.test_mr_runtime_receipt_projects_only_small_provider_identity_records()
-            owner = base / 'owner'
-            owner.mkdir()
-            captured['output'] = str(case._write_active_owner(owner))
-        finally:
-            case.doCleanups()
-        result = Path(captured['pa_result_path'])
-        document = json.loads(result.read_text(encoding='utf-8'))
-        previous_store = Path(document['store_root'])
-        store_root = work / 'store'
-        previous_store.rename(store_root)
-        generation = store_root / Path(document['generation_directory']).relative_to(previous_store)
-        document.update(store_root=str(store_root), generation_directory=str(generation))
-        document['store_response_bank_manifest']['path'] = str(generation / 'focus_manifest.json')
-        result.write_text(json.dumps(document), encoding='utf-8')
-        pa_manifest = Path(captured['pa_manifest_path'])
-        manifest_document = json.loads(pa_manifest.read_text(encoding='utf-8'))
-        manifest_document['outputs'] = [{'path': str(result.resolve()), 'bytes': result.stat().st_size,
-                                        'sha256': hashlib.sha256(result.read_bytes()).hexdigest().upper()}]
-        pa_manifest.write_text(json.dumps(manifest_document), encoding='utf-8')
-        assert document['store_asset_id'] and store_root.is_absolute()
-        admitted = fixtures.project(**{key: Path(captured[key]) for key in ('workflow_receipt_path', 'pa_result_path', 'pa_manifest_path', 'campaign_path', 'plan_path')})
-        assert admitted['status'] == 'published_standalone_response_bank'
-        captured['expected'] = admitted
-        captured['generation'] = str(generation)
-        captured['store_root'] = str(store_root)
-        (work / 'fixture.json').write_text(json.dumps(captured, indent=2), encoding='utf-8')
-        return captured
-
+        results = work / 'results'
+        results.mkdir()
+        receipt = results / 'mrtof_runtime_receipt.json'
+        original = dict(schema_version=1, role='orthogonal_accelerator_mrtof_runtime_receipt',
+            status='published_standalone_response_bank', qualification='old_candidate',
+            mrtof_projection={'voltage': 1.})
+        receipt.write_text(json.dumps(original), encoding='utf-8')
+        config = work / 'run_config.json'
+        config.write_text(json.dumps(dict(run_id=work.name, project='orthogonal_accelerator',
+            mode='component_focus_workflow', inputs={})), encoding='utf-8')
+        manifest = work / 'run_manifest.json'
+        manifest.write_text(json.dumps(dict(schema_version=2, role='simulation_run_manifest', status='success',
+            run_id=work.name, project='orthogonal_accelerator', mode='component_focus_workflow',
+            run_config=file_record(config), inputs={}, outputs=[file_record(receipt)])), encoding='utf-8')
+        return dict(manifest=str(manifest), receipt=str(receipt), config=str(config), expected=original,
+            implementation_sha256=hashlib.sha256(Path(historical_oa_focus_receipt.__file__).read_bytes()).hexdigest())
 
     def test_oa_mr_runtime_receipt_fixture_admission(self) -> None:
+        from msplatform.applications.historical_oa_focus_receipt import read_historical_oa_mr_receipt
         with tempfile.TemporaryDirectory() as directory:
-            result = self.oa_mr_runtime_receipt_probe_fixture(Path(directory) / 'fixture-admission')
-            self.assertEqual(result['expected']['status'], 'published_standalone_response_bank')
+            fixture = self.oa_mr_runtime_receipt_probe_fixture(Path(directory) / 'fixture-admission')
+            originals = {Path(fixture[key]): Path(fixture[key]).read_bytes() for key in ('manifest', 'receipt', 'config')}
+            result = read_historical_oa_mr_receipt(source_manifest=Path(fixture['manifest']))
+            self.assertEqual(result['original_receipt'], fixture['expected'])
+            self.assertEqual(result['interpretation'], 'historical_only_referenced_payloads_not_verified')
+            self.assertEqual(originals, {path: path.read_bytes() for path in originals})
+            Path(fixture['receipt']).write_bytes(b'tamper')
+            with self.assertRaises((ValueError, OSError)):
+                read_historical_oa_mr_receipt(source_manifest=Path(fixture['manifest']))
 
     def collision_overlay_probe_fixture(self, work: Path) -> dict:
         """Capture the existing synthetic owner fixture with stubbed materialization."""
         import copy
         from unittest import mock
-        from msplatform.backends.comsol import static_field_binding
+        from msplatform.applications import static_field_binding
         from tests.components.multi_reflection_tof.analysis import test_native_static_field_provider as fixture
 
         work.mkdir(parents=True, exist_ok=False)
@@ -8359,7 +8744,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
 
     def oa_focus_analysis_probe_fixture(self) -> dict:
         from tests.components.orthogonal_accelerator.analysis import test_component_focus_analysis as fixtures
-        from msplatform.workflows.oa_focus_analysis import analyze
+        from msplatform.applications.oa_focus_results import analyze
         case = fixtures.ComponentFocusAnalysisTests()
         case.setUp()
         self.addCleanup(case.tearDown)
@@ -8383,6 +8768,31 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
 
     def assert_distribution_member(self, name: str) -> None:
         self.assertNotRegex(name, r'(^|/)(tests?|test_support|__pycache__|history|runs)(/|_)')
+        # Reject retired installed paths even if a stale source or package-data
+        # entry would make them appear in the generated expectation.
+        retired = RETIRED_PACKAGE_PATHS + (
+            'msplatform/recipes/', 'msplatform/compute/native_trace.py',
+            'msplatform/workflows/oa_candidate/', 'msplatform/workflows/mr_study_store.py',
+            'msplatform/workflows/paired_accelerator_pulse/',
+            'msplatform/workflows/oa_focus_store_analysis.py',
+            'msplatform/workflows/resources/paired_accelerator_pulse_controller.ps1',
+            'msplatform/workflows/scalar_tracing.py',
+            'msplatform/backends/simion/pa_family_cache.py',
+            'msplatform/backends/simion/native_analyzer_coarse_raw.py',
+            'msplatform/backends/simion/grounded_runtime.py',
+            'msplatform/examples/study.py',
+            'msplatform/backends/simion/scalar_sample_binding.py',
+            'msplatform/backends/simion/generic_scalar_binding.py',
+            'msplatform/backends/simion/carrier_rf_pulse_scalar_binding.py',
+            'msplatform/backends/simion/oa_focus_controller_store.py',
+        )
+        self.assertNotRegex(name, r'(^|/)msplatform/(backends|recipes)([/_.-]|$)')
+        member = '/' + name
+        for path in retired:
+            if path.endswith('/'):
+                self.assertNotIn('/' + path, member)
+            else:
+                self.assertFalse(member.endswith('/' + path), name)
         # Only the reviewed structural IOB templates and their required empty PA0
         # placeholders migrate into the wheel. Generated/native payloads remain forbidden.
         templates = [f'msplatform/adapters/simion/resources/{count}_instance_seed.iob' for count in range(1, 11)]
@@ -8464,21 +8874,23 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
                     self.assertEqual(original.read(name), reconstructed.read(name), name)
         return rebuilt_wheel
 
-    @staticmethod
-    def paired_pulse_analysis_probe_fixture(root: Path) -> dict:
-        from tests.assembly.frontend.test_comsol_prepulse_replay import ComsolPrePulseReplayTests
+    def paired_pulse_analysis_probe_fixture(self, root: Path) -> dict:
+        from msplatform.results.export import export_csv
         from tests.assembly.paired_accelerator.test_paired_accelerator_pulse_comparison import PairedPulseComparisonTests
+        from tests.contracts.test_paired_current_pulse_observation import CurrentPairedPulseObservationTests
         source = root / 'paired-pulse-fixture'
         source.mkdir()
-        collection, geometry, release, metadata, decision = ComsolPrePulseReplayTests()._write_source(source)
+        witness = CurrentPairedPulseObservationTests()
+        self.addCleanup(witness.doCleanups)
+        witness.setUp()
+        trajectory = witness.opened().reference
         comparison = PairedPulseComparisonTests()
         plan, _, comsol, simion = comparison.fixture(source)
         comparison.compare(source, plan, comsol, simion)
-        return dict(collection=str(collection), geometry=str(geometry), decision=str(decision),
-            expected_release=release.read_text(encoding='utf-8'),
-            expected_metadata=json.loads(metadata.read_text(encoding='utf-8')),
-            plan=str(plan), comsol=str(source/'comsol.csv'), simion=str(source/'simion.csv'),
-            expected_differences=(source/'out/paired_pulse_differences.csv').read_text(encoding='utf-8'),
+        export_csv('paired-pulse-differences', source/'out/paired_pulse_comparison.json', source/'expected-differences.csv')
+        return dict(trajectory=trajectory, static_plan=witness.plan, capture_time_us=witness.time,
+            plan=str(plan), comsol=str(source/'comsol.csv'), simion=str(source/'baseline.json'),
+            expected_differences=(source/'expected-differences.csv').read_text(encoding='utf-8'),
             expected_comparison=json.loads((source/'out/paired_pulse_comparison.json').read_text(encoding='utf-8')))
 
 
@@ -8528,9 +8940,8 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
                 target = source / name
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(REPO_ROOT / name, target)
-            b_resources = [stem + '.' + extension for stem in ('oa_split_tof_native_small_v1', 'rf_split_oatof_native_small_v1',
-                                                               'oa_split_tof_mass_scan_small_v1')
-                           for extension in ('json', 'toml')]
+            b_resources = [stem + '.json' for stem in ('oa_split_tof_native_small_v1', 'rf_split_oatof_native_small_v1',
+                                                     'oa_split_tof_comsol_small_v1', 'oa_split_tof_mass_scan_small_v1')]
             b_hashes = {name: hashlib.sha256((source / 'src/msplatform/examples' / name).read_bytes()).hexdigest()
                         for name in b_resources}
             (root / 'installed_b_resource_hashes.json').write_text(json.dumps(b_hashes, sort_keys=True), encoding='utf8')
@@ -8673,7 +9084,6 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
             resolved = compile_design_request(request, expected_identity=request['identity'])
             component = build_assembly_interface(resolved, geometry_profile_id=None)
             provider_recipe, _ = direct_fixture()
-            provider_recipe['recipe_id'] = 'real_rf_faces'
             exit_port = component['ports']['mechanical_exit']
             self.assertEqual(exit_port['outward_normal'], [0., 0., 1.])
             for index, instance in enumerate(provider_recipe['instances']):
@@ -8684,7 +9094,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
             for endpoint in ('upstream', 'downstream'):
                 provider_recipe['connections'][0][endpoint]['port_id'] = 'mechanical_exit'
             provider_components = {key: component for key in ('guide', 'oa')}
-            provider_layout = dict(recipe=provider_recipe, components=provider_components,
+            provider_layout = dict(composition=provider_recipe, components=provider_components,
                 expected_layout=compile_assembly_layout(provider_recipe, provider_components))
             from msplatform.components.orthogonal_accelerator.assembly_interface import resolve_assembly_interface
             from tests.assembly.orthogonal_accelerator.analysis.test_assembly_interface import two_zone_requirements, TWO_ZONE_PROFILE
@@ -8694,7 +9104,6 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
             oa_component = resolve_assembly_interface(oa_requirements, geometry_profile_id=TWO_ZONE_PROFILE,
                                                       schema_version=3)
             real_recipe, _ = direct_fixture()
-            real_recipe['recipe_id'] = 'installed_real_rf_to_oa'
             real_components = {'guide': component, 'oa': oa_component}
             exit_z = exit_port['center_mm'][2]
             side = oa_component['ports']['side_entry']['center_mm']
@@ -8712,7 +9121,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
                 frozen_input.write_text(json.dumps(document), encoding='utf-8')
                 provider_inputs[key] = dict(path=frozen_input.name,
                     sha256=hashlib.sha256(frozen_input.read_bytes()).hexdigest())
-            rf_oa_layout = dict(recipe=real_recipe, components=real_components, provider_inputs=provider_inputs,
+            rf_oa_layout = dict(composition=real_recipe, components=real_components, provider_inputs=provider_inputs,
                                 expected_layout=compile_assembly_layout(real_recipe, real_components))
             neutral_state = valid_row(91)
             neutral_state.update(state_event='snapshot', phase_reference_id='', phase_rad='')
@@ -8782,7 +9191,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
             ip['identities'] = {name: dict(path='inputs/'+name, bytes=1, sha256='A'*64)
                                 for name in ('resolved_model', 'source_spec', 'release_csv')}
             from tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_paired_accelerator_static_field_prepare import PairedAcceleratorStaticFieldPrepareTests
-            from msplatform.workflows.paired_accelerator_static_field.preparation import prepare as prepare_paired_field
+            from msplatform.applications.paired_static_preparation import prepare as prepare_paired_field
             paired_request = PairedAcceleratorStaticFieldPrepareTests()._request(root)
             (root/'paired-request.json').write_text(json.dumps(paired_request), encoding='utf-8')
             paired = dict(expected_plan=prepare_paired_field(root/'paired-request.json', root/'paired-installed'))
@@ -8912,10 +9321,23 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
                     offline_stage_policy_path=str(offline_stage),
                     context={name:str(getattr(ctx,name)) for name in ('workspace','powershell_executable','host_state_path','capacity_policy_path','stage_policy_path')})
             print('INSTALLED_SECTION_TIMING='+json.dumps(dict(section='ip_mr_shared_sampled_producer',case='both_arms',elapsed_ns=time.perf_counter_ns()-ip_mr_started,exception=False)),flush=True)
+            from msplatform.storage import ArtifactStore
+            from tests.contracts.test_simion_layout_registration import registered_layout_fixture
+            current_layouts = {}
+            for kind in ('rf_multipole_single_pa', 'oa_tof_four_slot'):
+                layout_root = root / kind
+                layout_root.mkdir()
+                layout_reference = registered_layout_fixture(layout_root, ArtifactStore(layout_root/'store'), layout_kind=kind)
+                current_layouts[kind] = json.loads(layout_reference.read_text(encoding='utf-8'))
+            from tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_historical_simion_delivery import HistoricalSimionDeliveryTests
+            delivery_fixture_root = root / 'historical-simion-delivery'
+            delivery_stable, delivery_formal = HistoricalSimionDeliveryTests().fixture(delivery_fixture_root)
+            gas_field_reference, gas_field_store_root = self.gas_field_probe_fixture(root)
             fixture = root / 'fixture.json'
             fixture.write_text(json.dumps(dict(repo_root=str(REPO_ROOT),
+                                              retired_package_paths=RETIRED_PACKAGE_PATHS,
                                               author_source_roots=[str(REPO_ROOT)],
-                                              recipe=recipe, components=components,
+                                              composition=recipe, components=components,
                                               distribution_version=config['project']['version'],
                                               source=spec, expected_states=generate_release_states(spec),
                                               schemas=expected_schemas,
@@ -8924,11 +9346,14 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
                                               rf_oa_layout=rf_oa_layout, neutral_state=neutral_state,
                                               standalone_contracts=standalone_contracts, dual_cone=dual_cone, ip=ip,
                                               paired_static=paired,
+                                              current_layouts=current_layouts,
+                                              oa_historical_simion_delivery=dict(root=str(delivery_fixture_root),stable=str(delivery_stable),formal=str(delivery_formal)),
                                               paired_pulse_analysis=self.paired_pulse_analysis_probe_fixture(root),
                                               single_reflection_workflow=self.single_reflection_workflow_probe_fixture(root),
                                               rf_ip_inert_fixtures=rf_ip_fixtures,
                                               ip_mr_installed_fixture=ip_mr_installed_fixture,
-                                              gas_field_reference=self.gas_field_probe_fixture(root),
+                                              gas_field_reference=gas_field_reference,
+                                              gas_field_store_root=gas_field_store_root,
                                               tof_mass_spectrum_inputs=dict(mode=str(tof_spectrum_mode), comsol_dir=str(tof_spectrum_comsol), simion=str(tof_spectrum_simion), geometry=str(tof_spectrum_geometry)),
                                               tof_mass_spectrum_old_witness=tof_spectrum_old_witness,
                                               rf_event_old_capture=json.loads((REPO_ROOT / 'tests/components/rf_multipole_ion_optics/fixtures/rf_event_old_capture.json').read_text(encoding='utf-8')),
@@ -9006,12 +9431,12 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
             ip_case=neutral_ip_fixture.CanonicalIpNeutralTests(methodName='runTest')
             ip_geometry=ip_case.compile_complete(ip_case.assembly).frontend_geometry
             ip_requests=json.loads((source/'tests/contracts/test_support/ip_mr_current_requests.json').read_text(encoding='utf8'))
-            ip_recipe=copy.deepcopy(ip_requests['recipe']);ip_recipe['instances']=ip_recipe['instances'][:1];ip_recipe['connections']=[]
+            ip_recipe=copy.deepcopy(ip_requests['composition']);ip_recipe['instances']=ip_recipe['instances'][:1];ip_recipe['connections']=[]
             ip_numerics={k:copy.deepcopy(ip_geometry[k]) for k in ('domain','pitch_mm','boundary','metal_witnesses','void_witnesses')}
             ip_numerics['representation']='neutral_world_collision'
             ip_tree=ast.parse((source/'tests/contracts/test_ip_mr_tracing_program.py').read_text(encoding='utf8'))
             ip_prefix=next(ast.literal_eval(n.value) for n in ast.walk(ip_tree) if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='prefix' for t in n.targets)).replace('BG_INDEX','2')
-            ip_input=dict(request=ip_requests['component_requests']['ion_processor'],recipe=ip_recipe,numerics=ip_numerics,
+            ip_input=dict(request=ip_requests['component_requests']['ion_processor'],composition=ip_recipe,numerics=ip_numerics,
                 operating_point=json.loads((source/'src/msplatform/components/ion_processor/config/native_operating_point.json').read_text(encoding='utf8')),
                 clock=dict(clock_epoch_id='instrument_clock_epoch_v1',authority_sha256=file_sha256(source/'src/msplatform/examples/instrument_epoch_v1.json')),lua_prefix=ip_prefix)
             (root/'installed_neutral_ip_fixture.json').write_text(json.dumps(ip_input),encoding='utf8')

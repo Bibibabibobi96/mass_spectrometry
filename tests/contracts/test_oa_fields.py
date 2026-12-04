@@ -1,5 +1,4 @@
 """Independent OA field closure from actual canonical model producers; software only."""
-from msplatform.adapters.simion import prepared_model as prepared_reader
 from pathlib import Path
 import copy
 import inspect
@@ -11,10 +10,10 @@ from unittest.mock import patch
 from tests.contracts.test_simion_model_execution import (
     model_plan, _InertModelSession, _inert_small_materialization, _clock_authority_reference,
 )
-from msplatform.backends.simion import field_closure
+from msplatform.applications import field_admission as field_closure
 from msplatform.adapters.simion import rf_fields as family_plan
 from msplatform.adapters.simion import assembly_fields as field_execution
-from msplatform.adapters.simion import model_execution
+from msplatform.applications import simion_model_execution as model_execution
 from msplatform.io.manifest_records import file_record
 from msplatform.results.artifacts import open_artifact
 from tests.contracts.test_simion_rf_fields import InertFieldSession, execute, store_scope, publish_terminal_state
@@ -152,26 +151,25 @@ class OaFieldTests(unittest.TestCase):
                 self.assertTrue(native_resource_path(name).is_file())
 
     def test_oa_spatial_basis_excludes_explicit_drive_and_clock_but_binds_operator(self):
-        from types import SimpleNamespace
-        from msplatform.backends.simion import model as model_api
+        from msplatform.adapters.simion import prepared_model as model_api
         from msplatform.adapters.simion.model_types import CompiledPreparedModel
         from msplatform.io.file_identity import canonical_json_sha256
         with tempfile.TemporaryDirectory() as directory:
             source=field_closure.load_field_model(produced_model(Path(directory)/'source'))
             kwargs=dict(numerics=dict(refine_policy='vendor_default'),tool_identity=dict(sha256='A'*64),auditor_identity='B'*64)
-            original=family_plan.rf_spatial_identity(source,**kwargs)
+            original=family_plan.rf_spatial_identity(source.model,source.native_assets,**kwargs)
             self.assertEqual(original['role'],'simion_oa_fractional_spatial_identity')
             document=source.model.document
             drive=copy.deepcopy(document['drive'])
             drive['clock']['clock_epoch_id']='different_explicit_clock'
             for rows in drive['groups'].values(): rows['repeller']['on_voltage_v']+=123.
-            compiled=prepared_reader.model_geometry(source.model)
+            compiled=model_api.model_geometry(source.model)
             changed=model_api.compile_prepared_model(compiled,document['components_resolved'],drive=drive,physics=model_api.RF_PHYSICS)
-            self.assertEqual(family_plan.rf_spatial_identity(SimpleNamespace(model=changed,native_assets=source.native_assets),**kwargs),original)
+            self.assertEqual(family_plan.rf_spatial_identity(changed,source.native_assets,**kwargs),original)
             varied=dict(kwargs,numerics=dict(refine_policy='explicit_convergence',convergence_v=dict(two=.001,three=.002)))
-            self.assertNotEqual(family_plan.rf_spatial_identity(source,**varied),original)
+            self.assertNotEqual(family_plan.rf_spatial_identity(source.model,source.native_assets,**varied),original)
             assets=copy.deepcopy(source.native_assets);assets['two']['raw_record']['sha256']='C'*64
-            self.assertNotEqual(family_plan.rf_spatial_identity(SimpleNamespace(model=source.model,native_assets=assets),**kwargs),original)
+            self.assertNotEqual(family_plan.rf_spatial_identity(source.model,assets,**kwargs),original)
             invalid=source.model.document
             invalid.pop('model_identity_sha256')
             invalid['physics']['field_model']='self_consistent_space_charge'

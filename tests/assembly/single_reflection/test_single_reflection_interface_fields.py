@@ -5,7 +5,7 @@ import copy
 import unittest
 
 from tests.assembly.single_reflection import test_single_reflection_iob_verifier as support
-from msplatform.backends.simion.field_validation import interface_field_probes
+from msplatform.adapters.simion.field_validation import interface_field_probes
 
 
 @unittest.skipUnless(support.LUA.is_file(), 'plain Lua interpreter unavailable')

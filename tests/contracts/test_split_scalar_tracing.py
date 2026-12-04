@@ -5,7 +5,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from msplatform.backends.simion.tracing_program import _instrument_common_scalar
+from msplatform.adapters.simion.tracing_program import _instrument_common_scalar
 
 
 def basis():
@@ -17,17 +17,24 @@ def basis():
 
 
 class SplitScalarTracingTests(unittest.TestCase):
+    def test_retired_scalar_modules_have_no_live_entry(self):
+        from importlib.util import find_spec
+        from msplatform.adapters.simion import tracing_execution
+        for name in ('split_scalar_binding', 'split_scalar_workbench'):
+            self.assertIsNone(find_spec('msplatform.backends.simion.' + name))
+        self.assertFalse(hasattr(tracing_execution, '_resolve_scalar_basis'))
+
     def test_admission_fails_closed_without_real_world_background(self):
-        from msplatform.backends.simion.tracing_execution import _resolve_scalar_basis
+        from msplatform.applications.scalar_tracing_admission import resolve_scalar_basis
         geometry = dict(role='simion_split_oa_tof_geometry', composition_plan=dict(schema_version=6,
             scope=dict(instance_ids=['oa','tof']), components=dict(oa=dict(project_id='orthogonal_accelerator'),
             tof=dict(project_id='single_reflection_tof'))))
         plan = dict(propagation=dict(scope='continuous_assembly'), rows=[{}], observations={})
         selection = dict(geometry_artifact={}, samples={'off': {}, 'on': {}})
-        with patch('msplatform.backends.simion.tracing_execution.model_geometry', return_value=SimpleNamespace(frontend_geometry=geometry)),\
-             patch('msplatform.backends.simion.split_scalar_binding.resolve_split_scalar_basis', return_value=basis()):
+        with patch('msplatform.applications.scalar_tracing_admission.model_geometry', return_value=SimpleNamespace(frontend_geometry=geometry)),\
+             patch('msplatform.applications.split_scalar_fields.resolve_split_scalar_basis', return_value=basis()):
             with self.assertRaisesRegex(ValueError, 'world background PA'):
-                _resolve_scalar_basis(SimpleNamespace(metadata={}), None, plan, selection)
+                resolve_scalar_basis(SimpleNamespace(metadata={}), None, plan, selection)
 
     def test_hook_installs_total_field_before_region_and_rejects_unimplemented_observation(self):
         program = ('local single_flight_trace_path=1\n'

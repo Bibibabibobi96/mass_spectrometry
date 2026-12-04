@@ -11,7 +11,7 @@ from msplatform.contracts.machine_contracts import ContractError
 
 def resolve(source, profile):
     resolved, interface = toy.resolve(source, profile)
-    interface["project_id"] = "toy_other"
+    interface["component_id"] = "toy_other"
     return resolved, interface
 
 

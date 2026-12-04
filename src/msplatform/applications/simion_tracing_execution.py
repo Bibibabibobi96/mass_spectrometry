@@ -1,0 +1,1081 @@
+"""Protect tracing inputs, run admitted units, and publish one trajectory product.
+
+SIMION syntax and raw projection remain in the technical adapter. The existing
+RunSession owns observed children, immutable guards, dispatch, and publication.
+"""
+from __future__ import annotations
+from msplatform.applications.assembly_fields import admit_split_field_facts
+from msplatform.assembly.models.oa_tof.split_geometry import split_geometry_facts_if_selected
+
+import copy
+import json
+from pathlib import Path
+from typing import Callable, Mapping
+
+from msplatform.execution.executable_identity import windows_binary_version
+from msplatform.adapters.simion.prepared_model import require_prepared_model, model_geometry
+from msplatform.adapters.simion.tracing_execution import (
+    _require_admission, plan_tracing_execution, prepare_tracing_unit,
+    tracing_prepare_arguments, tracing_fly_arguments, tracing_control_guard_paths,
+    require_tracing_workbench_completion, _render_tracing_controls,
+    _collect_unit_field_observation,
+)
+
+def _artifact_record(source, key):
+    """Use the reader's verified location, not a guessed author/generation path."""
+    return dict(source.data_records[key],path=str(source.data_path(key)))
+
+
+def _unique_inputs(records):
+    result = {}
+    for row in records:
+        path = str(Path(row['path']).resolve())
+        identity = row['bytes'],str(row['sha256']).upper()
+        if path in result and (result[path]['bytes'],str(result[path]['sha256']).upper()) != identity:
+            raise ValueError('immutable tracing inputs contain conflicting file identities')
+        result[path] = dict(row,path=path)
+    return list(result.values())
+
+
+def _execute_tracing_units(session, *, applicability_sha256, model, plan, design, stored_bank, frontend, downstream, source,
+                            compiled, field_workbench, borrowed, frozen, native_path, sources,
+                            resource_names, small, records, limits, allow_asynchronous_io,
+                            recovery, dispatch_profiles, executable_identity, ip_mr_admission=None, neutral_admission=None,
+                            discovery_resolver: Callable[..., dict] | None = None):
+    """Prepare whole units, dispatch actual Fly operations, then collect once."""
+    import json
+    from msplatform.io.manifest_records import file_record,verify_record
+    from msplatform.execution.recorded_file_removal import write_json_atomic
+    from msplatform.execution.simion_dispatch import plan_simion_dispatch,prepare_fixed_partition_dispatch
+    from msplatform.adapters.simion.tracing_collection import collect_tracing_logs
+    from msplatform.adapters.simion.tracing_units import slice_tracing_plan,_validate_completed_unit
+
+    source_geometry = model_geometry(model).frontend_geometry
+    split_facts = split_geometry_facts_if_selected(dict(composition_plan=source_geometry.get("composition_plan", {}),
+        components_resolved=require_prepared_model(model)["components_resolved"]))
+    field_facts = (admit_split_field_facts(model, rf_reference_voltage_v=design.get("rf_reference_voltage_v"))
+                   if split_facts is not None else None)
+    index_path = session.declare_file(session.log_dir/'tracing_units.json','required_evidence')
+    index = dict(schema_version=2,role='simion_tracing_units',applicability_sha256=applicability_sha256,
+        native_executable_identity=executable_identity,immutable_inputs=list(records.values()),
+        units=[dict(key=unit['key'],source_row_range=unit['source_row_range'],
+                    expected_particle_ids=unit['expected_particle_ids'],complete=False) for unit in plan['units']])
+    write_json_atomic(index_path,index)
+    batches, stdout_keys, fly_specs, prepared = [],[],[],[]
+    native_calls = 0
+    reused = {row['key']:row for row in recovery['index']['units'] if row['complete']} if recovery else {}
+    for unit,row in zip(plan['units'],index['units'],strict=True):
+        key = unit['key']
+        stdout_key = 'native_stdout' if plan['unit_size'] is None else 'native_stdout__'+key
+        stdout_keys.append(stdout_key)
+        if unit['action']=='reuse':
+            previous = reused[key]
+            row.update(complete=True,build_metadata=copy.deepcopy(previous['build_metadata']),
+                stdout_record=small(stdout_key,session.input_dir/'reused'/key/'stdout.log',source_path=previous['stdout_record']['path']),
+                process_record=small('reused_process__'+key,session.input_dir/'reused'/key/'process.json',source_path=previous['process_record']['path']))
+            batches.append(dict(source_row_range=unit['source_row_range'],expected_particle_ids=unit['expected_particle_ids'],
+                                build_metadata=row['build_metadata']))
+            continue
+        subset = slice_tracing_plan(plan,unit)
+        if subset['flight'].get('oa_focus_runtime') is not None:
+            subset['flight']['oa_focus_runtime']['testplane_path'] = str(session.input_dir/'native_sources/testplanelib.lua')
+        root = session.run_dir if plan['unit_size'] is None else session.run_dir/'units'/key
+        controls,native_plan = prepare_tracing_unit(model,subset,
+            field_design=design,stored_bank=stored_bank,frontend_records=frontend,downstream_assets=downstream,
+            downstream_receipt=None if plan['flight'].get('tracing_kind') in {'independent_rf','independent_oa','rf_ip','ip_mr','static_world','neutral_sampled'} else _artifact_record(source,'downstream_audit'),
+            native_sources=sources,discovery_resolver=discovery_resolver,split_facts=split_facts,field_facts=field_facts,
+            terminal_recorder_source=Path(frozen['native_terminal_recording.lua']['path']).read_text(encoding='utf-8'),
+            native_run=key,compiled=compiled,field_workbench_record=field_workbench,
+            run_directory=root,native_path_resource=session.input_dir/'native_sources/native_run_path.lua',
+            ip_mr_admission=ip_mr_admission,neutral_admission=neutral_admission,
+            world_projection=plan.get('scalar_field_basis', {}).get('world_projection'),
+            canonical_run_directory=session.canonical_path(root))
+        row['build_metadata'] = controls['build_metadata']
+        batches.append(dict(source_row_range=unit['source_row_range'],expected_particle_ids=unit['expected_particle_ids'],
+                            build_metadata=row['build_metadata']))
+        control_records = {}
+        for number,(path,text) in enumerate(native_plan.materializations.items(),1):
+            name = 'tracing_control_'+str(number) if plan['unit_size'] is None else 'tracing_control__'+key+'_'+str(number)
+            control_records[path] = small(name,Path(path),text=text)
+        seed_records=[]
+        for number,copy_row in enumerate(native_plan.input_copies,1):
+            verify_record('tracing structural container',copy_row['source_record'])
+            seed_records.append(small('tracing_seed__'+key+'_'+str(number),Path(copy_row['destination']),
+                source_path=copy_row['source_record']['path'],retention_role=copy_row['source_record'].get('retention_role','required_evidence')))
+        iob = session.declare_file(native_plan.declared_outputs[0],'solver_native_binary')
+        for generated in native_plan.declared_outputs[1:]:
+            session.declare_file(generated,'solver_native_binary')
+        control_guards = [control_records[str(path)] for path in tracing_control_guard_paths(plan,root)]
+        immutable = _unique_inputs([*borrowed,*controls['immutable_input_records'],*seed_records,*frozen.values(),native_path,*control_guards])
+        for operation,name in zip(native_plan.operations,unit['operation_ids'][:2],strict=True):
+            argv = tracing_prepare_arguments(operation,native_source_directory=session.input_dir/'native_sources',
+                resource_names=resource_names,executable=session.context.tools['simion'],allow_asynchronous_io=allow_asynchronous_io)
+            session.run_process(name,executable=session.context.tools['simion'],arguments=argv[1:],role='SIMION',stage='prepare',
+                limits=limits,immutable_input_records=immutable)
+            native_calls += 1
+            ordinal = session.expected_operation_ids.index(name)+1
+            stdout = session.log_dir/f'operation_{ordinal:04d}.stdout.log'
+            require_tracing_workbench_completion(stdout.read_bytes(),operation)
+            for record in control_records.values(): verify_record('unchanged tracing control',record)
+            if name==unit['operation_ids'][0]:
+                iob_record = file_record(session.canonical_path(iob),'solver_native_binary')
+                records['tracing_workbench__'+key] = iob_record
+                immutable = _unique_inputs([*immutable,*control_records.values(),iob_record])
+        name = unit['operation_ids'][2]
+        ordinal = session.expected_operation_ids.index(name)+1
+        row['stdout_record'] = dict(path=str(session.canonical_path(session.log_dir/f'operation_{ordinal:04d}.stdout.log')))
+        row['process_record'] = dict(path=str(session.canonical_path(session.log_dir/f'operation_{ordinal:04d}.process.json')))
+        prepared.append((unit,row,control_records,immutable,stdout_key))
+        # declare_file returns the canonical manifest path. The saved IOB's
+        # relative PA references were built/reopened at the execution alias.
+        fly_argv = tracing_fly_arguments(session.context.tools['simion'],native_plan.declared_outputs[0],
+            allow_asynchronous_io=allow_asynchronous_io)
+        fly_specs.append(dict(operation_id=name,executable=session.context.tools['simion'],
+            arguments=fly_argv[1:],scheduler_batch=unit['scheduler_batch']))
+        write_json_atomic(index_path,index)
+    small('native_controls',session.input_dir/'native_controls.json',
+        value=dict(flight=plan['flight'],batches=batches,stdout_data_keys=stdout_keys))
+    primary = None
+    try:
+        if fly_specs:
+            if plan['unit_size'] is None:
+                spec = fly_specs[0]
+                session.run_process(spec['operation_id'],executable=spec['executable'],arguments=spec['arguments'],
+                    role='SIMION',stage='flight',limits=limits,immutable_input_records=prepared[0][3])
+                native_calls += 1
+            else:
+                request = dict(solver='SIMION',field_kind='rf' if 'rf_steps_per_period' in plan['numerics'] else 'electrostatic',
+                    particle_count=len(plan['rows']),independent_particles=True,
+                    case_input_sha256=index['applicability_sha256'],trajectory_quality=plan['numerics']['trajectory_quality'],
+                    rf_steps_per_period=plan['numerics'].get('rf_steps_per_period'))
+                dispatch = plan_simion_dispatch(request,list(dispatch_profiles))
+                fixed = dict(role='simion_single_wave_particle_batch_plan',coverage='complete_population',particle_count=len(plan['rows']),
+                    batches=[unit['scheduler_batch'] for unit in plan['units']])
+                dispatch = prepare_fixed_partition_dispatch(dispatch,fixed,[unit['index'] for unit, *_ in prepared],profiles=list(dispatch_profiles))
+                small('tracing_dispatch',session.input_dir/'tracing_dispatch.json',value=dispatch)
+                observed = dispatch['estimation'].get('observed_missing_batch_index')
+                observed_id = next((unit['operation_ids'][2] for unit,*_ in prepared if unit['index']==observed),None)
+                if dispatch['estimation'].get('kind')!='initial_observation':observed_id=None
+                receipt = session.run_process_group(fly_specs,dispatch_plan=dispatch,group_id='tracing_fly',role='SIMION',stage='flight',
+                    observed_operation_id=observed_id,immutable_input_records=_unique_inputs([record for _,_,_,inputs,_ in prepared for record in inputs]))
+                native_calls += len(receipt.get('attempts',receipt['observations']))
+    except BaseException as failure:
+        primary = failure
+        raise
+    finally:
+        try:
+            for unit,row,control_records,_,stdout_key in prepared:
+                process_path = Path(row['process_record']['path'])
+                if not process_path.is_file():continue
+                receipt = json.loads(process_path.read_text(encoding='utf-8-sig'))
+                if receipt.get('observation',{}).get('exit_code') != 0:continue
+                try:
+                    for record in control_records.values():verify_record('unchanged flown tracing control',record)
+                    row['stdout_record'] = file_record(Path(row['stdout_record']['path']),'required_evidence')
+                    row['process_record'] = file_record(process_path,'required_evidence')
+                    _validate_completed_unit(row,plan,unit)
+                    row['complete'] = True
+                    records[stdout_key] = row['stdout_record']
+                except BaseException as secondary:
+                    if primary is None:raise
+                    primary.add_note(f"Completed sibling evidence rejected: {secondary!r}")
+            index['immutable_inputs'] = [record for key,record in records.items()
+                if key!='tracing_units' and not key.startswith(('tracing_workbench','native_stdout'))]
+            write_json_atomic(index_path,index)
+            records['tracing_units'] = file_record(session.canonical_path(index_path),'required_evidence')
+        except BaseException as secondary:
+            if primary is None:raise
+            primary.add_note(f"Tracing unit completion preservation failed: {secondary!r}")
+    if not all(row['complete'] for row in index['units']):
+        raise ValueError('tracing units lack verified natural native completion')
+    collection = collect_tracing_logs([Path(records[key]['path']) for key in stdout_keys],
+        source_rows={row['particle_id']:row for row in plan['rows']},source_provenance=plan['source_provenance'],
+        flight=plan['flight'],batches=batches)
+    observation=plan['observations'].get('native_field_observation')
+    if observation is not None:
+        def render_unit(unit):
+            subset=slice_tracing_plan(plan,unit)
+            return _render_tracing_controls(model,subset,field_design=design,stored_bank=stored_bank,
+                frontend_records=frontend,downstream_assets=downstream,downstream_receipt=None if plan['flight'].get('tracing_kind') in {'independent_rf','independent_oa','rf_ip','ip_mr','static_world','neutral_sampled'} else _artifact_record(source,'downstream_audit'),
+                native_sources=sources, discovery_resolver=discovery_resolver,split_facts=split_facts,field_facts=field_facts)['build_metadata'].get('native_field_observation')
+        observed=_collect_unit_field_observation(plan,batches,[Path(records[key]['path']) for key in stdout_keys],render_unit)
+        collection['native_field_observation']=observed
+        collection['native_field_observation_status']=observed['status']
+        collection['native_field_observation_scope']=observed['claim']
+    return collection,native_calls
+
+
+def execute_tracing(session, *, fields_reference, particles, propagation, observations, numerics,
+                     limits, allow_asynchronous_io=None, unit_size=None,
+                     recovery_reference=None, dispatch_profiles=(), birth_source_authority=None, hs1_request=None, expected_tracing_applicability=None,
+                     scalar_field_basis=None, expected_scalar_basis=None, focus_testplane_record=None,
+                     birth_authority_validator: Callable[..., dict] | None = None,
+                     discovery_resolver: Callable[..., dict] | None = None,
+                     downstream_reuse_validator: Callable[..., tuple] | None = None,
+                     scalar_basis_admission: Callable[..., dict] | None = None,
+                     neutral_source_resolver: Callable[..., dict] | None = None,
+                     neutral_field_admission: Callable[..., dict] | None = None,
+                     source_records_protector: Callable[..., None] | None = None,
+                     ip_mr_field_admission: Callable[..., dict] | None = None,
+                     ip_mr_field_protection: Callable[..., None] | None = None,
+                     rf_ip_hs1_admission: Callable[..., dict] | None = None,
+                     ip_mr_hs1_admission: Callable[..., dict] | None = None,
+                     neutral_ip_hs1_admission: Callable[..., dict] | None = None,
+                     rf_field_binding: Callable[..., dict] | None = None,
+                     neutral_field_binding: Callable[..., dict] | None = None,
+                     ip_mr_field_binding: Callable[..., dict] | None = None,
+                     tracing_identity: Callable[..., str] | None = None,
+                     recovery_preparer: Callable[..., tuple] | None = None,
+                     focus_authority_validator: Callable[..., dict] | None = None) -> dict:
+    """Execute one explicit fixed-field cohort through the existing run owner.
+
+    No Refine/GEM2PA/cache transaction occurs. The public observed-process owner
+    owns per-operation immutable input guards and confirmed-handle draining.
+    """
+    import inspect
+    import json
+    from msplatform.results.artifacts import OpenedArtifact,open_artifact
+    from msplatform.adapters.simion.model_types import CompiledPreparedModel
+    from msplatform.adapters.simion.field_identity import working_point_member_id
+    from msplatform.applications.simion_model_execution import _protected_source
+    from msplatform.adapters.simion.model_execution import _clock_reference
+
+    if 'immutable_input_records' not in inspect.signature(session.run_process).parameters:
+        raise ValueError('tracing requires the installed immutable-input observed-process boundary')
+    source = fields_reference if isinstance(fields_reference,OpenedArtifact) else open_artifact(fields_reference,expected_kind='field_bundle')
+    meta = source.metadata
+    if (source.kind!='field_bundle' or meta.get('backend')!='simion' or meta.get('field_status')!='available'
+            or meta.get('source_status')!='not_requested'):
+        raise ValueError('tracing requires a complete published source-independent SIMION FieldBundle')
+    model = CompiledPreparedModel(source.data_path('compiled_model').read_text(encoding='utf-8-sig'))
+    document = require_prepared_model(model)
+    if meta.get('model_identity_sha256')!=document['model_identity_sha256'] or meta.get('clock')!=document['drive']['clock']:
+        raise ValueError('FieldBundle model/clock identity differs')
+    geometry_role = model_geometry(model).frontend_geometry.get('role')
+    if (geometry_role in {'simion_neutral_world_collision_geometry', 'simion_neutral_multi_domain_collision_geometry'}
+            and meta.get('field_representation') not in {'producer_owned_static_world_standalone_operating_pa', 'neutral_sampled_basis_with_collision_geometry', 'neutral_multi_sampled_basis_with_collision_geometry'}):
+        raise ValueError('static world tracing requires its published standalone operating field')
+    if meta.get('field_representation') in {'neutral_sampled_basis_with_collision_geometry', 'neutral_multi_sampled_basis_with_collision_geometry'}:
+        if scalar_field_basis is not None or expected_scalar_basis is not None:
+            raise ValueError('neutral sampled field already owns its scalar basis')
+        binding_callback = _require_admission(neutral_field_binding, 'neutral field binding')
+        bound = binding_callback(session, source=source, model=model, document=document, neutral_field_admission=neutral_field_admission, source_records_protector=source_records_protector)
+        return _execute_tracing_bound_source(session, **bound, field_binding_source=binding_callback, tracing_identity=tracing_identity, recovery_preparer=recovery_preparer, particles=particles, propagation=propagation, observations=observations, numerics=numerics, limits=limits, allow_asynchronous_io=allow_asynchronous_io, unit_size=unit_size, recovery_reference=recovery_reference, dispatch_profiles=dispatch_profiles, birth_source_authority=birth_source_authority, hs1_request=hs1_request, rf_ip_hs1_admission=rf_ip_hs1_admission, ip_mr_hs1_admission=ip_mr_hs1_admission, neutral_ip_hs1_admission=neutral_ip_hs1_admission, expected_tracing_applicability=expected_tracing_applicability, birth_authority_validator=birth_authority_validator, discovery_resolver=discovery_resolver, neutral_source_resolver=neutral_source_resolver)
+    sampled_ip_mr = meta.get('field_representation') == 'assembly_sampled_basis_with_collision_geometry'
+    if sampled_ip_mr:
+        if geometry_role != 'simion_ip_mr_complete_geometry':
+            raise ValueError('sampled IP鈥揗R field requires matching complete geometry')
+        if scalar_field_basis is not None or expected_scalar_basis is not None:
+            raise ValueError('sampled IP鈥揗R field already owns its scalar basis')
+        binding_callback = _require_admission(ip_mr_field_binding, 'IP-MR field binding')
+        bound = binding_callback(session, source=source, model=model, document=document, ip_mr_field_admission=ip_mr_field_admission)
+        return _execute_tracing_bound_source(session, **bound, field_binding_source=binding_callback, tracing_identity=tracing_identity, recovery_preparer=recovery_preparer,particles=particles,
+            propagation=propagation,observations=observations,numerics=numerics,limits=limits,
+            allow_asynchronous_io=allow_asynchronous_io,unit_size=unit_size,
+            recovery_reference=recovery_reference,dispatch_profiles=dispatch_profiles,birth_source_authority=birth_source_authority,
+            hs1_request=hs1_request, rf_ip_hs1_admission=rf_ip_hs1_admission, ip_mr_hs1_admission=ip_mr_hs1_admission, neutral_ip_hs1_admission=neutral_ip_hs1_admission, expected_tracing_applicability=expected_tracing_applicability, birth_authority_validator=birth_authority_validator, discovery_resolver=discovery_resolver, ip_mr_field_admission=ip_mr_field_admission, ip_mr_field_protection=ip_mr_field_protection)
+    if geometry_role == 'simion_ip_mr_complete_geometry':
+        raise ValueError('IP鈥揗R tracing requires its published sampled FieldBundle')
+    if geometry_role in {'simion_independent_rf_geometry','simion_independent_oa_geometry','simion_rf_ip_geometry','simion_neutral_world_collision_geometry'}:
+        if scalar_field_basis is not None:
+            raise ValueError('scalar basis requires the assembly tracing model')
+        binding_callback = _require_admission(rf_field_binding, 'RF field binding')
+        bound = binding_callback(session, source=source, model=model, document=document)
+        return _execute_tracing_bound_source(session, **bound, field_binding_source=binding_callback, tracing_identity=tracing_identity, recovery_preparer=recovery_preparer,particles=particles,
+            propagation=propagation,observations=observations,numerics=numerics,limits=limits,
+            allow_asynchronous_io=allow_asynchronous_io,unit_size=unit_size,
+            recovery_reference=recovery_reference,dispatch_profiles=dispatch_profiles,birth_source_authority=birth_source_authority,hs1_request=hs1_request, rf_ip_hs1_admission=rf_ip_hs1_admission, ip_mr_hs1_admission=ip_mr_hs1_admission, neutral_ip_hs1_admission=neutral_ip_hs1_admission, expected_tracing_applicability=expected_tracing_applicability,focus_testplane_record=focus_testplane_record, focus_authority_validator=focus_authority_validator,
+            birth_authority_validator=birth_authority_validator, discovery_resolver=discovery_resolver)
+    compiled = model_geometry(model,downstream_drive=True)
+    geometry = compiled.frontend_geometry
+    _,downstream = _require_admission(downstream_reuse_validator, 'downstream field')(source,meta['downstream_identity'])
+    if meta.get('ground_representation') != 'analytic_zero_on_native_geometry':
+        raise ValueError('OA鈥揟OF tracing requires a derived analytic ground FieldBundle; published PA families cannot be reopened')
+    design = json.loads(source.data_path('field_design').read_text(encoding='utf-8-sig'))
+    stored_bank = json.loads(source.data_path('field_bank').read_text(encoding='utf-8-sig'))
+    expected = {row['domain_id'] for row in design['domains']}
+    bindings = meta.get('frontend_members')
+    members = {working_point_member_id(row) for row in design['working_points']}
+    if not isinstance(bindings,dict) or set(bindings)!=expected or any(set(rows)!=members for rows in bindings.values()):
+        raise ValueError('FieldBundle owned frontend member bindings are incomplete')
+    frontend = {domain:{member:_artifact_record(source,row['data_key']) for member,row in rows.items()}
+                for domain,rows in bindings.items()}
+    # Reject accidental old author-path consumption under a relocated resolver.
+    for role,asset in downstream.items():
+        keys = meta['native_assets'][role]
+        for key,record in [(keys['carrier'],asset['carrier_record']),
+                           *zip(keys['family'],asset['family_records'],strict=True)]:
+            actual = _artifact_record(source,key)
+            if Path(actual['path']).resolve()!=Path(record['path']).resolve():
+                raise ValueError('native FieldBundle relocation is not qualified by this adapter')
+    original_clock = dict(contract=_artifact_record(source,'clock_authority'),authority=_artifact_record(source,'instrument_epoch'))
+    original_clock['data_root'] = str(Path(original_clock['contract']['path']).parent)
+    relative_epoch = _clock_reference(document,original_clock)
+    borrowed = [record for rows in frontend.values() for record in rows.values()]
+    borrowed.extend(record for asset in downstream.values() for record in (asset['family_records'] or [asset['carrier_record']]))
+    field_workbench = _artifact_record(source,'workbench')
+    zero_control = _artifact_record(source,'zero_particle_format_control')
+    stem = Path(field_workbench['path']).with_suffix('')
+    if Path(zero_control['path']).resolve() != Path(str(stem)+'.fly2').resolve():
+        raise ValueError('field workbench zero-particle companion differs from its owned record')
+    for suffix in ('.lua','.wgem','.ion','.con','.rec'):
+        if Path(str(stem)+suffix).exists():
+            raise ValueError('field workbench has an undeclared automatic source/Program companion')
+    borrowed.extend((field_workbench,zero_control))
+    if meta.get('field_representation') == 'split_scalar_world_with_collision_geometry':
+        if scalar_field_basis is None:
+            raise ValueError('split scalar world tracing requires its explicit OFF/ON scalar selection')
+        _protected_source(session, meta['collision_source_reference']['manifest'],
+                          required_paths=[row['path'] for row in borrowed if row not in (field_workbench, zero_control)])
+        borrowed.extend((_artifact_record(source, 'background'), _artifact_record(source, 'world_binding')))
+    _protected_source(session,source.reference['manifest'],required_paths=[row['path'] for row in borrowed])
+    return _execute_tracing_bound_source(session,source=source,model=model,document=document,compiled=compiled,
+        geometry=geometry,design=design,stored_bank=stored_bank,frontend=frontend,downstream=downstream,
+        field_workbench=field_workbench,borrowed=borrowed,original_clock=original_clock,relative_epoch=relative_epoch,
+        particles=particles,propagation=propagation,observations=observations,numerics=numerics,limits=limits,
+        allow_asynchronous_io=allow_asynchronous_io,unit_size=unit_size,
+        recovery_reference=recovery_reference,dispatch_profiles=dispatch_profiles,birth_source_authority=birth_source_authority,hs1_request=hs1_request, rf_ip_hs1_admission=rf_ip_hs1_admission, ip_mr_hs1_admission=ip_mr_hs1_admission, neutral_ip_hs1_admission=neutral_ip_hs1_admission, expected_tracing_applicability=expected_tracing_applicability,
+        tracing_identity=tracing_identity, recovery_preparer=recovery_preparer, scalar_field_basis=scalar_field_basis,expected_scalar_basis=expected_scalar_basis, scalar_basis_admission=scalar_basis_admission, neutral_source_resolver=neutral_source_resolver, neutral_field_admission=neutral_field_admission, source_records_protector=source_records_protector, birth_authority_validator=birth_authority_validator, discovery_resolver=discovery_resolver, ip_mr_field_admission=ip_mr_field_admission, ip_mr_field_protection=ip_mr_field_protection)
+
+
+def _publish_split_particle_data(session, plan, collection, geometry, document, executable_identity, records, *, recovery=None):
+    from msplatform.io.manifest_records import file_record
+    from msplatform.physics import CONSTANTS
+    from msplatform.results.particle_data import read_particle_data, write_particle_data
+    from msplatform.adapters.simion.particle_data import adapt_native_results
+    if plan['expected_operation_ids']:
+        version = windows_binary_version(session.context.tools.get('simion'))
+        binary = file_record(Path(session.context.tools['simion']), 'solver_native_binary')
+        if executable_identity != {key: binary[key] for key in ('bytes', 'sha256')}:
+            raise ValueError('SIMION version evidence does not match the traced native binary')
+    else:
+        # Whole-unit recovery authenticates the predecessor manifest and index.
+        # An interrupted predecessor may have no completed product/version.
+        product = recovery.get('manifest', {}).get('products', {}).get('trajectory', {}) if recovery else {}
+        candidate = product.get('metadata', {}).get('backend_version') if product.get('status') == 'complete' else None
+        previous = recovery.get('index', {}).get('native_executable_identity') if recovery else None
+        if (previous is None or previous != executable_identity or not isinstance(candidate, str)
+                or not candidate.strip() or candidate.strip().lower() == 'unavailable'):
+            raise ValueError('complete tracing reuse requires authenticated predecessor SIMION version and binary identity')
+        version = candidate
+    definitions = plan['observations'].get('plane_observations', [])
+    focus = plan['flight'].get('oa_focus_runtime') is not None
+    bindings = {row['observation_id']: dict(component_id=row['source_instance_id'],
+                surface_id=row['observation_id'] if focus else row['surface_id'], electrode_id=None,
+                kind='observation' if focus else 'detector') for row in definitions}
+    result = adapt_native_results({row['particle_id']: row for row in plan['rows']}, collection,
+        backend_version=version, observation_bindings=bindings,
+        observation_times_us=plan['observations'].get('observation_times_us', []), constants=CONSTANTS,
+        detector_instance=plan['flight'].get('detector_instance'))
+    directory = session.result_dir/'particle_data'
+    directory.mkdir(parents=True, exist_ok=True)
+    names = ('initial_states.parquet', 'terminal_states.parquet', 'events.parquet', 'trajectories.h5', 'execution.json')
+    declared = {name: session.declare_file(directory/name, 'required_evidence') for name in names}
+    drive_clock = document['drive']['clock']
+    scientific_clock = dict(basis='experiment_relative', unit='s', clock_epoch_id=drive_clock['clock_epoch_id'],
+                            authority_sha256=drive_clock['authority_sha256'])
+    write_particle_data(directory, result, metadata=dict(schema_version=2, initial_state_basis='native_birth_verified',
+                        frame_id=geometry['native_frame_id'], clock=scientific_clock, species=plan['species']))
+    read_particle_data(directory)
+    for name, path in declared.items():
+        records['particle_data_'+name.replace('.', '_')] = file_record(session.canonical_path(path), 'required_evidence')
+    return result, version
+
+
+def execute_assembly_pulse(session, *, plan, compiled, geometry, workpoints, drive, physical_sha,
+                           limits, allow_asynchronous_io):
+    """Prepare verified collision carriers, cold-open the workbench, then Fly once."""
+    import csv
+    from msplatform.adapters.simion.resources import native_resource_path
+    from msplatform.adapters.simion.rf_tracing_program import render_assembly_pulse_controls
+    from msplatform.adapters.simion.tracing_collection import collect_tracing_logs
+    from msplatform.adapters.simion.tracing_workbench import (
+        plan_assembly_pulse_collision_carriers, plan_assembly_pulse_tracing_workbench,
+    )
+    from msplatform.io.manifest_records import freeze_file
+    from msplatform.execution.recorded_file_removal import write_json_atomic
+    from msplatform.execution.resources import resource_path
+    from msplatform.io.manifest_records import file_record, verify_record
+
+    roles = ('background', 'oa', 'tof')
+    executable = session.context.tools['simion']
+    binary = file_record(executable, 'solver_native_binary')
+    records = {}
+    def freeze(name, path, *, source=None, text=None, role='required_evidence'):
+        path = session.declare_file(path, role)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if source is not None:
+            record = freeze_file(source, path, retention_role=role)
+            record.pop('source_path', None)
+        else:
+            with path.open('x', encoding='utf-8', newline='\n') as stream:
+                stream.write(text)
+            record = file_record(session.canonical_path(path), role)
+        session.add_input(name, record)
+        records[name] = record
+        return record
+
+    resource_names = ('export_detached_standalone_pa.lua', 'build_tracing_iob.lua', 'iob_core.lua',
+        'rf_tracing.lua', 'pulse_timing_hook.lua', 'voltage_waveforms.lua', 'scalar_field_adapter.lua',
+        'split_scalar_field.lua', 'native_terminal_recording.lua')
+    native_dir = session.input_dir/'native_sources'
+    frozen = {name: freeze('resource_' + name, native_dir/name, source=native_resource_path(name)) for name in resource_names}
+    native_path = native_dir/'native_run_path.lua'
+    freeze('resource_native_run_path.lua', native_path, source=resource_path(native_path.name))
+    off = {role: row['points']['off']['record'] for role, row in workpoints.items()}
+    reports = {role: row['report'] for role, row in workpoints.items()}
+    solved_records = [record for row in workpoints.values() for point in row['points'].values() for record in point.values()]
+    borrowed = [row[key] for row in workpoints.values() for key in ('witness', 'surface_state', 'compiled_record')]
+    borrowed.extend(plan['source_provenance']['clock_records'].values())
+    carrier = plan_assembly_pulse_collision_carriers(background_geometry=compiled['background'],
+        source_records=off, source_report_records=reports, source_report_binding=off,
+        projection_mask_record=workpoints['background']['projection_mask'], run_directory=session.run_dir)
+
+    def materialize(stage, prefix):
+        return {Path(path): freeze(prefix + str(index), Path(path), text=text)
+                for index, (path, text) in enumerate(stage.materializations.items(), 1)}
+
+    def dispatch(operation, inputs, *, restored_controls=()):
+        name = operation['operation_id']
+        argv = tracing_prepare_arguments(operation, native_source_directory=native_dir,
+            resource_names=resource_names, executable=executable, allow_asynchronous_io=allow_asynchronous_io)
+        restored_paths = {record['path'] for record in restored_controls}
+        immutable = _unique_inputs([record for record in (*inputs, *records.values())
+                                    if record['path'] not in restored_paths])
+        for record in restored_controls:
+            verify_record('tracing companion before IOB save', record)
+        failure = None
+        try:
+            session.run_process(name, executable=executable, arguments=argv[1:], role='SIMION', stage=operation['stage'],
+                                limits=limits, immutable_input_records=immutable)
+        except BaseException as error:
+            failure = error
+        for record in restored_controls:
+            try:
+                verify_record('tracing companion restored after IOB save', record)
+            except (AssertionError, OSError) as error:
+                if failure is None:
+                    raise
+                failure.add_note(str(error))
+        if failure is not None:
+            raise failure
+        ordinal = session.expected_operation_ids.index(name) + 1
+        path = session.log_dir/f'operation_{ordinal:04d}.stdout.log'
+        require_tracing_workbench_completion(path.read_bytes(), operation)
+        return file_record(session.canonical_path(path), 'required_evidence')
+
+    instances, probe_specs, bindings = [], [], []
+    for slot, role in enumerate(roles, 1):
+        rendered = compiled[role]['rendered']
+        origin, pitch, dimensions = rendered['domain']['minimum_mm'], rendered['pitch_mm'], rendered['dimensions']
+        bounds = rendered.get('active_window', rendered['domain'])
+        box = [list(pair) for pair in zip(bounds['minimum_mm'], bounds['maximum_mm'], strict=True)]
+        grid = dict(zip(('nx', 'ny', 'nz', 'dx_mm', 'dy_mm', 'dz_mm'), [*dimensions, *pitch], strict=True))
+        placement = dict(zip(('x_mm', 'y_mm', 'z_mm'), origin, strict=True), az_deg=0, el_deg=0, rt_deg=0, scale=1)
+        spec = workpoints[role]
+        if role == 'background':
+            with Path(spec['projection_mask']['path']).open(encoding='ascii', newline='') as stream:
+                cleared = next(row for row in csv.DictReader(stream) if row['is_extra_projected_node'] == 'true')
+            node = [int(cleared[axis + '_gu']) for axis in 'xyz']
+            samples = [dict(gu=node, metal=False, potential_v=spec['off_voltages'][int(cleared['actual_native_id'])])]
+            # find_at selects the open PA interior. The outer-face condition is
+            # validated on the solved field separately from occupancy.
+            probes = [([a + offset*d for a, d in zip(origin, pitch, strict=True)], False)
+                      for offset in (0.5, 1)]
+        else:
+            samples = [dict(gu=[(a + b)//2 for a, b in zip(sheet['gu_start'], sheet['gu_end'], strict=True)],
+                            metal=True, potential_v=spec['off_voltages'][sheet['native_id']])
+                       for sheet in rendered['ideal_surface_projection']]
+            point = [a + step*i for a, step, i in zip(origin, pitch, samples[0]['gu'], strict=True)]
+            # The sheet is an electrode node with a prescribed voltage. A
+            # zero-thickness sheet does not occupy a continuous collision cell.
+            before_sheet = [*point[:2], point[2] - 0.5*pitch[2]]
+            probes = [(point, False), (before_sheet, False)]
+        instances.append(dict(role=role, grid=grid, placement=placement, active_box_mm=box,
+            witness_record=spec['witness'], state_record=spec['surface_state'], physical_samples=samples))
+        for scope, (point, metal) in zip(('raw_domain', 'disjoint_interior'), probes, strict=True):
+            probe_specs.append(dict(label=role + '_' + scope, scope=scope, point_mm=point,
+                                    expected_instance=slot, expected_electrode=metal))
+        outer = {'outer_boundary': 'native_zero_neumann'} if role == 'background' else {}
+        bindings.append(dict(name=role, instance_index=slot, active_box_mm=box,
+            **{name: dict(mode='native_static_pa', scalar_pa=point['record']['path'], symmetry='none',
+                          origin_mm=origin, pitch_mm=pitch, dimensions=dimensions, **outer)
+               for name, point in spec['points'].items()}))
+
+    binding = dict(physical_source_sha256=physical_sha, clock_epoch_id=drive['clock']['clock_epoch_id'], roles=bindings)
+    native_sources = {name: Path(frozen[name]['path']).read_text(encoding='utf-8-sig') for name in resource_names}
+    program, build_metadata = render_assembly_pulse_controls(plan, binding=binding, drive=drive,
+        geometry=geometry, native_sources=native_sources)
+    from msplatform.adapters.simion.terminal_recording import append_terminal_recorder
+    program = append_terminal_recorder(program, recorder_source=native_sources['native_terminal_recording.lua'],
+                                       native_run=session.run_id)
+    build_metadata['terminal_evidence'] = dict(schema_version=1, native_run=session.run_id)
+    freeze('tracing_protocol', session.input_dir/'tracing_protocol.json',
+           text=json.dumps(build_metadata, indent=2, allow_nan=False) + '\n')
+    source_path = session.declare_file(session.input_dir/'source_provenance.json', 'required_evidence')
+    write_json_atomic(source_path, plan['source_provenance'], allow_nan=False)
+    records['source_provenance'] = file_record(session.canonical_path(source_path), 'required_evidence')
+    session.add_input('source_provenance', records['source_provenance'])
+    materialize(carrier, 'carrier_control_')
+    carrier_records = {}
+    for role, operation in zip(roles, carrier.operations, strict=True):
+        output = session.declare_file(Path(operation['outputs'][0]), 'solver_native_binary')
+        surface = session.declare_file(Path(operation['optional_surface']), 'solver_native_binary')
+        output.parent.mkdir(parents=True, exist_ok=True)
+        source = workpoints[role]['points']['off']
+        export_inputs = [*operation['immutable_input_records']]
+        if 'native_surface_record' in source:
+            export_inputs.append(source['native_surface_record'])
+        records[role + '_carrier_export'] = dispatch(operation, export_inputs)
+        carrier_records[role] = dict(source_record=file_record(session.canonical_path(output), 'solver_native_binary'))
+        if surface.exists() != ('native_surface_record' in workpoints[role]['points']['off']):
+            raise ValueError(f'{role} detached collision surface closure differs')
+        if surface.exists():
+            carrier_records[role]['surface_record'] = file_record(session.canonical_path(surface), 'solver_native_binary')
+        borrowed.extend(carrier_records[role].values())
+
+    for row in instances:
+        row.update(carrier_records[row['role']])
+    workbench = plan_assembly_pulse_tracing_workbench(instances=instances,
+        geometry_identity=workpoints['background']['compiled_record'], source_identity=records['source_provenance'],
+        cold_probes=probe_specs, run_directory=session.run_dir, program=program,
+        native_source_rows=plan['native_source_rows'], native_path_resource=native_path)
+    controls = materialize(workbench, 'tracing_control_')
+    iob = Path(workbench.declared_outputs[0])
+    restored_by_save = [controls[iob.with_suffix(suffix)] for suffix in ('.lua', '.fly2')]
+    for index, copy_row in enumerate(workbench.input_copies, 1):
+        original = copy_row['source_record']
+        verify_record('assembly tracing structural seed', original)
+        copied = freeze('seed_' + str(index), Path(copy_row['destination']), source=Path(original['path']))
+        if any(copied[key] != original[key] for key in ('bytes', 'sha256')):
+            raise ValueError('assembly tracing structural seed changed during freezing')
+    for path in workbench.declared_outputs:
+        session.declare_file(Path(path), 'solver_native_binary')
+    for operation in workbench.operations:
+        name = operation['operation_id']
+        saving = name == 'build_tracing_iob'
+        records[name] = dispatch(operation, borrowed, restored_controls=restored_by_save if saving else ())
+        if saving:
+            iob_record = file_record(session.canonical_path(iob), 'solver_native_binary')
+            verify_record('saved Assembly tracing IOB', iob_record)
+            borrowed.append(iob_record)
+    args = tracing_fly_arguments(executable, iob, allow_asynchronous_io=allow_asynchronous_io)
+    session.run_process('fly', executable=executable, arguments=args[1:], role='SIMION', stage='fly', limits=limits,
+                        immutable_input_records=_unique_inputs([*borrowed, *solved_records, *records.values()]))
+    ordinal = session.expected_operation_ids.index('fly') + 1
+    stdout = session.log_dir/f'operation_{ordinal:04d}.stdout.log'
+    records['native_stdout'] = file_record(session.canonical_path(stdout), 'required_evidence')
+    rows = {row['particle_id']: row for row in plan['rows']}
+    collection = collect_tracing_logs([stdout], source_rows=rows, source_provenance=plan['source_provenance'],
+        flight=plan['flight'], batches=[dict(expected_particle_ids=list(rows), source_row_range=[1, len(rows)],
+                                             build_metadata=build_metadata)])
+    executable_identity = {key: binary[key] for key in ('bytes', 'sha256')}
+    result, version = _publish_split_particle_data(session, plan, collection, geometry, {'drive': drive}, executable_identity, records)
+    output = session.declare_file(session.result_dir/'collection.json', 'required_evidence')
+    write_json_atomic(output, collection, allow_nan=False)
+    records['collection'] = file_record(session.canonical_path(output), 'required_evidence')
+    data = {key: record for key, record in records.items() if not key.startswith(('resource_', 'tracing_control_', 'seed_'))}
+    paths = [record['path'] for record in data.values()]
+    metadata = dict(particle_tracer='simion', tracing_kind='assembly_pulse', execution_count=len(rows),
+        frame_id=geometry['native_frame_id'], clock=drive['clock'], physical_source_sha256=physical_sha,
+        native_calls=len(session.expected_operation_ids), refine_calls=0, field_recomputed=False,
+        particle_data_schema_version=2, particle_data_integrity=result.data_integrity,
+        backend_version=version, backend_version_evidence='producer_verified', scientific_qualification='not_granted')
+    return dict(status='success', summary=metadata, output_paths=paths, required_output_paths=paths,
+        retention_preserve_paths=[], manifest_extra_fields={'products': {'trajectory': dict(schema_version=2,
+            kind='trajectory_result', status='complete', metadata=metadata, data=data)}})
+
+
+def _execute_tracing_bound_source(session,*,source,model,document,compiled,geometry,design,stored_bank,
+        frontend,downstream,field_workbench,borrowed,original_clock,relative_epoch,particles,propagation,observations,
+        numerics,limits,allow_asynchronous_io,unit_size,recovery_reference,dispatch_profiles,birth_source_authority=None,hs1_request=None,expected_tracing_applicability=None,
+        scalar_field_basis=None,expected_scalar_basis=None,ip_mr_admission=None,neutral_admission=None,focus_testplane_record=None,
+        birth_authority_validator: Callable[..., dict] | None = None,
+        discovery_resolver: Callable[..., dict] | None = None,
+        scalar_basis_admission: Callable[..., dict] | None = None,
+                     neutral_source_resolver: Callable[..., dict] | None = None,
+                     neutral_field_admission: Callable[..., dict] | None = None,
+                     source_records_protector: Callable[..., None] | None = None,
+                     ip_mr_field_admission: Callable[..., dict] | None = None,
+                     ip_mr_field_protection: Callable[..., None] | None = None,
+                     rf_ip_hs1_admission: Callable[..., dict] | None = None,
+                     ip_mr_hs1_admission: Callable[..., dict] | None = None,
+                     neutral_ip_hs1_admission: Callable[..., dict] | None = None,
+                     field_binding_source: Callable[..., dict] | None = None,
+                     tracing_identity: Callable[..., str] | None = None,
+                     recovery_preparer: Callable[..., tuple] | None = None,
+                     focus_authority_validator: Callable[..., dict] | None = None):
+    """The same unit runner and result publisher for verified TOF/RF source bindings."""
+    import json
+    from msplatform.io.manifest_records import freeze_file
+    from msplatform.io.manifest_records import file_record
+    from msplatform.execution.resources import resource_path
+    from msplatform.applications.simion_model_execution import _protected_source
+    from msplatform.adapters.simion.model_execution import _clock_reference
+    from msplatform.adapters.simion.resources import native_resource_path
+    records = {}
+
+    def small(name, target, *, value=None, source_path=None, text=None, content=None, retention_role='required_evidence'):
+        target = session.declare_file(target,retention_role)
+        target.parent.mkdir(parents=True,exist_ok=True)
+        if source_path is not None:
+            record = freeze_file(Path(source_path),target,retention_role=retention_role)
+        elif content is not None:
+            with target.open('xb') as stream:
+                stream.write(content)
+            record = file_record(session.canonical_path(target),retention_role)
+        else:
+            payload = text if text is not None else json.dumps(value,ensure_ascii=False,allow_nan=False,indent=2)+'\n'
+            with target.open('x',encoding='utf-8',newline='\n') as stream: stream.write(payload)
+            record = file_record(session.canonical_path(target),retention_role)
+        record.pop('source_path', None)
+        session.add_input(name,record)
+        records[name] = record
+        return record
+
+    from msplatform.adapters.simion import terminal_recording
+    from msplatform.results import terminal_facts
+    from msplatform.io.manifest_records import verify_record
+    for module in (terminal_recording, terminal_facts):
+        path = Path(module.__file__).resolve(strict=True)
+        original = file_record(path, 'required_evidence')
+        copied = small('native_terminal_' + path.stem,
+            session.input_dir / 'native_sources' / path.name, source_path=path)
+        verify_record('terminal source after freezing', original)
+        if any(original[key] != copied[key] for key in ('bytes', 'sha256')):
+            raise ValueError('terminal source copy differs: ' + path.stem)
+        borrowed = [*borrowed, original, copied]
+
+    from msplatform.adapters.simion import tracing_units, tracing_observations, tracing_collection
+    from msplatform.results import simion_tracing_units
+    for module in (tracing_units, simion_tracing_units, tracing_observations, tracing_collection):
+        path = Path(module.__file__).resolve(strict=True)
+        original = file_record(path, 'required_evidence')
+        copied = small('tracing_unit_code_' + path.stem,
+            session.input_dir / 'native_sources' / path.name, source_path=path)
+        verify_record('tracing unit source after freezing', original)
+        if any(original[key] != copied[key] for key in ('bytes', 'sha256')):
+            raise ValueError('tracing unit source copy differs: ' + path.stem)
+        borrowed = [*borrowed, original, copied]
+
+    original = file_record(Path(__file__).resolve(strict=True), 'required_evidence')
+    copied = small('tracing_application_code', session.input_dir/'native_sources'/'simion_tracing_execution.py',
+                   source_path=original['path'])
+    verify_record('tracing application source after freezing', original)
+    if any(original[key] != copied[key] for key in ('bytes', 'sha256')):
+        raise ValueError('tracing application source copy differs')
+    borrowed = [*borrowed, original, copied]
+
+    neutral_code_guards = []
+    admission_sources = [('tracing_identity', _require_admission(tracing_identity, 'tracing source identity'))]
+    if recovery_reference is not None:
+        admission_sources.append(('tracing_recovery', _require_admission(recovery_preparer, 'tracing recovery')))
+    if field_binding_source is not None:
+        admission_sources.append(('field_binding', _require_admission(field_binding_source, 'field binding')))
+    if hs1_request is not None:
+        if ip_mr_admission is not None:
+            callback, label = ip_mr_hs1_admission, 'IP-MR HS1'
+        elif neutral_admission is not None:
+            callback, label = neutral_ip_hs1_admission, 'neutral IP HS1'
+        else:
+            callback, label = rf_ip_hs1_admission, 'RF-IP HS1'
+        admission_sources.append(('ip_hs1', _require_admission(callback, label)))
+        package = Path(__file__).resolve().parents[1]
+        for relative in ('adapters/simion/gas_runtime.py', 'adapters/simion/collision_hs1.py',
+                         'components/ion_processor/gas_regions.py', 'gas/field.py'):
+            path = package / relative
+            original = file_record(path, 'required_evidence')
+            copied = small('hs1_source_' + path.stem,
+                session.input_dir / 'native_sources' / ('hs1_' + path.stem + '.py'), source_path=path)
+            verify_record('HS1 source after freezing', original)
+            if any(original[key] != copied[key] for key in ('bytes', 'sha256')):
+                raise ValueError('HS1 source copy differs: ' + relative)
+            borrowed = [*borrowed, original, copied]
+    if ip_mr_admission is not None:
+        admission_sources.extend((
+            ('ip_mr_field', _require_admission(ip_mr_field_admission, 'IP-MR field')),
+            ('ip_mr_protection', _require_admission(ip_mr_field_protection, 'IP-MR field protection'))))
+    if observations.get('oa_focus_authority') is not None:
+        admission_sources.append(('oa_focus_authority', _require_admission(focus_authority_validator, 'OA focus authority')))
+    if birth_source_authority is not None:
+        admission_sources.append(('birth_authority', _require_admission(birth_authority_validator, 'recorded birth')))
+    if observations.get('pulse_discovery', {}).get('phase') == 'selected':
+        admission_sources.append(('discovery', _require_admission(discovery_resolver, 'discovery pilot')))
+    if scalar_field_basis is not None:
+        admission_sources.append(('scalar_basis', _require_admission(scalar_basis_admission, 'scalar basis')))
+        if source_records_protector is not None:
+            admission_sources.append(('source_records', source_records_protector))
+    if neutral_admission is not None:
+        admission_sources.extend((
+            ('neutral_field', _require_admission(neutral_field_admission, 'neutral field')),
+            ('neutral_sources', _require_admission(neutral_source_resolver, 'neutral source closure')),
+            ('source_records', _require_admission(source_records_protector, 'source record protection'))))
+    if admission_sources:
+        import inspect
+        from msplatform.io.manifest_records import verify_record
+        admission_paths = set()
+        for name, callback in admission_sources:
+            path = inspect.getsourcefile(inspect.unwrap(callback))
+            if path is None:
+                raise ValueError('tracing admission requires its actual source file: ' + name)
+            path = Path(path).resolve(strict=True)
+            if path in admission_paths:
+                continue
+            admission_paths.add(path)
+            original = file_record(path, 'required_evidence')
+            copied = small('tracing_admission_code_' + name,
+                session.input_dir / 'native_sources' / ('tracing_admission_' + name + '.py'), source_path=original['path'])
+            verify_record('tracing application admission after freezing', original)
+            if any(original[key] != copied[key] for key in ('bytes', 'sha256')):
+                raise ValueError('tracing admission source copy differs: ' + name)
+            borrowed = [*borrowed, original, copied]
+    if neutral_admission is not None:
+        from msplatform.adapters.simion import tracing_collection
+        from msplatform.adapters.simion import rf_tracing_collection
+        from msplatform.adapters.simion import tracing_units
+        from msplatform.results import simion_tracing_units
+        from msplatform.adapters.simion import rf_tracing_program, tracing_workbench
+        from msplatform.io.manifest_records import verify_record
+        modules = _require_admission(neutral_source_resolver, 'neutral source closure')(model)
+        modules.update({module.__name__: Path(module.__file__).resolve(strict=True) for module in
+            (tracing_workbench, rf_tracing_program, rf_tracing_collection, tracing_units, simion_tracing_units, tracing_collection)})
+        for module_name, path in modules.items():
+            original = file_record(path, 'required_evidence')
+            if module_name in neutral_admission['code_records'] and any(
+                    original[key] != neutral_admission['code_records'][module_name][key] for key in ('bytes', 'sha256')):
+                raise ValueError('neutral tracing source changed since admission: '+module_name)
+            name = module_name.replace('.', '_')
+            copied = small('neutral_tracing_code_'+name,
+                session.input_dir/'native_sources'/(name+'.py'), source_path=path)
+            verify_record('neutral tracing original source after freezing', original)
+            if any(original[k] != copied[k] for k in ('bytes', 'sha256')):
+                raise ValueError('neutral tracing source copy differs: '+name)
+            neutral_code_guards.extend((original, copied))
+        borrowed = [*borrowed, *neutral_code_guards]
+    clocks = dict(clock_authority=small('clock_authority',session.input_dir/'clock/clock_authority.json',source_path=original_clock['contract']['path']),
+        instrument_epoch=small('instrument_epoch',session.input_dir/'clock'/relative_epoch,source_path=original_clock['authority']['path']))
+    _clock_reference(document,dict(contract=clocks['clock_authority'],authority=clocks['instrument_epoch'],data_root=str(session.input_dir/'clock')))
+    if observations.get('oa_focus_authority') is not None:
+        from msplatform.io.manifest_records import verify_record
+        executable = Path(session.context.tools['simion']).resolve(strict=True)
+        expected_library = (executable.parent/'examples/test_plane/testplanelib.lua').resolve(strict=True)
+        if not isinstance(focus_testplane_record, Mapping) or Path(focus_testplane_record['path']).resolve(strict=True) != expected_library:
+            raise ValueError('OA focus TestPlane must come from the selected SIMION installation')
+        verify_record('OA focus TestPlane',dict(focus_testplane_record))
+        for name,record in [('testplanelib',focus_testplane_record),
+                            ('focus_campaign',observations['oa_focus_authority']['campaign']),
+                            ('focus_component_contract',observations['oa_focus_authority']['component_contract'])]:
+            copied=small('focus_'+name,session.input_dir/'native_sources'/(name+('.lua' if name=='testplanelib' else '.json')),source_path=record['path'])
+            if any(copied[k]!=record[k] for k in ('bytes','sha256')):
+                raise ValueError('OA focus frozen authority differs: '+name)
+            verify_record('OA focus source after freezing',dict(record))
+            borrowed.extend([dict(record),copied])
+        package = Path(__file__).resolve().parents[1]
+        sources = (
+            'adapters/simion/oa_focus_model_projection.py',
+            'adapters/simion/oa_focus_plan.py',
+            'adapters/simion/two_zone_electrodes.py',
+            'components/orthogonal_accelerator/focus_design.py',
+        )
+        for relative in sources:
+            path = (package / relative).resolve(strict=True)
+            name = path.name
+            original=file_record(path,'required_evidence')
+            copied=small('focus_code_'+name,session.input_dir/'native_sources'/name,source_path=original['path'])
+            if any(original[k]!=copied[k] for k in ('bytes','sha256')):
+                raise ValueError('OA focus validation code changed while freezing')
+            verify_record('OA focus validation code',original)
+            borrowed.extend([original,copied])
+    plan = plan_tracing_execution(model,particles=particles,clock_records=clocks,propagation=propagation,observations=observations,
+        numerics=numerics,unit_size=unit_size,field_manifest_record=source.reference['manifest'],
+        field_product_id=source.reference['product_id'],
+        birth_source_authority=birth_source_authority,hs1_request=hs1_request, rf_ip_hs1_admission=rf_ip_hs1_admission, ip_mr_hs1_admission=ip_mr_hs1_admission, neutral_ip_hs1_admission=neutral_ip_hs1_admission, focus_testplane_record=focus_testplane_record,
+        focus_authority_validator=focus_authority_validator,
+        **({'ip_mr_field_reference':source.reference} if ip_mr_admission is not None else {}),
+        **({'neutral_sampled_field_reference':source.reference} if neutral_admission is not None else {}), neutral_field_admission=neutral_field_admission, birth_authority_validator=birth_authority_validator, discovery_resolver=discovery_resolver, ip_mr_field_admission=ip_mr_field_admission)
+    if plan['flight'].get('tracing_kind') not in {'independent_rf','independent_oa','rf_ip','ip_mr','static_world','neutral_sampled'}:
+        from msplatform.results import flight_census
+        from msplatform.io.manifest_records import verify_record
+        path = Path(flight_census.__file__).resolve(strict=True)
+        original = file_record(path, 'required_evidence')
+        copied = small('flight_census_code', session.input_dir/'native_sources'/path.name, source_path=path)
+        verify_record('flight census source after freezing', original)
+        if any(original[key] != copied[key] for key in ('bytes', 'sha256')):
+            raise ValueError('flight census source copy differs')
+        borrowed = [*borrowed, original, copied]
+    if plan['observations'].get('native_field_observation') is not None:
+        from msplatform.adapters.simion import tracing_field_observation
+        from msplatform.io.manifest_records import verify_record
+        path = Path(tracing_field_observation.__file__).resolve(strict=True)
+        original = file_record(path, 'required_evidence')
+        copied = small('native_field_observation_code',
+            session.input_dir / 'native_sources' / path.name, source_path=path)
+        verify_record('native field observation source after freezing', original)
+        if any(original[key] != copied[key] for key in ('bytes', 'sha256')):
+            raise ValueError('native field observation source copy differs')
+        borrowed = [*borrowed, original, copied]
+    if plan['observations'].get('pulse_discovery') is not None:
+        from msplatform.io.manifest_records import verify_record
+        from msplatform.analysis import pulse_selection
+        selector_path = Path(pulse_selection.__file__).resolve(strict=True)
+        selector_original = file_record(selector_path, 'required_evidence')
+        selector_copy = small('discovery_selector', session.input_dir/'native_sources'/'pulse_selection.py',
+                              source_path=selector_path)
+        verify_record('discovery selector source after freezing', selector_original)
+        if any(selector_original[k] != selector_copy[k] for k in ('bytes', 'sha256')):
+            raise ValueError('discovery selector source changed while freezing')
+        borrowed = [*borrowed, selector_original, selector_copy]
+    if plan.get('discovery_resolution') is not None:
+        from msplatform.results.artifacts import open_artifact
+        pilot = open_artifact(plan['observations']['pulse_discovery']['pilot'], expected_kind='trajectory_result')
+        _protected_source(session, pilot.reference['manifest'], required_paths=[
+            str(pilot.data_path(key)) for key in ('collection', 'observations', 'compiled_model', 'source_provenance')])
+        checked = _require_admission(discovery_resolver, 'discovery pilot')(plan['observations']['pulse_discovery'], model,
+            field_manifest_record=source.reference['manifest'], field_product_id=source.reference['product_id'],
+            provenance=plan['source_provenance'])
+        if checked != plan['discovery_resolution']:
+            raise ValueError('discovery pilot changed during tracing admission')
+    if neutral_admission is not None and plan['scalar_field_basis'] != neutral_admission['basis']:
+        raise ValueError('neutral sampled field admission changed after planning')
+    if ip_mr_admission is not None:
+        if plan['scalar_field_basis'] != ip_mr_admission['basis'] or plan['collision_priority'] != ip_mr_admission['priority']:
+            raise ValueError('sampled IP鈥揗R admission changed after planning')
+        _require_admission(ip_mr_field_protection, 'IP-MR field protection')(session,ip_mr_admission)
+    if scalar_field_basis is not None:
+        from msplatform.io.manifest_records import verify_record
+        admitted = _require_admission(scalar_basis_admission, 'scalar basis')(source, model, plan, scalar_field_basis)
+        if admitted != expected_scalar_basis:
+            raise ValueError('selected scalar basis changed after planning')
+        plan['scalar_field_basis'] = admitted
+        references = [admitted['geometry_reference']]
+        protected = [admitted['geometry_execution_request']]
+        for item in admitted['bases'].values():
+            for level in [item, *item.get('refinement_windows', [])]:
+                references.extend((level['reference'], level['field_solution_reference']))
+                if level.get('original_samples_reference') is not None:
+                    references.append(level['original_samples_reference'])
+                protected.extend(level['records'].values())
+        from msplatform.execution.owner import current_managed_native_store
+        if current_managed_native_store() is None:
+            _protected_source(session, admitted['geometry_reference']['manifest'],
+                              required_paths=[admitted['geometry_execution_request']['path']])
+            for item in admitted['bases'].values():
+                for level in [item, *item.get('refinement_windows', [])]:
+                    _protected_source(session, level['reference']['manifest'],
+                                      required_paths=[record['path'] for record in level['records'].values()])
+                    _protected_source(session, level['field_solution_reference']['manifest'])
+        else:
+            _require_admission(source_records_protector, 'source record protection')(session, references, protected)
+        for name, item in admitted['bases'].items():
+            for index, level in enumerate([item, *item.get('refinement_windows', [])]):
+                for key, record in level['records'].items():
+                    verify_record('selected scalar ' + name + ' ' + key, record)
+                    session.add_input('scalar_' + name + ('_window_' + str(index) if index else '') + '_' + key, record)
+        small('scalar_field_basis', session.input_dir/'scalar_field_basis.json', value=admitted)
+    if birth_source_authority is not None:
+        authority = _require_admission(birth_authority_validator, 'recorded birth')(birth_source_authority, particles)
+        _protected_source(session, authority['manifest'], required_paths=[record['path'] for record in authority['records'].values()])
+        frozen_manifest = small('birth_authority_manifest', session.input_dir/'birth_authority/manifest.json', source_path=authority['manifest']['path'])
+        if (frozen_manifest['bytes'] != authority['manifest']['bytes']
+                or frozen_manifest['sha256'].upper() != authority['manifest']['sha256'].upper()):
+            raise ValueError('frozen birth authority manifest differs from selected input')
+        for index, record in enumerate(authority['records'].values(), 1):
+            if record['path'] == particles['recorded_source']['record']['path']:
+                continue  # The existing recorded-source freeze below owns this copy.
+            frozen = small(f'birth_authority_{index:04d}', session.input_dir/f'birth_authority/input_{index:04d}', source_path=record['path'])
+            if frozen['bytes'] != record['bytes'] or frozen['sha256'].upper() != record['sha256'].upper():
+                raise ValueError('frozen birth authority differs from selected input')
+    if isinstance(particles, Mapping) and particles.get('role') == 'canonical_recorded_birth_realization':
+        from msplatform.io.manifest_records import verify_record
+        selected = particles['recorded_source']['record']
+        frozen_source = small('recorded_birth_source', session.input_dir/'recorded_birth_source.csv',
+                              source_path=selected['path'])
+        verify_record('recorded birth source after freezing', selected)
+        if (frozen_source['bytes'] != selected['bytes']
+                or frozen_source['sha256'].upper() != selected['sha256'].upper()):
+            raise ValueError('frozen recorded birth source differs from selected source')
+    hs1_frozen = {}
+    if plan['flight'].get('tracing_kind') in {'rf_ip','ip_mr'} or plan['flight'].get('has_hs1'):
+        from msplatform.io.manifest_records import verify_record
+        if plan['flight']['tracing_kind'] == 'ip_mr':
+            if ip_mr_admission is None:
+                raise ValueError('verified sampled IP鈥揗R admission required')
+            selected_hs1 = _require_admission(ip_mr_hs1_admission, 'IP-MR HS1')(model, hs1_request, common_world_domain=ip_mr_admission['world_domain'],
+                common_world_frame_id=ip_mr_admission['world_frame_id'])
+        elif plan['flight'].get('has_hs1'):
+            selected_hs1 = _require_admission(neutral_ip_hs1_admission, 'neutral IP HS1')(model, hs1_request, basis=neutral_admission['basis'])
+        else:
+            selected_hs1 = _require_admission(rf_ip_hs1_admission, 'RF-IP HS1')(model, hs1_request)
+        if selected_hs1['identity'] != plan['hs1_identity']:
+            raise ValueError('RF-IP HS1 inputs changed after planning')
+        environment_bytes = selected_hs1['environment_bytes']
+        if not isinstance(environment_bytes, bytes):
+            raise ValueError('HS1 gas environment must preserve its author bytes')
+        import hashlib
+        environment_sha = hashlib.sha256(environment_bytes).hexdigest()
+        if environment_sha.lower() != plan['hs1_identity']['environment_author_sha256'].lower():
+            raise ValueError('HS1 gas environment bytes differ from planned identity')
+        frozen_environment = small('hs1_gas_environment', session.input_dir/'hs1/gas_environment.json',
+                                   content=environment_bytes)
+        if frozen_environment['sha256'].lower() != environment_sha.lower():
+            raise ValueError('frozen HS1 gas environment differs from its author bytes')
+        hs1_frozen['gas_environment'] = frozen_environment
+        vendor = selected_hs1['vendor_record']
+        verify_record('selected original HS1 before freeze', vendor)
+        original = small('hs1_vendor_original', session.input_dir/'hs1/original.lua', source_path=vendor['path'])
+        verify_record('selected original HS1 after freeze', vendor)
+        if (original['bytes'], original['sha256'].upper()) != (vendor['bytes'], vendor['sha256'].upper()):
+            raise ValueError('frozen original HS1 differs from selected input')
+        hs1_frozen['hs1_original'] = original
+        for name, value in (('vendor', selected_hs1['vendor_adapted']),
+                            ('bath', selected_hs1['bath_runtime']), ('outer', selected_hs1['outer_runtime'])):
+            hs1_frozen[name] = small('hs1_'+name, session.input_dir/('hs1/'+name+'.lua'), text=value)
+        plan['hs1'] = dict(vendor_path=str(session.input_dir/'hs1/vendor.lua'), bath_path=str(session.input_dir/'hs1/bath.lua'),
+                           outer_path=str(session.input_dir/'hs1/outer.lua'), query_frame_id=selected_hs1['query_frame_id'],
+                           numerics=selected_hs1['identity']['numerics'])
+        expected = {'vendor': 'vendor_adapted_sha256', 'bath': 'bath_runtime_sha256', 'outer': 'outer_runtime_sha256'}
+        for name, identity_key in expected.items():
+            if hs1_frozen[name]['sha256'].lower() != plan['hs1_identity'][identity_key].lower():
+                raise ValueError('frozen RF-IP HS1 runtime differs from its planned identity')
+        hs1_frozen['identity'] = small('hs1_identity', session.input_dir/'hs1/identity.json', value=plan['hs1_identity'])
+    recovery = None
+    if recovery_reference is not None:
+        from msplatform.adapters.simion.tracing_units import partition_tracing_units
+        recovery,replay = _require_admission(recovery_preparer, 'tracing recovery')(
+            session, plan, recovery_reference, output_dir=session.result_dir/'recovery')
+        replay_path = session.declare_file(session.result_dir/'recovery/simion_whole_unit_replay_plan.json','required_evidence')
+        records['recovery_plan'] = file_record(session.canonical_path(replay_path),'required_evidence')
+        session.add_input('recovery_plan',records['recovery_plan'])
+        plan.update(partition_tracing_units(plan,unit_size=unit_size,reused_unit_keys=recovery['reused_unit_keys']))
+    applicability = _require_admission(tracing_identity, 'tracing source identity')(plan)
+    if expected_tracing_applicability is not None:
+        if applicability != expected_tracing_applicability:
+            raise ValueError('RF-IP tracing scientific inputs or renderer resources changed after planning')
+    if tuple(plan['expected_operation_ids'])!=session.expected_operation_ids or dict(plan['operation_dependencies'])!=dict(session.operation_dependencies):
+        raise ValueError('tracing graph differs from the admitted owner operations')
+    from msplatform.adapters.simion.tracing_units import require_tracing_executable_identity
+    executable_identity = require_tracing_executable_identity(plan,recovery,session.context.tools.get('simion'))
+    small('field_reference',session.input_dir/'field_reference.json',value=source.reference)
+    small('compiled_model',session.input_dir/'compiled_model.json',source_path=source.data_path('compiled_model'))
+    small('source_realization',session.input_dir/'source_realization.json',value=particles)
+    small('canonical_source_states',session.input_dir/'canonical_source_states.json',value=plan['rows'])
+    small('source_provenance',session.input_dir/'source_provenance.json',value=plan['source_provenance'])
+    small('propagation',session.input_dir/'propagation.json',value=plan['propagation'])
+    small('observations',session.input_dir/'observations.json',value=plan['observations'])
+    small('tracing_numerics',session.input_dir/'tracing_numerics.json',value=plan['numerics'])
+    if plan['flight'].get('tracing_kind') in {'independent_rf','independent_oa','rf_ip','ip_mr','static_world','neutral_sampled'}:
+        import inspect
+        from msplatform.adapters.simion import rf_tracing_collection
+        from msplatform.adapters.simion import rf_tracing_program, tracing_workbench
+        for module in (tracing_workbench,rf_tracing_program,rf_tracing_collection):
+            small('rf_source_'+module.__name__.rsplit('.',1)[-1],session.input_dir/'native_sources'/Path(module.__file__).name,
+                source_path=Path(inspect.getsourcefile(module)))
+    output = session.declare_file(session.result_dir/'collection.json','required_evidence')
+    output.parent.mkdir(parents=True,exist_ok=True)
+    if not plan['rows']:
+        collection = dict(schema_version=1,role='simion_tracing_collection',native_complete=None,
+            execution_status='not_requested_empty_birth_cohort',native_calls=0,canonical_events=[],native_terminals=[],
+            original_mother={key:plan['source_provenance'][key] for key in
+                ('mother_particle_ids','mother_records','mother_fates','clock_authority_sha256','clock_records')})
+    else:
+        resource_names = ('build_tracing_iob.lua','iob_core.lua','oatof_analyzer_component.lua',
+            'pulse_timing_hook.lua','rf_oatof_frontend_hook.lua','rf_drive.lua','voltage_waveforms.lua')
+        if plan['flight'].get('tracing_kind') in {'independent_rf','independent_oa','rf_ip','ip_mr','static_world','neutral_sampled'}:
+            resource_names=('build_tracing_iob.lua','iob_core.lua','model_drive.lua','rf_drive.lua','rf_tracing.lua')
+            if plan['flight']['tracing_kind'] in {'independent_oa','neutral_sampled'}:resource_names+=('pulse_timing_hook.lua','voltage_waveforms.lua')
+            if plan['flight']['tracing_kind'] in {'rf_ip','ip_mr'}:resource_names+=('pulse_timing_hook.lua','voltage_waveforms.lua','native_drive.lua','collision_hs1_gas.lua','rf_ip_gas_selection.lua','rf_ip_tracing_hs1.lua')
+            if plan['flight'].get('has_ip_schedule'):resource_names+=('native_drive.lua',)
+            if plan['flight'].get('has_hs1'):resource_names+=('collision_hs1_gas.lua','rf_ip_gas_selection.lua','rf_ip_tracing_hs1.lua')
+        if plan.get('scalar_field_basis') is not None:
+            scalar_composer = ('split_scalar_field.lua' if plan['scalar_field_basis'].get('role') == 'split_off_on_scalar_binding'
+                else 'generic_scalar_field.lua' if plan['flight'].get('tracing_kind') in {'ip_mr', 'neutral_sampled'} else 'carrier_rf_pulse_scalar_field.lua')
+            resource_names += ('scalar_field_adapter.lua', scalar_composer)
+        if plan['flight'].get('oa_focus_runtime') is not None:
+            resource_names += ('oa_focus_observer.lua',)
+        resource_names += ('native_terminal_recording.lua',)
+        frozen = {}
+        for name in resource_names:
+            frozen[name] = small('resource_'+name,session.input_dir/'native_sources'/name,source_path=native_resource_path(name))
+        frozen.update(hs1_frozen)
+        native_path = small('resource_native_run_path.lua',session.input_dir/'native_sources/native_run_path.lua',source_path=resource_path('native_run_path.lua'))
+        if plan['flight'].get('tracing_kind') in {'independent_rf','independent_oa','rf_ip','ip_mr','static_world','neutral_sampled'}:
+            sources={name:Path(frozen[name]['path']).read_text(encoding='utf-8-sig') for name in resource_names if name not in {'build_tracing_iob.lua','iob_core.lua'}}
+        else:
+            names = dict(analyzer_component_source='oatof_analyzer_component.lua',pulse_hook_source='pulse_timing_hook.lua',
+                frontend_hook_source='rf_oatof_frontend_hook.lua',rf_drive_kernel_source='rf_drive.lua',voltage_waveforms_source='voltage_waveforms.lua')
+            sources = {key:Path(frozen[value]['path']).read_text(encoding='utf-8-sig') for key,value in names.items()}
+        if plan.get('scalar_field_basis') is not None and plan['flight'].get('tracing_kind') not in {'ip_mr', 'neutral_sampled'}:
+            sources['scalar_adapter_source'] = Path(frozen['scalar_field_adapter.lua']['path']).read_text(encoding='utf-8-sig')
+            sources['scalar_composer_source'] = Path(frozen[scalar_composer]['path']).read_text(encoding='utf-8-sig')
+        sources['native_path_source'] = Path(native_path['path']).read_text(encoding='utf-8-sig')
+        collection,native_calls = _execute_tracing_units(session,applicability_sha256=applicability,model=model,plan=plan,design=design,
+            stored_bank=stored_bank,frontend=frontend,downstream=downstream,source=source,
+            compiled=compiled,field_workbench=field_workbench,borrowed=borrowed,frozen=frozen,
+            native_path=native_path,sources=sources,resource_names=resource_names,small=small,
+            records=records,limits=limits,allow_asynchronous_io=allow_asynchronous_io,
+            recovery=recovery,dispatch_profiles=dispatch_profiles,executable_identity=executable_identity,ip_mr_admission=ip_mr_admission,neutral_admission=neutral_admission, discovery_resolver=discovery_resolver)
+    if neutral_code_guards:
+        from msplatform.io.manifest_records import verify_record
+        for record in neutral_code_guards:
+            verify_record('neutral tracing source before publication', record)
+    collection.update(schema_version=1,role='simion_tracing_collection',clock_epoch_id=document['drive']['clock']['clock_epoch_id'],
+        field_reference=source.reference,model_identity_sha256=document['model_identity_sha256'],
+        source_provenance_record=records['source_provenance'],propagation=plan['propagation'],
+        execution_profile=plan['execution_profile'],native_calls=native_calls if plan['rows'] else 0,
+        requested_allow_asynchronous_io_for_iob=allow_asynchronous_io,
+        # Existing scheduled headless policy, not sim_trajectory_image_control=0.
+        fly_trajectory_retention=dict(requested=False,mechanism='native_cli_--retain-trajectories_0'),
+        fly_io_mode_override=dict(requested=allow_asynchronous_io,
+            mechanism='not_requested' if allow_asynchronous_io is None else 'pre_command_lua',
+            verification='actual_native_stdout_readback_only_not_inferred_from_request',
+            phase='before_fly_command_not_after_iob_load',
+            stdout_data_keys=[key for key in records if key=='native_stdout' or key.startswith('native_stdout__')]))
+    if plan['observations'].get('pulse_discovery') is not None:
+        collection['pulse_discovery'] = copy.deepcopy(plan['observations']['pulse_discovery'])
+        collection['effective_flight'] = copy.deepcopy(plan['flight'])
+        if plan.get('discovery_resolution') is not None:
+            collection['discovery_resolution'] = copy.deepcopy(plan['discovery_resolution'])
+    publish_rf_ip = (plan['flight'].get('tracing_kind') == 'rf_ip'
+                     and plan['flight'].get('original_birth_si') is True)
+    publish_focus = plan['flight'].get('oa_focus_runtime') is not None
+    if plan['flight'].get('tracing_kind') in {'split_oa_tof', 'neutral_sampled'} or publish_rf_ip or publish_focus:
+        if plan['flight']['tracing_kind'] == 'neutral_sampled' or publish_rf_ip or publish_focus:
+            if not publish_focus and plan['observations'].get('plane_observations'):
+                raise ValueError('this SI publication currently requires no plane observations')
+            provenance = plan['source_provenance']
+            ids = [row['particle_id'] for row in plan['rows']]
+            if (provenance.get('state_kind') != 'source_birth'
+                    or provenance.get('mother_particle_ids') != ids
+                    or provenance.get('execution_particle_ids') != ids
+                    or [row.get('particle_id') for row in provenance.get('mother_records', [])] != ids):
+                raise ValueError('SI publication requires the complete original birth cohort')
+        result, version = _publish_split_particle_data(session, plan, collection, geometry, document, executable_identity, records, recovery=recovery)
+    if collection.get('terminal_evidence',{}).get('status') == 'recorded_v1':
+        from msplatform.adapters.simion.terminal_recording import render_terminal_6d_rec
+        terminal_rec = session.declare_file(session.result_dir/'terminal-6d.rec','required_evidence')
+        with terminal_rec.open('x',encoding='utf-8',newline='\n') as stream:
+            stream.write(render_terminal_6d_rec(collection['terminal_evidence']))
+        records['terminal_6d_rec'] = file_record(session.canonical_path(terminal_rec),'required_evidence')
+    with output.open('x',encoding='utf-8',newline='\n') as stream:
+        stream.write(json.dumps(collection,ensure_ascii=False,allow_nan=False,indent=2)+'\n')
+    records['collection'] = file_record(session.canonical_path(output),'required_evidence')
+    # PA/IOB execution dependencies are deliberately not mandatory analysis data.
+    data = {key:record for key,record in records.items() if not key.startswith('tracing_workbench') and not key.startswith('resource_')}
+    paths = [Path(record['path']) for record in records.values()]
+    metadata = dict(particle_tracer='simion',model_identity_sha256=document['model_identity_sha256'],clock=document['drive']['clock'],
+        execution_profile=plan['execution_profile'],execution_count=len(plan['rows']),mother_count=len(plan['source_provenance']['mother_records']),
+        native_calls=collection['native_calls'],refine_calls=0,field_recomputed=False,scientific_qualification='not_granted',
+        shared_dispatcher_migration='installed',unit_count=len(plan['units']),unit_size=unit_size,
+        reused_unit_count=len(recovery['reused_unit_keys']) if recovery else 0)
+    if plan['flight'].get('tracing_kind') in {'split_oa_tof', 'neutral_sampled'} or publish_rf_ip or publish_focus:
+        metadata.update(particle_data_schema_version=2, particle_data_integrity=result.data_integrity,
+                        backend_version=version, backend_version_evidence='producer_verified',
+                        frame_id=geometry['native_frame_id'])
+    if plan['flight'].get('tracing_kind') == 'neutral_sampled':
+        metadata.update(tracing_kind='neutral_sampled', field_domain_coupling='external_sampled_field')
+    if plan['flight'].get('tracing_kind')=='independent_oa':
+        metadata.update(component_kind='orthogonal_accelerator',tracing_kind='independent_oa',field_domain_coupling='independent_component_domains',native_state_wire_format='legacy_shared_RF_NATIVE_STATE_V1')
+    if plan['flight'].get('tracing_kind')=='rf_ip':
+        metadata.update(tracing_kind='rf_ip',collision_model='hs1',field_domain_coupling='monolithic_joint_solve',native_state_wire_format='legacy_shared_RF_NATIVE_STATE_V1')
+    return dict(status='success',summary=metadata,output_paths=paths,required_output_paths=paths,retention_preserve_paths=[],
+        manifest_extra_fields={'products':{'trajectory':dict(schema_version=2,kind='trajectory_result',status='complete',metadata=metadata,data=data)}})

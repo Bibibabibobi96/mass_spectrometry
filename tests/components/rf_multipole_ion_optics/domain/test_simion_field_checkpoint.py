@@ -108,16 +108,18 @@ if($config.inputs.simion_field_producer_manifest-cne'producer-manifest'){throw '
 ''', Path(temporary))
 
     def test_native_field_reuse_is_worker_scoped_without_changing_comsol_default(self):
-        folder = REPO / "src/msplatform/adapters/simion/resources"
-        wrapper = (folder / "run_simion_finite_3d_transport.ps1").read_text(encoding="utf-8-sig")
+        folder = REPO / "src/msplatform/workflows/resources"
+        wrapper = (REPO / "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1").read_text(encoding="utf-8-sig")
         comsol = (REPO / "src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1").read_text(encoding="utf-8-sig")
-        transport = (REPO / "src/msplatform/applications/rf_transport.py").read_text(encoding="utf-8-sig")
+        transport = (REPO / "src/msplatform/inputs/rf_transport.py").read_text(encoding="utf-8-sig")
         self.assertIn("[string]$NativeFieldRunPath=''", wrapper)
         self.assertIn("$fieldSource=if($NativeFieldRunPath){$NativeFieldRunPath}", wrapper)
         self.assertRegex(wrapper, r"\[string\]\$RetentionClass\s*=\s*'solver_review'")
         self.assertNotIn("NativeFieldRunPath", comsol)
-        self.assertIn('"-NativeFieldRunPath"', transport)
-        self.assertIn("'finite-simion': {'script': 'adapters/simion/resources/run_simion_finite_3d_transport.ps1'", transport)
+        self.assertIn("native_field_manifest: Path | None", transport)
+        owner = (REPO / "src/msplatform/applications/rf_transport.py").read_text(encoding="utf-8")
+        self.assertIn("NativeFieldRunPath=request.native_field_manifest.parent", owner)
+        self.assertFalse((REPO/"src/msplatform/workflows/rf_native_transport.py").exists())
 
     def test_finite_inspects_permanent_layout_with_actual_case_before_ready_receipt(self):
         finite = (REPO / "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1").read_text(encoding="utf-8-sig")

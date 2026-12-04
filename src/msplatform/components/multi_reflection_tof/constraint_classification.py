@@ -6,13 +6,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
-from msplatform.components.multi_reflection_tof.candidate_contract import CandidateContractError
+from msplatform.contracts.machine_contracts import ModelContractError
 
 
 def _finite(value: float, name: str) -> float:
     result = float(value)
     if not math.isfinite(result):
-        raise CandidateContractError(f"{name} must be finite")
+        raise ModelContractError(f"{name} must be finite")
     return result
 
 
@@ -57,9 +57,9 @@ def classify_constraint_system(
     unknowns = tuple(unknown_names)
     constraints = tuple(constraint_names)
     if not unknowns or not constraints or any(not isinstance(name, str) or not name for name in unknowns + constraints):
-        raise CandidateContractError("constraint classification needs nonempty named unknowns and constraints")
+        raise ModelContractError("constraint classification needs nonempty named unknowns and constraints")
     if len(set(unknowns)) != len(unknowns) or len(set(constraints)) != len(constraints):
-        raise CandidateContractError("constraint classification names must be unique")
+        raise ModelContractError("constraint classification names must be unique")
     if jacobian_rows is None:
         return ConstraintClassification(
             len(unknowns), len(constraints), None, None, None, None, None, None,
@@ -67,20 +67,20 @@ def classify_constraint_system(
             "a numerical Jacobian is required before determination can be claimed",
         )
     if len(jacobian_rows) != len(constraints):
-        raise CandidateContractError("Jacobian must have one row per declared constraint")
+        raise ModelContractError("Jacobian must have one row per declared constraint")
     matrix = np.asarray(jacobian_rows, dtype=float)
     if matrix.shape != (len(constraints), len(unknowns)) or not np.all(np.isfinite(matrix)):
-        raise CandidateContractError("each finite Jacobian row must have one element per declared unknown")
+        raise ModelContractError("each finite Jacobian row must have one element per declared unknown")
     p_scales = np.ones(len(unknowns)) if parameter_scales is None else np.asarray(parameter_scales, dtype=float)
     r_scales = np.ones(len(constraints)) if residual_scales is None else np.asarray(residual_scales, dtype=float)
     if p_scales.shape != (len(unknowns),) or r_scales.shape != (len(constraints),):
-        raise CandidateContractError("classification scales must match the named parameters and constraints")
+        raise ModelContractError("classification scales must match the named parameters and constraints")
     if not np.all(np.isfinite(p_scales)) or not np.all(np.isfinite(r_scales)) or np.any(p_scales <= 0.0) or np.any(r_scales <= 0.0):
-        raise CandidateContractError("classification scales must be finite and positive")
+        raise ModelContractError("classification scales must be finite and positive")
     rank_tolerance = _finite(relative_rank_tolerance, "relative rank tolerance")
     consistency_tolerance = _finite(compatibility_tolerance, "compatibility tolerance")
     if not 0.0 < rank_tolerance < 1.0 or consistency_tolerance < 0.0:
-        raise CandidateContractError("rank and compatibility tolerances are invalid")
+        raise ModelContractError("rank and compatibility tolerances are invalid")
     scaled_matrix = matrix * p_scales[np.newaxis, :] / r_scales[:, np.newaxis]
     left_vectors, singular_values, _right_vectors = np.linalg.svd(scaled_matrix, full_matrices=True)
     threshold = rank_tolerance * (float(singular_values[0]) if singular_values.size else 1.0)
@@ -98,7 +98,7 @@ def classify_constraint_system(
     scaled_residual_norm: float | None = None
     if residuals is not None:
         if len(residuals) != len(constraints):
-            raise CandidateContractError("residual vector must have one value per declared constraint")
+            raise ModelContractError("residual vector must have one value per declared constraint")
         scaled_residual = np.asarray([_finite(value, "residual") for value in residuals]) / r_scales
         scaled_residual_norm = float(np.linalg.norm(scaled_residual))
         left_null = left_vectors[:, rank:]

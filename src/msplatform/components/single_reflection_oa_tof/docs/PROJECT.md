@@ -1,12 +1,14 @@
 # 单次反射正交加速飞行时间质量分析器当前状态
 
-## 已记录跨求解器诊断的现行入口
+现行操作从[活动入口](../README.md#活动入口)进入。二区 COMSOL 保存模型、SIMION 传输评估和基于保存模型的 CAD
+由三个独立请求发布至 Store，见[二区独立计算](#二区独立计算)。径向公共请求当前仍使用现有的条件筛选次序，
+其 PA 构建和飞行接线的最新进度见[仓库迁移记录](../../../../../docs/development/architecture-migration.md#当前批次-d-检查点)。
 
-`msplatform oa-cross-solver-reanalysis` 仅消费明确绑定的合格已记录观测，不调用商业求解器。
-`msplatform oa-saved-trajectory`、`msplatform oa-saved-axis-field --backend comsol|simion` 和
-`msplatform oa-saved-vector-field` 分别冷读已存轨迹、轴场与同点矢量场；矢量比较要求同一 Store 的
-合格轨迹，SIMION 选择 0–2 µs 及加速器 PA 域内点，COMSOL 在相同坐标取值。冷读不重算或保存原模型。
-具体参数与证据边界见[分析说明](ANALYSIS.md#历史发布与跨求解器)。以下带日期的记录描述当时状态，不作为现行入口。
+`msplatform oa-longitudinal-closure` 用已记录的两份轴场和粒子配对汇总发布 Store 诊断。
+工作区的 `oa-cross-solver-reanalyze` 消费封存飞行、五份原生导出及已发布的粒子映射表，
+计算轴场、轨迹及矢量对照。原生保存资产的五项再采样仍待迁入具名执行入口。
+
+以下保留各阶段实际变更和相应验证的记录。
 
 ## 理想接受度的结果表
 
@@ -37,7 +39,7 @@ SIMION 完成检查共用 `compute.oa_acceptance` 的证据读取。结构检查
 原 `prepare_candidate_consumers.py` 及 CLI 已退役。Candidate 冻结子进程与径向研究使用
 `compute.oa_simion_inputs` 的显式设计和 seed。渲染由 SIMION adapter 执行，组件保有路由覆盖
 校验。两种设计的 Lua/Fly2 wire 逐字节一致。31 项定向软件通过，输出仅是原生输入准备。
-Candidate 的 MPH→SolidWorks 现有交付检查仍有不同合同，继续单独维护至实际替代。
+历史 MPH→SolidWorks 工程交付按原记录只读。现行 [STEP 导出](CAD.md)独立使用仓库解析几何。
 
 2026-12-02：公共 e/u 常量修正后的 solver-free 回归已重新建立当前参考：活动三区 funnel v2 仅通过
 `render_campaign_authorities` 刷新源码身份，科学作者字段不变；Arm8 中心到达时间参考为
@@ -88,9 +90,7 @@ Candidate运行时不再提供历史release模板回退。`oatof_verify.ps1`默�
 普通读取保留。`formal_validation.json`、`formal_assets.json`和retired `experiment_campaign.json`
 字节不变，精确历史reader继续保留。
 
-2026-11-27：paired OA 静态场改由已安装的
-`msplatform.workflows.paired_accelerator_static_field.store_workflow` 管理，旧静态场
-PowerShell 和私有事务 runtime 已退役。新入口支持新求解、同物理边界的成功保存模型原位
+配对 OA 静态场由 `msplatform paired-static-field` 经公共 Store 执行。支持新求解、同物理边界的成功保存模型原位
 采样、同点已完成样本读取，以及对 Store 已封存且经写入者和 host 完成证据验证的失败或中断
 prepared 模型建立新运行；原失败资产仍为失败。惰性软件测试覆盖 Store 持权、样本、
 模型和失败接续；没有在本次运行 COMSOL 或 SIMION，不能据此宣称商业求解通过。
@@ -98,9 +98,9 @@ prepared 模型建立新运行；原失败资产仍为失败。惰性软件测�
 及无法认证的借用链明确拒绝；历史 235338
 失败 run 未因此改写或提升为成功。
 
-2026-11-26: The paired static-model reader recognizes the authenticated historical
-three-zone OA-only composition-plan 3 electrode layout alongside the current
-plan 5 layout. It compares ordered physical voltages and rejects incomplete,
+The paired static calculation accepts plan 7/8 for new inputs. The sealed-model
+reader recognizes historical plan 3/5 electrode layouts as recorded data.
+It compares ordered physical voltages and rejects incomplete,
 ambiguous or conflicting mappings; frozen manifests and native payloads remain
 unchanged. The 110745 source / 235338 static-field metadata preparation and the
 saved-model BVP reuse regression passed without running COMSOL or SIMION. This
@@ -203,33 +203,12 @@ Candidate PA construction now publishes cacheable component families and detache
 
 ## Installed component PA-plan owner
 
-`msplatform.backends.simion.simion_component_pa_plan` now owns the pure
-four-component PA-plan compiler, commitment summation, constants and CLI. It
-uses the installed `tof_geometry` physical/instance projection directly; source
-paths, numeric commitments, cache identities and plan behavior are unchanged.
-The Candidate workflow, Formal delivery builder, radial campaign and reflectron
-compensation runner consume the installed owner. Their actual frozen consumers
-passed after switching from the retired project path; the old project module has
-no remaining production consumer. No native build/cache logic, PA, Refine, Fly
-or scientific qualification changed.
-
-The two-zone OA route is available through `msplatform oa-two-zone solve-comsol`,
-`evaluate-simion` and `export-cad`. The first two requests consume the same
-frozen particle release. CAD consumes the selected successfully saved COMSOL
-model. Each result is published by its own calculation owner. The current
-experiment runner records the selected results in a single receipt and uses
-those same public requests. The prior Candidate aggregate runner and its
-dedicated native stages have been retired. Explicit native host context and
-the frozen input identity checks apply to the current owners.
-
-The Python host adapter has its production sources in
-`msplatform.execution.host_resource_python` and its packaged resource directory;
-HostContext is transported with the selected worker environment. Its 37 protocol,
-managed-worker and real-scheduler tests pass. The existing single-process observer
-now also belongs to `msplatform.execution.process_observation`; its OA/native-stage
-consumers and twelve focused observation/native-boundary records pass. One
-pre-existing radial-pool fixture wait remains separately unresolved and is not
-claimed as a pass. This ownership migration grants no new native or scientific result.
+The SIMION build resource and radial comparison use
+`msplatform.adapters.simion.oa_component_pa.compile_component_pa_plan` to
+project the installed geometry into four component PA requests. The execution
+budget in `execution.oa_pa_commitment` counts shared publication once and every
+private runtime separately. The plan preserves native builders, grid phase,
+surface modes, response IDs and cache keys.
 
 ## Installed OA-TOF SIMION input renderer
 
@@ -391,15 +370,15 @@ Paper 1 专用研究准备API的归属与退出条件见[分析说明](ANALYSIS.
 已闭合的提供者迁移、回归及失败链冻结在[文档收口记录](../../../../../docs/history/projects/single_reflection_oa_tof_mass_analyzer/20261026__assembly-documentation-consolidation.md)，
 不把实现迁移、局部验证或旧运行自动提升为新整机资格。
 
-## 场理想化 sweep 执行与历史分析
+## 场理想化与已记录源分析
 
-`msplatform.workflows.field_idealization_sweep` 是正常区域 Ez sweep 的唯一生产入口。它直接消费原 case JSON，经现有 `build_field_intervention_argv` 保留选择器、同一 ION 母群和逐 case SIMION 参数，由 ArtifactStore 和受管 `RunSession` 拥有原生进程、失败证据及发布恢复；不经过 native Recipe，也不改变 detector-census CSV 或方法可行性声明。`--validate-config-only` 仅做配置/selector校验。
-
-安装包的 `msplatform.workflows.historical_field_diagnostic.analyze_recorded_field_sweep` 接受成功封存的原 sweep `run_manifest.json`、显式 ArtifactStore 和预算。它在 Store claim（适用时）及原 OS 只读持权下认证冻结 case、同一 ION 母群与各 case 日志，使用现有 detector census 分析并发布可重读结果；manifest、run_config 和消费记录原字节随新结果归档。失败或中断源不会被当作完整 sweep；0 hit 的不可用统计与无法从记录证明的原求解耗时保持 null。不启动商业软件、不重采样，不产生新科学资格。旧正常入口的独立 package/capacity/finalization owner 和旧 diagnostic staging reader 已退役，无 forwarding shell。
+区域 Ez 扫描与全理想矩阵的现行入口，以及成功封存后的重分析，见[自动理想场比较](ANALYSIS.md#自动理想场比较)。
+两条链保留实际场选择器、原始 ION 和失败原因。规范重分析保留未观测状态与不可用时间。
+网格相位新请求通过同一 Store 发布。历史路径与新记录的来源哈希保持各自版本语义。
 
 ## 历史质谱分析及旧执行退役
 
-历史成功封存的 v1 质量谱通过 `msplatform.workflows.historical_mass_analysis.analyze_recorded_mass_spectrum` 读取，来源在分析子进程与 Store 发布期间受只读持权保护；结果经 ArtifactStore 和既有 RunSession 发布。输入包括原 manifest、mode、resolved 几何、COMSOL CSV/报告/完成凭证和 SIMION CSV/summary；失败或未收尾记录拒绝。旧 mass study、COMSOL retrace 和 SIMION mixed-fly producer 已移除，当前不再提供旧 PowerShell 入口。软件分析成功不授予新的商业原生运行或科学资格。
+历史成功封存的 v1 质量谱通过 `msplatform.applications.historical_mass_analysis.analyze_recorded_mass_spectrum` 读取，来源在分析子进程与 Store 发布期间受只读持权保护；结果经 ArtifactStore 和既有 RunSession 发布。输入包括原 manifest、mode、resolved 几何、COMSOL CSV/报告/完成凭证和 SIMION CSV/summary；失败或未收尾记录拒绝。此分析不启动 COMSOL 或 SIMION。
 
 <details>
 <summary>旧 owner 历史记录（已退役，以下命令不可再作为当前入口）</summary>
@@ -677,7 +656,7 @@ source hashes remain strict. This migration grants no new native or scientific q
 
 The finite-source quadrature/envelope, deterministic population density, population
 moments and linear third-order/fixed-length design implementations now belong solely to
-`msplatform.components.single_reflection_oa_tof.ideal_acceptance_design`,
+`msplatform.assembly.models.oa_tof.ideal_acceptance_design`,
 `ideal_acceptance_density`, `ideal_acceptance_experiment` and
 `ideal_acceptance_linear_design`. Their public types,
 mathematics, explicit controls, exception reasons and original scope are retained;
@@ -965,7 +944,7 @@ API调压、保存与独立重开通过，后继整机已越过该调压点。�
 | 完整器件几何与机械接口 | [assembly_interface.py](../assembly_interface.py)消费最终resolved及实际OA投影；共用外罩保持一个物理身份。侧孔来自显式请求，不能从源或Formal required port推定；圆柱variant不具备该平面机械接口，明确拒绝 |
 | 加速器几何与候选布局 | [accelerator_geometry.py](../accelerator_geometry.py)与[single_flight_layout_profiles.json](../config/single_flight_layout_profiles.json)发布真实几何及显式设计条件；设计相空间不替代实际母群、出生时钟或脉冲计划 |
 | ON电压 | [accelerator_electrical.py](../accelerator_electrical.py)从最终resolved发布语义电极电压与有序环分压，拒绝拓扑冲突及越界外推；OFF电压和脉冲时序由实验显式声明 |
-| PA实例与检测器 | [OA–TOF 几何解析](../../../applications/oa_design.py)派生实例、网格及采样点；真实机械检测器与数值终止标记分开。Candidate标记只用于反射回程，不能用于遮挡出射束 |
+| PA实例与检测器 | [OA 设计投影](../../../applications/oa_design.py)派生实例、网格及采样点；真实机械检测器与数值终止标记分开。Candidate标记只用于反射回程，不能用于遮挡出射束 |
 | 分析器组件 | [Candidate Lua组件](../../../adapters/simion/resources/oatof_analyzer_component.lua)提供几何、场、电压和检测hooks；Workbench、callback、原生clock及停止调度由调用workflow拥有，`post_pulse_observation_window_us=false`可关闭组件观察窗 |
 | COMSOL输入 | [模型合同](COMSOL.md#模型与合同)区分配对几何／电压投影、显式SideOpening、ION表与Cartesian源；GeometryOnly、FieldDesignOnly与粒子运行各有范围，不能互相代替 |
 
@@ -1106,9 +1085,9 @@ ION分数电荷被截断。修后两求解器退化质心与真实CLI均在写�
 场差接受阈值，成功只表示导出、坐标配对、分析和manifest闭合，不表示场或轨迹等价，也不改变Formal
 资格。精确采样数和差异只查run `20260801_011500__analysis__cross__recorded-release-diagnostics`。
 
-Candidate唯一公开入口为`../workflows/design_candidate/run_candidate.py`；必须提供获批request、run ID和
-显式seed，依次执行粒子表、COMSOL、SIMION、CAD和结构验收。成功结果固定为
-`candidate_accepted_not_promoted`，不含晋升；该结构研究结果不修改历史 release。
+当前结构比较用 `msplatform oa-midgrid-comparison` 选点。每个参数点由 `compute.oa_midgrid` 依次提交 COMSOL、
+SIMION、已保存模型的 CAD 与结构验收。COMSOL 与 SIMION 以同一份 N=100 出生输入计算。
+选点收据逐项引用已发布产物，结构验收结论适用于该参数点及其输入合同。
 
 首个声明式midgrid campaign以同seed、N=100完成COMSOL、SIMION、SolidWorks与结构验收。诊断电压
 显著破坏时间聚焦而未明显改变最大命中半径，支持保留理论名义值；它不含COMSOL粒子级比较、统计重复
@@ -1176,9 +1155,8 @@ PowerShell owner 存活期，未知退出阻止发布和退役，不声明句柄
 未发布PA交接沿同一builder的显式`ProducerHandoffPath`消费冻结映射。共享prepare helper保留原公共owner
 Result的完整字节，并将其中实际`stopped_payload_receipt`确定性投影给公共六字段交接合同；每次消费均
 核对投影原值、前驱manifest、当前session与保护范围，不从`resume-from`或文件存在推断授权。
-现有设计入口`workflows/design_candidate/run_candidate.py`与径向入口
-`workflows/radial_compaction/run_campaign.py`均接受重复的
-`--pa-producer-handoff TRANSACTION OWNER_RESULT`。准入前用同一prepare helper轻验小证据：精确重复去重，
+二区 SIMION 计算支持显式指定 PA 生产者证据。径向两臂的新计算仍缺少对当前布局、几何与物理目标的批准绑定。
+准入前由公共 Store 核对小证据，精确重复去重，
 同key冲突或不属于本次全部编译plan的key拒绝；前驱与原验证证据所属run进入同一容量保护范围。
 准入后只冻结一次并将全部小输入登记到run manifest，builder验证整份映射后仅消费当前case的key交集。
 容量承诺仍覆盖全计划，部分单元重建不会借交接缩减预算。
@@ -1347,7 +1325,7 @@ SHA、身份、资格和声明边界；迁移后按根README独立裁剪的可�
 ## 机器能力与解析输入
 
 profile 分别声明 purpose/action/tools；本次 release 物种由项目 binding 解析，Formal 入口保留其局部资格含义。
-能力查询与执行编译见[公共合同](../../../../../tools/repository/README.md#执行dry-run)；READY 仅描述声明条件。
+能力查询见[公共合同](../../../../../tools/repository/README.md#能力查询与输入诊断)。查询只描述声明条件。
 
 ## 显式研究请求的位置
 
@@ -1357,12 +1335,10 @@ profile 分别声明 purpose/action/tools；本次 release 物种由项目 bindi
 prepare 一次读取并保留本次请求字节，执行在新 managed campaign run 冻结该字节，不受随后改源影响。
 读取位置不改变既有输出根、运行身份、商业授权或资格要求。
 
-## 候选与理想源比较的复用依赖
+## 历史结构比较与理想源比较的复用证据
 
-候选 workflow 分别绑定 `candidate_comsol_stage.py`、`candidate_simion_stage.py`、`candidate_cad_stage.py`
-中的实际命令、模板选择和完成检查，以及既有输入与求解依赖；`candidate_stage_execution.py`
-只保留薄路由和通用参数／报告运输。完整入口仍在 source closure 冻结。CAD 专属参数改变不使已完成的
-COMSOL／SIMION 阶段失效；编排入口的报告或收尾文字变化可复用三阶段，
+历史三阶段收据记录了实际命令、模板选择、完成检查及求解依赖。原执行来源以各收据的冻结闭包为准。
+在该历史验证中，CAD 专属参数改变可复用 COMSOL／SIMION 阶段，编排报告变化可复用三阶段，
 实际执行实现变化失败关闭。旧阶段 receipt 缺少新窄实现身份时不能自动追认；PA 缓存的原物理
 身份和消费合同未改变，不能据此推断全部旧 PA 都须重求。当前阶段 receipt 仍包含阶段内分析，
 这不是对任意旧分析变更均可复用整个阶段的承诺。
@@ -1469,7 +1445,7 @@ Candidate后处理CLI夹具按现有科学资源、提供者实现声明、公�
 
 ### 质量谱封存记录重分析
 
-新安装包提供 `msplatform.workflows.historical_mass_analysis.analyze_recorded_mass_spectrum`：调用方显式提供 ExecutionContext、历史 `run_manifest.json`、新 run ID、ArtifactStore 和预算。来源只读保护覆盖分析、原始数据 SHA 校验与 Store 发布；历史质量谱以结果模块解析并计算既有校准和峰形，不执行 COMSOL 求解或 SIMION 飞行。仅接受成功且完成发布的历史 v1 来源。旧 CLI、checkpoint 接续及旧最终化入口均已退役；证据原字节保留。深路径 observer 的软件回归记录在当前迁移日志中，不构成商业原生或整机资格。
+调用 `msplatform.applications.historical_mass_analysis.analyze_recorded_mass_spectrum` 时显式提供 ExecutionContext、历史 `run_manifest.json`、新 run ID、ArtifactStore 和预算。来源只读保护覆盖分析、原始数据 SHA 校验与 Store 发布。仅接受成功且完成发布的历史 v1 来源。深路径 observer 的软件回归记录在当前迁移日志中。
 
 <details>
 <summary>旧重分析与原生生命周期历史记录（已退役）</summary>
@@ -1560,9 +1536,9 @@ Root 验证显式数值编译主题：正式 common/verify.ps1 对完整 test_ca
 
 ### 二区独立计算
 
-已批准的设计请求、相邻提案和显式数值合同可经 `oa_tof_design.design_inputs` 编译成实际材料。计算端接收解析设计、单份 N=100 出生表、出生表验证记录和显式 seed。SIMION 另外核对基线和已登记的 IOB／CON 模板，保持 Q8。显式数值选择记入解析设计的来源，原有只允许提案更改中间反射栅电压的条件由授权输入边界检查。
+已批准的设计请求、相邻提案和显式数值合同可经 `oa_tof_design.design_inputs` 编译成实际材料。计算端接收解析设计、单份 N=100 出生表、出生表验证记录和显式 seed。SIMION 另外核对基线和 Store 中已登记的布局，保持 Q8。显式数值选择记入解析设计的来源，原有只允许提案更改中间反射栅电压的条件由授权输入边界检查。
 
-从已安装的环境运行以下命令。部署配置为三项原生操作分别声明真实工具、`solve_oa_two_zone`、`evaluate_oa_two_zone_simion`、`export_saved_oa_cad` 的预算和保留角色。两项粒子计算可提交同一份出生文件与验证记录。
+从已安装的环境运行以下命令。部署配置为 `solve_oa_two_zone`、`evaluate_oa_two_zone_simion` 声明预算和保留角色。两项粒子计算可提交同一份出生文件与验证记录。
 
 ```powershell
 $oaDeployment = @('--execution-environment', '<deployment.json>', '--environment-profile', 'oa',
@@ -1576,14 +1552,12 @@ if ($savedModel) {
   $savedModel | Set-Content -LiteralPath 'saved-model-reference.json' -Encoding utf8
 }
 msplatform oa-two-zone evaluate-simion @oaDeployment @oaSource --baseline '<baseline.json>' `
-  --template-iob '<registered.iob>' --template-con '<registered.con>' `
-  --template-registration '<template-registration.json>'
-if ($oaComsolExit -eq 0) {
-  # STEP 单独选择 Component 或 Assembly 几何，见 CAD.md。
-}
+  --layout-reference '<layout-reference.json>'
 ```
 
 三项调用分别发布自己的 Store 清单。CAD 显式消费已完成同步的模型引用；失败的保存模型可保留原始完成证据供冷读。旧总控、预览计划和总体执行 profile 已退役，原封存运行、原始失败和独立径向研究按其合同保留。实际商业求解、重开与科学资格以[迁移验收记录](../../../../../docs/development/architecture-migration.md)中对应提交的证据为准。
+
+SIMION 传输评估将 100 条原始粒子的规范记录发布为 `simion_particles.parquet`，表头记录列单位，传输摘要 v2 绑定表与原生输入证据。需要文本表时通过 `msplatform results export-csv --kind oa-two-zone-particles` 显式导出。旧摘要引用的 CSV 保留供历史冷读。
 
 
 ### Candidate 原生保存与后处理实现边界

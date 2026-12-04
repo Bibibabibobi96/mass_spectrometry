@@ -44,7 +44,7 @@ class FocusPlaneMeasurementTests(unittest.TestCase):
     def test_matches_existing_focus_measurements_on_same_frozen_cohort(self):
         import csv
         from tests.components.orthogonal_accelerator.analysis import test_component_focus_analysis as old
-        from msplatform.workflows.oa_focus_analysis import analyze
+        from msplatform.applications.oa_focus_results import analyze
         fixture=old.ComponentFocusAnalysisTests();fixture.setUp()
         try:
             path=fixture.write_events()
@@ -72,9 +72,9 @@ class FocusPlaneMeasurementTests(unittest.TestCase):
         import csv
         from msplatform.components.orthogonal_accelerator.focus_result import analyze_focus_result
         from msplatform.contracts.particle_physics import AMU_KG, ELEMENTARY_CHARGE_C
-        from msplatform.workflows.oa_focus_model_projection import project_focus_model
+        from msplatform.applications.oa_focus_model import project_focus_model
         from tests.components.orthogonal_accelerator.analysis import test_component_focus_analysis as old
-        from msplatform.workflows.oa_focus_analysis import analyze
+        from msplatform.applications.oa_focus_results import analyze
         fixture=old.ComponentFocusAnalysisTests();fixture.setUp()
         try:
             path=fixture.write_events();profile=old._geometry_profile()

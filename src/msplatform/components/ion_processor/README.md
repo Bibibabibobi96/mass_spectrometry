@@ -13,11 +13,11 @@
 - 仓库规则：[根入口](../../../../README.md)。
 
 注册生产入口为`python -m msplatform.cli ion-processor-native`，由公共execution profile提供显式deployment与ArtifactStore；
-[`msplatform.applications.ip_native_preparation`](../../applications/ip_native_preparation.py)负责原生运行准备。
-[`applications.ip_population_analysis`](../../applications/ip_population_analysis.py)读取原始观测并发布规范母群结果，组件的[母群分析内核](population_analysis.py)计算科学判据。
+[`compute.ion_processor`](../../compute/ion_processor.py)接入原生计算和独立分析，实际群体分析和诊断由
+[`applications.ip_population_analysis`](../../applications/ip_population_analysis.py) 读取并发布规范人口结果，组件的[人口分析内核](population_analysis.py)计算科学判据。
 按任务查[执行与验收边界](docs/SIMION.md#执行与验收边界)、
 [原生场复用与分批](docs/SIMION.md#自动分批与单工作台重放)或[GUI准备](docs/SIMION.md#gui准备与批处理区别)。
-[`ip_verify.ps1`](../../../../tools/repository/ip_verify.ps1)只执行轻量测试；真实功能及用户确认结论由PROJECT维护。
+仓库工具 [`ip_verify.ps1`](../../../../tools/repository/ip_verify.ps1) 执行轻量测试。功能与确认结论见 PROJECT。
 该门禁通过公共计时runner即时报告失败及逐测试耗时，保持完整测试发现范围。
 
 公共规划的`native_functional`只支持固定524 Da／+1功能源及capture/extraction fraction指标，证据请求限`plan`。
@@ -25,12 +25,19 @@
 源码修改另做相称软件验证，不接受设计变量、真实上游状态或私有预算的隐式绑定；
 完整配置边界见[公共执行登记](config/execution_profiles.json)，科学资格仍按PROJECT判断。
 
+`msplatform ip-geometry-compare --request <request.json> --artifact-root <store> --reserve-bytes <bytes>` 比较显式选择的已记录来源并发布结果。
 `msplatform ip-extraction-response --request <request.json> --artifact-root <store> --reserve-bytes <bytes>` 比较四份同源记录中的长度与 Lift 电压效应。请求显式指定两个因子的水平、参考记录和粒子数。结果发布到同一 Store，CSV 通过 `msplatform results export-csv --kind ip-extraction-response` 按表导出。
+请求含 `cases`、`reference_case_id`、`particle_count` 和降序 `extraction_planes_z_mm`。
+每个 `cases` 成员给出 `case_id`、`label`、带绝对路径和 SHA 的 `source_manifest`、`contour_mode` 及声明的 `configuration_changes`。
+可显式追加时间聚焦和孔径诊断。失败来源的停写证明须由所选 Store 验证。
+Python 使用 `inputs.ip_geometry_comparison.IonProcessorGeometryComparisonRequest` 和 `compute.api.calculate`。
+比较只读取已记录观测，不启动求解器。
+从发布的 `summary.json` 按需导出，例如 `msplatform results export-csv --kind ip-geometry-comparison --reference <summary.json> --artifact-root <store> --table stage_statistics --output <new.csv>`。
 
 ## 所有权
 
-`config/`拥有科学与数值权威；`msplatform.applications.ip_native_preparation`拥有显式输入准备；`applications.ip_population_analysis`与`applications.ip_diagnostics`消费封存观测。
-`msplatform.adapters.simion`拥有原生资源、格式与求解器投影；具名IP应用接线分批及封存产物，生命周期复用公共Store。
+`config/`拥有科学与数值权威；IP 应用接入准备、分析和诊断，组件与装配定义共同物理事实。
+`msplatform.adapters.simion`负责原生协议、资源和求解器投影，运行及发布由公共执行层和 Store 管理。
 续跑记录读取由`msplatform.results.ip_continuation`负责，共享粒子图形样式由`msplatform.analysis.particle_styles`负责。
 `tests/components/ion_processor/`拥有静态、失败与恢复回归。
 旧解析规定场已退出活动源码，历史只读记录保留其解释。COMSOL后续消费同一科学配置；

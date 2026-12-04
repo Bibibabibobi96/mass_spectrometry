@@ -56,7 +56,10 @@ def validate_electrode_bindings(
             raise ContractError("electrode group scope must cover exactly the selected instances")
         if bindings["electrode_group_scope"] != electrode_group_scope:
             raise ContractError("electrode group scope differs from the caller's provider projection")
-    supported_versions = (3, 4) if current else (2,)
+    supported_versions = (3, 4, 5) if current else (2,)
+    versions = {item.get("schema_version") for item in interfaces.values() if isinstance(item, Mapping)}
+    if 5 in versions and versions != {5}:
+        raise ContractError("current component interfaces cannot be mixed with historical versions")
     group_field = "electrode_group_id" if current else "scientific_id"
     interface_field = "electrode_group_id" if current else "component_electrode_id"
     if bindings["field_domain_id"] != field_domain_id:
@@ -102,3 +105,12 @@ def validate_electrode_bindings(
         actual.add(key)
     if actual != expected:
         raise ContractError(f"electrode binding coverage differs: missing={sorted(expected-actual)}, extra={sorted(actual-expected)}")
+
+
+def validate_contact_voltages(contacts, groups):
+    """Require an identical static potential on proven contacting groups."""
+    for contact in contacts:
+        values = [groups[side['instance_id']][side['electrode_group_id']]
+                  for side in (contact['first'], contact['second'])]
+        if any(value['kind'] != 'static' for value in values) or values[0]['voltage_v'] != values[1]['voltage_v']:
+            raise ValueError('contacting conductor groups require exactly equal static voltages')

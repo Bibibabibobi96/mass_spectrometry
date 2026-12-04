@@ -36,7 +36,7 @@ class SampledFieldExecutionTests(unittest.TestCase):
             from msplatform.execution.owner import standalone_native_store
             store=selected['artifact_store']
             ids=selected['expected_operation_ids'];prepared=selected['prepared'];observed=[]
-            from msplatform.backends.simion.ip_mr_collision_lineage import collision_conversion_result
+            from msplatform.adapters.simion.collision_conversion import collision_conversion_result
             plan=prepared['geometry_plan'];self.assertEqual(len(plan['tasks']),4);task=plan['tasks'][0]
             output=Path(task['output_path']);output.parent.mkdir(parents=True,exist_ok=True);output.write_bytes(b'INERT')
             surface=output.with_suffix('.pa-surf');surface.write_bytes(b'INERT')
@@ -102,7 +102,7 @@ class SampledFieldExecutionTests(unittest.TestCase):
             # Reuse the same already-published 17 samples for the derived carrier.
             from msplatform.adapters.comsol.assembly_field_export import derive_world_scalar_support
             from msplatform.applications.ip_mr_fields import prepare_ip_mr_field_inputs
-            from msplatform.backends.simion.ip_mr_tracing_admission import admit_ip_mr_tracing_fields, protect_ip_mr_tracing_fields
+            from msplatform.applications.ip_mr_tracing_admission import admit_ip_mr_tracing_fields, protect_ip_mr_tracing_fields
             from msplatform.execution.capacity_protection import load_capacity_protection_leases
             context=selected['context'];policy=context.stage_policy_path
             def assert_store_claim(manifest_path):
@@ -125,7 +125,7 @@ class SampledFieldExecutionTests(unittest.TestCase):
             derived_ids=derived_plan['expected_operation_ids'];derived_observed=[];lease_checks=[]
             def check_derived_field(_operation):
                 assert_store_claim(derived.manifest_location);lease_checks.append('field')
-            from msplatform.backends.simion import operations
+            from msplatform.applications import simion_operations as operations
             solve_policy=copy.deepcopy(stage['stages']['trace'])
             solve_policy['limits']['transient_run_directory_bytes']=5*1024**3
             solve_policy['limits']['reserved_run_payload_bytes']=5*1024**3
@@ -173,14 +173,14 @@ class SampledFieldExecutionTests(unittest.TestCase):
                 prepare_reused_ip_mr_collisions(selected['model_reference'],scalar_field_basis=selection,
                     priority_evidence=bad_evidence,reuse_reference=derived_fields.reference,
                     output_directory=Path(tmp)/'bad-priority-preflight')
-            from msplatform.backends.simion import operations
-            from msplatform.adapters.simion import model_execution
+            from msplatform.applications import simion_operations as operations
+            from msplatform.applications import simion_model_execution
             solve_stage=copy.deepcopy(stage['stages']['trace'])
             solve_stage['limits']['reserved_run_payload_bytes']=solve_stage['limits']['transient_run_directory_bytes']
             stage['stages']['solve_fields']=solve_stage
             policy.write_text(json.dumps(stage),encoding='utf8')
             reuse_operations=[];collision_lease=[]
-            original_protected_source=model_execution._protected_source
+            original_protected_source=simion_model_execution._protected_source
             def observe_protected_source(session,manifest,**kwargs):
                 result=original_protected_source(session,manifest,**kwargs)
                 if Path(manifest['path']).resolve()==derived_fields.manifest_location.resolve():
@@ -188,7 +188,7 @@ class SampledFieldExecutionTests(unittest.TestCase):
                     collision_lease.append(True)
                 return result
             public_selection=dict(selection,collision_priority_evidence=selected['priority_evidence'])
-            with fixture.inert_native_leaf(reuse_operations), patch.object(model_execution,'_protected_source',side_effect=observe_protected_source):
+            with fixture.inert_native_leaf(reuse_operations), patch.object(simion_model_execution,'_protected_source',side_effect=observe_protected_source):
                 reused=operations.solve_fields(selected['model_reference'],numerics={},context=context,
                     scalar_field_basis=public_selection,reuse_collision_geometry=derived_fields.reference,artifact_store=store)
             self.assertEqual(reuse_operations,[]);self.assertTrue(collision_lease)
@@ -207,7 +207,7 @@ class SampledFieldExecutionTests(unittest.TestCase):
                 self.assertEqual(reused.data_records[key],derived_fields.data_records[key])
             self.assertNotEqual(reused.data_path('sampled_basis'),derived_fields.data_path('sampled_basis'))
             from msplatform.io import manifest_records
-            from msplatform.backends.simion import ip_mr_tracing_admission as tracing_admission
+            from msplatform.applications import ip_mr_tracing_admission as tracing_admission
             collision_key=next(key for key in derived_fields.data_records if key.endswith('_collision'))
             collision_path=derived_fields.data_locations[collision_key].resolve()
             real_file_record=manifest_records.file_record

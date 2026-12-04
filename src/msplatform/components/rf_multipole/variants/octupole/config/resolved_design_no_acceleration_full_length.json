@@ -6,7 +6,7 @@
     "version": 3
   },
   "governance": {
-    "design_variables_sha256": "C8EDD333414BDC539E379710CECB45EBE7A6C4AB698A4CB3EB6E519883E1959F",
+    "design_variables_sha256": "6961119AB82C1F93A7A451E2CF8872329F845DDF01AEDF908AAF686720614440",
     "optimization_envelope_sha256": "2F239693C374F8F05DD0756DFBAAF544889D11EF9AE08511FA965063D29DD3BE",
     "design_request_file_sha256": "3E7FB1FF8CDCECDB392B8870CD4980117E0557C64F7D34A17447EAEDAE284F1C"
   },
@@ -23,7 +23,7 @@
     {
       "label": "design_variables",
       "path": "src/msplatform/components/rf_multipole/variants/octupole/config/design_variables.json",
-      "sha256": "C8EDD333414BDC539E379710CECB45EBE7A6C4AB698A4CB3EB6E519883E1959F"
+      "sha256": "6961119AB82C1F93A7A451E2CF8872329F845DDF01AEDF908AAF686720614440"
     },
     {
       "label": "operating_mode_registry__no_acceleration_full_length",
@@ -741,5 +741,5 @@
       ]
     }
   },
-  "resolved_sha256": "D5D8AF465893A1B56051F47F03005D601EDE6A34ADFBF0C849D7D78063B3FDAF"
+  "resolved_sha256": "3AC7A89229865107F5985B7347D07176E7E2542227A16C11E329A293F9006D34"
 }

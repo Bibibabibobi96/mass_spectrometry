@@ -1,4 +1,7 @@
+from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
+from tests.contracts.test_support.split_rf_fixture import compiled_split_facts
 """Store-owned PA member cache with actual inert process-owner transport."""
+from msplatform.applications.assembly_fields import admit_split_field_facts
 import copy
 import json
 import os
@@ -10,9 +13,9 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from msplatform.backends.simion.compiler import compile_geometry
+from msplatform.adapters.simion.geometry_compiler import compile_geometry
 from msplatform.adapters.simion.field_worker import run_member
-from msplatform.backends.simion.native_plans import plan_solve_fields
+from msplatform.adapters.simion.native_plans import plan_solve_fields
 from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.execution import owner
 from msplatform.execution.context import ExecutionContext
@@ -142,17 +145,17 @@ class StoreFieldWorkerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='store-pa-fine-') as directory:
             root = Path(directory)
             assembly, numerics, _ = compiler_inputs(root/'author')
-            compiled = compile_geometry(assembly, numerics=numerics)
+            compiled = compile_geometry(admit_split_geometry_facts(assembly), numerics=numerics)
             domains = copy.deepcopy(numerics['frontend_domains'])
             domains['parent']['refine_convergence_v'] = dict(carrier_off=.001, rf_reference=.002, pulse_delta=.003)
             from msplatform import examples
-            from msplatform.backends.simion.model import compile_prepared_model, PHYSICS
-            study = examples.load_example('rf_split_oatof_native_small_v1')
-            drive = dict(groups=study.drive['groups'], pulse=study.drive['pulse'],
-                         clock=dict(study.drive['clock'], **study.release['clock']))
-            model = compile_prepared_model(compiled, assembly['components_resolved'], drive=drive, physics=PHYSICS)
+            from msplatform.adapters.simion.prepared_model import compile_prepared_model, PHYSICS
+            study = examples.load_example_document('rf_split_oatof_native_small_v1')
+            drive = dict(groups=study['drive']['groups'], pulse=study['drive']['pulse'],
+                         clock=dict(study['drive']['clock'], **study['release']['clock']))
+            model = compile_prepared_model(compiled, assembly['components_resolved'], drive=drive, physics=PHYSICS, split_facts=compiled_split_facts(compiled))
             plan = plan_solve_fields(model,
-                numerics=dict(rf_reference_voltage_v=10000., frontend_domains=domains))
+                numerics=dict(rf_reference_voltage_v=10000., frontend_domains=domains), field_facts=admit_split_field_facts(model, rf_reference_voltage_v=(dict(rf_reference_voltage_v=10000., frontend_domains=domains)).get("rf_reference_voltage_v")))
             plan['field_design']['domains'].append(dict(plan['field_design']['domains'][0],
                 domain_id='entrance_refinement', boundary_policy='parent_dirichlet'))
             resources = dict(operating_builder=native_resource_path('build_dirichlet_patch_operating_pa.lua'),
@@ -214,17 +217,17 @@ class StoreFieldWorkerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='store-pa-') as directory:
             root = Path(directory)
             assembly, numerics, _ = compiler_inputs(root/'author')
-            compiled = compile_geometry(assembly, numerics=numerics)
+            compiled = compile_geometry(admit_split_geometry_facts(assembly), numerics=numerics)
             domains = copy.deepcopy(numerics['frontend_domains'])
             domains['parent']['refine_convergence_v'] = dict(carrier_off=.001, rf_reference=.002, pulse_delta=.003)
             from msplatform import examples
-            from msplatform.backends.simion.model import compile_prepared_model, PHYSICS
-            study = examples.load_example('rf_split_oatof_native_small_v1')
-            drive = dict(groups=study.drive['groups'], pulse=study.drive['pulse'],
-                         clock=dict(study.drive['clock'], **study.release['clock']))
-            model = compile_prepared_model(compiled, assembly['components_resolved'], drive=drive, physics=PHYSICS)
+            from msplatform.adapters.simion.prepared_model import compile_prepared_model, PHYSICS
+            study = examples.load_example_document('rf_split_oatof_native_small_v1')
+            drive = dict(groups=study['drive']['groups'], pulse=study['drive']['pulse'],
+                         clock=dict(study['drive']['clock'], **study['release']['clock']))
+            model = compile_prepared_model(compiled, assembly['components_resolved'], drive=drive, physics=PHYSICS, split_facts=compiled_split_facts(compiled))
             plan = plan_solve_fields(model,
-                numerics=dict(rf_reference_voltage_v=10000., frontend_domains=domains))
+                numerics=dict(rf_reference_voltage_v=10000., frontend_domains=domains), field_facts=admit_split_field_facts(model, rf_reference_voltage_v=(dict(rf_reference_voltage_v=10000., frontend_domains=domains)).get("rf_reference_voltage_v")))
             resources = dict(operating_builder=native_resource_path('build_dirichlet_patch_operating_pa.lua'),
                 exporter=native_resource_path('export_detached_standalone_pa.lua'),
                 verifier=native_resource_path('audit_frontend_working_fields.lua'))

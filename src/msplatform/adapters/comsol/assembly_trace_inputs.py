@@ -7,31 +7,42 @@ from typing import Any
 
 from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
 from msplatform.adapters.comsol.geometry_execution import resolve_geometry_request
+from msplatform.assembly.electrostatic_domain import ElectrostaticDomain
 from msplatform.contracts.rigid_transform import FramedPosition, FramedVector, RigidTransform
 from msplatform.physics import CONSTANTS
 
 
-def compile_comsol_inputs(recipe: dict, instrument: Any, particles: Any) -> dict:
+def compile_comsol_inputs(instrument: Any, particles: Any, *, composition: dict, drive: dict, physics: dict,
+                          numerics: dict, release: dict, recording: dict, species: list[dict]) -> dict:
     """Resolve one real source batch, complete field requests and pulse timing.
 
     This validates compilation only; geometry, mesh, field and CPT execution and
     scientific accuracy remain distinct native evidence requirements.
     """
-    study = recipe['study']['document']
-    if study['physics']['boundary_policy'] != 'comsol_finite_exterior_potential':
-        raise ValueError('COMSOL requires explicit finite exterior potential boundary policy')
-    if study['physics']['field_model'] != 'external_electrostatic_linear':
+    if physics['field_model'] != 'external_electrostatic_linear':
         raise ValueError('COMSOL requires the linear external electrostatic field model')
-    geometry = study['numerics']['geometry']
-    if set(geometry) != {'outer_box_mm', 'geometry_validation'}:
-        raise ValueError('COMSOL requires explicit outer box and geometry validation')
+    if 'field_domain' in physics:
+        if 'boundary_policy' in physics or set(numerics['geometry']) != {'geometry_validation'} or set(numerics['fields']) != {'mesh'}:
+            raise ValueError('shared field domain cannot be combined with legacy boundary definitions')
+        domain = ElectrostaticDomain.from_document(physics['field_domain'],
+            frame_id=instrument.composition_plan['assembly_frame_id'])
+        geometry = {'outer_box_mm': domain.outer_box_mm,
+                    'geometry_validation': copy.deepcopy(numerics['geometry']['geometry_validation'])}
+        fields = {'relative_permittivity': domain.relative_permittivity,
+                  'exterior': {'kind': 'zero_charge', 'normal_displacement_c_m2': domain.exterior_value},
+                  'mesh': copy.deepcopy(numerics['fields']['mesh'])}
+    else:
+        if physics['boundary_policy'] != 'comsol_finite_exterior_potential':
+            raise ValueError('COMSOL requires explicit finite exterior potential boundary policy')
+        geometry = numerics['geometry']
+        if set(geometry) != {'outer_box_mm', 'geometry_validation'}:
+            raise ValueError('COMSOL requires explicit outer box and geometry validation')
+        fields = numerics['fields']
+        if set(fields) != {'relative_permittivity', 'exterior', 'mesh'}:
+            raise ValueError('COMSOL requires explicit permittivity, exterior and mesh')
+        if fields['exterior'].get('kind') != 'potential':
+            raise ValueError('COMSOL finite exterior requires an explicit potential')
     projection = resolve_geometry_request(instrument, **geometry)['projection']
-    fields = study['numerics']['fields']
-    if set(fields) != {'relative_permittivity', 'exterior', 'mesh'}:
-        raise ValueError('COMSOL requires explicit permittivity, exterior and mesh')
-    if fields['exterior'].get('kind') != 'potential':
-        raise ValueError('COMSOL finite exterior requires an explicit potential')
-    drive = study['drive']
     pulse = drive['pulse']
     if set(pulse) != {'mode', 'time_us', 'width_us'} or pulse['mode'] != 'timed':
         raise ValueError('COMSOL currently requires an explicit timed pulse')
@@ -65,7 +76,7 @@ def compile_comsol_inputs(recipe: dict, instrument: Any, particles: Any) -> dict
     if any(type(row['particle_id']) is not int or not 0 < row['particle_id'] <= 2**53 for row in rows):
         raise ValueError('COMSOL JSON particle IDs must be positive integers at most 2**53')
     source_id = rows[0]['source_component_id']
-    instances = study['recipe']['instances']
+    instances = composition['instances']
     matches = [instance for instance in instances if instance['instance_id'] == source_id]
     if len(matches) != 1 or any(row['source_component_id'] != source_id for row in rows):
         raise ValueError('COMSOL source batch requires one assembly source instance')
@@ -83,15 +94,15 @@ def compile_comsol_inputs(recipe: dict, instrument: Any, particles: Any) -> dict
     if any((r['instrument_time_us'], r['species_id'], r['mass_amu'], r['charge_state'], r['clock_epoch_id']) !=
            (rows[0]['instrument_time_us'], rows[0]['species_id'], rows[0]['mass_amu'], rows[0]['charge_state'], rows[0]['clock_epoch_id']) for r in rows):
         raise ValueError('COMSOL requires one species and common birth time per batch')
-    releases = study['release'].get('species_requests', [study['release']])
+    releases = release.get('species_requests', [release])
     selected = [item for item in releases if item['species_id'] == rows[0]['species_id']]
     if len(selected) != 1 or selected[0]['release_spec']['sampling'].get('constants_id') != CONSTANTS['version']:
         raise ValueError('COMSOL source constants version must match the actual birth generator')
-    tracing = study['numerics']['tracing']
+    tracing = numerics['tracing']
     validation = tracing['birth_validation']
     if set(validation) != {'position_atol_m', 'velocity_atol_m_s'} or any(type(v) not in (int, float) or not math.isfinite(v) or v <= 0 for v in validation.values()):
         raise ValueError('COMSOL needs explicit positive SI birth comparison tolerances')
-    times = recipe['recording']['observation_times_us']
+    times = recording['observation_times_us']
     end = tracing['end_policy']
     end_time = (rows[0]['instrument_time_us'] + end['maximum_particle_age_us'] if 'maximum_particle_age_us' in end
                 else end['absolute_instrument_end_us'])
@@ -102,7 +113,7 @@ def compile_comsol_inputs(recipe: dict, instrument: Any, particles: Any) -> dict
     return {'geometry': copy.deepcopy(geometry), 'projection': projection, 'requests': requests,
             'pulse_groups': pulse_groups, 'drive': {'on_us': on, 'off_us': on + width},
             'source': {'rows': rows, 'clock': selected[0]['clock'], 'constants_version': CONSTANTS['version'],
-                       'species': [item for item in recipe['species']
+                       'species': [item for item in species
                                    if item['species_id'] in {row['species_id'] for row in rows}]},
             'numerics': copy.deepcopy(tracing['comsol']), 'birth_validation': copy.deepcopy(validation),
             'observation_times_us': list(times)}

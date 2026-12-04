@@ -1,9 +1,12 @@
 """Real OA–MR Store composition, failure and publication recovery tests."""
 from pathlib import Path
+from contextlib import contextmanager
 import json
 import os
 import shutil
 import sys
+import stat
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -12,14 +15,19 @@ from msplatform.execution.context import ExecutionContext
 from msplatform.execution.resources import resource_path
 from msplatform.execution.run_session import RunSession
 from msplatform.storage import ArtifactStore
-from msplatform.workflows.oa_mr import store_workflow
+from msplatform.applications import oa_mr as application
+from msplatform.adapters.simion import oa_mr_transport as transport
+from msplatform.compute.api import calculate
+from msplatform.inputs.oa_mr import OaMrContinuousFlightRequest
+from msplatform.io.manifest_records import file_record
+from msplatform.execution.owner import recover_store_stage
 
 PWSH = shutil.which("pwsh")
 RUN_ID = "20261128_120000__test__simion__oa-mr-store"
 
 
 @unittest.skipUnless(os.name == "nt" and PWSH, "Windows PowerShell 7 required")
-class OaMrStoreWorkflowTests(unittest.TestCase):
+class OaMrStoreExecutionTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temporary = tempfile.TemporaryDirectory(prefix="oa-mr-store-")
         self.addCleanup(self.temporary.cleanup)
@@ -46,30 +54,86 @@ $summary=@{schema_version=1;role=$role;status=$(if($env:INERT_FAILURE){'failed'}
 if($env:INERT_FAILURE){exit 7}
 """, encoding="utf-8")
         contract = self.root / "contract.json"
-        contract.write_text('{"simion": {}}', encoding="utf-8")
+        shutil.copyfile(Path(application.__file__).parents[1] / 'components/multi_reflection_tof/config/mr_physical_model_v2.json', contract)
         self.request_path = self.root / "request.json"
         self.request = dict(run_id=RUN_ID, repository_root=str(self.root / "author"),
             accelerator_component_contract_path=str(self.root / "oa.json"),
             accelerator_geometry_profile_id="closed_two_zone_compact_mr_axial_r3_gap1_4mm",
-            geometry_review_run_path=str(self.root / "geometry"),
             mirror_run_path=str(self.root / "mirror"), stripe_run_path=str(self.root / "stripe"),
             accelerator_provider_receipt_path=str(self.root / "provider.json"),
             composition_plan_path=str(self.root / "plan.json"),
             prism1_voltage_v=190.0, prism2_voltage_v=-186.0,
-            field_binding_path=str(self.root / "binding.json"), contract_path=str(contract),
+            native_corridor_bank_run_path=str(self.root / "bank"), contract_path=str(contract),
             retain_gui_workbench=False)
         self.request_path.write_text(json.dumps(self.request), encoding="utf-8")
         (self.root / "binding.json").write_text('{"mode": "native_static_pa"}', encoding="utf-8")
+        for name in ("mirror", "stripe", "bank"):
+            directory = self.root / name
+            directory.mkdir(exist_ok=True)
+            for filename in ("summary.json", "run_manifest.json"):
+                (directory / filename).write_text("{}", encoding="utf-8")
+        for name in ("plan.json", "provider-plan.json", "provider-campaign.json"):
+            (self.root / name).write_text("{}", encoding="utf-8")
+        provider_run = self.root / "provider-run"
+        (provider_run / "results").mkdir(parents=True, exist_ok=True)
+        (provider_run / "run_manifest.json").write_text("{}", encoding="utf-8")
+        provider = provider_run / "results/provider.json"
+        provider.write_text(json.dumps(dict(provider_plan=dict(path=str(self.root / "provider-plan.json")),
+            resolved_campaign=dict(path=str(self.root / "provider-campaign.json")))), encoding="utf-8")
+        self.request["accelerator_provider_receipt_path"] = str(provider)
+        (self.root / "bank/results").mkdir()
+        (self.root / "bank/results/pa_family_cache_publication.json").write_text(
+            json.dumps(dict(generation_directory=str(self.root / "bank"))), encoding="utf-8")
+        (self.root / "bank/cache_manifest.json").write_text(json.dumps(dict(files=[
+            dict(name="mrtof_analyzer_corridor.pa#", bytes=16)])), encoding="utf-8")
+        self.request_path.write_text(json.dumps(self.request), encoding="utf-8")
+        family_dir = self.root/'native-family'
+        family_dir.mkdir()
+        family_members = []
+        for index in range(9):
+            member = family_dir/f'mrtof_analyzer_corridor.pa{index}'
+            member.write_bytes(b'INERT_NOT_PA')
+            family_members.append(file_record(member, 'solver_native_binary'))
+            member.chmod(stat.S_IREAD)
+        self.family_bytes = {Path(row['path']): Path(row['path']).read_bytes() for row in family_members}
+        producer = self.root/'producer_manifest.json'; producer.write_text('{}')
+        self.request['native_family_manifest'] = file_record(producer, 'required_evidence')
+        receipt = self.root/'family_receipt.json'
+        receipt.write_text(json.dumps(dict(runtime_receipt=dict(schema_version=1,
+            role='mrtof_private_native_corridor_family', status='prepared', cache_key='a'*64,
+            generation_sha256='b'*64, response_refine_performed=False, published_native_members_opened=False,
+            controller_refine='solutions={0}', controller_path=str(family_dir/'mrtof_analyzer_corridor.pa0')))))
+        self.family_binding = dict(producer_manifest=self.request['native_family_manifest'],
+            family_receipt=file_record(receipt, 'required_evidence'), directory=str(family_dir),
+            controller_path=str(family_dir/'mrtof_analyzer_corridor.pa0'), members=family_members,
+            cache_key='a'*64, generation_sha256='b'*64)
+        publication = self.root/'bank/results/pa_family_cache_publication.json'
+        publication.write_text(json.dumps(dict(generation_directory=str(self.root/'bank'), cache_key='a'*64,
+            generation_sha256='b'*64)))
+        self.request_path.write_text(json.dumps(self.request), encoding='utf-8')
         self.calls = 0
 
-    def invoke(self, *, failure=False, interrupt_publication=False, tamper_request=False):
+    def invoke(self, *, failure=False, interrupt_publication=False, tamper_request=False, admit_family=True):
         real_run = RunSession.run_process
         def inert_process(session, operation_id, **kwargs):
             self.calls += 1
             self.assertEqual(operation_id, "oa_mr")
             self.assertEqual((kwargs["role"], kwargs["stage"]), ("SIMION", "mrtof_flight"))
             arguments = list(kwargs["arguments"])
-            arguments[arguments.index("-File") + 1] = str(self.script)
+            self.assertEqual(arguments[:5], ["-NoLogo", "-NoProfile", "-NonInteractive", "-File", str(self.script)])
+            self.assertEqual(arguments[5:11], ["-RunId", RUN_ID, "-PythonExe", str(self.context.python_executable),
+                                              "-RepoRoot", self.request["repository_root"]])
+            expected = transport._controller_arguments(self.request)
+            self.assertEqual(arguments[11:11+len(expected)], expected)
+            self.assertEqual(arguments[11+len(expected)], '-NativeFamilyBindingPath')
+            binding_path = Path(arguments[12+len(expected)])
+            self.assertEqual(binding_path.resolve(), (session.input_dir/'native_family_binding.json').resolve())
+            binding = json.loads(binding_path.read_text())
+            self.assertEqual(binding['producer_manifest'], self.request['native_family_manifest'])
+            self.assertEqual(binding['members'], self.family_binding['members'])
+            self.assertEqual(self.family_bytes, {path: path.read_bytes() for path in self.family_bytes})
+            self.assertFalse(any(session.artifact_run_dir.rglob('*.pa0')))
+            self.assertNotIn('-NativeRuntimeCheckpoint', arguments)
             if tamper_request:
                 self.request_path.write_text(json.dumps(dict(self.request, prism1_voltage_v=191.0)), encoding="utf-8")
             environment = dict(kwargs.get("environment", {}))
@@ -83,12 +147,16 @@ if($env:INERT_FAILURE){exit 7}
             "MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID",
             "MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE")}
         patches = [patch.dict(os.environ, clear_inherited_host),
-                   patch.object(store_workflow, "_controller_path", return_value=self.script),
-                   patch.object(store_workflow, "_guard_request_sources"),
-                   patch.object(store_workflow, "_guard_static_sources"),
-                   patch.object(store_workflow, "_controller_arguments", return_value=[]),
-                   patch.object(store_workflow, "_native_peak", return_value=32 * 1024**2),
+                   patch.object(transport, "_controller_path", return_value=self.script),
                    patch.object(RunSession, "run_process", new=inert_process)]
+        @contextmanager
+        def held_family(store, manifest, **expected):
+            self.assertIs(store, self.store)
+            self.assertEqual(manifest, self.request['native_family_manifest'])
+            self.assertEqual(expected, dict(cache_key='a'*64, generation_sha256='b'*64))
+            yield self.family_binding
+        if admit_family:
+            patches.append(patch('msplatform.applications.mr_native_family.hold_native_family', side_effect=held_family))
         if interrupt_publication:
             real_replace = os.replace
             def interrupted(source, destination):
@@ -102,8 +170,8 @@ if($env:INERT_FAILURE){exit 7}
             for apply in patches:
                 apply.start()
                 started.append(apply)
-            return store_workflow.run_oa_mr(context=self.context,
-                artifact_store=self.store, request_path=self.request_path)
+            return calculate(OaMrContinuousFlightRequest(file_record(self.request_path, "required_evidence")),
+                context=self.context, artifact_store=self.store)
         finally:
             for apply in reversed(started):
                 apply.stop()
@@ -115,10 +183,10 @@ if($env:INERT_FAILURE){exit 7}
         self.assertEqual(self.calls, 1)
         self.assertTrue(self.store.inspect_run(result["store_run_id"]).is_dir())
         self.assertEqual(len(result["native_stage_asset_ids"]), 1)
-        self.assertFalse(store_workflow.recover_oa_mr_publication(
-            artifact_store=self.store, store_run_id=result["store_run_id"])["recovered"])
-        self.assertFalse(store_workflow.recover_oa_mr_stage(artifact_store=self.store,
-            native_stage_asset_id=result["native_stage_asset_ids"][0], context=self.context)["recovered"])
+        self.assertFalse(recover_store_stage(None, project="instrument_assembly", modes={application.MODE},
+            artifact_store=self.store, store_run_id=result["store_run_id"])["run_recovered"])
+        self.assertFalse(recover_store_stage(self.context, project="instrument_assembly", modes={application.MODE}, artifact_store=self.store,
+            stage_asset_id=result["native_stage_asset_ids"][0])["stage_recovered"])
         self.assertEqual(self.calls, 1)
         with self.assertRaises(Exception):
             self.invoke()
@@ -138,14 +206,14 @@ if($env:INERT_FAILURE){exit 7}
         try:
             manifest.write_bytes(original + b" ")
             with self.assertRaisesRegex(ValueError, "missing or modified"):
-                store_workflow.recover_oa_mr_publication(
+                recover_store_stage(None, project="instrument_assembly", modes={application.MODE},
                     artifact_store=self.store, store_run_id=store_id)
         finally:
             manifest.write_bytes(original)
-        self.assertTrue(store_workflow.recover_oa_mr_publication(
-            artifact_store=self.store, store_run_id=store_id)["recovered"])
-        self.assertFalse(store_workflow.recover_oa_mr_publication(
-            artifact_store=self.store, store_run_id=store_id)["recovered"])
+        self.assertTrue(recover_store_stage(None, project="instrument_assembly", modes={application.MODE},
+            artifact_store=self.store, store_run_id=store_id)["run_recovered"])
+        self.assertFalse(recover_store_stage(None, project="instrument_assembly", modes={application.MODE},
+            artifact_store=self.store, store_run_id=store_id)["run_recovered"])
         self.assertEqual(self.calls, 1)
 
     def test_failed_stage_preserves_identity_and_never_becomes_success(self) -> None:
@@ -162,31 +230,37 @@ if($env:INERT_FAILURE){exit 7}
                 (asset_id,)).fetchone()
         self.assertEqual(state, "failed")
         self.assertTrue("scientific controller failed" in reason or "Observed process failed" in reason)
-        self.assertFalse(store_workflow.recover_oa_mr_stage(artifact_store=self.store,
-            native_stage_asset_id=asset_id, context=self.context)["recovered"])
+        self.assertFalse(recover_store_stage(self.context, project="instrument_assembly", modes={application.MODE}, artifact_store=self.store,
+            stage_asset_id=asset_id)["stage_recovered"])
         self.assertEqual(self.calls, 1)
 
     def test_failed_stage_without_manifest_uses_only_registered_control_evidence(self) -> None:
-        from msplatform.execution.owner import recover_store_stage
-
         parent_id, _ = self.store.begin_run()
         with self.store.inplace_asset("native_stage", "failed-without-manifest") as (
                 asset_id, path, claim, seal):
             run = path / "runs" / RUN_ID
-            run.mkdir(parents=True)
+            run.mkdir(parents=True, exist_ok=True)
             (run / "failure.json").write_text('{"status":"failed"}\n', encoding="utf-8")
             seal(failure_reason="controlled terminal failure without a manifest")
         with self.store._transaction() as database:
             database.execute("INSERT INTO native_bindings VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                 ("failed-without-manifest", parent_id, "host-token", "host-state", "host-owner",
-                 "host-file", store_workflow.OPERATION_ID, None, None, "complete", None))
+                 "host-file", application.OPERATION_ID, None, None, "complete", None))
             database.execute("INSERT INTO native_binding_controls VALUES(?,?,?)",
                 ("failed-without-manifest", claim, "claim"))
         result = recover_store_stage(self.context, artifact_store=self.store,
-            stage_asset_id=asset_id, project="instrument_assembly", modes={store_workflow.MODE})
+            stage_asset_id=asset_id, project="instrument_assembly", modes={application.MODE})
         self.assertFalse(result["stage_recovered"])
         self.assertEqual(result["stage"]["state"], "failed")
         self.assertFalse((Path(result["stage"]["path"]) / "runs" / RUN_ID / "run_manifest.json").exists())
+        self.assertEqual(self.calls, 0)
+
+    def test_nested_request_rejects_a_different_store_before_dispatch(self) -> None:
+        from msplatform.execution.owner import standalone_native_store
+        parent_store = ArtifactStore(self.root / "parent-store")
+        with self.assertRaisesRegex(ValueError, "active parent Store"):
+            with standalone_native_store(parent_store, task_key="parent", budget=64 * 1024**2):
+                self.invoke()
         self.assertEqual(self.calls, 0)
 
     def test_missing_request_fields_fail_before_controller(self) -> None:
@@ -198,7 +272,7 @@ if($env:INERT_FAILURE){exit 7}
 
     def test_retired_owner_parameters_are_not_a_compatibility_entry(self) -> None:
         for name in ("CapacityWorkflowSession", "NativeCorridorRuntimeSession", "ResumeFinalization",
-                     "legacy_artifact_root"):
+                     "legacy_artifact_root", "native_runtime_checkpoint", "geometry_review_run_path"):
             with self.subTest(name=name):
                 self.request[name] = {} if name != "ResumeFinalization" else True
                 self.request_path.write_text(json.dumps(self.request), encoding="utf-8")
@@ -208,7 +282,7 @@ if($env:INERT_FAILURE){exit 7}
                 self.request.pop(name)
 
     def test_missing_declared_input_fails_before_controller(self) -> None:
-        (self.root / "binding.json").unlink()
+        (self.root / "plan.json").unlink()
         with self.assertRaises(FileNotFoundError):
             self.invoke()
         self.assertEqual(self.calls, 0)
@@ -222,13 +296,13 @@ if($env:INERT_FAILURE){exit 7}
         from contextlib import ExitStack
         for name in ("mirror", "stripe"):
             directory = self.root / name
-            directory.mkdir()
+            directory.mkdir(exist_ok=True)
             for filename in ("summary.json", "run_manifest.json"):
                 (directory / filename).write_text("{}", encoding="utf-8")
         plan = self.root / "provider-plan.json"
         campaign = self.root / "provider-campaign.json"
         provider_run = self.root / "provider-run"
-        (provider_run / "results").mkdir(parents=True)
+        (provider_run / "results").mkdir(parents=True, exist_ok=True)
         provider = provider_run / "results/provider.json"
         self.request["accelerator_provider_receipt_path"] = str(provider)
         for path in (plan, campaign):
@@ -246,7 +320,7 @@ if($env:INERT_FAILURE){exit 7}
         self.request.update(native_system_runtime_bundle_path=str(self.root / "native-system.json"),
                             bunch_source_receipt_path=str(self.root / "bunch.json"))
         with ExitStack() as guards:
-            store_workflow._guard_request_sources(guards, self.request)
+            application._guard_request_sources(guards, self.request)
             with self.assertRaises(PermissionError):
                 plan.write_text("tampered", encoding="utf-8")
             with self.assertRaises(PermissionError):
@@ -254,43 +328,106 @@ if($env:INERT_FAILURE){exit 7}
         plan.write_text("{}", encoding="utf-8")
 
     def test_controller_arguments_preserve_science_and_checkpoint_without_capacity_session(self) -> None:
-        arguments = store_workflow._controller_arguments(dict(self.request,
-            native_runtime_checkpoint="checkpoint.json", retain_gui_workbench=True,
+        arguments = transport._controller_arguments(dict(self.request,
+            retain_gui_workbench=True,
             inherited_host_resource_lease={"token": "parent", "inherited": True}))
-        self.assertIn("checkpoint.json", arguments)
+        self.assertNotIn('-NativeRuntimeCheckpoint', arguments)
+        self.assertNotIn('-NativeFamilyBindingPath', arguments)
+        self.assertNotIn(str(self.request['native_family_manifest']), arguments)
         self.assertIn("-RetainGuiWorkbench", arguments)
         self.assertIn("-InheritedHostResourceLeaseJson", arguments)
         self.assertNotIn("CapacityWorkflowSession", arguments)
         self.assertNotIn("NativeCorridorRuntimeSession", arguments)
 
-    def test_recovery_adapters_fail_closed_for_missing_and_tampered_inputs(self) -> None:
-        messages = ("active native binding prevents run publication recovery",
-                    "run writer lock evidence is unavailable",
-                    "interrupted publication payload is missing or modified",
-                    "native writer is still active", "native Store stage run identity is unavailable",
-                    "guarded file SHA-256 does not match")
-        for message in messages:
-            with self.subTest(message=message), patch.object(
-                    store_workflow, "recover_store_stage", side_effect=ValueError(message)) as recover:
-                with self.assertRaisesRegex(ValueError, message):
-                    store_workflow.recover_oa_mr_publication(
-                        artifact_store=self.store, store_run_id="store-run")
-                recover.assert_called_once_with(None, artifact_store=self.store,
-                    store_run_id="store-run", project="instrument_assembly", modes={store_workflow.MODE})
-            with self.subTest(message=message), patch.object(
-                    store_workflow, "recover_store_stage", side_effect=ValueError(message)) as recover:
-                with self.assertRaisesRegex(ValueError, message):
-                    store_workflow.recover_oa_mr_stage(artifact_store=self.store,
-                        native_stage_asset_id="native-stage", context=self.context)
-                recover.assert_called_once_with(self.context, artifact_store=self.store,
-                    stage_asset_id="native-stage", project="instrument_assembly", modes={store_workflow.MODE})
-        for function, options in ((store_workflow.recover_oa_mr_publication,
-                                   dict(artifact_store=self.store, store_run_id="")),
-                                  (store_workflow.recover_oa_mr_stage,
-                                   dict(artifact_store=self.store, native_stage_asset_id="",
-                                        context=self.context))):
-            with self.assertRaisesRegex(ValueError, "exact"):
-                function(**options)
+    def test_explicit_native_family_and_static_exclusion_fail_before_dispatch(self):
+        original = dict(self.request)
+        self.request.pop('native_family_manifest')
+        self.request_path.write_text(json.dumps(self.request))
+        with self.assertRaisesRegex(ValueError, 'explicit native_family_manifest'):
+            self.invoke()
+        self.request = dict(original, field_binding_path=str(self.root/'binding.json'))
+        self.request_path.write_text(json.dumps(self.request))
+        with self.assertRaisesRegex(ValueError, 'Static field binding'):
+            self.invoke()
+        self.request = original
+        self.request_path.write_text(json.dumps(self.request))
+        with self.assertRaisesRegex(ValueError, 'selected Store'):
+            self.invoke(admit_family=False)
+        self.assertEqual(self.calls, 0)
+
+    def test_native_binding_and_execution_alias_refuse_wrong_member_or_target(self):
+        source = transport._controller_path().read_text(encoding='utf-8-sig')
+        admission = source[source.index('  if($nativeFamilyBinding.cache_key'):source.index('  # Resolve the manifest-only system bundle')]
+        alias = source[source.index('    $nativeFamilyExecutionAlias=New-RunExecutionAlias'):source.index('    $nativeRuntimeReceiptPath=', source.index('    $nativeFamilyExecutionAlias=New-RunExecutionAlias'))]
+        runner = self.root/'binding_check.ps1'
+        runner.write_text(r"""
+param($Support,$Binding,$Aliases,$AliasTarget)
+[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
+$ErrorActionPreference='Stop';Set-StrictMode -Version Latest
+. $Support
+$env:MASS_SPECTROMETRY_EXECUTION_ROOT=$Aliases
+$nativeFamilyBinding=Get-Content -LiteralPath $Binding -Raw|ConvertFrom-Json -Depth 60
+$nativeBankKey='"""+'a'*64+"'\n$nativeBankCache=@{generation_sha256='"+'b'*64+"'}\n"+r"""
+function New-RunExecutionAlias {param($TargetDirectory) New-ManagedExecutionAlias -TargetDirectory $AliasTarget -ExecutionRoot $Aliases}
+try {
+"""+admission+alias+r"""
+ 'BINDING_AND_ALIAS=PASS'
+} finally {
+ if($null-ne(Get-Variable nativeFamilyExecutionAlias -ErrorAction SilentlyContinue)){
+  Remove-ManagedExecutionAlias -ExecutionAlias $nativeFamilyExecutionAlias.execution_alias -TargetDirectory $AliasTarget
+ }
+}
+""", encoding='utf-8')
+        support = Path(application.__file__).parents[1]/'execution/resources/run_artifact_support.ps1'
+        binding = dict(self.family_binding, runtime_receipt=json.loads((self.root/'family_receipt.json').read_text())['runtime_receipt'])
+        other = self.root/'other-family'; other.mkdir()
+        for name, changes, target, accepted in (
+                ('valid', {}, binding['directory'], True),
+                ('truncated', dict(members=binding['members'][:-1]), binding['directory'], False),
+                ('bytes', dict(members=[dict(binding['members'][0], bytes=1), *binding['members'][1:]]), binding['directory'], False),
+                ('member-alias', dict(members=[dict(binding['members'][0], path=str(other/'mrtof_analyzer_corridor.pa0')), *binding['members'][1:]]), binding['directory'], False),
+                ('wrong-alias-target', {}, str(other), False)):
+            with self.subTest(name=name):
+                path = self.root/'check-binding.json';path.write_text(json.dumps(dict(binding, **changes)))
+                result = subprocess.run([PWSH, '-NoProfile', '-File', str(runner), str(support), str(path),
+                    str(self.root/'native-aliases'), target], cwd=self.root, capture_output=True, text=True, encoding="utf-8", timeout=30)
+                diagnostic = result.stdout + result.stderr
+                self.assertEqual(result.returncode == 0, accepted, diagnostic)
+                expected = {
+                    'valid': 'BINDING_AND_ALIAS=PASS',
+                    'truncated': 'Admitted native family inventory differs',
+                    'bytes': 'Admitted native family member seal differs',
+                    'member-alias': 'Native family member escapes its admitted directory',
+                    'wrong-alias-target': 'Native family execution alias targets another owner',
+                }[name]
+                self.assertIn(expected, diagnostic)
+                self.assertEqual(self.family_bytes, {path: path.read_bytes() for path in self.family_bytes})
+
+    def test_continuation_keeps_exact_frozen_family_for_noop_or_reflight(self):
+        from contextlib import ExitStack
+        parent = self.root/'predecessor'; (parent/'inputs').mkdir(parents=True)
+        binding_path = parent/'inputs/native_family_binding.json'
+        binding_path.write_text(json.dumps(self.family_binding))
+        predecessor = parent/'run_manifest.json'
+        predecessor.write_text(json.dumps(dict(inputs=dict(native_family_binding=file_record(binding_path, 'required_evidence')))))
+        projection = dict(manifests={}, files=[])
+        with patch.object(application, 'continuation_protection_projection', return_value=projection):
+            with ExitStack() as held:
+                application._guard_continuation(held, parent, native_family_manifest=self.request['native_family_manifest'])
+                with self.assertRaises(PermissionError): binding_path.write_text('{}')
+            for broken in (dict(self.request['native_family_manifest'], sha256='0'*64),
+                    dict(self.request['native_family_manifest'], path=str(self.root/'other-producer.json'))):
+                with ExitStack() as held, self.assertRaisesRegex(ValueError, 'exact native family producer'):
+                    application._guard_continuation(held, parent, native_family_manifest=broken)
+            original = binding_path.read_bytes();binding_path.write_bytes(original+b' ')
+            with ExitStack() as held, self.assertRaises(ValueError):
+                application._guard_continuation(held, parent, native_family_manifest=self.request['native_family_manifest'])
+
+    def test_common_recovery_requires_exact_identity(self) -> None:
+        for options in ({"store_run_id": ""}, {"stage_asset_id": ""}):
+            with self.subTest(options=options), self.assertRaisesRegex(ValueError, "exact"):
+                recover_store_stage(self.context, artifact_store=self.store,
+                    project="instrument_assembly", modes={application.MODE}, **options)
 
 
 if __name__ == "__main__":

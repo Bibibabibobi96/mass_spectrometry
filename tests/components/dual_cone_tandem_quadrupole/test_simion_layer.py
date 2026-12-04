@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import csv
 import json
 import os
@@ -15,14 +16,13 @@ from msplatform.io.file_identity import file_sha256
 from msplatform.particle_release.release import generate_release_states, validate_release_spec
 from msplatform.adapters.simion.dual_cone_grid import device_to_workbench_offsets
 from msplatform.adapters.simion.dual_cone_geometry import render_gem
-from msplatform.backends.simion.dual_cone_transport import (
-    SDS_FILES, prepare_transport, validate_runtime_manifest,
-)
+from msplatform.adapters.simion.dual_cone_input_files import SDS_FILES
+from msplatform.applications.sds_preparation import prepare_collisionless_inputs, prepare_uniform_inputs
+from msplatform.inputs.sds_preparation import C0InputPreparationRequest, SDSUniformInputPreparationRequest
 from msplatform.adapters.simion.resources import native_resource_path
-from msplatform.workflows.dual_cone_trajectory_projection import (
-    axial_reach_profile,
-    main as plot_trajectory_projection,
-)
+from msplatform.adapters.simion.sds_runtime_source import validate_runtime_manifest
+from msplatform.analysis.dual_cone_trajectory import axial_reach_profile
+from msplatform.applications.dual_cone_trajectory_projection import add_projection_arguments, run_projection
 
 
 PROJECT = Path(__file__).resolve().parents[3] / "src/msplatform/components/dual_cone_tandem_quadrupole"
@@ -47,16 +47,111 @@ def write_uniform_gas_fixture(output_lua, output_manifest, *, spec_path, interfa
 
 
 def prepare(output_dir, **kwargs):
-    environment_path = kwargs.pop("environment_path", PROJECT / "config/gas_environment.json")
-    return prepare_transport(output_dir, resolved_path=DEFAULT_RESOLVED,
-        numerics_path=DEFAULT_NUMERICS, science_path=PROJECT / "config/ion_transport_science.json",
-        interface_path=GAS_INTERFACE, gas_science_path=PROJECT / "config/gas_flow_science.json",
+    return prepare_collisionless_inputs(C0InputPreparationRequest(output_dir=output_dir,
+        resolved_path=DEFAULT_RESOLVED, numerics_path=DEFAULT_NUMERICS,
+        science_path=PROJECT / "config/ion_transport_science.json", interface_path=GAS_INTERFACE,
+        environment_path=kwargs.pop("environment_path", PROJECT / "config/gas_environment.json"), **kwargs))
+
+
+def prepare_uniform(output_dir, *, collision_sds_dir, **kwargs):
+    return prepare_uniform_inputs(SDSUniformInputPreparationRequest(output_dir=output_dir,
+        resolved_path=DEFAULT_RESOLVED, numerics_path=DEFAULT_NUMERICS,
+        science_path=PROJECT / "config/ion_transport_science.json", interface_path=GAS_INTERFACE,
+        gas_science_path=PROJECT / "config/gas_flow_science.json",
         source_spec_path=PROJECT / "config/cylindrical_particle_source.json",
-        environment_path=environment_path, **kwargs)
+        uniform_spec_path=UNIFORM_SPEC, collision_sds_dir=collision_sds_dir,
+        environment_path=kwargs.pop("environment_path", PROJECT / "config/gas_environment.json"), **kwargs))
 
 
 def load(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+
+class SavedFlySourcePreparationTests(unittest.TestCase):
+    def test_current_admitted_cfd_prepares_only_saved_model_source_files(self):
+        from msplatform.applications.sds_preparation import prepare_saved_fly_files
+        from msplatform.applications.dual_cone_native import _payload
+        from msplatform.execution.native_source_guard import guard_native_source
+        from msplatform.applications.dual_cone_native import admit_sds_gas_field
+        from msplatform.storage import ArtifactStore
+        from tests.contracts.test_support.dual_cone_current_gas import current_gas_fixture
+        from tests.components.dual_cone_tandem_quadrupole.test_dual_cone_stages import model
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            store = ArtifactStore(root / "store")
+            fixture = current_gas_fixture(store, cover_transport_domain=True)
+            selected_model = model()
+            science = load(PROJECT / "config/ion_transport_science.json")
+            science["electric_field"] = json.loads(json.dumps(selected_model["electric_field"]))
+            science_path = root / "science.json"
+            science_path.write_text(json.dumps(science), encoding="utf8")
+            sds = root / "sds"
+            sds.mkdir()
+            for name in SDS_FILES:
+                (sds / name).write_bytes(b"INERT_SOURCE_ONLY_NO_NATIVE_EXECUTION")
+            with guard_native_source(fixture["reference"], expected_kind="gas_field",
+                    expected_artifact_root=store.root, artifact_store=store) as producer:
+                opened, gas_field, gas_metadata, _ = admit_sds_gas_field(fixture["reference"],
+                    environment_bytes=producer.data_path("environment").read_bytes(),
+                    resolved=selected_model["geometry"]["resolved"], interface=load(GAS_INTERFACE))
+                values = dict(resolved_path=producer.data_path("geometry"), numerics_path=DEFAULT_NUMERICS,
+                    science_path=science_path, interface_path=GAS_INTERFACE,
+                    gas_science_path=producer.data_path("science_author"),
+                    environment_path=producer.data_path("environment"),
+                    source_spec_path=PROJECT / "config/cylindrical_particle_source.json",
+                    admitted_gas=opened, gas_field=gas_field, gas_metadata=gas_metadata,
+                    collision_sds_dir=sds, model_projection=selected_model)
+                receipt = prepare_saved_fly_files(root / "prepared", **values)
+                self.assertEqual(_payload(opened), producer.reference)
+                self.assertEqual(receipt["mode"], "gas_assisted_transport")
+                self.assertFalse(receipt["qualified_evidence"])
+                self.assertNotIn("gem", receipt["inputs"])
+                self.assertNotIn("pa_cache_identity", receipt["inputs"])
+                self.assertEqual(list((root / "prepared").rglob("*.gem")), [])
+                self.assertEqual(list((root / "prepared").rglob("*.pa*")), [])
+                source_csv = root / "prepared/input/cylindrical_particle_source.csv"
+                with source_csv.open(newline="") as stream:
+                    rows = list(csv.DictReader(stream))
+                self.assertEqual(len(rows), load(values["source_spec_path"])["mother_particle_count"])
+                for name, record in receipt["inputs"]["simion_official_collision_sds"].items():
+                    self.assertEqual(Path(record["frozen_path"]).read_bytes(), (sds / name).read_bytes())
+                science["electric_field"]["stage_1"]["rf_amplitude_v_zero_to_peak_per_group"] += 1
+                science_path.write_text(json.dumps(science), encoding="utf8")
+                with self.assertRaisesRegex(ValueError, "drive differs"):
+                    prepare_saved_fly_files(root / "wrong", **values)
+                science["electric_field"]["stage_1"]["rf_amplitude_v_zero_to_peak_per_group"] -= 1
+                science_path.write_text(json.dumps(science), encoding="utf8")
+                (sds / SDS_FILES[0]).unlink()
+                with self.assertRaisesRegex(ValueError, "closure is incomplete"):
+                    prepare_saved_fly_files(root / "missing", **values)
+                self.assertFalse((root / "missing").exists())
+            with self.assertRaises(TypeError):
+                prepare_saved_fly_files(root / "retired", **dict(values, materialize_geometry=False))
+
+    def test_selected_raw_runtime_guard_preserves_exact_read_and_rejects_missing_or_tampered_wire(self):
+        from msplatform.adapters.simion.sds_runtime_source import guard_runtime_manifest
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            runtime, path = root / "field.lua", root / "manifest.json"
+            manifest = write_uniform_gas_fixture(runtime, path, spec_path=UNIFORM_SPEC, interface_path=GAS_INTERFACE)
+            original = runtime.read_bytes()
+            with guard_runtime_manifest(path, load(GAS_INTERFACE)) as (selected, selected_runtime):
+                self.assertEqual(selected, manifest)
+                self.assertEqual(selected_runtime.read_bytes(), original)
+            runtime.write_bytes(original + b"-- changed")
+            with self.assertRaises(ValueError):
+                with guard_runtime_manifest(path, load(GAS_INTERFACE)):
+                    self.fail("tampered raw runtime admitted")
+            runtime.unlink()
+            with self.assertRaises(FileNotFoundError):
+                with guard_runtime_manifest(path, load(GAS_INTERFACE)):
+                    self.fail("missing raw runtime admitted")
+            manifest["source"] = []
+            path.write_text(json.dumps(manifest), encoding="utf8")
+            with self.assertRaisesRegex(ValueError, "source must be an explicit object"):
+                with guard_runtime_manifest(path, load(GAS_INTERFACE)):
+                    self.fail("invalid source metadata admitted")
 
 
 class SimionGeometryTests(unittest.TestCase):
@@ -113,7 +208,9 @@ class SimionGeometryTests(unittest.TestCase):
                 str(output),
             ]
             with mock.patch.object(sys, "argv", argv):
-                self.assertEqual(plot_trajectory_projection(), 0)
+                parser = argparse.ArgumentParser()
+                add_projection_arguments(parser)
+                self.assertEqual(run_projection(parser.parse_args(argv[1:])), 0)
             self.assertGreater(output.stat().st_size, 10_000)
 
     def test_gem_uses_shared_rod_renderer_and_distinct_namespaces(self) -> None:
@@ -134,6 +231,37 @@ class SimionGeometryTests(unittest.TestCase):
         self.assertNotIn("def _stage_1_rods", source)
         self.assertEqual(device_to_workbench_offsets(numerics), (25.5, 25.5, 2.0))
         self.assertIn("device_to_workbench_offset_mm", source)
+
+    def test_geometry_adapter_is_cold_and_old_cli_is_absent(self) -> None:
+        code = """
+import importlib.abc, importlib.util, json, sys
+from pathlib import Path
+sys.path.insert(0,sys.argv[1])
+class NoBackend(importlib.abc.MetaPathFinder):
+    def find_spec(self,fullname,path=None,target=None):
+        if fullname == 'msplatform.backends' or fullname.startswith('msplatform.backends.'):
+            raise AssertionError('geometry adapter imported backend: '+fullname)
+sys.meta_path.insert(0,NoBackend())
+from msplatform.adapters.simion.dual_cone_geometry import render_gem, native_geometry_specification
+config=Path(sys.argv[2])
+r=json.loads((config/'resolved_geometry.json').read_bytes())
+n=json.loads((config/'simion_solver_numerics.json').read_bytes())
+assert 'surface=fractional' in render_gem(r,n)
+spec=native_geometry_specification(r,n,Path('solver'))
+assert spec['grid']==dict(nx=103,ny=103,nz=245,dx_mm=.5,dy_mm=.5,dz_mm=.5)
+assert spec['electrode_witness_ids']==[1,2,3,11,12,21,22]
+assert spec['physical_samples']==[dict(gu=[51,51,1],metal=False,label='upstream_axis_vacuum')]
+print('COLD_DUAL_CONE_GEOMETRY=PASS')
+"""
+        result = subprocess.run([sys.executable, '-I', '-B', '-c', code,
+            str(PROJECT.parents[2]), str(PROJECT/'config')], cwd=PROJECT.parents[3], capture_output=True,
+            text=True, encoding='utf8', timeout=15, check=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('COLD_DUAL_CONE_GEOMETRY=PASS', result.stdout)
+        retired = subprocess.run([sys.executable, '-m', 'msplatform.backends.simion.dual_cone_geometry'],
+            cwd=PROJECT.parents[3], capture_output=True, text=True, encoding='utf8', timeout=15, check=False)
+        self.assertNotEqual(retired.returncode, 0)
+        self.assertIn('No module named msplatform.backends.simion.dual_cone_geometry', retired.stderr)
 
     def test_science_contract_makes_simion_the_only_trajectory_authority(self) -> None:
         science = load(PROJECT / "config" / "ion_transport_science.json")
@@ -193,65 +321,108 @@ class SimionGeometryTests(unittest.TestCase):
             program.index("function segment.other_actions()"),
             program.index("terminal_code[ion_number] = 3"),
         )
-        self.assertIn("trajectory_samples.csv", (PROJECT.parents[1] / "backends/simion/dual_cone_transport.py").read_text(encoding="utf-8"))
+        self.assertIn("trajectory_samples.csv", (PROJECT.parents[1] / "adapters/simion/dual_cone_input_files.py").read_text(encoding="utf-8"))
 
     def test_published_gas_runtime_real_entry_preserves_output_and_rejects_tampering(self) -> None:
         from msplatform.adapters.simion.gas_runtime import materialize_gas_runtime
         from msplatform.components.dual_cone_tandem_quadrupole.gas_field import prepare_cfd_gas_field
         from msplatform.results.gas_field import read_gas_field
-        from tests.contracts.test_support.dual_cone_transport import write_published_gas_fixture
-
+        from msplatform.storage import ArtifactStore
+        from tests.contracts.test_support.dual_cone_current_gas import current_gas_fixture
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            fixture = write_published_gas_fixture(root)
-            csv_path, metadata_path = fixture["csv_path"], fixture["metadata_path"]
-            paths = dict(science=root / "inputs/science_resolved.json",
-                numerics=root / "inputs/numerics.json", geometry=root / "inputs/geometry.json",
-                field_csv=csv_path, field_metadata=metadata_path)
-            reference = fixture["reference"]
-            reference_path = root / "reference.json"
-            reference_path.write_text(json.dumps(reference), encoding="utf-8")
-            interface = load(GAS_INTERFACE)
-            interface["runtime_artifact_contract"]["domain"] = dict(
-                minimum_z_mm=0.0, maximum_z_mm=9.0, minimum_radius_mm=0.0, maximum_radius_mm=9.0)
-            interface_path = root / "interface.json"
-            interface_path.write_text(json.dumps(interface), encoding="utf-8")
-            output = root / "runtime"
-            lua, runtime_manifest = output / "gas_field_runtime.lua", output / "gas_field_manifest.json"
-            # The pre-migration composition is the byte oracle, at the exact same output paths.
-            field = read_gas_field(reference)
-            definition, metadata = prepare_cfd_gas_field(field.data, interface=interface,
-                producer_reference=field.artifact.reference, source_records=field.artifact.data_records)
-            materialize_gas_runtime(definition, lua, runtime_manifest, manifest_metadata=metadata)
-            expected = (lua.read_bytes(), runtime_manifest.read_bytes())
-            source_bytes = {name: path.read_bytes() for name, path in paths.items()}
-            script = PROJECT.parents[3] / "src/msplatform/workflows/resources/dual_cone_build_gas_runtime.ps1"
-            shell = shutil.which("pwsh")
-            self.assertIsNotNone(shell)
-            common = ["-InterfacePath", str(interface_path), "-OutputDir", str(output), "-PythonExe", sys.executable]
-            for option, value in (("-ComsolRunDirectory", root), ("-SourceReferencePath", reference_path)):
-                with self.subTest(option=option):
-                    result = subprocess.run([shell, "-NoProfile", "-File", str(script), option, str(value), *common],
-                        cwd=root, timeout=30, capture_output=True, text=True, encoding="utf-8", check=False)
-                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                    self.assertIn("SIMION_GAS_FIELD_MANIFEST=" + str(runtime_manifest.resolve()), result.stdout)
-                    self.assertEqual((lua.read_bytes(), runtime_manifest.read_bytes()), expected)
-            for option, value in (("--comsol-run-directory", root), ("--source-reference", reference_path)):
-                with self.subTest(installed_cli=option):
-                    result = subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", "-m",
-                        "msplatform.workflows.dual_cone_transport", option, str(value),
-                        "--interface", str(interface_path), "--output-dir", str(output)],
-                        cwd=root, timeout=30, capture_output=True, text=True, encoding="utf-8", check=False)
-                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                    self.assertIn("SIMION_GAS_FIELD_MANIFEST=" + str(runtime_manifest.resolve()), result.stdout)
-                    self.assertEqual((lua.read_bytes(), runtime_manifest.read_bytes()), expected)
-            self.assertEqual({name: path.read_bytes() for name, path in paths.items()}, source_bytes)
-            csv_path.write_bytes(csv_path.read_bytes() + b"tamper")
-            failed = subprocess.run([shell, "-NoProfile", "-File", str(script), "-SourceReferencePath",
-                str(reference_path), *common], cwd=root, timeout=30, capture_output=True, text=True, encoding="utf-8", check=False)
+            store = ArtifactStore(root / 'store')
+            fixture = current_gas_fixture(store, cover_transport_domain=True)
+            reference = fixture['reference']
+            source = root / 'reference.json'; source.write_text(json.dumps(reference), encoding='utf8')
+            output = root / 'runtime'
+            lua, manifest = output / 'gas_field_runtime.lua', output / 'gas_field_manifest.json'
+            opened = read_gas_field(reference)
+            definition, metadata = prepare_cfd_gas_field(opened.data, interface=load(GAS_INTERFACE),
+                producer_reference=opened.artifact.reference, source_records=opened.artifact.data_records)
+            materialize_gas_runtime(definition, lua, manifest, manifest_metadata=metadata)
+            expected = (lua.read_bytes(), manifest.read_bytes())
+            command = [sys.executable, '-I', '-B', '-X', 'utf8', '-m', 'msplatform', 'sds-collision-source',
+                '--source-reference', str(source), '--interface', str(GAS_INTERFACE),
+                '--output-dir', str(output), '--artifact-root', str(store.root)]
+            result = subprocess.run(command, cwd=root, timeout=30, capture_output=True, text=True, encoding='utf8')
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(json.loads(result.stdout)['manifest'], str(manifest.resolve()))
+            self.assertEqual((lua.read_bytes(), manifest.read_bytes()), expected)
+            retired = subprocess.run([sys.executable, '-I', '-B', '-m',
+                'msplatform.workflows.dual_cone_transport', '--help'], cwd=root, timeout=30,
+                capture_output=True, text=True, encoding='utf8')
+            self.assertNotEqual(retired.returncode, 0)
+            self.assertIn('ModuleNotFoundError', retired.stderr)
+            self.assertFalse((PROJECT.parents[3] / 'src/msplatform/workflows/resources/dual_cone_build_gas_runtime.ps1').exists())
+            invalid = subprocess.run(command + ['--comsol-run-directory', str(root)], cwd=root, timeout=30,
+                capture_output=True, text=True, encoding='utf8')
+            self.assertNotEqual(invalid.returncode, 0)
+            fixture['csv_path'].write_bytes(fixture['csv_path'].read_bytes() + b'tamper')
+            failed = subprocess.run(command, cwd=root, timeout=30, capture_output=True, text=True, encoding='utf8')
             self.assertNotEqual(failed.returncode, 0)
-            self.assertNotIn("SIMION_GAS_FIELD_MANIFEST=", failed.stdout)
-            self.assertEqual((lua.read_bytes(), runtime_manifest.read_bytes()), expected)
+            self.assertEqual((lua.read_bytes(), manifest.read_bytes()), expected)
+
+    def test_historical_cfd_manifest_stays_a_guarded_read_only_scientific_source(self) -> None:
+        from msplatform.execution.native_source_guard import guard_historical_run
+        from msplatform.io.manifest_records import file_record
+        from msplatform.results.gas_field import read_gas_field
+        from tests.contracts.test_support.dual_cone_transport import write_published_gas_fixture
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / 'recorded-cfd'
+            fixture = write_published_gas_fixture(root)
+            manifest = root / 'run_manifest.json'
+            document = json.loads(manifest.read_text(encoding='utf8'))
+            # Exact historical gas-field protocol: original three scientific input names,
+            # two sealed field outputs, and no product declaration or execution code.
+            document.pop('products')
+            document['inputs'] = {name: document['inputs'][source] for name, source in (
+                ('gas_flow_science', 'science_resolved'), ('comsol_solver_numerics', 'numerics'),
+                ('resolved_geometry', 'geometry'))}
+            config_path = root / 'run_config.json'
+            config = json.loads(config_path.read_text(encoding='utf8'))
+            config['inputs'] = {name: row['path'] for name, row in document['inputs'].items()}
+            config_path.write_text(json.dumps(config), encoding='utf8')
+            document['run_config'] = file_record(config_path, 'required_evidence')
+            manifest.write_text(json.dumps(document), encoding='utf8')
+            reference = dict(manifest=file_record(manifest, 'required_evidence'), product_id='gas_field')
+            before = {path: path.read_bytes() for path in (manifest, fixture['csv_path'], fixture['metadata_path'])}
+            with guard_historical_run(reference['manifest'], expected_project='dual_cone_tandem_quadrupole',
+                    expected_mode='axisymmetric_gas_flow_screening') as historical:
+                for name in document['inputs']:
+                    historical.input(name)
+                for row in document['outputs']:
+                    historical.output(Path(row['path']).relative_to(root).as_posix())
+                opened = read_gas_field(reference)
+                self.assertTrue(opened.artifact.metadata['legacy_manifest'])
+                self.assertEqual(opened.data.row_count, 100)
+            self.assertEqual({path: path.read_bytes() for path in before}, before)
+
+    def test_current_sds_conversion_rejects_wrong_store_missing_and_raw_source(self) -> None:
+        from msplatform.compute.api import calculate
+        from msplatform.inputs.sds_collision_source import SDSCollisionSourceRequest
+        from msplatform.storage import ArtifactStore
+        from tests.contracts.test_support.dual_cone_current_gas import current_gas_fixture
+        from tests.contracts.test_support.dual_cone_transport import write_published_gas_fixture
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            store = ArtifactStore(root / 'store')
+            fixture = current_gas_fixture(store, cover_transport_domain=True)
+            source = root / 'reference.json'; source.write_text(json.dumps(fixture['reference']), encoding='utf8')
+            request = SDSCollisionSourceRequest(source, GAS_INTERFACE, root / 'output')
+            with self.assertRaisesRegex(ValueError, 'selected Store'):
+                calculate(request, artifact_store=ArtifactStore(root / 'other-store'))
+            historical = write_published_gas_fixture(root / 'recorded-source', cover_transport_domain=True)
+            source.write_text(json.dumps(historical['reference']), encoding='utf8')
+            with self.assertRaisesRegex(ValueError, 'selected Store'):
+                calculate(request, artifact_store=store)
+            source.write_text(json.dumps(fixture['reference']), encoding='utf8')
+            fixture['metadata_path'].unlink()
+            with self.assertRaises((OSError, ValueError, AssertionError)):
+                calculate(request, artifact_store=store)
+            self.assertFalse((root / 'output').exists())
+            with self.assertRaises(TypeError):
+                SDSCollisionSourceRequest(str(source), GAS_INTERFACE, root / 'output')
 
 
 class GasPreparationTests(unittest.TestCase):
@@ -270,8 +441,8 @@ class GasPreparationTests(unittest.TestCase):
     def test_c0_pure_preparation_keeps_fractional_geometry_and_no_pa_payload(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "prepared"
-            receipt = prepare(output, mode="c0_gem_smoke")
-            self.assertEqual(receipt["mode"], "c0_gem_smoke")
+            receipt = prepare(output)
+            self.assertEqual(receipt["physical_model"], "collisionless_c0")
             self.assertEqual(receipt["collision_model"], "none")
             self.assertFalse(receipt["qualified_evidence"])
             gem = Path(receipt["inputs"]["gem"]["path"]).read_text(encoding="utf-8")
@@ -285,31 +456,26 @@ class GasPreparationTests(unittest.TestCase):
                 self.assertEqual(Path(record["frozen_path"]).read_bytes(), Path(record["source_path"]).read_bytes())
             original_receipt = (output / "preparation_receipt.json").read_bytes()
             with self.assertRaises(FileExistsError):
-                prepare(output, mode="c0_gem_smoke")
+                prepare(output)
             self.assertEqual((output / "preparation_receipt.json").read_bytes(), original_receipt)
 
-    def test_preparation_cache_identity_binds_actual_grid_projection_source(self):
-        from msplatform.adapters.simion import dual_cone_grid, dual_cone_geometry
-        import importlib.util
-        self.assertIsNone(importlib.util.find_spec("msplatform.backends.simion.dual_cone_geometry"))
-        self.assertFalse(hasattr(dual_cone_geometry, "main"))
+    def test_c0_builder_identity_binds_actual_unique_grid_projection(self):
+        from msplatform.adapters.simion import dual_cone_grid
         with tempfile.TemporaryDirectory() as directory:
             output=Path(directory)/'prepared'
-            receipt=prepare(output,mode='c0_gem_smoke',simion_exe=Path(sys.executable))
+            receipt=prepare(output,simion_exe=Path(sys.executable))
             record=receipt['inputs']['pa_cache_identity']
             identity=json.loads(Path(record['path']).read_text())
             self.assertEqual(identity['builder_identity']['grid_projection_sha256'],
                 file_sha256(Path(dual_cone_grid.__file__).resolve()))
-            self.assertEqual(identity['builder_identity']['geometry_compiler_sha256'],
-                file_sha256(Path(dual_cone_geometry.__file__).resolve()))
             self.assertEqual(list(output.rglob('*.pa#')),[])
 
     def test_preparation_rejects_missing_selected_source_and_changed_copy(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            with mock.patch("msplatform.adapters.simion.resources.native_resource_path", return_value=root / "missing.lua"):
+            with mock.patch("msplatform.applications.sds_preparation.native_resource_path", return_value=root / "missing.lua"):
                 with self.assertRaises(FileNotFoundError):
-                    prepare(root / "missing_source", mode="c0_gem_smoke")
+                    prepare(root / "missing_source")
             copy_file = shutil.copyfile
 
             def corrupt_copy(source: Path, target: Path) -> None:
@@ -319,7 +485,7 @@ class GasPreparationTests(unittest.TestCase):
 
             with mock.patch("msplatform.io.manifest_records.shutil.copyfile", side_effect=corrupt_copy):
                 with self.assertRaisesRegex(AssertionError, "frozen input SHA-256 changed"):
-                    prepare(root / "changed_copy", mode="c0_gem_smoke")
+                    prepare(root / "changed_copy")
             self.assertFalse((root / "changed_copy/preparation_receipt.json").exists())
 
     def test_preparation_executes_from_detached_sources_with_shared_freezer(self) -> None:
@@ -354,11 +520,9 @@ class GasPreparationTests(unittest.TestCase):
             code = r"""
 from pathlib import Path
 from msplatform.execution import inputs as frozen_inputs
-from msplatform.backends.simion import dual_cone_transport as p
-from msplatform.components.dual_cone_tandem_quadrupole.gas_field import prepare_uniform_rear_gas_field
-from msplatform.adapters.simion.gas_runtime import materialize_gas_runtime
-from msplatform.io.manifest_records import file_record
-import json
+from msplatform.applications import sds_preparation as p
+from msplatform.inputs.sds_preparation import C0InputPreparationRequest, SDSUniformInputPreparationRequest
+from msplatform.adapters.simion.dual_cone_input_files import SDS_FILES
 assert Path(p.__file__).resolve().is_relative_to(Path.cwd())
 assert Path(frozen_inputs.__file__).resolve().is_relative_to(Path.cwd())
 import sys
@@ -366,19 +530,14 @@ case = Path(sys.argv[2]); case.mkdir()
 config=Path.cwd() / 'src/msplatform/components/dual_cone_tandem_quadrupole/config'
 kwargs=dict(resolved_path=config/'resolved_geometry.json', numerics_path=config/'simion_solver_numerics.json',
  science_path=config/'ion_transport_science.json',interface_path=config/'gas_field_interface.json',
- gas_science_path=config/'gas_flow_science.json',source_spec_path=config/'cylindrical_particle_source.json',environment_path=config/'gas_environment.json')
-c0 = p.prepare_transport(case / 'c0', mode='c0_gem_smoke',**kwargs)
-spec_path=config/'uniform_rear_gas_field.json'
-field,metadata=prepare_uniform_rear_gas_field(json.loads(spec_path.read_text()),
-    interface=json.loads(kwargs['interface_path'].read_text()),environment_author=json.loads(kwargs['environment_path'].read_text()),
-    geometry=json.loads(kwargs['resolved_path'].read_text()),environment_record=file_record(kwargs['environment_path'],'required_evidence'),geometry_record=file_record(kwargs['resolved_path'],'required_evidence'),
-    spec_record=file_record(spec_path,'required_evidence'),interface_record=file_record(kwargs['interface_path'],'required_evidence'))
-materialize_gas_runtime(field,(case/'field.lua').resolve(),(case/'manifest.json').resolve(),manifest_metadata=metadata)
+ environment_path=config/'gas_environment.json')
+c0 = p.prepare_collisionless_inputs(C0InputPreparationRequest(output_dir=case/'c0',**kwargs))
 sds = case / 'sds'; sds.mkdir()
-for name in p.SDS_FILES:
+for name in SDS_FILES:
     (sds/name).write_text('inert fixture\n', encoding='utf-8')
-gas = p.prepare_transport(case / 'gas', mode='gas_assisted_transport',**kwargs,
-                collision_sds_dir=sds, gas_field_manifest=case / 'manifest.json')
+gas = p.prepare_uniform_inputs(SDSUniformInputPreparationRequest(output_dir=case/'gas',**kwargs,
+    gas_science_path=config/'gas_flow_science.json',source_spec_path=config/'cylindrical_particle_source.json',
+    uniform_spec_path=config/'uniform_rear_gas_field.json',collision_sds_dir=sds))
 for receipt in (c0, gas):
     record = receipt['inputs']['resolved_geometry']
     assert set(record) == {'source_path', 'frozen_path', 'sha256', 'bytes'}
@@ -418,8 +577,8 @@ print('DETACHED_DUAL_CONE_PREPARE=PASS MODES=2')
     def test_gas_assisted_mode_fails_before_creating_output_without_field(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "run"
-            with self.assertRaisesRegex(ValueError, "gas-field-manifest"):
-                prepare(output, mode="gas_assisted_transport")
+            with self.assertRaises(TypeError):
+                prepare_uniform(output)
             self.assertFalse(output.exists())
 
     def test_manifest_hash_and_required_functions_are_fail_closed(self) -> None:
@@ -449,12 +608,7 @@ print('DETACHED_DUAL_CONE_PREPARE=PASS MODES=2')
             runtime = root / "field.lua"
             manifest_path = root / "manifest.json"
             write_uniform_gas_fixture(runtime, manifest_path, spec_path=UNIFORM_SPEC, interface_path=GAS_INTERFACE)
-            receipt = prepare(
-                root / "run",
-                mode="gas_assisted_transport",
-                collision_sds_dir=sds,
-                gas_field_manifest=manifest_path,
-            )
+            receipt = prepare_uniform(root / "run", collision_sds_dir=sds)
             self.assertEqual(receipt["trajectory_authority"], "simion")
             frozen = receipt["inputs"]["simion_official_collision_sds"]
             self.assertEqual(set(frozen), set(SDS_FILES))
@@ -474,10 +628,14 @@ print('DETACHED_DUAL_CONE_PREPARE=PASS MODES=2')
             altered["outlet_pressure_pa"] = 401
             altered_path = root / "altered_environment.json"
             altered_path.write_text(json.dumps(altered), encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "environment or geometry differs"):
-                prepare(root / "wrong", mode="gas_assisted_transport", collision_sds_dir=sds,
-                        gas_field_manifest=manifest_path, environment_path=altered_path)
-            self.assertFalse((root / "wrong").exists())
+            changed = prepare_uniform(root / "explicit_401_pa", collision_sds_dir=sds,
+                                      environment_path=altered_path)
+            original = validate_runtime_manifest(manifest_path, load(GAS_INTERFACE))[0]
+            current = changed["inputs"]["gas_field_manifest_identity"]
+            self.assertNotEqual(original["source"]["environment_record"]["sha256"],
+                                current["source"]["environment_record"]["sha256"])
+            self.assertEqual(original["source"]["environment_record"]["sha256"],
+                             file_sha256(PROJECT / "config/gas_environment.json"))
 
     def test_uniform_rear_runtime_keeps_400_pa_and_zeroes_upstream_collisions(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

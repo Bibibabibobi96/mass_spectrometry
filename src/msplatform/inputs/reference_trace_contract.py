@@ -13,8 +13,7 @@ from typing import Any, Mapping
 
 from msplatform.assembly.identity import assembly_name
 from msplatform.io.file_identity import canonical_json_sha256
-from msplatform.contracts.gas_environment import GasEnvironment
-from msplatform.contracts.particle_physics import CONSTANTS, normalize_charge_c
+from msplatform.physics import CONSTANTS, GasEnvironment, normalize_charge_c
 from msplatform.contracts.species import validate_species
 
 
@@ -213,5 +212,5 @@ def validate_reference(resolved: Mapping[str, Any]) -> dict:
         raw["initial_states"].append(p)
     expected = resolve_reference(raw)
     if data != expected:
-        raise ValueError("resolved input differs from its validated contents or identity")
+        raise ValueError("resolved inputs differs from its validated contents or identity")
     return expected

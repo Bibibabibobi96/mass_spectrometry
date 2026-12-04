@@ -9,11 +9,13 @@ import unittest
 
 import pandas as pd
 
-from msplatform.compute.oa_peak_analysis import analyze_single
+from msplatform.applications.oa_peak_analysis import _write_single
 from msplatform.results.single_reflection_particle_table import (
     read_particle_table, read_detected_observation_export,
 )
-from msplatform.workflows.oa_tof_design.single_reflection_analysis import analyze_comparison
+from msplatform.applications.oa_peak_analysis import calculate_peak_comparison
+from msplatform.inputs.oa_peak_comparison import OaPeakComparisonRequest
+from msplatform.storage import ArtifactStore
 
 
 class DetectedObservationExportTests(unittest.TestCase):
@@ -24,7 +26,7 @@ class DetectedObservationExportTests(unittest.TestCase):
             root = Path(temporary)
             source = root / "events.csv"
             source.write_text("Ion,TofUs,XMm,YMm\n3,1.0,101,21\n7,1.1,102,22\n11,1.3,103,23\n", encoding="utf-8")
-            result = analyze_single(source, root, 10., detector_center_x_mm=100., detector_center_y_mm=20.,
+            result = _write_single(source, root, 10., detector_center_x_mm=100., detector_center_y_mm=20.,
                                     export_detected_observations=True)
             reference = result["detected_observation_export"]
             path = root / reference["path"]
@@ -78,7 +80,7 @@ class DetectedObservationExportTests(unittest.TestCase):
                 "91,,0,0,false,miss,\n").encode()
             source.write_bytes(original)
             expected, imported = read_particle_table(source, 100., 20.)
-            first = analyze_single(source, root / "first", 524., label="same view",
+            first = _write_single(source, root / "first", 524., label="same view",
                 detector_center_x_mm=100., detector_center_y_mm=20., result_schema_version=4,
                 export_detected_observations=True)
             reference = first["detected_observation_export"]
@@ -94,7 +96,7 @@ class DetectedObservationExportTests(unittest.TestCase):
             path = root / "first" / reference["path"]
             reread, _ = read_particle_table(path, 999., -1000.)
             pd.testing.assert_frame_equal(reread, expected, check_exact=True)
-            second = analyze_single(path, root / "second", 524., label="same view", result_schema_version=4)
+            second = _write_single(path, root / "second", 524., label="same view", result_schema_version=4)
             self.assertEqual(second["metrics"], first["metrics"])
             self.assertEqual(second["input"]["source_provenance"]["sha256"], first["input"]["sha256"])
             self.assertNotEqual(second["input"]["sha256"], first["input"]["sha256"])
@@ -113,17 +115,17 @@ class DetectedObservationExportTests(unittest.TestCase):
             root = Path(temporary)
             source = root / "human.csv"
             source.write_text("TofUs\n1.0\n1.1\n1.3\n", encoding="utf-8")
-            first = analyze_single(source, root / "first", 10., declared_event="operator_selection",
+            first = _write_single(source, root / "first", 10., declared_event="operator_selection",
                                    export_detected_observations=True)
             path = root / "first" / first["detected_observation_export"]["path"]
             _, imported = read_particle_table(path, 123., 456.)
             self.assertTrue(imported["particle_id_generated"])
             self.assertEqual(imported["normalization"]["declared_event"], "operator_selection")
             with self.assertRaisesRegex(ValueError, "generated"):
-                analyze_comparison(path, path, root / "paired", 10., paired_particle_ids_required=True)
+                calculate_peak_comparison(OaPeakComparisonRequest(path, path, 10., paired_particle_ids_required=True), artifact_store=ArtifactStore(root / "paired"), budget_bytes=20_000_000)
             with self.assertRaisesRegex(ValueError, "already bind"):
                 read_particle_table(path, 123., 456., declared_event="changed")
-            self.assertFalse((root / "paired").exists())
+            self.assertFalse(list((root / "paired").rglob("run_manifest.json")))
 
     def test_actual_single_cli_export_is_explicit_and_already_local_columns_are_preserved(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -133,12 +135,14 @@ class DetectedObservationExportTests(unittest.TestCase):
                               "3,1.0,0.25,0\n7,1.1,0.5,0\n11,1.3,1.0,0\n", encoding="utf-8")
             output = root / "cli"
             completed = subprocess.run([sys.executable, "-I", "-m",
-                "msplatform.workflows.oa_tof_design.single_reflection_analysis", "single", str(source),
-                "--mass", "10", "--output", str(output), "--detector-center-x-mm", "1000",
+                "msplatform.cli", "oa-peak", "single", str(source),
+                "--mass", "10", "--artifact-root", str(output), "--reserve-bytes", "20000000", "--detector-center-x-mm", "1000",
                 "--export-detected-observations"], cwd=root, capture_output=True, text=True, timeout=60)
             self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
-            result = json.loads((output / "metrics.json").read_text())
-            frame, imported = read_detected_observation_export(output, result["detected_observation_export"])
+            publication = json.loads(completed.stdout)
+            result_path = Path(publication["metrics"]["path"])
+            result = json.loads(result_path.read_text())
+            frame, imported = read_detected_observation_export(result_path.parent, result["detected_observation_export"])
             self.assertEqual(frame.detector_x_mm.tolist(), [.25, .5, 1.])
             self.assertEqual(imported["normalization"]["detector_coordinates"]["operation"], "already_local")
             self.assertIsNone(imported["normalization"]["detector_coordinates"]["applied_center_mm"])
@@ -146,7 +150,7 @@ class DetectedObservationExportTests(unittest.TestCase):
     def test_store_publication_retains_only_requested_view_and_preserves_cold_source(self):
         from msplatform.io.manifest_records import file_record
         from msplatform.storage import ArtifactStore
-        from msplatform.workflows.historical_comsol_detector import publish_historical_comsol_report
+        from msplatform.applications.oa_historical_detector import publish_historical_comsol_report
         from tests.contracts.test_historical_comsol_report import HistoricalComsolReportTests
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

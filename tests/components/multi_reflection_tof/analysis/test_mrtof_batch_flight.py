@@ -1,13 +1,18 @@
 from __future__ import annotations
 
 from pathlib import Path
+import csv
+import hashlib
+import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from msplatform.applications.mr_bunch_source import resolve_bunch_source_interval
-from msplatform.backends.simion.mrtof_batch_flight import (
-    materialize_batch_fly2,
+from msplatform.applications.mr_bunch_source import materialize_batch_fly2
+from msplatform.applications.mr_batch_events import (
     merge_rebased_event_logs,
 )
 from msplatform.analysis.mr_observations import parse_events
@@ -15,6 +20,77 @@ from msplatform.execution.simion_dispatch import plan_adaptive_followup, plan_si
 
 
 class MrtofBatchFlightTest(unittest.TestCase):
+    def test_current_merge_cli_keeps_birth_order_losses_and_failure_evidence(self) -> None:
+        source_root = Path(__file__).resolve().parents[4] / "src"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            logs, declarations = [], []
+            columns = ("kind", "ion", "splat", "t_us", "x_mm", "y_mm", "z_mm",
+                       "vx_mm_us", "vy_mm_us", "vz_mm_us", "turns", "central_crossings")
+            for index in (1, 2):
+                log = root / f"batch{index}.log"
+                log.write_text("native progress only\nstatus,Fly completed. 1 splats\n", encoding="utf-8")
+                events = root / f"batch{index}.csv"
+                with events.open("w", encoding="utf-8", newline="") as stream:
+                    writer = csv.DictWriter(stream, fieldnames=columns, lineterminator="\n")
+                    writer.writeheader()
+                    writer.writerow(dict(kind="terminal", ion=1, splat=-1 if index == 1 else 2,
+                        t_us=index, x_mm=0, y_mm=0, z_mm=index, vx_mm_us=0, vy_mm_us=0,
+                        vz_mm_us=-1, turns=2, central_crossings=2))
+                logs.append(log)
+                declarations.append(dict(events_path=str(events)))
+            parent_paths = [*logs, *(Path(d["events_path"]) for d in declarations)]
+            original = {path: path.read_bytes() for path in parent_paths}
+            bootstrap = "import runpy,sys;sys.path.insert(0,sys.argv.pop(1));runpy.run_module(sys.argv.pop(1),run_name='__main__')"
+            def invoke(label, *, count=2, supplied=None, module="msplatform.applications.mr_batch_events"):
+                arguments = ["merge", "--particle-count", str(count), "--particle-id-min", "97",
+                             "--output", str(root / (label + ".log")), "--receipt", str(root / (label + ".json"))]
+                for index, log in enumerate(logs):
+                    arguments += ["--batch-log", str(log), str(96 + index), "1"]
+                for declaration in declarations if supplied is None else supplied:
+                    arguments += ["--batch-scientific-output", json.dumps(declaration)]
+                return subprocess.run([sys.executable, "-I", "-B", "-c", bootstrap,
+                    str(source_root), module, *arguments], cwd=root,
+                    timeout=30, capture_output=True, text=True, check=False)
+            actual = invoke("current")
+            self.assertEqual(actual.returncode, 0, actual.stdout + actual.stderr)
+            self.assertIn("MRTOF_BATCH_LOG_MERGE=PASS", actual.stdout)
+            receipt = json.loads((root / "current.json").read_text(encoding="utf-8"))
+            self.assertEqual(receipt["global_particle_ids"], [97, 98])
+            self.assertTrue(receipt["all_batch_losses_retained"])
+            with (root / "current.events.csv").open(encoding="utf-8", newline="") as stream:
+                rows = list(csv.DictReader(stream))
+            self.assertEqual([int(row["ion"]) for row in rows], [97, 98])
+            self.assertEqual([float(row["splat"]) for row in rows], [-1, 2])
+            missing = [dict(declarations[0], events_path=str(root / "missing.csv")), declarations[1]]
+            for label, kwargs, message in (("partial", dict(count=3), "cover frozen cohort exactly once"),
+                                           ("missing", dict(supplied=missing), "missing.csv")):
+                failed = invoke(label, **kwargs)
+                self.assertNotEqual(failed.returncode, 0)
+                self.assertIn(message, failed.stderr)
+                self.assertFalse((root / (label + ".json")).exists())
+                self.assertFalse((root / (label + ".log")).exists())
+            unknown = root / "unknown.csv"
+            unknown.write_bytes(original[parent_paths[2]].replace(b"terminal,1,", b"terminal,2,"))
+            failed = invoke("unknown", supplied=[dict(events_path=str(unknown)), declarations[1]])
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertIn("outside its frozen interval", failed.stderr)
+            trajectory = root / "unknown.trajectory.csv"
+            trajectory.write_text("ion,phase,t_us,x_mm,y_mm,z_mm,vx_mm_us,vy_mm_us,vz_mm_us\n"
+                                  "2,terminal,1,0,0,0,0,0,-1\n", encoding="utf-8")
+            failed = invoke("trajectory", supplied=[dict(declarations[0], trajectory_path=str(trajectory)), declarations[1]])
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertIn("trajectory ID is outside frozen batch", failed.stderr)
+            self.assertFalse((root / "trajectory.json").exists())
+            partial = root / "trajectory.trajectory.csv"
+            self.assertEqual(partial.read_bytes(), b"ion,phase,t_us,x_mm,y_mm,z_mm,vx_mm_us,vy_mm_us,vz_mm_us\n")
+            retired = invoke("retired", module="msplatform.backends.simion.mrtof_batch_flight")
+            self.assertNotEqual(retired.returncode, 0)
+            self.assertIn("No module named", retired.stderr)
+            self.assertEqual({path: path.read_bytes() for path in parent_paths}, original)
+            self.assertEqual(hashlib.sha256((root / "current.events.csv").read_bytes()).hexdigest().upper(),
+                             receipt["scientific_event_records"]["events"]["sha256"])
+
     def test_materializes_one_contiguous_local_id_fly2(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

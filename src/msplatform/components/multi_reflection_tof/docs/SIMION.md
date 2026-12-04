@@ -27,13 +27,13 @@
 
 MR拥有分析器设计、匹配目标、场消费合同和P/S控制；跨项目装配、接口准备与联合飞行由
 [统一集成入口](../../../../../docs/ASSEMBLY.md)拥有。接口准备只发布需求提案，不生成新源、场或IOB，也不启动Fly；
-下一步是显式编写原出生 SimulationRecipe。设计收据不替代执行资格，当前支持范围与实际资格只查下表状态入口。
+下一步是显式编写原出生 TraceAuthorSnapshot。设计收据不替代执行资格，当前支持范围与实际资格只查下表状态入口。
 
 | 任务 | 权威入口 | MR侧须提供或核对 |
 |---|---|---|
-| OA／IP接口需求准备 | [接口准备与绑定](../../../../../docs/INTEGRATION.md#oaip接口准备与绑定)、[MR接口准备工作流](../../../../../src/msplatform/workflows/mr_design/accelerator_interface.py) | 显式provider与原始封存MR参考run；通过公共 ExecutionContext／ArtifactStore 只生成需求提案，不启动飞行或接收旧 finalization 恢复参数 |
-| 已封存联合飞行的重新分析或发布恢复 | [历史联合记录](../../../../../docs/INTEGRATION.md#历史-ipmr-记录分析)、`msplatform.workflows.historical_joint_analysis.publish_joint_analysis` | 显式保护原 run 与上游 manifest，冻结合同后由 Store 发布；公共恢复只收尾，不启动出口重释放、新飞行或旧整批续跑。历史结果保留原ID、仪器clock和完整母群 |
-| OA→MR完整飞行 | `msplatform.workflows.oa_mr.store_workflow` 及上述集成状态 | 显式科学请求、ExecutionContext、ArtifactStore；冻结CompositionPlan及显式局部范围，OA receipt、源与MR科学合同 |
+| OA／IP 接口需求准备 | [接口准备与绑定](../../../../../docs/INTEGRATION.md#oaip接口准备与绑定)、[MR 接口提案](../../../../../src/msplatform/applications/mr_interface_proposal.py) | 用显式提供者、原始封存 MR 参考及公共 ExecutionContext／ArtifactStore 发布接口需求提案 |
+| 已封存联合飞行的重新分析或发布恢复 | [历史联合记录](../../../../../docs/INTEGRATION.md#历史-ipmr-记录分析)、`msplatform.applications.joint_analysis.publish_joint_analysis` | 显式保护原 run 与上游 manifest，冻结合同后由 Store 发布。历史结果保留原 ID、仪器时钟和完整母群 |
+| OA→MR完整飞行 | `msplatform oa-mr-continuous` 及上述集成状态 | 显式科学请求、ExecutionContext、ArtifactStore；冻结CompositionPlan及显式局部范围，OA receipt、源与MR科学合同 |
 
 [accelerator_interfaces.json](../config/accelerator_interfaces.json)只声明MR支持的provider选择与依赖，
 [IP 电压依赖](../config/ion_processor_dependency.json)只绑定电压时序与共有波形资源；
@@ -48,17 +48,17 @@ MR拥有分析器设计、匹配目标、场消费合同和P/S控制；跨项目
 
 ### MR几何与OA提供者合同
 
-[候选合同](../../../../../src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json)提供 MR 物理输入和机械约束，
+[MR 物理模型](../config/mr_physical_model_v2.json)提供 MR 物理输入和机械约束，
 [resolved_geometry.py](../../../../../src/msplatform/components/multi_reflection_tof/resolved_geometry.py)生成求解器无关的毫米几何；
-[native_system_geometry.py](../../../../../src/msplatform/backends/simion/native_system_geometry.py)及
-[native_corridor_geometry.py](../../../backends/simion/native_corridor_geometry.py)只派生 SIMION 副本。
+[native_system_geometry.py](../../../adapters/simion/native_system_geometry.py)及
+[mr_corridor_geometry.py](../../../adapters/simion/mr_corridor_geometry.py)只派生 SIMION 副本。
 GEM、PA、IOB 和 GUI 不持有下一轮可调几何真值；旧 PA 不因源码修复自动恢复有效性。
 
 New physical geometry requires explicit OA requirements, physical profile and profile ID.
 The applicable native construction commands transport the selected authority through
 `-AcceleratorComponentContractPath` and `-AcceleratorGeometryProfileId`; condition contexts
 use schema 2 with `accelerator_component_contract_path` and `accelerator_geometry_profile_id`.
-Native PA/grid checks belong to the [SIMION geometry backend](../../../../../src/msplatform/backends/simion/mr_geometry.py).
+Native PA/grid checks belong to the [SIMION geometry adapter](../../../adapters/simion/mr_geometry.py).
 Prepared workbench operations keep their own parameter set and frozen geometry; unchanged
 field reads do not acquire these construction inputs. New geometry from a historical source
 without complete original OA authority fails explicitly rather than guessing a current profile.
@@ -73,13 +73,15 @@ Stripe、中央接地件和棱镜屏蔽由完整实体扣除有限槽，保留�
 不能另加桥接盒或因离散化改变孔槽。接地件使用物理 ID18/20，旧拆分 ID19/21 已退役。
 `geometry_receipt` 绑定 resolved 几何、单位、坐标、电极 ID 和孔槽。
 
-加速器局部理论、几何、PA 和电压由独立 OA provider 拥有；MR 通过
-[accelerator_dependency.json](../config/accelerator_dependency.json)及
-[OA提供者入口](../../../workflows/oa_focus_component.py)消费统一
-`mrtof_runtime_receipt.json`。出口、grid1、repeller 沿更大的 `+z` 排列，出射沿项目 `-z`。
-组件验收直接调用该入口，显式传入本项目现有的
-`--request-path config/accelerator_component_request_n100.json`与
-`--release-spec-path config/accelerator_component_release_n100.json`（路径相对本项目根或使用绝对路径），并显式提供Store根、workspace及PowerShell路径。
+独立 OA 器件负责加速器理论、几何、PA 和电压。MR 通过
+[accelerator_dependency.json](../config/accelerator_dependency.json)引用独立
+`msplatform oa-focus-mr-handoff` 发布的 `mrtof_runtime_receipt.json`。
+出口、grid1、repeller 沿更大的 `+z` 排列，出射沿项目 `-z`。
+先按[器件入口](../../orthogonal_accelerator/README.md)提交聚焦设计、响应库和飞行。
+设计使用本项目的
+`--request config/accelerator_component_request_n100.json` 和
+`--release-spec config/accelerator_component_release_n100.json`，
+路径相对本项目根或直接提供绝对路径。后续请求绑定公共 Store 中已发布的前驱。
 OA PA 以 `x=0` 为镜像面，只存半域；实例原点必须保留镜像面，重载检查 `3dplanar[x]`。
 
 `-AcceleratorProviderReceiptPath`传OA发布run的`results/mrtof_runtime_receipt.json`，
@@ -332,8 +334,8 @@ source runtime 已删除，不能通过历史请求创建新飞行。既有 IP �
 [电场表示与数值资格](PROJECT.md#电场表示与数值资格)；旧mesh3试验不能替代会聚mesh1/mesh2资格。
 以下模块及runner接线随项目源码统一纳管；实际运行还须具备显式冻结的本机场资产。
 复用命令前按冻结候选确认资产、模块和实际参数，不从源码可用推定物理资格。
-`msplatform.backends.comsol.static_field_binding` reads sealed fields; its sampling
-compiler selects `scalar_field_adapter.lua` from the installed SIMION backend.
+`msplatform.applications.static_field_binding` admits sealed field products. Its sampling
+compiler selects `scalar_field_adapter.lua` from the installed SIMION adapter.
 The adapter queries only within verified support.
 局窗按有序列表、包含边界、首个匹配窗口接管；必须保留梯度支撑 halo。
 窗内未知值不回退基场、不补零；覆盖越界、未知 mask 或非有限值是数值失败。
@@ -357,14 +359,14 @@ The adapter queries only within verified support.
 
 历史已准备联合包的准备收据继续绑定原准备合同、执行合同及实际记录身份，供封存分析和等价性复核。
 旧 `-ContractPath` 不再提供新飞行准备或数值变更入口；不得通过改写历史合同恢复出口重释放。
-新运行只接受公共 SimulationRecipe 当前合同，科学输入和数值设置由该链显式冻结。
+新运行只接受公共 TraceAuthorSnapshot 当前合同，科学输入和数值设置由该链显式冻结。
 
 以下命令只验证／解析 binding，或生成物化计划；不会运行 COMSOL、SIMION 或写 PA。
 物化计划必须由受管运行执行和封存，再消费其 manifest；不得覆盖输入 PA。
 
 ```powershell
-.\.venv\Scripts\python.exe -m msplatform.backends.comsol.static_field_binding --binding '<binding.json>'
-.\.venv\Scripts\python.exe -m msplatform.backends.comsol.static_field_binding `
+.\.venv\Scripts\python.exe -m msplatform.applications.static_field_binding --binding '<binding.json>'
+.\.venv\Scripts\python.exe -m msplatform.applications.static_field_binding `
   --binding '<response-binding.json>' --composition-plan '<run>/inputs/composition-plan.json' `
   --composition-output-directory '<run>/simion'
 ```
@@ -385,7 +387,8 @@ GUI 对等不能由 `efield_adjust` 回调推定，最终交付仍须满足实�
 [run_native_corridor_response_bank.ps1](../../../../../src/msplatform/adapters/simion/resources/run_native_corridor_response_bank.ps1)组织 native bank
 生成，调用Store-native PA advance完成Refine、inventory、封存和发布。
 底层 transaction 编排见 [run_native_corridor_qualification.ps1](../../../../../src/msplatform/adapters/simion/resources/run_native_corridor_qualification.ps1)。
-[native_corridor_identity.py](../../../backends/simion/native_corridor_identity.py)定义项目 family 身份；
+[mr_corridor_identity.py](../../../adapters/simion/mr_corridor_identity.py)定义项目 family 身份。
+[mr_corridor_preparation.py](../../../applications/mr_corridor_preparation.py)负责当前物理模型的准入与运行内冻结。
 物理到局部 ID 映射和响应数量来自冻结 plan，不在本文固定某次 bank 的数量。
 
 响应成员遵守原生 Fast Adjust 的 `10000 V` 参考归一化，不能把 1 V 文件当原生 `.paN`。
@@ -414,11 +417,10 @@ GUI 重载通过只证明装配可检查，不能代替场精度、飞行或性�
 绑定实际 FLY2、逐批收据、日志及原 ID 覆盖，合法恢复不改写冻结输入。历史 measured-source 文件只供精确
 只读分析，不得成为新 source 或启动旧生产链。
 
-单中心步长对照使用 `msplatform mr-timestep-convergence --request <JSON> --artifact-root <Store> --host-context <JSON> --run-id <ID>`。
-请求显式列出三份 `run_manifests`；要求三份 success
+[单中心步长对照](../../../compute/mr_analysis.py)使用 `msplatform mr-timestep-convergence`。
+请求的 `run_manifests` 需要三份 success
 run 的几何、PA、电压、源、程序、脉冲和自然回程身份相同，仅最大 trajectory step 不同。
 分析报告目标 K、回程转折及 detector 的相空间差，不自行设置通过阈值。
-新产品状态为 `recorded_diagnostic`，不授予工作点或性能资格；原冻结记录的状态与字节保持。结果、失败和源码冻结使用同一个 Store 运行。
 静态入口 [mr_verify.ps1](../../../../../tools/repository/mr_verify.ps1) 不启动商业软件；真实 SIMION、
 GUI 重载及正式资格属于不同验证层，不能互相替代。
 
@@ -429,16 +431,16 @@ GUI 重载及正式资格属于不同验证层，不能互相替代。
 
 | 任务 | 入口 | 必需输入与输出范围 |
 |---|---|---|
-| OA 组件验收 | [OA提供者入口](../../../workflows/oa_focus_component.py) | 显式使用本项目现有request／release；provider receipt不授予整机资格 |
-| N=1 或 N>1 OA→MR完整飞行 | `msplatform.workflows.oa_mr.store_workflow` | 显式科学请求、ExecutionContext、ArtifactStore；冻结装配plan、几何、镜、Stripe、OA receipt、P1/P2电压及一种场消费输入；资格见集成状态 |
-| 束团源发布 | `run_publish_bunch_source.ps1`（Candidate Store 作用域内的科学 action） | `-SourceDefinitionPath`、`-GeometryContractPath`、`-AcceleratorProviderReceiptPath`；原 CSV/Fly2/receipt 由嵌套 Store stage 发布 |
-| P/S 四列单步审计 | `run_downstream_fixed_grid_workpoint.ps1`（Workpoint Store 作用域内的科学 action） | baseline 与四个独立单轴扰动 manifest，输出有界电压提议；原 GATE lease 与来源 guard 保留 |
+| OA 组件验收 | [OA 组件计算入口](../../orthogonal_accelerator/README.md) | 显式使用本项目现有request／release；provider receipt不授予整机资格 |
+| N=1 或 N>1 OA→MR完整飞行 | `msplatform oa-mr-continuous` | 显式科学请求、ExecutionContext、ArtifactStore；冻结装配plan、几何、镜、Stripe、OA receipt、P1/P2电压及一种场消费输入；资格见集成状态 |
+| 束团源发布 | `applications.mr_bunch_source.execute_source` | 显式粒子束定义、几何合同及加速器 provider receipt。原 CSV、Fly2 与凭据由公共 Store 发布。 |
+| P/S 四列单步审计 | `applications.mr_workpoint_audit.execute_fixed_grid` | 基准和四个单轴扰动的 manifest，或已审计的 Jacobian 来源。共享 Store 发布有界电压提议。 |
 | P/S 自动重闭合 | `run_downstream_workpoint_iteration.ps1`（condition/candidate Store 作用域内的科学 action） | 唯一初始工作点、seed 或 continuation；子飞行经显式 JSON 请求在同一父 Store 内执行，控制器记录与 checkpoint 保留 |
-| native 束团筛选 | [run_native_corridor_bunch_screening.ps1](../../../workflows/resources/run_native_corridor_bunch_screening.ps1) | 同一 checkpoint、冻结静态 cohort；受控小样本不提供正式峰宽 |
-| native Candidate／TE1 链 | `run_native_candidate_chain.ps1`（仅由 `mr_native_condition` 在当前 Store 作用域调用） | 已接受中心工作点、common 源及相同前缀的 baseline/调焦比较；不再创建独立 package/capacity owner |
-| K/y campaign | [`mr_native_condition.py campaign`](../../../workflows/mr_native_condition.py) | [工况表](../config/native_candidate_campaign_k_y_scan.json)；发布统一 comparison |
+| 原生束团筛选 | [applications.mr_bunch_screening.execute_screening](../../../applications/mr_bunch_screening.py) | 在工况 Store 内选择原母群和电压，统一连续飞行入口开启 checkpoint。受控小样本不提供正式峰宽。 |
+| 中心工作点与探测器比较 | 由 [MR 工况执行](../../../applications/mr_condition_execution.py) 在同一 Store 调用 | 已接受中心工作点、common 源及同样本的基准与调焦比较 |
+| K/y 工况网格 | `msplatform mr-condition-grid` | 显式选择[工况表](../config/condition_grid.json)、装配和主机合同。对每项保留终态和来源，整批发布对比 |
 | 源 z／能量／末段时序分析 | Candidate action 内的 `Invoke-Diagnostic` | 完整 success flight；标准绑定输出直接复用，历史缺件在同一 Candidate Store stage 内只读分析，无新飞行或第二 run owner |
-| 固定关断时钟冻结 | [`mr_study_store --study freeze_bunch_pulse_schedule`](../../../workflows/mr_study_store.py) | 同源完整静态 pilot，发布 schedule；不证明脉冲已真实执行 |
+| 固定关断时钟冻结 | `msplatform mr-bunch-pulse-schedule` 或 [`BunchPulseScheduleRequest`](../../../compute/mr_analysis.py) | 根据同源完整静态 pilot 发布 schedule。真实脉冲执行另行验证 |
 
 P/S 单步审计的五个 manifest 参数为 `-BaselineManifest`、`-Stripe1PerturbationManifest`、
 `-Stripe2PerturbationManifest`、`-Prism1PerturbationManifest`、`-Prism2PerturbationManifest`。
@@ -460,31 +462,25 @@ native Candidate 链的受控焦点对及回退区间只供导数，不混入正
 活动任务的样本、TE1 范围及源参数见
 [OA真实源与束团证据](PROJECT.md#oa真实源与束团证据)，不从历史配置推定。
 
-解析电压链使用 [`msplatform.workflows.mr_study_store`](../../../workflows/mr_study_store.py)的
-`--study target_operating_point_chain`，从同一合同串接镜 exact-K 与双 Stripe 反演。单独的
-`mirror_exact_k_operating_point` 和 `dual_stripe_operating_seed` 也由该入口执行。
-镜族用 `msplatform mr-mirror-family --request <request.json> --artifact-root <Store根> --host-context <host.json> --run-id <ID>`。
-镜族请求 JSON 的 `contract` 必须显式指向所选物理合同。剩余链的请求 JSON 只含 `run_id`、科学 `arguments`
-及可选 `committed_new_bytes`；Store 根、
-workspace、Python和PowerShell是独立执行参数，不再从`ArtifactRoot`推导旧run位置。恢复使用公共
-`msplatform recover-store-stage`，指定 Store、项目 `multi_reflection_tof`、精确 mode 和 stage asset ID
-或父 Store run ID；stage 恢复还须提供 host context。恢复只完成已归属的终态或发布，不重放科学计算：
+解析电压链使用 `msplatform mr-target-operating-point` 串接镜 exact-K 与双 Stripe 反演。
+请求显式传 `mirror_manifest`、`accelerator_contract`、`accelerator_geometry_profile_id`，可另传
+`contract` 和 `chain_stamp`。`mr-mirror-family`、`mr-exact-k` 和 `mr-stripe-seed` 各自使用
+[同一公共计算入口](../../../compute/api.py)，其 run ID 和预算是独立执行参数。
+用 `msplatform recover-store-stage` 按原发布的 project、mode、资产与父 Run 身份完成恢复。
 
 ```powershell
-python -m msplatform.workflows.mr_study_store run `
-  --study target_operating_point_chain --request <request.json> `
-  --store-root <ArtifactStore根> --workspace <工作区> `
-  --python-exe <Python 3.11> --powershell-exe <pwsh>
+msplatform mr-target-operating-point --request '<request.json>' `
+  --artifact-root '<ArtifactStore根>' --host-context '<host-context.json>'
 ```
 
-P1/P2 分段射击由 `mr_native_condition` 在同一 condition Store 父作用域内
-依次调用 `two_prism_segmented_coverage_action.ps1` 和 `two_prism_segmented_continuation_action.ps1`；两者只是科学 action，
-不再接受独立运行或创建第二容量 owner。父 action 在 safe-exit 后冻结交接，两个子 stage 的 manifest 直接交给恢复段；
-continuation 只追踪冻结的单一事件签名，理论覆盖点不能直接称为真实三维工作点。
+P1/P2 分段射击在同一 Store 父作用域内依次调用 `applications.mr_prism_coverage.execute_coverage`
+和 `applications.mr_prism_continuation.execute_continuation`。两个应用冻结被选中的同一来源状态，使用
+`RunSession` 启动有界数值操作并发布受管结果。后一段从前一段的终态连续积分。恢复读取子运行清单，延拓只追踪冻结的单一事件签名。
+理论覆盖点不授予真实三维工作点资格。
 
 ### 控制器职责与普通S恢复策略
 
-[downstream_workpoint.py](../../../../../src/msplatform/workflows/mr_design/downstream_workpoint.py)拥有物理残差、模型和有界提议；
+[workpoint_decisions.py](../workpoint_decisions.py)拥有物理残差、模型和有界提议；
 [workpoint_controller_state.py](../workpoint_controller_state.py)统一计算电压档位、候选接受／回退、
 档位复位及局部模型恢复状态转移。PowerShell负责身份验证、实际执行、冻结输入与检查点发布，不复制这些决策公式。
 `Complete-StagedTrial`及其决策／provider核验helper显式接收Context；合同、目标、proposal、handoff、
@@ -502,10 +498,9 @@ run与artifact路径取自本次上下文，handoff复制后重绑冻结副本�
 包括旧 `PreparedJointWorkbenchRunPath`、响应／目标／重锚及整批续跑参数。新飞行只通过公共 `msplatform run`
 和 `workflows.tracing` 消费显式原出生 Recipe；不得将旧实测出口状态重建为新源。
 
-`msplatform.analysis.recorded_joint_trial` 仅保留纯轨迹表示比较；有明确封存输入的等价性参考冻结和 `analyze-probe`
-历史分析归 `msplatform.workflows.mr_design.recorded_joint_trial`，由该 workflow 组合 manifest、COMSOL/SIMION backend
-和 MR prism 合同。后验科学合同变更归 `workflows.mr_design.execution_contract`，实测出口／参考 MR 能量组合归
-`workflows.mr_design.accelerator_interface`；旧 analysis 合同与能量模块无转发副本。
+`msplatform.analysis.recorded_joint_trial` 比较已记录的轨迹表示。`msplatform.analysis.mr_centroid_probe` 保留
+单粒子交接残差、动能与角度计算；现有历史读取器按源清单重读已封存的投影。重新诊断需要可核对的原生产者、
+输入绑定和停写证据。
 这些操作不创建新的原生飞行owner，不授予旧场或轨迹新的资格。当前 `publish_joint_analysis` 从封存记录建立 Store 分析run，
 保护原 run 和显式上游、冻结合同，不复制PA、不重飞、不改写原run；公共执行／Store 恢复只重放既有收尾，
 不重做准备、分析或Fly，也不接受新科学或原生输入。旧 `prepared_joint_execute.ps1` 已删除。
@@ -558,7 +553,7 @@ Workbench实际API沿现有装配入口复用，实际新包的重载证据按�
 已退役 prepared-joint 出口重释放不再接受整批续跑；其旧run只允许上述只读分析或 finalization。
 receipt、状态表和Fly2必须是同一成功源run的唯一输出。
 公共调度器选择资源和 batch，项目不设独立并发门槛；详见
-[公共调度与恢复](../../../../../docs/SIMION_BACKEND.md#调度与恢复)。
+[公共调度与恢复](../../../../../docs/SIMION_ADAPTER.md#调度与恢复)。
 
 任何已启动且健康的本项目 SIMION worker 在父阶段失败或观察预算告警后继续自然完成；父流程停止启动新worker，等待已启动worker的原生终态并保留其日志。只有入口明示的硬超时或公共调度器确认的持续物理内存危险才可停止受管进程。
 
@@ -607,7 +602,7 @@ published PA 不是 runtime 写目标；私有 family、standalone PA 的具体�
 
 ## 事件与分析
 
-[mrtof_candidate.lua](../../../../../src/msplatform/adapters/simion/resources/mrtof_candidate.lua)及[mirror_cycle_counter.lua](../../../../../src/msplatform/adapters/simion/resources/mirror_cycle_counter.lua)
+[mr_transport.lua](../../../../../src/msplatform/adapters/simion/resources/mr_transport.lua)及[mirror_cycle_counter.lua](../../../../../src/msplatform/adapters/simion/resources/mirror_cycle_counter.lua)
 以 P2 后正镜转折定义快相位原点，后续每次真实镜转折增加半周期。
 目标 K 与返回镜侧来自 `target_drift_period_ratio/fast_path_symmetry`，不在代码中固定数值。
 中央 `z=0` 或提前 `y=0` 穿越仅作诊断；目标镜转折才产生严格相位返回。

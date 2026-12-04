@@ -1,4 +1,5 @@
 """Actual public-example field action/owner with explicitly inert native transports."""
+from msplatform.applications.assembly_fields import admit_split_field_facts
 from contextlib import ExitStack, contextmanager
 import copy
 from functools import partial
@@ -20,7 +21,7 @@ from tests.contracts.test_simion_fields_execution import inert_downstream_source
 from msplatform import examples as example_api
 from msplatform.applications.assembly_fields import execute_fields
 from msplatform.adapters.simion.assembly_fields import plan_fields_execution
-from msplatform.backends.simion.field_closure import load_field_model, load_reflectron_response_records
+from msplatform.applications.field_admission import load_field_model, load_reflectron_response_records
 from msplatform.adapters.simion.resources import structural_seed_path
 from msplatform.execution import owner
 from msplatform.results.artifacts import open_artifact
@@ -28,7 +29,7 @@ from msplatform.execution.capacity_policy import load_capacity_policy as _capaci
 from msplatform.io.clock_authority import validate_clock_authority
 from msplatform.execution.context import ExecutionContext
 from msplatform.io.manifest_records import freeze_file
-from msplatform.backends.simion.native_source_guard import guard_simion_native_source
+from msplatform.adapters.simion.native_source_guard import guard_simion_native_source
 from msplatform.io.manifest_records import file_record
 from msplatform.execution.payload_inputs import materialize_payloads
 from msplatform.execution.resources import resource_path
@@ -64,10 +65,10 @@ def public_case():
     root = Path(str(files('msplatform.examples')))
     contract = root/'instrument_clock_authority_v1.json'
     authority = validate_clock_authority(contract, root)
-    case = example_api.load_example('rf_split_oatof_native_small_v1')
-    clock = dict(clock_epoch_id=authority['clock_epoch_id'], authority_sha256=authority['authority_sha256'], **case.drive['clock'])
-    case, _, geometry, model = split_case(clock, case.drive['pulse'])
-    numerics = dict(frontend_domains=case.geometry_numerics['frontend_domains'], rf_reference_voltage_v=10000.,
+    case = example_api.load_example_document('rf_split_oatof_native_small_v1')
+    clock = dict(clock_epoch_id=authority['clock_epoch_id'], authority_sha256=authority['authority_sha256'], **case['drive']['clock'])
+    case, _, geometry, model = split_case(clock, case['drive']['pulse'])
+    numerics = dict(frontend_domains=case['numerics']['geometry']['frontend_domains'], rf_reference_voltage_v=10000.,
         downstream_convergence_v=dict(flight_tube=.001, detector=.001, reflectron=.001))
     for domain in numerics['frontend_domains'].values():
         domain['refine_convergence_v'] = dict(carrier_off=.001, rf_reference=.001, pulse_delta=.001)
@@ -218,7 +219,7 @@ class FieldActionTests(unittest.TestCase):
                     if case == 'legacy_reuse':
                         legacy = publish_legacy_source(field_refs[0], outcomes[0])
                         reuse = dict(manifest=legacy['manifest'], product_id='fields')
-                    graph = plan_fields_execution(model, numerics=numerics, reuse_fields_reference=reuse)
+                    graph = plan_fields_execution(model, numerics=numerics, reuse_fields_reference=reuse, field_facts=admit_split_field_facts(model, rf_reference_voltage_v=(numerics).get("rf_reference_voltage_v")))
                     def action(session):
                         for name,path in scripts.items(): session.add_input('inert_'+name, file_record(path,'required_evidence'))
                         return execute_fields(session, model_reference=model_ref, numerics=numerics, limits=limits,

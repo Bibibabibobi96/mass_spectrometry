@@ -1,5 +1,9 @@
 from __future__ import annotations
-from msplatform.components.multi_reflection_tof.dual_stripe_l0 import clean_phase_effective_slow_action
+from msplatform.components.multi_reflection_tof.dual_stripe_l0 import CONVERGING_PRISM_ENERGY_RESIDUAL, clean_phase_effective_slow_action
+from msplatform.components.multi_reflection_tof.prism_handoff import ProjectPhaseSpaceState
+import msplatform.analysis.oa_mr_trial as _oa_owner_analysis_oa_mr_trial
+import msplatform.assembly.models.oa_mr_flight as _oa_owner_assembly_models_oa_mr_flight
+import msplatform.applications.oa_mr_trial as _oa_owner_applications_oa_mr_trial
 from tests.components.multi_reflection_tof.test_support.mr_geometry_inputs import geometry_authority
 from msplatform.components.orthogonal_accelerator.two_zone_geometry import load_geometry_profile
 from msplatform.analysis import mr_observations as _mrtof_observations
@@ -11,6 +15,7 @@ from contextlib import nullcontext
 import math
 import os
 from pathlib import Path
+from msplatform.inputs.mr_physical_model import read_current_physical_model
 import subprocess
 import shutil
 import tempfile
@@ -35,40 +40,20 @@ def mock_recorded_scientific_events(events):
     )
 
 
-from msplatform.workflows.oa_mr import prism_trial as two_prism_simion_trial
-from msplatform.backends.simion.mr_bunch_source import materialize_bunch_source
-from msplatform.analysis.mr_observations import parse_events
-from msplatform.workflows.oa_mr.prism_trial import (
-    _accelerator_energy_binding,
-    _accelerator_geometric_exit_reference,
-    _accelerator_geometric_exit_validation,
-    _accelerator_ring_voltages,
-    _apply_trajectory_step_scale,
-    _accelerator_safe_exit_observation,
-    _bunch_center_workpoint_validation,
-    _bunch_center_stripe_stage_validation,
-    _first_slow_turn_signature,
-    _bunch_center_prism_handoff_validation,
-    _load_frozen_accelerator_pulse_schedule,
-    _mirror_regions,
-    _resolve_trial_geometry,
-    _seed_theory_provenance,
-    _schema5_native_source_state,
-    _source_transverse_reference,
-    _single_center_source_state,
-    _single_center_source_fly2,
-    _p2_handoff_targets,
-    _provider_exit_energy_contract,
-    _static_return_diagnostic,
-    _termination_diagnostic,
-    analyze_trial,
+import msplatform.applications.oa_mr_trial as two_prism_simion_trial
+from msplatform.applications.mr_bunch_source import (
+    materialize_bunch_source,
 )
+from msplatform.analysis.mr_observations import parse_events
+from msplatform.assembly.models.oa_mr_flight import _accelerator_energy_binding, _accelerator_ring_voltages, _apply_trajectory_step_scale, _mirror_regions, _seed_theory_provenance, _single_center_source_state, _p2_handoff_targets, _provider_exit_energy_contract
+from msplatform.applications.oa_mr_trial import _accelerator_geometric_exit_reference, _accelerator_safe_exit_observation, _load_frozen_accelerator_pulse_schedule, _resolve_trial_geometry, _schema5_native_source_state, _source_transverse_reference, analyze_trial
+from msplatform.applications.oa_mr_trial import _accelerator_geometric_exit_validation
+from msplatform.analysis.oa_mr_trial import _bunch_center_workpoint_validation, _bunch_center_stripe_stage_validation, _first_slow_turn_signature, _bunch_center_prism_handoff_validation, _static_return_diagnostic, _termination_diagnostic
+from msplatform.adapters.simion.oa_mr_trial import _single_center_source_fly2
 from msplatform.components.multi_reflection_tof.stripe_shape_selection import (
     native_stripe_geometry_projection_sha256,
 )
-from msplatform.components.multi_reflection_tof.candidate_contract import (
-    CandidateContractError,
-)
+from msplatform.contracts.machine_contracts import ModelContractError
 from msplatform.components.multi_reflection_tof.operating_authority import (
     apply_terminal_mirror_variation as _apply_terminal_mirror_variation,
     fixed_mirror_stripe_source_state as _fixed_mirror_stripe_source_state,
@@ -97,7 +82,7 @@ class TwoPrismSimionTrialTest(unittest.TestCase):
     def test_retired_single_center_schedule_command_is_rejected(self) -> None:
         with patch("sys.argv", ["two_prism_simion_trial", "freeze-pulse-schedule"]), patch("sys.stderr"):
             with self.assertRaises(SystemExit) as caught:
-                two_prism_simion_trial.main()
+                _oa_owner_applications_oa_mr_trial.main()
         self.assertEqual(caught.exception.code, 2)
 
     def _materialize_static_stripe_fixture(self, root, *, mode="comsol_static_scalar_v",
@@ -106,7 +91,7 @@ class TwoPrismSimionTrialTest(unittest.TestCase):
                                           selected_static=None, p1_extension=False):
         """Exercise the real materializer with small inputs, without solver assets."""
         project = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"
-        contract = json.loads((project.parents[3] / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json").read_text(encoding="utf-8"))
+        contract = json.loads((project.parents[3] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").read_text(encoding="utf-8"))
         contract["simion"]["nonaccelerator_scale"] = scale
         if p1_extension:
             contract["prisms"]["ground_shields"][0]["extension_to_accelerator_exit"] = {"clearance_mm": 1.0}
@@ -177,33 +162,32 @@ class TwoPrismSimionTrialTest(unittest.TestCase):
                             "reference_plane_project_z_mm": 33.,
                             "transit_aperture_project_mm": {"x_mm": [-1., 1.], "y_mm": [-10., 10.]}})
         seed = {"stripe_biases_v": [-20., 50.]}
-        module = "msplatform.workflows.oa_mr.prism_trial"
+        module = "msplatform.applications.oa_mr_trial"
         if parent_plan is not None:
-            from msplatform.backends.simion.oa_focus_plan import derive
-            paths["provider"].write_text(json.dumps(derive(
+            from msplatform.applications.oa_focus_model import derive_focus_pa
+            paths["provider"].write_text(json.dumps(derive_focus_pa(
                 project.parent / "orthogonal_accelerator/config/two_zone_component_focus_campaign.json", geometry_profile=load_geometry_profile(json.loads((project.parent / "orthogonal_accelerator/config/two_zone_component_focus_campaign.json").read_text(encoding="utf-8"))["geometry_profile_id"]), mesh_mm_per_gu=[0.25, 0.25, 0.1])))
             paths["composition"].write_text(json.dumps(parent_plan))
         geometry_context = (nullcontext() if parent_plan is not None else
-                            patch(module + "._resolve_trial_geometry", return_value=resolved))
+                            patch('msplatform.applications.oa_mr_trial._resolve_trial_geometry', return_value=resolved))
         origin_context = (nullcontext() if parent_plan is not None else
                           patch(module + ".resolve_accelerator_iob_origin", return_value=[0., 0., 0.]))
         pose_context = (nullcontext() if parent_plan is not None else
                         patch(module + ".resolve_oa_mr_direct_pose", return_value={"exit_project_mm": (0., 0., 0.)}))
-        with patch(module + ".load_contract", side_effect=lambda path, **k: json.loads(path.read_text(encoding="utf-8"))), \
-             patch(module + "._fixed_mirror_stripe_source_state", return_value=(seed, 5., 4372., mirrors, None)), \
-             patch(module + "._p2_handoff_targets", return_value=(0., .1, .001)), \
-             patch(module + "._accelerator_energy_binding", return_value=dict(applied_net_gain_parameter_v=4372.,
+        with patch(module + "._fixed_mirror_stripe_source_state", return_value=(seed, 5., 4372., mirrors, None)), \
+             patch('msplatform.assembly.models.oa_mr_flight._p2_handoff_targets', return_value=(0., .1, .001)), \
+             patch('msplatform.assembly.models.oa_mr_flight._accelerator_energy_binding', return_value=dict(applied_net_gain_parameter_v=4372.,
                    target_axial_energy_per_charge_v=4372., finite_3d_gain_correction_v=0.)), \
-             patch(module + "._provider_exit_energy_contract", return_value={"targets_per_charge_v": {"Ey": 5.0}}), \
-             (nullcontext() if selected_static is not None else patch(module + "._accelerator_ring_voltages", return_value=[])), \
+             patch('msplatform.assembly.models.oa_mr_flight._provider_exit_energy_contract', return_value={"targets_per_charge_v": {"Ey": 5.0}}), \
+             (nullcontext() if selected_static is not None else patch('msplatform.assembly.models.oa_mr_flight._accelerator_ring_voltages', return_value=[])), \
              patch(module + ".load_binding", return_value=binding) as loader, \
              geometry_context as geometry_resolver, origin_context as oa_resolver, pose_context, \
              patch(module + ".resolve_converging_prism_target", return_value={} if mode else None), \
-             patch(module + "._mirror_regions", return_value={"negative": [-300., -100.], "positive": [100., 300.]}), \
-             patch(module + "._accelerator_geometric_exit_reference", autospec=True, return_value=None) as exit_reference, \
+             patch('msplatform.assembly.models.oa_mr_flight._mirror_regions', return_value={"negative": [-300., -100.], "positive": [100., 300.]}), \
+             patch('msplatform.applications.oa_mr_trial._accelerator_geometric_exit_reference', autospec=True, return_value=None) as exit_reference, \
              patch(module + "._scalar_field_lua_fields", return_value=""), \
              patch("msplatform.analysis.mr_observations._collision_geometry_projection", return_value={}):
-            result = two_prism_simion_trial.materialize_trial(
+            result = _oa_owner_applications_oa_mr_trial.materialize_trial(
                 contract_path=paths["contract"], accelerator_geometry_contract_path=paths["contract"],
                 trajectory_contract_path=paths["trajectory"], reviewed_contract_path=paths["contract"],
                 mirror_summary_path=paths["mirror"], stripe_summary_path=paths["stripe"],
@@ -230,11 +214,11 @@ class TwoPrismSimionTrialTest(unittest.TestCase):
     def test_plan5_static_p1_explicit_full_geometry_and_mismatch_refusal(self):
         # Software fixture: load_binding is stubbed by the existing helper; no PA or field qualification.
         from msplatform.assembly.resolve_assembly import compile_assembly_layout
-        from msplatform.backends.simion.mr_geometry import resolve_accelerator_assembly_transform
-        from msplatform.backends.simion.two_zone_candidate import resolve_closed_two_zone_electrodes
+        from msplatform.adapters.simion.mr_geometry import resolve_accelerator_assembly_transform
+        from msplatform.adapters.simion.two_zone_electrodes import resolve_closed_two_zone_electrodes
         from msplatform.components.orthogonal_accelerator.two_zone_geometry import resolve_closed_two_zone_geometry
         from msplatform.components.multi_reflection_tof.provider import resolve_component
-        from msplatform.backends.simion.native_system_geometry import resolve_accelerator_iob_origin
+        from msplatform.applications.oa_mr_geometry import resolve_accelerator_iob_origin
         from tests.components.multi_reflection_tof.analysis.test_mr_provider_trial_transport import _plans
 
         _, plan, contract = _plans()
@@ -252,21 +236,21 @@ class TwoPrismSimionTrialTest(unittest.TestCase):
                   "inherited_dual_stripe_topology_contract": contract, "accelerator_to_mr": transform.to_contract()}
         projected = resolve_component(source, geometry_profile_id=profile_id)
         components = copy.deepcopy(plan["components"])
-        mr = next(key for key, value in components.items() if value["project_id"] == "multi_reflection_tof")
+        mr = next(key for key, value in components.items() if value["component_id"] == "multi_reflection_tof")
         components[mr] = projected["assembly_interface"]
         # The P1 extension ends 1 mm before the OA exit; the old 30 mm
         # connection belongs to the unextended shield and is not this fixture.
         self.assertEqual(components[mr]["ports"]["accelerator_entry"]["center_mm"][2], -1.0)
-        recipe = copy.deepcopy(plan["recipe"])
-        recipe["recipe_id"] = "oa_mr_p1_extended_gap1"
+        recipe = copy.deepcopy(plan["composition"])
+        recipe["assembly_definition_id"] = "oa_mr_p1_extended_gap1"
         self.assertEqual(len(recipe["connections"]), 1)
         recipe["connections"][0]["gap_mm"] = 1.0
         plan = compile_assembly_layout(recipe, components)
         self.assertEqual(plan["connection_checks"][0]["gap_mm"], 1.0)
         project = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"
         campaign = project.parent / "orthogonal_accelerator/config/two_zone_component_focus_campaign.json"
-        from msplatform.backends.simion.oa_focus_plan import derive
-        provider = derive(campaign, geometry_profile=load_geometry_profile(profile_id), mesh_mm_per_gu=[.25, .25, .1])
+        from msplatform.applications.oa_focus_model import derive_focus_pa
+        provider = derive_focus_pa(campaign, geometry_profile=load_geometry_profile(profile_id), mesh_mm_per_gu=[.25, .25, .1])
         origin = resolve_accelerator_iob_origin(contract, provider, plan, accelerator_geometry_authority=authority,
             resolved_geometry=projected["resolved_design"], mr_source_design=source)
         selected = {"assembly": assembly, "geometry": projected["resolved_design"], "origin": origin}
@@ -287,16 +271,16 @@ class TwoPrismSimionTrialTest(unittest.TestCase):
                     self.assertEqual(result["resolved_iob_pose"]["origins_mm"]["accelerator"], list(origin))
                     self.assertIn("extension_to_accelerator_exit", case["geometry"]["prism_ground_shields"][0])
                 else:
-                    with self.assertRaisesRegex(CandidateContractError, "matching explicit provider authorities"):
+                    with self.assertRaisesRegex(ModelContractError, "matching explicit provider authorities"):
                         self._materialize_static_stripe_fixture(root, parent_plan=plan,
                             selected_static=case, p1_extension=True)
                     self.assertFalse((root / "trial.json").exists())
         self.assertEqual(selected, original)
 
     def test_whole_parent_motion_preserves_materialized_local_controls(self):
-        from tests.components.multi_reflection_tof.analysis.test_simion_candidate_reference import reframe_oa_mr_plan
+        from tests.components.multi_reflection_tof.analysis.test_mr_transport_physics import reframe_oa_mr_plan
         project = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"
-        parent = json.loads((project.parents[3] / "src/msplatform/workflows/config/oa_mr_two_zone_gap30_plan.json").read_text())
+        parent = json.loads((project.parents[3] / "tests/assembly/fixtures/oa_mr_gap30_current_plan.json").read_text())
         original = json.dumps(parent, sort_keys=True)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -352,7 +336,7 @@ class TwoPrismSimionTrialTest(unittest.TestCase):
         for recipes in invalid:
             with self.subTest(recipes=recipes), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
-                with self.assertRaises(CandidateContractError):
+                with self.assertRaises(ModelContractError):
                     self._materialize_static_stripe_fixture(root, mode=None, bank_recipes=recipes)
                 for name in ("source.fly2", "operating.lua", "trial.json", "native_corridor_priority_contract.lua"):
                     self.assertFalse((root / name).exists(), name)
@@ -388,12 +372,43 @@ class TwoPrismSimionTrialTest(unittest.TestCase):
             self._materialize_static_stripe_fixture(Path(directory), mode=None, trajectory_anchor=-51.)
 
     def test_static_stripe_default_and_explicit_match_use_field_before_clean_phase(self):
+        from tests.components.multi_reflection_tof.analysis.test_mr_provider_trial_transport import _plans
+        from msplatform.assembly.resolve_assembly import compile_assembly_layout
+        from msplatform.adapters.simion.mr_geometry import resolve_accelerator_assembly_transform
+        from msplatform.adapters.simion.two_zone_electrodes import resolve_closed_two_zone_electrodes
+        from msplatform.components.orthogonal_accelerator.two_zone_geometry import resolve_closed_two_zone_geometry
+        from msplatform.components.multi_reflection_tof.provider import resolve_component
+        from msplatform.applications.oa_focus_model import derive_focus_pa
+        from msplatform.applications.oa_mr_geometry import resolve_accelerator_iob_origin
+        _, plan, contract = _plans()
+        authority = geometry_authority(contract)
+        req, profile, profile_id = (authority["accelerator_requirements"], authority["geometry_profile"], authority["geometry_profile_id"])
+        physical = resolve_closed_two_zone_geometry(req, geometry_profile_id=profile_id, geometry_profile=profile)
+        electrodes = resolve_closed_two_zone_electrodes(req, geometry_profile_id=profile_id, geometry_profile=profile).to_dict()
+        translation = electrodes["local_to_pa_translation_mm"]
+        front = min(item["front_z_mm"] for item in physical.grid_supports)
+        assembly = {"accelerator_resolved_electrodes": electrodes,
+                    "accelerator_iob_origin_mm": [-translation[0], -translation[1], -translation[2] - req["local_pa"]["exit_z_mm"] - front]}
+        transform = resolve_accelerator_assembly_transform(req, profile, profile_id, assembly)
+        source = {"contract": contract, "accelerator_requirements": req, "geometry_profile": profile,
+                  "inherited_dual_stripe_topology_contract": contract, "accelerator_to_mr": transform.to_contract()}
+        projected = resolve_component(source, geometry_profile_id=profile_id)
+        components = copy.deepcopy(plan["components"])
+        mr = next(key for key, value in components.items() if value["project_id"] == "multi_reflection_tof")
+        components[mr] = projected["assembly_interface"]
+        plan = compile_assembly_layout(plan["composition"], components)
+        project = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"
+        campaign = project.parent / "orthogonal_accelerator/config/two_zone_component_focus_campaign.json"
+        provider = derive_focus_pa(campaign, geometry_profile=load_geometry_profile(profile_id), mesh_mm_per_gu=[.25, .25, .1])
+        origin = resolve_accelerator_iob_origin(contract, provider, plan, accelerator_geometry_authority=authority,
+            resolved_geometry=projected["resolved_design"], mr_source_design=source)
+        selected = {"assembly": assembly, "geometry": projected["resolved_design"], "origin": origin}
         for mode in ("comsol_static_scalar_v", "native_static_pa"):
             for scale in (1., 2.):
                 for override in (None, (-27., 0.)):
                     with self.subTest(mode=mode, scale=scale, override=override), tempfile.TemporaryDirectory() as directory:
                         result, lua = self._materialize_static_stripe_fixture(Path(directory), mode=mode,
-                                                                             override=override, scale=scale)
+                            override=override, scale=scale, parent_plan=plan, selected_static=selected)
                         self.assertEqual(result["stripe_biases_v"], [-27., 0.])
                         self.assertEqual(result["analyzer_electrode_voltages_v"][10:14], [-27. * scale] * 2 + [0.] * 2)
                         self.assertIn("stripe_biases_v = { -27, 0 }", lua)
@@ -426,13 +441,13 @@ class TwoPrismSimionTrialTest(unittest.TestCase):
                   {"kind": "central_plane_directional", "ion": 1, "n": 1, "direction_z": -1,
                    "t_us": 2., "x_mm": 0., "y_mm": 9.29765627041, "z_mm": 0.,
                    "vx_mm_us": 0., "vy_mm_us": 1.32963441921, "vz_mm_us": -40.1278924103}]
-        observe = two_prism_simion_trial._converging_prism_energy_observation
-        result = observe(events, trial)
-        self.assertAlmostEqual(result[two_prism_simion_trial.CONVERGING_PRISM_ENERGY_RESIDUAL], -.36835835613722345)
+        observe = _oa_owner_analysis_oa_mr_trial._converging_prism_energy_observation
+        result = observe(events, trial, clean_action=clean_phase_effective_slow_action)
+        self.assertAlmostEqual(result[CONVERGING_PRISM_ENERGY_RESIDUAL], -.36835835613722345)
         self.assertEqual(result["first_clean_phase_state"]["position_mm"], [0., 9.29765627041, 0.])
         changed = copy.deepcopy(trial)
         changed["stripe_biases_v"][0] -= 1.
-        self.assertNotEqual(observe(events, changed)["design_potential_delta_v"], result["design_potential_delta_v"])
+        self.assertNotEqual(observe(events, changed, clean_action=clean_phase_effective_slow_action)["design_potential_delta_v"], result["design_potential_delta_v"])
         for kind in ("missing_plane", "missing_z", "wrong_z", "duplicate", "order", "dirty", "charge", "mass", "s2"):
             bad_events, bad_trial = copy.deepcopy(events), copy.deepcopy(trial)
             if kind == "missing_plane": bad_events.pop()
@@ -444,8 +459,19 @@ class TwoPrismSimionTrialTest(unittest.TestCase):
             elif kind == "charge": bad_trial["charge_state"] = -1
             elif kind == "mass": bad_trial["source_center_state"]["mass_th"] = 523.
             else: bad_trial["stripe_biases_v"][1] = 1.
-            with self.subTest(kind=kind), self.assertRaises(CandidateContractError):
-                observe(bad_events, bad_trial)
+            with self.subTest(kind=kind), patch(
+                    "msplatform.components.multi_reflection_tof.dual_stripe_l0.clean_phase_effective_slow_action",
+                    wraps=clean_phase_effective_slow_action) as action:
+                with self.assertRaises(ModelContractError):
+                    observe(bad_events, bad_trial, clean_action=action)
+                action.assert_not_called()
+
+    def test_clean_action_has_one_component_owner_and_no_analysis_alias(self):
+        self.assertEqual(clean_phase_effective_slow_action.__module__,
+                         "msplatform.components.multi_reflection_tof.dual_stripe_l0")
+        self.assertFalse(hasattr(_oa_owner_analysis_oa_mr_trial, "clean_phase_effective_slow_action"))
+        with self.assertRaises(ImportError):
+            exec("from msplatform.analysis.oa_mr_trial import clean_phase_effective_slow_action")
 
     def test_shared_clean_action_keeps_nonzero_x_and_is_not_physical_potential(self):
         from tests.components.multi_reflection_tof.analysis.test_dual_stripe_l0_math import converging_prism_fixture
@@ -457,7 +483,7 @@ class TwoPrismSimionTrialTest(unittest.TestCase):
         self.assertEqual(state,original)
         self.assertNotIn("physical_potential_v",result)
         self.assertIn("design_effective_potential_delta_v",result)
-        self.assertAlmostEqual(result[two_prism_simion_trial.CONVERGING_PRISM_ENERGY_RESIDUAL],-.36835835613722345)
+        self.assertAlmostEqual(result[CONVERGING_PRISM_ENERGY_RESIDUAL],-.36835835613722345)
 
     def test_launcher_preloads_only_static_ordinary_collision_without_saving(self) -> None:
         lua = Path(shutil.which("lua") or shutil.which("lua5.1") or (Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "SIMION-2020/lua.exe"))
@@ -609,7 +635,7 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
                         self.assertIn('WORKBENCH_LOAD_PRELOAD_PASS', actual.stdout)
 
     def test_center_view_validates_actual_source_not_particle_count(self):
-        from msplatform.workflows.oa_mr.prism_trial import _validate_center_view_source
+        from msplatform.applications.oa_mr_trial import _validate_center_view_source
         _validate_center_view_source(None, None)
         def state(x, dx):
             return dict(position_workbench_mm=[x, 1., 2.], direction_workbench=[dx, 1., 0.])
@@ -631,7 +657,7 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
                        {"component_namespace": "accelerator", "component_electrode_id": 2, "voltage_v": 100.}]}}
         requested = list(actual)
         requested[15] = 189.862546420874
-        consume = two_prism_simion_trial._static_consumed_analyzer_voltages
+        consume = _oa_owner_assembly_models_oa_mr_flight._static_consumed_analyzer_voltages
         result = consume(binding, requested, [0., 100.], pulse_requested=False)
         self.assertEqual(result, actual)
         self.assertIsNot(result, actual)
@@ -653,7 +679,7 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
                                        "boundary_mode": "grounded_enclosure"},
         }
         before = copy.deepcopy(binding)
-        receipt = two_prism_simion_trial._static_field_receipt(binding, Path("binding.json"))
+        receipt = _oa_owner_applications_oa_mr_trial._static_field_receipt(binding, Path("binding.json"))
         self.assertEqual(receipt["mode"], "native_static_pa")
         self.assertEqual(receipt["grid"], binding["grid"])
         self.assertEqual(receipt["manifest"], binding["manifest"])
@@ -668,10 +694,10 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
         self.assertEqual(binding, before)
         ordinary = {**binding, "mode": "comsol_static_scalar_v"}
         ordinary.pop("manifest")
-        self.assertEqual(two_prism_simion_trial._static_field_receipt(ordinary, Path("ordinary.json"))["mode"],
+        self.assertEqual(_oa_owner_applications_oa_mr_trial._static_field_receipt(ordinary, Path("ordinary.json"))["mode"],
                          "comsol_static_scalar_v")
         self.assertNotIn("native_solver_numerics",
-                         two_prism_simion_trial._static_field_receipt(ordinary, Path("ordinary.json")))
+                         _oa_owner_applications_oa_mr_trial._static_field_receipt(ordinary, Path("ordinary.json")))
 
     def test_seed_theory_qualification_tracks_actual_mirror_and_stripe_values(self) -> None:
         seed_mirror = (0.0, -5900.0, -2600.0, 4200.0, 6000.0)
@@ -768,6 +794,12 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
             contract["maximum_exit_transverse_velocity_bias_mm_per_us"], 0.0001,
         )
 
+    def test_geometric_exit_admission_has_one_current_owner(self) -> None:
+        self.assertIs(_accelerator_geometric_exit_validation,
+                      two_prism_simion_trial._accelerator_geometric_exit_validation)
+        with self.assertRaises(ImportError):
+            exec("from msplatform.analysis.oa_mr_trial import _accelerator_geometric_exit_validation")
+
     def test_geometric_exit_validation_uses_all_declared_particles(self) -> None:
         mass = 524.0
         component = two_prism_simion_trial._component_energy_per_charge_v
@@ -854,19 +886,19 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
                 charge_state=1, slow_energy_per_charge_v=5.3,
                 source_origin_project_mm=(0.0, -55.0, 32.0), composition_plan={}, local_scope=None,
                 direct_pose={"exit_project_mm": (0.0, -55.0, 0.0)},
-            accelerator_geometry_authority=geometry_authority(Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json"))
+            accelerator_geometry_authority=geometry_authority(Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json"))
         row = result["particle_rows"][0]
         self.assertEqual(result["source_frame_origin_project_mm"], [0.0, -55.0, 0.0])
         self.assertAlmostEqual(row["source_position_provider_mm"][1], -1.35182899425077)
         self.assertEqual(row["source_position_provider_mm"][2], 32.0)
         self.assertEqual(result["expected_particle_ids"], [7])
-        from msplatform.backends.simion.oa_focus_plan import derive
-        from msplatform.backends.simion.native_system_geometry import resolve_oa_mr_direct_pose
-        from tests.components.multi_reflection_tof.analysis.test_simion_candidate_reference import reframe_oa_mr_plan
+        from msplatform.applications.oa_focus_model import derive_focus_pa
+        from msplatform.assembly.models.oa_mr import resolve_oa_mr_direct_pose
+        from tests.components.multi_reflection_tof.analysis.test_mr_transport_physics import reframe_oa_mr_plan
         project = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"
-        actual_provider = derive(project.parent / "orthogonal_accelerator/config/two_zone_component_focus_campaign.json", geometry_profile=load_geometry_profile(json.loads((project.parent / "orthogonal_accelerator/config/two_zone_component_focus_campaign.json").read_text(encoding="utf-8"))["geometry_profile_id"]), mesh_mm_per_gu=[0.25, 0.25, 0.1])
-        actual_contract = two_prism_simion_trial.load_contract(project.parents[3] / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json")
-        parent = json.loads((project.parents[3] / "src/msplatform/workflows/config/oa_mr_two_zone_gap30_plan.json").read_text())
+        actual_provider = derive_focus_pa(project.parent / "orthogonal_accelerator/config/two_zone_component_focus_campaign.json", geometry_profile=load_geometry_profile(json.loads((project.parent / "orthogonal_accelerator/config/two_zone_component_focus_campaign.json").read_text(encoding="utf-8"))["geometry_profile_id"]), mesh_mm_per_gu=[0.25, 0.25, 0.1])
+        actual_contract = read_current_physical_model(project.parents[3] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").document
+        parent = json.loads((project.parents[3] / "tests/assembly/fixtures/oa_mr_gap30_current_plan.json").read_text())
         original_states = copy.deepcopy(selection)
         for plan in (parent, reframe_oa_mr_plan(parent, ((1, 0, 0), (0, 1, 0), (0, 0, 1))),
                      reframe_oa_mr_plan(parent, ((0, -1, 0), (1, 0, 0), (0, 0, 1)))):
@@ -876,7 +908,7 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
                 contract=actual_contract, provider_plan=actual_provider, resolved_campaign=campaign,
                 bunch_source=None, bunch_selection=selection, mass_th=524., charge_state=1,
                 slow_energy_per_charge_v=5.3, source_origin_project_mm=(0., -55., 32.),
-                composition_plan=plan, local_scope=None, direct_pose=direct, accelerator_geometry_authority=geometry_authority(Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json"))
+                composition_plan=plan, local_scope=None, direct_pose=direct, accelerator_geometry_authority=geometry_authority(Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json"))
             self.assertEqual(json.dumps(actual, sort_keys=True), json.dumps(result, sort_keys=True))
             self.assertEqual(selection, original_states)
             self.assertEqual(json.dumps(plan, sort_keys=True), before)
@@ -895,9 +927,9 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
                 source_origin_project_mm=(0.0, -55.0, 32.0), composition_plan={}, local_scope=None,
                 direct_pose={"exit_project_mm": (0.0, -55.0, 0.0)},
                 validated_provider_origin=(0.0, -72.25, -6.0),
-            accelerator_geometry_authority=geometry_authority(Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json"))
+            accelerator_geometry_authority=geometry_authority(Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json"))
             self.assertEqual(reused, result)
-            with self.assertRaisesRegex(CandidateContractError, "exit-plane mapping differs"):
+            with self.assertRaisesRegex(ModelContractError, "exit-plane mapping differs"):
                 _accelerator_geometric_exit_reference(
                     contract={}, provider_plan=provider_plan, resolved_campaign=campaign,
                     bunch_source=None, bunch_selection=selection, mass_th=524.0,
@@ -905,7 +937,7 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
                     source_origin_project_mm=(0.0, -55.0, 32.0), composition_plan={}, local_scope=None,
                     direct_pose={"exit_project_mm": (0.0, -55.0, 0.0)},
                     validated_provider_origin=(0.0, -72.25, -5.0),
-                accelerator_geometry_authority=geometry_authority(Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json"))
+                accelerator_geometry_authority=geometry_authority(Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json"))
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -940,7 +972,7 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
                     charge_state=1, slow_energy_per_charge_v=5.3,
                     source_origin_project_mm=(0.0, -55.0, 32.0), composition_plan={}, local_scope=None,
                     direct_pose={"exit_project_mm": (0.0, -55.0, 0.0)},
-                accelerator_geometry_authority=geometry_authority(Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json"))
+                accelerator_geometry_authority=geometry_authority(Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json"))
             self.assertEqual(full["expected_particle_ids"], list(range(1, 101)))
             self.assertAlmostEqual(
                 full["particle_rows"][0]["source_position_provider_mm"][1], -0.1,
@@ -952,14 +984,14 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
             "status": "accelerator_geometric_exit_invalid",
         }
         with (
-            patch.object(two_prism_simion_trial, "analyze_trial", return_value=observed),
+            patch.object(_oa_owner_applications_oa_mr_trial, "analyze_trial", return_value=observed),
             patch("sys.argv", [
                 "two_prism_simion_trial.py", "analyze",
                 "--log", "flight.log", "--trial-receipt", "trial.json",
                 "--output", "observation.json",
             ]),
         ):
-            self.assertEqual(two_prism_simion_trial.main(), 1)
+            self.assertEqual(_oa_owner_applications_oa_mr_trial.main(), 1)
 
     def test_short_exit_scope_rejects_energy_residual_without_detector_metrics(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -1052,13 +1084,51 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
                 ),
                 voltages,
             )
-        with self.assertRaisesRegex(CandidateContractError, "profile ring count"):
+        with self.assertRaisesRegex(ModelContractError, "profile ring count"):
             _accelerator_ring_voltages(
                 {"ring_voltages_v": [1.0] * 9}, {"ring_count": 10},
             )
 
+    def test_native_transport_controls_abi2_serializes_explicit_values(self) -> None:
+        """Test the technical encoder only; these values do not qualify a field or pose."""
+        from msplatform.adapters.simion.oa_mr_trial import (
+            write_trial_inputs, native_corridor_priority_lua, _single_center_source_fly2,
+        )
+        from msplatform.contracts.drift_phase_contract import resolve_drift_phase_contract, OPPOSITE_MIRROR_TURN
+        phase = resolve_drift_phase_contract({"nominal": {
+            "target_drift_period_ratio": 25.5, "fast_path_symmetry": OPPOSITE_MIRROR_TURN,
+        }})
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            result = write_trial_inputs(accelerator_pulse_mode="static", accelerator_pulse_requested=False,
+                accelerator_pulse_time_lua="", accelerator_safe_exit_only=False,
+                batch_scientific_event_locators=True, detector={"box": [-1, -60, -40, 1, -50, -30]},
+                endpoint_voltages=[100, 80, 0], exit_plane_lua="", field_lua="",
+                fly2=_single_center_source_fly2(mass_th=524, charge_state=1,
+                    source_slow_energy_per_charge_v=5, focus_y_mm=-55, release_z_mm=32),
+                fly2_path=root / "source.fly2", low_field_aperture={"x_mm": [-1, 1], "y_mm": [-10, 10]},
+                low_field_reference={"reference_plane_project_z_mm": 33},
+                mirror_voltages=[0, -5900, -2500, 4100, 6000], p1=190, p1_acceptance=[-10, 10],
+                p1_plane=-101, p2=-186, phase_contract=phase,
+                priority_lua=native_corridor_priority_lua(None),
+                prism_regions={"p1": [-10, 10, -110, -90], "p2": [-10, 10, 90, 110]},
+                regions={"negative": [-300, -100], "positive": [100, 300]}, ring_voltages=[],
+                runtime_fast_adjust_enable=False, sidecar_path=root / "mr_transport.operating_point.lua",
+                simion={"nonaccelerator_scale": 1}, stripe_biases=[-27, 0], target_k=25.5,
+                timeout=2000, trajectory_profile={"trajectory_quality": 8, "maximum_step_us": .002},
+                trajectory_recording={"mode": "fixed_interval", "interval_us": .1})
+            controls = (root / "mr_transport.operating_point.lua").read_text(encoding="utf-8")
+            self.assertIn("schema_version = 2", controls)
+            self.assertIn("role = 'mrtof_native_transport_controls'", controls)
+            self.assertIn("accelerator_provider = 'orthogonal_accelerator'", controls)
+            self.assertIn("mirror_voltages_v = { 0, -5900, -2500, 4100, 6000 }", controls)
+            self.assertIn("target_half_oscillation_count = 51", controls)
+            self.assertIn("accelerator_pulse_mode = 'static'", controls)
+            self.assertTrue(all(path.is_file() for path in result[1:]))
+            self.assertIn("tob = 0", (root / "source.fly2").read_text(encoding="utf-8"))
+
     def test_runtime_fast_adjust_uses_profile_sized_accelerator_vector(self) -> None:
-        source = native_resource_path("mrtof_candidate.lua").read_text(encoding="utf-8")
+        source = native_resource_path("mr_transport.lua").read_text(encoding="utf-8")
         self.assertIn("for local_id = 1,#values.accelerator do", source)
         self.assertNotIn("for local_id = 1,9 do", source)
 
@@ -1122,7 +1192,7 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
             "target_slow_turn_y_mm": 340.0,
             "target_drift_period_ratio": 25.5,
         }
-        result = _bunch_center_workpoint_validation(events, trial)
+        result = _bunch_center_workpoint_validation(events, trial, clean_action=clean_phase_effective_slow_action)
         self.assertEqual(result["status"], "observed")
         self.assertEqual(result["particle_id"], 1)
         self.assertAlmostEqual(result["residuals"]["P1_P2_positive_mirror_turn_y_mm"], 0.02)
@@ -1135,7 +1205,7 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
             ],
             0.0,
         )
-        stage = _bunch_center_prism_handoff_validation(events, trial)
+        stage = _bunch_center_prism_handoff_validation(events, trial, clean_action=clean_phase_effective_slow_action)
         self.assertEqual(stage["status"], "observed")
         self.assertEqual(stage["particle_id"], 1)
         self.assertEqual(stage["p2_low_field_reference_state"]["position_mm"], (0.0, -1.0, 33.0))
@@ -1146,16 +1216,16 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
 
         collision = {"kind": "terminal", "ion": 1, "t_us": 21.0, "code": -1}
         downstream_loss = events + [dict(collision, kind="splat"), collision]
-        self.assertEqual(_bunch_center_prism_handoff_validation(downstream_loss, trial), stage)
-        self.assertEqual(_bunch_center_workpoint_validation(downstream_loss, trial)["status"], "incomplete")
-        stripe_stage = _bunch_center_stripe_stage_validation(downstream_loss, trial)
+        self.assertEqual(_bunch_center_prism_handoff_validation(downstream_loss, trial, clean_action=clean_phase_effective_slow_action), stage)
+        self.assertEqual(_bunch_center_workpoint_validation(downstream_loss, trial, clean_action=clean_phase_effective_slow_action)["status"], "incomplete")
+        stripe_stage = _bunch_center_stripe_stage_validation(downstream_loss, trial, clean_action=clean_phase_effective_slow_action)
         self.assertEqual(stripe_stage["status"], "observed")
         self.assertEqual(stripe_stage["residuals"], result["residuals"])
         self.assertFalse(stripe_stage["full_workpoint_qualified"])
         coordinate_marker = state("drift_coordinate_return", 19., 0., -200., -1., -2.,
                                   k_before=25., fractional_k=25.4)
         marked = events[:-1] + [coordinate_marker] + events[-1:]
-        measured = _bunch_center_stripe_stage_validation(marked, trial)
+        measured = _bunch_center_stripe_stage_validation(marked, trial, clean_action=clean_phase_effective_slow_action)
         self.assertEqual(measured["status"], "observed")
         self.assertEqual(measured["residuals"], result["residuals"])
         self.assertFalse(measured["full_workpoint_qualified"])
@@ -1168,9 +1238,9 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
             event["x_mm"]=.031
             event["vx_mm_us"]=.019
         probe_trial=dict(trial,source_projection="measured_exit_centroid")
-        probe_source=two_prism_simion_trial.ProjectPhaseSpaceState((.031,-55.,0.),(.019,.013,-40.))
-        self.assertEqual(_bunch_center_stripe_stage_validation(probe_events,trial)["status"],"incomplete")
-        probe_stage=_bunch_center_stripe_stage_validation(probe_events,probe_trial,source_state=probe_source)
+        probe_source=ProjectPhaseSpaceState((.031,-55.,0.),(.019,.013,-40.))
+        self.assertEqual(_bunch_center_stripe_stage_validation(probe_events,trial, clean_action=clean_phase_effective_slow_action)["status"],"incomplete")
+        probe_stage=_bunch_center_stripe_stage_validation(probe_events,probe_trial,source_state=probe_source, clean_action=clean_phase_effective_slow_action)
         self.assertEqual(probe_stage["status"],"observed")
         self.assertAlmostEqual(probe_stage["residuals"]["Stripe_slow_turn_y_minus_L_mm"],.03)
         self.assertEqual(probe_events[0]["y_mm"],-55.)
@@ -1184,23 +1254,23 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
         ]
         for invalid in variants:
             with self.subTest(invalid_stage=invalid):
-                self.assertEqual(_bunch_center_stripe_stage_validation(invalid, trial)["status"], "incomplete")
+                self.assertEqual(_bunch_center_stripe_stage_validation(invalid, trial, clean_action=clean_phase_effective_slow_action)["status"], "incomplete")
         downstream_duplicate_turn = downstream_loss + [dict(events[4], t_us=22.0)]
         self.assertEqual(
-            _bunch_center_prism_handoff_validation(downstream_duplicate_turn, trial)["status"],
+            _bunch_center_prism_handoff_validation(downstream_duplicate_turn, trial, clean_action=clean_phase_effective_slow_action)["status"],
             "incomplete",
         )
         before_turn_loss = events[:4] + [dict(collision, t_us=3.4)] + events[4:]
         self.assertEqual(
-            _bunch_center_prism_handoff_validation(before_turn_loss, trial)["status"], "incomplete",
+            _bunch_center_prism_handoff_validation(before_turn_loss, trial, clean_action=clean_phase_effective_slow_action)["status"], "incomplete",
         )
         for index in range(5):
             with self.subTest(missing_event=index):
                 missing = events[:index] + events[index + 1:]
-                self.assertEqual(_bunch_center_prism_handoff_validation(missing, trial)["status"], "incomplete")
+                self.assertEqual(_bunch_center_prism_handoff_validation(missing, trial, clean_action=clean_phase_effective_slow_action)["status"], "incomplete")
             with self.subTest(duplicate_event=index):
                 duplicate = events[:index] + [events[index]] + events[index:]
-                self.assertEqual(_bunch_center_prism_handoff_validation(duplicate, trial)["status"], "incomplete")
+                self.assertEqual(_bunch_center_prism_handoff_validation(duplicate, trial, clean_action=clean_phase_effective_slow_action)["status"], "incomplete")
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1260,8 +1330,8 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
         self.assertNotIn("derive_two_zone_placement", source)
 
     def test_terminal_mirror_variation_is_authority_bound_and_envelope_checked(self) -> None:
-        contract_path = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json"
-        contract = two_prism_simion_trial.load_contract(contract_path)
+        contract_path = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json"
+        contract = read_current_physical_model(contract_path).document
         base = [0.0, -5920.610006, -2612.981546, 4190.462801, 6029.159820]
         variation = {
             "schema_version": 1,
@@ -1292,14 +1362,14 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
         self.assertEqual(advisory_target, variation["target_mirror_voltages_v"])
         invalid = copy.deepcopy(variation)
         invalid["base_mirror_voltages_v"][1] += 1
-        with self.assertRaisesRegex(CandidateContractError, "not bound"):
+        with self.assertRaisesRegex(ModelContractError, "not bound"):
             _apply_terminal_mirror_variation(
                 variation=invalid, base_voltages=base, contract=contract,
                 axial_energy_v=4372.010347796,
             )
 
     def test_active_screening_default_is_four_ns_and_scales_from_its_contract(self) -> None:
-        contract_path = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json"
+        contract_path = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json"
         numerics = json.loads(contract_path.read_text(encoding="utf-8"))["simion"]
         self.assertEqual(numerics["default_trajectory_profile_id"], "center_screening")
         base = dict(numerics["trajectory_profiles"]["center_screening"], profile_id="center_screening")
@@ -1332,9 +1402,9 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
             self.assertEqual(coarse["trajectory_quality"], 8)
             self.assertIn("numerical step scaling", coarse["purpose"])
         for invalid in (0.0, -1.0, float("nan"), float("inf")):
-            with self.assertRaises(CandidateContractError):
+            with self.assertRaises(ModelContractError):
                 _apply_trajectory_step_scale(base, invalid)
-        with self.assertRaises(CandidateContractError):
+        with self.assertRaises(ModelContractError):
             _apply_trajectory_step_scale({**base, "maximum_step_us": 1e308}, 2.0)
 
     def test_accelerator_energy_binding_distinguishes_command_from_target(self) -> None:
@@ -1360,13 +1430,13 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
             "finite_3d_gain_correction_v": correction,
         }
         with self.assertRaisesRegex(
-            CandidateContractError, "target axial energy and analyser",
+            ModelContractError, "target axial energy and analyser",
         ):
             _accelerator_energy_binding(
                 {**valid, "target_axial_energy_per_charge_v": target - 1.0}, target,
             )
         with self.assertRaisesRegex(
-            CandidateContractError, "finite-3D correction.*inconsistent",
+            ModelContractError, "finite-3D correction.*inconsistent",
         ):
             _accelerator_energy_binding(
                 {**valid, "finite_3d_gain_correction_v": correction + 0.1}, target,
@@ -1386,7 +1456,7 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
             },
         }
         expected = {"resolved": True}
-        selected_authority = geometry_authority(Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json")
+        selected_authority = geometry_authority(Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json")
         with patch.object(
             two_prism_simion_trial, "resolve_geometry", return_value=expected,
         ) as resolver:
@@ -1411,11 +1481,11 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
         )
 
     def test_trial_geometry_forwards_frozen_oa_assembly_to_real_p1_extension(self) -> None:
-        path = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json"
+        path = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json"
         contract = json.loads(path.read_text(encoding="utf-8"))
         contract["prisms"]["ground_shields"][0]["extension_to_accelerator_exit"] = {"clearance_mm": 1.0}
         original = copy.deepcopy(contract)
-        from msplatform.backends.simion.two_zone_candidate import resolve_closed_two_zone_electrodes
+        from msplatform.adapters.simion.two_zone_electrodes import resolve_closed_two_zone_electrodes
         from msplatform.components.orthogonal_accelerator.two_zone_geometry import resolve_closed_two_zone_geometry
         selected_authority = geometry_authority(contract)
         requirements = selected_authority["accelerator_requirements"]
@@ -1430,12 +1500,12 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
             "accelerator_iob_origin_mm": [-translation[0], -translation[1],
                 -translation[2] - requirements["local_pa"]["exit_z_mm"] - front],
         }
-        with self.assertRaisesRegex(CandidateContractError, "explicit accelerator placement"):
+        with self.assertRaisesRegex(ModelContractError, "explicit accelerator placement"):
             _resolve_trial_geometry(contract, contract, contract, accelerator_geometry_authority=geometry_authority(contract))
         result = _resolve_trial_geometry(contract, contract, contract, accelerator_assembly=assembly, accelerator_geometry_authority=geometry_authority(contract))
         shield = result["prism_ground_shields"][0]
         extension = shield["extension_to_accelerator_exit"]
-        from msplatform.backends.simion.mr_geometry import resolve_accelerator_assembly_transform
+        from msplatform.adapters.simion.mr_geometry import resolve_accelerator_assembly_transform
         from msplatform.components.multi_reflection_tof.provider import resolve_component
         placement = resolve_accelerator_assembly_transform(requirements, selected_authority["geometry_profile"],
             selected_authority["geometry_profile_id"], assembly)
@@ -1446,7 +1516,7 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
         self.assertEqual(projected["resolved_design"], result)
         missing = dict(design)
         missing.pop("accelerator_to_mr")
-        with self.assertRaisesRegex(CandidateContractError, "explicit accelerator placement"):
+        with self.assertRaisesRegex(ModelContractError, "explicit accelerator placement"):
             resolve_component(missing, geometry_profile_id=selected_authority["geometry_profile_id"])
         self.assertEqual(extension["resolved_end_z_mm"], -1.0)
         self.assertEqual(extension["exit_support_downstream_z_mm"], 0.0)
@@ -1454,16 +1524,16 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
         self.assertEqual(contract, original)
         invalid = copy.deepcopy(assembly)
         invalid["accelerator_resolved_electrodes"]["acceleration_direction"] = "+z"
-        with self.assertRaisesRegex(CandidateContractError, "matching OA support/placement authority"):
+        with self.assertRaisesRegex(ModelContractError, "matching OA support/placement authority"):
             _resolve_trial_geometry(contract, contract, contract, accelerator_assembly=invalid, accelerator_geometry_authority=geometry_authority(contract))
 
     def test_real_p1_extension_consumes_changed_profile_and_explicit_placement(self) -> None:
-        from msplatform.backends.simion.two_zone_candidate import resolve_closed_two_zone_electrodes
+        from msplatform.adapters.simion.two_zone_electrodes import resolve_closed_two_zone_electrodes
         from msplatform.components.orthogonal_accelerator.two_zone_geometry import resolve_closed_two_zone_geometry
         from msplatform.components.multi_reflection_tof.accelerator_requirements import read_accelerator_geometry_authority
 
         project = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"
-        contract = json.loads((project.parents[3] / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json").read_text(encoding="utf-8"))
+        contract = json.loads((project.parents[3] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").read_text(encoding="utf-8"))
         contract["prisms"]["ground_shields"][0]["extension_to_accelerator_exit"] = {"clearance_mm": 1.0}
         authority = geometry_authority(contract)
         requirements = authority["accelerator_requirements"]
@@ -1611,7 +1681,7 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
 
         invalid = copy.deepcopy(seed)
         invalid["nominal_injection_angle_degrees"] = 0.0
-        with self.assertRaisesRegex(CandidateContractError, "finite positive"):
+        with self.assertRaisesRegex(ModelContractError, "finite positive"):
             _p2_handoff_targets(invalid, contract)
 
     def test_schema5_native_source_uses_fixed_source_energy_not_turning_energy(self) -> None:
@@ -1685,7 +1755,7 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
         self.assertEqual(selected[1:], (slow, axial, voltages, target_k))
         invalid = copy.deepcopy(authority)
         invalid["slow_energy_per_charge_v"] = 5.0
-        with self.assertRaisesRegex(CandidateContractError, "differs from its source summary"):
+        with self.assertRaisesRegex(ModelContractError, "differs from its source summary"):
             _fixed_mirror_stripe_source_state(invalid, mirror, stripe, contract)
 
     def test_schema5_native_source_accepts_selected_exact_k_energy_within_search_envelope(self) -> None:
@@ -1698,7 +1768,7 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
         _, source_energy = _schema5_native_source_state(summary, contract, selected)
         self.assertEqual(source_energy, 5.0)
 
-        with self.assertRaisesRegex(CandidateContractError, "outside the contract search envelope"):
+        with self.assertRaisesRegex(ModelContractError, "outside the contract search envelope"):
             _schema5_native_source_state(summary, contract, 4500.0000001)
 
     def test_single_center_source_state_uses_energy_mass_charge_and_direction(self) -> None:
@@ -1724,9 +1794,9 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
             invalid = dict(trial)
             del invalid[missing]
             with self.subTest(missing=missing):
-                with self.assertRaises(CandidateContractError):
+                with self.assertRaises(ModelContractError):
                     _single_center_source_state(invalid)
-        with self.assertRaisesRegex(CandidateContractError, "Fly2 \+project-y"):
+        with self.assertRaisesRegex(ModelContractError, r"Fly2 \+project-y"):
             _single_center_source_state({
                 **trial,
                 "source_direction_project": [0.0, 0.0, -1.0],
@@ -1788,7 +1858,7 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
 
         for invalid_summary, invalid_contract, message in cases:
             with self.subTest(message=message):
-                with self.assertRaisesRegex(CandidateContractError, message):
+                with self.assertRaisesRegex(ModelContractError, message):
                     _schema5_native_source_state(
                         invalid_summary, invalid_contract, 4000.0,
                     )
@@ -1824,7 +1894,7 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
             )
             schedule["source"].pop("source_fly2_sha256")
             path.write_text(json.dumps(schedule), encoding="utf-8")
-            with self.assertRaisesRegex(CandidateContractError, "source identity"):
+            with self.assertRaisesRegex(ModelContractError, "source identity"):
                 _load_frozen_accelerator_pulse_schedule(path)
 
     def test_complete_bunch_schedule_identity_is_accepted(self) -> None:
@@ -1851,7 +1921,7 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
             )
             del schedule["solver_problem_identity"]
             path.write_text(json.dumps(schedule), encoding="utf-8")
-            with self.assertRaisesRegex(CandidateContractError, "bunch pulse schedule"):
+            with self.assertRaisesRegex(ModelContractError, "bunch pulse schedule"):
                 _load_frozen_accelerator_pulse_schedule(path)
 
 
@@ -1962,7 +2032,7 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
             }), encoding="utf-8")
             log = root / "flight.log"
             log.write_text("", encoding="utf-8")
-            with self.assertRaisesRegex(CandidateContractError, "forbids all P1/P2"):
+            with self.assertRaisesRegex(ModelContractError, "forbids all P1/P2"):
                 analyze_trial(log_path=log, trial_receipt_path=receipt,
                               output_path=root / "observation.json")
 
@@ -1981,7 +2051,7 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
                 "MRTOF_EVENT prism_voltage_switch ion=1 electrode=17 "
                 "t_us=10 from_v=-179 to_v=-140\n", encoding="utf-8",
             )
-            with self.assertRaisesRegex(CandidateContractError, "forbidden P1/P2"):
+            with self.assertRaisesRegex(ModelContractError, "forbidden P1/P2"):
                 analyze_trial(log_path=log, trial_receipt_path=receipt,
                               output_path=root / "observation.json")
 
@@ -2009,7 +2079,7 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
             }), encoding="utf-8")
             log = root / "flight.log"
             log.write_text("", encoding="utf-8")
-            with self.assertRaisesRegex(CandidateContractError, "exactly one pulse-off"):
+            with self.assertRaisesRegex(ModelContractError, "exactly one pulse-off"):
                 analyze_trial(log_path=log, trial_receipt_path=receipt,
                               output_path=root / "missing.json")
             safe_exit_only = json.loads(receipt.read_text(encoding="utf-8"))
@@ -2077,7 +2147,7 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
                 1,
             )
             log.write_text(event.replace("1.86736875912 ", "1.88 ", 1), encoding="utf-8")
-            with self.assertRaisesRegex(CandidateContractError, "common pulse boundary"):
+            with self.assertRaisesRegex(ModelContractError, "common pulse boundary"):
                 analyze_trial(
                     log_path=log, trial_receipt_path=receipt,
                     output_path=root / "mismatch.json",
@@ -2124,7 +2194,7 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
             self.assertEqual(validation["particle_count"], 2)
             self.assertEqual(validation["event_count"], 2)
             log.write_text(event.format(ion=1), encoding="utf-8")
-            with self.assertRaisesRegex(CandidateContractError, "particle 2 must have exactly one"):
+            with self.assertRaisesRegex(ModelContractError, "particle 2 must have exactly one"):
                 analyze_trial(
                     log_path=log, trial_receipt_path=receipt,
                     output_path=root / "missing.json",

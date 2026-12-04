@@ -9,7 +9,7 @@ from functools import partial
 from pathlib import Path
 import sys
 
-from msplatform.backends.simion.tracing_units import tracing_applicability
+from msplatform.applications.tracing_recovery import tracing_applicability
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.owner import run_managed_stage
 from msplatform.io.manifest_records import file_record

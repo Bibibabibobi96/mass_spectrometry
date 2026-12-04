@@ -13,7 +13,7 @@ from msplatform.applications.oa_two_zone_simion import analyze_transport
 from msplatform.io.manifest_records import file_record
 from msplatform.results.export import export_csv
 from msplatform.results.oa_two_zone_products import open_transport_particles
-from tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_candidate_n100_transport import source
+from tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_oa_two_zone_transport import source
 
 
 class TransportParticleTableTests(unittest.TestCase):

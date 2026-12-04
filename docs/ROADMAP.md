@@ -400,7 +400,7 @@ The earlier local Changed attempt recorded 10 PASS, one FAIL and 14 blocked stag
 full Repository green. CI run `43258894135` subsequently completed Changed successfully after rerunning its two originally failed test IDs; Repository was skipped. The Windows process-query denial still needs diagnosis.
 Existing independent sources, historical state readers, neutral transforms and genuine recovery
 remain. The segmented MP-to-IP producer has since been retired; current continuous tracking uses
-original births through the public trace author snapshot. A new public gas-property database is deferred
+original births through the public TraceAuthorSnapshot. A new public gas-property database is deferred
 beyond P4; existing IP/HS1 and dual-cone/SDS migration and correctness remain P4 obligations.
 Formal reusable implementations and necessary scientific strategies belong to
 `src/msplatform`; research inputs, history, tests and development tools remain outside that
@@ -646,11 +646,10 @@ consumer. Original numerical, coverage, duplicate/error and managed-owner checks
 pass, including 36 focused tests. Complete installation, Repository and final
 same-candidate acceptance remain OPEN.
 
-RF publication compilation, freshness and author governance now have one installed
-`msplatform.workflows.rf_publication` owner. Its PowerShell freezer selects only
-that installed implementation and the explicitly supplied research inputs; it no
-longer imports or executes the RF project resolver. The project retains its named
-research profiles and a thin author entry. Frozen positive/stale/immutable-source
+RF publication compilation uses `msplatform.inputs.rf_design`. Freshness and author
+governance use `msplatform.applications.rf_design_publication`. Its PowerShell freezer
+holds the actual installed implementation and the explicitly supplied scientific inputs.
+Frozen positive/stale/immutable-source
 checks and the original publication/gate regressions pass. Focused ordinary wheel
 and sdist-rebuilt consumers pass outside the checkout with project imports denied;
 complete Repository and final same-candidate acceptance remain OPEN.
@@ -724,7 +723,7 @@ status table or a promise to preserve each historical workflow as a permanent pa
 | Single-reflection flight convergence | Public Recipe, particle release, SIMION tracing and results; historical request versions are read-only | The old recorded-birth producer and its PowerShell entry have been removed. Complete automatic pulse discovery and retirement of the remaining old preparation/runtime package remain OPEN; software mechanism tests do not qualify new native flight. |
 | Withdrawn local frontend and cooled products; retained shared source support | Exclusive product code, recipes and policies were withdrawn; independently used shared resources, initial-state reader and SFI/IP functionality remain | Withdrawal is a scope decision, not scientific acceptance. Legacy shared-resource labels and the distinct MR IP/prism study are not the retired product; preserve historical records and verify installed/frozen closure separately. |
 | Manifest and retention policy | `io.manifest_records`, execution verification/retention and explicit native policy; actual Python/PS publishers and freezers | Root production facades retired after policy closure, including candidate failure/finalization paths. Existing writer, capacity and historical evidence protections remain. |
-| MP-to-IP preparation and continuous tracking | The MP-to-IP segmented state-handoff producer is retired; continuous original-birth tracking uses the public 追踪作者快照, explicit field source and one gas environment. | RF–IP Store recovery and RF–IP–MR preflight have software evidence with inert native leaves. Installed and native coupled-field/HS1 qualification remain OPEN. |
+| MP-to-IP preparation and continuous tracking | The MP-to-IP segmented state-handoff producer is retired; continuous original-birth tracking uses the public TraceAuthorSnapshot, explicit field source and one gas environment. | RF–IP Store recovery and RF–IP–MR preflight have software evidence with inert native leaves. Installed and native coupled-field/HS1 qualification remain OPEN. |
 | MR native static-field provider | `backends.simion.native_static_field_provider` and `native_corridor_plan`; project launcher and downstream workpoint consumers | Former analysis copies retired with native compilation, GEM/binding and grid planning unchanged; ordinary-install and applicable native acceptance remain OPEN |
 | Dual-cone SIMION input preparation | `backends.simion.dual_cone_transport` and canonical source serializers; Program resource/callers migrated, old preparation/source/Program copies retired | Ordinary installation and explicit observation cadence delivered; actual seven-electrode field/ion-flight integration stays OPEN |
 | 环境、恢复与原生查看 | `execution`／`applications`；运行owner与故障矩阵 | 一次部署、单一owner；历史action仅作数据语义读取 |

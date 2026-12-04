@@ -1,6 +1,8 @@
 """Standalone OA geometry compilation; no native solver is invoked."""
 from __future__ import annotations
 
+from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
+
 import copy
 import json
 from pathlib import Path
@@ -12,9 +14,8 @@ import tempfile
 import unittest
 
 from msplatform import assembly, components, examples
-from msplatform.backends import simion
-from msplatform.backends.simion.native_plans import plan_geometry_build
-from msplatform.backends.simion.oa_compiler import _extent, _inside, _samples
+from msplatform.adapters.simion.geometry_plan import plan_geometry_build
+from msplatform.adapters.simion.oa_compiler import _extent, _inside, _samples
 from msplatform.adapters.simion.resources import structural_seed_path
 from msplatform.components.orthogonal_accelerator.geometry_members import iter_geometry_members
 from msplatform.io.manifest_records import file_record
@@ -23,9 +24,9 @@ from msplatform.adapters.simion.lua_serialization import lua_value
 
 
 def oa_inputs():
-    study = examples.load_example('oa_two_three_geometric_v1')
-    parts = {name:components.resolve_component(request) for name,request in study.component_requests.items()}
-    instrument = assembly.assemble(study.recipe,parts)
+    study = examples.load_example_document('oa_two_three_geometric_v1')
+    parts = {name:components.resolve_component(request) for name,request in study['component_requests'].items()}
+    instrument = assembly.assemble(study['composition'],parts)
     domains = {}
     for name,design in instrument.components_resolved.items():
         extents = [_extent(member['shape']) for member in iter_geometry_members(design)]
@@ -62,7 +63,7 @@ class OaGeometryCompilerTests(unittest.TestCase):
         repo = Path(__file__).resolve().parents[2]
         selected = enumerate_python_sources(repo,package_roots=['src/msplatform'],
             provider_root='src/msplatform',resource_suffixes=('.schema.json',))
-        names = ['two_zone_candidate','rectangular_accelerator','bare_three_zone_component']
+        names = ['two_zone_electrodes','rectangular_accelerator','bare_three_zone_electrodes']
         with tempfile.TemporaryDirectory(prefix='oa-frozen-') as directory:
             root = Path(directory)
             for relative in selected:
@@ -70,13 +71,13 @@ class OaGeometryCompilerTests(unittest.TestCase):
                 destination.parent.mkdir(parents=True,exist_ok=True)
                 shutil.copyfile(repo/relative,destination)
             for name in names:
-                relative = 'src/msplatform/backends/simion/'+name+'.py'
+                relative = 'src/msplatform/adapters/simion/'+name+'.py'
                 self.assertIn(relative,selected)
                 self.assertEqual((root/relative).read_bytes(),(repo/relative).read_bytes())
             code = """import importlib,json,pathlib,sys
 root=pathlib.Path(sys.argv[1]);sys.path[:0]=[str(root/'src'),*json.loads(sys.argv[2])]
 for name in json.loads(sys.argv[3]):
- module=importlib.import_module('msplatform.backends.simion.'+name)
+ module=importlib.import_module('msplatform.adapters.simion.'+name)
  assert pathlib.Path(module.__file__).resolve().is_relative_to(root.resolve()),module.__file__
 print('FROZEN_OA_ORIGINS=PASS')
 """
@@ -84,7 +85,7 @@ print('FROZEN_OA_ORIGINS=PASS')
             completed = subprocess.run(command,cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=60)
             self.assertEqual(completed.returncode,0,completed.stdout+completed.stderr)
             self.assertIn('FROZEN_OA_ORIGINS=PASS',completed.stdout)
-            (root/'src/msplatform/backends/simion/rectangular_accelerator.py').unlink()
+            (root/'src/msplatform/adapters/simion/rectangular_accelerator.py').unlink()
             missing = subprocess.run(command,cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=60)
             self.assertNotEqual(missing.returncode,0)
             self.assertIn('rectangular_accelerator',missing.stderr)
@@ -92,7 +93,7 @@ print('FROZEN_OA_ORIGINS=PASS')
     def test_two_variants_compile_complete_groups_and_real_member_witnesses(self):
         instrument,numerics = oa_inputs()
         original = copy.deepcopy(((instrument.composition_plan,instrument.components_resolved),numerics))
-        compiled = simion.compile_geometry(instrument,numerics=numerics)
+        compiled = compile_assembly_geometry(instrument,numerics=numerics)
         self.assertEqual(compiled.frontend_geometry['role'],'simion_independent_oa_geometry')
         self.assertEqual(set(compiled.frontend_gems),{'two','three'})
         self.assertEqual(compiled.downstream_specs,())
@@ -109,10 +110,10 @@ print('FROZEN_OA_ORIGINS=PASS')
 
     def test_native_namespace_permutation_does_not_change_mechanics(self):
         instrument,numerics = oa_inputs()
-        original = simion.compile_geometry(instrument,numerics=numerics)
+        original = compile_assembly_geometry(instrument,numerics=numerics)
         numerics['electrode_group_native_ids'] = {name:{group:200-i for i,group in enumerate(mapping)}
             for name,mapping in original.frontend_geometry['electrode_bindings'].items()}
-        changed = simion.compile_geometry(instrument,numerics=numerics)
+        changed = compile_assembly_geometry(instrument,numerics=numerics)
         self.assertEqual(original.components_resolved,changed.components_resolved)
         self.assertEqual(original.frontend_geometry['numerical_domains'],changed.frontend_geometry['numerical_domains'])
         self.assertNotEqual(original.frontend_gems,changed.frontend_gems)
@@ -121,12 +122,12 @@ print('FROZEN_OA_ORIGINS=PASS')
     def test_single_local_scope_retains_parent_and_uses_one_real_seed(self):
         instrument,numerics = oa_inputs()
         # The public local scope retains and revalidates the complete recipe.
-        study = examples.load_example('oa_two_three_geometric_v1')
-        parts = {n:components.resolve_component(r) for n,r in study.component_requests.items()}
-        local = assembly.assemble(study.recipe,parts,local_scope=dict(instance_ids=['two'],research_scope='raw OA',boundary_assumptions='geometry only'))
-        compiled = simion.compile_geometry(local,numerics=dict(component_domains={'two':numerics['component_domains']['two']}))
+        study = examples.load_example_document('oa_two_three_geometric_v1')
+        parts = {n:components.resolve_component(r) for n,r in study['component_requests'].items()}
+        local = assembly.assemble(study['composition'],parts,local_scope=dict(instance_ids=['two'],research_scope='raw OA',boundary_assumptions='geometry only'))
+        compiled = compile_assembly_geometry(local,numerics=dict(component_domains={'two':numerics['component_domains']['two']}))
         self.assertEqual(set(compiled.frontend_gems),{'two'})
-        self.assertEqual(len(compiled.frontend_geometry['composition_plan']['recipe']['instances']),2)
+        self.assertEqual(len(compiled.frontend_geometry['composition_plan']['composition']['instances']),2)
         root = Path('C:/oa-plan')
         plan = plan_geometry_build(compiled,run_directory=root,seed_record=file_record(structural_seed_path(1),'required_evidence'),native_path_resource=root/'native_run_path.lua')
         self.assertEqual([op['operation_id'] for op in plan.operations],['geometry_two','build_geometry','verify_geometry'])
@@ -138,7 +139,7 @@ print('FROZEN_OA_ORIGINS=PASS')
 
     def test_multi_instance_native_pose_translates_local_pa_origin_once(self):
         instrument,numerics = oa_inputs()
-        compiled = simion.compile_geometry(instrument,numerics=numerics)
+        compiled = compile_assembly_geometry(instrument,numerics=numerics)
         root = Path('C:/oa-plan')
         plan = plan_geometry_build(compiled,run_directory=root,seed_record=file_record(structural_seed_path(2),'required_evidence'),native_path_resource=root/'native_run_path.lua')
         spec = plan.materializations[str(root/'inputs/geometry_iob.lua')]
@@ -151,14 +152,14 @@ print('FROZEN_OA_ORIGINS=PASS')
         self.assertEqual(sum('REFINE' in row['success_marker'] for row in plan.operations),0)
 
     def test_cylindrical_three_zone_keeps_existing_side_opening_and_ideal_sheets(self):
-        study = examples.load_example('oa_two_three_geometric_v1')
-        request = copy.deepcopy(study.component_requests['three'])
+        study = examples.load_example_document('oa_two_three_geometric_v1')
+        request = copy.deepcopy(study['component_requests']['three'])
         request['design']['requirements']['geometry']['cross_section'] = 'cylindrical'
         parts = {name:components.resolve_component(request if name=='three' else source)
-                 for name,source in study.component_requests.items()}
-        instrument = assembly.assemble(study.recipe,parts)
+                 for name,source in study['component_requests'].items()}
+        instrument = assembly.assemble(study['composition'],parts)
         _,numerics = oa_inputs()
-        compiled = simion.compile_geometry(instrument,numerics=numerics)
+        compiled = compile_assembly_geometry(instrument,numerics=numerics)
         self.assertIn('cylinder(',compiled.frontend_gems['three'].lower())
         self.assertIn('physical_side_opening',{row['label'] for row in compiled.frontend_geometry['raw_physical_samples']['three'] if row.get('metal') is False})
         self.assertEqual(len([m for m in iter_geometry_members(instrument.components_resolved['three'])
@@ -173,4 +174,4 @@ print('FROZEN_OA_ORIGINS=PASS')
         bad = copy.deepcopy(numerics);bad['component_domains']['two']['pa_bounds_mm']['z_min']+=.05;bad['component_domains']['two']['pa_bounds_mm']['z_max']+=.05;invalids.append(bad)
         for bad in invalids:
             with self.subTest(numerics=bad),self.assertRaises(ValueError):
-                simion.compile_geometry(instrument,numerics=bad)
+                compile_assembly_geometry(instrument,numerics=bad)

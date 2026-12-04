@@ -6,10 +6,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 from msplatform.io.file_identity import file_sha256
-from msplatform.backends.simion.pa_family_cache import canonical_pa_family_cache_key
+from msplatform.adapters.simion.pa_identity import canonical_pa_family_cache_key
 from msplatform.adapters.simion import standalone_pa_response_set
-from msplatform.backends.simion.oa_focus_plan import derive
-from msplatform.backends.simion.oa_focus_identity import expected_files, identity
+from msplatform.applications.oa_focus_model import derive_focus_pa as derive
+from msplatform.adapters.simion.oa_focus_identity import expected_files, identity
 from msplatform.components.orthogonal_accelerator.two_zone_geometry import load_geometry_profile
 
 
@@ -56,7 +56,7 @@ class ComponentFocusPAPlanTests(unittest.TestCase):
         def changed_contract(path):
             return "A" * 64 if Path(path) == contract else file_sha256(path)
 
-        with patch("msplatform.backends.simion.oa_focus_identity.file_sha256", side_effect=changed_contract):
+        with patch("msplatform.adapters.simion.oa_focus_identity.file_sha256", side_effect=changed_contract):
             changed = identity(plan, builder, executable)
         self.assertNotEqual(value["builder_identity"]["response_set_contract_sha256"], changed["builder_identity"]["response_set_contract_sha256"])
         self.assertNotEqual(canonical_pa_family_cache_key(value), canonical_pa_family_cache_key(changed))
@@ -86,8 +86,8 @@ class ComponentFocusPAPlanTests(unittest.TestCase):
 
     def test_store_controller_owns_native_verification_and_runtime_claims(self) -> None:
         root = Path(__file__).resolve().parents[4]
-        controller = (root / "src/msplatform/backends/simion/oa_focus_controller_store.py").read_text(encoding="utf-8")
-        workflow = (root / "src/msplatform/workflows/oa_focus_controller.py").read_text(encoding="utf-8")
+        controller = (root / "src/msplatform/applications/oa_focus_controller.py").read_text(encoding="utf-8")
+        workflow = (root / "src/msplatform/applications/oa_focus_controller.py").read_text(encoding="utf-8")
         self.assertIn("session.run_process", controller)
         self.assertIn("put_asset_claimed", controller)
         self.assertIn("claim_token", controller)

@@ -6,9 +6,7 @@ import math
 from pathlib import Path
 import unittest
 
-from msplatform.components.multi_reflection_tof.candidate_contract import (
-    CandidateContractError,
-)
+from msplatform.contracts.machine_contracts import ModelContractError
 from msplatform.components.multi_reflection_tof.prism_handoff import (
     ProjectPhaseSpaceState,
     TwoPrismTransportObservation,
@@ -58,7 +56,7 @@ class TwoPrismHandoffTest(unittest.TestCase):
     def setUpClass(cls) -> None:
         project = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"
         cls.contract = json.loads(
-            (project.parents[3] / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json").read_text(
+            (project.parents[3] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").read_text(
                 encoding="utf-8"
             )
         )
@@ -106,13 +104,13 @@ class TwoPrismHandoffTest(unittest.TestCase):
         del missing["dual_stripe_l0"]["theory_function_coordinate_registration"][
             "function_y_zero_project_y_mm"
         ]
-        with self.assertRaises(CandidateContractError):
+        with self.assertRaises(ModelContractError):
             audit_two_prism_voltage_definition(missing)
         nonfinite = copy.deepcopy(self.contract)
         nonfinite["dual_stripe_l0"]["theory_function_coordinate_registration"][
             "function_y_zero_project_y_mm"
         ] = math.nan
-        with self.assertRaises(CandidateContractError):
+        with self.assertRaises(ModelContractError):
             audit_two_prism_voltage_definition(nonfinite)
 
     def test_exact_turn_and_reference_states_have_two_zero_residuals(self) -> None:
@@ -156,7 +154,7 @@ class TwoPrismHandoffTest(unittest.TestCase):
         turn = _state((0.0, 0.0, 280.0), (0.0, 1.0, 0.0))
         observation = TwoPrismTransportObservation(reference, reference, reference, turn, True)
         for value in (0.0, -0.1, math.nan, math.inf):
-            with self.subTest(value=value), self.assertRaises(CandidateContractError):
+            with self.subTest(value=value), self.assertRaises(ModelContractError):
                 prism_handoff_residuals(
                     observation,
                     target_positive_mirror_turn_y_mm=0.0,
@@ -167,10 +165,10 @@ class TwoPrismHandoffTest(unittest.TestCase):
         source = _state((0.0, 0.0, 0.0), (0.0, 0.0, -1.0))
         outbound = _state((0.0, -8.0, 33.0), (0.0, 1.0, 2.0))
         turn = _state((0.0, 0.0, 280.0), (0.0, 1.0, 0.0))
-        with self.assertRaises(CandidateContractError):
+        with self.assertRaises(ModelContractError):
             TwoPrismTransportObservation(source, source, outbound, turn, False)
         for velocity in ((0.0, -1.0, 2.0), (0.0, 1.0, -2.0)):
-            with self.subTest(velocity=velocity), self.assertRaises(CandidateContractError):
+            with self.subTest(velocity=velocity), self.assertRaises(ModelContractError):
                 TwoPrismTransportObservation(
                     source,
                     source,
@@ -183,7 +181,7 @@ class TwoPrismHandoffTest(unittest.TestCase):
             _state((0.0, 0.0, 280.0), (0.0, -1.0, 0.0)),
             _state((0.0, 0.0, 280.0), (0.0, 1.0, 0.1)),
         ):
-            with self.assertRaises(CandidateContractError):
+            with self.assertRaises(ModelContractError):
                 TwoPrismTransportObservation(source, source, outbound, bad_turn, True)
 
     def test_simion_receipt_keeps_distinct_reference_and_turn_states(self) -> None:
@@ -198,17 +196,17 @@ class TwoPrismHandoffTest(unittest.TestCase):
     def test_simion_receipt_rejects_bad_sequence_collision_and_missing_state(self) -> None:
         source = _state((0.0, -55.0, 0.0), (0.0, 0.0, -1.0))
         collision = [*_events()[:-1], {"kind": "terminal", "ion": 1, "splat": -1}]
-        with self.assertRaises(CandidateContractError):
+        with self.assertRaises(ModelContractError):
             observation_from_simion_events(collision, source)
 
         reordered = copy.deepcopy(_events())
         reordered[3]["t_us"] = 2.5
-        with self.assertRaises(CandidateContractError):
+        with self.assertRaises(ModelContractError):
             observation_from_simion_events(reordered, source)
 
         missing_state = copy.deepcopy(_events())
         del missing_state[3]["vy_mm_us"]
-        with self.assertRaises(CandidateContractError):
+        with self.assertRaises(ModelContractError):
             observation_from_simion_events(missing_state, source)
 
 

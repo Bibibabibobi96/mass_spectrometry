@@ -1,4 +1,4 @@
-"""Project resolved dual-cone geometry into explicit SIMION grid coordinates."""
+"""Project explicit dual-cone metal bounds into the declared SIMION grid."""
 from __future__ import annotations
 import math
 from typing import Any
@@ -11,7 +11,7 @@ def device_to_workbench_offsets(numerics: dict[str, Any]) -> tuple[float, float,
         raise ValueError("SIMION coordinate offsets must be finite")
     return offsets
 
-def geometry_grid(resolved: dict[str, Any], numerics: dict[str, Any]) -> dict[str, Any]:
+def geometry_grid(resolved: dict[str, Any], numerics: dict[str, Any], *, metal_bounds) -> dict[str, Any]:
     if resolved.get("role") != "dual_cone_tandem_quadrupole_resolved_geometry":
         raise ValueError("resolved geometry role differs")
     if numerics.get("role") != "dual_cone_simion_solver_numerics":
@@ -29,30 +29,7 @@ def geometry_grid(resolved: dict[str, Any], numerics: dict[str, Any]) -> dict[st
         raise ValueError("PA grid_points_xyz must contain integer counts of at least three")
     offsets = device_to_workbench_offsets(numerics)
     spans = tuple((counts[axis] - 1) * mmgu for axis in "xyz")
-    geometry = resolved["geometry_mm"]
-    radius = float(geometry["low_pressure_enclosure"]["radius_mm"])
-    bounds = []
-    for name in ("first_cone", "second_cone"):
-        cone = geometry[name]
-        bounds.append(((-radius, radius), (-radius, radius),
-                       (float(cone["aperture_reference_z_mm"]),
-                        float(cone["theoretical_base_z_at_enclosure_radius_mm"]))))
-    plate = geometry["downstream_aperture_plate"]
-    pr = float(plate["outer_radius_mm"])
-    bounds.append(((-pr, pr), (-pr, pr),
-                   (float(plate["upstream_face_z_mm"]), float(plate["downstream_face_z_mm"]))))
-    for name in ("stage_1_elliptical_quadrupole", "stage_2_round_quadrupole"):
-        for rod in geometry[name]["rod_array"]["rods"]:
-            if "radius_mm" in rod:
-                ex = ey = float(rod["radius_mm"])
-            else:
-                a, b, angle = (float(rod[key]) for key in
-                               ("semi_major_axis_mm", "semi_minor_axis_mm", "major_axis_angle_rad"))
-                ex = math.hypot(a * math.cos(angle), b * math.sin(angle))
-                ey = math.hypot(a * math.sin(angle), b * math.cos(angle))
-            x, y = float(rod["center_x_mm"]), float(rod["center_y_mm"])
-            bounds.append(((x-ex, x+ex), (y-ey, y+ey),
-                           (float(rod["z_min_mm"]), float(rod["z_max_mm"]))))
+    bounds = metal_bounds
     for body in bounds:
         for (lo, hi), offset, span in zip(body, offsets, spans, strict=True):
             if not all(math.isfinite(v) for v in (lo, hi, span)) or lo > hi or lo+offset < 0 or hi+offset > span:

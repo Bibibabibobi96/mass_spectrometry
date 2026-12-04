@@ -10,10 +10,11 @@ from unittest.mock import patch
 
 from tests.contracts.test_simion_geometry_compiler import compiler_inputs
 from tests.contracts.test_simion_native_plans import SEED
-from msplatform.backends.simion.compiler import compile_geometry
+from msplatform.adapters.simion.geometry_compiler import compile_geometry
 from msplatform.adapters.simion.geometry_execution import execute_geometry, GEOMETRY_RESOURCES
-from msplatform.backends.simion.native_plans import plan_geometry_build
-from msplatform.io.manifest_records import verify_record
+from msplatform.adapters.simion.geometry_plan import geometry_plan_source_paths, plan_geometry_build
+from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
+from msplatform.io.manifest_records import file_record, verify_record
 
 
 class InertSession:
@@ -55,7 +56,7 @@ class GeometryExecutionTests(unittest.TestCase):
     def prepared(self, directory, **options):
         root = Path(directory)
         assembly, numerics, _ = compiler_inputs(root / "author")
-        compiled = compile_geometry(assembly, numerics=numerics)
+        compiled = compile_geometry(admit_split_geometry_facts(assembly), numerics=numerics)
         return compiled, InertSession(root / "run", compiled, **options)
 
     def test_materializes_actual_plan_and_frozen_resources_without_extra_actions(self):
@@ -77,6 +78,11 @@ class GeometryExecutionTests(unittest.TestCase):
                 verify_record(name, record)
                 self.assertEqual(Path(record["path"]).parent, session.input_dir / "native_sources")
             self.assertEqual(Path(session.inputs["structural_seed"]["path"]).read_bytes(), Path(SEED["path"]).read_bytes())
+            for name, source in geometry_plan_source_paths().items():
+                record = session.inputs["native_source_" + name]
+                self.assertEqual(Path(record["path"]).read_bytes(), source.read_bytes())
+                for _, options in session.calls:
+                    self.assertIn(record, options["immutable_input_records"])
             product = result["manifest_extra_fields"]["products"]["geometry"]
             self.assertEqual(product["metadata"]["field_status"], "not_solved")
             self.assertEqual(product["metadata"]["relocation_qualification"], "not_assessed")
@@ -87,6 +93,18 @@ class GeometryExecutionTests(unittest.TestCase):
             self.assertFalse(list(session.run_dir.rglob("*.ion")))
             for record in product["data"].values():
                 verify_record("inert product member", record)
+
+    def test_plan_source_change_is_rejected_before_outputs_or_processes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            compiled, session = self.prepared(directory)
+            sources = {name: file_record(path, "required_evidence")
+                       for name, path in geometry_plan_source_paths().items()}
+            sources['geometry_plan.py']['sha256'] = '0' * 64
+            with self.assertRaises((ValueError, AssertionError)):
+                execute_geometry(session, compiled=compiled, seed_record=SEED, limits={},
+                                 planner_source_records=sources)
+            self.assertFalse(session.calls)
+            self.assertFalse(session.run_dir.exists())
 
     def test_native_marker_and_declared_outputs_are_both_required(self):
         for options, error in (({"omit_marker": True}, ValueError), ({"omit_output": True}, FileNotFoundError)):

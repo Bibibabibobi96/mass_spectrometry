@@ -1,7 +1,7 @@
 from __future__ import annotations
 import json, tempfile, unittest
 from pathlib import Path
-from msplatform.workflows.oa_focus_field_contrast import reduce
+from msplatform.applications.oa_focus_field_contrast import reduce
 class FieldContrastTests(unittest.TestCase):
  def test_identifies_zone2_when_its_idealization_has_larger_reduction(self):
   with tempfile.TemporaryDirectory() as tmp:

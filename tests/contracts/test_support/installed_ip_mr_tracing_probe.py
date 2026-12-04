@@ -8,8 +8,12 @@ from unittest.mock import patch
 
 
 def run(fixture):
-    from msplatform.backends.simion import operations, tracing_execution, rf_tracing_execution
-    from msplatform.backends.simion import ip_mr_tracing_admission, rf_tracing_collection
+    from msplatform.applications import simion_operations as operations
+    from msplatform.applications import ip_hs1_admission, tracing_field_binding
+    from msplatform.adapters.simion import rf_tracing_program, tracing_execution, tracing_workbench
+    from msplatform.applications import ip_mr_tracing_admission
+    from msplatform.adapters.simion import rf_tracing_collection, tracing_observations
+    from msplatform.results import terminal_facts
     from msplatform.adapters.simion.resources import native_resource_path, structural_seed_path
     from msplatform.execution.context import ExecutionContext
     from msplatform.execution.resources import resource_path
@@ -19,7 +23,8 @@ def run(fixture):
     from msplatform import examples, particle_release
 
     purelib=Path(sysconfig.get_paths()['purelib']).resolve()
-    for module in (operations,tracing_execution,rf_tracing_execution,ip_mr_tracing_admission,rf_tracing_collection):
+    for module in (operations,tracing_execution,tracing_workbench,rf_tracing_program,tracing_field_binding,
+                   ip_hs1_admission,ip_mr_tracing_admission,rf_tracing_collection,tracing_observations,terminal_facts):
         assert Path(module.__file__).resolve().is_relative_to(purelib), module.__file__
     for name in ('rf_tracing.lua','ip_mr_scalar_field.lua','scalar_field_adapter.lua','rf_ip_tracing_hs1.lua','iob_core.lua','build_tracing_iob.lua'):
         assert native_resource_path(name).resolve().is_relative_to(purelib), name
@@ -39,7 +44,7 @@ def run(fixture):
     request=dict(bath_domain=box((0,-10,-10),(211,10,10)),outer_domain=box((-10000,-10000,-10000),(10000,10000,10000)),
         environment_record=file_record(env),environment_instance_id='ion_processor',
         vendor_record=file_record(Path(fixture['vendor_path'])),numerics=dict(seed=40,hs1_steps_per_mfp=20))
-    packet=particle_release.sample_release(examples.load_example('rf_split_oatof_native_small_v1').release).to_dict()
+    packet=particle_release.sample_release(examples.load_example_document('rf_split_oatof_native_small_v1')['release']).to_dict()
     propagation=dict(schema_version=1,scope='continuous_assembly',dynamics=dict(kinematics='nonrelativistic',collisions='hs1',space_charge='none'),
         end_policy=dict(maximum_particle_age_us=200.),consumed_plane_events=[],stop=None)
     numerics=dict(maximum_step_us=.001,trajectory_quality=17,rf_steps_per_period=80,grouped=0)

@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-from msplatform.workflows import rf_publication
+from msplatform.inputs import rf_design as rf_publication
 
 
 PROJECT_ROOT = Path(rf_publication.__file__).resolve().parents[1] / "components" / "rf_multipole"

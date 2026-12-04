@@ -1,6 +1,6 @@
 """Assembly-owned accelerator interface preparation through a real Store."""
 
-import importlib.util
+from tests.test_support.retirement import module_is_retired
 import json
 from pathlib import Path
 import shutil
@@ -8,7 +8,7 @@ import sys
 import tempfile
 import unittest
 
-from msplatform.workflows.mr_design.accelerator_interface import (
+from msplatform.applications.mr_interface_proposal import (
     prepare_interface, verified_preparation_reference,
 )
 from msplatform.execution.context import ExecutionContext
@@ -160,7 +160,9 @@ class AcceleratorInterfaceTests(unittest.TestCase):
 
     def test_replaced_private_entry_module_and_container_are_absent(self):
         self.assertFalse((REPO / "src/msplatform/workflows/resources/accelerator_interface.ps1").exists())
-        self.assertIsNone(importlib.util.find_spec("msplatform.workflows.accelerator_interface"))
+        self.assertTrue(module_is_retired("msplatform.workflows.accelerator_interface"))
+        self.assertTrue(module_is_retired("msplatform.workflows.mr_design.accelerator_interface"))
+        self.assertTrue(module_is_retired("msplatform.workflows.mr_design.execution_contract"))
 
 
 if __name__ == "__main__":

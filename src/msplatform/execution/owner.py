@@ -78,6 +78,16 @@ def store_growth_accountant(store, reservation: str, budget: int, work: Path):
         if written > budget:
             raise ValueError("observed native Store growth exceeds reserved budget")
         store.reservation_written(reservation, budget - written)
+    def register_existing(directory, *, exclude=()):
+        """Record already-owned source bytes before a resumed writer starts."""
+        excluded = {Path(path).resolve(strict=True) for path in exclude}
+        for path in Path(directory).rglob('*'):
+            if path.is_file():
+                identity = path.resolve(strict=True)
+                if identity in excluded:
+                    continue
+                seen[identity] = max(seen.get(identity, 0), path.stat().st_size)
+    account.register_existing = register_existing
     return account
 
 

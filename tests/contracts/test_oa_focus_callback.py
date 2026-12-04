@@ -5,6 +5,8 @@ import unittest
 import os
 from pathlib import Path
 
+from msplatform.applications.oa_focus_model import validate_focus_authority
+
 from tests.contracts.test_simion_prepared_model import LUA
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -15,15 +17,15 @@ TESTPLANE = Path(os.environ.get('SIMION_EXE', 'C:/Program Files/SIMION-2020/simi
 class FocusCallbackTests(unittest.TestCase):
     @unittest.skipUnless(TESTPLANE.is_file() and LUA.is_file(), 'SIMION TestPlane or Lua unavailable')
     def test_real_renderer_preserves_four_oa_field_modes_and_boundaries(self):
-        from msplatform.backends.simion.rf_tracing_program import render_rf_controls
-        from msplatform.backends.simion.tracing_execution import plan_tracing_execution
+        from msplatform.adapters.simion.rf_tracing_program import render_rf_controls
+        from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
         from msplatform.io.manifest_records import file_record
         from msplatform.particle_release.authoring import sample_release
         from msplatform.inputs.tracing_author import read_trace_author
-        from tests.contracts.test_support.oa_focus_study import make_focus_recipe
+        from tests.contracts.test_support.oa_focus_native_input import make_focus_native_input
         with tempfile.TemporaryDirectory() as directory:
-            root=Path(directory); author,_,projection=make_focus_recipe(root)
-            packet=sample_release(read_trace_author(author).to_dict()['study']['document']['release']).to_dict()
+            root=Path(directory); author,_,projection=make_focus_native_input(root)
+            packet=sample_release(read_trace_author(author).to_dict()['resolved_release']).to_dict()
             model=projection['model']; clock=model.document['drive']['clock']
             clocks={key:dict(path=str(root/(key+'.json')),exists=True,bytes=1,
                 sha256=clock['authority_sha256'] if key=='instrument_epoch' else 'A'*64) for key in ('clock_authority','instrument_epoch')}
@@ -36,7 +38,7 @@ class FocusCallbackTests(unittest.TestCase):
                 with self.subTest(mode=mode):
                     plan=plan_tracing_execution(model,particles=packet,clock_records=clocks,propagation=propagation,
                         observations=dict(plane_observations=[],oa_focus_authority=projection['observations'],oa_focus_field_mode=mode),
-                        numerics=dict(maximum_step_us=.0005,trajectory_quality=8),focus_testplane_record=record)
+                        numerics=dict(maximum_step_us=.0005,trajectory_quality=8),focus_testplane_record=record, focus_authority_validator=validate_focus_authority)
                     if original_rows is None: original_rows=plan['rows']
                     self.assertEqual(plan['rows'],original_rows)
                     plan['flight']['oa_focus_runtime']['testplane_path']='C:/inert/testplanelib.lua'
@@ -57,19 +59,19 @@ class FocusCallbackTests(unittest.TestCase):
 
     @unittest.skipUnless(TESTPLANE.is_file(), 'SIMION TestPlane library unavailable')
     def test_explicit_negative_ion_uses_same_focus_planner(self):
-        from msplatform.backends.simion.tracing_execution import plan_tracing_execution
+        from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
         from msplatform.io.manifest_records import file_record
         from msplatform.particle_release.authoring import sample_release
         from msplatform.inputs.tracing_author import read_trace_author
-        from msplatform.workflows.oa_focus_model_projection import project_focus_model
-        from tests.contracts.test_support.oa_focus_study import make_signed_focus_recipe
+        from msplatform.applications.oa_focus_model import project_focus_model
+        from tests.contracts.test_support.oa_focus_native_input import make_signed_focus_native_input
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
-            author,_,base=make_signed_focus_recipe(root,species_kind='negative_ion')
+            author,_,base=make_signed_focus_native_input(root,species_kind='negative_ion')
             old=base['observations']
             projection=project_focus_model(root/'focus_campaign.json',geometry_profile=old['geometry_profile'],
                 mesh_mm_per_gu=old['mesh_mm_per_gu'],clock=old['clock'])
-            release=read_trace_author(author).to_dict()['study']['document']['release']
+            release=read_trace_author(author).to_dict()['resolved_release']
             packet=sample_release(release).to_dict()
             clock=projection['model'].document['drive']['clock']
             clocks={key:dict(path=str(root/(key+'.json')),exists=True,bytes=1,
@@ -80,22 +82,22 @@ class FocusCallbackTests(unittest.TestCase):
             library=file_record(TESTPLANE,'required_evidence')
             plan=plan_tracing_execution(projection['model'],particles=packet,clock_records=clocks,propagation=propagation,
                 observations=dict(plane_observations=[],oa_focus_authority=projection['observations']),
-                numerics=dict(maximum_step_us=.0005,trajectory_quality=8),focus_testplane_record=library)
+                numerics=dict(maximum_step_us=.0005,trajectory_quality=8),focus_testplane_record=library, focus_authority_validator=validate_focus_authority)
             self.assertEqual(len(plan['rows']),100)
             self.assertTrue(all(row['charge_state']==-1 for row in plan['rows']))
             self.assertEqual(plan['species'][0]['species_kind'],'ion')
 
     @unittest.skipUnless(TESTPLANE.is_file(), 'SIMION TestPlane library unavailable')
     def test_authorized_planner_derives_planes_and_binds_testplane_bytes(self):
-        from msplatform.backends.simion.tracing_execution import plan_tracing_execution
+        from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
         from msplatform.execution.resources import resource_path
         from msplatform.io.manifest_records import file_record
         from msplatform.particle_release.authoring import sample_release
         from msplatform.inputs.tracing_author import read_trace_author
-        from tests.contracts.test_support.oa_focus_study import make_focus_recipe
+        from tests.contracts.test_support.oa_focus_native_input import make_focus_native_input
         with tempfile.TemporaryDirectory() as directory:
-            author, _, projection = make_focus_recipe(Path(directory))
-            release = read_trace_author(author).to_dict()['study']['document']['release']
+            author, _, projection = make_focus_native_input(Path(directory))
+            release = read_trace_author(author).to_dict()['resolved_release']
             packet = sample_release(release).to_dict()
             clock = projection['model'].document['drive']['clock']
             clocks = {key:dict(path=str(resource_path('native_run_path.lua')),exists=True,bytes=1,
@@ -106,20 +108,20 @@ class FocusCallbackTests(unittest.TestCase):
             record = file_record(TESTPLANE,'required_evidence')
             plan = plan_tracing_execution(projection['model'],particles=packet,clock_records=clocks,propagation=propagation,
                 observations=dict(plane_observations=[],oa_focus_authority=projection['observations']),
-                numerics=dict(maximum_step_us=.0005,trajectory_quality=8),focus_testplane_record=record)
+                numerics=dict(maximum_step_us=.0005,trajectory_quality=8),focus_testplane_record=record, focus_authority_validator=validate_focus_authority)
             self.assertEqual(len(plan['rows']),100)
             self.assertEqual(plan['focus_testplane_identity'],{key:record[key] for key in ('bytes','sha256')})
             self.assertEqual(plan['flight']['oa_focus_runtime']['planes'][0]['center_mm'],plan['flight']['oa_focus_runtime']['planes'][1]['center_mm'])
             import copy
-            from msplatform.backends.simion.tracing_units import tracing_applicability
+            from msplatform.applications.tracing_recovery import tracing_applicability
             replay = plan_tracing_execution(projection['model'],particles=packet,clock_records=clocks,propagation=propagation,
-                observations=plan['observations'],numerics=dict(maximum_step_us=.0005,trajectory_quality=8),focus_testplane_record=record)
+                observations=plan['observations'],numerics=dict(maximum_step_us=.0005,trajectory_quality=8),focus_testplane_record=record, focus_authority_validator=validate_focus_authority)
             self.assertEqual(tracing_applicability(plan),tracing_applicability(replay))
             forged = copy.deepcopy(plan['observations'])
             forged['plane_observations'][0]['port_id'] = 'untrusted'
             with self.assertRaisesRegex(ValueError,'plane definitions differ'):
                 plan_tracing_execution(projection['model'],particles=packet,clock_records=clocks,propagation=propagation,
-                    observations=forged,numerics=dict(maximum_step_us=.0005,trajectory_quality=8),focus_testplane_record=record)
+                    observations=forged,numerics=dict(maximum_step_us=.0005,trajectory_quality=8),focus_testplane_record=record, focus_authority_validator=validate_focus_authority)
             changed = copy.deepcopy(plan)
             changed['focus_testplane_identity']['sha256'] = 'F'*64
             self.assertNotEqual(tracing_applicability(plan),tracing_applicability(changed))
@@ -128,7 +130,7 @@ class FocusCallbackTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'focus authority or actual compiled model differs'):
                 plan_tracing_execution(projection['model'],particles=packet,clock_records=clocks,propagation=propagation,
                     observations=dict(plane_observations=[],oa_focus_authority=bad),
-                    numerics=dict(maximum_step_us=.0005,trajectory_quality=8),focus_testplane_record=record)
+                    numerics=dict(maximum_step_us=.0005,trajectory_quality=8),focus_testplane_record=record, focus_authority_validator=validate_focus_authority)
 
     def run_case(self, tail, *, initial_z=1, initial_vz=-1):
         module = OBSERVER.read_text(encoding='utf8')
@@ -226,8 +228,8 @@ obs.initialize();obs.tstep_adjust();assert(ion_time_step>0 and ion_time_step<10)
     @unittest.skipUnless(LUA.is_file(), 'plain Lua unavailable')
     def test_actual_oa_renderer_wraps_native_callbacks(self):
         import copy
-        from msplatform.backends.simion.rf_tracing_program import render_rf_controls
-        from msplatform.backends.simion.tracing_execution import plan_tracing_execution
+        from msplatform.adapters.simion.rf_tracing_program import render_rf_controls
+        from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
         from tests.contracts.test_oa_tracing import oa_tracing_case
 
         _, model, packet, clocks, propagation, numerics = oa_tracing_case()
@@ -252,7 +254,7 @@ obs.initialize();obs.tstep_adjust();assert(ion_time_step>0 and ion_time_step<10)
         plan['observations']['plane_observations'] = [dict(schema_version=1,observation_id=p['observation_id'],source_instance_id='two',port_id=p['observation_id'],max_records=1) for p in planes]
         controls = render_rf_controls(model, plan, assets={}, native_sources={})
         rendered = controls['program']
-        from msplatform.backends.simion.terminal_evidence import append_terminal_recorder
+        from msplatform.adapters.simion.terminal_recording import append_terminal_recorder
         recorder = (ROOT/'src/msplatform/adapters/simion/resources/native_terminal_recording.lua').read_text(encoding='utf8')
         rendered = append_terminal_recorder(rendered, recorder_source=recorder, native_run='inert_focus')
         controls['build_metadata']['terminal_evidence'] = dict(schema_version=1,native_run='inert_focus')
@@ -269,7 +271,7 @@ obs.initialize();obs.tstep_adjust();assert(ion_time_step>0 and ion_time_step<10)
             self.assertEqual(result.stdout.count('PLANE_OBSERVATION_V1:'), 2)
             log = Path(directory) / 'inert-stdout.log'
             log.write_text(result.stdout+'status,Fly completed. 1 splats\n', encoding='utf8')
-            from msplatform.backends.simion.rf_tracing_collection import collect_rf_tracing_logs
+            from msplatform.adapters.simion.rf_tracing_collection import collect_rf_tracing_logs
             collected = collect_rf_tracing_logs([log], source_rows={state['particle_id']:state},
                 source_provenance=plan['source_provenance'], flight=plan['flight'], batches=[dict(
                     source_row_range=[1,1], expected_particle_ids=[state['particle_id']], build_metadata=controls['build_metadata'])])
@@ -284,9 +286,9 @@ obs.initialize();obs.tstep_adjust();assert(ion_time_step>0 and ion_time_step<10)
                 collect_rf_tracing_logs([bad_log],source_rows={state['particle_id']:state},
                     source_provenance=plan['source_provenance'],flight=plan['flight'],batches=[dict(
                         source_row_range=[1,1],expected_particle_ids=[state['particle_id']],build_metadata=controls['build_metadata'])])
-            from msplatform.backends.simion.terminal_evidence import attach_terminal_evidence
+            from msplatform.adapters.simion.terminal_recording import attach_terminal_evidence
             attach_terminal_evidence(collected, [log], [dict(expected_particle_ids=[state['particle_id']],build_metadata=controls['build_metadata'])])
-            from msplatform.backends.simion.particle_data import adapt_native_results
+            from msplatform.adapters.simion.particle_data import adapt_native_results
             from msplatform.physics import CONSTANTS
             bindings={name:dict(component_id='two',surface_id=name,electrode_id=None,kind='observation') for name in ('oa_focus_exit','oa_focus_plane')}
             result_si=adapt_native_results({state['particle_id']:state},collected,backend_version='inert_fixture',

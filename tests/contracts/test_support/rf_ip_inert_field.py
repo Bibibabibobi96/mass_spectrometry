@@ -14,7 +14,7 @@ def prepare_inert_field(root, model, compiled):
         clock_reference,
     )
     from tests.contracts.test_simion_rf_fields import InertFieldSession, execute
-    from msplatform.backends.simion import field_closure
+    from msplatform.applications import field_admission as field_closure
     from msplatform.adapters.simion.rf_fields import _domain_labels, plan_rf_fields
     from msplatform.execution import owner, capacity_policy
     from msplatform.storage.store import ArtifactStore
@@ -218,7 +218,7 @@ def make_installed_fixture(root):
     """Create one author-side field producer and explicit child inputs."""
     from tests.contracts.test_joint_ip_model import JointIpModelTests
     from tests.contracts.test_simion_rf_tracing import rf_tracing_case
-    from msplatform.backends.simion.model import RF_IP_PHYSICS, compile_prepared_model
+    from msplatform.adapters.simion.prepared_model import RF_IP_PHYSICS, compile_prepared_model
     from tests.components.ion_processor.test_functional import (
         HS1_SOURCE_FIXTURE,
     )

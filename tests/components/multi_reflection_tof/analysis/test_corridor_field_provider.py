@@ -11,12 +11,13 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from msplatform.adapters.comsol.corridor_field import (
-    TASK_SOURCE, compile_request, prepare, finalize, resolve_completed_provider,
+from msplatform.adapters.comsol.corridor_field import TASK_SOURCE
+from msplatform.applications.mr_corridor_field import (
+    compile_request, prepare, finalize, resolve_completed_provider,
 )
-from msplatform.results.mr_reference import derive_candidate_authority
+from msplatform.applications.mr_field_authority import derive_reference_field_authority
 from msplatform.components.multi_reflection_tof.candidate_voltage import candidate_authority
-from msplatform.backends.comsol.static_field_binding import load_binding
+from msplatform.applications.static_field_binding import load_binding
 from msplatform.execution.retention import build_run_manifest
 from msplatform.execution.terminal_publication import publish_terminal_state
 
@@ -27,7 +28,7 @@ class CandidateAuthorityTest(unittest.TestCase):
             environment = dict(os.environ)
             environment.pop("PYTHONPATH", None)
             command = (
-                "& '" + sys.executable.replace("'", "''") + "' -I -B -m msplatform.adapters.comsol.corridor_field --help; "
+                "& '" + sys.executable.replace("'", "''") + "' -I -B -m msplatform.applications.mr_corridor_field --help; "
                 "if ($LASTEXITCODE -ne 0) { throw 'Installed provider import failed' }"
             )
             result = subprocess.run(["pwsh", "-NoProfile", "-Command", command],
@@ -41,7 +42,7 @@ class CandidateAuthorityTest(unittest.TestCase):
         runner = (repo / "src/msplatform/adapters/comsol/launcher/run_corridor_field_provider.ps1").read_text(encoding="utf-8-sig")
         for parameter in ("WorkspaceRoot", "ArtifactRoot", "PythonExe", "PackagePath"):
             self.assertIn(f"[Parameter(Mandatory=$true)][string]${parameter}", runner)
-        self.assertIn("& $python -I -B -m msplatform.adapters.comsol.corridor_field", runner)
+        self.assertIn("& $python -I -B -m msplatform.applications.mr_corridor_field", runner)
         self.assertIn("-WorkspaceRoot \"'+$repo+'\"", runner)
         self.assertIn("-ArtifactRoot \"'+$artifactWorkspaceRoot+'\"", runner)
         self.assertIn("-PythonExe \"'+$python+'\"", runner)
@@ -97,9 +98,9 @@ class CandidateAuthorityTest(unittest.TestCase):
     def test_authority_derivation_does_not_read_field_solve_metadata(self) -> None:
         request = dict(schema_version=1, role="mrtof_same_mesh_field_provider_request",
                        candidate_voltages_v=self.candidate)
-        module = "msplatform.results.mr_reference"
-        with patch(module+"._read", side_effect=AssertionError("No unconsumed model metadata")):
-            actual, references = derive_candidate_authority(request, self.authority)
+        module = "msplatform.applications.mr_field_authority"
+        with patch(module+".read_json_object", side_effect=AssertionError("No unconsumed model metadata")):
+            actual, references = derive_reference_field_authority(request, self.authority)
         self.assertEqual(actual, candidate_authority(self.authority, self.candidate))
         self.assertEqual(references, {})
 
@@ -140,7 +141,7 @@ class CandidateAuthorityTest(unittest.TestCase):
         request = dict(schema_version=1, role="mrtof_same_mesh_field_provider_request",
                        candidate_voltages_v=self.candidate, mirror_voltage_variation_path="variation.json")
         with self.assertRaises((KeyError, ValueError)):
-            derive_candidate_authority(request, self.authority)
+            derive_reference_field_authority(request, self.authority)
 
     def test_saved_solver_and_selected_mesh_are_consumed(self) -> None:
         self.assertIn("stats.selection().geom('geom1',3).set",TASK_SOURCE)
@@ -212,7 +213,7 @@ class SourceMeshAndExportPlanTest(unittest.TestCase):
 
     def compile_fixture(self, *, mesh="mesh2", plan_name="diagnostic_plan.json",
                         legacy=False, mismatch=None, pitch=(.25,.25,.25), launcher_options=None):
-        module = "msplatform.adapters.comsol.corridor_field"
+        module = "msplatform.applications.mr_corridor_field"
         root = Path("/provider-fixture")
         field, export = root / "field", root / "export"
         model = field / "source.mph"
@@ -269,7 +270,7 @@ class SourceMeshAndExportPlanTest(unittest.TestCase):
                        artifact_retention=dict(policy_version=1, **{"class":"solver_review"},
                                                reason="Pure mesh binding fixture"))
         request.update(launcher_options or {})
-        with patch(module+".read", side_effect=lambda path: copy.deepcopy(documents[path])), \
+        with patch(module+".load_json_object", side_effect=lambda path: copy.deepcopy(documents[path])), \
              patch(module+".load_binding", return_value=binding), \
              patch(module+"._record", return_value={"bytes":1,"sha256":"fixture"}):
             return compile_request(request)
@@ -309,6 +310,20 @@ class SourceMeshAndExportPlanTest(unittest.TestCase):
     def test_legacy_mesh_rejects_an_ambiguous_named_solver_record(self):
         with self.assertRaisesRegex(ValueError, "exactly one source Study mesh readback record"):
             self.compile_fixture(legacy=True, mismatch="duplicate_solver")
+
+    def test_prepare_rejects_duplicate_author_keys_before_compiling(self):
+        from msplatform.applications import mr_corridor_field
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            request = root / "request.json"
+            original = b'{"schema_version":1,"role":"first","role":"second"}'
+            request.write_bytes(original)
+            with patch.object(mr_corridor_field, "compile_request") as compile_plan:
+                with self.assertRaisesRegex(ValueError, "duplicate JSON key"):
+                    mr_corridor_field.prepare(request, root / "run", repository_root=root, runner_path=root / "runner.ps1")
+            compile_plan.assert_not_called()
+            self.assertEqual(request.read_bytes(), original)
+            self.assertFalse((root / "run").exists())
 
     def test_per_axis_spacing_and_dimensions_are_preserved(self):
         plan = self.compile_fixture(pitch=(.25,.125,.25))
@@ -386,7 +401,7 @@ class SealedSourceCompileTest(unittest.TestCase):
         repeated = compile_request(request)
         self.assertEqual(repeated["candidate_authority"]["analyzer_electrode_voltages_v"][:10],expected)
         scalar_source = load_binding(Path(request["source_binding_path"]))
-        authority, paths = derive_candidate_authority(request, scalar_source["authority"])
+        authority, paths = derive_reference_field_authority(request, scalar_source["authority"])
         self.assertEqual(authority, repeated["candidate_authority"])
         self.assertEqual(paths, repeated["mirror_reference_paths"])
 
@@ -408,9 +423,9 @@ class SealedSourceCompileTest(unittest.TestCase):
 
     def test_nonunit_scale_applies_once_only_to_absolute_mirror_target(self) -> None:
         # Existing P/S request values are physical V0; source MPH values are already scaled.
-        import msplatform.results.mr_reference as provider
+        import msplatform.applications.mr_field_authority as provider
         request = self.mirror_request()
-        real_read, real_load = provider.read, provider.load_contract
+        real_read, real_load = provider.read_json_object, provider.admit_recorded_mr_model
         binding = load_binding(Path(request["source_binding_path"]))
         binding["authority"]["analyzer_electrode_voltages_v"][:10] = [v*2 for v in binding["authority"]["analyzer_electrode_voltages_v"][:10]]
         def read_scaled(path):
@@ -422,10 +437,10 @@ class SealedSourceCompileTest(unittest.TestCase):
             value = real_load(path,**kwargs)
             value["simion"]["nonaccelerator_scale"] = 2
             return value
-        with patch.object(provider,"read",side_effect=read_scaled), \
-             patch("msplatform.adapters.comsol.corridor_field.read",side_effect=read_scaled), \
-             patch("msplatform.adapters.comsol.corridor_field.load_binding",return_value=binding), \
-             patch.object(provider,"load_contract",side_effect=contract_scaled):
+        with patch.object(provider,"read_json_object",side_effect=read_scaled), \
+             patch("msplatform.applications.mr_corridor_field.read",side_effect=read_scaled), \
+             patch("msplatform.applications.mr_corridor_field.load_binding",return_value=binding), \
+             patch.object(provider,"admit_recorded_mr_model",side_effect=contract_scaled):
             plan = compile_request(request)
         variation = real_read(Path(request["mirror_voltage_variation_path"]))
         self.assertEqual(plan["candidate_authority"]["analyzer_electrode_voltages_v"][:10],
@@ -433,9 +448,9 @@ class SealedSourceCompileTest(unittest.TestCase):
         self.assertEqual(plan["candidate_authority"]["analyzer_electrode_voltages_v"][15],request["candidate_voltages_v"]["p1"])
 
     def test_source_mirror_mismatch_rejected_before_field_solve(self) -> None:
-        import msplatform.results.mr_reference as provider
+        import msplatform.applications.mr_field_authority as provider
         request = self.mirror_request()
-        real_read = provider.read
+        real_read = provider.read_json_object
         binding = load_binding(Path(request["source_binding_path"]))
         binding["authority"]["analyzer_electrode_voltages_v"][1] += 1
         def mismatch(path):
@@ -443,9 +458,9 @@ class SealedSourceCompileTest(unittest.TestCase):
             if path.name == "frozen_input.json":
                 value["analyzer_electrode_voltages_v"][1] += 1
             return value
-        with patch.object(provider,"read",side_effect=mismatch), \
-             patch("msplatform.adapters.comsol.corridor_field.read",side_effect=mismatch), \
-             patch("msplatform.adapters.comsol.corridor_field.load_binding",return_value=binding):
+        with patch.object(provider,"read_json_object",side_effect=mismatch), \
+             patch("msplatform.applications.mr_corridor_field.read",side_effect=mismatch), \
+             patch("msplatform.applications.mr_corridor_field.load_binding",return_value=binding):
             with self.assertRaisesRegex(ValueError,"source MPH mirror voltages"):
                 compile_request(request)
 
@@ -758,11 +773,10 @@ class RefinementWindowProviderTest(unittest.TestCase):
         self.assertIn("awaiting natural completion", finalizer)
         self.assertIn("$process.WaitForExit()", finalizer)
         self.assertNotIn("$process.Kill($true)", finalizer)
-        self.assertIn("& $python -I -B -m msplatform.adapters.comsol.corridor_field --run-directory $RunDirectory --finalize", finalizer)
+        self.assertIn("& $python -I -B -m msplatform.applications.mr_corridor_field --run-directory $RunDirectory --finalize", finalizer)
         self.assertNotIn("Invoke-RunToolRootContext", finalizer)
 
     def test_run_finalizes_without_original_resources_or_installed_python_code(self):
-        module = "msplatform.adapters.comsol.corridor_field"
         resource_names = (
             "solve_mr_corridor_field.m", "update_corridor_workpoint_voltages.m",
             "export_corridor_scalar_field.m", "sample_scalar_grid_blocks.m",
@@ -775,7 +789,7 @@ class RefinementWindowProviderTest(unittest.TestCase):
                               for name in resource_names}
             for name in resource_names:
                 (original / name).write_bytes(resource_bytes[name])
-            with patch(module + ".native_resource_path", side_effect=lambda name: original / name):
+            with patch("msplatform.adapters.comsol.resources.native_resource_path", side_effect=lambda name: original / name):
                 run, plan = self.candidate()
         inputs = run / "inputs"
         self.assertEqual(Path(plan["matlab_resource_directory"]), inputs)
@@ -789,7 +803,7 @@ class RefinementWindowProviderTest(unittest.TestCase):
             "from pathlib import Path;"
             "root=Path(sys.argv[1]);sys.path.insert(0,str(root/'src'));"
             "sys.argv=['corridor_field','--run-directory',sys.argv[2],'--finalize'];"
-            "runpy.run_module('msplatform.adapters.comsol.corridor_field',run_name='__main__')"
+            "runpy.run_module('msplatform.applications.mr_corridor_field',run_name='__main__')"
         )
         result = subprocess.run(
             [sys.executable, "-I", "-B", "-c", bootstrap,
@@ -803,12 +817,14 @@ class RefinementWindowProviderTest(unittest.TestCase):
         frozen_key = frozen_module.relative_to(inputs).as_posix()
         self.assertIn(frozen_key, config["inputs"])
         self.assertEqual(Path(config["inputs"][frozen_key]), frozen_module)
+        frozen_app = inputs / "code/src/msplatform/applications/mr_corridor_field.py"
+        self.assertEqual(Path(config["inputs"][frozen_app.relative_to(inputs).as_posix()]), frozen_app)
 
     def test_prepare_rejects_missing_scalar_sampling_helper(self):
-        from msplatform.adapters.comsol import corridor_field
-        lookup = corridor_field.native_resource_path
+        from msplatform.adapters.comsol import resources
+        lookup = resources.native_resource_path
         missing = self.root / "missing" / "sample_scalar_grid_blocks.m"
-        with patch.object(corridor_field, "native_resource_path",
+        with patch.object(resources, "native_resource_path",
                           side_effect=lambda name: missing if name == missing.name else lookup(name)):
             with self.assertRaises(FileNotFoundError) as caught:
                 self.candidate()
@@ -888,7 +904,7 @@ class RefinementWindowProviderTest(unittest.TestCase):
         self.publish(run)
         repo = Path(__file__).resolve().parents[4]
         request_path = self.root / "request10.json"
-        command = [sys.executable, "-m", "msplatform.adapters.comsol.corridor_field",
+        command = [sys.executable, "-m", "msplatform.applications.mr_corridor_field",
                    "--resolve-completed-request", str(request_path),
                    "--completed-provider-manifest", str(run / "run_manifest.json")]
         result = subprocess.run(command, cwd=repo, capture_output=True, text=True, timeout=30)

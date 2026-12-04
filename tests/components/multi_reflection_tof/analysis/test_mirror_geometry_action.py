@@ -16,6 +16,16 @@ CONTRACT = fixtures.CONTRACT
 
 
 class MirrorGeometryActionTests(unittest.TestCase):
+    def test_mirror_family_requires_explicit_contract_before_submission(self):
+        from msplatform.inputs.mr_operations import MirrorFamilyRequest
+        from msplatform.applications import mr_analysis
+        with self.assertRaises(TypeError):
+            MirrorFamilyRequest()
+        with patch.object(mr_analysis, '_submit') as submit:
+            with self.assertRaisesRegex(ValueError, 'explicit physical contract'):
+                mr_analysis.mirror_family(MirrorFamilyRequest(None), context=object(), artifact_store=object())
+            submit.assert_not_called()
+
     def test_managed_action_freezes_current_inputs_and_publishes_bound_products(self):
         with TemporaryDirectory() as temporary:
             root = Path(temporary)

@@ -10,8 +10,8 @@ from unittest.mock import patch
 
 from msplatform.adapters.comsol.assembly_particle_tracing import _basis_mesh_limit, _comsol_version_label, _freeze_particle_epoch, _native_exact_count, _rows, _validate_failed_basis_evidence, _authored_detector_face, _declare_particle_outputs, prepare_assembly_pulse
 from msplatform.adapters.comsol.assembly_field_export import validate_grid
-from msplatform.adapters.comsol.assembly_field_solution import validate_solution_readback
 from msplatform.results.comsol_field_source import validate_field_solution_source
+from msplatform.adapters.comsol.assembly_field_solution import validate_solution_readback
 from msplatform.adapters.comsol.particle_data import read_observations
 from msplatform.physics import CONSTANTS
 from tests.contracts.test_support.species import fixture_ion_species, fixture_ion_species_from_amu
@@ -141,6 +141,13 @@ class ComsolParticleTracingTests(unittest.TestCase):
                 write(changed)
                 with self.subTest(mutation=mutation), self.assertRaises(ValueError):
                     validate_field_solution_source(source, readback_validator=validate_solution_readback)
+            duplicate = '{"compute_calls": 1, ' + json.dumps(report)[1:]
+            path = root / 'reopen_pulse_basis.json'
+            path.write_text(duplicate, encoding='utf-8')
+            before = path.read_bytes()
+            with self.assertRaisesRegex(ValueError, 'duplicate JSON key'):
+                validate_field_solution_source(source, readback_validator=validate_solution_readback)
+            self.assertEqual(path.read_bytes(), before)
 
     def test_prepare_preserves_background_and_rejects_mismatched_bases(self):
         assembly = SimpleNamespace(composition_plan={}, components_resolved={}, components_source={})
@@ -189,12 +196,11 @@ class ComsolParticleTracingTests(unittest.TestCase):
                 prepare_assembly_pulse(assembly, None, None, **kwargs)
 
     def test_authored_detector_frozen_from_validated_assembly(self):
-        from msplatform import assembly, components
+        from msplatform.applications.native_tracing import _assembly
         from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+        from msplatform.inputs.tracing_author import read_trace_author
         path = Path(__file__).resolve().parents[2] / 'src/msplatform/examples/oa_split_tof_native_small_v1.json'
-        study = json.loads(path.read_text(encoding='utf8'))
-        instrument = assembly.assemble(study['recipe'], {k: components.resolve_component(v)
-                                        for k, v in study['component_requests'].items()})
+        instrument = _assembly(read_trace_author(path).to_dict())
         snapshot = {'composition_plan': instrument.composition_plan,
                     'components_resolved': instrument.components_resolved,
                     'components_source': instrument.components_source}

@@ -25,7 +25,7 @@ class ParticleTracer(Protocol):
     """Tracer for a continuous trajectory in one experiment-relative clock."""
     capabilities: dict[str, Any]
 
-    def trace(self, recipe: Mapping[str, Any], *, cancelled: Callable[[], bool] | None = None) -> TraceResult:
+    def trace(self, inputs: Mapping[str, Any], *, cancelled: Callable[[], bool] | None = None) -> TraceResult:
         """Trace the declared mother cohort or report incomplete execution."""
         ...
 
@@ -55,38 +55,38 @@ def _required(mapping: Mapping[str, Any], fields: set[str], name: str,
         raise ValueError(f"{name} missing {sorted(missing)} or unknown fields {sorted(extra)}")
 
 
-def preflight(recipe: Mapping[str, Any], *, field_provider: FieldProvider | None = None) -> FieldProvider:
+def preflight(inputs: Mapping[str, Any], *, field_provider: FieldProvider | None = None) -> FieldProvider:
     """Validate one supported SI combination and its optional injected field implementation."""
-    if not isinstance(recipe, Mapping):
-        raise ValueError("resolved recipe must be a mapping")
-    _required(recipe, {"schema_version", "frame_id", "clock", "constants", "gas_environment", "field_source",
-                       "particle_tracer", "species", "initial_states", "numerics", "surfaces", "recording"}, "recipe",
+    if not isinstance(inputs, Mapping):
+        raise ValueError("resolved inputs must be a mapping")
+    _required(inputs, {"schema_version", "frame_id", "clock", "constants", "gas_environment", "field_source",
+                       "particle_tracer", "species", "initial_states", "numerics", "surfaces", "recording"}, "inputs",
               frozenset({"label", "assembly", "input_id", "particle_field_coupling"}))
-    if recipe["schema_version"] != 3 or not isinstance(recipe["frame_id"], str) or not recipe["frame_id"]:
+    if inputs["schema_version"] != 3 or not isinstance(inputs["frame_id"], str) or not inputs["frame_id"]:
         raise ValueError("unsupported schema or missing frame")
-    if any(k in recipe for k in ("transport_mode", "particle_tracker")):
+    if any(k in inputs for k in ("transport_mode", "particle_tracker")):
         raise ValueError("legacy transport/tracker selection is unsupported")
-    if recipe["particle_tracer"] != "scipy_dop853":
+    if inputs["particle_tracer"] != "scipy_dop853":
         raise ValueError("unsupported particle_tracer")
-    if recipe.get("particle_field_coupling", "prescribed") != "prescribed":
+    if inputs.get("particle_field_coupling", "prescribed") != "prescribed":
         raise ValueError("only prescribed particle-field coupling is supported")
-    field = recipe["field_source"]
-    selected_field = field_from_contract(field, recipe["frame_id"])
+    field = inputs["field_source"]
+    selected_field = field_from_contract(field, inputs["frame_id"])
     if field_provider is not None:
         if not hasattr(field_provider, "to_dict") or field_provider.to_dict() != field:
             raise ValueError("injected FieldProvider differs from the resolved field_source")
         selected_field = field_provider
-    env = recipe["gas_environment"]
+    env = inputs["gas_environment"]
     if not isinstance(env, Mapping) or dict(env) != GasEnvironment("vacuum").to_dict():
         raise ValueError("only the public vacuum environment without collisions is supported")
-    _required(recipe["clock"], {"basis", "unit"}, "clock")
-    if recipe["clock"] != {"basis": "experiment_relative", "unit": "s"}:
+    _required(inputs["clock"], {"basis", "unit"}, "clock")
+    if inputs["clock"] != {"basis": "experiment_relative", "unit": "s"}:
         raise ValueError("clock must explicitly declare experiment-relative seconds")
-    if not isinstance(recipe["constants"], Mapping) or dict(recipe["constants"]) != dict(CONSTANTS):
+    if not isinstance(inputs["constants"], Mapping) or dict(inputs["constants"]) != dict(CONSTANTS):
         raise ValueError("constants must match the public versioned constant set")
-    if recipe["recording"] != {"trajectory": "sampled"}:
+    if inputs["recording"] != {"trajectory": "sampled"}:
         raise ValueError("only explicit sampled trajectory recording is supported")
-    num = recipe["numerics"]
+    num = inputs["numerics"]
     _required(num, {"end_time_s", "rtol", "position_atol_m", "velocity_atol_m_s", "max_step_s", "sample_count"}, "numerics")
     end = _number(num["end_time_s"], "end_time_s", positive=True)
     for key in ("rtol", "position_atol_m", "velocity_atol_m_s", "max_step_s"):
@@ -95,13 +95,13 @@ def preflight(recipe: Mapping[str, Any], *, field_provider: FieldProvider | None
         raise ValueError("rtol must be less than one")
     if type(num["sample_count"]) is not int or num["sample_count"] < 2:
         raise ValueError("sample_count must be an integer at least 2")
-    if not isinstance(recipe["species"], list) or not recipe["species"]:
+    if not isinstance(inputs["species"], list) or not inputs["species"]:
         raise ValueError("species registry must be nonempty")
-    species = [validate_species(row) for row in recipe["species"]]
+    species = [validate_species(row) for row in inputs["species"]]
     species_by_id = {row["species_id"]: row for row in species}
     if len(species_by_id) != len(species):
         raise ValueError("species IDs must be unique")
-    particles = recipe["initial_states"]
+    particles = inputs["initial_states"]
     if not isinstance(particles, list) or not particles:
         raise ValueError("initial_states must be a nonempty list")
     ids = set()
@@ -126,7 +126,7 @@ def preflight(recipe: Mapping[str, Any], *, field_provider: FieldProvider | None
         if (selected is None or p["mass_kg"] != selected["mass_kg"]
                 or p["charge_state"] != selected["charge_state"] or normalized_charge != selected["charge_c"]):
             raise ValueError("particle mass and charge must match the declared species")
-    surfaces = recipe["surfaces"]
+    surfaces = inputs["surfaces"]
     if not isinstance(surfaces, list):
         raise ValueError("surfaces must be a list")
     names = set()
@@ -181,12 +181,12 @@ def _terminal(particle: Mapping[str, Any], state: np.ndarray | None, time: float
             "native_termination_code": None, "native_entity_id": None, "detail": detail}
 
 
-def _solve_particle(particle: Mapping[str, Any], field: FieldProvider, recipe: Mapping[str, Any],
+def _solve_particle(particle: Mapping[str, Any], field: FieldProvider, inputs: Mapping[str, Any],
                     cancelled: Callable[[], bool] | None) -> tuple[dict[str, Any], list[dict[str, Any]], dict[str, np.ndarray]]:
-    num = recipe["numerics"]
+    num = inputs["numerics"]
     initial = np.r_[particle["position_m"], particle["velocity_m_s"]].astype(np.float64)
     start = float(particle["time_s"])
-    surfaces = sorted(recipe["surfaces"], key=lambda surface: surface["kind"] != "observation")
+    surfaces = sorted(inputs["surfaces"], key=lambda surface: surface["kind"] != "observation")
     events = [_surface_event(surface) for surface in surfaces]
     def rhs(time: float, state: np.ndarray) -> np.ndarray:
         if cancelled is not None and cancelled():
@@ -244,11 +244,11 @@ class ScipyParticleTracer:
                     "field_representation": ("uniform", "piecewise_uniform"), "collisions": False,
                     "coupling": "prescribed", "geometry": "axis_aligned_plane", "checkpoint": False}
 
-    def trace(self, recipe: Mapping[str, Any], *, field_provider: FieldProvider | None = None,
+    def trace(self, inputs: Mapping[str, Any], *, field_provider: FieldProvider | None = None,
               cancelled: Callable[[], bool] | None = None) -> TraceResult:
         """Integrate each original particle, preserving clock and complete cohort identities."""
-        field = preflight(recipe, field_provider=field_provider)
-        initial = [dict(particle) for particle in recipe["initial_states"]]
+        field = preflight(inputs, field_provider=field_provider)
+        initial = [dict(particle) for particle in inputs["initial_states"]]
         for particle in initial:
             particle["charge_c"] = normalize_charge_c(particle["charge_state"], particle["charge_c"])
         terminals, event_rows, samples = [], [], []
@@ -258,7 +258,7 @@ class ScipyParticleTracer:
                 stopped = True
                 terminals.append(_terminal(particle, None, None, "unknown", "cancelled", None, started=False))
                 continue
-            terminal, events, trajectory = _solve_particle(particle, field, recipe, cancelled)
+            terminal, events, trajectory = _solve_particle(particle, field, inputs, cancelled)
             terminals.append(terminal)
             event_rows.extend(events)
             if trajectory:
@@ -282,7 +282,7 @@ class ScipyParticleTracer:
                      "mother_count": len(initial), "terminal_record_count": len(terminals),
                      "counts_by_stop_reason": partition["counts"]}
         from msplatform.results.detector_observation import detector_observation
-        detector_requested = any(surface["kind"] == "detector" for surface in recipe["surfaces"])
+        detector_requested = any(surface["kind"] == "detector" for surface in inputs["surfaces"])
         detector_status = "incomplete" if detector_requested and status != "succeeded" else "complete" if detector_requested else "not_requested"
         detector_missing = [row["particle_id"] for row in terminals if row["stop_reason"] in {"cancelled", "numerical_failure"}]
         integrity["detector_observation"] = detector_observation(detector_status,
@@ -291,7 +291,7 @@ class ScipyParticleTracer:
         return TraceResult(initial, terminals, event_rows, arrays, status, integrity)
 
 
-def trace_particles(recipe: Mapping[str, Any], *, field_provider: FieldProvider | None = None,
+def trace_particles(inputs: Mapping[str, Any], *, field_provider: FieldProvider | None = None,
                     cancelled: Callable[[], bool] | None = None) -> TraceResult:
-    """Trace a resolved SI recipe with an optional identity-checked FieldProvider."""
-    return ScipyParticleTracer().trace(recipe, field_provider=field_provider, cancelled=cancelled)
+    """Trace a resolved SI inputs with an optional identity-checked FieldProvider."""
+    return ScipyParticleTracer().trace(inputs, field_provider=field_provider, cancelled=cancelled)

@@ -1,5 +1,7 @@
 """Pure public RF-OA joint geometry tests against versioned provider examples."""
 
+from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
+
 import copy
 import json
 import unittest
@@ -10,7 +12,7 @@ from msplatform.assembly.factory import assemble
 from msplatform.components.catalog import resolve_component
 from msplatform.components.rf_multipole.electrode_topology import build_electrode_topology
 from msplatform.components.orthogonal_accelerator.geometry_members import iter_geometry_members
-from msplatform.backends.simion.rf_oa_compiler import compile_rf_oa_geometry
+from msplatform.adapters.simion.rf_oa_compiler import compile_rf_oa_geometry
 
 
 def check_variant(variant):
@@ -18,8 +20,8 @@ def check_variant(variant):
     exoa = json.loads((base / "src/msplatform/examples/oa_two_three_geometric_v1.json").read_text(encoding="utf-8"))
     rf = resolve_component(example["component_requests"]["multipole"])
     oa = resolve_component(exoa["component_requests"][variant])
-    recipe = copy.deepcopy(example["recipe"])
-    recipe["schema_version"] = 1
+    recipe = copy.deepcopy(example["composition"])
+    recipe["schema_version"] = 3
     recipe.pop("containments", None)
     recipe["instances"] = recipe["instances"][:2]
     r, o = recipe["instances"]
@@ -58,7 +60,7 @@ def check_variant(variant):
     samples = result.frontend_geometry["raw_physical_samples"]["parent"]
     members = iter_geometry_members(oa.resolved_design)
     assert {m["member_id"] for m in members} <= {s["label"] for s in samples if s.get("metal") is not False}
-    from msplatform.backends.simion.oa_compiler import render_accelerator_body
+    from msplatform.adapters.simion.oa_compiler import render_accelerator_body
 
     body = render_accelerator_body(
         oa.resolved_design,
@@ -76,9 +78,7 @@ def check_variant(variant):
     )
     assert rf_body.rstrip() in result.frontend_gems["parent"]
     print(variant, len(result.frontend_gems["parent"]), len(samples))
-    from msplatform.backends.simion import operations as ops
-
-    public = ops.compile_geometry(ass, numerics=num)
+    public = compile_assembly_geometry(ass, numerics=num)
     assert public.frontend_gems == result.frontend_gems
     from msplatform.components.catalog import _from_provider
 
@@ -94,12 +94,12 @@ def check_variant(variant):
         )
         for name in payload["source"]
     }
-    roundtrip = ops.compile_geometry(assemble(recipe, restored), numerics=num)
+    roundtrip = compile_assembly_geometry(assemble(recipe, restored), numerics=num)
     assert roundtrip.frontend_gems == result.frontend_gems
     bad = copy.deepcopy(num)
     bad["parent_domain"]["pa_bounds_mm"]["x_min"] = -5
     try:
-        ops.compile_geometry(ass, numerics=bad)
+        compile_assembly_geometry(ass, numerics=bad)
     except ValueError:
         pass
     else:
@@ -107,7 +107,7 @@ def check_variant(variant):
     bad = copy.deepcopy(num)
     bad["electrode_group_native_ids"]["oa"][oag[0]] = 1
     try:
-        ops.compile_geometry(ass, numerics=bad)
+        compile_assembly_geometry(ass, numerics=bad)
     except ValueError:
         pass
     else:
@@ -118,14 +118,14 @@ def check_variant(variant):
     else:
         forged._components["oa"]._resolved_design["geometry"]["numerical_port_width_mm"] += 0.1
     try:
-        ops.compile_geometry(forged, numerics=num)
+        compile_assembly_geometry(forged, numerics=num)
     except ValueError:
         pass
     else:
         raise AssertionError("forged component accepted")
     renum = copy.deepcopy(num)
     renum["electrode_group_native_ids"]["oa"] = {x: 201 + i for i, x in enumerate(reversed(oag))}
-    changed = ops.compile_geometry(ass, numerics=renum)
+    changed = compile_assembly_geometry(ass, numerics=renum)
     assert changed.frontend_geometry["electrode_bindings"]["oa"] == renum["electrode_group_native_ids"]["oa"]
     return result
 
@@ -143,8 +143,8 @@ class RfOaOwnerPlanTests(unittest.TestCase):
         import tempfile
         from types import SimpleNamespace
         from unittest.mock import patch
-        from msplatform.backends.simion import operations
-        from msplatform.backends.simion.native_plans import plan_geometry_build
+        from msplatform.applications import simion_operations as operations
+        from msplatform.adapters.simion.geometry_plan import plan_geometry_build
         from msplatform.adapters.simion.resources import STRUCTURAL_SEEDS
         from msplatform.storage import ArtifactStore
 
@@ -190,7 +190,7 @@ class RfOaOwnerPlanTests(unittest.TestCase):
         import tempfile
         from types import SimpleNamespace
         from msplatform.adapters.simion.geometry_execution import execute_geometry
-        from msplatform.backends.simion.native_plans import plan_geometry_build
+        from msplatform.adapters.simion.geometry_plan import plan_geometry_build
         from msplatform.adapters.simion.resources import structural_seed_path
         from msplatform.io.manifest_records import file_record, verify_record
 

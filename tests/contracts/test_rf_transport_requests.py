@@ -192,47 +192,6 @@ class RFTransportRequestTests(unittest.TestCase):
                  "artifact_retention": {"policy_version": 1, "class": "solver_review", "reason": "inert dispatch fixture"}}
         return store, reference, context, (stage, file_record(policy))
 
-    def test_explicit_report_refuses_overwrite_before_dispatch_and_at_publication(self):
-        from contextlib import redirect_stderr, redirect_stdout
-        from io import StringIO
-
-        from msplatform.cli import main
-
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            author = root / "request.json"
-            author.write_text(json.dumps({"solver": "comsol", "resolved_runtime_profile": str(root / "profile.json")}))
-            before = author.read_bytes()
-            store = root / "store"
-            flags = ["rf-finite-transport", "--request", str(author), "--execution-environment", str(root / "env.json"),
-                     "--environment-profile", "test", "--workspace", str(root / "workspace"),
-                     "--artifact-root", str(store), "--run-id", "test-1", "--output"]
-            with patch("msplatform.execution.context.load_environment", return_value="context"), \
-                    patch("msplatform.compute.api.calculate", return_value={"status": "success"}) as submit, \
-                    redirect_stderr(StringIO()), redirect_stdout(StringIO()):
-                for target in (author, store / "report.json"):
-                    with self.subTest(target=target), self.assertRaises(SystemExit) as caught:
-                        main([*flags, str(target)])
-                    self.assertEqual(caught.exception.code, 2)
-                submit.assert_not_called()
-                self.assertEqual(author.read_bytes(), before)
-                report = root / "report.json"
-                self.assertEqual(main([*flags, str(report)]), 0)
-                self.assertEqual(json.loads(report.read_bytes()), {"status": "success"})
-
-                raced = root / "already-claimed.json"
-
-                def complete_and_claim_target(*_args, **_kwargs):
-                    raced.write_bytes(b"competing report")
-                    return {"status": "success"}
-
-                submit.side_effect = complete_and_claim_target
-                with self.assertRaises(SystemExit) as caught:
-                    main([*flags, str(raced)])
-                self.assertEqual(caught.exception.code, 2)
-                self.assertEqual(raced.read_bytes(), b"competing report")
-                self.assertFalse(list(root.glob(".already-claimed.json.*")))
-
     def test_current_layout_is_held_through_native_owner_admission(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

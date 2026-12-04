@@ -9,8 +9,6 @@
 多极杆各轴向实体、事件面和`numerical_census_marker`只采用
 [实现与运行合同](IMPLEMENTATION.md)的统一术语。
 
-当前有限传输使用 `rf-finite-transport` 的显式 `solver=simion` 请求，冻结具名 runtime、同 Store 布局引用和独立预算；参数形状见[单次入口](IMPLEMENTATION.md#当前单次有限传输入口)。COMSOL 结果仅可作为明确的已发布比较来源，不是 SIMION 启动前置。历史研究配置与旧执行模块不参与新运行，原科学、来源和权限守护仍保留。
-
 ## 几何与运行时权威
 
 三变体无碰撞传输使用[共同求解器投影](IMPLEMENTATION.md#求解器投影)和具名runtime profile。
@@ -82,7 +80,7 @@ consumer package、预留、manifest、发布与恢复，内部 `rf_field_checkp
 也不得选择矩形`official_transport` integration oracle。
 
 接口就绪与质量过滤入口向公共 SIMION 调度器提交粒子总数和冻结数值身份；资源识别、并发与回收
-由[公共实现](../../../../../docs/SIMION_BACKEND.md)维护，项目不保存第二套调度参数。
+由[公共实现](../../../../../docs/SIMION_ADAPTER.md)维护，项目不保存第二套调度参数。
 
 ## 输出与来源纪律
 

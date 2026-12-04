@@ -1,4 +1,4 @@
-"""Portable synthetic published IP–MR field fixture; never native science."""
+"""New synthetic current IP–MR products; no historical same-physics reuse proof."""
 from __future__ import annotations
 import copy
 import json
@@ -15,10 +15,10 @@ from tests.contracts import test_carrier_rf_pulse_scalar_binding as sf, test_ip_
 from tests.contracts.test_support import carrier_rf_pulse_scalar_owner_fixture as owner_fixture
 from msplatform.assembly.factory import assemble
 from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
-from msplatform.adapters.comsol.ip_mr_scalar_basis import project_ip_mr_scalar_basis
-from msplatform.backends.simion.model import compile_prepared_model, RF_IP_PHYSICS
-from msplatform.backends.simion.mr_compiler import compile_complete_mr_geometry
-from msplatform.backends.simion.native_plans import plan_geometry_build
+from msplatform.applications.ip_mr_scalar_sources import project_ip_mr_scalar_basis
+from msplatform.adapters.simion.prepared_model import compile_prepared_model, RF_IP_PHYSICS
+from msplatform.adapters.simion.mr_compiler import compile_complete_mr_geometry
+from msplatform.adapters.simion.geometry_plan import plan_geometry_build
 from msplatform.adapters.simion.resources import structural_seed_path
 from msplatform.adapters.simion.standalone_pa_composition import PaHeader
 from msplatform.components.catalog import resolve_component
@@ -113,9 +113,9 @@ def sample(case,name,request):
     meta['stationary_source']={'reference':prepared,'kind':'prepared_model'}
     source=case.publish('solution-'+name,'field_solution',source_data,meta,linked={'prepared_manifest':prepared['manifest']})
     artifact=open_artifact(source,expected_kind='field_solution')
-    grid=dict(frame_id=case.projection['assembly_frame_id'],origin_mm=[-400.]*3,pitch_mm=[500.]*3,dimensions=[3]*3,
-              block_points=4,study_tag='std1',solution_tag='sol1',dataset_tag='dset1',point_count=27,maximum_mm=[600.]*3,coordinate_sanity_mm=1e-6)
-    header=PaHeader(-2,1,10000.,3,3,3,1<<28,500.,500.,500.).pack()
+    grid=dict(frame_id=case.projection['assembly_frame_id'],**case.sample_grid,
+              block_points=4,study_tag='std1',solution_tag='sol1',dataset_tag='dset1',point_count=27,maximum_mm=[o+2*p for o,p in zip(case.sample_grid['origin_mm'],case.sample_grid['pitch_mm'],strict=True)],coordinate_sanity_mm=1e-6)
+    header=PaHeader(-2,1,10000.,3,3,3,1<<28,*grid['pitch_mm']).pack()
     pa=header+bytes(27*8)
     valid=header+struct.pack('<27d',*([1.]*27))
     report=dict(status='success',scope='assembly_world_scalar_samples',field_qualification=False,compute_calls=0,
@@ -136,21 +136,43 @@ def _domain(bounds, pitch):
 
 def _fixture_geometry():
     from importlib.resources import files
-    from msplatform.backends.simion.model import scientific_multipole_drive
-    fixture=json.loads((mf.ROOT/'tests/contracts/test_support/ip_mr_current_requests.json').read_text(encoding='utf8'))
+    from msplatform.adapters.simion.prepared_model import scientific_multipole_drive
+    fixture=mf.current_fixture()
     example=json.loads(files('msplatform.examples').joinpath('rf_split_oatof_native_small_v1.json').read_text(encoding='utf8'))
     components={name:resolve_component(req) for name,req in fixture['component_requests'].items()}
     rf=resolve_component(example['component_requests']['multipole']);components['multipole']=rf
-    recipe=copy.deepcopy(fixture['recipe'])
-    recipe['instances'].insert(0,dict(instance_id='multipole',project_id='rf_multipole_ion_optics',transform=dict(
-        schema_version=1,role='rigid_transform',from_frame_id=rf.assembly_interface['local_frame_id'],
-        to_frame_id=recipe['assembly_frame_id'],rotation=[[0,-1,0],[0,0,1],[-1,0,0]],translation_mm=[0,-305.6,3])))
+    recipe=copy.deepcopy(fixture['composition'])
+    from msplatform.assembly.port_mating import mate_ports
+    from msplatform.contracts.rigid_transform import RigidTransform
+    ip=components['ion_processor'].assembly_interface
+    ip_pose=RigidTransform.from_contract(recipe['instances'][0]['transform'])
+    original_rf=RigidTransform(rf.assembly_interface['local_frame_id'],recipe['assembly_frame_id'],
+        ((0,-1,0),(0,0,1),(-1,0,0)),(0,-305.6,3))
+    relative_rotation=original_rf.then(ip_pose.inverse()).rotation
+    port=lambda interface,name:dict(interface['ports'][name],frame_id=interface['local_frame_id'])
+    rf_pose=mate_ports(port(ip,'guide_inlet'),port(rf.assembly_interface,'mechanical_exit'),
+                       rotation=relative_rotation,gap_mm=1.).then(ip_pose)
+    recipe['instances'].insert(0,dict(instance_id='multipole',component_id=rf.assembly_interface['component_id'],
+                                    transform=rf_pose.to_contract()))
     recipe['connections'].insert(0,dict(connection_id='rf_to_ip',upstream=dict(instance_id='multipole',port_id='mechanical_exit'),
         downstream=dict(instance_id='ion_processor',port_id='guide_inlet'),gap_mm=1.,coupling_mode='monolithic_joint_solve'))
     assembly=assemble(recipe,components)
-    domains={'ip':_domain([[-.1,190.6],[-3.6,3.6],[-3.6,3.6]],[.1]*3),
-        'analyzer':_domain([[-63,63],[-142.5,458.5],[-325.5,325.5]],[.5]*3),
-        'detector':_domain([[-26,25.5],[-87.5,-36.5],[94.5,97.5]],[.5]*3),
+    from msplatform.components.shape_query import shape_bounds
+    from msplatform.components.multi_reflection_tof.geometry_members import analyzer_solid_sections,solid_bounds
+    def containing_domain(boxes,pitch):
+        import math
+        # Keep an interior vacuum node plus the PA boundary outside current solids.
+        bounds=[[math.floor(min(lo[i] for lo,hi in boxes)/pitch)*pitch-2*pitch,
+                 math.ceil(max(hi[i] for lo,hi in boxes)/pitch)*pitch+2*pitch] for i in range(3)]
+        return _domain(bounds,[pitch]*3)
+    ip_design=assembly.components_resolved['ion_processor']
+    ip_boxes=[shape_bounds(shape) for row in ip_design['projection']['electrodes'] for shape in row['solids']]
+    mr_design=assembly.components_resolved['mrtof']
+    analyzer_boxes=[(row['bounds_mm'][:3],row['bounds_mm'][3:]) for row in analyzer_solid_sections(mr_design)]
+    detector_box=solid_bounds(mr_design['detector'])
+    domains={'ip':containing_domain(ip_boxes,.1),
+        'analyzer':containing_domain(analyzer_boxes,.5),
+        'detector':containing_domain([(detector_box[:3],detector_box[3:])],.5),
         'multipole':{'cell_mm_xyz':dict.fromkeys('xyz',.1)}}
     compiled=compile_complete_mr_geometry(assembly,numerics={'domains':domains})
     from msplatform.io.file_identity import file_sha256
@@ -190,7 +212,7 @@ def _priority_records(root, assembly, compiled):
 
 @contextmanager
 def build_sampled_field_fixture(root):
-    """Publish synthetic genuine artifacts; caller owns root and stage-policy changes."""
+    """Publish new current inert products; no historical field or same-physics reuse."""
     from msplatform.applications.ip_mr_fields import prepare_ip_mr_field_inputs
     root=pathlib.Path(root).resolve();root.mkdir(parents=True,exist_ok=True)
     assembly,compiled,model=_fixture_geometry();context,budget,retention=owner_fixture.make_context(root)
@@ -207,6 +229,17 @@ def build_sampled_field_fixture(root):
      snapshot=dict(composition_plan=assembly.composition_plan,components_resolved=assembly.components_resolved,components_source=assembly.components_source)
      projection=project_assembly_geometry(snapshot,outer_box_mm={'min':[-10000]*3,'max':[10000]*3})
      scalar=RegisteredScalar(methodName='runTest');scalar.context=context;scalar.budget=budget;scalar.retention=retention;scalar.snapshot=snapshot;scalar.projection=projection
+     from msplatform.assembly.geometry_primitives import world_bounds
+     import math
+     boxes=[]
+     for role,domain in compiled.frontend_geometry['numerical_domains'].items():
+        bounds=domain['bounds_mm']
+        shape=dict(kind='box',center_mm=[(bounds[a+'_min']+bounds[a+'_max'])/2 for a in 'xyz'],
+                   size_mm=[bounds[a+'_max']-bounds[a+'_min'] for a in 'xyz'])
+        boxes.append(world_bounds(dict(shape=shape,transform=compiled.frontend_geometry['asset_poses'][role])))
+     origin=[math.floor(min(lo[i] for lo,hi in boxes)) for i in range(3)]
+     pitch=math.ceil(max(max(hi[i] for lo,hi in boxes)-origin[i] for i in range(3))/2)
+     scalar.sample_grid=dict(origin_mm=origin,pitch_mm=[float(pitch)]*3,dimensions=[3]*3)
      comsol_geometry=scalar.make_geometry();scalar.geometry=comsol_geometry;operator=dict(relative_permittivity=1.,exterior={'kind':'potential','voltage_v':0.},mesh={'global_automatic_level':9,'electrode_hmax_mm':5.},study={'kind':'stationary'})
      bases=project_ip_mr_scalar_basis(model,assembly=assembly,projection=projection,operator=operator)
      vectors={'carrier':bases['carrier'],'rf_reference':bases['rf_reference']['request']};vectors.update({'ip_'+str(x['schedule_index']):x['request'] for x in bases['ip_unit_volt']})

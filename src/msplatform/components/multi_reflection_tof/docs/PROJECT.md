@@ -15,64 +15,46 @@ The coarse-raw, corridor-qualification and response-bank entrypoints resolve cod
 
 The symmetric coarse-raw, corridor-qualification and response-bank entries now additionally require an explicit `StoreRoot`. Their existing PowerShell scientific actions run inside `standalone_native_store`/`run_managed_stage`; Store schema-3 PA assets bind the exact member namespace, payload inventory and copied native-reopen evidence. Store claims protect materialization, pins and claims exclude GC, and interrupted atomic publication is recovered without rebuilding. Resumable corridor builds keep payload, scratch, response-recipe and exact member-recovery evidence inside their publishing Store asset; Store remains the only lifecycle/GC owner. Qualification retains independent worker stdout/stderr, child lease acquisition, first-error stop-dispatch and natural drain. Response-bank retains synchronous response calls and per-response logs. Historical PA evidence is unchanged. Focused verification passed 143 PA-cache, 19 qualification-runner and 12 response-bank tests. The real PowerShell inert response-bank vertical built eight native/detached pairs, published them, selected exactly eight detached runtime responses, then reused the bank with zero additional native calls. Store tests cover missing/tamper, independent missing members, exact response-member recovery, generation-to-seal interruption and consumer reuse. No commercial SIMION run or scientific qualification follows from the software fixtures.
 
-The mirror family enters `msplatform mr-mirror-family` with an explicit current physical contract.
-`MirrorFamilyRequest` and the application use the existing Store budget and managed owner; there is no
-implicit default geometry authority. Current output uses `analytic_mirror_family`, binds the exact
-physical model and implementation bytes, and remains an analytic result pending native validation.
-The existing exact-K and Stripe scientific algorithms consume the one current mirror-family reader;
-old mirror modes or old author identities cannot authorize a new downstream calculation. Frozen
-historical source bytes remain unchanged. `physical_model` owns the shared pure contents validation
-and energy/voltage facts; other retained legacy input readers still have their original scope.
+Mirror L0/L1, exact-K and dual-Stripe each use a typed request in
+[`compute.mr_analysis`](../../../compute/mr_analysis.py) and the shared `calculate` entry.
+`msplatform mr-target-operating-point` composes exact-K and Stripe through those same requests.
+Each calculation takes explicit scientific JSON. Execution context, run identity and reservation are
+supplied separately. The shared `run_managed_stage` and ArtifactStore own reservation, process binding,
+split logs and terminal publication. `msplatform recover-store-stage` finalizes the exact identified
+stage or publication. The native condition consumes the published Stripe result and passes its
+admitted host context to the same entry.
 
-The exact-K, dual-Stripe and target operating-point studies still enter through
-`msplatform.workflows.mr_study_store`. Their explicit JSON request carries `run_id`, scientific
-`arguments` and an optional reservation override; the Store root and execution context are separate.
-`standalone_native_store` and `run_managed_stage` own reservation, process binding, split logs,
-terminal publication and stopped-stage/publication recovery. The remaining PowerShell files are
-action-only scientific controllers, not lifecycle entries, and the four former `run_*` owner scripts
-are removed without forwarding shells. The native-condition controller consumes the Stripe Store
-result receipt instead of deriving a legacy component-run path. Scientific source freezing, numerical
-inputs and target-chain result fields are unchanged. Focused solver-free tests cover real Store and
-PowerShell success/failure, source write exclusion, independent logs, interrupted-publication recovery,
-condition transport and the exact-K to Stripe manifest handoff; no native solver or scientific
-qualification follows.
+Fixed-grid voltage correction, single-centre timestep convergence and bunch-pulse schedule
+freezing use their own named typed requests. The application guards the exact manifest-bound receipts,
+observation logs and selected configuration, and restores its `execution_request` and capacity-policy bindings
+after an action rewrites scientific run inputs. Fixed-grid proposal-only outcomes remain visible
+as `scientific_status` while Store execution `status=success`; the detailed correction JSON is
+unchanged. Real solver-free fixtures publish N=100 pulse schedule success, reject a nonstatic
+pilot without replaying recovery, and compare three sealed timestep runs. The three former
+PowerShell owner entrypoints are removed; no native solver or new numerical qualification follows.
 
-Single-centre timestep comparison enters `msplatform mr-timestep-convergence` with exactly three explicit
-successful recorded manifests and the selected Store/context. The shared managed owner preserves the
-original byte commitment, frozen manifests, implementation sources, failure summary and recovery.
-The current report is `recorded_diagnostic`, retaining all measured values and the undefined acceptance
-threshold; it does not qualify a workpoint. Its former Study selection and standalone output writer are retired.
-
-Bunch-pulse schedule freezing enters `msplatform mr-bunch-pulse-schedule` with explicit successful
-source and static-pilot manifests, the exact pilot receipt/log, guard and optional common off-time.
-The shared Store protects source payloads through publication and freezes the actual reader, physical
-validation, timing and native-wire implementations. The N=100 safe-exit result and serialized schedule
-remain unchanged; a nonstatic pilot, altered source or incomplete cohort is rejected without new flight.
-The old Study selection, old backend schedule command and old action resource are retired. This does
-not qualify a workpoint or change the remaining legacy Prism schema-1 read/flight admission.
-
-Fixed-grid voltage correction remains on its original `mr_study_store` entry with its original
-scientific arguments, source guards, byte budget and recovery. Proposal-only outcomes remain visible
-as `scientific_status` while Store execution `status=success`; the correction JSON is unchanged.
-
-IP/Prism 的出口状态→局部新 source→新 native plan/Fly 生产入口已在 D1 实际退役，不再经
-`mr_study_store` 注册或启动。当前实现只保留既有记录的只读分析、孔径数学比较和 assembly-only replay；
+IP/Prism 的出口状态→局部新 source→新 native plan/Fly 生产入口已在 D1 实际退役。
+当前实现保留既有记录的只读分析、孔径数学比较和 assembly-only replay；
 这些功能不重新求场或飞行，原 run/合同/粒子身份不变。合法整机连续追踪仍从原始出生经公共 Assembly
 执行，完整批次和受支持恢复不回退到旧重释。D1 定向测试覆盖旧请求在 Store 登记前拒绝、历史分析和
 replay 正向路径；未启动商业求解器。
 
-Engineering STEP is an on-demand geometry export through the shared CAD entry. Previous commercial delivery artifacts are historical and read-only.
+Engineering STEP export uses the shared `CadExportRequest` and an explicitly resolved
+Component or placed Assembly. The retired SolidWorks writer is not an MR geometry,
+field, flight or validation prerequisite. Historical native CAD deliveries remain
+read-only evidence; they do not supply a new simulation-run-to-STEP entry or a
+private publication/recovery mechanism. See [current STEP export](CAD.md#current-step-export).
 
-The MR workflow, COMSOL-corridor, resolved-CAD and three native corridor entrypoints now obtain their HostContext from the canonical four-root workspace resolver. Distinct payload roots therefore retain distinct artifact destinations without deriving distinct host ledgers; an explicit `MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH` remains authoritative. Real PowerShell regressions cover two payload roots, the environment override and native startup ordering without creating a host ledger or starting a solver. Native Refine/Fly, COMSOL Compute and CAD/GUI acceptance remain unexecuted for this closure.
+The MR condition, COMSOL-corridor and three native corridor entrypoints now obtain their HostContext from the canonical four-root workspace resolver. Distinct payload roots therefore retain distinct artifact destinations without deriving distinct host ledgers; an explicit `MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH` remains authoritative. Real PowerShell regressions cover two payload roots, the environment override and native startup ordering without creating a host ledger or starting a solver. Native Refine/Fly, COMSOL Compute and CAD/GUI acceptance remain unexecuted for this closure.
 
 Current MR corridor and field-lineage records no longer use total Candidate/Formal eligibility fields.
 Terminal execution, binding validity, retirement preconditions and downstream references remain independent checks;
 old manifests are not rewritten.
 
-Recorded-joint dependency direction now follows the actual owners: `analysis.recorded_joint_trial` retains only pure
-trajectory-representation comparison; `workflows.mr_design.recorded_joint_trial` owns manifest-verified equivalence
-freezing and the centroid/probe backend composition; `workflows.mr_design.execution_contract` owns scientific-contract
-changes; and `workflows.mr_design.accelerator_interface` owns measured-exit/reference-MR energy composition.
+`analysis.recorded_joint_trial` compares recorded trajectory representations. `analysis.mr_centroid_probe`
+retains the single-particle handoff residual, energy and angle calculations. Existing centroid projections remain
+available through the manifest-bound historical reader. A new reconstruction requires the original producer,
+input bindings and stopped-writer evidence.
 `assembly.ip_mr_connection` owns the IP/MR component-exit identity check, while neutral JSON and exact-byte primitives
 remain in `io`. The former analysis contract/energy modules are retired without aliases. Frozen input bytes, original
 source/run identities, missing/tampered-record refusal, historical read-only behavior and scientific outputs are unchanged.
@@ -167,10 +149,11 @@ retained as distinct source-epoch results, not combined into whole-P4 acceptance
 
 ## Installed resolved-CAD owner
 
-Current Component and Assembly STEP exports use the shared CadQuery endpoint and resolved repository geometry. [Archived engineering evidence](CAD.md) retains its original CAD sources.
-The MR Component remains responsible for scientific geometry and the
-frozen electrical and placement identities. Earlier SolidWorks deliveries are
-read-only evidence; their builders and recovery/publication commands are retired.
+`applications.mr_cad_delivery` admits the frozen MR assembly and starts the owned CAD operation.
+The MR component owns exact pose and electrode semantics. `adapters.solidworks` performs native
+creation, reopening and exchange. `results.mr_cad_delivery` verifies and republishes admitted CAD bytes.
+A controlled software process verified the Store, broker and worker handoff. Commercial CAD reopening is pending.
+
 
 The frozen Repository run at `8c3fe6a1` failed the scalar resource pin and six
 Lua cases. One fixture still rejected supported stored boundary cells; five
@@ -387,8 +370,8 @@ IP交接、实测源及实测分析现直接调用`msplatform.analysis.particle_
 
 IP/Prism 距离研究的 `freeze_code` 显式冻结规范核心与 schema，并保留实际仍调用的
 `resolve_assembly`、`release`；调度职责由 `msplatform.execution.simion_dispatch` 承担，
-run package、容量与终态发布由 `mr_study_store`／ArtifactStore 统一管理，科学模块不再导入旧
-`run_capacity_lifecycle`。机器合同校验直接使用安装实现，仓库路径边界与科学校验保持分离。
+run package、容量与终态发布由共享执行层和 ArtifactStore 管理。机器合同校验直接使用安装实现，
+仓库路径边界与科学校验保持分离。
 runner 使用所选 Python 的 `-I` 安装实现；准备仍冻结并校验完整源码闭包作为证据，
 但运行时不以该快照或宿主 `PYTHONPATH` 替换所选安装。
 MR 距离研究整模块 30 项及 IP 隔离 probe 1 项通过（17.414 秒），包括真实冻结源码、
@@ -397,11 +380,10 @@ MR 距离研究整模块 30 项及 IP 隔离 probe 1 项通过（17.414 秒）�
 ### COMSOL corridor 操作边界
 
 同网格改压 provider 的 `compile_request`、准备、已完成 provider 解析与收尾现由安装包
-`msplatform.backends.comsol.corridor_field` 实现；项目 `src/msplatform/adapters/comsol/launcher/run_corridor_field_provider.ps1`
-仍是唯一原生执行入口，显式传入仓库根、runner 路径和安装资源目录。四个 MATLAB 文件
-`solve_mr_corridor_field.m`、`update_corridor_workpoint_voltages.m`、`export_corridor_scalar_field.m`、
-`classify_corridor_conductor_voltage.m` 唯一保存在 `msplatform/adapters/comsol/matlab`；
-旧项目 Python 与同份 MATLAB 副本已退役，不保留转发。
+`msplatform.applications.mr_corridor_field` 与 COMSOL adapter 协同执行。受管原生入口
+`src/msplatform/adapters/comsol/launcher/run_corridor_field_provider.ps1` 加载当前安装资源。
+四个 MATLAB 文件 `solve_mr_corridor_field.m`、`update_corridor_workpoint_voltages.m`、
+`export_corridor_scalar_field.m`、`classify_corridor_conductor_voltage.m` 均归 `msplatform/adapters/comsol/matlab`。
 
 MR owns its physical geometry, electrode authority and scientific constraints.
 The installed `msplatform.components.multi_reflection_tof` holds the
@@ -478,14 +460,15 @@ MR拥有Prism、镜组、Stripe、检测、系统布局约束与匹配判据；�
 2026-10-21用户将工作转向同源八极导引接OA，IP碰撞调查暂停。
 后续已授权的具名状态交接与迁移验收以集成记录为准，不因它们完成而自动恢复旧IP优化或大型联合研究。
 
-固定硬件Stripe联合试验由[工作点实现](../../../workflows/mr_design/dual_stripe_operating_seed.py)的
+固定硬件 Stripe 联合试验由[工作点计算](../stripe_operating_seed.py)的
 `_fixed_hardware_joint_trial_at_turn`构造。已删除无活动调用或动态注册的
 `_fixed_hardware_joint_trial`；其余转折位置推导与试验构造路径保持原实现，资格仍以上述证据为界。
 该清理通过语法、Ruff及82项既有求解器无关回归；没有新增原生求解或GUI／CAD资格。
 
-固定硬件镜点的六字段不可变值型`FixedHardwareMirrorPoint`由规范MR组件的`mirror_family_receipt.py`拥有；
+`msplatform mr-mirror-family` 在现有 Store 中发布解析镜族与映射选择。Exact-K 和 Stripe 消费同一受管镜族记录；旧资格记录可追溯，不能作为现行镜族输入。
+固定硬件镜点的六字段不可变值型 `FixedHardwareMirrorPoint` 由 MR 组件的 `mirror_family_receipt.py` 拥有。
 固定网格handoff与Stripe seed共用它，handoff不再反向导入求解器。字段、构造顺序、数值和worker序列化保持，
-与携带资格证据的`ManagedMirrorCandidate`仍为不同类型；依赖调整不改变镜点校验或Stripe算法。
+镜族来源由 `ManagedMirrorFamily` 校验，Stripe 算法沿用相同的物理参数。
 
 ## 统一组装迁移任务
 
@@ -512,11 +495,9 @@ prepared-joint组件及工作点采集消费接口准备记录时，直接调用
 几何、源与IOB消费同一直接位姿，局部源只变换一次；不从历史focus或实例名称再推导位姿。
 MR几何、网格、源和科学诊断保持提供者局部frame，父装配映射由实例直接位姿表达。
 
-原生候选campaign入口[`mr_native_condition.py`](../../../workflows/mr_native_condition.py)的`campaign`子命令
-同样要求显式`CompositionPlanPath`，可选`LocalScopePath`；不按条件、历史run或默认文件猜装配输入。
-两份小型输入经公共校验复制到checkpoint旁的`.d`目录，checkpoint记录源路径、冻结路径、字节数和SHA-256。
-默认condition收到这组冻结路径，再复制到自身`inputs/`并登记到run config；后续已有组装与工作点入口消费
-该副本，plan/scope的科学关系仍由现有组装校验负责。
+`msplatform mr-condition-grid` 接受显式 `--composition-plan` 和可选 `--local-scope`。
+工况网格在 Store 冻结原输入及字节身份。工况子运行登记同一份装配和局部范围，组装校验负责验证两者的物理关系。
+恢复使用同一 Store 的明确 manifest 与 checkpoint 文件记录，随后核对来源、版本与工况顺序。
 
 恢复及下一条件启动前核对上述身份，源文件或冻结副本缺失、内容变化、路径切换，以及scope有无变化均停止，
 不会递增新attempt或用新输入续接旧条件。缺少装配输入身份的旧checkpoint不能自动补写或追认；需用显式输入
@@ -558,12 +539,6 @@ LF／CRLF两臂均通过真实handoff→materializer入口，母群字节及身�
 消费者审计另确认`prepare_accelerator_interface.py`私有`_write`没有活动调用或回调，已删除该函数，
 保留仍被实际接口消费者使用的整个模块与独立入口。此删除不改变冻结历史源码或输出；
 不能把仅测试引用、独立CLI或动态用途不确定的其他符号一并退役。
-
-复审进一步确认`mirror_fixed_grid_voltage_point.py`的产物具有真实消费者：
-`mirror_real_field_period.py`、`fixed_grid_mirror_stripe_handoff.py`及
-`mirror_fixed_grid_voltage_correction.py`读取`mrtof_fixed_grid_mirror_voltage_point` receipt。
-因此保留该独立准备CLI，职责是把受限修正提议物化为待验证点；它不启动求解或授予工作点资格。
-仅在这三条receipt消费路径共同迁移或退役后，才能移除该生产者。
 
 镜周期诊断的数值比较与冻结探针解释归组件 `mirror_period_comparison.py`，
 SIMION 原生日志解码归适配器 `mirror_period_observations.py`；两者只读已有输入，不启动飞行。
@@ -727,9 +702,17 @@ z=0方法／设置／时钟拒绝及真实当前producer输出消费。仅证明
 
 ## 工作点控制决策职责
 
+现行观测、注册重分析的阶段投影、缓存保护身份与棱镜策略的 I/O 准入由
+`applications.mr_workpoint_observation` 拥有；checkpoint 与原生调用消费这一相同边界。
+冻结 `prepared_joint` 的精确 centroid 解码仅在 `results.historical_joint_source` 中只读提供，
+现行阶段读取拒绝该身份，不能经历史 decoder 启动飞行或参与新工作点决策。
+工作点脚本直接调用该应用的具名路径动作（preclosure、缓存绑定、局部响应刷新、
+实测飞行决策与最终选择）；科学 checkpoint 重建由 `applications.mr_workpoint_recovery`
+消费同一准入边界。原两个多模式／恢复 runnable 模块删除，无旧入口或转发。
+
 staged工作点的一整次trial规划由既有`workpoint_controller_state.py`纯决策实现，经
-`workpoint_controller_state --controller-request - --output -`传输，不再为纯状态请求加载数值分析栈。
-数值分析仍由`downstream_workpoint_iteration`承担；旧隐藏controller分支已删除。层级与正反列次序、
+`applications.mr_workpoint_control --controller-request - --output -`传输，不再为纯状态请求加载数值分析栈。
+数值决策由组件的 `workpoint_decisions` 承担，应用仅准入已封存观测并接线；旧隐藏controller分支已删除。层级与正反列次序、
 候选缩放、声明边界、L∞步长下限、候选／飞行预算和终态在同一请求返回；PowerShell继续
 核验冻结身份、写入pending checkpoint及调用实际飞行。普通回合只增加一次完整规划请求；
 仅累计拒绝触发局域模型重置时，先发prepare请求并保存，再读取新科学decision并规划trial，
@@ -884,13 +867,18 @@ OA→MR 和 prepared joint 共用 MR `Protect-MrtofContinuationEvidence`：沿�
 
 ## 机器能力与解析输入
 
-`native_condition`直接注册`msplatform.workflows.mr_native_condition`的Python CLI并由Store owner接管，显式消费ConditionPath、ContextPath与CompositionPlanPath，不猜latest资产；所有子链只消费当前Store返回的manifest/run目录，携带旧`legacy_artifact_root`的context明确拒绝。`src/msplatform/workflows/mr_design/execution_binding.py`从本次release/context小合同核对实际质量／电荷，物种不匹配不能READY；无结构变体时返回null。Candidate／Formal请求须符合真实支持域，不能静默降级。现公开profile的100／524 Da、+1条件仅表示输入适用范围，不代表科学资格。
-编译结果绑定小定义并持续保护，原owner从同一定义准备／冻结／执行；能力查询不生成GEM、不读大PA。OA几何与IOB pose消费纯几何提供者，新机械exit-origin与合法旧PA frame显式转换；未知frame拒绝，旧plan只读，世界布局不变。查询与执行入口见[公共合同](../../../../../tools/repository/README.md#执行dry-run)，READY不代表科学资格。
+`condition_grid` 注册公共 `msplatform mr-condition-grid`，显式消费工况、上下文、装配、Store 和主机合同。子计算以同一 Store 返回的 manifest 与运行目录绑定来源。现行合同以释放记录核对实际质量和电荷。注册的 100／524 Da、+1 条件指输入适用范围，科学资格由对应结果证明。
+原生 PA 家族先通过 Python API `calculate(MrNativeFamilyRequest(response_bank_manifest=...))` 单独发布。
+传入同一 Store 的响应库 manifest 文件记录、运行 ID、执行环境及批准的 `committed_new_bytes`。
+执行环境须含 `prepare_mr_native_family` 阶段策略和 `solver_review` 保留策略。
+工况上下文 v3 在 `native_family_manifest` 显式绑定已发布的家族。工作点迭代、筛查和 OA–MR 飞行借用同一组只读 PA，
+检查响应库、generation 和内容哈希。后续工况失败时，独立发布的家族仍可复用。
+编译结果绑定小定义并持续保护，原owner从同一定义准备／冻结／执行；能力查询不生成GEM、不读大PA。OA几何与IOB pose消费纯几何提供者，新机械exit-origin与合法旧PA frame显式转换；未知frame拒绝，旧plan只读，世界布局不变。查询与执行入口见[公共合同](../../../../../tools/repository/README.md#能力查询与输入诊断)。科学结果见对应 Store。
 
 ## 安装后的历史联合记录分析
 
-`msplatform.workflows.historical_joint_analysis analyze-joint` owns the complete recorded-data
-analysis CLI. New outputs use `mrtof_recorded_joint_diagnostics` and
+`python -m msplatform.applications.mr_recorded_analysis --preparation <path> --log <path> --output <directory>`
+analyzes recorded data. New outputs use `mrtof_recorded_joint_diagnostics` and
 `mrtof_recorded_joint_diagnostic_figure`; prepared-joint names in sealed inputs remain read-only identities.
 `measured_population` closes the original source census and `loss_acceptance` supplies
 the existing diagnostics; the sole SIMION recorded-event/trajectory implementation is
@@ -982,7 +970,7 @@ MR analytical and native-geometry callers now import the installed OA two-zone r
 
 ## 安装后的历史分析准入
 
-`msplatform.workflows.historical_joint_analysis.publish_joint_analysis` admits one explicit terminal historical
+`msplatform.applications.joint_analysis.publish_joint_analysis` admits one explicit terminal historical
 source and its explicitly named ancestors, then publishes through Store. The source guard verifies terminal and
 stopped-writer evidence and holds the original manifests/configs read-only. An external analysis contract is also
 write-protected and frozen into the new run; the analyzer receives only that frozen path. Original native logs,
@@ -1030,6 +1018,10 @@ a separate failed run. These checks add no native Fly, field, GUI or Formal qual
 acceptance remains open.
 
 ### Exact-K record-validation provenance
+
+当前 Exact-K 运行在 Store 内冻结 `mr_physical_model_v2.json`，以 `physical_model` 登记输入。
+summary schema 3 绑定冻件的路径、字节数和 SHA-256。Stripe 通过同一个回执读取入口消费它。
+原 summary schema 2 仅按已记录的 v1 成员冷读，原项目 ID 和原字节保留。
 
 The Exact-K research runner records the actual canonical retention/manifest-record
 validation closure and its single `artifact_retention.json` policy alongside the
@@ -1117,10 +1109,10 @@ neither of the native opt-in checks was enabled by this run.
 ### 完整装配 CAD 部件计划的规范归属
 
 完整 MR＋OA／探测器／C0 的纯 `rectangle`、镜体／槽投影和 `compile_parts` 归
-`msplatform.components.multi_reflection_tof.cad_parts`，原 CAD 生成器只作具名调用，不保留同体或转发别名。
+`msplatform.components.multi_reflection_tof.cad_parts`；历史 SolidWorks 生成器已退役，不保留执行或转发入口。
 原二十槽电压、独立实体、冻结倾镜多边形、OA 位移和零厚参考面语义不变；
 这不新增 MR-only catalog／通用 STEP 支持或商业 CAD 资格。
-实际源选择、verified copy 和 live 执行审计见 [CAD 实施说明](CAD.md)。
+实际源选择、verified copy 和 live 执行审计见 [CAD 实施说明](CAD.md#current-step-export)。
 剩余原生 CAD／原始曲线证据／发布生命周期仍在根入口，本切片不宣称其已完整迁入安装树。
 软件、普通安装、原生及科学证据分别验收，源码提案不继承原运行 PASS。
 
@@ -1217,10 +1209,10 @@ The retired root body has no alias.
 
 ## Standalone PA representation ownership
 
-The sole schema2 standalone operating-PA identity/cache adapter is
-`msplatform.backends.simion.operating_pa_cache`, delegating the unchanged existing
-PA-family cache. The byte-identical native composer is selected through the
-existing SIMION backend resource resolver. Component voltage/TE1 science, the
+SIMION `pa_identity` owns the standalone operating-PA schema2 identity.
+`applications.pa_family_store.compose_operating_pa_group` uses the existing Store to claim
+or publish the group. The byte-identical native composer is selected through the
+existing SIMION adapter resource resolver. Component voltage/TE1 science, the
 binary PA composer, scalar adapter and long-path/immutable-source owners remain
 unchanged. Local field preparation freezes the same selected backend Lua.
 
@@ -1266,11 +1258,10 @@ flight, or physical match.
 
 ### Installed measured-source preparation
 
-Measured-source serialization belongs to `msplatform.backends.simion.mr_bunch_source`; IP/MR source binding,
+Measured-source serialization belongs to `msplatform.adapters.simion.mr_bunch_source`; IP/MR source binding,
 connection and measured handoff policy are owned by `msplatform.assembly`. Recorded post-hoc analysis belongs to
-`msplatform.workflows.historical_joint_analysis`. The former prepared-joint source, trial lifecycle and entry are
-removed; new flights use explicit original-birth recipes and public tracing. This does not establish native flight
-or qualification.
+`msplatform.applications.mr_recorded_analysis`. Its Store publication uses `msplatform.applications.joint_analysis`.
+New flights use explicit original births and public tracing. This checkpoint covers recorded-data processing.
 
 
 ### Explicit MR component provider and mechanical composition
@@ -1322,7 +1313,8 @@ not instantiate another OA or crop the selected instrument. CAD probe culling
 only excludes solids whose conservative, tolerance-expanded bounds cannot
 contain a point; admitted probes still use the unchanged kernel predicate.
 The complete ordinary wheel/sdist parent now covers the canonical MR projection
-and resource closure; full MR export/cold-import and SolidWorks remain pending.
+and resource closure; full MR export/cold-import remains pending. The historical
+SolidWorks writer is retired and is not a prerequisite for the shared exporter.
 Source projection tests and the small real-kernel
 culling test do not grant full CAD, field, flight or scientific qualification.
 

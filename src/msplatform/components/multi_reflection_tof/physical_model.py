@@ -1,11 +1,20 @@
-"""MR physical contents and strict current author identity; one scientific authority."""
+"""Current MR physical-model admission and shared recorded-content science.
+
+The contents validator retains the established equations and inherited-policy
+checks. Only the current author entry admits a new physical model for execution.
+"""
 from __future__ import annotations
+
 import copy
 import math
-from dataclasses import dataclass
 from typing import Any
+from dataclasses import dataclass
 from msplatform.components.orthogonal_accelerator.accelerator_time_focus import PhysicsContractError, accelerator_state, compact_exit_focus_bound
-from msplatform.contracts.machine_contracts import CandidateContractError
+from msplatform.contracts.machine_contracts import ModelContractError
+from msplatform.components.orthogonal_accelerator.two_zone_geometry import (
+    TwoZoneGeometryError, UniformRingPlaneLayout, derive_uniform_ring_planes,
+)
+
 
 @dataclass(frozen=True)
 class OperatingEnergyEnvelope:
@@ -25,8 +34,47 @@ class OperatingEnergyEnvelope:
 def _number(value: Any, name: str) -> float:
     result = float(value)
     if not math.isfinite(result):
-        raise CandidateContractError(f"{name} must be finite")
+        raise ModelContractError(f"{name} must be finite")
     return result
+
+
+def resolve_trajectory_profile(
+    contract: dict[str, Any], profile_id: str | None = None,
+) -> dict[str, float | str]:
+    """Resolve one named SIMION integration profile from the numerical contract."""
+    simion = contract.get("simion")
+    if not isinstance(simion, dict):
+        raise ModelContractError("simion contract is required")
+    profiles = simion.get("trajectory_profiles")
+    selected_id = profile_id or simion.get("default_trajectory_profile_id")
+    if not isinstance(profiles, dict) or not isinstance(selected_id, str) or not selected_id:
+        raise ModelContractError(
+            "simion trajectory_profiles and default_trajectory_profile_id are required"
+        )
+    profile = profiles.get(selected_id)
+    if not isinstance(profile, dict):
+        raise ModelContractError(f"unknown SIMION trajectory profile: {selected_id}")
+    if set(profile) != {"trajectory_quality", "maximum_step_us", "purpose"}:
+        raise ModelContractError(
+            f"SIMION trajectory profile {selected_id} has an invalid field set"
+        )
+    trajectory_quality = _number(
+        profile.get("trajectory_quality"),
+        f"simion.trajectory_profiles.{selected_id}.trajectory_quality",
+    )
+    maximum_step_us = _number(
+        profile.get("maximum_step_us"),
+        f"simion.trajectory_profiles.{selected_id}.maximum_step_us",
+    )
+    purpose = profile.get("purpose")
+    if trajectory_quality <= 0.0 or maximum_step_us <= 0.0 or not isinstance(purpose, str) or not purpose:
+        raise ModelContractError(f"SIMION trajectory profile {selected_id} is invalid")
+    return {
+        "profile_id": selected_id,
+        "trajectory_quality": trajectory_quality,
+        "maximum_step_us": maximum_step_us,
+        "purpose": purpose,
+    }
 
 
 def derive_operating_energy_envelope(
@@ -40,7 +88,7 @@ def derive_operating_energy_envelope(
     """
     energy = contract.get("accelerator_energy_contract")
     if not isinstance(energy, dict):
-        raise CandidateContractError("accelerator_energy_contract is required")
+        raise ModelContractError("accelerator_energy_contract is required")
     pre_energy = _number(
         energy.get("pre_acceleration_kinetic_energy_per_charge_v"),
         "pre_acceleration_kinetic_energy_per_charge_v",
@@ -58,20 +106,20 @@ def derive_operating_energy_envelope(
         "maximum_particle_net_gain_deviation_per_charge_v",
     )
     if pre_energy < 0.0 or reference <= 0.0:
-        raise CandidateContractError("accelerator energies require pre-energy >= 0 and gain > 0")
+        raise ModelContractError("accelerator energies require pre-energy >= 0 and gain > 0")
     if not 0.0 < center_half_range < reference:
-        raise CandidateContractError("net-gain centre search half-range must be in (0, reference)")
+        raise ModelContractError("net-gain centre search half-range must be in (0, reference)")
     if not 0.0 < particle_half_range < reference - center_half_range:
-        raise CandidateContractError(
+        raise ModelContractError(
             "particle net-gain deviation must be positive and below the lowest centre"
         )
     if energy.get("mirror_and_stripe_energy_basis") != "net_acceleration_gain_reference_center":
-        raise CandidateContractError(
+        raise ModelContractError(
             "mirror and Stripe energy basis must be the net-gain reference centre"
         )
     nominal = _number(contract.get("nominal", {}).get("energy_per_charge_v"), "nominal energy")
     if nominal != reference:
-        raise CandidateContractError(
+        raise ModelContractError(
             "nominal mirror/Stripe energy must equal the net-gain reference centre"
         )
     selected = reference if selected_center_v is None else _number(
@@ -80,7 +128,7 @@ def derive_operating_energy_envelope(
     center_minimum = reference - center_half_range
     center_maximum = reference + center_half_range
     if not center_minimum <= selected <= center_maximum:
-        raise CandidateContractError("selected net-gain center lies outside the declared search range")
+        raise ModelContractError("selected net-gain center lies outside the declared search range")
     nodes = (selected - particle_half_range, selected, selected + particle_half_range)
     return OperatingEnergyEnvelope(
         pre_acceleration_kinetic_energy_v=pre_energy,
@@ -104,18 +152,18 @@ def derive_mirror_voltage_bounds(
     keys = ("B", "C", "D", "E")
     expected_cap = "minimum_particle_net_acceleration_gain_per_charge_v"
     if any(envelope[key].get("maximum_inclusive_v") != expected_cap for key in keys[:3]):
-        raise CandidateContractError("mirror B--D maxima must reference the minimum particle net gain")
+        raise ModelContractError("mirror B--D maxima must reference the minimum particle net gain")
     if envelope["E"].get("minimum_exclusive_v") != "maximum_mirror_energy_per_charge_v":
-        raise CandidateContractError("mirror E minimum must reference the maximum mirror energy")
+        raise ModelContractError("mirror E minimum must reference the maximum mirror energy")
     supply_bounds = []
     for key in keys:
         limits = envelope[key].get("power_supply_limits_v")
         if not isinstance(limits, dict):
-            raise CandidateContractError(f"mirror {key} power-supply limits are required")
+            raise ModelContractError(f"mirror {key} power-supply limits are required")
         supply_low = _number(limits.get("minimum_inclusive_v"), f"mirror {key} supply minimum")
         supply_high = _number(limits.get("maximum_inclusive_v"), f"mirror {key} supply maximum")
         if supply_low >= supply_high:
-            raise CandidateContractError(f"mirror {key} power-supply limits are empty")
+            raise ModelContractError(f"mirror {key} power-supply limits are empty")
         supply_bounds.append((supply_low, supply_high))
     lower = tuple(
         max(math.nextafter(max(energy.mirror_energy_nodes_v), math.inf), supply_low)
@@ -127,7 +175,7 @@ def derive_mirror_voltage_bounds(
         for key, (_supply_low, supply_high) in zip(keys, supply_bounds, strict=True)
     )
     if any(low >= high for low, high in zip(lower, upper, strict=True)):
-        raise CandidateContractError("resolved mirror voltage envelope is empty")
+        raise ModelContractError("resolved mirror voltage envelope is empty")
     return lower, upper
 
 
@@ -138,7 +186,7 @@ def mirror_power_supply_limits(contract: dict[str, Any]) -> dict[str, dict[str, 
     for key in ("B", "C", "D", "E"):
         limits = envelope[key].get("power_supply_limits_v")
         if not isinstance(limits, dict):
-            raise CandidateContractError(f"mirror {key} power-supply limits are required")
+            raise ModelContractError(f"mirror {key} power-supply limits are required")
         result[key] = {
             "minimum_inclusive_v": _number(
                 limits.get("minimum_inclusive_v"), f"mirror {key} supply minimum",
@@ -150,6 +198,196 @@ def mirror_power_supply_limits(contract: dict[str, Any]) -> dict[str, dict[str, 
     return result
 
 
+def validate_detector_return_path(contract: dict[str, Any]) -> dict[str, Any]:
+    """Validate the separate positive-z detector-return branch."""
+    accelerator = contract.get("accelerator")
+    if not isinstance(accelerator, dict):
+        raise ModelContractError("accelerator contract is required")
+    return_path = accelerator.get("detector_return_path")
+    required = {
+        "status": "required_separate_from_accelerator",
+        "detector_half_space": "positive_project_z",
+        "detector_surface_normal": "+z",
+        "required_hit_direction": "z_negative",
+        "accelerator_reentry_after_safe_exit": "forbidden",
+    }
+    if not isinstance(return_path, dict) or any(return_path.get(key) != value for key, value in required.items()):
+        raise ModelContractError(
+            "detector return must remain at z>0, hit toward -z, and forbid accelerator re-entry"
+        )
+    return return_path
+
+
+def derive_accelerator_design_source_interval(
+    contract: dict[str, Any],
+) -> dict[str, float | str]:
+    """Resolve the accelerator-owned finite axial source design interval.
+
+    This is a design/acceptance input, not a sampled particle distribution and
+    not part of any PA-family cache identity. Individual flights remain free
+    to use narrower or otherwise different source profiles.
+    """
+    accelerator = contract.get("accelerator")
+    if not isinstance(accelerator, dict):
+        raise ModelContractError("accelerator contract is required")
+    acceptance = accelerator.get("design_source_acceptance")
+    if not isinstance(acceptance, dict):
+        raise ModelContractError("accelerator design source acceptance is required")
+    if acceptance.get("axis") != "z":
+        raise ModelContractError("accelerator design source acceptance must use project z")
+    if (
+        acceptance.get("spread_definition")
+        != "symmetric_full_width_about_release_position"
+    ):
+        raise ModelContractError("accelerator design source width semantics differ")
+    if acceptance.get("field_cache_dependency") != "none":
+        raise ModelContractError(
+            "source acceptance must not enter PA-family cache identity"
+        )
+    width = _number(
+        acceptance.get("axial_full_width_mm"),
+        "accelerator design axial full width",
+    )
+    gap = _number(accelerator.get("gap_1_mm"), "gap_1_mm")
+    release = _number(
+        accelerator.get("release_position_in_gap_1_mm"),
+        "release_position_in_gap_1_mm",
+    )
+    if width <= 0.0:
+        raise ModelContractError(
+            "accelerator design axial full width must be positive"
+        )
+    lower = release - width / 2.0
+    upper = release + width / 2.0
+    if not 0.0 < lower < upper < gap:
+        raise ModelContractError(
+            "accelerator design source interval must remain strictly inside gap 1"
+        )
+    return {
+        "axis": "z",
+        "axial_full_width_mm": width,
+        "release_minimum_in_gap_1_mm": lower,
+        "release_maximum_in_gap_1_mm": upper,
+        "spread_definition": "symmetric_full_width_about_release_position",
+        "field_cache_dependency": "none",
+    }
+
+
+def derive_compact_accelerator_acceptance_design(
+    contract: dict[str, Any], *, selected_gap2_mm: float | None = None,
+) -> dict[str, float | str | bool]:
+    """Derive a compact two-zone geometry for the full declared envelope.
+
+    The highest permitted operating centre is the worst case under homogeneous
+    voltage scaling.  Designing that point for the declared per-particle energy
+    half-range guarantees every lower operating centre stays inside the same
+    downstream mirror/Stripe energy envelope. An explicit selected gap is a
+    frozen physical design; omission selects a design on the supplied mesh.
+    """
+    accelerator = contract.get("accelerator")
+    if not isinstance(accelerator, dict):
+        raise ModelContractError("accelerator contract is required")
+    interval = derive_accelerator_design_source_interval(contract)
+    energy = derive_operating_energy_envelope(contract)
+    gap1_minimum = _number(accelerator.get("gap_1_mm"), "gap_1_mm")
+    release = _number(
+        accelerator.get("release_position_in_gap_1_mm"),
+        "release_position_in_gap_1_mm",
+    )
+    try:
+        bound = compact_exit_focus_bound(
+            energy.net_gain_center_maximum_v,
+            energy.particle_net_gain_half_range_v,
+            float(interval["axial_full_width_mm"]),
+            gap1_minimum,
+        )
+    except PhysicsContractError as error:
+        raise ModelContractError(
+            "declared accelerator source/energy envelope has no compact two-zone design"
+        ) from error
+    if not math.isclose(release, float(bound["gap1_mm"]) / 2.0, abs_tol=1e-12):
+        raise ModelContractError(
+            "compact two-zone acceptance design requires a centered release position"
+        )
+    if selected_gap2_mm is None:
+        simion = contract.get("simion")
+        component_mesh = simion.get("component_mesh_mm_per_gu") if isinstance(simion, dict) else None
+        accelerator_mesh = component_mesh.get("accelerator") if isinstance(component_mesh, dict) else None
+        if not isinstance(accelerator_mesh, list) or len(accelerator_mesh) != 3:
+            raise ModelContractError("accelerator component mesh is required")
+        axial_mesh = _number(accelerator_mesh[2], "accelerator axial mesh")
+        if axial_mesh <= 0.0:
+            raise ModelContractError("accelerator axial mesh must be positive")
+    ideal_gap2 = float(bound["gap2_mm"])
+    stage_2_rings = accelerator.get("stage_2_rings")
+    if not isinstance(stage_2_rings, dict):
+        raise ModelContractError("accelerator stage-2 ring contract is required")
+    ring_count_raw = _number(
+        stage_2_rings.get("count"), "accelerator stage-2 ring count"
+    )
+    ring_count = int(ring_count_raw)
+    if ring_count_raw != ring_count:
+        raise ModelContractError("accelerator stage-2 ring count must be an integer")
+    if ring_count < 0:
+        raise ModelContractError("accelerator stage-2 ring count must be nonnegative")
+    if selected_gap2_mm is None:
+        # Explicit design strategy: choose a gap on the selected axial mesh.
+        gap_quantum = (ring_count + 1) * axial_mesh
+        resolved_gap2 = round(
+            math.floor((ideal_gap2 + 1e-12) / gap_quantum) * gap_quantum,
+            12,
+        )
+        if resolved_gap2 <= 0.0 or ideal_gap2 - resolved_gap2 >= gap_quantum + 1e-12:
+            raise ModelContractError("accelerator compact gap cannot be resolved on its axial mesh")
+    else:
+        resolved_gap2 = _number(selected_gap2_mm, "selected accelerator gap_2_mm")
+        if resolved_gap2 <= 0.0 or resolved_gap2 > ideal_gap2 + 1e-12:
+            raise ModelContractError("selected accelerator gap_2_mm exceeds the compact acceptance design")
+    scale = (
+        energy.net_gain_reference_center_v
+        / energy.net_gain_center_maximum_v
+    )
+    exit_v = _number(accelerator.get("exit_grid_v"), "exit_grid_v")
+    reference_repeller = exit_v + float(bound["repeller_relative_V"]) * scale
+    reference_intermediate = (
+        exit_v + float(bound["intermediate_relative_V"]) * scale
+    )
+    try:
+        resolved_focus = accelerator_state(
+            reference_repeller, reference_intermediate, float(bound["gap1_mm"]), resolved_gap2,
+            exit_v=exit_v,
+            release_position_mm=release,
+            require_downstream_focus=True,
+            zero_tolerance_mm=0.0,
+        )
+    except PhysicsContractError as error:
+        raise ModelContractError(
+            "compact accelerator has no downstream focus" if selected_gap2_mm is not None
+            else "solver-aligned compact accelerator has no downstream focus"
+        ) from error
+    result = {
+        **bound,
+        "ideal_gap2_mm": ideal_gap2,
+        "gap2_mm": resolved_gap2,
+        **({"gap2_solver_quantization_mm": resolved_gap2 - ideal_gap2,
+            "gap2_solver_quantum_mm": gap_quantum, "axial_mesh_mm_per_gu": axial_mesh}
+           if selected_gap2_mm is None else {"gap2_selection_rule": "explicit_selected_physical_gap"}),
+        "resolved_compact_accelerator_length_mm": float(bound["gap1_mm"]) + resolved_gap2,
+        "design_operating_center_rule": "maximum_declared_net_gain_center",
+        "reference_voltage_scaling_rule": "homogeneous_about_exit_grid",
+        "net_gain_center_maximum_v": energy.net_gain_center_maximum_v,
+        "net_gain_reference_center_v": energy.net_gain_reference_center_v,
+        "reference_repeller_v": reference_repeller,
+        "reference_intermediate_grid_v": reference_intermediate,
+        "reference_exit_grid_v": exit_v,
+        "resolved_focus_drift_after_exit_mm": resolved_focus.first_order_focus_drift_mm,
+        "reference_spatial_energy_half_range_v": (
+            energy.particle_net_gain_half_range_v * scale
+        ),
+    }
+    return result
+
+
 def validate_physical_contents(
     data: dict[str, Any], *, inherited_detector_return_path: dict[str, Any] | None = None,
     inherited_mirror_power_supply_limits_v: dict[str, dict[str, float]] | None = None,
@@ -157,31 +395,31 @@ def validate_physical_contents(
     """Validate explicit contents with the file loader's existing historical policies."""
     data = copy.deepcopy(data)
     if data.get("project_id") != "multi_reflection_tof":
-        raise CandidateContractError("project_id must identify the MR-TOF project")
+        raise ModelContractError("project_id must identify the MR-TOF project")
     authority = data.get("geometry_authority", {})
     if authority.get("model") not in {
         "theory_derived_3d",
         "manufactured_CAD_geometry__theory_optimized_operating_point",
     }:
-        raise CandidateContractError(
+        raise ModelContractError(
             "geometry authority must be either a theory-derived design or a fixed manufactured "
             "mirror geometry with a theory-optimized operating point"
         )
     frame = data.get("coordinate_system", {})
     if frame.get("frame_id") != "astral.xyz.reflection_z.drift_y.transverse_x.v2":
-        raise CandidateContractError("candidate must use the documented Astral coordinate frame")
+        raise ModelContractError("candidate must use the documented Astral coordinate frame")
     mirror = data.get("mirror", {})
     if _number(mirror.get("beam_slot_width_mm"), "beam_slot_width_mm") != 30.0:
-        raise CandidateContractError("CAD mirror beam slot is a fixed 30 mm mechanical constraint")
+        raise ModelContractError("CAD mirror beam slot is a fixed 30 mm mechanical constraint")
     stripe = data.get("dual_stripe", {})
     if stripe.get("physical_electrode_count") != 4 or stripe.get("theoretical_response_count") != 2:
-        raise CandidateContractError("dual stripe requires four physical electrodes and two responses")
+        raise ModelContractError("dual stripe requires four physical electrodes and two responses")
     if _number(stripe.get("beam_slot_width_mm"), "ion_foil_beam_slot_width_mm") != 4.0:
-        raise CandidateContractError("CAD Ion-Foil beam slot is a fixed 4 mm mechanical constraint")
+        raise ModelContractError("CAD Ion-Foil beam slot is a fixed 4 mm mechanical constraint")
     if _number(stripe["minimum_width_mm"], "minimum_width_mm") <= 0.0:
-        raise CandidateContractError("stripe widths must remain positive")
+        raise ModelContractError("stripe widths must remain positive")
     if _number(stripe["maximum_width_mm"], "maximum_width_mm") < _number(stripe["minimum_width_mm"], "minimum_width_mm"):
-        raise CandidateContractError("maximum stripe width must be >= minimum width")
+        raise ModelContractError("maximum stripe width must be >= minimum width")
     if inherited_mirror_power_supply_limits_v is not None:
         holder = {
             "mirror": {
@@ -198,12 +436,12 @@ def validate_physical_contents(
         for key, limits in inherited_limits.items():
             electrode = envelope.get(key)
             if not isinstance(electrode, dict):
-                raise CandidateContractError(f"mirror {key} voltage envelope is required")
+                raise ModelContractError(f"mirror {key} voltage envelope is required")
             existing = electrode.get("power_supply_limits_v")
             if existing is None:
                 electrode["power_supply_limits_v"] = dict(limits)
             elif existing != limits:
-                raise CandidateContractError(
+                raise ModelContractError(
                     f"mirror {key} inherited power-supply limits disagree with the artifact"
                 )
     accelerator = data.get("accelerator")
@@ -251,7 +489,7 @@ def validate_physical_contents(
                 if not math.isclose(
                     actual, float(expected_value), rel_tol=0.0, abs_tol=1e-9
                 ):
-                    raise CandidateContractError(
+                    raise ModelContractError(
                         f"accelerator {name} differs from its compact declared-source acceptance design"
                     )
     derive_operating_energy_envelope(data)
@@ -259,201 +497,11 @@ def validate_physical_contents(
     return data
 
 
-def validate_detector_return_path(contract: dict[str, Any]) -> dict[str, Any]:
-    """Validate the separate positive-z detector-return branch."""
-    accelerator = contract.get("accelerator")
-    if not isinstance(accelerator, dict):
-        raise CandidateContractError("accelerator contract is required")
-    return_path = accelerator.get("detector_return_path")
-    required = {
-        "status": "required_separate_from_accelerator",
-        "detector_half_space": "positive_project_z",
-        "detector_surface_normal": "+z",
-        "required_hit_direction": "z_negative",
-        "accelerator_reentry_after_safe_exit": "forbidden",
-    }
-    if not isinstance(return_path, dict) or any(return_path.get(key) != value for key, value in required.items()):
-        raise CandidateContractError(
-            "detector return must remain at z>0, hit toward -z, and forbid accelerator re-entry"
-        )
-    return return_path
-
-
-def derive_accelerator_design_source_interval(
-    contract: dict[str, Any],
-) -> dict[str, float | str]:
-    """Resolve the accelerator-owned finite axial source design interval.
-
-    This is a design/acceptance input, not a sampled particle distribution and
-    not part of any PA-family cache identity. Individual flights remain free
-    to use narrower or otherwise different source profiles.
-    """
-    accelerator = contract.get("accelerator")
-    if not isinstance(accelerator, dict):
-        raise CandidateContractError("accelerator contract is required")
-    acceptance = accelerator.get("design_source_acceptance")
-    if not isinstance(acceptance, dict):
-        raise CandidateContractError("accelerator design source acceptance is required")
-    if acceptance.get("axis") != "z":
-        raise CandidateContractError("accelerator design source acceptance must use project z")
-    if (
-        acceptance.get("spread_definition")
-        != "symmetric_full_width_about_release_position"
-    ):
-        raise CandidateContractError("accelerator design source width semantics differ")
-    if acceptance.get("field_cache_dependency") != "none":
-        raise CandidateContractError(
-            "source acceptance must not enter PA-family cache identity"
-        )
-    width = _number(
-        acceptance.get("axial_full_width_mm"),
-        "accelerator design axial full width",
-    )
-    gap = _number(accelerator.get("gap_1_mm"), "gap_1_mm")
-    release = _number(
-        accelerator.get("release_position_in_gap_1_mm"),
-        "release_position_in_gap_1_mm",
-    )
-    if width <= 0.0:
-        raise CandidateContractError(
-            "accelerator design axial full width must be positive"
-        )
-    lower = release - width / 2.0
-    upper = release + width / 2.0
-    if not 0.0 < lower < upper < gap:
-        raise CandidateContractError(
-            "accelerator design source interval must remain strictly inside gap 1"
-        )
-    return {
-        "axis": "z",
-        "axial_full_width_mm": width,
-        "release_minimum_in_gap_1_mm": lower,
-        "release_maximum_in_gap_1_mm": upper,
-        "spread_definition": "symmetric_full_width_about_release_position",
-        "field_cache_dependency": "none",
-    }
-
-
-def derive_compact_accelerator_acceptance_design(
-    contract: dict[str, Any], *, selected_gap2_mm: float | None = None,
-) -> dict[str, float | str | bool]:
-    """Derive a compact two-zone geometry for the full declared envelope.
-
-    The highest permitted operating centre is the worst case under homogeneous
-    voltage scaling.  Designing that point for the declared per-particle energy
-    half-range guarantees every lower operating centre stays inside the same
-    downstream mirror/Stripe energy envelope. An explicit selected gap is a
-    frozen physical design; omission selects a design on the supplied mesh.
-    """
-    accelerator = contract.get("accelerator")
-    if not isinstance(accelerator, dict):
-        raise CandidateContractError("accelerator contract is required")
-    interval = derive_accelerator_design_source_interval(contract)
-    energy = derive_operating_energy_envelope(contract)
-    gap1_minimum = _number(accelerator.get("gap_1_mm"), "gap_1_mm")
-    release = _number(
-        accelerator.get("release_position_in_gap_1_mm"),
-        "release_position_in_gap_1_mm",
-    )
-    try:
-        bound = compact_exit_focus_bound(
-            energy.net_gain_center_maximum_v,
-            energy.particle_net_gain_half_range_v,
-            float(interval["axial_full_width_mm"]),
-            gap1_minimum,
-        )
-    except PhysicsContractError as error:
-        raise CandidateContractError(
-            "declared accelerator source/energy envelope has no compact two-zone design"
-        ) from error
-    if not math.isclose(release, float(bound["gap1_mm"]) / 2.0, abs_tol=1e-12):
-        raise CandidateContractError(
-            "compact two-zone acceptance design requires a centered release position"
-        )
-    if selected_gap2_mm is None:
-        simion = contract.get("simion")
-        component_mesh = simion.get("component_mesh_mm_per_gu") if isinstance(simion, dict) else None
-        accelerator_mesh = component_mesh.get("accelerator") if isinstance(component_mesh, dict) else None
-        if not isinstance(accelerator_mesh, list) or len(accelerator_mesh) != 3:
-            raise CandidateContractError("accelerator component mesh is required")
-        axial_mesh = _number(accelerator_mesh[2], "accelerator axial mesh")
-        if axial_mesh <= 0.0:
-            raise CandidateContractError("accelerator axial mesh must be positive")
-    ideal_gap2 = float(bound["gap2_mm"])
-    stage_2_rings = accelerator.get("stage_2_rings")
-    if not isinstance(stage_2_rings, dict):
-        raise CandidateContractError("accelerator stage-2 ring contract is required")
-    ring_count_raw = _number(
-        stage_2_rings.get("count"), "accelerator stage-2 ring count"
-    )
-    ring_count = int(ring_count_raw)
-    if ring_count_raw != ring_count:
-        raise CandidateContractError("accelerator stage-2 ring count must be an integer")
-    if ring_count < 0:
-        raise CandidateContractError("accelerator stage-2 ring count must be nonnegative")
-    if selected_gap2_mm is None:
-        # Explicit design strategy: choose a gap on the selected axial mesh.
-        gap_quantum = (ring_count + 1) * axial_mesh
-        resolved_gap2 = round(
-            math.floor((ideal_gap2 + 1e-12) / gap_quantum) * gap_quantum,
-            12,
-        )
-        if resolved_gap2 <= 0.0 or ideal_gap2 - resolved_gap2 >= gap_quantum + 1e-12:
-            raise CandidateContractError("accelerator compact gap cannot be resolved on its axial mesh")
-    else:
-        resolved_gap2 = _number(selected_gap2_mm, "selected accelerator gap_2_mm")
-        if resolved_gap2 <= 0.0 or resolved_gap2 > ideal_gap2 + 1e-12:
-            raise CandidateContractError("selected accelerator gap_2_mm exceeds the compact acceptance design")
-    scale = (
-        energy.net_gain_reference_center_v
-        / energy.net_gain_center_maximum_v
-    )
-    exit_v = _number(accelerator.get("exit_grid_v"), "exit_grid_v")
-    reference_repeller = exit_v + float(bound["repeller_relative_V"]) * scale
-    reference_intermediate = (
-        exit_v + float(bound["intermediate_relative_V"]) * scale
-    )
-    try:
-        resolved_focus = accelerator_state(
-            reference_repeller, reference_intermediate, float(bound["gap1_mm"]), resolved_gap2,
-            exit_v=exit_v,
-            release_position_mm=release,
-            require_downstream_focus=True,
-            zero_tolerance_mm=0.0,
-        )
-    except PhysicsContractError as error:
-        raise CandidateContractError(
-            "compact accelerator has no downstream focus" if selected_gap2_mm is not None
-            else "solver-aligned compact accelerator has no downstream focus"
-        ) from error
-    result = {
-        **bound,
-        "ideal_gap2_mm": ideal_gap2,
-        "gap2_mm": resolved_gap2,
-        **({"gap2_solver_quantization_mm": resolved_gap2 - ideal_gap2,
-            "gap2_solver_quantum_mm": gap_quantum, "axial_mesh_mm_per_gu": axial_mesh}
-           if selected_gap2_mm is None else {"gap2_selection_rule": "explicit_selected_physical_gap"}),
-        "resolved_compact_accelerator_length_mm": float(bound["gap1_mm"]) + resolved_gap2,
-        "design_operating_center_rule": "maximum_declared_net_gain_center",
-        "reference_voltage_scaling_rule": "homogeneous_about_exit_grid",
-        "net_gain_center_maximum_v": energy.net_gain_center_maximum_v,
-        "net_gain_reference_center_v": energy.net_gain_reference_center_v,
-        "reference_repeller_v": reference_repeller,
-        "reference_intermediate_grid_v": reference_intermediate,
-        "reference_exit_grid_v": exit_v,
-        "resolved_focus_drift_after_exit_mm": resolved_focus.first_order_focus_drift_mm,
-        "reference_spatial_energy_half_range_v": (
-            energy.particle_net_gain_half_range_v * scale
-        ),
-    }
-    return result
-
-
 def validate_physical_model(data: dict[str, Any]) -> dict[str, Any]:
     """Admit only the complete versioned current physical author, never an old source."""
     if (not isinstance(data, dict) or type(data.get("schema_version")) is not int
             or data.get("schema_version") != 2 or data.get("role") != "mrtof_physical_model_input"):
-        raise CandidateContractError("current MR physical model requires schema 2 and role mrtof_physical_model_input")
+        raise ModelContractError("current MR physical model requires schema 2 and role mrtof_physical_model_input")
     required = {
         'accelerator',
         'accelerator_energy_contract',
@@ -502,8 +550,153 @@ def validate_physical_model(data: dict[str, Any]) -> dict[str, Any]:
     unknown = set(data) - allowed
     missing = required - set(data)
     if unknown or missing:
-        raise CandidateContractError("current MR physical model has unknown or missing sections: "
+        raise ModelContractError("current MR physical model has unknown or missing sections: "
             + ", ".join(sorted(unknown | missing)))
     if not isinstance(data.get("mirror"), dict) or data["mirror"].get("model") != "planar_five_electrode_gridless":
-        raise CandidateContractError("current MR physical model requires the declared planar five-electrode gridless geometry")
+        raise ModelContractError("current MR physical model requires the declared planar five-electrode gridless geometry")
     return validate_physical_contents(data)
+
+
+@dataclass(frozen=True)
+class TwoZoneFocus:
+    """Ideal two-zone fields, release energy and focus distance for the MR reference."""
+
+    field_1_v_per_mm: float
+    field_2_v_per_mm: float
+    energy_per_charge_v: float
+    focus_after_exit_mm: float
+
+
+@dataclass(frozen=True)
+class TwoZonePlacement:
+    """Project-frame locations of the three two-zone accelerator electrodes."""
+
+    repeller_z_mm: float
+    grid_1_z_mm: float
+    exit_grid_z_mm: float
+    focus_y_mm: float
+    focus_z_mm: float
+
+
+def derive_two_zone_focus(
+    contract: dict[str, Any], *, require_downstream_focus: bool = True,
+) -> TwoZoneFocus:
+    """Derive the signed ideal focus, downstream-only by default."""
+    frame = contract.get("coordinate_system", {})
+    if frame.get("frame_id") != "astral.xyz.reflection_z.drift_y.transverse_x.v2":
+        raise ModelContractError("MR physical model must use the documented Astral coordinate frame")
+    accelerator = contract["accelerator"]
+    try:
+        focus = accelerator_state(
+            _number(accelerator["repeller_v"], "repeller_v"),
+            _number(accelerator["intermediate_grid_v"], "intermediate_grid_v"),
+            _number(accelerator["gap_1_mm"], "gap_1_mm"),
+            _number(accelerator["gap_2_mm"], "gap_2_mm"),
+            exit_v=_number(accelerator["exit_grid_v"], "exit_grid_v"),
+            release_position_mm=_number(
+                accelerator["release_position_in_gap_1_mm"], "release_position_in_gap_1_mm"
+            ),
+            require_downstream_focus=require_downstream_focus,
+            zero_tolerance_mm=0.0,
+        )
+    except PhysicsContractError as error:
+        raise ModelContractError(str(error)) from error
+    result = TwoZoneFocus(
+        focus.field1_v_per_mm, focus.field2_v_per_mm,
+        focus.nominal_energy_per_charge_v, focus.first_order_focus_drift_mm,
+    )
+    expected_gain = derive_operating_energy_envelope(contract).net_gain_reference_center_v
+    if not math.isclose(result.energy_per_charge_v, expected_gain, rel_tol=0.0, abs_tol=1e-9):
+        raise ModelContractError(
+            "two-zone reference voltages must produce the declared net-gain reference centre"
+        )
+    return result
+
+
+def derive_two_zone_placement(contract: dict[str, Any]) -> TwoZonePlacement:
+    """Place the -z accelerator so its first time focus lies on the z=0 plane.
+
+    The focus plane constrains only z.  Its y coordinate is an independently
+    configurable MR assembly coordinate and must not be silently collapsed to
+    the provider-local origin.  Full geometry resolution separately gates the
+    resulting accelerator-to-Prism2 and accelerator-to-Stripe clearances.
+    """
+    accelerator = contract["accelerator"]
+    if accelerator.get("axis") != "z_negative":
+        raise ModelContractError("the two-zone Candidate accelerator must accelerate along -z")
+    focus_position = accelerator.get("focus_project_position_mm")
+    if not isinstance(focus_position, list) or len(focus_position) != 3:
+        raise ModelContractError("focus_project_position_mm must be a three-coordinate project point")
+    focus_x = _number(focus_position[0], "focus_project_position_mm[0]")
+    focus_z = _number(focus_position[2], "focus_project_position_mm[2]")
+    anchor = accelerator.get("focus_y_anchor")
+    if (
+        not isinstance(anchor, dict)
+        or anchor.get("method") != "configurable_project_y_with_resolved_clearance_gate"
+    ):
+        raise ModelContractError("accelerator focus y must use the configurable clearance-gated MR pose")
+    focus_y = _number(anchor.get("project_y_mm"), "accelerator focus project y")
+    if abs(focus_x) > 1e-12 or abs(focus_z) > 1e-12 or accelerator.get("focus_plane_constraint") != "z=0":
+        raise ModelContractError(
+            "first time focus must lie on the x=0, z=0 central injection plane"
+        )
+    focus = derive_two_zone_focus(contract)
+    gap_1 = _number(accelerator["gap_1_mm"], "gap_1_mm")
+    gap_2 = _number(accelerator["gap_2_mm"], "gap_2_mm")
+    # Ions leave the exit grid toward -z.  The upstream repeller/grid planes
+    # therefore lie on +z, and the positive post-exit focal distance ends at z=0.
+    exit_grid = focus_z + focus.focus_after_exit_mm
+    grid_1 = exit_grid + gap_2
+    repeller = grid_1 + gap_1
+    return TwoZonePlacement(repeller, grid_1, exit_grid, focus_y, focus_z)
+
+
+def derive_stage_2_ring_layout(
+    contract: dict[str, Any], *, placement_contract: dict[str, Any] | None = None,
+) -> UniformRingPlaneLayout:
+    """Return the physical second-zone ring planes in project ``z`` order.
+
+    The long second field region extends from grid1 toward the lower-``z``
+    exit grid.  Ring count and thickness are project inputs; their equal pitch
+    is solver-neutral shared geometry derived from the two endpoint planes.
+    """
+    layout_contract = contract if placement_contract is None else placement_contract
+    accelerator = layout_contract.get("accelerator")
+    if not isinstance(accelerator, dict):
+        raise ModelContractError("stage-2 rings require an accelerator contract")
+    rings = accelerator.get("stage_2_rings")
+    if not isinstance(rings, dict):
+        raise ModelContractError("accelerator.stage_2_rings is required")
+    count = rings.get("count")
+    if isinstance(count, bool) or not isinstance(count, int) or count <= 0:
+        raise ModelContractError("accelerator.stage_2_rings.count must be a positive integer")
+    if rings.get("outer_frame") != "inherits_declared_repeller_and_grid_frame" or rings.get("beam_aperture") != "inherits_declared_accelerator_aperture":
+        raise ModelContractError("stage-2 rings must inherit the declared accelerator frame and aperture")
+    if rings.get("voltage_rule") != "linear_interpolation_from_grid1_to_exit":
+        raise ModelContractError("stage-2 ring voltage rule must interpolate the two field endpoints")
+    placement = derive_two_zone_placement(layout_contract)
+    try:
+        return derive_uniform_ring_planes(
+            placement.grid_1_z_mm,
+            placement.exit_grid_z_mm,
+            count,
+            ring_thickness_mm=_number(rings.get("thickness_z_mm"), "accelerator.stage_2_rings.thickness_z_mm"),
+        )
+    except TwoZoneGeometryError as error:
+        raise ModelContractError(str(error)) from error
+
+
+def derive_stage_2_ring_voltages(
+    contract: dict[str, Any], *, placement_contract: dict[str, Any] | None = None,
+) -> tuple[float, ...]:
+    """Linearly interpolate stage-2 ring voltages from grid1 to the exit grid."""
+    accelerator = contract["accelerator"]
+    layout = derive_stage_2_ring_layout(
+        contract, placement_contract=placement_contract,
+    )
+    grid_1 = _number(accelerator["intermediate_grid_v"], "intermediate_grid_v")
+    exit_grid = _number(accelerator["exit_grid_v"], "exit_grid_v")
+    return tuple(
+        grid_1 + (exit_grid - grid_1) * index / (len(layout.centers_mm) + 1)
+        for index in range(1, len(layout.centers_mm) + 1)
+    )

@@ -3,16 +3,16 @@
 from __future__ import annotations
 
 import math
+from pathlib import Path
 from typing import Any
 
 from msplatform.adapters.simion.rf_geometry import render_grouped_rod_array_gem
 from msplatform.adapters.simion import dual_cone_grid
-from msplatform.adapters.simion.dual_cone_grid import device_to_workbench_offsets
-
-
 
 
 ELECTRODE_IDS = (1, 2, 3, 11, 12, 21, 22)
+
+
 
 
 def _number(value: float) -> str:
@@ -50,8 +50,15 @@ def _aperture_plate_electrode(plate: dict[str, Any], electrode_id: int) -> str:
 
 
 
+def compile_geometry_grid(resolved, numerics):
+    """Resolve the existing Component metal envelope for native compilation."""
+    from msplatform.components.dual_cone_tandem_quadrupole.geometry_members import conservative_flat_rod_bounds
+    return dual_cone_grid.geometry_grid(resolved, numerics,
+        metal_bounds=conservative_flat_rod_bounds(resolved))
+
+
 def render_gem(resolved: dict[str, Any], numerics: dict[str, Any]) -> str:
-    grid = dual_cone_grid.geometry_grid(resolved, numerics)
+    grid = compile_geometry_grid(resolved, numerics)
     mmgu = grid["dx_mm"]
     transverse_span = (grid["nx"] - 1) * mmgu
     transverse_y_span = (grid["ny"] - 1) * mmgu
@@ -88,11 +95,9 @@ def render_gem(resolved: dict[str, Any], numerics: dict[str, Any]) -> str:
 
 def native_geometry_specification(resolved, numerics, solver):
     """One actual raw-geometry/witness request for fresh and saved stages."""
-    from pathlib import Path
-
     solver = Path(solver)
     raw = solver / "dual_cone_tandem.pa#"
-    grid = dual_cone_grid.geometry_grid(resolved, numerics)
+    grid = compile_geometry_grid(resolved, numerics)
     offsets = numerics["workbench"]["coordinate_mapping"]["device_to_workbench_offset_mm"]
     return dict(
         schema_version=1,
@@ -126,7 +131,7 @@ def device_placement(resolved, numerics, placement=None):
     if placement is None:
         return RigidTransform(local, "dual_cone_workbench",
                               ((1, 0, 0), (0, 1, 0), (0, 0, 1)),
-                              device_to_workbench_offsets(numerics))
+                              dual_cone_grid.device_to_workbench_offsets(numerics))
     value = placement if isinstance(placement, RigidTransform) else RigidTransform.from_contract(placement)
     if value.from_frame_id != local:
         raise ValueError("dual-cone placement source frame differs from the resolved device")
@@ -137,12 +142,12 @@ def device_placement(resolved, numerics, placement=None):
 def native_instance_pose(resolved, numerics, placement=None):
     """Compose the already embedded array frame into the requested world frame."""
     from msplatform.contracts.rigid_transform import RigidTransform
-    from msplatform.adapters.simion import iob_placement
+    from msplatform.adapters.simion.iob_placement import rigid_iob_placement
 
     world = device_placement(resolved, numerics, placement)
     embedded = RigidTransform(world.from_frame_id, world.from_frame_id + ".simion_array",
                               ((1, 0, 0), (0, 1, 0), (0, 0, 1)),
-                              device_to_workbench_offsets(numerics))
+                              dual_cone_grid.device_to_workbench_offsets(numerics))
     array_to_world = embedded.inverse().then(world)
-    native = iob_placement.rigid_iob_placement(array_to_world.to_contract())
+    native = rigid_iob_placement(array_to_world.to_contract())
     return array_to_world.to_contract(), {key: value for key, value in native.items() if key not in {"ox", "oy", "oz"}}

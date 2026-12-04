@@ -18,7 +18,7 @@ class SimionRefinePolicyTests(unittest.TestCase):
         from unittest.mock import patch
         from msplatform.adapters.simion import refine_numerics as subject
         from importlib.resources import files
-        from msplatform.backends.comsol import static_field_binding
+        from msplatform.applications import static_field_binding
 
         for name in ('resolve_native_refine_numerics', 'native_refine_options', 'native_refine_identity_matches'):
             self.assertFalse(hasattr(static_field_binding, name))

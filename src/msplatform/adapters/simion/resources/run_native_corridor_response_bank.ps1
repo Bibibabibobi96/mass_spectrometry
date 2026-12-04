@@ -33,7 +33,7 @@ $simion=if($SimionExe){[IO.Path]::GetFullPath($SimionExe)}else{Join-Path $env:Pr
 $legacyFrozen=if($FrozenInputDirectory){(Resolve-Path -LiteralPath $FrozenInputDirectory).Path}else{''}
 $directCoarseManifest=if($CoarseRawGenerationManifest){(Resolve-Path -LiteralPath $CoarseRawGenerationManifest).Path}else{''}
 if(([string]::IsNullOrWhiteSpace($legacyFrozen))-eq([string]::IsNullOrWhiteSpace($directCoarseManifest))){throw 'Provide exactly one frozen input directory or coarse raw generation manifest.'}
-$bankModule='msplatform.backends.simion.native_corridor_response_bank'
+$bankModule='msplatform.applications.mr_response_bank_worker'
 $bankMembers=@('mrtof_analyzer_corridor.pa#')+@(1..8|ForEach-Object{'mrtof_analyzer_corridor.pa{0}'-f$_})+@(1..8|ForEach-Object{'mrtof_analyzer_corridor.response{0}.pa'-f$_})+@('mrtof_analyzer_corridor.standalone_responses.json')
 $pinReason='MR-TOF detached native-corridor response bank required to construct private Fast Adjust execution families'
 foreach($path in @($python,$simion)){if(-not(Test-Path -LiteralPath $path -PathType Leaf)){throw "Required response-bank executable is missing: $path"}}
@@ -42,6 +42,7 @@ if(-not$RunId){$RunId=(Get-Date -Format 'yyyyMMdd_HHmmss')+'__build__simion__mrt
 $packageRootText=& $python -I -B -c 'from pathlib import Path;import msplatform;print(Path(msplatform.__file__).resolve().parent)'
 if($LASTEXITCODE-ne0){throw 'Installed msplatform package is unavailable.'}
 $packageRoot=(Resolve-Path -LiteralPath $packageRootText).Path
+$physicalModelPath=Join-Path $packageRoot 'components/multi_reflection_tof/config/mr_physical_model_v2.json'
 $repoRoot=$workspaceRoot
 . (Join-Path $packageRoot 'execution/resources/run_artifact_support.ps1')
 $pathContext=Resolve-WorkspacePaths -SourceRoot $workspaceRoot -ArtifactRoot $artifactRoot -Python $python
@@ -59,7 +60,7 @@ function Invoke-ProjectPython {
 
 function Invoke-Transaction {
   param([Parameter(Mandatory)][string]$IdentityPath,[string]$Owner='',[string]$VerificationEvidence='',[string]$MemberRecovery='',[string]$ResponseReceipt='',[string]$RetainedInventoryRecovery='',[string]$PublicationMetadataCorrection='')
-  $arguments=@('-m','msplatform.backends.simion.pa_family_cache','--action','store-advance','--store-root',$storeRoot,
+  $arguments=@('-m','msplatform.applications.pa_family_worker','--action','store-advance','--store-root',$storeRoot,
     '--identity',$IdentityPath,'--filenames',($bankMembers-join','),'--pin-reason',$pinReason)
   if($VerificationEvidence){$arguments+=@('--verification-evidence',$VerificationEvidence)}
   if($MemberRecovery){$arguments+=@('--member-recovery',$MemberRecovery)}
@@ -106,7 +107,7 @@ function New-ResponseBankMemberRecovery {
 
 function Invoke-CacheProbe {
   param([Parameter(Mandatory)][string]$IdentityPath)
-  $arguments=@('-m','msplatform.backends.simion.pa_family_cache','--action','store-probe','--store-root',$storeRoot,
+  $arguments=@('-m','msplatform.applications.pa_family_worker','--action','store-probe','--store-root',$storeRoot,
     '--identity',$IdentityPath,'--filenames',($bankMembers-join','))
   return ((@(Invoke-ProjectPython -Arguments $arguments)-join"`n")|ConvertFrom-Json -Depth 40)
 }
@@ -125,7 +126,7 @@ function Get-FrozenInputGenerationManifests {
   if([IO.Path]::GetFileName($coarseRaw)-ne$coarseRaw-or$coarseKey-notmatch'^[0-9a-fA-F]{64}$'-or$coarseGeneration-notmatch'^[0-9a-fA-F]{64}$'){
     throw 'Frozen native-corridor source generation identity is invalid.'
   }
-  $resolved=(@(Invoke-ProjectPython -Arguments @('-m','msplatform.backends.simion.pa_family_cache','--action','store-resolve-generation','--store-root',$storeRoot,'--cache-key',$coarseKey,'--generation-sha256',$coarseGeneration))-join"`n")|ConvertFrom-Json -Depth 30
+  $resolved=(@(Invoke-ProjectPython -Arguments @('-m','msplatform.applications.pa_family_worker','--action','store-resolve-generation','--store-root',$storeRoot,'--cache-key',$coarseKey,'--generation-sha256',$coarseGeneration))-join"`n")|ConvertFrom-Json -Depth 30
   $coarseManifest=[string]$resolved.manifest_path
   if(-not(Test-Path -LiteralPath $coarseManifest -PathType Leaf)){throw "Frozen native-corridor coarse generation manifest is missing: $coarseManifest"}
   return [pscustomobject]@{coarse_manifest=(Resolve-Path -LiteralPath $coarseManifest).Path;source_freeze_manifest=(Resolve-Path -LiteralPath $manifestPath).Path}
@@ -149,9 +150,9 @@ function New-ManagedFrozenInputs {
   $script:oaGeometryProfileId=$oaProfile
   $destination=Join-Path ([string]$Package.input_dir) 'native_corridor_freeze'
   Invoke-ProjectPython -Arguments @(
-    '-m','msplatform.backends.simion.native_corridor_freeze',
+    '-m','msplatform.applications.mr_corridor_preparation','freeze',
     '--accelerator-component-contract',$script:oaComponentContractFrozen,'--accelerator-geometry-profile-id',$script:oaGeometryProfileId,
-    '--contract',(Join-Path $packageRoot 'components\multi_reflection_tof\simion_candidate_two_zone.json'),
+    '--contract',$physicalModelPath,
     '--coarse-generation-manifest',$source.coarse_manifest,
     '--simion-executable',$simion,'--simion-release','SIMION 2020',
     '--output-directory',$destination,'--run-config',[string]$Package.run_config
@@ -171,7 +172,7 @@ function Get-CoarseInputs {
   $key=([string]$recipe.coarse_raw_generation_identity.cache_key).ToUpperInvariant()
   $generation=([string]$recipe.coarse_raw_generation_identity.generation_sha256).ToUpperInvariant()
   if($key-notmatch'^[0-9A-F]{64}$'-or$generation-notmatch'^[0-9A-F]{64}$'){throw 'Frozen response recipe has invalid coarse generation identity.'}
-  $resolved=(@(Invoke-ProjectPython -Arguments @('-m','msplatform.backends.simion.pa_family_cache','--action','store-resolve-generation','--store-root',$storeRoot,'--cache-key',$key,'--generation-sha256',$generation))-join"`n")|ConvertFrom-Json -Depth 30
+  $resolved=(@(Invoke-ProjectPython -Arguments @('-m','msplatform.applications.pa_family_worker','--action','store-resolve-generation','--store-root',$storeRoot,'--cache-key',$key,'--generation-sha256',$generation))-join"`n")|ConvertFrom-Json -Depth 30
   $directory=[string]$resolved.generation_directory
   $raw=Join-Path $directory ([string]$recipe.coarse_raw_member.name)
   $manifest=Get-Content -LiteralPath ([string]$resolved.manifest_path) -Raw -Encoding UTF8|ConvertFrom-Json -Depth 30
@@ -184,7 +185,7 @@ function Get-CoarseInputs {
 
 function Invoke-CoarseBasisTransaction {
   param([Parameter(Mandatory)][string]$IdentityPath,[Parameter(Mandatory)][string[]]$Names,[string]$Owner='',[string]$Evidence='')
-  $arguments=@('-m','msplatform.backends.simion.pa_family_cache','--action','store-advance','--store-root',$storeRoot,
+  $arguments=@('-m','msplatform.applications.pa_family_worker','--action','store-advance','--store-root',$storeRoot,
     '--identity',$IdentityPath,'--filenames',($Names-join','),
     '--pin-reason','MR-TOF coarse boundary donors reused across native corridor builds')
   if($Evidence){$arguments+=@('--verification-evidence',$Evidence)}
@@ -195,10 +196,10 @@ function Ensure-CoarseBasisBank {
   param([Parameter(Mandatory)]$Coarse,[Parameter(Mandatory)][string]$Owner)
   $identityPath=Join-Path $resultDir 'coarse_basis_bank_identity.json'
   $builder=Join-Path $PSScriptRoot 'build_component_basis.lua'
-  Invoke-ProjectPython -Arguments @('-m','msplatform.backends.simion.native_corridor_coarse_basis_bank',
+  Invoke-ProjectPython -Arguments @('-m','msplatform.applications.mr_coarse_basis_identity',
     '--recipe',$recipePath,'--coarse-manifest',$Coarse.manifest,'--builder',$builder,
     '--simion-executable',$simion,'--simion-release','SIMION 2020','--output',$identityPath)|Out-Null
-  $probe=((@(Invoke-ProjectPython -Arguments @('-m','msplatform.backends.simion.pa_family_cache','--action','store-probe','--store-root',$storeRoot,
+  $probe=((@(Invoke-ProjectPython -Arguments @('-m','msplatform.applications.pa_family_worker','--action','store-probe','--store-root',$storeRoot,
     '--identity',$identityPath,'--filenames',($Coarse.basis_names-join',')))-join"`n")|ConvertFrom-Json -Depth 40)
   if([string]$probe.disposition-eq'hit'){
     return [pscustomobject]@{directory=[string]$probe.generation_directory;cache_key=[string]$probe.cache_key;identity=$identityPath;reused=$true}
@@ -252,7 +253,7 @@ function Build-RawGeometry {
     $gem=Join-Path ([string]$scratchAlias.execution_alias) 'mrtof_analyzer_corridor.gem'
     $mappedGem=Join-Path ([string]$scratchAlias.execution_alias) 'mrtof_analyzer_corridor.local.gem'
     $raw=Join-Path ([string]$scratchAlias.execution_alias) 'mrtof_analyzer_corridor.pa#'
-    Invoke-ProjectPython -Arguments @('-m','msplatform.backends.simion.native_corridor_geometry','--accelerator-component-contract',$script:oaComponentContractFrozen,'--accelerator-geometry-profile-id',$script:oaGeometryProfileId,'--contract',(Join-Path $packageRoot 'components\multi_reflection_tof\simion_candidate_two_zone.json'),'--output',$gem)|Out-Null
+    Invoke-ProjectPython -Arguments @('-m','msplatform.applications.mr_corridor_preparation','geometry','--accelerator-component-contract',$script:oaComponentContractFrozen,'--accelerator-geometry-profile-id',$script:oaGeometryProfileId,'--contract',$physicalModelPath,'--frozen-input-manifest',$freezeManifest,'--output',$gem)|Out-Null
     # The generator reads the current contract only as a deterministic compiler;
     # the frozen package remains authoritative.  A changed contract must fail
     # here rather than silently create a bank under stale frozen identity.
@@ -261,7 +262,7 @@ function Build-RawGeometry {
     if($generatedGemHash-ne[string]$frozenIdentity.gem.sha256){throw 'Current corridor compiler output differs from the frozen native geometry identity.'}
     $plan=Get-Content -LiteralPath $planPath -Raw -Encoding UTF8|ConvertFrom-Json -Depth 30
     $mapping=@($plan.physical_to_local_electrode_id.PSObject.Properties|Sort-Object {[int]$_.Name}|ForEach-Object{"$($_.Name):$($_.Value)"})-join','
-    Invoke-ProjectPython -Arguments @('-m','msplatform.backends.simion.native_corridor_geometry','--accelerator-component-contract',$script:oaComponentContractFrozen,'--accelerator-geometry-profile-id',$script:oaGeometryProfileId,'--contract',(Join-Path $packageRoot 'components\multi_reflection_tof\simion_candidate_two_zone.json'),'--output',$mappedGem,'--physical-to-local-map',$mapping)|Out-Null
+    Invoke-ProjectPython -Arguments @('-m','msplatform.applications.mr_corridor_preparation','geometry','--accelerator-component-contract',$script:oaComponentContractFrozen,'--accelerator-geometry-profile-id',$script:oaGeometryProfileId,'--contract',$physicalModelPath,'--frozen-input-manifest',$freezeManifest,'--output',$mappedGem,'--physical-to-local-map',$mapping)|Out-Null
     $lease=Enter-HostExecutionLease -Role SIMION -Stage pa_refine -RunId $RunId
     & (Join-Path $PSScriptRoot 'run_gem2pa.ps1') -SimionExe $simion -GemPath $mappedGem -OutputPaPath $raw
     Move-NewMember -Source (Join-Path $ScratchDirectory 'mrtof_analyzer_corridor.pa#') -Destination $destination
@@ -329,7 +330,7 @@ if(-not$PackagePath){
       CorrectPublishedInventoryMember=$CorrectPublishedInventoryMember;WorkspaceRoot=$workspaceRoot;ArtifactRoot=$artifactRoot
       StoreRoot=$storeRoot;PythonExe=$python;RunId=$RunId;SimionExe=$simion
     }})
-    & $python -I -B -m msplatform.backends.simion.pa_family_cache --action run-response-bank --store-root $storeRoot `
+    & $python -I -B -m msplatform.applications.pa_family_worker --action run-response-bank --store-root $storeRoot `
       --workspace-root $workspaceRoot --artifact-root $artifactRoot --python-exe $python --powershell-exe (Get-Process -Id $PID).Path `
       --host-state-path ([string]$pathContext.host_resource_state_path) --policy-path (Join-Path $executionResources 'host_resource_policy.json') `
       --execution-root (Join-Path $workspaceRoot 'artifacts\platform\execution_aliases') --entry-script $PSCommandPath --action-request $requestPath
@@ -361,7 +362,7 @@ try {
   if($correctPublication-and(-not$TransactionCacheKey-or$RecoverMembers.Count-gt0-or$RecoverRetainedInventoryMembers.Count-gt0)){throw 'Published inventory correction requires one explicit transaction and cannot rebuild members.'}
   $transaction=$null;$transactionPath='';$transactionDirectory=''
   if($TransactionCacheKey){
-    $info=(@(Invoke-ProjectPython -Arguments @('-m','msplatform.backends.simion.pa_family_cache','--action','store-transaction-info','--store-root',$storeRoot,'--cache-key',$TransactionCacheKey.ToUpperInvariant()))-join"`n")|ConvertFrom-Json -Depth 60
+    $info=(@(Invoke-ProjectPython -Arguments @('-m','msplatform.applications.pa_family_worker','--action','store-transaction-info','--store-root',$storeRoot,'--cache-key',$TransactionCacheKey.ToUpperInvariant()))-join"`n")|ConvertFrom-Json -Depth 60
     $transactionPath=[string]$info.transaction_path;$transactionDirectory=[string]$info.transaction_directory;$transaction=$info.transaction
     $currentIdentity=Get-Content -LiteralPath $identityPath -Raw -Encoding UTF8|ConvertFrom-Json -Depth 60
     $isPublished=[string]$transaction.status-eq'published'

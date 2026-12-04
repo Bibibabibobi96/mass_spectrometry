@@ -4,9 +4,8 @@ import json
 import unittest
 from pathlib import Path
 from tests.contracts import test_neutral_ip_primitives as primitive_fixture
-from msplatform.backends.simion.model import RF_PHYSICS, compile_prepared_model
-from msplatform.adapters.simion.prepared_model import require_prepared_model
-from msplatform.backends.simion.generic_scalar_binding import compile_linear_terms
+from msplatform.adapters.simion.prepared_model import RF_PHYSICS, compile_prepared_model, require_prepared_model
+from msplatform.applications.linear_scalar_fields import compile_linear_terms
 from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
 from msplatform.io.file_identity import file_sha256
@@ -46,7 +45,7 @@ class CanonicalNeutralScheduleTests(unittest.TestCase):
         from importlib.resources import files
         from msplatform.components.catalog import resolve_component
         from msplatform.assembly.factory import assemble
-        from msplatform.backends.simion.operations import compile_geometry
+        from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry as compile_geometry
         example=json.loads(files('msplatform').joinpath('examples/rf_split_oatof_native_small_v1.json').read_text(encoding='utf8'));rf=resolve_component(example['component_requests']['multipole'])
         recipe=copy.deepcopy(assembly.composition_plan['recipe']);recipe['instances'].insert(0,dict(instance_id='multipole',project_id='rf_multipole_ion_optics',transform=dict(schema_version=1,role='rigid_transform',from_frame_id=rf.assembly_interface['local_frame_id'],to_frame_id=recipe['assembly_frame_id'],rotation=[[0,-1,0],[0,0,1],[-1,0,0]],translation_mm=[0,-305.6,3])))
         recipe['connections']=[dict(connection_id='rf_to_ip',upstream=dict(instance_id='multipole',port_id='mechanical_exit'),downstream=dict(instance_id='ion_processor',port_id='guide_inlet'),gap_mm=1.,coupling_mode='monolithic_joint_solve')]
@@ -64,7 +63,7 @@ class CanonicalNeutralScheduleTests(unittest.TestCase):
          groups={}
          for row in candidate.frontend_geometry['electrode_mapping']:
           groups.setdefault(row['instance_id'],{})[row['electrode_group_id']]=({'kind':'ip_schedule','schedule_index':next(e['electrode_id'] for e in electrodes if e['name']==row['electrode_group_id'])} if row['instance_id']==name else {'kind':'static','voltage_v':0.})
-         from msplatform.backends.simion.electrode_contract import scientific_multipole_drive
+         from msplatform.adapters.simion.electrode_projection import scientific_multipole_drive
          rf_id=next(instance for instance in groups if instance!=name)
          rf_map={row['electrode_group_id']:row['native_id'] for row in candidate.frontend_geometry['electrode_mapping'] if row['instance_id']==rf_id}
          groups[rf_id]=scientific_multipole_drive(candidate.components_resolved[rf_id],rf_map)
@@ -77,7 +76,7 @@ class CanonicalNeutralScheduleTests(unittest.TestCase):
 
         # Actual neutral Program with real canonical schedule/model and inert Lua PA API.
         import ast,subprocess,tempfile
-        from msplatform.backends.simion.rf_tracing_program import render_rf_controls
+        from msplatform.adapters.simion.rf_tracing_program import render_rf_controls
         from msplatform.adapters.simion.resources import native_resource_path
         names=('scalar_field_adapter.lua','generic_scalar_field.lua','model_drive.lua','rf_drive.lua','rf_tracing.lua','pulse_timing_hook.lua','voltage_waveforms.lua','native_drive.lua')
         resources={n:native_resource_path(n).read_text(encoding='utf8') for n in names}
@@ -104,8 +103,8 @@ class CanonicalNeutralScheduleTests(unittest.TestCase):
         # Real original release and public planning, no field read or owner.
         from msplatform import examples as example_api,particle_release as release_api
         from msplatform.io.manifest_records import file_record
-        from msplatform.backends.simion.tracing_execution import plan_tracing_execution
-        packet=release_api.sample_release(example_api.load_example('rf_split_oatof_native_small_v1').release).to_dict()
+        from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
+        packet=release_api.sample_release(example_api.load_example_document('rf_split_oatof_native_small_v1')['release']).to_dict()
         clock_records={name:file_record(V/'src/msplatform/examples'/filename) for name,filename in [('clock_authority','instrument_clock_authority_v1.json'),('instrument_epoch','instrument_epoch_v1.json')]}
         prop=dict(schema_version=1,scope='continuous_assembly',dynamics=dict(kinematics='nonrelativistic',collisions='none',space_charge='none'),end_policy=dict(maximum_particle_age_us=200.),consumed_plane_events=[],stop=None)
         common=dict(model=joined_model,particles=packet,clock_records=clock_records,propagation=prop,observations={'plane_observations':[]})
@@ -114,18 +113,18 @@ class CanonicalNeutralScheduleTests(unittest.TestCase):
         except ValueError as exc:assert 'requires published sampled field' in str(exc)
         else:raise AssertionError('unpublished sampled field accepted')
         # Test-only admission double: actual sampled product publication is still open.
-        with patch('msplatform.backends.simion.rf_tracing_execution.admit_neutral_sampled_tracing_fields',return_value={'model':joined_model,'basis':{},'code_records':{}}):
-         try:plan_tracing_execution(**common,numerics=dict(maximum_step_us=.001,trajectory_quality=17),neutral_sampled_field_reference={'test_only':True})
+        with patch('msplatform.applications.neutral_sampled_fields.admit_neutral_sampled_tracing_fields',return_value={'model':joined_model,'basis':{},'code_records':{}}) as admission:
+         try:plan_tracing_execution(**common,numerics=dict(maximum_step_us=.001,trajectory_quality=17),neutral_sampled_field_reference={'test_only':True},neutral_field_admission=admission)
          except ValueError as exc:assert 'numerics' in str(exc)
          else:raise AssertionError('IP schedule accepted missing RF steps')
-         actual_plan=plan_tracing_execution(**common,numerics=dict(maximum_step_us=.001,trajectory_quality=17,rf_steps_per_period=80),neutral_sampled_field_reference={'test_only':True})
+         actual_plan=plan_tracing_execution(**common,numerics=dict(maximum_step_us=.001,trajectory_quality=17,rf_steps_per_period=80),neutral_sampled_field_reference={'test_only':True},neutral_field_admission=admission)
          assert actual_plan['flight']['has_ip_schedule'] and actual_plan['flight']['rf_steps_per_period']==80
-         from msplatform.backends.simion import tracing_units
+         from msplatform.applications import tracing_recovery
          with tempfile.TemporaryDirectory() as directory:
           changed=Path(directory)/'native_drive.lua';changed.write_bytes(native_resource_path('native_drive.lua').read_bytes())
           def resource_for_identity(name):return changed if name=='native_drive.lua' else native_resource_path(name)
           with patch('msplatform.adapters.simion.resources.native_resource_path',side_effect=resource_for_identity):
-           first=tracing_units.tracing_applicability(actual_plan)
+           first=tracing_recovery.tracing_applicability(actual_plan)
            changed.write_bytes(changed.read_bytes()+b'-- altered identity\n')
-           self.assertNotEqual(first,tracing_units.tracing_applicability(actual_plan))
+           self.assertNotEqual(first,tracing_recovery.tracing_applicability(actual_plan))
         print('REAL_SOURCE_SCHEDULE_PLAN_WITH_ADMISSION_DOUBLE=PASS',flush=True)

@@ -6,7 +6,7 @@ import math
 import unittest
 
 from msplatform.io.strict_json import StrictJsonError
-from msplatform.workflows.mr_design.measured_component_source import author_measured_centroid_prism_target
+from msplatform.components.multi_reflection_tof.recorded_centroid_partition import analyze_recorded_centroid_partition
 
 
 class MeasuredCentroidTargetTests(unittest.TestCase):
@@ -53,8 +53,9 @@ class MeasuredCentroidTargetTests(unittest.TestCase):
     def test_partition_uses_actual_phi_and_ex_not_unclosed_ky_or_oa_energy(self):
         from msplatform.components.multi_reflection_tof.dual_stripe_l0 import converging_design_potential_delta_v
         evidence=self.evidence();before=copy.deepcopy(evidence)
-        result=author_measured_centroid_prism_target(**evidence)
-        target=result["target_authority"];model=target["prism_handoff_target"];ledger=result["authoring_ledger"]
+        result=analyze_recorded_centroid_partition(**evidence)
+        model=result["resolved_prism_handoff"];ledger=result["partition_ledger"]
+        self.assertNotIn("target_authority",result);self.assertEqual(result["role"],"recorded_centroid_energy_partition")
         self.assertEqual(evidence,before)
         self.assertAlmostEqual(ledger["source_h_over_q_v"],4369.5339559932)
         self.assertAlmostEqual(ledger["available_clean_yz_energy_ev_per_q"],4355.5339559932)
@@ -64,20 +65,26 @@ class MeasuredCentroidTargetTests(unittest.TestCase):
         self.assertAlmostEqual(model["axial_energy_per_charge_v"]+model["clean_reference_slow_energy_per_charge_v"],4355.5339559932)
         psi=converging_design_potential_delta_v(model,evidence["stripe_1_voltage_v"],9.29765627041)
         self.assertAlmostEqual(model["clean_reference_slow_energy_per_charge_v"]+psi,model["slow_energy_reference_per_charge_v"],places=9)
-        self.assertEqual(target["source_energy_ledger"]["mean_particle_kinetic_energy_ev_per_q"],4364.822522004543)
-        self.assertEqual((target["target_slow_turn_y_mm"],target["target_k"]),(360.,24.5))
+        self.assertEqual(result["source_energy_ledger"]["mean_particle_kinetic_energy_ev_per_q"],4364.822522004543)
+        self.assertEqual((result["recorded_reference_targets"]["target_slow_turn_y_mm"],result["recorded_reference_targets"]["target_k"]),(360.,24.5))
         self.assertEqual(model["angle_tolerance_degrees"],.01)
         self.assertNotEqual(model["energy_tolerance_per_charge_v"],before["design_target"]["prism_handoff_target"]["energy_tolerance_per_charge_v"])
         angle=math.asin(math.sqrt(model["clean_reference_slow_energy_per_charge_v"]/model["total_energy_reference_per_charge_v"]))
         self.assertAlmostEqual(ledger["clean_target_angle_degrees"],math.degrees(angle))
         self.assertFalse(result["physical_matching_qualified"])
 
+    def test_old_author_module_is_absent_and_v2_is_not_guessed_as_historical_v1(self):
+        import importlib.util
+        self.assertIsNone(importlib.util.find_spec('msplatform.workflows.mr_design.measured_component_source'))
+        evidence=self.evidence();evidence['audit_request']['schema_version']=2
+        with self.assertRaises(ValueError):analyze_recorded_centroid_partition(**evidence)
+
     def test_numeric_representation_is_checked_before_target_physics(self):
         for value in (True, "-27.36410265968425", None, math.inf, 10**1000):
             evidence = self.evidence()
             evidence["stripe_1_voltage_v"] = value
             with self.subTest(value_type=type(value).__name__), self.assertRaises(StrictJsonError):
-                author_measured_centroid_prism_target(**evidence)
+                analyze_recorded_centroid_partition(**evidence)
 
     def test_invalid_or_incomplete_actual_ledger_fails_closed(self):
         for scenario in ("nan_phi","missing_phi","missing_ex_state","charge","wrong_binding","wrong_source","bad_K","bad_H","no_clean","no_partition","bad_geometry"):
@@ -95,4 +102,4 @@ class MeasuredCentroidTargetTests(unittest.TestCase):
                 elif scenario=="no_partition": evidence["design_target"]["prism_handoff_target"]["slow_energy_reference_per_charge_v"]=10000.
                 else: evidence["design_target"]["prism_handoff_target"]["single_mirror_angle_degrees"]*=2
                 with self.assertRaises(ValueError):
-                    author_measured_centroid_prism_target(**evidence)
+                    analyze_recorded_centroid_partition(**evidence)

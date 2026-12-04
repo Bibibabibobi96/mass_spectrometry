@@ -2,8 +2,8 @@
 import copy
 import unittest
 from msplatform import assembly, components
-from msplatform.backends.simion.generic_geometry import compile_generic_collision_geometry
-from msplatform.backends.simion.model import compile_prepared_model, RF_PHYSICS
+from msplatform.adapters.simion.generic_geometry import compile_generic_collision_geometry
+from msplatform.adapters.simion.prepared_model import compile_prepared_model, RF_PHYSICS
 from tests.contracts.test_support.registered_component import ensure_registered
 
 class StaticWorldModelTests(unittest.TestCase):
@@ -12,16 +12,36 @@ class StaticWorldModelTests(unittest.TestCase):
         a=components.resolve_component({'provider_id':'toy_registered','design':{'width_mm':2}})
         b=components.resolve_component({'provider_id':'toy_registered','design':{'width_mm':3}})
         def pose(x):return dict(schema_version=1,role='rigid_transform',from_frame_id='toy_local',to_frame_id='world',rotation=[[1,0,0],[0,1,0],[0,0,1]],translation_mm=[x,0,0])
-        recipe=dict(schema_version=1,role='assembly_recipe',integration_id='toy_integration',recipe_id='toy_recipe',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=[dict(instance_id='first',project_id='toy_registered',transform=pose(0)),dict(instance_id='second',project_id='toy_registered',transform=pose(10))],connections=[])
+        recipe=dict(schema_version=5,role='assembly_composition',assembly_definition_id='toy_integration',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=[dict(instance_id='first',component_id='toy_registered',transform=pose(0)),dict(instance_id='second',component_id='toy_registered',transform=pose(10))],connections=[],containments=[])
         self.assembly=assembly.assemble(recipe,{'first':a,'second':b})
         self.numerics=dict(representation='neutral_world_collision',domain=dict(frame_id='world',minimum_mm=[-5,-5,-5],maximum_mm=[20,5,5]),pitch_mm=1,boundary='native_zero_neumann',metal_witnesses=[dict(instance_id='first',electrode_group_id='body',gu=[5,5,5]),dict(instance_id='second',electrode_group_id='body',gu=[15,5,5])],void_witnesses=[[0,0,0]])
         self.compiled=compile_generic_collision_geometry(self.assembly,numerics=self.numerics)
         self.drive=dict(groups={'first':{'body':dict(kind='static',voltage_v=1.25)},'second':{'body':dict(kind='static',voltage_v=0)}},clock=dict(clock_epoch_id='test',authority_sha256='0'*64,phase_reference_instrument_time_us=0))
+
+    def test_shared_exterior_drives_real_world_geometry_without_solver_overrides(self):
+        from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+        from msplatform.applications.native_tracing import _compile_simion_geometry
+
+        box = {'min': [-5, -5, -5], 'max': [20, 5, 5]}
+        domain = dict(schema_version=1, role='finite_electrostatic_domain', frame_id='world', outer_box_mm=box,
+            relative_permittivity=1, exterior=dict(kind='zero_normal_displacement', surface='all_outer_faces',
+                                                normal_displacement_c_m2=0))
+        geometry = {key: value for key, value in self.numerics.items() if key not in {'domain', 'boundary'}}
+        inputs = dict(numerics={'geometry': geometry}, physics=dict(field_model='external_electrostatic_linear',
+                                                                 field_domain=domain), gas_environment={'status': 'vacuum'})
+        compiled, physics, split = _compile_simion_geometry(self.assembly, inputs)
+        self.assertEqual(compiled, self.compiled)
+        self.assertEqual(physics, RF_PHYSICS)
+        self.assertIsNone(split)
+        snapshot = compiled.frontend_geometry['source_snapshot']
+        self.assertEqual(project_assembly_geometry(snapshot, outer_box_mm=box)['outer_box_mm'], box)
+        with self.assertRaisesRegex(ValueError, 'owns its exterior'):
+            _compile_simion_geometry(self.assembly, dict(inputs, numerics={'geometry': self.numerics}))
     def test_voltage_mapping_and_refusals(self):
         def compile_(drive=None,physics=RF_PHYSICS,compiled=None):return compile_prepared_model(compiled or self.compiled,self.assembly.components_resolved,drive=drive or self.drive,physics=physics).document
         shifted=copy.deepcopy(self.drive);shifted['clock']['phase_reference_instrument_time_us']=12.5
         self.assertEqual(compile_(shifted)['drive']['clock']['phase_reference_instrument_time_us'],12.5)
-        from msplatform.backends.simion.model import _validate_timing
+        from msplatform.adapters.simion.prepared_model import _validate_timing
         with self.assertRaises(ValueError):_validate_timing(shifted,requires_pulse=False)
         for value in (float('nan'),float('inf')):
             invalid=copy.deepcopy(self.drive);invalid['clock']['phase_reference_instrument_time_us']=value
@@ -60,7 +80,7 @@ class StaticWorldModelTests(unittest.TestCase):
     def test_tracing_refuses_changed_operating_identity_before_reuse(self):
         from types import SimpleNamespace
         from unittest.mock import patch
-        from msplatform.backends.simion.rf_tracing_execution import execute_rf_tracing
+        from msplatform.applications.tracing_field_binding import bind_rf_tracing_fields
         from msplatform.io.file_identity import canonical_json_sha256
         model=compile_prepared_model(self.compiled,self.assembly.components_resolved,drive=self.drive,physics=RF_PHYSICS)
         vector=sorted((dict(electrode_id=row['native_targets'][0]['electrode_id'],voltage_v=row['voltage_v']) for row in model.document['native_drive_rows']),key=lambda row:row['electrode_id'])
@@ -68,21 +88,21 @@ class StaticWorldModelTests(unittest.TestCase):
         identity['identity_sha256']=canonical_json_sha256(identity)
         source=SimpleNamespace(reference={'fixture':'reference'},metadata={'spatial_identity':identity})
         class ReachedReuse(Exception):pass
-        with patch('msplatform.adapters.simion.rf_fields.static_world_voltage_vector',return_value=vector,create=True), patch('msplatform.backends.simion.field_closure.require_static_world_reuse',side_effect=ReachedReuse,create=True) as loader:
+        with patch('msplatform.adapters.simion.rf_fields.static_world_voltage_vector',return_value=vector,create=True), patch('msplatform.applications.field_admission.require_static_world_reuse',side_effect=ReachedReuse,create=True) as loader:
             wrong=copy.deepcopy(identity);wrong['voltages'][0]['voltage_v']+=1;wrong['identity_sha256']=canonical_json_sha256({key:value for key,value in wrong.items() if key!='identity_sha256'})
             source.metadata['spatial_identity']=wrong
-            with self.assertRaisesRegex(ValueError,'workpoint identity'):execute_rf_tracing(None,source=source,model=model,document=model.document)
+            with self.assertRaisesRegex(ValueError,'workpoint identity'):bind_rf_tracing_fields(None,source=source,model=model,document=model.document)
             loader.assert_not_called()
             source.metadata['spatial_identity']=dict(identity,identity_sha256='0'*64)
-            with self.assertRaisesRegex(ValueError,'workpoint identity'):execute_rf_tracing(None,source=source,model=model,document=model.document)
+            with self.assertRaisesRegex(ValueError,'workpoint identity'):bind_rf_tracing_fields(None,source=source,model=model,document=model.document)
             loader.assert_not_called()
             source.metadata['spatial_identity']=identity
-            with self.assertRaises(ReachedReuse):execute_rf_tracing(None,source=source,model=model,document=model.document)
+            with self.assertRaises(ReachedReuse):bind_rf_tracing_fields(None,source=source,model=model,document=model.document)
             loader.assert_called_once()
 
     def test_public_model_plan_binds_world_assets(self):
         from pathlib import Path
-        from msplatform.backends.simion.native_plans import plan_model_preparation
+        from msplatform.adapters.simion.native_plans import plan_model_preparation
         from msplatform.adapters.simion.resources import STRUCTURAL_SEEDS
         model=compile_prepared_model(self.compiled,self.assembly.components_resolved,drive=self.drive,physics=RF_PHYSICS)
         base=Path.cwd()/'world-plan-only'
@@ -97,7 +117,7 @@ class StaticWorldModelTests(unittest.TestCase):
 
     def test_neutral_geometry_and_model_plan_propagate_surface_state(self):
         from pathlib import Path
-        from msplatform.backends.simion.native_plans import plan_geometry_build, plan_model_preparation
+        from msplatform.adapters.simion.geometry_plan import plan_geometry_build, plan_model_preparation
         from msplatform.adapters.simion.resources import STRUCTURAL_SEEDS
         model=compile_prepared_model(self.compiled,self.assembly.components_resolved,drive=self.drive,physics=RF_PHYSICS)
         root=Path.cwd()/'neutral-state-plan'
@@ -124,7 +144,7 @@ class StaticWorldModelTests(unittest.TestCase):
         import json, tempfile
         from pathlib import Path
         from unittest.mock import patch
-        from msplatform.backends.simion.rf_tracing_execution import plan_rf_tracing_workbench
+        from msplatform.adapters.simion.tracing_workbench import plan_rf_tracing_workbench
         from msplatform.io.manifest_records import file_record
         labels=sorted(row['native_id'] for row in self.compiled.frontend_geometry['electrode_mapping'])
         grid=self.compiled.frontend_geometry
@@ -138,7 +158,7 @@ class StaticWorldModelTests(unittest.TestCase):
             values=[dict(electrode_id=n,voltage_v=0) for n in labels]
             args=dict(carriers=assets,run_directory=root,program='-- test',native_source_rows=[dict()],native_path_resource=root/'native.lua',
                       program_metadata=dict(static_operating_voltages=values))
-            with patch('msplatform.backends.simion.rf_tracing_execution.render_restart_fly2',return_value='particles{}'):
+            with patch('msplatform.adapters.simion.tracing_workbench.render_restart_fly2',return_value='particles{}'):
                 plan=plan_rf_tracing_workbench(self.compiled,**args)
             spec=plan.materializations[str(root/'inputs/tracing_iob.lua')]
             self.assertIn('.surface_state=',spec);self.assertIn(str(state).replace('\\','\\\\'),spec)
@@ -150,8 +170,8 @@ class StaticWorldModelTests(unittest.TestCase):
     def test_original_birth_tracing_plan_and_program(self):
         from pathlib import Path
         from tests.contracts.test_simion_rf_tracing import rf_tracing_case
-        from msplatform.backends.simion.tracing_execution import plan_tracing_execution
-        from msplatform.backends.simion.rf_tracing_program import render_rf_controls
+        from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
+        from msplatform.adapters.simion.rf_tracing_program import render_rf_controls
         _,rf_model,packet,clocks,policy,numerics=rf_tracing_case()
         drive=copy.deepcopy(self.drive);drive['clock']=rf_model.document['drive']['clock'];drive['clock']['phase_reference_instrument_time_us']=12.5
         model=compile_prepared_model(self.compiled,self.assembly.components_resolved,drive=drive,physics=RF_PHYSICS)
@@ -161,6 +181,19 @@ class StaticWorldModelTests(unittest.TestCase):
         plan=plan_tracing_execution(model,particles=packet,clock_records=clocks,propagation=policy,observations=dict(plane_observations=[]),numerics=numerics)
         self.assertEqual([row['particle_id'] for row in plan['rows']],[7,91])
         self.assertEqual(plan['flight']['tracing_kind'],'static_world')
+        from unittest.mock import patch
+        from msplatform.applications.tracing_recovery import tracing_applicability
+        original_read = Path.read_bytes
+        identity = tracing_applicability(plan)
+        package = Path(__file__).resolve().parents[2] / 'src/msplatform'
+        for relative, affected in (('applications/tracing_field_binding.py', True),
+                                   ('applications/ip_hs1_admission.py', False)):
+            selected_path = (package / relative).resolve()
+            def changed_read(path):
+                body = original_read(path)
+                return body + b'\n# binding source mutation\n' if path.resolve() == selected_path else body
+            with patch.object(Path, 'read_bytes', changed_read):
+                self.assertEqual(identity != tracing_applicability(plan), affected)
         on_face=copy.deepcopy(packet);on_face['rows'][0]['position_x_mm']=-5
         on_face['mother']['records'][7]['position_x_mm']=-5
         face_plan=plan_tracing_execution(model,particles=on_face,clock_records=clocks,propagation=policy,observations=dict(plane_observations=[]),numerics=numerics)
@@ -179,7 +212,7 @@ class StaticWorldModelTests(unittest.TestCase):
                          {'world.pa','witness.csv','state.json','world.pa-surf'})
         program=controls['program']
         self.assertIn('world',program);self.assertIn('1.25',program);self.assertIn('12.5',program)
-        from msplatform.backends.simion.rf_tracing_execution import plan_rf_tracing_workbench
+        from msplatform.adapters.simion.tracing_workbench import plan_rf_tracing_workbench
         base=Path.cwd()/'static-tracing-plan-only'
         carrier=dict(path=str(base/'world.pa'))
         assets={'world':dict(carrier_record=carrier,surface_record=dict(path=str(base/'world.pa-surf')),witness_record=dict(path=str(base/'witness.csv')))}
@@ -202,7 +235,7 @@ class StaticWorldModelTests(unittest.TestCase):
             path.write_text(coverage,encoding='utf-8');child=subprocess.run([str(lua),str(path)],cwd=directory,capture_output=True,text=True,timeout=30)
             self.assertEqual(child.returncode,0,child.stderr);self.assertIn('COVERAGE_PASS',child.stdout)
         import json
-        from msplatform.backends.simion.tracing_collection import collect_tracing_logs
+        from msplatform.adapters.simion.tracing_collection import collect_tracing_logs
         lines=['RF_DYNAMICS_V1: {"grouped":1,"repulsion":"none","relativity":0,"segment_global":1}']
         for ion,state in enumerate(plan['rows'],1):
             row=dict(event='source_release',reason='none',particle_id=state['particle_id'],ion=ion,instrument_time_us=state['instrument_time_us'],mass_amu=state['mass_amu'],charge_state=state['charge_state'],instance=1)

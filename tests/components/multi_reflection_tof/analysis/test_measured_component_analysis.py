@@ -9,7 +9,6 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from msplatform.contracts.particle_state import load_component_particle_state_csv, write_component_particle_state_csv
-from msplatform.execution.retention import file_record
 from msplatform.results.historical_joint_source import read_measured_source, validate_measured_peak_source_reference
 from msplatform.analysis.mr_population import prepare_detector_peak
 
@@ -18,8 +17,9 @@ def _prepare_detector_peak(contract, base, receipt, states, detectors):
     pulse = validate_measured_peak_source_reference(contract, base, receipt, states) if contract is not None else None
     return prepare_detector_peak(contract, pulse, receipt, states, detectors)
 
-from msplatform.workflows.historical_joint_analysis import analyze_measured_component
+from msplatform.applications.mr_recorded_analysis import analyze_measured_component
 from msplatform.results.mr_peak_output import write_detector_peak, open_detector_peak_table
+from msplatform.io.manifest_records import file_record
 from tests.contracts.test_support.historical_measured_fixture import captured_measured_fixture
 
 
@@ -59,6 +59,23 @@ class MeasuredComponentAnalysisTests(unittest.TestCase):
                     time_basis="instrument_arrival_minus_common_extraction_pulse_us",
                     settings={key: value for key, value in vars(AnalysisSettings()).items()},
                     common_time_reference=dict(clock_epoch_id=source["clock_epoch_id"], timing=file_record(timing), field="pulse_start_us"))
+
+    def test_direct_output_cannot_write_into_canonical_source_or_stopped_owner(self) -> None:
+        owner = self.root / "stopped_owner"
+        owner.mkdir()
+        (owner / "run_manifest.json").write_text(json.dumps(dict(status="failed")))
+        log = owner / "flight.log"
+        log.write_bytes(self.log.read_bytes())
+        before = {path: path.read_bytes() for path in self.root.rglob("*") if path.is_file()}
+        for observed_log, output in ((self.log, self.source / "new_analysis"),
+                                     (log, owner / "new_analysis")):
+            with self.subTest(output=output), self.assertRaisesRegex(ValueError, "outside original run and source"):
+                analyze_measured_component(observed_log, self.source / "source_receipt.json", output)
+            self.assertFalse(output.exists())
+        with self.assertRaises(FileExistsError):
+            analyze_measured_component(self.log, self.source / "source_receipt.json",
+                self.source / "component_particle_state.csv")
+        self.assertEqual({path: path.read_bytes() for path in self.root.rglob("*") if path.is_file()}, before)
 
     def test_analysis_reads_canonical_source_once(self) -> None:
         canonical = self.source / "component_particle_state.csv"
@@ -119,7 +136,6 @@ class MeasuredComponentAnalysisTests(unittest.TestCase):
             with open_detector_peak_table(file_record(report_path),'samples'):pass
         self.assertEqual(origin.read_bytes(),before)
 
-
     def test_rehashed_detector_sample_timing_is_rejected(self):
         import pyarrow as pa
         import pyarrow.parquet as pq
@@ -139,7 +155,6 @@ class MeasuredComponentAnalysisTests(unittest.TestCase):
         metadata.write_text(json.dumps(report),encoding='utf-8')
         with self.assertRaisesRegex(ValueError,'timing'):
             with open_detector_peak_table(file_record(metadata),'samples'):pass
-
 
     def test_declared_peak_auto_exports_with_two_hits_unavailable(self) -> None:
         report = analyze_measured_component(self.log, self.source / "source_receipt.json", self.output,

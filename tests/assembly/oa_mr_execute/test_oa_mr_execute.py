@@ -11,7 +11,7 @@ import unittest
 from msplatform.execution.retention import file_record
 
 REPO = Path(__file__).resolve().parents[3]
-RUNNER = REPO / "src/msplatform/workflows/resources/oa_mr.ps1"
+RUNNER = REPO / "src/msplatform/applications/resources/oa_mr_continuous_stage.ps1"
 
 def selected_python(root, package_root):
     python_home = root / "python"
@@ -25,13 +25,106 @@ def selected_python(root, package_root):
 
 
 class TwoPrismTrialRunnerTest(unittest.TestCase):
+    def test_only_current_application_and_transport_are_packaged_live_owners(self):
+        import importlib.util
+        from msplatform.adapters.simion import oa_mr_transport
+        from msplatform.compute.api import calculate
+        from msplatform.inputs.oa_mr import OaMrContinuousFlightRequest
+        from msplatform.execution.context import ExecutionContext
+        from msplatform.execution.resources import resource_path
+        try:
+            retired = importlib.util.find_spec("msplatform.workflows.oa_mr.store_workflow")
+        except ModuleNotFoundError:
+            retired = None
+        self.assertIsNone(retired)
+        self.assertFalse((REPO / "src/msplatform/workflows/resources/oa_mr.ps1").exists())
+        self.assertEqual(oa_mr_transport._controller_path(), RUNNER.resolve())
+        self.assertTrue(oa_mr_transport.transport_path().is_file())
+        source = (REPO / "src/msplatform/applications/oa_mr.py").read_text(encoding="utf-8")
+        self.assertIn('session.add_input("oa_mr_transport", frozen_transport)', source)
+        self.assertIn('session.add_input("oa_mr_native_wire", frozen_wire)', source)
+        self.assertNotIn("def main(", source)
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "request.json"
+            path.write_text("{}", encoding="utf-8")
+            record = file_record(path)
+            path.write_text('{"changed":true}', encoding="utf-8")
+            context = ExecutionContext(workspace=Path(directory), python_executable=Path(sys.executable),
+                powershell_executable=Path(shutil.which("pwsh") or "pwsh"), tools={},
+                host_state_path=Path(directory) / "host.sqlite3", policy_path=resource_path("host_resource_policy.json"))
+            with self.assertRaises((ValueError, AssertionError)):
+                calculate(OaMrContinuousFlightRequest(record), context=context, artifact_store=object())
+            self.assertFalse(context.host_state_path.exists())
+
+    def test_action_freezes_all_actual_transport_sources_before_native_boundary(self):
+        from types import SimpleNamespace
+        from msplatform.applications import oa_mr
+        from msplatform.io.manifest_records import verify_record
+        for tamper in (False, True):
+            with self.subTest(tamper=tamper), TemporaryDirectory() as directory:
+                root = Path(directory)
+                original = root / "source"
+                original.mkdir()
+                source_records = {}
+                for name in ("request", "controller", "transport", "wire"):
+                    path = original / (name + ".txt")
+                    path.write_text("inert " + name, encoding="utf-8")
+                    source_records[name] = file_record(path, "required_evidence")
+                if tamper:
+                    Path(source_records["wire"]["path"]).write_text("changed wire", encoding="utf-8")
+                run = root / "run"
+                inputs = run / "inputs"
+                inputs.mkdir(parents=True)
+                (run / "run_config.json").write_text('{"inputs":{}}', encoding="utf-8")
+                session = SimpleNamespace(input_dir=inputs, artifact_run_dir=run,
+                    run_config=run / "run_config.json", run_id="inert-action", file_roles={}, capacity_session={},
+                    context=SimpleNamespace(powershell_executable=Path("inert-pwsh"), python_executable=Path(sys.executable)))
+                admitted = {}
+                session.add_input = lambda name, record: admitted.update({name: record})
+                def declare(path, role):
+                    session.file_roles[str(path)] = role
+                    return path
+                session.declare_file = declare
+                calls = []
+                def native_boundary(operation, **kwargs):
+                    calls.append(operation)
+                    for record in kwargs["immutable_input_records"]:
+                        verify_record("actual action input", record)
+                    self.assertEqual(len(kwargs["immutable_input_records"]), 9)
+                    self.assertIn('-NativeFamilyBindingPath', kwargs['arguments'])
+                    binding_record = admitted['native_family_binding']
+                    self.assertEqual(json.loads(Path(binding_record['path']).read_text()), {'producer_manifest': source_records['request']})
+                    (run / "summary.json").write_text(json.dumps(dict(
+                        role="mrtof_finite_3d_two_prism_voltage_trial", status="success")), encoding="utf-8")
+                    return {"observation": {"exit_code": 0}}
+                session.run_process = native_boundary
+                arguments = dict(artifact_store=SimpleNamespace(root=root), request={"repository_root":str(root)},
+                    request_record=source_records["request"], controller_record=source_records["controller"],
+                    transport_record=source_records["transport"], wire_record=source_records["wire"],
+                    retention={"class":"compact"}, committed_new_bytes=1024,
+                    native_family_binding={"producer_manifest":source_records["request"]})
+                if tamper:
+                    with self.assertRaisesRegex(ValueError, "native wire differs"):
+                        oa_mr._execute(session, **arguments)
+                    self.assertEqual(calls, [])
+                else:
+                    result = oa_mr._execute(session, **arguments)
+                    self.assertEqual(result["status"], "success")
+                    self.assertEqual(calls, ["oa_mr"])
+                    self.assertEqual(set(admitted), {"oa_mr_request", "oa_mr_controller", "oa_mr_transport", "oa_mr_native_wire", "native_family_binding"})
+                    for name, record in admitted.items():
+                        if name == "native_family_binding": continue
+                        original_name = {"oa_mr_request":"request", "oa_mr_controller":"controller",
+                            "oa_mr_transport":"transport", "oa_mr_native_wire":"wire"}[name]
+                        self.assertEqual(Path(record["path"]).read_bytes(), Path(source_records[original_name]["path"]).read_bytes())
+
     def test_default_root_uses_selected_installed_package_not_package_ancestors(self):
         source = RUNNER.read_text(encoding="utf-8")
         self.assertIn("[Parameter(Mandatory)][string]$RunId", source)
         self.assertIn("$packageRootText=& $python -I -B", source)
         self.assertIn("$inputRoot=(Resolve-Path -LiteralPath $RepoRoot).Path", source)
         self.assertNotIn("Join-Path $PSScriptRoot '../../../..'", source)
-        store = (RUNNER.parents[1] / "oa_mr/store_workflow.py").read_text(encoding="utf-8")
+        store = (RUNNER.parents[1] / "oa_mr.py").read_text(encoding="utf-8")
         self.assertIn("standalone_native_store", store)
         self.assertIn("run_managed_stage", store)
 
@@ -57,7 +150,7 @@ class TwoPrismTrialRunnerTest(unittest.TestCase):
             script = root/'fixed_joint.ps1'
             script.write_text(r'''param($Repo,$Root,$Python,$Covered)
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
-$errors=$null;$entry=Join-Path $Repo 'src/msplatform/workflows/resources/oa_mr.ps1'
+$errors=$null;$entry=Join-Path $Repo 'src/msplatform/applications/resources/oa_mr_continuous_stage.ps1'
 $ast=[Management.Automation.Language.Parser]::ParseFile($entry,[ref]$null,[ref]$errors)
 if($errors.Count){throw ($errors|Out-String)}
 $env:PYTHONPATH=Join-Path $Repo 'src'
@@ -251,9 +344,9 @@ if(@($pendingSpecs).Count-ne1-or$pendingSpecs[0].index-ne3){{throw 'observed or 
         """
         from tests.components.multi_reflection_tof.analysis.test_mrtof_batch_continuation import MrtofBatchContinuationTests
         from tests.components.multi_reflection_tof.analysis.test_static_field_binding import NativeStaticBindingTest
-        from tests.components.multi_reflection_tof.analysis.test_bunch_source_and_schedule import _states
-        from msplatform.backends.simion.mr_bunch_source import materialize_bunch_source
-        from msplatform.backends.comsol.static_field_binding import load_binding
+        from tests.components.multi_reflection_tof.analysis.test_bunch_source_and_schedule import _states, _focus_pair
+        from msplatform.applications.mr_bunch_source import materialize_bunch_source
+        from msplatform.applications.static_field_binding import load_binding
         from msplatform.contracts.trajectory_recording import resolve_trajectory_recording
         from msplatform.execution.retention import verify_record
         from msplatform.assembly.resolve_assembly import compile_assembly_layout, derive_assembly_scope
@@ -337,7 +430,7 @@ if(@($pendingSpecs).Count-ne1-or$pendingSpecs[0].index-ne3){{throw 'observed or 
                     estimation=dict(kind="exact_resource_profile", observed_batch_work_units=2),
                     limits=dict(maximum_concurrency=1), waves=[dict(batches=[])])))
                 source_receipt = root / "source.json"
-                materialize_bunch_source(states=_states(100), mother_particle_count=1000,
+                materialize_bunch_source(controlled_focus_pair=_focus_pair(), states=_states(100), mother_particle_count=1000,
                     source_profile_id="recovery_fixture", frame_id="fixture",
                     state_table_path=root / "states.csv", fly2_path=root / "source.fly2",
                     receipt_path=source_receipt)
@@ -387,9 +480,7 @@ $bunchSelectionRequested=$false;$RetainGuiWorkbench=$Case-eq'gui_missing';$retai
 $ownsHostResourceLease=$false;$resourceLease=@{};$ownsCapacitySession=$false
 $writerCompletion=[pscustomobject]@{stopped=$true}
 $capacitySession=@{committed_new_bytes=26214400};$trajectoryRecording=$null
-$NativeCorridorRuntimeSession=if($Case-eq'zero'){@{caller_owned=$true;directory=$Root}}else{$null}
-$nativeRuntimeCheckpointPath=$null
-if($null-ne$NativeCorridorRuntimeSession){$retainGuiWorkbenchFiles=$true}
+$nativeFamilyBinding=$null;$nativeFamilyExecutionAlias=$null
 $nativeCorridorRun=$null;$nativeBankGeneration=$null;$nativeBankKey=$null
 $fixedMirrorStripeAuthority=$null;$mirrorVoltageVariation=$null;$bunchSourceReceipt=$SourceReceipt
 $globalFallbackAnalyzer=$staticFieldBinding.instances[0].pa_path;$sourceDetector=$staticFieldBinding.instances[3].pa_path
@@ -440,7 +531,7 @@ function Invoke-ResourceBudgetedProcesses {
 # Exercise the owner map expressions and assignment loops, without binding the
 # unrelated vendor inputs that the existing recovery fixture does not consume.
 $tokens=$null;$errors=$null
-$ownerAst=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'src/msplatform/workflows/resources/oa_mr.ps1'),[ref]$tokens,[ref]$errors)
+$ownerAst=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'src/msplatform/applications/resources/oa_mr_continuous_stage.ps1'),[ref]$tokens,[ref]$errors)
 if($errors.Count){throw ($errors|Out-String)}
 function Register-AssemblyFixtureInputs {
  param([string]$Table,$Config)
@@ -469,7 +560,7 @@ $checkpointAssemblyInputs=(Get-Content (Join-Path $Current run_manifest.json) -R
  $summary=Join-Path $resultDir summary.json
  Write-RunJson -Path $summary -Value @{status='success';qualification='inert_vendor_fixture__workflow_mechanism_only'}
  Write-VerifiedRunManifest -Python $python -RepoRoot $sourceRoot -RunConfig $runConfig -Status success -Software @('inert vendor fixture') -Outputs @($summary,$rawLog,$batchMergeReceipt)|Out-Null
- @{checkpoint_inputs=$checkpointAssemblyInputs;vendor=@($script:vendor);replay=@($replayBatchIndexes);shared_session=$NativeCorridorRuntimeSession;records=@($batchRecords.Values|ForEach-Object{@{index=$_.index;offset=$_.offset;count=$_.count;log=$_.stdout}})}|ConvertTo-Json -Depth 20 -Compress
+ @{checkpoint_inputs=$checkpointAssemblyInputs;vendor=@($script:vendor);replay=@($replayBatchIndexes);native_family=$nativeFamilyBinding;records=@($batchRecords.Values|ForEach-Object{@{index=$_.index;offset=$_.offset;count=$_.count;log=$_.stdout}})}|ConvertTo-Json -Depth 20 -Compress
 } catch {
  $fixtureFailure=$_
  $fixtureFailureStage=if(Get-Variable -Name failureStage -ErrorAction SilentlyContinue){[string]$failureStage}else{'continuation_plan'}
@@ -511,7 +602,7 @@ $checkpointAssemblyInputs=(Get-Content (Join-Path $Current run_manifest.json) -R
                 expected = [] if case == "zero" else ([2] if case == "mixed" else [1, 2])
                 self.assertEqual(actual["replay"], expected)
                 if case == "zero":
-                    self.assertEqual(actual["shared_session"], dict(caller_owned=True, directory=str(root)))
+                    self.assertIsNone(actual["native_family"])
                     self.assertFalse((root / "vendor.txt").exists())
                 self.assertEqual(actual["vendor"], [] if not expected else
                                  ["build_temporary_iob", *[f"batch-{i}" for i in expected]])
@@ -560,7 +651,7 @@ $checkpointAssemblyInputs=(Get-Content (Join-Path $Current run_manifest.json) -R
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 is required")
     def test_native_payload_identity_is_checked_inside_guards_before_vendor(self):
         from tests.components.multi_reflection_tof.analysis.test_static_field_binding import NativeStaticBindingTest
-        from msplatform.backends.comsol.static_field_binding import load_binding
+        from msplatform.applications.static_field_binding import load_binding
         source = RUNNER.read_text()
         start = source.index("    $guardPaths=@($staticFieldBinding.instances")
         block = source[start:source.index("  $iobAnalyzerInput=$globalFallbackAnalyzer", start)]
@@ -664,7 +755,6 @@ foreach($record in @($first,$second)){
                 repository_root=str(root / "author"),
                 accelerator_component_contract_path=str(root / "oa.json"),
                 accelerator_geometry_profile_id="closed_two_zone_compact_mr_axial_r3_gap1_4mm",
-                geometry_review_run_path=str(root / "geometry"),
                 stripe_run_path=str(root / "stripe"),
                 accelerator_provider_receipt_path=str(root / "provider.json"),
                 composition_plan_path=str(root / "plan.json"),
@@ -674,13 +764,15 @@ foreach($record in @($first,$second)){
             environment = os.environ.copy()
             environment.pop("PYTHONPATH", None)
             environment.pop("SIMULATION_PYTHON_EXE", None)
+            from msplatform.execution.resources import resource_path
+            (root / "host_context.json").write_text(json.dumps(dict(
+                workspace=str(workspace), python_executable=str(python), powershell_executable=shutil.which("pwsh"),
+                tools={"simion": str(root / "simion.exe")}, host_state_path=str(root / "host.sqlite3"),
+                policy_path=str(resource_path("host_resource_policy.json")), execution_root=str(root / "aliases"))), encoding="utf-8")
             result = subprocess.run([
-                str(python), "-I", "-B", "-m", "msplatform.workflows.oa_mr.store_workflow",
-                "run", "--request", str(request_path), "--output", str(root / "result.json"),
-                "--workspace", str(workspace), "--python-exe", str(python),
-                "--powershell-exe", shutil.which("pwsh"), "--simion-exe", str(root / "simion.exe"),
-                "--host-state-path", str(root / "host.sqlite3"),
-                "--execution-root", str(root / "aliases"), "--artifact-root", str(workspace / "store"),
+                str(python), "-I", "-B", "-m", "msplatform.cli",
+                "oa-mr-continuous", "--request", str(request_path), "--output", str(root / "result.json"),
+                "--host-context", str(root / "host_context.json"), "--artifact-root", str(workspace / "store"),
             ], cwd=workspace, env=environment, capture_output=True, text=True,
                 encoding="utf-8", errors="replace", timeout=60)
             self.assertFalse((workspace / "src").exists())
@@ -692,7 +784,7 @@ foreach($record in @($first,$second)){
     def test_new_owner_freezes_and_executes_detached_provider(self):
         source = RUNNER.read_text(encoding="utf-8")
         start = source.index("  $failureStage='freeze_executable_dependencies'")
-        freeze = source[start:source.index("  if($null-ne$nativeRuntimeCheckpointPath){", start)]
+        freeze = source[start:source.index("  if($null-ne$nativeFamilyBinding){", start)]
         copy_start = source.index("function Copy-RequiredInput {")
         copy_input = source[copy_start:source.index("function Format-InvariantNumber", copy_start)]
         materialize_start = source.index("  $acceleratorInstance='3'")
@@ -765,9 +857,9 @@ foreach($staticFieldRequested in @($false,$true)){
             oa_contract = package_root / "components/orthogonal_accelerator/component_contract.json"
             oa_profile = "closed_two_zone_compact_mr_axial_r3_gap1_4mm"
             from msplatform.components.multi_reflection_tof.accelerator_requirements import read_accelerator_geometry_authority
-            from msplatform.components.multi_reflection_tof.candidate_contract import load_contract
+            from msplatform.inputs.mr_physical_model import read_current_physical_model
             expected_authority = read_accelerator_geometry_authority(
-                load_contract(REPO / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json"),
+                read_current_physical_model(REPO / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").document,
                 component_contract_path=oa_contract, geometry_profile_id=oa_profile,
             )
             (root / "expected_oa_authority.json").write_text(json.dumps(expected_authority), encoding="utf-8")
@@ -779,7 +871,8 @@ import sys
 from unittest.mock import patch
 from msplatform.execution.retention import file_record
 from msplatform.io.manifest_records import file_record as source_record
-from msplatform.workflows.oa_mr import prism_trial as module
+from msplatform.applications import oa_mr_trial as module
+from msplatform.adapters.simion.oa_mr_trial import native_corridor_priority_lua
 assert Path(module.__file__).is_relative_to(Path.cwd())
 assert sys.argv[1:3] == ['-m', module.__name__]
 sys.argv = [module.__name__, *sys.argv[3:]]
@@ -800,7 +893,7 @@ def inert_materialize(**arguments):
         data = None
     priority = sidecar.parent / 'native_corridor_priority_contract.lua'
     assert not priority.exists()
-    priority.write_text(module.native_corridor_priority_lua(data), encoding='utf-8')
+    priority.write_text(native_corridor_priority_lua(data), encoding='utf-8')
     result = dict(inert_fixture=True, prism_voltages_v=[arguments['prism_1_v'], arguments['prism_2_v']],
                   native_corridor_priority_contract=file_record(priority))
     arguments['receipt_path'].write_text(json.dumps(result), encoding='utf-8')
@@ -826,11 +919,11 @@ if((Get-FileHash -LiteralPath $oaComponentContractLocal).Hash-ne(Get-FileHash -L
 $env:PYTHONPATH=(Join-Path $script:pythonRoot 'src')+[IO.Path]::PathSeparator+$script:pythonRoot
 Push-Location -LiteralPath $script:pythonRoot
 try{
- & $Python -B -s -c "from pathlib import Path; from msplatform.workflows.oa_mr import prism_trial as two_prism_simion_trial; from msplatform.backends.simion import mrtof_batch_flight; assert Path(two_prism_simion_trial.__file__).is_relative_to(Path.cwd()); assert Path(mrtof_batch_flight.__file__).is_relative_to(Path.cwd()); from msplatform.contracts import trajectory_recording; assert Path(trajectory_recording.__file__).is_relative_to(Path.cwd()/'src')"
+ & $Python -B -s -c "from pathlib import Path; from msplatform.applications import oa_mr_trial as two_prism_simion_trial; from msplatform.applications import mr_batch_events; assert Path(two_prism_simion_trial.__file__).is_relative_to(Path.cwd()); assert Path(mr_batch_events.__file__).is_relative_to(Path.cwd()); from msplatform.contracts import trajectory_recording; assert Path(trajectory_recording.__file__).is_relative_to(Path.cwd()/'src')"
  if($LASTEXITCODE-ne0){throw 'Detached provider import failed'}
- & $Python -B -s -m msplatform.contracts.trajectory_recording --contract (Join-Path $script:pythonRoot 'src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json')
+ & $Python -B -s -m msplatform.contracts.trajectory_recording --contract (Join-Path $script:pythonRoot 'src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json')
  if($LASTEXITCODE-ne0){throw 'Detached provider compilation failed'}
- & $Python -B -s -c "import json; from pathlib import Path; from msplatform.contracts.particle_count_policy import validate_standard_particle_count; from msplatform.components.multi_reflection_tof.accelerator_requirements import read_accelerator_geometry_authority; import sys; validate_standard_particle_count(100); c=json.loads(Path('src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json').read_text(encoding='utf-8')); selected=read_accelerator_geometry_authority(c,component_contract_path=Path(sys.argv[1]),geometry_profile_id=sys.argv[2]); assert selected['accelerator_requirements']['variant_id']=='two_zone'; assert selected['source_refs'][0]['path']==str(Path(sys.argv[1]).resolve())" $oaComponentContractLocal $AcceleratorGeometryProfileId
+ & $Python -B -s -c "import json; from pathlib import Path; from msplatform.contracts.particle_count_policy import validate_standard_particle_count; from msplatform.components.multi_reflection_tof.accelerator_requirements import read_accelerator_geometry_authority; import sys; validate_standard_particle_count(100); c=json.loads(Path('src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json').read_text(encoding='utf-8')); selected=read_accelerator_geometry_authority(c,component_contract_path=Path(sys.argv[1]),geometry_profile_id=sys.argv[2]); assert selected['accelerator_requirements']['variant_id']=='two_zone'; assert selected['source_refs'][0]['path']==str(Path(sys.argv[1]).resolve())" $oaComponentContractLocal $AcceleratorGeometryProfileId
  if($LASTEXITCODE-ne0){throw 'Detached source policy or physical provider requirements failed'}
 """ + stage_fixture + r"""
 }finally{Pop-Location}
@@ -1131,7 +1224,7 @@ if(Test-Path -LiteralPath $fixtureRoot){Remove-Item -LiteralPath $fixtureRoot -R
             "$nativeCorridorRun=", 1,
         )[0]
         static, native = selection.split("}else{", 1)
-        self.assertIn("msplatform.backends.comsol.static_field_binding", static)
+        self.assertIn("msplatform.applications.static_field_binding", static)
         self.assertIn("Static field binding cannot consume a native adjustable runtime.", static)
         self.assertNotIn("IsNullOrWhiteSpace($NativeCorridorBankRunPath)", static)
         self.assertIn("IsNullOrWhiteSpace($NativeCorridorBankRunPath)", native)
@@ -1195,13 +1288,11 @@ if(Test-Path -LiteralPath $fixtureRoot){Remove-Item -LiteralPath $fixtureRoot -R
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 is required")
     def test_all_step_scale_boundaries_allow_coarser_finite_positive_values(self):
-        resources = REPO / "src/msplatform/workflows/resources"
+        resources = REPO / "src/msplatform/applications/resources"
         for path, variable, guard in (
             (RUNNER, "TrajectoryStepScale", "if([double]::IsNaN($TrajectoryStepScale)"),
-            (resources / "run_native_candidate_chain.ps1", "TrajectoryStepScaleOverride",
+            (resources / "mr_workpoint_assessment.ps1", "TrajectoryStepScaleOverride",
              "if($null-ne$TrajectoryStepScaleOverride-and("),
-            (resources / "run_native_corridor_bunch_screening.ps1", "trajectoryStepScale",
-             "if($null-ne$trajectoryStepScale-and("),
         ):
             source = path.read_text(encoding="utf-8-sig")
             start = source.index(guard)
@@ -1218,30 +1309,34 @@ if(Test-Path -LiteralPath $fixtureRoot){Remove-Item -LiteralPath $fixtureRoot -R
                     cwd=REPO, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
                 )
                 self.assertEqual(completed.returncode == 0, valid, completed.stdout + completed.stderr)
+        from msplatform.applications.mr_bunch_screening import _options
+        for value in (1, 2, 4):
+            self.assertEqual(_options(dict(TrajectoryStepScaleOverride=value))[2], value)
+        for value in (0, -1, float('nan'), float('inf')):
+            with self.assertRaises(ValueError):
+                _options(dict(TrajectoryStepScaleOverride=value))
 
     def test_native_runtime_preserves_four_instance_and_bundle_identity(self):
         for token in ("build_native_corridor_iob.lua", "4_instance_seed.iob",
-                      "native_system_runtime", "NativeCorridorRuntimeSession",
+                      "native_system_runtime", "nativeFamilyBinding",
                       "native_corridor_private_fast_adjust_family"):
             self.assertIn(token, self.source)
         self.assertIn("$privateIobSeed=Join-Path $temporarySolverDir '4_instance_seed.iob'", self.source)
         self.assertIn("foreach($seedIndex in 2..4)", self.source)
         self.assertIn("New-Item -ItemType HardLink", self.source)
         self.assertNotIn("Get-FileHash -LiteralPath $privateSeedPlaceholder", self.source)
-        self.assertIn("$nativeControllerForIob=[IO.Path]::GetFullPath([string]$nativeRuntime.receipt.controller_path)", self.source)
+        self.assertIn("$nativeControllerForIob=[string]$nativeRuntime.controller_path", self.source)
         self.assertIn("$privateIobSeed,$iobAnalyzerInput,$nativeControllerForIob", self.source)
 
-    def test_standalone_n1_can_open_one_existing_native_checkpoint(self):
-        self.assertIn("[string]$NativeRuntimeCheckpoint=''", self.source)
-        self.assertIn("Native N>1 batch dispatch requires a shared native runtime checkpoint.", self.source)
-        self.assertIn("directory=[IO.Path]::GetFullPath([string]$checkpoint.directory)", self.source)
-        self.assertIn("checkpoint_path=$nativeRuntimeCheckpointPath", self.source)
-
-    def test_checkpoint_is_opened_before_capacity_peak_is_computed(self):
-        opened = self.source.index("Open-NativeCorridorRuntimeCheckpoint")
-        peak = self.source.index("$nativeFamilyPeakBytes=10*")
-        self.assertLess(opened, peak)
-        self.assertIn("$NativeCorridorRuntimeSession.resident_bytes-gt0", self.source)
+    def test_native_flight_only_borrows_its_admitted_store_family(self):
+        self.assertIn("[string]$NativeFamilyBindingPath=''", self.source)
+        self.assertIn('Native flight requires its admitted Store family binding.', self.source)
+        self.assertIn('Native family binding is not this stage owned input.', self.source)
+        self.assertIn('Native family execution alias targets another owner.', self.source)
+        self.assertIn('Remove-RunExecutionAlias -ExecutionAlias $nativeFamilyExecutionAlias.execution_alias -TargetDirectory $nativeFamilyDirectory', self.source)
+        for name in ('NativeRuntimeCheckpoint', 'Get-NativeCorridorRuntimeFamily',
+                'Open-NativeCorridorRuntimeCheckpoint', 'New-NativeCorridorRuntimeFamily', 'nativeFamilyPeakBytes'):
+            self.assertNotIn(name, self.source)
 
     def test_global_fallback_identity_is_reused_without_an_extra_full_hash(self):
         self.assertIn(
@@ -1254,9 +1349,9 @@ if(Test-Path -LiteralPath $fixtureRoot){Remove-Item -LiteralPath $fixtureRoot -R
     def test_shared_runtime_retains_small_gui_workbench_under_compact_policy(self):
         for token in (
             "[switch]$RetainGuiWorkbench",
-            "$retainGuiWorkbenchFiles=($null-ne$nativeRuntimeCheckpointPath)-or$RetainGuiWorkbench",
+            "$retainGuiWorkbenchFiles=($null-ne$nativeFamilyBinding)-or$RetainGuiWorkbench",
             "Join-Path $artifactSolverDir 'gui_workbench'",
-            "Retained GUI workbench native checkpoint controller is missing.",
+            "Retained GUI workbench native family controller is missing.",
             "PA payloads have already been bound through the runtime and published",
             "pa_dependencies=$guiPaDependencies",
             "Get-ChildItem -LiteralPath $temporarySolverDir -File -Filter 'trj*.tmp'",
@@ -1272,18 +1367,9 @@ if(Test-Path -LiteralPath $fixtureRoot){Remove-Item -LiteralPath $fixtureRoot -R
         self.assertNotIn("simion_pa_links_", self.source)
         self.assertNotIn("iobInputCopyDir", self.source)
         self.assertIn("$privateIobSeed,", self.source)
+    def test_retained_gui_rebinds_to_persistent_store_family(self):
         self.assertIn(
-            "if(-not$staticFieldRequested-and$RetainGuiWorkbench-and$null-eq$nativeRuntimeCheckpointPath)",
-            self.source,
-        )
-        self.assertIn(
-            "standalone retention would duplicate the complete PA family",
-            self.source,
-        )
-
-    def test_retained_gui_rebinds_shared_runtime_to_persistent_checkpoint(self):
-        self.assertIn(
-            "Join-Path ([string]$NativeCorridorRuntimeSession.directory) 'mrtof_analyzer_corridor.pa0'",
+            "[string]$nativeFamilyBinding.controller_path",
             self.source,
         )
         self.assertIn("-Stage 'rebind_retained_gui_iob'", self.source)
@@ -1320,7 +1406,7 @@ if(Test-Path -LiteralPath $fixtureRoot){Remove-Item -LiteralPath $fixtureRoot -R
         command = (
             "foreach($native in @($false,$true)){foreach($staticFieldRequested in @($false,$true)){"
             "foreach($RetainGuiWorkbench in @($false,$true)){"
-            "$nativeRuntimeCheckpointPath=if($native){'checkpoint.json'}else{$null};"
+            "$nativeFamilyBinding=if($native){@{}}else{$null};"
             + assignment
             + ";[int]$retainGuiWorkbenchFiles}}}"
         )
@@ -1353,7 +1439,7 @@ if(Test-Path -LiteralPath $fixtureRoot){Remove-Item -LiteralPath $fixtureRoot -R
         self.assertNotIn("Get-FileHash -LiteralPath $sourceDetector", self.source)
 
     def test_static_pa_assets_are_guarded_once_and_not_materialized_per_trial(self):
-        self.assertIn("$requiredBytes+=$nativeFamilyPeakBytes", self.source)
+        self.assertNotIn("$nativeFamilyPeakBytes", self.source)
         self.assertNotIn("iobProjectionBytes", self.source)
         self.assertIn(
             "Protect-ImmutablePaSource -Source $globalFallbackAnalyzer", self.source
@@ -1367,7 +1453,7 @@ if(Test-Path -LiteralPath $fixtureRoot){Remove-Item -LiteralPath $fixtureRoot -R
     def test_store_static_guards_cover_response_layers_without_legacy_capacity(self):
         from contextlib import ExitStack, nullcontext
         from unittest.mock import patch
-        from msplatform.workflows.oa_mr import store_workflow
+        from msplatform.applications import oa_mr as store_workflow
         base = {"export_manifest": "base/manifest.json", "collision_geometry": "collision/geometry.json",
                 "sources": {"scalar_pa": "base/v.pa", "valid_pa": "base/mask.pa"},
                 "instances": [{"pa_path": "collision/collision.pa", "manifest": "collision/manifest.json"}],
@@ -1422,7 +1508,7 @@ if(Test-Path -LiteralPath $fixtureRoot){Remove-Item -LiteralPath $fixtureRoot -R
                         if isinstance(value, str) and ("/" in value or value == "binding.json"):
                             return str(path.parent / value)
                         return value
-                    with patch("msplatform.backends.comsol.static_field_binding.load_binding", return_value=absolute(binding)), \
+                    with patch("msplatform.applications.static_field_binding.load_binding", return_value=absolute(binding)), \
                          patch.object(store_workflow, "guarded_file_identity",
                                       side_effect=lambda item: held.append(item) or nullcontext()):
                         with ExitStack() as stack:
@@ -1493,7 +1579,7 @@ if(Test-Path -LiteralPath $fixtureRoot){Remove-Item -LiteralPath $fixtureRoot -R
     def test_bunch_batches_publish_common_whole_batch_checkpoints(self):
         for token in (
             "[string]$BatchContinuationRunPath=''",
-            "msplatform.workflows.mr_design.batch_continuation",
+            "msplatform.applications.mr_batch_continuation",
             "simion_whole_unit_replay_plan",
             "continuation requires a sealed whole-batch log and owner exit evidence",
             "-OnProcessCompleted $checkpointAction",
@@ -1525,9 +1611,10 @@ if(Test-Path -LiteralPath $fixtureRoot){Remove-Item -LiteralPath $fixtureRoot -R
         self.assertNotIn("Initialize-RunArtifactPowerShellOwner", self.source)
         self.assertNotIn("Complete-RunArtifactPowerShellOwner", self.source)
         self.assertIn("$summaryDocument.writer_completion", self.source)
-        store = (RUNNER.parents[1] / "oa_mr/store_workflow.py").read_text(encoding="utf-8")
+        store = (RUNNER.parents[1] / "oa_mr.py").read_text(encoding="utf-8")
         self.assertIn("standalone_native_store", store)
-        self.assertEqual(store.count("recover_store_stage("), 2)
+        self.assertNotIn("def main(", store)
+        self.assertNotIn("def recover_oa_mr_", store)
         self.assertLess(self.source.index("$release=Exit-HostResourceStage"),
                         self.source.index("Write-RunJson -Path $summary -Depth 100 -Value $summaryDocument"))
 
@@ -1537,7 +1624,7 @@ if(Test-Path -LiteralPath $fixtureRoot){Remove-Item -LiteralPath $fixtureRoot -R
         command = r"""
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 $tokens=$null;$errors=$null
-$ast=[Management.Automation.Language.Parser]::ParseFile('src/msplatform/workflows/resources/oa_mr.ps1',[ref]$tokens,[ref]$errors)
+$ast=[Management.Automation.Language.Parser]::ParseFile('src/msplatform/applications/resources/oa_mr_continuous_stage.ps1',[ref]$tokens,[ref]$errors)
 if($errors.Count){throw ($errors|Out-String)}
 $ownerTry=@($ast.EndBlock.Statements|Where-Object{$_-is[Management.Automation.Language.TryStatementAst]})[-1]
 $tail=$ownerTry.CatchClauses[0].Extent.Text+'finally'+$ownerTry.Finally.Extent.Text
@@ -1551,6 +1638,7 @@ function Invoke-Fixture {
  $ownsHostResourceLease=$Owned;$resourceLease=@{inherited=$false;token='fixture-token'}
  $ownsCapacitySession=$Owned;$capacitySession=@{status='active'}
  $temporarySolverDir=$null;$temporaryAcceleratorRuntimeSession=@{};$batchRuntimeRoot=[string]$PWD
+ $nativeFamilyExecutionAlias=@{execution_alias='borrowed-alias'};$nativeFamilyDirectory='canonical-family'
  $retainGuiWorkbenchFiles=$false;$runConfig=Join-Path $PWD 'README.md';$python='inert';$sourceRoot=[string]$PWD
  $artifactRoot='inert';$artifactRun='inert';$projectId='instrument_assembly';$package=@{artifact_run_dir='inert'};$RunId='inert';$resultDir='inert'
  $trajectoryRetentionReason='fixture';$observed=@{status='inert'}
@@ -1574,6 +1662,10 @@ function Invoke-Fixture {
    $script:events.Add('seal');if($script:fault-eq'seal'){throw 'seal failed'}
   }else{$script:events.Add('light')}
   return @{status=$Status;stage='complete';terminal_published=$true;capacity_finalized=$Owned;recovery_action=$null}
+ }
+ function Remove-RunExecutionAlias {param($ExecutionAlias,$TargetDirectory)
+  if($ExecutionAlias-ne'borrowed-alias'-or$TargetDirectory-ne'canonical-family'){throw 'wrong borrowed alias owner'}
+  $script:events.Add('family_alias')
  }
  function Suspend-NativeCorridorRuntimeSession {param($Session)
   $script:events.Add('runtime');if($script:fault-eq'runtime'){throw 'runtime failed'}
@@ -1636,7 +1728,7 @@ $rows|ConvertTo-Json -Depth 8 -Compress
                     self.assertEqual(calls, ["unknown_result", "observe"])
                     self.assertEqual(row["capacity_status"], "active")
                     continue
-                for expected in ("guard1", "guard2", "runtime"):
+                for expected in ("guard1", "guard2", "runtime", "family_alias"):
                     self.assertIn(expected, calls)
                 if not row["owned"]:
                     self.assertNotIn("host", calls)
@@ -1670,7 +1762,8 @@ $rows|ConvertTo-Json -Depth 8 -Compress
             command = r"""param($Python,$Root)
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 $tokens=$null;$errors=$null
-$ast=[Management.Automation.Language.Parser]::ParseFile('src/msplatform/workflows/resources/oa_mr.ps1',[ref]$tokens,[ref]$errors)
+$ast=[Management.Automation.Language.Parser]::ParseFile('src/msplatform/applications/resources/oa_mr_continuous_stage.ps1',[ref]$tokens,[ref]$errors)
+$ast=[Management.Automation.Language.Parser]::ParseFile('src/msplatform/adapters/simion/resources/oa_mr_transport.ps1',[ref]$tokens,[ref]$errors)
 $helper=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Invoke-SimionStage'},$true)
 . ([scriptblock]::Create($helper.Extent.Text))
 $simion=$Python;$solverDir=$Root;$logDir=$Root
@@ -1720,7 +1813,7 @@ function New-NativeFastAdjustRuntimeFamily {
  if(-not[object]::ReferenceEquals($records,$NativeOperationObservations)-or-not[object]::ReferenceEquals($callback,$InvokeNativeOperation)){throw 'actual native observer not forwarded'}
  @{marker='existing-common-owner'}
 }
-$result=New-NativeCorridorRuntimeFamily -BankGenerationDirectory sealed-field -CacheKey key -GenerationSha256 digest -DestinationDirectory unused -Python unused -RepoRoot $PWD -SimionExe unused -ResourceLease @{} -RunId fixture -NativeOperationObservations $records -InvokeNativeOperation $callback
+$result=New-NativeCorridorRuntimeFamily -BankGenerationDirectory sealed-field -StoreRoot explicit-store -CacheKey key -GenerationSha256 digest -DestinationDirectory unused -Python unused -RepoRoot $PWD -SimionExe unused -ResourceLease @{} -RunId fixture -NativeOperationObservations $records -InvokeNativeOperation $callback
 if($result.marker-cne'existing-common-owner'){throw 'private native path used'}
 '''
         process = subprocess.run(["pwsh", "-NoProfile", "-Command", script], cwd=REPO,
@@ -1743,10 +1836,9 @@ if($result.marker-cne'existing-common-owner'){throw 'private native path used'}
         self.assertIn("if($writerCompletion.stopped-and$ownsHostResourceLease-and$null-ne$resourceLease)", self.source)
 
     def test_shared_host_lease_does_not_accumulate_transient_work_roots(self):
-        self.assertIn("[bool]$RegisterHostProcess=$true", self.source)
-        self.assertIn(
-            "if($RegisterHostProcess-and-not$process.HasExited)", self.source
-        )
+        transport = (REPO/'src/msplatform/adapters/simion/resources/oa_mr_transport.ps1').read_text(encoding='utf-8')
+        self.assertIn("[bool]$RegisterHostProcess=$true", transport)
+        self.assertIn("if($RegisterHostProcess-and-not$process.HasExited)", transport)
         native_calls = [line.strip() for line in self.source.splitlines()
                         if line.strip().startswith("Invoke-SimionStage -Stage ")]
         self.assertEqual({line.split("'")[1] for line in native_calls}, {

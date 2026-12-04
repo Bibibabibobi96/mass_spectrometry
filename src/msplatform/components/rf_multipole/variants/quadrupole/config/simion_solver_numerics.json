@@ -1,7 +1,7 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "role": "rf_quadrupole_simion_solver_numerics",
-  "status": "current_candidate_solver_numerics",
+  "status": "current_solver_numerics",
   "simion_cell_mm": 0.2,
   "trajectory_quality": 10,
   "baseline_rf_steps_per_period": 40,

@@ -13,38 +13,14 @@ import unittest
 from unittest.mock import patch
 
 from msplatform.analysis.peak_metrics import AnalysisSettings, peak_time_metrics
-from msplatform.components.multi_reflection_tof.candidate_contract import (
-    CandidateContractError,
-)
+from msplatform.contracts.machine_contracts import ModelContractError
 from msplatform.applications.mr_bunch_source import resolve_bunch_source_interval
-from msplatform.workflows.oa_mr.source_z_energy_timing_diagnostic import (
-    _association,
-    _distribution,
-    _time_plane_distribution,
-    _controlled_fast_turn_history,
-    _joint_initial_state_timing,
-    _load_source_rows_from_paths,
-    analyze_completed_source_z_energy_timing,
-    analyze_controlled_aberration_first_batch,
-    analyze_source_z_energy_timing,
-    analyze_source_z_energy_timing_events,
-    build_te1_reference_from_mirror_jacobian,
-    compare_te1_diagnostics,
-    candidate_policy,
-    candidate_focus_decision,
-    candidate_focus_configuration,
-    candidate_qualification,
-    classify_z0_focus,
-    campaign_detector_projection,
-    compare_candidate_campaign,
-    materialize_scaled_te1_variation,
-    materialize_te1_fine_probe,
-    materialize_te1_variation_from_diagnostics,
-    main,
-)
+from msplatform.analysis.oa_mr_timing import _association, _distribution, _time_plane_distribution, _controlled_fast_turn_history, _joint_initial_state_timing, analyze_source_z_energy_timing_events, candidate_policy, candidate_focus_decision, candidate_focus_configuration, candidate_qualification, classify_z0_focus
+from msplatform.analysis.mr_condition_comparison import project_detector_comparison, compare_condition_grid
+from msplatform.applications.oa_mr_timing import _load_source_rows_from_paths, analyze_completed_source_z_energy_timing, analyze_controlled_aberration_first_batch, analyze_source_z_energy_timing, build_te1_reference_from_mirror_jacobian, compare_te1_diagnostics, materialize_scaled_te1_variation, materialize_te1_fine_probe, materialize_te1_variation_from_diagnostics, main
 
 
-PEAK_CONTRACT = json.loads((Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json").read_text(encoding="utf-8"))["peak_analysis"]
+PEAK_CONTRACT = json.loads((Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").read_text(encoding="utf-8"))["peak_analysis"]
 
 
 def _sha(path: Path) -> str:
@@ -496,6 +472,28 @@ def _first_batch_fixture(root: Path) -> tuple[Path, Path]:
 
 
 class SourceZEnergyTimingDiagnosticTests(unittest.TestCase):
+    def test_public_timing_diagnostic_retains_complete_cohort_and_sealed_inputs(self):
+        from msplatform.compute.api import calculate
+        from msplatform.compute.oa_mr_timing import OaMrTimingDiagnosticsRequest
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            run = _fixture(root)
+            before = {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
+            request = OaMrTimingDiagnosticsRequest(run)
+            result = calculate(request)
+            self.assertEqual(result, analyze_source_z_energy_timing(run))
+            self.assertEqual(result["cohort"]["particle_count"], 4)
+            self.assertEqual(before, {path: path.read_bytes() for path in root.rglob("*") if path.is_file()})
+            observation = run / "results/two_prism_trial_observation.json"
+            original = observation.read_bytes()
+            try:
+                observation.write_bytes(original + b"\n")
+                with self.assertRaises(ModelContractError):
+                    calculate(request)
+            finally:
+                observation.write_bytes(original)
+            self.assertEqual(before, {path: path.read_bytes() for path in root.rglob("*") if path.is_file()})
+
     def test_multiple_slow_energy_responses_reuse_triplets_without_legacy_changes(self) -> None:
         from msplatform.analysis.mr_observations import parse_events
 
@@ -533,7 +531,7 @@ class SourceZEnergyTimingDiagnosticTests(unittest.TestCase):
                 self.assertAlmostEqual(response["stage_time_response"]["detector"]
                                        ["dt_d_release_slow_energy_us_per_ev"], .1)
             damaged = [dict(pairs[0], coordinate_span_ev=.3)]
-            with self.assertRaises(CandidateContractError):
+            with self.assertRaises(ModelContractError):
                 analyze_source_z_energy_timing_events(**kwargs, controlled_slow_energy_pairs=damaged)
             loss_events = {key: [dict(event) for event in values] for key, values in events.items()}
             loss_events.pop(("detector", 7))
@@ -600,7 +598,7 @@ class SourceZEnergyTimingDiagnosticTests(unittest.TestCase):
             z0_timing["settings"] = timing["settings"]
             z0_timing["analysis_metadata"]["settings"] = timing["settings"]
             _write_json(focused, value)
-            with self.assertRaisesRegex(CandidateContractError, "identical frozen peak"):
+            with self.assertRaisesRegex(ModelContractError, "identical frozen peak"):
                 compare_te1_diagnostics(**kwargs)
 
     def test_auxiliary_histogram_span_is_distinct_from_direct_time_kde(self):
@@ -648,7 +646,7 @@ class SourceZEnergyTimingDiagnosticTests(unittest.TestCase):
                 else:
                     timing["analysis_metadata"]["time_reference"]["reference_time_us"] = 1.
                 _write_json(focused, value)
-                with self.subTest(case=case), self.assertRaises(CandidateContractError):
+                with self.subTest(case=case), self.assertRaises(ModelContractError):
                     compare_te1_diagnostics(baseline_path=baseline, probe_path=probe, root_path=focused,
                                             probe_coordinate=-1., root_coordinate=-2.)
 
@@ -686,7 +684,7 @@ class SourceZEnergyTimingDiagnosticTests(unittest.TestCase):
                 timing["method_id"] = method
                 timing["analysis_contract"]["method_id"] = contract_method
                 _write_json(focused, value)
-                with self.subTest(method=method, contract_method=contract_method), self.assertRaises(CandidateContractError):
+                with self.subTest(method=method, contract_method=contract_method), self.assertRaises(ModelContractError):
                     compare_te1_diagnostics(baseline_path=baseline, probe_path=probe, root_path=focused,
                                             probe_coordinate=-1., root_coordinate=-2.)
 
@@ -857,7 +855,7 @@ class SourceZEnergyTimingDiagnosticTests(unittest.TestCase):
             reference = _te1_reference(root / "reference.json")
             period, correction, contract = _te1_gate_inputs(root)
             for anchor in (float("nan"), float("inf"), 10.0):
-                with self.subTest(anchor=anchor), self.assertRaises(CandidateContractError):
+                with self.subTest(anchor=anchor), self.assertRaises(ModelContractError):
                     materialize_te1_fine_probe(
                         reference_path=reference, baseline_coordinate=anchor,
                         output_path=root / "probe.json", mirror_period_path=period,
@@ -867,7 +865,7 @@ class SourceZEnergyTimingDiagnosticTests(unittest.TestCase):
             for fraction in (0.0, 1.0, float("nan")):
                 document["downstream_fixed_grid_workpoint_profile"]["jacobian_relative_step_tiers"]["fine"] = fraction
                 _write_json(contract, document)
-                with self.subTest(fraction=fraction), self.assertRaises(CandidateContractError):
+                with self.subTest(fraction=fraction), self.assertRaises(ModelContractError):
                     materialize_te1_fine_probe(
                         reference_path=reference, baseline_coordinate=0.0,
                         output_path=root / "probe.json", mirror_period_path=period,
@@ -958,7 +956,7 @@ class SourceZEnergyTimingDiagnosticTests(unittest.TestCase):
             focused = _diagnostic(
                 root / "root.json", 0.001, source_identity="b" * 64
             )
-            with self.assertRaisesRegex(CandidateContractError, "same source states"):
+            with self.assertRaisesRegex(ModelContractError, "same source states"):
                 compare_te1_diagnostics(
                     baseline_path=baseline,
                     probe_path=probe,
@@ -1143,10 +1141,10 @@ class SourceZEnergyTimingDiagnosticTests(unittest.TestCase):
                 "second_coordinate": 0.0,
                 "output_path": root / "variation.json",
             }
-            with self.assertRaisesRegex(CandidateContractError, "coordinates must differ"):
+            with self.assertRaisesRegex(ModelContractError, "coordinates must differ"):
                 materialize_te1_variation_from_diagnostics(**arguments)
             arguments["second_coordinate"] = 1.0
-            with self.assertRaisesRegex(CandidateContractError, "slopes must differ"):
+            with self.assertRaisesRegex(ModelContractError, "slopes must differ"):
                 materialize_te1_variation_from_diagnostics(**arguments)
 
     def test_te1_root_requires_physical_detector_plane_slope(self) -> None:
@@ -1154,7 +1152,7 @@ class SourceZEnergyTimingDiagnosticTests(unittest.TestCase):
             root = Path(directory)
             first = _diagnostic(root / "first.json", 0.03, hit_count=1)
             second = _diagnostic(root / "second.json", -0.01)
-            with self.assertRaisesRegex(CandidateContractError, "at least two detector hits"):
+            with self.assertRaisesRegex(ModelContractError, "at least two detector hits"):
                 materialize_te1_variation_from_diagnostics(
                     reference_path=_te1_reference(root / "reference.json"),
                     first_diagnostic_path=first,
@@ -1385,19 +1383,19 @@ class SourceZEnergyTimingDiagnosticTests(unittest.TestCase):
     def test_missing_downstream_event_for_detector_hit_fails_closed(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             run = _fixture(Path(directory), omit_event=("detector", 3))
-            with self.assertRaisesRegex(CandidateContractError, "ion 3.*detector"):
+            with self.assertRaisesRegex(ModelContractError, "ion 3.*detector"):
                 analyze_source_z_energy_timing(run)
 
     def test_missing_safe_exit_for_loss_also_fails_closed(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             run = _fixture(Path(directory), omit_event=("accelerator_safe_exit", 4))
-            with self.assertRaisesRegex(CandidateContractError, "ion 4.*accelerator_safe_exit"):
+            with self.assertRaisesRegex(ModelContractError, "ion 4.*accelerator_safe_exit"):
                 analyze_source_z_energy_timing(run)
 
     def test_missing_terminal_detector_plane_for_detector_hit_fails_closed(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             run = _fixture(Path(directory), omit_event=("terminal_detector_plane", 2))
-            with self.assertRaisesRegex(CandidateContractError, "ion 2.*terminal detector_plane"):
+            with self.assertRaisesRegex(ModelContractError, "ion 2.*terminal detector_plane"):
                 analyze_source_z_energy_timing(run)
 
 
@@ -1414,7 +1412,7 @@ class DescriptiveAssociationTests(unittest.TestCase):
         for xs, ys in (([0.0, 1.0], [2.0]), ([0.0], [2.0]),
                        ([0.0, float("nan")], [2.0, 3.0])):
             with self.subTest(xs=xs, ys=ys):
-                with self.assertRaises(CandidateContractError):
+                with self.assertRaises(ModelContractError):
                     _association(xs, ys, "us/mm")
 
 
@@ -1482,7 +1480,7 @@ class AutomaticAberrationOutputTests(unittest.TestCase):
         self.assertEqual(_joint_initial_state_timing(states, events, [1, 2])["status"], "unavailable")
         self.assertEqual(_joint_initial_state_timing(states, events, list(states))["reason"], "invariant_predictor")
         states[1]["direction_y"] = float("nan")
-        with self.assertRaises(CandidateContractError):
+        with self.assertRaises(ModelContractError):
             _joint_initial_state_timing(states, events, list(states))
 
     def test_fast_turn_controlled_slopes_and_even_increments(self) -> None:
@@ -1545,7 +1543,7 @@ class AutomaticAberrationOutputTests(unittest.TestCase):
             receipt = json.loads(arguments["batch_merge_receipt_path"].read_text())
             receipt["all_batch_losses_retained"] = False
             _write_json(arguments["batch_merge_receipt_path"], receipt)
-            with self.assertRaises(CandidateContractError):
+            with self.assertRaises(ModelContractError):
                 analyze_completed_source_z_energy_timing(**arguments)
 
     def test_preseal_rejects_modified_source_and_batch_log(self) -> None:
@@ -1556,17 +1554,17 @@ class AutomaticAberrationOutputTests(unittest.TestCase):
                          "batch_merge_receipt_path": run / "results/batch_log_merge_receipt.json"}
             batch = json.loads(arguments["batch_merge_receipt_path"].read_text())["batches"][0]
             Path(batch["path"]).write_text("changed log", encoding="utf-8")
-            with self.assertRaises(CandidateContractError):
+            with self.assertRaises(ModelContractError):
                 analyze_completed_source_z_energy_timing(**arguments)
             config = json.loads(arguments["run_config_path"].read_text())
             Path(config["inputs"]["bunch_source_receipt"]).write_text("{}", encoding="utf-8")
-            with self.assertRaises(CandidateContractError):
+            with self.assertRaises(ModelContractError):
                 analyze_completed_source_z_energy_timing(**arguments)
 
 
 class DiagnosticRunnerResourcePolicyTests(unittest.TestCase):
     def test_diagnostic_is_internal_to_candidate_store_action(self) -> None:
-        runner = Path(__file__).resolve().parents[4] / "src/msplatform/workflows/resources/run_native_candidate_chain.ps1"
+        runner = Path(__file__).resolve().parents[4] / "src/msplatform/applications/resources/mr_workpoint_assessment.ps1"
         source = runner.read_text(encoding="utf-8-sig")
         self.assertNotIn("CapacityThresholdAction", source)
         self.assertIn("$childId+'__source_z_energy_timing_diagnostic.json'", source)
@@ -1834,7 +1832,7 @@ ConvertTo-Json -InputObject $results -Depth 30 -Compress
         for row, reference in zip(rows, json.loads(result.stdout), strict=True):
             with self.subTest(row=row):
                 if "error" in reference:
-                    with self.assertRaisesRegex(CandidateContractError, "numerically invalid"):
+                    with self.assertRaisesRegex(ModelContractError, "numerically invalid"):
                         classify_z0_focus(row["z0"], row["detector"], .004, 100000.)
                 else:
                     self.assertEqual(classify_z0_focus(row["z0"], row["detector"], .004, 100000.), reference)
@@ -1844,7 +1842,7 @@ ConvertTo-Json -InputObject $results -Depth 30 -Compress
         self.assertEqual(policy["source_z_span_mm"].hex(), (2.0 * .7).hex())
         self.assertEqual(policy["fallback_pairs"], [{"percent": 10, "fraction": .1}, {"percent": 5, "fraction": .05}])
         for radius, resolution in ((0, 100000), (-1, 1), (math.inf, 1), (.5, 0), (.5, math.nan)):
-            with self.subTest(radius=radius, resolution=resolution), self.assertRaises(CandidateContractError):
+            with self.subTest(radius=radius, resolution=resolution), self.assertRaises(ModelContractError):
                 candidate_focus_configuration(radius, resolution)
         gate = dict(status="ACCEPTED", warning=False, hard_stop=False, continue_downstream=True,
                     detection_rate=.8, preferred_minimum=.8)
@@ -1881,7 +1879,7 @@ ConvertTo-Json -InputObject $results -Depth 30 -Compress
             self.assertFalse(result["focus"]["converged"])
         self.assertEqual(candidate_policy({**request, "status": None})["failed"],
                          ["center_particle_workpoint_observation_incomplete"])
-        with self.assertRaisesRegex(CandidateContractError, "Unknown"):
+        with self.assertRaisesRegex(ModelContractError, "Unknown"):
             candidate_policy({"action": "missing"})
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 is required")
@@ -1907,7 +1905,7 @@ ConvertTo-Json -InputObject $results -Depth 30 -Compress
         reference = json.loads(result.stdout)
         for rows, expected in zip(cases, reference, strict=True):
             identities = [json.dumps(r["focused"]["peak_analysis_contract"], separators=(",", ":")) for r in rows]
-            self.assertEqual(compare_candidate_campaign(rows, identities), expected)
+            self.assertEqual(compare_condition_grid(rows, identities), dict(expected,schema_version=1,role='mr_condition_grid_comparison'))
         self.assertEqual([r["selection"]["best_qualified_condition"]["ordinal"] if r["selection"]["best_qualified_condition"] else None
                           for r in reference], [2, 1, 3, None, None, None])
         self.assertEqual(reference[4]["selection"]["status"], "unavailable_mixed_peak_settings")
@@ -1940,7 +1938,7 @@ ConvertTo-Json -InputObject $results -Depth 30 -Compress
         for sample, reference in zip(rows, json.loads(result.stdout), strict=True):
             packet = dict(sample=sample, collection={"detection_rate": .84},
                           focus_diagnostic=sample["_focus_diagnostic"], diagnostic=sample["_diagnostic"]) if sample else None
-            self.assertEqual(campaign_detector_projection(packet), reference)
+            self.assertEqual(project_detector_comparison(packet), reference)
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 is required")
     def test_qualification_matches_original_powershell_priority(self):
@@ -1983,7 +1981,7 @@ ConvertTo-Json -InputObject $results -Depth 20 -Compress
                        detector_fwhm=None, focus=dict(sample={"median_tof_us": 800., "slope_us_per_mm": None},
                        minimum_resolution=100000., source_span_mm=1.))
         command = [sys.executable, "-B", "-X", "utf8", "-m",
-                   "msplatform.workflows.oa_mr.source_z_energy_timing_diagnostic",
+                   "msplatform.applications.oa_mr_timing",
                    "--policy-request", "-", "--output", "-"]
         for extra in ([], ["--run-dir", "unused"]):
             result = subprocess.run(command + extra, input=json.dumps(request, ensure_ascii=False),

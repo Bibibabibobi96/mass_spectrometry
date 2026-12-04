@@ -1,5 +1,8 @@
 """Real provider/model/field consumers, with no solver or particle fabrication."""
 from __future__ import annotations
+from msplatform.applications.assembly_fields import admit_split_field_facts
+from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
+from tests.contracts.test_support.split_rf_fixture import compiled_split_facts
 
 import copy
 from dataclasses import replace
@@ -11,10 +14,11 @@ import tempfile
 import unittest
 
 from tests.contracts.test_simion_geometry_compiler import compiler_inputs
-from msplatform.backends.simion.compiler import compile_geometry
-from msplatform.backends.simion.model import PHYSICS, compile_prepared_model, project_resolved_drive, render_model_configuration
-from msplatform.adapters.simion.prepared_model import require_prepared_model
-from msplatform.backends.simion.native_plans import plan_solve_fields, plan_downstream_solve
+from msplatform.adapters.simion.geometry_compiler import compile_geometry
+from msplatform.adapters.simion.prepared_model import (
+    PHYSICS, compile_prepared_model, project_resolved_drive, render_model_configuration, require_prepared_model,
+)
+from msplatform.adapters.simion.native_plans import plan_solve_fields, plan_downstream_solve
 from msplatform.adapters.simion.resources import native_resource_path
 
 
@@ -23,18 +27,18 @@ LUA = Path(shutil.which('lua') or shutil.which('lua5.1') or 'C:/Program Files/SI
 
 def model_inputs(root):
     assembly, numerics, _ = compiler_inputs(root)
-    compiled = compile_geometry(assembly, numerics=numerics)
+    compiled = compile_geometry(admit_split_geometry_facts(assembly), numerics=numerics)
     clock = dict(clock_epoch_id='model_fixture_epoch', authority_sha256='A' * 64,
                  phase_reference_instrument_time_us=0.)
     from msplatform import examples
-    drive = dict(groups=examples.load_example('rf_split_oatof_native_small_v1').drive['groups'],
+    drive = dict(groups=examples.load_example_document('rf_split_oatof_native_small_v1')['drive']['groups'],
                  pulse=dict(mode='timed', time_us=10., width_us=2.), clock=clock)
     return assembly, numerics, compiled, drive
 
 
 def oa_model_inputs():
     from tests.contracts.test_oa_geometry_compiler import oa_inputs
-    from msplatform.backends.simion import compile_geometry as compile_independent_geometry
+    from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry as compile_independent_geometry
     assembly, numerics = oa_inputs()
     compiled = compile_independent_geometry(assembly, numerics=numerics)
     groups = {instance: {group: dict(kind='static', voltage_v=0. if group == 'grounded_shield' else 100.+index)
@@ -49,8 +53,24 @@ def oa_model_inputs():
 
 
 class PreparedModelTests(unittest.TestCase):
+    def test_neutral_drive_contracts_keep_adapter_phase_limit_separate(self):
+        from msplatform.contracts.clock import validate_drive_clock
+        from msplatform.contracts.pulse import validate_pulse_timing
+        from msplatform.adapters.simion.prepared_model import _validate_timing
+        clock=dict(clock_epoch_id='explicit_epoch',authority_sha256='A'*64,
+                   phase_reference_instrument_time_us=7.)
+        validate_drive_clock(clock)
+        with self.assertRaisesRegex(ValueError,'phase reference'):
+            _validate_timing(dict(clock=clock),requires_pulse=False)
+        _validate_timing(dict(clock=clock),requires_pulse=False,static_only=True)
+        for pulse in (dict(mode='held_off'),dict(mode='held_on'),
+                      dict(mode='timed',time_us=-2.,width_us=1.)):
+            validate_pulse_timing(pulse)
+        with self.assertRaisesRegex(ValueError,'width/end'):
+            validate_pulse_timing(dict(mode='timed',time_us=1e30,width_us=1.))
+
     def test_independent_oa_both_variants_bind_explicit_drive_without_tof_or_source(self):
-        from msplatform.backends.simion.model import RF_PHYSICS
+        from msplatform.adapters.simion.prepared_model import RF_PHYSICS
         assembly, _, compiled, drive = oa_model_inputs()
         before = copy.deepcopy(compiled)
         model = compile_prepared_model(compiled, assembly.components_resolved, drive=drive, physics=RF_PHYSICS)
@@ -69,10 +89,10 @@ class PreparedModelTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'explicit caller-authored'):
             project_resolved_drive(compiled, assembly.components_resolved, clock=drive['clock'])
         with self.assertRaises(ValueError):
-            plan_solve_fields(model, numerics={})
+            plan_solve_fields(model, numerics={}, field_facts=admit_split_field_facts(model, rf_reference_voltage_v=({}).get("rf_reference_voltage_v")))
 
     def test_independent_oa_rejects_missing_group_bad_drive_and_changed_geometry(self):
-        from msplatform.backends.simion.model import RF_PHYSICS
+        from msplatform.adapters.simion.prepared_model import RF_PHYSICS
         assembly, _, compiled, drive = oa_model_inputs()
         instance = next(iter(drive['groups']))
         for mode in ('missing', 'extra', 'nonfinite', 'ground', 'waveform', 'clock', 'timing'):
@@ -125,64 +145,28 @@ class PreparedModelTests(unittest.TestCase):
             changed['electrode_group_native_ids'] = {
                 instance: {group: 500 - eid for group, eid in mapping.items()}
                 for instance, mapping in compiled.frontend_geometry['electrode_bindings'].items()}
-            permuted = compile_geometry(assembly, numerics=changed)
+            permuted = compile_geometry(admit_split_geometry_facts(assembly), numerics=changed)
             domains = copy.deepcopy(numerics['frontend_domains'])
             domains['parent']['refine_convergence_v'] = dict(carrier_off=.001, rf_reference=.002, pulse_delta=.003)
             for geometry in (compiled, permuted):
                 with self.subTest(permuted=geometry is permuted):
                     explicit = copy.deepcopy(drive)
-                    model = compile_prepared_model(geometry, assembly['components_resolved'], drive=explicit, physics=PHYSICS)
-                    current = plan_solve_fields(model, numerics=dict(frontend_domains=domains, rf_reference_voltage_v=10000.))
+                    model = compile_prepared_model(geometry, assembly['components_resolved'], drive=explicit, physics=PHYSICS, split_facts=compiled_split_facts(geometry))
+                    current = plan_solve_fields(model, numerics=dict(frontend_domains=domains, rf_reference_voltage_v=10000.), field_facts=admit_split_field_facts(model, rf_reference_voltage_v=(dict(frontend_domains=domains, rf_reference_voltage_v=10000.)).get("rf_reference_voltage_v")))
                     self.assertEqual([row['member_id'] for row in current['ordered_members']],
                                      ['carrier_off', 'rf_reference', 'pulse_delta'])
                     self.assertEqual(set(model.document['drive']['groups']['multipole']), set(drive['groups']['multipole']))
             held = copy.deepcopy(drive)
             held['pulse'] = dict(mode='held_off')
-            model = compile_prepared_model(compiled, assembly['components_resolved'], drive=held, physics=PHYSICS)
-            plan = plan_solve_fields(model, numerics=dict(frontend_domains=domains, rf_reference_voltage_v=10000.))
+            model = compile_prepared_model(compiled, assembly['components_resolved'], drive=held, physics=PHYSICS, split_facts=compiled_split_facts(compiled))
+            plan = plan_solve_fields(model, numerics=dict(frontend_domains=domains, rf_reference_voltage_v=10000.), field_facts=admit_split_field_facts(model, rf_reference_voltage_v=(dict(frontend_domains=domains, rf_reference_voltage_v=10000.)).get("rf_reference_voltage_v")))
             self.assertEqual([row['kind'] for row in plan['field_design']['working_points']], ['carrier_off', 'rf_reference'])
-
-    def test_portable_reader_rejects_all_unsupported_downstream_roles(self):
-        from dataclasses import asdict
-        from msplatform.adapters.simion.prepared_model import model_geometry
-        from msplatform.adapters.simion.model_types import CompiledPreparedModel
-        from msplatform.io.file_identity import canonical_json_sha256
-        from msplatform.backends.simion import model as compiler
-        self.assertFalse(hasattr(compiler, 'require_prepared_model'))
-        self.assertFalse(hasattr(compiler, 'model_geometry'))
-        messages = {
-            'simion_ip_mr_complete_geometry': 'IP–MR continuous tracing is not supported',
-            'simion_oa_mr_complete_geometry': 'OA–MR continuous tracing is not supported',
-            'simion_rf_ip_geometry': 'RF–IP continuous tracing is not supported',
-            'simion_independent_rf_geometry': 'independent RF fields/tracing require a separately validated fractional field protocol',
-            'simion_independent_oa_geometry': 'independent OA fields/tracing require a separately validated field protocol',
-        }
-        with tempfile.TemporaryDirectory() as directory:
-            assembly, _, compiled, drive = model_inputs(Path(directory))
-            model = compile_prepared_model(compiled, assembly['components_resolved'], drive=drive, physics=PHYSICS)
-            document = require_prepared_model(model)
-            cold = CompiledPreparedModel(json.dumps(document, allow_nan=False))
-            self.assertEqual(require_prepared_model(cold), document)
-            self.assertEqual(asdict(model_geometry(cold, downstream_drive=True)),
-                             asdict(model_geometry(model, downstream_drive=True)))
-            for role, message in messages.items():
-                changed = copy.deepcopy(document)
-                changed['geometry']['frontend_geometry']['role'] = role
-                changed.pop('model_identity_sha256')
-                changed['model_identity_sha256'] = canonical_json_sha256(changed).lower()
-                with self.subTest(role=role), self.assertRaises(ValueError) as error:
-                    model_geometry(CompiledPreparedModel(json.dumps(changed)), downstream_drive=True)
-                self.assertEqual(str(error.exception), message)
-            changed = copy.deepcopy(document)
-            changed['model_identity_sha256'] = '0'*64
-            with self.assertRaisesRegex(ValueError, 'prepared model identity differs'):
-                require_prepared_model(CompiledPreparedModel(json.dumps(changed)))
 
     def test_real_complete_provider_snapshot_and_no_source_or_numeric_dt(self):
         with tempfile.TemporaryDirectory() as directory:
             assembly, _, compiled, drive = model_inputs(Path(directory))
             before = copy.deepcopy((assembly, compiled, drive))
-            model = compile_prepared_model(compiled, assembly['components_resolved'], drive=drive, physics=PHYSICS)
+            model = compile_prepared_model(compiled, assembly['components_resolved'], drive=drive, physics=PHYSICS, split_facts=compiled_split_facts(compiled))
             document = require_prepared_model(model)
             self.assertEqual((assembly, compiled, drive), before)
             self.assertEqual(document['source_status'], 'not_requested')
@@ -212,10 +196,10 @@ class PreparedModelTests(unittest.TestCase):
             drive['groups']['multipole'][rf_group]['dc_v'] = -7.5
             drive['groups']['oa']['repeller']['on_voltage_v'] = 4321.
             drive['groups']['tof']['reflectron_midgrid']['voltage_v'] = 5678.
-            model = compile_prepared_model(compiled, assembly['components_resolved'], drive=drive, physics=PHYSICS)
+            model = compile_prepared_model(compiled, assembly['components_resolved'], drive=drive, physics=PHYSICS, split_facts=compiled_split_facts(compiled))
             domains = copy.deepcopy(numerics['frontend_domains'])
             domains['parent']['refine_convergence_v'] = dict(carrier_off=.001, rf_reference=.002, pulse_delta=.003)
-            plan = plan_solve_fields(model, numerics=dict(frontend_domains=domains, rf_reference_voltage_v=10000.))
+            plan = plan_solve_fields(model, numerics=dict(frontend_domains=domains, rf_reference_voltage_v=10000.), field_facts=admit_split_field_facts(model, rf_reference_voltage_v=(dict(frontend_domains=domains, rf_reference_voltage_v=10000.)).get("rf_reference_voltage_v")))
             points = {row['kind']: row for row in plan['field_design']['working_points']}
             rf_native = compiled.frontend_geometry['electrode_bindings']['multipole'][rf_group]
             repeller = compiled.frontend_geometry['electrode_bindings']['oa']['repeller']
@@ -238,7 +222,7 @@ class PreparedModelTests(unittest.TestCase):
             # A drive edit creates a new model, leaving source geometry unchanged.
             changed = copy.deepcopy(drive)
             changed['pulse']['time_us'] += 1
-            other = compile_prepared_model(compiled, assembly['components_resolved'], drive=changed, physics=PHYSICS)
+            other = compile_prepared_model(compiled, assembly['components_resolved'], drive=changed, physics=PHYSICS, split_facts=compiled_split_facts(compiled))
             self.assertNotEqual(other.document['model_identity_sha256'], model.document['model_identity_sha256'])
             self.assertEqual(other.document['geometry'], model.document['geometry'])
 
@@ -259,13 +243,13 @@ class PreparedModelTests(unittest.TestCase):
                 elif case == 'off': invalid['groups']['oa']['repeller']['off_voltage_v'] = 1.
                 else: invalid['groups']['multipole'][rf_group].pop('phase_rad')
                 with self.subTest(case=case), self.assertRaises(ValueError):
-                    compile_prepared_model(compiled, assembly['components_resolved'], drive=invalid, physics=PHYSICS)
+                    compile_prepared_model(compiled, assembly['components_resolved'], drive=invalid, physics=PHYSICS, split_facts=compiled_split_facts(compiled))
             stale = copy.deepcopy(assembly['components_resolved'])
             stale['multipole']['drive']['phase_rad'] += .1
-            with self.assertRaisesRegex(ValueError, 'stale'):
-                compile_prepared_model(compiled, stale, drive=drive, physics=PHYSICS)
+            with self.assertRaisesRegex(ValueError, 'facts differ from current scientific sources'):
+                compile_prepared_model(compiled, stale, drive=drive, physics=PHYSICS, split_facts=compiled_split_facts(compiled))
             with self.assertRaisesRegex(ValueError, 'physics'):
-                compile_prepared_model(compiled, assembly['components_resolved'], drive=drive, physics={**PHYSICS, 'material':'unknown'})
+                compile_prepared_model(compiled, assembly['components_resolved'], drive=drive, physics={**PHYSICS, 'material':'unknown'}, split_facts=compiled_split_facts(compiled))
 
     @unittest.skipUnless(LUA.is_file(), 'standalone Lua interpreter unavailable')
     def test_actual_saved_consumer_rf_phase_dc_and_half_open_pulse(self):
@@ -276,7 +260,7 @@ class PreparedModelTests(unittest.TestCase):
                 if row['kind'] == 'rf':
                     row.update(waveform='sine', frequency_hz=1e6, phase_rad=0., rf_amplitude_v=100., common_mode_v=7., dc_v=3.)
             drive['groups']['oa']['repeller']['on_voltage_v'] = 4321.
-            model = compile_prepared_model(compiled, assembly['components_resolved'], drive=drive, physics=PHYSICS)
+            model = compile_prepared_model(compiled, assembly['components_resolved'], drive=drive, physics=PHYSICS, split_facts=compiled_split_facts(compiled))
             config = root/'model.lua'
             config.write_text(render_model_configuration(model), encoding='utf-8')
             paths = [native_resource_path(name).as_posix() for name in

@@ -17,7 +17,8 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
 
-from msplatform.components.multi_reflection_tof.candidate_contract import CandidateContractError, derive_two_zone_placement
+from msplatform.contracts.machine_contracts import ModelContractError
+from msplatform.components.multi_reflection_tof.physical_model import derive_two_zone_placement
 from msplatform.components.multi_reflection_tof.physical_model import validate_detector_return_path
 from msplatform.components.orthogonal_accelerator.two_zone_geometry import (
     ClosedTwoZoneGeometry, resolve_closed_two_zone_geometry, validate_geometry_profile,
@@ -70,13 +71,13 @@ def _apply_mirror_convergence(mirror: dict[str, Any], groups: list[list[dict[str
     if authored is None:
         return None
     if not isinstance(authored, dict) or set(authored) != {"angle_deg", "pivot_y_mm"}:
-        raise CandidateContractError("mirror convergence_transform requires angle_deg and pivot_y_mm")
+        raise ModelContractError("mirror convergence_transform requires angle_deg and pivot_y_mm")
     if any(isinstance(value, bool) or not isinstance(value, (int, float)) for value in authored.values()):
-        raise CandidateContractError("mirror convergence_transform values must be numeric scalars")
+        raise ModelContractError("mirror convergence_transform values must be numeric scalars")
     angle_deg = _number(authored["angle_deg"], "mirror convergence angle_deg")
     pivot_y = _number(authored["pivot_y_mm"], "mirror convergence pivot_y_mm")
     if not 0.0 <= angle_deg < 90.0:
-        raise CandidateContractError("mirror convergence angle_deg must be in [0,90)")
+        raise ModelContractError("mirror convergence angle_deg must be in [0,90)")
     pivot_z = _number(mirror["inner_face_z_mm"], "mirror.inner_face_z_mm")
     if angle_deg == 0.0:
         return None
@@ -136,15 +137,15 @@ def dual_stripe_physical_instance_topology(
         mapping = contract["dual_stripe"]["theory_profile"]["path_length_mapping"]
         definitions = mapping["shared_bias_physical_instances"]
     except (KeyError, TypeError) as error:
-        raise CandidateContractError("dual Stripe shared-bias physical topology is incomplete") from error
+        raise ModelContractError("dual Stripe shared-bias physical topology is incomplete") from error
     if mapping.get("derivation") != "sum_reflection_axis_widths_of_shared_bias_physical_instances":
-        raise CandidateContractError("dual Stripe total path must be derived from its physical instance topology")
+        raise ModelContractError("dual Stripe total path must be derived from its physical instance topology")
     if not isinstance(definitions, list):
-        raise CandidateContractError("dual Stripe physical topology must be a list")
+        raise ModelContractError("dual Stripe physical topology must be a list")
     instances: list[DualStripePhysicalInstance] = []
     for definition in definitions:
         if not isinstance(definition, dict):
-            raise CandidateContractError("dual Stripe physical topology entries must be objects")
+            raise ModelContractError("dual Stripe physical topology entries must be objects")
         electrode_id = definition.get("electrode_id")
         set_name = definition.get("set_name")
         reflection_axis_sign = definition.get("reflection_axis_sign")
@@ -154,19 +155,19 @@ def dual_stripe_physical_instance_topology(
             or type(reflection_axis_sign) is not int
             or reflection_axis_sign not in {-1, 1}
         ):
-            raise CandidateContractError("dual Stripe physical topology entry is invalid")
+            raise ModelContractError("dual Stripe physical topology entry is invalid")
         instances.append(DualStripePhysicalInstance(electrode_id, set_name, reflection_axis_sign))
     if len({item.electrode_id for item in instances}) != len(instances):
-        raise CandidateContractError("dual Stripe physical electrode IDs must be unique")
+        raise ModelContractError("dual Stripe physical electrode IDs must be unique")
     expected_count = contract["dual_stripe"].get("physical_electrode_count")
     if expected_count != len(instances):
-        raise CandidateContractError("dual Stripe physical topology count differs from the contract")
+        raise ModelContractError("dual Stripe physical topology count differs from the contract")
     if tuple(instances) != DUAL_STRIPE_PHYSICAL_INSTANCE_INVARIANT:
-        raise CandidateContractError("dual Stripe physical topology differs from the stable project electrode invariant")
+        raise ModelContractError("dual Stripe physical topology differs from the stable project electrode invariant")
     for set_name in ("set_1", "set_2"):
         signs = sorted(item.reflection_axis_sign for item in instances if item.set_name == set_name)
         if signs != [-1, 1]:
-            raise CandidateContractError(
+            raise ModelContractError(
                 "each theoretical Stripe response must have one physical band on each reflection-axis side"
             )
     return tuple(instances)
@@ -175,7 +176,7 @@ def dual_stripe_physical_instance_topology(
 def dual_stripe_total_path_scale(contract: dict[str, Any], set_name: str) -> float:
     """Derive total ``S_i`` as the sum of the two physical +/-z band widths."""
     if set_name not in {"set_1", "set_2"}:
-        raise CandidateContractError(f"unknown dual Stripe set: {set_name}")
+        raise ModelContractError(f"unknown dual Stripe set: {set_name}")
     return float(sum(
         item.set_name == set_name
         for item in dual_stripe_physical_instance_topology(contract)
@@ -186,9 +187,9 @@ def _number(value: Any, name: str) -> float:
     try:
         result = float(value)
     except (TypeError, ValueError) as error:
-        raise CandidateContractError(f"{name} must be numeric") from error
+        raise ModelContractError(f"{name} must be numeric") from error
     if result != result or result in (float("inf"), float("-inf")):
-        raise CandidateContractError(f"{name} must be finite")
+        raise ModelContractError(f"{name} must be finite")
     return result
 
 
@@ -212,19 +213,19 @@ def _basis_weights(degree: int, parameter: float, knots: tuple[float, ...]) -> t
 
 def _bspline_edge(value: Any, name: str) -> tuple[tuple[float, ...], tuple[tuple[float, float], ...], int]:
     if not isinstance(value, dict) or value.get("basis") != "cubic_bspline":
-        raise CandidateContractError(f"{name} must be a cubic B-spline theory edge")
+        raise ModelContractError(f"{name} must be a cubic B-spline theory edge")
     order = int(_number(value.get("order"), f"{name}.order"))
     if order != 4:
-        raise CandidateContractError(f"{name} must have cubic order 4")
+        raise ModelContractError(f"{name} must have cubic order 4")
     knots = tuple(_number(item, f"{name}.knots") for item in value.get("knots", []))
     controls = tuple(
         (_number(item[0], f"{name}.control.y"), _number(item[1], f"{name}.control.z"))
         for item in value.get("control_points_yz_mm", [])
     )
     if len(controls) < order or len(knots) != len(controls) + order:
-        raise CandidateContractError(f"{name} has an invalid B-spline knot/control count")
+        raise ModelContractError(f"{name} has an invalid B-spline knot/control count")
     if any(left > right for left, right in zip(knots, knots[1:])) or knots[order - 1] >= knots[-order]:
-        raise CandidateContractError(f"{name} knots must define a nonzero nondecreasing domain")
+        raise ModelContractError(f"{name} knots must define a nonzero nondecreasing domain")
     return knots, controls, order
 
 
@@ -236,14 +237,14 @@ def _evaluate_bspline(edge: tuple[tuple[float, ...], tuple[tuple[float, float], 
     degree = order - 1
     lower, upper = knots[degree], knots[-order]
     if not lower <= parameter <= upper:
-        raise CandidateContractError("B-spline parameter is outside its active knot domain")
+        raise ModelContractError("B-spline parameter is outside its active knot domain")
     weights = _basis_weights(degree, parameter, knots)
     return tuple(sum(weight * point[axis] for weight, point in zip(weights, controls)) for axis in range(2))
 
 
 def _edge_z_at_y(value: Any, name: str, y_mm: float) -> float:
     if not isinstance(value, dict):
-        raise CandidateContractError(f"{name} must be an edge definition")
+        raise ModelContractError(f"{name} must be an edge definition")
     if value.get("basis") == "constant_z":
         return _number(value.get("z_mm"), f"{name}.z_mm")
     edge = _bspline_edge(value, name)
@@ -253,9 +254,9 @@ def _edge_z_at_y(value: Any, name: str, y_mm: float) -> float:
     end_y = _evaluate_bspline(edge, upper)[0]
     ascending = end_y > start_y
     if not ascending and not end_y < start_y:
-        raise CandidateContractError(f"{name} must vary monotonically in y")
+        raise ModelContractError(f"{name} must vary monotonically in y")
     if not min(start_y, end_y) - 1e-6 <= y_mm <= max(start_y, end_y) + 1e-6:
-        raise CandidateContractError(f"{name} does not cover the frozen Stripe y span")
+        raise ModelContractError(f"{name} does not cover the frozen Stripe y span")
     left, right = lower, upper
     for _ in range(64):
         middle = (left + right) / 2.0
@@ -271,19 +272,19 @@ def _theory_profiles(stripe: dict[str, Any], y_span: tuple[float, float]) -> tup
     """Evaluate the native B-spline theory realization on a solver mesh."""
     theory = stripe.get("theory_profile")
     if not isinstance(theory, dict) or theory.get("generator") != "theory_bspline_parameterization":
-        raise CandidateContractError("dual Stripe curves require the theory B-spline parameter contract")
+        raise ModelContractError("dual Stripe curves require the theory B-spline parameter contract")
     samples = int(_number(theory.get("sampling_per_nonzero_knot_span"), "dual_stripe.theory_profile.sampling_per_nonzero_knot_span"))
     if samples < 2:
-        raise CandidateContractError("theory B-spline sampling must have at least two samples per knot span")
+        raise ModelContractError("theory B-spline sampling must have at least two samples per knot span")
     edges = []
     for set_name in ("set_1", "set_2"):
         set_definition = theory.get(set_name)
         if not isinstance(set_definition, dict):
-            raise CandidateContractError(f"dual_stripe.theory_profile.{set_name} is required")
+            raise ModelContractError(f"dual_stripe.theory_profile.{set_name} is required")
         for edge_name in ("lower_edge", "upper_edge"):
             value = set_definition.get(edge_name)
             if not isinstance(value, dict):
-                raise CandidateContractError(f"dual_stripe.theory_profile.{set_name}.{edge_name} is required")
+                raise ModelContractError(f"dual_stripe.theory_profile.{set_name}.{edge_name} is required")
             if value.get("basis") == "cubic_bspline":
                 knots, _, order = _bspline_edge(value, f"dual_stripe.theory_profile.{set_name}.{edge_name}")
                 spans = sum(right > left for left, right in zip(knots[order - 1:-order], knots[order:1 - order]))
@@ -311,27 +312,27 @@ def dual_stripe_width_at_y_mm(contract: dict[str, Any], set_name: str, y_mm: flo
     contract.
     """
     if set_name not in {"set_1", "set_2"}:
-        raise CandidateContractError("dual Stripe set name must be set_1 or set_2")
+        raise ModelContractError("dual Stripe set name must be set_1 or set_2")
     stripe = contract.get("dual_stripe")
     if not isinstance(stripe, dict):
-        raise CandidateContractError("dual Stripe contract is required")
+        raise ModelContractError("dual Stripe contract is required")
     theory = stripe.get("theory_profile")
     if not isinstance(theory, dict) or theory.get("generator") != "theory_bspline_parameterization":
-        raise CandidateContractError("dual Stripe width needs the theory B-spline parameter contract")
+        raise ModelContractError("dual Stripe width needs the theory B-spline parameter contract")
     y_span = tuple(_number(value, "dual_stripe.theory_profile.active_y_span_mm") for value in theory.get("active_y_span_mm", []))
     if len(y_span) != 2 or not y_span[0] < y_span[1]:
-        raise CandidateContractError("dual Stripe active theory y span must be ordered")
+        raise ModelContractError("dual Stripe active theory y span must be ordered")
     y_value = _number(y_mm, "dual Stripe physical y")
     if not y_span[0] <= y_value <= y_span[1]:
-        raise CandidateContractError("dual Stripe physical y lies outside its frozen span")
+        raise ModelContractError("dual Stripe physical y lies outside its frozen span")
     definition = theory.get(set_name)
     if not isinstance(definition, dict):
-        raise CandidateContractError(f"dual Stripe theory profile {set_name} is required")
+        raise ModelContractError(f"dual Stripe theory profile {set_name} is required")
     lower = _edge_z_at_y(definition.get("lower_edge"), f"dual Stripe {set_name}.lower_edge", y_value)
     upper = _edge_z_at_y(definition.get("upper_edge"), f"dual Stripe {set_name}.upper_edge", y_value)
     width = upper - lower
     if width <= 0.0:
-        raise CandidateContractError("dual Stripe B-spline geometry has non-positive physical width")
+        raise ModelContractError("dual Stripe B-spline geometry has non-positive physical width")
     return width
 
 
@@ -353,10 +354,10 @@ def compile_dual_stripe_width_evaluator(
     def width_at_y(y_mm: float) -> float:
         y_value = _number(y_mm, "dual Stripe physical y")
         if not edges.active_y_span_mm[0] <= y_value <= edges.active_y_span_mm[1]:
-            raise CandidateContractError("dual Stripe physical y lies outside its frozen span")
+            raise ModelContractError("dual Stripe physical y lies outside its frozen span")
         width = edges.upper_z_mm(y_value) - edges.lower_z_mm(y_value)
         if width <= 0.0:
-            raise CandidateContractError("dual Stripe B-spline geometry has non-positive physical width")
+            raise ModelContractError("dual Stripe B-spline geometry has non-positive physical width")
         return width
 
     return width_at_y
@@ -367,7 +368,7 @@ def _compile_dual_stripe_native_edge(
 ) -> tuple[Callable[[float], float], Callable[[float], float], tuple[float, float]]:
     """Compile one native edge as ``z(y)`` and its analytic ``dz/dy``."""
     if not isinstance(value, dict):
-        raise CandidateContractError(f"{name} must be an edge definition")
+        raise ModelContractError(f"{name} must be an edge definition")
     if value.get("basis") == "constant_z":
         constant = _number(value.get("z_mm"), f"{name}.z_mm")
         return (lambda _y: constant), (lambda _y: 0.0), (-math.inf, math.inf)
@@ -386,13 +387,13 @@ def _compile_dual_stripe_native_edge(
     start_y = float(y_spline(lower_parameter))
     end_y = float(y_spline(upper_parameter))
     if start_y == end_y:
-        raise CandidateContractError(f"{name} must vary monotonically in y")
+        raise ModelContractError(f"{name} must vary monotonically in y")
     minimum_y, maximum_y = sorted((start_y, end_y))
 
     def parameter_at_y(y_mm: float) -> float:
         y_value = _number(y_mm, f"{name}.physical_y")
         if not minimum_y - 1e-6 <= y_value <= maximum_y + 1e-6:
-            raise CandidateContractError(f"{name} does not cover the frozen Stripe y span")
+            raise ModelContractError(f"{name} does not cover the frozen Stripe y span")
         if y_value <= minimum_y:
             return lower_parameter if start_y < end_y else upper_parameter
         if y_value >= maximum_y:
@@ -414,7 +415,7 @@ def _compile_dual_stripe_native_edge(
         dz_dt = float(dz_spline(parameter))
         scale = max(1.0, abs(dy_dt), abs(dz_dt))
         if abs(dy_dt) <= 128.0 * math.ulp(scale):
-            raise CandidateContractError(f"{name} has no finite z(y) derivative")
+            raise ModelContractError(f"{name} has no finite z(y) derivative")
         return dz_dt / dy_dt
 
     return z_at_y, dz_dy, (minimum_y, maximum_y)
@@ -434,25 +435,25 @@ def compile_dual_stripe_edge_evaluators(
     mechanical bridge geometry.
     """
     if set_name not in {"set_1", "set_2"}:
-        raise CandidateContractError("dual Stripe set name must be set_1 or set_2")
+        raise ModelContractError("dual Stripe set name must be set_1 or set_2")
     if type(reflection_axis_sign) is not int or reflection_axis_sign not in {-1, 1}:
-        raise CandidateContractError("dual Stripe reflection-axis sign must be +1 or -1")
+        raise ModelContractError("dual Stripe reflection-axis sign must be +1 or -1")
     stripe = contract.get("dual_stripe")
     if not isinstance(stripe, dict):
-        raise CandidateContractError("dual Stripe contract is required")
+        raise ModelContractError("dual Stripe contract is required")
     theory = stripe.get("theory_profile")
     if not isinstance(theory, dict) or theory.get("generator") != "theory_bspline_parameterization":
-        raise CandidateContractError("dual Stripe edges need the theory B-spline parameter contract")
+        raise ModelContractError("dual Stripe edges need the theory B-spline parameter contract")
     y_span_values = tuple(
         _number(value, "dual_stripe.theory_profile.active_y_span_mm")
         for value in theory.get("active_y_span_mm", [])
     )
     if len(y_span_values) != 2 or not y_span_values[0] < y_span_values[1]:
-        raise CandidateContractError("dual Stripe active theory y span must be ordered")
+        raise ModelContractError("dual Stripe active theory y span must be ordered")
     y_span = (y_span_values[0], y_span_values[1])
     definition = theory.get(set_name)
     if not isinstance(definition, dict):
-        raise CandidateContractError(f"dual Stripe theory profile {set_name} is required")
+        raise ModelContractError(f"dual Stripe theory profile {set_name} is required")
     lower_z, lower_derivative, lower_domain = _compile_dual_stripe_native_edge(
         definition.get("lower_edge"), f"dual Stripe {set_name}.lower_edge",
     )
@@ -461,12 +462,12 @@ def compile_dual_stripe_edge_evaluators(
     )
     for domain in (lower_domain, upper_domain):
         if domain[0] > y_span[0] + 1e-6 or domain[1] < y_span[1] - 1e-6:
-            raise CandidateContractError(f"dual Stripe {set_name} native edges do not cover the active y span")
+            raise ModelContractError(f"dual Stripe {set_name} native edges do not cover the active y span")
 
     def active_y(y_mm: float) -> float:
         y_value = _number(y_mm, "dual Stripe physical y")
         if not y_span[0] <= y_value <= y_span[1]:
-            raise CandidateContractError("dual Stripe native edge is outside its active theory y span")
+            raise ModelContractError("dual Stripe native edge is outside its active theory y span")
         return y_value
 
     def positive_lower(y_mm: float) -> float:
@@ -536,26 +537,26 @@ def _central_ground_polygons(stripe: dict[str, Any]) -> tuple[list[dict[str, Any
     """
     definition = stripe.get("central_ground_profile")
     if not isinstance(definition, dict) or definition.get("generator") != "cad_bspline_body_outline":
-        raise CandidateContractError("central ground requires its CAD B-spline body-outline contract")
+        raise ModelContractError("central ground requires its CAD B-spline body-outline contract")
     y_span = tuple(_number(value, "dual_stripe.central_ground_profile.y_span_mm") for value in definition.get("y_span_mm", []))
     if len(y_span) != 2 or not y_span[0] < y_span[1]:
-        raise CandidateContractError("central-ground B-spline y span must be ordered")
+        raise ModelContractError("central-ground B-spline y span must be ordered")
     samples = int(_number(definition.get("sampling_per_nonzero_knot_span"), "central_ground_profile.sampling_per_nonzero_knot_span"))
     if samples < 2:
-        raise CandidateContractError("central-ground B-spline sampling must have at least two samples per knot span")
+        raise ModelContractError("central-ground B-spline sampling must have at least two samples per knot span")
     records = []
     for side in ("positive_x", "negative_x"):
         item = definition.get(side)
         if not isinstance(item, dict):
-            raise CandidateContractError(f"central-ground {side} profile is required")
+            raise ModelContractError(f"central-ground {side} profile is required")
         x = tuple(_number(value, f"central_ground.{side}.x_mm") for value in item.get("x_mm", []))
         if len(x) != 2 or not x[0] < x[1] or (side == "positive_x" and x[0] != 0.0) or (side == "negative_x" and x[1] != 0.0):
-            raise CandidateContractError("central ground must describe its whole body before the finite slot subtraction")
+            raise ModelContractError("central ground must describe its whole body before the finite slot subtraction")
         lower = item.get("lower_edge")
         upper = item.get("upper_edge")
         for edge, label in ((lower, "lower_edge"), (upper, "upper_edge")):
             if not isinstance(edge, dict) or edge.get("basis") != "cubic_bspline":
-                raise CandidateContractError(f"central_ground.{side}.{label} must be a B-spline")
+                raise ModelContractError(f"central_ground.{side}.{label} must be a B-spline")
         knots, _, order = _bspline_edge(lower, f"central_ground.{side}.lower_edge")
         spans = sum(right > left for left, right in zip(knots[order - 1:-order], knots[order:1 - order]))
         y_nodes = tuple(y_span[0] + (y_span[1] - y_span[0]) * index / (spans * samples) for index in range(spans * samples + 1))
@@ -565,7 +566,7 @@ def _central_ground_polygons(stripe: dict[str, Any]) -> tuple[list[dict[str, Any
         records.append({"x": list(x), "polygon_yz_mm": [list(point) for point in polygon]})
     terminal = definition.get("terminal_profile")
     if not isinstance(terminal, dict):
-        raise CandidateContractError("central ground requires its native short-curve and terminal profile")
+        raise ModelContractError("central ground requires its native short-curve and terminal profile")
     short_span = tuple(_number(value, "central ground terminal curve span") for value in terminal.get("curve_y_span_mm", []))
     body_span = stripe["y_span_mm"]
     if (
@@ -573,7 +574,7 @@ def _central_ground_polygons(stripe: dict[str, Any]) -> tuple[list[dict[str, Any
         or not body_span[0] < short_span[0] < short_span[1] == y_span[0]
         or y_span[1] != body_span[1]
     ):
-        raise CandidateContractError(
+        raise ModelContractError(
             "central ground terminal, short cubic, and long profile must be ordered in positive theory y"
         )
     short_y = tuple(short_span[0] + (short_span[1] - short_span[0]) * index / samples for index in range(samples + 1))
@@ -591,23 +592,23 @@ def _central_ground_polygons(stripe: dict[str, Any]) -> tuple[list[dict[str, Any
 def _terminal_polygon(y_start: float, y_end: float, z_bounds: Any) -> list[list[float]]:
     """Return a native planar end feature, not a synthesized slot bridge."""
     if not isinstance(z_bounds, list) or len(z_bounds) != 2:
-        raise CandidateContractError("native terminal feature requires its two z bounds")
+        raise ModelContractError("native terminal feature requires its two z bounds")
     z0, z1 = (_number(value, "terminal z bound") for value in z_bounds)
     if not y_start < y_end or not z0 < z1:
-        raise CandidateContractError("native terminal feature must have positive y-z area")
+        raise ModelContractError("native terminal feature must have positive y-z area")
     return [[y_start, z0], [y_end, z0], [y_end, z1], [y_start, z1]]
 
 
 def _polygon(lower: tuple[tuple[float, float], ...], upper: tuple[tuple[float, float], ...]) -> tuple[tuple[float, float], ...]:
     """Create an ordered y-z polygon from two non-crossing edge profiles."""
     if lower[0][0] != upper[0][0] or lower[-1][0] != upper[-1][0]:
-        raise CandidateContractError("stripe edges must share y endpoints")
+        raise ModelContractError("stripe edges must share y endpoints")
     # Linear interpolation is intentionally not used as an implicit geometry
     # rule: both curves must be sampled on the same y nodes in the contract.
     if tuple(point[0] for point in lower) != tuple(point[0] for point in upper):
-        raise CandidateContractError("stripe edges must use the same sampled y nodes")
+        raise ModelContractError("stripe edges must use the same sampled y nodes")
     if any(low[1] >= high[1] for low, high in zip(lower, upper)):
-        raise CandidateContractError("stripe profile must have positive width everywhere")
+        raise ModelContractError("stripe profile must have positive width everywhere")
     return lower + tuple(reversed(upper))
 
 
@@ -618,7 +619,7 @@ def _mirrored_polygon(polygon: tuple[tuple[float, float], ...]) -> tuple[tuple[f
 def _strictly_inside_triangle(point: list[float], triangle: list[list[float]]) -> bool:
     """Return whether a y-z point lies strictly within a nondegenerate triangle."""
     if len(triangle) != 3:
-        raise CandidateContractError("prism clearance contour must be triangular")
+        raise ModelContractError("prism clearance contour must be triangular")
     signs = []
     for start, end in zip(triangle, triangle[1:] + triangle[:1]):
         signed_cross = ((end[0] - start[0]) * (point[1] - start[1])
@@ -656,7 +657,7 @@ def _candidate_low_field_reference_section(
             "Stripe function y origin",
         )
     except (KeyError, TypeError, ValueError) as error:
-        raise CandidateContractError(
+        raise ModelContractError(
             "two-prism low-field reference-section authority is incomplete"
         ) from error
     if (
@@ -670,7 +671,7 @@ def _candidate_low_field_reference_section(
         != "minimum_of_ground_shield_cross_aperture_positive_z_edge_nearest_positive_stripe_terminal_surface_and_positive_grounded_mirror_inner_face"
         or authority.get("reference_plane_rule") != "midpoint_of_open_candidate_interval"
     ):
-        raise CandidateContractError(
+        raise ModelContractError(
             "two-prism low-field reference section must remain a geometry-derived Candidate"
         )
     if (
@@ -682,7 +683,7 @@ def _candidate_low_field_reference_section(
         != "first_u_z_zero_crossing_after_the_low_field_reference_plane"
         or target_turn_y != function_y_zero
     ):
-        raise CandidateContractError(
+        raise ModelContractError(
             "two-prism targets must be the low-field angle and first positive-mirror-turn y"
         )
     if (
@@ -692,25 +693,25 @@ def _candidate_low_field_reference_section(
         or validation.get("maximum_field_plateau_variation") is not None
         or validation.get("validation_nodes_project_z_mm") is not None
     ):
-        raise CandidateContractError(
+        raise ModelContractError(
             "low-field Candidate requires PA validation with user-owned threshold and nodes"
         )
     prisms = [item for item in prism_electrodes if item["id"] == prism_id]
     shields = [item for item in prism_ground_shields if item["id"] == shield_id]
     if len(prisms) != 1 or len(shields) != 1 or prisms[0]["station"] != shields[0]["station"]:
-        raise CandidateContractError(
+        raise ModelContractError(
             "low-field Candidate requires one station-matched second prism and grounded shield"
         )
     shield = shields[0]
     cross = shield.get("cross_aperture")
     if not isinstance(cross, dict):
-        raise CandidateContractError("low-field Candidate requires the grounded-shield cross aperture")
+        raise ModelContractError("low-field Candidate requires the grounded-shield cross aperture")
     clearance_positive_z = max(point[1] for point in shield["prism_clearance_polygon_yz_mm"])
     prism_positive_z = max(
         point[1] for part in prisms[0]["parts"] for point in part["polygon_yz_mm"]
     )
     if prism_positive_z >= clearance_positive_z:
-        raise CandidateContractError(
+        raise ModelContractError(
             "second prism must remain strictly inside its positive-z clearance boundary"
         )
     cross_positive_z = max(
@@ -723,7 +724,7 @@ def _candidate_low_field_reference_section(
         for point in stripe["terminal_polygon_yz_mm"]
     ]
     if not positive_terminal_z or len(positive_mirror_inner_faces_z_mm) != 1:
-        raise CandidateContractError(
+        raise ModelContractError(
             "low-field Candidate requires positive Stripe terminals and one positive mirror inner face"
         )
     upper_candidates = {
@@ -734,7 +735,7 @@ def _candidate_low_field_reference_section(
     lower = clearance_positive_z
     upper = min(upper_candidates.values())
     if not lower < upper:
-        raise CandidateContractError("derived low-field Candidate interval is empty")
+        raise ModelContractError("derived low-field Candidate interval is empty")
     reference_z = (lower + upper) / 2.0
     open_slots = [
         tuple(_number(value, "low-field grounded-shield slot bound") for value in slot)
@@ -742,7 +743,7 @@ def _candidate_low_field_reference_section(
         if len(slot) == 6 and float(slot[2]) < reference_z < float(slot[5])
     ]
     if not open_slots:
-        raise CandidateContractError(
+        raise ModelContractError(
             "derived low-field Candidate plane has no grounded-shield transit aperture"
         )
     x_intersection = [max(slot[0] for slot in open_slots), min(slot[3] for slot in open_slots)]
@@ -750,12 +751,12 @@ def _candidate_low_field_reference_section(
     merged_y = [list(y_intervals[0])]
     for y_min, y_max in y_intervals[1:]:
         if y_min > merged_y[-1][1]:
-            raise CandidateContractError(
+            raise ModelContractError(
                 "low-field grounded-shield transit slots are disconnected in project y"
             )
         merged_y[-1][1] = max(merged_y[-1][1], y_max)
     if not x_intersection[0] < x_intersection[1] or len(merged_y) != 1:
-        raise CandidateContractError(
+        raise ModelContractError(
             "low-field grounded-shield transit aperture is empty or disconnected"
         )
     return {
@@ -807,22 +808,22 @@ def _inherit_dual_stripe_topology(
         target_mapping = target["theory_profile"]["path_length_mapping"]
         source_mapping = source["theory_profile"]["path_length_mapping"]
     except (KeyError, TypeError) as error:
-        raise CandidateContractError(
+        raise ModelContractError(
             "dual Stripe topology inheritance needs complete geometry and authority blocks"
         ) from error
     for name in ("physical_electrode_count", "theoretical_response_count"):
         if target.get(name) != source.get(name):
-            raise CandidateContractError(
+            raise ModelContractError(
                 f"dual Stripe topology inheritance changes {name}"
             )
     source_legacy_scale = source_mapping.get("profile_width_to_total_S_multiplier")
     if source_legacy_scale is not None:
-        raise CandidateContractError(
+        raise ModelContractError(
             "dual Stripe topology authority must derive path length from physical instances"
         )
     target_legacy_scale = target_mapping.get("profile_width_to_total_S_multiplier")
     if target_legacy_scale is not None and float(target_legacy_scale) != 1.0:
-        raise CandidateContractError(
+        raise ModelContractError(
             "reviewed geometry has an unknown legacy dual Stripe path-length scale"
         )
     target_mapping.pop("profile_width_to_total_S_multiplier", None)
@@ -830,7 +831,7 @@ def _inherit_dual_stripe_topology(
         inherited = source_mapping.get(name)
         existing = target_mapping.get(name)
         if existing is not None and existing != inherited:
-            raise CandidateContractError(
+            raise ModelContractError(
                 f"reviewed geometry conflicts with inherited dual Stripe {name}"
             )
         target_mapping[name] = copy.deepcopy(inherited)
@@ -840,7 +841,7 @@ def _inherit_dual_stripe_topology(
             "two_prism_injection_l0"
         ]
     except (KeyError, TypeError) as error:
-        raise CandidateContractError(
+        raise ModelContractError(
             "two-prism observation-authority inheritance needs complete contracts"
         ) from error
     for name in (
@@ -849,12 +850,12 @@ def _inherit_dual_stripe_topology(
     ):
         inherited = source_injection.get(name)
         if not isinstance(inherited, dict):
-            raise CandidateContractError(
+            raise ModelContractError(
                 f"current two-prism authority lacks {name}"
             )
         existing = target_injection.get(name)
         if existing is not None and existing != inherited:
-            raise CandidateContractError(
+            raise ModelContractError(
                 f"reviewed geometry conflicts with inherited two-prism {name}"
             )
         target_injection[name] = copy.deepcopy(inherited)
@@ -869,23 +870,23 @@ def _extend_prism_shield_to_accelerator_exit(
 ) -> None:
     """Extend the validated P1 section towards the frozen OA support, in mm."""
     if shield["station"] != "accelerator_exit" or set(extension) != {"clearance_mm"}:
-        raise CandidateContractError("OA exit extension belongs only to P1 and requires clearance_mm")
+        raise ModelContractError("OA exit extension belongs only to P1 and requires clearance_mm")
     clearance = _number(extension["clearance_mm"], "P1 extension clearance_mm")
     if clearance <= 0.0 or not isinstance(placement, RigidTransform):
-        raise CandidateContractError("P1 extension requires positive clearance and explicit accelerator placement")
+        raise ModelContractError("P1 extension requires positive clearance and explicit accelerator placement")
     identity = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
     if (placement.from_frame_id != "orthogonal_accelerator_exit_origin_v1"
             or placement.to_frame_id != "astral.xyz.reflection_z.drift_y.transverse_x.v2"
             or any(not math.isclose(placement.rotation[i][j], identity[i][j], rel_tol=0.0, abs_tol=1e-12)
                    for i in range(3) for j in range(3))):
-        raise CandidateContractError("P1 extension requires the supported OA-to-MR identity relative orientation")
+        raise ModelContractError("P1 extension requires the supported OA-to-MR identity relative orientation")
     support = min(accelerator.grid_supports, key=lambda item: float(item["front_z_mm"]))
     exit_face = placement.transform_position(FramedPosition(
         placement.from_frame_id, (0.0, 0.0, float(support["front_z_mm"])))).coordinates_mm[2]
     old_end = max(point[1] for point in shield["outer_polygon_yz_mm"])
     new_end = exit_face - clearance
     if new_end <= old_end:
-        raise CandidateContractError("P1 OA exit extension must increase the original shield length")
+        raise ModelContractError("P1 OA exit extension must increase the original shield length")
     for point in shield["outer_polygon_yz_mm"]:
         if point[1] == old_end:
             point[1] = new_end
@@ -928,15 +929,15 @@ def resolve_geometry(
         "theory_derived_3d",
         "manufactured_CAD_geometry__theory_optimized_operating_point",
     }:
-        raise CandidateContractError("resolved geometry needs a qualified Candidate authority")
+        raise ModelContractError("resolved geometry needs a qualified Candidate authority")
     frame = contract.get("coordinate_system", {})
     if frame.get("frame_id") != "astral.xyz.reflection_z.drift_y.transverse_x.v2":
-        raise CandidateContractError("resolved geometry requires the MR-TOF project frame")
+        raise ModelContractError("resolved geometry requires the MR-TOF project frame")
 
     mirror = contract["mirror"]
     slot_width = _number(mirror["beam_slot_width_mm"], "mirror.beam_slot_width_mm")
     if slot_width != 30.0:
-        raise CandidateContractError("mirror beam slot is the fixed 30 mm CAD constraint")
+        raise ModelContractError("mirror beam slot is the fixed 30 mm CAD constraint")
     width_x = _number(mirror["outer_width_x_mm"], "mirror.outer_width_x_mm")
     length_y = _number(mirror["length_y_mm"], "mirror.length_y_mm")
     centre_y = _number(mirror["centre_y_mm"], "mirror.centre_y_mm")
@@ -948,20 +949,20 @@ def resolve_geometry(
     thicknesses = tuple(_number(value, "mirror.electrode_thicknesses_mm") for value in mirror["electrode_thicknesses_mm"])
     gaps = tuple(_number(value, "mirror.inter_electrode_gaps_mm") for value in mirror["inter_electrode_gaps_mm"])
     if len(thicknesses) != 5 or len(gaps) != 4 or min(thicknesses) <= 0.0 or min(gaps) <= 0.0:
-        raise CandidateContractError("mirror requires five positive thicknesses and four positive gaps")
+        raise ModelContractError("mirror requires five positive thicknesses and four positive gaps")
     if not width_x > slot_width or length_y <= 0.0 or inner <= 0.0 or inner_clearance <= 0.0:
-        raise CandidateContractError("mirror envelope cannot contain its fixed beam slot")
+        raise ModelContractError("mirror envelope cannot contain its fixed beam slot")
     slot = mirror["beam_slot"]
     if slot.get("axis") != "x":
-        raise CandidateContractError("mirror mechanical slot must be the documented x-wide longitudinal through-slot")
+        raise ModelContractError("mirror mechanical slot must be the documented x-wide longitudinal through-slot")
     if slot.get("topology_status") != "verified":
-        raise CandidateContractError(
+        raise ModelContractError(
             "mirror slot topology is not CAD-verified; refusing to emit a synthetic through-cut"
         )
     slot_x = _number(slot["centre_x_mm"], "mirror.beam_slot.centre_x_mm")
     slot_length_y = _number(slot["length_y_mm"], "mirror.beam_slot.length_y_mm")
     if not 0.0 < slot_length_y < length_y or abs(slot_x) + slot_width / 2.0 > width_x / 2.0:
-        raise CandidateContractError("mirror slot must be a bounded 30-mm x opening within the CAD envelope")
+        raise ModelContractError("mirror slot must be a bounded 30-mm x opening within the CAD envelope")
     slot_y0, slot_y1 = centre_y - slot_length_y / 2.0, centre_y + slot_length_y / 2.0
 
     inner_shield = mirror["grounded_inner_shield"]
@@ -984,7 +985,7 @@ def resolve_geometry(
         or not 0.0 < inner_shield_slot_length <= length_y
         or outer_closure_thickness != 5.0
     ):
-        raise CandidateContractError(
+        raise ModelContractError(
             "mirror end plates require the CAD-verified 5-mm inner 4-mm-slot shield and 5-mm closed E plate"
         )
 
@@ -1030,16 +1031,16 @@ def resolve_geometry(
 
     stripe = contract["dual_stripe"]
     if _number(stripe["beam_slot_width_mm"], "dual_stripe.beam_slot_width_mm") != 4.0:
-        raise CandidateContractError("Ion-Foil beam slot is the fixed 4 mm CAD constraint")
+        raise ModelContractError("Ion-Foil beam slot is the fixed 4 mm CAD constraint")
     thickness_x = _number(stripe["thickness_x_mm"], "dual_stripe.thickness_x_mm")
     if thickness_x <= 4.0:
-        raise CandidateContractError("physical Stripe body must enclose the 4 mm beam slot")
+        raise ModelContractError("physical Stripe body must enclose the 4 mm beam slot")
     y_span = tuple(_number(value, "dual_stripe.y_span_mm") for value in stripe["y_span_mm"])
     if len(y_span) != 2 or not y_span[0] < y_span[1]:
-        raise CandidateContractError("dual_stripe.y_span_mm must be ordered")
+        raise ModelContractError("dual_stripe.y_span_mm must be ordered")
     bridges = stripe.get("beam_slot_y_bridges_mm")
     if not isinstance(bridges, dict):
-        raise CandidateContractError("dual_stripe requires CAD-derived finite-y beam-slot bridges")
+        raise ModelContractError("dual_stripe requires CAD-derived finite-y beam-slot bridges")
     bridge_from_min = _number(
         bridges.get("from_min_y_mm"), "dual_stripe.beam_slot_y_bridges_mm.from_min_y_mm"
     )
@@ -1047,28 +1048,28 @@ def resolve_geometry(
         bridges.get("from_max_y_mm"), "dual_stripe.beam_slot_y_bridges_mm.from_max_y_mm"
     )
     if min(bridge_from_min, bridge_from_max) <= 0.0 or bridge_from_min + bridge_from_max >= y_span[1] - y_span[0]:
-        raise CandidateContractError("finite-y Stripe slot bridges must be positive and leave a nonempty opening")
+        raise ModelContractError("finite-y Stripe slot bridges must be positive and leave a nonempty opening")
     curve_span = tuple(_number(value, "dual_stripe.theory_profile.active_y_span_mm")
                        for value in stripe["theory_profile"].get("active_y_span_mm", []))
     if (
         len(curve_span) != 2
         or not y_span[0] < curve_span[0] < curve_span[1] == y_span[1]
     ):
-        raise CandidateContractError(
+        raise ModelContractError(
             "Stripe finite terminal feature must precede the active curves in positive theory y"
         )
     identity = stripe.get("cad_body_topology_identity", {})
     if identity.get("schema_version") != 1 or set(identity.get("source_native_sha256", {})) != {"ion_foil_1", "ion_foil_2", "ion_foil_3"}:
-        raise CandidateContractError("whole Foil bodies require the native CAD topology identities")
+        raise ModelContractError("whole Foil bodies require the native CAD topology identities")
     if identity.get("source_units") != "m" or identity.get("resolved_units") != "mm" or any(
         not isinstance(value, str) or len(value) != 64 or any(char not in "0123456789abcdef" for char in value)
         for value in identity["source_native_sha256"].values()
     ):
-        raise CandidateContractError("Foil CAD topology units and source hashes must be explicit and valid")
+        raise ModelContractError("Foil CAD topology units and source hashes must be explicit and valid")
     one_lower, one_upper, two_lower, two_upper = _theory_profiles(stripe, curve_span)
     for name, edge in (("set_1 lower", one_lower), ("set_1 upper", one_upper), ("set_2 lower", two_lower), ("set_2 upper", two_upper)):
         if (edge[0][0], edge[-1][0]) != curve_span:
-            raise CandidateContractError(f"{name} must span the frozen active curve interval")
+            raise ModelContractError(f"{name} must span the frozen active curve interval")
     set_1 = _polygon(one_lower, one_upper)
     set_2 = _polygon(two_lower, two_upper)
     required_interstripe_gap = _number(
@@ -1078,13 +1079,13 @@ def resolve_geometry(
         first[1] - second[1] for first, second in zip(one_lower, two_upper)
     )
     if required_interstripe_gap <= 0.0 or interstripe_clearance < required_interstripe_gap:
-        raise CandidateContractError(
+        raise ModelContractError(
             "the two positive-z Stripe profiles must retain their declared non-overlapping clearance"
         )
     central_ground_electrodes, central_ground_top_z = _central_ground_polygons(stripe)
     central_ground_status = stripe.get("central_ground_outline_status")
     if central_ground_status != "cad_outline_verified_for_candidate":
-        raise CandidateContractError("central-ground CAD body outline is not qualified for Candidate geometry")
+        raise ModelContractError("central-ground CAD body outline is not qualified for Candidate geometry")
     stripe_two_lower = stripe["theory_profile"]["set_2"]["lower_edge"]
     ground_y_span = tuple(_number(value, "central_ground_profile.y_span_mm") for value in stripe["central_ground_profile"]["y_span_mm"])
     ground_clearance = min(
@@ -1096,7 +1097,7 @@ def resolve_geometry(
         for y_value in (ground_y_span[0] + (ground_y_span[1] - ground_y_span[0]) * index / 96.0 for index in range(97))
     )
     if ground_clearance <= 0.0:
-        raise CandidateContractError("central ground overlaps the inner Stripe profile")
+        raise ModelContractError("central ground overlaps the inner Stripe profile")
     raw_heights = {
         "set_1": max(point[1] for point in set_1) - min(point[1] for point in set_1),
         "set_2": max(point[1] for point in set_2) - min(point[1] for point in set_2),
@@ -1123,7 +1124,7 @@ def resolve_geometry(
     max_abs_stripe_z = max(abs(value) for value in stripe_z)
     mirror_stripe_clearance = inner - max_abs_stripe_z
     if mirror_stripe_clearance < inner_clearance:
-        raise CandidateContractError("outer Stripe profile overlaps the required grounded-inner-shield clearance")
+        raise ModelContractError("outer Stripe profile overlaps the required grounded-inner-shield clearance")
     # The native Ion-Foil body is one conductor: the 4-mm central channel is
     # open only between the two CAD-measured y-end bridges.  Cutting it across
     # the whole drift length would falsely create two disconnected plates.
@@ -1137,45 +1138,45 @@ def resolve_geometry(
     )
     terminal_window = stripe["central_ground_profile"]["terminal_profile"].get("terminal_window_yz_mm")
     if not isinstance(terminal_window, list) or len(terminal_window) != 4:
-        raise CandidateContractError("central ground terminal requires its x-through rectangular window")
+        raise ModelContractError("central ground terminal requires its x-through rectangular window")
     window_y0, window_z0, window_y1, window_z1 = (_number(value, "central ground terminal window") for value in terminal_window)
     if window_y0 != y_span[0] or window_y1 != ground_y_span[0] or not window_z0 < window_z1:
-        raise CandidateContractError("central ground terminal window must span the complete short-end feature")
+        raise ModelContractError("central ground terminal window must span the complete short-end feature")
     central_ground_slots = [
         Box(-2.0, stripe_slot.y0, -central_ground_top_z, 2.0, stripe_slot.y1, central_ground_top_z).as_list(),
         Box(-thickness_x / 2.0, window_y0, window_z0, thickness_x / 2.0, window_y1, window_z1).as_list(),
     ]
     prism_contract = contract.get("prisms")
     if not isinstance(prism_contract, dict) or prism_contract.get("geometry_status") != "cad_triangle_and_nested_ground_aperture_audited__candidate_pose":
-        raise CandidateContractError("prism Candidate geometry requires its explicit qualified-layout contract")
+        raise ModelContractError("prism Candidate geometry requires its explicit qualified-layout contract")
     prism_electrodes = []
     for item in prism_contract.get("electrodes", []):
         if not isinstance(item, dict) or int(item.get("id", 0)) not in (16, 17):
-            raise CandidateContractError("prism electrodes must use stable IDs 16 and 17")
+            raise ModelContractError("prism electrodes must use stable IDs 16 and 17")
         station = item.get("station")
         bands, polygons = item.get("x_bands_mm"), item.get("polygons_yz_mm")
         if not isinstance(station, str) or not station:
-            raise CandidateContractError("each prism electrode requires a named physical station")
+            raise ModelContractError("each prism electrode requires a named physical station")
         if not isinstance(bands, list) or not isinstance(polygons, list) or len(bands) != len(polygons) or len(bands) != 2:
-            raise CandidateContractError("each prism requires two x bands and two y-z triangles")
+            raise ModelContractError("each prism requires two x bands and two y-z triangles")
         parts = []
         for x_band, flat_polygon in zip(bands, polygons):
             if not isinstance(x_band, list) or len(x_band) != 2 or not float(x_band[0]) < float(x_band[1]):
-                raise CandidateContractError("prism x bands must have positive width")
+                raise ModelContractError("prism x bands must have positive width")
             if not isinstance(flat_polygon, list) or len(flat_polygon) != 6:
-                raise CandidateContractError("prism candidate requires triangular y-z polygons")
+                raise ModelContractError("prism candidate requires triangular y-z polygons")
             parts.append({"x": [float(value) for value in x_band], "polygon_yz_mm": [[float(flat_polygon[index]), float(flat_polygon[index + 1])] for index in range(0, 6, 2)]})
         prism_electrodes.append({"id": int(item["id"]), "station": station, "parts": parts})
     if {item["id"] for item in prism_electrodes} != {16, 17}:
-        raise CandidateContractError("exactly the two stable prism IDs are required")
+        raise ModelContractError("exactly the two stable prism IDs are required")
     prism_ground_shields = []
     prism_stations = {item["id"]: item["station"] for item in prism_electrodes}
     for item in prism_contract.get("ground_shields", []):
         if not isinstance(item, dict) or int(item.get("id", 0)) not in (18, 20):
-            raise CandidateContractError("prism grounded shields must use the two CAD physical IDs 18 and 20")
+            raise ModelContractError("prism grounded shields must use the two CAD physical IDs 18 and 20")
         station = item.get("station")
         if station not in set(prism_stations.values()):
-            raise CandidateContractError("each prism shield must name an existing prism station")
+            raise ModelContractError("each prism shield must name an existing prism station")
         x = [float(value) for value in item.get("x_mm", [])]
         outer = item.get("outer_polygon_yz_mm")
         clearance = item.get("prism_clearance_polygon_yz_mm")
@@ -1184,61 +1185,61 @@ def resolve_geometry(
         rectangular_slots: list[list[float]] = []
         cross_aperture = item.get("cross_aperture")
         if len(x) != 2 or not x[0] < x[1]:
-            raise CandidateContractError("prism shields require a positive x extent")
+            raise ModelContractError("prism shields require a positive x extent")
         body_sections = item.get("body_sections")
         body_identity = item.get("cad_body_topology_identity", {})
         if not isinstance(body_sections, list) or not body_sections or body_identity.get("schema_version") != 1:
-            raise CandidateContractError("prism shield requires native CAD body sections, not an extruded bounding box")
+            raise ModelContractError("prism shield requires native CAD body sections, not an extruded bounding box")
         for key in ("native_sha256", "stl_sha256"):
             digest = body_identity.get(key)
             if not isinstance(digest, str) or len(digest) != 64 or any(char not in "0123456789abcdef" for char in digest):
-                raise CandidateContractError("prism shield native/STL topology identity is missing or invalid")
+                raise ModelContractError("prism shield native/STL topology identity is missing or invalid")
         sections = []
         for section in body_sections:
             sx = [_number(value, "prism body section x") for value in section.get("x_mm", [])]
             polygon = [[_number(value, "prism body contour") for value in point]
                        for point in section.get("outer_polygon_yz_mm", [])]
             if len(sx) != 2 or not x[0] <= sx[0] < sx[1] <= x[1] or len(polygon) < 3 or any(len(point) != 2 for point in polygon):
-                raise CandidateContractError("native prism body section has invalid x bounds or contour")
+                raise ModelContractError("native prism body section has invalid x bounds or contour")
             sections.append({"x": sx, "polygon_yz_mm": polygon})
         if topology == "single_continuous_frame_with_rectangular_slots":
             if item.get("mechanical_component") != "grounded_1_single_frame" or x != [-12.0, 12.0]:
-                raise CandidateContractError("accelerator-exit shield must use the symmetric grounded-1 main frame")
+                raise ModelContractError("accelerator-exit shield must use the symmetric grounded-1 main frame")
             slot_items = item.get("rectangular_slots_mm")
             if not isinstance(slot_items, list) or len(slot_items) != 1 or not isinstance(slot_items[0], dict):
-                raise CandidateContractError("grounded-1 requires exactly one CAD rectangular beam-channel slot")
+                raise ModelContractError("grounded-1 requires exactly one CAD rectangular beam-channel slot")
             slot = [float(value) for value in slot_items[0].get("box", [])]
             if slot_items[0].get("role") != "four_mm_beam_channel" or slot != [-2.0, -75.0, -100.0, 2.0, -35.0, -30.0]:
-                raise CandidateContractError("grounded-1 must subtract its CAD 4-mm by 40-mm finite rectangular channel")
+                raise ModelContractError("grounded-1 must subtract its CAD 4-mm by 40-mm finite rectangular channel")
             rectangular_slots.append(slot)
             channel = [-2.0, 2.0]
         elif topology == "single_continuous_frame_with_cross_aperture":
             if item.get("mechanical_component") != "grounded_2_single_cross_frame" or not isinstance(cross_aperture, dict):
-                raise CandidateContractError("central grounded-2 shield requires its single-frame cross-aperture contract")
+                raise ModelContractError("central grounded-2 shield requires its single-frame cross-aperture contract")
             channel = [float(value) for value in cross_aperture.get("x_mm", [])]
             cross_y = [float(value) for value in cross_aperture.get("y_mm", [])]
             cross_z = [float(value) for value in cross_aperture.get("z_mm", [])]
             lands = [float(value) for value in cross_aperture.get("reflection_axis_end_lands_z_mm", [])]
             if channel != [-2.0, 2.0] or cross_y != [-28.0, -4.0] or cross_z != [-40.0, 40.0] or lands != [57.0, 57.0]:
-                raise CandidateContractError("grounded-2 candidate cross aperture must retain the 4 x 24 x 80 mm opening")
+                raise ModelContractError("grounded-2 candidate cross aperture must retain the 4 x 24 x 80 mm opening")
             if float(cross_aperture.get("stripe_side_wall_y_mm", 0.0)) != 1.0 or float(cross_aperture.get("far_stripe_side_wall_y_mm", 0.0)) != 4.0:
-                raise CandidateContractError("grounded-2 candidate cross aperture requires its 1-mm and 4-mm y walls")
+                raise ModelContractError("grounded-2 candidate cross aperture requires its 1-mm and 4-mm y walls")
             if cross_aperture.get("boolean_operation") != "union":
-                raise CandidateContractError("grounded-2 cross aperture is the union of two rectangular slots, not their intersection")
+                raise ModelContractError("grounded-2 cross aperture is the union of two rectangular slots, not their intersection")
         else:
-            raise CandidateContractError("prism shield topology is unsupported")
+            raise ModelContractError("prism shield topology is unsupported")
         if not isinstance(outer, list) or len(outer) < 3 or not isinstance(clearance, list) or len(clearance) != 3:
-            raise CandidateContractError("each prism shield requires an outer y-z contour and larger triangular clearance")
+            raise ModelContractError("each prism shield requires an outer y-z contour and larger triangular clearance")
         outer_polygon = [[float(point[0]), float(point[1])] for point in outer]
         clearance_polygon = [[float(point[0]), float(point[1])] for point in clearance]
         outer_y = [point[0] for point in outer_polygon]
         outer_z = [point[1] for point in outer_polygon]
         if min(outer_y) >= max(outer_y) or min(outer_z) >= max(outer_z):
-            raise CandidateContractError("prism shield outer contour must have positive y-z area")
+            raise ModelContractError("prism shield outer contour must have positive y-z area")
         if station == "accelerator_exit" and (min(outer_y), max(outer_y), min(outer_z), max(outer_z)) != (-77.0, -33.0, -100.0, -30.0):
-            raise CandidateContractError("accelerator-exit prism shield must retain the CAD grounded-1 project-frame start and extent")
+            raise ModelContractError("accelerator-exit prism shield must retain the CAD grounded-1 project-frame start and extent")
         if any(not (min(outer_y) <= point[0] <= max(outer_y) and min(outer_z) <= point[1] <= max(outer_z)) for point in clearance_polygon):
-            raise CandidateContractError("larger prism clearance must remain inside the grounded shield contour")
+            raise ModelContractError("larger prism clearance must remain inside the grounded shield contour")
         if topology == "single_continuous_frame_with_cross_aperture":
             rectangular_slots.extend((
                 [channel[0], cross_y[0], min(outer_z), channel[1], cross_y[1], max(outer_z)],
@@ -1260,43 +1261,43 @@ def resolve_geometry(
             },
         })
     if {item["id"] for item in prism_ground_shields} != {18, 20}:
-        raise CandidateContractError("exactly the two CAD physical prism grounded shields are required")
+        raise ModelContractError("exactly the two CAD physical prism grounded shields are required")
     # Both mechanical shield sides at a station must leave a true triangular
     # clearance around every corresponding prism, not merely contain its bbox.
     for prism in prism_electrodes:
         matching_shields = [shield for shield in prism_ground_shields if shield["station"] == prism["station"]]
         if not matching_shields:
-            raise CandidateContractError("each prism requires a matching grounded shield")
+            raise ModelContractError("each prism requires a matching grounded shield")
         for shield in matching_shields:
             if not all(
                 _strictly_inside_triangle(vertex, shield["prism_clearance_polygon_yz_mm"])
                 for part in prism["parts"] for vertex in part["polygon_yz_mm"]
             ):
-                raise CandidateContractError("prism triangle must lie strictly inside every matching CAD shield aperture")
+                raise ModelContractError("prism triangle must lie strictly inside every matching CAD shield aperture")
     central_shields = [item for item in prism_ground_shields if item["station"] == "central_ground_left"]
     if len(central_shields) != 1 or central_shields[0]["topology"] != "single_continuous_frame_with_cross_aperture":
-        raise CandidateContractError("the central-ground prism requires its one CAD grounded-2 cross frame")
+        raise ModelContractError("the central-ground prism requires its one CAD grounded-2 cross frame")
     for shield in central_shields:
         outer_z = [point[1] for point in shield["outer_polygon_yz_mm"]]
         outer_y = [point[0] for point in shield["outer_polygon_yz_mm"]]
         if min(outer_z) > -97.0 or max(outer_z) < 97.0 or min(outer_y) < -32.0 or max(outer_y) > 3.0:
-            raise CandidateContractError(
+            raise ModelContractError(
                 "central-ground prism shields must retain the audited finite-y, z=[-97,97] coverage"
             )
     exit_shields = [item for item in prism_ground_shields if item["station"] == "accelerator_exit"]
     if len(exit_shields) != 1 or exit_shields[0]["topology"] != "single_continuous_frame_with_rectangular_slots":
-        raise CandidateContractError("accelerator-exit prism requires its one CAD grounded-1 frame")
+        raise ModelContractError("accelerator-exit prism requires its one CAD grounded-1 frame")
     for shield in exit_shields:
         cad_face = _number(shield.get("cad_negative_inner_mirror_face_z_mm"), "accelerator-exit shield CAD mirror face")
         cad_gap = _number(shield.get("cad_required_mirror_clearance_mm"), "accelerator-exit shield CAD mirror clearance")
         observed = min(point[1] for point in shield["outer_polygon_yz_mm"]) - cad_face
         if cad_gap != 2.0 or abs(observed - cad_gap) > 1e-9:
-            raise CandidateContractError("accelerator-exit prism shield must retain the CAD 2-mm gap to the negative inner mirror face")
+            raise ModelContractError("accelerator-exit prism shield must retain the CAD 2-mm gap to the negative inner mirror face")
     # OA mechanics are resolved from the same explicit authority, never PA offsets.
     if not isinstance(geometry_profile_id, str) or not geometry_profile_id.strip() or geometry_profile_id != geometry_profile_id.strip():
-        raise CandidateContractError("accelerator geometry profile id must be an explicit nonempty trimmed string")
+        raise ModelContractError("accelerator geometry profile id must be an explicit nonempty trimmed string")
     if not isinstance(accelerator_requirements, Mapping):
-        raise CandidateContractError("accelerator requirements must be an explicit object")
+        raise ModelContractError("accelerator requirements must be an explicit object")
     physical_requirements = {key: copy.deepcopy(value) for key, value in accelerator_requirements.items()
                              if key != "local_pa"}
     accelerator_model = resolve_closed_two_zone_geometry(
@@ -1307,31 +1308,31 @@ def resolve_geometry(
             or physical_requirements["focus"]["focus_plane"] != contract["accelerator"]["focus_plane"]
             or float(physical_requirements["placement"]["focus_y_mm"]) != mr_placement.focus_y_mm
             or float(physical_requirements["placement"]["global_exit_z_mm"]) != mr_placement.exit_grid_z_mm):
-        raise CandidateContractError("explicit accelerator authority differs from MR source, focus or placement")
+        raise ModelContractError("explicit accelerator authority differs from MR source, focus or placement")
     for item, shield in zip(prism_contract["ground_shields"], prism_ground_shields, strict=True):
         if "extension_to_accelerator_exit" in item:
             extension = item["extension_to_accelerator_exit"]
             if not isinstance(extension, dict):
-                raise CandidateContractError("P1 extension must be an explicit clearance contract")
+                raise ModelContractError("P1 extension must be an explicit clearance contract")
             _extend_prism_shield_to_accelerator_exit(shield, extension, accelerator_model, accelerator_to_mr)
     detector_contract = contract.get("detector")
     if not isinstance(detector_contract, dict) or int(detector_contract.get("id", 0)) != 25:
-        raise CandidateContractError("numerical detector requires stable ID 25")
+        raise ModelContractError("numerical detector requires stable ID 25")
     if detector_contract.get("anchor") != "positive_grounded_mirror_inner_face" or detector_contract.get("normal_project") != "+z":
-        raise CandidateContractError("detector must be +z-facing at the positive grounded-mirror side")
+        raise ModelContractError("detector must be +z-facing at the positive grounded-mirror side")
     width_x = _number(detector_contract.get("active_width_x_mm"), "detector.active_width_x_mm")
     height_y = _number(detector_contract.get("active_height_y_mm"), "detector.active_height_y_mm")
     thickness_z = _number(detector_contract.get("thickness_z_mm"), "detector.thickness_z_mm")
     clearance_z = _number(detector_contract.get("clearance_from_positive_grounded_mirror_z_mm"), "detector.clearance_from_positive_grounded_mirror_z_mm")
     clearance_y = _number(detector_contract.get("clearance_from_central_prism_ground_shield_y_mm"), "detector.clearance_from_central_prism_ground_shield_y_mm")
     if min(width_x, height_y, thickness_z, clearance_z, clearance_y) <= 0.0:
-        raise CandidateContractError("detector dimensions and all declared clearances must be positive")
+        raise ModelContractError("detector dimensions and all declared clearances must be positive")
     accelerator = contract.get("accelerator")
     if not isinstance(accelerator, dict) or accelerator.get("axis") != "z_negative":
-        raise CandidateContractError("detector placement requires the -z two-zone accelerator")
+        raise ModelContractError("detector placement requires the -z two-zone accelerator")
     placement = accelerator_requirements["placement"]
     if not isinstance(placement, dict):
-        raise CandidateContractError("accelerator provider placement request is invalid")
+        raise ModelContractError("accelerator provider placement request is invalid")
     accelerator_focus_y = _number(placement.get("focus_y_mm"), "accelerator provider focus_y_mm")
     accelerator_exit_z = _number(placement.get("global_exit_z_mm"), "accelerator provider global_exit_z_mm")
     central_shield_y_min = min(point[0] for shield in central_shields for point in shield["outer_polygon_yz_mm"])
@@ -1342,12 +1343,12 @@ def resolve_geometry(
         "accelerator.minimum_clearance_to_central_prism_ground_shield_y_mm",
     )
     if required_accelerator_shield_clearance <= 0.0 or accelerator_shield_clearance < required_accelerator_shield_clearance:
-        raise CandidateContractError(
+        raise ModelContractError(
             "accelerator grounded enclosure intersects or lacks its declared clearance to the central prism grounded shield"
         )
     positive_inner_faces = [float(shield["box"][2]) for shield in mirror_ground_shields if float(shield["box"][2]) > 0.0]
     if len(positive_inner_faces) != 1:
-        raise CandidateContractError("detector requires exactly one positive grounded-mirror inner face")
+        raise ModelContractError("detector requires exactly one positive grounded-mirror inner face")
     low_field_reference_section = _candidate_low_field_reference_section(
         contract,
         prism_electrodes,
@@ -1358,7 +1359,7 @@ def resolve_geometry(
     detector_z1 = positive_inner_faces[0] - clearance_z
     detector_z0 = detector_z1 - thickness_z
     if detector_z0 <= accelerator_exit_z + (accelerator_model.enclosure.rear_cap_outer_z_mm - accelerator_model.local_exit_z_mm):
-        raise CandidateContractError("detector overlaps the accelerator instead of occupying the grounded-mirror side")
+        raise ModelContractError("detector overlaps the accelerator instead of occupying the grounded-mirror side")
     detector_y = accelerator_focus_y
     for shield in central_shields:
         shield_x = shield["x"]
@@ -1374,7 +1375,7 @@ def resolve_geometry(
         shield_y = [point[0] for point in shield["outer_polygon_yz_mm"]]
         shield_z = [point[1] for point in shield["outer_polygon_yz_mm"]]
         if detector_box[4] > min(shield_y) - clearance_y and detector_box[2] < max(shield_z) and detector_box[5] > min(shield_z):
-            raise CandidateContractError("detector must retain its declared y clearance from the central-prism grounded shield")
+            raise ModelContractError("detector must retain its declared y clearance from the central-prism grounded shield")
     validate_detector_return_path(contract)
 
     convergence = _apply_mirror_convergence(
@@ -1392,7 +1393,7 @@ def resolve_geometry(
             for key in ("polygon_yz_mm", "terminal_polygon_yz_mm") for p in record[key]
         )
         if mirror_stripe_clearance <= 0.0:
-            raise CandidateContractError("converging mirror touches or overlaps a Stripe conductor")
+            raise ModelContractError("converging mirror touches or overlaps a Stripe conductor")
         aperture_y = low_field_reference_section["transit_aperture_project_mm"]["y_mm"]
         minimum_face_z = min(inner - math.tan(angle) * (y - pivot_y) for y in aperture_y)
         low_field_reference_section = _candidate_low_field_reference_section(
@@ -1407,7 +1408,7 @@ def resolve_geometry(
             for y in (detector_box[1], detector_box[4])
         )
         if detector_mirror_clearance < clearance_z - 1e-9:
-            raise CandidateContractError("converging mirror lacks its declared detector clearance")
+            raise ModelContractError("converging mirror lacks its declared detector clearance")
 
     return {
         "schema_version": 2,
@@ -1507,10 +1508,10 @@ def build_two_zone_accelerator_requirements(contract: dict[str, Any], *, geometr
     mesh = contract["simion"]["component_mesh_mm_per_gu"]["accelerator"]
     span = contract["simion"]["accelerator_pa_span_mm"]
     if not isinstance(mesh, list) or not isinstance(span, list) or len(mesh) != 3 or len(span) != 3:
-        raise CandidateContractError("accelerator PA mesh and span must have three values")
+        raise ModelContractError("accelerator PA mesh and span must have three values")
     margin_z = float(accelerator["pa_local_margin_z_mm"])
     if margin_z <= 0.0:
-        raise CandidateContractError("accelerator.pa_local_margin_z_mm must be positive")
+        raise ModelContractError("accelerator.pa_local_margin_z_mm must be positive")
     source = accelerator["component_source_cylinder"]
     placement = derive_two_zone_placement(contract)
     profile = validate_geometry_profile(geometry_profile)

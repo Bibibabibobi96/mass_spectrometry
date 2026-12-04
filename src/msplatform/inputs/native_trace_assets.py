@@ -160,6 +160,81 @@ def collision_reference_identity(value: Mapping[str, Any]) -> dict:
     return {'manifest_sha256': frozen['snapshot']['sha256'], 'product_id': frozen['reference']['product_id']}
 
 
+def _check_assembly_manifest(document: dict, *, role: str, member: str) -> None:
+    if (type(document.get('schema_version')) is not int or document['schema_version'] not in (1, 2)
+            or document.get('role') != 'simulation_run_manifest' or document.get('status') != 'success'
+            or document.get('lifecycle_state') == 'provisional'
+            or not isinstance(document.get('inputs'), dict) or not isinstance(document.get('outputs'), list)):
+        raise ValueError('Assembly workpoints require a successful terminal manifest')
+    product_id = 'geometry' if member == 'geometry' else 'fields'
+    products = document.get('products')
+    product = products.get(product_id) if isinstance(products, dict) else None
+    if (not isinstance(product, dict) or type(product.get('schema_version')) is not int
+            or product['schema_version'] != 1 or product.get('status') != 'complete'
+            or product.get('kind') != ('geometry_artifact' if member == 'geometry' else 'field_bundle')
+            or not isinstance(product.get('metadata'), dict) or not isinstance(product.get('data'), dict)):
+        raise ValueError('Assembly workpoint product differs')
+    technical_role = 'background' if role == 'background' else 'local'
+    meta, data = product['metadata'], product['data']
+    if meta.get('backend') != 'simion':
+        raise ValueError('Assembly workpoints require SIMION products')
+    if member == 'geometry':
+        purpose = 'field_constraints_not_collision' if role == 'background' else 'exact_local_field_geometry'
+        if meta.get('raw_purpose') != purpose or meta.get('geometry_materialized') is not True:
+            raise ValueError('Assembly geometry purpose differs from its selected role')
+        required = {'compiled_' + technical_role, technical_role + '_field.pa#',
+                    technical_role + '_projected_nodes.csv', technical_role + '_surface.csv',
+                    technical_role + '_surface_state.json'}
+    else:
+        if (meta.get('scope') != 'assembly_' + technical_role
+                or meta.get('field_status') != 'refined_without_cold_audit'
+                or meta.get('collision_installation') != 'forbidden'):
+            raise ValueError('Assembly field scope or completion differs')
+        _hash(meta.get('field_identity_sha256'))
+        required = {'workpoints', 'off', 'on'}
+    if not required <= data.keys():
+        raise ValueError('Assembly workpoints are missing required product entries')
+    bound = [*document['inputs'].values(), *document['outputs']]
+    for name, record in data.items():
+        if (not isinstance(name, str) or not name or not isinstance(record, dict)
+                or record not in bound or record.get('exists') is not True
+                or type(record.get('bytes')) is not int or record['bytes'] <= 0):
+            raise ValueError('Assembly product entry is missing or not owner-bound')
+        _hash(record.get('sha256'))
+
+
+def _assembly_workpoints(value: Mapping[str, Any], transform) -> dict:
+    if not isinstance(value, Mapping) or set(value) != {'background', 'oa', 'tof'}:
+        raise ValueError('Assembly workpoints require background, oa and tof')
+    result = {}
+    for role, row in value.items():
+        if not isinstance(row, Mapping) or set(row) != {'geometry', 'fields'}:
+            raise ValueError('Each Assembly workpoint requires geometry and fields')
+        result[role] = {}
+        for member, reference in row.items():
+            result[role][member] = transform(reference, product_id=member,
+                check=lambda document, role=role, member=member: _check_assembly_manifest(document, role=role, member=member))
+    return result
+
+
+def freeze_assembly_workpoints(value: Mapping[str, Any], author_path: Path) -> dict:
+    """Freeze only the six explicitly selected small owner manifests."""
+    return _assembly_workpoints(value, lambda reference, **options:
+                                _freeze_reference(reference, author_path, **options))
+
+
+def validate_assembly_workpoints(value: Mapping[str, Any]) -> dict:
+    """Validate frozen manifests without reading native payloads or source paths."""
+    return _assembly_workpoints(value, _validate_reference)
+
+
+def assembly_workpoints_identity(value: Mapping[str, Any]) -> dict:
+    frozen = validate_assembly_workpoints(value)
+    return {role: {member: {'manifest_sha256': reference['snapshot']['sha256'],
+                           'product_id': reference['reference']['product_id']}
+                   for member, reference in row.items()} for role, row in frozen.items()}
+
+
 def _number(value: Any, label: str) -> float:
     if type(value) not in (int, float, Decimal):
         raise ValueError(label + ' must be numeric')
@@ -217,9 +292,13 @@ def normalize_sampling(value: Any) -> dict:
 def freeze_field_source(source: Mapping[str, Any], author_path: Path) -> dict:
     """Freeze an explicit source manifest without copying its native payload."""
     if (not isinstance(source, Mapping) or set(source) not in ({'kind'}, {'kind', 'reference'},
-                                                                {'kind', 'reference', 'collision_reference', 'sampling'})
+                                                                {'kind', 'reference', 'collision_reference', 'sampling'}, {'kind', 'assembly_workpoints'})
             or source.get('kind') not in {'simion_native', 'comsol_native'}):
         raise ValueError('unsupported native field source')
+    if 'assembly_workpoints' in source:
+        if source['kind'] != 'simion_native':
+            raise ValueError('Assembly workpoints require SIMION')
+        return {'kind': source['kind'], 'assembly_workpoints': freeze_assembly_workpoints(source['assembly_workpoints'], author_path)}
     if 'reference' not in source:
         return {'kind': source['kind']}
     if source['kind'] == 'simion_native':

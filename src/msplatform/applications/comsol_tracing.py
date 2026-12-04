@@ -3,10 +3,17 @@ from __future__ import annotations
 
 from typing import Any
 
-from msplatform.adapters.comsol.assembly_trace_inputs import compile_comsol_inputs as _compile_comsol_inputs
+from msplatform.adapters.comsol.assembly_trace_inputs import compile_comsol_inputs
 
 
-def run_comsol_stages(recipe: dict, instrument: Any, particles: Any, *, context: Any,
+def compile_trace_requirements(inputs, instrument, particles):
+    """Project the selected tracing science into the COMSOL input codec."""
+    return compile_comsol_inputs(instrument, particles, composition=inputs["composition"],
+        drive=inputs["drive"], physics=inputs["physics"], numerics=inputs["numerics"],
+        release=inputs["resolved_release"], recording=inputs["recording"], species=inputs["species"])
+
+
+def run_comsol_stages(inputs: dict, instrument: Any, particles: Any, *, context: Any,
                       invoke: Any, stage_cache: Any, implementation: dict,
                       epoch_record: dict) -> tuple[Any, dict]:
     """Run native stages through the caller's existing claims and cache lifecycle.
@@ -20,9 +27,9 @@ def run_comsol_stages(recipe: dict, instrument: Any, particles: Any, *, context:
     from msplatform.io.file_identity import canonical_json_sha256
     from msplatform.results.artifacts import open_artifact
 
-    prepared = _compile_comsol_inputs(recipe, instrument, particles)
+    prepared = compile_trace_requirements(inputs, instrument, particles)
     receipts = {}
-    declared = recipe['field_source'].get('reference')
+    declared = inputs['field_source'].get('reference')
     if declared is not None:
         reference = declared['reference']
         if reference.get('product_id') != 'background':
@@ -63,7 +70,7 @@ def run_comsol_stages(recipe: dict, instrument: Any, particles: Any, *, context:
         observation_times_us=prepared['observation_times_us'])
     if (plan['background']['projection'] != prepared['projection'] or plan['on']['projection'] != prepared['projection']
             or plan['background']['request'] != prepared['requests']['off'] or plan['on']['request'] != prepared['requests']['on']):
-        raise ValueError('COMSOL basis geometry or workpoints differ from the frozen study')
+        raise ValueError('COMSOL basis geometry or workpoints differ from the frozen trace input')
     trace_inputs = {key: prepared[key] for key in ('pulse_groups', 'drive', 'source', 'numerics',
                                                     'birth_validation', 'observation_times_us')}
     trace_key = canonical_json_sha256({'stage': 'comsol_particle', 'basis': basis_key, 'inputs': trace_inputs,

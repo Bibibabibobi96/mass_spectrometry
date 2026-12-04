@@ -1,43 +1,47 @@
+"""The retired Plan author has no port; direct requirement selection is pure."""
+import copy
 import json
+import os
+from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
-from pathlib import Path
+from unittest.mock import patch
 
-
+from msplatform.inputs.design_request import validate_request
 from tools.repository.repository_root import REPO_ROOT
-from msplatform.contracts.machine_contracts import sha256
-from tools.repository.plan_design_request import build_plan, write_plan
 
 
-HERE = Path(__file__).resolve().parent / "fixtures"
+class DesignPlannerRetirementTests(unittest.TestCase):
+    def test_existing_requirement_validator_selects_capability_without_plan_or_context(self):
+        request=json.loads((Path(__file__).with_name("fixtures")/"oa_tof_500da_r30000.example.json").read_bytes())
+        registry=json.loads((REPO_ROOT/"config/project_registry.json").read_bytes())
+        before=copy.deepcopy((request,registry))
+        with patch.object(Path,"write_text",side_effect=AssertionError("no generated Plan/context")), \
+             patch("subprocess.Popen",side_effect=AssertionError("no launch")):
+            result=validate_request(request,registry)
+        self.assertEqual(result["status"],"READY")
+        self.assertEqual(result["selected_project_id"],"single_reflection_oa_tof_mass_analyzer")
+        self.assertEqual(result["selected_capability_id"],"single_reflection_mass_analysis")
+        self.assertEqual((request,registry),before)
+        self.assertNotIn("run_id",result)
+        self.assertNotIn("safe_to_execute",result)
 
-
-class DesignPlannerTests(unittest.TestCase):
-    def setUp(self):
-        self.request = HERE / "oa_tof_500da_r30000.example.json"
-        self.registry = REPO_ROOT / "config" / "project_registry.json"
-        self.run_id = "20260720_120000__analysis__repo__design-request"
-
-    def test_build_plan_preserves_selection_and_hashes(self):
-        plan, run_config = build_plan(self.request, self.registry, self.run_id)
-        self.assertEqual(plan["project_id"], "single_reflection_oa_tof_mass_analyzer")
-        self.assertEqual(plan["capability_id"], "single_reflection_mass_analysis")
-        self.assertEqual(plan["provenance"]["request"]["sha256"], sha256(self.request))
-        self.assertNotIn("formal_gate_passed", run_config)
-        self.assertNotIn("requested_evidence_level", plan)
-
-    def test_write_plan_creates_standard_role_files(self):
-        with tempfile.TemporaryDirectory() as root:
-            destination = Path(root) / self.run_id
-            plan_path, config_path = write_plan(self.request, self.registry, self.run_id, destination)
-            self.assertTrue(plan_path.is_file())
-            self.assertTrue(config_path.is_file())
-            self.assertEqual(json.loads(config_path.read_text())["run_id"], self.run_id)
-
-    def test_invalid_run_id_is_rejected(self):
-        with self.assertRaises(ValueError):
-            build_plan(self.request, self.registry, "design_request")
-
-
-if __name__ == "__main__":
-    unittest.main()
+    def test_retired_plan_author_and_preview_modules_are_absent_outside_checkout(self):
+        modules=("tools.repository.plan_design_request","tools.repository.compile_execution_plan")
+        environment=dict(os.environ,PYTHONPATH=os.pathsep.join((str(REPO_ROOT/"src"),str(REPO_ROOT))))
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);request=root/"request.json"
+            request.write_text('{"role":"solver_neutral_design_plan","schema_version":2}')
+            original=request.read_bytes()
+            for module in modules:
+                self.assertFalse((REPO_ROOT/(module.replace(".","/")+".py")).exists())
+                result=subprocess.run([sys.executable,"-B","-m",module,str(request),
+                    "--run-id","20260720_120000__analysis__repo__design-request","--output-dir",str(root/"forbidden")],
+                    cwd=root,env=environment,capture_output=True,text=True,encoding="utf-8",timeout=15)
+                self.assertNotEqual(result.returncode,0)
+                self.assertIn("No module named "+module,result.stderr)
+                self.assertFalse((root/"forbidden").exists())
+            self.assertEqual(request.read_bytes(),original)
+            self.assertEqual([x.name for x in root.iterdir()],["request.json"])

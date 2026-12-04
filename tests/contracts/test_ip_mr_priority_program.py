@@ -6,8 +6,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from msplatform.backends.simion import rf_tracing_program as subject
-from msplatform.backends.simion.rf_tracing_execution import plan_ip_mr_tracing_workbench
+from msplatform.adapters.simion import rf_tracing_program as subject
+from msplatform.adapters.simion.tracing_workbench import plan_ip_mr_tracing_workbench
 
 class PriorityProgramTests(unittest.TestCase):
     def test_priority_world_pose_boundary_and_refusals(self):
@@ -71,7 +71,7 @@ check(5,-3,-224,1,5)
             self.assertIs(result['build_metadata']['collision_priority_applied'],True)
             self.assertEqual(result['program'].count('function segment.instance_adjust()'),1)
             self.assertIn('ip_mr_priority_adjust()',result['program'])
-            from msplatform.backends.simion.tracing_execution import _render_tracing_controls
+            from msplatform.adapters.simion.tracing_execution import _render_tracing_controls
             controls=_render_tracing_controls(instance.model,plan,field_design=None,stored_bank=None,
                 frontend_records={},downstream_assets={},downstream_receipt=None,native_sources=resources)
             self.assertEqual(controls['program'],result['program'])

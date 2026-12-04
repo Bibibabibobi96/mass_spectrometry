@@ -83,7 +83,7 @@ consumers can therefore run concurrently with this negative case.
 | 核验历史 solver_review 退役收据 | [只读验证及适用范围](#solver_review-历史退役收据核验) |
 | 复用已完成阶段 | [阶段复用](#阶段复用) |
 | 交接粒子、注册坐标或仪器时钟 | [粒子状态与坐标](#粒子状态与坐标)、[时钟与运行初始化](#运行初始化与输入冻结) |
-| 发现项目、把需求变为可执行计划 | [项目发现](#项目发现)、[需求规划](#从自然语言到计划)、[执行预览](#执行dry-run) |
+| 发现项目、核对科学输入 | [项目发现](#项目发现)、[能力查询与输入诊断](#能力查询与输入诊断) |
 | 编译候选或核验历史正式发布 | [候选参数](#候选参数编译)、[历史正式发布](#历史正式发布与来源运行) |
 
 ## 运行身份与生命周期
@@ -401,7 +401,7 @@ writer/verifier同时扫描未列出的重型文件，防止通过漏报output�
 
 `Apply-RunArtifactRetention -FailedRun`由Python保留入口处理未显式保留的批次日志。
 保留声明仅适用于schema v2，必须在任何删除或收据写入前通过
-[SIMION日志完成校验](../../docs/SIMION_BACKEND.md#原生完成事实)；畸形或未完成日志不能取得恢复豁免。
+[SIMION日志完成校验](../../docs/SIMION_ADAPTER.md#原生完成事实)；畸形或未完成日志不能取得恢复豁免。
 已有终态不得被失败收尾覆盖；原生完成不代表科学成功。当前科学失败由所属Store workflow发布，
 旧PowerShell `Complete-FailedRun`已删除。PowerShell保留入口使用精确RepoRoot上下文。
 独立writer/verifier的直接文件入口仍受支持，所需SIMION适配器只从同一源码树加载，冻结闭包必须包含该文件，
@@ -687,109 +687,32 @@ Euler顺序或器件参数反写到公共刚体语义。供应商局部坐标映
 其他项目、`instrument_assembly`及未声明退休的既有调用边界保持不变。历史读取与验证继续允许，
 发现旧描述符字节、路径或只读策略不符时失败关闭，不重写manifest或晋级原结果。
 
-## 从自然语言到计划
+## 能力查询与输入诊断
 
-当前边界是“Agent理解自然语言，确定性工具验证合同”：Agent先把需求翻译成`design_request` JSON，
-保留为`proposed`，由使用者批准后才能请求formal证据。校验结果固定为`READY`、
-`NEEDS_CLARIFICATION`、`NEEDS_PROJECT_COMPLETION`、`NEEDS_NEW_PROJECT`或`UNSUPPORTED`，不会因为
-项目目录存在就假定能力已经完成。
-
-`target.structural_variant_id`显式选择项目描述符声明的结构变体，并仅使用该变体的能力、指标和资格等级。
-同一功能存在多个结构候选而未指定时返回`NEEDS_CLARIFICATION`，不会按成熟度或某个目标指标代选结构；未知变体返回
-`UNSUPPORTED`，不回退其他变体。没有结构变体的既有项目仍按原功能合同校验。
-公共变体登记只定义`variant_id`、`display_name`和`capability_ids`及能力归属，不要求每种器件提供多极杆字段。
-OA的二区／三区和RF的四／六／八极使用同一选择语义；极数、区数与设计身份的一致性由所属项目合同校验。
-具名设计注册使用`design_profiles.schema.json`的v3 `project_design_profile_registry`：公共层验证来源身份、
-变量指针与范围、包络引用和能力归属；项目编译选项放在`project_options`并由项目schema与解析器验证。
-物理请求、拓扑和单位仍由提供者解释，通用登记通过不表示任意项目已具备参数编译或求解能力。
-显式`target.mode`先在所选结构内筛选对应能力，再判断其成熟度；未知模式不能回退同结构的其他能力。
+根据组件或装配声明的科学能力选择实际 `msplatform` 命令。领域输入与发布说明在各组件和[装配入口](../../docs/ASSEMBLY.md)。
+开发时可用只读查询查看项目的结构变体、指标和现行入口。
 
 ```powershell
-.\.venv\Scripts\python.exe -m msplatform.workflows.design_request <request.json>
-.\.venv\Scripts\python.exe -m tools.repository.plan_design_request <request.json> `
-  --run-id 20260720_120000__analysis__repo__design-request `
-  --output-dir <new-run-directory>
+.\.venv\Scripts\python.exe -m tools.repository.build_project_registry --list-capabilities
+.\.venv\Scripts\python.exe -m tools.repository.build_project_registry --list-capabilities --owner ion_processor
 ```
 
-规划器只写`design_plan.json`和`run_config.json`，不启动商业求解器、不宣称满足指标。
-当前run config、summary和manifest不写`formal_gate_passed`、`formal_eligible`或其他总等级／晋升授权字段；
-执行器以实际process、completion、summary和manifest `status`闭合证据。历史manifest中的旧字段按原字节保留，
-版本化reader继续校验其文件身份，不重新调用旧producer或重写旧记录。
+请求明确指定物理结构、参数、工具能力与来源。原生执行、结果和复用见具体计算的实际 Store 记录。
+已发布数据通过原 manifest 读取。
+需要生成上游产物时提交对应领域请求。
 
-## 执行dry-run
-
-唯一发现与执行编译入口为`tools.repository.compile_execution_plan`。能力视图从现有项目描述符、
-生成注册表与`src/msplatform/workflows/config/assembly_registry.json`派生，不另存能力注册表；项目拥有器件，Assembly注册表以`assembly_id`拥有装配workflow，入口与recipe均归`src/msplatform`。
-
-```powershell
-.\.venv\Scripts\python.exe -m tools.repository.compile_execution_plan --list-capabilities
-.\.venv\Scripts\python.exe -m tools.repository.compile_execution_plan --list-capabilities --owner instrument_assembly
-.\.venv\Scripts\python.exe -m tools.repository.compile_execution_plan <design_plan.json> `
-  --bind key=value --output <compiled.json>
-.\.venv\Scripts\python.exe -m tools.repository.compile_execution_plan --execute-plan <compiled.json>
-```
-
-普通项目调用加`--execute`可在同一解析之后执行；省略时仅预览。集成使用同一入口，明确
-`--owner instrument_assembly --workflow <已登记workflow> --run-id <新run_id>`和查询结果要求的bindings；
-各入口的实际输入以查询返回的bindings为准。完整科学实例从
-[集成入口](../../docs/ASSEMBLY.md#模拟路径选择)进入，不把装配伪装为器件项目。
-
-A workflow declaring `run_identity="backend_generated"` delegates run creation to
-the existing public stage owner. Its preview command has `run_id=null` and records
-the supplied preview identity as `planning_run_id`; that identity must not appear
-as a `{run_id}` command argument. The entry returns the actual produced ArtifactRef
-after execution. Other workflows retain their caller-selected run-ID contract.
-The compiler remains a preview/dispatch boundary and does not create another owner.
-
-Integration workflows may declare `optional_arguments` mapping an optional binding
-key to its existing argument list. Optional keys require a `binding_types` entry and
-must be disjoint from required bindings. Omitted optional bindings add no arguments;
-provided values receive the same input and source-authority checks as required values.
-
-A `directory` binding requires an existing directory; `run_directory` additionally
-requires and binds its `run_manifest.json`. Saved plans retain selected optional
-bindings and validate their registered arguments and file authorities before dispatch.
-2026-11-16 P4-107修正了原fixture的执行时序：普通directory计划现在在执行前显式删除manifest，
-两项真实PowerShell dispatch（无／有optional basis）17.567秒通过；run_directory缺manifest仍拒绝，
-改命令／输入及缺basis负例保留。当前registry的6个run_directory绑定已逐项枚举为prepared_joint 1个、
-IP–MR 2个、OA–MR 3个，未把普通workspace误要求历史run身份。
-
-profile明确实际purpose、action、tools、model、资格支持和输出。`--purpose`、`--qualification`
-只能选择该入口真实支持的用途与局部资格；历史candidate/formal请求保留原资格意图，不静默降级。
-`EXECUTION_READY`仅表示声明准备条件满足，不代表原生已执行、指标已评价或科学PASS。
-`AWAITING_APPROVAL`、`NEEDS_RUNTIME_INPUTS`、`NEEDS_IMPLEMENTATION`及`NEEDS_SOURCE_FREEZE`
-分别保留待批准、缺实际输入、缺能力和缺源冻结事实；具体原因及下一动作见blockers与来源记录。
-
-解析后的resolved定义随计划运输，prepare/fly/analyze消费同一定义或窄投影。保存计划执行拒绝
-重新指定bindings、用途或资格；实际小输入来源在执行期间持续防写，来源漂移拒绝。
-大粒子源优先复用已有manifest或bundle记录，不为预览另读大载荷；裸源缺内容权威时不能把保存计划
-当作已冻结输入。同命令`--execute`可委派原owner唯一prepare建立真实来源，`--execute-plan`则须先有
-相应冻结证据。原runner继续拥有资源、物理支持域、真实求解、分析与发布，不新增通用工作流引擎。
-
-项目`runtime_binding`指定纯解析入口与真实selector，固定实现
-`resolve_execution_binding(repo_root, project_id, bindings, *, request_path=None)`。
-必需回包为`project_id`、`structural_variant_id`、`authorized_run_id`；无结构变体时variant为null。
-可选`resolved_runtime`、`operating_points`、`input_paths`、`preparation_required`、`missing_inputs`
-表达实际解析结果、科学条件与输入来源。公共层验证身份、所选能力的结构归属及运行身份；项目解释
-物种、几何、工作点与必要sidecar。接口查询不调用GEM渲染或商业求解器。
-
-Canonical `src/msplatform/...` step entrypoints compile to `msplatform.*` module names and resolve beneath the compiler's actual file-backed `msplatform` package. Runtime-binding selectors use that same origin. Package steps execute by module with the selected package's import root; project-relative Python entrypoints execute by their exact verified file path with the current repository-derived import root. Both use an isolated `-I -B` boundary rather than ambient `PYTHONPATH` or a same-named checkout module, and a missing receipt reports the actual child stderr before any result is read.
-
-Python owner执行使用编译计划记录的`python_executable`（编译器当前`sys.executable`），不依赖仓库`.venv`或执行时的环境默认值。PowerShell owner同样必须收到该字段；缺少或失效时在入口调用前拒绝。规范包入口在执行器实际加载的`run_artifact_support.ps1`之包根下解析，主CLI也从该包加载此helper；计划`command.entrypoint`与实际入口逐字一致。注册表、输出和科研workspace根不构成代码来源，缺失或不同字节的checkout同名入口不得替换包内入口。旧计划缺少解释器或解释器已不可用时，需用预期解释器重新编译；不静默换解释器。
-
-MR `native_condition`与OA `component_focus`运输工作上下文、编译时Python和显式`artifact_root`目录，但其生命周期代码根来自选定包，不再把`WorkspaceRoot`同时当作代码根；OA的PA、flight、field-contrast和Fast-Adjust子runner遵循同一来源。IP `ion-processor-native` 显式接收部署与 Store，组件配置和执行资源来自入口包，`RepositoryRoot`只解析输出路径上下文。Assembly `oa_mr_flight`还必须提供`accelerator_component_contract_path`文件和`accelerator_geometry_profile_id`字符串，并显式运输本次`RepoRoot`及`PythonExe`；其输入/输出根与代码根分离，入口包与Python导入包必须一致。不得以调用方当前目录、`SIMULATION_PYTHON_EXE`或旧checkout补齐这些输入。
-
-项目runtime resolver可用现有`tools`字段返回本次已解析动作的工具集合，编译器只接受profile声明集合内的非空、唯一工具列表，并在preview显示实际选择。未解析或未提供该投影时，显示profile支持集合；支持多个后端不表示一次请求必启动全部后端。后端选择与依赖仍归实际项目入口，不由公共编译器猜测。
+原生子进程从所选 `ExecutionContext` 取得实际解释器、工具与工作区。执行层冻结本次代码、来源与文件身份。
+OA–MR 连续飞行使用安装后的 `msplatform oa-mr-continuous`，装配定义由 `assembly-compile` 验证。
 
 ## 历史正式发布与来源运行
 
 既有`formal/asset_manifest.json`是历史正式发布的只读资产清单，记录来源run三件套、验证合同及模型、SIMION、CAD和结果的相对路径、字节数与SHA-256。保留原run、`formal/`目录和manifest字节；当前新生产由ArtifactStore及具体发布合同负责，不提供向`formal/`写入或晋升的公共命令。
 
 结构门禁（包括公共PA缓存）默认只查元数据和大小，不声明载荷内容正确；需要完整复核历史发布或资产时，
-从仓库根运行`python -m msplatform.backends.simion.verify_artifact_layout <artifacts-projects-root> --verify-hashes`。
+运行 `msplatform verify-artifact-layout <artifacts-projects-root> --verify-hashes`。
 `--cache-entry`窄消费验证始终核对载荷哈希；它不继承结构预览的浅检查范围。历史正式结果本体不复制回
 来源run；结果包中的三份小型来源JSON快照不能替代原始run或正式清单。
-只复核既有正式发布而不审计旧run命名时使用`--formal-only --repository-root <repository-root>`。
+只复核既有封存发布时使用 `--archived-releases-only --repository-root <repository-root>`。
 这些入口只读核验，不创建、更新或晋升任何正式发布。
 
 优化变量的“项目能力声明”和“现有执行入口可消费”是两层事实。一个变量可以属于未来设计空间，但在
@@ -805,15 +728,6 @@ MR `native_condition`与OA `component_focus`运输工作上下文、编译时Pyt
 项目候选编译器必须把获批提案写入隔离run，验证请求/提案身份、单位、变量范围、项目硬约束和当前
 envelope，并输出可审阅的候选合同与差异。它不得修改正式baseline、运行求解器或创建正式资产。
 具体包络策略、候选文件名和编译入口属于消费项目，不在公共合同README维护第二份说明。
-
-## 本次解析输入的实际执行
-
-`compile_execution_plan` 从现有 descriptor、execution_profiles 和 integration registry 派生能力视图；
-`--list-capabilities` 区分器件与集成，`--execute` 使用同一解析结果。
-`Invoke-CompiledExecutionPlan` 依序调用声明入口并在首个非零退出停止；项目保留科学及授权判断。
-RF 正常 wrapper、资源预算和 COMSOL prepare 消费冻结 resolved runtime/input_definitions，
-不再次选择默认设计；NEEDS_SOURCE_FREEZE 表示正常准备仍需冻结源，不代表科学 PASS。
-OA/MR binding 使用各自项目纯解析 API；执行计划的可用性不授予商业求解或局部资格。
 
 ### Store 消费者的收尾接线
 

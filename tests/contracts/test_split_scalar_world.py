@@ -1,7 +1,9 @@
 """Scientific slot planning for a split scalar world; no native execution."""
+from functools import partial
+from msplatform.execution.owner import validate_writer_completion
 import copy
 
-from msplatform.backends.simion.split_scalar_workbench import project_split_scalar_world, WORLD_SLOTS
+from msplatform.adapters.simion.split_scalar_workbench import project_split_scalar_world, WORLD_SLOTS
 from tests.contracts.test_split_scalar_binding import SplitScalarBindingTests
 
 
@@ -79,11 +81,11 @@ class SplitScalarWorldTests(SplitScalarBindingTests):
 
     def test_admission_authenticates_ground_origin_and_rejects_old_family_or_tamper(self):
         from unittest.mock import patch
-        from msplatform.backends.simion.split_scalar_workbench import _admit_world
+        from msplatform.applications.split_scalar_fields import _admit_world
         source, origin = self._owner_field_fixture()
         selection = {'geometry_artifact': self.geometry, 'samples': self.samples}
         binding = self.resolve()
-        with patch('msplatform.backends.simion.split_scalar_binding.resolve_split_scalar_basis', return_value=binding):
+        with patch('msplatform.applications.split_scalar_fields.resolve_split_scalar_basis', return_value=binding):
             opened, _, _, carriers = _admit_world(source, selection)
             self.assertEqual(opened.metadata['ground_source_reference'], origin)
             self.assertTrue(carriers['flight_tube']['path'].endswith('flight_tube.pa'))
@@ -107,7 +109,7 @@ class SplitScalarWorldTests(SplitScalarBindingTests):
             return project_split_scalar_world(self.model, value, carriers=carriers,
                                               background_path=self.helper.root / "background.pa")
         result = project(binding)
-        from msplatform.backends.simion.native_plans import plan_split_scalar_world_build
+        from msplatform.adapters.simion.native_plans import plan_split_scalar_world_build
         from msplatform.adapters.simion.resources import structural_seed_path, STRUCTURAL_SEEDS
         from msplatform.execution.resources import resource_path
         run = self.helper.root / "world"
@@ -129,7 +131,7 @@ class SplitScalarWorldTests(SplitScalarBindingTests):
                          ["background_build", "background_verify", "collision_iob_build", "collision_iob_verify"])
         self.assertTrue(all(row["stage"] == "prepare" for row in stage.operations))
         self.assertIn("split_scalar_world_iob_build", stage.materializations[str(run / "inputs/world_iob.lua")])
-        from msplatform.backends.simion.native_plans import plan_split_scalar_world_tracing
+        from msplatform.adapters.simion.native_plans import plan_split_scalar_world_tracing
         source_row = {"position_x_mm": "0", "position_y_mm": "0", "position_z_mm": "0",
                       "velocity_x_m_s": "0", "velocity_y_m_s": "0", "velocity_z_m_s": "1",
                       "mass_amu": "100", "charge_state": "1"}
@@ -177,7 +179,7 @@ class SplitScalarWorldTests(SplitScalarBindingTests):
         from types import SimpleNamespace
         from unittest.mock import patch
         import sys
-        from msplatform.backends import simion
+        from msplatform.applications.split_scalar_fields import prepare_split_scalar_world
         binding = self.resolve()
         def reference(name):
             return {"manifest": {"path": str(self.helper.root / (name + ".json")), "bytes": 1, "sha256": "0" * 64},
@@ -200,14 +202,17 @@ class SplitScalarWorldTests(SplitScalarBindingTests):
         store = ArtifactStore(self.helper.root / "store")
         with patch("msplatform.execution.stage_policy.read_stage_policy", return_value=(stage, {})),\
              patch("msplatform.execution.native_source_guard.guard_native_source", side_effect=lambda *a, **k: nullcontext(source)),\
-             patch("msplatform.backends.simion.split_scalar_workbench._admit_world", return_value=(source,self.model,binding,carriers)),\
+             patch("msplatform.applications.split_scalar_fields._admit_world", return_value=(source,self.model,binding,carriers)),\
              patch("msplatform.execution.owner.run_managed_stage", side_effect=RuntimeError("INERT_WORLD_OWNER")) as owner:
             with self.assertRaisesRegex(RuntimeError, "INERT_WORLD_OWNER"):
-                simion.prepare_split_scalar_world(field, scalar_field_basis=selection, context=context, artifact_store=store)
+                prepare_split_scalar_world(field, scalar_field_basis=selection, context=context, artifact_store=store)
         call = owner.call_args.kwargs
         self.assertEqual(call["expected_operation_ids"], ("background_build", "background_verify", "collision_iob_build", "collision_iob_verify"))
         self.assertEqual(len(call["source_references"]), 7)
         self.assertIn(origin["manifest"], [row["manifest_record"] for row in call["source_references"]])
+        from msplatform.applications.split_scalar_fields import _world_implementation_records
+        for record in _world_implementation_records().values():
+            self.assertIn(record, call["commitment_inputs"])
 
     def test_captured_basis_original_owners_protected_until_success_or_failure(self):
         from contextlib import nullcontext
@@ -216,8 +221,8 @@ class SplitScalarWorldTests(SplitScalarBindingTests):
         import sys
         from pathlib import Path
         import json
-        from msplatform.backends import simion
-        from msplatform.adapters.simion.model_execution import _protected_source
+        from msplatform.applications.split_scalar_fields import prepare_split_scalar_world
+        from msplatform.applications.simion_model_execution import _protected_source
         from msplatform.io.manifest_records import file_record
         binding = self.resolve()
         def ref(name):
@@ -264,16 +269,16 @@ class SplitScalarWorldTests(SplitScalarBindingTests):
             return {'manifest':{'path':'inert'}}
         with patch('msplatform.execution.stage_policy.read_stage_policy',return_value=(stage,{})),\
              patch('msplatform.execution.native_source_guard.guard_native_source',side_effect=lambda *a,**k:nullcontext(source)),\
-             patch('msplatform.backends.simion.split_scalar_workbench._admit_world',return_value=(source,self.model,binding,carriers)),\
-             patch('msplatform.backends.simion.split_scalar_workbench._basis_original_owner_refs',return_value=records),\
+             patch('msplatform.applications.split_scalar_fields._admit_world',return_value=(source,self.model,binding,carriers)),\
+             patch('msplatform.results.scalar_sample_lineage.basis_original_owner_refs',return_value=records),\
              patch('msplatform.execution.owner.run_managed_stage',side_effect=run_owner),\
              patch('msplatform.results.artifacts.open_artifact',return_value='inert published'):
             with self.assertRaisesRegex(RuntimeError,'inert owner failure'):
-                simion.prepare_split_scalar_world(field,scalar_field_basis=selection,context=context,artifact_store=store)
+                prepare_split_scalar_world(field,scalar_field_basis=selection,context=context,artifact_store=store)
             for record in records:
                 with Path(record['path']).open('ab'): pass
             should_fail[0]=False
-            self.assertEqual(simion.prepare_split_scalar_world(field,scalar_field_basis=selection,context=context,artifact_store=store),
+            self.assertEqual(prepare_split_scalar_world(field,scalar_field_basis=selection,context=context,artifact_store=store),
                              'inert published')
         for record in records:
             with Path(record['path']).open('ab'): pass
@@ -282,7 +287,8 @@ class SplitScalarWorldTests(SplitScalarBindingTests):
 
     def test_normal_solution_declared_prepared_owner_and_forgery_rejection(self):
         from types import SimpleNamespace
-        from msplatform.backends.simion.split_scalar_workbench import _basis_original_owner_refs
+        from msplatform.results.scalar_sample_lineage import basis_original_owner_refs
+        from msplatform.results import comsol_field_source as source_decoder
         from msplatform.execution.terminal_publication import publish_terminal_state
         from msplatform.io.manifest_records import file_record
         root=self.helper.root;prepared_root=root/'prepared-owner';prepared_root.mkdir()
@@ -301,47 +307,48 @@ class SplitScalarWorldTests(SplitScalarBindingTests):
             return SimpleNamespace(metadata=meta,data_records={'prepared_manifest':prepared},manifest_location=path,
                 reference={'manifest':file_record(path,'required_evidence'),'product_id':'solution'})
         source=make_source()
-        self.assertEqual(_basis_original_owner_refs(source),[prepared])
+        self.assertEqual(basis_original_owner_refs(source, resolve_source_manifests=partial(source_decoder.resolve_model_source_manifests, writer_validator=validate_writer_completion)),[prepared])
         bad=copy.deepcopy(source.data_records);bad['prepared_manifest']['sha256']='0'*64
         altered=SimpleNamespace(metadata=meta,data_records=bad,manifest_location=source.manifest_location,reference=source.reference)
-        with self.assertRaisesRegex(ValueError,'binding differs'):_basis_original_owner_refs(altered)
+        with self.assertRaisesRegex(ValueError,'binding differs'):basis_original_owner_refs(altered, resolve_source_manifests=partial(source_decoder.resolve_model_source_manifests, writer_validator=validate_writer_completion))
         prepared_bytes=(prepared_root/'run_manifest.json').read_bytes()
         (prepared_root/'run_manifest.json').write_text('{}',encoding='utf8')
-        with self.assertRaises(AssertionError):_basis_original_owner_refs(source)
+        with self.assertRaises(AssertionError):basis_original_owner_refs(source, resolve_source_manifests=partial(source_decoder.resolve_model_source_manifests, writer_validator=validate_writer_completion))
         (prepared_root/'run_manifest.json').write_bytes(prepared_bytes)
-        with self.assertRaisesRegex(ValueError,'binding differs'):_basis_original_owner_refs(make_source(bound=False))
-        self.assertEqual(_basis_original_owner_refs(SimpleNamespace(metadata=meta,data_records={})),[])
+        with self.assertRaisesRegex(ValueError,'binding differs'):basis_original_owner_refs(make_source(bound=False), resolve_source_manifests=partial(source_decoder.resolve_model_source_manifests, writer_validator=validate_writer_completion))
+        self.assertEqual(basis_original_owner_refs(SimpleNamespace(metadata=meta,data_records={}), resolve_source_manifests=partial(source_decoder.resolve_model_source_manifests, writer_validator=validate_writer_completion)),[])
 
     def test_captured_owner_chain_reads_real_records_and_refuses_tamper(self):
         import json
         from pathlib import Path
         from types import SimpleNamespace
         from unittest.mock import patch
-        from msplatform.backends.simion.split_scalar_workbench import _basis_original_owner_refs
+        from msplatform.results.scalar_sample_lineage import basis_original_owner_refs
+        from msplatform.results import comsol_field_source as source_decoder
         from msplatform.io.manifest_records import file_record
         path=Path(r'C:\Users\Liao\mass_spectrometry\artifacts\batch_b_comsol_split_small_20261127\artifacts\assemblies\instrument_assembly\runs\20261127_023910__analysis__comsol__basis-recovery-e7a42a44d31e\run_manifest.json')
         if not path.is_file(): self.skipTest('local recovered basis absent')
         doc=json.loads(path.read_text(encoding='utf8'));product=doc['products']['background']
         source=SimpleNamespace(metadata=product['metadata'],data_records=product['data'],manifest_location=path,
             reference={'manifest':file_record(path,'required_evidence'),'product_id':'background'})
-        owners=_basis_original_owner_refs(source)
+        owners=basis_original_owner_refs(source, resolve_source_manifests=partial(source_decoder.resolve_model_source_manifests, writer_validator=validate_writer_completion))
         self.assertEqual([Path(value['path']).parent.name for value in owners],
             ['20261127_015508__sim__comsol__pulse-basis-fd136b758ffa',
              '20261127_012811__build__comsol__assembly-model-1339a08c0e14'])
         with patch('msplatform.results.comsol_field_source.resolve_model_source_manifests',return_value=(source.reference['manifest'],None)):
-            with self.assertRaisesRegex(ValueError,'failed original owner'):_basis_original_owner_refs(source)
+            with self.assertRaisesRegex(ValueError,'failed original owner'):basis_original_owner_refs(source, resolve_source_manifests=partial(source_decoder.resolve_model_source_manifests, writer_validator=validate_writer_completion))
         other=SimpleNamespace(metadata={'scope':'single_stationary_workpoint'},data_records={})
-        self.assertEqual(_basis_original_owner_refs(other),[])
+        self.assertEqual(basis_original_owner_refs(other, resolve_source_manifests=partial(source_decoder.resolve_model_source_manifests, writer_validator=validate_writer_completion)),[])
         bad=copy.deepcopy(product['data']);bad['prepared_manifest']['sha256']='0'*64
         altered=SimpleNamespace(metadata=source.metadata,data_records=bad,manifest_location=path,reference=source.reference)
-        with self.assertRaises((AssertionError,ValueError)):_basis_original_owner_refs(altered)
+        with self.assertRaises((AssertionError,ValueError)):basis_original_owner_refs(altered, resolve_source_manifests=partial(source_decoder.resolve_model_source_manifests, writer_validator=validate_writer_completion))
 
     def test_worker_publishes_borrowed_lineage_with_inert_owner(self):
         from pathlib import Path
         from types import SimpleNamespace
         from unittest.mock import patch
         import sys
-        from msplatform.backends.simion.split_scalar_workbench import execute_split_scalar_world
+        from msplatform.applications.split_scalar_fields import execute_split_scalar_world
         from msplatform.io.manifest_records import file_record
         base = self.helper.root
         binding = self.resolve()
@@ -365,6 +372,7 @@ class SplitScalarWorldTests(SplitScalarBindingTests):
         root = base / "run"
         root.mkdir()
         class InertSession:
+            recorded_inputs = {}
             run_dir = root
             artifact_run_dir = root
             input_dir = root / "inputs"
@@ -375,11 +383,15 @@ class SplitScalarWorldTests(SplitScalarBindingTests):
             def canonical_path(path): return Path(path).resolve()
             @staticmethod
             def declare_file(path, role): pass
-            @staticmethod
-            def add_input(name, record): pass
+            def add_input(self, name, record): self.recorded_inputs[name] = record
             @staticmethod
             def add_inputs(rows): list(rows)
             def run_process(self, operation, **kwargs):
+                from msplatform.io.manifest_records import verify_record
+                for name, row in self.recorded_inputs.items():
+                    if name.startswith('world_implementation_'):
+                        self.assert_immutable(row, kwargs['immutable_input_records'])
+                        verify_record(name, row)
                 index = self.expected_operation_ids.index(operation) + 1
                 self.log_dir.mkdir(parents=True, exist_ok=True)
                 marker = {"background_build": "NUMERICAL_CARRIER_REOPEN=PASS",
@@ -392,10 +404,21 @@ class SplitScalarWorldTests(SplitScalarBindingTests):
                 if operation == "collision_iob_build":
                     (root / "simion/world/world.iob").write_bytes(b"inert")
                     (root / "simion/world/world.fly2").write_bytes(b"inert")
-        with patch("msplatform.backends.simion.split_scalar_workbench._admit_world", return_value=(source,self.model,binding,carriers)),\
+            @staticmethod
+            def assert_immutable(record, records):
+                if record not in records:
+                    raise AssertionError('implementation source is not protected during native operation')
+        with patch("msplatform.applications.split_scalar_fields._admit_world", return_value=(source,self.model,binding,carriers)),\
              patch("msplatform.results.artifacts.open_artifact", return_value=source),\
-             patch("msplatform.adapters.simion.model_execution._protected_source"):
-            result = execute_split_scalar_world(InertSession(), fields_reference=reference, scalar_field_basis={}, limits={})
+             patch("msplatform.applications.simion_model_execution._protected_source"):
+            session = InertSession()
+            result = execute_split_scalar_world(session, fields_reference=reference, scalar_field_basis={}, limits={})
+        from msplatform.applications.split_scalar_fields import _world_implementation_records
+        for name, original in _world_implementation_records().items():
+            self.assertEqual(session.recorded_inputs['world_implementation_source_' + name], original)
+            copied = session.recorded_inputs['world_implementation_' + name]
+            self.assertTrue(Path(copied['path']).is_relative_to(root))
+            self.assertEqual((copied['bytes'], copied['sha256']), (original['bytes'], original['sha256']))
         product = result["manifest_extra_fields"]["products"]["fields"]
         self.assertEqual(product["metadata"]["collision_source_reference"], reference)
         self.assertEqual(product["metadata"]["world_slots"]["detector"], 5)

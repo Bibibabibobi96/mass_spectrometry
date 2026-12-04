@@ -337,12 +337,12 @@ if((Get-Location).Path-ne$before){throw 'Verification leaked the working directo
             self.assertEqual(result["length"], 8 * 1024 * 1024)
             # Exercise the existing OA parent source-closure verifier on the
             # actual selected files, before either missing or tampered launch.
-            from msplatform.workflows.oa_candidate.candidate_source_closure import (
-                ROLE, verify_candidate_source_closure,
+            from msplatform.execution.oa_source_closure import (
+                HISTORICAL_ROLE, verify_oa_source_closure,
             )
             frozen_files = (frozen_helper, payload_resource, identity_module)
             closure = {
-                "schema_version": 2, "role": ROLE, "code_root": str(frozen),
+                "schema_version": 2, "role": HISTORICAL_ROLE, "code_root": str(frozen),
                 "runtime": {"python_executable": sys.executable,
                             "python_sha256": hashlib.sha256(Path(sys.executable).read_bytes()).hexdigest()},
                 "sources": [{"source_id": path.relative_to(frozen).as_posix(),
@@ -350,16 +350,16 @@ if((Get-Location).Path-ne$before){throw 'Verification leaked the working directo
                              "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
                             for path in frozen_files],
             }
-            verify_candidate_source_closure(closure)
+            verify_oa_source_closure(closure)
             original_identity = identity_module.read_bytes()
             identity_module.write_bytes(original_identity + b"\n# tampered\n")
             with self.assertRaisesRegex(ValueError, "frozen candidate source changed: src/msplatform/io/file_identity.py"):
-                verify_candidate_source_closure(closure)
+                verify_oa_source_closure(closure)
             identity_module.write_bytes(original_identity)
-            verify_candidate_source_closure(closure)
+            verify_oa_source_closure(closure)
             identity_module.unlink()
             with self.assertRaisesRegex(ValueError, "frozen candidate source changed: src/msplatform/io/file_identity.py"):
-                verify_candidate_source_closure(closure)
+                verify_oa_source_closure(closure)
             missing = subprocess.run(
                 ["pwsh", "-NoProfile", "-Command", script], cwd=root,
                 capture_output=True, text=True, encoding="utf-8", errors="replace",

@@ -7,10 +7,32 @@ import unittest
 from msplatform.contracts.machine_contracts import validate_schema
 from msplatform.adapters.simion.aperture import resolve_rectangular_aperture_discretization
 
-from msplatform.backends.simion.rf_grounded_shield import (
-    render_grounded_circular_to_rectangular_connection,
-    require_grounded_potential,
-)
+from msplatform.components.rf_multipole.grounded_shield import require_grounded_potential
+import hashlib
+import json
+from pathlib import Path
+
+
+def read_retired_connector(name):
+    """Read exact retired software output; current aperture math still runs."""
+    path = Path(__file__).with_name("fixtures") / "retired_shield_connector.json"
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != "fe7b6ae9e6bf302ba6e7153767c948d1d06b474cc5187f8f69c2fbfcd260ae4f":
+        raise AssertionError("retired connector software witness changed")
+    record = json.loads(raw)["cases"][name]
+    source = record["inputs"]
+    left = source["sleeve_x_max_mm"]
+    right = left + source["flange_thickness_mm"]
+    actual = resolve_rectangular_aperture_discretization(
+        mechanical_width_mm=source["aperture_width_mm"], mechanical_height_mm=source["aperture_height_mm"],
+        cell_mm_xyz=source["cell_mm_xyz"], normal_axis="x", flange_min_mm=left, flange_max_mm=right,
+        center_mm=dict(x=(left+right)/2, y=source["center_y_mm"], z=source["center_z_mm"]),
+        pa_origin_mm={axis:source["pa_origin_"+axis+"_mm"] for axis in "xyz"},
+        boolean_boundary_policy="exclude_shape_inside_or_on_v1")
+    if actual != record["contract"]["aperture_discretization"]:
+        raise AssertionError("current aperture math differs from original physical case")
+    return record["gem_text"].splitlines(), record["contract"]
+
 
 
 class GroundedShieldTests(unittest.TestCase):
@@ -22,22 +44,7 @@ class GroundedShieldTests(unittest.TestCase):
                     require_grounded_potential(value, "shield")
 
     def test_connection_closes_sleeve_with_grounded_apertured_flange(self) -> None:
-        lines, contract = render_grounded_circular_to_rectangular_connection(
-            electrode_id=9,
-            sleeve_x_min_mm=-68.3,
-            sleeve_x_max_mm=-67.8,
-            flange_thickness_mm=4.0,
-            center_y_mm=0.0,
-            center_z_mm=-18.42918680341103,
-            outer_radius_mm=20.776,
-            inner_radius_mm=20.276,
-            aperture_width_mm=1.0,
-            aperture_height_mm=0.9,
-            cell_mm_xyz={"x": 0.2, "y": 0.2, "z": 0.2},
-            pa_origin_x_mm=-70.0,
-            pa_origin_y_mm=-21.2,
-            pa_origin_z_mm=-39.7,
-        )
+        lines, contract = read_retired_connector("regular")
         gem = "\n".join(lines)
         self.assertEqual(contract["shield_potential_V"], 0.0)
         self.assertEqual(contract["grounded_sleeve_length_mm"], 0.5)
@@ -47,22 +54,7 @@ class GroundedShieldTests(unittest.TestCase):
         self.assertIn("centered_box3D", gem)
 
     def test_cell_sized_aperture_excludes_boolean_boundary_without_resizing(self) -> None:
-        lines, contract = render_grounded_circular_to_rectangular_connection(
-            electrode_id=9,
-            sleeve_x_min_mm=-68.3,
-            sleeve_x_max_mm=-67.8,
-            flange_thickness_mm=4.0,
-            center_y_mm=0.0,
-            center_z_mm=-18.4,
-            outer_radius_mm=20.776,
-            inner_radius_mm=20.276,
-            aperture_width_mm=0.5,
-            aperture_height_mm=0.2,
-            cell_mm_xyz={"x": 0.2, "y": 0.2, "z": 0.2},
-            pa_origin_x_mm=-70.0,
-            pa_origin_y_mm=-2.0,
-            pa_origin_z_mm=-20.5,
-        )
+        lines, contract = read_retired_connector("one_cell")
         discretization = contract["aperture_discretization"]
         validate_schema(
             discretization,
@@ -151,27 +143,17 @@ class GroundedShieldTests(unittest.TestCase):
                 resolve_rectangular_aperture_discretization(**(args | change))
 
     def test_rejects_aperture_smaller_than_one_cell_in_either_axis(self) -> None:
-        common = {
-            "electrode_id": 9,
-            "sleeve_x_min_mm": -68.3,
-            "sleeve_x_max_mm": -67.8,
-            "flange_thickness_mm": 4.0,
-            "center_y_mm": 0.0,
-            "center_z_mm": -18.4,
-            "outer_radius_mm": 20.776,
-            "inner_radius_mm": 20.276,
-            "cell_mm_xyz": {"x": 0.2, "y": 0.2, "z": 0.2},
-            "pa_origin_x_mm": -70.,
-            "pa_origin_y_mm": -2.0,
-            "pa_origin_z_mm": -20.5,
-        }
+        common = dict(cell_mm_xyz={"x": .2, "y": .2, "z": .2}, normal_axis="x",
+            flange_min_mm=-67.8, flange_max_mm=-63.8,
+            center_mm=dict(x=-65.8, y=0., z=-18.4), pa_origin_mm=dict(x=-70., y=-2., z=-20.5),
+            boolean_boundary_policy="exclude_shape_inside_or_on_v1")
         for width, height in ((0.199, 0.5), (0.5, 0.199)):
             with self.subTest(width=width, height=height):
                 with self.assertRaisesRegex(ValueError, "at least one SIMION cell"):
-                    render_grounded_circular_to_rectangular_connection(
+                    resolve_rectangular_aperture_discretization(
                         **common,
-                        aperture_width_mm=width,
-                        aperture_height_mm=height,
+                        mechanical_width_mm=width,
+                        mechanical_height_mm=height,
                     )
 
 

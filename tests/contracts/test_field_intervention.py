@@ -1,12 +1,12 @@
 """A single field-intervention case retains declared controls and census."""
 from pathlib import Path
+from msplatform.contracts.field_intervention import resolve_field_selector
 import tempfile
 import unittest
 
-from msplatform.backends.simion.field_intervention import (
+from msplatform.adapters.simion.field_intervention import (
     analyze_field_intervention,
     build_field_intervention_argv,
-    resolve_field_selector,
 )
 
 

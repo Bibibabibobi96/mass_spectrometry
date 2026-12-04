@@ -16,8 +16,8 @@ from msplatform.results.historical_comsol_request import validate_detector_cohor
 
 class ColdActionTests(unittest.TestCase):
     def test_read_only_output_and_rejected_solve(self):
-        for solve_count in (0, 1, False):
-            with self.subTest(solve_count=solve_count), tempfile.TemporaryDirectory() as temporary:
+        for solve_count,wire in ((0,"current"),(1,"current"),(False,"current"),(0,"retired"),(0,"mixed")):
+            with self.subTest(solve_count=solve_count,wire=wire), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
                 source = root / "source"
                 source.mkdir()
@@ -38,6 +38,7 @@ class ColdActionTests(unittest.TestCase):
                 launcher = inp / "native_sources/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1"
                 launcher.parent.mkdir(parents=True)
                 launcher.write_text("", encoding="utf-8")
+                captured_requests=[]
                 class Session:
                     run_dir, input_dir, result_dir, log_dir = run, inp, result, logs
                     run_id = "fixture"
@@ -50,6 +51,7 @@ class ColdActionTests(unittest.TestCase):
                     def add_input(self, name, record):
                         pass
                     def run_process(self, *args, **kwargs):
+                        captured_requests.append(json.loads((inp/"cold_request.json").read_bytes()))
                         events = result / "comsol_detector_events_test.csv"
                         request = result / "comsol_detector_events_test.analysis_request.json"
                         events.write_text("Ion,TofUs\n" + "".join(f"{i},70\n" for i in range(1,101)), encoding="utf-8")
@@ -58,10 +60,14 @@ class ColdActionTests(unittest.TestCase):
                             analysis_output_dir=str(result / "analysis"), event_extraction={},
                             aggregate_metrics_owner="python_reference_analysis")), encoding="utf-8")
                         (result / "ms_oaTOF_ringstack_reflectron_test.png").write_bytes(b"inert")
-                        (result / "cold_extraction.json").write_text(json.dumps(dict(native_particle_solve_count=solve_count,
-                            native_field_solve_count=0, parent_model_saved=False, candidate_model_validation="passed",
-                            nP=100, nDet=100, model_path=str(model), raw_detector_events_path=str(events),
-                            analysis_request_path=str(request))), encoding="utf-8")
+                        evidence=dict(schema_version=2,role="oa_tof_two_zone_saved_extraction",native_particle_solve_count=solve_count,
+                            native_field_solve_count=0,parent_model_saved=False,two_zone_model_validation="passed",
+                            nP=100,nDet=100,model_path=str(model),raw_detector_events_path=str(events),analysis_request_path=str(request))
+                        if wire!="current":
+                            evidence['candidate_model_validation']=evidence.pop('two_zone_model_validation')
+                        if wire=="retired":
+                            del evidence['schema_version'];del evidence['role']
+                        (result/"cold_extraction.json").write_text(json.dumps(evidence),encoding='utf8')
                         (logs / "cold_extraction.bootstrap.log").write_text("STATUS=PASS", encoding="utf-8")
                 arguments = dict(model=file_record(model), saved_context=file_record(context), geometry=file_record(geometry),
                     analysis_contract=file_record(contract), manifest_record=file_record(manifest),
@@ -69,12 +75,16 @@ class ColdActionTests(unittest.TestCase):
                 with (patch("msplatform.adapters.comsol.historical_detector_extraction.freeze_native_sources", return_value=(launcher, [])),
                       patch("msplatform.adapters.comsol.historical_detector_extraction.require_launcher_completion"),
                       patch("msplatform.adapters.comsol.historical_detector_extraction.declare_runtime_files")):
-                    if solve_count or type(solve_count) is bool:
+                    if solve_count or type(solve_count) is bool or wire!="current":
                         with self.assertRaisesRegex(ValueError, "evidence differs"):
                             _extract_action(Session(), **arguments)
                     else:
                         value = _extract_action(Session(), **arguments)
                         self.assertEqual(value["summary"]["solve_calls"], 0)
+                        self.assertEqual(captured_requests[0]['schema_version'],2)
+                        self.assertEqual(captured_requests[0]['role'],'oa_tof_two_zone_saved_extraction_request')
+                        self.assertEqual(captured_requests[0]['geometry_contract_path'],str(inp/'geometry.json'))
+                        self.assertNotIn('candidate_contract_path',captured_requests[0])
                         self.assertEqual(value["manifest_extra_fields"]["products"]["detector_export"]["kind"],
                                          "historical_detector_export")
 
@@ -232,6 +242,39 @@ class ColdActionTests(unittest.TestCase):
                 completion_path.write_text(json.dumps(completion), encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, "request identity"):
                     validate_historical_save_completion(Source())
+
+
+    def test_registered_two_zone_validator_retires_old_live_resource(self):
+        from msplatform.adapters.comsol.resources import native_resource_path
+        path=native_resource_path('oatof_validate_two_zone_solution.m')
+        self.assertTrue(path.is_file())
+        self.assertIn('function validation=oatof_validate_two_zone_solution(model,result,contract)',path.read_text(encoding='utf8'))
+        self.assertFalse(path.with_name('oatof_validate_candidate_solution.m').exists())
+        with self.assertRaisesRegex(ValueError,'unsupported'):
+            native_resource_path('oatof_validate_candidate_solution.m')
+
+    def test_sealed_original_report_stays_read_only_and_current_shape_is_distinct(self):
+        from msplatform.io.file_identity import guarded_file_identity
+        from msplatform.results.historical_comsol_source import read_sealed_two_zone_extraction_validation
+        old=dict(candidate_model_validation='passed',native_particle_solve_count=0,native_field_solve_count=0,
+            parent_model_saved=False,nP=100,nDet=100)
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/'sealed_original_report.json';path.write_text(json.dumps(old),encoding='utf8')
+            original=path.read_bytes();record=file_record(path)
+            with guarded_file_identity(path,expected_bytes=record['bytes'],expected_sha256=record['sha256']):
+                facts=read_sealed_two_zone_extraction_validation(json.loads(path.read_bytes()))
+                self.assertEqual(facts['particle_count'],100)
+                self.assertNotIn('candidate_model_validation',facts)
+            self.assertEqual(path.read_bytes(),original)
+            current=dict(old,schema_version=2,role='oa_tof_two_zone_saved_extraction')
+            with self.assertRaisesRegex(ValueError,'identity'):
+                read_sealed_two_zone_extraction_validation(current)
+            current['two_zone_model_validation']=current.pop('candidate_model_validation')
+            self.assertEqual(read_sealed_two_zone_extraction_validation(current),facts)
+            path.write_bytes(original+b' ')
+            with self.assertRaises((ValueError,OSError)):
+                with guarded_file_identity(path,expected_bytes=record['bytes'],expected_sha256=record['sha256']):
+                    read_sealed_two_zone_extraction_validation(json.loads(path.read_bytes()))
 
 
 if __name__ == "__main__":

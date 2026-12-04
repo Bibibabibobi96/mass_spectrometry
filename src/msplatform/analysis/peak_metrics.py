@@ -1,8 +1,10 @@
 """Canonical solver-independent oa-TOF peak metrics.
 
-This module contains numerical definitions only.  File parsing, plotting and
-workflow orchestration live in ``single_reflection_analysis.py`` so the metrics can be
-tested without a GUI or artifact workspace.
+This module contains numerical definitions only.  File decoding lives in
+``results.single_reflection_particle_table``; plotting lives in
+``analysis.single_reflection_plotting``. ``applications.oa_peak_analysis``
+coordinates their existing exports, so metrics remain testable without a GUI
+or artifact workspace.
 """
 
 from __future__ import annotations

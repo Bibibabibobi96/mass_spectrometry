@@ -7,7 +7,7 @@ import numpy as np
 
 from tests.particle_release.test_mt19937_disk_cone_rf_phase import _spec
 from tests.contracts import test_simion_particle_data as particle_fixture
-from msplatform.backends.simion.particle_data import adapt_native_results
+from msplatform.adapters.simion.particle_data import adapt_native_results
 from msplatform.physics import CONSTANTS
 from tests.contracts.test_support.species import fixture_ion_species
 from msplatform.results.particle_data import read_particle_data, write_particle_data
@@ -129,9 +129,9 @@ class MassScanTests(unittest.TestCase):
     def test_native_success_cache_requires_complete_detector_observation(self):
         from types import SimpleNamespace
         from unittest.mock import patch
-        from msplatform.workflows.native_tracing import _complete_trajectory
+        from msplatform.applications.native_tracing import _complete_trajectory
         artifact = SimpleNamespace(kind='trajectory_result', data_path=lambda name: Path('execution.json'))
-        with patch('msplatform.workflows.native_tracing.read_particle_data') as read:
+        with patch('msplatform.applications.native_tracing.read_particle_data') as read:
             for status in ('unavailable', 'not_requested', 'incomplete', None):
                 read.return_value = {'execution_status': 'succeeded', 'metadata': {'species': [{'species_id': 'fixture'}]}, 'data_integrity': {
                     'status': 'complete', 'detector_observation': {'status': status}}}

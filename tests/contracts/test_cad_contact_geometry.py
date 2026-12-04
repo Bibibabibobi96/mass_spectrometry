@@ -4,7 +4,9 @@ import importlib.util
 import unittest
 from unittest.mock import patch
 
-from msplatform.backends.simion import assembly_geometry, model, generic_scalar_binding
+from msplatform.adapters.simion import assembly_geometry
+from msplatform.applications import linear_scalar_fields
+from msplatform.assembly.electrode_binding import validate_contact_voltages
 from msplatform.adapters.simion import rf_fields as rf_field_execution_plan
 from msplatform.adapters.cadquery import geometry as cad_geometry
 
@@ -36,11 +38,11 @@ class ContactGeometryTests(unittest.TestCase):
         contacts=[dict(first=dict(instance_id='a',electrode_group_id='x'),
                        second=dict(instance_id='b',electrode_group_id='y'))]
         groups={'a':{'x':dict(kind='static',voltage_v=0.)},'b':{'y':dict(kind='static',voltage_v=0.)}}
-        model._validate_static_contacts(contacts,groups)
+        validate_contact_voltages(contacts,groups)
         for bad in (dict(kind='static',voltage_v=1.),dict(kind='rf',voltage_v=0.)):
             changed=copy.deepcopy(groups);changed['b']['y']=bad
             with self.subTest(bad=bad),self.assertRaisesRegex(ValueError,'equal static'):
-                model._validate_static_contacts(contacts,changed)
+                validate_contact_voltages(contacts,changed)
 
     def test_existing_primitive_serialized_bounds_on_all_axes(self):
         from msplatform.contracts.rigid_transform import RigidTransform
@@ -62,7 +64,7 @@ class ContactGeometryTests(unittest.TestCase):
         row=member(dict(kind='box',center_mm=[8.999999999999,0,0],size_mm=[2,2,2]))
         row.update(instance_id='a',electrode_group_id='metal',member_id='body',
                    representation_role='physical_solid',source_refs=[])
-        snapshot=dict(composition_plan=dict(recipe=dict(assembly_frame_id='world')))
+        snapshot=dict(composition_plan=dict(composition=dict(assembly_frame_id='world')))
         domain=dict(frame_id='world',minimum_mm=[-10,-10,-10],maximum_mm=[10,10,10])
         with self.assertRaisesRegex(ValueError,'serialized GEM physical member'):
             assembly_geometry._render_assembly_members_gem(snapshot,[row],domain=domain,pitch_mm=1,boundary='native_zero_neumann')
@@ -79,7 +81,7 @@ class ContactGeometryTests(unittest.TestCase):
             row.update(instance_id=name,electrode_group_id='metal',member_id='body',
                        representation_role='physical_solid',source_refs=[])
             rows.append(row)
-        snapshot=dict(composition_plan=dict(recipe=dict(assembly_frame_id='world')))
+        snapshot=dict(composition_plan=dict(composition=dict(assembly_frame_id='world')))
         with patch.object(cad_geometry,'placed_physical_solid',side_effect=AssertionError('unexpected CAD')):
             rendered=assembly_geometry._render_assembly_members_gem(snapshot,rows,
                 domain=dict(frame_id='world',minimum_mm=[-10,-10,-10],maximum_mm=[10,10,10]),
@@ -93,11 +95,11 @@ class ContactGeometryTests(unittest.TestCase):
         def row(x,y):
             return dict(request=dict(group_voltages=[dict(instance_id='a',electrode_group_id='x',voltage_v=x),
                                                     dict(instance_id='b',electrode_group_id='y',voltage_v=y)]))
-        generic_scalar_binding._validate_contact_sample_workpoints(contacts,{'first':row(0.,0.),'second':row(3.,3.)})
+        linear_scalar_fields._validate_contact_sample_workpoints(contacts,{'first':row(0.,0.),'second':row(3.,3.)})
         with self.assertRaisesRegex(ValueError,'equal-potential'):
-            generic_scalar_binding._validate_contact_sample_workpoints(contacts,{'valid':row(0.,0.),'invalid':row(1.,0.)})
+            linear_scalar_fields._validate_contact_sample_workpoints(contacts,{'valid':row(0.,0.),'invalid':row(1.,0.)})
         with self.assertRaisesRegex(ValueError,'equal-potential'):
-            generic_scalar_binding._validate_contact_sample_workpoints(contacts,{'missing':dict(request=dict(group_voltages=[]))})
+            linear_scalar_fields._validate_contact_sample_workpoints(contacts,{'missing':dict(request=dict(group_voltages=[]))})
 
     def test_independent_unit_family_and_reuse_refuse_contact(self):
         from types import SimpleNamespace
@@ -129,7 +131,7 @@ class ContactGeometryTests(unittest.TestCase):
                 rows.append(row)
             with self.subTest(case=case),self.assertRaisesRegex(ValueError,'ambiguous'):
                 assembly_geometry._render_assembly_members_gem(
-                    dict(composition_plan=dict(recipe=dict(assembly_frame_id='world'))),rows,
+                    dict(composition_plan=dict(composition=dict(assembly_frame_id='world'))),rows,
                     domain=dict(frame_id='world',minimum_mm=[-10,-10,-10],maximum_mm=[10,10,10]),
                     pitch_mm=1,boundary='native_zero_neumann')
 
@@ -160,7 +162,7 @@ class ContactGeometryTests(unittest.TestCase):
                                          representation_role='physical_solid',source_refs=[])
             rows.append(row)
         rendered=assembly_geometry._render_assembly_members_gem(
-            dict(composition_plan=dict(recipe=dict(assembly_frame_id='world'))),rows,
+            dict(composition_plan=dict(composition=dict(assembly_frame_id='world'))),rows,
             domain=dict(frame_id='world',minimum_mm=[-10,-10,-10],maximum_mm=[10,10,10]),
             pitch_mm=1,boundary='native_zero_neumann')
         self.assertEqual(len(rendered['electrode_mapping']),2)
@@ -189,7 +191,7 @@ class ContactGeometryTests(unittest.TestCase):
         from msplatform.components.geometry_members import assembly_geometry_members
         root=Path(__file__).resolve().parents[2]
         fixture=json.loads((root/'tests/contracts/test_support/ip_mr_current_requests.json').read_text(encoding='utf8'))
-        assembly=assemble(fixture['recipe'],{k:resolve_component(v) for k,v in fixture['component_requests'].items()})
+        assembly=assemble(fixture['composition'],{k:resolve_component(v) for k,v in fixture['component_requests'].items()})
         snapshot=dict(composition_plan=assembly.composition_plan,components_resolved=assembly.components_resolved,
                       components_source=assembly.components_source)
         members={m['member_id']:m for m in assembly_geometry_members(snapshot) if m['instance_id']=='mrtof'}

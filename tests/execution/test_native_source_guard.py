@@ -141,8 +141,9 @@ class NativeSourceGuardTests(unittest.TestCase):
             base = Path(directory)
             legacy_root, geometry_data, geometry_ref = self.fixture(base, root_name='artifacts')
             store = ArtifactStore(base / 'model-store')
-            with store.inplace_asset('native_stage', 'model-fixture') as (model_id, asset, _claim, seal):
-                run = asset / 'runs' / '20261127_010102__test__python__model'
+            model_run_id = '20261127_010102__test__python__model'
+            with store.inplace_asset('native_stage', 'model-fixture', run_id=model_run_id) as (model_id, asset, _claim, seal):
+                run = asset / 'runs' / model_run_id
                 run.mkdir(parents=True)
                 (run / TERMINAL_LOCK_NAME).touch()
                 copied = run / 'geometry_manifest.json'
@@ -161,8 +162,19 @@ class NativeSourceGuardTests(unittest.TestCase):
                 manifest.write_text(json.dumps(document), encoding='utf-8')
                 reference = {'manifest': file_record(manifest), 'product_id': 'model'}
                 seal()
-            with store.inplace_asset('native_stage', 'field-fixture') as (field_id, asset, _claim, seal):
-                field_run = asset / 'runs' / '20261127_010103__test__python__field'
+            with guard_native_source(reference, expected_kind='prepared_model',
+                    expected_artifact_root=legacy_root, artifact_store=store,
+                    require_registered_stage=True) as product:
+                self.assertEqual(product.data_path('model'), model)
+                self.assertEqual(product.producer['status'], 'success')
+            with self.assertRaisesRegex(ValueError, 'belong to the selected Store'):
+                with guard_native_source(geometry_ref, expected_kind='geometry_artifact',
+                        expected_artifact_root=legacy_root, artifact_store=store,
+                        require_registered_stage=True):
+                    self.fail('Historical product satisfied a current Store requirement')
+            field_run_id = '20261127_010103__test__python__field'
+            with store.inplace_asset('native_stage', 'field-fixture', run_id=field_run_id) as (field_id, asset, _claim, seal):
+                field_run = asset / 'runs' / field_run_id
                 field_run.mkdir(parents=True)
                 (field_run / TERMINAL_LOCK_NAME).touch()
                 model_copy = field_run / 'prepared.json'
@@ -182,8 +194,9 @@ class NativeSourceGuardTests(unittest.TestCase):
                 field_manifest.write_text(json.dumps(document), encoding='utf-8')
                 field_reference = {'manifest': file_record(field_manifest), 'product_id': 'solution'}
                 seal()
-            with store.inplace_asset('native_stage', 'raw-scalar-fixture') as (raw_id, asset, _claim, seal):
-                raw_run = asset / 'runs' / '20261127_010104__test__python__scalar'
+            raw_run_id = '20261127_010104__test__python__scalar'
+            with store.inplace_asset('native_stage', 'raw-scalar-fixture', run_id=raw_run_id) as (raw_id, asset, _claim, seal):
+                raw_run = asset / 'runs' / raw_run_id
                 raw_run.mkdir(parents=True)
                 (raw_run / TERMINAL_LOCK_NAME).touch()
                 payload = raw_run / 'scalar.pa'

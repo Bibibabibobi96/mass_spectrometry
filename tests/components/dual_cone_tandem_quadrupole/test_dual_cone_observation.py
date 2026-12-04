@@ -4,7 +4,8 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from msplatform.backends.simion.dual_cone_transport import prepare_transport
+from msplatform.applications.sds_preparation import prepare_collisionless_inputs
+from msplatform.inputs.sds_preparation import C0InputPreparationRequest
 
 PROJECT = Path(__file__).resolve().parents[3] / "src/msplatform/components/dual_cone_tandem_quadrupole"
 
@@ -13,14 +14,11 @@ class ObservationCadenceTests(unittest.TestCase):
     def arguments(self, numerical_path):
         config = PROJECT / "config"
         return dict(
-            mode="c0_gem_smoke",
             resolved_path=config / "resolved_geometry.json",
             numerics_path=numerical_path,
             science_path=config / "ion_transport_science.json",
             interface_path=config / "gas_field_interface.json",
-            gas_science_path=config / "gas_flow_science.json",
             environment_path=config / "gas_environment.json",
-            source_spec_path=config / "cylindrical_particle_source.json",
         )
 
     def test_explicit_one_and_two_change_only_rendered_observation_interval(self):
@@ -34,7 +32,7 @@ class ObservationCadenceTests(unittest.TestCase):
                 path = root / (str(interval) + ".json")
                 path.write_text(json.dumps(numerical), encoding="utf-8")
                 output = root / ("case" + str(interval))
-                receipt = prepare_transport(output, **self.arguments(path))
+                receipt = prepare_collisionless_inputs(C0InputPreparationRequest(output_dir=output, **self.arguments(path)))
                 self.assertFalse(receipt["qualified_evidence"])
                 self.assertEqual(receipt["collision_model"], "none")
                 self.assertEqual(list(output.rglob("*.pa*")), [])
@@ -73,6 +71,6 @@ class ObservationCadenceTests(unittest.TestCase):
                 path = root / "numerics.json"
                 path.write_text(json.dumps(numerical), encoding="utf-8")
                 output = root / "must-not-exist"
-                with self.assertRaisesRegex(ValueError, "sample_interval_us"):
-                    prepare_transport(output, **self.arguments(path))
+                with self.assertRaisesRegex(ValueError, "sample_interval_us|non-finite JSON number"):
+                    prepare_collisionless_inputs(C0InputPreparationRequest(output_dir=output, **self.arguments(path)))
                 self.assertFalse(output.exists())

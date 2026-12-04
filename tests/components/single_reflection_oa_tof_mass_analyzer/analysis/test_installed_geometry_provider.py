@@ -9,14 +9,14 @@ import sys
 import tempfile
 import unittest
 
-from msplatform.examples import load_example_document as load_example
+from msplatform.examples import load_example_document
 from msplatform.components.single_reflection_tof.provider import resolve_component
 from msplatform.components.single_reflection_tof.registration import members
 
 
 class InstalledGeometryProviderTests(unittest.TestCase):
     def test_real_example_resolves_downstream_without_source_sampling(self):
-        study = load_example('rf_split_oatof_native_small_v1')
+        study = load_example_document('rf_split_oatof_native_small_v1')
         original = copy.deepcopy(study)
         result = resolve_component(study['component_requests']['tof']['design'])
         resolved, interface = result['resolved_design'], result['assembly_interface']
@@ -37,10 +37,10 @@ class InstalledGeometryProviderTests(unittest.TestCase):
 from pathlib import Path
 src=Path(sys.argv[1]).resolve(strict=True)
 sys.path.insert(0,str(src))
-from msplatform.examples import load_example_document as load_example
+from msplatform.examples import load_example_document
 from msplatform.components.single_reflection_tof.provider import resolve_component
 assert Path(sys.modules[resolve_component.__module__].__file__).resolve()==src/'msplatform/components/single_reflection_tof/provider.py'
-x=resolve_component(load_example('rf_split_oatof_native_small_v1')['component_requests']['tof']['design'])
+x=resolve_component(load_example_document('rf_split_oatof_native_small_v1')['component_requests']['tof']['design'])
 for prefix in ('projects','integrations','common','msplatform.backends','msplatform.execution'):
  assert not any(k==prefix or k.startswith(prefix+'.') for k in sys.modules), prefix
 print(json.dumps({'schema':x['assembly_interface']['schema_version'],'module':resolve_component.__module__}))
@@ -54,8 +54,8 @@ print(json.dumps({'schema':x['assembly_interface']['schema_version'],'module':re
 
     def test_unknown_example_and_conflicting_physical_input_rejected(self):
         with self.assertRaises(ValueError):
-            load_example('rf_oatof_functional_v1')
-        design = load_example('rf_split_oatof_native_small_v1')['component_requests']['tof']['design']
+            load_example_document('rf_oatof_functional_v1')
+        design = load_example_document('rf_split_oatof_native_small_v1')['component_requests']['tof']['design']
         for mutate in (lambda x: x.update(fake_source={}),
                        lambda x: x['geometry_mm'].update(detector_radius=-1),
                        lambda x: x.update(schema_version=True)):

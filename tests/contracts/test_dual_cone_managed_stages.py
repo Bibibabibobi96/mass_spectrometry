@@ -8,7 +8,7 @@ import unittest
 from dataclasses import replace
 from unittest.mock import patch
 
-from msplatform.backends.simion.model import RF_PHYSICS
+from msplatform.adapters.simion.prepared_model import RF_PHYSICS
 from msplatform.io.manifest_records import file_record
 from tests.contracts.test_support.dual_cone_transport import request, ROOT
 from tests.contracts.test_dual_cone_stages import CLOCK
@@ -21,41 +21,11 @@ class ManagedIndependentStagesTests(unittest.TestCase):
     def test_proper_placement_reuses_local_basis_and_preserves_source_frame_binding(self):
         self._exercise_independent_stages(placed=True)
 
-    def test_named_targets_call_existing_managed_stages_and_read_complete_trajectory_without_tools(self):
-        self._exercise_independent_stages(targeted=True)
 
     @patch.dict(os.environ, {"MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN": ""})
-    def _exercise_independent_stages(self, *, placed=False, targeted=False):
+    def _exercise_independent_stages(self, *, placed=False):
         from tests.contracts.test_execution_runtime import NormalOwnerTests
-        from msplatform.workflows.dual_cone_stages import build_geometry, prepare_model, solve_fields, trace_from_saved_fields
-        if targeted:
-            from msplatform.workflows.dual_cone_stages import plan_to, run_to
-
-            def build_geometry(**arguments):
-                context = arguments.pop("context")
-                arguments.pop("artifact_store", None)
-                return run_target(plan_to(target="geometry", request={"geometry": arguments}), context=context)
-
-            def prepare_model(reference, **arguments):
-                context = arguments.pop("context")
-                arguments.pop("artifact_store", None)
-                return run_target(plan_to(target="model", request={"model": arguments},
-                    available={"geometry": reference}), context=context)
-
-            def solve_fields(reference, **arguments):
-                context = arguments.pop("context")
-                arguments.pop("artifact_store", None)
-                prior = arguments.pop("reuse_fields_reference", None)
-                available = {"model": reference}
-                if prior is not None:
-                    available["fields"] = prior
-                return run_target(plan_to(target="fields", request={"fields": arguments}, available=available), context=context)
-
-            def trace_from_saved_fields(reference, **arguments):
-                context = arguments.pop("context")
-                arguments.pop("artifact_store", None)
-                return run_target(plan_to(target="trajectory", request={"trajectory": arguments},
-                    available={"fields": reference}), context=context)
+        from msplatform.applications.dual_cone_native import build_geometry, prepare_model, solve_fields, trace_from_saved_fields
         from msplatform.execution.capacity_ledger import initialize_capacity_ledger
         from msplatform.execution.capacity_protection import load_capacity_protection_leases
 
@@ -99,15 +69,9 @@ class ManagedIndependentStagesTests(unittest.TestCase):
             artifacts = context.workspace / "artifacts"
             artifacts.mkdir(parents=True)
             initialize_capacity_ledger(artifacts, objects=[])
-            from msplatform.execution.owner import standalone_native_store
             from msplatform.storage import ArtifactStore
             store = ArtifactStore(root / "store")
 
-            def run_target(plan, **kwargs):
-                if not plan["stages"]:
-                    return run_to(plan, **kwargs)
-                with standalone_native_store(store, task_key="dual-cone-target-test", budget=1024**3):
-                    return run_to(plan, **kwargs)
 
             calls = []
 
@@ -301,50 +265,6 @@ class ManagedIndependentStagesTests(unittest.TestCase):
                     context=context,
                     artifact_store=store,
                 )
-            if targeted:
-                full_request = dict(
-                    geometry=dict(resolved=values["resolved"], numerics=numerics),
-                    model=dict(electric_field=changed_drive, clock=CLOCK, physics=RF_PHYSICS,
-                               clock_authority_reference=clockrows),
-                    fields=dict(numerics=numerics),
-                    trajectory=dict(gas_field_reference=gas_reference,
-                        source_spec_path=ROOT / "src/msplatform/components/dual_cone_tandem_quadrupole/config/cylindrical_particle_source.json",
-                        numerics_path=ROOT / "src/msplatform/components/dual_cone_tandem_quadrupole/config/simion_solver_numerics.json",
-                        interface_path=ROOT / "src/msplatform/components/dual_cone_tandem_quadrupole/config/gas_field_interface.json",
-                        collision_science=values["science"]["gas"], collision_sds_dir=sds))
-                full_plan = plan_to(target="trajectory", request=full_request)
-                self.assertEqual(full_plan["stages"], ["geometry", "model", "fields", "trajectory"])
-                mutable_source = root / "mutable-source.json"
-                mutable_source.write_bytes(Path(full_request["trajectory"]["source_spec_path"]).read_bytes())
-                import copy
-                mutable_request = copy.deepcopy(full_request)
-                mutable_request["trajectory"]["source_spec_path"] = mutable_source
-                selected_plan = plan_to(target="trajectory", request=mutable_request)
-                changed_spec = json.loads(mutable_source.read_text())
-                changed_spec["sampling"]["seed"] += 1
-                mutable_source.write_text(json.dumps(changed_spec))
-                with patch("msplatform.execution.owner.run_managed_stage") as no_changed_owner:
-                    with self.assertRaisesRegex(ValueError, "authority changed"):
-                        run_target(selected_plan, context=context)
-                    no_changed_owner.assert_not_called()
-                rebound = plan_to(target="fields", request={"model": full_request["model"], "fields": full_request["fields"]},
-                                  available={"geometry": geometry, "fields": fields})
-                self.assertEqual(rebound["stages"], ["model", "fields"])
-                before = len(calls)
-                with patch("msplatform.execution.owner.run_managed_stage") as no_owner:
-                    existing = plan_to(target="trajectory", available={"trajectory": trajectory})
-                    self.assertEqual(existing["stages"], [])
-                    self.assertEqual(run_target(existing).reference, trajectory.reference)
-                    with self.assertRaisesRegex(ValueError, "new scientific request"):
-                        plan_to(target="trajectory", request={"trajectory": {"source_spec_path": "changed"}},
-                                available={"trajectory": trajectory})
-                    import copy
-                    tampered = copy.deepcopy(existing)
-                    tampered["stages"] = ["trajectory"]
-                    with self.assertRaisesRegex(ValueError, "modified"):
-                        run_target(tampered)
-                    no_owner.assert_not_called()
-                self.assertEqual(len(calls), before)
             self.assertEqual(len(calls), 16)
             self.assertEqual(sum("refine_rf_field_family.lua" in " ".join(args) for args in calls), 1)
             self.assertEqual(trajectory.metadata["refine_calls"], 0)
@@ -401,37 +321,6 @@ class ManagedIndependentStagesTests(unittest.TestCase):
             for path, original in original_records.items():
                 self.assertEqual(file_record(path, "required_evidence"), original)
 
-            if targeted:
-                before = len(calls)
-                from msplatform.workflows import dual_cone_stages as target_workflow
-                actual_solve = target_workflow.solve_fields
-                previous_family_paths = original_family_paths
-
-                def capture_fresh_fields(*args, **kwargs):
-                    nonlocal original_family_paths
-                    published = actual_solve(*args, **kwargs)
-                    original_family_paths = {published.data_path(name) for name in (
-                        "family_raw", "family_surface", "family_carrier", "surface_witnesses",
-                        *["response_" + str(eid) for eid in (1, 2, 3, 11, 12, 21, 22)])}
-                    return published
-
-                try:
-                    with patch("msplatform.execution.run_session.run_observed_process", side_effect=observed), patch.object(
-                            target_workflow, "solve_fields", side_effect=capture_fresh_fields):
-                        fresh_target = run_target(full_plan, context=context)
-                finally:
-                    original_family_paths = previous_family_paths
-                self.assertEqual(len(calls) - before, 12)
-                self.assertEqual(fresh_target.metadata["execution_count"], 100)
-                self.assertEqual(fresh_target.metadata["mother_count"], 100)
-                self.assertEqual(load_capacity_protection_leases(artifacts)["audit"], [])
-                for path, original in original_records.items():
-                    self.assertEqual(file_record(path, "required_evidence"), original)
-                print("TARGET_COMPOSITION_INERT_PROOF=" + json.dumps(dict(
-                    native_qualification=False, geometry_calls=3, model_calls=3, fields_calls=3,
-                    drive_rebind_model_and_audit_calls=4, saved_fly_calls=3, changed_source_fly_calls=3,
-                    complete_trajectory_calls=0, fresh_full_target_calls=len(calls)-before,
-                    fresh_stages=full_plan["stages"], mother_count=100)))
 
     def _gas_source(self, context):
         from tests.test_support.historical_capacity_witness import record_historical_object
@@ -452,7 +341,7 @@ class ManagedIndependentStagesTests(unittest.TestCase):
         return fixture["reference"]
 
     def test_public_saved_fly_rejects_missing_unknown_and_tampered_sources_before_owner(self):
-        from msplatform.workflows.dual_cone_stages import trace_from_saved_fields
+        from msplatform.applications.dual_cone_native import trace_from_saved_fields
         from tests.contracts.test_dual_cone_stages import fields_fixture
 
         for scenario in ("missing", "unknown_writer", "tampered"):
@@ -484,8 +373,8 @@ class ManagedIndependentStagesTests(unittest.TestCase):
     def test_saved_model_program_consumes_selected_seven_group_drive(self):
         import math, subprocess
         from msplatform.adapters.simion.resources import native_resource_path
-        from msplatform.backends.simion.dual_cone_transport import _render_run_config
-        from msplatform.backends.simion.dual_cone_stages import render_model_stage_configuration
+        from msplatform.adapters.simion.dual_cone_input_files import _render_run_config
+        from msplatform.adapters.simion.dual_cone_model_projection import render_model_stage_configuration
         from tests.contracts.test_dual_cone_stages import model
         from tests.contracts.test_support.dual_cone_transport import LUA, native_request
 

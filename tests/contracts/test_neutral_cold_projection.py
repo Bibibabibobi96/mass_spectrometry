@@ -10,7 +10,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from tests.contracts import test_static_world_model as fixture
-from msplatform.backends.simion import assembly_geometry, generic_geometry, model
+from msplatform.adapters.simion import generic_geometry
+from msplatform.adapters.simion import prepared_model as model
 
 
 class NeutralColdProjectionTests(unittest.TestCase):
@@ -63,24 +64,20 @@ class NeutralColdProjectionTests(unittest.TestCase):
 
     def test_isolated_cold_projection_needs_no_provider_registration(self):
         import msplatform
-        module_paths = {name: str(Path(module.__file__).resolve()) for name, module in
-                        (('assembly_geometry', assembly_geometry), ('generic_geometry', generic_geometry), ('model', model))}
         payload = dict(compiled=asdict(self.sealed), components=self.case.assembly.components_resolved,
-                       drive=self.case.drive, physics=model.RF_PHYSICS, modules=module_paths,
+                       drive=self.case.drive, physics=model.RF_PHYSICS,
                        source_root=str(Path(msplatform.__file__).resolve().parent.parent))
         code = '''
-import importlib.util,json,sys
+import json,sys
 sys.path.insert(0,sys.argv[2])
-p=json.load(open(sys.argv[1],encoding="utf-8"))
-for name in ("assembly_geometry","generic_geometry","model"):
- key="msplatform.backends.simion."+name
- spec=importlib.util.spec_from_file_location(key,p["modules"][name]);m=importlib.util.module_from_spec(spec);sys.modules[key]=m;spec.loader.exec_module(m)
+with open(sys.argv[1],encoding="utf-8") as source:
+ p=json.load(source)
 from msplatform.components.registry import project_descriptor
 try: project_descriptor("toy_registered")
 except ValueError: pass
 else: raise AssertionError("unexpected toy provider registration")
-from msplatform.backends.simion.compiler import CompiledSimionGeometry
-from msplatform.backends.simion.model import _compile_static_world_published_model
+from msplatform.adapters.simion.model_types import CompiledSimionGeometry
+from msplatform.adapters.simion.prepared_model import _compile_static_world_published_model
 p["compiled"]["downstream_specs"]=tuple(p["compiled"]["downstream_specs"])
 c=CompiledSimionGeometry(**p["compiled"])
 m=_compile_static_world_published_model(c,p["components"],drive=p["drive"],physics=p["physics"])
@@ -109,7 +106,7 @@ print("COLD_MODEL="+json.dumps(m.document,sort_keys=True))
 
     def test_public_build_rejects_untrusted_projection_before_owner(self):
         from unittest.mock import patch
-        from msplatform.backends.simion import operations
+        from msplatform.applications import simion_operations as operations
         limits = dict(wall_clock_seconds=120, transient_run_directory_bytes=1048576,
             process_tree_working_set_bytes=1048576, minimum_system_available_memory_bytes=1048576,
             compact_final_retained_bytes=1048576, automatic_retry_count=0)
@@ -118,7 +115,8 @@ print("COLD_MODEL="+json.dumps(m.document,sort_keys=True))
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)/'stage.json'
             path.write_text(json.dumps(policy), encoding='utf-8')
-            context = SimpleNamespace(tools={'simion':Path(sys.executable)}, stage_policy_path=path, environment=None)
+            context = SimpleNamespace(tools={'simion':Path(sys.executable)}, stage_policy_path=path, environment=None,
+                                      execution_root=Path(directory) / 'execution')
             with patch('msplatform.execution.owner.run_managed_stage') as owner:
                 with self.assertRaisesRegex(ValueError, 'caller-supplied'):
                     operations.build_geometry(self.sealed, context=context)
@@ -133,7 +131,7 @@ print("COLD_MODEL="+json.dumps(m.document,sort_keys=True))
         from unittest.mock import patch
         import msplatform
         from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import make_context
-        from msplatform.backends.simion import operations
+        from msplatform.applications import simion_operations as operations
         from msplatform.execution.run_session import RunSession
         _inert_simion_leaf.original = RunSession.run_process
         private = {'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN':'',
@@ -160,20 +158,13 @@ print("COLD_MODEL="+json.dumps(m.document,sort_keys=True))
             request_path=root/'cold_request.json'; request_path.write_text(json.dumps(request), encoding='utf-8')
             repo = Path(fixture.__file__).resolve().parents[2]
             source = Path(msplatform.__file__).resolve().parent.parent
-            module_paths={name:str(Path(module.__file__).resolve()) for name,module in
-                (('assembly_geometry',assembly_geometry),('generic_geometry',generic_geometry),('model',model),('operations',operations))}
-            modules=root/'modules.json';modules.write_text(json.dumps(module_paths),encoding='utf-8')
             child = '''
-import importlib.util,json,sys
+import importlib.util,sys
 sys.path[:0]=[sys.argv[2],sys.argv[3]]
-import msplatform.backends.simion as package
-paths=json.load(open(sys.argv[4],encoding="utf-8"))
-for name in ("assembly_geometry","generic_geometry","model","operations"):
- key="msplatform.backends.simion."+name;spec=importlib.util.spec_from_file_location(key,paths[name]);m=importlib.util.module_from_spec(spec);sys.modules[key]=m;spec.loader.exec_module(m);setattr(package,name,m)
-s=importlib.util.spec_from_file_location("cold_fixture",sys.argv[5]);m=importlib.util.module_from_spec(s);s.loader.exec_module(m);m._cold_public_model(sys.argv[1])
+s=importlib.util.spec_from_file_location("cold_fixture",sys.argv[4]);m=importlib.util.module_from_spec(s);s.loader.exec_module(m);m._cold_public_model(sys.argv[1])
 '''
             result=subprocess.run([sys.executable,'-I','-B','-c',child,str(request_path),str(repo),str(source),
-                                   str(modules),str(Path(__file__).resolve())],cwd=root,capture_output=True,
+                                   str(Path(__file__).resolve())],cwd=root,capture_output=True,
                                   text=True,encoding='utf-8',timeout=600,check=False)
             self.assertEqual(result.returncode,0,result.stderr)
             self.assertIn('PUBLIC_COLD_MODEL=PASS',result.stdout)
@@ -237,7 +228,7 @@ def _cold_public_model(request_path):
     """Called only by isolated child; no registration of the external toy provider."""
     import os
     from unittest.mock import patch
-    from msplatform.backends.simion import operations
+    from msplatform.applications import simion_operations as operations
     from msplatform.components.registry import project_descriptor
     from msplatform.execution.context import ExecutionContext
     from msplatform.execution.run_session import RunSession

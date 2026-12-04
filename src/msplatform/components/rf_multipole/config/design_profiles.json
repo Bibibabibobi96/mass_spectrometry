@@ -12,7 +12,7 @@
       "optimization_envelope": "variants/quadrupole/config/optimization_envelope_official.json",
       "sha256": {
         "design_request": "56B94C3946634B03C4761A9A2053F6EA7893EE5C864BEC4591909E9F3B61431B",
-        "design_variables": "A483EDDD661AB49DD5A9F2267FF5DC2A366EF28FD89C2DD327AF8F10785C4A4C",
+        "design_variables": "9E0F65524DDF2B8DADD52ED8909915BA4B07C1F729A2EE2ADC61E28FA533502D",
         "optimization_envelope": "A1AE1187CACBCE8E0E4CC1DAC2F846B37503BD7E186C812E08F8927B853AE8AA"
       },
       "identity": {
@@ -37,7 +37,7 @@
       "optimization_envelope": "variants/quadrupole/config/optimization_envelope_official.json",
       "sha256": {
         "design_request": "56B94C3946634B03C4761A9A2053F6EA7893EE5C864BEC4591909E9F3B61431B",
-        "design_variables": "A483EDDD661AB49DD5A9F2267FF5DC2A366EF28FD89C2DD327AF8F10785C4A4C",
+        "design_variables": "9E0F65524DDF2B8DADD52ED8909915BA4B07C1F729A2EE2ADC61E28FA533502D",
         "optimization_envelope": "A1AE1187CACBCE8E0E4CC1DAC2F846B37503BD7E186C812E08F8927B853AE8AA"
       },
       "identity": {
@@ -62,7 +62,7 @@
       "optimization_envelope": "variants/quadrupole/config/optimization_envelope_mass_filter.json",
       "sha256": {
         "design_request": "511B2473A6B8747746B1AFE26E7D8C9DF224B4B5CC1BC9F012AC77AE9EAFD7E6",
-        "design_variables": "A483EDDD661AB49DD5A9F2267FF5DC2A366EF28FD89C2DD327AF8F10785C4A4C",
+        "design_variables": "9E0F65524DDF2B8DADD52ED8909915BA4B07C1F729A2EE2ADC61E28FA533502D",
         "optimization_envelope": "83FEF4B76BCD78F86C9CB8EC5F06131DB9A07185B0884EE16F18A6B03B312410"
       },
       "identity": {
@@ -87,7 +87,7 @@
       "optimization_envelope": "variants/quadrupole/config/optimization_envelope_explicit_axial.json",
       "sha256": {
         "design_request": "A354108A18C33A67561C7DE298008739BC3F282E46091F75E5307215ABCC0FF3",
-        "design_variables": "D14AC36E604C142D08E6EB9BA62DFE11D0DD7A58273545B7B53DC745DE73FB73",
+        "design_variables": "9C151FEDA161852ED6FBE6DC22DCD4E4C902D2530FCFF5E6669453B7FDF41969",
         "optimization_envelope": "502ADFE7D7558A638C8D70E13F3668A424BC706C7C379BCCAAFB2AAA809F1F7F"
       },
       "identity": {
@@ -113,7 +113,7 @@
       "optimization_envelope": "variants/quadrupole/config/optimization_envelope.json",
       "sha256": {
         "design_request": "AF72BE4F120503AB9451F7F498598292F651A9B2F2E2327E9B76751B3B097026",
-        "design_variables": "45F8D28E1601E829DCB9F33B8C7AF21C2A79F0E81B7B996D8347DD525274F6FD",
+        "design_variables": "EA8D8934C59CD6B7862A064DB41112BC0FFA835B604F13CA8222841B9AB178CF",
         "optimization_envelope": "63FE49E6B1C21C1CA44005BF5EC0372D92E74FEE987ECBBB4405806862DB1CF1"
       },
       "identity": {
@@ -139,7 +139,7 @@
       "optimization_envelope": "variants/quadrupole/config/optimization_envelope.json",
       "sha256": {
         "design_request": "AF72BE4F120503AB9451F7F498598292F651A9B2F2E2327E9B76751B3B097026",
-        "design_variables": "45F8D28E1601E829DCB9F33B8C7AF21C2A79F0E81B7B996D8347DD525274F6FD",
+        "design_variables": "EA8D8934C59CD6B7862A064DB41112BC0FFA835B604F13CA8222841B9AB178CF",
         "optimization_envelope": "63FE49E6B1C21C1CA44005BF5EC0372D92E74FEE987ECBBB4405806862DB1CF1"
       },
       "identity": {
@@ -165,7 +165,7 @@
       "optimization_envelope": "variants/hexapole/config/optimization_envelope.json",
       "sha256": {
         "design_request": "0C611CEFD8059CAE88001111418AD21FECC2C9616448128A03F3B103F83DA744",
-        "design_variables": "45F8D28E1601E829DCB9F33B8C7AF21C2A79F0E81B7B996D8347DD525274F6FD",
+        "design_variables": "EA8D8934C59CD6B7862A064DB41112BC0FFA835B604F13CA8222841B9AB178CF",
         "optimization_envelope": "A43911071ECE265299661EAE14F831966FAFACE1475A384F9FAF519262243A3E"
       },
       "identity": {
@@ -191,7 +191,7 @@
       "optimization_envelope": "variants/hexapole/config/optimization_envelope.json",
       "sha256": {
         "design_request": "0C611CEFD8059CAE88001111418AD21FECC2C9616448128A03F3B103F83DA744",
-        "design_variables": "45F8D28E1601E829DCB9F33B8C7AF21C2A79F0E81B7B996D8347DD525274F6FD",
+        "design_variables": "EA8D8934C59CD6B7862A064DB41112BC0FFA835B604F13CA8222841B9AB178CF",
         "optimization_envelope": "A43911071ECE265299661EAE14F831966FAFACE1475A384F9FAF519262243A3E"
       },
       "identity": {
@@ -217,7 +217,7 @@
       "optimization_envelope": "variants/octupole/config/optimization_envelope.json",
       "sha256": {
         "design_request": "3E7FB1FF8CDCECDB392B8870CD4980117E0557C64F7D34A17447EAEDAE284F1C",
-        "design_variables": "C8EDD333414BDC539E379710CECB45EBE7A6C4AB698A4CB3EB6E519883E1959F",
+        "design_variables": "6961119AB82C1F93A7A451E2CF8872329F845DDF01AEDF908AAF686720614440",
         "optimization_envelope": "2F239693C374F8F05DD0756DFBAAF544889D11EF9AE08511FA965063D29DD3BE"
       },
       "identity": {
@@ -243,7 +243,7 @@
       "optimization_envelope": "variants/octupole/config/optimization_envelope.json",
       "sha256": {
         "design_request": "3E7FB1FF8CDCECDB392B8870CD4980117E0557C64F7D34A17447EAEDAE284F1C",
-        "design_variables": "C8EDD333414BDC539E379710CECB45EBE7A6C4AB698A4CB3EB6E519883E1959F",
+        "design_variables": "6961119AB82C1F93A7A451E2CF8872329F845DDF01AEDF908AAF686720614440",
         "optimization_envelope": "2F239693C374F8F05DD0756DFBAAF544889D11EF9AE08511FA965063D29DD3BE"
       },
       "identity": {
@@ -269,7 +269,7 @@
       "optimization_envelope": "variants/octupole/config/optimization_envelope_grounded_shell.json",
       "sha256": {
         "design_request": "10A7706B77A692CED9C2C67438A474A9370AC0E23F4F5881A18E56AE275C139E",
-        "design_variables": "C8EDD333414BDC539E379710CECB45EBE7A6C4AB698A4CB3EB6E519883E1959F",
+        "design_variables": "6961119AB82C1F93A7A451E2CF8872329F845DDF01AEDF908AAF686720614440",
         "optimization_envelope": "435D6DE7EB5D3284DD2F853214474EA48572AB4945363312BE3F0C6BF9ED0761"
       },
       "identity": {

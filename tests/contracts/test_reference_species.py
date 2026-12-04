@@ -11,7 +11,7 @@ from msplatform.physics import CONSTANTS, ELECTRON_CONSTANTS
 from msplatform.inputs.tracing_author import read_trace_author
 from msplatform.results.particle_data import read_particle_data
 from msplatform.storage import ArtifactStore
-from msplatform.workflows.tracing import run_recipe
+from msplatform.compute.trace_input import calculate_trace_input
 
 
 class ReferenceSpeciesTests(unittest.TestCase):
@@ -56,7 +56,7 @@ weight = {weight}
             recipe = root / "three.toml"
             recipe.write_text(text, encoding="utf-8")
             resolved = read_trace_author(recipe).to_dict()
-            output = run_recipe(recipe, artifact_root=root / "store")
+            output = calculate_trace_input(recipe, artifact_root=root / "store")
             data = read_particle_data(ArtifactStore(root / "store").inspect_run(output["run_id"]))
             self.assertEqual(data["metadata"]["species"], resolved["species"])
             self.assertEqual([row["weight"] for row in data["initial_states"]], [2.0, 0.5, 4.0])

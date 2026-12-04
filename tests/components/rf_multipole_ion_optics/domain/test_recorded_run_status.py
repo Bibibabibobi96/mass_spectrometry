@@ -21,7 +21,7 @@ class RecordedRunStatusTests(unittest.TestCase):
 
 
     def test_explicit_recorded_status_holds_same_store_source_and_rejects_tampering(self):
-        from msplatform.applications.rf_recorded_comparison import hold_comparison_run_sources
+        from msplatform.applications.rf_comparison_admission import hold_comparison_run_sources
         from msplatform.results.rf_run_status import read_run_status
         from msplatform.io.manifest_records import file_record
         from unittest.mock import patch
@@ -49,7 +49,7 @@ class RecordedRunStatusTests(unittest.TestCase):
 
 
     def test_explicit_recorded_status_keeps_nonready_source_states(self):
-        from msplatform.applications.rf_recorded_comparison import hold_comparison_run_sources
+        from msplatform.applications.rf_comparison_admission import hold_comparison_run_sources
         from msplatform.results.rf_run_status import read_run_status
         for state,expected in (("publishing","PRESENT_UNPUBLISHED"),("failed","UNAVAILABLE"),("deleted","UNAVAILABLE")):
             with self.subTest(state=state),tempfile.TemporaryDirectory() as temporary:

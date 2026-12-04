@@ -1,18 +1,21 @@
 """Diagnose paired OA pulse trajectories in mm, m/s and absolute instrument us.
 
-Consumes canonical CSV exports, never solver models. Missing later states and
-missed observation times remain explicit; no physical equivalence is inferred.
+Consumes the COMSOL exchange records and the published SIMION observation table.
+Missing later states and missed observation times remain explicit diagnostics.
 """
 from __future__ import annotations
 
 import csv
+from collections.abc import Iterable
 import json
 import math
 from pathlib import Path
 from typing import Any
 
-from msplatform.io.manifest_records import record_path
+from msplatform.io.manifest_records import file_record, record_path
 from msplatform.contracts.particle_state import binary64_serialization_close
+from msplatform.results.paired_pulse_differences import write_differences
+from msplatform.results.paired_pulse_observations import open_observation_report_batches
 
 
 FIELDS = ("x_mm", "y_mm", "z_mm", "vx_m_per_s", "vy_m_per_s", "vz_m_per_s")
@@ -64,7 +67,7 @@ def _initial(row: dict[str, str], source: dict[str, str], time: float, label: st
         raise ValueError(f"{label} differs from original source 6D/clock")
 
 
-def _observations(rows: list[dict[str, str]], source: dict[int, dict[str, str]], plan: dict,
+def _observations(rows: Iterable[dict[str, Any]], source: dict[int, dict[str, str]], plan: dict,
                   *, simion: bool) -> dict[tuple[int, float], dict[str, str]]:
     observations = {}
     initials = {}
@@ -119,16 +122,16 @@ def _availability(row: dict[str, str] | None, time: float) -> str:
     return "available"
 
 
-def compare_paired_accelerator_pulse(plan_path: Path, comsol_csv: Path, simion_csv: Path,
+def compare_paired_accelerator_pulse(plan_path: Path, comsol_csv: Path, simion_collection_path: Path,
                                    output_dir: Path) -> dict[str, Any]:
-    """Write a full outer-paired diagnostic report and differences CSV.
+    """Write a full outer-paired diagnostic report and typed differences table.
 
     Original IDs, source 6D and clock must agree or ValueError is raised. Later
     missing/nonfinite states and missed times are diagnostics, never interpolated.
     Input identity guards belong to the execution owner; payloads are read once.
     """
     plan = json.loads(plan_path.read_text(encoding="utf-8-sig"))
-    if plan["schema_version"] != 1 or plan["role"] != "paired_accelerator_pulse_plan":
+    if type(plan.get("schema_version")) is not int or plan["schema_version"] != 2 or plan["role"] != "paired_accelerator_pulse_plan":
         raise ValueError("paired pulse plan identity differs")
     times = [_finite(value, "declared time") for value in plan["observation_times_us"]]
     if (not times or times[0] != plan["source_time_us"]
@@ -145,7 +148,10 @@ def compare_paired_accelerator_pulse(plan_path: Path, comsol_csv: Path, simion_c
         for field in FIELDS:
             _finite(row[field], f"source {field}")
     comsol = _observations(_rows(comsol_csv, COMSOL_COLUMNS), source, plan, simion=False)
-    simion = _observations(_rows(simion_csv, SIMION_COLUMNS), source, plan, simion=True)
+    simion_record = file_record(simion_collection_path, "required_evidence")
+    with open_observation_report_batches(simion_record, batch_size=4096,
+            expected_role='paired_accelerator_pulse_simion_collection') as (_, batches):
+        simion = _observations((row for batch in batches for row in batch.to_pylist()), source, plan, simion=True)
     differences = []
     values = {field: [] for field in FIELDS}
     availability = {backend: {state: 0 for state in
@@ -164,7 +170,8 @@ def compare_paired_accelerator_pulse(plan_path: Path, comsol_csv: Path, simion_c
                 for name, row in rows.items():
                     record[name + "_availability"] = states[name]
                     for column in ("instrument_time_us", "state_present", "solver_raw_status", "native_particle_index"):
-                        record[name + "_" + column] = row[column] if row else ""
+                        value = row[column] if row else ""
+                        record[name + "_" + column] = str(value) if column == "native_particle_index" and value != "" else value
                     record[name + "_value"] = row[field] if row else ""
                     pair.append(float(row[field]) if row else math.nan)
                 record["comsol_solver_stop_time_us"] = rows["comsol"]["solver_stop_time_us"] if rows["comsol"] else ""
@@ -182,12 +189,9 @@ def compare_paired_accelerator_pulse(plan_path: Path, comsol_csv: Path, simion_c
                           rms=math.hypot(*deltas) / math.sqrt(len(deltas)) if deltas else None)
                for field, deltas in values.items()}
     output_dir.mkdir(parents=True, exist_ok=True)
-    diff_path = output_dir / "paired_pulse_differences.csv"
-    with diff_path.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=list(differences[0]))
-        writer.writeheader()
-        writer.writerows(differences)
-    report = dict(schema_version=1, role="paired_accelerator_pulse_comparison", status="comparison_complete",
+    diff_path = output_dir / "paired_pulse_differences.parquet"
+    table_record = write_differences(diff_path, differences)
+    report = dict(schema_version=2, role="paired_accelerator_pulse_comparison", status="comparison_complete",
                   qualification="diagnostic_only", units=dict(position="mm", velocity="m/s", time="us"),
                   delta_definition="simion_minus_comsol", particle_count=len(source),
                   expected_observation_pairs=len(source) * len(times), availability=availability, fields=metrics,
@@ -198,6 +202,6 @@ def compare_paired_accelerator_pulse(plan_path: Path, comsol_csv: Path, simion_c
                   original_birth_times_us=plan["original_birth_times_us"],
                   uncontinued_mother_particle_ids=plan["uncontinued_mother_particle_ids"],
                   stop_reason="unknown; state_present is finite-state availability, not survival",
-                  differences_csv=str(diff_path.resolve()))
+                  differences_table=table_record)
     (output_dir / "paired_pulse_comparison.json").write_text(json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     return report

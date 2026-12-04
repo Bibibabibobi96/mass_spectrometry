@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from msplatform.applications import rf_fields as field_app
 from msplatform.adapters.simion import rf_fields as field_plan
-from msplatform.backends.simion import field_closure as field_reader
+from msplatform.applications import field_admission as field_reader
 
 
 class StaticOperatingIdentityTests(unittest.TestCase):
@@ -35,7 +35,6 @@ class StaticOperatingIdentityTests(unittest.TestCase):
                 self.vector(rows)
 
     def test_voltage_change_changes_operating_identity(self):
-        source = SimpleNamespace(model=self.model)
         first_vector = self.vector(self.rows)
         changed = copy.deepcopy(self.rows)
         changed[0]['voltage_v'] = 6
@@ -43,9 +42,9 @@ class StaticOperatingIdentityTests(unittest.TestCase):
         with patch.object(field_plan, 'rf_spatial_identity', return_value={'identity_sha256': 'operator'}), \
                 patch.object(field_plan, 'static_world_voltage_vector') as vector:
             vector.return_value = first_vector
-            first = field_plan.static_world_operating_identity(source, numerics={}, tool_identity={}, auditor_identity={})
+            first = field_plan.static_world_operating_identity(self.model, {}, numerics={}, tool_identity={}, auditor_identity={})
             vector.return_value = second_vector
-            second = field_plan.static_world_operating_identity(source, numerics={}, tool_identity={}, auditor_identity={})
+            second = field_plan.static_world_operating_identity(self.model, {}, numerics={}, tool_identity={}, auditor_identity={})
         self.assertNotEqual(first['identity_sha256'], second['identity_sha256'])
 
 

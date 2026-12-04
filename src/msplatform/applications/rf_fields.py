@@ -9,6 +9,7 @@ from typing import Mapping
 from msplatform.io.manifest_records import freeze_file
 from msplatform.io.file_identity import file_sha256, guarded_file_identity
 from msplatform.io.manifest_records import file_record
+
 from msplatform.adapters.simion.prepared_model import model_geometry, require_prepared_model
 from msplatform.adapters.simion.model_execution import _clock_reference, _require_materializer
 from msplatform.adapters.simion.resources import native_resource_path
@@ -16,11 +17,12 @@ from msplatform.adapters.simion.lua_serialization import lua_value
 
 
 from msplatform.adapters.simion.rf_fields import (_mirror_oa, _field_domains, _field_contract, _domain_labels, plan_rf_fields, rf_spatial_identity, static_world_voltage_vector, static_world_operating_identity, _static_surface_mode, STATIC_WORLD_OPERATING_REPRESENTATION)
-from msplatform.backends.simion.field_closure import require_rf_reuse, require_static_world_reuse
-from msplatform.adapters.simion import rf_fields as rf_plan, field_worker
+from msplatform.applications.field_admission import require_rf_reuse, require_static_world_reuse
+from msplatform.adapters.simion import field_binding, field_worker, rf_fields as rf_plan
 from msplatform.adapters.simion.field_worker import run_rf_field_lua
-import msplatform.backends.simion.field_closure as field_closure
-from msplatform.backends.simion.native_source_guard import _protect_field_source
+from msplatform.applications import field_admission
+from msplatform.results import field_solution_product
+from msplatform.adapters.simion.native_source_guard import _protect_field_source
 
 def execute_rf_fields(session, *, source, numerics, limits, materialize_geometry, materializer_record,
                       allow_asynchronous_io=None, reuse_fields_reference=None, surface_validator_record=None):
@@ -76,7 +78,9 @@ def execute_rf_fields(session, *, source, numerics, limits, materialize_geometry
                     source_path=native_resource_path('audit_rf_field_family.lua'))
     small('rf_field_action', session.input_dir/'rf_field_execution.py', source_path=Path(inspect.getsourcefile(execute_rf_fields)))
     small('rf_plan_source', session.input_dir/'rf_field_plan.py', source_path=Path(rf_plan.__file__).resolve())
-    small('rf_reader_source', session.input_dir/'rf_field_reader.py', source_path=Path(field_closure.__file__).resolve())
+    small('rf_reader_source', session.input_dir/'rf_field_reader.py', source_path=Path(field_admission.__file__).resolve())
+    small('rf_binding_source', session.input_dir/'rf_field_binding.py', source_path=Path(field_binding.__file__).resolve())
+    small('field_solution_reader_source', session.input_dir/'field_solution_product.py', source_path=Path(field_solution_product.__file__).resolve())
     small('rf_operator_source', session.input_dir/'rf_field_operator.py', source_path=Path(field_worker.__file__).resolve())
     small('rf_source_guard', session.input_dir/'rf_field_source_guard.py',
           source_path=Path(inspect.getsourcefile(_protect_field_source)))
@@ -92,7 +96,7 @@ def execute_rf_fields(session, *, source, numerics, limits, materialize_geometry
     executable = session.context.tools['simion']
     tool = dict(release='SIMION 2020', executable_bytes=executable.stat().st_size, executable_sha256=file_sha256(executable))
     audit_sources = ['rf_field_auditor', 'rf_field_refiner'] + (['surface_validator_source'] if mirror else [])
-    identity = rf_spatial_identity(source, numerics=numerics, tool_identity=tool, auditor_identity={key:records[key]['sha256'] for key in audit_sources})
+    identity = rf_spatial_identity(source.model, source.native_assets, numerics=numerics, tool_identity=tool, auditor_identity={key:records[key]['sha256'] for key in audit_sources})
     small('spatial_identity', session.input_dir/'spatial_identity.json', value=identity)
     assets, producer = {}, None
     if reuse_fields_reference is not None:
@@ -275,7 +279,9 @@ def _execute_static_world_fields_inner(session, *, source, numerics, limits, mat
     small('field_action', session.input_dir/'rf_field_execution.py',
           source_path=Path(inspect.getsourcefile(execute_rf_fields)))
     small('rf_plan_source', session.input_dir/'rf_field_plan.py', source_path=Path(rf_plan.__file__).resolve())
-    small('rf_reader_source', session.input_dir/'rf_field_reader.py', source_path=Path(field_closure.__file__).resolve())
+    small('rf_reader_source', session.input_dir/'rf_field_reader.py', source_path=Path(field_admission.__file__).resolve())
+    small('rf_binding_source', session.input_dir/'rf_field_binding.py', source_path=Path(field_binding.__file__).resolve())
+    small('field_solution_reader_source', session.input_dir/'field_solution_product.py', source_path=Path(field_solution_product.__file__).resolve())
     small('rf_operator_source', session.input_dir/'rf_field_operator.py', source_path=Path(field_worker.__file__).resolve())
     small('rf_source_guard', session.input_dir/'rf_field_source_guard.py',
           source_path=Path(inspect.getsourcefile(_protect_field_source)))
@@ -293,7 +299,7 @@ def _execute_static_world_fields_inner(session, *, source, numerics, limits, mat
     executable = session.context.tools['simion']
     tool = dict(release='SIMION 2020', executable_bytes=executable.stat().st_size,
                 executable_sha256=file_sha256(executable))
-    identity = static_world_operating_identity(source, numerics=numerics, tool_identity=tool,
+    identity = static_world_operating_identity(source.model, source.native_assets, numerics=numerics, tool_identity=tool,
         auditor_identity={name: records[name]['sha256'] for name in resources})
     small('spatial_identity', session.input_dir/'spatial_identity.json', value=identity)
     voltage_lua = ','.join('['+str(row['electrode_id'])+']='+lua_value(row['voltage_v']) for row in voltages)

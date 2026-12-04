@@ -1,4 +1,6 @@
 """Independent RF unsolved-model contracts and explicitly inert owner transport."""
+
+from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
 import copy
 from dataclasses import asdict
 import sys
@@ -13,10 +15,10 @@ from unittest.mock import patch
 
 from tests.contracts.test_simion_geometry_compiler import independent_rf_inputs
 from tests.contracts import test_simion_model_execution as fixture
-from msplatform.backends import simion
-from msplatform.backends.simion import model as model_api
-from msplatform.adapters.simion import model_execution
-from msplatform.backends.simion.native_plans import plan_model_preparation
+from msplatform.applications import simion_operations as simion
+from msplatform.adapters.simion import prepared_model as model_api
+from msplatform.applications import simion_model_execution as model_execution
+from msplatform.adapters.simion.native_plans import plan_model_preparation
 from msplatform.adapters.simion.resources import native_resource_path, structural_seed_path
 from msplatform.io.clock_authority import validate_clock_authority
 from msplatform.execution.resources import resource_path
@@ -26,7 +28,7 @@ from msplatform import capabilities
 
 def rf_inputs():
     assembly, numerics = independent_rf_inputs()
-    compiled = simion.compile_geometry(assembly, numerics=numerics)
+    compiled = compile_assembly_geometry(assembly, numerics=numerics)
     components = {name: compiled.components_resolved[name] for name in compiled.frontend_geometry['composition_plan']['scope']['instance_ids']}
     clock = dict(clock_epoch_id='RF_fixture_epoch', authority_sha256='A'*64, phase_reference_instrument_time_us=0.)
     drive = model_api.project_resolved_drive(compiled, components, clock=clock)
@@ -91,7 +93,7 @@ class RfPreparedModelTests(unittest.TestCase):
         assembly,numerics=independent_rf_inputs()
         numerics['electrode_group_native_ids']={name:{group:127-eid for group,eid in values.items()}
             for name,values in compiled.frontend_geometry['electrode_bindings'].items()}
-        permuted=simion.compile_geometry(assembly,numerics=numerics)
+        permuted=compile_assembly_geometry(assembly,numerics=numerics)
         remapped=model_api.compile_prepared_model(permuted,components,drive=drive,physics=model_api.RF_PHYSICS).document
         for row in remapped['native_drive_rows']:
             self.assertEqual(row['native_targets'][0]['electrode_id'],numerics['electrode_group_native_ids'][row['instance_id']][row['electrode_group_id']])
@@ -110,12 +112,36 @@ class RfPreparedModelTests(unittest.TestCase):
             with self.subTest(mutation=mutation), self.assertRaises(ValueError):
                 model_api.compile_prepared_model(geometry,components,drive=current,physics=model_api.RF_PHYSICS)
 
+    def test_one_geometry_admission_per_public_projection_and_compile(self):
+        compiled, components, drive = rf_inputs()
+        original = model_api._authorities
+        with patch.object(model_api, '_authorities', wraps=original) as admission:
+            projected = model_api.project_resolved_drive(compiled, components, clock=drive['clock'])
+            self.assertEqual(admission.call_count, 1)
+            self.assertEqual(projected, drive)
+        with patch.object(model_api, '_authorities', wraps=original) as admission:
+            expected = model_api.compile_prepared_model(compiled, components, drive=drive, physics=model_api.RF_PHYSICS)
+            self.assertEqual(admission.call_count, 1)
+        self.assertEqual(expected.document['drive'], drive)
+        with self.assertRaises(ValueError):
+            model_api.compile_prepared_model(compiled, components, drive={'clock': drive['clock']}, physics=model_api.RF_PHYSICS)
+        shifted=copy.deepcopy(drive); shifted['clock']['phase_reference_instrument_time_us']=1.
+        with self.assertRaises(ValueError):
+            model_api.compile_prepared_model(compiled, components, drive=shifted, physics=model_api.RF_PHYSICS)
+        for mutation in ('gem', 'plan', 'component'):
+            geometry=copy.deepcopy(compiled); selected=copy.deepcopy(components)
+            if mutation == 'gem': geometry.frontend_gems['first'] += '\n# tampered'
+            elif mutation == 'plan': geometry.frontend_geometry['composition_plan']['scope']['instance_ids'] = []
+            else: selected['first']['geometry_mm']['numerical_domain']['radius_mm'] += 1.
+            with self.subTest(mutation=mutation), self.assertRaises(ValueError):
+                model_api.compile_prepared_model(geometry, selected, drive=drive, physics=model_api.RF_PHYSICS)
+
     def test_capability_uses_the_actual_rf_compiler_and_never_claims_native(self):
         compiled,components,drive=rf_inputs()
         arguments=dict(compiled=compiled,components_resolved=components,drive=drive,physics=model_api.RF_PHYSICS)
         result=capabilities.capabilities(dict(schema_version=1,operation='prepare_model',arguments=arguments))
         self.assertEqual(result['contract_status'],'accepted')
-        self.assertEqual(result['validator'],'msplatform.backends.simion.model.compile_prepared_model')
+        self.assertEqual(result['validator'],'msplatform.compute.capability_planning._prepare_admitted_model')
         self.assertEqual(result['native_qualification'],'not_granted')
         arguments['drive']=dict(drive,pulse=dict(mode='held_off'))
         result=capabilities.capabilities(dict(schema_version=1,operation='prepare_model',arguments=arguments))
@@ -230,12 +256,12 @@ class RfPreparedModelTests(unittest.TestCase):
                         self.assertEqual(len(session.operations),3)
 
     def test_public_prepare_dispatches_existing_owner_without_fake_pulse_or_tof_seed(self):
-        compiled,components,_=rf_inputs()
+        compiled,components,expected_drive=rf_inputs()
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
             path=root/'compiled.json';path.write_text(json.dumps(asdict(compiled)))
             manifest=root/'source-manifest.json';manifest.write_text('INERT_SOURCE_BOUNDARY')
-            source=SimpleNamespace(reference=dict(manifest=file_record(manifest,'required_evidence'),product_id='geometry'),data_path=lambda _key:path)
+            source=SimpleNamespace(reference=dict(manifest=file_record(manifest,'required_evidence'),product_id='geometry'),metadata={},data_path=lambda _key:path)
             context=SimpleNamespace(tools=dict(simion=Path(sys.executable)),workspace=root)
             stage=dict(limits=dict(transient_run_directory_bytes=1),artifact_retention=dict(policy_version=1,**{'class':'solver_review'},reason='inert fixture'))
             drive=dict(clock_authority=dict(example_resource='instrument_clock_authority_v1.json'),clock=dict(phase_reference_instrument_time_us=0.))
@@ -245,9 +271,18 @@ class RfPreparedModelTests(unittest.TestCase):
             store = ArtifactStore(root/'store')
             with ExitStack() as lifetime, managed_native_store(store,task_key='rf-model-fixture',lifetime=lifetime,account=lambda _:None), \
                  patch('msplatform.execution.native_source_guard.guard_native_source',side_effect=lambda *args,**kwargs:nullcontext()), \
-                 patch('msplatform.backends.simion.operations.artifact_reader.open_artifact',return_value=source),patch('msplatform.execution.stage_policy.read_stage_policy',return_value=(stage,file_record(path,'required_evidence'))),patch('msplatform.execution.owner.run_managed_stage',side_effect=RuntimeError('INERT_OWNER_BOUNDARY')) as managed:
-                with self.assertRaisesRegex(RuntimeError,'INERT_OWNER_BOUNDARY'):
-                    simion.prepare_model(source.reference,drive=drive,physics=model_api.RF_PHYSICS,context=context)
+                 patch('msplatform.applications.simion_operations.artifact_reader.open_artifact',return_value=source),patch('msplatform.execution.stage_policy.read_stage_policy',return_value=(stage,file_record(path,'required_evidence'))),patch('msplatform.execution.owner.run_managed_stage',side_effect=RuntimeError('INERT_OWNER_BOUNDARY')) as managed:
+                documents=[]
+                for explicit in (False, True):
+                    request_drive=copy.deepcopy(drive)
+                    if explicit:
+                        request_drive['groups']=copy.deepcopy(expected_drive['groups'])
+                    with patch.object(model_api, '_authorities', wraps=model_api._authorities) as admission:
+                        with self.assertRaisesRegex(RuntimeError,'INERT_OWNER_BOUNDARY'):
+                            simion.prepare_model(source.reference,drive=request_drive,physics=model_api.RF_PHYSICS,context=context)
+                        self.assertEqual(admission.call_count,1)
+                    documents.append(managed.call_args.kwargs['payload']['model'])
+                self.assertEqual(documents[0],documents[1])
             request=managed.call_args.kwargs
             self.assertEqual(request['expected_operation_ids'],('materialize_geometry','build_model','verify_model'))
             self.assertIs(request['action'].func,model_execution.execute_model)
@@ -263,7 +298,7 @@ class RfPreparedModelTests(unittest.TestCase):
         recipe['instances']=recipe['instances'][:1]
         recipe['connections']=[]
         single=assembly_api.assemble(recipe,{'first':instrument.components['first']})
-        compiled=simion.compile_geometry(single,numerics=dict(component_domains={'first':numerics['component_domains']['first']}))
+        compiled=compile_assembly_geometry(single,numerics=dict(component_domains={'first':numerics['component_domains']['first']}))
         components={'first':compiled.components_resolved['first']}
         drive=model_api.project_resolved_drive(compiled,components,clock=dict(clock_epoch_id='single_RF',authority_sha256='A'*64,phase_reference_instrument_time_us=0.))
         document=model_api.compile_prepared_model(compiled,components,drive=drive,physics=model_api.RF_PHYSICS).document

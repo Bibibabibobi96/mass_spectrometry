@@ -1,6 +1,8 @@
 """Joint public geometry routing and source-free owner plans."""
 from __future__ import annotations
 
+from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
+
 import copy
 import unittest
 import tempfile
@@ -8,8 +10,8 @@ from types import SimpleNamespace
 from pathlib import Path
 
 from tests.assembly.rf_ip import test_ip_compiler as ip_fixture
-from msplatform.backends.simion import operations
-from msplatform.backends.simion.native_plans import plan_geometry_build
+from msplatform.applications import simion_operations as operations
+from msplatform.adapters.simion.geometry_plan import plan_geometry_build
 from msplatform.adapters.simion.resources import STRUCTURAL_SEEDS
 
 
@@ -18,7 +20,7 @@ class JointGeometryPlanTests(unittest.TestCase):
         fixture = ip_fixture.IpCompilerTests()
         fixture.setUp()
         self.fixture = fixture
-        self.compiled = operations.compile_geometry(fixture.assembly, numerics=fixture.numerics)
+        self.compiled = compile_assembly_geometry(fixture.assembly, numerics=fixture.numerics)
         self.root = (Path.cwd() / "inert-joint-geometry-plan").resolve()
         size, sha = STRUCTURAL_SEEDS[1]
         self.seed = dict(path=str(self.root / "seed.iob"), bytes=size, sha256=sha)
@@ -124,7 +126,7 @@ class OaMrJointPlanTests(unittest.TestCase):
         components = {name: oa if row["project_id"] == "orthogonal_accelerator" else mr for name,row in plan["components"].items()}
         assembly = assemble(plan["recipe"], components)
         domain = dict(cell_mm_xyz=dict.fromkeys("xyz", .1), pa_bounds_mm={a+s: (-1000. if s=="_min" else 1000.) for a in "xyz" for s in ("_min","_max")})
-        compiled = operations.compile_geometry(assembly, numerics=dict(domains=dict.fromkeys(("oa","analyzer","detector"), domain)))
+        compiled = compile_assembly_geometry(assembly, numerics=dict(domains=dict.fromkeys(("oa","analyzer","detector"), domain)))
         self.assertEqual(compiled.frontend_geometry["role"], "simion_oa_mr_complete_geometry")
         self.assertEqual(len(compiled.frontend_gems), 3)
         self.assertEqual(set(compiled.frontend_gems), set(compiled.frontend_geometry["raw_physical_samples"]))

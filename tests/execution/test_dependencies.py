@@ -57,10 +57,8 @@ $null=Freeze-ConsumerDependencies -Python $Python -RepoRoot $Repo -ContractPath 
             root = Path(directory)
             author = root / "author"
             copy_scientific_core(REPO_ROOT, author)
-            registry = author / "src/msplatform/workflows/config/assembly_registry.json"
-            registry.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(REPO_ROOT / "src/msplatform/workflows/config/assembly_registry.json", registry)
             contract = author / "src/msplatform/workflows/config/dependencies.json"
+            contract.parent.mkdir(parents=True, exist_ok=True)
             provider = author / "src/msplatform/device"
             provider.mkdir(parents=True)
             (provider / "__init__.py").write_bytes(b"PARENT = True\n")
@@ -176,7 +174,7 @@ $null=Freeze-ConsumerDependencies -Python '{sys.executable}' -RepoRoot '{author}
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 is unavailable")
     def test_frozen_legacy_process_loader_requires_its_canonical_dispatch_body(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="frozen PS dispatch 工作 ") as directory:
+        with tempfile.TemporaryDirectory(prefix="frozen PS dispatch 宸ヤ綔 ") as directory:
             root = Path(directory)
             inputs = root / "inputs"
             freeze_script = root / "freeze.ps1"
@@ -225,7 +223,7 @@ foreach($name in @('Start-InitialObservationProcess','Invoke-SimionBatchPhase','
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 is unavailable")
     def test_scientific_core_provider_freezes_src_resources_without_installed_fallback(self) -> None:
-        with tempfile.TemporaryDirectory(prefix='src dependency 工作 ') as directory:
+        with tempfile.TemporaryDirectory(prefix='src dependency 宸ヤ綔 ') as directory:
             root = Path(directory)
             output = root / 'inputs'
             script = f"""
@@ -287,7 +285,7 @@ print('FROZEN_SRC_CORE=PASS')
                     target.write_bytes(payload)
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 is unavailable")
-    def test_oa_mr_imports_ip_validator_from_frozen_snapshot(self) -> None:
+    def test_oa_mr_imports_current_owners_from_frozen_snapshot(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             inputs = Path(directory) / "inputs"
             freeze = f". '{DEPENDENCIES}'; $null=Freeze-ConsumerDependencies -Python '{sys.executable}' -RepoRoot '{REPO_ROOT}' -ContractPath '{INVENTORY}' -InputDir '{inputs}' -OwnerId instrument_assembly -ConsumerId oa_mr"
@@ -305,20 +303,17 @@ print('FROZEN_SRC_CORE=PASS')
                 {row["source_repo_path"] for row in inventory["dependencies"]}))
             code = '''
 from pathlib import Path
-from msplatform.workflows.mr_design import accelerator_interface as prepare
-from msplatform.inputs import native_trace_contract, tracing_author
-from msplatform.applications import ion_processor, ip_native_preparation
-from msplatform.inputs import ip_native_inputs
+from msplatform.applications import oa_mr, oa_mr_trial
+from msplatform.inputs import oa_mr as request_contract
+from msplatform.results import mr_batch_continuation
 root = Path.cwd().resolve()
-for module in (prepare, ion_processor, ip_native_preparation, ip_native_inputs, native_trace_contract, tracing_author):
+for module in (oa_mr, oa_mr_trial, request_contract, mr_batch_continuation):
     Path(module.__file__).resolve().relative_to(root)
-assert callable(ion_processor.evaluate_ion_processor)
-assert callable(ip_native_preparation.prepare)
-assert callable(ip_native_inputs.validate_native_config)
-assert not (root / 'src/msplatform/workflows/ion_processor/functional.py').exists()
-assert callable(native_trace_contract.resolve_native)
-assert callable(tracing_author.read_trace_author)
-assert not (root / 'src/msplatform/workflows/multipole_ip/prepare.py').exists()
+assert callable(oa_mr.execute)
+assert callable(oa_mr_trial.main)
+assert request_contract.OaMrContinuousFlightRequest.__module__ == request_contract.__name__
+assert callable(mr_batch_continuation.continuation_protection_projection)
+assert oa_mr._native._controller_path() == root / 'src/msplatform/applications/resources/oa_mr_continuous_stage.ps1'
 '''
             result = subprocess.run([sys.executable, "-B", "-s", "-c", code], cwd=snapshot,
                 env=snapshot_environment(snapshot),
@@ -326,7 +321,7 @@ assert not (root / 'src/msplatform/workflows/multipole_ip/prepare.py').exists()
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_tracing_reuse_ignores_unrelated_report_but_binds_actual_collector(self) -> None:
-        from msplatform.backends.simion.tracing_units import tracing_applicability
+        from msplatform.applications.tracing_recovery import tracing_applicability
         from tests.contracts.test_simion_tracing_execution import TracingExecutionPlanTests
         case = TracingExecutionPlanTests()
         case.setUp()
@@ -360,6 +355,15 @@ assert not (root / 'src/msplatform/workflows/multipole_ip/prepare.py').exists()
                 self.assertIn('src/msplatform/execution/inputs.py', paths)
                 self.assertTrue(originals <= paths)
                 self.assertEqual({Path(path).name for path in paths if path.endswith('.iob')}, seeds)
+                if consumer == 'paired_accelerator_pulse':
+                    self.assertTrue({
+                        'src/msplatform/applications/resources/paired_pulse_phase.ps1',
+                        'src/msplatform/adapters/simion/resources/paired_pulse_iob_verification.ps1',
+                        'src/msplatform/adapters/simion/resources/run_paired_pulse_baseline.ps1',
+                        'src/msplatform/adapters/simion/resources/run_paired_pulse_replay.ps1',
+                        'src/msplatform/adapters/comsol/launcher/run_paired_pulse.ps1',
+                    } <= paths)
+                    self.assertNotIn('src/msplatform/workflows/resources/paired_accelerator_pulse_controller.ps1', paths)
 
     def test_joint_dependencies_do_not_restore_retired_public_adapters(self) -> None:
         entries = {item["source_repo_path"]: set(item["consumers"])
@@ -371,9 +375,8 @@ assert not (root / 'src/msplatform/workflows/multipole_ip/prepare.py').exists()
     def test_paired_static_store_owns_its_real_resource_closure(self) -> None:
         from msplatform.adapters.comsol.resources import native_resource_path as comsol_resource
         from msplatform.adapters.simion.resources import native_resource_path as simion_resource
-        from msplatform.workflows.paired_accelerator_static_field.store_workflow import (
-            _MATLAB, _SIMION, sample_fact_decoder_sources,
-        )
+        from msplatform.adapters.comsol.paired_static_execution import _MATLAB
+        from msplatform.applications.paired_static_field import _SIMION, sample_fact_decoder_sources
         contract = load(INVENTORY)
         self.assertNotIn('paired_accelerator_static_field', contract['consumer_ids'])
         for provider in contract['providers']:
@@ -407,23 +410,27 @@ assert not (root / 'src/msplatform/workflows/multipole_ip/prepare.py').exists()
             self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
             environment = snapshot_environment(snapshot)
             result = subprocess.run([sys.executable,"-B","-s","-m",
-                "msplatform.workflows.mr_design.batch_continuation","--help"],
+                "msplatform.applications.mr_batch_continuation","--help"],
                 cwd=snapshot,env=environment,capture_output=True,text=True,encoding="utf-8",errors="replace",timeout=30)
             self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
 
     def test_current_field_and_tracing_owners_form_a_dag(self) -> None:
         """Include deferred and relative imports among actual current owners."""
         import importlib.util
-        names = ('field_identity', 'native_plans', 'tracing_program', 'field_evidence',
-                 'tracing_units', 'tracing_execution', 'tracing_collection', 'particle_data')
-        paths = {'msplatform.backends.simion.' + name:
-                 REPO_ROOT / 'src/msplatform/backends/simion' / (name + '.py') for name in names}
-        for name in ('field_bank', 'field_identity'):
-            paths['msplatform.adapters.simion.' + name] = (
-                REPO_ROOT / 'src/msplatform/adapters/simion' / (name + '.py'))
-        paths['msplatform.results.particle_data'] = REPO_ROOT / 'src/msplatform/results/particle_data.py'
-        paths['msplatform.adapters.simion.assembly_fields'] = REPO_ROOT / 'src/msplatform/adapters/simion/assembly_fields.py'
-        paths['msplatform.applications.assembly_fields'] = REPO_ROOT / 'src/msplatform/applications/assembly_fields.py'
+        modules = (
+            'adapters.simion.field_identity', 'adapters.simion.field_bank',
+            'adapters.simion.native_plans', 'adapters.simion.tracing_program',
+            'adapters.simion.tracing_units', 'adapters.simion.tracing_execution',
+            'adapters.simion.tracing_collection', 'adapters.simion.field_binding',
+            'adapters.simion.particle_data', 'adapters.simion.assembly_fields',
+            'applications.assembly_fields', 'applications.field_admission',
+            'applications.native_tracing_admission', 'applications.simion_tracing_execution',
+            'results.particle_data',
+        )
+        paths = {
+            'msplatform.' + module: REPO_ROOT / 'src/msplatform' / (module.replace('.', '/') + '.py')
+            for module in modules
+        }
         graph = {}
         for name, source in paths.items():
             graph[name] = set()
@@ -610,10 +617,8 @@ assert Path(write_run_manifest.__file__).is_relative_to(Path.cwd())
 assert Path(capacity_protection.__file__).is_relative_to(Path.cwd())
 """
                 if consumer == 'oa_mr':
-                    statement += "\nfrom msplatform.backends.simion import ip_batching as batching\n"
-                    statement += "assert Path(batching.__file__).is_relative_to(Path.cwd())\n"
-                if consumer == 'oa_mr':
-                    statement += "\nfrom msplatform.backends.simion import mr_bunch_source\n"
+                    statement += "\nfrom msplatform.applications import mr_bunch_source\n"
+                    statement += "assert Path(mr_bunch_source.__file__).is_relative_to(Path.cwd())\n"
                 command = [sys.executable, '-B', '-s', '-c', statement]
                 completed = subprocess.run(command, cwd=snapshot, env=environment,
                     capture_output=True, text=True, encoding='utf-8', timeout=60)
@@ -702,9 +707,11 @@ $null=Freeze-ConsumerDependencies -Python '{sys.executable}' -RepoRoot '{REPO_RO
             statement = """
 import importlib.util,json,sys
 from pathlib import Path
-from msplatform.backends.simion import native_plans, tracing_collection, tracing_execution
+from msplatform.adapters.simion import native_plans
+from msplatform.adapters.simion import tracing_collection
+from msplatform.adapters.simion import tracing_execution
 from msplatform.adapters.simion import field_worker
-from msplatform.workflows import native_tracing
+from msplatform.applications import native_tracing
 root=Path.cwd()
 assert all(Path(module.__file__).resolve().is_relative_to(root) for module in (
     field_worker,native_plans,tracing_collection,tracing_execution,native_tracing))
@@ -716,12 +723,12 @@ print(json.dumps(dict(status='FROZEN_CURRENT_BACKENDS_PASS',native_executed=Fals
                 cwd=snapshot, env=environment, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
             self.assertEqual(planned.returncode, 0, planned.stdout + planned.stderr)
             self.assertEqual(json.loads(planned.stdout)["status"], "FROZEN_CURRENT_BACKENDS_PASS")
-            producer_module = snapshot / "src/msplatform/backends/simion/native_plans.py"
+            producer_module = snapshot / "src/msplatform/adapters/simion/native_plans.py"
             original_module = producer_module.read_bytes()
             producer_module.unlink()
             try:
                 missing = subprocess.run([sys.executable, "-B", "-s", "-c",
-                    "from msplatform.backends.simion import native_plans"],
+                    "from msplatform.adapters.simion import native_plans"],
                     cwd=snapshot, env=environment, capture_output=True, text=True,
                     encoding="utf-8", errors="replace", timeout=30)
                 self.assertNotEqual(missing.returncode, 0)

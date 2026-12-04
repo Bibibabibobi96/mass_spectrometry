@@ -8,9 +8,11 @@ from unittest.mock import patch
 from msplatform.adapters.simion.native_completion import retention_api
 from msplatform.execution.manifest_publication import publish_run_manifest
 from msplatform.storage.store import ArtifactStore
-from msplatform.workflows.historical_field_diagnostic import (
-    analyze_recorded_field_sweep, analyze_recorded_ideal_field_matrix,
+from msplatform.compute.oa_field_reanalysis import (
+    OaFieldSweepReanalysisRequest, OaIdealFieldMatrixReanalysisRequest,
+    reanalyze_oa_field_sweep, reanalyze_oa_ideal_field_matrix,
 )
+from msplatform.io.manifest_records import file_record
 from tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_ideal_field_diagnostic_runner import (
     CASES, source_fixture, sweep_source_fixture,
 )
@@ -45,21 +47,37 @@ class HistoricalFieldDiagnosticTests(unittest.TestCase):
             publish_run_manifest(source/'run_config.json', 'success', output_paths=outputs, retention_api=retention_api)
             before = {path: path.read_bytes() for path in source.rglob('*') if path.is_file()}
             store = ArtifactStore(root/'matrix-store')
-            result = analyze_recorded_ideal_field_matrix(source_manifest=source/'run_manifest.json',
-                artifact_store=store, budget_bytes=16*1024*1024)
+            result = reanalyze_oa_ideal_field_matrix(OaIdealFieldMatrixReanalysisRequest(file_record(source/'run_manifest.json')), artifact_store=store, budget_bytes=16*1024*1024)
             self.assertEqual(result['cases'], 24)
             run = store.inspect_run(result['store_run_id'])
             summary = json.loads((run/'summary.json').read_text(encoding='utf8'))
             self.assertEqual((summary['particle_count'], summary['seed']), (2, 17))
             self.assertTrue(summary['analysis_only'])
-            import csv
-            with (run/'results/ideal_field_matrix_summary.csv').open(encoding='utf8', newline='') as stream:
-                rows = list(csv.DictReader(stream))
+            from msplatform.results.oa_field_diagnostic_tables import open_report_table
+            with open_report_table(file_record(run/'summary.json'), 'matrix') as (_, batches):
+                rows = [row for batch in batches for row in batch.to_pylist()]
             self.assertEqual(len(rows), 24)
             self.assertEqual({row['Distribution'] for row in rows}, {'all','z_only','xy_only','energy_only'})
-            self.assertTrue(all(row['Emitted'] == '2' and row['Hit'] == '2' for row in rows))
+            self.assertTrue(all(row['Emitted'] == 2 and row['Hit'] == 2 for row in rows))
+            with open_report_table(file_record(run/'summary.json'), 'particles:all__actual', batch_size=1) as (_, batches):
+                particles = [row for batch in batches for row in batch.to_pylist()]
+            self.assertEqual([row['Ion'] for row in particles], [1, 2])
+            self.assertTrue(all(row['Hit'] for row in particles))
+            with self.assertRaises(ValueError):
+                with open_report_table(file_record(run/'summary.json'), 'missing'):
+                    pass
+            bad = dict(file_record(run/'summary.json'), sha256='0'*64)
+            with self.assertRaises((ValueError, AssertionError)):
+                with open_report_table(bad, 'matrix'):
+                    pass
+            self.assertFalse(list((run/'results').glob('*.csv')))
+            selected = run/'results/all__actual_particles.parquet'
+            selected.write_bytes(selected.read_bytes() + b'tamper')
+            with self.assertRaises((ValueError, AssertionError)):
+                with open_report_table(file_record(run/'summary.json'), 'particles:all__actual'):
+                    pass
             self.assertEqual(before, {path: path.read_bytes() for path in before})
-            self.assertFalse(list(run.rglob('*.pa*')))
+            self.assertFalse([path for path in run.rglob('*') if path.suffix.lower() in ('.pa', '.pa0', '.pa1', '.pa#')])
 
     def test_matrix_missing_case_fails_without_publication(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -68,8 +86,7 @@ class HistoricalFieldDiagnosticTests(unittest.TestCase):
             (source/'logs'/f'{CASES[0]}.log').unlink()
             store = ArtifactStore(root/'matrix-store')
             with self.assertRaises((ValueError, FileNotFoundError)):
-                analyze_recorded_ideal_field_matrix(source_manifest=source/'run_manifest.json',
-                    artifact_store=store, budget_bytes=16*1024*1024)
+                reanalyze_oa_ideal_field_matrix(OaIdealFieldMatrixReanalysisRequest(file_record(source/'run_manifest.json')), artifact_store=store, budget_bytes=16*1024*1024)
             with store._db() as db:
                 self.assertEqual(db.execute('SELECT COUNT(*) FROM runs').fetchone()[0], 0)
 
@@ -88,9 +105,8 @@ class HistoricalFieldDiagnosticTests(unittest.TestCase):
                         Path(origin).unlink()
                     blocked.append(True)
                 return original(origin, target, *args, **kwargs)
-            with patch('msplatform.workflows.historical_field_diagnostic.shutil.copyfile', side_effect=copy_while_guarded):
-                result = analyze_recorded_field_sweep(source_manifest=source/'run_manifest.json',
-                                                      artifact_store=store, budget_bytes=4*1024*1024)
+            with patch('msplatform.applications.oa_field_reanalysis.shutil.copyfile', side_effect=copy_while_guarded):
+                result = reanalyze_oa_field_sweep(OaFieldSweepReanalysisRequest(file_record(source/'run_manifest.json')), artifact_store=store, budget_bytes=4*1024*1024)
             self.assertEqual(blocked, [True])
             run = ArtifactStore(root/'new-store').inspect_run(result['store_run_id'])
             summary = json.loads((run/'summary.json').read_text(encoding='utf8'))
@@ -120,8 +136,7 @@ class HistoricalFieldDiagnosticTests(unittest.TestCase):
                 output_paths=[source/'logs/actual.log', source/'logs/ideal.log', ion], retention_api=retention_api)
             store = ArtifactStore(root/'new-store')
             with self.assertRaisesRegex(ValueError, 'particle count differs'):
-                analyze_recorded_field_sweep(source_manifest=source/'run_manifest.json',
-                                             artifact_store=store, budget_bytes=4*1024*1024)
+                reanalyze_oa_field_sweep(OaFieldSweepReanalysisRequest(file_record(source/'run_manifest.json')), artifact_store=store, budget_bytes=4*1024*1024)
             with store._db() as db:
                 self.assertEqual(db.execute('SELECT status FROM run_execution').fetchone()[0], 'failed')
                 self.assertEqual(db.execute('SELECT COUNT(*) FROM runs').fetchone()[0], 0)
@@ -133,8 +148,7 @@ class HistoricalFieldDiagnosticTests(unittest.TestCase):
             before = {str(p.relative_to(source)): p.read_bytes() for p in source.rglob('*') if p.is_file()}
             store = ArtifactStore(root/'new-store')
             with self.assertRaisesRegex(ValueError, 'growth exceeds reserved budget'):
-                analyze_recorded_field_sweep(source_manifest=source/'run_manifest.json',
-                                             artifact_store=store, budget_bytes=1)
+                reanalyze_oa_field_sweep(OaFieldSweepReanalysisRequest(file_record(source/'run_manifest.json')), artifact_store=store, budget_bytes=1)
             with store._db() as db:
                 self.assertEqual(db.execute('SELECT status FROM run_execution').fetchone()[0], 'failed')
                 self.assertEqual(db.execute('SELECT COUNT(*) FROM runs').fetchone()[0], 0)
@@ -158,7 +172,7 @@ class HistoricalFieldDiagnosticTests(unittest.TestCase):
                 before = {str(p.relative_to(source)): p.read_bytes() for p in source.rglob('*') if p.is_file()}
                 store = ArtifactStore(root/'new-store')
                 with self.assertRaises((ValueError, FileNotFoundError)):
-                    analyze_recorded_field_sweep(source_manifest=manifest, artifact_store=store, budget_bytes=4*1024*1024)
+                    reanalyze_oa_field_sweep(OaFieldSweepReanalysisRequest(file_record(manifest)), artifact_store=store, budget_bytes=4*1024*1024)
                 self.assertEqual(before, {str(p.relative_to(source)): p.read_bytes() for p in source.rglob('*') if p.is_file()})
                 with store._db() as db:
                     self.assertEqual(db.execute('SELECT COUNT(*) FROM runs').fetchone()[0], 0)

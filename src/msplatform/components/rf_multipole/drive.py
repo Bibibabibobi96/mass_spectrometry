@@ -1,5 +1,7 @@
 """Provider-derived scientific electrode drives, independent of any backend."""
 
+import math
+from typing import Any, Mapping
 from collections.abc import Iterable
 
 from msplatform.contracts.electrode_sources import physical_voltage_value
@@ -47,3 +49,42 @@ def multipole_voltage_rows(
         else:
             raise ValueError('physical electrode voltage source kind is unsupported')
     return carrier, groups
+
+
+def _exact(value: Any, fields: set[str], label: str) -> None:
+    if not isinstance(value, Mapping) or set(value) != fields:
+        raise ValueError(f'{label} fields differ')
+
+
+def _finite(value: Any, label: str) -> float:
+    if type(value) not in (int, float) or not math.isfinite(value):
+        raise ValueError(f'{label} must be finite')
+    return float(value)
+
+
+def validate_multipole_groups(groups: Mapping, expected: Mapping) -> None:
+    _exact(groups, set(expected), 'model drive instances')
+    for instance, expected_rows in expected.items():
+        _exact(groups[instance], set(expected_rows), f'{instance} scientific groups')
+        rf_contract = None
+        for group, template in expected_rows.items():
+            row = groups[instance][group]
+            _exact(row, set(template), f'{instance}.{group} drive')
+            if row['kind'] != template['kind']:
+                raise ValueError(f'{instance}.{group}: physical drive kind differs')
+            for key, value in row.items():
+                if key not in {'kind', 'waveform'}:
+                    _finite(value, f'{instance}.{group}.{key}')
+            if row['kind'] == 'static' and template['voltage_v'] == 0. and group in {'common_ground', 'grounded_shell'}:
+                if row['voltage_v'] != 0.:
+                    raise ValueError('declared common ground must remain zero')
+            if row['kind'] == 'pulse' and row['off_voltage_v'] != 0.:
+                raise ValueError('selected OA policy requires all-zero OFF voltage')
+            if row['kind'] == 'rf':
+                if (row['waveform'] not in {'sine', 'cosine'} or row['frequency_hz'] <= 0
+                        or row['rf_amplitude_v'] < 0 or row['polarity'] != template['polarity']):
+                    raise ValueError('RF waveform/frequency/amplitude/polarity differs')
+                contract = tuple(row[key] for key in ('waveform', 'frequency_hz', 'phase_rad', 'rf_amplitude_v'))
+                if rf_contract is not None and rf_contract != contract:
+                    raise ValueError('one RF provider requires one physical differential waveform')
+                rf_contract = contract

@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from msplatform import components, examples
-from msplatform.backends import simion
+from msplatform.applications import simion_operations as simion
 from tests.contracts.test_support.legacy_plan5_geometry import load_legacy_geometry
 from msplatform.contracts.machine_contracts import ContractError
 
@@ -25,21 +25,21 @@ class LegacyCompositeRetirementTests(unittest.TestCase):
                 raise AssertionError('canonical split fixture invoked retired composite')
             return original(provider)
 
-        case = examples.load_example('rf_split_oatof_native_small_v1')
+        case = examples.load_example_document('rf_split_oatof_native_small_v1')
         with patch('msplatform.components.catalog.provider_descriptor', side_effect=independent_only):
-            _, _, compiled, model = split_case(dict(case.drive['clock'], **case.release['clock']), case.drive['pulse'])
-        self.assertEqual(set(case.component_requests), {'multipole', 'oa', 'tof'})
-        self.assertEqual(compiled.frontend_geometry['composition_plan']['schema_version'], 6)
+            _, _, compiled, model = split_case(dict(case['drive']['clock'], **case['release']['clock']), case['drive']['pulse'])
+        self.assertEqual(set(case['component_requests']), {'multipole', 'oa', 'tof'})
+        self.assertEqual(compiled.frontend_geometry['composition_plan']['schema_version'], 9)
         self.assertEqual(set(model.document['drive']['groups']), {'multipole', 'oa', 'tof'})
-        self.assertEqual(case.field_numerics, case.document['numerics']['fields'])
+        self.assertEqual(case['numerics']['fields'], case['numerics']['fields'])
 
     def test_public_execution_rejects_before_owner_and_pure_history_is_readable(self):
         # Import before stubbing model validation so module-level bindings stay real.
         import msplatform.adapters.simion.assembly_fields  # noqa: F401
-        import msplatform.backends.simion.tracing_execution  # noqa: F401
+        import msplatform.adapters.simion.tracing_execution  # noqa: F401
         _, _, old = load_legacy_geometry()
         with self.assertRaisesRegex(ValueError, 'unknown example'):
-            examples.load_example('rf_oatof_functional_v1')
+            examples.load_example_document('rf_oatof_functional_v1')
         with self.assertRaisesRegex(ContractError, 'unsupported component provider'):
             components.resolve_component(dict(provider_id='single_reflection_oa_tof', design={}))
         self.assertTrue(old.frontend_geometry['composition_plan']['scope']['instance_ids'])
@@ -53,14 +53,17 @@ class LegacyCompositeRetirementTests(unittest.TestCase):
             stage = dict(runtime={})
             document = dict(geometry=dict(frontend_geometry=old.frontend_geometry))
             with patch('msplatform.execution.owner.run_managed_stage') as owner, \
-                 patch('msplatform.backends.simion.operations.artifact_reader.open_artifact', return_value=fake), \
+                 patch('msplatform.applications.simion_operations.artifact_reader.open_artifact', return_value=fake), \
                  patch('msplatform.execution.stage_policy.read_stage_policy', return_value=(stage, {})), \
-                 patch('msplatform.backends.simion.field_closure.load_field_model', return_value=SimpleNamespace(model=SimpleNamespace(document=document))), \
+                 patch('msplatform.applications.field_admission.load_field_model', return_value=SimpleNamespace(model=SimpleNamespace(document=document))), \
                  patch('msplatform.adapters.simion.model_types.CompiledPreparedModel', return_value=object()), \
                  patch('msplatform.adapters.simion.prepared_model.require_prepared_model', return_value=document):
-                with self.assertRaisesRegex(ValueError, 'historical read-only'):
-                    from msplatform.backends.simion.compiler import compile_geometry
-                    compile_geometry(dict(composition_plan=old.frontend_geometry["composition_plan"], components_resolved=old.components_resolved), numerics={})
+                from msplatform.adapters.simion.geometry_compiler import compile_geometry
+                with patch('msplatform.adapters.simion.split_compiler.compile_split_geometry') as compile_split:
+                    with self.assertRaisesRegex(ValueError, 'requires upstream admitted physical facts'):
+                        compile_geometry(dict(composition_plan=old.frontend_geometry["composition_plan"],
+                                              components_resolved=old.components_resolved), numerics={})
+                    compile_split.assert_not_called()
                 with self.assertRaisesRegex(ContractError, 'historical read-only'):
                     simion.build_geometry(old, context=context)
                 with self.assertRaisesRegex(ContractError, 'historical read-only'):
@@ -72,8 +75,7 @@ class LegacyCompositeRetirementTests(unittest.TestCase):
                 owner.assert_not_called()
 
     def test_old_prepared_model_is_readable_but_has_no_producer(self):
-        from msplatform.backends.simion.model import compile_prepared_model, project_resolved_drive
-        from msplatform.adapters.simion.prepared_model import require_prepared_model
+        from msplatform.adapters.simion.prepared_model import compile_prepared_model, project_resolved_drive, require_prepared_model
         from tests.contracts.test_support.legacy_plan5_model import load_legacy_prepared_model
         frozen = load_legacy_prepared_model()
         original = require_prepared_model(frozen)

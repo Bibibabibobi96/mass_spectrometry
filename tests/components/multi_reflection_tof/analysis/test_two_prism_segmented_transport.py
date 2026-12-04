@@ -19,11 +19,9 @@ from msplatform.components.multi_reflection_tof.segmented_transport import (
     polygon_potential_region,
     propagate_segmented_hamiltonian,
 )
-from msplatform.components.multi_reflection_tof.candidate_contract import (
-    CandidateContractError,
-    load_contract,
-)
-from msplatform.workflows.mr_design.two_prism_segmented_transport import (
+from msplatform.contracts.machine_contracts import ModelContractError
+from msplatform.inputs.mr_physical_model import read_current_physical_model
+from msplatform.components.multi_reflection_tof.two_prism_transport import (
     build_two_prism_segmented_potential_regions,
     evaluate_two_prism_segmented_voltage_pair,
     predict_p2_ideal_bias_for_reference_tangent_ratio,
@@ -42,7 +40,7 @@ from msplatform.components.multi_reflection_tof.prism_handoff import (
 
 
 PROJECT = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"
-CONTRACT = PROJECT.parents[3] / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json"
+CONTRACT = PROJECT.parents[3] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json"
 ZERO = lambda _z: 0.0
 NUMERICS = TransportNumerics(
     relative_tolerance=1.0e-10,
@@ -58,8 +56,16 @@ NUMERICS = TransportNumerics(
 
 
 class PrismVoltagePolarityContractTests(unittest.TestCase):
+    def test_neutral_geometry_retains_explicit_authority_shape_refusals(self):
+        from msplatform.components.multi_reflection_tof.two_prism_transport import build_two_prism_segmented_potential_regions
+        for authority, message in ((None, "complete explicit"), ({}, "complete frozen")):
+            with self.subTest(authority=authority), self.assertRaisesRegex(ModelContractError, message):
+                build_two_prism_segmented_potential_regions({}, accelerator_geometry_authority=authority,
+                    prism_bias_v_by_electrode_id={16: 1.0, 17: -1.0}, stripe_bias_v_by_set_name={"set_1": 0.0, "set_2": 0.0})
+
+
     def test_initial_search_window_is_contract_owned_and_charge_aware(self) -> None:
-        contract = load_contract(CONTRACT)
+        contract = read_current_physical_model(CONTRACT).document
         self.assertEqual(
             two_prism_initial_search_bounds(contract, charge_state=1),
             ((100.0, 300.0), (-300.0, -100.0)),
@@ -71,7 +77,7 @@ class PrismVoltagePolarityContractTests(unittest.TestCase):
 
     def test_positive_ion_requires_positive_p1_and_negative_p2(self) -> None:
         receipt = validate_two_prism_voltage_polarity_domain(
-            load_contract(CONTRACT),
+            read_current_physical_model(CONTRACT).document,
             charge_state=1,
             p1_bounds_v=(100.0, 300.0),
             p2_bounds_v=(-300.0, -100.0),
@@ -80,9 +86,9 @@ class PrismVoltagePolarityContractTests(unittest.TestCase):
         self.assertEqual(receipt["p2_required_sign"], -1)
 
     def test_positive_p2_domain_fails_closed(self) -> None:
-        with self.assertRaisesRegex(CandidateContractError, "P2.*strictly negative"):
+        with self.assertRaisesRegex(ModelContractError, "P2.*strictly negative"):
             validate_two_prism_voltage_polarity_domain(
-                load_contract(CONTRACT),
+                read_current_physical_model(CONTRACT).document,
                 charge_state=1,
                 p1_bounds_v=(100.0, 300.0),
                 p2_bounds_v=(100.0, 300.0),
@@ -90,7 +96,7 @@ class PrismVoltagePolarityContractTests(unittest.TestCase):
 
     def test_negative_ion_reverses_both_signs(self) -> None:
         receipt = validate_two_prism_voltage_polarity_domain(
-            load_contract(CONTRACT),
+            read_current_physical_model(CONTRACT).document,
             charge_state=-1,
             p1_bounds_v=(-300.0, -100.0),
             p2_bounds_v=(100.0, 300.0),
@@ -101,10 +107,10 @@ class PrismVoltagePolarityContractTests(unittest.TestCase):
 
 def build(contract=None):
     return build_two_prism_segmented_potential_regions(
-        load_contract(CONTRACT) if contract is None else contract,
+        read_current_physical_model(CONTRACT).document if contract is None else contract,
         prism_bias_v_by_electrode_id={16: 101.0, 17: -102.0},
         stripe_bias_v_by_set_name={"set_1": 11.0, "set_2": -12.0},
-    accelerator_geometry_authority=geometry_authority(load_contract(CONTRACT) if contract is None else contract))
+    accelerator_geometry_authority=geometry_authority(read_current_physical_model(CONTRACT).document if contract is None else contract))
 
 
 def transport_event(
@@ -275,12 +281,12 @@ class TwoPrismSegmentedTransportTests(unittest.TestCase):
             terminal_electrode_voltage_v=0.0,
         )
         with patch(
-            "msplatform.workflows.mr_design."
-            "two_prism_segmented_transport.resolve_geometry",
+            "msplatform.components.multi_reflection_tof."
+            "two_prism_transport.resolve_geometry",
             return_value=resolved,
         ), patch(
-            "msplatform.workflows.mr_design."
-            "two_prism_segmented_transport.axial_potential_v",
+            "msplatform.components.multi_reflection_tof."
+            "two_prism_transport.axial_potential_v",
             return_value=0.0,
         ):
             prediction = predict_p2_ideal_bias_for_reference_tangent_ratio(
@@ -297,7 +303,7 @@ class TwoPrismSegmentedTransportTests(unittest.TestCase):
         self.assertEqual((prediction.entry_edge_index, prediction.exit_edge_index), (0, 2))
 
     def evaluate(self, stage_a=None, stage_b=None, stage_c=None, stage_d=None, *, source=None, stage_b_end=200.0):
-        contract = load_contract(CONTRACT)
+        contract = read_current_physical_model(CONTRACT).document
         first, second, third, fourth = staged_results()
         mirror = MirrorL0Design(
             transverse_half_gap_mm=15.0,
@@ -310,16 +316,16 @@ class TwoPrismSegmentedTransportTests(unittest.TestCase):
             (0.0, -55.328, 0.0), (0.0, 0.01, -0.2),
         )
         with patch(
-            "msplatform.workflows.mr_design."
-            "two_prism_segmented_transport.propagate_segmented_hamiltonian",
+            "msplatform.components.multi_reflection_tof."
+            "two_prism_transport.propagate_segmented_hamiltonian",
             side_effect=(stage_a or first, stage_b or second),
         ) as propagate, patch(
-            "msplatform.workflows.mr_design."
-            "two_prism_segmented_transport._propagate_to_first_positive_mirror_turn",
+            "msplatform.components.multi_reflection_tof."
+            "two_prism_transport._propagate_to_first_positive_mirror_turn",
             return_value=stage_c or third,
         ), patch(
-            "msplatform.workflows.mr_design."
-            "two_prism_segmented_transport._propagate_to_first_complete_positive_stripe_pass",
+            "msplatform.components.multi_reflection_tof."
+            "two_prism_transport._propagate_to_first_complete_positive_stripe_pass",
             return_value=stage_d or fourth,
         ):
             result = evaluate_two_prism_segmented_voltage_pair(
@@ -375,19 +381,19 @@ class TwoPrismSegmentedTransportTests(unittest.TestCase):
 
     def test_stage_b_limit_is_an_absolute_reduced_time_terminal(self) -> None:
         stage_a, stage_b, _stage_c, _stage_d = staged_results()
-        with self.assertRaisesRegex(CandidateContractError, "absolute maximum.*follow"):
+        with self.assertRaisesRegex(ModelContractError, "absolute maximum.*follow"):
             self.evaluate(stage_a, stage_b, stage_b_end=stage_a.final_state.reduced_time_mm_per_sqrt_v)
 
     def test_expected_transport_errors_are_reported_with_stage_context(self) -> None:
         stage_a, stage_b, _stage_c, _stage_d = staged_results()
         with self.assertRaisesRegex(
-            CandidateContractError, "stage A segmented transport failed:.*tangent",
+            ModelContractError, "stage A segmented transport failed:.*tangent",
         ) as stage_a_error:
             self.evaluate(stage_a=TransportError("trajectory is tangent"))
         self.assertIsInstance(stage_a_error.exception.__cause__, TransportError)
 
         with self.assertRaisesRegex(
-            CandidateContractError, "stage B segmented transport failed:.*wrong side",
+            ModelContractError, "stage B segmented transport failed:.*wrong side",
         ) as stage_b_error:
             self.evaluate(stage_a=stage_a, stage_b=TransportError("approaches the wrong side"))
         self.assertIsInstance(stage_b_error.exception.__cause__, TransportError)
@@ -399,7 +405,7 @@ class TwoPrismSegmentedTransportTests(unittest.TestCase):
             self.evaluate(stage_a=ProgrammingFailure("do not translate"), stage_b=stage_b)
 
     def test_source_inside_a_potential_band_is_rejected(self) -> None:
-        with self.assertRaisesRegex(CandidateContractError, "outside every prism and Stripe"):
+        with self.assertRaisesRegex(ModelContractError, "outside every prism and Stripe"):
             self.evaluate(source=ProjectPhaseSpaceState(
                 (0.0, -55.0, -60.0), (0.0, 0.01, -0.2),
             ))
@@ -423,11 +429,11 @@ class TwoPrismSegmentedTransportTests(unittest.TestCase):
         self.assertNotIn(source.position_mm[0], (initial.y_mm, initial.z_mm))
 
     def test_voltage_pair_evaluator_keeps_source_direction_and_finite_gates(self) -> None:
-        with self.assertRaisesRegex(CandidateContractError, "negative project z"):
+        with self.assertRaisesRegex(ModelContractError, "negative project z"):
             self.evaluate(source=ProjectPhaseSpaceState(
                 (0.0, -55.328, 0.0), (0.0, 0.01, 0.2),
             ))
-        with self.assertRaisesRegex(CandidateContractError, "finite"):
+        with self.assertRaisesRegex(ModelContractError, "finite"):
             ProjectPhaseSpaceState(
                 (float("nan"), -55.328, 0.0), (0.0, 0.01, -0.2),
             )
@@ -451,7 +457,7 @@ class TwoPrismSegmentedTransportTests(unittest.TestCase):
             stage_b.initial_state, stage_b.final_state, events,
             status="stopped",
         )
-        with self.assertRaisesRegex(CandidateContractError, "positive-z transmitted P2"):
+        with self.assertRaisesRegex(ModelContractError, "positive-z transmitted P2"):
             self.evaluate(stage_a, invalid)
 
     def test_voltage_pair_evaluator_rejects_pre_turn_or_invalid_post_turn_stripe(self) -> None:
@@ -461,7 +467,7 @@ class TwoPrismSegmentedTransportTests(unittest.TestCase):
             stage_c.initial_state, stage_c.final_state, pre_turn_interface,
             status="stopped_at_positive_mirror_turn",
         )
-        with self.assertRaisesRegex(CandidateContractError, "before every Stripe interface"):
+        with self.assertRaisesRegex(ModelContractError, "before every Stripe interface"):
             self.evaluate(stage_a, stage_b, invalid_stage_c)
 
         reflected_events = list(stage_d.events)
@@ -474,14 +480,14 @@ class TwoPrismSegmentedTransportTests(unittest.TestCase):
             stage_d.initial_state, stage_d.final_state, reflected_events,
             status="stopped_after_first_positive_stripe_pass",
         )
-        with self.assertRaisesRegex(CandidateContractError, "transmitted enter/exit"):
+        with self.assertRaisesRegex(ModelContractError, "transmitted enter/exit"):
             self.evaluate(stage_a, stage_b, stage_c, reflected)
 
         missing_entry = transport_result(
             stage_d.initial_state, stage_d.final_state, [stage_d.events[-1]],
             status="stopped_after_first_positive_stripe_pass",
         )
-        with self.assertRaisesRegex(CandidateContractError, "exactly one complete"):
+        with self.assertRaisesRegex(ModelContractError, "exactly one complete"):
             self.evaluate(stage_a, stage_b, stage_c, missing_entry)
 
     def test_positive_mirror_turn_localizer_finds_first_smooth_momentum_zero(self) -> None:
@@ -513,11 +519,11 @@ class TwoPrismSegmentedTransportTests(unittest.TestCase):
         ], status="maximum_reduced_time")
         with (
             patch(
-                "msplatform.workflows.mr_design."
-                "two_prism_segmented_transport.propagate_segmented_hamiltonian",
+                "msplatform.components.multi_reflection_tof."
+                "two_prism_transport.propagate_segmented_hamiltonian",
                 return_value=segment,
             ),
-            self.assertRaisesRegex(CandidateContractError, "hard-boundary interface"),
+            self.assertRaisesRegex(ModelContractError, "hard-boundary interface"),
         ):
             _propagate_to_first_positive_mirror_turn(
                 initial,
@@ -582,13 +588,13 @@ class TwoPrismSegmentedTransportTests(unittest.TestCase):
         )
         for label, events in cases:
             with self.subTest(label=label), patch(
-                "msplatform.workflows.mr_design."
-                "two_prism_segmented_transport.propagate_segmented_hamiltonian",
+                "msplatform.components.multi_reflection_tof."
+                "two_prism_transport.propagate_segmented_hamiltonian",
                 return_value=transport_result(
                     turn, events[-1].state_after, events,
                     status="maximum_reduced_time",
                 ),
-            ), self.assertRaisesRegex(CandidateContractError, "strictly negative z momentum"):
+            ), self.assertRaisesRegex(ModelContractError, "strictly negative z momentum"):
                 _propagate_to_first_complete_positive_stripe_pass(
                     turn,
                     charge_sign=1,
@@ -611,10 +617,10 @@ class TwoPrismSegmentedTransportTests(unittest.TestCase):
             ),
         ], status="maximum_reduced_time")
         with patch(
-            "msplatform.workflows.mr_design."
-            "two_prism_segmented_transport.propagate_segmented_hamiltonian",
+            "msplatform.components.multi_reflection_tof."
+            "two_prism_transport.propagate_segmented_hamiltonian",
             return_value=segment,
-        ), self.assertRaisesRegex(CandidateContractError, "smooth turn before"):
+        ), self.assertRaisesRegex(ModelContractError, "smooth turn before"):
             _propagate_to_first_complete_positive_stripe_pass(
                 turn,
                 charge_sign=1,
@@ -662,7 +668,7 @@ class TwoPrismSegmentedTransportTests(unittest.TestCase):
                     self.assertEqual(positive.contains(y, z), negative.contains(y, -z))
 
     def test_invalid_terminal_trim_fails_closed(self) -> None:
-        base = load_contract(CONTRACT)
+        base = read_current_physical_model(CONTRACT).document
         cases = (
             ("disconnected", [60.0, 63.0], "disconnected"),
             ("overlapping", [55.0, 70.0], "overlap"),
@@ -672,18 +678,18 @@ class TwoPrismSegmentedTransportTests(unittest.TestCase):
             with self.subTest(label=label):
                 contract = deepcopy(base)
                 contract["dual_stripe"]["theory_profile"]["set_1"]["terminal_z_mm"] = bounds
-                with self.assertRaisesRegex(CandidateContractError, message):
+                with self.assertRaisesRegex(ModelContractError, message):
                     build(contract)
 
     def test_bias_maps_are_complete_and_finite(self) -> None:
-        contract = load_contract(CONTRACT)
-        with self.assertRaises(CandidateContractError):
+        contract = read_current_physical_model(CONTRACT).document
+        with self.assertRaises(ModelContractError):
             build_two_prism_segmented_potential_regions(
                 contract,
                 prism_bias_v_by_electrode_id={16: 1.0},
                 stripe_bias_v_by_set_name={"set_1": 1.0, "set_2": 2.0},
             accelerator_geometry_authority=geometry_authority(contract))
-        with self.assertRaises(CandidateContractError):
+        with self.assertRaises(ModelContractError):
             build_two_prism_segmented_potential_regions(
                 contract,
                 prism_bias_v_by_electrode_id={16: 1.0, 17: 2.0},
@@ -691,9 +697,9 @@ class TwoPrismSegmentedTransportTests(unittest.TestCase):
             accelerator_geometry_authority=geometry_authority(contract))
 
     def test_prism_facing_x_sections_must_share_one_triangle(self) -> None:
-        contract = deepcopy(load_contract(CONTRACT))
+        contract = deepcopy(read_current_physical_model(CONTRACT).document)
         contract["prisms"]["electrodes"][0]["polygons_yz_mm"][1][0] += 0.1
-        with self.assertRaisesRegex(CandidateContractError, "consistent y-z triangle"):
+        with self.assertRaisesRegex(ModelContractError, "consistent y-z triangle"):
             build(contract)
 
 

@@ -8,7 +8,7 @@
     },
     {
       "descriptor": "src/msplatform/components/dual_cone_tandem_quadrupole/config/project.json",
-      "sha256": "22BE302741E935E1D55BD66F95EBFCFABFFBCF306803567869480FFB9ECDF5EE"
+      "sha256": "6F3C46929085A9BB1A96EF5ED6BE1FC9E30063529DCDE9DB33855AA206407EB5"
     },
     {
       "descriptor": "src/msplatform/components/ion_processor/config/project.json",
@@ -16,11 +16,11 @@
     },
     {
       "descriptor": "src/msplatform/components/multi_reflection_tof/config/project.json",
-      "sha256": "A57C323F7D276CC0BC25F4A22B238667256A86159D2FE5A72291949C6D5E2AD9"
+      "sha256": "E921EA2D5152BEF83475D45392F3CC8C67670AD0F43224649A600FE5978DD53F"
     },
     {
       "descriptor": "src/msplatform/components/orthogonal_accelerator/config/project.json",
-      "sha256": "1569DDDBBF3E053DED82540EFC9E33C8342F81E62A62B0EF3CEAD2ECDB3BC133"
+      "sha256": "6C52F2E62C3286588DA8AA0D578772A92DCBA73857C7C9290DA527070F9FC156"
     },
     {
       "descriptor": "src/msplatform/components/rf_multipole/config/project.json",
@@ -28,7 +28,7 @@
     },
     {
       "descriptor": "src/msplatform/components/single_reflection_oa_tof/config/project.json",
-      "sha256": "48B3E657A7F4D4CD467527061F88E65861C49D1D27C051B306158996E21DAB2D"
+      "sha256": "A5E6CF1139C942F4D4EBBA94EDC5926D66C1E741E0FA22D46E6A865B210D6A59"
     },
     {
       "descriptor": "src/msplatform/components/transverse_helical_filament_wehnelt_electron_gun/config/project.json",
@@ -118,7 +118,7 @@
         "resolved": "config/resolved_geometry.json",
         "analysis": null,
         "interface": "config/gas_field_interface.json",
-        "execution": null,
+        "execution": "config/execution_profiles.json",
         "design_variables": null,
         "optimization_envelope": null
       },
@@ -254,7 +254,7 @@
         "simion"
       ],
       "contracts": {
-        "baseline": "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json",
+        "baseline": "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json",
         "resolved": null,
         "analysis": null,
         "interface": null,
@@ -267,7 +267,7 @@
           "capability_id": "multiple_reflection_mass_analysis",
           "function": "mass_analysis",
           "modes": [
-            "native_condition"
+            "condition_grid"
           ],
           "metrics": [
             "detection_fraction",
@@ -320,7 +320,7 @@
         "resolved": null,
         "analysis": null,
         "interface": "src/msplatform/components/orthogonal_accelerator/component_contract.json",
-        "execution": "config/execution_profiles.json",
+        "execution": null,
         "design_variables": null,
         "optimization_envelope": null
       },
@@ -344,9 +344,7 @@
         {
           "capability_id": "two_zone_orthogonal_acceleration",
           "function": "orthogonal_acceleration",
-          "modes": [
-            "component_focus"
-          ],
+          "modes": [],
           "metrics": [
             "first_time_focus_distance",
             "first_time_focus_derivative"
@@ -737,7 +735,7 @@
           "modes": [
             "current_design",
             "oa_exported_cross_solver_reanalysis",
-            "design_candidate",
+            "design_parameters",
             "ideal_source_comparison"
           ],
           "metrics": [

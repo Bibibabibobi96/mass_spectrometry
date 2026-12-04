@@ -12,7 +12,10 @@ from msplatform.execution.context import ExecutionContext
 from msplatform.execution.resources import resource_path
 from msplatform.execution.run_session import RunSession
 from msplatform.storage import ArtifactStore
-from msplatform.workflows.paired_accelerator_pulse import store_workflow
+from msplatform.applications import paired_accelerator_pulse as store_workflow
+from msplatform.compute.paired_accelerator_pulse import PairedAcceleratorPulseRequest, calculate_paired_accelerator_pulse
+from msplatform.execution.owner import recover_store_stage
+from msplatform.io.manifest_records import file_record
 
 PWSH = shutil.which("pwsh")
 RUN_ID = "20261128_120000__test__simion__paired-pulse-store"
@@ -31,35 +34,42 @@ class PairedOwnerRecoveryTests(unittest.TestCase):
             python_executable=Path(sys.executable), powershell_executable=Path(PWSH),
             tools={"simion": simion}, host_state_path=self.root / "private-host.sqlite3",
             policy_path=resource_path("host_resource_policy.json"), execution_root=self.root / "aliases")
-        self.script = self.root / "inert_paired_pulse_controller.ps1"
-        self.script.write_text(r"""param($Request,$RunId,$Python,$RepoRoot,[switch]$DryRun,[switch]$SolverAuthorized,$ExecutionBudgetPath,$PredecessorManifest,$SimionExe)
+        self.script = self.root / "paired_pulse_phase.ps1"
+        self.script.write_text(r'''param($PhaseSpec,$Python)
 $ErrorActionPreference='Stop'
+$spec=Get-Content $PhaseSpec -Raw|ConvertFrom-Json -AsHashtable
 $run=$env:MASS_SPECTROMETRY_RUN_DIRECTORY
-if((Split-Path -Leaf $run)-cne$RunId){throw 'run identity differs'}
+if((Split-Path -Leaf $run)-cne$spec.run_id){throw 'run identity differs'}
 if(-not$env:MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN){throw 'inherited host lease missing'}
-if(-not$env:MASS_SPECTROMETRY_HOST_CONTEXT_JSON){throw 'host context missing'}
-$failed=[bool]$env:INERT_FAILURE
-$summary=@{schema_version=1;role='paired_accelerator_pulse_summary';execution_status=$(if($failed){'failed'}else{'completed'});
- data_validity=$(if($failed){'incomplete'}else{'valid'});scientific_result=$(if($failed){'NOT_EVALUATED'}elseif($DryRun){'preparation_only'}else{'diagnostic_only'});
- qualification='no_numerical_equivalence_GUI_or_Formal_qualification';dry_run=[bool]$DryRun;particle_count=2;native_executed=$false;
- failure_stage=$(if($failed){'inert_science'}else{$null});failure_reason=$(if($failed){'INERT_SCIENTIFIC_FAILURE'}else{$null});recovery_action='none'}
-[IO.File]::WriteAllText((Join-Path $run 'results/paired_pulse_summary.json'),($summary|ConvertTo-Json -Depth 20 -Compress))
-[IO.File]::WriteAllText((Join-Path $run 'results/paired_pulse_native_completion.json'),'{"operations":[],"resource_releases":[]}')
+if($spec.phase-eq'prepare'){
+ $request=Join-Path $run 'inputs/request.json'
+ Copy-Item -LiteralPath (Join-Path $run 'inputs/store_request.json') -Destination $request
+ $started=(Get-Process -Id $PID).StartTime.ToUniversalTime().Ticks
+ & $Python -B -c 'import sys,json;from pathlib import Path;from msplatform.applications.paired_accelerator_pulse import prepare_managed_pulse_phase;prepare_managed_pulse_phase(Path(sys.argv[1]),int(sys.argv[2]),int(sys.argv[3]),Path(sys.argv[4]));Path(sys.argv[5]).write_text(json.dumps({"execution_root":sys.argv[6]}))' $PhaseSpec $PID $started $request (Join-Path $run 'inputs/pulse_frozen_context.json') '__REPO__'
+ if($LASTEXITCODE-ne0){throw 'inert fixture pure preparation failed'}
+}
+$failure=if($env:INERT_FAILURE){'INERT_SCIENTIFIC_FAILURE'}else{$null}
+$receipt=@{operations=@();resource_releases=@();writer_completion_unknown=$false;host_release_unknown=$false;failure_reason=$failure;elapsed_seconds=0.;native_path_preparation=@{calls=0;elapsed_seconds=0.;transport_bytes=0}}
+[IO.File]::WriteAllText((Join-Path $run ('results/paired_pulse_'+$spec.phase+'_native_completion.json')),($receipt|ConvertTo-Json -Depth 20 -Compress))
 [IO.File]::WriteAllText((Join-Path $run 'results/inert.rows.csv'),"particle_id,state`n41,terminal`n")
 if($env:INERT_FAILURE){exit 7}
-""", encoding="utf-8")
-        self.request_path = self.root / "request.json"
-        self.request_path.write_text('{"schema_version": 1}', encoding="utf-8")
+'''.replace('__REPO__', str(Path(__file__).resolve().parents[3])),encoding='utf-8')
+        from tests.assembly.paired_accelerator.test_paired_pulse_current_static_source import PairedPulseCurrentStaticTests
+        witness = PairedPulseCurrentStaticTests()
+        self.addCleanup(witness.doCleanups)
+        fixture_root = self.root / 'source_fixture'
+        fixture_root.mkdir()
+        self.request_path, *_ = witness.fixture(fixture_root, artifact_store=self.store)
         self.calls = 0
         self.arguments = None
 
     def invoke(self, *, failure=False, interrupt_publication=False, tamper_request=False, native=False,
-               run_id=RUN_ID):
+               run_id=RUN_ID, predecessor=None):
         real_run = RunSession.run_process
         def inert_process(session, operation_id, **kwargs):
             self.calls += 1
             self.arguments = list(kwargs["arguments"])
-            self.assertEqual(operation_id, store_workflow.OPERATION_ID)
+            self.assertIn(operation_id, store_workflow.PHASE_IDS)
             if tamper_request:
                 self.request_path.write_text('{"schema_version": 2}', encoding="utf-8")
             environment = dict(kwargs.get("environment", {}))
@@ -71,7 +81,8 @@ if($env:INERT_FAILURE){exit 7}
             "MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID",
             "MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE")}
         patches = [patch.dict(os.environ, clear_inherited_host),
-                   patch.object(store_workflow, "_controller_path", return_value=self.script),
+                   patch.object(store_workflow, "_resource_records", return_value=[file_record(self.script)]),
+                   patch.object(store_workflow, "load_completed_pulse_stages", return_value={key:None for key in ("particle_model","particle_exports","simion_baseline","simion_replay")}),
                    patch.object(RunSession, "run_process", new=inert_process)]
         if interrupt_publication:
             real_replace = os.replace
@@ -81,7 +92,7 @@ if($env:INERT_FAILURE){exit 7}
                     raise OSError("PAIRED_PULSE_PUBLICATION_SENTINEL")
                 return real_replace(source, destination)
             patches.append(patch("msplatform.storage.store.os.replace", side_effect=interrupted))
-        budget = predecessor = None
+        budget = None
         if native:
             budget = self.root / "budget.json"
             budget.write_text(json.dumps(dict(committed_new_bytes=32 * 1024**2,
@@ -89,15 +100,13 @@ if($env:INERT_FAILURE){exit 7}
                     "wall_clock_seconds", "transient_run_directory_bytes", "process_tree_working_set_bytes",
                     "minimum_system_available_memory_bytes", "compact_final_retained_bytes")},
                 host_budgets={"simion_flight": {}, "comsol": {}})), encoding="utf-8")
-            predecessor = self.root / "predecessor.json"
-            predecessor.write_text('{"terminal": true}', encoding="utf-8")
         try:
             for apply in patches:
                 apply.start()
-            return store_workflow.run_paired_pulse_comparison(self.context, artifact_store=self.store,
-                request_path=self.request_path, run_id=run_id, committed_new_bytes=32 * 1024**2,
-                dry_run=not native, solver_authorized=native, execution_budget_path=budget,
-                predecessor_manifest=predecessor)
+            return calculate_paired_accelerator_pulse(PairedAcceleratorPulseRequest(file_record(self.request_path),
+                'execute' if native else 'prepare',file_record(predecessor) if predecessor else None),
+                context=self.context,artifact_store=self.store,run_id=run_id,committed_new_bytes=32*1024**2,
+                solver_authorized=native,execution_budget_path=budget)
         finally:
             for apply in reversed(patches):
                 apply.stop()
@@ -107,12 +116,35 @@ if($env:INERT_FAILURE){exit 7}
         self.assertEqual(result["status"], "success")
         self.assertEqual(result["run_id"], RUN_ID)
         self.assertEqual(self.calls, 1)
-        self.assertTrue(self.store.inspect_run(result["store_run_id"]).is_dir())
+        published = self.store.inspect_run(result["store_run_id"])
+        self.assertTrue(published.is_dir())
         self.assertEqual(len(result["native_stage_asset_ids"]), 1)
-        self.assertFalse(store_workflow.recover_paired_pulse_publication(
-            artifact_store=self.store, store_run_id=result["store_run_id"])["recovered"])
-        self.assertFalse(store_workflow.recover_paired_pulse_stage(artifact_store=self.store,
-            native_stage_asset_id=result["native_stage_asset_ids"][0], context=self.context)["recovered"])
+        self.assertFalse(recover_store_stage(None, project="instrument_assembly", modes={store_workflow.MODE},
+            artifact_store=self.store, store_run_id=result["store_run_id"])["run_recovered"])
+        publication = json.loads((published / "run_manifest.json").read_bytes())
+        borrowed = set(publication["required_assets"]) - set(result["native_stage_asset_ids"])
+        self.assertTrue(borrowed)
+        for asset_id in borrowed:
+            asset = Path(self.store.asset_status(asset_id)["path"])
+            manifests = list(asset.glob("runs/*/run_manifest.json"))
+            if not manifests:
+                continue
+            manifest_path, = manifests
+            original = manifest_path.read_bytes()
+            dependency = json.loads(original)
+            with self.assertRaisesRegex(ValueError, "not bound to the requested parent run"):
+                recover_store_stage(None, artifact_store=self.store, stage_asset_id=asset_id,
+                    store_run_id=result["store_run_id"], project=dependency["project"], modes={dependency["mode"]})
+            try:
+                manifest_path.write_bytes(original + b" ")
+                with self.assertRaisesRegex(ValueError, "incomplete or modified"):
+                    recover_store_stage(None, artifact_store=self.store, store_run_id=result["store_run_id"],
+                        project="instrument_assembly", modes={store_workflow.MODE})
+            finally:
+                manifest_path.write_bytes(original)
+            self.assertEqual(self.store.asset_status(asset_id)["state"], "ready")
+        self.assertFalse(recover_store_stage(project="instrument_assembly", modes={store_workflow.MODE}, artifact_store=self.store,
+            stage_asset_id=result["native_stage_asset_ids"][0], context=self.context)["stage_recovered"])
         self.assertEqual(self.calls, 1)
         with self.assertRaises(Exception):
             self.invoke()
@@ -138,7 +170,7 @@ if($env:INERT_FAILURE){exit 7}
                 "SELECT token FROM run_writers WHERE run_id=?", (store_id,)).fetchone()[0]
         with self.store._control_lock(writer_token):
             with self.assertRaises(TimeoutError):
-                store_workflow.recover_paired_pulse_publication(
+                recover_store_stage(None, project="instrument_assembly", modes={store_workflow.MODE},
                     artifact_store=self.store, store_run_id=store_id)
         self.assertEqual(self.store.run_status(store_id), status)
         self.assertEqual(self.store.asset_status(asset_id)["state"], "ready")
@@ -146,7 +178,7 @@ if($env:INERT_FAILURE){exit 7}
         try:
             manifest.write_bytes(original + b" ")
             with self.assertRaisesRegex(ValueError, "missing or modified"):
-                store_workflow.recover_paired_pulse_publication(artifact_store=self.store, store_run_id=store_id)
+                recover_store_stage(None, project="instrument_assembly", modes={store_workflow.MODE}, artifact_store=self.store, store_run_id=store_id)
         finally:
             manifest.write_bytes(original)
         recovered = recover_store_stage(self.context, artifact_store=self.store,
@@ -168,9 +200,7 @@ if($env:INERT_FAILURE){exit 7}
 
         first = self.invoke()
         second_run_id = "20261128_120001__test__simion__paired-pulse-store"
-        request = json.loads(self.request_path.read_text(encoding="utf-8"))
-        request["run_id"] = second_run_id
-        self.request_path.write_text(json.dumps(request), encoding="utf-8")
+        # Run identity belongs to the explicit runtime request, not the closed scientific author file.
         second = self.invoke(run_id=second_run_id)
         self.assertEqual(self.calls, 2)
         first_asset = first["native_stage_asset_ids"][0]
@@ -210,17 +240,28 @@ if($env:INERT_FAILURE){exit 7}
             state, reason = database.execute("SELECT state,failure FROM assets WHERE id=?", (asset_id,)).fetchone()
         self.assertEqual(state, "failed")
         self.assertIn("Observed process failed", reason)
-        self.assertFalse(store_workflow.recover_paired_pulse_stage(artifact_store=self.store,
-            native_stage_asset_id=asset_id, context=self.context)["recovered"])
+        self.assertFalse(recover_store_stage(project="instrument_assembly", modes={store_workflow.MODE}, artifact_store=self.store,
+            stage_asset_id=asset_id, context=self.context)["stage_recovered"])
         self.assertEqual(self.calls, 1)
 
     def test_predecessor_and_budget_are_explicit_immutable_inputs(self) -> None:
-        result = self.invoke(native=True)
+        prior_id = '20261128_110000__test__simion__paired-pulse-store'
+        prior = self.invoke(run_id=prior_id)
+        asset = Path(self.store.asset_status(prior['native_stage_asset_ids'][0])['path'])
+        predecessor = asset / 'runs' / prior_id / 'run_manifest.json'
+        original = predecessor.read_bytes()
+        self.calls = 0
+        result = self.invoke(native=True, predecessor=predecessor)
+        self.assertEqual(predecessor.read_bytes(), original)
         self.assertEqual(result["status"], "success")
-        self.assertIn(str(self.root / "predecessor.json"), self.arguments)
-        self.assertIn(str(self.root / "budget.json"), self.arguments)
-        self.assertIn("-SolverAuthorized", self.arguments)
-        self.assertNotIn("-DryRun", self.arguments)
+        self.assertEqual(self.calls,5)
+        spec_path=Path(self.arguments[self.arguments.index('-PhaseSpec')+1])
+        # The private phase spec is retained at the published stage after relocation.
+        stage=Path(self.store.asset_status(result['native_stage_asset_ids'][0])['path'])/'runs'/RUN_ID
+        spec=json.loads((stage/'inputs'/spec_path.name).read_text())
+        self.assertEqual(spec['predecessor_manifest'],str(predecessor))
+        self.assertEqual(spec['execution_budget'],str(self.root/'budget.json'))
+        self.assertEqual(spec['mode'],'execute')
 
     def test_request_tamper_after_admission_fails_closed(self) -> None:
         with self.assertRaises(PermissionError):

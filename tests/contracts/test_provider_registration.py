@@ -18,7 +18,7 @@ class RegisteredProviderTests(unittest.TestCase):
         a=components.resolve_component({'provider_id':'toy_registered','design':{'width_mm':2}})
         b=components.resolve_component({'provider_id':'toy_registered','design':{'width_mm':3}})
         def pose(x):return dict(schema_version=1,role='rigid_transform',from_frame_id='toy_local',to_frame_id='world',rotation=[[1,0,0],[0,1,0],[0,0,1]],translation_mm=[x,0,0])
-        recipe=dict(schema_version=1,role='assembly_recipe',integration_id='toy_integration',recipe_id='toy_recipe',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,
+        recipe=dict(schema_version=3,role='assembly_composition',integration_id='toy_integration',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,
             instances=[dict(instance_id='second',project_id='toy_registered',transform=pose(10)),dict(instance_id='first',project_id='toy_registered',transform=pose(0))],connections=[])
         product=assembly.assemble(recipe,{'first':a,'second':b})
         snapshot=dict(composition_plan=product.composition_plan,components_resolved=product.components_resolved,components_source=product.components_source)
@@ -56,7 +56,7 @@ class RegisteredProviderTests(unittest.TestCase):
             assembly.assemble(invalid,{'first':a,'second':b})
         bad=copy.deepcopy(snapshot);bad['components_source']['first']['width_mm']=9
         with self.assertRaises(ContractError):assembly_geometry_members(bad)
-        bad=copy.deepcopy(snapshot);bad['composition_plan']['recipe']['instances'][0]['transform']['from_frame_id']='wrong'
+        bad=copy.deepcopy(snapshot);bad['composition_plan']['composition']['instances'][0]['transform']['from_frame_id']='wrong'
         with self.assertRaises((ContractError,ValueError)):assembly_geometry_members(bad)
         with self.assertRaises(ValueError):project_assembly_geometry(snapshot,outer_box_mm=dict(min=[0,-20,-20],max=[20,20,20]))
         bad_component=copy.deepcopy(a);bad_component._assembly_interface['ports']['out']['outward_normal']=[0,0,0]
@@ -95,7 +95,7 @@ class RegisteredProviderTests(unittest.TestCase):
             ('tests.contracts.test_support.registered_component',)))
         component=components.resolve_component({'provider_id':'mutating_members','design':{'width_mm':2}})
         pose=dict(schema_version=1,role='rigid_transform',from_frame_id='toy_local',to_frame_id='world',rotation=[[1,0,0],[0,1,0],[0,0,1]],translation_mm=[0,0,0])
-        recipe=dict(schema_version=1,role='assembly_recipe',integration_id='toy_integration',recipe_id='toy_recipe',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=[dict(instance_id='first',project_id='mutating_members',transform=pose)],connections=[])
+        recipe=dict(schema_version=3,role='assembly_composition',integration_id='toy_integration',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=[dict(instance_id='first',project_id='mutating_members',transform=pose)],connections=[])
         product=assembly.assemble(recipe,{'first':component})
         snapshot=dict(composition_plan=product.composition_plan,components_resolved=product.components_resolved,components_source=product.components_source)
         before=copy.deepcopy(snapshot)
@@ -119,7 +119,7 @@ class RegisteredProviderTests(unittest.TestCase):
         item=components.resolve_component({'provider_id':'unsupported_shape','design':{'width_mm':2}})
         pose=dict(schema_version=1,role='rigid_transform',from_frame_id='toy_local',to_frame_id='world',
             rotation=[[1,0,0],[0,1,0],[0,0,1]],translation_mm=[0,0,0])
-        recipe=dict(schema_version=1,role='assembly_recipe',integration_id='toy_integration',recipe_id='toy_recipe',
+        recipe=dict(schema_version=3,role='assembly_composition',integration_id='toy_integration',
             assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,
             instances=[dict(instance_id='one',project_id='unsupported_shape',transform=pose)],connections=[])
         product=assembly.assemble(recipe,{'one':item})

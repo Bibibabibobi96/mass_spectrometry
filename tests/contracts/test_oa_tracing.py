@@ -6,11 +6,11 @@ import tempfile
 from pathlib import Path
 from tests.contracts.test_simion_prepared_model import LUA
 from msplatform.contracts.particle_physics import kinetic_energy_ev
-from msplatform.backends.simion.rf_tracing_program import render_rf_controls
+from msplatform.adapters.simion.rf_tracing_program import render_rf_controls
 from tests.contracts.test_simion_prepared_model import oa_model_inputs
 from tests.contracts.test_simion_rf_tracing import rf_tracing_case
-from msplatform.backends.simion.model import compile_prepared_model, RF_PHYSICS
-from msplatform.backends.simion.tracing_execution import plan_tracing_execution
+from msplatform.adapters.simion.prepared_model import compile_prepared_model, RF_PHYSICS
+from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
 import unittest
 
 
@@ -52,7 +52,7 @@ class OaTracingTests(unittest.TestCase):
         self.assertEqual([r['charge_state'] for r in plan['rows']],[1,-2])
         self.assertEqual([r['particle_weight'] for r in plan['rows']],[2.5,4.])
         for original,projected in zip(packet['rows'],plan['rows'],strict=True):
-            pose=next(item['transform'] for item in compiled.frontend_geometry['composition_plan']['recipe']['instances'] if item['instance_id']==original['source_component_id'])
+            pose=next(item['transform'] for item in compiled.frontend_geometry['composition_plan']['composition']['instances'] if item['instance_id']==original['source_component_id'])
             for i,axis in enumerate('xyz'):
                 self.assertAlmostEqual(projected['position_'+axis+'_mm'],sum(pose['rotation'][i][j]*original['position_'+a+'_mm'] for j,a in enumerate('xyz'))+pose['translation_mm'][i])
                 self.assertAlmostEqual(projected['velocity_'+axis+'_m_s'],sum(pose['rotation'][i][j]*original['velocity_'+a+'_m_s'] for j,a in enumerate('xyz')))
@@ -65,7 +65,7 @@ class OaTracingTests(unittest.TestCase):
         import subprocess,tempfile
         from pathlib import Path
         from tests.contracts.test_simion_prepared_model import LUA
-        from msplatform.backends.simion.rf_tracing_program import render_rf_controls
+        from msplatform.adapters.simion.rf_tracing_program import render_rf_controls
         self.assertTrue(LUA.is_file())
         for mode,with_planes in [(m,p) for m in ('timed','held_on','held_off',None) for p in (False,True)]:
             with self.subTest(mode=mode,with_planes=with_planes),tempfile.TemporaryDirectory() as directory:
@@ -90,7 +90,7 @@ class OaTracingTests(unittest.TestCase):
                 self.assertEqual(controls['build_metadata']['tracing_kind'],'independent_oa')
 
     def test_state_relaunch_is_rejected_and_recovery_identity_keeps_original_mother(self):
-        from msplatform.backends.simion.tracing_units import tracing_applicability
+        from msplatform.applications.tracing_recovery import tracing_applicability
         _,_,packet,plan=oa_plan()
         zero={'role':'retired_state_handoff','rows':[]}
         with self.assertRaisesRegex(ValueError,'state relaunch is retired'):
@@ -103,7 +103,7 @@ class OaTracingTests(unittest.TestCase):
         import tempfile
         from pathlib import Path
         from tests.contracts.test_simion_rf_tracing import field_assets
-        from msplatform.backends.simion.rf_tracing_execution import plan_rf_tracing_workbench
+        from msplatform.adapters.simion.tracing_workbench import plan_rf_tracing_workbench
         from msplatform.execution.resources import resource_path
         _,_,_,plan=oa_plan()
         compiled,_,_,_=oa_plan()
@@ -128,13 +128,13 @@ class OaTracingTests(unittest.TestCase):
         with self.assertRaises(ValueError):oa_plan(particles=packet)
 
     def test_actual_oa_program_plane_recrossing_and_cut_preserve_accepted_endpoints(self):
-        from msplatform.backends.simion.rf_tracing_collection import collect_rf_tracing_logs
+        from msplatform.adapters.simion.rf_tracing_collection import collect_rf_tracing_logs
         compiled,model,packet,clocks,propagation,numerics=oa_tracing_case()
         component=compiled.frontend_geometry['composition_plan']['components']['two']
         port=component['ports']['axial_exit']
         # The native positions below use the independent matrix oracle, while
         # the production observer uses its existing proper-plane transform.
-        transform=next(r['transform'] for r in compiled.frontend_geometry['composition_plan']['recipe']['instances'] if r['instance_id']=='two')
+        transform=next(r['transform'] for r in compiled.frontend_geometry['composition_plan']['composition']['instances'] if r['instance_id']=='two')
         center=[sum(transform['rotation'][i][j]*port['center_mm'][j] for j in range(3))+transform['translation_mm'][i] for i in range(3)]
         normal=[sum(transform['rotation'][i][j]*port['outward_normal'][j] for j in range(3)) for i in range(3)]
         for row in packet['rows']:
@@ -185,7 +185,7 @@ class OaTracingTests(unittest.TestCase):
                     self.assertFalse(collected['census']['unknown_is_loss'])
 
     def test_actual_oa_collector_preserves_unknown_deadline_and_original_mother(self):
-        from msplatform.backends.simion.rf_tracing_collection import collect_rf_tracing_logs
+        from msplatform.adapters.simion.rf_tracing_collection import collect_rf_tracing_logs
         _,model,_,plan=oa_plan()
         controls=render_rf_controls(model,plan,assets={},native_sources={})
         lines=['RF_DYNAMICS_V1: {"grouped":1,"repulsion":"none","relativity":0,"segment_global":1}']

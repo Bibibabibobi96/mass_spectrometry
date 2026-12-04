@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from msplatform.backends.simion.native_plans import preflight_frontend_resources
+from msplatform.adapters.simion.native_plans import preflight_frontend_resources
 
 ROOT = Path(__file__).resolve().parents[3]
 LUA = Path(shutil.which("lua") or shutil.which("lua5.1") or "C:/Program Files/SIMION-2020/lua.exe")
@@ -166,7 +166,7 @@ class DownstreamResponseAuditTests(unittest.TestCase):
     @unittest.skipUnless(LUA.is_file(), "plain Lua interpreter unavailable")
     def test_plain_lua_audit_reads_current_response_paths_and_rejects_bad_grid(self):
         from tests.contracts.test_simion_fields_execution import field_case
-        from msplatform.backends.simion.native_plans import _plan_downstream_solve_with_assets
+        from msplatform.adapters.simion.native_plans import _plan_downstream_solve_with_assets
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

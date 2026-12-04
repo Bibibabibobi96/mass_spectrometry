@@ -11,8 +11,8 @@ from msplatform.io.manifest_records import file_record
 from msplatform.execution.resources import resource_path
 from msplatform.execution.run_session import RunSession
 
-from msplatform.adapters.simion import model_types
-from msplatform.backends.simion.native_plans import plan_geometry_build
+from msplatform.adapters.simion.model_types import CompiledSimionGeometry
+from msplatform.adapters.simion.geometry_plan import geometry_plan_source_paths, plan_geometry_build
 from msplatform.adapters.simion.native_io import apply_native_io_mode
 from msplatform.adapters.simion.resources import native_resource_path
 
@@ -23,11 +23,12 @@ GEOMETRY_RESOURCES = (
 )
 
 
-def execute_geometry(session: RunSession, *, compiled: model_types.CompiledSimionGeometry,
+def execute_geometry(session: RunSession, *, compiled: CompiledSimionGeometry,
                      seed_record: Mapping[str, Any], limits: Mapping[str, Any],
                      allow_asynchronous_io: bool | None = None,
                      surface_validator_record: Mapping[str, Any] | None = None,
-                     provider_source_records: Mapping[str, Mapping[str, Any]] | None = None) -> dict[str, Any]:
+                     provider_source_records: Mapping[str, Mapping[str, Any]] | None = None,
+                     planner_source_records: Mapping[str, Mapping[str, Any]] | None = None) -> dict[str, Any]:
     """Build raw PA geometry and reopen its IOB; never sample, Refine or Fly.
 
     The caller admits capacity and supplies tool/engineering limits to the one
@@ -36,13 +37,24 @@ def execute_geometry(session: RunSession, *, compiled: model_types.CompiledSimio
     """
     from msplatform.io.manifest_records import verify_record
 
-    if not isinstance(compiled, model_types.CompiledSimionGeometry):
+    if not isinstance(compiled, CompiledSimionGeometry):
         raise TypeError("SIMION geometry requires a compiled scientific geometry")
     verify_record("geometry structural seed", dict(seed_record))
     independent_rf = compiled.frontend_geometry.get("role") in {"simion_independent_rf_geometry", "simion_independent_oa_geometry", "simion_rf_ip_geometry", "simion_oa_mr_complete_geometry", "simion_ip_mr_complete_geometry", "simion_rf_oa_geometry", "simion_neutral_world_collision_geometry", "simion_neutral_multi_domain_collision_geometry"}
     names = GEOMETRY_RESOURCES[:4] if independent_rf else GEOMETRY_RESOURCES
     sources = {name: native_resource_path(name) for name in names}
     sources["native_run_path.lua"] = resource_path("native_run_path.lua")
+    planner_paths = geometry_plan_source_paths()
+    if planner_source_records is None:
+        planner_source_records = {name: file_record(path, "required_evidence") for name, path in planner_paths.items()}
+    if set(planner_source_records) != set(planner_paths):
+        raise ValueError("Geometry plan source closure differs")
+    for name, path in planner_paths.items():
+        record = planner_source_records[name]
+        if Path(record['path']).resolve() != path:
+            raise ValueError("Geometry plan source path differs: " + name)
+        verify_record("Geometry plan source", dict(record))
+    sources.update(planner_paths)
     mirrored_oa = (compiled.frontend_geometry.get("role") == "simion_independent_oa_geometry" and
                    any(d.get("symmetry") == "mirror_x" and d.get("surface") == "none"
                        for d in compiled.frontend_geometry["numerical_domains"].values()))
@@ -104,6 +116,11 @@ def execute_geometry(session: RunSession, *, compiled: model_types.CompiledSimio
         target.parent.mkdir(parents=True, exist_ok=True)
         freeze_file(source, target)
         copied = bind("native_source_" + name, target)
+        if name in planner_source_records:
+            original = dict(planner_source_records[name])
+            if any(copied[key] != original[key] for key in ("bytes", "sha256")):
+                raise ValueError("Frozen geometry plan source differs: " + name)
+            source_guards.extend((original, copied))
         if name == "native_surface_state.py":
             if any(copied[key] != surface_validator_record[key] for key in ("bytes", "sha256")):
                 raise ValueError("frozen surface validator differs")
@@ -111,18 +128,17 @@ def execute_geometry(session: RunSession, *, compiled: model_types.CompiledSimio
             source_guards.extend([dict(surface_validator_record), copied])
         frozen_sources[str(source)] = str(target)
     if compiled.frontend_geometry.get('role') == 'simion_neutral_multi_domain_collision_geometry':
-        from msplatform.backends.simion.generic_geometry import multi_domain_source_paths
-        expected=multi_domain_source_paths(compiled)
-        if not isinstance(provider_source_records, Mapping) or set(provider_source_records)!=set(expected):
-            raise ValueError('multi-domain provider source closure differs')
-        for name,path in expected.items():
-            original=dict(provider_source_records[name]);verify_record('multi-domain provider source',original)
-            if Path(original['path']).resolve()!=path.resolve():raise ValueError('multi-domain provider source path differs')
-            target=owned(frozen_dir/('provider_'+name.replace('.','_')+'.py'),'required_evidence')
-            if target.exists():raise FileExistsError('multi-domain provider source destination exists')
-            freeze_file(path,target);copied=bind('provider_source_'+name,target)
-            if any(original[k]!=copied[k] for k in ('bytes','sha256')):raise ValueError('multi-domain provider source copy differs')
-            source_guards.extend((original,copied))
+        if not isinstance(provider_source_records, Mapping) or not provider_source_records:
+            raise ValueError('multi-domain frozen provider source closure required')
+        for pair in provider_source_records.values():
+            if not isinstance(pair, (tuple, list)) or len(pair) != 2:
+                raise ValueError('multi-domain provider source binding differs')
+            original, copied = map(dict, pair)
+            verify_record('multi-domain provider source', original)
+            verify_record('frozen multi-domain provider source', copied)
+            if any(original[key] != copied[key] for key in ('bytes', 'sha256')):
+                raise ValueError('multi-domain provider source copy differs')
+            source_guards.extend((original, copied))
     elif provider_source_records:
         raise ValueError('unexpected multi-domain provider source records')
     compiled_path.parent.mkdir(parents=True, exist_ok=True)
@@ -231,3 +247,105 @@ def execute_geometry(session: RunSession, *, compiled: model_types.CompiledSimio
         retention_preserve_paths=[],
         manifest_extra_fields={"products": {"geometry": dict(schema_version=1,
             kind="geometry_artifact", status="complete", metadata=metadata, data=records)}})
+
+
+def execute_assembly_background_geometry(session: RunSession, *, compiled: Mapping[str, Any],
+        limits: Mapping[str, Any], allow_asynchronous_io: bool | None = None) -> dict[str, Any]:
+    """Use the admitted geometry owner for field-only constraints, without an IOB.
+
+    This PA retains independent drive IDs and must never be loaded as
+    physical collision geometry. The mask distinguishes added numerical nodes
+    from coincident true solids; it does not change any physical member.
+    """
+    from msplatform.adapters.simion.native_plans import plan_assembly_background_geometry
+    plan = plan_assembly_background_geometry(compiled, run_directory=session.run_dir)
+    return _execute_assembly_field_geometry(session, compiled=compiled, plan=plan,
+        name='background', limits=limits, allow_asynchronous_io=allow_asynchronous_io)
+
+
+def execute_assembly_local_geometry(session: RunSession, *, compiled: Mapping[str, Any],
+        limits: Mapping[str, Any], allow_asynchronous_io: bool | None = None) -> dict[str, Any]:
+    """Build and cold-reopen the exact-row local field PA, without solving it."""
+    from msplatform.adapters.simion.native_plans import plan_assembly_local_geometry
+    plan = plan_assembly_local_geometry(compiled, run_directory=session.run_dir)
+    return _execute_assembly_field_geometry(session, compiled=compiled, plan=plan,
+        name='local', limits=limits, allow_asynchronous_io=allow_asynchronous_io)
+
+
+def _execute_assembly_field_geometry(session, *, compiled, plan, name, limits, allow_asynchronous_io):
+    if tuple(row['operation_id'] for row in plan.operations) != session.expected_operation_ids:
+        raise ValueError('Background geometry plan differs from admitted operations')
+    sources = {name: native_resource_path(name) for name in
+               ('gem2pa_geometry.lua', 'build_frontend_geometry.lua')}
+    frozen_dir = session.input_dir / 'native_sources'
+    def owned(path: str | Path, role: str) -> Path:
+        path = Path(path)
+        if not path.is_absolute() or not session.canonical_path(path).is_relative_to(session.artifact_run_dir):
+            raise ValueError('Background geometry destination escapes admitted run')
+        session.declare_file(path, role)
+        return path
+    materializations = {owned(path, 'required_evidence'): text for path, text in plan.materializations.items()}
+    outputs = [owned(path, 'solver_native_binary' if str(path).endswith('.pa#') else 'required_evidence')
+               for path in plan.declared_outputs]
+    surface = owned(plan.operations[0]['optional_surface'], 'solver_native_binary')
+    compiled_path = owned(session.input_dir / f'compiled_{name}_geometry.json', 'required_evidence')
+    frozen = {str(source): owned(frozen_dir / name, 'required_evidence') for name, source in sources.items()}
+    for path in outputs:
+        if path.name.endswith('.pa#'):
+            owned(path.with_suffix('.source.gem'), 'required_evidence')
+            owned(path.with_suffix('.source.processed.gem'), 'required_evidence')
+    destinations = [*materializations, *frozen.values(), compiled_path, *outputs, surface]
+    if len(set(destinations)) != len(destinations) or any(path.exists() for path in destinations):
+        raise FileExistsError('Background geometry refuses existing input or output')
+    for source, target in frozen.items():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        freeze_file(Path(source), target)
+        session.add_input('native_source_' + target.name, file_record(session.canonical_path(target), 'required_evidence'))
+    compiled_path.parent.mkdir(parents=True, exist_ok=True)
+    with compiled_path.open('x', encoding='utf8', newline='\n') as stream:
+        json.dump(compiled, stream, allow_nan=False, ensure_ascii=False, indent=2)
+        stream.write('\n')
+    session.add_input('compiled_' + name + '_geometry', file_record(session.canonical_path(compiled_path), 'required_evidence'))
+    for ordinal, (path, text) in enumerate(materializations.items(), 1):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open('x', encoding='utf8', newline='\n') as stream:
+            stream.write(text)
+        session.add_input(name + '_geometry_spec_' + str(ordinal), file_record(session.canonical_path(path), 'required_evidence'))
+    for path in outputs:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    for ordinal, operation in enumerate(plan.operations, 1):
+        arguments = apply_native_io_mode([str(session.context.tools['simion']),
+            *(str(frozen.get(value, value)) for value in operation['arguments'])],
+            allow_asynchronous_io=allow_asynchronous_io)[1:]
+        session.run_process(operation['operation_id'], executable=session.context.tools['simion'],
+            arguments=arguments, role=operation['role'], stage=operation['stage'], limits=limits)
+        stdout = session.log_dir / f'operation_{ordinal:04d}.stdout.log'
+        if (operation['success_marker'].encode('ascii') not in stdout.read_bytes()
+                or b'FIELD_CONSTRAINT_COLD_REOPEN=PASS' not in stdout.read_bytes()):
+            raise ValueError('Native field constraint completion or cold reopen marker missing')
+        if any(not Path(path).is_file() for path in operation['outputs']):
+            raise FileNotFoundError('Native field constraint output missing')
+    from msplatform.adapters.simion.native_surface_state import validate_native_surface_state
+    rendered = compiled['rendered']; pitch = rendered['pitch_mm']
+    pitch = pitch if isinstance(pitch, list) else [pitch] * 3
+    native_grid = dict(zip(('nx', 'ny', 'nz'), rendered['dimensions'], strict=True),
+                       dx_mm=pitch[0], dy_mm=pitch[1], dz_mm=pitch[2])
+    state_path = next(path for path in outputs if path.name.endswith('_surface_state.json'))
+    from msplatform.io.strict_json import load_json_object
+    state = load_json_object(state_path)
+    mode = validate_native_surface_state(state, grid=native_grid, surface_present=surface.is_file())
+    if mode == 'present':
+        if surface.stat().st_size <= 0:
+            raise ValueError('Background fractional surface companion empty')
+        outputs.append(surface)
+    records = {path.name: file_record(session.canonical_path(path),
+        'solver_native_binary' if path.name.endswith(('.pa#', '.pa-surf')) else 'required_evidence') for path in outputs}
+    records['compiled_' + name] = file_record(session.canonical_path(compiled_path), 'required_evidence')
+    metadata = dict(backend='simion', geometry_materialized=True,
+        raw_purpose='exact_local_field_geometry' if name == 'local' else 'field_constraints_not_collision',
+        field_status='not_solved',
+        refine_calls=0, fly_calls=0, scientific_qualification='not_granted')
+    return dict(status='success', summary=metadata, output_paths=[str(path) for path in outputs],
+        required_output_paths=[str(path) for path in outputs], retention_preserve_paths=[],
+        manifest_extra_fields={'products': {'geometry': dict(schema_version=1,
+            kind='geometry_artifact', status='complete', metadata=metadata, data=records)}})

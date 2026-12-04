@@ -1,0 +1,309 @@
+{
+  "role": "retired_oa_focus_design_science_witness",
+  "schema_version": 1,
+  "original_compiler_sha256": "65EBA291FEE44C81B8C41DFAFA9668F65401A6E56706FE7997FF1B237133A456",
+  "geometry_profile_sha256": "08EA7DD4E8BBF84755EB2CE32BE2E462F3DC469B695B1286ECA595107B5024A4",
+  "request": {
+    "schema_version": 1,
+    "role": "orthogonal_accelerator_component_focus_request",
+    "consumer_project_id": "multi_reflection_tof",
+    "geometry_profile_id": "closed_two_zone_compact_mr_axial_r3_gap1_4mm",
+    "time_focus": {
+      "final_energy_per_charge_v": 4371.2351565,
+      "focus_plane_offset_from_exit_mm": 0.0,
+      "gap1_voltage_drop_bounds_v": [
+        100.0,
+        1500.0
+      ]
+    },
+    "numerics": {
+      "trajectory_quality": 8.0,
+      "maximum_step_us": 0.0005,
+      "mesh_mm_per_gu": [
+        0.25,
+        0.25,
+        0.1
+      ]
+    },
+    "acceptance": {
+      "required_transport_fraction": 1.0,
+      "maximum_focus_peak_to_peak_time_ns": 1.5,
+      "time_spread_exceedance": "warning",
+      "focus_plane_tolerance_mm": 0.1,
+      "maximum_exit_slow_energy_error_per_charge_v": 0.05,
+      "maximum_exit_axial_energy_error_per_charge_v": 0.05,
+      "maximum_exit_transverse_energy_error_per_charge_v": 0.05,
+      "maximum_exit_transverse_velocity_bias_mm_per_us": 0.0001
+    },
+    "simion_projection": {
+      "source_frame": "orthogonal_accelerator_exit_origin_v1",
+      "workbench_mapping": "identity_xyz_with_local_exit_z_translation_v1",
+      "local_pa_span_mm": [
+        64.0,
+        64.0,
+        50.0
+      ],
+      "iob_origin_rule": "x_mirror_plane__negative_half_y__local_z_zero_v1",
+      "local_exit_z_mm": 6.0,
+      "focus_plane_padding_mm": 6.0,
+      "positive_z_enclosure_padding_mm": 6.0,
+      "semantics": "The single PA IOB origin is (-span_x/2,-span_y/2,0), following the provider native-assembly convention. World-frame release x/y remain centred at zero and therefore map to the PA local transverse centre; z adds the provider exit z."
+    }
+  },
+  "release": {
+    "schema_version": 2,
+    "role": "repository_particle_release",
+    "frame_id": "orthogonal_accelerator_exit_origin_v1",
+    "particle_count": 100,
+    "mother_particle_count": 1000,
+    "common_time_of_birth_s": 0.0,
+    "geometry": {
+      "shape": "cylinder",
+      "center_mm": [
+        0.0,
+        0.0,
+        32.0
+      ],
+      "axis": "z",
+      "radius_mm": 1.0,
+      "height_mm": 1.0
+    },
+    "species": {
+      "mass_amu": 100.0,
+      "charge_state": 1,
+      "species_kind": "ion"
+    },
+    "sampling": {
+      "strategy": "center_first_halton_cylinder_v1",
+      "kinetic_energy": {
+        "center_ev": 0.001,
+        "full_width_ev": 0.0
+      },
+      "nominal_direction": [
+        0.0,
+        0.0,
+        -1.0
+      ],
+      "angular_full_width_deg": 0.0
+    }
+  },
+  "campaign": {
+    "schema_version": 1,
+    "role": "orthogonal_accelerator_component_focus_campaign",
+    "geometry_profile_id": "closed_two_zone_compact_mr_axial_r3_gap1_4mm",
+    "release_spec": {
+      "schema_version": 2,
+      "role": "repository_particle_release",
+      "frame_id": "orthogonal_accelerator_exit_origin_v1",
+      "particle_count": 100,
+      "mother_particle_count": 1000,
+      "common_time_of_birth_s": 0.0,
+      "geometry": {
+        "shape": "cylinder",
+        "center_mm": [
+          0.0,
+          0.0,
+          32.0
+        ],
+        "axis": "z",
+        "radius_mm": 1.0,
+        "height_mm": 1.0
+      },
+      "species": {
+        "mass_amu": 100.0,
+        "charge_state": 1,
+        "species_kind": "ion"
+      },
+      "sampling": {
+        "strategy": "center_first_halton_cylinder_v1",
+        "kinetic_energy": {
+          "center_ev": 0.001,
+          "full_width_ev": 0.0
+        },
+        "nominal_direction": [
+          0.0,
+          0.0,
+          -1.0
+        ],
+        "angular_full_width_deg": 0.0
+      }
+    },
+    "operating_point": {
+      "acceleration_direction": "-z",
+      "focus_plane_offset_from_exit_mm": 0.0,
+      "electrode_voltages_v": [
+        0.0,
+        4748.232329423991,
+        3994.2379835760084,
+        0.0,
+        3744.598109602508,
+        3494.9582356290075,
+        3245.318361655507,
+        2995.6784876820066,
+        2746.0386137085056,
+        2496.398739735005,
+        2246.7588657615047,
+        1997.1189917880042,
+        1747.4791178145038,
+        1497.8392438410033,
+        1248.1993698675026,
+        998.5594958940021,
+        748.9196219205016,
+        499.27974794700106,
+        249.63987397350053
+      ],
+      "instance_center_y_mm": 0.0,
+      "finite_3d_gain_correction_v": 0.0
+    },
+    "numerics": {
+      "trajectory_quality": 8.0,
+      "maximum_step_us": 0.0005
+    },
+    "acceptance": {
+      "required_transport_fraction": 1.0,
+      "maximum_focus_peak_to_peak_time_ns": 1.5,
+      "time_spread_exceedance": "warning",
+      "focus_plane_tolerance_mm": 0.1,
+      "maximum_exit_slow_energy_error_per_charge_v": 0.05,
+      "maximum_exit_axial_energy_error_per_charge_v": 0.05,
+      "maximum_exit_transverse_energy_error_per_charge_v": 0.05,
+      "maximum_exit_transverse_velocity_bias_mm_per_us": 0.0001
+    },
+    "simion_projection": {
+      "source_frame": "orthogonal_accelerator_exit_origin_v1",
+      "workbench_mapping": "identity_xyz_with_local_exit_z_translation_v1",
+      "local_pa_span_mm": [
+        64.0,
+        64.0,
+        50.0
+      ],
+      "iob_origin_rule": "x_mirror_plane__negative_half_y__local_z_zero_v1",
+      "local_exit_z_mm": 6.0,
+      "focus_plane_padding_mm": 6.0,
+      "positive_z_enclosure_padding_mm": 6.0,
+      "semantics": "The single PA IOB origin is (-span_x/2,-span_y/2,0), following the provider native-assembly convention. World-frame release x/y remain centred at zero and therefore map to the PA local transverse centre; z adds the provider exit z."
+    }
+  },
+  "pa_plan_scientific": {
+    "schema_version": 1,
+    "role": "orthogonal_accelerator_component_focus_pa_plan",
+    "status": "derived",
+    "qualification": "numerical_domain_layout_only__native_build_and_focus_pending",
+    "geometry_profile_id": "closed_two_zone_compact_mr_axial_r3_gap1_4mm",
+    "cache_policy": "one_native_fast_adjust_family__manifest_bound_standalone_runtime_responses",
+    "electrode_count": 19,
+    "numerical_domain": {
+      "span_mm": [
+        44.5,
+        34.5,
+        50.0
+      ],
+      "stored_span_mm": [
+        22.25,
+        34.5,
+        50.0
+      ],
+      "mirror_axes": [
+        "x"
+      ],
+      "mesh_mm_per_gu": [
+        0.25,
+        0.25,
+        0.1
+      ],
+      "iob_origin_mm": [
+        0.0,
+        -17.25,
+        0.0
+      ],
+      "focus_plane_local_z_mm": 6.0,
+      "focus_plane_padding_mm": 6.0,
+      "positive_z_enclosure_padding_mm": 6.0,
+      "local_exit_z_mm": 6.0
+    },
+    "layout": {
+      "geometry_profile_id": "closed_two_zone_compact_mr_axial_r3_gap1_4mm",
+      "acceleration_direction": "-z",
+      "local_exit_z_mm": 6.0,
+      "local_repeller_z_mm": 40.0,
+      "gap_1_mm": 4.0,
+      "gap_2_mm": 30.0,
+      "ring_count": 15,
+      "ring_centers_z_mm": [
+        34.125,
+        32.25,
+        30.375,
+        28.5,
+        26.625,
+        24.75,
+        22.875,
+        21.0,
+        19.125,
+        17.25,
+        15.375,
+        13.5,
+        11.625,
+        9.75,
+        7.875
+      ],
+      "source_center_z_mm": 38.0,
+      "source_z_minimum_mm": 37.0,
+      "source_z_maximum_mm": 39.0,
+      "source_cylinder": {
+        "radius_mm": 1.0,
+        "height_mm": 1.0
+      },
+      "aperture_width_x_mm": 25.0,
+      "aperture_height_y_mm": 26.0,
+      "static_minimum_y_extent_mm": 34.0,
+      "static_axial_length_mm": 38.0
+    },
+    "theory_seed": {
+      "source_center_exit_mm": 32.0,
+      "release_position_from_repeller_mm": 2.0,
+      "first_order_focus_drift_mm": 0.0,
+      "nominal_energy_per_charge_v": 4371.2351565
+    },
+    "requirements": {
+      "schema_version": 1,
+      "role": "orthogonal_accelerator_two_zone_requirements",
+      "variant_id": "two_zone",
+      "acceleration_direction": "-z",
+      "source_cylinder": {
+        "radius_mm": 1.0,
+        "height_mm": 1.0
+      },
+      "focus": {
+        "mode": "two_zone_time_focus",
+        "focus_plane": "component_focus_plane"
+      },
+      "compaction": {
+        "axes": [
+          "y",
+          "z"
+        ],
+        "objective": "minimize_subject_to_focus"
+      },
+      "local_pa": {
+        "span_mm": [
+          44.5,
+          34.5,
+          50.0
+        ],
+        "mesh_mm_per_gu": [
+          0.25,
+          0.25,
+          0.1
+        ],
+        "exit_z_mm": 6.0,
+        "margin_z_mm": 6.0
+      },
+      "placement": {
+        "focus_y_mm": 0.0,
+        "global_repeller_z_mm": 34.0,
+        "global_exit_z_mm": 0.0
+      }
+    },
+    "gem": "; Local closed-end two-zone accelerator PA generated by orthogonal_accelerator; local +z is project +z.\n; global repeller z=34 mm; global focus=(0,0,0) mm.\n# local contract_mmgu_x, contract_mmgu_y, contract_mmgu_z = 0.25, 0.25, 0.1\n# local mmgu_x = _G.var and _G.var.mmgu_x or contract_mmgu_x\n# local mmgu_y = _G.var and _G.var.mmgu_y or contract_mmgu_y\n# local mmgu_z = _G.var and _G.var.mmgu_z or contract_mmgu_z\n# assert(mmgu_x == contract_mmgu_x and mmgu_y == contract_mmgu_y and mmgu_z == contract_mmgu_z, 'runtime mesh must equal frozen accelerator component contract')\n# local physical_x_span, stored_x_span, y_span, z_span = 44.5, 22.25, 34.5, 50\n# local nx = math.floor(stored_x_span/mmgu_x + 0.5) + 1\n# local ny = math.floor(y_span/mmgu_y + 0.5) + 1\n# local nz = math.floor(z_span/mmgu_z + 0.5) + 1\npa_define($(nx),$(ny),$(nz),planar,x,electrostatic,, $(mmgu_x),$(mmgu_y),$(mmgu_z),surface=none)\nlocate(0,$(y_span/2),0) {\n  ; Closed positive-z grounded cap; the negative-z exit remains open.\n  e(1) { box3D(-22,-17,6,22,17,44) notin { box3D(-21,-16,6,21,16,43) } notin { box3D(-12.5,-13,5,12.5,13,7) } }\n  ; Solid repeller; no coaxial return aperture is permitted.\n  e(2) { box3D(-20,-15,40,20,15,42) }\n  e(3) { box3D(-20,-15,35.5,20,15,36.5) notin_inside { box3D(-12.5,-13,34.5,12.5,13,37.5) } }\n  e(3) { box3D(-12.5,-13,36,12.5,13,36) }\n  e(4) { box3D(-21,-16,5.5,21,16,6.5) notin_inside { box3D(-12.5,-13,4.5,12.5,13,7.5) } }\n  e(4) { box3D(-12.5,-13,6,12.5,13,6) }\n  e(5) { box3D(-20,-15,33.625,20,15,34.625) notin_inside { box3D(-12.5,-13,32.625,12.5,13,35.625) } }\n  e(6) { box3D(-20,-15,31.75,20,15,32.75) notin_inside { box3D(-12.5,-13,30.75,12.5,13,33.75) } }\n  e(7) { box3D(-20,-15,29.875,20,15,30.875) notin_inside { box3D(-12.5,-13,28.875,12.5,13,31.875) } }\n  e(8) { box3D(-20,-15,28,20,15,29) notin_inside { box3D(-12.5,-13,27,12.5,13,30) } }\n  e(9) { box3D(-20,-15,26.125,20,15,27.125) notin_inside { box3D(-12.5,-13,25.125,12.5,13,28.125) } }\n  e(10) { box3D(-20,-15,24.25,20,15,25.25) notin_inside { box3D(-12.5,-13,23.25,12.5,13,26.25) } }\n  e(11) { box3D(-20,-15,22.375,20,15,23.375) notin_inside { box3D(-12.5,-13,21.375,12.5,13,24.375) } }\n  e(12) { box3D(-20,-15,20.5,20,15,21.5) notin_inside { box3D(-12.5,-13,19.5,12.5,13,22.5) } }\n  e(13) { box3D(-20,-15,18.625,20,15,19.625) notin_inside { box3D(-12.5,-13,17.625,12.5,13,20.625) } }\n  e(14) { box3D(-20,-15,16.75,20,15,17.75) notin_inside { box3D(-12.5,-13,15.75,12.5,13,18.75) } }\n  e(15) { box3D(-20,-15,14.875,20,15,15.875) notin_inside { box3D(-12.5,-13,13.875,12.5,13,16.875) } }\n  e(16) { box3D(-20,-15,13,20,15,14) notin_inside { box3D(-12.5,-13,12,12.5,13,15) } }\n  e(17) { box3D(-20,-15,11.125,20,15,12.125) notin_inside { box3D(-12.5,-13,10.125,12.5,13,13.125) } }\n  e(18) { box3D(-20,-15,9.25,20,15,10.25) notin_inside { box3D(-12.5,-13,8.25,12.5,13,11.25) } }\n  e(19) { box3D(-20,-15,7.375,20,15,8.375) notin_inside { box3D(-12.5,-13,6.375,12.5,13,9.375) } }\n}\n"
+  }
+}

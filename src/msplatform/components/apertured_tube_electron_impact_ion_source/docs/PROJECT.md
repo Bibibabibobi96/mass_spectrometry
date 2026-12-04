@@ -65,7 +65,7 @@ contracts and grade-bearing manifests remain read-only historical evidence.
 ## 机器能力与解析输入
 
 当前没有已注册的物理执行 profile；软件验证保持独立，不表示存在可执行的 COMSOL 模型或物理链。
-能力查询与执行编译见[公共合同](../../../../../tools/repository/README.md#执行dry-run)；READY 仅描述声明条件。
+能力查询见[公共合同](../../../../../tools/repository/README.md#能力查询与输入诊断)。查询只描述声明条件。
 
 The P4 installed `build_ei_model` operation now resolves the same baseline/mode
 documents and uses the existing managed owner and LiveLink launcher for separate

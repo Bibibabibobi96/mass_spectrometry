@@ -4,8 +4,10 @@ from pathlib import Path
 import struct
 import tempfile
 import unittest
+from unittest.mock import patch
 
-from msplatform.backends.simion.operating_pa_cache import compose_operating_pa_group
+from msplatform.applications.pa_family_store import compose_operating_pa_group
+from msplatform.adapters.simion import standalone_pa_composition
 from msplatform.adapters.simion.standalone_pa_composition import HEADER, PaHeader
 from msplatform.execution.owner import standalone_native_store
 from msplatform.execution.native_artifact_controls import current_native_artifact_scope
@@ -27,21 +29,38 @@ class StoreOperatingPATests(unittest.TestCase):
                 responses=[dict(coordinate='c1', path=response, basis_normalization_v=10., applied_voltage_delta_v=5.)])]
             records = [file_record(base,'solver_native_binary'), file_record(response,'solver_native_binary')]
             store = ArtifactStore(root/'store')
-            with standalone_native_store(store, task_key='composition-a', budget=1024*1024) as scope:
-                first = compose_operating_pa_group(members, pa_format_version=2020, source_records=records)
-                second = compose_operating_pa_group(members, pa_format_version=2020, source_records=records)
-                self.assertEqual((first['cache_disposition'], second['cache_disposition']), ('miss','hit'))
-                self.assertEqual(first['asset_id'], second['asset_id'])
-                self.assertEqual(struct.unpack('<4d', (Path(first['directory'])/'one.pa').read_bytes()[HEADER.size:]),
-                                 (2., 4., 6., 8.))
-                (current_native_artifact_scope()['work_directory']/'summary.json').write_text('{}', encoding='utf8')
+            with patch.object(standalone_pa_composition, 'compose_standalone_pa',
+                              wraps=standalone_pa_composition.compose_standalone_pa) as compose:
+                with standalone_native_store(store, task_key='composition-a', budget=1024*1024) as scope:
+                    first = compose_operating_pa_group(members, pa_format_version=2020, source_records=records)
+                    second = compose_operating_pa_group(members, pa_format_version=2020, source_records=records)
+                    self.assertEqual((first['cache_disposition'], second['cache_disposition']), ('miss','hit'))
+                    self.assertEqual(compose.call_count, 1)
+                    self.assertEqual(first['asset_id'], second['asset_id'])
+                    self.assertEqual(struct.unpack('<4d', (Path(first['directory'])/'one.pa').read_bytes()[HEADER.size:]),
+                                     (2., 4., 6., 8.))
+                    (current_native_artifact_scope()['work_directory']/'summary.json').write_text('{}', encoding='utf8')
             self.assertEqual(store.inspect_run(scope['parent_run_id']), Path(scope['published_path']))
-            (Path(first['directory'])/'one.pa').unlink()
-            with standalone_native_store(store, task_key='composition-b', budget=1024*1024):
-                rebuilt = compose_operating_pa_group(members, pa_format_version=2020, source_records=records)
-                self.assertEqual(rebuilt['cache_disposition'], 'miss')
-                self.assertNotEqual(first['asset_id'], rebuilt['asset_id'])
-                (current_native_artifact_scope()['work_directory']/'summary.json').write_text('{}', encoding='utf8')
+            tampered = Path(first['directory'])/'one.pa'
+            contents = tampered.read_bytes()
+            tampered.write_bytes(contents[:-1] + bytes([contents[-1] ^ 1]))
+            with patch.object(standalone_pa_composition, 'compose_standalone_pa',
+                              wraps=standalone_pa_composition.compose_standalone_pa) as compose:
+                with standalone_native_store(store, task_key='composition-b', budget=1024*1024):
+                    rebuilt = compose_operating_pa_group(members, pa_format_version=2020, source_records=records)
+                    self.assertEqual(rebuilt['cache_disposition'], 'miss')
+                    self.assertEqual(compose.call_count, 1)
+                    self.assertNotEqual(first['asset_id'], rebuilt['asset_id'])
+                    (current_native_artifact_scope()['work_directory']/'summary.json').write_text('{}', encoding='utf8')
+            (Path(rebuilt['directory'])/'one.pa').unlink()
+            with patch.object(standalone_pa_composition, 'compose_standalone_pa',
+                              wraps=standalone_pa_composition.compose_standalone_pa) as compose:
+                with standalone_native_store(store, task_key='composition-missing', budget=1024*1024):
+                    missing = compose_operating_pa_group(members, pa_format_version=2020, source_records=records)
+                    self.assertEqual(missing['cache_disposition'], 'miss')
+                    self.assertEqual(compose.call_count, 1)
+                    self.assertNotEqual(rebuilt['asset_id'], missing['asset_id'])
+                    (current_native_artifact_scope()['work_directory']/'summary.json').write_text('{}', encoding='utf8')
             self.assertEqual(before, (base.read_bytes(), response.read_bytes()))
             with standalone_native_store(store, task_key='composition-c', budget=1024*1024):
                 with self.assertRaisesRegex(ValueError, 'manifest-bound source records'):

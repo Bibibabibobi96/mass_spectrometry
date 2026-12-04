@@ -26,7 +26,7 @@ $packageRootText=& $python -I -B -c 'from pathlib import Path;import msplatform;
 if($LASTEXITCODE-ne0){throw 'Installed msplatform package is unavailable.'}
 $packageRoot=(Resolve-Path -LiteralPath $packageRootText).Path
 $repoRoot=$workspaceRoot
-$contract=if($ContractPath){[IO.Path]::GetFullPath($ContractPath)}else{Join-Path $packageRoot 'components\multi_reflection_tof\simion_candidate_two_zone.json'}
+$contract=if($ContractPath){[IO.Path]::GetFullPath($ContractPath)}else{Join-Path $packageRoot 'components\multi_reflection_tof\config\mr_physical_model_v2.json'}
 if(-not$RunId){$RunId=(Get-Date -Format 'yyyyMMdd_HHmmss')+'__build__simion__mrtof-symmetric-coarse-raw'}
 . (Join-Path $packageRoot 'execution/resources/run_artifact_support.ps1')
 $pathContext=Resolve-WorkspacePaths -SourceRoot $workspaceRoot -ArtifactRoot $artifactRoot -Python $python
@@ -34,7 +34,7 @@ $executionResources=Join-Path $packageRoot 'execution/resources'
 $hostContext=@{workspace=$workspaceRoot;python_executable=$python;host_state_path=[string]$pathContext.host_resource_state_path;policy_path=(Join-Path $executionResources 'host_resource_policy.json')}
 
 if(-not$PackagePath){
-  $arguments=@('-I','-B','-m','msplatform.backends.simion.pa_family_cache','--action','run-coarse-raw',
+  $arguments=@('-I','-B','-m','msplatform.applications.pa_family_worker','--action','run-coarse-raw',
     '--store-root',$storeRoot,'--workspace-root',$workspaceRoot,'--artifact-root',$artifactRoot,
     '--python-exe',$python,'--powershell-exe',(Get-Process -Id $PID).Path,
     '--host-state-path',[string]$pathContext.host_resource_state_path,
@@ -63,16 +63,16 @@ function Invoke-RootPython([string[]]$Arguments){
   return $lines
 }
 function Invoke-StoreProbe([string]$Identity,[string]$Names){
-  return ((@(Invoke-RootPython @('-m','msplatform.backends.simion.pa_family_cache','--action','store-probe','--store-root',$storeRoot,'--identity',$Identity,'--filenames',$Names))-join"`n")|ConvertFrom-Json -Depth 40)
+  return ((@(Invoke-RootPython @('-m','msplatform.applications.pa_family_worker','--action','store-probe','--store-root',$storeRoot,'--identity',$Identity,'--filenames',$Names))-join"`n")|ConvertFrom-Json -Depth 40)
 }
 function Invoke-StorePublish([string]$Identity,[string]$Names,[string]$Source,[string]$Evidence,[string]$PinReason){
-  return ((@(Invoke-RootPython @('-m','msplatform.backends.simion.pa_family_cache','--action','store-publish','--store-root',$storeRoot,'--identity',$Identity,'--filenames',$Names,'--source-directory',$Source,'--verification-evidence',$Evidence,'--pin-reason',$PinReason))-join"`n")|ConvertFrom-Json -Depth 40)
+  return ((@(Invoke-RootPython @('-m','msplatform.applications.pa_family_worker','--action','store-publish','--store-root',$storeRoot,'--identity',$Identity,'--filenames',$Names,'--source-directory',$Source,'--verification-evidence',$Evidence,'--pin-reason',$PinReason))-join"`n")|ConvertFrom-Json -Depth 40)
 }
 function Copy-StoreMembers([string]$Identity,[string]$Names,[string]$Destination){
-  return ((@(Invoke-RootPython @('-m','msplatform.backends.simion.pa_family_cache','--action','store-materialize','--store-root',$storeRoot,'--identity',$Identity,'--filenames',$Names,'--destination-directory',$Destination))-join"`n")|ConvertFrom-Json -Depth 40)
+  return ((@(Invoke-RootPython @('-m','msplatform.applications.pa_family_worker','--action','store-materialize','--store-root',$storeRoot,'--identity',$Identity,'--filenames',$Names,'--destination-directory',$Destination))-join"`n")|ConvertFrom-Json -Depth 40)
 }
 function Get-MemberInventorySha([string]$Directory,[string]$Names){
-  $code='import json,sys;from msplatform.backends.simion.pa_family_cache import pa_family_inventory;from msplatform.io.file_identity import canonical_json_sha256;print(canonical_json_sha256(pa_family_inventory(sys.argv[1],sys.argv[2].split(","))))'
+  $code='import json,sys;from msplatform.adapters.simion.pa_family_records import pa_family_inventory;from msplatform.io.file_identity import canonical_json_sha256;print(canonical_json_sha256(pa_family_inventory(sys.argv[1],sys.argv[2].split(","))))'
   return [string](Invoke-RootPython @('-c',$code,$Directory,$Names))
 }
 function Write-NativeReopenEvidence([string]$CacheKey,[string]$InventorySha,[string]$Verifier,[string]$Log,[string]$Output){

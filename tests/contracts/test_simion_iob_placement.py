@@ -34,16 +34,16 @@ class IobPlacementTests(unittest.TestCase):
             with self.subTest(change=change),self.assertRaises(ValueError):rigid_iob_placement(bad)
 
     def test_old_native_plan_export_is_absent(self):
-        native=importlib.import_module('msplatform.backends.simion.native_plans')
-        self.assertFalse(hasattr(native,'rigid_iob_placement'))
-        with self.assertRaises(ImportError):
-            exec('from msplatform.backends.simion.native_plans import rigid_iob_placement',{})
+        with self.assertRaises(ModuleNotFoundError):
+            importlib.import_module('msplatform.backends.simion.native_plans')
+        plans = importlib.import_module('msplatform.adapters.simion.native_plans')
+        self.assertFalse(hasattr(plans, 'rigid_iob_placement'))
         self.assertEqual(rigid_iob_placement.__module__,'msplatform.adapters.simion.iob_placement')
 
     def test_actual_scalar_recovery_identity_binds_the_placement_source(self):
         from tests.contracts.test_simion_tracing_execution import TracingExecutionPlanTests
         from msplatform.adapters.simion import iob_placement
-        from msplatform.backends.simion.tracing_units import tracing_applicability
+        from msplatform.applications.tracing_recovery import tracing_applicability
         fixture=TracingExecutionPlanTests();fixture.setUp()
         plan=fixture.plan();plan['scalar_field_basis']={'role':'split_off_on_scalar_binding'}
         before=tracing_applicability(plan)

@@ -10,14 +10,12 @@ from msplatform.components.multi_reflection_tof.mirror_l0 import MirrorL0Design
 from msplatform.components.multi_reflection_tof.segmented_transport import (
     TransportNumerics,
 )
-from msplatform.components.multi_reflection_tof.candidate_contract import (
-    CandidateContractError,
-    load_contract,
-)
+from msplatform.contracts.machine_contracts import ModelContractError
+from msplatform.inputs.mr_physical_model import read_current_physical_model
 from msplatform.components.multi_reflection_tof.prism_handoff import (
     ProjectPhaseSpaceState,
 )
-from msplatform.workflows.mr_design.two_prism_segmented_voltage_seed import (
+from msplatform.components.multi_reflection_tof.prism_voltage_seed import (
     selected_positive_mirror_turn_identity,
     solve_two_prism_segmented_voltage_seed,
     two_prism_legacy_topology_signature,
@@ -26,7 +24,7 @@ from msplatform.workflows.mr_design.two_prism_segmented_voltage_seed import (
 
 
 PROJECT = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"
-CONTRACT = PROJECT.parents[3] / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json"
+CONTRACT = PROJECT.parents[3] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json"
 
 
 def diagnostic(first: float, second: float, *, turn_boundary: str = "stripe_11_set_1.lower"):
@@ -90,7 +88,7 @@ def diagnostic(first: float, second: float, *, turn_boundary: str = "stripe_11_s
 
 class TwoPrismSegmentedVoltageSeedTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.contract = load_contract(CONTRACT)
+        self.contract = read_current_physical_model(CONTRACT).document
         self.source = ProjectPhaseSpaceState((0.0, -55.0, 0.0), (0.0, 1.0, -20.0))
         self.mirror = MirrorL0Design(
             transverse_half_gap_mm=15.0,
@@ -136,13 +134,13 @@ class TwoPrismSegmentedVoltageSeedTests(unittest.TestCase):
     ):
         with (
             patch(
-                "msplatform.workflows.mr_design."
-                "two_prism_segmented_voltage_seed.evaluate_two_prism_segmented_voltage_pair",
+                "msplatform.components.multi_reflection_tof."
+                "prism_voltage_seed.evaluate_two_prism_segmented_voltage_pair",
                 side_effect=evaluator,
             ),
             patch(
-                "msplatform.workflows.mr_design."
-                "two_prism_segmented_voltage_seed.natural_two_prism_scales",
+                "msplatform.components.multi_reflection_tof."
+                "prism_voltage_seed.natural_two_prism_scales",
                 return_value=([100.0, 100.0], [340.0, 0.05]),
             ) as scales,
         ):
@@ -219,7 +217,7 @@ class TwoPrismSegmentedVoltageSeedTests(unittest.TestCase):
             p1 = kwargs["prism_bias_v_by_electrode_id"][16]
             p2 = kwargs["prism_bias_v_by_electrode_id"][17]
             if p1 < 0.0:
-                raise CandidateContractError("P1 reflected")
+                raise ModelContractError("P1 reflected")
             return diagnostic(p1 - 1.0, p2 - 2.0)
 
         result = self.solve(evaluator)
@@ -234,7 +232,7 @@ class TwoPrismSegmentedVoltageSeedTests(unittest.TestCase):
             p1 = kwargs["prism_bias_v_by_electrode_id"][16]
             p2 = kwargs["prism_bias_v_by_electrode_id"][17]
             if abs(p1) < 0.05 and p2 < -0.05:
-                raise CandidateContractError("best point lies on a topology boundary")
+                raise ModelContractError("best point lies on a topology boundary")
             return diagnostic(p1 - 1.0, p2 - 2.0)
 
         result = self.solve(evaluator, initial=((0.0, 0.0), (5.0, 5.0)))
@@ -280,7 +278,7 @@ class TwoPrismSegmentedVoltageSeedTests(unittest.TestCase):
             p1 = kwargs["prism_bias_v_by_electrode_id"][16]
             p2 = kwargs["prism_bias_v_by_electrode_id"][17]
             if p1 > 0.2:
-                raise CandidateContractError("lost topology")
+                raise ModelContractError("lost topology")
             return diagnostic(p1 - 1.0, p2 - 2.0)
 
         invalid = self.solve(

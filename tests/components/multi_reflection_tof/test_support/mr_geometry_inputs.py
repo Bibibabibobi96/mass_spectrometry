@@ -5,7 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from msplatform.components.multi_reflection_tof.candidate_contract import load_contract
+from msplatform.inputs.mr_physical_model import read_current_physical_model
 from msplatform.components.multi_reflection_tof.resolved_geometry import build_two_zone_accelerator_requirements
 
 
@@ -17,7 +17,7 @@ _PROFILE_ID = "closed_two_zone_compact_mr_axial_r3_gap1_4mm"
 def geometry_authority(contract):
     """Return fresh mutable inputs; only the prepared source bytes are shared."""
     if isinstance(contract, (str, Path)):
-        contract = load_contract(Path(contract))
+        contract = read_current_physical_model(Path(contract)).document
     profile = json.loads(_PROFILE_BYTES)["geometry_profiles"][_PROFILE_ID]
     return {
         "accelerator_requirements": build_two_zone_accelerator_requirements(contract, geometry_profile=profile),

@@ -8,19 +8,12 @@ import subprocess
 import sys
 from typing import Any
 
-def await_managed_process_start() -> None:
-    """Identify this Windows worker, then wait for its owner's stdin ACK.
-
-    Call before importing project code or starting native work. This handshake
-    grants no resources and creates no files; EOF or a mismatched ACK fails.
-    """
+def current_process_birth_ticks() -> int:
+    """Return this Windows worker creation time in exact .NET UTC ticks."""
     import ctypes
     from ctypes import wintypes
     from datetime import datetime
 
-    nonce = os.environ.pop("MASS_SPECTROMETRY_MANAGED_PROCESS_NONCE", "")
-    if os.name != "nt" or not re.fullmatch(r"[0-9a-f]{32}", nonce):
-        raise RuntimeError("Managed worker requires its Windows owner's per-launch nonce")
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel.GetCurrentProcess.restype = wintypes.HANDLE
     kernel.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
@@ -32,7 +25,19 @@ def await_managed_process_start() -> None:
     # FILETIME is 100 ns since 1601; preserve the host facade's .NET UTC ticks
     # since year 1, without rounding through a floating-point Unix timestamp.
     epoch_ticks = (datetime(1601, 1, 1).toordinal() - 1) * 86400 * 10_000_000
-    birth = ((created.dwHighDateTime << 32) | created.dwLowDateTime) + epoch_ticks
+    return ((created.dwHighDateTime << 32) | created.dwLowDateTime) + epoch_ticks
+
+
+def await_managed_process_start() -> None:
+    """Identify this Windows worker, then wait for its owner's stdin ACK.
+
+    Call before importing project code or starting native work. This handshake
+    grants no resources and creates no files; EOF or a mismatched ACK fails.
+    """
+    nonce = os.environ.pop("MASS_SPECTROMETRY_MANAGED_PROCESS_NONCE", "")
+    if os.name != "nt" or not re.fullmatch(r"[0-9a-f]{32}", nonce):
+        raise RuntimeError("Managed worker requires its Windows owner's per-launch nonce")
+    birth = current_process_birth_ticks()
     ready = {"schema_version": 1, "role": "repository_managed_process_ready", "nonce": nonce,
              "pid": os.getpid(), "started": f"{birth:019d}"}
     print(json.dumps(ready), flush=True)

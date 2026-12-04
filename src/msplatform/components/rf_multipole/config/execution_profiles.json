@@ -237,7 +237,7 @@
       ],
       "limitations": [
         "Requires explicit paired-bundle metadata, source-family, distribution, COMSOL ION11, and SIMION canonical10 bindings",
-        "The current strict interface comparison may record scientific FAIL without promoting the capability"
+        "Current strict interface comparison is an allowed candidate FAIL, not a formal capability"
       ],
       "binding_types": {
         "comsol_interface_request_path": "file",
@@ -379,6 +379,7 @@
       "supported_constraints": [
         "locked_multipole_identity",
         "catalog_variable_bounds",
+        "campaign_variable_bounds",
         "phase_matched_particle_source"
       ],
       "deliverable_outputs": [
@@ -420,18 +421,19 @@
         }
       ],
       "limitations": [
-        "SIMION runs require an explicit request and a current engineering budget that authorizes the run ID.",
+        "Only explicitly preregistered SIMION engineering rows may run through this profile.",
         "A successful run records execution of the selected model. Numerical convergence and cross-solver equivalence require independent evidence."
       ],
       "binding_types": {
-        "request": "file",
-        "authorized_run_id": "string",
+        "campaign_path": "file",
+        "experiment_id": "string",
+        "layout_template_reference_path": "file",
         "workspace": "directory",
         "execution_environment": "file",
         "environment_profile": "string",
         "artifact_root": "directory"
       },
-      "purpose": "finite_transport",
+      "purpose": "finite_transport_campaign",
       "action": "run",
       "tools": [
         "simion",
@@ -481,6 +483,7 @@
       "supported_constraints": [
         "locked_multipole_identity",
         "catalog_variable_bounds",
+        "campaign_variable_bounds",
         "phase_matched_particle_source"
       ],
       "deliverable_outputs": [
@@ -523,18 +526,19 @@
         }
       ],
       "limitations": [
-        "SIMION and COMSOL runs require an explicit request and a current engineering budget that authorizes the run ID. COMSOL applied geometry is limited to vacuum_z_min.",
+        "Only explicitly preregistered SIMION/COMSOL engineering rows may run through this existing campaign entry; COMSOL candidate geometry is limited to vacuum_z_min.",
         "A successful run records execution of the selected model. Numerical convergence and cross-solver equivalence require independent evidence."
       ],
       "binding_types": {
-        "request": "file",
-        "authorized_run_id": "string",
+        "campaign_path": "file",
+        "experiment_id": "string",
+        "layout_template_reference_path": "file",
         "workspace": "directory",
         "execution_environment": "file",
         "environment_profile": "string",
         "artifact_root": "directory"
       },
-      "purpose": "finite_transport",
+      "purpose": "finite_transport_campaign",
       "action": "run",
       "tools": [
         "simion",

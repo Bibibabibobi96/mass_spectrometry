@@ -35,9 +35,7 @@ from msplatform.components.multi_reflection_tof.mirror_l0 import (
     reduced_period,
 )
 from scipy.optimize import brentq, least_squares
-from msplatform.components.multi_reflection_tof.candidate_contract import (
-    CandidateContractError,
-)
+from msplatform.contracts.machine_contracts import ModelContractError
 from msplatform.components.multi_reflection_tof.prism_handoff import (
     TwoPrismTransportObservation,
     prism_handoff_residuals,
@@ -47,7 +45,7 @@ from msplatform.components.multi_reflection_tof.prism_handoff import (
 def _finite(value: float, name: str) -> float:
     result = float(value)
     if not math.isfinite(result):
-        raise CandidateContractError(f"{name} must be finite")
+        raise ModelContractError(f"{name} must be finite")
     return result
 
 
@@ -62,7 +60,7 @@ class StripeHardBoundary:
     def width_mm(self, y_mm: float) -> float:
         width = _finite(self.width_at_y_mm(_finite(y_mm, "stripe y")), "Stripe width")
         if width <= 0.0:
-            raise CandidateContractError("physical Stripe width must be positive")
+            raise ModelContractError("physical Stripe width must be positive")
         return width
 
 
@@ -78,9 +76,9 @@ def stripes_from_contract(
     """
     stripe = contract.get("dual_stripe")
     if not isinstance(stripe, dict):
-        raise CandidateContractError("dual Stripe contract is required")
+        raise ModelContractError("dual Stripe contract is required")
     if len(biases_v) != 2:
-        raise CandidateContractError("dual Stripe trial requires exactly two explicit biases")
+        raise ModelContractError("dual Stripe trial requires exactly two explicit biases")
     first_bias, second_bias = (
         _finite(biases_v[0], "Stripe trial set-1 bias"),
         _finite(biases_v[1], "Stripe trial set-2 bias"),
@@ -172,7 +170,7 @@ class JointL0ResidualReport:
 def require_exactly_determined(classification: ConstraintClassification) -> None:
     """Refuse publication of a solved parameter set unless its rank closes."""
     if classification.status not in {"square_exact", "overdetermined_consistent"}:
-        raise CandidateContractError(f"joint solve cannot publish remaining parameters: {classification.status}: {classification.reason}")
+        raise ModelContractError(f"joint solve cannot publish remaining parameters: {classification.status}: {classification.reason}")
 
 
 def evaluate_joint_l0_trial(trial: JointL0Trial) -> JointL0ResidualReport:
@@ -185,9 +183,9 @@ def evaluate_joint_l0_trial(trial: JointL0Trial) -> JointL0ResidualReport:
     """
     energies = tuple(_finite(value, "joint energy point") for value in trial.energy_points_v)
     if len(energies) != 3 or tuple(sorted(energies)) != energies:
-        raise CandidateContractError("joint L0 trial needs three ordered energy points")
+        raise ModelContractError("joint L0 trial needs three ordered energy points")
     if len(trial.stripes) != 2:
-        raise CandidateContractError("joint L0 trial needs exactly the two theoretical Stripe responses")
+        raise ModelContractError("joint L0 trial needs exactly the two theoretical Stripe responses")
     periods = []
     for energy in energies:
         mirror_period = reduced_period(energy, trial.mirror_design)
@@ -206,7 +204,7 @@ def evaluate_joint_l0_trial(trial: JointL0Trial) -> JointL0ResidualReport:
     kappa_step = _finite(trial.kappa_derivative_step, "kappa derivative step")
     time_step = _finite(trial.time_platform_derivative_step, "time-platform derivative step")
     if min(kappa_step, time_step) <= 0.0 or 1.0 - max(kappa_step, time_step) <= 0.0:
-        raise CandidateContractError("dimensionless derivative steps must bracket the nominal turning point")
+        raise ModelContractError("dimensionless derivative steps must bracket the nominal turning point")
     kappa_prime = spatial_return_kappa_derivative_residual(
         mirror_reduced_period_mm_per_sqrt_v=reduced_period(energies[1], trial.mirror_design),
         energy_per_charge_v=energies[1],
@@ -223,7 +221,7 @@ def evaluate_joint_l0_trial(trial: JointL0Trial) -> JointL0ResidualReport:
     )
     energy_step = _finite(trial.energy_derivative_step_v, "energy derivative step")
     if energy_step <= 0.0 or energies[0] - energy_step <= 0.0:
-        raise CandidateContractError("energy derivative step must be positive and remain inside the physical energy domain")
+        raise ModelContractError("energy derivative step must be positive and remain inside the physical energy domain")
     baseline_widths = tuple(stripe.width_mm(trial.stripe_entry_y_mm) for stripe in trial.stripes)
     biases = tuple(stripe.bias_v for stripe in trial.stripes)
     energy_slopes = tuple(
@@ -252,7 +250,7 @@ def evaluate_joint_l0_trial(trial: JointL0Trial) -> JointL0ResidualReport:
     )
     if any(value is not None for value in transport_values):
         if any(value is None for value in transport_values):
-            raise CandidateContractError(
+            raise ModelContractError(
                 "joint P1/P2 trial needs positive-turn y, P2-reference tangent ratio, and observed transport together"
             )
         residuals.extend(prism_handoff_residuals(
@@ -281,7 +279,7 @@ def finite_difference_joint_jacobian_rows(
     values = tuple(_finite(value, "joint parameter") for value in parameter_values)
     steps = tuple(_finite(value, "joint parameter step") for value in parameter_steps)
     if len(names) != len(values) or len(steps) != len(values) or any(step <= 0.0 for step in steps):
-        raise CandidateContractError("joint Jacobian needs matched named values and positive central-difference steps")
+        raise ModelContractError("joint Jacobian needs matched named values and positive central-difference steps")
     center = evaluate_joint_l0_trial(trial_from_parameters(values))
     available_names = center.residual_names()
     selected_names = (
@@ -289,10 +287,10 @@ def finite_difference_joint_jacobian_rows(
         if selected_residual_names is not None else available_names
     )
     if not selected_names or len(set(selected_names)) != len(selected_names):
-        raise CandidateContractError("joint Jacobian residual selection must be nonempty and unique")
+        raise ModelContractError("joint Jacobian residual selection must be nonempty and unique")
     missing = [name for name in selected_names if name not in available_names]
     if missing:
-        raise CandidateContractError(
+        raise ModelContractError(
             f"joint Jacobian selected unknown residuals: {', '.join(missing)}"
         )
     selected_indices = tuple(available_names.index(name) for name in selected_names)
@@ -305,7 +303,7 @@ def finite_difference_joint_jacobian_rows(
         lower_result = evaluate_joint_l0_trial(trial_from_parameters(tuple(lower)))
         upper_result = evaluate_joint_l0_trial(trial_from_parameters(tuple(upper)))
         if lower_result.residual_names() != available_names or upper_result.residual_names() != available_names:
-            raise CandidateContractError("joint residual identity changed across a Jacobian perturbation")
+            raise ModelContractError("joint residual identity changed across a Jacobian perturbation")
         lower_values = lower_result.residual_vector()
         upper_values = upper_result.residual_vector()
         for row, index in zip(rows, selected_indices):
@@ -373,26 +371,26 @@ def solve_exactly_determined_joint_l0(
     upper = tuple(_finite(value, "joint upper bound") for value in upper_bounds)
     steps = tuple(_finite(value, "joint Jacobian step") for value in jacobian_steps)
     if not names or len(set(names)) != len(names) or len(initial) != len(names) or len(lower) != len(names) or len(upper) != len(names):
-        raise CandidateContractError("joint solve needs unique named variables and matched initial/bound vectors")
+        raise ModelContractError("joint solve needs unique named variables and matched initial/bound vectors")
     if any(not low < value < high for low, value, high in zip(lower, initial, upper)):
-        raise CandidateContractError("each joint initial value must lie strictly inside its explicit bounds")
+        raise ModelContractError("each joint initial value must lie strictly inside its explicit bounds")
     if any(step <= 0.0 for step in steps) or len(steps) != len(names):
-        raise CandidateContractError("joint solve needs a positive Jacobian step for every variable")
+        raise ModelContractError("joint solve needs a positive Jacobian step for every variable")
     if not isinstance(maximum_function_evaluations, int) or isinstance(maximum_function_evaluations, bool) or maximum_function_evaluations <= 0:
-        raise CandidateContractError("joint solve needs an explicit positive maximum function-evaluation count")
+        raise ModelContractError("joint solve needs an explicit positive maximum function-evaluation count")
     initial_report = evaluate_joint_l0_trial(trial_from_parameters(initial))
     residual_names = initial_report.residual_names()
     if set(residual_scales) != set(residual_names) or set(residual_tolerances) != set(residual_names):
-        raise CandidateContractError("joint solve needs one explicit scale and tolerance for every named residual")
+        raise ModelContractError("joint solve needs one explicit scale and tolerance for every named residual")
     scales = tuple(_finite(residual_scales[name], f"residual scale {name}") for name in residual_names)
     tolerances = tuple(_finite(residual_tolerances[name], f"residual tolerance {name}") for name in residual_names)
     if any(value <= 0.0 for value in scales) or any(value < 0.0 for value in tolerances):
-        raise CandidateContractError("joint residual scales must be positive and tolerances non-negative")
+        raise ModelContractError("joint residual scales must be positive and tolerances non-negative")
 
     def scaled_residual(values) -> tuple[float, ...]:
         report = evaluate_joint_l0_trial(trial_from_parameters(tuple(float(value) for value in values)))
         if report.residual_names() != residual_names:
-            raise CandidateContractError("joint residual identity changed during optimization")
+            raise ModelContractError("joint residual identity changed during optimization")
         return tuple(value / scale for value, scale in zip(report.residual_vector(), scales))
 
     result = least_squares(
@@ -418,9 +416,9 @@ def solve_exactly_determined_joint_l0(
     ]
     if failures:
         details = ", ".join(f"{name}={value:.6g} exceeds {tolerance:.6g}" for name, value, tolerance in failures)
-        raise CandidateContractError(f"joint solve did not meet its explicit residual tolerances: {details}")
+        raise ModelContractError(f"joint solve did not meet its explicit residual tolerances: {details}")
     if not result.success:
-        raise CandidateContractError(f"joint optimizer did not converge: {result.message}")
+        raise ModelContractError(f"joint optimizer did not converge: {result.message}")
     return report, classification, solved
 
 
@@ -434,9 +432,9 @@ def reduced_action_delta_mm_sqrt_v(energy_per_charge_v: float, bias_v: float, wi
     bias = _finite(bias_v, "Stripe bias_v")
     width = _finite(width_mm, "Stripe width_mm")
     if energy <= 0.0 or width <= 0.0:
-        raise CandidateContractError("Stripe energy and physical width must be positive")
+        raise ModelContractError("Stripe energy and physical width must be positive")
     if energy - bias <= 0.0:
-        raise CandidateContractError("Stripe bias removes nominal hard-boundary transmission")
+        raise ModelContractError("Stripe bias removes nominal hard-boundary transmission")
     return 2.0 * width * (math.sqrt(energy - bias) - math.sqrt(energy))
 
 
@@ -446,7 +444,7 @@ def reduced_action_energy_derivative_mm_per_sqrt_v(energy_per_charge_v: float, b
     bias = _finite(bias_v, "Stripe bias_v")
     width = _finite(width_mm, "Stripe width_mm")
     if energy <= 0.0 or width <= 0.0 or energy - bias <= 0.0:
-        raise CandidateContractError("Stripe hard-boundary period correction is outside transmission")
+        raise ModelContractError("Stripe hard-boundary period correction is outside transmission")
     return width * (1.0 / math.sqrt(energy - bias) - 1.0 / math.sqrt(energy))
 
 
@@ -459,13 +457,13 @@ def coupled_reduced_period_mm_per_sqrt_v(
     """Add both physical Stripe baseline actions to a same-trial mirror period."""
     mirror_period = _finite(mirror_reduced_period_mm_per_sqrt_v, "mirror reduced period")
     if mirror_period <= 0.0 or len(baseline_widths_mm) != len(biases_v) or not baseline_widths_mm:
-        raise CandidateContractError("coupled period needs a positive mirror period and matched nonempty Stripe responses")
+        raise ModelContractError("coupled period needs a positive mirror period and matched nonempty Stripe responses")
     period = mirror_period + sum(
         reduced_action_energy_derivative_mm_per_sqrt_v(energy_per_charge_v, bias, width)
         for bias, width in zip(biases_v, baseline_widths_mm)
     )
     if period <= 0.0:
-        raise CandidateContractError("Stripe baseline action makes the coupled period non-positive")
+        raise ModelContractError("Stripe baseline action makes the coupled period non-positive")
     return period
 
 
@@ -498,18 +496,18 @@ def adiabatic_fast_phase_oscillation_count(
     turning = _finite(turning_y_mm, "turning_y_mm")
     tolerance = _finite(relative_tolerance, "fast-phase quadrature tolerance")
     if mirror_period <= 0.0 or energy <= 0.0 or turning == entry:
-        raise CandidateContractError("fast-phase integral needs positive mirror physics and a nonzero drift interval")
+        raise ModelContractError("fast-phase integral needs positive mirror physics and a nonzero drift interval")
     if not isinstance(initial_panels, int) or isinstance(initial_panels, bool) or initial_panels < 2:
-        raise CandidateContractError("fast-phase integral needs at least two initial panels")
+        raise ModelContractError("fast-phase integral needs at least two initial panels")
     if not isinstance(max_refinements, int) or isinstance(max_refinements, bool) or max_refinements < 1:
-        raise CandidateContractError("fast-phase integral needs a positive refinement count")
+        raise ModelContractError("fast-phase integral needs a positive refinement count")
     if not 0.0 < tolerance < 1.0:
-        raise CandidateContractError("fast-phase quadrature tolerance must lie between zero and one")
+        raise ModelContractError("fast-phase quadrature tolerance must lie between zero and one")
     direction = 1.0 if turning > entry else -1.0
     length = abs(turning - entry)
     turning_phi = _pseudopotential_difference_v(energy, mirror_period, stripes, entry, turning)
     if turning_phi <= 0.0:
-        raise CandidateContractError("fast-phase integral needs a physical slow turning branch")
+        raise ModelContractError("fast-phase integral needs a physical slow turning branch")
 
     def physical_y(eta: float) -> float:
         return entry + direction * length * eta
@@ -519,7 +517,7 @@ def adiabatic_fast_phase_oscillation_count(
             energy, mirror_period, stripes, entry, y_mm,
         )
         if value <= 0.0:
-            raise CandidateContractError("fast-phase integral left the physical slow branch")
+            raise ModelContractError("fast-phase integral left the physical slow branch")
         return value
 
     def local_period(y_mm: float) -> float:
@@ -534,12 +532,12 @@ def adiabatic_fast_phase_oscillation_count(
         action_slope = 0.0
         for stripe in stripes:
             if stripe.width_derivative_at_y_mm is None:
-                raise CandidateContractError("fast-phase endpoint requires a Stripe width derivative")
+                raise ModelContractError("fast-phase endpoint requires a Stripe width derivative")
             slope = _finite(stripe.width_derivative_at_y_mm(y_mm), "Stripe width derivative")
             action_slope += 2.0 * (math.sqrt(energy - stripe.bias_v) - math.sqrt(energy)) * slope
         scaled_slope = -direction * length * action_slope / mirror_period
         if scaled_slope <= 0.0:
-            raise CandidateContractError("fast-phase endpoint is not a positive simple slow turn")
+            raise ModelContractError("fast-phase endpoint is not a positive simple slow turn")
         return scaled_slope
 
     endpoint_slope: float | None = None
@@ -572,7 +570,7 @@ def adiabatic_fast_phase_oscillation_count(
         if previous is not None and abs(current - previous) <= tolerance * max(1.0, abs(current)):
             return current
         previous = current
-    raise CandidateContractError("endpoint-regularized fast-phase integral did not converge")
+    raise ModelContractError("endpoint-regularized fast-phase integral did not converge")
 
 
 def coupled_normalized_period_slope_at_energy(
@@ -592,7 +590,7 @@ def coupled_normalized_period_slope_at_energy(
     energy = _finite(energy_per_charge_v, "energy_per_charge_v")
     step = _finite(derivative_step_v, "full-analyser period derivative step")
     if step <= 0.0 or energy - step <= 0.0:
-        raise CandidateContractError("full-analyser period derivative step leaves the positive energy domain")
+        raise ModelContractError("full-analyser period derivative step leaves the positive energy domain")
 
     def period(node: float) -> float:
         return coupled_reduced_period_mm_per_sqrt_v(
@@ -648,17 +646,17 @@ def derive_turning_y_from_entry_direction(
     search_end = _finite(search_end_y_mm, "turning search end_y_mm")
     direction = tuple(_finite(value, "entry direction") for value in entry_unit_direction_project)
     if len(direction) != 3 or mirror_period <= 0.0 or energy <= 0.0 or search_end == entry:
-        raise CandidateContractError("turning-point derivation needs a nonzero three-component ray, positive energy/period, and nonzero search interval")
+        raise ModelContractError("turning-point derivation needs a nonzero three-component ray, positive energy/period, and nonzero search interval")
     norm = math.sqrt(sum(value * value for value in direction))
     if norm <= 0.0 or direction[1] == 0.0 or direction[2] == 0.0:
-        raise CandidateContractError("turning-point derivation needs nonzero y and axial-z entry components")
+        raise ModelContractError("turning-point derivation needs nonzero y and axial-z entry components")
     if (search_end - entry) * direction[1] <= 0.0:
-        raise CandidateContractError("turning search interval must follow the injected y direction")
+        raise ModelContractError("turning search interval must follow the injected y direction")
     if not isinstance(sample_count, int) or isinstance(sample_count, bool) or sample_count < 2:
-        raise CandidateContractError("turning-point derivation needs an explicit integer sample count of at least two")
+        raise ModelContractError("turning-point derivation needs an explicit integer sample count of at least two")
     slow_energy = energy * (direction[1] / direction[2]) ** 2
     if slow_energy <= 0.0 or not math.isfinite(slow_energy):
-        raise CandidateContractError("entry ray must define a finite positive slow y energy")
+        raise ModelContractError("entry ray must define a finite positive slow y energy")
 
     def residual(y_mm: float) -> float:
         return _pseudopotential_difference_v(energy, mirror_period, stripes, entry, y_mm) - slow_energy
@@ -672,7 +670,7 @@ def derive_turning_y_from_entry_direction(
         if previous_value * current_value < 0.0:
             return brentq(residual, previous_y, current_y)
         previous_y, previous_value = current_y, current_value
-    raise CandidateContractError("no physical slow-drift turning point lies in the explicit search interval")
+    raise ModelContractError("no physical slow-drift turning point lies in the explicit search interval")
 
 
 def derive_coupled_drift_state_from_entry_direction(
@@ -749,18 +747,18 @@ def fit_dimensionless_psi_g_profiles(
     nominal_turn = _finite(nominal_turning_y_mm, "nominal_turning_y_mm")
     maximum_eta = _finite(eta_max, "dimensionless profile eta maximum")
     if mirror_period <= 0.0 or energy <= 0.0 or maximum_eta < 1.0:
-        raise CandidateContractError("dimensionless profile fit needs positive physics and eta_max at least one")
+        raise ModelContractError("dimensionless profile fit needs positive physics and eta_max at least one")
     if not isinstance(polynomial_degree, int) or isinstance(polynomial_degree, bool) or polynomial_degree < 1:
-        raise CandidateContractError("dimensionless profile polynomial degree must be a positive integer")
+        raise ModelContractError("dimensionless profile polynomial degree must be a positive integer")
     if not isinstance(sample_count, int) or isinstance(sample_count, bool) or sample_count <= polynomial_degree:
-        raise CandidateContractError("dimensionless profile fit needs more samples than coefficients")
+        raise ModelContractError("dimensionless profile fit needs more samples than coefficients")
     length = abs(nominal_turn - entry)
     if length <= 0.0 or len(stripes) != 2:
-        raise CandidateContractError("dimensionless profile fit needs a nonzero turn and two Stripe responses")
+        raise ModelContractError("dimensionless profile fit needs a nonzero turn and two Stripe responses")
     direction = 1.0 if nominal_turn > entry else -1.0
     turning_phi = _pseudopotential_difference_v(energy, mirror_period, stripes, entry, nominal_turn)
     if turning_phi <= 0.0:
-        raise CandidateContractError("dimensionless profile nominal turn must have positive pseudopotential")
+        raise ModelContractError("dimensionless profile nominal turn must have positive pseudopotential")
     eta_values = np.linspace(0.0, maximum_eta, sample_count)
     matrix = np.column_stack([eta_values**power for power in range(1, polynomial_degree + 1)])
     psi_values = np.asarray([
@@ -824,17 +822,17 @@ def time_platform_derivative_residuals(
     nominal_turn = _finite(nominal_turning_y_mm, "nominal_turning_y_mm")
     length = abs(nominal_turn - entry)
     if length <= 0.0 or not eta_turn_nodes:
-        raise CandidateContractError("time platform needs a nonzero nominal drift length and named nodes")
+        raise ModelContractError("time platform needs a nonzero nominal drift length and named nodes")
     nodes = tuple(_finite(node, "time-platform eta node") for node in eta_turn_nodes)
     if any(node <= 0.0 for node in nodes):
-        raise CandidateContractError("time-platform eta nodes must be positive")
+        raise ModelContractError("time-platform eta nodes must be positive")
     direction = 1.0 if nominal_turn > entry else -1.0
     mirror_period = _finite(mirror_reduced_period_mm_per_sqrt_v, "mirror reduced period")
     turning_phi = _pseudopotential_difference_v(
         energy_per_charge_v, mirror_period, stripes, entry, nominal_turn,
     )
     if turning_phi <= 0.0:
-        raise CandidateContractError("nominal time-platform turn must have positive pseudopotential")
+        raise ModelContractError("nominal time-platform turn must have positive pseudopotential")
 
     def physical_y(eta: float) -> float:
         return entry + direction * length * _finite(eta, "eta")
@@ -871,13 +869,13 @@ def spatial_return_kappa_derivative_residual(
     nominal_turn = _finite(nominal_turning_y_mm, "nominal_turning_y_mm")
     length = abs(nominal_turn - entry)
     if mirror_period <= 0.0 or energy <= 0.0 or length <= 0.0:
-        raise CandidateContractError("kappa derivative needs a positive mirror period, energy, and nominal length")
+        raise ModelContractError("kappa derivative needs a positive mirror period, energy, and nominal length")
     direction = 1.0 if nominal_turn > entry else -1.0
     turning_phi = _pseudopotential_difference_v(
         energy, mirror_period, stripes, entry, nominal_turn,
     )
     if turning_phi <= 0.0:
-        raise CandidateContractError("kappa derivative nominal turn must have positive pseudopotential")
+        raise ModelContractError("kappa derivative nominal turn must have positive pseudopotential")
 
     def psi_at_eta(eta: float) -> float:
         return _pseudopotential_difference_v(
@@ -917,18 +915,18 @@ def derive_coupled_drift_state(
     entry = _finite(entry_y_mm, "entry_y_mm")
     turning = _finite(turning_y_mm, "turning_y_mm")
     if mirror_period <= 0.0 or energy <= 0.0:
-        raise CandidateContractError("mirror reduced period and nominal energy must be positive")
+        raise ModelContractError("mirror reduced period and nominal energy must be positive")
     target_period_ratio = _finite(target_oscillation_count, "target drift period ratio")
     if target_period_ratio <= 0.0:
-        raise CandidateContractError("target drift period ratio must be positive")
+        raise ModelContractError("target drift period ratio must be positive")
     if not stripes or turning == entry:
-        raise CandidateContractError("coupled drift needs nonempty Stripe responses and a nonzero physical drift interval")
+        raise ModelContractError("coupled drift needs nonempty Stripe responses and a nonzero physical drift interval")
     baselines = tuple(stripe.width_mm(entry) for stripe in stripes)
     biases = tuple(_finite(stripe.bias_v, "Stripe bias_v") for stripe in stripes)
     period = coupled_reduced_period_mm_per_sqrt_v(mirror_period, energy, baselines, biases)
     turning_phi = _pseudopotential_difference_v(energy, mirror_period, stripes, entry, turning)
     if turning_phi <= 0.0:
-        raise CandidateContractError("chosen physical turning section must have positive pseudopotential")
+        raise ModelContractError("chosen physical turning section must have positive pseudopotential")
     tangent_theta = math.sqrt(turning_phi / energy)
     length = abs(turning - entry)
     width = mirror_period * math.sqrt(energy)
@@ -937,7 +935,7 @@ def derive_coupled_drift_state(
     def psi_at_eta(eta: float) -> float:
         eta_value = _finite(eta, "eta")
         if not 0.0 <= eta_value <= 1.0:
-            raise CandidateContractError("eta must lie on the physical entry-to-turning interval")
+            raise ModelContractError("eta must lie on the physical entry-to-turning interval")
         return _pseudopotential_difference_v(
             energy, mirror_period, stripes, entry, entry + direction * length * eta_value,
         ) / turning_phi

@@ -82,3 +82,12 @@ def iter_geometry_members(resolved):
     for index,r in enumerate(shapes['rings']):
         result.append(_member(f'ring_{index+1:04d}',f'ring_{index+1:04d}',dict(kind='difference',base=r['outer'],tools=[r['inner']]),[f'/geometry/ring_z_mm/{index}','/geometry'],frame))
     return tuple(result)
+
+
+def is_x_symmetric(shape):
+    if shape['kind'] == 'difference':
+        return is_x_symmetric(shape['base']) and all(is_x_symmetric(x) for x in shape['tools'])
+    if shape['kind'] == 'union':
+        return all(is_x_symmetric(x) for x in shape['parts'])
+    center = shape.get('center_mm')
+    return isinstance(center, (list, tuple)) and len(center) == 3 and center[0] == 0

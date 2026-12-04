@@ -103,42 +103,17 @@ def _authored_detector_face(assembly: Assembly, projection: Mapping[str, Any], g
     This identifies the authored surface; native boundary membership remains
     unqualified until the complete geometry/mesh verification has succeeded.
     """
-    from msplatform.components.single_reflection_tof.geometry import resolve_downstream_geometry
-    from msplatform.contracts.rigid_transform import FramedPosition, FramedVector, RigidTransform
-    from msplatform.io.file_identity import canonical_json_sha256
+    from msplatform.assembly.detector_surface import resolve_detector_surface
 
-    layout = assembly.composition_plan
-    selected = layout['scope']['instance_ids']
-    names = [name for name in selected if layout['components'][name]['project_id'] == 'single_reflection_tof']
-    if not names:
+    face = resolve_detector_surface(assembly, projection['members'])
+    if face is None:
         return None
-    if len(names) != 1:
-        raise ValueError('COMSOL detector observation requires exactly one selected TOF component')
     if (not isinstance(geometry_validation, Mapping) or set(geometry_validation) != {'position_mm', 'normal_abs'}
             or geometry_validation['position_mm'] != 1e-6):
         raise ValueError('detector observation requires frozen 1e-6 mm geometry validation')
-    name = names[0]
-    design = assembly.components_resolved[name]
-    face = resolve_downstream_geometry(design['geometry_mm'], design['coordinate_convention'],
-                                       design['rings'], design['electrodes_v'])['detector_active_face']
-    instances = [row for row in layout['recipe']['instances'] if row['instance_id'] == name]
-    members = [row for row in projection['members'] if row['instance_id'] == name and row['member_id'] == 'detector']
-    if len(instances) != 1 or len(members) != 1 or members[0]['representation_role'] != 'physical_solid':
-        raise ValueError('authored detector requires one projected physical detector member')
-    transform = instances[0]['transform']
-    if members[0]['transform'] != transform:
-        raise ValueError('detector geometry transform differs from the frozen Assembly')
-    pose = RigidTransform.from_contract(transform)
-    frame = layout['components'][name]['local_frame_id']
-    if pose.from_frame_id != frame or pose.to_frame_id != projection['assembly_frame_id']:
+    if face['frame_id'] != projection['assembly_frame_id']:
         raise ValueError('detector frame does not match the field projection')
-    center = pose.transform_position(FramedPosition(frame, tuple(face['center_mm']))).coordinates_mm
-    normal = pose.transform_vector(FramedVector(frame, tuple(face['normal']))).components
-    return {'surface_id': 'detector_active_face', 'instance_id': name, 'member_id': 'detector',
-            'frame_id': pose.to_frame_id, 'center_mm': list(center), 'normal': list(normal),
-            'radius_mm': face['radius_mm'], 'geometry_validation': dict(geometry_validation),
-            'component_resolved_sha256': canonical_json_sha256(design),
-            'component_interface_sha256': canonical_json_sha256(layout['components'][name]),
+    return {**face, 'geometry_validation': dict(geometry_validation),
             'qualification': 'authored_surface_native_boundary_unverified'}
 
 
@@ -151,8 +126,7 @@ def prepare_assembly_pulse(assembly: Assembly, background: OpenedArtifact, on: O
     This is a scientific check, not authentication of an OpenedArtifact: its
     public constructor can be called directly. The execution owner must verify
     manifests and hold source claims for the entire native process lifetime.
-    Current producer emits separate MPH models, so it fails here until a
-    manifest-backed co-resident basis product is actually available.
+    The two workpoints must be stored in one manifest-backed native model.
     """
     if not isinstance(assembly, Assembly):
         raise ValueError('a validated Assembly is required')
@@ -675,110 +649,104 @@ def _validate_failed_basis_evidence(manifest: Mapping[str, Any], summary: Mappin
 
 def recover_basis_model(failed_manifest: Mapping[str, Any], *, context: Any,
                         artifact_store=None) -> tuple[OpenedArtifact, OpenedArtifact]:
-    """Capture stopped unmanifested outputs now, cold-reopen only, and publish both workpoints.
+    """Cold-reopen both workpoints from one stopped Store stage and publish them.
 
-    The original failed manifest did not seal these outputs. Their identities
-    are newly captured under write exclusion after verified writer exit.
+    The Store seal binds the retained files. Record their identities under
+    write exclusion without altering the failed manifest.
     """
     from contextlib import ExitStack
     from datetime import datetime, timezone
     from functools import partial
     from uuid import uuid4
-    from msplatform.execution.capacity_protection import capacity_decision_lock
     from msplatform.execution.completion import no_particle_batch_completion_api
     from msplatform.execution.file_lock import shared_process_file_lock
-    from msplatform.execution.owner import run_managed_stage
+    from msplatform.execution.native_source_guard import guard_stopped_store_evidence
+    from msplatform.execution.owner import current_managed_native_store, run_managed_stage
     from msplatform.execution.stage_policy import read_stage_policy
     from msplatform.execution.terminal_publication import TERMINAL_LOCK_NAME
-    from msplatform.io.file_identity import guarded_file_identity
     from msplatform.io.manifest_records import file_record, record_path, require_completed_terminal_publication, verify_record
     from msplatform.results.artifacts import open_artifact
 
     verify_record('failed basis manifest', failed_manifest)
     manifest_path = record_path(failed_manifest).resolve(strict=True)
-    raw_root = (context.workspace / 'artifacts').resolve(strict=True)
-    if manifest_path.name != 'run_manifest.json' or not manifest_path.is_relative_to(raw_root):
-        raise ValueError('failed basis source must be in this native owner root')
+    parent = current_managed_native_store()
+    store = artifact_store if artifact_store is not None else (parent['store'] if parent else None)
+    if store is None or (parent is not None and parent['store'] is not store):
+        raise ValueError('basis recovery requires the source ArtifactStore')
     run_dir = manifest_path.parent
     with ExitStack() as stack:
+        manifest, hold_records = stack.enter_context(guard_stopped_store_evidence(store, failed_manifest))
+        if manifest.get('project') != 'instrument_assembly' or manifest.get('mode') != 'pulse_basis':
+            raise ValueError('basis recovery requires the stopped Assembly pulse basis stage')
         stack.enter_context(shared_process_file_lock(run_dir / TERMINAL_LOCK_NAME))
-        with capacity_decision_lock(raw_root):
-            require_completed_terminal_publication(manifest_path)
-            manifest = json.loads(manifest_path.read_text(encoding='utf-8-sig'))
-            def retained(name):
-                matches = [item for item in manifest['outputs'] if Path(item['path']).name == name]
-                if len(matches) != 1:
-                    raise ValueError('missing unique failed basis evidence: ' + name)
-                verify_record(name, matches[0])
-                return json.loads(record_path(matches[0]).read_text(encoding='utf-8-sig'))
-            summary, completion = retained('summary.json'), retained('execution_completion.json')
-            model_path = run_dir / 'assembly-pulse-basis.mph'
-            report_path = run_dir / 'results' / 'solve_pulse_basis.json'
-            _validate_failed_basis_evidence(manifest, summary, completion, run_dir, model_path, report_path)
-            model_guard = stack.enter_context(guarded_file_identity(model_path))
-            report_guard = stack.enter_context(guarded_file_identity(report_path))
-            model = {'path': str(model_path), 'exists': True, 'bytes': model_guard.bytes_count,
-                     'sha256': model_guard.sha256, 'retention_role': 'solver_native_binary'}
-            report = {'path': str(report_path), 'exists': True, 'bytes': report_guard.bytes_count,
-                      'sha256': report_guard.sha256, 'retention_role': 'required_evidence'}
-            captured_at = datetime.now(timezone.utc).isoformat()
-            identity_dir = context.workspace / 'artifacts' / 'platform' / 'basis_identity_captures'
-            identity_dir.mkdir(parents=True, exist_ok=True)
-            identity_path = identity_dir / (uuid4().hex + '.json')
-            from msplatform.execution.recorded_file_removal import write_json_atomic
-            write_json_atomic(identity_path, {'schema_version': 1, 'role': 'basis_source_identity_capture',
-                'identity_basis': 'identity_captured_after_failed_python_validation', 'captured_at_utc': captured_at,
-                'failed_manifest': dict(failed_manifest), 'model': model, 'report': report})
-            identity_record = file_record(identity_path, 'required_evidence')
-            inputs = manifest['inputs']
-            names = ('prepared_manifest', 'projection', 'descriptor', 'reopen_geometry', 'geometry_validation', 'off_request', 'on_request')
-            for name in names:
-                verify_record('failed basis frozen ' + name, inputs[name])
-            source = open_artifact({'manifest': inputs['prepared_manifest'], 'product_id': 'model'}, expected_kind='prepared_model')
-            if (source.metadata.get('backend') != 'comsol' or source.metadata.get('scope') != 'assembly_electrostatic_unsolved'
-                    or source.metadata.get('native_reopen_verified') is not True):
-                raise ValueError('basis recovery requires verified original prepared model')
-            if inputs['off_request']['sha256'] != source.data_records['request']['sha256']:
-                raise ValueError('basis recovery OFF request differs from original prepared model')
-            for name in ('projection', 'descriptor', 'reopen_geometry', 'geometry_validation'):
-                if json.loads(Path(inputs[name]['path']).read_text(encoding='utf-8-sig')) != json.loads(source.data_path(name).read_text(encoding='utf-8-sig')):
-                    raise ValueError('failed basis frozen source differs: ' + name)
-            computed = json.loads(report_path.read_text(encoding='utf-8-sig'))
-            if computed.get('operation') != 'compute' or computed.get('compute_calls') != 2 or Path(computed.get('model_path', '')).resolve() != model_path:
-                raise ValueError('failed source does not contain the completed two-workpoint report')
-            _native_exact_count(computed.get('mesh_element_count'))
-            _require_tools(context)
-            stage, authority = read_stage_policy(context, 'recover_assembly_pulse_basis', required_roles=('solver_native_binary',))
-            if stage.get('runtime'):
-                raise ValueError('basis recovery has no runtime overrides')
-        with _native_store_scope(context, artifact_store, budget=stage['limits']['transient_run_directory_bytes'],
-                                 sources=(source,), records=(failed_manifest, identity_record, report,
+        require_completed_terminal_publication(manifest_path)
+
+        def retained(name):
+            matches = [item for item in manifest['outputs'] if Path(item['path']).name == name]
+            if len(matches) != 1:
+                raise ValueError('missing unique failed basis evidence: ' + name)
+            hold_records(matches, outputs_only=True)
+            return json.loads(record_path(matches[0]).read_text(encoding='utf-8-sig'))
+
+        summary, completion = retained('summary.json'), retained('execution_completion.json')
+        model_path = run_dir / 'assembly-pulse-basis.mph'
+        report_path = run_dir / 'results' / 'solve_pulse_basis.json'
+        _validate_failed_basis_evidence(manifest, summary, completion, run_dir, model_path, report_path)
+        model = file_record(model_path, 'solver_native_binary')
+        report = file_record(report_path, 'required_evidence')
+        hold_records([model, report], declared_outputs=True)
+        captured_at = datetime.now(timezone.utc).isoformat()
+        inputs = manifest['inputs']
+        names = ('prepared_manifest', 'projection', 'descriptor', 'reopen_geometry', 'geometry_validation', 'off_request', 'on_request')
+        for name in names:
+            verify_record('failed basis frozen ' + name, inputs[name])
+        source = open_artifact({'manifest': inputs['prepared_manifest'], 'product_id': 'model'}, expected_kind='prepared_model')
+        if (source.metadata.get('backend') != 'comsol' or source.metadata.get('scope') != 'assembly_electrostatic_unsolved'
+                or source.metadata.get('native_reopen_verified') is not True):
+            raise ValueError('basis recovery requires verified original prepared model')
+        if inputs['off_request']['sha256'] != source.data_records['request']['sha256']:
+            raise ValueError('basis recovery OFF request differs from original prepared model')
+        for name in ('projection', 'descriptor', 'reopen_geometry', 'geometry_validation'):
+            if json.loads(Path(inputs[name]['path']).read_text(encoding='utf-8-sig')) != json.loads(source.data_path(name).read_text(encoding='utf-8-sig')):
+                raise ValueError('failed basis frozen source differs: ' + name)
+        computed = json.loads(report_path.read_text(encoding='utf-8-sig'))
+        if computed.get('operation') != 'compute' or computed.get('compute_calls') != 2 or Path(computed.get('model_path', '')).resolve() != model_path:
+            raise ValueError('failed source does not contain the completed two-workpoint report')
+        _native_exact_count(computed.get('mesh_element_count'))
+        _require_tools(context)
+        stage, authority = read_stage_policy(context, 'recover_assembly_pulse_basis', required_roles=('solver_native_binary',))
+        if stage.get('runtime'):
+            raise ValueError('basis recovery has no runtime overrides')
+        with _native_store_scope(context, store, budget=stage['limits']['transient_run_directory_bytes'],
+                                 sources=(source,), records=(failed_manifest, model, report,
                                  *(inputs[name] for name in names))) as store:
             result = run_managed_stage(context,
                 descriptor={'project': 'instrument_assembly', 'mode': 'pulse_basis_recovery', 'software': ['COMSOL', 'MATLAB']},
                 run_id=datetime.now().strftime('%Y%m%d_%H%M%S') + '__analysis__comsol__basis-recovery-' + uuid4().hex[:12],
                 payload={'action': 'recover_assembly_pulse_basis', 'identity_basis': 'identity_captured_after_failed_python_validation',
-                         'identity_captured_at_utc': captured_at, 'failed_run_id': manifest['run_id'], 'stage_policy': stage},
+                         'identity_captured_at_utc': captured_at, 'failed_run_id': manifest['run_id'],
+                         'source_model': model, 'stage_policy': stage},
                 committed_new_bytes=stage['limits']['transient_run_directory_bytes'],
-                commitment_inputs=[authority, failed_manifest, identity_record, report, *(inputs[name] for name in names)],
+                commitment_inputs=[authority, failed_manifest, report, *(inputs[name] for name in names)],
                 retention=stage['artifact_retention'],
                 source_references=[{'manifest_record': failed_manifest}, {'manifest_record': inputs['prepared_manifest']}],
                 expected_operation_ids=('reopen_pulse_basis',), operation_dependencies={},
                 action=partial(_execute_basis_recovery, source=source, inputs=inputs, model=model, report=report,
-                               computed=computed, limits=stage['limits'], failed_manifest=failed_manifest),
+                               computed=computed, limits=stage['limits'], failed_manifest=failed_manifest,
+                               captured_at=captured_at),
                 action_record=file_record(Path(__file__), 'required_evidence'),
                 use_short_execution_path=True, completion_api=no_particle_batch_completion_api, artifact_store=store)
-        model_guard.assert_matches(model_path, expected_bytes=model['bytes'], expected_sha256=model['sha256'])
-        report_guard.assert_matches(report_path, expected_bytes=report['bytes'], expected_sha256=report['sha256'])
         return tuple(open_artifact({'manifest': result['manifest'], 'product_id': name}, expected_kind='field_solution')
                      for name in ('background', 'on'))
 
 
 def _execute_basis_recovery(session: Any, *, source: OpenedArtifact, inputs: dict, model: dict,
-                            report: dict, computed: dict, limits: dict, failed_manifest: dict) -> dict:
+                            report: dict, computed: dict, limits: dict, failed_manifest: Mapping[str, Any],
+                            captured_at: str) -> dict:
     from msplatform.adapters.comsol.native_execution import declare_runtime_files, freeze_native_sources, matlab_text, require_launcher_completion
     from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
     from msplatform.adapters.comsol.assembly_field_solution import validate_solution_readback
+    from msplatform.io.manifest_records import freeze_file
     from msplatform.execution.recorded_file_removal import write_json_atomic
     from msplatform.io.manifest_records import file_record, verify_record
 
@@ -786,10 +754,24 @@ def _execute_basis_recovery(session: Any, *, source: OpenedArtifact, inputs: dic
         'read_assembly_stationary_solution.m', 'verify_assembly_electrostatic_bindings.m',
         'read_comsol_mesh_size_controls.m', 'assembly_mesh_identity.m'))
     names = ('projection', 'descriptor', 'reopen_geometry', 'geometry_validation', 'off_request', 'on_request')
-    records = {name: inputs[name] for name in names}
-    for name, record in {'failed_manifest': failed_manifest, 'captured_model': model,
-                         'captured_compute_report': report, **records}.items():
+    originals = {name: inputs[name] for name in names}
+    originals.update(prepared_manifest=inputs['prepared_manifest'], solve_pulse_basis=report)
+    for name, record in {'failed_manifest': failed_manifest, 'captured_model': model, **originals}.items():
         session.add_input(name, record)
+    records = {}
+    for name, original in originals.items():
+        frozen_path = session.declare_file(session.input_dir / (name + '.json'), 'required_evidence')
+        freeze_file(Path(original['path']), frozen_path, retention_role='required_evidence')
+        record = file_record(frozen_path, 'required_evidence')
+        if any(record[key] != original[key] for key in ('bytes', 'sha256')):
+            raise ValueError('recovered field input differs from its original: ' + name)
+        session.add_input('frozen_' + name, record)
+        records[name] = record
+    identity = session.declare_file(session.input_dir / 'basis_source_identity.json', 'required_evidence')
+    write_json_atomic(identity, {'schema_version': 1, 'role': 'basis_source_identity_capture',
+        'identity_basis': 'identity_captured_after_failed_python_validation', 'captured_at_utc': captured_at,
+        'failed_manifest': dict(failed_manifest), 'model': model, 'report': report})
+    session.add_input('basis_source_identity', file_record(identity, 'required_evidence'))
     paths = {name: Path(record['path']) for name, record in records.items()}
     projection = json.loads(paths['projection'].read_text(encoding='utf-8-sig'))
     off, on = (json.loads(paths[key].read_text(encoding='utf-8-sig')) for key in ('off_request', 'on_request'))
@@ -853,11 +835,13 @@ def _execute_basis_recovery(session: Any, *, source: OpenedArtifact, inputs: dic
         products[name] = {'schema_version': 2, 'kind': 'field_solution', 'status': 'complete',
             'metadata': {'field_solver': 'comsol', 'scope': 'co_resident_stationary_workpoint', 'field_status': 'solved',
                          'native_reopen_verified': True, 'solution': reopened[solution_key], 'co_resident_workpoint': name,
-                         'scientific_qualification': 'not_granted', 'identity_basis': 'identity_captured_after_failed_python_validation'},
+                         'scientific_qualification': 'not_granted', 'identity_basis': 'identity_captured_after_failed_python_validation',
+                         'failed_source': {'manifest': failed_manifest, 'selected_output': model},
+                         'stationary_source': {'reference': source.reference, 'kind': 'prepared_model'}},
             'data': {'model': model, 'projection': records['projection'], 'descriptor': records['descriptor'],
                      'reopen_geometry': records['reopen_geometry'], 'geometry_validation': records['geometry_validation'],
                      'request': records[request_key], 'reopen_solution': file_record(fact, 'required_evidence'),
-                     'prepared_manifest': inputs['prepared_manifest'], 'solve_pulse_basis': report,
+                     'prepared_manifest': records['prepared_manifest'], 'solve_pulse_basis': records['solve_pulse_basis'],
                      'reopen_pulse_basis': file_record(output, 'required_evidence')}}
         paths_out.append(str(fact))
     return {'status': 'success', 'summary': {'scope': 'co_resident_stationary_workpoints', 'compute_calls': 0,

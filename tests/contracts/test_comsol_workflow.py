@@ -1,6 +1,5 @@
 """Pure COMSOL workflow compilation; no native qualification."""
 import copy
-import json
 from pathlib import Path
 import unittest
 from types import SimpleNamespace
@@ -8,31 +7,23 @@ from unittest.mock import patch
 
 from msplatform import assembly, components
 from msplatform.particle_release import sample_release
-from msplatform.inputs.native_trace_contract import native_species_registry
-from msplatform.adapters.comsol.assembly_trace_inputs import compile_comsol_inputs
-from msplatform.applications.comsol_tracing import run_comsol_stages
+from msplatform.inputs.tracing_author import read_trace_author
+from msplatform.applications.comsol_tracing import compile_trace_requirements, run_comsol_stages
 
 
 class ComsolWorkflowTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        path = Path(__file__).resolve().parents[2] / 'src/msplatform/examples/oa_split_tof_native_small_v1.json'
-        cls.study = json.loads(path.read_text(encoding='utf-8'))
-        cls.instrument = assembly.assemble(cls.study['recipe'], {k: components.resolve_component(v) for k, v in cls.study['component_requests'].items()})
-        cls.particles = sample_release(cls.study['release'])
+        path = Path(__file__).resolve().parents[2] / 'src/msplatform/examples/oa_split_tof_comsol_small_v1.json'
+        cls.inputs = read_trace_author(path).to_dict()
+        cls.instrument = assembly.assemble(cls.inputs['composition'], {k: components.resolve_component(v) for k, v in cls.inputs['component_requests'].items()})
+        cls.particles = sample_release(cls.inputs['resolved_release'])
 
     def recipe(self):
-        study = copy.deepcopy(self.study)
-        study['physics']['boundary_policy'] = 'comsol_finite_exterior_potential'
-        study['numerics']['geometry'] = {'outer_box_mm': {'min': [-400, -400, -100], 'max': [400, 400, 920]}, 'geometry_validation': {'position_mm': 1e-6, 'normal_abs': 1e-6}}
-        study['numerics']['fields'] = {'relative_permittivity': 1.0, 'exterior': {'kind': 'potential', 'voltage_v': 0.0}, 'mesh': {'global_automatic_level': 5, 'electrode_hmax_mm': 5.0}}
-        study['numerics']['tracing'] = {'end_policy': {'maximum_particle_age_us': 100.0}, 'comsol': {'maximum_step_us': 0.01, 'relative_tolerance': 1e-4, 'absolute_tolerance': 1e-6}, 'birth_validation': {'position_atol_m': 1e-10, 'velocity_atol_m_s': 1e-5}}
-        return {'field_source': {'kind': 'comsol_native'}, 'study': {'document': study},
-                'species': native_species_registry(study),
-                'recording': {'observation_times_us': [0.0, 80.0513730009902, 90.0, 100.0]}}
+        return copy.deepcopy(self.inputs)
 
     def test_original_voltage_groups_and_source_frame(self):
-        result = compile_comsol_inputs(self.recipe(), self.instrument, self.particles)
+        result = compile_trace_requirements(self.recipe(), self.instrument, self.particles)
         off = {(r['instance_id'], r['electrode_group_id']): r['voltage_v'] for r in result['requests']['off']['group_voltages']}
         on = {(r['instance_id'], r['electrode_group_id']): r['voltage_v'] for r in result['requests']['on']['group_voltages']}
         self.assertEqual(off['oa', 'repeller'], 0.0)
@@ -54,7 +45,7 @@ class ComsolWorkflowTests(unittest.TestCase):
         def cache(name, key, kind, produce):
             called.append(name)
             return artifact_by_stage[name], {'asset_id': name}
-        compiled = compile_comsol_inputs(self.recipe(), self.instrument, self.particles)
+        compiled = compile_trace_requirements(self.recipe(), self.instrument, self.particles)
         plan = {'background': {'projection': compiled['projection'], 'request': compiled['requests']['off']},
                 'on': {'projection': compiled['projection'], 'request': compiled['requests']['on']}}
         with patch('msplatform.adapters.comsol.assembly_particle_tracing.prepare_basis_model') as solve, \
@@ -79,7 +70,7 @@ class ComsolWorkflowTests(unittest.TestCase):
             called.append(name)
             return by_stage[name], {'asset_id': name}
         recipe = self.recipe(); recipe['field_source']['reference'] = {'reference': reference, 'snapshot': {}}
-        compiled = compile_comsol_inputs(recipe, self.instrument, self.particles)
+        compiled = compile_trace_requirements(recipe, self.instrument, self.particles)
         plan = {'background': {'projection': compiled['projection'], 'request': compiled['requests']['off']},
                 'on': {'projection': compiled['projection'], 'request': compiled['requests']['on']}}
         with patch('msplatform.adapters.comsol.assembly_particle_tracing.prepare_assembly_pulse', return_value=plan), \
@@ -91,7 +82,7 @@ class ComsolWorkflowTests(unittest.TestCase):
             self.assertEqual(receipts['basis']['execution_kind'], 'explicit_reference_validation')
             solve.assert_not_called()
             plan['on']['request'] = dict(plan['on']['request'], relative_permittivity=2)
-            with self.assertRaisesRegex(ValueError, 'differ from the frozen study'):
+            with self.assertRaisesRegex(ValueError, 'differ from the frozen trace input'):
                 run_comsol_stages(recipe, self.instrument, self.particles, context=object(),
                     invoke=lambda f: f(), stage_cache=cache, implementation={'version': 'b'}, epoch_record={'sha256': 'epoch'})
 
@@ -100,16 +91,46 @@ class ComsolWorkflowTests(unittest.TestCase):
         particles['rows'][0]['particle_id'] = 2**53 + 1
         altered = SimpleNamespace(to_dict=lambda: particles)
         with self.assertRaisesRegex(ValueError, 'particle IDs'):
-            compile_comsol_inputs(self.recipe(), self.instrument, altered)
+            compile_trace_requirements(self.recipe(), self.instrument, altered)
+
+    def test_zero_normal_input_rejects_saved_fixed_potential_basis_before_trace(self):
+        legacy = compile_trace_requirements(self.recipe(), self.instrument, self.particles)
+        request = self.recipe()
+        geometry = request['numerics']['geometry']
+        fields = request['numerics']['fields']
+        box = geometry.pop('outer_box_mm')
+        fields.pop('exterior')
+        request['physics'].pop('boundary_policy')
+        request['physics']['field_domain'] = dict(schema_version=1, role='finite_electrostatic_domain',
+            frame_id=request['composition']['assembly_frame_id'], outer_box_mm=box,
+            relative_permittivity=fields.pop('relative_permittivity'),
+            exterior=dict(kind='zero_normal_displacement', surface='all_outer_faces', normal_displacement_c_m2=0))
+        manifest = {'sha256': 'shared'}
+        reference = {'manifest': manifest, 'product_id': 'background'}
+        request['field_source']['reference'] = {'reference': reference, 'snapshot': {}}
+        phases = []
+
+        def claim(name, key, kind, produce):
+            phases.append(name)
+            product = 'background' if name == 'basis_reference' else 'on'
+            return SimpleNamespace(reference={'manifest': manifest, 'product_id': product}), {}
+
+        plan = {key:{'projection':legacy['projection'], 'request':legacy['requests'][state]}
+                for key,state in [('background','off'), ('on','on')]}
+        with patch('msplatform.adapters.comsol.assembly_particle_tracing.prepare_assembly_pulse', return_value=plan):
+            with self.assertRaisesRegex(ValueError, 'differ from the frozen trace input'):
+                run_comsol_stages(request, self.instrument, self.particles, context=object(),
+                    invoke=lambda evaluate: evaluate(), stage_cache=claim, implementation={}, epoch_record={})
+        self.assertEqual(phases, ['basis_reference', 'basis_on_reference'])
 
     def test_rejects_unsupported_pulse_and_boundary(self):
         for mutation in ('boundary', 'pulse', 'horizon', 'bad_group', 'missing_tolerances'):
             recipe = self.recipe()
-            study = recipe['study']['document']
-            if mutation == 'boundary': study['physics']['boundary_policy'] = 'native_zero_neumann'
-            elif mutation == 'pulse': study['drive']['pulse']['mode'] = 'held_off'
+            inputs = recipe
+            if mutation == 'boundary': inputs['physics']['boundary_policy'] = 'native_zero_neumann'
+            elif mutation == 'pulse': inputs['drive']['pulse']['mode'] = 'held_off'
             elif mutation == 'horizon': recipe['recording']['observation_times_us'][-1] = 99.0
-            elif mutation == 'bad_group': study['drive']['groups']['oa']['repeller']['off_voltage_v'] = 1.0
-            else: del study['numerics']['tracing']['birth_validation']['position_atol_m']
+            elif mutation == 'bad_group': inputs['drive']['groups']['oa']['repeller']['off_voltage_v'] = 1.0
+            else: del inputs['numerics']['tracing']['birth_validation']['position_atol_m']
             with self.subTest(mutation=mutation), self.assertRaises(ValueError):
-                compile_comsol_inputs(recipe, self.instrument, self.particles)
+                compile_trace_requirements(recipe, self.instrument, self.particles)

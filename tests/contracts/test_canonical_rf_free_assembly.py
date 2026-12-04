@@ -1,7 +1,7 @@
 """Canonical complete two-RF Assembly pure software evidence."""
 import copy,unittest
 from msplatform import assembly
-from msplatform.backends.simion.operations import compile_geometry
+from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry as compile_geometry
 from msplatform.assembly.geometry_primitives import world_bounds
 from tests.contracts.test_support.canonical_rf_fixture import make_assembly,compile_case
 
@@ -47,7 +47,7 @@ class CanonicalFreeAssemblyTests(unittest.TestCase):
 
     def test_canonical_drive_model_coverage(self):
         from msplatform.components.rf_multipole.drive import scientific_multipole_drive
-        from msplatform.backends.simion.model import compile_prepared_model, RF_PHYSICS
+        from msplatform.adapters.simion.prepared_model import compile_prepared_model, RF_PHYSICS
         obj,members=make_assembly();compiled,_=compile_case(obj,members)
         groups={name:scientific_multipole_drive(resolved) for name,resolved in obj.components_resolved.items()}
         drive=dict(clock=dict(clock_epoch_id='instrument_clock_epoch_v1',authority_sha256='6A035131B2BDBA6F7F20CBF6B6FD20EDAA5DCB3D7EC8EB7349F74F7AC35238A0',phase_reference_instrument_time_us=0.0),groups=groups)
@@ -67,8 +67,8 @@ class CanonicalFreeAssemblyTests(unittest.TestCase):
         from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import make_context, retained_owner_directory
         from tests.contracts.test_simion_rf_tracing import rf_tracing_case
         from msplatform.components.rf_multipole.drive import scientific_multipole_drive
-        from msplatform.backends.simion import operations
-        from msplatform.backends.simion.model import RF_PHYSICS
+        from msplatform.applications import simion_operations as operations
+        from msplatform.adapters.simion.prepared_model import RF_PHYSICS
         from msplatform.execution.run_session import RunSession
         obj,members=make_assembly();compiled,_=compile_case(obj,members)
         groups={name:scientific_multipole_drive(row) for name,row in obj.components_resolved.items()}

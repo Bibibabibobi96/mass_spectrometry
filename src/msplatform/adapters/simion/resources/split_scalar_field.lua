@@ -16,8 +16,9 @@ function composer.new(adapter, pulse, bindings)
     local support = {}
     local ox, oy, oz = off(instance, x, y, z, support)
     local nx, ny, nz = on(instance, x, y, z, support)
-    local active = pulse.is_active_at(instrument_time_us) and 1 or 0
-    return ox + active * (nx - ox), oy + active * (ny - oy), oz + active * (nz - oz)
+    -- Select a complete solved endpoint exactly, without subtract/add roundoff.
+    if pulse.is_active_at(instrument_time_us) then return nx, ny, nz end
+    return ox, oy, oz
   end
 end
 

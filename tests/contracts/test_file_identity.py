@@ -27,6 +27,29 @@ def legacy_sha256(path: Path) -> str:
 
 
 class FileIdentityTest(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "requires Windows read-share exclusion")
+    def test_held_read_file_denies_write_replace_without_hash_or_identity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'historical.pa'
+            replacement = Path(directory) / 'replacement.pa'
+            path.write_bytes(b'original payload')
+            replacement.write_bytes(b'new payload')
+            with mock.patch.object(file_identity,'file_sha256',side_effect=AssertionError('read hold must not hash')):
+                with self.assertRaisesRegex(RuntimeError,'original reader failure'):
+                    with file_identity.held_read_file(path) as held:
+                        self.assertEqual(held,path.resolve())
+                        self.assertFalse(isinstance(held,file_identity.FileIdentityGuard))
+                        with self.assertRaises(PermissionError):path.write_bytes(b'changed')
+                        with self.assertRaises(PermissionError):replacement.replace(path)
+                        self.assertEqual(path.read_bytes(),b'original payload')
+                        raise RuntimeError('original reader failure')
+            replacement.replace(path)
+            self.assertEqual(path.read_bytes(),b'new payload')
+            with path.open('r+b'):
+                with self.assertRaises(OSError):
+                    with file_identity.held_read_file(path):
+                        pass
+
     @unittest.skipUnless(os.name == "nt", "requires Windows unbuffered file API")
     def test_unbuffered_cli_reports_digest_and_fails_closed(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

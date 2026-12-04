@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import importlib.util
 import json
 import subprocess
 import sys
@@ -12,7 +13,7 @@ from unittest.mock import patch
 import numpy as np
 
 from msplatform.io.file_identity import file_sha256
-from msplatform.workflows.mr_design.mirror_fixed_grid_voltage_correction import (
+from msplatform.components.multi_reflection_tof.fixed_grid_voltage_correction import (
     NATIVE_GAMMA_OPERATOR_ID,
     SAMPLED_GAMMA_OPERATOR_ID,
     _bounded_physical_gate_secant,
@@ -26,14 +27,60 @@ from msplatform.workflows.mr_design.mirror_fixed_grid_voltage_correction import 
     decompose_l0_l1_correction,
     rank_one_secant_update,
 )
-from msplatform.components.multi_reflection_tof.candidate_contract import (
-    CandidateContractError,
-)
+from msplatform.contracts.machine_contracts import ModelContractError
 
-RUNNER = Path(__file__).resolve().parents[4] / "src/msplatform/workflows/resources" / "mirror_fixed_grid_voltage_correction_action.ps1"
+RUNNER = Path(__file__).resolve().parents[4] / "src/msplatform/applications/resources" / "mirror_fixed_grid_voltage_correction_action.ps1"
 
 
 class FixedGridVoltageCorrectionTests(unittest.TestCase):
+    def test_retired_standalone_modules_are_unavailable(self) -> None:
+        for name in ("mirror_fixed_grid_voltage_correction", "mirror_fixed_grid_voltage_point"):
+            with self.subTest(name=name):
+                self.assertIsNone(importlib.util.find_spec("msplatform.workflows.mr_design." + name))
+
+    def test_managed_analysis_action_rejects_missing_sources_without_output(self) -> None:
+        from msplatform.applications.mr_fixed_grid_correction import execute
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / "result.json"
+            argv = []
+            for name in ("refinement", "family", "axis-basis", "l1-basis", "sampling-plan",
+                         "fixed-probe-contract", "fixed-period", "fixed-l1",
+                         "fixed-project-contract", "project-contract"):
+                argv.extend(["--" + name, str(root / (name + ".json"))])
+            argv.extend(["--output", str(output)])
+            with self.assertRaises((ModelContractError, FileNotFoundError)):
+                execute(argv)
+            self.assertFalse(output.exists())
+
+    def test_managed_analysis_action_preserves_proposal_status(self) -> None:
+        from msplatform.applications.mr_fixed_grid_correction import execute
+        from msplatform.components.multi_reflection_tof import fixed_grid_voltage_correction
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / "result.json"
+            argv = []
+            names = ("refinement", "family", "axis-basis", "l1-basis", "sampling-plan",
+                     "fixed-probe-contract", "fixed-period", "fixed-l1",
+                     "fixed-project-contract", "project-contract")
+            for name in names:
+                argv.extend(["--" + name, str(root / (name + ".json"))])
+            argv.extend(["--output", str(output)])
+            proposal = {"status": "no_local_gamma_bracket__additional_fixed_grid_secant_required",
+                        "proposed_mirror_voltages_v": None}
+            with patch.object(fixed_grid_voltage_correction, "build_correction_proposal",
+                              return_value=proposal) as calculation:
+                self.assertEqual(execute(argv), 0)
+                self.assertEqual(json.loads(output.read_text(encoding="utf-8")), proposal)
+                self.assertNotIn("output_path", calculation.call_args.kwargs)
+                self.assertEqual(calculation.call_args.kwargs["refinement_path"], root / "refinement.json")
+                original = output.read_bytes()
+                with self.assertRaises(FileExistsError):
+                    execute(argv)
+                self.assertEqual(output.read_bytes(), original)
+
     def test_runner_is_an_action_without_legacy_run_ownership(self) -> None:
         source = RUNNER.read_text(encoding="utf-8-sig")
         self.assertIn("[Parameter(Mandatory)][string]$PackagePath", source)
@@ -63,7 +110,7 @@ class FixedGridVoltageCorrectionTests(unittest.TestCase):
     def test_secant_base_uses_the_source_corrections_frozen_gamma_operator(self) -> None:
         source = {"fixed_grid_mean_directional_trace_half": -4.12e-4}
         self.assertEqual(_source_fixed_grid_gamma_trace(source), -4.12e-4)
-        with self.assertRaisesRegex(CandidateContractError, "authoritative"):
+        with self.assertRaisesRegex(ModelContractError, "authoritative"):
             _source_fixed_grid_gamma_trace({})
 
     @staticmethod
@@ -143,7 +190,7 @@ class FixedGridVoltageCorrectionTests(unittest.TestCase):
         source["status"] = "unknown"
         cases.append(source)
         for index, source in enumerate(cases):
-            with self.subTest(case=index), self.assertRaises(CandidateContractError):
+            with self.subTest(case=index), self.assertRaises(ModelContractError):
                 _source_gamma_operator_id(source)
 
     def test_powershell_endpoint_selection_uses_python_classifier_and_propagates_failure(self) -> None:
@@ -222,14 +269,14 @@ $rows|ConvertTo-Json -Depth 10
         sampled = {"role": "mrtof_fixed_operating_field_l1_analysis"}
         self.assertEqual(_l1_gamma_operator_id(native, True), NATIVE_GAMMA_OPERATOR_ID)
         self.assertEqual(_l1_gamma_operator_id(sampled, False), SAMPLED_GAMMA_OPERATOR_ID)
-        with self.assertRaisesRegex(CandidateContractError, "requires its frozen probe"):
+        with self.assertRaisesRegex(ModelContractError, "requires its frozen probe"):
             _l1_gamma_operator_id(native, False)
-        with self.assertRaisesRegex(CandidateContractError, "cannot carry a native probe"):
+        with self.assertRaisesRegex(ModelContractError, "cannot carry a native probe"):
             _l1_gamma_operator_id(sampled, True)
         for endpoint in ({}, {"role": "unknown"}):
             for has_probe in (False, True):
                 with self.subTest(endpoint=endpoint, has_probe=has_probe), self.assertRaisesRegex(
-                    CandidateContractError, "role is unsupported",
+                    ModelContractError, "role is unsupported",
                 ):
                     _l1_gamma_operator_id(endpoint, has_probe)
 
@@ -257,8 +304,8 @@ $rows|ConvertTo-Json -Depth 10
             return np.asarray(voltages[:3], dtype=float) - np.asarray([1.0, -2.0, 3.0])
 
         with patch(
-            "msplatform.workflows.mr_design."
-            "mirror_fixed_grid_voltage_correction.normalized_slopes",
+            "msplatform.components.multi_reflection_tof."
+            "fixed_grid_voltage_correction.normalized_slopes",
             side_effect=linear_slopes,
         ):
             trial = _solve_corrected_l0_slice(
@@ -291,7 +338,7 @@ $rows|ConvertTo-Json -Depth 10
             }
             self.assertAlmostEqual(_native_gamma_trace(native, probe, 4000.0), 0.001)
             native["source_native_l1_probe_contract_sha256"] = "0" * 64
-            with self.assertRaisesRegex(CandidateContractError, "identity"):
+            with self.assertRaisesRegex(ModelContractError, "identity"):
                 _native_gamma_trace(native, probe, 4000.0)
 
     def test_l0_is_closed_before_l1_moves_along_null_space(self) -> None:
@@ -312,7 +359,7 @@ $rows|ConvertTo-Json -Depth 10
         self.assertEqual(result["augmented_jacobian_rank"], 4)
 
     def test_rank_deficient_l0_fails_closed(self) -> None:
-        with self.assertRaisesRegex(CandidateContractError, "rank three"):
+        with self.assertRaisesRegex(ModelContractError, "rank three"):
             decompose_l0_l1_correction(
                 [[1.0, 0.0, 0.0, 0.0]] * 3,
                 [0.0, 0.0, 0.0, 1.0],
@@ -326,7 +373,7 @@ $rows|ConvertTo-Json -Depth 10
             [0.0, 1.0, 0.0, 0.0],
             [0.0, 0.0, 1.0, 0.0],
         ])
-        with self.assertRaisesRegex(CandidateContractError, "stationary"):
+        with self.assertRaisesRegex(ModelContractError, "stationary"):
             decompose_l0_l1_correction(
                 jacobian,
                 [1.0, 1.0, 1.0, 0.0],
@@ -353,7 +400,7 @@ $rows|ConvertTo-Json -Depth 10
         self.assertAlmostEqual(float(updated @ step), 0.75, places=12)
 
     def test_rank_one_secant_update_rejects_zero_chord(self) -> None:
-        with self.assertRaisesRegex(CandidateContractError, "zero"):
+        with self.assertRaisesRegex(ModelContractError, "zero"):
             rank_one_secant_update(np.eye(3, 4), np.zeros(4), np.ones(3))
 
     def test_constrained_update_preserves_first_chord_and_adds_second(self) -> None:
@@ -373,7 +420,7 @@ $rows|ConvertTo-Json -Depth 10
         np.testing.assert_allclose(updated @ second, second_response, atol=1e-12)
 
     def test_constrained_update_rejects_redundant_direction(self) -> None:
-        with self.assertRaisesRegex(CandidateContractError, "no independent"):
+        with self.assertRaisesRegex(ModelContractError, "no independent"):
             constrained_secant_update(
                 np.eye(3, 4), [[1.0, 0.0, 0.0, 0.0]],
                 [2.0, 0.0, 0.0, 0.0], [1.0, 2.0, 3.0],

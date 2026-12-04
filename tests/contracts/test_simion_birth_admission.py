@@ -9,7 +9,7 @@ from unittest.mock import patch
 from tests.particle_release.test_mt19937_disk_cone_rf_phase import _spec
 from msplatform import examples, particle_release
 from msplatform.assembly.handoff import HandoffMother
-from msplatform.backends.simion.tracing_execution import validate_birth_source
+from msplatform.assembly.handoff import validate_birth_source
 from msplatform.contracts.clock import ClockIdentity
 from msplatform.io.manifest_records import file_record
 from msplatform.particle_release.authoring import load_recorded_release
@@ -19,7 +19,7 @@ from msplatform.particle_release.release import generate_release_states
 
 class BirthAdmissionTests(unittest.TestCase):
     def test_generated_complete_cohort_is_preserved_without_resampling(self):
-        packet=particle_release.sample_release(examples.load_example('rf_split_oatof_native_small_v1').release).to_dict()
+        packet=particle_release.sample_release(examples.load_example_document('rf_split_oatof_native_small_v1')['release']).to_dict()
         before=copy.deepcopy(packet)
         with patch('msplatform.particle_release.authoring.generate_release_states',side_effect=AssertionError('resampled')):
             rows,mother,clock=validate_birth_source(packet)
@@ -50,7 +50,7 @@ class BirthAdmissionTests(unittest.TestCase):
             with self.assertRaises(AssertionError):validate_birth_source(packet)
 
     def test_generated_malformed_rows_mother_role_and_clock_fail_closed(self):
-        packet=particle_release.sample_release(examples.load_example('rf_split_oatof_native_small_v1').release).to_dict()
+        packet=particle_release.sample_release(examples.load_example_document('rf_split_oatof_native_small_v1')['release']).to_dict()
         cases=[]
         bad=copy.deepcopy(packet);bad['rows'][0]['particle_id']=bad['rows'][1]['particle_id'];cases.append(bad)
         bad=copy.deepcopy(packet);bad['mother']['records'].pop(next(iter(bad['mother']['records'])));cases.append(bad)

@@ -1,5 +1,6 @@
 """Guard explicit successful paired static model sources without copying MPH."""
 from __future__ import annotations
+from msplatform.contracts.stage_wire import completion_runtime
 
 from contextlib import ExitStack, contextmanager
 import json
@@ -7,7 +8,6 @@ from pathlib import Path
 
 from msplatform.adapters.comsol.paired_static_sample_facts import read_sample_facts
 from msplatform.adapters.comsol.paired_static_model import load_paired_static_model_source
-from msplatform.contracts.stage_wire import completion_runtime
 from msplatform.execution.native_source_guard import guard_historical_run
 from msplatform.execution.run_paths import project_run_path
 from msplatform.io.file_identity import guarded_file_identity

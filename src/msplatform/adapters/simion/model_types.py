@@ -1,4 +1,4 @@
-"""SIMION geometry and native record descriptions; execution owns publication."""
+"""SIMION compile and native record types; only the execution owner publishes results."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -20,7 +20,6 @@ class CompiledSimionGeometry:
     downstream_specs: tuple[dict[str, Any], ...]
     provider_content_identities: dict[str, dict[str, str]]
     components_resolved: dict[str, dict[str, Any]]
-
 
 
 @dataclass(frozen=True)
@@ -49,7 +48,6 @@ class GeometryArtifact:
     owner_manifest_record: dict[str, Any]
 
 
-
 @dataclass(frozen=True)
 class FieldBundle:
     geometry_artifact_record: dict[str, Any]
@@ -57,7 +55,6 @@ class FieldBundle:
     frontend_members: tuple[dict[str, Any], ...]
     downstream_assets: tuple[dict[str, Any], ...]
     owner_manifest_record: dict[str, Any]
-
 
 
 @dataclass(frozen=True)
@@ -70,7 +67,6 @@ class PreparedModelArtifact:
     iob_record: dict[str, Any]
     readback_record: dict[str, Any]
     owner_manifest_record: dict[str, Any]
-
 
 
 @dataclass(frozen=True)

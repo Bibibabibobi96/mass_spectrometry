@@ -1,4 +1,8 @@
 """Software-only admission contracts for an explicit SIMION field source."""
+from msplatform.applications.assembly_fields import admit_split_field_facts
+
+from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
+from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
 import base64
 import copy
 import hashlib
@@ -9,16 +13,14 @@ import tempfile
 import unittest
 
 from msplatform import assembly, components
-from msplatform.backends import simion
 from msplatform.adapters.simion.field_bank import field_bank
 from msplatform.adapters.simion.field_identity import working_point_member_id
-from msplatform.backends.simion.model import compile_prepared_model
-from msplatform.adapters.simion.prepared_model import model_geometry
-from msplatform.backends.simion.native_plans import plan_solve_fields
+from msplatform.adapters.simion.prepared_model import compile_prepared_model, model_geometry
+from msplatform.adapters.simion.native_plans import plan_solve_fields
 from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.io.manifest_records import file_record
 from msplatform.inputs.tracing_author import read_trace_author
-from msplatform.workflows.native_tracing import _admit_simion_field_reference as admit_simion_field_reference
+from msplatform.applications.native_tracing import _admit_simion_field_reference as admit_simion_field_reference
 
 
 EXAMPLES = Path(__file__).resolve().parents[2]/'src/msplatform/examples'
@@ -27,20 +29,18 @@ EXAMPLES = Path(__file__).resolve().parents[2]/'src/msplatform/examples'
 def fixture(root, mutation=None):
     """Construct an inert manifest/data fixture; PA bytes are not native evidence."""
     stem='oa_split_tof_native_small_v1'
-    study_bytes=(EXAMPLES/(stem+'.json')).read_bytes()
-    (root/(stem+'.json')).write_bytes(study_bytes)
-    original=(EXAMPLES/(stem+'.toml')).read_text(encoding='utf8')
-    raw_recipe=read_trace_author(EXAMPLES/(stem+'.toml')).to_dict()
-    study=raw_recipe['study']['document']
-    parts={name:components.resolve_component(req) for name,req in study['component_requests'].items()}
-    instrument=assembly.assemble(study['recipe'],parts)
-    compiled=simion.compile_geometry(instrument,numerics=study['numerics']['geometry'])
-    drive=copy.deepcopy(study['drive']);drive.pop('clock_authority')
+    original=json.loads((EXAMPLES/(stem+'.json')).read_text(encoding='utf8'))
+    raw_recipe=read_trace_author(EXAMPLES/(stem+'.json')).to_dict()
+    parts={name:components.resolve_component(req) for name,req in raw_recipe['component_requests'].items()}
+    instrument=assembly.assemble(raw_recipe['composition'],parts)
+    facts=admit_split_geometry_facts(instrument)
+    compiled=compile_assembly_geometry(instrument,numerics=raw_recipe['numerics']['geometry'],split_facts=facts)
+    drive=copy.deepcopy(raw_recipe['drive']);drive.pop('clock_authority')
     authority=json.loads(base64.b64decode(raw_recipe['resource_snapshots']['instrument_clock_authority_v1.json']['bytes_base64']))
     drive['clock'].update(clock_epoch_id=authority['clock_epoch_id'],authority_sha256=authority['authority']['sha256'])
-    model=compile_prepared_model(compiled,instrument.components_resolved,drive=drive,physics=study['physics'])
-    field_numerics=study['numerics']['fields']
-    field_plan=plan_solve_fields(model,numerics={k:v for k,v in field_numerics.items() if k!='downstream_convergence_v'})
+    model=compile_prepared_model(compiled,instrument.components_resolved,drive=drive,physics=raw_recipe['physics'],split_facts=facts)
+    field_numerics=raw_recipe['numerics']['fields']
+    field_plan=plan_solve_fields(model,numerics={k:v for k,v in field_numerics.items() if k!='downstream_convergence_v'}, field_facts=admit_split_field_facts(model, rf_reference_voltage_v=({k:v for k,v in field_numerics.items() if k!='downstream_convergence_v'}).get("rf_reference_voltage_v")))
     design=field_plan['field_design'];domains=[d['domain_id'] for d in design['domains']]
     records={}; folder=root/'field';folder.mkdir()
     def put(key, name, content):
@@ -92,8 +92,8 @@ def fixture(root, mutation=None):
         manifest['inputs'].pop('workbench')
     path=folder/'run_manifest.json';path.write_text(json.dumps(manifest),encoding='utf8')
     digest=hashlib.sha256(path.read_bytes()).hexdigest()
-    author=original.replace('kind = "simion_native"','kind = "simion_native"\n[field_source.reference]\npath = "field/run_manifest.json"\nsha256 = "'+digest+'"\nproduct_id = "fields"')
-    recipe_path=root/'recipe.toml';recipe_path.write_text(author,encoding='utf8')
+    original['field_source']['reference']={'path':'field/run_manifest.json','sha256':digest,'product_id':'fields'}
+    recipe_path=root/'author.json';recipe_path.write_text(json.dumps(original),encoding='utf8')
     return read_trace_author(recipe_path).to_dict(),model,field_numerics,records,path
 
 
@@ -110,12 +110,12 @@ class SimionFieldReferenceTests(unittest.TestCase):
         from msplatform.results.detector_observation import detector_observation
         from tests.contracts.test_support.species import fixture_ion_species
         from msplatform.results.particle_data import write_particle_data
-        from msplatform.workflows.native_tracing import _execute
+        from msplatform.applications.native_tracing import _execute
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
             recipe,model,_,_,_=fixture(root)
-            selected=admit_simion_field_reference(recipe,expected_model=model,field_numerics=recipe['study']['document']['numerics']['fields'])
-            release=sample_release(recipe['study']['document']['release'])
+            selected=admit_simion_field_reference(recipe,expected_model=model,field_numerics=recipe['numerics']['fields'])
+            release=sample_release(recipe['resolved_release'])
             initial=[];terminal=[]
             for row in release.rows:
                 position=[row['position_'+a+'_mm']/1000 for a in 'xyz']
@@ -137,7 +137,7 @@ class SimionFieldReferenceTests(unittest.TestCase):
             write_particle_data(path,result,metadata=dict(schema_version=2,initial_state_basis='native_birth_verified',
                 frame_id=model.document['geometry']['frontend_geometry']['native_frame_id'],clock=clock,species=fixture_ion_species(initial)))
             trajectory=SimpleNamespace(data_path=lambda key:path/'execution.json')
-            work=root/'work';work.mkdir();(work/'author.toml').write_text('fixture',encoding='utf8')
+            work=root/'work';work.mkdir();(work/'author.json').write_text('fixture',encoding='utf8')
             class Store:
                 def new_work(self):
                     p=root/'asset-work';p.mkdir();return p
@@ -165,12 +165,12 @@ class SimionFieldReferenceTests(unittest.TestCase):
             context=SimpleNamespace(workspace=root,tools={'simion':Path(__import__('sys').executable)})
             with patch('msplatform.execution.native_source_guard.guard_native_source',guard), \
                  patch('msplatform.execution.native_artifact_controls.protect_native_controls',protect), \
-                 patch('msplatform.workflows.native_tracing._native_reference',side_effect=reference), \
-                 patch('msplatform.backends.simion.grounded_runtime.prepare_grounded_runtime_fields',return_value=selected) as ground, \
-                 patch('msplatform.backends.simion.trace_particles',side_effect=track) as fly, \
-                 patch('msplatform.backends.simion.build_geometry') as build, \
-                 patch('msplatform.backends.simion.prepare_model') as prepare, \
-                 patch('msplatform.backends.simion.solve_fields') as solve:
+                 patch('msplatform.applications.native_tracing._native_reference',side_effect=reference), \
+                 patch('msplatform.applications.analytic_ground.prepare_grounded_runtime_fields',return_value=selected) as ground, \
+                 patch('msplatform.applications.simion_operations.trace_particles',side_effect=track) as fly, \
+                 patch('msplatform.applications.simion_operations.build_geometry') as build, \
+                 patch('msplatform.applications.simion_operations.prepare_model') as prepare, \
+                 patch('msplatform.applications.simion_operations.solve_fields') as solve:
                 _execute(store,recipe,context,'run',work,'reservation',None,10_000_000)
             fly.assert_called_once();build.assert_not_called();prepare.assert_not_called();solve.assert_not_called()
             # This conversion seam tests orchestration only, not native ground certification.
@@ -185,17 +185,18 @@ class SimionFieldReferenceTests(unittest.TestCase):
             recipe,_,_,_,manifest=fixture(root)
             alternate=root/'other';alternate.mkdir()
             shutil.copyfile(manifest,alternate/'run_manifest.json')
-            author=(root/'recipe.toml').read_text(encoding='utf8').replace('field/run_manifest.json','other/run_manifest.json')
-            (root/'other.toml').write_text(author,encoding='utf8')
-            other=read_trace_author(root/'other.toml').to_dict()
-            self.assertEqual(recipe['recipe_id'],other['recipe_id'])
+            author=json.loads((root/'author.json').read_text(encoding='utf8'))
+            author['field_source']['reference']['path']='other/run_manifest.json'
+            (root/'other.json').write_text(json.dumps(author),encoding='utf8')
+            other=read_trace_author(root/'other.json').to_dict()
+            self.assertEqual(recipe['input_id'],other['input_id'])
             self.assertNotEqual(recipe['field_source']['reference']['reference']['manifest']['path'],
                                 other['field_source']['reference']['reference']['manifest']['path'])
 
     def test_tampered_frozen_reference_rejected_before_source_guard(self):
         from types import SimpleNamespace
         from unittest.mock import patch
-        from msplatform.workflows.native_tracing import preflight_native
+        from msplatform.applications.native_tracing import preflight_native
 
         with tempfile.TemporaryDirectory() as directory:
             recipe, _, _, _, _ = fixture(Path(directory))

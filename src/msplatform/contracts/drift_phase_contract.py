@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from msplatform.contracts.machine_contracts import CandidateContractError
+from msplatform.contracts.machine_contracts import ModelContractError
 
 
 OPPOSITE_MIRROR_TURN = "opposite_mirror_turn__z_reflected_nonoverlapping"
@@ -33,32 +33,32 @@ def resolve_drift_phase_contract(contract: dict[str, Any]) -> DriftPhaseContract
     """Derive the unique opposite-turn phase from the project baseline."""
     nominal = contract.get("nominal")
     if not isinstance(nominal, dict):
-        raise CandidateContractError("MR-TOF nominal contract is missing")
+        raise ModelContractError("MR-TOF nominal contract is missing")
     ratio_value = nominal.get("target_drift_period_ratio")
     if isinstance(ratio_value, bool):
-        raise CandidateContractError(
+        raise ModelContractError(
             "nominal.target_drift_period_ratio must be a positive integer or half-integer"
         )
     try:
         ratio = float(ratio_value)
     except (TypeError, ValueError) as error:
-        raise CandidateContractError(
+        raise ModelContractError(
             "nominal.target_drift_period_ratio must be a positive integer or half-integer"
         ) from error
     doubled = round(2.0 * ratio)
     if ratio <= 0.0 or abs(2.0 * ratio - doubled) > 1e-12:
-        raise CandidateContractError(
+        raise ModelContractError(
             "nominal.target_drift_period_ratio must be a positive integer or half-integer"
         )
     phase = nominal.get("fast_path_symmetry")
     if phase != OPPOSITE_MIRROR_TURN:
-        raise CandidateContractError(
+        raise ModelContractError(
             "manufactured MR-TOF requires the declared opposite-mirror-turn return phase"
         )
     count = int(ratio)
     phase_offset = ratio - count
     if phase_offset != 0.5:
-        raise CandidateContractError(
+        raise ModelContractError(
             "z-reflected non-overlapping turn-to-turn paths require a half-integer period ratio"
         )
     half_cycles = int(doubled)

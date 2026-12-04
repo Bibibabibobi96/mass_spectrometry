@@ -1,4 +1,4 @@
-"""Thin installed command line over the same recipe, workflow and results APIs."""
+"""Installed command line for explicit inputs, calculations and published results."""
 from __future__ import annotations
 
 import argparse
@@ -229,217 +229,47 @@ def _run_paired_static_field(args) -> int:
     return _report_native_stage_result(result)
 
 
-def _add_oa_two_zone_parser(commands):
-    parser = commands.add_parser("oa-two-zone", help="calculate the independent two-zone OA model")
-    actions = parser.add_subparsers(dest="oa_action", required=True)
-    comsol = actions.add_parser("solve-comsol", help="solve and save the COMSOL model with the explicit particle source")
-    for name in ("resolved-contract", "analysis-contract", "source-ion", "source-validation"):
-        comsol.add_argument("--" + name, type=Path, required=True)
-    simion = actions.add_parser("evaluate-simion", help="evaluate the original two-zone N100 transport")
-    for name in ("resolved-contract", "baseline", "source-ion", "source-validation",
-                 "template-iob", "template-con", "template-registration"):
-        simion.add_argument("--" + name, type=Path, required=True)
-    for action in (comsol, simion):
-        action.add_argument("--particle-seed", type=int, required=True)
-    simion.add_argument("--pa-producer", type=Path, nargs=2, action="append", default=(),
-                        metavar=("PUBLISHED_MANIFEST", "PRODUCER_RECEIPT"))
-    simion.add_argument("--handoff-artifact-root", type=Path)
-    for action in (comsol, simion):
-        action.add_argument("--execution-environment", type=Path, required=True)
-        action.add_argument("--environment-profile", required=True)
-        action.add_argument("--workspace", type=Path, required=True)
-        action.add_argument("--artifact-root", type=Path, required=True)
-
-
-def _run_oa_two_zone(args) -> int:
+def _run_paired_accelerator_pulse(args) -> int:
     from msplatform.compute.api import calculate
-    from msplatform.compute.oa_two_zone_comsol import OaTwoZoneComsolRequest
-    from msplatform.compute.oa_two_zone_simion import OaTwoZoneSimionEvaluationRequest
+    from msplatform.compute.paired_accelerator_pulse import PairedAcceleratorPulseRequest
     from msplatform.execution.context import load_environment
     from msplatform.io.manifest_records import file_record
-    from msplatform.io.strict_json import load_json_object
     from msplatform.storage import ArtifactStore
 
-    def evidence(path):
-        return file_record(path.resolve(strict=True), "required_evidence")
-
-    if args.oa_action == "solve-comsol":
-        request = OaTwoZoneComsolRequest(
-            resolved_contract=load_json_object(args.resolved_contract),
-            analysis_contract=load_json_object(args.analysis_contract),
-            particle_source_record=evidence(args.source_ion),
-            particle_source_validation_record=evidence(args.source_validation),
-            particle_source_seed=args.particle_seed,
-        )
-    elif args.oa_action == "evaluate-simion":
-        request = OaTwoZoneSimionEvaluationRequest(
-            resolved_contract=evidence(args.resolved_contract), baseline=evidence(args.baseline),
-            source_ion=evidence(args.source_ion), source_validation=evidence(args.source_validation),
-            template_iob=evidence(args.template_iob), template_con=evidence(args.template_con),
-            template_registration=evidence(args.template_registration), particle_seed=args.particle_seed,
-            pa_producer_handoffs=tuple(tuple(path.resolve(strict=True) for path in pair) for pair in args.pa_producer),
-            handoff_artifact_root=args.handoff_artifact_root,
-        )
-    else:
-        raise ValueError("unsupported two-zone OA calculation")
-    context = load_environment(args.execution_environment, workspace=args.workspace, profile=args.environment_profile)
-    product = calculate(request, context=context, artifact_store=ArtifactStore(args.artifact_root.absolute()))
-    print(json.dumps(product.reference, ensure_ascii=False, allow_nan=False, indent=2))
-    return int(product.producer["status"] != "success")
+    author = file_record(args.request.resolve(strict=True), "required_evidence")
+    predecessor = (file_record(args.predecessor_manifest.resolve(strict=True), "required_evidence")
+                   if args.predecessor_manifest is not None else None)
+    request = PairedAcceleratorPulseRequest(author, args.mode, predecessor)
+    if args.reserve_bytes <= 0:
+        raise ValueError("paired pulse requires a positive Store budget")
+    if args.mode == "execute" and not (args.authorize_solver and args.execution_budget is not None):
+        raise ValueError("pulse execution requires explicit solver authorization and an execution budget")
+    if args.mode == "prepare" and (args.authorize_solver or args.execution_budget is not None):
+        raise ValueError("pulse preparation does not consume solver authorization or an execution budget")
+    context = load_environment(args.execution_environment, workspace=args.workspace, profile=args.profile)
+    result = calculate(request, context=context, artifact_store=ArtifactStore(args.artifact_root),
+                       run_id=args.run_id, committed_new_bytes=args.reserve_bytes,
+                       solver_authorized=args.authorize_solver, execution_budget_path=args.execution_budget)
+    return _report_native_stage_result(result)
 
 
-def _run_ion_processor_analysis(args) -> int:
+def _run_reflectron_compensation(args) -> int:
     from msplatform.compute.api import calculate
-    from msplatform.inputs.ion_processor_records import IonProcessorRecordedAnalysisRequest
-    from msplatform.io.manifest_records import file_record
-    from msplatform.storage import ArtifactStore
+    from msplatform.compute.reflectron_compensation import ReflectronComparisonRequest, ReflectronCompensationRequest
+    from msplatform.io.strict_json import load_json_object
 
-    source = file_record(args.source_manifest.resolve(strict=True), "required_evidence")
-    result = calculate(IonProcessorRecordedAnalysisRequest(source),
-                       artifact_store=ArtifactStore(args.artifact_root.absolute()), budget_bytes=args.reserve_bytes)
+    if args.command == "reflectron-compare":
+        result = calculate(ReflectronComparisonRequest(**load_json_object(args.request)),
+                           artifact_root=args.artifact_root)
+    else:
+        from msplatform.execution.context import load_environment
+        from msplatform.storage import ArtifactStore
+
+        request = ReflectronCompensationRequest(
+            args.author, load_json_object(args.axis_samples), args.instance_id, args.output_name)
+        context = load_environment(args.execution_environment, workspace=args.workspace, profile=args.profile)
+        result = calculate(request, context=context, artifact_store=ArtifactStore(args.artifact_root))
     print(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2))
-    return 0
-
-
-def _run_store_recovery(args) -> int:
-    from msplatform.execution.context import execution_context_from_record
-    from msplatform.execution.owner import recover_store_stage
-    from msplatform.storage import ArtifactStore
-
-    if args.stage_asset_id is not None and args.host_context is None:
-        raise ValueError("native stage recovery requires an explicit host context")
-    context = execution_context_from_record(args.host_context) if args.host_context else None
-    result = recover_store_stage(context, artifact_store=ArtifactStore(args.artifact_root.absolute()),
-                                 stage_asset_id=args.stage_asset_id, store_run_id=args.store_run_id,
-                                 project=args.project, modes={args.mode})
-    print(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2, default=str))
-    stage, run = result["stage"], result["run"]
-    return int((stage is not None and stage["state"] == "failed")
-               or (run is not None and run["execution_status"] in {"failed", "cancelled", "interrupted"}))
-
-
-
-def _run_ion_processor(args) -> int:
-    from msplatform.compute.api import calculate
-    from msplatform.compute.ion_processor import IonProcessorNativeRequest, IonProcessorWholeUnitReplayRequest
-    from msplatform.execution.context import load_environment
-    from msplatform.io.manifest_records import file_record
-    from msplatform.storage import ArtifactStore
-
-    if args.command == "ion-processor-replay":
-        request = IonProcessorWholeUnitReplayRequest(
-            file_record(args.source_manifest.resolve(strict=True), "required_evidence"),
-            args.configuration_directory)
-    else:
-        request = IonProcessorNativeRequest(args.source_profile, args.configuration_directory, args.native_field_run)
-    context = load_environment(args.execution_environment, workspace=args.workspace, profile=args.environment_profile)
-    store = ArtifactStore(args.artifact_root.absolute())
-    try:
-        result = calculate(request, context=context, artifact_store=store, run_id=args.run_id)
-    except (ValueError, OSError, RuntimeError, KeyError) as error:
-        import sys
-        for note in getattr(error, "__notes__", ()):
-            print(note, file=sys.stderr)
-        raise
-    return _report_native_stage_result(result)
-
-
-def _run_ip_gui_replay(args) -> int:
-    from msplatform.compute.api import calculate
-    from msplatform.execution.context import execution_context_from_record
-    from msplatform.inputs.ip_gui_replay import IonProcessorGuiFinalizeRequest, IonProcessorGuiPrepareRequest
-    from msplatform.storage import ArtifactStore
-
-    if args.command == "ip-gui-replay-prepare":
-        request = IonProcessorGuiPrepareRequest(args.baseline_run, args.repeat_fly_count)
-    else:
-        request = IonProcessorGuiFinalizeRequest(args.replay_run, args.manual_gui_confirmed)
-    result = calculate(request, context=execution_context_from_record(args.host_context),
-                       artifact_store=ArtifactStore(args.artifact_root.absolute()), run_id=args.run_id)
-    return _report_native_stage_result(result)
-
-
-def _run_mr_request(args) -> int:
-    from msplatform.compute.api import calculate
-    from msplatform.execution.context import execution_context_from_record
-    from msplatform.inputs.mr_operations import MirrorFamilyRequest, TimestepConvergenceRequest, BunchPulseScheduleRequest
-    from msplatform.io.strict_json import load_json_object
-    from msplatform.storage import ArtifactStore
-
-    request_type, path_fields = {
-        "mr-mirror-family": (MirrorFamilyRequest, ("contract",)),
-        "mr-timestep-convergence": (TimestepConvergenceRequest, ("run_manifests",)),
-        "mr-bunch-pulse-schedule": (BunchPulseScheduleRequest, ("bunch_source_manifest", "static_pilot_manifest", "pilot_trial_receipt", "pilot_log")),
-    }[args.command]
-    inputs = load_json_object(args.request)
-    try:
-        for field in path_fields:
-            if inputs.get(field) is not None:
-                inputs[field] = tuple(map(Path, inputs[field])) if field == "run_manifests" else Path(inputs[field])
-        request = request_type(**inputs)
-    except TypeError as error:
-        raise ValueError(f"invalid inputs for {args.command}: {error}") from error
-    result = calculate(request, context=execution_context_from_record(args.host_context),
-                       artifact_store=ArtifactStore(args.artifact_root.absolute()),
-                       run_id=args.run_id, committed_new_bytes=args.reserve_bytes)
-    return _report_native_stage_result(result)
-
-
-def _run_mr_event_report(args) -> int:
-    from msplatform.applications.mr_event_report import write_recorded_event_report
-
-    try:
-        summary = write_recorded_event_report(
-            args.log, args.output, input_manifest=args.recorded_input_manifest,
-            source_key=args.recorded_source_key,
-        )
-    except (ValueError, KeyError, TypeError, OSError) as error:
-        print(f"MRTOF_EVENT_ANALYSIS=FAIL ERROR={error}")
-        return 1
-    valid = summary["event_integrity_passed"]
-    print(
-        f"MRTOF_EVENT_ANALYSIS={'PASS' if valid else 'FAIL'} "
-        f"TERMINAL={summary['particle_terminal_count']} "
-        f"DETECTOR={summary['detector_hit_count']} "
-        f"TARGET_K={summary['target_k_count']}"
-    )
-    return 0 if valid else 1
-
-
-def _recorded_report_output(path, source_paths):
-    output = path.resolve()
-    if any(output.is_relative_to(source.resolve().parent) for source in source_paths if source is not None):
-        raise ValueError("the report must be written outside its recorded source directories")
-    return output
-
-
-def _run_oa_recorded_aperture(args) -> int:
-    from msplatform.applications.oa_recorded_aperture import (
-        compare_recorded_full_flight_apertures, compare_recorded_pre_pulse_apertures,
-    )
-    from msplatform.execution.recorded_file_removal import write_json_atomic
-    from msplatform.io.manifest_records import file_record
-
-    paths = {}
-    for item in args.source_manifest:
-        run_id, separator, path = item.partition("=")
-        if not separator or not run_id or not path or run_id in paths:
-            raise ValueError("aperture comparison requires distinct RUN_ID=PATH source manifests")
-        paths[run_id] = Path(path)
-    output = _recorded_report_output(args.output, (args.campaign, *paths.values()))
-    campaign = file_record(args.campaign, "required_evidence")
-    sources = {run_id: file_record(path, "required_evidence") for run_id, path in paths.items()}
-    if args.command == "oa-recorded-aperture-pre-pulse":
-        report = compare_recorded_pre_pulse_apertures(
-            campaign=campaign, screen_manifests=sources, threshold_mm=args.axial_width_threshold_mm,
-        )
-    else:
-        report = compare_recorded_full_flight_apertures(
-            campaign=campaign, parent_manifests=sources, threshold_mm=args.axial_width_threshold_mm,
-        )
-        output = _recorded_report_output(output, (Path(record["path"]) for record in report["child_manifests"].values()))
-    write_json_atomic(output, report)
-    print(f"OA_RECORDED_APERTURE_REPORT={output}")
     return 0
 
 
@@ -460,15 +290,6 @@ def _run_rf_transport_request(args) -> int:
         "rf-mass-filter": (RFMassFilterRequest, ("source_ion", "solver_numerics_contract")),
     }
     request_type, specific = requests[args.command]
-    output = args.output.resolve() if args.output is not None else None
-    if output is not None:
-        if args.output.is_symlink() or output.exists():
-            raise FileExistsError(f"RF report refuses to overwrite: {args.output}")
-        if output.is_relative_to(args.artifact_root.resolve()) or any(
-            (parent / ".msplatform-store").is_file() or (parent / "run_manifest.json").is_file()
-            for parent in output.parents
-        ):
-            raise ValueError("RF report must be outside published directories and ArtifactStore roots")
     document = load_json_object(args.request)
     try:
         for field in (*specific, "layout_template_reference", "continuation_predecessor", "native_field_manifest"):
@@ -480,40 +301,9 @@ def _run_rf_transport_request(args) -> int:
     context = load_environment(args.execution_environment, workspace=args.workspace, profile=args.environment_profile)
     result = calculate(request, context=context, artifact_store=ArtifactStore(args.artifact_root.absolute()),
                        run_id=args.run_id, simion_exe=args.simion_exe)
-    if output is not None:
-        write_json_atomic(output, result, replace=False)
+    if args.output is not None:
+        write_json_atomic(args.output, result)
     return _report_native_stage_result(result)
-
-
-def _run_simion_layout_registration(args) -> int:
-    from msplatform.compute.api import calculate
-    from msplatform.compute.simion_layout_registration import SimionLayoutPlaceholderRequest, SimionLayoutRegistrationRequest
-    from msplatform.execution.context import execution_context_from_record
-    from msplatform.storage import ArtifactStore
-
-    request = (SimionLayoutPlaceholderRequest(args.layout_kind) if args.command == "prepare-simion-layout-seed"
-        else SimionLayoutRegistrationRequest(args.source_iob, args.source_con, args.source_artifact_project_root,
-                                            args.confirm_gui_created_and_reopened, args.layout_kind))
-    result = calculate(request, context=execution_context_from_record(args.host_context),
-        artifact_store=ArtifactStore(args.artifact_root.absolute()),
-        run_id=args.run_id, committed_new_bytes=args.reserve_bytes)
-    return _report_native_stage_result(result)
-
-
-def _add_simion_layout_registration_parser(commands):
-    layout = commands.add_parser("register-simion-layout", help="register and inspect an explicitly GUI-created layout")
-    for field in ("source-iob", "source-con", "source-artifact-project-root"):
-        layout.add_argument("--" + field, type=Path, required=True)
-    layout.add_argument("--layout-kind", choices=("rf_multipole_single_pa", "oa_tof_four_slot"), required=True)
-    layout.add_argument("--confirm-gui-created-and-reopened", action="store_true", required=True)
-    seed = commands.add_parser("prepare-simion-layout-seed", help="prepare four native placeholders for OA GUI layout")
-    seed.add_argument("--layout-kind", choices=("oa_tof_four_slot",), required=True)
-    for action in (layout, seed):
-        for field in ("host-context", "artifact-root"):
-            action.add_argument("--" + field, type=Path, required=True)
-        action.add_argument("--run-id", required=True)
-        action.add_argument("--reserve-bytes", type=int, required=True)
-        action.set_defaults(handler=_run_simion_layout_registration)
 
 
 def _add_rf_transport_request_parsers(commands):
@@ -526,22 +316,6 @@ def _add_rf_transport_request_parsers(commands):
         action.add_argument("--simion-exe", type=Path)
         action.add_argument("--output", type=Path)
         action.set_defaults(handler=_run_rf_transport_request)
-
-
-def _run_rf_recorded_comparison(args) -> int:
-    from msplatform.compute.api import calculate
-    from msplatform.inputs.rf_recorded_comparison import RFRecordedComparisonRequest
-    from msplatform.io.manifest_records import file_record
-    from msplatform.storage import ArtifactStore
-
-    sources = tuple((label, file_record(Path(manifest).resolve(strict=True), "required_evidence"))
-                    for label, manifest in args.source)
-    request = RFRecordedComparisonRequest(args.comparison, sources, args.baseline_label,
-                                         bin_count=args.bin_count, dpi=args.dpi, output_label=args.output_label)
-    result = calculate(request, artifact_store=ArtifactStore(args.artifact_root.absolute()),
-                       budget_bytes=args.reserve_bytes)
-    print(json.dumps(result, allow_nan=False))
-    return 0
 
 
 def _rf_analysis_actions():
@@ -565,17 +339,6 @@ def _rf_cli_context(args):
 
     return (load_environment(args.execution_environment, workspace=args.workspace, profile=args.environment_profile),
             ArtifactStore(args.artifact_root.absolute()))
-
-
-def _run_result_csv_export(args) -> int:
-    from msplatform.results.export import export_csv
-
-    try:
-        result = export_csv(args.kind, args.reference, args.output, table=args.table, artifact_root=args.artifact_root)
-    except AssertionError as error:
-        raise ValueError(str(error)) from error
-    print(json.dumps(result, ensure_ascii=False))
-    return 0
 
 
 def _run_rf_analysis(args) -> int:
@@ -606,6 +369,34 @@ def _run_rf_analysis(args) -> int:
     return _report_native_stage_result(result)
 
 
+def _run_rf_mass_filter_theory(args) -> int:
+    from msplatform.components.rf_multipole.mass_filter_reference import validate_mass_filter_reference
+    from msplatform.io.manifest_records import file_record, guarded_input_records
+    from msplatform.io.strict_json import load_json_object
+
+    records = [file_record(path, "required_evidence") for path in (args.baseline, args.mode)]
+    with guarded_input_records(records) as verify_inputs:
+        baseline = load_json_object(args.baseline)
+        verify_inputs()
+        mode = load_json_object(args.mode)
+        verify_inputs()
+        result = validate_mass_filter_reference(baseline, mode)
+    print(json.dumps(result, indent=2, sort_keys=True, allow_nan=False))
+    print("QUADRUPOLE_L0_REFERENCE=PASS")
+    return 0
+
+
+def _run_result_csv_export(args) -> int:
+    from msplatform.results.export import export_csv
+
+    try:
+        result = export_csv(args.kind, args.reference, args.output, table=args.table, artifact_root=args.artifact_root)
+    except AssertionError as error:
+        raise ValueError(str(error)) from error
+    print(json.dumps(result, ensure_ascii=False))
+    return 0
+
+
 def _run_rf_phase_diagnostics(args) -> int:
     from msplatform.compute.api import calculate
     from msplatform.inputs.rf_phase_diagnostics import RFPhaseDiagnosticsRequest
@@ -623,37 +414,19 @@ def _run_rf_phase_diagnostics(args) -> int:
     return 0
 
 
-def _run_rf_interface_assessment(args) -> int:
+def _run_rf_recorded_comparison(args) -> int:
     from msplatform.compute.api import calculate
-    from msplatform.inputs.rf_interface_assessment import RFInterfaceAssessmentRequest
+    from msplatform.inputs.rf_recorded_comparison import RFRecordedComparisonRequest
     from msplatform.io.manifest_records import file_record
     from msplatform.storage import ArtifactStore
 
-    fields = ('component_regression', 'interface_comparison', 'field_convergence', 'phase_diagnostics',
-              'internal_release', 'mode', 'integration_contract', 'functional_result')
-    inputs = {field: file_record(path.resolve(strict=True), "required_evidence")
-              for field in fields if (path := getattr(args, field)) is not None}
-    result = calculate(RFInterfaceAssessmentRequest(**inputs),
-                       artifact_store=ArtifactStore(args.artifact_root.absolute()),
+    sources = tuple((label, file_record(Path(manifest).resolve(strict=True), "required_evidence"))
+                    for label, manifest in args.source)
+    request = RFRecordedComparisonRequest(args.comparison, sources, args.baseline_label,
+                                         bin_count=args.bin_count, dpi=args.dpi, output_label=args.output_label)
+    result = calculate(request, artifact_store=ArtifactStore(args.artifact_root.absolute()),
                        budget_bytes=args.reserve_bytes)
-    print(json.dumps(result["output_records"], allow_nan=False))
-    return 0
-
-
-def _run_rf_mass_filter_theory(args) -> int:
-    from msplatform.components.rf_multipole.mass_filter_reference import validate_mass_filter_reference
-    from msplatform.io.manifest_records import file_record, guarded_input_records
-    from msplatform.io.strict_json import load_json_object
-
-    records = [file_record(path, "required_evidence") for path in (args.baseline, args.mode)]
-    with guarded_input_records(records) as verify_inputs:
-        baseline = load_json_object(args.baseline)
-        verify_inputs()
-        mode = load_json_object(args.mode)
-        verify_inputs()
-        result = validate_mass_filter_reference(baseline, mode)
-    print(json.dumps(result, indent=2, sort_keys=True, allow_nan=False))
-    print("QUADRUPOLE_L0_REFERENCE=PASS")
+    print(json.dumps(result, allow_nan=False))
     return 0
 
 
@@ -684,6 +457,23 @@ def _run_rf_round_rod_field(args) -> int:
     return _report_native_stage_result(result)
 
 
+def _run_rf_interface_assessment(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.inputs.rf_interface_assessment import RFInterfaceAssessmentRequest
+    from msplatform.io.manifest_records import file_record
+    from msplatform.storage import ArtifactStore
+
+    fields = ('component_regression', 'interface_comparison', 'field_convergence', 'phase_diagnostics',
+              'internal_release', 'mode', 'integration_contract', 'functional_result')
+    inputs = {field: file_record(path.resolve(strict=True), "required_evidence")
+              for field in fields if (path := getattr(args, field)) is not None}
+    result = calculate(RFInterfaceAssessmentRequest(**inputs),
+                       artifact_store=ArtifactStore(args.artifact_root.absolute()),
+                       budget_bytes=args.reserve_bytes)
+    print(json.dumps(result["output_records"], allow_nan=False))
+    return 0
+
+
 def _add_rf_analysis_parsers(commands):
     theory = commands.add_parser("rf-mass-filter-theory", help="evaluate the ideal quadrupole mass-filter reference")
     theory.add_argument("--baseline", type=Path, required=True)
@@ -705,7 +495,6 @@ def _add_rf_analysis_parsers(commands):
     cross.add_argument("--particle-table", type=Path)
     cross.add_argument("--frequency-hz", type=float)
     cross.add_argument("--phase-rad", type=float, default=0.0)
-
     actions["rf-reanalyze-finite"].add_argument("--reextract-from-model", action="store_true")
     actions["rf-reanalyze-interface"].add_argument("--stopped-receipt", type=Path)
 
@@ -753,32 +542,350 @@ def _add_rf_analysis_parsers(commands):
     integration.add_argument("--reserve-bytes", type=int, required=True)
     integration.set_defaults(handler=_run_rf_interface_assessment)
 
+def _mr_request_types():
+    from msplatform.inputs.mr_operations import (
+        BunchPulseScheduleRequest, ExactKOperatingPointRequest, FixedGridVoltageCorrectionRequest,
+        MirrorFamilyRequest, StripeOperatingSeedRequest, TimestepConvergenceRequest,
+    )
 
-def _run_oa_longitudinal_closure(args) -> int:
+    return {
+        "mr-mirror-family": (MirrorFamilyRequest, ("contract",)),
+        "mr-exact-k": (ExactKOperatingPointRequest, ("mirror_manifest", "contract")),
+        "mr-stripe-seed": (StripeOperatingSeedRequest, (
+            "mirror_manifest", "exact_k_manifest", "fixed_grid_manifest", "existing_seed_manifest",
+            "accelerator_contract", "contract",
+        )),
+        "mr-fixed-grid-correction": (FixedGridVoltageCorrectionRequest, (
+            "coarse_refinement_run", "fixed_grid_run", "native_l1_run", "gamma_gradient_source_run",
+            "source_correction_run", "secant_fixed_grid_run",
+        )),
+        "mr-timestep-convergence": (TimestepConvergenceRequest, ()),
+        "mr-bunch-pulse-schedule": (BunchPulseScheduleRequest, (
+            "bunch_source_manifest", "static_pilot_manifest", "pilot_trial_receipt", "pilot_log",
+        )),
+    }
+
+
+def _run_mr_request(args) -> int:
     from msplatform.compute.api import calculate
-    from msplatform.inputs.oa_longitudinal_closure import OaLongitudinalClosureRequest
+    from msplatform.execution.context import execution_context_from_record
+    from msplatform.execution.recorded_file_removal import write_json_atomic
+    from msplatform.io.strict_json import load_json_object
     from msplatform.storage import ArtifactStore
 
-    request = OaLongitudinalClosureRequest(
-        comsol_axis=args.comsol_axis, simion_axis=args.simion_axis, comparison=args.comparison,
+    request_type, path_fields = _mr_request_types()[args.command]
+    inputs = load_json_object(args.request)
+    try:
+        for field in path_fields:
+            if inputs.get(field) is not None:
+                inputs[field] = Path(inputs[field])
+        if args.command == "mr-timestep-convergence" and "run_manifests" in inputs:
+            manifests = inputs["run_manifests"]
+            if not isinstance(manifests, list) or len(manifests) != 3:
+                raise ValueError("timestep convergence requires three run manifests")
+            inputs["run_manifests"] = tuple(Path(path) for path in manifests)
+        request = request_type(**inputs)
+    except TypeError as error:
+        raise ValueError(f"invalid inputs for {args.command}: {error}") from error
+    result = calculate(request, context=execution_context_from_record(args.host_context),
+                       artifact_store=ArtifactStore(args.artifact_root.absolute()),
+                       run_id=args.run_id, committed_new_bytes=args.reserve_bytes)
+    if args.output is not None:
+        write_json_atomic(args.output, result)
+    return _report_native_stage_result(result)
+
+
+def _run_mr_event_report(args) -> int:
+    from msplatform.applications.mr_event_report import write_recorded_event_report
+
+    try:
+        summary = write_recorded_event_report(
+            args.log, args.output, input_manifest=args.recorded_input_manifest,
+            source_key=args.recorded_source_key,
+        )
+    except (ValueError, KeyError, TypeError, OSError) as error:
+        print(f"MRTOF_EVENT_ANALYSIS=FAIL ERROR={error}")
+        return 1
+    valid = summary["event_integrity_passed"]
+    print(
+        f"MRTOF_EVENT_ANALYSIS={'PASS' if valid else 'FAIL'} "
+        f"TERMINAL={summary['particle_terminal_count']} "
+        f"DETECTOR={summary['detector_hit_count']} "
+        f"TARGET_K={summary['target_k_count']}"
     )
-    result = calculate(request, artifact_store=ArtifactStore(args.artifact_root.absolute()),
-                       budget_bytes=args.reserve_bytes)
-    print(json.dumps(result, allow_nan=False))
+    return 0 if valid else 1
+
+
+def _run_mr_condition_grid(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.execution.context import execution_context_from_record
+    from msplatform.inputs.mr_condition_grid import MrConditionGridRequest
+    from msplatform.io.strict_json import load_json_object
+    from msplatform.storage import ArtifactStore
+
+    request = MrConditionGridRequest(
+        input_path=args.conditions, context_path=args.condition_context, composition_plan_path=args.composition_plan,
+        origin=args.origin, local_scope_path=args.local_scope, provider_reuse_map_path=args.provider_reuse_map,
+        condition_reuse_map_path=args.condition_reuse_map,
+        prior_checkpoint_record=load_json_object(args.prior_checkpoint) if args.prior_checkpoint else None,
+    )
+    result = calculate(request, context=execution_context_from_record(args.host_context),
+                       artifact_store=ArtifactStore(args.artifact_root.absolute()), run_id=args.run_id,
+                       committed_new_bytes=args.reserve_bytes)
+    return _report_native_stage_result(result)
+
+
+def _add_mr_request_parsers(commands):
+    for name in _mr_request_types():
+        action = commands.add_parser(name, help=name.removeprefix("mr-").replace("-", " "))
+        action.add_argument("--request", type=Path, required=True, help="explicit scientific request JSON")
+        action.add_argument("--host-context", type=Path, required=True)
+        action.add_argument("--artifact-root", type=Path, required=True)
+        action.add_argument("--run-id")
+        action.add_argument("--reserve-bytes", type=int)
+        action.add_argument("--output", type=Path, help="optionally save the calculation receipt")
+        action.set_defaults(handler=_run_mr_request)
+    target = commands.add_parser("mr-target-operating-point", help="calculate exact K and then its Stripe seed")
+    target.add_argument("--request", type=Path, required=True)
+    target.add_argument("--host-context", type=Path, required=True)
+    target.add_argument("--artifact-root", type=Path, required=True)
+    target.add_argument("--output", type=Path)
+    target.set_defaults(handler=_run_mr_target)
+    grid = commands.add_parser("mr-condition-grid", help="calculate explicitly selected ordered MR conditions")
+    for field in ("conditions", "condition-context", "composition-plan", "host-context", "artifact-root"):
+        grid.add_argument("--" + field, type=Path, required=True)
+    for field in ("local-scope", "provider-reuse-map", "condition-reuse-map", "prior-checkpoint"):
+        grid.add_argument("--" + field, type=Path)
+    grid.add_argument("--origin", required=True, help="first condition's YYYYMMDD_HHMMSS run identity")
+    grid.add_argument("--run-id", required=True, help="unique enclosing calculation ID")
+    grid.add_argument("--reserve-bytes", type=int)
+    grid.set_defaults(handler=_run_mr_condition_grid)
+    events = commands.add_parser("mr-recorded-event-report", help="analyze one recorded MR SIMION flight")
+    events.add_argument("--log", type=Path, required=True)
+    events.add_argument("--recorded-input-manifest", type=Path, required=True)
+    events.add_argument("--recorded-source-key", required=True, help="exact source member of the recorded manifest")
+    events.add_argument("--output", type=Path, required=True)
+    events.set_defaults(handler=_run_mr_event_report)
+
+
+def _run_mr_target(args) -> int:
+    from msplatform.execution.context import execution_context_from_record
+    from msplatform.execution.recorded_file_removal import write_json_atomic
+    from msplatform.io.strict_json import load_json_object
+    from msplatform.storage import ArtifactStore
+    from msplatform.compute.mr_analysis import compose_target_operating_point
+
+    document = load_json_object(args.request)
+    expected = {"mirror_manifest", "accelerator_contract", "accelerator_geometry_profile_id"}
+    if not expected <= document.keys() or document.keys() - (expected | {"contract", "chain_stamp"}):
+        raise ValueError("target operating point requires mirror and accelerator sources and their profile")
+    for key in ("mirror_manifest", "accelerator_contract", "contract"):
+        if document.get(key) is not None:
+            if not isinstance(document[key], str):
+                raise ValueError(f"target operating point requires a path for {key}")
+            document[key] = Path(document[key])
+    result = compose_target_operating_point(**document,
+        context=execution_context_from_record(args.host_context),
+        artifact_store=ArtifactStore(args.artifact_root.absolute()))
+    if args.output is not None:
+        write_json_atomic(args.output, result)
+    print(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2))
     return 0
 
 
-def _run_oa_truncation(args) -> int:
+def _run_simion_layout_registration(args) -> int:
     from msplatform.compute.api import calculate
-    from msplatform.inputs.oa_truncation import OaTruncationRequest
+    from msplatform.compute.simion_layout_registration import SimionLayoutPlaceholderRequest, SimionLayoutRegistrationRequest
+    from msplatform.execution.context import execution_context_from_record
     from msplatform.storage import ArtifactStore
 
-    request = OaTruncationRequest(left=args.left, right=args.right, settings=args.settings,
-        left_label=args.left_label, right_label=args.right_label, nominal_mass_da=args.mass,
-        geometry=args.geometry)
-    result = calculate(request, artifact_store=ArtifactStore(args.artifact_root.absolute()),
-                       budget_bytes=args.reserve_bytes)
-    print(json.dumps(result, allow_nan=False))
+    request = (SimionLayoutPlaceholderRequest(args.layout_kind) if args.command == "prepare-simion-layout-seed"
+        else SimionLayoutRegistrationRequest(args.source_iob, args.source_con, args.source_artifact_project_root,
+                                            args.confirm_gui_created_and_reopened, args.layout_kind))
+    result = calculate(request, context=execution_context_from_record(args.host_context),
+        artifact_store=ArtifactStore(args.artifact_root.absolute()),
+        run_id=args.run_id, committed_new_bytes=args.reserve_bytes)
+    return _report_native_stage_result(result)
+
+
+def _add_simion_layout_registration_parser(commands):
+    layout = commands.add_parser("register-simion-layout", help="register and inspect an explicitly GUI-created layout")
+    for field in ("source-iob", "source-con", "source-artifact-project-root"):
+        layout.add_argument("--" + field, type=Path, required=True)
+    layout.add_argument("--layout-kind", choices=("rf_multipole_single_pa", "oa_tof_four_slot"), required=True)
+    layout.add_argument("--confirm-gui-created-and-reopened", action="store_true", required=True)
+    seed = commands.add_parser("prepare-simion-layout-seed", help="prepare four native placeholders for OA GUI layout")
+    seed.add_argument("--layout-kind", choices=("oa_tof_four_slot",), required=True)
+    for action in (layout, seed):
+        for field in ("host-context", "artifact-root"):
+            action.add_argument("--" + field, type=Path, required=True)
+        action.add_argument("--run-id", required=True)
+        action.add_argument("--reserve-bytes", type=int, required=True)
+        action.set_defaults(handler=_run_simion_layout_registration)
+
+
+def _run_oa_mr_continuous(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.inputs.oa_mr import OaMrContinuousFlightRequest
+    from msplatform.execution.context import execution_context_from_record
+    from msplatform.execution.recorded_file_removal import write_json_atomic
+    from msplatform.io.manifest_records import file_record
+    from msplatform.storage import ArtifactStore
+
+    request = OaMrContinuousFlightRequest(file_record(args.request.resolve(strict=True), "required_evidence"))
+    result = calculate(request, context=execution_context_from_record(args.host_context),
+                       artifact_store=ArtifactStore(args.artifact_root.absolute()))
+    if args.output is not None:
+        write_json_atomic(args.output, result)
+    return _report_native_stage_result(result)
+
+
+def _run_oa_mr_timing(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.compute.oa_mr_timing import OaMrTimingDiagnosticsRequest
+
+    result = calculate(OaMrTimingDiagnosticsRequest(args.run_directory))
+    print(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2))
+    return 0
+
+
+def _run_oa_ideal_grid(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.compute.oa_ideal_grid import NativeIdealGridCheckRequest
+    from msplatform.execution.context import execution_context_from_record
+    from msplatform.execution.recorded_file_removal import write_json_atomic
+    from msplatform.io.strict_json import load_json_object
+    from msplatform.storage import ArtifactStore
+
+    request = NativeIdealGridCheckRequest(load_json_object(args.evaluation_reference))
+    result = calculate(request, context=execution_context_from_record(args.host_context),
+                       artifact_store=ArtifactStore(args.artifact_root.absolute()),
+                       run_id=args.run_id, committed_new_bytes=args.reserve_bytes)
+    if args.output is not None:
+        write_json_atomic(args.output, result)
+    return _report_native_stage_result(result)
+
+
+def _run_oa_field_diagnostic(args) -> int:
+    from msplatform.components.single_reflection_oa_tof.field_diagnostics import OaDiagnosticSourceAnchor, OaSweepSource
+    from msplatform.compute.api import calculate
+    from msplatform.compute.oa_field_diagnostics import OaFieldSweepRequest, OaIdealFieldMatrixRequest
+    from msplatform.execution.context import execution_context_from_record
+    from msplatform.execution.recorded_file_removal import write_json_atomic
+    from msplatform.io.strict_json import load_json_object
+    from msplatform.storage import ArtifactStore
+
+    sweep = args.command == "oa-field-sweep"
+    source_type = OaSweepSource if sweep else OaDiagnosticSourceAnchor
+    request_options = {field: getattr(args, field) for field in (
+        "particle_count", "seed", "trajectory_quality", "detector_radius_mm",
+    ) if getattr(args, field) is not None}
+    if args.source is not None:
+        request_options["source"] = source_type(**load_json_object(args.source))
+    reference = load_json_object(args.runtime_reference)
+    if sweep:
+        cases = load_json_object(args.cases)
+        if set(cases) != {"cases"} or not isinstance(cases["cases"], list):
+            raise ValueError("field sweep cases file requires one cases array")
+        request = OaFieldSweepRequest(reference, tuple(cases["cases"]), **request_options)
+    else:
+        request = OaIdealFieldMatrixRequest(reference, **request_options)
+    result = calculate(request, context=execution_context_from_record(args.host_context),
+                       artifact_store=ArtifactStore(args.artifact_root.absolute()),
+                       run_id=args.run_id, committed_new_bytes=args.reserve_bytes)
+    if args.output is not None:
+        write_json_atomic(args.output, result)
+    return _report_native_stage_result(result)
+
+
+def _run_oa_focus_design(args) -> int:
+    from msplatform.execution.recorded_file_removal import write_json_atomic
+    from msplatform.applications.oa_focus_model import prepare_focus_design
+
+    result = prepare_focus_design(args.request, args.release_spec)
+    if args.output is not None:
+        write_json_atomic(args.output, result)
+    else:
+        print(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2))
+    return 0
+
+
+def _run_oa_focus_request(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.compute.oa_focus import (
+        FocusAdjustmentRequest, FocusControllerRequest, FocusFieldContrastRequest, FocusMrHandoffRequest,
+    )
+    from msplatform.inputs.oa_focus_request import FocusFlightRequest
+    from msplatform.execution.context import execution_context_from_record
+    from msplatform.execution.recorded_file_removal import write_json_atomic
+    from msplatform.io.strict_json import load_json_object
+    from msplatform.storage import ArtifactStore
+
+    inputs = load_json_object(args.request)
+    if "runtime_controller" in inputs:
+        inputs["runtime_controller"] = Path(inputs["runtime_controller"])
+    if args.command == "oa-focus-controller" and "mesh_mm_per_gu" in inputs:
+        if not isinstance(inputs["mesh_mm_per_gu"], list):
+            raise ValueError("mesh_mm_per_gu must be an explicit three-axis array")
+        inputs["mesh_mm_per_gu"] = tuple(inputs["mesh_mm_per_gu"])
+    request_type = {
+        "oa-focus-controller": FocusControllerRequest,
+        "oa-focus-flight": FocusFlightRequest,
+        "oa-focus-adjustment": FocusAdjustmentRequest,
+        "oa-focus-field-contrast": FocusFieldContrastRequest,
+        "oa-focus-mr-handoff": FocusMrHandoffRequest,
+    }[args.command]
+    options = {name: getattr(args, name) for name in ("trial_run_prefix", "contrast_run_prefix")
+               if getattr(args, name, None) is not None}
+    result = calculate(request_type(**inputs), context=execution_context_from_record(args.host_context),
+                       artifact_store=ArtifactStore(args.artifact_root.absolute()), run_id=args.run_id, **options)
+    if args.output is not None:
+        write_json_atomic(args.output, result)
+    return _report_native_stage_result(result)
+
+
+def _run_oa_focus_recorded(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.compute.oa_focus import FocusAdjustmentStepRequest, FocusTraceAnalysisRequest
+    from msplatform.io.strict_json import load_json_object
+    from msplatform.storage import ArtifactStore
+
+    request_type = (FocusTraceAnalysisRequest if args.command == "oa-focus-analyze-trace"
+                    else FocusAdjustmentStepRequest)
+    request = request_type(**load_json_object(args.request))
+    result = calculate(request, artifact_store=ArtifactStore(args.artifact_root.absolute()))
+    print(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2))
+    return 0
+
+
+def _run_oa_simion_census(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.inputs.oa_simion_detector import SimionDetectorAnalysisRequest
+
+    result = calculate(SimionDetectorAnalysisRequest(
+        log_path=args.log,
+        ion_path=args.ion_file,
+        mode=args.mode,
+        distribution=args.distribution,
+        detector_radius_mm=args.detector_radius_mm,
+        allow_incomplete_census=args.allow_incomplete_census,
+    ))
+    print(json.dumps(result["summary"], ensure_ascii=False, allow_nan=False, indent=2))
+    return 0
+
+
+def _run_oa_field_reanalysis(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.compute.oa_field_reanalysis import OaFieldSweepReanalysisRequest, OaIdealFieldMatrixReanalysisRequest
+    from msplatform.io.manifest_records import file_record
+    from msplatform.storage import ArtifactStore
+
+    request_type = (OaFieldSweepReanalysisRequest if args.command == "oa-reanalyze-field-sweep"
+                    else OaIdealFieldMatrixReanalysisRequest)
+    request = request_type(file_record(args.source_manifest.resolve(strict=True), "required_evidence"),
+                           detector_radius_mm=args.detector_radius_mm)
+    result = calculate(request, artifact_store=ArtifactStore(args.artifact_root.absolute()), budget_bytes=args.reserve_bytes)
+    print(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2, default=str))
     return 0
 
 
@@ -813,6 +920,52 @@ def _run_oa_export_comparison(args) -> int:
             arrivals_report=file_record(args.arrivals.resolve(strict=True), "required_evidence"))
     result = calculate(request, artifact_store=ArtifactStore(args.artifact_root.absolute()), budget_bytes=args.reserve_bytes)
     print(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2, default=str))
+    return 0
+
+
+def _run_oa_longitudinal_closure(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.inputs.oa_longitudinal_closure import OaLongitudinalClosureRequest
+    from msplatform.storage import ArtifactStore
+
+    request = OaLongitudinalClosureRequest(
+        comsol_axis=args.comsol_axis, simion_axis=args.simion_axis, comparison=args.comparison,
+    )
+    result = calculate(request, artifact_store=ArtifactStore(args.artifact_root.absolute()),
+                       budget_bytes=args.reserve_bytes)
+    print(json.dumps(result, allow_nan=False))
+    return 0
+
+
+def _run_oa_longitudinal_prediction(args) -> int:
+    from msplatform.applications.oa_longitudinal_theory import validate_longitudinal_prediction
+
+    report = validate_longitudinal_prediction(args.baseline, args.comsol_csv, args.simion_csv,
+        mass_to_charge_th=args.mass_to_charge_th, output=args.output)
+    print(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False))
+    return 0
+
+
+def _run_oa_axial_ideal_closure(args) -> int:
+    from msplatform.applications.oa_longitudinal_theory import analyze_axial_ideal_closure
+
+    receipt = analyze_axial_ideal_closure(args.contract, output=args.output)
+    print(f"AXIAL_IDEAL_ARM8_ANALYTIC_CLOSURE={receipt['status'].upper()}")
+    print(f"RECEIPT={args.output.resolve()}")
+    return 0 if receipt["all_assertions_passed"] else 1
+
+
+def _run_oa_transverse_field(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.inputs.oa_transverse_field import TransverseFieldRequest
+    from msplatform.storage import ArtifactStore
+
+    result = calculate(
+        TransverseFieldRequest(args.input, args.baseline),
+        artifact_store=ArtifactStore(args.artifact_root.absolute()),
+        budget_bytes=args.reserve_bytes,
+    )
+    print(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2))
     return 0
 
 
@@ -862,15 +1015,6 @@ def _run_oa_saved_trajectory(args) -> int:
     return 0
 
 
-def _run_oa_transverse_field(args) -> int:
-    from msplatform.applications.oa_accelerator_field import analyze_transverse_field
-
-    report = analyze_transverse_field(args.input, args.baseline, output_dir=args.output_dir)
-    print("ACCELERATOR_TRANSVERSE_FIELD_UNIFORMITY=PASS "
-          f"CLOSED_SHIELD_FULL_WIDTH_MM={report['closed_shield_contiguous_full_width_mm']:.12g}")
-    return 0
-
-
 def _run_oa_saved_transverse_field(args) -> int:
     from msplatform.compute.api import calculate
     from msplatform.execution.context import load_environment
@@ -882,6 +1026,640 @@ def _run_oa_saved_transverse_field(args) -> int:
     context = load_environment(args.execution_environment, workspace=args.workspace, profile=args.environment_profile)
     result = calculate(request, context=context, artifact_store=ArtifactStore(args.artifact_root.absolute()))
     return _report_native_stage_result(result)
+
+
+def _run_oa_grid_phase(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.inputs.oa_grid_phase import OaGridPhaseRequest
+    from msplatform.storage import ArtifactStore
+
+    result = calculate(
+        OaGridPhaseRequest(args.manifest, args.robustness_reference),
+        artifact_store=ArtifactStore(args.artifact_root.absolute()),
+        budget_bytes=args.reserve_bytes,
+    )
+    print(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2))
+    return 0
+
+
+def _run_oa_ideal_source(args) -> int:
+    if args.command == "oa-ideal-source-preview":
+        from msplatform.applications.oa_ideal_source import preview
+
+        result = preview(args.config, input_root=args.input_root, seed=args.seed,
+                         receipt_root=args.receipt_root)
+        print(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2))
+        return 0
+    from msplatform.compute.api import calculate
+    from msplatform.execution.context import load_environment
+    from msplatform.inputs.oa_ideal_source import OaIdealSourceRequest
+    from msplatform.storage import ArtifactStore
+
+    request = OaIdealSourceRequest(args.config, args.input_root, args.seed, args.receipt_root)
+    context = load_environment(args.execution_environment, workspace=args.workspace, profile=args.environment_profile)
+    result = calculate(request, context=context, artifact_store=ArtifactStore(args.artifact_root.absolute()),
+                       run_id=args.run_id, resume_from=args.resume_from, max_workers=args.max_workers)
+    return _report_native_stage_result(result)
+
+
+def _run_oa_midgrid_comparison(args) -> int:
+    from functools import partial
+    from msplatform.applications import oa_midgrid_comparison as comparison
+    from msplatform.compute.oa_midgrid import evaluate_midgrid_point
+    from msplatform.execution.context import execution_context_from_record
+    from msplatform.io.strict_json import load_json_object
+    from msplatform.results.simion_layout_registration import OA_LAYOUT_KIND, read_layout_registration
+    from msplatform.storage import ArtifactStore
+
+    if args.existing_comparison_run is not None and (args.status or args.inspect_run is not None):
+        raise ValueError("--existing-comparison-run applies to a new comparison submission")
+    if args.inspect_run is not None:
+        if args.artifact_root is None or args.table is not None:
+            raise ValueError("--inspect-run requires --artifact-root and does not take --table")
+    elif args.table is None:
+        raise ValueError("a midgrid comparison requires an explicit --table")
+    if args.inspect_run is not None or args.status:
+        store = None
+        if args.artifact_root is not None:
+            if not (args.artifact_root / ".msplatform-store").is_file():
+                raise ValueError("midgrid inspection requires an existing ArtifactStore")
+            store = ArtifactStore(args.artifact_root.absolute())
+        if args.inspect_run is not None:
+            result = comparison.inspect_midgrid_comparison(store, args.inspect_run)
+        else:
+            result = comparison.read_midgrid_table_status(args.table, artifact_store=store)
+    else:
+        required = ("selection_id", "science_root", "artifact_root", "reserve_bytes", "host_context", "simion_exe", "layout_reference")
+        missing = ["--" + field.replace("_", "-") for field in required if getattr(args, field) is None]
+        if missing:
+            raise ValueError("submission requires " + ", ".join(missing))
+        read_layout_registration(load_json_object(args.layout_reference), expected_layout_kind=OA_LAYOUT_KIND)
+        context = execution_context_from_record(args.host_context)
+        store = ArtifactStore(args.artifact_root.absolute())
+        submit_point = partial(evaluate_midgrid_point, simion_executable=args.simion_exe,
+                                layout_reference_path=args.layout_reference, artifact_store=store,
+                                context=context)
+        path, result = comparison.evaluate_midgrid_table(args.table, args.selection_id, point_id=args.point_id,
+            run_all=args.all, artifact_store=store, budget_bytes=args.reserve_bytes, science_root=args.science_root,
+            submit_point=submit_point, existing_comparison=args.existing_comparison_run)
+        print(json.dumps({"summary_path": str(path), **result}, ensure_ascii=False, allow_nan=False, indent=2))
+        return 0 if result["status"] == "success" else 1
+    print(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2))
+    return 0
+
+
+def _run_store_recovery(args) -> int:
+    from msplatform.execution.context import execution_context_from_record
+    from msplatform.execution.owner import recover_store_stage
+    from msplatform.storage import ArtifactStore
+
+    if args.stage_asset_id is not None and args.host_context is None:
+        raise ValueError("native stage recovery requires an explicit host context")
+    context = execution_context_from_record(args.host_context) if args.host_context else None
+    result = recover_store_stage(context, artifact_store=ArtifactStore(args.artifact_root.absolute()),
+                                 stage_asset_id=args.stage_asset_id, store_run_id=args.store_run_id,
+                                 project=args.project, modes={args.mode})
+    print(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2, default=str))
+    stage, run = result["stage"], result["run"]
+    return int((stage is not None and stage["state"] == "failed")
+               or (run is not None and run["execution_status"] in {"failed", "cancelled", "interrupted"}))
+
+
+def _add_oa_diagnostics_and_recovery_parsers(commands):
+    continuous = commands.add_parser("oa-mr-continuous", help="fly the original particle cohort through OA and MR")
+    for field in ("request", "host-context", "artifact-root"):
+        continuous.add_argument("--" + field, type=Path, required=True)
+    continuous.add_argument("--output", type=Path)
+    continuous.set_defaults(handler=_run_oa_mr_continuous)
+    timing = commands.add_parser("oa-mr-timing", help="read timing diagnostics from one sealed continuous run")
+    timing.add_argument("--run-directory", type=Path, required=True)
+    timing.set_defaults(handler=_run_oa_mr_timing)
+
+    ideal_grid = commands.add_parser("oa-ideal-grid", help="audit the ideal grid of one published OA evaluation")
+    for field in ("evaluation-reference", "host-context", "artifact-root"):
+        ideal_grid.add_argument("--" + field, type=Path, required=True)
+    ideal_grid.add_argument("--run-id", required=True)
+    ideal_grid.add_argument("--reserve-bytes", type=int, required=True)
+    ideal_grid.add_argument("--output", type=Path)
+    ideal_grid.set_defaults(handler=_run_oa_ideal_grid)
+
+    sweep = commands.add_parser("oa-field-sweep", help="fly explicit field intervention variants on a published OA model")
+    sweep.add_argument("--cases", type=Path, required=True)
+    matrix = commands.add_parser("oa-ideal-field-matrix", help="compare the declared OA ideal field matrix")
+    census = commands.add_parser("oa-simion-census", help="summarize recorded SIMION detector crossings")
+    census.add_argument("--log", type=Path, required=True)
+    census.add_argument("--ion-file", type=Path, required=True)
+    census.add_argument("--mode", required=True)
+    census.add_argument("--distribution", required=True)
+    census.add_argument("--detector-radius-mm", type=float, default=40.0)
+    census.add_argument("--allow-incomplete-census", action="store_true")
+    census.set_defaults(handler=_run_oa_simion_census)
+    for diagnostic in (sweep, matrix):
+        for field in ("runtime-reference", "host-context", "artifact-root"):
+            diagnostic.add_argument("--" + field, type=Path, required=True)
+        diagnostic.add_argument("--run-id", required=True)
+        diagnostic.add_argument("--reserve-bytes", type=int, required=True)
+        diagnostic.add_argument("--source", type=Path)
+        diagnostic.add_argument("--output", type=Path)
+        diagnostic.add_argument("--particle-count", type=int)
+        diagnostic.add_argument("--seed", type=int)
+        diagnostic.add_argument("--trajectory-quality", type=int)
+        diagnostic.add_argument("--detector-radius-mm", type=float)
+        diagnostic.set_defaults(handler=_run_oa_field_diagnostic)
+
+    focus = commands.add_parser("oa-focus-flight", help="fly one explicit OA focus condition with a prepared response bank")
+    adjustment = commands.add_parser("oa-focus-adjustment", help="adjust OA focus within an explicit trial budget")
+    adjustment.add_argument("--trial-run-prefix")
+    contrast = commands.add_parser("oa-focus-field-contrast", help="compare fixed ideal and native OA focus arms")
+    contrast.add_argument("--contrast-run-prefix")
+    controller = commands.add_parser("oa-focus-controller", help="prepare the selected OA response bank")
+    handoff = commands.add_parser("oa-focus-mr-handoff", help="bind one accepted OA focus flight to its MR field source")
+    for action in (focus, adjustment, contrast, controller, handoff):
+        for field in ("request", "host-context", "artifact-root"):
+            action.add_argument("--" + field, type=Path, required=True)
+        action.add_argument("--run-id", required=True)
+        action.add_argument("--output", type=Path)
+        action.set_defaults(handler=_run_oa_focus_request)
+    focus_design = commands.add_parser("oa-focus-design", help="derive the OA focus design from explicit author inputs")
+    focus_design.add_argument("--request", type=Path, required=True)
+    focus_design.add_argument("--release-spec", type=Path, required=True)
+    focus_design.add_argument("--output", type=Path)
+    focus_design.set_defaults(handler=_run_oa_focus_design)
+    for name, purpose in (
+        ("oa-focus-analyze-trace", "analyze one sealed native focus trace"),
+        ("oa-focus-adjustment-step", "publish one focus adjustment from recorded trials"),
+    ):
+        recorded = commands.add_parser(name, help=purpose)
+        recorded.add_argument("request", type=Path)
+        recorded.add_argument("--artifact-root", type=Path, required=True)
+        recorded.set_defaults(handler=_run_oa_focus_recorded)
+
+    for name in ("oa-reanalyze-field-sweep", "oa-reanalyze-ideal-field-matrix"):
+        reanalysis = commands.add_parser(name, help="reanalyze sealed OA field observations without a native run")
+        reanalysis.add_argument("--source-manifest", type=Path, required=True)
+        reanalysis.add_argument("--artifact-root", type=Path, required=True)
+        reanalysis.add_argument("--reserve-bytes", type=int, required=True)
+        reanalysis.add_argument("--detector-radius-mm", type=float, default=40.0)
+        reanalysis.set_defaults(handler=_run_oa_field_reanalysis)
+
+    cross = commands.add_parser("oa-cross-solver-reanalysis", help="compare sealed OA field and trajectory exports without native execution")
+    for field in ("diagnostic-manifest", "flight-manifest", "artifact-root"):
+        cross.add_argument("--" + field, type=Path, required=True)
+    cross.add_argument("--particle-id", type=int, action="append", required=True)
+    cross.add_argument("--reserve-bytes", type=int, required=True)
+    cross.set_defaults(handler=_run_oa_cross_solver_reanalysis)
+
+    for name in ("oa-axis-field-compare", "oa-trajectory-compare"):
+        export = commands.add_parser(name, help="compare explicitly selected OA exports without a native run")
+        for field in ("comsol", "simion", "artifact-root", "contract"):
+            export.add_argument("--" + field, type=Path, required=True)
+        export.add_argument("--reserve-bytes", type=int, required=True)
+        if name == "oa-trajectory-compare":
+            export.add_argument("--arrivals", type=Path, required=True)
+            export.add_argument("--particle-ids", required=True, help="comma-separated particle IDs")
+        export.set_defaults(handler=_run_oa_export_comparison)
+
+    closure = commands.add_parser("oa-longitudinal-closure", help="compare recorded OA longitudinal field and arrival diagnostics")
+    for field in ("comsol-axis", "simion-axis", "comparison", "artifact-root"):
+        closure.add_argument("--" + field, type=Path, required=True)
+    closure.add_argument("--reserve-bytes", type=int, required=True)
+    closure.set_defaults(handler=_run_oa_longitudinal_closure)
+
+    prediction = commands.add_parser("oa-longitudinal-prediction", help="compare OA longitudinal predictions with recorded arrivals")
+    for field in ("baseline", "comsol-csv", "simion-csv"):
+        prediction.add_argument("--" + field, type=Path, required=True)
+    prediction.add_argument("--mass-to-charge-th", type=float, default=524.0)
+    prediction.add_argument("--output", type=Path)
+    prediction.set_defaults(handler=_run_oa_longitudinal_prediction)
+
+    axial = commands.add_parser("oa-axial-ideal-closure", help="evaluate the OA axial ideal analytic closure")
+    axial.add_argument("contract", type=Path)
+    axial.add_argument("--output", type=Path, required=True)
+    axial.set_defaults(handler=_run_oa_axial_ideal_closure)
+
+    transverse_field = commands.add_parser("oa-transverse-field", help="compare transverse OA field samples with their baseline")
+    for field in ("input", "baseline", "artifact-root"):
+        transverse_field.add_argument("--" + field, type=Path, required=True)
+    transverse_field.add_argument("--reserve-bytes", type=int, required=True)
+    transverse_field.set_defaults(handler=_run_oa_transverse_field)
+    saved_transverse = commands.add_parser("oa-sample-saved-transverse-field", help="sample a published OA field model")
+    for field in ("model-reference", "execution-environment", "workspace", "artifact-root"):
+        saved_transverse.add_argument("--" + field, type=Path, required=True)
+    saved_transverse.add_argument("--environment-profile", required=True)
+    saved_transverse.set_defaults(handler=_run_oa_saved_transverse_field)
+    axis = commands.add_parser("oa-saved-axis-field", help="sample the axis field of an explicitly selected archived solution")
+    axis.add_argument("--backend", choices=("comsol", "simion"), required=True)
+    for field in ("asset-manifest", "host-context", "artifact-root"):
+        axis.add_argument("--" + field, type=Path, required=True)
+    axis.add_argument("--flight-manifest", type=Path)
+    axis.add_argument("--diagnostic-manifest", type=Path)
+    axis.set_defaults(handler=_run_oa_saved_axis_field)
+    vector = commands.add_parser("oa-saved-vector-field", help="compare saved accelerator fields along an explicitly selected trajectory")
+    for field in ("flight-manifest", "asset-manifest", "diagnostic-manifest", "trajectory-manifest", "host-context", "artifact-root"):
+        vector.add_argument("--" + field, type=Path, required=True)
+    vector.set_defaults(handler=_run_oa_saved_vector_field)
+    trajectory = commands.add_parser("oa-saved-trajectory", help="read selected particles from an explicit archived OA model")
+    for field in ("flight-manifest", "asset-manifest", "host-context", "artifact-root"):
+        trajectory.add_argument("--" + field, type=Path, required=True)
+    trajectory.add_argument("--particle-id", type=int, action="append", required=True)
+    trajectory.set_defaults(handler=_run_oa_saved_trajectory)
+
+    grid_phase = commands.add_parser("oa-grid-phase", help="compare recorded OA grid-phase and crop samples")
+    grid_phase.add_argument("--manifest", type=Path, required=True)
+    grid_phase.add_argument("--artifact-root", type=Path, required=True)
+    grid_phase.add_argument("--reserve-bytes", type=int, required=True)
+    grid_phase.add_argument("--robustness-reference", type=Path)
+    grid_phase.set_defaults(handler=_run_oa_grid_phase)
+
+    ideal_source = commands.add_parser("oa-ideal-source", help="calculate one explicit OA ideal-field source configuration")
+    preview_source = commands.add_parser("oa-ideal-source-preview", help="select OA ideal-field source inputs without running")
+    for action in (ideal_source, preview_source):
+        action.add_argument("--config", type=Path, required=True)
+        action.add_argument("--input-root", type=Path, required=True)
+        action.add_argument("--seed", type=int, required=True)
+        action.add_argument("--receipt-root", type=Path)
+        action.set_defaults(handler=_run_oa_ideal_source)
+    for field in ("execution-environment", "workspace", "artifact-root"):
+        ideal_source.add_argument("--" + field, type=Path, required=True)
+    ideal_source.add_argument("--environment-profile", required=True)
+    ideal_source.add_argument("--run-id", required=True)
+    ideal_source.add_argument("--resume-from", type=Path)
+    ideal_source.add_argument("--max-workers", type=int)
+
+    midgrid = commands.add_parser("oa-midgrid-comparison", help="compare independently calculated OA midgrid voltage points")
+    selection = midgrid.add_mutually_exclusive_group(required=True)
+    selection.add_argument("--all", action="store_true")
+    selection.add_argument("--point-id")
+    selection.add_argument("--status", action="store_true")
+    selection.add_argument("--inspect-run")
+    for field in ("table", "science-root", "artifact-root", "host-context", "simion-exe", "layout-reference"):
+        midgrid.add_argument("--" + field, type=Path)
+    midgrid.add_argument("--selection-id")
+    midgrid.add_argument("--reserve-bytes", type=int)
+    midgrid.add_argument("--existing-comparison-run")
+    midgrid.set_defaults(handler=_run_oa_midgrid_comparison)
+
+    recover = commands.add_parser("recover-store-stage", help="finish an attributed terminal stage or Run publication")
+    recover.add_argument("--artifact-root", type=Path, required=True)
+    recover.add_argument("--project", required=True)
+    recover.add_argument("--mode", required=True)
+    recover.add_argument("--stage-asset-id")
+    recover.add_argument("--store-run-id")
+    recover.add_argument("--host-context", type=Path)
+    recover.set_defaults(handler=_run_store_recovery)
+
+
+def _add_oa_two_zone_parser(commands):
+    parser = commands.add_parser("oa-two-zone", help="calculate the independent two-zone OA model")
+    actions = parser.add_subparsers(dest="oa_action", required=True)
+    comsol = actions.add_parser("solve-comsol", help="solve and save the COMSOL model with the explicit particle source")
+    for name in ("resolved-contract", "analysis-contract", "source-ion", "source-validation"):
+        comsol.add_argument("--" + name, type=Path, required=True)
+    simion = actions.add_parser("evaluate-simion", help="evaluate the original two-zone N100 transport")
+    for name in ("resolved-contract", "baseline", "source-ion", "source-validation", "layout-reference"):
+        simion.add_argument("--" + name, type=Path, required=True)
+    for action in (comsol, simion):
+        action.add_argument("--particle-seed", type=int, required=True)
+    simion.add_argument("--pa-producer", type=Path, nargs=2, action="append", default=(),
+                        metavar=("PUBLISHED_MANIFEST", "PRODUCER_RECEIPT"))
+    simion.add_argument("--handoff-artifact-root", type=Path)
+    for action in (comsol, simion):
+        action.add_argument("--execution-environment", type=Path, required=True)
+        action.add_argument("--environment-profile", required=True)
+        action.add_argument("--workspace", type=Path, required=True)
+        action.add_argument("--artifact-root", type=Path, required=True)
+
+
+def _run_oa_two_zone(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.compute.oa_two_zone_comsol import OaTwoZoneComsolRequest
+    from msplatform.compute.oa_two_zone_simion import OaTwoZoneSimionEvaluationRequest
+    from msplatform.execution.context import load_environment
+    from msplatform.io.manifest_records import file_record
+    from msplatform.io.strict_json import load_json_object
+    from msplatform.storage import ArtifactStore
+
+    def evidence(path):
+        return file_record(path.resolve(strict=True), "required_evidence")
+
+    if args.oa_action == "solve-comsol":
+        request = OaTwoZoneComsolRequest(
+            resolved_contract=load_json_object(args.resolved_contract),
+            analysis_contract=load_json_object(args.analysis_contract),
+            particle_source_record=evidence(args.source_ion),
+            particle_source_validation_record=evidence(args.source_validation),
+            particle_source_seed=args.particle_seed,
+        )
+    elif args.oa_action == "evaluate-simion":
+        request = OaTwoZoneSimionEvaluationRequest(
+            resolved_contract=evidence(args.resolved_contract), baseline=evidence(args.baseline),
+            source_ion=evidence(args.source_ion), source_validation=evidence(args.source_validation),
+            layout_reference=load_json_object(args.layout_reference), particle_seed=args.particle_seed,
+            pa_producer_handoffs=tuple(tuple(path.resolve(strict=True) for path in pair) for pair in args.pa_producer),
+            handoff_artifact_root=args.handoff_artifact_root,
+        )
+    else:
+        raise ValueError("unsupported two-zone OA calculation")
+    context = load_environment(args.execution_environment, workspace=args.workspace, profile=args.environment_profile)
+    product = calculate(request, context=context, artifact_store=ArtifactStore(args.artifact_root.absolute()))
+    print(json.dumps(product.reference, ensure_ascii=False, allow_nan=False, indent=2))
+    return int(product.producer["status"] != "success")
+
+
+def _run_ion_processor(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.compute.ion_processor import IonProcessorNativeRequest, IonProcessorWholeUnitReplayRequest
+    from msplatform.execution.context import load_environment
+    from msplatform.io.manifest_records import file_record
+    from msplatform.storage import ArtifactStore
+
+    if args.command == "ion-processor-replay":
+        request = IonProcessorWholeUnitReplayRequest(
+            file_record(args.source_manifest.resolve(strict=True), "required_evidence"),
+            args.configuration_directory)
+    else:
+        request = IonProcessorNativeRequest(args.source_profile, args.configuration_directory, args.native_field_run)
+    context = load_environment(args.execution_environment, workspace=args.workspace, profile=args.environment_profile)
+    store = ArtifactStore(args.artifact_root.absolute())
+    try:
+        result = calculate(request, context=context, artifact_store=store, run_id=args.run_id)
+    except (ValueError, OSError, RuntimeError, KeyError) as error:
+        import sys
+        for note in getattr(error, "__notes__", ()):
+            print(note, file=sys.stderr)
+        raise
+    return _report_native_stage_result(result)
+
+
+def _run_ion_processor_analysis(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.inputs.ion_processor_records import IonProcessorRecordedAnalysisRequest
+    from msplatform.io.manifest_records import file_record
+    from msplatform.storage import ArtifactStore
+
+    source = file_record(args.source_manifest.resolve(strict=True), "required_evidence")
+    result = calculate(IonProcessorRecordedAnalysisRequest(source),
+                       artifact_store=ArtifactStore(args.artifact_root.absolute()), budget_bytes=args.reserve_bytes)
+    print(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2))
+    return 0
+
+
+def _run_ip_recorded_comparison(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.storage import ArtifactStore
+
+    if args.command == "ip-geometry-compare":
+        from msplatform.inputs.ip_geometry_comparison import read_geometry_comparison_request
+        request = read_geometry_comparison_request(args.request)
+    else:
+        from msplatform.inputs.ip_extraction_response import read_extraction_response_request
+        request = read_extraction_response_request(args.request)
+    result = calculate(request, artifact_store=ArtifactStore(args.artifact_root.absolute()), budget_bytes=args.reserve_bytes)
+    print(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2, default=str))
+    return 0
+
+
+def _run_ip_gui_replay(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.execution.context import execution_context_from_record
+    from msplatform.inputs.ip_gui_replay import IonProcessorGuiFinalizeRequest, IonProcessorGuiPrepareRequest
+    from msplatform.storage import ArtifactStore
+
+    if args.command == "ip-gui-replay-prepare":
+        request = IonProcessorGuiPrepareRequest(args.baseline_run, args.repeat_fly_count)
+    else:
+        request = IonProcessorGuiFinalizeRequest(args.replay_run, args.manual_gui_confirmed)
+    result = calculate(request, context=execution_context_from_record(args.host_context),
+                       artifact_store=ArtifactStore(args.artifact_root.absolute()), run_id=args.run_id)
+    return _report_native_stage_result(result)
+
+
+def _add_ion_processor_parsers(commands):
+    native = commands.add_parser("ion-processor-native", help="fly the explicit standalone ion processor release")
+    native.add_argument("--source-profile", choices=("functional", "exploration"), default="functional")
+    native.add_argument("--native-field-run", type=Path)
+    replay = commands.add_parser("ion-processor-replay", help="finish missing complete units of a current IP release")
+    replay.add_argument("--source-manifest", type=Path, required=True)
+    for action in (native, replay):
+        action.add_argument("--run-id", required=True)
+        action.add_argument("--configuration-directory", type=Path)
+        action.add_argument("--execution-environment", type=Path, required=True)
+        action.add_argument("--environment-profile", required=True)
+        action.add_argument("--workspace", type=Path, required=True)
+        action.add_argument("--artifact-root", type=Path, required=True)
+        action.set_defaults(handler=_run_ion_processor)
+    recorded = commands.add_parser("ion-processor-analyze", help="publish analysis of a recorded complete IP cohort")
+    for field in ("source-manifest", "artifact-root"):
+        recorded.add_argument("--" + field, type=Path, required=True)
+    recorded.add_argument("--reserve-bytes", type=int, required=True)
+    recorded.set_defaults(handler=_run_ion_processor_analysis)
+    geometry = commands.add_parser("ip-geometry-compare", help="compare explicitly selected recorded IP geometries")
+    response = commands.add_parser("ip-extraction-response", help="compare recorded IP length and lift-voltage response")
+    for comparison in (geometry, response):
+        comparison.add_argument("--request", type=Path, required=True)
+        comparison.add_argument("--artifact-root", type=Path, required=True)
+        comparison.add_argument("--reserve-bytes", type=int, required=True)
+        comparison.set_defaults(handler=_run_ip_recorded_comparison)
+    focus = commands.add_parser('ip-prism-focus', help='analyse focus from one sealed IP-Prism observation run')
+    focus.add_argument('--source-run', type=Path, required=True)
+    focus.add_argument('--analysis-contract', type=Path)
+    focus.add_argument('--artifact-root', type=Path, required=True)
+    focus.add_argument('--reserve-bytes', type=int, required=True)
+    focus.set_defaults(handler=_run_ip_prism_focus)
+    aperture = commands.add_parser('ip-prism-aperture', help='compare apertures using sealed IP-Prism observation runs')
+    aperture.add_argument('--request', type=Path, required=True)
+    aperture.add_argument('--artifact-root', type=Path, required=True)
+    aperture.add_argument('--reserve-bytes', type=int, required=True)
+    aperture.set_defaults(handler=_run_ip_prism_aperture)
+    distance = commands.add_parser('ip-prism-distance-observations', help='analyse sealed IP-Prism distance observations')
+    for field in ('source-run', 'artifact-root'):
+        distance.add_argument('--' + field, type=Path, required=True)
+    distance.add_argument('--reserve-bytes', type=int, required=True)
+    distance.set_defaults(handler=_run_ip_prism_distance_observations)
+    replay = commands.add_parser('ip-prism-assemble-replay', help='assemble a private workbench from recorded IP-Prism fields')
+    for field in ('request', 'host-context', 'artifact-root'):
+        replay.add_argument('--' + field, type=Path, required=True)
+    replay.add_argument('--run-id', required=True)
+    replay.set_defaults(handler=_run_ip_prism_replay_assembly)
+    gui_prepare = commands.add_parser("ip-gui-replay-prepare", help="prepare a native IP workbench for GUI replay")
+    gui_prepare.add_argument("--baseline-run", type=Path, required=True)
+    gui_prepare.add_argument("--repeat-fly-count", type=int, choices=(1, 2), default=1)
+    gui_finalize = commands.add_parser("ip-gui-replay-finalize", help="finalize a stopped IP GUI replay")
+    gui_finalize.add_argument("--replay-run", type=Path, required=True)
+    gui_finalize.add_argument("--manual-gui-confirmed", action="store_true")
+    for action in (gui_prepare, gui_finalize):
+        action.add_argument("--host-context", type=Path, required=True)
+        action.add_argument("--artifact-root", type=Path, required=True)
+        action.add_argument("--run-id", required=True)
+        action.set_defaults(handler=_run_ip_gui_replay)
+
+
+def _run_ip_prism_focus(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.inputs.ip_prism_recorded import RecordedPrismFocusRequest
+    from msplatform.storage import ArtifactStore
+
+    request = RecordedPrismFocusRequest(args.source_run, analysis_contract=args.analysis_contract)
+    root = request.validate_artifact_root(args.artifact_root)
+    result = calculate(request, artifact_store=ArtifactStore(root), budget_bytes=args.reserve_bytes)
+    print(json.dumps(result, indent=2, allow_nan=False))
+    return 0
+
+
+def _run_ip_prism_aperture(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.inputs.ip_prism_aperture import RecordedPrismApertureRequest
+    from msplatform.storage import ArtifactStore
+
+    request = RecordedPrismApertureRequest(args.request)
+    root = request.validate_artifact_root(args.artifact_root)
+    result = calculate(request, artifact_store=ArtifactStore(root), budget_bytes=args.reserve_bytes)
+    print(json.dumps(result, indent=2, allow_nan=False))
+    return 0
+
+
+def _run_ip_prism_distance_observations(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.inputs.ip_prism_distance_observations import RecordedPrismDistanceObservationsRequest
+    from msplatform.storage import ArtifactStore
+
+    request = RecordedPrismDistanceObservationsRequest(args.source_run)
+    root = request.validate_artifact_root(args.artifact_root)
+    result = calculate(request, artifact_store=ArtifactStore(root), budget_bytes=args.reserve_bytes)
+    print(json.dumps(result, indent=2, allow_nan=False))
+    return 0
+
+
+def _run_ip_prism_replay_assembly(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.execution.context import execution_context_from_record
+    from msplatform.inputs.ip_prism_replay import PrismReplayAssemblyRequest
+    from msplatform.storage import ArtifactStore
+
+    request = PrismReplayAssemblyRequest(args.request)
+    context = execution_context_from_record(args.host_context)
+    root = request.validate_artifact_root(args.artifact_root)
+    result = calculate(request, context=context, artifact_store=ArtifactStore(root), run_id=args.run_id)
+    return _report_native_stage_result(result)
+
+
+def _run_sds_collision_source(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.inputs.sds_collision_source import SDSCollisionSourceRequest
+    from msplatform.storage import ArtifactStore
+
+    request = SDSCollisionSourceRequest(source_reference_path=args.source_reference,
+                                        interface_path=args.interface, output_dir=args.output_dir)
+    receipt = calculate(request, artifact_store=ArtifactStore(args.artifact_root.absolute()))
+    print(json.dumps({**receipt, "manifest": str(receipt["manifest"])},
+                     ensure_ascii=False, allow_nan=False, indent=2))
+    return 0
+
+
+def _run_sds_preparation(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.inputs.sds_preparation import C0InputPreparationRequest, SDSUniformInputPreparationRequest
+    from msplatform.storage import ArtifactStore
+
+    common = dict(output_dir=args.output_dir, resolved_path=args.resolved, numerics_path=args.numerics,
+                  science_path=args.science, interface_path=args.interface, environment_path=args.environment,
+                  placement_path=args.placement, simion_exe=args.simion_exe)
+    if args.command == "sds-prepare-collisionless":
+        request = C0InputPreparationRequest(**common)
+    else:
+        request = SDSUniformInputPreparationRequest(
+            **common, gas_science_path=args.gas_science, source_spec_path=args.source_spec,
+            uniform_spec_path=args.uniform_spec, collision_sds_dir=args.collision_sds_dir,
+            source_to_device_path=args.source_to_device,
+        )
+    options = {"artifact_store": ArtifactStore(args.artifact_root.absolute())} if args.artifact_root else {}
+    receipt = calculate(request, **options)
+    print(json.dumps(receipt, ensure_ascii=False, allow_nan=False, indent=2))
+    return 0
+
+
+def _add_sds_preparation_commands(commands) -> None:
+    collisionless = commands.add_parser("sds-prepare-collisionless", help="prepare the fixed dual-cone C0 input files")
+    uniform = commands.add_parser("sds-prepare-uniform", help="prepare the explicit uniform-rear SDS input files")
+    for parser in (collisionless, uniform):
+        for option in ("output-dir", "resolved", "numerics", "science", "interface", "environment"):
+            parser.add_argument("--" + option, type=Path, required=True)
+        for option in ("placement", "simion-exe", "artifact-root"):
+            parser.add_argument("--" + option, type=Path)
+        parser.set_defaults(handler=_run_sds_preparation)
+    for option in ("gas-science", "source-spec", "uniform-spec", "collision-sds-dir"):
+        uniform.add_argument("--" + option, type=Path, required=True)
+    uniform.add_argument("--source-to-device", type=Path)
+
+
+def _run_oa_source_diagnostic(args) -> int:
+    from contextlib import ExitStack
+
+    from msplatform.compute.api import calculate
+    from msplatform.inputs.oa_source_assessment import (
+        OaAxialFocusabilityRequest, OaRealFieldSelectionRequest, OaSourceAssessmentRequest,
+        OaSourceConditionComparisonRequest, parse_axial_designs,
+    )
+    from msplatform.io.manifest_records import file_record, guarded_input_records
+    from msplatform.io.strict_json import parse_json_object
+    from msplatform.storage import ArtifactStore
+
+    with ExitStack() as held:
+        if args.command == 'oa-source-assess':
+            request = OaSourceAssessmentRequest(
+                file_record(args.state_table.resolve(strict=True), 'required_evidence'), args.source_id, args.cohort_salt,
+                args.mother_particle_count, args.time_series_sample_index, args.bootstrap_replicates, args.bootstrap_seed,
+            )
+        elif args.command == 'oa-source-compare':
+            request = OaSourceConditionComparisonRequest(args.first_run_id, args.second_run_id)
+        elif args.command == 'oa-recorded-field-selection':
+            request = OaRealFieldSelectionRequest(args.source_run_id,
+                file_record(args.pool.resolve(strict=True), 'required_evidence'),
+                file_record(args.paired_observations.resolve(strict=True), 'required_evidence'),
+                tuple(args.state_scale))
+        else:
+            designs = args.designs.resolve(strict=True)
+            held.enter_context(guarded_input_records((file_record(designs, 'required_evidence'),)))
+            author = parse_json_object(designs.read_bytes(), source=str(designs))
+            request = OaAxialFocusabilityRequest(
+                args.first_run_id, args.second_run_id, parse_axial_designs(author), author['mass_to_charge_th'],
+                bootstrap_replicates=args.bootstrap_replicates, bootstrap_seed=args.bootstrap_seed,
+                claim_target=args.claim_target,
+            )
+        result = calculate(request, artifact_store=ArtifactStore(args.artifact_root.absolute()), budget_bytes=args.reserve_bytes)
+    print(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2))
+    return 0
+
+
+def _add_oa_source_diagnostic_parsers(commands):
+    source = commands.add_parser('oa-source-assess', help='diagnose an explicit recorded pre-pulse source')
+    source.add_argument('--state-table', type=Path, required=True)
+    for field in ('source-id', 'cohort-salt'):
+        source.add_argument('--' + field, required=True)
+    source.add_argument('--mother-particle-count', type=int, required=True)
+    source.add_argument('--time-series-sample-index', type=int)
+    pair = commands.add_parser('oa-source-compare', help='compare two published source diagnoses')
+    field_selection = commands.add_parser('oa-recorded-field-selection',
+                                           help='rank fields with published source covariance and recorded trajectory pairs')
+    field_selection.add_argument('--source-run-id', required=True)
+    field_selection.add_argument('--pool', type=Path, required=True)
+    field_selection.add_argument('--paired-observations', type=Path, required=True)
+    field_selection.add_argument('--state-scale', type=float, nargs=6, required=True,
+                                 metavar=('X', 'Y', 'Z', 'VX', 'VY', 'VZ'))
+    focus = commands.add_parser('oa-axial-focusability', help='evaluate declared axial designs on two recorded sources')
+    focus.add_argument('--designs', type=Path, required=True)
+    focus.add_argument('--claim-target', choices=('source_weighted_focus_prediction', 'additional_control_direction'),
+                       default='source_weighted_focus_prediction')
+    for action in (source, focus):
+        action.add_argument('--bootstrap-replicates', type=int, default=200)
+        action.add_argument('--bootstrap-seed', type=int, default=20260825)
+    for action in (pair, focus):
+        action.add_argument('--first-run-id', required=True)
+        action.add_argument('--second-run-id', required=True)
+    for action in (source, pair, focus, field_selection):
+        action.add_argument('--artifact-root', type=Path, required=True)
+        action.add_argument('--reserve-bytes', type=int, required=True)
+        action.set_defaults(handler=_run_oa_source_diagnostic)
 
 
 def _run_oa_working_point_comparison(args) -> int:
@@ -1012,79 +1790,148 @@ def _add_oa_three_zone_design_parsers(commands):
         parser.set_defaults(handler=_run_oa_three_zone_design)
 
 
-def _run_oa_ideal_source(args) -> int:
-    if args.command == "oa-ideal-source-preview":
-        from msplatform.applications.oa_ideal_source import preview
+def _recorded_report_output(path, source_paths):
+    output = path.resolve()
+    if any(output.is_relative_to(source.resolve().parent) for source in source_paths if source is not None):
+        raise ValueError("the report must be written outside its recorded source directories")
+    return output
 
-        result = preview(args.config, input_root=args.input_root, seed=args.seed,
-                         receipt_root=args.receipt_root)
-        print(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2))
-        return 0
-    from msplatform.compute.api import calculate
-    from msplatform.execution.context import load_environment
-    from msplatform.inputs.oa_ideal_source import OaIdealSourceRequest
-    from msplatform.storage import ArtifactStore
 
-    request = OaIdealSourceRequest(args.config, args.input_root, args.seed, args.receipt_root)
-    context = load_environment(args.execution_environment, workspace=args.workspace, profile=args.environment_profile)
-    result = calculate(request, context=context, artifact_store=ArtifactStore(args.artifact_root.absolute()),
-                       run_id=args.run_id, resume_from=args.resume_from, max_workers=args.max_workers)
-    return _report_native_stage_result(result)
+def _run_oa_recorded_axis_compare(args) -> int:
+    from msplatform.applications.oa_recorded_axis import compare_recorded_axis_sources
+    from msplatform.execution.recorded_file_removal import write_json_atomic
+    from msplatform.io.manifest_records import file_record
+
+    sources = {
+        "square_manifest": args.square_manifest,
+        "cylindrical_manifest": args.cylindrical_manifest,
+        "square_trajectory_manifest": args.square_trajectory_manifest,
+        "cylindrical_trajectory_manifest": args.cylindrical_trajectory_manifest,
+    }
+    output = _recorded_report_output(args.output, sources.values())
+    report = compare_recorded_axis_sources(
+        **{name: file_record(path, "required_evidence") if path is not None else None
+           for name, path in sources.items()}
+    )
+    write_json_atomic(output, report)
+    print(f"OA_RECORDED_AXIS_REPORT={output}")
+    return 0
+
+
+def _run_oa_recorded_c3_compare(args) -> int:
+    from msplatform.applications.oa_recorded_c3 import compare_recorded_c3_sources
+    from msplatform.execution.recorded_file_removal import write_json_atomic
+    from msplatform.io.manifest_records import file_record
+
+    def paths_by_scale(items):
+        paths = {}
+        for item in items:
+            label, separator, path = item.partition("=")
+            if not separator or not path:
+                raise ValueError("recorded C3 manifests require SCALE=PATH")
+            scale = float(label)
+            if scale not in (-2, -1, 0, 1, 2) or scale in paths:
+                raise ValueError("recorded C3 manifest scales must be distinct members of -2, -1, 0, 1, 2")
+            paths[scale] = Path(path)
+        return paths
+
+    flights = paths_by_scale(args.flight_manifest)
+    axes = paths_by_scale(args.axis_manifest or ())
+    output = _recorded_report_output(args.output, (*flights.values(), *axes.values()))
+    report = compare_recorded_c3_sources(
+        flight_manifests={scale: file_record(path, "required_evidence") for scale, path in flights.items()},
+        axis_manifests={scale: file_record(path, "required_evidence") for scale, path in axes.items()} or None,
+        bootstrap_seed=args.bootstrap_seed,
+        bootstrap_replicates=args.bootstrap_replicates,
+        axis_reference_derivative_ns_per_h=args.axis_reference_derivative_ns_per_h,
+        dt_us_values=tuple(args.axis_reference_dt_us or (1e-4, 5e-5, 2.5e-5)),
+    )
+    write_json_atomic(output, report)
+    print(f"OA_RECORDED_C3_REPORT={output}")
+    return 0
+
+
+def _run_oa_recorded_aperture(args) -> int:
+    from msplatform.applications.oa_recorded_aperture import (
+        compare_recorded_full_flight_apertures, compare_recorded_pre_pulse_apertures,
+    )
+    from msplatform.execution.recorded_file_removal import write_json_atomic
+    from msplatform.io.manifest_records import file_record
+
+    paths = {}
+    for item in args.source_manifest:
+        run_id, separator, path = item.partition("=")
+        if not separator or not run_id or not path or run_id in paths:
+            raise ValueError("aperture comparison requires distinct RUN_ID=PATH source manifests")
+        paths[run_id] = Path(path)
+    output = _recorded_report_output(args.output, (args.campaign, *paths.values()))
+    campaign = file_record(args.campaign, "required_evidence")
+    sources = {run_id: file_record(path, "required_evidence") for run_id, path in paths.items()}
+    if args.command == "oa-recorded-aperture-pre-pulse":
+        report = compare_recorded_pre_pulse_apertures(
+            campaign=campaign, screen_manifests=sources, threshold_mm=args.axial_width_threshold_mm,
+        )
+    else:
+        report = compare_recorded_full_flight_apertures(
+            campaign=campaign, parent_manifests=sources, threshold_mm=args.axial_width_threshold_mm,
+        )
+        output = _recorded_report_output(output, (Path(record["path"]) for record in report["child_manifests"].values()))
+    write_json_atomic(output, report)
+    print(f"OA_RECORDED_APERTURE_REPORT={output}")
+    return 0
+
+
+def _run_oa_recorded_locked_prediction(args) -> int:
+    from msplatform.applications.oa_recorded_locked_prediction import compare_recorded_locked_prediction
+    from msplatform.execution.recorded_file_removal import write_json_atomic
+    from msplatform.io.manifest_records import file_record
+
+    flights = {}
+    for item in args.flight_manifest:
+        direction, separator, path = item.partition("=")
+        if not separator or not path or direction in flights:
+            raise ValueError("locked prediction requires distinct DIRECTION=PATH flight manifests")
+        flights[direction] = Path(path)
+    output = _recorded_report_output(args.output, (args.c3_report, args.case, *flights.values()))
+    report = compare_recorded_locked_prediction(
+        c3_report=file_record(args.c3_report, "required_evidence"), case=file_record(args.case, "required_evidence"),
+        flight_manifests={direction: file_record(path, "required_evidence") for direction, path in flights.items()},
+    )
+    verified_c3 = (Path(record["path"]) for group in report["c3_sources"].values() for record in group.values())
+    output = _recorded_report_output(output, verified_c3)
+    write_json_atomic(output, report)
+    print(f"OA_RECORDED_LOCKED_PREDICTION_REPORT={output}")
+    return 0
 
 
 def _build_parser() -> argparse.ArgumentParser:
     """Build the single installed CLI and its actual capability subcommands."""
     parser = argparse.ArgumentParser(prog="msplatform")
     commands = parser.add_subparsers(dest="command", required=True)
-    recorded = commands.add_parser("ion-processor-analyze", help="publish analysis of a recorded complete IP cohort")
-    for field in ("source-manifest", "artifact-root"):
-        recorded.add_argument("--" + field, type=Path, required=True)
-    recorded.add_argument("--reserve-bytes", type=int, required=True)
-    recorded.set_defaults(handler=_run_ion_processor_analysis)
+    from msplatform.applications.artifact_layout_verification import add_layout_verification_arguments, run_layout_verification
+
+    layout_verification = commands.add_parser("verify-artifact-layout", help="read and verify registered artifact layouts")
+    add_layout_verification_arguments(layout_verification)
+    layout_verification.set_defaults(handler=lambda args: run_layout_verification(args, layout_verification))
+    truncation = commands.add_parser("oa-truncation", help="compare truncation in two recorded OA detector tables")
+    for field in ("left", "right", "settings", "artifact-root"):
+        truncation.add_argument("--" + field, type=Path, required=True)
+    truncation.add_argument("--reserve-bytes", type=int, required=True)
+    truncation.add_argument("--geometry", type=Path)
+    truncation.add_argument("--left-label", default="COMSOL")
+    truncation.add_argument("--right-label", default="SIMION")
+    truncation.add_argument("--mass", type=float, default=524.0)
+    truncation.set_defaults(handler=_run_oa_truncation)
+    _add_oa_ion11_source_parser(commands)
+    _add_oa_peak_parsers(commands)
+    from msplatform.applications.dual_cone_trajectory_projection import add_projection_arguments, run_projection
+
+    projection = commands.add_parser("dual-cone-trajectory-projection", help="plot a recorded dual-cone SIMION trajectory")
+    add_projection_arguments(projection)
+    projection.set_defaults(handler=run_projection)
+    _add_assembly_parsers(commands)
     _add_oa_three_zone_design_parsers(commands)
-    cross = commands.add_parser("oa-cross-solver-reanalysis", help="compare sealed OA field and trajectory exports without native execution")
-    for field in ("diagnostic-manifest", "flight-manifest", "artifact-root"):
-        cross.add_argument("--" + field, type=Path, required=True)
-    cross.add_argument("--particle-id", type=int, action="append", required=True)
-    cross.add_argument("--reserve-bytes", type=int, required=True)
-    cross.set_defaults(handler=_run_oa_cross_solver_reanalysis)
-
-    for name in ("oa-axis-field-compare", "oa-trajectory-compare"):
-        export = commands.add_parser(name, help="compare explicitly selected OA exports without a native run")
-        for field in ("comsol", "simion", "artifact-root", "contract"):
-            export.add_argument("--" + field, type=Path, required=True)
-        export.add_argument("--reserve-bytes", type=int, required=True)
-        if name == "oa-trajectory-compare":
-            export.add_argument("--arrivals", type=Path, required=True)
-            export.add_argument("--particle-ids", required=True, help="comma-separated particle IDs")
-        export.set_defaults(handler=_run_oa_export_comparison)
-
-    axis = commands.add_parser("oa-saved-axis-field", help="sample the axis field of an explicitly selected archived solution")
-    axis.add_argument("--backend", choices=("comsol", "simion"), required=True)
-    for field in ("asset-manifest", "host-context", "artifact-root"):
-        axis.add_argument("--" + field, type=Path, required=True)
-    axis.add_argument("--flight-manifest", type=Path)
-    axis.add_argument("--diagnostic-manifest", type=Path)
-    axis.set_defaults(handler=_run_oa_saved_axis_field)
-    vector = commands.add_parser("oa-saved-vector-field", help="compare saved accelerator fields along an explicitly selected trajectory")
-    for field in ("flight-manifest", "asset-manifest", "diagnostic-manifest", "trajectory-manifest", "host-context", "artifact-root"):
-        vector.add_argument("--" + field, type=Path, required=True)
-    vector.set_defaults(handler=_run_oa_saved_vector_field)
-    trajectory = commands.add_parser("oa-saved-trajectory", help="read selected particles from an explicit archived OA model")
-    for field in ("flight-manifest", "asset-manifest", "host-context", "artifact-root"):
-        trajectory.add_argument("--" + field, type=Path, required=True)
-    trajectory.add_argument("--particle-id", type=int, action="append", required=True)
-    trajectory.set_defaults(handler=_run_oa_saved_trajectory)
-
-    transverse_field = commands.add_parser("oa-transverse-field", help="compare transverse OA field samples with their baseline")
-    for field in ("input", "baseline", "output-dir"):
-        transverse_field.add_argument("--" + field, type=Path, required=True)
-    transverse_field.set_defaults(handler=_run_oa_transverse_field)
-    saved_transverse = commands.add_parser("oa-sample-saved-transverse-field", help="sample a published OA field model")
-    for field in ("model-reference", "execution-environment", "workspace", "artifact-root"):
-        saved_transverse.add_argument("--" + field, type=Path, required=True)
-    saved_transverse.add_argument("--environment-profile", required=True)
-    saved_transverse.set_defaults(handler=_run_oa_saved_transverse_field)
+    _add_oa_source_diagnostic_parsers(commands)
     working_point = commands.add_parser("oa-working-point-compare", help="compare two recorded OA working points")
     for field in ("inherited-manifest", "adjusted-manifest", "artifact-root"):
         working_point.add_argument("--" + field, type=Path, required=True)
@@ -1099,42 +1946,40 @@ def _build_parser() -> argparse.ArgumentParser:
     residual.add_argument("--artifact-root", type=Path, required=True)
     residual.add_argument("--reserve-bytes", type=int, required=True)
     residual.set_defaults(handler=_run_oa_connector_residual)
-    ideal_source = commands.add_parser("oa-ideal-source", help="calculate one explicit OA ideal-field source configuration")
-    preview_source = commands.add_parser("oa-ideal-source-preview", help="select OA ideal-field source inputs without running")
-    for action in (ideal_source, preview_source):
-        action.add_argument("--config", type=Path, required=True)
-        action.add_argument("--input-root", type=Path, required=True)
-        action.add_argument("--seed", type=int, required=True)
-        action.add_argument("--receipt-root", type=Path)
-        action.set_defaults(handler=_run_oa_ideal_source)
-    for field in ("execution-environment", "workspace", "artifact-root"):
-        ideal_source.add_argument("--" + field, type=Path, required=True)
-    ideal_source.add_argument("--environment-profile", required=True)
-    ideal_source.add_argument("--run-id", required=True)
-    ideal_source.add_argument("--resume-from", type=Path)
-    ideal_source.add_argument("--max-workers", type=int)
-
-    closure = commands.add_parser("oa-longitudinal-closure", help="compare recorded OA longitudinal field and arrival diagnostics")
-    for field in ("comsol-axis", "simion-axis", "comparison", "artifact-root"):
-        closure.add_argument("--" + field, type=Path, required=True)
-    closure.add_argument("--reserve-bytes", type=int, required=True)
-    closure.set_defaults(handler=_run_oa_longitudinal_closure)
-
-    truncation = commands.add_parser("oa-truncation", help="compare truncation in two recorded OA detector tables")
-    for field in ("left", "right", "settings", "artifact-root"):
-        truncation.add_argument("--" + field, type=Path, required=True)
-    truncation.add_argument("--reserve-bytes", type=int, required=True)
-    truncation.add_argument("--geometry", type=Path)
-    truncation.add_argument("--left-label", default="COMSOL")
-    truncation.add_argument("--right-label", default="SIMION")
-    truncation.add_argument("--mass", type=float, default=524.0)
-    truncation.set_defaults(handler=_run_oa_truncation)
-    _add_rf_analysis_parsers(commands)
-    events = commands.add_parser("mr-recorded-event-report", help="analyze one recorded MR SIMION flight")
-    events.add_argument("--log", type=Path, required=True)
-    events.add_argument("--recorded-input-manifest", type=Path, required=True)
-    events.add_argument("--recorded-source-key", required=True, help="exact source member of the recorded manifest")
-    events.add_argument("--output", type=Path, required=True)
+    recorded_axis = commands.add_parser("oa-recorded-axis-compare", help="compare recorded square and cylindrical axis fields")
+    for field in ("square-manifest", "cylindrical-manifest", "output"):
+        recorded_axis.add_argument(f"--{field}", type=Path, required=True)
+    for field in ("square-trajectory-manifest", "cylindrical-trajectory-manifest"):
+        recorded_axis.add_argument(f"--{field}", type=Path)
+    recorded_axis.set_defaults(handler=_run_oa_recorded_axis_compare)
+    recorded_c3 = commands.add_parser("oa-recorded-c3-compare", help="compare five recorded C3 control points")
+    recorded_c3.add_argument("--flight-manifest", action="append", required=True, metavar="SCALE=PATH")
+    c3_reference = recorded_c3.add_mutually_exclusive_group()
+    c3_reference.add_argument("--axis-manifest", action="append", metavar="SCALE=PATH")
+    c3_reference.add_argument("--axis-reference-derivative-ns-per-h", type=float)
+    recorded_c3.add_argument("--axis-reference-dt-us", action="append", type=float)
+    recorded_c3.add_argument("--bootstrap-seed", type=int, default=20260825)
+    recorded_c3.add_argument("--bootstrap-replicates", type=int, default=400)
+    recorded_c3.add_argument("--output", type=Path, required=True)
+    recorded_c3.set_defaults(handler=_run_oa_recorded_c3_compare)
+    locked = commands.add_parser("oa-recorded-locked-prediction", help="compare three recorded C4 locked flights")
+    for field in ("c3-report", "case", "output"):
+        locked.add_argument(f"--{field}", type=Path, required=True)
+    locked.add_argument("--flight-manifest", action="append", required=True, metavar="DIRECTION=PATH")
+    locked.set_defaults(handler=_run_oa_recorded_locked_prediction)
+    for suffix in ("pre-pulse", "full-flight"):
+        aperture = commands.add_parser(f"oa-recorded-aperture-{suffix}",
+                                       help=f"compare the recorded {suffix} aperture observations")
+        aperture.add_argument("--campaign", type=Path, required=True)
+        aperture.add_argument("--source-manifest", action="append", required=True, metavar="RUN_ID=PATH")
+        aperture.add_argument("--axial-width-threshold-mm", type=float, default=4.0)
+        aperture.add_argument("--output", type=Path, required=True)
+        aperture.set_defaults(handler=_run_oa_recorded_aperture)
+    sds = commands.add_parser("sds-collision-source", help="project a published gas field for SIMION SDS")
+    for option in ("source-reference", "interface", "output-dir", "artifact-root"):
+        sds.add_argument("--" + option, type=Path, required=True)
+    sds.set_defaults(handler=_run_sds_collision_source)
+    _add_sds_preparation_commands(commands)
     wehnelt = commands.add_parser("wehnelt-build-only", help="build and cold-reopen the unsolved Wehnelt model")
     wehnelt.add_argument("--baseline", type=Path, required=True)
     wehnelt.add_argument("--numerical-modes", type=Path, required=True)
@@ -1143,6 +1988,7 @@ def _build_parser() -> argparse.ArgumentParser:
     wehnelt.add_argument("--environment-profile", required=True)
     wehnelt.add_argument("--workspace", type=Path, required=True)
     wehnelt.add_argument("--artifact-root", type=Path, required=True)
+    wehnelt.set_defaults(handler=_run_wehnelt_build_only)
     paired = commands.add_parser("paired-static-field", help="compare COMSOL and SIMION on one explicit static BVP")
     paired.add_argument("request", type=Path)
     paired.add_argument("--comsol-source", choices=("fresh", "saved_samples", "saved_model", "failed_prepared"), default="fresh")
@@ -1153,80 +1999,30 @@ def _build_parser() -> argparse.ArgumentParser:
     paired.add_argument("--artifact-root", type=Path, required=True)
     paired.add_argument("--run-id", required=True)
     paired.add_argument("--reserve-bytes", type=int, required=True)
-    geometry = commands.add_parser("ip-geometry-compare", help="compare explicitly selected recorded IP geometries")
-    response = commands.add_parser("ip-extraction-response", help="compare recorded IP length and lift-voltage response")
-    for comparison in (geometry, response):
-        comparison.add_argument("--request", type=Path, required=True)
-        comparison.add_argument("--artifact-root", type=Path, required=True)
-        comparison.add_argument("--reserve-bytes", type=int, required=True)
-        comparison.set_defaults(handler=_run_ip_recorded_comparison)
-    focus = commands.add_parser('ip-prism-focus', help='analyse focus from one sealed IP-Prism observation run')
-    focus.add_argument('--source-run', type=Path, required=True)
-    focus.add_argument('--analysis-contract', type=Path)
-    focus.add_argument('--artifact-root', type=Path, required=True)
-    focus.add_argument('--reserve-bytes', type=int, required=True)
-    focus.set_defaults(handler=_run_ip_prism_focus)
-    aperture = commands.add_parser('ip-prism-aperture', help='compare apertures using sealed IP-Prism observation runs')
-    aperture.add_argument('--request', type=Path, required=True)
-    aperture.add_argument('--artifact-root', type=Path, required=True)
-    aperture.add_argument('--reserve-bytes', type=int, required=True)
-    aperture.set_defaults(handler=_run_ip_prism_aperture)
-    distance = commands.add_parser('ip-prism-distance-observations', help='analyse sealed IP-Prism distance observations')
-    for field in ('source-run', 'artifact-root'):
-        distance.add_argument('--' + field, type=Path, required=True)
-    distance.add_argument('--reserve-bytes', type=int, required=True)
-    distance.set_defaults(handler=_run_ip_prism_distance_observations)
-    replay = commands.add_parser('ip-prism-assemble-replay', help='assemble a private workbench from recorded IP-Prism fields')
-    for field in ('request', 'host-context', 'artifact-root'):
-        replay.add_argument('--' + field, type=Path, required=True)
-    replay.add_argument('--run-id', required=True)
-    replay.set_defaults(handler=_run_ip_prism_replay_assembly)
-    native = commands.add_parser("ion-processor-native", help="fly the explicit standalone ion processor release")
-    native.add_argument("--source-profile", choices=("functional", "exploration"), default="functional")
-    native.add_argument("--native-field-run", type=Path)
-    replay = commands.add_parser("ion-processor-replay", help="finish missing complete units of a current IP release")
-    replay.add_argument("--source-manifest", type=Path, required=True)
-    for action in (native, replay):
-        action.add_argument("--run-id", required=True)
-        action.add_argument("--configuration-directory", type=Path)
-        action.add_argument("--execution-environment", type=Path, required=True)
-        action.add_argument("--environment-profile", required=True)
-        action.add_argument("--workspace", type=Path, required=True)
-        action.add_argument("--artifact-root", type=Path, required=True)
-        action.set_defaults(handler=_run_ion_processor)
-    gui_prepare = commands.add_parser("ip-gui-replay-prepare", help="prepare a native IP workbench for GUI replay")
-    gui_prepare.add_argument("--baseline-run", type=Path, required=True)
-    gui_prepare.add_argument("--repeat-fly-count", type=int, choices=(1, 2), default=1)
-    gui_finalize = commands.add_parser("ip-gui-replay-finalize", help="finalize a stopped IP GUI replay")
-    gui_finalize.add_argument("--replay-run", type=Path, required=True)
-    gui_finalize.add_argument("--manual-gui-confirmed", action="store_true")
-    for action in (gui_prepare, gui_finalize):
-        action.add_argument("--host-context", type=Path, required=True)
-        action.add_argument("--artifact-root", type=Path, required=True)
-        action.add_argument("--run-id", required=True)
-        action.set_defaults(handler=_run_ip_gui_replay)
-    mr_commands = {
-        "mr-mirror-family": "calculate an explicitly specified MR mirror family",
-        "mr-timestep-convergence": "compare three explicitly recorded MR timestep runs",
-        "mr-bunch-pulse-schedule": "freeze a complete recorded bunch safe-exit schedule",
-    }
-    for name, description in mr_commands.items():
-        action = commands.add_parser(name, help=description)
-        action.add_argument("--request", type=Path, required=True)
-        action.add_argument("--artifact-root", type=Path, required=True)
-        action.add_argument("--host-context", type=Path, required=True)
-        action.add_argument("--run-id", required=True)
-        action.add_argument("--reserve-bytes", type=int)
-        action.set_defaults(handler=_run_mr_request)
-    recover = commands.add_parser("recover-store-stage", help="finish an attributed terminal stage or Run publication")
-    recover.add_argument("--artifact-root", type=Path, required=True)
-    recover.add_argument("--project", required=True)
-    recover.add_argument("--mode", required=True)
-    recover.add_argument("--stage-asset-id")
-    recover.add_argument("--store-run-id")
-    recover.add_argument("--host-context", type=Path)
-    recover.set_defaults(handler=_run_store_recovery)
-
+    pulse = commands.add_parser("paired-accelerator-pulse", help="prepare or compare one paired finite-pulse diagnostic")
+    pulse.add_argument("request", type=Path)
+    pulse.add_argument("--mode", choices=("prepare", "execute"), required=True)
+    pulse.add_argument("--execution-environment", type=Path, required=True)
+    pulse.add_argument("--profile", required=True)
+    pulse.add_argument("--workspace", type=Path, required=True)
+    pulse.add_argument("--artifact-root", type=Path, required=True)
+    pulse.add_argument("--run-id", required=True)
+    pulse.add_argument("--reserve-bytes", type=int, required=True)
+    pulse.add_argument("--predecessor-manifest", type=Path)
+    pulse.add_argument("--execution-budget", type=Path)
+    pulse.add_argument("--authorize-solver", action="store_true")
+    pulse.set_defaults(handler=_run_paired_accelerator_pulse)
+    compensation = commands.add_parser("reflectron-compensate", help="prepare corrected ring drives from a published axis fit")
+    for name in ("author", "axis-samples", "execution-environment", "workspace", "artifact-root"):
+        compensation.add_argument("--" + name, type=Path, required=True)
+    for name in ("instance-id", "output-name", "profile"):
+        compensation.add_argument("--" + name, required=True)
+    compensation.set_defaults(handler=_run_reflectron_compensation)
+    comparison = commands.add_parser("reflectron-compare", help="compare two published reflectron runs")
+    comparison.add_argument("request", type=Path)
+    comparison.add_argument("--artifact-root", type=Path, required=True)
+    comparison.set_defaults(handler=_run_reflectron_compensation)
+    _add_ion_processor_parsers(commands)
     gas_flow = commands.add_parser("gas-flow", help="solve or re-export the explicit dual-cone gas model")
     for name in ("baseline", "geometry", "science", "numerics", "environment"):
         gas_flow.add_argument("--" + name, type=Path, required=True)
@@ -1237,10 +2033,10 @@ def _build_parser() -> argparse.ArgumentParser:
     gas_flow.add_argument("--run-id")
     gas_flow.add_argument("--resume-reference", type=Path)
     validate = commands.add_parser("validate", help="resolve SI inputs and check supported capabilities")
-    validate.add_argument("recipe")
+    validate.add_argument("trace_input")
     validate.add_argument("--artifact-root", help="Store holding explicitly referenced native evidence")
-    run = commands.add_parser("run", help="trace a recipe and publish complete evidence")
-    run.add_argument("recipe")
+    run = commands.add_parser("run", help="trace a captured input and publish complete evidence")
+    run.add_argument("trace_input")
     run.add_argument("--artifact-root", required=True)
     run.add_argument("--source-revision", help="explicit repository SHA for provenance; never a cache invalidation key")
     for name in ("high-water-bytes", "low-water-bytes"):
@@ -1273,83 +2069,202 @@ def _build_parser() -> argparse.ArgumentParser:
     gc = commands.add_parser("gc", help="collect only policy-eligible unprotected caches")
     gc.add_argument("--artifact-root", required=True)
     gc.add_argument("--target-bytes", type=int, default=0)
-    for suffix in ("pre-pulse", "full-flight"):
-        aperture = commands.add_parser(f"oa-recorded-aperture-{suffix}",
-                                       help=f"compare the recorded {suffix} aperture observations")
-        aperture.add_argument("--campaign", type=Path, required=True)
-        aperture.add_argument("--source-manifest", action="append", required=True, metavar="RUN_ID=PATH")
-        aperture.add_argument("--axial-width-threshold-mm", type=float, default=4.0)
-        aperture.add_argument("--output", type=Path, required=True)
-        aperture.set_defaults(handler=_run_oa_recorded_aperture)
     _add_rf_stationary_parser(commands)
     _add_rf_mass_filter_parser(commands)
     _add_rf_transport_request_parsers(commands)
-    _add_simion_layout_registration_parser(commands)
+    _add_rf_analysis_parsers(commands)
     _add_oa_two_zone_parser(commands)
+    _add_mr_request_parsers(commands)
+    _add_oa_diagnostics_and_recovery_parsers(commands)
+    _add_simion_layout_registration_parser(commands)
     return parser
 
 
-def _run_ip_prism_focus(args) -> int:
+def _add_assembly_parsers(commands) -> None:
+    compile_plan = commands.add_parser("assembly-compile", help="compile an explicit current assembly composition")
+    for name in ("composition", "components", "source-root", "plan-output"):
+        compile_plan.add_argument("--" + name, type=Path, required=True)
+    compile_plan.add_argument("--local-scope", type=Path)
+    compile_plan.add_argument("--artifact-root", type=Path)
+    compile_plan.set_defaults(handler=_run_assembly)
+
+    verify_plan = commands.add_parser("assembly-verify", help="verify a current assembly plan and its sources")
+    verify_plan.add_argument("--plan", type=Path, required=True)
+    verify_plan.add_argument("--source-root", type=Path)
+    verify_plan.add_argument("--artifact-root", type=Path)
+    verify_plan.set_defaults(handler=_run_assembly)
+
+    check_connection = commands.add_parser("connection-validate", help="validate an explicit component port connection")
+    for name in ("registry", "source-root", "output"):
+        check_connection.add_argument("--" + name, type=Path, required=True)
+    check_connection.add_argument("--profile-id", required=True)
+    check_connection.add_argument("--artifact-root", type=Path)
+    check_connection.set_defaults(handler=_run_port_connection)
+
+    verify_connection = commands.add_parser("connection-verify", help="verify a connection report and its bound sources")
+    verify_connection.add_argument("--report", type=Path, required=True)
+    verify_connection.add_argument("--source-root", type=Path, required=True)
+    verify_connection.add_argument("--artifact-root", type=Path)
+    verify_connection.set_defaults(handler=_run_port_connection)
+
+
+def _run_oa_truncation(args) -> int:
     from msplatform.compute.api import calculate
-    from msplatform.inputs.ip_prism_recorded import RecordedPrismFocusRequest
+    from msplatform.inputs.oa_truncation import OaTruncationRequest
     from msplatform.storage import ArtifactStore
 
-    request = RecordedPrismFocusRequest(args.source_run, analysis_contract=args.analysis_contract)
-    root = request.validate_artifact_root(args.artifact_root)
-    result = calculate(request, artifact_store=ArtifactStore(root), budget_bytes=args.reserve_bytes)
-    print(json.dumps(result, indent=2, allow_nan=False))
+    request = OaTruncationRequest(left=args.left, right=args.right, settings=args.settings,
+        left_label=args.left_label, right_label=args.right_label, nominal_mass_da=args.mass,
+        geometry=args.geometry)
+    result = calculate(request, artifact_store=ArtifactStore(args.artifact_root.absolute()),
+                       budget_bytes=args.reserve_bytes)
+    print(json.dumps(result, allow_nan=False))
     return 0
 
 
-def _run_ip_prism_aperture(args) -> int:
+def _run_oa_peak(args) -> int:
     from msplatform.compute.api import calculate
-    from msplatform.inputs.ip_prism_aperture import RecordedPrismApertureRequest
+    from msplatform.inputs.oa_peak_comparison import OaPeakComparisonRequest
+    from msplatform.inputs.oa_peak_single import OaPeakSingleRequest, OaPeakSimionRecordingRequest
     from msplatform.storage import ArtifactStore
 
-    request = RecordedPrismApertureRequest(args.request)
-    root = request.validate_artifact_root(args.artifact_root)
-    result = calculate(request, artifact_store=ArtifactStore(root), budget_bytes=args.reserve_bytes)
-    print(json.dumps(result, indent=2, allow_nan=False))
-    return 0
-
-
-def _run_ip_prism_distance_observations(args) -> int:
-    from msplatform.compute.api import calculate
-    from msplatform.inputs.ip_prism_distance_observations import RecordedPrismDistanceObservationsRequest
-    from msplatform.storage import ArtifactStore
-
-    request = RecordedPrismDistanceObservationsRequest(args.source_run)
-    root = request.validate_artifact_root(args.artifact_root)
-    result = calculate(request, artifact_store=ArtifactStore(root), budget_bytes=args.reserve_bytes)
-    print(json.dumps(result, indent=2, allow_nan=False))
-    return 0
-
-
-def _run_ip_prism_replay_assembly(args) -> int:
-    from msplatform.compute.api import calculate
-    from msplatform.execution.context import execution_context_from_record
-    from msplatform.inputs.ip_prism_replay import PrismReplayAssemblyRequest
-    from msplatform.storage import ArtifactStore
-
-    request = PrismReplayAssemblyRequest(args.request)
-    context = execution_context_from_record(args.host_context)
-    root = request.validate_artifact_root(args.artifact_root)
-    result = calculate(request, context=context, artifact_store=ArtifactStore(root), run_id=args.run_id)
-    return _report_native_stage_result(result)
-
-
-def _run_ip_recorded_comparison(args) -> int:
-    from msplatform.compute.api import calculate
-    from msplatform.storage import ArtifactStore
-
-    if args.command == "ip-geometry-compare":
-        from msplatform.inputs.ip_geometry_comparison import read_geometry_comparison_request
-        request = read_geometry_comparison_request(args.request)
+    operation = args.peak_operation
+    if operation == "compare":
+        request = OaPeakComparisonRequest(args.left, args.right, args.mass, args.left_label, args.right_label,
+            args.require_paired_particle_ids, args.bootstrap_resamples, args.bootstrap_seed, args.contract)
     else:
-        from msplatform.inputs.ip_extraction_response import read_extraction_response_request
-        request = read_extraction_response_request(args.request)
-    result = calculate(request, artifact_store=ArtifactStore(args.artifact_root.absolute()), budget_bytes=args.reserve_bytes)
+        column_overrides = {key: value for key, value in {
+            "particle_id": args.particle_id_column, "tof_us": args.tof_column, "event": args.event_column,
+            "pa_instance": args.pa_instance_column, "detector_x_mm": args.x_column,
+            "detector_y_mm": args.y_column, "detector_z_mm": args.z_column,
+        }.items() if value is not None}
+        options = dict(input=args.input, nominal_mass_da=args.mass,
+                       detector_center_x_mm=args.detector_center_x_mm,
+                       detector_center_y_mm=args.detector_center_y_mm,
+                       column_overrides=column_overrides, declared_event=args.declared_event,
+                       export_detected_observations=args.export_detected_observations)
+        if operation == "single":
+            request = OaPeakSingleRequest(**options, label=args.label)
+        else:
+            request = OaPeakSimionRecordingRequest(**options, expected_particles=args.expected_particles,
+                expected_pa_instance=args.expected_pa_instance, expected_detector_z_mm=args.expected_detector_z_mm,
+                detector_radius_mm=args.detector_radius_mm, program_state=args.program_state)
+    result = calculate(request, artifact_store=ArtifactStore(args.artifact_root.absolute()),
+                       budget_bytes=args.reserve_bytes)
     print(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2, default=str))
+    return 0 if result['status'] == 'PASS' else 1
+
+
+def _add_oa_peak_parsers(commands) -> None:
+    peak = commands.add_parser("oa-peak", help="analyze recorded OA detector peaks and comparisons")
+    selections = peak.add_subparsers(dest="peak_operation", required=True)
+    single = selections.add_parser("single", help="analyze one particle table")
+    single.add_argument("--label")
+    recording = selections.add_parser("simion-recording", help="analyze and audit a SIMION recording")
+    for field in ("expected-particles", "expected-pa-instance"):
+        recording.add_argument("--" + field, type=int, required=True)
+    for field in ("expected-detector-z-mm", "detector-radius-mm"):
+        recording.add_argument("--" + field, type=float, required=True)
+    recording.add_argument("--program-state", choices=("on", "off"), default="on")
+    for selection in (single, recording):
+        selection.add_argument("input", type=Path)
+        for field in ("detector-center-x-mm", "detector-center-y-mm"):
+            selection.add_argument("--" + field, type=float)
+        for field in ("particle-id-column", "tof-column", "event-column", "pa-instance-column", "x-column",
+                      "y-column", "z-column", "declared-event"):
+            selection.add_argument("--" + field)
+        selection.add_argument("--export-detected-observations", action="store_true")
+
+    comparison = selections.add_parser("compare", help="compare two recorded detector tables")
+    comparison.add_argument("left", type=Path)
+    comparison.add_argument("right", type=Path)
+    comparison.add_argument("--left-label", default="left")
+    comparison.add_argument("--right-label", default="right")
+    comparison.add_argument("--require-paired-particle-ids", action="store_true")
+    comparison.add_argument("--bootstrap-resamples", type=int, default=0)
+    comparison.add_argument("--bootstrap-seed", type=int, default=20260715)
+    comparison.add_argument("--contract", type=Path)
+    for selection in (single, recording, comparison):
+        selection.add_argument("--artifact-root", type=Path, required=True)
+        selection.add_argument("--reserve-bytes", type=int, required=True)
+        selection.add_argument("--mass", type=float, required=True)
+        selection.set_defaults(handler=_run_oa_peak)
+
+
+def _run_oa_ion11_source(args) -> int:
+    from msplatform.components.single_reflection_oa_tof.particle_source import validate_particle_source
+    from msplatform.execution.recorded_file_removal import write_json_atomic
+    from msplatform.io.file_identity import guarded_file_identity
+    from msplatform.particle_release.dotnet_gaussian_box_ion11 import write_particle_source
+
+    if args.particle_count not in (100, 1000) and not args.allow_nonstandard_diagnostic_count:
+        raise ValueError("Standard particle count must be N=100 or N=1000; use the explicit diagnostic override otherwise")
+    widths = tuple(args.half_width_mm if value is None else value for value in (
+        args.half_width_x_mm, args.half_width_y_mm, args.half_width_z_mm))
+    source = dict(source_path=args.output, particle_count=args.particle_count, mass_amu=args.mass_amu,
+        charge=args.charge, energy_mean_ev=args.energy_mean_ev, energy_std_ev=args.energy_std_ev,
+        half_width_xyz_mm=widths, center_xyz_mm=(args.center_x_mm, args.center_y_mm, args.center_z_mm), seed=args.seed)
+    report = args.validation_report
+    if args.validate_existing:
+        if report is None:
+            raise ValueError("--validate-existing requires --validation-report")
+        if report.resolve() == args.output.resolve() or (report.exists() and args.output.exists()
+                and report.samefile(args.output)):
+            raise ValueError("validation report aliases the original ION11 source")
+        with guarded_file_identity(args.output):
+            result = validate_particle_source(**source)
+            write_json_atomic(report, dict(sorted(result.items())), allow_nan=False)
+        print(f"validated={args.output.resolve()} N={args.particle_count} sha256={result['source_sha256']}")
+        return 0
+    if report is not None:
+        raise ValueError("--validation-report requires --validate-existing")
+    write_particle_source(**source, validator=validate_particle_source)
+    print(f"generated={args.output.resolve()} N={args.particle_count} mass_amu={args.mass_amu} charge={args.charge} seed={args.seed}")
+    return 0
+
+
+def _add_oa_ion11_source_parser(commands) -> None:
+    source = commands.add_parser("oa-ion11-source", help="generate or verify a deterministic OA SIMION ION11 source")
+    source.add_argument("--particle-count", type=int, default=100)
+    source.add_argument("--mass-amu", type=float, default=524, help="particle mass in amu")
+    source.add_argument("--charge", type=int, default=1, help="signed charge in elementary-charge units")
+    source.add_argument("--energy-mean-ev", type=float, default=5, help="Gaussian mean kinetic energy in eV")
+    source.add_argument("--energy-std-ev", type=float, default=0.4)
+    source.add_argument("--half-width-mm", type=float, default=0.5)
+    for axis, center in (("x", -48.8), ("y", 0.0), ("z", -18.42918680341103)):
+        source.add_argument(f"--half-width-{axis}-mm", type=float)
+        source.add_argument(f"--center-{axis}-mm", type=float, default=center)
+    source.add_argument("--seed", type=int, default=20260713)
+    source.add_argument("--output", type=Path, required=True)
+    source.add_argument("--allow-nonstandard-diagnostic-count", action="store_true")
+    source.add_argument("--validate-existing", action="store_true")
+    source.add_argument("--validation-report", type=Path)
+    source.set_defaults(handler=_run_oa_ion11_source)
+
+
+def _run_assembly(args) -> int:
+    from msplatform.applications.assembly import verify_assembly_plan_file, write_assembly_plan
+
+    if args.command == "assembly-compile":
+        path = write_assembly_plan(args.composition, args.components, args.source_root, args.plan_output,
+                                   local_scope_path=args.local_scope, artifact_root=args.artifact_root)
+        print(path)
+    else:
+        verify_assembly_plan_file(args.plan, source_root=args.source_root, artifact_root=args.artifact_root)
+        print("ASSEMBLY_PLAN_VERIFIED=PASS")
+    return 0
+
+
+def _run_port_connection(args) -> int:
+    from msplatform.applications.connection import verify_port_connection_file, write_port_connection_validation
+
+    if args.command == "connection-validate":
+        path = write_port_connection_validation(args.registry, args.profile_id, args.output, args.source_root,
+                                                artifact_root=args.artifact_root)
+        print(path)
+    else:
+        verify_port_connection_file(args.report, source_root=args.source_root, artifact_root=args.artifact_root)
+        print("PORT_CONNECTION_VERIFIED=PASS")
     return 0
 
 
@@ -1360,10 +2275,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if hasattr(args, "handler"):
             return args.handler(args)
-        if args.command == "mr-recorded-event-report":
-            return _run_mr_event_report(args)
-        if args.command == "wehnelt-build-only":
-            return _run_wehnelt_build_only(args)
         if args.command == "paired-static-field":
             return _run_paired_static_field(args)
         if args.command == "rf-stationary":
@@ -1379,26 +2290,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                 from msplatform.execution.context import load_environment
                 context = load_environment(args.execution_environment, workspace=args.workspace, profile=args.profile)
         if args.command == "validate":
-            from msplatform.inputs.tracing_author import read_trace_author
-            from msplatform.tracing import preflight
-            output = read_trace_author(args.recipe).to_dict()
-            if output["schema_version"] == 2:
-                from msplatform.workflows.native_tracing import preflight_native
-                from msplatform.storage import ArtifactStore
-                store = ArtifactStore(args.artifact_root) if args.artifact_root else None
-                output = {"resolved": output, "capabilities": preflight_native(
-                    output, context=context, artifact_store=store)}
-            else:
-                if context is not None:
-                    raise ValueError("reference validation does not consume a native deployment")
-                preflight(output)
+            from msplatform.compute.trace_input import validate_trace_path
+            output = validate_trace_path(args.trace_input, context=context, artifact_root=args.artifact_root)
         elif args.command == "run":
-            from msplatform.workflows.tracing import run_recipe
+            from msplatform.compute.trace_input import calculate_trace_input
             controls = {}
             if args.tracing_execution is not None:
                 from msplatform.io.strict_json import load_json_object
                 controls["tracing_execution"] = load_json_object(args.tracing_execution)
-            output = run_recipe(args.recipe, artifact_root=args.artifact_root,
+            output = calculate_trace_input(args.trace_input, artifact_root=args.artifact_root,
                                 high_water_bytes=args.high_water_bytes, low_water_bytes=args.low_water_bytes,
                                 safety_bytes=args.safety_bytes, reserve_bytes=args.reserve_bytes,
                                 source_revision=args.source_revision, context=context, **controls)

@@ -38,6 +38,7 @@ class ManifestOutputListTests(unittest.TestCase):
             root = Path(directory)
             request = root / "execution_request.json"
             request.write_text(json.dumps({
+                "schema_version": 1, "role": "run_artifact_workflow_request",
                 "package": {"software": []},
                 "prepared": {"owner_kind": "managed_action"},
             }), encoding="utf-8")
@@ -48,6 +49,7 @@ class ManifestOutputListTests(unittest.TestCase):
                 (root / name).write_text('{"status":"checkpoint"}', encoding="utf-8")
             completion = root / "completion.json"
             declaration = {
+                "schema_version": 1, "role": "run_artifact_workflow_completion",
                 "run_config": {"path": str(config)},
                 "status": "failed",
                 "summary": {"status": "failed", "reason": "original"},

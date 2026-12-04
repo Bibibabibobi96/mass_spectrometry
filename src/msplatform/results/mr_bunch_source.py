@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 from typing import Any, Mapping
 
-from msplatform.contracts.machine_contracts import CandidateContractError
+from msplatform.contracts.machine_contracts import ModelContractError
 from msplatform.io.file_identity import file_sha256
 
 
@@ -15,9 +15,9 @@ def read_source_object(path: Path, label: str) -> dict[str, Any]:
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
-        raise CandidateContractError(f"{label} is unreadable") from error
+        raise ModelContractError(f"{label} is unreadable") from error
     if not isinstance(value, dict):
-        raise CandidateContractError(f"{label} must be an object")
+        raise ModelContractError(f"{label} must be an object")
     return value
 
 
@@ -26,7 +26,7 @@ def read_bunch_source_receipt(receipt_path: Path) -> Any:
     try:
         return json.loads(receipt_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
-        raise CandidateContractError("bunch source receipt is unreadable") from error
+        raise ModelContractError("bunch source receipt is unreadable") from error
 
 
 def read_bunch_source_payload_rows(receipt: Mapping[str, Any]) -> list[dict[str, str]]:
@@ -34,27 +34,27 @@ def read_bunch_source_payload_rows(receipt: Mapping[str, Any]) -> list[dict[str,
     for key in ("state_table", "fly2"):
         record = receipt.get(key)
         if not isinstance(record, dict) or not isinstance(record.get("path"), str):
-            raise CandidateContractError(f"bunch source {key} binding is incomplete")
+            raise ModelContractError(f"bunch source {key} binding is incomplete")
         path = Path(record["path"])
         if (
             not path.is_file()
             or path.stat().st_size != record.get("bytes")
             or file_sha256(path).lower() != str(record.get("sha256", "")).lower()
         ):
-            raise CandidateContractError(f"bunch source {key} identity changed")
+            raise ModelContractError(f"bunch source {key} identity changed")
     for key in ("definition", "geometry_contract", "accelerator_provider_receipt"):
         record = receipt.get(key)
         if record is None:
             continue
         if not isinstance(record, dict) or not isinstance(record.get("path"), str):
-            raise CandidateContractError(f"bunch source {key} binding is incomplete")
+            raise ModelContractError(f"bunch source {key} binding is incomplete")
         path = Path(record["path"])
         if (
             not path.is_file()
             or path.stat().st_size != record.get("bytes")
             or file_sha256(path).lower() != str(record.get("sha256", "")).lower()
         ):
-            raise CandidateContractError(f"bunch source {key} identity changed")
+            raise ModelContractError(f"bunch source {key} identity changed")
     state_table_path = Path(receipt["state_table"]["path"])
     with state_table_path.open("r", encoding="utf-8", newline="") as stream:
         rows = list(csv.DictReader(stream))
@@ -69,7 +69,7 @@ def source_cohort_identity(receipt: Mapping[str, Any]) -> dict[str, Any]:
         "expected_particle_ids_sha256", "particle_states_sha256",
     )
     if any(key not in receipt for key in keys):
-        raise CandidateContractError("bunch source receipt lacks cohort identity")
+        raise ModelContractError("bunch source receipt lacks cohort identity")
     return {
         **{key: receipt[key] for key in keys},
         **{key: receipt[key] for key in ("release_energy_distribution", "latent_mother_sequence") if key in receipt},

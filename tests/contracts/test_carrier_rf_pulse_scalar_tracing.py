@@ -6,7 +6,8 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from tests.contracts import test_carrier_rf_pulse_scalar_binding as fixture
-from msplatform.backends.simion import tracing_execution, tracing_units
+from msplatform.applications import tracing_recovery
+from msplatform.adapters.simion import tracing_execution
 
 
 class CarrierRfPulseScalarTracingTests(unittest.TestCase):
@@ -40,13 +41,13 @@ class CarrierRfPulseScalarTracingTests(unittest.TestCase):
                     native_source_rows=[],source_provenance={'clock_records':{'clock_authority':{},'instrument_epoch':{}}},
                     absolute_deadlines_us_by_particle_id={},flight={},propagation={},observations={},numerics={},units=[],
                     scalar_field_basis=basis)
-        first = tracing_units.tracing_applicability(plan)
+        first = tracing_recovery.tracing_applicability(plan)
         changed = copy.deepcopy(plan)
         changed['scalar_field_basis']['bases']['carrier']['records']['field_v']['sha256'] = '0'*64
-        self.assertNotEqual(first, tracing_units.tracing_applicability(changed))
+        self.assertNotEqual(first, tracing_recovery.tracing_applicability(changed))
 
     def test_scalar_observation_preserves_legacy_validation_boundary(self):
-        from msplatform.backends.simion.tracing_field_observation import _validate_field_observation_row
+        from msplatform.adapters.simion.tracing_field_observation import _validate_field_observation_row
         spec = dict(domain_id='detector', buckets=[dict(bucket_id='b',time_min_us=0,time_max_us=2)],deadline_us=2)
         sources = {name:{'field_v':{'path':'C:/fixture/'+name+'.pa'}}
                    for name in ('carrier','rf_reference','pulse_delta')}
@@ -77,7 +78,7 @@ class CarrierRfPulseScalarTracingTests(unittest.TestCase):
 
     def test_split_rf_rejects_historical_scalar_basis_before_owner(self):
         from tests.contracts import test_simion_tracing_execution as tracing_fixture
-        from msplatform.backends.simion import operations
+        from msplatform.applications import simion_operations as operations
         case = tracing_fixture.TracingExecutionPlanTests(methodName='runTest');case.setUp()
         self.addCleanup(case.doCleanups)
         public_root=self.basis_case.root/'public';public_root.mkdir()
@@ -91,7 +92,7 @@ class CarrierRfPulseScalarTracingTests(unittest.TestCase):
 
     def test_split_rf_rejects_derived_historical_basis_before_owner(self):
         from tests.contracts import test_simion_tracing_execution as tracing_fixture
-        from msplatform.backends.simion import operations
+        from msplatform.applications import simion_operations as operations
         from msplatform.execution.terminal_publication import publish_terminal_state
         from msplatform.io.manifest_records import file_record
         from msplatform.results.artifacts import open_artifact

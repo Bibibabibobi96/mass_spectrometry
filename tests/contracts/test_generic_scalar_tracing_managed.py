@@ -11,9 +11,9 @@ from unittest.mock import patch
 
 from tests.contracts import test_generic_scalar_binding as fixture
 from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import make_context
-from msplatform.backends.simion import operations
-from msplatform.backends.simion.generic_scalar_binding import admit_linear_samples
-from msplatform.backends.simion.model import RF_PHYSICS
+from msplatform.applications import simion_operations as operations
+from msplatform.applications.linear_scalar_fields import admit_linear_samples
+from msplatform.adapters.simion.prepared_model import RF_PHYSICS
 from msplatform.execution.run_session import RunSession
 from msplatform.io.manifest_records import file_record
 
@@ -146,7 +146,7 @@ class GenericScalarTracingManagedTests(unittest.TestCase):
                     samples=case.samples,
                 )
                 # Evaluate the same owner-published model through the real Lua consumer and adapter.
-                from msplatform.backends.simion.field_closure import load_field_model
+                from msplatform.applications.field_admission import load_field_model
 
                 case.model = load_field_model(model.reference).model
                 case.model_reference = model.reference

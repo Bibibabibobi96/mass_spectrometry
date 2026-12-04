@@ -4,12 +4,12 @@
 五次项偏置Stripe及保留实体的接地线性Stripe；此前平行镜双偏压方案保留为对照。
 本项目是与单反射 oa-TOF 平级的独立硬件设计线。候选实施与资格状态见PROJECT。
 
-旧 `projects/multi_reflection_tof/` 已退出活动源码树。本组件拥有几何、物理与科研配置；
-`msplatform.workflows.mr_design` 拥有研究执行算法，`msplatform.workflows.oa_mr` 和 `prepared_joint`
-继续拥有已迁移的跨器件工作流；原生资源分别归 SIMION/COMSOL backend。回归统一位于
-`tests/components/multi_reflection_tof/`，公开软件入口为
-`tools/repository/mr_verify.ps1`。不存在旧目录回退或第二 runner。
-原生condition/campaign直接注册`msplatform.workflows.mr_native_condition`的Python CLI，生命周期由其Store API承担；科学action不是公开生命周期入口，未迁移子链也不是另一套物理实现。
+本组件拥有几何、物理与科研输入。Exact-K、Stripe 与 CAD 的当前请求由
+[`calculate`](../../compute/api.py) 提交，原出生 OA–MR 连续飞行由 `msplatform oa-mr-continuous`
+提交到 [OA–MR 应用](../../applications/oa_mr.py)。SIMION/COMSOL 适配器分别拥有各自原生资源，
+历史联合飞行以原生记录和已封存范围供重读。回归位于 `tests/components/multi_reflection_tof/`，
+由[仓库验证命令](../../../../tools/repository/verify.ps1)按实际影响选择。
+当前迁移边界与尚有实际调用的入口见[迁移记录](../../../../docs/development/architecture-migration.md#当前批次-d-检查点)。
 
 返回[仓库导航](../../../../README.md)。
 
@@ -27,8 +27,8 @@
 | 维护staged工作点控制与恢复 | [控制决策职责](docs/PROJECT.md#工作点控制决策职责) |
 | 选择OA／IP并准备或执行跨器件链 | [统一集成入口](../../../../docs/ASSEMBLY.md)、[组装当前边界](docs/PROJECT.md#统一组装迁移任务) |
 | 处理原始装配、曲线或机械证据 | [CAD 实施说明](docs/CAD.md) |
-| 查项目身份、旧资产位置、Candidate 成熟度和机器登记的 baseline | [项目描述符](config/project.json) |
-| 查活动几何与 CAD 变换 | [候选几何合同](../../../../src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json)、[坐标合同](config/cad_to_theory_frame.json) |
+| 查项目身份、各能力的证据边界与历史资产位置 | [项目描述符](config/project.json) |
+| 查当前物理模型与 CAD 变换 | [MR 物理模型](config/mr_physical_model_v2.json)、[坐标合同](config/cad_to_theory_frame.json) |
 
 COMSOL 或其他求解器是否已有可执行入口，以 PROJECT 的当前说明为准，不从目录名或理论计划推定。
 实际执行的前提、输入、资源限制与产物检查由对应实施说明提供。

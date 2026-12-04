@@ -4,8 +4,8 @@ import unittest
 from pathlib import Path
 from tests.contracts.test_support.registered_component import ensure_registered
 from msplatform import assembly, components
-from msplatform.backends.simion.operations import compile_geometry
-from msplatform.backends.simion.native_plans import plan_geometry_build
+from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry as compile_geometry
+from msplatform.adapters.simion.geometry_plan import plan_geometry_build
 from msplatform.adapters.simion.resources import STRUCTURAL_SEEDS
 
 class RegisteredCollisionGeometryTests(unittest.TestCase):
@@ -15,7 +15,7 @@ class RegisteredCollisionGeometryTests(unittest.TestCase):
         a=components.resolve_component({'provider_id':'toy_registered','design':{'width_mm':2}})
         b=components.resolve_component({'provider_id':'toy_registered','design':{'width_mm':3}})
         def pose(x): return dict(schema_version=1,role='rigid_transform',from_frame_id='toy_local',to_frame_id='world',rotation=[[1,0,0],[0,1,0],[0,0,1]],translation_mm=[x,0,0])
-        recipe=dict(schema_version=1,role='assembly_recipe',integration_id='toy_integration',recipe_id='toy_recipe',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=[dict(instance_id='second',project_id='toy_registered',transform=pose(10)),dict(instance_id='first',project_id='toy_registered',transform=pose(0))],connections=[])
+        recipe=dict(schema_version=3,role='assembly_composition',integration_id='toy_integration',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=[dict(instance_id='second',project_id='toy_registered',transform=pose(10)),dict(instance_id='first',project_id='toy_registered',transform=pose(0))],connections=[])
         product=assembly.assemble(recipe,{'first':a,'second':b})
         numerics=dict(representation='neutral_world_collision',domain=dict(frame_id='world',minimum_mm=[-20,-20,-20],maximum_mm=[20,20,20]),pitch_mm=1,boundary='native_zero_neumann',metal_witnesses=[dict(instance_id='first',electrode_group_id='body',gu=[20,20,20]),dict(instance_id='second',electrode_group_id='body',gu=[30,20,20])],void_witnesses=[[0,0,0]])
         compiled=compile_geometry(product,numerics=numerics)
@@ -37,14 +37,14 @@ class RegisteredCollisionGeometryTests(unittest.TestCase):
         import tempfile
         from unittest.mock import patch
         from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import make_context
-        from msplatform.backends.simion.operations import build_geometry
+        from msplatform.applications.simion_operations import build_geometry
         from msplatform.adapters.simion.resources import structural_seed_path
         from msplatform.execution.run_session import RunSession
         from msplatform.io.manifest_records import file_record, verify_record
         ensure_registered()
         component=components.resolve_component({'provider_id':'toy_registered','design':{'width_mm':2}})
         pose=dict(schema_version=1,role='rigid_transform',from_frame_id='toy_local',to_frame_id='world',rotation=[[1,0,0],[0,1,0],[0,0,1]],translation_mm=[0,0,0])
-        recipe=dict(schema_version=1,role='assembly_recipe',integration_id='toy_integration',recipe_id='toy_recipe',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=[dict(instance_id='first',project_id='toy_registered',transform=pose)],connections=[])
+        recipe=dict(schema_version=3,role='assembly_composition',integration_id='toy_integration',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=[dict(instance_id='first',project_id='toy_registered',transform=pose)],connections=[])
         product=assembly.assemble(recipe,{'first':component})
         numerics=dict(representation='neutral_world_collision',domain=dict(frame_id='world',minimum_mm=[-5,-5,-5],maximum_mm=[5,5,5]),pitch_mm=1,boundary='native_zero_neumann',metal_witnesses=[dict(instance_id='first',electrode_group_id='body',gu=[5,5,5])],void_witnesses=[[0,0,0]])
         compiled=compile_geometry(product,numerics=numerics); observed=[]
@@ -102,7 +102,7 @@ class RegisteredCollisionGeometryTests(unittest.TestCase):
         def compile_case(left,right,width,reverse):
             rows=[dict(instance_id=left,project_id='toy_registered',transform=pose(0)),dict(instance_id=right,project_id='toy_registered',transform=pose(10))]
             if reverse: rows.reverse()
-            recipe=dict(schema_version=1,role='assembly_recipe',integration_id='toy_integration',recipe_id='toy_recipe',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=rows,connections=[])
+            recipe=dict(schema_version=3,role='assembly_composition',integration_id='toy_integration',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=rows,connections=[])
             product=assembly.assemble(recipe,{left:component(width),right:component(3)})
             numerics=dict(representation='neutral_world_collision',domain=dict(frame_id='world',minimum_mm=[-20,-20,-20],maximum_mm=[20,20,20]),pitch_mm=1,boundary='native_zero_neumann',metal_witnesses=[dict(instance_id=left,electrode_group_id='body',gu=[20,20,20]),dict(instance_id=right,electrode_group_id='body',gu=[30,20,20])],void_witnesses=[[0,0,0]])
             return compile_geometry(product,numerics=numerics)

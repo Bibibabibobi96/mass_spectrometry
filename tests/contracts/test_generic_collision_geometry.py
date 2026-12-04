@@ -4,8 +4,8 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
-from msplatform.backends.simion import generic_geometry
-from msplatform.backends.simion.native_plans import plan_geometry_build
+from msplatform.adapters.simion import generic_geometry
+from msplatform.adapters.simion.geometry_plan import plan_geometry_build
 from msplatform.adapters.simion.resources import STRUCTURAL_SEEDS
 
 class GenericCollisionGeometryTests(unittest.TestCase):
@@ -17,11 +17,11 @@ class GenericCollisionGeometryTests(unittest.TestCase):
         component=components.resolve_component({'provider_id':'toy_registered','design':{'width_mm':2}})
         pose=dict(self.member['transform'],from_frame_id='toy_local')
         self.member['transform']=pose
-        recipe=dict(schema_version=1,role='assembly_recipe',integration_id='toy_integration',recipe_id='toy_recipe',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=[dict(instance_id='item',project_id='toy_registered',transform=pose)],connections=[])
+        recipe=dict(schema_version=3,role='assembly_composition',integration_id='toy_integration',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=[dict(instance_id='item',project_id='toy_registered',transform=pose)],connections=[])
         self.assembly=assembly.assemble(recipe,{'item':component})
         self.numerics=dict(representation='neutral_world_collision',domain=dict(frame_id='world',minimum_mm=[-5,-5,-5],maximum_mm=[5,5,5]),pitch_mm=1,boundary='native_zero_neumann',metal_witnesses=[dict(instance_id='item',electrode_group_id='body',gu=[5,5,5])],void_witnesses=[[0,0,0]])
     def compile(self, numerics=None):
-        with patch('msplatform.backends.simion.assembly_geometry.assembly_geometry_members',return_value=[copy.deepcopy(self.member)]), patch('msplatform.backends.simion.generic_geometry.assembly_geometry_members',return_value=[copy.deepcopy(self.member)]):
+        with patch('msplatform.adapters.simion.assembly_geometry.assembly_geometry_members',return_value=[copy.deepcopy(self.member)]), patch('msplatform.adapters.simion.generic_geometry.assembly_geometry_members',return_value=[copy.deepcopy(self.member)]):
             return generic_geometry.compile_generic_collision_geometry(self.assembly,numerics=numerics or self.numerics)
     def test_snapshot_plan_and_immutable_input(self):
         before=copy.deepcopy(self.assembly); result=self.compile(); self.assertEqual(before,self.assembly)
@@ -29,7 +29,7 @@ class GenericCollisionGeometryTests(unittest.TestCase):
         self.assertEqual(result.frontend_geometry['source_snapshot']['components_source']['item']['width_mm'],2)
         seed=dict(path=str(Path.cwd()/'seed.iob'),bytes=STRUCTURAL_SEEDS[1][0],sha256=STRUCTURAL_SEEDS[1][1])
         root=Path.cwd()/'generic-plan-test'
-        with patch('msplatform.backends.simion.assembly_geometry.assembly_geometry_members',return_value=[copy.deepcopy(self.member)]), patch('msplatform.backends.simion.generic_geometry.assembly_geometry_members',return_value=[copy.deepcopy(self.member)]):
+        with patch('msplatform.adapters.simion.assembly_geometry.assembly_geometry_members',return_value=[copy.deepcopy(self.member)]), patch('msplatform.adapters.simion.generic_geometry.assembly_geometry_members',return_value=[copy.deepcopy(self.member)]):
             plan=plan_geometry_build(result,run_directory=root,seed_record=seed,native_path_resource=root/'native.lua')
             result.frontend_gems['world'] += '-- tamper'
             with self.assertRaisesRegex(ValueError, 'canonical source snapshot'):
@@ -65,8 +65,8 @@ class GenericCollisionGeometryTests(unittest.TestCase):
         from msplatform.components.geometry_members import assembly_geometry_members
         from msplatform.components.shape_query import query_members
         from msplatform.contracts.rigid_transform import RigidTransform, FramedPosition
-        snapshot=real_snapshot();plan=snapshot['composition_plan'];frame=plan['recipe']['assembly_frame_id']
-        snapshot['composition_plan']=compile_assembly_layout(plan['recipe'],plan['components'],local_scope=dict(instance_ids=['multipole'],research_scope='RF solids',boundary_assumptions='explicit selected scope'))
+        snapshot=real_snapshot();plan=snapshot['composition_plan'];frame=plan['composition']['assembly_frame_id']
+        snapshot['composition_plan']=compile_assembly_layout(plan['composition'],plan['components'],local_scope=dict(instance_ids=['multipole'],research_scope='RF solids',boundary_assumptions='explicit selected scope'))
         members=assembly_geometry_members(snapshot);self.assertEqual(len(members),32)
         groups={(m['instance_id'],m['electrode_group_id']) for m in members};self.assertEqual(len(groups),8)
         witnesses=[]

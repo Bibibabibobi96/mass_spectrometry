@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "role": "project_design_variable_catalog",
   "project_id": "rf_multipole_ion_optics",
   "family_id": "rf_multipole_ion_optics",
@@ -15,7 +15,7 @@
       "unit": "ratio",
       "minimum": 0.8,
       "maximum": 1.4,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": [
         "resolved",
         "comsol",

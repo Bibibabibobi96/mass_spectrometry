@@ -11,11 +11,11 @@ PROJECT_DIR = Path(__file__).resolve().parents[4] / "src/msplatform/components/s
 
 
 class AcceleratorTimeFocusTest(unittest.TestCase):
-    def test_grid_aligned_candidate_preserves_global_focus(self) -> None:
+    def test_grid_aligned_geometry_preserves_global_focus(self) -> None:
         contract_path = (
             PROJECT_DIR
             / "config"
-            / "candidates"
+            / "validation"
             / "accelerator_grid_aligned_strict_focus.json"
         )
         contract = json.loads(contract_path.read_text(encoding="utf-8"))

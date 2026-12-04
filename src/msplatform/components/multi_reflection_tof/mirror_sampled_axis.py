@@ -10,9 +10,7 @@ import numpy as np
 from scipy.integrate import IntegrationWarning, quad
 from scipy.interpolate import CubicSpline, PPoly
 
-from msplatform.components.multi_reflection_tof.candidate_contract import (
-    CandidateContractError,
-)
+from msplatform.contracts.machine_contracts import ModelContractError
 
 
 GROUPS = ("mirror_B", "mirror_C", "mirror_D", "mirror_E")
@@ -27,7 +25,7 @@ class AxisResponseBasis:
     def potential(self, voltages_v: Sequence[float]) -> CubicSpline:
         values = np.asarray(tuple(float(value) for value in voltages_v), dtype=float)
         if values.shape != (4,) or not np.all(np.isfinite(values)):
-            raise CandidateContractError("real-field mirror model needs finite B--E voltages")
+            raise ModelContractError("real-field mirror model needs finite B--E voltages")
         samples = self.response_v @ (values / self.normalization_v)
         interpolator = CubicSpline(self.z_mm, samples, extrapolate=False)
         zero = float(interpolator(0.0))
@@ -64,12 +62,12 @@ class AxisFieldResponseBasis:
             or float(self.normalization_v) <= 0.0
             or np.count_nonzero(z == 0.0) != 1
         ):
-            raise CandidateContractError("axis field response basis is invalid")
+            raise ModelContractError("axis field response basis is invalid")
 
     def potential(self, voltages_v: Sequence[float]) -> PPoly:
         values = np.asarray(tuple(float(value) for value in voltages_v), dtype=float)
         if values.shape != (len(GROUPS),) or not np.all(np.isfinite(values)):
-            raise CandidateContractError("real-field mirror model needs finite B--E voltages")
+            raise ModelContractError("real-field mirror model needs finite B--E voltages")
         z = np.asarray(self.z_mm, dtype=float)
         ez = np.asarray(self.ez_response_v_per_mm, dtype=float) @ (
             values / float(self.normalization_v)
@@ -110,7 +108,7 @@ def _first_turn(interpolator: CubicSpline | PPoly, energy: float, direction: int
         candidates = roots[(roots < 0.0) & (roots >= z_limit)]
     if len(candidates):
         return float(candidates[np.argmin(np.abs(candidates))])
-    raise CandidateContractError("real-field voltage trial has no retained first mirror turn")
+    raise ModelContractError("real-field voltage trial has no retained first mirror turn")
 
 
 def reduced_period_from_basis(
@@ -118,7 +116,7 @@ def reduced_period_from_basis(
 ) -> tuple[float, tuple[float, float]]:
     energy = float(energy_ev)
     if not math.isfinite(energy) or energy <= 0.0:
-        raise CandidateContractError("real-field mirror energy must be positive")
+        raise ModelContractError("real-field mirror energy must be positive")
     potential = basis.potential(voltages_v)
     left = _first_turn(potential, energy, -1, float(basis.z_mm[0]))
     right = _first_turn(potential, energy, 1, float(basis.z_mm[-1]))
@@ -128,7 +126,7 @@ def reduced_period_from_basis(
         sign = 1.0 if turn > 0.0 else -1.0
         derivative = abs(float(potential.derivative()(turn)))
         if derivative <= 0.0:
-            raise CandidateContractError("real-field mirror turn is not a simple crossing")
+            raise ModelContractError("real-field mirror turn is not a simple crossing")
 
         def integrand(t: float) -> float:
             if t <= 1e-10:
@@ -137,7 +135,7 @@ def reduced_period_from_basis(
             kinetic = energy - float(potential(z))
             negative_tolerance = max(1.0e-12, energy * 1.0e-12)
             if kinetic < -negative_tolerance:
-                raise CandidateContractError(
+                raise ModelContractError(
                     "real-field period path contains materially negative kinetic energy"
                 )
             return 2.0 * length * t / math.sqrt(max(kinetic, 1e-14))
@@ -147,7 +145,7 @@ def reduced_period_from_basis(
             try:
                 return float(quad(integrand, 0.0, 1.0, epsabs=1e-7, epsrel=1e-8, limit=200)[0])
             except IntegrationWarning as exc:
-                raise CandidateContractError("real-field period quadrature did not converge") from exc
+                raise ModelContractError("real-field period quadrature did not converge") from exc
 
     return side(left) + side(right), (left, right)
 
@@ -159,7 +157,7 @@ def normalized_slopes(
     derivative_step_ev: float,
 ) -> tuple[float, float, float]:
     if len(energies_ev) != 3:
-        raise CandidateContractError("real-field mirror solve needs three energy nodes")
+        raise ModelContractError("real-field mirror solve needs three energy nodes")
     slopes = []
     for energy in energies_ev:
         low = reduced_period_from_basis(basis, energy - derivative_step_ev, voltages_v)[0]

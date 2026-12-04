@@ -61,7 +61,7 @@ print('CAD_ADAPTER_IMPORT=PASS')
         with patch('builtins.__import__', side_effect=blocked), \
              patch.object(Path, 'mkdir', side_effect=AssertionError('write')), \
              patch('subprocess.Popen', side_effect=AssertionError('process')):
-            projection = plan_step_export(fixture.assembly, format='step', options=fixture.case.cad_export)
+            projection = plan_step_export(fixture.assembly, format='step', options=fixture.cad_options)
         members, names = projection['members'], projection['names']
         self.assertEqual(len(members), 77)
         self.assertEqual(len(names), 77)
@@ -75,7 +75,7 @@ print('CAD_ADAPTER_IMPORT=PASS')
         from msplatform.compute.cad import plan_step_export
         fixture = PlatformCapabilitiesTests()
         fixture.setUp()
-        projection = plan_step_export(fixture.assembly, format='step', options=fixture.case.cad_export)
+        projection = plan_step_export(fixture.assembly, format='step', options=fixture.cad_options)
         detector = next(member for member in projection['members']
                         if member['instance_id'] == 'tof' and member['member_id'] == 'detector')
         # Bounded transport proof for one actual split body; full member coverage

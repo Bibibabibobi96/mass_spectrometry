@@ -4,8 +4,8 @@ import unittest
 from pathlib import Path
 from tests.assembly.rf_ip import test_ip_compiler as ip_fixture
 from tests.contracts import test_simion_tracing_execution as tracing_fixture
-from msplatform.backends.simion.ip_compiler import compile_ip_assembly_geometry
-from msplatform.backends.simion.rf_tracing_execution import plan_rf_tracing_workbench
+from msplatform.adapters.simion.ip_compiler import compile_ip_assembly_geometry
+from msplatform.adapters.simion.tracing_workbench import plan_rf_tracing_workbench
 from msplatform.execution.resources import resource_path
 
 

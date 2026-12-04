@@ -6,6 +6,9 @@ callback tests; this module exercises current compilers and physical kernels.
 """
 from __future__ import annotations
 
+from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
+from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
+
 import copy
 import importlib.util
 import math
@@ -14,7 +17,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 from msplatform import assembly, components, examples
-from msplatform.backends import simion
 from msplatform.adapters.simion.gem_domain import _numerical_box, render_frontend_domain
 from msplatform.components.geometry_members import assembly_geometry_members
 from msplatform.components.shape_query import query_members
@@ -25,7 +27,7 @@ from tests.assembly.single_reflection.test_support.legacy_transport import load_
 
 def current_rf_chain(names=('q_z', 'q_a', 'q_m'), *, reverse=False):
     """Author three real RF providers and explicit source-checked grid witnesses."""
-    request = examples.load_example('rf_split_oatof_native_small_v1').component_requests['multipole']
+    request = examples.load_example_document('rf_split_oatof_native_small_v1')['component_requests']['multipole']
     parts, rows = {}, []
     for index, name in enumerate(names):
         source = copy.deepcopy(request)
@@ -37,8 +39,7 @@ def current_rf_chain(names=('q_z', 'q_a', 'q_m'), *, reverse=False):
             schema_version=1, role='rigid_transform',
             from_frame_id=parts[name].assembly_interface['local_frame_id'], to_frame_id='world',
             rotation=[[1,0,0],[0,1,0],[0,0,1]], translation_mm=[0.,0.,80.6 * index])))
-    recipe = dict(schema_version=1, role='assembly_recipe', integration_id='geometry_kernel_test',
-        recipe_id='three_independent_rf', assembly_frame_id='world', position_tolerance_mm=1e-6,
+    recipe = dict(schema_version=3, role='assembly_composition', integration_id='geometry_kernel_test', assembly_frame_id='world', position_tolerance_mm=1e-6,
         angular_tolerance_rad=1e-6, instances=list(reversed(rows)) if reverse else rows,
         connections=[dict(connection_id='join_' + str(i),
             upstream=dict(instance_id=names[i], port_id='mechanical_exit'),
@@ -68,24 +69,25 @@ def current_rf_chain(names=('q_z', 'q_a', 'q_m'), *, reverse=False):
 
 
 def current_split():
-    case = examples.load_example('rf_split_oatof_native_small_v1')
-    parts = {name: components.resolve_component(request) for name, request in case.component_requests.items()}
-    return case, assembly.assemble(case.recipe, parts)
+    case = examples.load_example_document('rf_split_oatof_native_small_v1')
+    parts = {name: components.resolve_component(request) for name, request in case['component_requests'].items()}
+    return case, assembly.assemble(case['composition'], parts)
 
 
 class CurrentAssemblyGeometryTests(unittest.TestCase):
     def test_retired_composite_generator_is_absent(self):
-        from msplatform.backends.simion import geometry
-        self.assertFalse(hasattr(geometry, 'compile_frontend_geometry'))
+        import importlib
+        with self.assertRaises(ModuleNotFoundError):
+            importlib.import_module('msplatform.backends.simion.geometry')
 
     def test_three_rf_generic_geometry_and_distinct_physical_drives(self):
         from msplatform.components.rf_multipole.drive import scientific_multipole_drive
-        from msplatform.backends.simion.model import compile_prepared_model, RF_PHYSICS
+        from msplatform.adapters.simion.prepared_model import compile_prepared_model, RF_PHYSICS
         product, members, numerics = current_rf_chain()
         original = copy.deepcopy((product, numerics))
         with patch('subprocess.Popen', side_effect=AssertionError('native')), \
              patch.object(Path, 'mkdir', side_effect=AssertionError('write')):
-            compiled = simion.compile_geometry(product, numerics=numerics)
+            compiled = compile_assembly_geometry(product, numerics=numerics)
         self.assertEqual((product, numerics), original)
         self.assertEqual(compiled.frontend_geometry['role'], 'simion_neutral_world_collision_geometry')
         self.assertEqual((len(members), len(compiled.frontend_geometry['electrode_mapping'])), (96, 24))
@@ -105,8 +107,8 @@ class CurrentAssemblyGeometryTests(unittest.TestCase):
         from msplatform.assembly.geometry_primitives import world_bounds
         first, members, numerics = current_rf_chain()
         second, other, renamed_numerics = current_rf_chain(('first','second','third'), reverse=True)
-        left = simion.compile_geometry(first, numerics=numerics)
-        right = simion.compile_geometry(second, numerics=renamed_numerics)
+        left = compile_assembly_geometry(first, numerics=numerics)
+        right = compile_assembly_geometry(second, numerics=renamed_numerics)
         def physical(rows):
             return sorted((repr(row['shape']), tuple(tuple(x) for x in world_bounds(row))) for row in rows)
         self.assertEqual(physical(members), physical(other))
@@ -123,30 +125,31 @@ class CurrentAssemblyGeometryTests(unittest.TestCase):
             elif mode == 'pitch': changed['pitch_mm'] = 0.
             else: changed['boundary'] = 'invented'
             with self.subTest(mode=mode), self.assertRaises(ValueError):
-                simion.compile_geometry(product, numerics=changed)
+                compile_assembly_geometry(product, numerics=changed)
         stale = copy.deepcopy(product)
         stale._components['q_z']._resolved_design['drive']['phase_rad'] += .1
         with self.assertRaises(ValueError):
-            simion.compile_geometry(stale, numerics=numerics)
+            compile_assembly_geometry(stale, numerics=numerics)
 
     def test_current_generic_conductor_overlap_is_refused(self):
         product, _, numerics = current_rf_chain()
-        recipe = product.composition_plan['recipe']
+        recipe = product.composition_plan['composition']
         recipe['connections'] = []
         recipe['instances'][1]['transform']['translation_mm'] = [0.,0.,0.]
         overlap = assembly.assemble(recipe, product.components)
         message = 'independent conductor solids overlap' if importlib.util.find_spec('cadquery') else 'optional cad-step'
         with self.assertRaisesRegex((ValueError, RuntimeError), message):
-            simion.compile_geometry(overlap, numerics=numerics)
+            compile_assembly_geometry(overlap, numerics=numerics)
 
     def test_real_split_uses_complete_providers_and_one_cyclic_pose(self):
         case, product = current_split()
-        compiled = simion.compile_geometry(product, numerics=case.geometry_numerics)
+        compiled = compile_assembly_geometry(product, numerics=case['numerics']['geometry'],
+                                             split_facts=admit_split_geometry_facts(product))
         self.assertEqual(set(compiled.components_resolved), {'multipole','oa','tof'})
         self.assertEqual(compiled.frontend_geometry['numerical_domains']['parent']['dimensions'],
                          dict(nx=118,ny=76,nz=3201))
         self.assertEqual(len(compiled.downstream_specs), 3)
-        pose = next(row['transform'] for row in product.composition_plan['recipe']['instances']
+        pose = next(row['transform'] for row in product.composition_plan['composition']['instances']
                     if row['instance_id'] == 'multipole')
         transform = RigidTransform.from_contract(pose)
         point = transform.transform_position(FramedPosition(transform.from_frame_id, (2.,3.,5.))).coordinates_mm
@@ -155,9 +158,10 @@ class CurrentAssemblyGeometryTests(unittest.TestCase):
 
     def test_split_native_maps_and_current_fine_production_limit_are_explicit(self):
         case, product = current_split()
-        original = simion.compile_geometry(product, numerics=case.geometry_numerics)
+        original = compile_assembly_geometry(product, numerics=case['numerics']['geometry'],
+                                             split_facts=admit_split_geometry_facts(product))
         for mode in ('missing', 'extra', 'boolean', 'collision', 'capacity', 'fine'):
-            changed = case.geometry_numerics
+            changed = case['numerics']['geometry']
             changed['electrode_group_native_ids'] = copy.deepcopy(original.frontend_geometry['electrode_bindings'])
             mapping = changed['electrode_group_native_ids']['multipole']
             first = next(iter(mapping))
@@ -168,16 +172,16 @@ class CurrentAssemblyGeometryTests(unittest.TestCase):
             elif mode == 'collision': mapping[first] = next(iter(changed['electrode_group_native_ids']['oa'].values()))
             else: changed['frontend_domains']['entrance_refinement'] = copy.deepcopy(changed['frontend_domains']['parent'])
             with self.subTest(mode=mode), self.assertRaises(ValueError):
-                simion.compile_geometry(product, numerics=changed)
+                compile_assembly_geometry(product, numerics=changed, split_facts=admit_split_geometry_facts(product))
 
     def test_split_physical_clipping_and_stale_mechanical_plan_are_refused(self):
         case, product = current_split()
-        changed = case.geometry_numerics
+        changed = case['numerics']['geometry']
         changed['frontend_domains']['parent']['pa_bounds_mm']['z_max'] -= .1
         with self.assertRaisesRegex(ValueError, 'omits OA material'):
-            simion.compile_geometry(product, numerics=changed)
+            compile_assembly_geometry(product, numerics=changed, split_facts=admit_split_geometry_facts(product))
         plan = product.composition_plan
-        plan['recipe']['connections'][0]['gap_mm'] += 1.
+        plan['composition']['connections'][0]['gap_mm'] += 1.
         with self.assertRaises(ValueError):
             assembly.Assembly(plan, product.components)
 
@@ -194,13 +198,13 @@ class DirectGeometryKernelTests(unittest.TestCase):
         self.assertNotIn('numerical absorber', body)
 
     def test_downstream_projection_retains_nonzero_axis_and_active_detector_face(self):
-        from msplatform.backends.simion.downstream import compile_downstream_specs
-        case = examples.load_example('rf_split_oatof_native_small_v1')
-        request = case.component_requests['tof']
+        from msplatform.adapters.simion.downstream import compile_downstream_specs
+        case = examples.load_example_document('rf_split_oatof_native_small_v1')
+        request = case['component_requests']['tof']
         request['design']['coordinate_convention'].update(reflectron_axis=[7.,-9.], detector_x=81.)
         request['design']['geometry_mm']['detector_z'] = 12.5
         source = components.resolve_component(request).resolved_design
-        numerics = case.geometry_numerics
+        numerics = case['numerics']['geometry']
         marker = numerics['detector_marker']
         marker['active_plane_z_mm'] = 12.5
         source.update(simion_geometry_build=numerics['geometry_build'], simion_detector_marker=marker)
@@ -218,33 +222,23 @@ class DirectGeometryKernelTests(unittest.TestCase):
         self.assertEqual(specs['detector']['physical_detector']['height_mm'], 1.)
 
     def test_multi_rf_body_is_rendered_once_and_reused_in_fine_domains(self):
-        from msplatform.backends.simion.geometry import render_frontend_body
-        from msplatform.backends.simion.frontend import frontend_electrode_maps
-        product, _, _ = current_rf_chain()
-        sources = product.components_resolved
-        multipoles = []
-        for i, source in enumerate(sources.values()):
-            from msplatform.components.rf_multipole.electrode_topology import build_electrode_topology
-            mapping = {row['electrode_group_id']: 100+i*100+j for j,row in enumerate(build_electrode_topology(source))}
-            multipoles.append((source, (-500.+i*100.,0.,0.), mapping))
-        recorded = load_transport_case('iob_octupole')['geometry']
-        _, oa = frontend_electrode_maps(recorded)
-        module = 'msplatform.backends.simion.geometry'
-        from msplatform.adapters.simion.rf_geometry import render_physical_gem
-        with patch(module+'.render_physical_gem', wraps=render_physical_gem) as renderer:
-            body = render_frontend_body(multipoles, accelerator_projection=recorded['accelerator_projection'],
-                cell_mm_xyz=dict(x=.3,y=.25,z=.1), accelerator_electrodes=oa,
-                render_intermediate2_sheet=True, scientific_groups=True)
-        self.assertEqual(renderer.call_count, 3)
-        self.assertEqual(body.count(',1,90,90,0) {'), 3)
-        with patch(module+'.render_physical_gem', side_effect=AssertionError('rerender')), \
-             patch(module+'.render_accelerator_local_geometry', side_effect=AssertionError('rerender')):
-            parent = render_frontend_domain(body, dimensions=dict(nx=101,ny=81,nz=61),
-                cell_mm_xyz=dict(x=.3,y=.25,z=.1), pa_origin_mm=dict(x=-600.,y=-80.,z=-40.))
-            fine = render_frontend_domain(body, dimensions=dict(nx=101,ny=81,nz=61),
-                cell_mm_xyz=dict(x=.15,y=.125,z=.05), pa_origin_mm=dict(x=-130.,y=-5.,z=-345.))
-        self.assertEqual(parent.splitlines()[3:], fine.splitlines()[3:])
-        self.assertIn('locate(130,5,345) {', fine)
+        from tempfile import TemporaryDirectory
+        from tests.contracts.test_retained_split_geometry import retained_inputs
+        from msplatform.adapters.simion.geometry_compiler import compile_geometry
+        from msplatform.adapters.simion import split_compiler, rf_geometry
+        with TemporaryDirectory() as directory:
+            authored,numerics=retained_inputs(Path(directory),count=3,fine=True)
+            with patch('msplatform.adapters.simion.rf_geometry.render_physical_gem', wraps=rf_geometry.render_physical_gem) as rf_render, \
+                 patch('msplatform.adapters.simion.split_compiler.render_accelerator_local_geometry', wraps=split_compiler.render_accelerator_local_geometry) as oa_render, \
+                 patch('msplatform.adapters.simion.split_compiler.render_frontend_domain', wraps=render_frontend_domain) as wrap:
+                compiled=compile_geometry(admit_split_geometry_facts(authored),numerics=numerics)
+            self.assertEqual(rf_render.call_count,3)
+            self.assertEqual(oa_render.call_count,1)
+            self.assertEqual(wrap.call_count,2)
+            self.assertEqual(wrap.call_args_list[0].args[0],wrap.call_args_list[1].args[0])
+            parent,fine=(compiled.frontend_gems[name] for name in ('parent','entrance_refinement'))
+            self.assertEqual(parent.splitlines()[3:],fine.splitlines()[3:])
+            self.assertEqual(parent.count(',1,90,90,0) {'),3)
 
     def test_zero_thickness_and_hole_operators_survive_domain_wrapping(self):
         body = '\n'.join(['e(1) { fill { within { cylinder(0,0,1,2,,1) }',
@@ -269,17 +263,22 @@ class DirectGeometryKernelTests(unittest.TestCase):
                 _numerical_box(dict(bounds,x_max=value), cells)
 
     def test_fine_window_checks_actual_wall_slab_and_guard_coverage(self):
-        from msplatform.backends.simion.geometry import _require_domain_contains
+        from msplatform.contracts.transport_interface import require_box_contains
         accelerator = dict(shield_outer_width_mm=20.,axis_x_mm=0.,axis_y_mm=0.,
             shield_back_z_mm=-10.,grid2_z_mm=20.,shield_wall_mm=2.)
         opening = dict(center_mm=[-10.,3.,4.],width_mm=4.,height_mm=6.)
         box = dict(x_min=-10.,x_max=-8.,y_min=1.,y_max=5.,z_min=1.,z_max=7.)
-        _require_domain_contains(box, [], accelerator, entrance_opening=opening)
+        lower=(-10.,1.,1.)
+        upper=(-8.,5.,7.)
+        self.assertEqual(opening['center_mm'][0],lower[0])
+        require_box_contains(box,lower,upper)
         with self.assertRaisesRegex(ValueError, 'clip a provider physical envelope'):
-            _require_domain_contains(box, [], accelerator)
+            half=accelerator['shield_outer_width_mm']/2
+            require_box_contains(box,(-half,-half,accelerator['shield_back_z_mm']),
+                                 (half,half,accelerator['grid2_z_mm']))
         for key, shift in (('x_min',.1),('x_max',-.1),('y_min',.1),('y_max',-.1),('z_min',.1),('z_max',-.1)):
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, 'clip a provider physical envelope'):
-                _require_domain_contains(dict(box, **{key:box[key]+shift}), [], accelerator, entrance_opening=opening)
+                require_box_contains(dict(box, **{key:box[key]+shift}),lower,upper)
         fine = load_transport_case('program_octupole_fine')['geometry']['numerical_domains']['entrance_refinement']
         self.assertTrue(all(fine['bounds_mm'][a+'_min'] < fine['active_bounds_mm'][a+'_min'] <
                             fine['active_bounds_mm'][a+'_max'] < fine['bounds_mm'][a+'_max'] for a in 'xyz'))

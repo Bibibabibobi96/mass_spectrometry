@@ -1,8 +1,8 @@
 """One SIMION field-bank protocol and working-point identity."""
+from importlib import import_module
 import unittest
 from msplatform.adapters.simion.field_bank import field_bank
 from msplatform.adapters.simion.field_identity import working_point_member_id
-from tests.test_support.retirement import module_is_retired
 
 
 class FieldBankProtocolTests(unittest.TestCase):
@@ -21,7 +21,10 @@ class FieldBankProtocolTests(unittest.TestCase):
         self.assertEqual(working_point_member_id({'kind':'off'}), 'off')
         with self.assertRaises(ValueError):
             working_point_member_id({'kind':'off','working_point_id':'different'})
-        self.assertTrue(module_is_retired('msplatform.backends.simion.field_bank'))
-        from msplatform.backends.simion import field_identity, tracing_program
-        self.assertFalse(hasattr(field_identity, 'working_point_member_id'))
+        old_name = 'msplatform.backends.simion.field_bank'
+        with self.assertRaises(ModuleNotFoundError) as unavailable:
+            import_module(old_name)
+        missing = unavailable.exception.name
+        self.assertTrue(missing and (old_name == missing or old_name.startswith(missing + '.')))
+        from msplatform.adapters.simion import tracing_program
         self.assertFalse(hasattr(tracing_program, 'STANDALONE_DYNAMIC_FIELD_BANK_ROLE'))

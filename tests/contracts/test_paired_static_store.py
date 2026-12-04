@@ -1,6 +1,5 @@
 """Paired static SIMION Store path with actual inert process-owner calls."""
 import json
-import subprocess
 import os
 from pathlib import Path
 import shutil
@@ -10,7 +9,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from msplatform.backends.simion.paired_static_store import run_paired_static_simion
+from msplatform.applications.paired_static_simion import run_paired_static_simion
 from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.execution import owner
 from msplatform.execution.context import ExecutionContext
@@ -22,7 +21,7 @@ from msplatform.storage.store import ArtifactStore
 INERT = r'''
 import json,sys
 from pathlib import Path
-from msplatform.backends.simion import paired_static_store as w
+from msplatform.applications import paired_static_worker as w
 original=w._run_native
 request=json.loads(Path(sys.argv[-1]).read_text(encoding='utf8'))
 def inert(context,*,name,arguments,directory,run_directory,limits,records,marker=None):
@@ -48,19 +47,13 @@ w.main()
 
 @unittest.skipUnless(os.name == 'nt' and shutil.which('pwsh'), 'Windows process owner required')
 class PairedStaticStoreTests(unittest.TestCase):
-    def test_retired_identity_and_projection_modules_are_unavailable(self):
-        for leaf in ('paired_static_identity', 'paired_static_projection'):
-            module = 'msplatform.backends.simion.' + leaf
-            with self.subTest(module=module), tempfile.TemporaryDirectory() as directory:
-                for arguments in (['-c', 'import ' + module], ['-m', module]):
-                    result = subprocess.run([sys.executable, '-I', '-B', *arguments], cwd=directory,
-                        capture_output=True, text=True, timeout=30)
-                    self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-                    self.assertIn('No module named', result.stderr)
-                self.assertEqual(list(Path(directory).iterdir()), [])
+    def test_retired_simion_worker_is_not_an_entry(self):
+        import importlib.util
+        self.assertIsNone(importlib.util.find_spec('msplatform.adapters.simion.paired_static_execution'))
 
     def test_cached_verification_binds_all_consumed_bytes(self):
-        from msplatform.backends.simion.paired_static_store import _valid_cache_evidence, _validate_native_facts
+        from msplatform.results.paired_static_cache import valid_cache_evidence
+        from msplatform.adapters.simion.paired_static_sample_facts import validate_native_facts
         from msplatform.io.file_identity import file_sha256
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
@@ -76,14 +69,14 @@ class PairedStaticStoreTests(unittest.TestCase):
             (root/'verification.json').write_text(json.dumps(proof),encoding='utf8')
             # Historical cache facts remain admissible, but cannot complete a fresh sampler.
             with self.assertRaises(ValueError):
-                _validate_native_facts(root/'verification_facts.txt', 1)
-            self.assertTrue(_valid_cache_evidence(root))
+                validate_native_facts(root/'verification_facts.txt', 1)
+            self.assertTrue(valid_cache_evidence(root, validate_native_facts=validate_native_facts))
             (root/'verification_samples.csv').write_text('tampered',encoding='utf8')
-            self.assertFalse(_valid_cache_evidence(root))
+            self.assertFalse(valid_cache_evidence(root, validate_native_facts=validate_native_facts))
             (root/'verification_samples.csv').write_text(contents['verification_samples.csv'],encoding='utf8')
             proof['point_count']=2
             (root/'verification.json').write_text(json.dumps(proof),encoding='utf8')
-            self.assertFalse(_valid_cache_evidence(root))
+            self.assertFalse(valid_cache_evidence(root, validate_native_facts=validate_native_facts))
 
     def test_plan_gem_mismatch_rejected_before_owner(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -94,12 +87,60 @@ class PairedStaticStoreTests(unittest.TestCase):
                 native_geometry_compilation=dict(gem_record=file_record(original,'required_evidence')),
                 sample_points=dict(path=str(points),count=1))),encoding='utf8')
             store=object(); session=SimpleNamespace(expected_operation_ids=('paired',))
-            with patch('msplatform.backends.simion.paired_static_store.current_managed_native_store',return_value={'store':store}), \
-                 patch('msplatform.backends.simion.paired_static_store.current_native_artifact_scope',return_value={'store':store}):
+            with patch('msplatform.applications.paired_static_simion.current_managed_native_store',return_value={'store':store}), \
+                 patch('msplatform.applications.paired_static_simion.current_native_artifact_scope',return_value={'store':store}):
                 with self.assertRaisesRegex(ValueError,'GEM differs'):
                     run_paired_static_simion(session,operation_id='paired',plan_record=file_record(plan,'required_evidence'),
                         gem_record=file_record(changed,'required_evidence'),points_record=file_record(points,'required_evidence'),
                         resources={'builder':original,'exporter':original,'sampler':original},limits={})
+
+    def test_adapter_worker_miss_hit_and_failure_without_processes(self):
+        from msplatform.applications import paired_static_worker as worker
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            logs, scratch, results = root/'logs', root/'logs/native', root/'results'
+            scratch.mkdir(parents=True); results.mkdir()
+            points, gem = root/'points.csv', root/'paired.gem'
+            points.write_text('point_id,x_mm,y_mm,z_mm\n1,0,0,0\n', encoding='utf8')
+            gem.write_text('INERT_GEM', encoding='utf8')
+            resources = {name: root/(name+'.lua') for name in ('builder', 'exporter', 'sampler')}
+            for path in resources.values(): path.write_text('INERT_RESOURCE', encoding='utf8')
+            grid = dict(dimensions=dict(nx=2,ny=2,nz=2), cell_mm_xyz=dict(x=1.,y=1.,z=1.),
+                        instance_origin_mm=dict(x=0.,y=0.,z=0.))
+            plan = dict(role='oatof_paired_accelerator_static_field_plan',
+                native_geometry_compilation=dict(grid=grid), static_on_electrode_voltages_v={'1':1.,'2':0.},
+                sample_points=dict(path=str(points),count=1))
+            p = dict(plan=plan, run_directory=str(root), log_directory=str(logs), execution_directory=str(scratch),
+                receipt_path=str(results/'worker.json'), samples_path=str(results/'samples.csv'),
+                facts_path=str(logs/'facts.txt'), resources={name:str(path) for name,path in resources.items()},
+                gem_record=file_record(gem), points_record=file_record(points), disposition='miss', limits={})
+            calls = []
+            def native(context, *, name, arguments, **kwargs):
+                calls.append((name, arguments))
+                if name in {'gem2pa', 'detach'}: Path(arguments[-1]).write_bytes(b'INERT_PA')
+                elif name == 'refine': Path(arguments[5]).write_bytes(b'INERT_PA')
+                else:
+                    Path(p['samples_path']).write_text('point_id,x_mm,y_mm,z_mm,Ex_V_per_m,Ey_V_per_m,Ez_V_per_m\n1,0,0,0,1,2,3\n',encoding='utf8')
+                    Path(p['facts_path']).write_text('schema_version=2\nrole=paired_accelerator_field_sample_facts\nfield_sampler=simion\napi=pa:field_vc\nnative_field_unit=V/gu\nexport_field_unit=V/m\nfield_sign=negative_potential_gradient\npoint_count=1\n',encoding='utf8')
+            with patch.object(worker, 'inherited_host_token', return_value='inert-token'), \
+                    patch.object(worker, '_run_native', side_effect=native):
+                report = worker._worker(None, dict(parameters=p, inputs=[file_record(gem), file_record(points)]))
+                self.assertEqual((report['status'],report['native_count']), ('success',4))
+                self.assertEqual([name for name,_ in calls], ['gem2pa','refine','detach','sample'])
+                self.assertEqual(calls[1][1][-4:], ['zero_neumann','0,0,0','0,0,0','1,0'])
+                p.update(disposition='hit', cached_pa=file_record(scratch/'paired_static_on.pa'))
+                calls.clear()
+                report = worker._worker(None, dict(parameters=p, inputs=[]))
+                self.assertEqual((report['status'],report['native_count']), ('success',1))
+                self.assertEqual([name for name,_ in calls], ['sample'])
+            failure = RuntimeError('actual native failure')
+            with patch.object(worker, 'inherited_host_token', return_value='inert-token'), \
+                    patch.object(worker, '_run_native', side_effect=failure), self.assertRaises(RuntimeError) as raised:
+                worker._worker(None, dict(parameters=p, inputs=[]))
+            self.assertIs(raised.exception, failure)
+            failed = json.loads(Path(p['receipt_path']).read_text())
+            self.assertEqual(failed['status'], 'failed')
+            self.assertEqual(failed['exception']['message'], 'actual native failure')
 
     def test_miss_hit_and_missing_pa_rebuild_with_complete_sample(self):
         with tempfile.TemporaryDirectory(prefix='paired-store-') as directory:

@@ -20,7 +20,7 @@ try
     assert(isfile(modelPath), 'Two-zone MPH was not saved.');
     import com.comsol.model.util.*
     model = ModelUtil.model('ModelOATOFRing');
-    validation=oatof_validate_candidate_solution(model,result,contract);
+    validation=oatof_validate_two_zone_solution(model,result,contract);
     stage1Rings=validation.stage1_rings;stage2Rings=validation.stage2_rings;
     fprintf(fid, ['MODEL=%s\nCONTRACT=%s\nPARTICLES=%d\nDETECTED=%d\n' ...
         'DETECTOR_HIT_CLASSIFICATIONS=%d\nSTAGE1_RINGS=%d\n' ...

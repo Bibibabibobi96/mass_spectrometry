@@ -5,7 +5,7 @@ import unittest
 
 from msplatform.components.catalog import _from_provider, resolve_component
 from msplatform.contracts.machine_contracts import ContractError
-from msplatform.examples import load_example
+from msplatform.examples import load_example_document
 from tests.components.multi_reflection_tof.analysis.test_mr_provider_trial_transport import _plans
 from tests.components.multi_reflection_tof.test_support.mr_geometry_inputs import geometry_authority
 
@@ -13,8 +13,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class ProviderSchemaVersionTests(unittest.TestCase):
     def test_existing_providers_refuse_boolean_resolved_version(self):
-        case = load_example('rf_split_oatof_native_small_v1')
-        parts = {name: resolve_component(request) for name, request in case.component_requests.items()}
+        case = load_example_document('rf_split_oatof_native_small_v1')
+        parts = {name: resolve_component(request) for name, request in case['component_requests'].items()}
         _, _, contract = _plans()
         authority = geometry_authority(contract)
         common = {'accelerator_requirements': authority['accelerator_requirements'],

@@ -54,7 +54,7 @@ NATIVE_RESOURCES = frozenset({
     "oatof_extract_detector_arrivals.m", "oatof_detector_arrival_reducer.m",
     "reextract_oatof_saved_solution.m", "oatof_postprocess_saved_solution.m",
     "oatof_export_detector_events.m", "oatof_particle_plot_view.m",
-    "oatof_create_result_nodes.m", "oatof_validate_candidate_solution.m",
+    "oatof_create_result_nodes.m", "oatof_validate_two_zone_solution.m",
     "workspace_paths.m", "resolve_path_identity.m",
 })
 

@@ -8,9 +8,9 @@ from pathlib import Path
 from msplatform import assembly as assembly_api, components as components_api
 from msplatform.adapters.cadquery.step import inspect_assembly_step
 from msplatform.applications.cad_execution import export_worker
-from msplatform.components.multi_reflection_tof.candidate_contract import load_contract
 from msplatform.compute.cad import plan_step_export
 from msplatform.contracts.rigid_transform import RigidTransform
+from msplatform.inputs.mr_physical_model import read_current_physical_model
 from msplatform.io.manifest_records import file_record
 from tests.components.multi_reflection_tof.test_support.mr_geometry_inputs import pure_geometry_inputs
 
@@ -19,8 +19,8 @@ _IDENTITY = ((1, 0, 0), (0, 1, 0), (0, 0, 1))
 
 def real_mr_oa():
     source = Path(__file__).resolve().parents[2] / (
-        'src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json')
-    contract = load_contract(source)
+        'src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json')
+    contract = read_current_physical_model(source).document
     inputs = pure_geometry_inputs(contract)
     profile = inputs['geometry_profile']
     profile_id = inputs['geometry_profile_id']
@@ -33,15 +33,15 @@ def real_mr_oa():
     mr_pose = RigidTransform(frame, frame, _IDENTITY, (0, 0, 0))
     oa_pose = assembly_api.mate_ports(mr.port('accelerator_entry'), oa.port('axial_exit'),
         rotation=_IDENTITY, gap_mm=0)
-    recipe = dict(schema_version=1, role='assembly_recipe', integration_id='instrument_assembly',
-        recipe_id='mr_oa_step_geometry_roundtrip', assembly_frame_id=frame,
+    composition = dict(schema_version=3, role='assembly_composition', integration_id='instrument_assembly',
+        assembly_frame_id=frame,
         position_tolerance_mm=1e-8, angular_tolerance_rad=1e-8, instances=[
             dict(instance_id='mr', project_id='multi_reflection_tof', transform=mr_pose.to_contract()),
             dict(instance_id='oa', project_id='orthogonal_accelerator', transform=oa_pose.to_contract()),
         ], connections=[dict(connection_id='oa_mr', upstream=dict(instance_id='oa', port_id='axial_exit'),
             downstream=dict(instance_id='mr', port_id='accelerator_entry'), gap_mm=0.0,
             coupling_mode='monolithic_joint_solve')])
-    return assembly_api.assemble(recipe, {'mr': mr, 'oa': oa}), mr, oa_pose
+    return assembly_api.assemble(composition, {'mr': mr, 'oa': oa}), mr, oa_pose
 
 
 class MRStepOnlyTests(unittest.TestCase):

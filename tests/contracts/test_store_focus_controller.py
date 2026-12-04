@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from dataclasses import replace
 from unittest.mock import patch
 
-from msplatform.backends.simion.oa_focus_controller_store import run_focus_controller
+from msplatform.applications.oa_focus_controller import run_focus_controller
 from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.execution import owner
 from msplatform.execution.context import ExecutionContext
@@ -21,7 +21,7 @@ from msplatform.storage.store import ArtifactStore
 
 INERT = r'''
 from pathlib import Path
-from msplatform.backends.simion import oa_focus_controller_store as w
+from msplatform.adapters.simion import oa_focus_controller as w
 original=w._run_native
 def inert(context,*,name,arguments,directory,run_directory,limits,records,marker):
     outputs=[]
@@ -39,7 +39,7 @@ w.main()
 @unittest.skipUnless(os.name == 'nt' and shutil.which('pwsh'), 'Windows process owner required')
 class StoreFocusControllerTests(unittest.TestCase):
     def test_focus_worker_rejects_unsafe_receipt_before_writing(self):
-        from msplatform.backends.simion import oa_focus_controller_store as subject
+        from msplatform.adapters.simion import oa_focus_controller as subject
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory); run = root/'run'; (run/'inputs').mkdir(parents=True)
             outside = root/'outside.json'; outside.write_text('{"sentinel":true}', encoding='utf8')
@@ -53,7 +53,8 @@ class StoreFocusControllerTests(unittest.TestCase):
             self.assertEqual(outside.read_text(encoding='utf8'), '{"sentinel":true}')
 
     def test_public_campaign_api_executes_managed_inert_controller(self):
-        from msplatform.workflows.oa_focus_controller import run_focus_controller_campaign
+        from msplatform.compute.api import calculate
+        from msplatform.compute.oa_focus import FocusControllerRequest
         with tempfile.TemporaryDirectory(prefix='focus-campaign-store-') as directory:
             root = Path(directory)
             plan = dict(role='orthogonal_accelerator_component_focus_pa_plan', electrode_count=4,
@@ -82,9 +83,8 @@ class StoreFocusControllerTests(unittest.TestCase):
             env=dict(MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN='', MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID='',
                      MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE='')
             with patch.dict(os.environ,env), patch.object(RunSession,'run_process',new=transport), \
-                 patch('msplatform.backends.simion.oa_focus_plan.derive',return_value=plan):
-                result = run_focus_controller_campaign(context, artifact_store=store, campaign_path=campaign,
-                    mesh_mm_per_gu=[1.,1.,1.], run_id='20261127_130100__test__python__focus-public',
+                 patch('msplatform.applications.oa_focus_model.prepare_focus_plan',return_value=plan):
+                result = calculate(FocusControllerRequest(file_record(campaign), (1.,1.,1.)),context=context, artifact_store=store, run_id='20261127_130100__test__python__focus-public',
                     committed_new_bytes=16*1024*1024)
             self.assertEqual(result['status'],'success')
             run = Path(result['run_directory'])
@@ -94,10 +94,9 @@ class StoreFocusControllerTests(unittest.TestCase):
             self.assertEqual(campaign.read_bytes(),before)
             self.assertEqual(ArtifactStore(root/'store').inspect_run(result['store_run_id']),Path(result['store_run_path']))
             with patch.dict(os.environ,env), patch.object(RunSession,'run_process',new=transport), \
-                 patch('msplatform.backends.simion.oa_focus_plan.derive',return_value=plan):
-                legacy = run_focus_controller_campaign(context, artifact_store=store, campaign_path=campaign,
-                    mesh_mm_per_gu=[1.,1.,1.], run_id='20261127_130101__test__python__focus-legacy-store',
-                    committed_new_bytes=16*1024*1024, legacy_pa_output=True)
+                 patch('msplatform.applications.oa_focus_model.prepare_focus_plan',return_value=plan):
+                legacy = calculate(FocusControllerRequest(file_record(campaign),(1.,1.,1.),materialize_private_runtime=True),context=context, artifact_store=store, run_id='20261127_130101__test__python__focus-legacy-store',
+                    committed_new_bytes=16*1024*1024)
             legacy_run = Path(legacy['run_directory'])
             pa_result = json.loads((legacy_run/'results/component_focus_pa_result.json').read_text(encoding='utf8'))
             self.assertEqual(pa_result['disposition'],'hit')
@@ -156,18 +155,18 @@ class StoreFocusControllerTests(unittest.TestCase):
 
     def test_focus_controller_supplies_no_particle_retention_completion(self):
         from msplatform.execution.completion import no_particle_batch_completion_api
-        from msplatform.workflows.oa_focus_controller import run_focus_controller_campaign
+        from msplatform.compute.api import calculate
+        from msplatform.compute.oa_focus import FocusControllerRequest
         from types import SimpleNamespace
         campaign=Path(__file__).resolve().parents[2]/'src/msplatform/components/orthogonal_accelerator/config/two_zone_component_focus_campaign.json'
-        stage={'artifact_retention':{},'limits':{}}
+        stage={'artifact_retention':{},'limits':{'transient_run_directory_bytes':1}}
         def owner(context,**kwargs):
             self.assertIs(kwargs['completion_api'],no_particle_batch_completion_api)
             return {'status':'fixture'}
-        with patch('msplatform.workflows.oa_focus_controller.read_stage_policy',return_value=(stage,{})), \
-             patch('msplatform.backends.simion.oa_focus_plan.derive',return_value={'role':'inert'}), \
-             patch('msplatform.workflows.oa_focus_controller.run_managed_stage',side_effect=owner):
-            result=run_focus_controller_campaign(SimpleNamespace(),artifact_store=object(),campaign_path=campaign,
-                mesh_mm_per_gu=[1.,1.,1.],run_id='inert',committed_new_bytes=1)
+        with patch('msplatform.applications.oa_focus_controller.read_stage_policy',return_value=(stage,{})), \
+             patch('msplatform.applications.oa_focus_model.prepare_focus_plan',return_value={'role':'inert'}), \
+             patch('msplatform.applications.oa_focus_controller.run_managed_stage',side_effect=owner):
+            result=calculate(FocusControllerRequest(file_record(campaign),(1.,1.,1.)),context=SimpleNamespace(),artifact_store=object(),run_id='inert',committed_new_bytes=1)
         self.assertEqual(result['status'],'fixture')
 
     @patch.dict(os.environ, {
@@ -177,8 +176,8 @@ class StoreFocusControllerTests(unittest.TestCase):
     })
     def test_verified_store_controller_materializes_claimed_private_family(self):
         from types import SimpleNamespace
-        from msplatform.backends.simion.oa_focus_controller_store import materialize_focus_runtime
-        from msplatform.backends.simion.oa_focus_identity import expected_files, identity
+        from msplatform.applications.oa_focus_controller import materialize_focus_runtime
+        from msplatform.adapters.simion.oa_focus_identity import expected_files, identity
         from msplatform.execution.native_artifact_controls import current_native_artifact_scope
         from msplatform.execution.owner import standalone_native_store
         from msplatform.execution.completion import no_particle_batch_completion_api

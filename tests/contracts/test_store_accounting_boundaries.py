@@ -17,6 +17,26 @@ from msplatform.storage.store import ArtifactStore
 
 @unittest.skipUnless(os.name == 'nt' and shutil.which('pwsh'), 'Windows execution alias required')
 class StoreAccountingBoundaryTests(unittest.TestCase):
+    def test_existing_owned_files_are_baselined_and_only_growth_is_charged(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory); store = ArtifactStore(root/'store'); work = store.new_work()
+            existing = root/'existing'; existing.mkdir()
+            (existing/'old').write_bytes(b'x'*40)
+            (existing/'new-journal').write_bytes(b'j'*3)
+            with store.reserve(100) as reservation:
+                account = store_growth_accountant(store, reservation, 100, work)
+                account.register_existing(existing, exclude=(existing/'new-journal',))
+                account(existing)
+                with store._db() as db:
+                    self.assertEqual(db.execute('SELECT remaining FROM reservations WHERE id=?', (reservation,)).fetchone()[0], 97)
+                with (existing/'old').open('ab') as stream:
+                    stream.write(b'y'*5)
+                (existing/'created').write_bytes(b'z'*7)
+                account(existing)
+                account(existing)
+                with store._db() as db:
+                    self.assertEqual(db.execute('SELECT remaining FROM reservations WHERE id=?', (reservation,)).fetchone()[0], 85)
+
     def test_status_and_control_cleanup_never_replace_original_error(self):
         from contextlib import contextmanager
         from msplatform.execution.owner import standalone_native_store

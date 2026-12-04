@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from msplatform.backends.simion import tracing_collection as collection
+from msplatform.adapters.simion import tracing_collection as collection
 from msplatform.contracts.particle_state import binary64_serialization_close
 
 
@@ -132,8 +132,13 @@ class TracingCollectionTests(unittest.TestCase):
                 self.lines[:len(extra)] = []
 
     def test_legacy_census_is_same_canonical_module(self):
-        from msplatform.backends.simion import tracing_collection as census
+        from msplatform.adapters.simion import tracing_collection as census
         self.assertIs(census, collection)
+        from importlib.util import find_spec
+        from msplatform.results import flight_census
+        self.assertIsNone(find_spec('msplatform.backends.simion.tracing_collection'))
+        self.assertFalse(hasattr(collection, 'canonical_census'))
+        self.assertEqual(flight_census.canonical_census.__module__, 'msplatform.results.flight_census')
         import importlib
         with self.assertRaises(ModuleNotFoundError):
             importlib.import_module('integrations.workflows.single_reflection_flight.census')
@@ -142,8 +147,8 @@ class TracingCollectionTests(unittest.TestCase):
         from unittest.mock import patch
         import msplatform
 
-        canonical_name = "msplatform.backends.simion.tracing_collection"
-        expected = Path(msplatform.__file__).resolve().parent / "backends/simion/tracing_collection.py"
+        canonical_name = "msplatform.adapters.simion.tracing_collection"
+        expected = Path(msplatform.__file__).resolve().parent / "adapters/simion/tracing_collection.py"
 
         def assert_canonical_origin(module):
             self.assertIs(sys.modules[canonical_name], module)
@@ -154,7 +159,7 @@ class TracingCollectionTests(unittest.TestCase):
 
         assert_canonical_origin(collection)
         with tempfile.TemporaryDirectory() as directory:
-            foreign = Path(directory) / "msplatform/backends/simion/tracing_collection.py"
+            foreign = Path(directory) / "msplatform/adapters/simion/tracing_collection.py"
             with self.subTest("same suffix outside canonical package"),\
                  patch.object(collection, "__file__", str(foreign)), self.assertRaises(AssertionError):
                 assert_canonical_origin(collection)

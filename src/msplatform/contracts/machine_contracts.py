@@ -22,8 +22,8 @@ class ContractError(ValueError):
     """Raised when a machine contract fails structural or semantic validation."""
 
 
-class CandidateContractError(ValueError):
-    """Raised when a prototype contract cannot describe a physical candidate."""
+class ModelContractError(ValueError):
+    """Raised when a physical model contract is invalid."""
 
 
 def load_json(path: Path) -> Any:

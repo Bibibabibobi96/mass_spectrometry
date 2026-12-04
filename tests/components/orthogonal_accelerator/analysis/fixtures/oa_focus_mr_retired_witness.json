@@ -1,0 +1,245 @@
+{
+  "role": "retired_oa_mr_projection_science_witness",
+  "schema_version": 1,
+  "original_projector_sha256": "B6C9CEE4C93A987975C580DE72ED335BA90B9187F2815518D6816E7442DEC394",
+  "campaign": {
+    "operating_point": {
+      "final_energy_per_charge_v": 4372.0,
+      "electrode_voltages_v": [
+        0.0,
+        4748.232329423991,
+        3994.2379835760084,
+        0.0,
+        3744.598109602508,
+        3494.9582356290075,
+        3245.318361655507,
+        2995.6784876820066,
+        2746.0386137085056,
+        2496.398739735005,
+        2246.7588657615047,
+        1997.1189917880042,
+        1747.4791178145038,
+        1497.8392438410033,
+        1248.1993698675026,
+        998.5594958940021,
+        748.9196219205016,
+        499.27974794700106,
+        249.63987397350053
+      ],
+      "finite_3d_gain_correction_v": 0.0,
+      "instance_center_y_mm": 0.0
+    },
+    "release_spec": {
+      "geometry": {
+        "shape": "cylinder",
+        "center_mm": [
+          0,
+          0,
+          32
+        ],
+        "axis": "y",
+        "radius_mm": 0.5,
+        "height_mm": 1.0
+      },
+      "species": {
+        "mass_amu": 100,
+        "charge_state": 1
+      },
+      "sampling": {
+        "kinetic_energy": {
+          "center_ev": 5,
+          "full_width_ev": 0
+        },
+        "nominal_direction": [
+          0,
+          1,
+          0
+        ],
+        "angular_full_width_deg": 0.0
+      }
+    }
+  },
+  "plan": {
+    "role": "orthogonal_accelerator_component_focus_pa_plan",
+    "gem": "INERT",
+    "geometry_profile_id": "profile",
+    "electrode_count": 19,
+    "numerical_domain": {
+      "mesh_mm_per_gu": [
+        1,
+        1,
+        1
+      ],
+      "span_mm": [
+        2,
+        2,
+        2
+      ],
+      "stored_span_mm": [
+        1,
+        2,
+        2
+      ],
+      "mirror_axes": [
+        "x"
+      ],
+      "iob_origin_mm": [
+        0,
+        -1,
+        0
+      ]
+    },
+    "layout": {
+      "gap_1_mm": 6,
+      "gap_2_mm": 30,
+      "ring_count": 15,
+      "aperture_height_y_mm": 16
+    },
+    "theory_seed": {
+      "release_position_from_repeller_mm": 2.4
+    }
+  },
+  "analysis": {
+    "status": "candidate_complete",
+    "hard_gate": {
+      "complete_transport_passed": true,
+      "exit_slow_energy_passed": true,
+      "exit_axial_energy_passed": true,
+      "exit_transverse_energy_passed": true,
+      "exit_transverse_velocity_bias_passed": true
+    },
+    "exit_energy_assessment": {
+      "passed": true,
+      "target_axial_energy_per_charge_v": 4372.0,
+      "tolerances": {
+        "maximum_exit_slow_energy_error_per_charge_v": 0.05,
+        "maximum_exit_axial_energy_error_per_charge_v": 0.05,
+        "maximum_exit_transverse_energy_error_per_charge_v": 0.05,
+        "maximum_exit_transverse_velocity_bias_mm_per_us": 0.0001
+      },
+      "center_particle": {
+        "measured_exit_slow_energy_per_charge_v": 5.0,
+        "slow_energy_residual_per_charge_v": 0.01,
+        "measured_exit_axial_energy_per_charge_v": 4372.01,
+        "axial_energy_residual_per_charge_v": 0.01,
+        "measured_exit_transverse_energy_per_charge_v": 0.0,
+        "transverse_energy_residual_per_charge_v": 0.0,
+        "delta_x_mm": 0.0,
+        "delta_vx_mm_per_us": 0.0,
+        "slow_energy_passed": true,
+        "axial_energy_passed": true,
+        "transverse_energy_passed": true,
+        "transverse_velocity_bias_passed": true
+      },
+      "cohort": {
+        "maximum_absolute_slow_energy_residual_per_charge_v": 0.02,
+        "maximum_absolute_axial_energy_residual_per_charge_v": 0.02,
+        "maximum_absolute_transverse_energy_residual_per_charge_v": 0.0,
+        "mean_delta_x_mm": 0.0,
+        "mean_delta_vx_mm_per_us": 0.0,
+        "slow_energy_passed": true,
+        "axial_energy_passed": true,
+        "transverse_energy_passed": true,
+        "transverse_velocity_bias_passed": true
+      }
+    },
+    "schema_version": 2,
+    "role": "orthogonal_accelerator_component_focus_analysis"
+  },
+  "mrtof_projection": {
+    "energy_per_charge_v": 4372.0,
+    "target_axial_energy_per_charge_v": 4372.0,
+    "finite_3d_gain_correction_v": 0.0,
+    "required_source_y_offset_from_accelerator_axis_mm": 0.0,
+    "accepted_release": {
+      "slow_energy_center_per_charge_v": 5.0,
+      "slow_energy_full_width_per_charge_v": 0.0,
+      "mass_th": 100.0,
+      "charge_e": 1.0,
+      "nominal_direction": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "angular_full_width_deg": 0.0,
+      "geometry": {
+        "shape": "cylinder",
+        "center_mm": [
+          0.0,
+          0.0,
+          32.0
+        ],
+        "axis": "y",
+        "radius_mm": 0.5,
+        "height_mm": 1.0
+      }
+    },
+    "provider_exit_energy_acceptance": {
+      "passed": true,
+      "target_axial_energy_per_charge_v": 4372.0,
+      "tolerances": {
+        "maximum_exit_slow_energy_error_per_charge_v": 0.05,
+        "maximum_exit_axial_energy_error_per_charge_v": 0.05,
+        "maximum_exit_transverse_energy_error_per_charge_v": 0.05,
+        "maximum_exit_transverse_velocity_bias_mm_per_us": 0.0001
+      },
+      "center_particle": {
+        "measured_exit_slow_energy_per_charge_v": 5.0,
+        "slow_energy_residual_per_charge_v": 0.01,
+        "measured_exit_axial_energy_per_charge_v": 4372.01,
+        "axial_energy_residual_per_charge_v": 0.01,
+        "measured_exit_transverse_energy_per_charge_v": 0.0,
+        "transverse_energy_residual_per_charge_v": 0.0,
+        "delta_x_mm": 0.0,
+        "delta_vx_mm_per_us": 0.0,
+        "slow_energy_passed": true,
+        "axial_energy_passed": true,
+        "transverse_energy_passed": true,
+        "transverse_velocity_bias_passed": true
+      },
+      "cohort": {
+        "maximum_absolute_slow_energy_residual_per_charge_v": 0.02,
+        "maximum_absolute_axial_energy_residual_per_charge_v": 0.02,
+        "maximum_absolute_transverse_energy_residual_per_charge_v": 0.0,
+        "mean_delta_x_mm": 0.0,
+        "mean_delta_vx_mm_per_us": 0.0,
+        "slow_energy_passed": true,
+        "axial_energy_passed": true,
+        "transverse_energy_passed": true,
+        "transverse_velocity_bias_passed": true
+      }
+    },
+    "endpoint_voltages_v": [
+      4748.232329423991,
+      3994.2379835760084,
+      0.0
+    ],
+    "ring_voltages_v": [
+      3744.598109602508,
+      3494.9582356290075,
+      3245.318361655507,
+      2995.6784876820066,
+      2746.0386137085056,
+      2496.398739735005,
+      2246.7588657615047,
+      1997.1189917880042,
+      1747.4791178145038,
+      1497.8392438410033,
+      1248.1993698675026,
+      998.5594958940021,
+      748.9196219205016,
+      499.27974794700106,
+      249.63987397350053
+    ],
+    "geometry": {
+      "acceleration_direction": "-z",
+      "gap_1_mm": 6.0,
+      "gap_2_mm": 30.0,
+      "ring_count": 15,
+      "repeller_to_exit_mm": 36.0,
+      "release_position_in_gap_1_mm": 2.4,
+      "aperture_height_y_mm": 16.0,
+      "geometry_profile_id": "profile"
+    }
+  }
+}

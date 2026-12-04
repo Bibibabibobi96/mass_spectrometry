@@ -14,10 +14,15 @@ import shutil
 import unittest
 from unittest.mock import patch
 
-from msplatform.workflows.paired_accelerator_pulse.runtime import (
-    COLUMNS, ROW_PREFIX, collect_simion_batches, load_completed_pulse_stages, materialize_batches, materialize_simion_continuation,
-    materialize_comsol_task, materialize_simion_batches, prepare_dispatch_request, plan_simion_replay_continuation,
+from msplatform.adapters.simion.paired_pulse import (
+    COLUMNS, ROW_PREFIX, collect_simion_batches,
 )
+
+from msplatform.applications.paired_accelerator_pulse import (
+    load_completed_pulse_stages, materialize_batches, materialize_simion_continuation,
+    materialize_simion_batches, prepare_dispatch_request, plan_simion_replay_continuation,
+)
+from msplatform.adapters.comsol.paired_pulse import materialize_comsol_task
 
 from msplatform.contracts.particle_physics import AMU_KG
 from msplatform.execution.manifest_publication import build_run_manifest
@@ -35,32 +40,39 @@ def fixture(root: Path) -> tuple[Path, Path, Path]:
         p=root/name;p.write_text(json.dumps(value),encoding="utf-8");return p
     def record(path):
         return file_record(path)
-    rows=[]
-    for pid,birth in [(41,.041),(7,.007)]:
-        state=dict(particle_id=pid,x_mm=0.,y_mm=0.,z_mm=0.,vx_mm_per_us=1.25,vy_mm_per_us=-.5,
-                   vz_mm_per_us=2.,kinetic_energy_eV=1.)
-        rows.extend([dict(state,event="source_release",instrument_time_us=birth),dict(state,event="pre_pulse_state",instrument_time_us=10.)])
-    collection=write("collection.json",dict(schema_version=1,role="single_reflection_complete_mother_collection",
-        phase="full_instrument",native_complete=True,clock_epoch_id="fixture_epoch",
-        flight=dict(pulse=dict(mode="timed",time_us=10.,width_us=2.)),canonical_events=rows))
+    rows=[dict(particle_id=pid,x_mm=0.,y_mm=0.,z_mm=0.,vx_mm_per_us=1.25,vy_mm_per_us=-.5,
+               vz_mm_per_us=2.,kinetic_energy_eV=1.,candidate_time_us=10.,instrument_time_us=10.) for pid in (41,7)]
+    collection=write('collection.json', dict(native_shared_states=rows,
+        discovery_resolution=dict(decision=dict(selection=dict(selected=dict(eligible_ids=[41,7]))))))
+    provenance=write('source_provenance.json', dict(mother_particle_ids=[7,41],
+        mother_records=[dict(particle_id=7,particle_birth_time_us=.007),dict(particle_id=41,particle_birth_time_us=.041)]))
+    frozen=dict(trajectory_collection=record(collection),trajectory_source_provenance=record(provenance))
+    for key in ('trajectory_manifest','trajectory_canonical_source_states','trajectory_compiled_model',
+                'trajectory_clock_authority','trajectory_instrument_epoch','trajectory_observations',
+                'discovery_pilot_manifest','discovery_pilot_collection','discovery_pilot_observations',
+                'discovery_pilot_compiled_model','discovery_pilot_source_provenance'):
+        frozen[key]=record(write(f'{key}.json',dict(inert_record_role=key)))
     grid=dict(dimensions=dict(nx=10,ny=11,nz=12),cell_mm_xyz=dict(x=.5,y=1.,z=.05),instance_origin_mm=dict(x=-1.,y=-5.,z=-2.))
     static=write("static.json",dict(native_geometry_compilation=dict(grid=grid)))
-    publication=write("publication.json",dict(status="published",action_required="complete",cache_key="fixture_key",generation_directory=str(root/"published")))
     (root/"published").mkdir()
-    write("published/cache_manifest.json",dict(files=[dict(name="paired_static_on.pa",bytes=1,sha256="A"*64)]))
+    field=root/"published/paired_static_on.pa"
+    field.write_bytes(b"INERT current PA identity, not a native field")
+    proof=write("published/verification.json",dict(schema_version=1,role="paired_static_pa_sample_verification"))
+    publication=write("field_source.json",dict(status="success",asset_id="inert-current-field",cache_key="fixture_key",
+        field_record=file_record(field,"solver_native_binary"),cache_verification_record=record(proof)))
     model=root/"inert_static.mph";model.write_bytes(b"INERT IDENTITY ONLY, NOT A NATIVE MODEL")
     source=root/"source.csv"
     with source.open("w",newline="") as out:
-        keys=["particle_id","mass_amu","charge_state","x_mm","y_mm","z_mm","vx_m_per_s","vy_m_per_s","vz_m_per_s"]
+        keys=["particle_id","mass_amu","charge_state","x_mm","y_mm","z_mm","vx_m_per_s","vy_m_per_s","vz_m_per_s","kinetic_energy_eV"]
         writer=csv.DictWriter(out,fieldnames=keys);writer.writeheader()
-        for pid in [41,7]:writer.writerow(dict(particle_id=pid,mass_amu=100,charge_state=1,x_mm=0,y_mm=0,z_mm=0,vx_m_per_s=1250,vy_m_per_s=-500,vz_m_per_s=2000))
-    plan=write("paired_accelerator_pulse_plan.json",dict(schema_version=1,role="paired_accelerator_pulse_plan",static_plan=record(static),
+        for pid in [41,7]:writer.writerow(dict(particle_id=pid,mass_amu=100,charge_state=1,x_mm=0,y_mm=0,z_mm=0,vx_m_per_s=1250,vy_m_per_s=-500,vz_m_per_s=2000,kinetic_energy_eV=1.))
+    plan=write("paired_accelerator_pulse_plan.json",dict(schema_version=2,role="paired_accelerator_pulse_plan",static_plan=record(static),
         model=record(model),source_csv=record(source),mass_kg=100*AMU_KG,frame_id="fixture_frame",source_instance_id="oatof",
-        uncontinued_mother_particle_ids=[],selection_basis="all_recorded_timed_pre_pulse_states",selected_particle_ids=[41,7],particle_count=2,mass_amu=100,charge_state=1,
+        uncontinued_mother_particle_ids=[],selection_basis="verified_discovery_eligible_actual_pulse_time_observations",selected_particle_ids=[41,7],particle_count=2,mass_amu=100,charge_state=1,
         source_time_us=10.,pulse=dict(on_us=10.,off_us=12.),off_electrode_voltages_v={"1":0},
         observation_times_us=[10.,11.,12.,13.],numerics=dict(maximum_step_us=.1,simion_trajectory_quality=19,relative_tolerance=1e-5,absolute_tolerance=1e-6),
         original_mother_particle_ids=[7,41],original_birth_times_us={"7":.007,"41":.041},clock_epoch_id="fixture_epoch",instrument_epoch_us=0.,
-        input_records=dict(pre_pulse_collection=record(collection),simion_field_publication=record(publication))))
+        input_records=dict(frozen,simion_field_source=record(publication))))
     return plan,root/"published/paired_static_on.pa",ROOT/"src/msplatform/adapters/simion/resources/1_instance_seed.iob"
 
 
@@ -181,7 +193,11 @@ class PairedPulseRuntimeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);plan,pa,seed=fixture(root)
             source=root/"source.csv";source.write_text(source.read_text().replace("1250","1251"))
-            with self.assertRaisesRegex(ValueError,"source6D"):
+            with self.assertRaisesRegex(AssertionError,"pulse Cartesian source SHA-256 changed"):
+                materialize_simion_batches(plan,root/"batch",[[7]],field_pa=pa,code_root=ROOT,seed_iob=seed)
+            contents=json.loads(plan.read_text());contents['source_csv']=file_record(source)
+            plan.write_text(json.dumps(contents),encoding='utf8')
+            with self.assertRaisesRegex(ValueError,"source 6D"):
                 materialize_simion_batches(plan,root/"batch",[[7]],field_pa=pa,code_root=ROOT,seed_iob=seed)
 
     @unittest.skipUnless(LUA.is_file(),"standalone Lua unavailable")
@@ -352,16 +368,17 @@ class PairedPulseRuntimeTests(unittest.TestCase):
                 log.write_text(invalid)
                 with self.assertRaisesRegex(ValueError,"completion does not cover the explicit batch"):
                     collect_simion_batches(plan,receipt,root)
-                self.assertFalse((root/"results/simion_pulse_baseline.csv").exists())
+                self.assertFalse((root/"results/simion_pulse_baseline.parquet").exists())
             log.write_text(valid)
             baseline=collect_simion_batches(plan,receipt,root)
+            self.assertFalse((root/'results/simion_pulse_baseline.csv').exists())
             original=Path(baseline["samples"]["path"]).read_bytes()
             replay=collect_simion_batches(plan,receipt,root,phase="default_replay")
             self.assertTrue(replay["passed"])
             self.assertEqual(Path(baseline["samples"]["path"]).read_bytes(),original)
             # A second run uses fresh output ownership; changed physics cannot pass parity.
             other=root/"changed";other.mkdir();(other/"results").mkdir()
-            shutil.copyfile(root/"results/simion_pulse_baseline.csv",other/"results/simion_pulse_baseline.csv")
+            shutil.copyfile(root/"results/simion_pulse_baseline.parquet",other/"results/simion_pulse_baseline.parquet")
             shutil.copyfile(root/"results/simion_pulse_baseline.json",other/"results/simion_pulse_baseline.json")
             for case in work["batches"]:
                 self.native_protocol_log(Path(case["default_replay_stdout"]),case["expected_particle_ids"],changed=True)
@@ -423,6 +440,32 @@ class PairedPulseRuntimeTests(unittest.TestCase):
             collect_simion_batches(plan,receipt,root,phase="default_replay")
         return work
 
+    def test_recorded_csv_observations_do_not_become_a_current_table(self):
+        from msplatform.results.paired_pulse_observations import COLUMNS, read_historical_csv, read_observations
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            plan, pa, seed = fixture(root)
+            self.saved_simion(root, plan, pa, seed, replay=False)
+            receipt = root / 'results/simion_pulse_baseline.json'
+            record = json.loads(receipt.read_text())
+            observations = read_observations(record['samples'])
+            legacy = root / 'results/simion_pulse_baseline.csv'
+            with legacy.open('x', encoding='utf8', newline='') as stream:
+                writer = csv.DictWriter(stream, fieldnames=COLUMNS)
+                writer.writeheader()
+                writer.writerows(observations)
+            original = legacy.read_bytes()
+            record.update(schema_version=1, samples=file_record(legacy))
+            receipt.write_text(json.dumps(record), encoding='utf8')
+            manifest, snapshot = self.publish(root, plan)
+            recovered = load_completed_pulse_stages(plan, manifest, snapshot)
+            self.assertIsNone(recovered['simion_baseline'])
+            self.assertEqual(len(recovered['partial_units']), 2)
+            self.assertTrue(all(unit['is_complete'] for unit in recovered['partial_units']))
+            self.assertEqual(len(read_historical_csv(record['samples'])), len(observations))
+            self.assertEqual(legacy.read_bytes(), original)
+
     def test_saved_particle_stage_is_metadata_only_and_dependency_projected(self):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);plan,_,_=fixture(root)
@@ -477,10 +520,12 @@ class PairedPulseRuntimeTests(unittest.TestCase):
             self.assertIsNotNone(both["simion_replay"]);self.assertIsNone(both["particle_model"])
             model=self.saved_particle(root,plan);manifest,snapshot=self.publish(root,plan,status="success")
             self.assertEqual(load_completed_pulse_stages(plan,manifest,snapshot)["particle_model"]["path"],str(model))
-            newer=root/"new_generation";newer.mkdir()
-            (newer/"cache_manifest.json").write_text(json.dumps(dict(files=[dict(name="paired_static_on.pa",bytes=1,sha256="B"*64)])))
-            publication=root/"new_publication.json";publication.write_text(json.dumps(dict(status="published",action_required="complete",generation_directory=str(newer))))
-            updated=json.loads(plan.read_text());updated["input_records"]["simion_field_publication"]=file_record(publication)
+            newer=root/"new_current_asset";newer.mkdir()
+            new_pa=newer/"paired_static_on.pa";new_pa.write_bytes(b"DIFFERENT INERT PA IDENTITY")
+            new_proof=newer/"verification.json";new_proof.write_text('{}')
+            publication=root/"new_field_source.json";publication.write_text(json.dumps(dict(status="success",asset_id="different-current-asset",cache_key="different-key",
+                field_record=file_record(new_pa,"solver_native_binary"),cache_verification_record=file_record(new_proof))))
+            updated=json.loads(plan.read_text());updated["input_records"]["simion_field_source"]=file_record(publication)
             changed=root/"new_field_plan.json";changed.write_text(json.dumps(updated))
             reused=load_completed_pulse_stages(changed,manifest,snapshot)
             self.assertIsNone(reused["simion_baseline"]);self.assertIsNone(reused["simion_replay"])
@@ -491,7 +536,7 @@ class PairedPulseRuntimeTests(unittest.TestCase):
             updated=json.loads(plan.read_text());updated["numerics"]["simion_trajectory_quality"]=20;changed.write_text(json.dumps(updated))
             reused=load_completed_pulse_stages(changed,manifest,snapshot)
             self.assertIsNotNone(reused["particle_model"]);self.assertIsNone(reused["simion_baseline"])
-            broken=json.loads(manifest.read_text());broken["outputs"]=[r for r in broken["outputs"] if Path(r["path"]).name!="simion_pulse_baseline.csv"]
+            broken=json.loads(manifest.read_text());broken["outputs"]=[r for r in broken["outputs"] if Path(r["path"]).name!="simion_pulse_baseline.parquet"]
             manifest.write_text(json.dumps(broken));shutil.copyfile(manifest,snapshot)
             with self.assertRaisesRegex(ValueError,"not manifest-bound"):
                 load_completed_pulse_stages(plan,manifest,snapshot)

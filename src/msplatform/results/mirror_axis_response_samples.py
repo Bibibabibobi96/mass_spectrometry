@@ -5,7 +5,7 @@ import csv
 from pathlib import Path
 from typing import Sequence
 import numpy as np
-from msplatform.contracts.machine_contracts import CandidateContractError
+from msplatform.contracts.machine_contracts import ModelContractError
 
 def read_mirror_axis_response_samples(
     path: Path,
@@ -18,7 +18,7 @@ def read_mirror_axis_response_samples(
         with path.open(newline="", encoding="utf-8") as stream:
             rows = list(csv.DictReader(stream))
     except OSError as exc:
-        raise CandidateContractError(f"axis response basis is unreadable: {path}") from exc
+        raise ModelContractError(f"axis response basis is unreadable: {path}") from exc
     expected_columns = {
         "z_mm",
         *(column for group in groups for column in (
@@ -26,7 +26,7 @@ def read_mirror_axis_response_samples(
         )),
     }
     if not rows or set(rows[0]) != expected_columns:
-        raise CandidateContractError(
+        raise ModelContractError(
             "axis response basis columns differ from the field-consistent B--E contract"
         )
     z = np.asarray([float(row["z_mm"]) for row in rows], dtype=float)
@@ -44,5 +44,5 @@ def read_mirror_axis_response_samples(
         or not np.all(np.isfinite(ez_response))
         or not np.all(np.diff(z) > 0.0)
     ):
-        raise CandidateContractError("axis response basis contains invalid or unordered samples")
+        raise ModelContractError("axis response basis contains invalid or unordered samples")
     return dict(z_mm=z,response_v=potential_response,ez_response_v_per_mm=ez_response)

@@ -112,6 +112,8 @@ builtins.__import__ = blocked
 from msplatform.components.multi_reflection_tof import cad_parts, cad_pose, cad_semantics
 from msplatform.adapters.solidworks import session
 assert importlib.util.find_spec('msplatform.applications.mr_cad_delivery') is None
+assert importlib.util.find_spec('msplatform.applications.mr_cad_worker') is None
+assert importlib.util.find_spec('msplatform.adapters.solidworks.mr_delivery') is None
 assert importlib.util.find_spec('msplatform.adapters.solidworks.resolved_geometry') is None
 assert importlib.util.find_spec('msplatform.compute.mr_cad_delivery') is None
 assert importlib.util.find_spec('msplatform.exporters') is None

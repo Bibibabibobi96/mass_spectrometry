@@ -1,8 +1,7 @@
 """Independent stage plans and real manifest readers over explicitly inert files."""
-from msplatform.adapters.simion import dual_cone_geometry as native_geometry
-from msplatform.adapters.simion import dual_cone_model_projection as native_projection
 
 import copy
+from functools import partial
 import json
 import os
 from pathlib import Path
@@ -10,8 +9,11 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from msplatform.backends.simion import dual_cone_stages as stages
-from msplatform.backends.simion.model import RF_PHYSICS
+from msplatform.adapters.simion import dual_cone_model_projection as projection
+from msplatform.adapters.simion.dual_cone_geometry import ELECTRODE_IDS
+from msplatform.results import dual_cone_stage_source as stage_source
+from msplatform.adapters.simion.prepared_model import RF_PHYSICS
+from msplatform.applications import dual_cone_native as native_operations
 from msplatform.io.manifest_records import file_record
 from tests.contracts.test_support.dual_cone_transport import request, ROOT
 
@@ -25,14 +27,14 @@ CLOCK = dict(
 
 def geometry():
     values = request()
-    return native_projection.plan_geometry_stage(resolved=values["resolved"], numerics=values["numerics"])["projection"]
+    return projection.plan_geometry_stage(resolved=values["resolved"], numerics=values["numerics"])["projection"]
 
 
 def model(*, amplitude=None, placement=None):
     electric = copy.deepcopy(request()["science"]["electric_field"])
     if amplitude is not None:
         electric["stage_1"]["rf_amplitude_v_zero_to_peak_per_group"] = amplitude
-    return stages.plan_model_stage(geometry(), electric_field=electric, clock=CLOCK, physics=RF_PHYSICS,
+    return projection.plan_model_stage(geometry(), electric_field=electric, clock=CLOCK, physics=RF_PHYSICS,
                                    placement=placement)["projection"]
 
 
@@ -116,7 +118,7 @@ def fields_fixture(root, *, unknown=False, missing=None, amplitude=None, placeme
     raw = raw_data(root)
     implementation = {name: record(root, name + ".inert") for name in ("simion", "refiner", "auditor")}
     authority = {name: raw[name] for name in ("raw_geometry", "fractional_surface", "surface_witnesses")}
-    identity = stages.plan_fields_stage(
+    identity = projection.plan_fields_stage(
         doc, numerics=request()["numerics"], raw_records=authority, implementation_records=implementation
     )["spatial_identity"]
     data = dict(
@@ -130,7 +132,7 @@ def fields_fixture(root, *, unknown=False, missing=None, amplitude=None, placeme
         field_audit=record(root, "audit.json", json.dumps(dict(status="success", checked_domains=["dual_cone"]))),
         **clocks(root),
     )
-    for eid in stages.ELECTRODE_IDS:
+    for eid in ELECTRODE_IDS:
         data["response_" + str(eid)] = record(root, "dual_cone.pa" + str(eid))
     if missing is not None:
         data.pop(missing)
@@ -144,14 +146,60 @@ def fields_fixture(root, *, unknown=False, missing=None, amplitude=None, placeme
 
 
 class IndependentStageTests(unittest.TestCase):
-    def test_pure_projection_symbols_have_one_adapter_owner(self):
-        from msplatform.adapters.simion import dual_cone_model_projection, dual_cone_geometry
-        for name in ("device_placement", "native_instance_pose", "transport_refinement",
-                     "plan_geometry_stage", "require_geometry_projection", "_snapshot", "_identity", "_graph"):
-            self.assertFalse(hasattr(stages, name), name)
-        self.assertEqual(dual_cone_geometry.device_placement.__module__, "msplatform.adapters.simion.dual_cone_geometry")
-        self.assertEqual(dual_cone_model_projection.plan_geometry_stage.__module__,
-                         "msplatform.adapters.simion.dual_cone_model_projection")
+    def test_cold_stage_reader_preserves_store_claim_and_rejects_tampered_bytes(self):
+        from msplatform.storage import ArtifactStore
+        with tempfile.TemporaryDirectory() as directory:
+            store = ArtifactStore(Path(directory) / 'store')
+            work = store.new_work()
+            data = raw_data(work)
+            data['compiled_geometry'] = record(work, 'geometry.json', json.dumps(geometry()))
+            data['native_stage_receipts'] = record(work, 'native.json',
+                receipts('build_geometry', 'build_geometry_model', 'verify_geometry_model'))
+            for row in data.values():
+                row['path'] = Path(row['path']).relative_to(work).as_posix()
+            publish(work, 'geometry_artifact', data, dict(sampled_particles=0, field_status='not_solved'))
+            # This is small inert sealed data, not a native execution/publication proof.
+            with store.put_asset_claimed('sealed_stage_fixture', 'dual-cone-cold-reader', work) as (asset_id, asset):
+                reference = dict(manifest=file_record(asset / 'run_manifest.json', 'required_evidence'), product_id='product')
+                product = stage_source.require_geometry_product(reference,
+                    validate_projection=projection.require_geometry_projection)
+                self.assertEqual(product.manifest_location, asset / 'run_manifest.json')
+                store.collect(target_bytes=1)
+                self.assertEqual(store.asset_status(asset_id)['state'], 'ready')
+                product.data_path('surface_witnesses').write_text('TAMPERED_INERT_FIXTURE')
+                with self.assertRaises((AssertionError, ValueError)):
+                    stage_source.require_geometry_product(reference,
+                        validate_projection=projection.require_geometry_projection)
+            store.collect(target_bytes=1)
+            self.assertEqual(store.asset_status(asset_id)['state'], 'deleted')
+            with self.assertRaises((OSError, AssertionError, ValueError)):
+                stage_source.require_geometry_product(reference,
+                    validate_projection=projection.require_geometry_projection)
+
+    def test_physical_drive_and_native_plan_admissions_remain_distinct(self):
+        from msplatform.components.dual_cone_tandem_quadrupole.drive import validate_dual_cone_drive
+        electric = request()['science']['electric_field']
+        physical = validate_dual_cone_drive(electric)
+        self.assertNotIn('electrode_group_ids', physical['stage_1'])
+        self.assertEqual(physical['stage_1']['frequency_hz'], electric['stage_1']['frequency_hz'])
+        for stage, key, value in (('stage_1', 'frequency_hz', 0), ('stage_2', 'frequency_hz', True),
+                ('stage_1', 'rf_amplitude_v_zero_to_peak_per_group', -1),
+                ('stage_2', 'phase_rad', float('nan')), ('stage_1', 'waveform', 'triangle'),
+                ('static_electrodes_v', 'first_cone', float('inf'))):
+            changed = copy.deepcopy(electric)
+            changed[stage][key] = value
+            with self.subTest(stage=stage, key=key), self.assertRaises(ValueError):
+                validate_dual_cone_drive(changed)
+        changed = copy.deepcopy(electric)
+        changed['stage_1']['electrode_group_ids']['1'] = 21
+        validate_dual_cone_drive(changed)  # Native slots are a technical constraint.
+        with self.assertRaisesRegex(ValueError, 'native IDs'):
+            projection.plan_model_stage(geometry(), electric_field=changed, clock=CLOCK, physics=RF_PHYSICS)
+        with self.assertRaisesRegex(ValueError, 'phase reference instrument time 0'):
+            projection.plan_model_stage(geometry(), electric_field=electric,
+                clock=dict(CLOCK, phase_reference_instrument_time_us=1.), physics=RF_PHYSICS)
+        import importlib.util
+        self.assertIsNone(importlib.util.find_spec('msplatform.backends.simion.dual_cone_stages'))
 
     def test_geometry_and_model_need_no_gas_sds_source_or_trajectory(self):
         values = request()
@@ -167,8 +215,8 @@ class IndependentStageTests(unittest.TestCase):
                 side_effect=AssertionError("source-free stage sampled particles"),
             ),
         ):
-            result = native_projection.plan_geometry_stage(resolved=values["resolved"], numerics=numerics)
-            stages.plan_model_stage(
+            result = projection.plan_geometry_stage(resolved=values["resolved"], numerics=numerics)
+            projection.plan_model_stage(
                 result["projection"],
                 electric_field=values["science"]["electric_field"],
                 clock=CLOCK,
@@ -177,7 +225,7 @@ class IndependentStageTests(unittest.TestCase):
         self.assertEqual(result["sampled_particles"], 0)
         self.assertEqual(result["fly_calls"], 0)
         self.assertEqual(result["refine_calls"], 0)
-        prepared = stages.plan_model_stage(
+        prepared = projection.plan_model_stage(
             result["projection"], electric_field=values["science"]["electric_field"], clock=CLOCK, physics=RF_PHYSICS
         )
         self.assertEqual(prepared["sampled_particles"], 0)
@@ -193,18 +241,18 @@ class IndependentStageTests(unittest.TestCase):
             original = model()
             changed = model(amplitude=123)
             self.assertNotEqual(original["identity_sha256"], changed["identity_sha256"])
-            first = stages.plan_fields_stage(
+            first = projection.plan_fields_stage(
                 original, numerics=request()["numerics"], raw_records=raw, implementation_records=resources
             )
             numerics = request()["numerics"]
             numerics["trajectory"]["sample_interval_us"] = 7
-            second = stages.plan_fields_stage(
+            second = projection.plan_fields_stage(
                 changed, numerics=numerics, raw_records=raw, implementation_records=resources
             )
             self.assertEqual(first["spatial_identity"], second["spatial_identity"])
             numerics["pa"]["refine_policy"] = "explicit_convergence"
             numerics["pa"]["convergence_v"] = 0.0001
-            refined = stages.plan_fields_stage(
+            refined = projection.plan_fields_stage(
                 changed, numerics=numerics, raw_records=raw, implementation_records=resources
             )
             self.assertNotEqual(first["spatial_identity"], refined["spatial_identity"])
@@ -222,7 +270,7 @@ class IndependentStageTests(unittest.TestCase):
                             "native.json",
                             receipts("build_geometry", "build_geometry_model", "verify_geometry_model"),
                         )
-                        validator = stages.require_geometry_product
+                        validator = partial(stage_source.require_geometry_product, validate_projection=projection.require_geometry_projection)
                     else:
                         data["compiled_model"] = record(root, "model.json", json.dumps(model()))
                         data["native_stage_receipts"] = record(
@@ -231,7 +279,7 @@ class IndependentStageTests(unittest.TestCase):
                         data.update(clocks(root))
                         for name in ("model_configuration", "model_readback"):
                             data[name] = record(root, name)
-                        validator = stages.require_model_product
+                        validator = partial(stage_source.require_model_product, validate_projection=projection.require_model_projection)
                     if missing is not None:
                         data.pop(missing)
                     reference = publish(
@@ -250,22 +298,32 @@ class IndependentStageTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             reference, identity = fields_fixture(root / "producer")
-            product, producer = stages.require_fields_product(reference, expected_spatial_identity=identity)
+            product, producer = stage_source.require_fields_product(reference, expected_spatial_identity=identity,
+                        validate_projection=projection.require_model_projection,
+                        validate_spatial_identity=projection.require_spatial_identity)
             self.assertEqual(product.reference, producer.reference)
             authority = {
                 name: record(root, name) for name in ("raw_geometry", "fractional_surface", "surface_witnesses")
             }
             resources = {name: record(root, name) for name in ("simion", "refiner", "auditor")}
-            graph = stages.plan_fields_stage(
+            graph = projection.plan_fields_stage(
                 model(amplitude=123),
                 numerics=request()["numerics"],
                 raw_records=authority,
                 implementation_records=resources,
-                reuse_reference=reference,
+                reused_spatial_identity=product.metadata["spatial_identity"],
             )
             self.assertEqual(graph["expected_operation_ids"], ["audit_fields"])
             self.assertNotIn("refine_fields", graph["expected_operation_ids"])
             self.assertEqual(graph["native_status"], "not_executed")
+            with self.assertRaisesRegex(ValueError, "saved basis differs"):
+                projection.plan_fields_stage(
+                    model(amplitude=123),
+                    numerics=request()["numerics"],
+                    raw_records=authority,
+                    implementation_records=resources,
+                    reused_spatial_identity=dict(product.metadata["spatial_identity"], identity_sha256="0" * 64),
+                )
 
     def test_missing_response_unknown_writer_and_changed_operator_fail(self):
         for scenario in ("missing", "unknown_writer", "changed_operator"):
@@ -278,12 +336,14 @@ class IndependentStageTests(unittest.TestCase):
                 if scenario == "changed_operator":
                     identity = dict(identity, identity_sha256="0" * 64)
                 with self.assertRaises(ValueError):
-                    stages.require_fields_product(reference, expected_spatial_identity=identity)
+                    stage_source.require_fields_product(reference, expected_spatial_identity=identity,
+                        validate_projection=projection.require_model_projection,
+                        validate_spatial_identity=projection.require_spatial_identity)
 
     def test_saved_field_fly_requires_explicit_gas_source_sds_and_collision_inputs(self):
         from tests.components.dual_cone_tandem_quadrupole.test_gas_flow_contract import _write_fixture
         from tests.contracts.test_support.dual_cone_transport import CONFIG
-        from msplatform.backends.simion.dual_cone_transport import SDS_FILES
+        from msplatform.adapters.simion.dual_cone_input_files import SDS_FILES
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -335,14 +395,14 @@ class IndependentStageTests(unittest.TestCase):
                 collision_science=values["science"]["gas"],
                 collision_sds_records=sds,
             )
-            graph = stages.plan_saved_field_fly(**kwargs)
+            graph = native_operations.plan_saved_field_fly(**kwargs)
             self.assertEqual(graph["expected_operation_ids"], ["build_tracing_model", "verify_tracing_model", "fly"])
             self.assertEqual(graph["refine_calls"], 0)
             self.assertEqual(graph["geometry_build_calls"], 0)
             self.assertEqual(graph["collision"]["collision_gas_mass_amu"], 28.0134)
             self.assertEqual(graph["protection_status"], "owner_acquisition_required")
             self.assertEqual(graph["source_count"], 100)
-            from msplatform.backends.simion.dual_cone_transport import prepare_transport
+            from tests.components.dual_cone_tandem_quadrupole.test_sds_preparation import prepare_current_cfd_fixture
             sds_dir = root / "inert_sds"
             sds_dir.mkdir()
             for name in SDS_FILES:
@@ -350,7 +410,7 @@ class IndependentStageTests(unittest.TestCase):
             interface = json.loads((CONFIG/"gas_field_interface.json").read_text(encoding="utf-8"))
             interface["runtime_artifact_contract"]["domain"] = dict(
                 minimum_z_mm=0., maximum_z_mm=9., minimum_radius_mm=0., maximum_radius_mm=9.)
-            from msplatform.backends.simion.dual_cone_transport import admit_sds_gas_field
+            from msplatform.applications.dual_cone_native import admit_sds_gas_field
             from msplatform.contracts.gas_environment import GasEnvironment
             original_environment = (CONFIG / "gas_environment.json").read_bytes()
             geometry = json.loads((CONFIG / "resolved_geometry.json").read_text(encoding="utf-8"))
@@ -362,11 +422,11 @@ class IndependentStageTests(unittest.TestCase):
                     resolved=geometry, interface=interface)
             interface_path = root / "interface.json"
             interface_path.write_text(json.dumps(interface), encoding="utf-8")
-            prepared = prepare_transport(root / "prepared", mode="gas_assisted_transport",
+            prepared = prepare_current_cfd_fixture(root / "prepared",
                 resolved_path=CONFIG/"resolved_geometry.json", numerics_path=CONFIG/"simion_solver_numerics.json",
                 science_path=CONFIG/"ion_transport_science.json", interface_path=interface_path,
                 gas_science_path=CONFIG/"gas_flow_science.json", environment_path=CONFIG/"gas_environment.json",
-                source_spec_path=CONFIG/"cylindrical_particle_source.json", gas_field_reference=gas_reference,
+                source_spec_path=CONFIG/"cylindrical_particle_source.json", reference=gas_reference,
                 collision_sds_dir=sds_dir)
             self.assertEqual(prepared["inputs"]["physics_nitrogen.json"]["sha256"].lower(),
                              source_request["inputs"]["species_data"]["sha256"].lower())
@@ -374,18 +434,18 @@ class IndependentStageTests(unittest.TestCase):
             other_environment["outlet_pressure_pa"] = 401
             other_path = root / "other_environment.json"
             other_path.write_text(json.dumps(other_environment), encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "producer environment or projected material differs"):
-                prepare_transport(root / "not_created", mode="gas_assisted_transport",
+            with self.assertRaisesRegex(ValueError, "environment differs"):
+                prepare_current_cfd_fixture(root / "not_created",
                     resolved_path=CONFIG/"resolved_geometry.json", numerics_path=CONFIG/"simion_solver_numerics.json",
                     science_path=CONFIG/"ion_transport_science.json", interface_path=interface_path,
                     gas_science_path=CONFIG/"gas_flow_science.json", environment_path=other_path,
-                    source_spec_path=CONFIG/"cylindrical_particle_source.json", gas_field_reference=gas_reference,
+                    source_spec_path=CONFIG/"cylindrical_particle_source.json", reference=gas_reference,
                     collision_sds_dir=sds_dir)
             self.assertFalse((root / "not_created").exists())
             with self.assertRaisesRegex(ValueError, "five-file"):
-                stages.plan_saved_field_fly(**dict(kwargs, collision_sds_records={}))
+                native_operations.plan_saved_field_fly(**dict(kwargs, collision_sds_records={}))
             with self.assertRaisesRegex(ValueError, "must not duplicate"):
-                stages.plan_saved_field_fly(
+                native_operations.plan_saved_field_fly(
                     **dict(kwargs, collision_science=dict(values["science"]["gas"], collision_gas_mass_amu=0))
                 )
             recorded = json.loads(metadata.read_text())
@@ -400,7 +460,7 @@ class IndependentStageTests(unittest.TestCase):
 
             self.assertEqual(read_gas_field(limited_reference).data.row_count, 100)
             with self.assertRaisesRegex(ValueError, "mass-balance contract"):
-                stages.plan_saved_field_fly(**dict(kwargs, gas_field_reference=limited_reference))
+                native_operations.plan_saved_field_fly(**dict(kwargs, gas_field_reference=limited_reference))
 
 
 class StageOwnerGraphTests(unittest.TestCase):
@@ -423,26 +483,26 @@ class StageOwnerGraphTests(unittest.TestCase):
                 context = replace(helper._context(root), capacity_policy_path=policy)
                 if name == "geometry":
                     values = request()
-                    graph = native_projection.plan_geometry_stage(resolved=values["resolved"], numerics=values["numerics"])
+                    graph = projection.plan_geometry_stage(resolved=values["resolved"], numerics=values["numerics"])
                 elif name == "model":
-                    graph = stages.plan_model_stage(
+                    graph = projection.plan_model_stage(
                         geometry(),
                         electric_field=request()["science"]["electric_field"],
                         clock=CLOCK,
                         physics=RF_PHYSICS,
                     )
                 else:
-                    reference, _ = fields_fixture(root / "producer")
+                    _, spatial = fields_fixture(root / "producer")
                     raw = {
                         key: record(root, key) for key in ("raw_geometry", "fractional_surface", "surface_witnesses")
                     }
                     implementation = {key: record(root, key) for key in ("simion", "refiner", "auditor")}
-                    graph = stages.plan_fields_stage(
+                    graph = projection.plan_fields_stage(
                         model(),
                         numerics=request()["numerics"],
                         raw_records=raw,
                         implementation_records=implementation,
-                        reuse_reference=reference if name == "reuse" else None,
+                        reused_spatial_identity=spatial if name == "reuse" else None,
                     )
                 calls = []
 
@@ -526,9 +586,9 @@ class ExistingModelConsumerTests(unittest.TestCase):
             self.skipTest("plain Lua unavailable; no native fallback")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            projection = model()
+            model_projection = model()
             configuration = root / "drive.lua"
-            configuration.write_text(stages.render_model_stage_configuration(projection))
+            configuration.write_text(projection.render_model_stage_configuration(model_projection))
             script = root / "consumer.lua"
             script.write_text(
                 """local pure=setmetatable({},{__index=function(_,name)
@@ -555,7 +615,7 @@ print('DUAL_CONE_EXISTING_MODEL_CONSUMER=PASS SOURCE=False FIELD=False')
                     json.dumps(str(configuration)),
                     json.dumps(str(native_resource_path("model_drive.lua"))),
                     json.dumps(str(native_resource_path("rf_drive.lua"))),
-                    json.dumps(projection["identity_sha256"]),
+                    json.dumps(model_projection["identity_sha256"]),
                 )
             )
             result = subprocess.run([str(lua), str(script)], cwd=root, capture_output=True, text=True, timeout=30)
@@ -563,166 +623,32 @@ print('DUAL_CONE_EXISTING_MODEL_CONSUMER=PASS SOURCE=False FIELD=False')
             self.assertIn("SOURCE=False FIELD=False", result.stdout)
 
 
-class NamedTargetPlanningTests(unittest.TestCase):
-    def test_explicit_saved_products_preserve_world_placement_and_frame(self):
-        """Real product readers over inert files; no solver or owner is invoked."""
-        from unittest.mock import patch
-        from tests.components.dual_cone_tandem_quadrupole.test_dual_cone_placement import pose
-        from tests.contracts.test_simion_rf_prepared_model import clock_reference
-        from msplatform.workflows.dual_cone_stages import plan_to, run_to
-
-        values = request()
-        default = native_geometry.device_placement(values["resolved"], values["numerics"]).to_contract()
-        placed = pose(values).to_contract()
-        shifted = copy.deepcopy(placed)
-        shifted["translation_mm"][0] += 1
-        other_frame = copy.deepcopy(placed)
-        other_frame["to_frame_id"] = "different_laboratory_mm"
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            products = {}
-            for name, placement in (("legacy", None), ("default", default), ("placed", placed),
-                                    ("shifted", shifted), ("frame", other_frame)):
-                geometry_root = root / name / "geometry"
-                data = raw_data(geometry_root)
-                data["compiled_geometry"] = record(geometry_root, "geometry.json", json.dumps(geometry()))
-                data["native_stage_receipts"] = record(geometry_root, "native.json", receipts(
-                    "build_geometry", "build_geometry_model", "verify_geometry_model"))
-                metadata = dict(sampled_particles=0, field_status="not_solved", source_status="not_requested")
-                if placement is not None:
-                    metadata["placement"] = placement
-                    data["placement"] = record(geometry_root, "placement.json", json.dumps(placement))
-                geometry_reference = publish(geometry_root, "geometry_artifact", data, metadata)
-                model_root = root / name / "model"
-                data = raw_data(model_root)
-                data["compiled_model"] = record(model_root, "model.json", json.dumps(model(placement=placement)))
-                data["native_stage_receipts"] = record(model_root, "native.json", receipts(
-                    "materialize_geometry", "build_model", "verify_model"))
-                data.update(clocks(model_root))
-                for key in ("model_configuration", "model_readback"):
-                    data[key] = record(model_root, key)
-                model_reference = publish(model_root, "prepared_model", data, dict(
-                    sampled_particles=0, field_status="not_solved", source_status="not_requested"))
-                fields, _identity = fields_fixture(root / name / "fields", placement=placement)
-                products[name] = dict(geometry=geometry_reference, model=model_reference, fields=fields)
-            with patch("msplatform.execution.owner.run_managed_stage") as owner:
-                for name in ("legacy", "default", "placed"):
-                    with self.subTest(matching=name):
-                        plan = plan_to(target="fields", available=products[name])
-                        self.assertEqual(plan["stages"], [])
-                        self.assertEqual(run_to(plan).reference, products[name]["fields"])
-                matching = dict(products["legacy"], geometry=products["default"]["geometry"])
-                self.assertEqual(plan_to(target="fields", available=matching)["stages"], [])
-                for name in ("shifted", "frame", "legacy"):
-                    for left, right in (("geometry", "fields"), ("geometry", "model"), ("model", "fields")):
-                        with self.subTest(conflict=name, stages=(left, right)):
-                            target = "fields" if right == "fields" else "model"
-                            with self.assertRaisesRegex(ValueError, "conflicting world placement or frame"):
-                                plan_to(target=target, available={left: products["placed"][left],
-                                                                 right: products[name][right]})
-                selected = dict(resolved=values["resolved"], numerics=values["numerics"], placement=placed)
-                self.assertEqual(plan_to(target="fields", request={"geometry": selected},
-                                         available={"fields": products["placed"]["fields"]})["stages"], [])
-                with self.assertRaisesRegex(ValueError, "placement.*model request"):
-                    plan_to(target="fields", request={"geometry": selected},
-                            available={"fields": products["shifted"]["fields"]})
-                explicit_default = dict(resolved=values["resolved"], numerics=values["numerics"], placement=default)
-                self.assertEqual(plan_to(target="geometry", request={"geometry": explicit_default},
-                                         available={"geometry": products["legacy"]["geometry"]})["stages"], [])
-                rebind = plan_to(target="fields", available={"fields": products["legacy"]["fields"]}, request={
-                    "geometry": selected,
-                    "model": dict(electric_field=values["science"]["electric_field"], clock=CLOCK,
-                                  physics=RF_PHYSICS, placement=placed, clock_authority_reference=clock_reference()),
-                    "fields": dict(numerics=values["numerics"])})
-                self.assertEqual(rebind["stages"], ["geometry", "model", "fields"])
-                for conflicting in (shifted, other_frame):
-                    with self.subTest(request_conflict=conflicting):
-                        with self.assertRaisesRegex(ValueError, "requests have conflicting world placement or frame"):
-                            plan_to(target="model", request={
-                                "geometry": selected,
-                                "model": dict(electric_field=values["science"]["electric_field"], clock=CLOCK,
-                                              physics=RF_PHYSICS, placement=conflicting,
-                                              clock_authority_reference=clock_reference())})
-                omitted_geometry_placement = dict(resolved=values["resolved"], numerics=values["numerics"])
-                rebind_without_geometry_placement = plan_to(target="model", request={
-                    "geometry": omitted_geometry_placement,
-                    "model": dict(electric_field=values["science"]["electric_field"], clock=CLOCK,
-                                  physics=RF_PHYSICS, placement=placed, clock_authority_reference=clock_reference())})
-                self.assertEqual(rebind_without_geometry_placement["stages"], ["geometry", "model"])
-                owner.assert_not_called()
-
-    def test_geometry_target_has_no_context_source_or_model_dependency_and_binds_request(self):
-        from unittest.mock import patch
-        from msplatform.workflows.dual_cone_stages import plan_to, run_to
-        values = request()
-        numerics = {key: values["numerics"][key] for key in ("schema_version", "role", "pa", "workbench")}
-        selected = dict(geometry=dict(resolved=values["resolved"], numerics=numerics))
-        with patch("msplatform.execution.owner.run_managed_stage") as owner:
-            plan = plan_to(target="geometry", request=selected)
-            self.assertEqual(plan["stages"], ["geometry"])
-            self.assertEqual(plan["request_authorities"], [])
-            self.assertEqual(plan["available"], {})
-            with self.assertRaisesRegex(ValueError, "execution context"):
-                run_to(plan)
-            changed = copy.deepcopy(plan)
-            changed["request"]["geometry"]["resolved"]["role"] = "CHANGED"
-            with self.assertRaisesRegex(ValueError, "modified"):
-                run_to(changed)
-            for target in ("model", "fields", "trajectory"):
-                with self.subTest(target=target), self.assertRaisesRegex(ValueError, "model request"):
-                    plan_to(target=target, request=selected)
-            for invalid in ([], "geometry"):
-                with self.assertRaises(ValueError):
-                    plan_to(target="geometry", request=invalid)
-            owner.assert_not_called()
-
+class SealedProductSelectionTests(unittest.TestCase):
     def test_explicit_missing_or_conflicting_product_is_never_repaired(self):
-        from unittest.mock import patch
-        from msplatform.workflows.dual_cone_stages import plan_to
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            fields, _identity = fields_fixture(root / "fields")
-            with patch("msplatform.execution.owner.run_managed_stage") as owner:
-                plan = plan_to(target="fields", available={"fields": fields})
-                self.assertEqual(plan["stages"], [])
-                values = request()
-                changed = copy.deepcopy(values["numerics"])
-                changed["pa"]["grid_points_xyz"]["x"] += 2
-                with self.assertRaisesRegex(ValueError, "conflicting geometry"):
-                    plan_to(target="fields", request={"geometry": dict(resolved=values["resolved"], numerics=changed)},
-                            available={"fields": fields})
-                altered = copy.deepcopy(fields)
-                altered["manifest"]["path"] = str(root / "missing.json")
-                with self.assertRaises((ValueError, AssertionError)):
-                    plan_to(target="fields", available={"fields": altered})
-                owner.assert_not_called()
+            fields, identity = fields_fixture(root / "fields")
+            kwargs = dict(validate_projection=projection.require_model_projection,
+                          validate_spatial_identity=projection.require_spatial_identity)
+            self.assertEqual(stage_source.require_fields_product(fields, **kwargs)[0].reference, fields)
+            changed = copy.deepcopy(identity)
+            changed['geometry_identity_sha256'] = '0' * 64
+            with self.assertRaisesRegex(ValueError, 'selected actual spatial operator'):
+                stage_source.require_fields_product(fields, expected_spatial_identity=changed, **kwargs)
+            missing = copy.deepcopy(fields)
+            missing['manifest']['path'] = str(root / 'missing.json')
+            with self.assertRaises((OSError, ValueError, AssertionError)):
+                stage_source.require_fields_product(missing, **kwargs)
 
     def test_complete_trajectory_selection_requires_actual_terminal_data_not_upstream_files(self):
-        from msplatform.workflows.dual_cone_stages import plan_to, run_to
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             data = {name: record(root, name + ".txt")
                     for name in ("final_state", "metrics", "preparation_receipt", "source_csv")}
             metadata = dict(model="dual_cone_sds_gas_assisted_transport")
             reference = publish(root, "trajectory_result", data, metadata)
-            plan = plan_to(target="trajectory", available={"trajectory": reference})
-            self.assertEqual(plan["stages"], [])
-            self.assertEqual(run_to(plan).reference, reference)
+            self.assertEqual(stage_source.require_trajectory_product(reference).reference, reference)
             data.pop("final_state")
             reference = publish(root, "trajectory_result", data, metadata)
             with self.assertRaises((KeyError, ValueError)):
-                plan_to(target="trajectory", available={"trajectory": reference})
-
-    def test_saved_fields_do_not_ignore_explicit_geometry_world_placement(self):
-        from msplatform.workflows.dual_cone_stages import plan_to
-        from tests.components.dual_cone_tandem_quadrupole.test_dual_cone_placement import pose
-        values = request()
-        with tempfile.TemporaryDirectory() as directory:
-            fields, _identity = fields_fixture(Path(directory) / "fields")
-            matching = native_geometry.device_placement(values["resolved"], values["numerics"]).to_contract()
-            same = plan_to(target="fields", available={"fields": fields}, request={"geometry": dict(
-                resolved=values["resolved"], numerics=values["numerics"], placement=matching)})
-            self.assertEqual(same["stages"], [])
-            with self.assertRaisesRegex(ValueError, "placement.*model request"):
-                plan_to(target="fields", available={"fields": fields}, request={"geometry": dict(
-                    resolved=values["resolved"], numerics=values["numerics"], placement=pose(values))})
+                stage_source.require_trajectory_product(reference)

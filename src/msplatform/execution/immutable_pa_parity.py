@@ -17,6 +17,7 @@ import shutil
 from typing import Any, BinaryIO, Sequence
 from uuid import uuid4
 
+from msplatform.contracts.immutable_pa_parity import ALGORITHM, MANIFEST_FILENAME, PARITY_FILENAME, ROLE, SCHEMA_VERSION
 from msplatform.execution.cache_generation import (
     _WINDOWS_UNBUFFERED_COPY_THRESHOLD_BYTES,
     _remove_tree_writable,
@@ -24,11 +25,6 @@ from msplatform.execution.cache_generation import (
 )
 
 
-ROLE = "immutable_pa_xor_parity"
-SCHEMA_VERSION = 1
-ALGORITHM = "xor-bytewise-v1"
-PARITY_FILENAME = "payload.xor"
-MANIFEST_FILENAME = "xor_parity_manifest.json"
 DEFAULT_CHUNK_BYTES = 8 * 1024 * 1024
 SHA256 = re.compile(r"^[0-9A-F]{64}$")
 

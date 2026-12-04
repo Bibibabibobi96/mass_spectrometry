@@ -1,4 +1,5 @@
 """Shared inert Store worker transport and Store-only member contract tests."""
+from msplatform.applications.assembly_fields import admit_split_field_facts
 import json
 from pathlib import Path
 import sys
@@ -71,7 +72,7 @@ class NativeMemberPlanTests(unittest.TestCase):
         from tests.contracts.test_simion_field_action import public_case
         from msplatform.adapters.simion.assembly_fields import plan_fields_execution
         model, numerical, _clock, _root = public_case()
-        plan = plan_fields_execution(model, numerics=numerical)['field_plan']
+        plan = plan_fields_execution(model, numerics=numerical, field_facts=admit_split_field_facts(model, rf_reference_voltage_v=(numerical).get("rf_reference_voltage_v")))['field_plan']
         resources = {key: native_resource_path(name) for key, name in (
             ('operating_builder', 'build_dirichlet_patch_operating_pa.lua'),
             ('exporter', 'export_detached_standalone_pa.lua'),
@@ -83,7 +84,7 @@ class NativeMemberPlanTests(unittest.TestCase):
         return plan, resources, tool
 
     def test_future_path_plans_the_same_operations_without_inventing_a_record_or_creating_file(self):
-        from msplatform.backends.simion.native_plans import plan_operating_member
+        from msplatform.adapters.simion.native_plans import plan_operating_member
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             plan, resources, tool = self._plan(root)

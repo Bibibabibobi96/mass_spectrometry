@@ -6,8 +6,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from msplatform.backends.simion.tracing_collection import read_native_events
-from msplatform.backends.simion.particle_data import adapt_native_results
+from msplatform.adapters.simion.tracing_collection import read_native_events
+from msplatform.adapters.simion.particle_data import adapt_native_results
 from tests.contracts.test_support.species import fixture_ion_species, fixture_ion_species_from_amu
 from msplatform.results.particle_data import read_particle_data, write_particle_data, summarize_particle_data
 from msplatform.physics import CONSTANTS
@@ -21,7 +21,7 @@ def source_line(ion, pid, velocity):
 class SimionParticleDataTests(unittest.TestCase):
     def test_split_publisher_uses_fixture_evidence_and_cold_reads(self):
         # Synthetic native logs: this exercises publication, not a SIMION Fly.
-        from msplatform.backends.simion.tracing_execution import _publish_split_particle_data
+        from msplatform.applications.simion_tracing_execution import _publish_split_particle_data
         from msplatform.io.manifest_records import file_record
         source, collection, _ = self.collected_fixture()
         with TemporaryDirectory() as folder:
@@ -37,7 +37,7 @@ class SimionParticleDataTests(unittest.TestCase):
                 observation_times_us=[1.5], plane_observations=[dict(observation_id='d',
                 source_instance_id='tof', surface_id='detector')]))
             records = {}
-            with patch('msplatform.backends.simion.tracing_execution.windows_binary_version', return_value='fixture-version'):
+            with patch('msplatform.applications.simion_tracing_execution.windows_binary_version', return_value='fixture-version'):
                 result, version = _publish_split_particle_data(session, plan, collection, dict(native_frame_id='world'),
                     dict(drive=dict(clock=dict(clock_epoch_id='epoch', authority_sha256='a'*64,
                                                phase_reference_instrument_time_us=12.))), identity, records)
@@ -99,7 +99,7 @@ class SimionParticleDataTests(unittest.TestCase):
         self.assertEqual(len(result.terminal_states), 3)
         self.assertFalse(result.events)
         self.assertTrue(all(row['physical_outcome'] == 'unknown' for row in result.terminal_states))
-        from msplatform.backends.simion.tracing_execution import _publish_split_particle_data
+        from msplatform.applications.simion_tracing_execution import _publish_split_particle_data
         from msplatform.io.manifest_records import file_record
         with TemporaryDirectory() as folder:
             root = Path(folder)
@@ -112,7 +112,7 @@ class SimionParticleDataTests(unittest.TestCase):
                 species=fixture_ion_species_from_amu(source.values()), flight=dict(tracing_kind='neutral_sampled'),
                 observations=dict(observation_times_us=[1.5], plane_observations=[]))
             clock = dict(clock_epoch_id='epoch', authority_sha256='a'*64)
-            with patch('msplatform.backends.simion.tracing_execution.windows_binary_version', return_value='fixture-version'):
+            with patch('msplatform.applications.simion_tracing_execution.windows_binary_version', return_value='fixture-version'):
                 _, version = _publish_split_particle_data(session, plan, collection, dict(native_frame_id='world'),
                     dict(drive=dict(clock=clock)), identity, {})
             self.assertEqual(version, 'fixture-version')
@@ -148,6 +148,33 @@ class SimionParticleDataTests(unittest.TestCase):
             self.assertEqual(summarize_particle_data(data)['census']['counts']['detected'], 1)
             self.assertEqual(data['initial_states'][1]['weight'], 3.)
             self.assertEqual(data['trajectories']['particle_id'].tolist(), [91, 7, 103])
+        signed_source = copy.deepcopy(source)
+        signed_source[91]['charge_state'] = -1
+        signed_source[7]['charge_state'] = -2
+        signed = adapt_native_results(signed_source, collection, backend_version='SIMION 8.2',
+            observation_bindings=bindings, observation_times_us=[1.5], constants=CONSTANTS, detector_instance=4)
+        self.assertEqual([row['particle_id'] for row in signed.initial_states], [91, 7, 103])
+        self.assertEqual([row['species_id'] for row in signed.initial_states], ['s91', 's7', 's103'])
+        self.assertEqual([row['charge_state'] for row in signed.initial_states], [-1, -2, 1])
+        self.assertEqual([row['charge_c'] for row in signed.initial_states],
+                         [charge * CONSTANTS['elementary_charge_c'] for charge in (-1, -2, 1)])
+        self.assertEqual([row['weight'] for row in signed.initial_states], [2., 3., 1.])
+        self.assertEqual([row['time_s'] for row in signed.initial_states], [1e-6] * 3)
+        self.assertEqual([row['time_s'] for row in signed.terminal_states], [2e-6] * 3)
+        self.assertEqual(signed.trajectories['time_s'].tolist(), [1.5e-6] * 3)
+        with TemporaryDirectory() as folder:
+            clock = dict(basis='experiment_relative', unit='s', clock_epoch_id='parent_epoch', authority_sha256='a'*64)
+            write_particle_data(Path(folder), signed, metadata=dict(schema_version=2, initial_state_basis='native_birth_verified',
+                frame_id='world', clock=clock, species=fixture_ion_species(signed.initial_states)))
+            reread = read_particle_data(Path(folder))
+            self.assertEqual(reread['metadata']['clock'], clock)
+            self.assertEqual([row['charge_state'] for row in reread['initial_states']], [-1, -2, 1])
+            self.assertEqual([row['physical_outcome'] for row in reread['terminal_states']], ['detected', 'unknown', 'unknown'])
+        child = copy.deepcopy(signed_source)
+        child[91]['parent_particle_id'] = 7
+        with self.assertRaisesRegex(ValueError, 'primary births'):
+            adapt_native_results(child, collection, backend_version='SIMION 8.2', observation_bindings=bindings,
+                observation_times_us=[1.5], constants=CONSTANTS, detector_instance=4)
 
     def test_zero_hit_and_incomplete_or_contradictory_evidence(self):
         source, collection, bindings = self.collected_fixture()

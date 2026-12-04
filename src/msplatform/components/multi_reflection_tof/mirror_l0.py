@@ -12,9 +12,9 @@ from dataclasses import dataclass
 from typing import Iterable
 
 from scipy.integrate import IntegrationWarning, quad
-from scipy.optimize import brentq, least_squares, differential_evolution
+from scipy.optimize import brentq, differential_evolution, least_squares
 
-from msplatform.contracts.machine_contracts import CandidateContractError
+from msplatform.contracts.machine_contracts import ModelContractError
 
 
 @dataclass(frozen=True)
@@ -29,7 +29,7 @@ class MirrorL0Design:
 def _finite(value: float, name: str) -> float:
     result = float(value)
     if not math.isfinite(result):
-        raise CandidateContractError(f"{name} must be finite")
+        raise ModelContractError(f"{name} must be finite")
     return result
 
 
@@ -47,24 +47,24 @@ def step_response_derivative(zeta: float) -> float:
 
 def validate_design(design: MirrorL0Design) -> None:
     if design.transverse_half_gap_mm <= 0.0:
-        raise CandidateContractError("mirror L0 transverse half-gap must be positive")
+        raise ModelContractError("mirror L0 transverse half-gap must be positive")
     if len(design.transition_z_mm) != len(design.electrode_voltages_v):
-        raise CandidateContractError("mirror L0 needs one axial transition per electrode voltage")
+        raise ModelContractError("mirror L0 needs one axial transition per electrode voltage")
     if len(design.transition_z_mm) != 5:
-        raise CandidateContractError("mirror L0 is defined for exactly five active electrodes")
+        raise ModelContractError("mirror L0 is defined for exactly five active electrodes")
     if _finite(design.transition_z_mm[0], "transition_z_mm[0]") != 0.0:
-        raise CandidateContractError("the theoretical grounded A segment must begin at central z=0")
+        raise ModelContractError("the theoretical grounded A segment must begin at central z=0")
     if any(_finite(v, "transition_z_mm") <= 0.0 for v in design.transition_z_mm[1:]):
-        raise CandidateContractError("non-ground mirror transitions must lie on the positive-z mirror")
+        raise ModelContractError("non-ground mirror transitions must lie on the positive-z mirror")
     if any(design.transition_z_mm[i] >= design.transition_z_mm[i + 1] for i in range(4)):
-        raise CandidateContractError("mirror L0 transitions must be strictly ordered")
+        raise ModelContractError("mirror L0 transitions must be strictly ordered")
     if _finite(design.electrode_voltages_v[0], "electrode_0_v") != 0.0:
-        raise CandidateContractError("the Stripe-facing mirror electrode must be grounded")
+        raise ModelContractError("the Stripe-facing mirror electrode must be grounded")
     if (design.terminal_electrode_plane_z_mm is None) != (design.terminal_electrode_voltage_v is None):
-        raise CandidateContractError("terminal electrode plane and voltage must be specified together")
+        raise ModelContractError("terminal electrode plane and voltage must be specified together")
     if design.terminal_electrode_plane_z_mm is not None:
         if _finite(design.terminal_electrode_plane_z_mm, "terminal_electrode_plane_z_mm") <= design.transition_z_mm[-1]:
-            raise CandidateContractError("terminal electrode plane must be outside the final voltage step")
+            raise ModelContractError("terminal electrode plane must be outside the final voltage step")
         _finite(design.terminal_electrode_voltage_v, "terminal_electrode_voltage_v")
 
 
@@ -132,13 +132,13 @@ def axial_potential_gradient_v_per_mm(z_mm: float, design: MirrorL0Design) -> fl
 def turning_point_mm(energy_per_charge_v: float, design: MirrorL0Design) -> float:
     energy = _finite(energy_per_charge_v, "energy_per_charge_v")
     if energy <= 0.0:
-        raise CandidateContractError("mirror L0 energy must be positive")
+        raise ModelContractError("mirror L0 energy must be positive")
     upper = design.terminal_electrode_plane_z_mm or max(design.transition_z_mm) + 20.0 * design.transverse_half_gap_mm
     grid = [upper * i / 256.0 for i in range(257)]
     values = [axial_potential_v(value, design) - energy for value in grid]
     brackets = [(grid[i], grid[i + 1]) for i in range(256) if values[i] <= 0.0 <= values[i + 1]]
     if not brackets:
-        raise CandidateContractError("mirror L0 has no positive-energy turning point")
+        raise ModelContractError("mirror L0 has no positive-energy turning point")
     # A closed grounded outer plate can make the analytic boundary fall again
     # after the reflecting barrier.  The physical turning point encountered
     # from the central plane is the first upward energy crossing, not the
@@ -162,7 +162,7 @@ def reduced_period(energy_per_charge_v: float, design: MirrorL0Design) -> float:
             warnings.simplefilter("error", IntegrationWarning)
             integral = quad(integrand, 0.0, math.pi / 2.0, epsabs=1e-8, limit=200)[0]
     except IntegrationWarning as exc:
-        raise CandidateContractError("mirror period integral did not converge reliably") from exc
+        raise ModelContractError("mirror period integral did not converge reliably") from exc
     return 2.0 * integral
 
 
@@ -178,14 +178,14 @@ def effective_axial_width_mm(energy_per_charge_v: float, reduced_period_mm_per_s
     energy = _finite(energy_per_charge_v, "energy_per_charge_v")
     period = _finite(reduced_period_mm_per_sqrt_v, "reduced_period_mm_per_sqrt_v")
     if energy <= 0.0 or period <= 0.0:
-        raise CandidateContractError("energy and reduced period must be positive when deriving W")
+        raise ModelContractError("energy and reduced period must be positive when deriving W")
     return period * math.sqrt(energy)
 
 
 def three_point_report(design: MirrorL0Design, energies_v: Iterable[float]) -> dict[str, object]:
     energies = tuple(_finite(value, "three_point_energy_v") for value in energies_v)
     if len(energies) != 3 or energies != tuple(sorted(energies)):
-        raise CandidateContractError("mirror L0 needs three ordered energy points")
+        raise ModelContractError("mirror L0 needs three ordered energy points")
     periods = tuple(reduced_period(value, design) for value in energies)
     central = periods[1]
     return {
@@ -214,12 +214,12 @@ def normalized_period_slope_per_v(
     energy = _finite(energy_per_charge_v, "period-slope energy_per_charge_v")
     step = _finite(derivative_step_v, "period-slope derivative_step_v")
     if energy <= 0.0 or step <= 0.0 or energy - step <= 0.0:
-        raise CandidateContractError("period-slope derivative needs positive energy and a positive step smaller than energy")
+        raise ModelContractError("period-slope derivative needs positive energy and a positive step smaller than energy")
     lower = reduced_period(energy - step, design)
     central = reduced_period(energy, design)
     upper = reduced_period(energy + step, design)
     if central <= 0.0:
-        raise CandidateContractError("period-slope central period must be positive")
+        raise ModelContractError("period-slope central period must be positive")
     return (upper - lower) / (2.0 * step * central)
 
 
@@ -231,7 +231,7 @@ def three_point_normalized_period_slopes_per_v(
     """Evaluate the three independent local mirror-theory slope residuals."""
     energies = tuple(_finite(value, "three-point slope energy_v") for value in energies_v)
     if len(energies) != 3 or energies != tuple(sorted(energies)):
-        raise CandidateContractError("three-point period slopes need three ordered energy nodes")
+        raise ModelContractError("three-point period slopes need three ordered energy nodes")
     return tuple(normalized_period_slope_per_v(design, energy, derivative_step_v) for energy in energies)
 
 
@@ -245,11 +245,11 @@ def derive_mirror_l0_slope_tolerance_per_v(
     fraction = _finite(mirror_time_width_fraction, "mirror_time_width_fraction")
     energies = tuple(_finite(value, "energies_v") for value in energies_v)
     if resolution <= 0.0 or not 0.0 < fraction <= 1.0 or len(energies) != 3:
-        raise CandidateContractError("L0 budget needs positive resolution, fraction in (0,1], and three energies")
+        raise ModelContractError("L0 budget needs positive resolution, fraction in (0,1], and three energies")
     nominal = energies[1]
     lower_offset, upper_offset = nominal - energies[0], energies[2] - nominal
     if lower_offset <= 0.0 or upper_offset <= 0.0 or not math.isclose(lower_offset, upper_offset, rel_tol=0.0, abs_tol=1e-12):
-        raise CandidateContractError("L0 budget needs a nonzero symmetric energy half-window")
+        raise ModelContractError("L0 budget needs a nonzero symmetric energy half-window")
     half_window = lower_offset
     return fraction / (2.0 * resolution * half_window)
 
@@ -294,17 +294,17 @@ def optimize_fixed_geometry_voltages(
         else _finite(fixed_terminal_e_voltage_v, "fixed_terminal_e_voltage_v")
     )
     if len(initial) != 4 or len(lower) != 4 or len(upper) != 4:
-        raise CandidateContractError("fixed-geometry voltage solve needs four non-ground electrode voltages")
+        raise ModelContractError("fixed-geometry voltage solve needs four non-ground electrode voltages")
     if any(not low < high for low, high in zip(lower, upper)):
-        raise CandidateContractError("each voltage bound must be ordered")
+        raise ModelContractError("each voltage bound must be ordered")
     if len(energies) != 3 or energies != tuple(sorted(energies)) or slope_step <= 0.0 or slope_tolerance <= 0.0:
-        raise CandidateContractError("fixed-geometry solve needs ordered energies plus positive slope step and tolerance")
+        raise ModelContractError("fixed-geometry solve needs ordered energies plus positive slope step and tolerance")
     if lower[-1] <= max(energies):
-        raise CandidateContractError(
+        raise ModelContractError(
             "terminal E lower bound must exceed the highest energy-per-charge so the outer mirror barrier retains ions"
         )
     if fixed_terminal_e is not None and not lower[-1] <= fixed_terminal_e <= upper[-1]:
-        raise CandidateContractError("fixed terminal E voltage must lie inside the declared E envelope")
+        raise ModelContractError("fixed terminal E voltage must lie inside the declared E envelope")
 
     variable_initial = initial[:3] if fixed_terminal_e is not None else initial
     variable_lower = lower[:3] if fixed_terminal_e is not None else lower
@@ -321,7 +321,7 @@ def optimize_fixed_geometry_voltages(
     def residual(values: Iterable[float]) -> list[float]:
         try:
             slopes = three_point_normalized_period_slopes_per_v(design(values), energies, slope_step)
-        except CandidateContractError:
+        except ModelContractError:
             # Optimizers legitimately probe non-reflecting voltage sets.  They
             # are infeasible trial points, not a reason to abort the complete
             # fixed-geometry search.
@@ -329,7 +329,7 @@ def optimize_fixed_geometry_voltages(
         return [1e6 * value for value in slopes]
 
     if maximum_function_evaluations is not None and maximum_function_evaluations <= 0:
-        raise CandidateContractError("maximum_function_evaluations must be positive when specified")
+        raise ModelContractError("maximum_function_evaluations must be positive when specified")
     solution = least_squares(
         residual, variable_initial, bounds=(variable_lower, variable_upper),
         max_nfev=maximum_function_evaluations,
@@ -387,14 +387,14 @@ def global_l0_family_search(
     upper = tuple(_finite(value, "voltage_upper_bounds_v") for value in voltage_upper_bounds_v)
     energies = tuple(_finite(value, "energies_v") for value in energies_v)
     if len(lower) != 4 or len(upper) != 4 or any(lo >= hi for lo, hi in zip(lower, upper)):
-        raise CandidateContractError("global L0 search needs four ordered voltage bounds")
+        raise ModelContractError("global L0 search needs four ordered voltage bounds")
     if not isinstance(random_seed, int) or population_size <= 0 or maximum_iterations <= 0:
-        raise CandidateContractError("global L0 numerical seed, population and iterations must be positive integers")
+        raise ModelContractError("global L0 numerical seed, population and iterations must be positive integers")
     relative_tolerance = _finite(relative_convergence_tolerance, "relative_convergence_tolerance")
     if relative_tolerance <= 0.0:
-        raise CandidateContractError("global L0 relative convergence tolerance must be positive")
+        raise ModelContractError("global L0 relative convergence tolerance must be positive")
     if maximum_local_function_evaluations is not None and maximum_local_function_evaluations <= 0:
-        raise CandidateContractError("global L0 maximum local function evaluations must be positive when specified")
+        raise ModelContractError("global L0 maximum local function evaluations must be positive when specified")
 
     def objective(values: Iterable[float]) -> float:
         non_ground = tuple(float(value) for value in values)
@@ -409,7 +409,7 @@ def global_l0_family_search(
             slopes = three_point_normalized_period_slopes_per_v(
                 design, energies, period_slope_derivative_step_v,
             )
-        except CandidateContractError:
+        except ModelContractError:
             return 1e30
         return sum((1e6 * value) ** 2 for value in slopes)
 
@@ -424,7 +424,7 @@ def global_l0_family_search(
             energies, terminal_electrode_plane_z_mm,
             maximum_function_evaluations=maximum_local_function_evaluations,
         )
-    except CandidateContractError as exc:
+    except ModelContractError as exc:
         local_result = {
             "status": "l0_voltage_family_final_evaluation_failed",
             "geometry_fixed": True,

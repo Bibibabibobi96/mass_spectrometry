@@ -59,7 +59,7 @@
 | run身份、冻结、manifest、保留、容量与项目发现 | [机器合同](../tools/repository/README.md) |
 | 组件连接、完整与局部配方解析 | [公共连接合同](CONNECTIONS.md) |
 | 离子释放、种子、粒子身份与母群 | [公共离子释放](PARTICLE_RELEASE.md) |
-| SIMION执行、PA与缓存机制 | [公共SIMION实现](SIMION_BACKEND.md) |
+| SIMION执行、PA与缓存机制 | [公共SIMION实现](SIMION_ADAPTER.md) |
 | COMSOL启动和公共验证模型 | [公共COMSOL实现](COMSOL_BACKEND.md) |
 | SolidWorks桥接和保存 | [公共SolidWorks实现](SOLIDWORKS.md) |
 | 工作区与产物路径 | [公共路径机制](PATHS.md) |

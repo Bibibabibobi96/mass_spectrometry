@@ -4,9 +4,7 @@ import json
 from pathlib import Path
 import unittest
 
-from msplatform.components.multi_reflection_tof.candidate_contract import (
-    CandidateContractError,
-)
+from msplatform.contracts.machine_contracts import ModelContractError
 from msplatform.components.multi_reflection_tof.prism_workpoint_math import (
     measured_prism_jacobian,
 )
@@ -14,7 +12,7 @@ from msplatform.components.multi_reflection_tof.prism_workpoint_math import (
 
 class TwoPrismOperatingPointTest(unittest.TestCase):
     def setUp(self) -> None:
-        self.contract = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json"
+        self.contract = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json"
 
     def test_shared_measured_model_accepts_signed_columns_and_rejects_mixed_problem(self):
         def record(voltage, residual):
@@ -34,10 +32,10 @@ class TwoPrismOperatingPointTest(unittest.TestCase):
         self.assertEqual(steps, [-1., 2.])
         self.assertAlmostEqual(jacobian[0, 0], .2)
         self.assertEqual(classification["status"], "square_exact")
-        with self.assertRaises(CandidateContractError):
+        with self.assertRaises(ModelContractError):
             measured_prism_jacobian(seed, p1, p2, contract, positive_steps=True)
         p2["frozen_problem"]["mesh"] = "changed"
-        with self.assertRaises(CandidateContractError):
+        with self.assertRaises(ModelContractError):
             measured_prism_jacobian(seed, p1, p2, contract)
 
     def test_shared_measured_model_rejects_rank_deficiency(self):
@@ -49,7 +47,7 @@ class TwoPrismOperatingPointTest(unittest.TestCase):
                 "p2_low_field_reference_section": {"plane": 20.},
             }
         contract = json.loads(self.contract.read_text(encoding="utf-8"))
-        with self.assertRaises(CandidateContractError):
+        with self.assertRaises(ModelContractError):
             measured_prism_jacobian(
                 record([100., -100.], [1., 1.]),
                 record([101., -100.], [2., 2.]),

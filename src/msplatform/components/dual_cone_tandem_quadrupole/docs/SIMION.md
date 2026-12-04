@@ -10,10 +10,9 @@
 ## 当前能力与验证边界
 
 当前数值合同和 GEM 使用 fractional 表面增强，`.pa-surf` 与原始场族保护继续保持。
-`msplatform.workflows.dual_cone_transport.run_gas_assisted_transport` 已实现 fresh 管理链；
-`msplatform.workflows.dual_cone_stages` 提供 `build_geometry`、`prepare_model`、`solve_fields` 和
-`trace_from_saved_fields` 的软件实现。它们组合现有公共 owner，不复制已发布场族、不隐藏重求场，也不通过
-无表面增强或假粒子绕过约束。已退役的四个旧 wrapper 和旧执行 profile 不恢复。
+`msplatform run` 读取显式原生追踪输入，调用 `applications.dual_cone_native` 的
+`build_geometry`、`prepare_model`、`solve_fields` 和 `trace_from_saved_fields`。
+各阶段绑定实际场族、表面输入和相同释放源，经现有 Store 保持引用与恢复证据。
 
 软件实现与成功原生验收分开：当前 fresh 的首次原生尝试停在 raw checker，修正后的一次停在 IOB
 创建；两次失败及其修复事实保留于 [PROJECT](PROJECT.md)。尚无本轮成功 Fly 或独立阶段原生
@@ -22,18 +21,19 @@
 
 ## Installed pure preparation
 
-Use `msplatform.backends.simion.dual_cone_transport.prepare_transport` or its installed CLI
-`python -I -m msplatform.backends.simion.dual_cone_transport --help`. Supply the resolved geometry,
-SIMION numerics, ion-transport science, gas interface, gas science and release specification explicitly.
+Use the installed commands `msplatform sds-prepare-collisionless` and `msplatform sds-prepare-uniform`,
+or the corresponding typed requests in [`PROJECT`](PROJECT.md#installed-simion-input-preparation).
+Both commands take `--resolved`, `--numerics`, `--science`, `--interface`, `--environment` and `--output-dir`.
+The uniform control also takes `--gas-science`, `--source-spec`, `--uniform-spec` and `--collision-sds-dir`,
+which contains the five official SDS files. Both commands write `preparation_receipt.json` in the output directory.
 `trajectory.sample_interval_us` is the explicit positive finite observation cadence in SIMION numerics;
-it changes sampling output only, not RF stepping or maximum integration time.
-Gas preparation additionally selects either a published `gas_field` reference (CSV/metadata/original
-contracts read through the canonical reader) or an explicit validated runtime manifest. Official SDS's
-five files are supplied by an explicit installation directory, with no installation finder or checkout
-fallback. The research `prepare.ps1` transports these paths to the installed CLI only.
+it sets the sampling output cadence. The RF and maximum integration time have separate controls.
+For a published COMSOL gas product use the managed `msplatform run` request above, or
+`msplatform sds-collision-source --source-reference <JSON> --interface <JSON> --output-dir <DIR> --artifact-root <STORE>`
+to inspect the projected SDS runtime files.
 
-The Program and RF kernel come from canonical installed resources. Particle serialization is owned by
-`msplatform.backends.simion.source`; release sampling by `msplatform.particle_release.release`. The Program
+The Program and RF kernel come from canonical installed resources. The SIMION adapter serializes release data
+sampled by `msplatform.particle_release`. The Program
 uses official `SDS.init` to bind the explicitly requested collision gas mass, diameter and diffusion switch
 before official initialization. Source/code migration and inert initialization do not authorize native
 Fly or qualify the seven-electrode fractional native chain. See PROJECT for the reproduced
@@ -50,13 +50,10 @@ prior unused-knob behavior and vendor API evidence.
 
 The independent workflow operations accept `placement`, a canonical proper
 `RigidTransform` from the resolved device frame to the selected workbench frame.
-Tracing additionally accepts `source_to_device` when the source frame differs;
-this is a tracing/source input, never a geometry-only requirement. The pure
-preparation CLI uses explicit `--placement <JSON>` and `--source-to-device <JSON>`.
-Omitting both selects the historical translation-only input shape. Fixed C0
-smoke accepts device placement but rejects a supplied source registration, since
-it does not consume a sampled release. Existing gas-assisted source files can be reused with a declared registration, without rewriting or
-resampling them. Actual transformed particles must remain inside the local
+Tracing additionally accepts `source_to_device` when the source frame differs.
+Both pure preparation commands accept `--placement <JSON>`. The uniform command also accepts
+`--source-to-device <JSON>` for its release. Omitting these uses the declared device axis and workbench translation.
+Existing gas-assisted source files can be reused with a declared registration. Actual transformed particles must remain inside the local
 upstream plenum and PA extent. One PA, unit scale, seven native electrode IDs and
 all frozen-family safeguards remain in force.
 
@@ -85,7 +82,7 @@ approximation below is unchanged and is not claimed shape-equivalent to that STE
 ## 气体场接口
 
 The component `gas_field` module constructs explicit accepted CFD or cylindrical
-prescribed input; `msplatform.adapters.simion.gas_runtime` is the single compiler
+prescribed input. `msplatform.adapters.simion.gas_runtime` is the single compiler
 and materializer. `build_gas_runtime.ps1` uses these same bodies. Current interface
 and compiled ABI version2 provides only `sample(x_mm,y_mm,z_mm,frame_id)`, returning
 status, Pa, K and Cartesian m/s velocity together. Both old component emitters
@@ -131,29 +128,21 @@ tracks; it is not a complete mother cohort or transmission-rate estimate.
 
 ## Fresh managed transport implementation
 
-The public scientific entry is
-`msplatform.workflows.dual_cone_transport.run_gas_assisted_transport`. It takes
-explicit resolved geometry, SIMION numerics, ion transport science, gas interface,
-gas science and source-spec paths, a published gas-field reference, the official
-five-file SDS directory, and the existing deployment ExecutionContext. The explicit
-engineering stage policy must define `dual_cone_transport`; no RF or gas-solve
-budget is silently inherited. Fresh transport and each independent stage accept an explicit
-`artifact_store`, or reuse the caller's matching managed parent Store scope. Published gas, selected
-fields and their original producers are guarded before a standalone stage is admitted; source IDs,
-clock mappings and the existing operation graph remain unchanged.
+Use the installed `msplatform run` command or `calculate(NativeTraceRequest(...))`
+with explicit resolved geometry, SIMION numerics, transport science, the gas-field
+reference, the SDS files, the release source and deployment. The request binds the
+selected Store and its protected gas and field producers.
 
-This entry composes fresh geometry build, Refine, field audit, IOB build/reopen and
-Fly under one RunSession. Tracing cannot trigger a hidden Refine. The public result
-is an existing manifest-bound `trajectory_result`; final CSV and metrics can be
+The current stages cover geometry, the source-free model, the field family, and
+IOB reopen and flight. A flight from saved fields consumes the selected verified
+family. The manifest binds the `trajectory_result`; final CSV and metrics can be
 read through its explicit data members, or analyzed by
 `msplatform.analysis.terminal_plane.analyze_terminal_plane` with the declared full
 source count and axis. The family is unpublished until writer closure; there is no
 published-family copy or cache-open path.
 
-Software wiring and native qualification are separate. Native execution of this
-new path is pending its reviewed request and budget; independent stage publication,
-saved-field reuse, GUI and scientific qualification remain OPEN. See PROJECT for
-the numerical-cap correction and preserved historical results.
+The current full-chain native run, saved-field reuse and GUI reopen remain to be
+verified. See PROJECT for the numerical-cap correction and recorded results.
 
 The current compiled ABI2 also binds `_sample_sds`, an internal numeric channel
 projection used only by the ordinary SDS adapter. Public `sample` still returns

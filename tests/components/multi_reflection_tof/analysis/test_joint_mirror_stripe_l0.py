@@ -35,7 +35,7 @@ from msplatform.components.multi_reflection_tof.mirror_l0 import (
 from msplatform.components.multi_reflection_tof.resolved_geometry import (
     compile_dual_stripe_width_evaluator,
 )
-from msplatform.components.multi_reflection_tof.candidate_contract import CandidateContractError
+from msplatform.contracts.machine_contracts import ModelContractError
 from msplatform.components.multi_reflection_tof.prism_handoff import (
     ProjectPhaseSpaceState,
     TwoPrismTransportObservation,
@@ -68,7 +68,7 @@ class JointMirrorStripeL0Test(unittest.TestCase):
         ):
             with self.subTest(message=message), patch(
                 module + ".gauss_legendre_rule", return_value=([-1.0, 1.0], [1.0, 1.0]),
-            ), self.assertRaisesRegex(CandidateContractError, message):
+            ), self.assertRaisesRegex(ModelContractError, message):
                 adiabatic_fast_phase_oscillation_count(
                     mirror_reduced_period_mm_per_sqrt_v=2.0, energy_per_charge_v=4.0,
                     stripes=(stripe,), entry_y_mm=0.0, turning_y_mm=1.0,
@@ -76,7 +76,7 @@ class JointMirrorStripeL0Test(unittest.TestCase):
 
     def test_fast_phase_still_rejects_negative_interior_slow_energy(self) -> None:
         stripe = StripeHardBoundary(1.0, lambda y: 10+y+10*y*(1-y), lambda y: 11-20*y)
-        with self.assertRaisesRegex(CandidateContractError, "left the physical slow branch"):
+        with self.assertRaisesRegex(ModelContractError, "left the physical slow branch"):
             adiabatic_fast_phase_oscillation_count(
                 mirror_reduced_period_mm_per_sqrt_v=2.0, energy_per_charge_v=4.0,
                 stripes=(stripe,), entry_y_mm=0.0, turning_y_mm=1.0,
@@ -190,7 +190,7 @@ class JointMirrorStripeL0Test(unittest.TestCase):
             **self._trial(-2000.0).__dict__,
             "prism_target_positive_mirror_turn_y_mm": 0.0,
         })
-        with self.assertRaises(CandidateContractError):
+        with self.assertRaises(ModelContractError):
             evaluate_joint_l0_trial(trial)
 
     def test_joint_jacobian_requires_feasible_actual_residuals(self) -> None:
@@ -223,7 +223,7 @@ class JointMirrorStripeL0Test(unittest.TestCase):
         self.assertEqual(selected.declared_constraint_count, 2)
 
     def test_solver_refuses_missing_user_scales_and_tolerances(self) -> None:
-        with self.assertRaises(CandidateContractError):
+        with self.assertRaises(ModelContractError):
             solve_exactly_determined_joint_l0(
                 ("mirror_voltage_b",), (-2000.0,), (-3000.0,), (-1000.0,), (1.0,), {}, {}, 1,
                 lambda values: self._trial(values[0]),
@@ -243,7 +243,7 @@ class JointMirrorStripeL0Test(unittest.TestCase):
         )
         self.assertEqual(classification.independent_constraint_rank, 1)
         self.assertEqual(classification.status, "locally_incompatible")
-        with self.assertRaisesRegex(CandidateContractError, "locally_incompatible"):
+        with self.assertRaisesRegex(ModelContractError, "locally_incompatible"):
             solve_exactly_determined_joint_l0(
                 ("mirror_voltage_b_component_1", "mirror_voltage_b_component_2"),
                 (-1000.0, -1000.0),
@@ -258,17 +258,17 @@ class JointMirrorStripeL0Test(unittest.TestCase):
 
     def test_contract_adapter_evaluates_the_frozen_bspline_not_a_resampled_shape(self) -> None:
         root = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"
-        contract = json.loads((root.parents[3] / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json").read_text(encoding="utf-8"))
+        contract = json.loads((root.parents[3] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").read_text(encoding="utf-8"))
         first, second = stripes_from_contract(contract, (-40.0, 60.0))
         y0, y1 = contract["dual_stripe"]["theory_profile"]["active_y_span_mm"]
         self.assertGreater(first.width_mm(y0), 0.0)
         self.assertGreater(second.width_mm(y1), 0.0)
-        with self.assertRaises(CandidateContractError):
+        with self.assertRaises(ModelContractError):
             first.width_mm(y1 + 1.0)
 
     def test_contract_adapter_derives_total_path_from_both_reflection_axis_bands(self) -> None:
         root = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"
-        contract = json.loads((root.parents[3] / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json").read_text(encoding="utf-8"))
+        contract = json.loads((root.parents[3] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").read_text(encoding="utf-8"))
         first, second = stripes_from_contract(contract, (-40.0, 60.0))
         raw_first = compile_dual_stripe_width_evaluator(contract, "set_1")
         raw_second = compile_dual_stripe_width_evaluator(contract, "set_2")
@@ -279,7 +279,7 @@ class JointMirrorStripeL0Test(unittest.TestCase):
         incomplete["dual_stripe"]["theory_profile"]["path_length_mapping"][
             "shared_bias_physical_instances"
         ].pop()
-        with self.assertRaisesRegex(CandidateContractError, "physical topology count"):
+        with self.assertRaisesRegex(ModelContractError, "physical topology count"):
             stripes_from_contract(incomplete, (-40.0, 60.0))
 
         invalid_cases = (
@@ -295,7 +295,7 @@ class JointMirrorStripeL0Test(unittest.TestCase):
                 changed["dual_stripe"]["theory_profile"]["path_length_mapping"][
                     "shared_bias_physical_instances"
                 ][index][field] = value
-                with self.assertRaises(CandidateContractError):
+                with self.assertRaises(ModelContractError):
                     stripes_from_contract(changed, (-40.0, 60.0))
 
     def test_symmetric_two_band_action_and_derivative_match_closed_contour_count(self) -> None:
@@ -326,7 +326,7 @@ class JointMirrorStripeL0Test(unittest.TestCase):
 
     def test_current_hardware_problem_declares_derived_quantities_separately(self) -> None:
         root = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"
-        contract = json.loads((root.parents[3] / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json").read_text(encoding="utf-8"))
+        contract = json.loads((root.parents[3] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").read_text(encoding="utf-8"))
         problem = contract["dual_stripe_l0"]["current_fixed_hardware_l0_l1_problem"]
         self.assertEqual(problem["mirror_independent_unknowns"], [
             "mirror_voltage_B_v", "mirror_voltage_C_v", "mirror_voltage_D_v", "mirror_voltage_E_v",
@@ -413,7 +413,7 @@ class JointMirrorStripeL0Test(unittest.TestCase):
     def test_rank_gate_distinguishes_under_exact_and_incompatible_systems(self) -> None:
         under = classify_constraint_system(("mirror_voltage", "stripe_bias"), ("target_K",), jacobian_rows=((1.0, 0.0),))
         self.assertEqual(under.status, "underdetermined")
-        with self.assertRaises(CandidateContractError):
+        with self.assertRaises(ModelContractError):
             require_exactly_determined(under)
         exact = classify_constraint_system(("mirror_voltage", "stripe_bias"), ("target_K", "time_platform"), jacobian_rows=((1.0, 0.0), (0.0, 1.0)), residuals=(0.0, 0.0))
         self.assertEqual(exact.status, "square_exact")
@@ -606,7 +606,7 @@ class JointMirrorStripeL0Test(unittest.TestCase):
             StripeHardBoundary(40.0, lambda y: 30.0 - 0.02 * y),
             StripeHardBoundary(-60.0, lambda y: 20.0 + 0.04 * y),
         )
-        with self.assertRaisesRegex(CandidateContractError, "axial-z"):
+        with self.assertRaisesRegex(ModelContractError, "axial-z"):
             derive_turning_y_from_entry_direction(
                 mirror_reduced_period_mm_per_sqrt_v=10.0,
                 energy_per_charge_v=4000.0,
@@ -618,9 +618,9 @@ class JointMirrorStripeL0Test(unittest.TestCase):
             )
 
     def test_nontransmitting_or_nonturning_trials_fail_closed(self) -> None:
-        with self.assertRaises(CandidateContractError):
+        with self.assertRaises(ModelContractError):
             reduced_action_delta_mm_sqrt_v(4000.0, 4000.0, 10.0)
-        with self.assertRaises(CandidateContractError):
+        with self.assertRaises(ModelContractError):
             derive_coupled_drift_state(
                 mirror_reduced_period_mm_per_sqrt_v=10.0,
                 energy_per_charge_v=4000.0,

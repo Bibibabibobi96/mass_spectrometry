@@ -1,6 +1,7 @@
 """Prepared-joint recorded analysis and lifecycle tests; no commercial solver."""
 
-from msplatform.backends.simion.mr_prepared_field import compile_memory_consumer_crops, validate_candidate_binding
+from msplatform.adapters.simion.static_field_codec import compile_memory_consumer_crops
+from msplatform.applications.mr_replacement_field import validate_candidate_binding
 import json
 import sys
 from pathlib import Path
@@ -15,27 +16,38 @@ class RecordedJointBatchTests(unittest.TestCase):
 
 
 
-    def test_staged_adapter_reuses_json_phase_space_and_rejects_changed_evidence(self):
-        from msplatform.workflows.mr_design.downstream_workpoint import (
-            materialize_prepared_staged_adapter,
-        )
-        module="msplatform.workflows.mr_design.downstream_workpoint"
-        with tempfile.TemporaryDirectory() as directory:
-            root=Path(directory); authority=root/"authority.json";authority.write_text('{}')
-            state=dict(position_mm=(.1,-2.,33.),velocity_mm_per_us=(.01,1.4,40.))
-            trial=dict(observation=dict(center_particle_prism_handoff_validation=dict(
-                p2_low_field_reference_state=state)),materialization=dict(prism_voltages_v=[340.,-186.]))
-            with patch(module+".load_prepared_centroid_trial",return_value=trial):
-                first=materialize_prepared_staged_adapter(authority,authority,authority,root/"views")
-                second=materialize_prepared_staged_adapter(authority,authority,authority,root/"views")
-                self.assertEqual(first,second)
-                path=Path(first["outputs"]["observation"]["path"])
-                frozen=path.read_bytes()
-                trial["observation"]["center_particle_prism_handoff_validation"][
-                    "p2_low_field_reference_state"]["position_mm"]=(.1,-2.1,33.)
-                with self.assertRaisesRegex(ValueError,"change existing stage evidence"):
-                    materialize_prepared_staged_adapter(authority,authority,authority,root/"views")
-                self.assertEqual(path.read_bytes(),frozen)
+
+    def test_split_native_views_preserve_frozen_original_witness(self):
+        import copy
+        from msplatform.adapters.simion.static_field_codec import collision_workbench_layout, native_projection
+        path = Path(__file__).parents[1] / "fixtures/mr_prepared_field_old_witness.json"
+        frozen = path.read_bytes()
+        cases = json.loads(frozen)["cases"]
+        self.assertEqual(compile_memory_consumer_crops(*cases["crop_valid"]["inputs"]),
+                         cases["crop_valid"]["old"]["return"])
+        with self.assertRaises(ValueError) as refused:
+            validate_candidate_binding(*cases["candidate_role"]["inputs"])
+        self.assertEqual(str(refused.exception), cases["candidate_role"]["old"]["exception"]["message"])
+        for kind in ("four", "five"):
+            with self.subTest(kind=kind):
+                case = cases["layout_" + kind]
+                actual = collision_workbench_layout(*case["inputs"])
+                expected = copy.deepcopy(case["old"]["return"])
+                # Frozen witness predates the already-adopted provider identifier.
+                self.assertEqual(expected["priority"]["accelerator_provider"],
+                                 "dual_pressure_rectilinear_ion_processor")
+                expected["priority"]["accelerator_provider"] = "ion_processor"
+                seed = Path(actual.pop("seed"))
+                self.assertTrue(seed.is_file())
+                self.assertEqual(seed.name, expected.pop("seed"))
+                self.assertEqual(actual, expected)
+                case = cases["projection_" + kind]
+                expected = copy.deepcopy(case["old"]["return"])
+                self.assertEqual(expected["accelerator_provider"],
+                                 "dual_pressure_rectilinear_ion_processor")
+                expected["accelerator_provider"] = "ion_processor"
+                self.assertEqual(native_projection(*case["inputs"]), expected)
+        self.assertEqual(path.read_bytes(), frozen)
 
     def test_candidate_binding_keeps_ip_operator_and_reuses_new_parent(self):
         import copy
@@ -51,7 +63,7 @@ class RecordedJointBatchTests(unittest.TestCase):
         candidate["authority"] = candidate_authority(authority, dict(s1=1,s2=2,p1=3,p2=4))
         candidate["sources"]["scalar_pa"]="new_parent.pa"
         candidate["instances"][0]["pa_path"]="new_parent.pa"
-        module="msplatform.backends.simion.mr_prepared_field"
+        module="msplatform.applications.mr_replacement_field"
         overlay = copy.deepcopy(candidate)
         overlay["instances"].append(dict(role="analyzer_collision_patch",pa_path="patch.pa",origin_mm=[0,-4,-100]))
         with self.assertRaisesRegex(ValueError,"topology"):
@@ -79,43 +91,6 @@ class RecordedJointBatchTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"numerical"):
                 validate_candidate_binding(candidate,baseline)
 
-
-    def test_explicit_slow_turn_reanchor_preserves_spent_budget_and_rejects_other_changes(self):
-        import copy
-        from msplatform.workflows.mr_design.downstream_workpoint import reanchor_prepared_target
-        with tempfile.TemporaryDirectory() as temporary:
-            root=Path(temporary);old=root/"old.json";new=root/"new.json"
-            original=dict(target_slow_turn_y_mm=360,energy=4359.32,source="same")
-            old.write_text(json.dumps(original))
-            target=dict(original,target_slow_turn_y_mm=340)
-            new.write_text(json.dumps(target))
-            trial=dict(frozen_problem=dict(source_center_projection="same",static_field_problem="same",
-                                           selected_axial_energy_per_charge_v=4359.32))
-            state=dict(stage="stripe_preclosure",candidate_count=16,flight_count=51,columns={"0":"old"},
-                       attempts=[1],history=["keep"],prism_model_manifest="old",prediction_assessment={})
-            saved=copy.deepcopy(state)
-            module="msplatform.workflows.mr_design.downstream_workpoint"
-            with patch(module+".load_prepared_centroid_trial",return_value=trial):
-                reset=reanchor_prepared_target(state,anchor_manifest=old,target_path=new,contract_path=old,previous_target_path=old)
-                self.assertEqual((reset["candidate_count"],reset["flight_count"]),(16,51))
-                self.assertEqual(reset["history"],["keep"])
-                self.assertEqual(reset["columns"],{})
-                self.assertEqual(reset["attempts"],[])
-                self.assertEqual(state,saved)
-                new.write_text(json.dumps(dict(target,target_slow_turn_y_mm=351)))
-                alternate=reanchor_prepared_target(state,anchor_manifest=old,target_path=new,contract_path=old,previous_target_path=old)
-                self.assertEqual(alternate["flight_count"],51)
-                with self.assertRaisesRegex(ValueError,"overwrite existing debit"):
-                    reanchor_prepared_target(reset,anchor_manifest=old,target_path=new,contract_path=old,previous_target_path=old)
-                for changed in (dict(target,energy=4360),dict(target,source="different"),dict(target,target_slow_turn_y_mm=360)):
-                    new.write_text(json.dumps(changed))
-                    with self.assertRaises(ValueError):
-                        reanchor_prepared_target(state,anchor_manifest=old,target_path=new,contract_path=old,previous_target_path=old)
-                new.write_text(json.dumps(target))
-            other=copy.deepcopy(trial);other["frozen_problem"]["source_center_projection"]="changed"
-            with patch(module+".load_prepared_centroid_trial",side_effect=[trial,other]):
-                with self.assertRaisesRegex(ValueError,"source or operator"):
-                    reanchor_prepared_target(state,anchor_manifest=old,target_path=new,contract_path=old,previous_target_path=old)
 
 
     def test_representation_comparison_preserves_every_prefix_event_and_sample(self):
@@ -169,73 +144,44 @@ class RecordedJointBatchTests(unittest.TestCase):
 
 
 class RecordedJointEvidenceTests(unittest.TestCase):
-    def test_scientific_event_receipt_reaches_actual_centroid_analysis_cli(self):
+    def test_retired_centroid_cli_is_not_importable(self):
+        import subprocess
+        for module in ("msplatform.workflows.mr_design.recorded_joint_trial",
+                       "msplatform.workflows.mr_design.downstream_workpoint",
+                       "msplatform.workflows.mr_design.downstream_workpoint_checkpoint"):
+            with self.subTest(module=module):
+                result = subprocess.run([sys.executable, "-I", "-m", module, "analyze-probe"],
+                                        cwd=Path(__file__).resolve().parents[4], capture_output=True, text=True, check=False, timeout=60)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("No module named", result.stderr)
+
+    def test_current_controller_has_no_retired_centroid_or_mutator_entry(self):
         import contextlib
         import io
-        from msplatform.workflows.mr_design import recorded_joint_trial
+        from msplatform.applications import mr_workpoint_observation as controller
+        for name in ('load_prepared_centroid_trial','materialize_prepared_staged_adapter','reanchor_prepared_target',
+                     'prepare_measured_centroid_acquisition','load_measured_centroid_initial_proposal'):
+            self.assertFalse(hasattr(controller,name))
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            receipt = root / "merge.json"
-            arguments = ["analyze-probe", "--preparation", str(root / "preparation.json"),
-                         "--log", str(root / "native.log"), "--output", str(root / "diagnostics"),
-                         "--scientific-event-receipt", str(receipt)]
-            with patch.object(recorded_joint_trial, "analyze_centroid_probe") as actual_analysis, \
-                    patch.object(sys, "argv", ["trial", *arguments]), contextlib.redirect_stdout(io.StringIO()):
-                recorded_joint_trial.main()
-                self.assertEqual(actual_analysis.call_args.kwargs["scientific_event_receipt"], receipt)
-                actual_analysis.side_effect = RuntimeError("ORIGINAL_CLI_ANALYSIS_FAILURE")
-                with self.assertRaisesRegex(RuntimeError, "ORIGINAL_CLI_ANALYSIS_FAILURE"):
-                    recorded_joint_trial.main()
+            root=Path(directory);output=root/'decision.json'
+            for option in ('--prepared-target-authority','--prepared-initial-proposal'):
+                argv=['control','--control-stage','prism_preclosure','--child-manifest',str(root/'manifest.json'),
+                    '--contract',str(root/'contract.json'),'--output',str(output),option,str(root/'old.json')]
+                with patch.object(sys,'argv',argv),patch.object(controller,'read_stage_observation') as loader,contextlib.redirect_stderr(io.StringIO()):
+                    with self.assertRaises(SystemExit) as refused:controller.preclose_observations()
+                self.assertEqual(refused.exception.code,2);loader.assert_not_called();self.assertFalse(output.exists())
 
-    def test_centroid_reader_rejects_old_or_wrong_owner(self):
-        from msplatform.workflows.mr_design.downstream_workpoint import load_prepared_centroid_trial
+    def test_current_stage_observation_still_uses_current_reader_without_centroid_substitution(self):
+        from msplatform.applications import mr_workpoint_observation as controller
+        from msplatform.io.manifest_records import file_record
         with tempfile.TemporaryDirectory() as directory:
-            manifest = Path(directory) / "run_manifest.json"
-            for owner, mode in (("multi_reflection_tof", "two_prism_joint_measured_trial"),
-                                ("orthogonal_accelerator", "prepared_joint"),
-                                ("instrument_assembly", "two_prism_joint_measured_trial")):
-                manifest.write_text(json.dumps(dict(status="success", project=owner, mode=mode)))
-                with self.subTest(owner=owner, mode=mode), self.assertRaisesRegex(
-                        ValueError, "published successful measured joint"):
-                    load_prepared_centroid_trial(manifest, manifest, manifest)
-
-    def test_equivalence_reads_exact_old_or_new_identity_without_execution_fallback(self):
-        from msplatform.execution.retention import file_record
-        from msplatform.workflows.mr_design.recorded_joint_trial import freeze_equivalence_reference
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            prior = root / "prior"
-            (prior / "results/source").mkdir(parents=True)
-            (prior / "logs").mkdir()
-            current = root / "current"
-            current.mkdir()
-            filenames = ("component_particle_state.csv", "source_census.csv", "source_states.lua",
-                         "source_projection.lua", "source.fly2", "clock_authority.json")
-            for name in filenames:
-                (prior / "results/source" / name).write_text("same frozen scientific bytes")
-                (current / name).write_text("same frozen scientific bytes")
-            log = prior / "logs/joint_flight_batch_001.log"
-            log.write_text("MRTOF_EVENT terminal ion=7 t_us=7500.57\nstatus,Fly completed. 1 splats\nIOB_FLIGHT: PASS complete\n")
-            preparation = dict(expected_particle_ids=[7], mother_particle_count=100, launched_particle_count=1,
-                solver_epoch_instrument_time_us=7500, numerics=dict(maximum_step_us=.001),
-                parent_preparation=dict(sha256="A"*64), field_binding=dict(sha256="B"*64),
-                trajectory_contract=dict(sha256="C"*64), measured_source_directory=str(current))
-            receipt = prior / "results/prepared_joint_trial.json"
-            receipt.write_text(json.dumps(dict(preparation, measured_source_directory=str(prior / "results/source"))))
-            records = [file_record(path) for path in [receipt, log, *sorted((prior / "results/source").iterdir())]]
-            for index, (owner, mode) in enumerate((("instrument_assembly", "prepared_joint"),
-                ("multi_reflection_tof", "two_prism_joint_measured_trial"),
-                ("multi_reflection_tof", "prepared_joint"))):
-                (prior / "run_manifest.json").write_text(json.dumps(dict(project=owner, mode=mode,
-                    status="interrupted", outputs=records)))
-                destination = root / str(index)
-                destination.mkdir()
-                with patch("msplatform.workflows.mr_design.recorded_joint_trial.verify_run_manifest") as verifier:
-                    if index == 2:
-                        with self.assertRaisesRegex(ValueError, "owner/mode"):
-                            freeze_equivalence_reference(prior, preparation, destination)
-                    else:
-                        result = freeze_equivalence_reference(prior, preparation, destination)
-                        self.assertEqual(result["original_particle_ids"], [7])
-                        self.assertEqual(Path(result["reference_log"]["path"]).read_bytes(), log.read_bytes())
-                    verifier.assert_called_once()
+            root=Path(directory);manifest=root/'run_manifest.json';manifest.write_text('{}')
+            observation=dict(center_particle_stripe_stage_validation={'status':'incomplete'},physical_source='original_birth')
+            materialization={'source_center_state':{'instrument_time_us':123.5},'target_slow_turn_y_mm':340.}
+            records={}
+            for name,value in [('two_prism_trial_observation.json',observation),('two_prism_trial_materialization.json',materialization)]:
+                path=root/name;path.write_text(json.dumps(value));records[name]=file_record(path)
+            with patch('msplatform.applications.mr_workpoint_observation.read_trial_observation',return_value={'consumer_projection':{'records':records}}) as selected:
+                result=controller.read_stage_observation(manifest)
+            selected.assert_called_once_with(manifest,require_target_phase=False)
+            self.assertEqual(result['observation'],observation);self.assertEqual(result['materialization'],materialization)

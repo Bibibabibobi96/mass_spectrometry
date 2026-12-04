@@ -1,6 +1,7 @@
 """Canonical complete MR analyzer members, without its separately selected OA."""
 from __future__ import annotations
 import copy
+from typing import Any, Mapping
 from .assembly_interface import _component_electrodes, _scientific_groups
 
 
@@ -68,3 +69,85 @@ def iter_geometry_members(resolved):
     if {m['electrode_group_id'] for m in members}!={g['electrode_group_id'] for g in groups}:
         raise ValueError('MR physical member coverage differs from canonical groups')
     return tuple(members)
+
+def solid_bounds(shape: Mapping[str, Any]) -> list[float]:
+    if "x" in shape and "polygon_yz_mm" in shape:
+        x = shape["x"]
+        polygon = shape["polygon_yz_mm"]
+        if len(x) != 2 or not polygon:
+            raise ValueError("MR solid polygon differs")
+        return [
+            min(x),
+            min(p[0] for p in polygon),
+            min(p[1] for p in polygon),
+            max(x),
+            max(p[0] for p in polygon),
+            max(p[1] for p in polygon),
+        ]
+    if "box" in shape:
+        box = shape["box"]
+        if not isinstance(box, list) or len(box) != 6:
+            raise ValueError("MR solid box differs")
+        return list(box)
+    raise ValueError("unsupported MR physical solid")
+
+
+def analyzer_solid_sections(resolved: Mapping[str, Any]) -> list[dict[str, Any]]:
+    members = []
+    for family in (
+        "mirror_electrodes",
+        "mirror_ground_shields",
+        "mirror_e_closures",
+        "stripe_electrodes",
+        "central_ground_electrodes",
+        "prism_ground_shields",
+    ):
+        for index, solid in enumerate(resolved[family]):
+            shapes = solid.get("body_sections", [solid])
+            for part, shape in enumerate(shapes):
+                members.append(
+                    {
+                        "family": family,
+                        "index": index,
+                        "part": part,
+                        "bounds_mm": solid_bounds(shape),
+                        "shape": copy.deepcopy(shape),
+                        "source_geometry": copy.deepcopy(solid),
+                    }
+                )
+            if family == "stripe_electrodes":
+                members.append(
+                    {
+                        "family": family,
+                        "index": index,
+                        "part": "terminal",
+                        "bounds_mm": solid_bounds(
+                            {
+                                "x": solid["x"],
+                                "polygon_yz_mm": solid["terminal_polygon_yz_mm"],
+                            }
+                        ),
+                        "shape": {
+                            "x": copy.deepcopy(solid["x"]),
+                            "polygon_yz_mm": copy.deepcopy(
+                                solid["terminal_polygon_yz_mm"]
+                            ),
+                        },
+                        "source_geometry": copy.deepcopy(solid),
+                    }
+                )
+    for index, prism in enumerate(resolved["prism_electrodes"]):
+        for part, shape in enumerate(prism["parts"]):
+            members.append(
+                {
+                    "family": "prism_electrodes",
+                    "index": index,
+                    "part": part,
+                    "bounds_mm": solid_bounds(shape),
+                    "shape": copy.deepcopy(shape),
+                    "source_geometry": copy.deepcopy(prism),
+                }
+            )
+    if not members:
+        raise ValueError("MR analyzer has no physical members")
+    return members

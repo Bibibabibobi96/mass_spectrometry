@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
-from msplatform.components.multi_reflection_tof.candidate_contract import CandidateContractError
+from msplatform.contracts.machine_contracts import ModelContractError
 from msplatform.components.multi_reflection_tof.dual_stripe_l0 import (
     NativeStripeSpatialReturnNumerics,
     analyze_dual_stripe_l0,
@@ -47,7 +47,7 @@ from msplatform.components.multi_reflection_tof.resolved_geometry import (
 from msplatform.components.multi_reflection_tof.joint_mirror_stripe_l0 import (
     stripes_from_contract,
 )
-from msplatform.workflows.mr_design.dual_stripe_operating_seed import (
+from msplatform.components.multi_reflection_tof.stripe_operating_seed import (
     _bias_pair_is_nondegenerate,
     _compare_fixed_profile_to_dimensionless_target,
     _complete_consistency_start_grid,
@@ -56,14 +56,13 @@ from msplatform.workflows.mr_design.dual_stripe_operating_seed import (
     _orthogonal_energy_partition,
     _select_diverse_refinement_starts,
     _seed_profile,
-    _solve_dimensionless_paper_target,
     solve_dimensionless_paper_target,
     _stripe_search_domain,
     attach_fixed_geometry_parameter_authority,
     audit_exact_paper_component_emulation_by_static_stripes,
-    build_parameter_authority_from_managed_seed,
 )
-from msplatform.workflows.mr_design.mirror_exact_k_operating_point import (
+from msplatform.applications.mr_stripe_seed import build_parameter_authority_from_managed_seed
+from msplatform.components.multi_reflection_tof.mirror_exact_k import (
     ManagedExactKOperatingPoint,
 )
 from msplatform.components.multi_reflection_tof.stripe_shape_selection import (
@@ -77,7 +76,7 @@ from msplatform.io.file_identity import file_sha256
 
 
 PROJECT = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"
-CONTRACT = PROJECT.parents[3] / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json"
+CONTRACT = PROJECT.parents[3] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json"
 
 
 def converging_prism_fixture():
@@ -121,7 +120,7 @@ class DualStripeL0MathTest(unittest.TestCase):
                 contract["downstream_fixed_grid_workpoint_profile"]["active_stripe_axes"].append("stripe_2_voltage_v")
             else:
                 contract["prism_transport"]["handoff_target"]["total_energy_reference_per_charge_v"] = 1.
-            with self.subTest(kind=kind), self.assertRaises(CandidateContractError):
+            with self.subTest(kind=kind), self.assertRaises(ModelContractError):
                 resolve_converging_prism_target(contract, resolved)
 
     def test_prism_scientific_target_does_not_change_resolved_geometry(self):
@@ -160,17 +159,17 @@ class DualStripeL0MathTest(unittest.TestCase):
                       function_y_zero_project_y_mm=0.0)
         for name in values:
             for invalid in (float("nan"), float("inf")):
-                with self.subTest(name=name, invalid=invalid), self.assertRaises(CandidateContractError):
+                with self.subTest(name=name, invalid=invalid), self.assertRaises(ModelContractError):
                     derive_converging_mirror_single_stripe_seed(**(values | {name: invalid}))
         for name in values.keys() - {"function_y_zero_project_y_mm"}:
-            with self.subTest(name=name), self.assertRaises(CandidateContractError):
+            with self.subTest(name=name), self.assertRaises(ModelContractError):
                 derive_converging_mirror_single_stripe_seed(**(values | {name: 0.0}))
         for name in values.keys() - {"function_y_zero_project_y_mm", "high_order_response_scale_mm"}:
-            with self.subTest(name=name), self.assertRaises(CandidateContractError):
+            with self.subTest(name=name), self.assertRaises(ModelContractError):
                 derive_converging_mirror_single_stripe_seed(**(values | {name: -1.0}))
-        with self.assertRaises(CandidateContractError):
+        with self.assertRaises(ModelContractError):
             derive_converging_mirror_single_stripe_seed(**(values | {"high_order_response_scale_mm": 120.0}))
-        with self.assertRaises(CandidateContractError):
+        with self.assertRaises(ModelContractError):
             derive_converging_mirror_single_stripe_seed(**(values | {"source_slow_energy_per_charge_v": 10000.0}))
         with self.assertRaises(TypeError):
             derive_converging_mirror_single_stripe_seed(axial_energy_per_charge_v=4000.0)
@@ -214,7 +213,7 @@ class DualStripeL0MathTest(unittest.TestCase):
         self.assertFalse(weights.flags.writeable)
         self.assertAlmostEqual(float(np.dot(weights, nodes**3)), 0.0, places=15)
         self.assertAlmostEqual(float(np.dot(weights, nodes**2)), 2.0 / 3.0, places=14)
-        with self.assertRaisesRegex(CandidateContractError, "positive integer"):
+        with self.assertRaisesRegex(ModelContractError, "positive integer"):
             gauss_legendre_rule(0)
 
     def test_l0_response_uses_explicit_selected_axial_energy(self) -> None:
@@ -232,7 +231,7 @@ class DualStripeL0MathTest(unittest.TestCase):
         self.assertEqual(partition["mirror_axis_energy_per_charge_v"], 4000.0)
         self.assertEqual(partition["slow_axis_energy_per_charge_v"], 5.0)
         self.assertEqual(partition["total_energy_per_charge_v"], 4005.0)
-        with self.assertRaisesRegex(CandidateContractError, "must be positive"):
+        with self.assertRaisesRegex(ModelContractError, "must be positive"):
             _orthogonal_energy_partition(4000.0, 0.0)
 
     def test_theory_project_and_simion_y_share_direction_and_zero(self) -> None:
@@ -254,11 +253,11 @@ class DualStripeL0MathTest(unittest.TestCase):
     def test_theory_coordinate_mapping_fails_closed_on_wrong_origin_or_sign(self) -> None:
         contract = json.loads(CONTRACT.read_text(encoding="utf-8"))
         contract["dual_stripe_l0"]["coordinate_mapping"]["origin_project_y_mm"] = 2.0
-        with self.assertRaises(CandidateContractError):
+        with self.assertRaises(ModelContractError):
             theory_drift_y_mm(contract, 0.0)
         contract["dual_stripe_l0"]["coordinate_mapping"]["origin_project_y_mm"] = 0.0
         contract["dual_stripe_l0"]["coordinate_mapping"]["theory_positive_project_y_sign"] = 0
-        with self.assertRaises(CandidateContractError):
+        with self.assertRaises(ModelContractError):
             theory_drift_y_mm(contract, 0.0)
 
     def test_mechanical_body_endpoint_does_not_redefine_theory_function_zero(self) -> None:
@@ -271,7 +270,7 @@ class DualStripeL0MathTest(unittest.TestCase):
         contract["dual_stripe_l0"]["theory_function_coordinate_registration"][
             "function_y_zero_project_y_mm"
         ] = 2.0
-        with self.assertRaises(CandidateContractError):
+        with self.assertRaises(ModelContractError):
             theory_drift_y_mm(contract, 0.0)
 
     def test_native_path_spatial_root_is_mirror_independent_then_exactly_materialized(self) -> None:
@@ -329,7 +328,7 @@ class DualStripeL0MathTest(unittest.TestCase):
                 basis_scales.reference_relative_action_weight_ratio
             ),
             geometry_input_identity_source=(
-                "config/simion_candidate_two_zone.json#dual_stripe.theory_profile"
+                "config/mr_physical_model_v2.json#dual_stripe.theory_profile"
             ),
             numerics=numerics,
         )
@@ -348,7 +347,7 @@ class DualStripeL0MathTest(unittest.TestCase):
         )
         self.assertEqual(
             shape.geometry_input_identity_source,
-            "config/simion_candidate_two_zone.json#dual_stripe.theory_profile",
+            "config/mr_physical_model_v2.json#dual_stripe.theory_profile",
         )
 
         operating = materialize_native_stripe_spatial_return_root(
@@ -386,7 +385,7 @@ class DualStripeL0MathTest(unittest.TestCase):
             maximum_root_iterations=20,
         )
         paths = (lambda y: 10.0 + y, lambda y: 20.0 + y * y)
-        with self.assertRaisesRegex(CandidateContractError, "identity"):
+        with self.assertRaisesRegex(ModelContractError, "identity"):
             solve_native_stripe_spatial_shape_branch(
                 paths,
                 entry_y_mm=0.0,
@@ -396,7 +395,7 @@ class DualStripeL0MathTest(unittest.TestCase):
                 geometry_input_identity_source="",
                 numerics=numerics,
             )
-        with self.assertRaisesRegex(CandidateContractError, "physical domains"):
+        with self.assertRaisesRegex(ModelContractError, "physical domains"):
             solve_native_stripe_spatial_shape_branch(
                 paths,
                 entry_y_mm=0.0,
@@ -437,7 +436,7 @@ class DualStripeL0MathTest(unittest.TestCase):
         self.assertTrue(receipt["residuals"]["r1"]["passed"])
         self.assertFalse(receipt["residuals"]["r2"]["passed"])
         authority["absolute_tolerances_by_residual"] = {"r1": 0.1}
-        with self.assertRaises(CandidateContractError):
+        with self.assertRaises(ModelContractError):
             _complete_residual_acceptance_receipt(contract, {"r1": 0.05, "r2": 0.0})
 
     def test_complete_consistency_starts_vary_only_the_two_biases(self) -> None:
@@ -496,7 +495,7 @@ class DualStripeL0MathTest(unittest.TestCase):
         self.assertAlmostEqual(1.2 * first + 0.9 * second, -0.1)
 
     def test_response_inverse_rejects_singular_basis(self) -> None:
-        with self.assertRaises(CandidateContractError):
+        with self.assertRaises(ModelContractError):
             invert_nominal_psi_g_response(1.0, 1.0, 1.0, 1.0)
 
     def test_component_basis_assignment_is_structured_and_fails_closed(self) -> None:
@@ -510,7 +509,7 @@ class DualStripeL0MathTest(unittest.TestCase):
             "dual_stripe_nominal_response_l0",
         )
         assignment["set_2"] = "unqualified"
-        with self.assertRaisesRegex(CandidateContractError, "qualified theory-CAD mapping"):
+        with self.assertRaisesRegex(ModelContractError, "qualified theory-CAD mapping"):
             analyze_dual_stripe_l0(contract, (-40.0, 60.0), **pure_geometry_inputs(contract))
 
     def test_endpoint_regularization_recovers_linear_reference_integral(self) -> None:
@@ -525,7 +524,7 @@ class DualStripeL0MathTest(unittest.TestCase):
         )
 
     def test_endpoint_regularization_rejects_non_turning_profile(self) -> None:
-        with self.assertRaises(CandidateContractError):
+        with self.assertRaises(ModelContractError):
             endpoint_regularized_kappa(lambda eta: 1.0)
 
     def test_tau_g_regularization_and_derivative_preserve_the_turning_endpoint(self) -> None:
@@ -578,7 +577,7 @@ class DualStripeL0MathTest(unittest.TestCase):
 
     def test_dimensionless_target_is_solved_not_copied_from_printed_coefficients(self) -> None:
         contract = json.loads(CONTRACT.read_text(encoding="utf-8"))
-        result = _solve_dimensionless_paper_target(contract)
+        result = solve_dimensionless_paper_target(contract)
         selected = result["selected_root"]
         reference = contract["dual_stripe_l0"]["dimensionless_paper_target"][
             "published_printed_reference_c0_to_c5"
@@ -613,7 +612,7 @@ class DualStripeL0MathTest(unittest.TestCase):
 
     def test_static_two_stripes_cannot_exactly_emulate_paper_component_signs(self) -> None:
         contract = json.loads(CONTRACT.read_text(encoding="utf-8"))
-        target = _solve_dimensionless_paper_target(contract)
+        target = solve_dimensionless_paper_target(contract)
         audit = audit_exact_paper_component_emulation_by_static_stripes(target)
         self.assertTrue(audit["optimizer_independent"])
         self.assertEqual(audit["required_response_factors"]["set_1_high_order_h"], 1.0)
@@ -732,7 +731,8 @@ class DualStripeL0MathTest(unittest.TestCase):
             summary = root / "summary.json"
             contract = root / "simion_candidate_two_zone.json"
             run_config.write_text("{}\n", encoding="utf-8")
-            contract.write_text(CONTRACT.read_text(encoding="utf-8"), encoding="utf-8")
+            # This declared old managed receipt retains its original model ABI.
+            contract.write_bytes((Path(__file__).with_name("fixtures") / "mr_physical_model_v1.json").read_bytes())
             summary.write_text(json.dumps({
                 "role": "mrtof_dual_stripe_paper_theory_instance_specific_operating_seed_family",
                 "dimensionless_paper_target": {"selected_root": {
@@ -792,7 +792,7 @@ class DualStripeL0MathTest(unittest.TestCase):
             )
             self.assertEqual(bound["manufactured_design_abs_drift_length_L_mm"], 340.0)
             summary.write_text("{}\n", encoding="utf-8")
-            with self.assertRaisesRegex(CandidateContractError, "integrity failed"):
+            with self.assertRaisesRegex(ModelContractError, "integrity failed"):
                 build_parameter_authority_from_managed_seed(manifest)
 
     def test_compiled_native_width_matches_the_reference_accessor(self) -> None:
@@ -886,7 +886,7 @@ class DualStripeL0MathTest(unittest.TestCase):
     def test_manufactured_basis_inverse_fails_closed_on_energy_partition_mismatch(self) -> None:
         contract = json.loads(CONTRACT.read_text(encoding="utf-8"))
         contract["prism_transport"]["energy_partition"]["total_kinetic_energy_ev"] = 4000
-        with self.assertRaisesRegex(CandidateContractError, "equal drift energy plus"):
+        with self.assertRaisesRegex(ModelContractError, "equal drift energy plus"):
             derive_manufactured_basis_voltage_seed(
                 contract,
                 mirror_axial_width_w_mm=586.9393396818346,
@@ -991,7 +991,7 @@ class DualStripeL0MathTest(unittest.TestCase):
         # Keep the real B-spline factory active while checking that every
         # consistency/Jacobian voltage trial inherits its endpoint derivatives.
         with patch(
-            "msplatform.workflows.mr_design.dual_stripe_operating_seed.stripes_from_contract",
+            "msplatform.components.multi_reflection_tof.stripe_operating_seed.stripes_from_contract",
             wraps=stripes_from_contract,
         ) as native_stripes:
             result = _evaluate_exact_k_seed_consistency(
@@ -1029,29 +1029,35 @@ class DualStripeL0MathTest(unittest.TestCase):
 
 
 class DualStripeOwnershipBoundaryTests(unittest.TestCase):
+    def test_retired_package_no_longer_exposes_science_entrypoints(self) -> None:
+        import msplatform.workflows.mr_design as old
+        self.assertFalse(hasattr(old, 'analyze_native_dual_stripe_l0'))
+        self.assertFalse(hasattr(old, 'parallel_global_l0_family_search'))
+        self.assertFalse(hasattr(old, 'global_l0_family_search'))
+
     def test_native_response_preserves_prefix_error_priority_before_geometry(self) -> None:
-        from msplatform.workflows.mr_design import analyze_native_dual_stripe_l0
+        from msplatform.applications.mr_native_dual_stripe import analyze_native_dual_stripe_l0
         cases = (
-            ({"nominal": {"energy_per_charge_v": float("nan")}}, (), CandidateContractError, "finite"),
+            ({"nominal": {"energy_per_charge_v": float("nan")}}, (), ModelContractError, "finite"),
             ({"nominal": {"energy_per_charge_v": 4000}}, (), KeyError, "dual_stripe"),
-            ({"nominal": {"energy_per_charge_v": 4000}, "dual_stripe": {}}, (), CandidateContractError, "exactly two"),
-            ({"nominal": {"energy_per_charge_v": 4000}, "dual_stripe": {}}, (-40, -40), CandidateContractError, "distinct"),
-            ({"nominal": {"energy_per_charge_v": 4000}, "dual_stripe": {}}, (-40, float("nan")), CandidateContractError, "finite"),
+            ({"nominal": {"energy_per_charge_v": 4000}, "dual_stripe": {}}, (), ModelContractError, "exactly two"),
+            ({"nominal": {"energy_per_charge_v": 4000}, "dual_stripe": {}}, (-40, -40), ModelContractError, "distinct"),
+            ({"nominal": {"energy_per_charge_v": 4000}, "dual_stripe": {}}, (-40, float("nan")), ModelContractError, "finite"),
         )
-        with patch("msplatform.backends.simion.mr_geometry.resolve_mr_geometry", side_effect=AssertionError("geometry must follow prefix")) as resolver:
+        with patch("msplatform.adapters.simion.mr_geometry.resolve_mr_geometry", side_effect=AssertionError("geometry must follow prefix")) as resolver:
             for contract, biases, error, message in cases:
                 with self.subTest(message=message), self.assertRaisesRegex(error, message):
                     analyze_native_dual_stripe_l0(contract, biases, accelerator_geometry_authority={})
             resolver.assert_not_called()
-        with self.assertRaisesRegex(CandidateContractError, "complete frozen OA geometry authority"):
+        with self.assertRaisesRegex(ModelContractError, "complete frozen OA geometry authority"):
             analyze_native_dual_stripe_l0(
                 {"nominal": {"energy_per_charge_v": 4000}, "dual_stripe": {}},
                 (-40, 60), accelerator_geometry_authority={})
 
     def test_pure_and_native_use_same_contract_once_and_return_same_report(self) -> None:
         from msplatform.components.multi_reflection_tof import dual_stripe_l0 as domain
-        from msplatform.backends.simion.mr_geometry import resolve_mr_geometry
-        from msplatform.workflows.mr_design import analyze_native_dual_stripe_l0
+        from msplatform.adapters.simion.mr_geometry import resolve_mr_geometry
+        from msplatform.applications.mr_native_dual_stripe import analyze_native_dual_stripe_l0
         contract = json.loads(CONTRACT.read_text(encoding="utf-8"))
         physical = pure_geometry_inputs(contract)
         authority = geometry_authority(contract)
@@ -1060,7 +1066,7 @@ class DualStripeOwnershipBoundaryTests(unittest.TestCase):
             self.assertEqual(resolver.call_count, 1)
             self.assertIs(resolver.call_args.args[0], contract)
             self.assertIs(resolver.call_args.kwargs["geometry_profile"], physical["geometry_profile"])
-        with patch("msplatform.backends.simion.mr_geometry.resolve_mr_geometry", wraps=resolve_mr_geometry) as resolver:
+        with patch("msplatform.adapters.simion.mr_geometry.resolve_mr_geometry", wraps=resolve_mr_geometry) as resolver:
             native = analyze_native_dual_stripe_l0(contract, (-40, 60), accelerator_geometry_authority=authority)
             self.assertEqual(resolver.call_count, 1)
             self.assertIs(resolver.call_args.args[0], contract)
@@ -1077,9 +1083,9 @@ class DualStripeOwnershipBoundaryTests(unittest.TestCase):
         bad_stripe["theory_profile"]["component_basis_assignment"] = {}
         bad_width = copy.deepcopy(resolved)
         bad_width["stripe_electrodes"][0]["polygon_yz_mm"] = [[0,0],[1,0],[1,-1],[0,-1]]
-        with self.assertRaisesRegex(CandidateContractError, "non-positive physical width"):
+        with self.assertRaisesRegex(ModelContractError, "non-positive physical width"):
             domain._complete_dual_stripe_response(bad_stripe, values, bad_width)
-        with self.assertRaisesRegex(CandidateContractError, "qualified theory-CAD mapping"):
+        with self.assertRaisesRegex(ModelContractError, "qualified theory-CAD mapping"):
             domain._complete_dual_stripe_response(bad_stripe, values, resolved)
 
     def test_importing_pure_component_and_search_workflow_has_no_eager_backend(self) -> None:
@@ -1089,7 +1095,7 @@ class DualStripeOwnershipBoundaryTests(unittest.TestCase):
         code = (
             "import sys;sys.path.insert(0,sys.argv[1]);"
             "import msplatform.components.multi_reflection_tof.dual_stripe_l0;"
-            "import msplatform.workflows.mr_design;"
+            "import msplatform.applications.mr_mirror_search;"
             "assert not any(n.startswith('msplatform.backends') for n in sys.modules)"
         )
         completed = subprocess.run([sys.executable, "-I", "-B", "-c", code, str(repository/"src")],

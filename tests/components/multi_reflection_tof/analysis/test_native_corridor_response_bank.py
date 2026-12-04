@@ -11,10 +11,13 @@ import unittest
 from unittest.mock import patch
 from msplatform.io.file_identity import file_sha256
 
-from msplatform.backends.simion.pa_family_cache import PAFamilyCacheError
-import msplatform.backends.simion.pa_family_cache as pa_family_cache
+from msplatform.adapters.simion.pa_identity import PAFamilyCacheError
+from msplatform.applications import pa_family_store
+from msplatform.adapters.simion import pa_family_records
+from msplatform.io.file_identity import canonical_json_sha256
+from msplatform.adapters.simion.pa_identity import canonical_pa_family_cache_key
 
-from msplatform.backends.simion.native_corridor_response_bank import (
+from msplatform.adapters.simion.mr_response_bank import (
     NATIVE_RESPONSE_NAMES,
     RAW_NAME,
     RECEIPT_NAME,
@@ -26,6 +29,69 @@ from msplatform.backends.simion.native_corridor_response_bank import (
 
 
 PROJECT = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"
+
+
+def frozen_inputs_at(root):
+    """Tiny metadata-only recorded package; never a native field qualification."""
+    from msplatform.results.mr_corridor_inputs import FROZEN_NAMES
+    root.mkdir()
+    identity = {key:{} for key in ('geometry','gem','basis_namespace','mesh','grid_phase',
+        'simion_identity','refine_policy','builder_identity')}
+    identity['surface'] = 'none'
+    documents = (identity, {'role':'mrtof_analyzer_full_flight_native_corridor','response_ids':list(range(1,9))},
+        {'role':'mrtof_native_corridor_response_recipe','response_recipes':[{'local_id':i} for i in range(1,9)]})
+    for name,value in zip(FROZEN_NAMES[:3],documents,strict=True):
+        (root/name).write_text(json.dumps(value),encoding='utf-8')
+    records = [{'name':name,'bytes':(root/name).stat().st_size,'sha256':file_sha256(root/name)}
+               for name in FROZEN_NAMES[:3]]
+    (root/FROZEN_NAMES[3]).write_text(json.dumps({'role':'mrtof_native_corridor_frozen_inputs',
+        'status':'frozen','files':records}),encoding='utf-8')
+    return documents
+
+
+def rewrite_fixture_recipe(frozen, recipe):
+    from msplatform.results.mr_corridor_inputs import RECIPE_NAME, MANIFEST_NAME, FROZEN_NAMES
+    (frozen/RECIPE_NAME).write_text(json.dumps(recipe),encoding='utf-8')
+    manifest = json.loads((frozen/MANIFEST_NAME).read_text(encoding='utf-8'))
+    manifest['files'] = [{'name':name,'bytes':(frozen/name).stat().st_size,
+        'sha256':file_sha256(frozen/name)} for name in FROZEN_NAMES[:3]]
+    (frozen/MANIFEST_NAME).write_text(json.dumps(manifest),encoding='utf-8')
+
+
+def coarse_identity_inputs_at(root):
+    """Current Store metadata over one tiny inert PA; no native reopen qualification."""
+    import struct
+    from msplatform.storage import ArtifactStore
+    from msplatform.adapters.simion.standalone_pa_composition import PaHeader
+    from msplatform.inputs.mr_physical_model import read_current_physical_model
+    from msplatform.adapters.simion.resources import native_resource_path
+    frozen = root/'frozen';frozen_inputs_at(frozen)
+    source = root/'raw';source.mkdir()
+    name = 'mrtof_analyzer.pa#'
+    (source/name).write_bytes(PaHeader(-2,1,20000.,2,2,1,0,1.,1.,1.).pack()+struct.pack('<4d',0.,0.,0.,0.))
+    identity = {'geometry':{'role':'inert_software_raw_not_native_qualification'},'gem':{},'basis_namespace':{},
+        'mesh':{'mm_per_gu':[1.,1.,1.]},'grid_phase':{'analyzer_origin_mm':[0.,0.,0.]},
+        'surface':'none','simion_identity':{},'refine_policy':{},'builder_identity':{}}
+    inventory = pa_family_records.pa_family_inventory(source,[name])
+    log = root/'inert-reopen.log';log.write_text('INERT FIXTURE; NOT A SOLVER RESULT',encoding='utf-8')
+    evidence = root/'inert-reopen.json';evidence.write_text(json.dumps({
+        'cache_key':canonical_pa_family_cache_key(identity),'inventory_sha256':canonical_json_sha256(inventory),
+        'verification_output_path':str(log)}),encoding='utf-8')
+    published = pa_family_store.publish_store_pa_family_cache(ArtifactStore(root/'store'),identity,source,[name],
+        evidence,pin_reason='inert coarse identity fixture')
+    manifest = published.manifest
+    groups = read_current_physical_model(PROJECT/'config/mr_physical_model_v2.json').document['simion']['native_corridor']['response_voltage_groups']
+    recipe = {'schema_version':2,'role':'mrtof_native_corridor_response_recipe',
+        'coarse_raw_generation_identity':{'cache_key':manifest['cache_key'].lower(),
+            'generation_sha256':manifest['generation_sha256'].lower()},
+        'coarse_raw_member':dict(manifest['files'][0],sha256=manifest['files'][0]['sha256'].lower()),
+        'response_recipes':[{'local_id':i,'physical_ids':group,
+            'scratch_basis_names':[f'mrtof_analyzer.pa{value}' for value in group]}
+            for i,group in enumerate(groups,1)]}
+    rewrite_fixture_recipe(frozen,recipe)
+    builder = root/'builder.lua';builder.write_bytes(native_resource_path('build_component_basis.lua').read_bytes())
+    executable = root/'solver.bin';executable.write_bytes(b'IDENTITY_ONLY_NOT_EXECUTED')
+    return frozen,published.generation_directory/'cache_manifest.json',builder,executable,recipe,manifest
 
 
 class NativeCorridorResponseBankTest(unittest.TestCase):
@@ -101,6 +167,8 @@ Write-Output 'CONTINUATION_FIXTURE=PASS'
         self.assertIn('CONTINUATION_FIXTURE=PASS', result.stdout)
 
     def test_bank_payload_is_exactly_raw_native_and_detached_response_set(self) -> None:
+        from importlib.util import find_spec
+        self.assertIsNone(find_spec('msplatform.backends.simion.native_corridor_response_bank'))
         names = response_bank_filenames()
         self.assertEqual(len(names), 18)
         self.assertEqual(names[0], RAW_NAME)
@@ -142,7 +210,7 @@ function Write-RunJson {param($Path,$Depth,$Value) $Value|ConvertTo-Json -Depth 
                 'builder_identity': {'sha256': 'B' * 64},
             }
             from msplatform.storage import ArtifactStore
-            state = pa_family_cache.advance_store_pa_family_transaction(ArtifactStore(root / 'store'), fixture_identity, names,
+            state = pa_family_store.advance_store_pa_family_transaction(ArtifactStore(root / 'store'), fixture_identity, names,
                 response_receipt=recipe)
             self.assertEqual(state.action_required, 'build')
             self.assertEqual(recipe['schema_version'], 2)
@@ -150,7 +218,7 @@ function Write-RunJson {param($Path,$Depth,$Value) $Value|ConvertTo-Json -Depth 
             old_recipe = dict(recipe, schema_version=1)
             del old_recipe['source_location']
             with self.assertRaisesRegex(PAFamilyCacheError, 'require schema_version 2'):
-                pa_family_cache.advance_store_pa_family_transaction(ArtifactStore(root / 'other-store'), fixture_identity, names,
+                pa_family_store.advance_store_pa_family_transaction(ArtifactStore(root / 'other-store'), fixture_identity, names,
                     response_receipt=old_recipe)
 
     def test_runner_preserves_registered_recipe_during_explicit_continuation(self) -> None:
@@ -172,22 +240,21 @@ function Write-RunJson {param($Path,$Depth,$Value) $Value|ConvertTo-Json -Depth 
                     source_name=NATIVE_RESPONSE_NAMES[i-1], standalone_name=STANDALONE_RESPONSE_NAMES[i-1])
                     for i in range(1, 9)]}
             store = ArtifactStore(root / 'store')
-            state = pa_family_cache.advance_store_pa_family_transaction(store, fixture_identity, names, response_receipt=recipe)
+            state = pa_family_store.advance_store_pa_family_transaction(store, fixture_identity, names, response_receipt=recipe)
             transaction_path = state.transaction_directory / 'transaction.json'
             before = transaction_path.read_bytes()
-            repeated = pa_family_cache.advance_store_pa_family_transaction(store, fixture_identity, names, response_receipt=recipe)
+            repeated = pa_family_store.advance_store_pa_family_transaction(store, fixture_identity, names, response_receipt=recipe)
             self.assertEqual(repeated.action_required, 'build')
             self.assertEqual(transaction_path.read_bytes(), before)
             changed = dict(recipe, exports=recipe['exports'][:-1])
             with self.assertRaisesRegex(PAFamilyCacheError, 'recipe differs'):
-                pa_family_cache.advance_store_pa_family_transaction(store, fixture_identity, names, response_receipt=changed)
+                pa_family_store.advance_store_pa_family_transaction(store, fixture_identity, names, response_receipt=changed)
 
     def test_response_contract_identity_tracks_canonical_body(self) -> None:
-        from msplatform.backends.simion import native_corridor_response_bank as response_bank
-        from msplatform.backends.simion.native_corridor_response_bank import (
-            derive_response_bank_identity, FROZEN_NAMES,
-        )
-        from msplatform.backends.simion.pa_family_cache import canonical_pa_family_cache_key
+        from msplatform.adapters.simion import mr_response_bank as response_bank
+        from msplatform.applications.mr_response_bank_worker import prepare_response_bank_identity
+        from msplatform.results.mr_corridor_inputs import FROZEN_NAMES
+        from msplatform.adapters.simion.pa_identity import canonical_pa_family_cache_key
         with TemporaryDirectory() as directory:
             root = Path(directory)
             values = {"geometry": {}, "gem": {}, "basis_namespace": {}, "mesh": {},
@@ -203,21 +270,33 @@ function Write-RunJson {param($Path,$Depth,$Value) $Value|ConvertTo-Json -Depth 
             (root / FROZEN_NAMES[3]).write_text(json.dumps({"role": "mrtof_native_corridor_frozen_inputs",
                                                        "status": "frozen", "files": records}), encoding="utf-8")
             kwargs = {"simion_executable": Path(__file__), "simion_release": "identity-only inert fixture"}
-            before = derive_response_bank_identity(root, **kwargs)
+            before = prepare_response_bank_identity(root, **kwargs)
             contract = Path(response_bank.standalone_pa_response_set.__file__).resolve()
             self.assertEqual(before["builder_identity"]["response_set_contract_sha256"], file_sha256(contract).upper())
+            from msplatform.applications import mr_response_bank_worker as worker
+            from msplatform.results import mr_corridor_inputs as reader
+            for key,source in (('frozen_input_reader_sha256',Path(reader.__file__).resolve()),
+                               ('response_bank_worker_sha256',Path(worker.__file__).resolve())):
+                self.assertEqual(before['builder_identity'][key],file_sha256(source).upper())
+                def changed_admission(path):
+                    return 'A'*64 if Path(path)==source else file_sha256(path)
+                with patch.object(worker,'file_sha256',side_effect=changed_admission):
+                    mutated = prepare_response_bank_identity(root,**kwargs)
+                self.assertNotEqual(canonical_pa_family_cache_key(before),canonical_pa_family_cache_key(mutated))
+                self.assertEqual(before['geometry'],mutated['geometry'])
+
             def changed_contract(path):
                 return "A" * 64 if Path(path) == contract else file_sha256(path)
-            with patch("msplatform.backends.simion.native_corridor_response_bank.file_sha256",
+            with patch("msplatform.adapters.simion.mr_response_bank.file_sha256",
                        side_effect=changed_contract):
-                after = derive_response_bank_identity(root, **kwargs)
+                after = prepare_response_bank_identity(root, **kwargs)
             self.assertNotEqual(before["builder_identity"]["response_set_contract_sha256"], after["builder_identity"]["response_set_contract_sha256"])
             self.assertNotEqual(canonical_pa_family_cache_key(before), canonical_pa_family_cache_key(after))
             self.assertEqual(before["geometry"], after["geometry"])
 
     def test_cache_identity_excludes_run_specific_freeze_manifest_hash(self) -> None:
-        source = (PROJECT.parents[3] / 'src/msplatform/backends/simion/native_corridor_response_bank.py').read_text(encoding='utf-8-sig')
-        self.assertIn('for name in FROZEN_NAMES[:3]', source)
+        source = (PROJECT.parents[3] / 'src/msplatform/results/mr_corridor_inputs.py').read_text(encoding='utf-8-sig')
+        self.assertIn('set(FROZEN_NAMES[:3])', source)
         self.assertNotIn('for name in FROZEN_NAMES\n', source)
 
     def test_private_receipt_selects_only_detached_runtime_inputs(self) -> None:
@@ -235,8 +314,188 @@ function Write-RunJson {param($Path,$Depth,$Value) $Value|ConvertTo-Json -Depth 
             "responses": 8,
         })
 
+    def test_small_frozen_reader_uses_same_verified_bytes_and_refuses_tamper(self):
+        from msplatform.results.mr_corridor_inputs import FROZEN_NAMES, read_frozen_corridor_inputs
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)/'frozen'
+            documents = frozen_inputs_at(root)
+            before = {name:(root/name).read_bytes() for name in FROZEN_NAMES}
+            original_read = Path.read_bytes
+            reads = []
+            def observed_read(path):
+                reads.append(path.name)
+                return original_read(path)
+            with patch.object(Path,'read_bytes',observed_read):
+                identity,plan,recipe,hashes = read_frozen_corridor_inputs(root)
+            self.assertEqual((identity,plan,recipe),documents)
+            self.assertEqual(sorted(reads),sorted(FROZEN_NAMES))
+            self.assertEqual(hashes,{name:file_sha256(root/name).upper() for name in FROZEN_NAMES[:3]})
+            self.assertEqual(before,{name:(root/name).read_bytes() for name in FROZEN_NAMES})
+            (root/FROZEN_NAMES[1]).write_bytes(b'{}')
+            with self.assertRaisesRegex(ValueError,'frozen input identity differs'):
+                read_frozen_corridor_inputs(root)
+            (root/FROZEN_NAMES[1]).write_bytes(before[FROZEN_NAMES[1]])
+            manifest = json.loads(before[FROZEN_NAMES[3]])
+            manifest['files'].append(manifest['files'][0])
+            (root/FROZEN_NAMES[3]).write_text(json.dumps(manifest),encoding='utf-8')
+            with self.assertRaisesRegex(ValueError,'manifest inventory differs'):
+                read_frozen_corridor_inputs(root)
+
+    def test_private_identity_worker_refuses_source_aliases_before_writing(self):
+        from msplatform.results.mr_corridor_inputs import FROZEN_NAMES
+        from msplatform.applications.mr_response_bank_worker import require_identity_output_disjoint
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            frozen = root/'frozen';frozen_inputs_at(frozen)
+            executable = root/'solver.bin';executable.write_bytes(b'IDENTITY_ONLY_NOT_EXECUTED')
+            inputs = [*(frozen/name for name in FROZEN_NAMES),executable]
+            original = {path:path.read_bytes() for path in inputs}
+            for path in inputs:
+                with self.subTest(path=path),self.assertRaisesRegex(ValueError,'output aliases an input'):
+                    require_identity_output_disjoint(path,frozen,executable)
+            link = root/'program-hard-link.bin';os.link(executable,link)
+            arguments = [sys.executable,'-I','-B','-m','msplatform.applications.mr_response_bank_worker',
+                '--frozen-input-directory',str(frozen),'--simion-executable',str(executable),
+                '--simion-release','identity-only software fixture']
+            for output in (frozen/FROZEN_NAMES[0],link):
+                child = subprocess.run([*arguments,'--output',str(output)],cwd=root,
+                    capture_output=True,text=True,encoding='utf-8',timeout=30)
+                self.assertNotEqual(child.returncode,0,child.stdout+child.stderr)
+                self.assertIn('output aliases an input',child.stderr)
+                self.assertEqual(original,{path:path.read_bytes() for path in inputs})
+            output = root/'identity.json'
+            child = subprocess.run([*arguments,'--output',str(output)],cwd=root,
+                capture_output=True,text=True,encoding='utf-8',timeout=30)
+            self.assertEqual(child.returncode,0,child.stdout+child.stderr)
+            identity = json.loads(output.read_text(encoding='utf-8'))
+            self.assertEqual(identity['basis_namespace']['response_ids'],list(range(1,9)))
+            self.assertEqual(output.read_bytes(),(json.dumps(identity,ensure_ascii=False,indent=2,sort_keys=True)+'\n').encode('utf-8'))
+            self.assertEqual(original,{path:path.read_bytes() for path in inputs})
+
+    def test_detached_physical_pa_bytes_and_historical_receipts_are_cold_read_only(self):
+        import struct
+        from msplatform.adapters.simion.standalone_pa_composition import PaHeader, validate_standalone_pa_payload
+        from msplatform.adapters.simion.mr_response_bank import select_runtime_response_bank
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            bank = root/'bank';bank.mkdir()
+            header = PaHeader(-2,1,20000.,2,2,1,0,.25,.2,.2).pack()
+            (bank/RAW_NAME).write_bytes(header+struct.pack('<4d',0.,0.,0.,0.))
+            for index,(native,standalone) in enumerate(zip(NATIVE_RESPONSE_NAMES,STANDALONE_RESPONSE_NAMES,strict=True),1):
+                payload = header+struct.pack('<4d',index*.1,-index*.2,index*.3,index*.4)
+                (bank/native).write_bytes(payload);(bank/standalone).write_bytes(payload)
+            original = {path.name:path.read_bytes() for path in bank.iterdir()}
+            prefix = [sys.executable,'-I','-B','-m','msplatform.applications.mr_response_bank_worker']
+            for arm in ('--write-receipt-directory','--verify-staging-directory'):
+                child = subprocess.run([*prefix,arm,str(bank)],cwd=root,capture_output=True,
+                    text=True,encoding='utf-8',timeout=30)
+                self.assertEqual(child.returncode,0,child.stdout+child.stderr)
+            def manifest():
+                return {'schema_version':3,'files':[{'name':path.name,'bytes':path.stat().st_size,
+                    'sha256':file_sha256(path)} for path in bank.iterdir()]}
+            selected = select_runtime_response_bank(bank,manifest())
+            self.assertEqual([row['name'] for row in selected],list(STANDALONE_RESPONSE_NAMES))
+            for name in STANDALONE_RESPONSE_NAMES:
+                self.assertEqual(validate_standalone_pa_payload(bank/name)['validated_nodes'],4)
+            self.assertEqual(original,{name:(bank/name).read_bytes() for name in original})
+            receipt_path = bank/RECEIPT_NAME
+            receipt = json.loads(receipt_path.read_text(encoding='utf-8'))
+            receipt['schema_version'] = 1
+            receipt_path.write_text(json.dumps(receipt),encoding='utf-8')
+            historical_bytes = receipt_path.read_bytes()
+            self.assertEqual(select_runtime_response_bank(bank,manifest()),selected)
+            self.assertEqual(receipt_path.read_bytes(),historical_bytes)
+            self.assertEqual(original,{name:(bank/name).read_bytes() for name in original})
+            damaged = bank/STANDALONE_RESPONSE_NAMES[0]
+            damaged.write_bytes(damaged.read_bytes()+b'corrupt')
+            child = subprocess.run([*prefix,'--verify-staging-directory',str(bank)],cwd=root,
+                capture_output=True,text=True,encoding='utf-8',timeout=30)
+            self.assertNotEqual(child.returncode,0)
+            self.assertIn('standalone response 1 is not exactly covered by manifest',child.stderr)
+
+    def test_coarse_identity_uses_current_store_records_without_payload_reread(self):
+        from msplatform.applications.mr_coarse_basis_identity import prepare_identity
+        from msplatform.results.mr_corridor_inputs import RECIPE_NAME,FROZEN_NAMES
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            frozen,manifest,builder,executable,recipe,records = coarse_identity_inputs_at(root)
+            paths = [*(frozen/name for name in FROZEN_NAMES),manifest,builder,executable,
+                *(manifest.parent/row['name'] for row in records['files'])]
+            original = {path:path.read_bytes() for path in paths}
+            with patch.object(pa_family_records,'_verify_payload_record',side_effect=AssertionError('no large PA reread')):
+                identity,names = prepare_identity(frozen/RECIPE_NAME,manifest,builder,executable,'SIMION 2020')
+            self.assertEqual(identity['basis_namespace']['basis_voltage_v'],10000.)
+            expected = sorted({value for row in recipe['response_recipes'] for value in row['physical_ids']})
+            self.assertEqual(identity['basis_namespace']['physical_ids'],expected)
+            self.assertEqual(names,tuple(f'mrtof_analyzer.pa{value}' for value in expected))
+            self.assertEqual(identity['mesh'],records['identity']['mesh'])
+            self.assertEqual(identity['grid_phase'],records['identity']['grid_phase'])
+            self.assertEqual(identity['geometry']['coarse_raw']['member'],records['files'][0])
+            self.assertEqual(original,{path:path.read_bytes() for path in paths})
+
+    def test_coarse_identity_worker_outside_checkout_rejects_archive_foreign_and_alias(self):
+        from importlib.util import find_spec
+        from msplatform.results.mr_corridor_inputs import RECIPE_NAME,FROZEN_NAMES
+        self.assertIsNone(find_spec('msplatform.backends.simion.native_corridor_coarse_basis_bank'))
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            frozen,manifest,builder,executable,recipe,records = coarse_identity_inputs_at(root)
+            outside = root/'outside';outside.mkdir()
+            output = root/'coarse-identity.json'
+            args = [sys.executable,'-I','-B','-m','msplatform.applications.mr_coarse_basis_identity',
+                '--recipe',str(frozen/RECIPE_NAME),'--coarse-manifest',str(manifest),'--builder',str(builder),
+                '--simion-executable',str(executable),'--simion-release','SIMION 2020']
+            original = {path:path.read_bytes() for path in [*(frozen/name for name in FROZEN_NAMES),manifest,builder,executable,
+                *(manifest.parent/row['name'] for row in records['files'])]}
+            child = subprocess.run([*args,'--output',str(output)],cwd=outside,capture_output=True,
+                text=True,encoding='utf-8',timeout=30)
+            self.assertEqual(child.returncode,0,child.stdout+child.stderr)
+            document = json.loads(output.read_text(encoding='utf-8'))
+            self.assertEqual(output.read_bytes(),(json.dumps(document,indent=2,sort_keys=True)+'\n').encode())
+            self.assertEqual(json.loads(child.stdout)['identity'],str(output.resolve()))
+            self.assertEqual(original,{path:path.read_bytes() for path in original})
+            link = root/'builder-link.lua';os.link(builder,link)
+            alias = subprocess.run([*args,'--output',str(link)],cwd=outside,capture_output=True,
+                text=True,encoding='utf-8',timeout=30)
+            self.assertNotEqual(alias.returncode,0)
+            self.assertIn('aliases an input',alias.stderr)
+            self.assertEqual(original,{path:path.read_bytes() for path in original})
+            raw_output = manifest.parent/records['files'][0]['name']
+            child = subprocess.run([*args,'--output',str(raw_output)],cwd=outside,capture_output=True,
+                text=True,encoding='utf-8',timeout=30)
+            self.assertNotEqual(child.returncode,0)
+            self.assertIn('immutable input directory',child.stderr)
+            self.assertEqual(original,{path:path.read_bytes() for path in original})
+            foreign = json.loads(json.dumps(recipe))
+            foreign['coarse_raw_generation_identity']['generation_sha256'] = 'F'*64
+            rewrite_fixture_recipe(frozen,foreign)
+            rejected = root/'foreign-identity.json'
+            child = subprocess.run([*args,'--output',str(rejected)],cwd=outside,capture_output=True,
+                text=True,encoding='utf-8',timeout=30)
+            self.assertNotEqual(child.returncode,0)
+            self.assertIn('recipe generation differs',child.stderr)
+            self.assertFalse(rejected.exists())
+            rewrite_fixture_recipe(frozen,recipe)
+            archive = root/'archive';archive.mkdir()
+            archived_manifest = archive/'cache_manifest.json'
+            archived_manifest.write_text(json.dumps(dict(records,schema_version=1)),encoding='utf-8')
+            bad_args = args.copy();bad_args[bad_args.index('--coarse-manifest')+1] = str(archived_manifest)
+            rejected = root/'archive-identity.json'
+            child = subprocess.run([*bad_args,'--output',str(rejected)],cwd=outside,capture_output=True,
+                text=True,encoding='utf-8',timeout=30)
+            self.assertNotEqual(child.returncode,0)
+            self.assertIn('current Store generation',child.stderr)
+            self.assertFalse(rejected.exists())
+            self.assertEqual(original,{path:path.read_bytes() for path in original})
+            retired = subprocess.run([sys.executable,'-I','-B','-m',
+                'msplatform.backends.simion.native_corridor_coarse_basis_bank'],cwd=outside,
+                capture_output=True,text=True,encoding='utf-8',timeout=30)
+            self.assertNotEqual(retired.returncode,0)
+            self.assertIn('No module named',retired.stderr)
+
     def test_runner_exports_before_receipt_and_never_materializes_published_family(self) -> None:
         source = (PROJECT.parents[3] / "src/msplatform/adapters/simion/resources" / "run_native_corridor_response_bank.ps1").read_text(encoding="utf-8-sig")
+        self.assertIn("$bankModule='msplatform.applications.mr_response_bank_worker'",source)
         self.assertIn("-InternalResponseId $ResponseId", source)
         self.assertIn("native_corridor_response_{0:D2}.log", source)
         self.assertIn("Tee-Object -FilePath $responseLog", source)
@@ -269,7 +528,7 @@ function Write-RunJson {param($Path,$Depth,$Value) $Value|ConvertTo-Json -Depth 
         self.assertIn("-ArtifactRoot $artifactRoot", source)
         self.assertIn("$coarseBasisDirectory=[string]$coarseBank.directory", source)
         self.assertIn("Ensure-CoarseBasisBank", source)
-        self.assertIn("native_corridor_coarse_basis_bank", source)
+        self.assertIn("msplatform.applications.mr_coarse_basis_identity", source)
 
     def test_private_verifier_requires_eight_native_and_detached_pairs(self) -> None:
         source = (PROJECT.parents[3] / "src/msplatform/adapters/simion/resources" / "verify_native_corridor_response_bank.lua").read_text(encoding="utf-8-sig")
@@ -321,11 +580,11 @@ elseif($scriptName-eq'verify_native_corridor_family.lua'){Write-Output 'MRTOF_NA
             coarse_identity = {'geometry':{},'gem':{},'basis_namespace':{},'mesh':{'mm_per_gu':[1,1,1]},
                 'grid_phase':{'analyzer_origin_mm':[0,0,0]},'surface':'none','simion_identity':{},'refine_policy':{},'builder_identity':{}}
             coarse_log = root / 'coarse.log';coarse_log.write_text('COARSE_REOPEN=PASS', encoding='utf-8')
-            records = pa_family_cache.pa_family_inventory(coarse_source, ['mrtof_analyzer.pa#'])
+            records = pa_family_records.pa_family_inventory(coarse_source, ['mrtof_analyzer.pa#'])
             coarse_evidence = root / 'coarse.json';coarse_evidence.write_text(json.dumps({
-                'cache_key':pa_family_cache.canonical_pa_family_cache_key(coarse_identity),
-                'inventory_sha256':pa_family_cache.canonical_json_sha256(records),'verification_output_path':str(coarse_log)}), encoding='utf-8')
-            coarse = pa_family_cache.publish_store_pa_family_cache(store, coarse_identity, coarse_source, ['mrtof_analyzer.pa#'], coarse_evidence)
+                'cache_key':canonical_pa_family_cache_key(coarse_identity),
+                'inventory_sha256':canonical_json_sha256(records),'verification_output_path':str(coarse_log)}), encoding='utf-8')
+            coarse = pa_family_store.publish_store_pa_family_cache(store, coarse_identity, coarse_source, ['mrtof_analyzer.pa#'], coarse_evidence)
             script = package / 'adapters/simion/resources/run_native_corridor_response_bank.ps1'
             common = [str(script),'-CoarseRawGenerationManifest',str(coarse.generation_directory/'cache_manifest.json'),
                 '-AcceleratorComponentContractPath',str(accelerator),'-AcceleratorGeometryProfileId',accelerator_profile,
@@ -342,10 +601,10 @@ elseif($scriptName-eq'verify_native_corridor_family.lua'){Write-Output 'MRTOF_NA
             self.assertEqual(native_calls.count('export_standalone_pa.lua'),8)
             summaries = [json.loads(path.read_text(encoding='utf-8')) for path in (root/'store').rglob('summary.json')]
             bank_summary = next(row for row in summaries if row.get('role') == 'mrtof_native_corridor_detached_response_bank')
-            transaction_path, _transaction = pa_family_cache.read_store_pa_family_transaction_by_key(store, bank_summary['cache_key'])
+            transaction_path, _transaction = pa_family_store.read_store_pa_family_transaction_by_key(store, bank_summary['cache_key'])
             generation = transaction_path.parent / 'generation'
             manifest = json.loads((generation / 'cache_manifest.json').read_text(encoding='utf-8'))
-            from msplatform.backends.simion.native_corridor_response_bank import select_runtime_response_bank
+            from msplatform.adapters.simion.mr_response_bank import select_runtime_response_bank
             selected = select_runtime_response_bank(generation, manifest)
             self.assertEqual(len(selected),8)
             self.assertTrue(all(row['name'].endswith('.pa') and '.response' in row['name'] for row in selected))

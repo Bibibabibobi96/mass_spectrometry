@@ -10,7 +10,7 @@ import tempfile
 import unittest
 
 from msplatform.adapters.simion.field_identity import working_point_member_id
-from msplatform.backends.simion.native_plans import (
+from msplatform.adapters.simion.native_plans import (
     operating_member_identity, plan_operating_member,
 )
 from msplatform.adapters.simion.resources import native_resource_path

@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from importlib import import_module
 
 from msplatform.execution.native_worker_evidence import summarize_native_workers
 
@@ -28,12 +27,6 @@ def control(nonce, *, grouped=False):
 
 
 class NativeEvidenceTests(unittest.TestCase):
-    def test_retired_module_has_no_import_entry(self):
-        retired = "msplatform.workflows.native_evidence"
-        with self.assertRaises(ModuleNotFoundError) as error:
-            import_module(retired)
-        self.assertTrue(error.exception.name == retired or retired.startswith(error.exception.name + "."))
-
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)

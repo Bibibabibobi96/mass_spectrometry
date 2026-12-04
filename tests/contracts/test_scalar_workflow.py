@@ -3,38 +3,47 @@ import base64
 import copy
 import hashlib
 import json
+import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from msplatform import assembly, components
+from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
 from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
 from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.inputs.tracing_author import read_trace_author
-from msplatform.workflows.scalar_tracing import compile_scalar_inputs
-from tests.contracts import test_split_scalar_binding as split_fixture
+from msplatform.applications.scalar_world_tracing import compile_scalar_inputs
+from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
+from msplatform.adapters.simion.prepared_model import compile_prepared_model
 
 
 class ScalarWorkflowTests(unittest.TestCase):
     def setUp(self):
-        base = split_fixture.SplitScalarBindingTests()
-        base.setUp()
-        self.addCleanup(base.doCleanups)
-        self.helper, self.model = base.helper, base.model
+        temporary=tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.helper=SimpleNamespace(root=Path(temporary.name))
         examples = Path(__file__).resolve().parents[2] / "src/msplatform/examples"
-        self.recipe = read_trace_author(examples / "oa_split_tof_comsol_small_v1.toml").to_dict()
-        simion = read_trace_author(examples / "oa_split_tof_native_small_v1.toml").to_dict()
+        self.recipe = read_trace_author(examples / "oa_split_tof_comsol_small_v1.json").to_dict()
+        simion = read_trace_author(examples / "oa_split_tof_native_small_v1.json").to_dict()
         self.recipe["particle_tracer"] = "simion"
         self.recipe["field_assembly_strategy"] = "sampled_joint_field"
-        self.recipe["study"]["document"]["numerics"]["tracing"] = simion["study"]["document"]["numerics"]["tracing"]
-        study = self.recipe["study"]["document"]
-        parts = {name: components.resolve_component(value) for name,value in study["component_requests"].items()}
-        self.instrument = assembly.assemble(study["recipe"], parts)
+        self.recipe["numerics"]["tracing"] = simion["numerics"]["tracing"]
+        inputs = self.recipe
+        parts = {name: components.resolve_component(value) for name,value in inputs["component_requests"].items()}
+        self.instrument = assembly.assemble(inputs["composition"], parts)
+        native_parts={name:components.resolve_component(value) for name,value in simion['component_requests'].items()}
+        native_instrument=assembly.assemble(simion['composition'],native_parts)
+        native_facts = admit_split_geometry_facts(native_instrument)
+        native_geometry=compile_assembly_geometry(native_instrument,numerics=simion['numerics']['geometry'], split_facts=native_facts)
+        drive=copy.deepcopy(simion['drive']);drive.pop('clock_authority')
+        drive['clock'].update(simion['resolved_release']['clock'])
+        self.model=compile_prepared_model(native_geometry,native_instrument.components_resolved,drive=drive,physics=simion['physics'], split_facts=native_facts)
         snapshot = {"composition_plan": self.instrument.composition_plan,
                     "components_resolved": self.instrument.components_resolved,
                     "components_source": self.instrument.components_source}
-        self.projection = project_assembly_geometry(snapshot, outer_box_mm=study["numerics"]["geometry"]["outer_box_mm"])
+        self.projection = project_assembly_geometry(snapshot, outer_box_mm=inputs["numerics"]["geometry"]["outer_box_mm"])
         def frozen(product):
             raw = ("manifest-" + product).encode()
             digest = hashlib.sha256(raw).hexdigest().upper()
@@ -56,12 +65,12 @@ class ScalarWorkflowTests(unittest.TestCase):
         self.solutions = {"background":{"study_tag":"std1","solution_tag":"sol1","dataset_tag":"dset1"},
                           "on":{"study_tag":"std2","solution_tag":"sol2","dataset_tag":"dset2"}}
         rows = {"background":[],"on":[]}
-        for instance,groups in study["drive"]["groups"].items():
+        for instance,groups in inputs["drive"]["groups"].items():
             for group,item in groups.items():
                 for name in rows:
                     value = item["voltage_v"] if item["kind"] == "static" else item["off_voltage_v" if name == "background" else "on_voltage_v"]
                     rows[name].append({"instance_id":instance,"electrode_group_id":group,"voltage_v":value})
-        self.requests = {name:validate_request(self.projection,{"group_voltages":value,**study["numerics"]["fields"],"study":{"kind":"stationary"}}) for name,value in rows.items()}
+        self.requests = {name:validate_request(self.projection,{"group_voltages":value,**inputs["numerics"]["fields"],"study":{"kind":"stationary"}}) for name,value in rows.items()}
 
     def compile(self):
         def read(obj, key):
@@ -70,10 +79,10 @@ class ScalarWorkflowTests(unittest.TestCase):
             raise AssertionError(key)
         def opened(reference, *, expected_kind):
             return self.artifacts[reference["product_id"]]
-        def solution(obj, *, readback_validator):
+        def solution(obj, **kwargs):
             return self.solutions[next(name for name in ("background","on") if self.artifacts[name] is obj)]
-        with patch("msplatform.workflows.scalar_tracing.open_artifact",side_effect=opened), \
-             patch("msplatform.workflows.scalar_tracing._read",side_effect=read), \
+        with patch("msplatform.applications.scalar_world_tracing.open_artifact",side_effect=opened), \
+             patch("msplatform.applications.scalar_world_tracing._read",side_effect=read), \
              patch("msplatform.results.comsol_field_source.validate_field_solution_source",side_effect=solution):
             return compile_scalar_inputs(self.recipe)
 
@@ -88,7 +97,7 @@ class ScalarWorkflowTests(unittest.TestCase):
         for mutation in (
             lambda r:r["field_source"].pop("collision_reference"),
             lambda r:r["field_source"]["sampling"]["world"]["origin_mm"].__setitem__(0,-399),
-            lambda r:r["study"]["document"]["physics"].__setitem__("boundary_policy","native_zero_neumann"),
+            lambda r:r["physics"].__setitem__("boundary_policy","native_zero_neumann"),
         ):
             self.recipe = copy.deepcopy(before)
             mutation(self.recipe)
@@ -100,9 +109,9 @@ class ScalarWorkflowTests(unittest.TestCase):
             self.compile()
 
     def test_inert_owner_runs_existing_exports_and_keeps_field_cache_independent_of_species(self):
-        from msplatform.workflows.scalar_tracing import run_scalar_stages
+        from msplatform.applications.scalar_world_tracing import run_scalar_stages
         from msplatform.adapters.comsol import assembly_field_export
-        from msplatform.backends import simion
+        from msplatform.applications import simion_operations, split_scalar_fields
         admitted = self.compile()
         captured = []
         calls = []
@@ -132,15 +141,18 @@ class ScalarWorkflowTests(unittest.TestCase):
             captured.append((name,key))
             return produce(), {"asset_id":name,"task_key":key,"reused":False}
         def run(species):
-            particle=SimpleNamespace(rows=[{"species_id":species}],to_dict=lambda:{"rows":[{"species_id":species}]})
-            with patch("msplatform.workflows.scalar_tracing.compile_scalar_inputs",return_value=admitted), \
-                 patch("msplatform.particle_release.sample_release",side_effect=lambda request:particle), \
-                 patch("msplatform.workflows.scalar_tracing.open_artifact",side_effect=lambda ref,**kw: next(x for x in (admitted["background"],admitted["on"],admitted["prepared"],admitted["geometry"],admitted["collision"],*exported_objects) if x.reference == ref)), \
+            from msplatform.particle_release import sample_release
+            current=copy.deepcopy(self.recipe)
+            current['resolved_release']['species_id']=species
+            current['release']['species_id']=species
+            particle=sample_release(current['resolved_release'])
+            with patch("msplatform.applications.scalar_world_tracing.compile_scalar_inputs",return_value=admitted), \
+                 patch("msplatform.applications.scalar_world_tracing.open_artifact",side_effect=lambda ref,**kw: next(x for x in (admitted["background"],admitted["on"],admitted["prepared"],admitted["geometry"],admitted["collision"],*exported_objects) if x.reference == ref)), \
                  patch.object(assembly_field_export,"export_world_scalar_grids",side_effect=exported), \
                  patch.object(assembly_field_export,"derive_world_scalar_support",side_effect=derive), \
-                 patch.object(simion,"prepare_split_scalar_world",side_effect=world), \
-                 patch.object(simion,"trace_particles",side_effect=trace):
-                return run_scalar_stages(self.recipe,self.instrument,particle,context=object(),stage_cache=cache,
+                 patch.object(split_scalar_fields,"prepare_split_scalar_world",side_effect=world), \
+                 patch.object(simion_operations,"trace_particles",side_effect=trace):
+                return run_scalar_stages(current,self.instrument,particle,context=object(),stage_cache=cache,
                     invoke=lambda call:call(),implementation={"comsol":{"source":"c"},"simion":{"source":"s"}},epoch_record={"sha256":"0"*64})
         # Prepared mock below carries a real owner reference, as the production path does.
         self.artifacts["model"].reference={"manifest":{"path":str(self.helper.root / "model.json"),"bytes":1,"sha256":"A"*64},"product_id":"model"}
@@ -180,11 +192,11 @@ class ScalarWorkflowTests(unittest.TestCase):
         import tempfile
         from msplatform.particle_release import sample_release
         from msplatform.particle_release.cylinder import CANONICAL_COLUMNS
-        from msplatform.workflows.native_tracing import _realizations
-        from msplatform.workflows.scalar_tracing import run_scalar_stages
+        from msplatform.particle_release.realization import realize_particle_release
+        from msplatform.applications.scalar_world_tracing import run_scalar_stages
 
         admitted = self.compile()
-        generated = self.recipe["study"]["document"]["release"]
+        generated = self.recipe["resolved_release"]
         rows = sample_release(generated).to_dict()["realization"]["generator_rows"]
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -200,13 +212,13 @@ class ScalarWorkflowTests(unittest.TestCase):
                 "species_id": generated["species_id"], "species": generated["release_spec"]["species"],
                 "source_component_id": generated["source_component_id"], "frame_id": generated["release_spec"]["frame_id"],
                 "relative_weights": generated["relative_weights"], "particle_ids": [row["particle_id"] for row in rows]}
-            self.recipe["study"]["document"]["release"] = release
-            packet = _realizations(release, resource_root=root)[0]
+            self.recipe["resolved_release"] = release
+            packet = realize_particle_release(release, resource_root=root)[0]
             def run(value):
                 return run_scalar_stages(self.recipe, self.instrument, value, context=object(), resource_root=root,
                     stage_cache=lambda *args: (_ for _ in ()).throw(RuntimeError("ADMISSION_REACHED")),
                     invoke=lambda fn: fn(), implementation={"comsol": {}, "simion": {}}, epoch_record={"sha256": "0" * 64})
-            with patch("msplatform.workflows.scalar_tracing.compile_scalar_inputs", return_value=admitted):
+            with patch("msplatform.applications.scalar_world_tracing.compile_scalar_inputs", return_value=admitted):
                 with self.assertRaisesRegex(RuntimeError, "ADMISSION_REACHED"):
                     run(packet)
                 altered = copy.deepcopy(packet)
@@ -215,16 +227,16 @@ class ScalarWorkflowTests(unittest.TestCase):
                     run(altered)
 
     def test_birth_must_match_frozen_source_and_mass_scan_allocated_ids(self):
-        from msplatform.workflows.scalar_tracing import run_scalar_stages
+        from msplatform.applications.scalar_world_tracing import run_scalar_stages
         from msplatform.particle_release import sample_release
         from msplatform.particle_release.authoring import prepare_mass_scan
         admitted = self.compile()
-        release = self.recipe["study"]["document"]["release"]
+        release = self.recipe["resolved_release"]
         original = sample_release(release)
         bad = copy.deepcopy(original.to_dict())
         bad["rows"][0]["position_x_mm"] += 1.
         fake = SimpleNamespace(rows=bad["rows"], to_dict=lambda:bad)
-        with patch("msplatform.workflows.scalar_tracing.compile_scalar_inputs", return_value=admitted):
+        with patch("msplatform.applications.scalar_world_tracing.compile_scalar_inputs", return_value=admitted):
             with self.assertRaisesRegex(ValueError, "births differ"):
                 run_scalar_stages(self.recipe,self.instrument,fake,context=object(),
                     stage_cache=lambda *args: self.fail("no owner on invalid source"), invoke=lambda fn:fn(),
@@ -234,9 +246,9 @@ class ScalarWorkflowTests(unittest.TestCase):
         second = copy.deepcopy(release)
         second["species_id"] = "second-species"
         scan = {"schema_version":1,"role":"canonical_mass_scan_request","species_requests":[release,second]}
-        self.recipe["study"]["document"]["release"] = scan
+        self.recipe["resolved_release"] = scan
         second_birth = prepare_mass_scan(scan)[1]
-        with patch("msplatform.workflows.scalar_tracing.compile_scalar_inputs", return_value=admitted):
+        with patch("msplatform.applications.scalar_world_tracing.compile_scalar_inputs", return_value=admitted):
             with self.assertRaisesRegex(RuntimeError,"ADMISSION_REACHED"):
                 run_scalar_stages(self.recipe,self.instrument,second_birth,context=object(),
                     stage_cache=lambda *args: (_ for _ in ()).throw(RuntimeError("ADMISSION_REACHED")),

@@ -33,23 +33,6 @@ NUMERICS = TransportNumerics(
 
 
 class PrismMirrorTransportTests(unittest.TestCase):
-    def test_retired_kernel_import_and_command_are_unavailable(self) -> None:
-        import importlib.util
-        import subprocess
-        import sys
-        from pathlib import Path
-        from tempfile import TemporaryDirectory
-        old = "msplatform.workflows.mr_design.prism_mirror_transport"
-        self.assertIsNone(importlib.util.find_spec(old))
-        self.assertEqual(PhaseState2D.__module__,
-                         "msplatform.components.multi_reflection_tof.segmented_transport")
-        with TemporaryDirectory() as directory:
-            result = subprocess.run([sys.executable, "-I", "-B", "-m", old, "--help"],
-                                    cwd=directory, capture_output=True, text=True, timeout=30)
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn("No module named", result.stderr)
-            self.assertEqual(list(Path(directory).iterdir()), [])
-
     def test_unequal_polygon_edges_each_return_true_signed_distance(self) -> None:
         region = polygon_potential_region("triangle", ((0.0, 0.0), (4.0, 0.0), (0.0, 3.0)), 1.0)
         vertices = ((0.0, 0.0), (4.0, 0.0), (0.0, 3.0))

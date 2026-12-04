@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 PROJECT = Path(__file__).resolve().parents[4] / "src" / "msplatform" / "components" / "rf_multipole"
-CLI = PROJECT.parents[3] / "src/msplatform/workflows/resources/run_comsol.ps1"
+CLI = PROJECT.parents[3] / "src/msplatform/applications/resources/rf_interface_comsol_stage.ps1"
 
 
 def literal(value):
@@ -125,7 +125,7 @@ if(-not$caught){throw 'missing actual observation accepted'}
                            host_release=dict(inherited=False, token='TEST_ONLY_fixture'))
             (root / 'logs/gui_completion.json').write_text(json.dumps(receipt), encoding='utf-8')
             command = READER + r"""
-. (Join-Path REPO 'src/msplatform/workflows/resources/rf_store_worker.ps1')
+. (Join-Path REPO 'src/msplatform/execution/resources/rf_store_worker.ps1')
 # Select the actual saved-GUI consumer without executing a finalizer or native task.
 function Invoke-InterfaceComsolTask {throw 'AnalyzeOnly must not invoke native'}
 $source=[IO.File]::ReadAllText(ENTRY)

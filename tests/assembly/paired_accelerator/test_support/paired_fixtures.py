@@ -3,10 +3,10 @@ import json
 from pathlib import Path
 import shutil
 
-from msplatform.workflows.paired_accelerator_static_field.preparation import prepare
+from msplatform.applications.paired_static_preparation import prepare
 from msplatform.adapters.simion.native_completion import retention_api
 from msplatform.execution.manifest_publication import build_run_manifest
-from tests.components.single_reflection_oa_tof_mass_analyzer.analysis import test_paired_accelerator_static_field_prepare as preparation_tests
+from tests.contracts.test_paired_current_prepared_model import current_prepared_fixture
 
 ROOT=Path(__file__).resolve().parents[4]
 
@@ -18,21 +18,27 @@ def write(path,value):
     path.write_text(json.dumps(value,indent=2)+'\n',encoding='utf8')
     return value
 
+def current_static_request(author):
+    author.mkdir()
+    reference={'manifest': {'path': 'inert-test-manifest', 'bytes': 1, 'sha256': '0' * 64}, 'product_id': 'model'}
+    request, model=current_prepared_fixture(author, reference)
+    source=author/'request.json';write(source, request)
+    return source, dict(prepared_model_path=model, prepared_model_reference=reference)
+
+
 def prepared(root):
-    author=root/'author';author.mkdir()
-    fixture=preparation_tests.PairedAcceleratorStaticFieldPrepareTests()
-    request=fixture._request(author);source=fixture._write_request(author,request)
-    run=root/'run';(run/'inputs/sources').mkdir(parents=True)
-    for name,record in request['source_records'].items():
-        shutil.copyfile(record['path'],run/f'inputs/sources/{name}.json')
+    author=root/'author'
+    source, model=current_static_request(author)
+    run=root/'run';(run/'inputs').mkdir(parents=True)
     shutil.copyfile(source,run/'inputs/request.json')
-    write(run/'run_config.json',{'parameters':{'request_source_path':str(source)}})
+    write(run/'run_config.json',{'parameters':{'request_source_path':str(source), 'prepared_model_path':str(model['prepared_model_path'])}})
     for name in ('results','logs','comsol'):(run/name).mkdir()
     return run,author
 
 def prepare_run(run):
-    source=Path(read(run/'run_config.json')['parameters']['request_source_path'])
-    return prepare(run/'inputs/request.json',run/'inputs/bvp',source_snapshot_root=run/'inputs/sources',source_base_dir=source.parent)
+    model=Path(read(run/'run_config.json')['parameters']['prepared_model_path'])
+    request=run/'inputs/request.json'
+    return prepare(request,run/'inputs/bvp',prepared_model_path=model,prepared_model_reference=read(request)['prepared_model'])
 
 def completed_comsol_source(root, *, source_layout="backends"):
     import copy

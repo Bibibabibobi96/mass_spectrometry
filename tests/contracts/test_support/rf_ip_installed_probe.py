@@ -15,7 +15,7 @@ def run(fixture, leaf):
     from msplatform.execution.resources import resource_path
     from msplatform.execution import run_session
     from msplatform.io.manifest_records import file_record
-    from msplatform.backends.simion import operations
+    from msplatform.applications import simion_operations as operations
     from msplatform.execution.owner import standalone_native_store
     from msplatform.storage import ArtifactStore
 

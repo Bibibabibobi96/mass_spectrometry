@@ -57,7 +57,7 @@ class NativeGeometryTests(unittest.TestCase):
         code = """import importlib.abc,sys
 class BlockMR(importlib.abc.MetaPathFinder):
  def find_spec(self, fullname, path=None, target=None):
-  roots = ('msplatform.adapters.simion.mr_geometry', 'msplatform.backends.simion.mr_geometry', 'msplatform.components.multi_reflection_tof',
+  roots = ('msplatform.adapters.simion.mr_geometry', 'msplatform.components.multi_reflection_tof',
            'msplatform.assembly')
   if any(fullname == root or fullname.startswith(root+'.') for root in roots):
    raise AssertionError('standalone IP imported assembly or MR authority: '+fullname)
@@ -94,6 +94,7 @@ print('STANDALONE_IP_NO_ASSEMBLY_OR_MR=PASS')
     def test_migrated_leaf_is_installed_owner_and_old_leaf_cannot_import(self) -> None:
         import subprocess
         import sys
+
         code = """from pathlib import Path
 from msplatform.adapters.simion import ip_geometry
 assert Path(ip_geometry.__file__).resolve().as_posix().endswith('/msplatform/adapters/simion/ip_geometry.py')

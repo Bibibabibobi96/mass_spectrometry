@@ -66,7 +66,6 @@ def lua_number(value: float) -> str:
         raise ValueError("Lua numeric value must be finite")
     return format(result, ".17g")
 
-
 def lua_value(value: object) -> str:
     """Serialize a validated Python contract fragment as deterministic Lua."""
     if value is None:

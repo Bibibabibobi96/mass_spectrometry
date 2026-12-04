@@ -21,8 +21,8 @@
     "experiments"
   ],
   "properties": {
-    "schema_version": {"enum": [1, 2]},
-    "role": {"const": "oatof_structural_candidate_experiment_campaign"},
+    "schema_version": {"enum": [1, 2, 3]},
+    "role": {"enum": ["oatof_structural_candidate_experiment_campaign", "oatof_midgrid_comparison"]},
     "project_id": {"const": "single_reflection_oa_tof_mass_analyzer"},
     "campaign_id": {"$ref": "#/$defs/identifier"},
     "status": {"enum": ["draft", "authorized", "retired"]},
@@ -47,8 +47,7 @@
         "science_profile",
         "solver_numerics",
         "design_variable_catalog",
-        "optimization_envelope",
-        "candidate_runtime"
+        "optimization_envelope"
       ],
       "properties": {
         "baseline": {"$ref": "#/$defs/file_record"},
@@ -96,17 +95,33 @@
       "items": {"$ref": "#/$defs/experiment"}
     }
   },
-  "if": {"properties": {"schema_version": {"const": 1}}},
-  "then": {
-    "required": ["execution_profile"],
-    "properties": {"authorities": {"required": ["candidate_workflow"]}}
-  },
-  "else": {
-    "properties": {
-      "execution_profile": false,
-      "authorities": {"properties": {"candidate_workflow": false}}
+  "allOf": [
+    {
+      "if": {"properties": {"schema_version": {"const": 1}}},
+      "then": {
+        "required": ["execution_profile"],
+        "properties": {"authorities": {"required": ["candidate_workflow"]}}
+      },
+      "else": {
+        "properties": {"execution_profile": false, "authorities": {"properties": {"candidate_workflow": false}}}
+      }
+    },
+    {
+      "if": {"properties": {"schema_version": {"const": 3}}},
+      "then": {
+        "properties": {
+          "role": {"const": "oatof_midgrid_comparison"},
+          "authorities": {"properties": {"candidate_runtime": false}}
+        }
+      },
+      "else": {
+        "properties": {
+          "role": {"const": "oatof_structural_candidate_experiment_campaign"},
+          "authorities": {"required": ["candidate_runtime"]}
+        }
+      }
     }
-  },
+  ],
   "$defs": {
     "identifier": {
       "type": "string",

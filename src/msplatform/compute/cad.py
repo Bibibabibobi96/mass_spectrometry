@@ -88,7 +88,9 @@ def plan_step_export(assembly: Assembly | ResolvedComponent, *, format: str, opt
     options = _validate_step_export_options(assembly, format, options)
     if isinstance(assembly, ResolvedComponent):
         interface = assembly.assembly_interface
-        instance = interface['project_id']
+        instance = interface.get('component_id')
+        if not isinstance(instance, str) or not instance:
+            raise ContractError('STEP requires a current Component interface with component_id')
         snapshot = dict(cad_target='component', provider_id=assembly.provider_id,
             composition_plan=dict(components={instance: interface}, scope=dict(instance_ids=[instance])),
             components_resolved={instance: assembly.resolved_design},

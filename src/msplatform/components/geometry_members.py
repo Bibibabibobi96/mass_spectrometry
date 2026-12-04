@@ -5,9 +5,9 @@ import copy
 from collections.abc import Mapping
 from typing import Any
 
-from msplatform.assembly.resolve_assembly import compile_assembly_layout
+from msplatform.assembly.resolve_assembly import compile_assembly_layout, validate_composition_plan_contract
 from msplatform.components.catalog import _from_provider
-from msplatform.components.registry import project_descriptor
+from msplatform.components.registry import component_descriptor, provider_descriptor
 from msplatform.contracts.rigid_transform import RigidTransform
 
 
@@ -17,19 +17,20 @@ def assembly_geometry_members(assembly: Mapping[str, Any]) -> tuple[dict, ...]:
         raise ValueError('complete Assembly snapshot with component sources required')
     plan, components = assembly['composition_plan'], assembly['components_resolved']
     sources = assembly['components_source']
+    validate_composition_plan_contract(plan)
     selected = plan['scope']['instance_ids']
     if not selected or set(plan['components']) != set(components) or set(sources) != set(components):
         raise ValueError('complete parent Assembly source/resolved coverage differs')
-    if compile_assembly_layout(plan['recipe'], plan['components'], local_scope=plan.get('local_scope')) != plan:
+    if compile_assembly_layout(plan['composition'], plan['components'], local_scope=plan.get('local_scope')) != plan:
         raise ValueError('CAD Assembly plan differs from its canonical parent layout')
-    poses = {row['instance_id']: row['transform'] for row in plan['recipe']['instances']}
+    poses = {row['instance_id']: row['transform'] for row in plan['composition']['instances']}
     result = []
     for instance in selected:
         interface = plan['components'][instance]
         resolved = components[instance]
         result.extend(_provider_members(instance, interface, resolved, sources[instance], poses[instance]))
     for instance in selected:
-        descriptor = project_descriptor(plan['components'][instance]['project_id'])
+        descriptor = component_descriptor(plan['components'][instance]['component_id'])
         if descriptor.validate_connections is not None:
             arguments = copy.deepcopy((plan, components, sources, poses))
             descriptor.validate_connections(instance, *arguments)
@@ -40,7 +41,7 @@ def assembly_geometry_members(assembly: Mapping[str, Any]) -> tuple[dict, ...]:
 
 def _provider_members(instance, interface, resolved, source, pose):
     result = []
-    descriptor = project_descriptor(interface['project_id'])
+    descriptor = component_descriptor(interface['component_id'])
     _from_provider(descriptor.provider_id, resolved, interface, source_design=source)
     member_source = copy.deepcopy(resolved)
     member_interface = copy.deepcopy(interface)
@@ -73,8 +74,8 @@ def component_geometry_members(component):
     if not isinstance(component, ResolvedComponent):
         raise ValueError("resolved Component required")
     interface = component.assembly_interface
-    instance = interface["project_id"]
-    if project_descriptor(instance).provider_id != component.provider_id:
-        raise ValueError("Component provider differs from its project")
+    instance = provider_descriptor(component.provider_id).component_id
+    if interface.get("component_id") != instance:
+        raise ValueError("Component interface differs from its registered identity")
     pose = RigidTransform.identity(interface["local_frame_id"]).to_contract()
     return _provider_members(instance, interface, component.resolved_design, component.source_design, pose)

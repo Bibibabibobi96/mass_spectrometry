@@ -35,22 +35,21 @@ DOMAIN_IMPORTS = {
     # tracer; execution and workflow dependencies remain forbidden here.
     "tracing": {"tracing", "fields", "physics", "contracts", "analysis", "results"},
     "storage": {"storage"},
-    "cli": {"cli", "compute", "inputs", "tracing", "workflows", "backends", "results", "storage", "execution", "io"},
+    "cli": {"cli", "compute", "inputs", "tracing", "results", "storage", "execution", "io"},
     "__main__": {"cli"},
     "analysis": SCIENTIFIC_DOMAINS | {"gas"},
     "assembly": SCIENTIFIC_DOMAINS | {"components"},
     "components": SCIENTIFIC_DOMAINS | {"gas", "components"},
-    "backends": SCIENTIFIC_DOMAINS | {"gas", "physics", "components", "backends", "adapters", "execution", "results", "storage"},
     "execution": SCIENTIFIC_DOMAINS | {"execution", "results", "storage"},
     "results": SCIENTIFIC_DOMAINS | {"results"},
-    "workflows": SCIENTIFIC_DOMAINS | {"gas", "workflows", "components", "backends", "execution", "inputs", "results"},
     "examples": SCIENTIFIC_DOMAINS | {"examples"},
     "adapters": {"adapters", "components", "contracts", "io"},
     "applications": SCIENTIFIC_DOMAINS | {
-        "applications", "adapters", "components", "execution", "inputs", "results", "storage", "visualization",
+        "applications", "adapters", "components", "execution", "fields", "gas",
+        "inputs", "physics", "results", "storage", "tracing", "visualization",
     },
-    "inputs": SCIENTIFIC_DOMAINS | {"inputs", "components"},
-    "capabilities": SCIENTIFIC_DOMAINS | {"capabilities", "components", "backends", "execution", "examples", "applications"},
+    "inputs": SCIENTIFIC_DOMAINS | {"components", "inputs", "physics", "results"},
+    "capabilities": SCIENTIFIC_DOMAINS | {"capabilities", "components"},
     "compute": {"compute", "analysis", "applications", "components", "contracts", "fields", "inputs",
                 "io", "results", "storage", "tracing", "visualization"},
     "visualization": {"analysis", "visualization"},
@@ -64,74 +63,19 @@ ENVIRONMENT_PROBES = {"os.getenv", "os.environ", "os.name", "sys.path", "sys.pla
 SOLIDWORKS_HOST_ADAPTERS = {
     "msplatform.adapters.solidworks.session",
     "msplatform.adapters.solidworks.resolved_geometry",
+    "msplatform.adapters.solidworks.import_step_to_solidworks",
     "msplatform.adapters.solidworks.installation",
 }
 SOLIDWORKS_VIEWER_WORKER = "msplatform.adapters.solidworks.viewer_worker"
-OA_IDEAL_COMPONENT_CONSUMERS = {
-    "axial_focusability", "ideal_time_of_flight", "ideal_root_solver", "ideal_source_comparison", "ideal_source_working_points",
-    "ideal_acceptance_linear_design", "three_zone_numerics", "three_zone_oracle", "three_zone_robustness",
-    "three_zone_resolved_design",
-}
-OA_IDEAL_ACCELERATOR_API = {
-    "components.orthogonal_accelerator.three_zone_ideal_theory": {
-        "TheoryDomainError", "AffineSource", "OuterGeometry", "ThreeZoneState", "derive_three_zone_state",
-        "source_energy_per_charge", "source_coordinate_for_energy", "derive_first_order_focus_drift",
-        "exact_accelerator_normalized_time_from_state", "compute_accelerator_time_derivatives",
-    },
-}
-OA_IDEAL_APPLICATIONS = frozenset({
-    "oa_axial_focusability", "oa_ideal_publication", "oa_ideal_source", "oa_ideal_worker",
-    "oa_ideal_worker_context", "oa_ideal_case", "oa_ideal_acceptance", "oa_ideal_slope",
-    "oa_ideal_replay", "oa_three_zone_design", "oa_three_zone_oracle", "oa_two_zone_benchmark",
-    "oa_three_zone_response", "oa_three_zone_search", "oa_three_zone_robustness",
-})
 
-STORE_WORKFLOW_COORDINATORS = {
-    "msplatform.workflows.parameterized_geometry_smoke",
-    "msplatform.workflows.rf_campaign_analysis",
-    "msplatform.workflows.ideal_field_diagnostic",
-    "msplatform.workflows.field_idealization_sweep",
-    "msplatform.workflows.historical_field_diagnostic",
-    "msplatform.workflows.oa_focus_component",
-    "msplatform.workflows.mr_study_store",
-    "msplatform.workflows.mr_native_condition",
-    "msplatform.workflows.oa_focus_mr_runtime_receipt",
-    "msplatform.workflows.rf_native_transport",
-    "msplatform.workflows.ion_processor.gui_replay",
-    "msplatform.workflows.oa_candidate.prepare_candidate_run",
-    "msplatform.workflows.oa_candidate.radial_compaction",
-    "msplatform.workflows.paired_accelerator_pulse.store_workflow",
-    "msplatform.workflows.rf_mass_filter.research",
-    "msplatform.workflows.oa_mr.store_workflow",
-    "msplatform.workflows.rf_field_checkpoint_smoke",
-    "msplatform.workflows.rf_campaign_status",
-    "msplatform.workflows.oa_recorded_release_diagnostics",
-    "msplatform.workflows.oa_tof_design.run_campaign",
-    "msplatform.applications.oa_ideal_source",
-}
-
-# The assembly field application protects the actual inputs, invokes the vendor
-# operations and publishes the bundle. Keep its unresolved legacy source
-# readers explicit until those readers leave the backend package.
+# Named technical seams remain limited to the members used by their current owners.
 SIMION_FIELD_APPLICATION_EDGES = {
     "adapters.simion.assembly_fields": {"__file__", "FIELD_RESOURCES", "_copy_records", "plan_fields_execution"},
     "adapters.simion.downstream_fields_worker": {"DOWNSTREAM_RESOURCES", "run_downstream"},
     "adapters.simion.field_worker": {"__file__", "_run_rebias_operations", "run_field_workbench_operations", "run_member"},
     "adapters.simion.model_execution": {"_clock_reference"},
-    "adapters.simion.field_bank": {"field_bank"},
-    "backends.simion.field_closure": {"load_field_model",
-                                     "load_reflectron_response_records", "require_downstream_reuse"},
-    "backends.simion.native_plans": {"_plan_downstream_solve_with_assets", "plan_field_workbench"},
-    "backends.simion.native_source_guard": {"guard_simion_native_source"},
-    "backends.simion.reflectron_response_binding": {"plan_compensated_reflectron"},
-}
-SIMION_FIELD_PLANNER_EDGES = {
-    "backends.simion.field_validation": {"interface_field_probes", "native_priority_occupancy_probes"},
-    "backends.simion.frontend": {"native_frontend_instances"},
-    "backends.simion.native_plans": {"plan_solve_fields"},
 }
 SIMION_DOWNSTREAM_WORKER_EDGES = {
-    "backends.simion.native_plans": {"_plan_downstream_solve_with_assets"},
     "execution.context": {"ExecutionContext"},
     "execution.processes": {"inherited_host_token"},
     "execution.recorded_file_removal": {"write_json_atomic"},
@@ -145,30 +89,15 @@ SIMION_RF_APPLICATION_EDGES = {
                                   "_static_surface_mode", "plan_rf_fields", "rf_spatial_identity",
                                   "static_world_operating_identity", "static_world_voltage_vector",
                                   "STATIC_WORLD_OPERATING_REPRESENTATION"},
-    "backends.simion.field_closure": {"__file__", "require_rf_reuse", "require_static_world_reuse"},
-    "backends.simion.native_source_guard": {"_protect_field_source"},
-    "backends.simion.source": {"lua_value"},
-}
-SIMION_RF_PLANNER_EDGES = {
-    "backends.simion.field_closure": {"FieldModelSource"},
-    "backends.simion.model": {"RF_IP_PHYSICS", "RF_PHYSICS"},
 }
 IP_MR_FIELD_APPLICATION_EDGES = {
-    "adapters.simion.ip_mr_field_transport": {"_priority_projection", "execute_ip_mr_collision_preparation", "collision_preparation_source_paths", "__file__"},
+    "adapters.simion.ip_mr_field_transport": {"_priority_projection", "execute_ip_mr_collision_preparation", "collision_preparation_source_paths"},
     "adapters.simion.model_execution": {"_protected_source"},
     "adapters.simion.native_surface_state": {"__file__"},
-    "backends.simion.field_closure": {"load_field_model", "__file__"},
-    "backends.simion.ip_mr_collision_lineage": {"plan_collision_conversions", "__file__"},
-    "backends.simion.ip_mr_collision_priority": {"__file__"},
-    "backends.simion.ip_mr_scalar_binding": {"resolve_ip_mr_scalar_basis", "__file__"},
-    "backends.simion.scalar_sample_binding": {"_read", "_small_product", "__file__"},
     "components.catalog": {"_from_provider"},
 }
 IP_MR_FIELD_TRANSPORT_EDGES = {
-    "backends.simion.ip_mr_collision_lineage": {"collision_conversion_result"},
-    "backends.simion.ip_mr_collision_priority": {"compile_ip_mr_priority", "project_ip_mr_collision_iob"},
-    "adapters.simion.iob_placement": {"rigid_iob_placement"},
-    "backends.simion.source": {"lua_value"},
+
     "execution.resources": {"resource_path"},
     "execution.run_paths": {"project_run_path"},
 }
@@ -185,26 +114,71 @@ OA_CALCULATION_EDGES = {
     "applications.oa_two_zone_simion": {
         "adapters.simion.oa_two_zone_evaluation": {"TwoZoneNativeInputs", "build_runtime", "fly_n100"},
         "adapters.simion.detector_census": {"analyze_simion_log"},
-        "backends.simion.pa_family_cache": {"select_pa_producer_transaction"},
-        "backends.simion.simion_component_pa_plan": {"compile_component_pa_plan"},
+        "adapters.simion.oa_component_pa": {"compile_component_pa_plan"},
         "components.single_reflection_oa_tof.functional_acceptance": {"assess_functional_transport"},
         "components.single_reflection_oa_tof.particle_source": {"validate_particle_source"},
+    },
+    "results.oa_two_zone_products": {
+        "components.single_reflection_oa_tof.functional_acceptance": {"assess_functional_transport"},
     },
     "adapters.simion.oa_two_zone_evaluation": {
         "execution.recorded_file_removal": {"write_json_atomic"},
         "execution.run_paths": {"project_native_run_path"},
     },
-    "workflows.oa_tof_design.design_inputs": {
-        "compute.api": {"calculate"},
-        "compute.oa_design": {"OaDesignRequest"},
+    "compute.oa_midgrid": {
+        "execution.context": {"ExecutionContext"},
+        "execution.native_source_guard": {"guard_native_source"},
+        "execution.stage_policy": {"read_stage_policy"},
     },
-    "workflows.oa_tof_design.experiment_campaign": {
-        "compute.api": {"calculate"},
-        "compute.oa_acceptance": {"TransportAcceptanceRequest"},
-        "compute.oa_two_zone_comsol": {"OaTwoZoneComsolRequest"},
-        "compute.oa_two_zone_simion": {"OaTwoZoneSimionEvaluationRequest"},
-        "storage": {"ArtifactStore"},
+}
+
+CLI_OPERATION_EDGES = {
+    "applications": {"oa_midgrid_comparison", "rf_stationary", "rf_stationary_samples", "rf_transport_analysis"},
+    "applications.assembly": {"verify_assembly_plan_file", "write_assembly_plan"},
+    "applications.connection": {"verify_port_connection_file", "write_port_connection_validation"},
+    "applications.mr_event_report": {"write_recorded_event_report"},
+    "applications.oa_three_zone_design": {
+        "write_working_point_design", "write_ideal_resolved_design", "write_c3_control_family",
+        "write_c3_variant_design",
     },
+    "applications.oa_recorded_axis": {"compare_recorded_axis_sources"},
+    "applications.oa_recorded_c3": {"compare_recorded_c3_sources"},
+    "applications.oa_recorded_locked_prediction": {"compare_recorded_locked_prediction"},
+    "applications.oa_recorded_aperture": {
+        "compare_recorded_full_flight_apertures", "compare_recorded_pre_pulse_apertures",
+    },
+    "applications.oa_focus_model": {"prepare_focus_design"},
+    "applications.tracing": {"inspect_results"},
+    "components.rf_multipole": {"stationary_field_sampling"},
+    "components.single_reflection_oa_tof.field_diagnostics": {"OaDiagnosticSourceAnchor", "OaSweepSource"},
+    "contracts.rf_stationary_samples": {"SAMPLE_COLUMNS", "StationaryFieldContractError"},
+}
+OA_IDEAL_COMPONENT_CONSUMERS = {
+    "axial_focusability", "ideal_time_of_flight", "ideal_root_solver", "ideal_source_comparison", "ideal_source_working_points",
+    "ideal_acceptance_linear_design", "three_zone_numerics", "three_zone_oracle", "three_zone_robustness",
+    "three_zone_resolved_design",
+}
+OA_IDEAL_ACCELERATOR_API = {
+    "components.orthogonal_accelerator.three_zone_ideal_theory": {
+        "TheoryDomainError", "AffineSource", "OuterGeometry", "ThreeZoneState", "derive_three_zone_state",
+        "source_energy_per_charge", "source_coordinate_for_energy", "derive_first_order_focus_drift",
+        "exact_accelerator_normalized_time_from_state", "compute_accelerator_time_derivatives",
+    },
+}
+CAPABILITY_PLANNER_IMPORTS = {
+    "assembly": {"assemble"},
+    "applications.native_tracing_admission": {"resolve_discovery_selection", "validate_birth_authority"},
+    "applications.ip_hs1_admission": {"prepare_ip_mr_hs1", "prepare_neutral_ip_hs1", "prepare_rf_ip_hs1"},
+    "applications.neutral_sampled_fields": {"admit_neutral_sampled_tracing_fields"},
+    "applications.ip_mr_tracing_admission": {"admit_ip_mr_tracing_fields"},
+    "applications.oa_focus_model": {"validate_focus_authority"},
+    "adapters.simion.geometry_compiler": {"compile_assembly_geometry"},
+    "adapters.simion.prepared_model": {"compile_prepared_model"},
+    "adapters.simion.assembly_fields": {"plan_fields_execution"},
+    "adapters.simion.tracing_execution": {"plan_tracing_execution"},
+    "adapters.simion.native_plans": {"plan_geometry_build"},
+    "adapters.comsol.geometry_execution": {"resolve_geometry_request"},
+    "adapters.comsol.ei_model": {"resolve_ei_build_request"},
 }
 
 
@@ -233,8 +207,6 @@ def _namespace_error(module: str) -> str | None:
     if (parts[1] == "components" and len(parts) > 2
             and parts[2] not in PROVIDER_DOMAINS | COMPONENT_SCIENCE_ONLY | COMPONENT_INFRASTRUCTURE):
         return f"undeclared component provider or infrastructure module: {module}"
-    if parts[1] == "backends" and len(parts) > 2 and parts[2] not in {"simion", "comsol"}:
-        return f"undeclared installed backend: {module}"
     if parts[1] == "adapters" and len(parts) > 2 and parts[2] not in {"cadquery", "solidworks", "comsol", "simion"}:
         return f"undeclared installed adapter: {module}"
     return None
@@ -245,45 +217,39 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
     if parts[0] == "msplatform":
         if error := _namespace_error(target):
             return error
+        if source_module == "msplatform.cli" and _named_import_edge(target, CLI_OPERATION_EDGES):
+            return None
+        if source_module == "msplatform.adapters.simion.rf_stationary_samples" and target in {
+                "msplatform.execution.run_paths", "msplatform.execution.run_paths.project_run_path"}:
+            return None
         if source_module == "msplatform.adapters.simion.gas_runtime" and target in {
                 "msplatform.gas.field", "msplatform.gas.field.GasField"}:
             return None
+        if source_module == "msplatform.adapters.simion.terminal_recording" and _named_import_edge(target, {
+                "results.terminal_facts": {"CLOCKS", "COORDINATES", "EVENTS", "UNITS", "attach_terminal_facts",
+                                           "validate_terminal_snapshot"}}):
+            return None
+        if source_module == "msplatform.adapters.simion.mr_observations" and _named_import_edge(target, {
+                "analysis.mr_observations": {"LOG_REQUIRED_FIELDS", "_event_error", "parse_event_lines"}}):
+            return None
+        if (len(parts) > 1 and source_domain in {"applications", "compute", "adapters", "inputs"}
+                and parts[1] in {"backends", "workflows"}):
+            return f"{source_domain} imports a retired execution or technology owner: {target}"
         if (source_module == "msplatform.applications.assembly_fields"
                 and _named_import_edge(target, SIMION_FIELD_APPLICATION_EDGES)
-                or source_module == "msplatform.adapters.simion.assembly_fields"
-                and _named_import_edge(target, SIMION_FIELD_PLANNER_EDGES)
                 or source_module == "msplatform.adapters.simion.downstream_fields_worker"
                 and _named_import_edge(target, SIMION_DOWNSTREAM_WORKER_EDGES)
                 or source_module == "msplatform.applications.rf_fields"
                 and _named_import_edge(target, SIMION_RF_APPLICATION_EDGES)
-                or source_module == "msplatform.adapters.simion.rf_fields"
-                and _named_import_edge(target, SIMION_RF_PLANNER_EDGES)
                 or source_module == "msplatform.applications.ip_mr_fields"
                 and _named_import_edge(target, IP_MR_FIELD_APPLICATION_EDGES)
                 or source_module == "msplatform.adapters.simion.ip_mr_field_transport"
                 and _named_import_edge(target, IP_MR_FIELD_TRANSPORT_EDGES)
                 or _named_import_edge(target, OA_CALCULATION_EDGES.get(source_module.removeprefix("msplatform."), {}))):
             return None
-        if source_module == "msplatform.workflows.simion_field_reference" and target in {
-                "msplatform.adapters.simion.rf_fields", "msplatform.adapters.simion.rf_fields.plan_rf_fields"}:
-            return None
-        if source_module == "msplatform.backends.simion.operations" and target in {
-                "msplatform.applications.assembly_fields", "msplatform.applications.assembly_fields.execute_fields",
-                "msplatform.applications.ip_mr_fields", "msplatform.applications.ip_mr_fields.prepare_ip_mr_field_inputs",
-                "msplatform.applications.ip_mr_fields.execute_ip_mr_sampled_fields",
-                "msplatform.applications.ip_mr_fields.prepare_reused_ip_mr_collisions",
-                "msplatform.applications.ip_mr_fields.execute_reused_ip_mr_collisions"}:
-            return None
-        if source_module in {"msplatform.capabilities", "msplatform.workflows.native_tracing"} and target in {
+        if source_module == "msplatform.applications.native_tracing" and target in {
                 "msplatform.adapters.simion.assembly_fields", "msplatform.adapters.simion.assembly_fields.plan_fields_execution"}:
             return None
-        if source_domain == "applications" and parts[1:3] == ["backends", "simion"]:
-            allowed_preparation = {
-                "field_closure", "model", "model_view_preparation",
-            }
-            if source_module == "msplatform.applications.operations" and len(parts) > 3 and parts[3] in allowed_preparation:
-                return None
-            return f"applications import exceeds named SIMION model preparation: {target}"
         if (source_domain == "assembly" and len(parts) > 2 and parts[:2] == ["msplatform", "components"]
                 and parts[2] not in COMPONENT_INFRASTRUCTURE):
             oa_module = source_module.removeprefix("msplatform.assembly.models.oa_tof.")
@@ -305,31 +271,6 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
                     "msplatform.components.single_reflection_tof.reflectron_theory.normalized_third_derivative"}:
                 return None
             return f"assembly imports provider-specific physics instead of neutral component data: {target}"
-        if (source_domain in {"cli", "compute"} and parts[1] == "inputs"
-                and len(parts) > 2 and parts[2].startswith(("oa_ideal_", "oa_three_zone_", "oa_two_zone_benchmark"))):
-            return None
-        if source_domain in {"cli", "compute"} and parts[1] == "applications":
-            if len(parts) > 2 and parts[2] in OA_IDEAL_APPLICATIONS:
-                return None
-        if source_module == "msplatform.workflows.oa_tof_design.analyze_paper1_c2_stage" and _named_import_edge(target, {
-                "applications.oa_axial_focusability": {"load_c2_axial_source"},
-        }):
-            return None
-        if source_module.removeprefix("msplatform.applications.") in OA_IDEAL_APPLICATIONS:
-            if parts[1] in {"inputs", "storage"}:
-                return None
-            if source_module in {"msplatform.applications.oa_ideal_source", "msplatform.applications.oa_ideal_worker"} and _named_import_edge(target, {
-                    "visualization.oa_ideal_source": {"export_comparison_figures"},
-                    "components.orthogonal_accelerator": {"accelerator_time_focus", "three_zone_ideal_theory"},
-                    "components.single_reflection_tof": {"reflectron_theory"},
-            }):
-                return None
-            if source_module == "msplatform.applications.oa_ideal_source" and target == "msplatform.visualization":
-                return None
-            if source_module == "msplatform.applications.oa_axial_focusability" and _named_import_edge(target, {
-                    "components.single_reflection_oa_tof.source_cohorts": {"assign_detector_blind_cohorts"},
-            }):
-                return None
         if source_module == "msplatform.storage.store" and target in {
                 "msplatform.execution.file_lock", "msplatform.execution.file_lock.process_file_lock",
                 "msplatform.execution.native_artifact_controls",
@@ -340,62 +281,33 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
                 "msplatform.execution.native_artifact_controls.reconcile_native_receipt"}:
             return None
         allowed = DOMAIN_IMPORTS.get(source_domain, set())
-        if (source_domain in {"applications", "workflows"}
-                and target in {"msplatform.adapters.simion.model_types",
-                               "msplatform.adapters.simion.model_types.CompiledPreparedModel"}):
-            return None
-        if source_domain == "applications" and parts[1:3] == ["adapters", "simion"] and len(parts) > 3:
+        if source_domain == "applications" and parts[1:2] == ["adapters"] and len(parts) > 3:
             owner = CORE_ROOT.joinpath(*parts[1:4])
             if not (owner.is_dir() or owner.with_suffix(".py").is_file()):
                 return f"application imports a missing installed adapter owner: {target}"
-        if (source_domain == "workflows" and parts[1:3] == ["adapters", "simion"]
-                and (len(parts) == 3 or parts[3] in {
-                    "resources", "gem_primitives", "lua_serialization", "native_completion",
-                    "runtime_materialization", "standalone_pa_composition", "trajectory_quality", "workbench_seed"})):
-            return None
-        if source_module == "msplatform.workflows.ion_processor.preparation" and target in {
-                "msplatform.adapters.simion.collision_hs1",
-                "msplatform.adapters.simion.collision_hs1.adapt_hs1_for_repeat_fly"}:
-            return None
-        if source_module == "msplatform.workflows.paired_accelerator_static_field.store_workflow" and target in {
-                "msplatform.adapters.simion.paired_static_sample_facts",
-                "msplatform.adapters.simion.paired_static_sample_facts.read_sample_facts"}:
-            return None
-        if source_module == "msplatform.adapters.solidworks.saved_comsol_model" and target in {
-                "msplatform.execution.run_paths", "msplatform.execution.run_paths.project_native_run_path"}:
-            return None
-        if source_module in {"msplatform.workflows.simion_field_reference", "msplatform.workflows.dual_cone_stages"} and target in {
-                "msplatform.adapters.simion.model_execution", "msplatform.adapters.simion.model_execution._clock_reference"}:
-            return None
-        if source_module in {"msplatform.workflows.historical_field_diagnostic",
-                             "msplatform.workflows.ideal_field_diagnostic",
-                             "msplatform.workflows.oa_tof_design.radial_analysis",
-                             "msplatform.workflows.oa_tof_design.solver_diagnostics",
-                             "msplatform.compute.oa_simion_detector"} and target in {
-                "msplatform.adapters.simion.detector_census",
-                "msplatform.adapters.simion.detector_census.analyze_simion_log",
-                "msplatform.adapters.simion.detector_census.read_detector_census"}:
-            return None
         if source_module == "msplatform.adapters.simion.detector_census" and target in {
                 "msplatform.analysis.detector_census", "msplatform.analysis.detector_census.analyze_detector_census"}:
             return None
-        if source_module == "msplatform.workflows.mr_design.execution_contract" and target in {
-                "msplatform.adapters.simion.refine_numerics",
-                "msplatform.adapters.simion.refine_numerics.resolve_native_refine_numerics"}:
-            return None
-        simion_stage_dependencies = {
-            "field_worker": {"field_audit", "field_identity", "native_plans"},
-            "geometry_execution": {"compiler", "generic_geometry", "native_plans"},
-            "model_execution": {"generic_geometry", "model", "native_plans", "native_source_guard"},
-            "runtime_materialization": set(),
+        stage_execution_edges = {
+            "field_worker": {
+                "execution.context": {"ExecutionContext"},
+                "execution.processes": {"ProcessExecutionError", "run_observed_process", "inherited_host_token"},
+                "execution.recorded_file_removal": {"write_json_atomic"},
+                "execution.native_artifact_controls": {"current_native_artifact_scope", "protect_native_controls"},
+                "execution.owner": {"current_managed_native_store"},
+                "execution.run_paths": {"project_run_path"},
+
+            },
+            "geometry_execution": {
+
+                "execution.resources": {"resource_path"},
+                "execution.run_session": {"RunSession"},
+            },
+            "model_execution": {"execution.resources": {"resource_path"}},
         }
         if source_module.startswith("msplatform.adapters.simion."):
             stage = source_module.rsplit(".", 1)[-1]
-            if stage == "model_execution" and parts[1] == "results":
-                return None
-            if stage in simion_stage_dependencies and (
-                    parts[1] == "execution" or parts[1:3] == ["backends", "simion"]
-                    and len(parts) > 3 and parts[3] in simion_stage_dependencies[stage]):
+            if _named_import_edge(target, stage_execution_edges.get(stage, {})):
                 return None
         if source_module == "msplatform.adapters.simion.native_completion" and (
                 target == "msplatform.execution" or ".".join(parts[:3]) in {
@@ -405,15 +317,6 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
                 "msplatform.execution.cache_generation", "msplatform.execution.cache_generation._flush_writable_source",
                 "msplatform.execution.cache_generation.verify_immutable_payload_record"}:
             return None
-        if source_module == "msplatform.workflows.oa_focus_mr_runtime_receipt" and target in {
-                "msplatform.adapters.simion.standalone_pa_response_set",
-                "msplatform.adapters.simion.standalone_pa_response_set.StandalonePaResponseSetError",
-                "msplatform.adapters.simion.standalone_pa_response_set.validate_standalone_pa_response_set"}:
-            return None
-        if source_module == "msplatform.results.mr_reference" and ".".join(parts[:4]) in {
-                "msplatform.components.multi_reflection_tof.candidate_contract",
-                "msplatform.components.multi_reflection_tof.candidate_voltage"}:
-            return None
         if source_module == "msplatform.adapters.simion.workbench_seed" and target in {
                 "msplatform.execution.retention", "msplatform.execution.retention.classify_file",
                 "msplatform.execution.retention.file_record", "msplatform.execution.retention.verify_record"}:
@@ -421,110 +324,32 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
         if source_module == "msplatform.adapters.simion.scalar_fill" and (
                 target in {"msplatform.assembly.scalar_interiors",
                            "msplatform.assembly.scalar_interiors.InvalidNodeClassifier"}
-                or ".".join(parts[:4]) == "msplatform.backends.simion.collision_overlay"):
-            return None
-        if source_domain in {"cli", "capabilities", "workflows"} and parts[1:3] == ["adapters", "comsol"]:
+                or ".".join(parts[:4]) == "msplatform.applications.static_field_binding"):
             return None
         if source_module.startswith("msplatform.adapters.comsol."):
             allowed = allowed | {"assembly", "execution", "physics", "results", "storage"}
-            # The field export still serializes validated samples for SIMION and
-            # corridor recovery still consumes the mixed binding reader.
-            temporary_backend_edges = {
-                "assembly_field_export": {
-                    "msplatform.backends.simion.scalar_sample_binding",
-                },
-                "corridor_field": {
-                    "msplatform.backends.comsol.static_field_binding",
-                },
-                "ip_mr_scalar_basis": {
-                    "msplatform.backends.simion.ip_model",
-                    "msplatform.backends.simion.model",
-                },
-            }
-            if parts[1:2] == ["backends"] and (
-                    len(parts) == 3 and source_module.endswith(".assembly_field_export")
-                    or ".".join(parts[:4]) in temporary_backend_edges.get(source_module.rsplit(".", 1)[-1], set())):
-                return None
         if source_module == "msplatform.compute.cad":
             allowed = allowed | {"assembly", "execution", "applications", "adapters"}
-        if source_module == "msplatform.compute.mr_cad_delivery" and (
-                parts[:3] == ["msplatform", "adapters", "solidworks"]):
+        if source_module == "msplatform.capabilities" and _named_import_edge(target, {
+                "compute.capability_planning": {"select_capability_plan", "validate_capability_plan"}}):
             return None
-        if source_module == "msplatform.capabilities" and target in {
-                "msplatform.compute.cad", "msplatform.compute.cad.plan_step_export"}:
-            return None
+        if source_module == "msplatform.compute.capability_planning":
+            if _named_import_edge(target, CAPABILITY_PLANNER_IMPORTS):
+                return None
+            allowed = allowed - {"applications"}
         if source_module == "msplatform.compute.wehnelt_model" and target in {
                 "msplatform.adapters.comsol.wehnelt_model",
                 "msplatform.adapters.comsol.wehnelt_model.build_wehnelt_model"}:
             return None
-        if source_module == "msplatform.compute.oa_peak_analysis" and target in {
-                "msplatform.execution.context", "msplatform.execution.context.python_runtime_version"}:
-            return None
-        if source_module == "msplatform.compute.paired_static_field" and target in {
-                "msplatform.workflows.paired_accelerator_static_field.store_workflow",
-                "msplatform.workflows.paired_accelerator_static_field.store_workflow.execute_paired_static_field"}:
-            return None
-        if source_module in {"msplatform.workflows.oa_tof_design.single_reflection_analysis",
-                             "msplatform.workflows.oa_tof_design.truncation_diagnostics"} and (
-                parts[:3] == ["msplatform", "compute", "oa_peak_analysis"] or target == "msplatform.compute"):
-            return None
-        if source_module == "msplatform.compute.api" and target in {
-                "msplatform.workflows.native_tracing",
-                "msplatform.workflows.native_tracing.run_native_trace"}:
-            return None
-        if source_module == "msplatform.workflows.native_tracing" and target in {
-                "msplatform.applications.comsol_tracing",
-                "msplatform.applications.comsol_tracing.run_comsol_stages"}:
-            return None
         if source_module == SOLIDWORKS_VIEWER_WORKER and target in {
                 "msplatform.execution.recorded_file_removal",
                 "msplatform.execution.recorded_file_removal.write_json_atomic"}:
-            return None
-        if source_module == "msplatform.execution.historical_mass_spectrum_worker" and target in {
-                "msplatform.compute.mass_spectrum", "msplatform.compute.mass_spectrum.analyze_mass_spectrum"}:
-            return None
-        # Trace consumers share Store admission without importing an execution entry.
-        if source_module in {"msplatform.compute.reference_trace", "msplatform.cli",
-                             "msplatform.workflows.reflectron_compensation",
-                             "msplatform.workflows.native_tracing"} and target in {
-                "msplatform.applications.tracing", "msplatform.applications.tracing.inspect_results"}:
-            return None
-        if source_module == "msplatform.applications.tracing" and target in {
-                "msplatform.storage", "msplatform.storage.ArtifactStore"}:
-            return None
-        # Only the existing pure design document resolver may cross this interim adapter location.
-        if source_module == "msplatform.compute.oa_design" and target in {
-                "msplatform.adapters.simion.tof_geometry",
-                "msplatform.adapters.simion.tof_geometry.resolve_oatof_contract_documents"}:
-            return None
-        if source_module == "msplatform.compute.oa_simion_inputs" and target in {
-                "msplatform.backends.simion.oatof_inputs",
-                "msplatform.backends.simion.oatof_inputs.render_static_input_package"}:
-            return None
-        if source_module == "msplatform.workflows.tracing" and target in {
-                "msplatform.compute.api", "msplatform.compute.api.ReferenceTraceRequest",
-                "msplatform.compute.api.calculate"}:
-            return None
-        if source_module == "msplatform.workflows.oa_candidate.radial_compaction":
-            allowed = allowed | {"compute"}
-        # The query delegates to the same pure reference preflight as execution.
-        if source_module == "msplatform.capabilities" and target in {
-                "msplatform.tracing", "msplatform.tracing.preflight"}:
             return None
         # The named OA model builds neutral SI field regions, without a tracer.
         if source_module == "msplatform.components.orthogonal_accelerator.ideal_field" and target in {
                 "msplatform.fields", "msplatform.fields.FieldRegion",
                 "msplatform.fields.PiecewiseUniformField"}:
             return None
-        if source_module in STORE_WORKFLOW_COORDINATORS:
-            allowed = allowed | {"storage"}
-        # The author/result coordinator consumes frozen trace inputs and
-        # Store APIs. Its numerical implementation remains in pure analysis.
-        if source_module == "msplatform.workflows.reflectron_compensation":
-            allowed = allowed | {"inputs", "storage"}
-        if source_module in {"msplatform.workflows.tracing", "msplatform.workflows.native_tracing",
-                             "msplatform.workflows.comsol_tracing", "msplatform.workflows.scalar_tracing"}:
-            allowed = allowed | {"physics", "fields", "tracing", "storage"}
         if len(parts) > 1 and parts[1] not in allowed:
             return f"{source_domain} imports a reverse dependency: {target}"
         return None
@@ -559,8 +384,6 @@ def _import_errors(tree: ast.AST, package: str, dependencies: set[str],
                 errors.append(f"{node.lineno}: relative import escapes the scientific namespace")
                 continue
             targets = [base, *(f"{base}.{item.name}" for item in node.names)]
-            if source_module == "msplatform.applications.operations" and base == "msplatform.backends.simion":
-                targets = targets[1:]
             aliases.update({item.asname or item.name: f"{base}.{item.name}" for item in node.names})
         else:
             continue
@@ -588,37 +411,6 @@ def _dynamic_import_target(node: ast.Call, package: str) -> str:
         except ImportError as error:
             raise ValueError("relative dynamic import escapes the scientific namespace") from error
     return target
-
-
-def _mr_numeric_thread_environment_access(node: ast.AST, module: str,
-                                          parents: dict[ast.AST, ast.AST]) -> bool:
-    """The named restart workflow retains four inherited numeric-worker knobs."""
-    if module != "msplatform.workflows.mr_design":
-        return False
-    parent = parents.get(node)
-    current, loop = parent, None
-    while current is not None:
-        if isinstance(current, ast.For) and loop is None:
-            loop = current
-        if isinstance(current, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            if current.name != "parallel_global_l0_family_search":
-                return False
-            break
-        current = parents.get(current)
-    if current is None or loop is None or not isinstance(loop.target, ast.Name) or not isinstance(loop.iter, ast.Tuple):
-        return False
-    keys = [item.value for item in loop.iter.elts if isinstance(item, ast.Constant)]
-    if (len(loop.iter.elts) != 4 or len(keys) != 4
-            or set(keys) != {"OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"}):
-        return False
-    if isinstance(parent, ast.Subscript) and parent.value is node:
-        key = parent.slice
-    elif (isinstance(parent, ast.Compare) and len(parent.ops) == 1 and isinstance(parent.ops[0], ast.NotIn)
-          and parent.comparators == [node]):
-        key = parent.left
-    else:
-        return False
-    return isinstance(key, ast.Name) and key.id == loop.target.id
 
 
 def core_boundary_errors(source: str, module: str, *, is_package: bool = False,
@@ -649,7 +441,7 @@ def core_boundary_errors(source: str, module: str, *, is_package: bool = False,
                 and not (name == "os.name" and module in {"msplatform.io.file_identity", "msplatform.io.manifest_records", "msplatform.storage.store"})
                 and not ((source_domain == "applications" or module == SOLIDWORKS_VIEWER_WORKER) and name == "os.environ")
                 and not (module in SOLIDWORKS_HOST_ADAPTERS and name == "os.environ")
-                and not (name == "os.environ" and _mr_numeric_thread_environment_access(node, module, parents))):
+):
             errors.append(f"{node.lineno}: scientific core probes host/search-path state: {name}")
         if not isinstance(node, ast.Call):
             continue
@@ -712,20 +504,24 @@ class ScientificCoreBoundaryTests(unittest.TestCase):
     def test_reference_domains_preserve_dependency_direction(self):
         allowed = (
             ("msplatform.physics.reference", "from msplatform.contracts.particle_physics import AMU_KG"),
-            ("msplatform.inputs.reference_trace_contract", "from msplatform.contracts.particle_physics import CONSTANTS"),
+            ("msplatform.inputs.reference_trace_contract", "from msplatform.physics import CONSTANTS"),
             ("msplatform.tracing", "from msplatform.fields import FieldProvider"),
-            ("msplatform.capabilities", "from msplatform.tracing import preflight"),
+            ("msplatform.capabilities", "from msplatform.compute.capability_planning import select_capability_plan"),
+            ("msplatform.compute.capability_planning", "from msplatform.tracing import preflight"),
+            ("msplatform.compute.capability_planning",
+             "from msplatform.adapters.simion.tracing_execution import plan_tracing_execution"),
+            ("msplatform.compute.capability_planning",
+             "from msplatform.applications.native_tracing_admission import validate_birth_authority"),
+            ("msplatform.applications.native_tracing", "from msplatform.inputs.native_trace_request import NativeTraceRequest"),
             ("msplatform.components.orthogonal_accelerator.ideal_field",
              "from msplatform.fields import FieldRegion, PiecewiseUniformField"),
             ("msplatform.tracing", "from msplatform.physics import GasEnvironment"),
             ("msplatform.results.particle_data", "from msplatform.analysis.particle_census import partition_cohort"),
             ("msplatform.compute.reference_trace", "from msplatform.storage import ArtifactStore"),
-            ("msplatform.workflows.reflectron_compensation", "from msplatform.inputs.tracing_author import read_trace_author"),
-            ("msplatform.workflows.reflectron_compensation", "from msplatform.storage import ArtifactStore"),
+            ("msplatform.applications.reflectron_compensation", "from msplatform.storage import ArtifactStore"),
             ("msplatform.storage.store", "import os; windows = os.name == 'nt'"),
             ("msplatform.storage.store", "from msplatform.execution.file_lock import process_file_lock"),
             ("msplatform.__main__", "from msplatform.cli import main"),
-            ("msplatform.cli", "from msplatform.adapters.comsol.wehnelt_model import build_wehnelt_model"),
             ("msplatform.adapters.comsol.model_execution", "from msplatform.execution.owner import run_managed_stage"),
         )
         rejected = (
@@ -733,6 +529,9 @@ class ScientificCoreBoundaryTests(unittest.TestCase):
             ("msplatform.fields", "from msplatform.tracing import ParticleTracer"),
             ("msplatform.fields", "from msplatform.components.orthogonal_accelerator import ideal_field"),
             ("msplatform.capabilities", "from msplatform.tracing import ScipyParticleTracer"),
+            ("msplatform.capabilities", "from msplatform.adapters.simion.tracing_execution import plan_tracing_execution"),
+            ("msplatform.compute.capability_planning",
+             "from msplatform.applications.simion_tracing_execution import execute_tracing"),
             ("msplatform.components.orthogonal_accelerator.ideal_field", "from msplatform.tracing import preflight"),
             ("msplatform.tracing", "from msplatform.compute.api import calculate"),
             ("msplatform.analysis.spectra.mass_spectrum", "from msplatform.results.mass_spectrum import write_mass_spectrum_tables"),
@@ -742,7 +541,6 @@ class ScientificCoreBoundaryTests(unittest.TestCase):
             ("msplatform.workflows.unrelated", "from msplatform.storage import ArtifactStore"),
             ("msplatform.analysis.reflectron_compensation", "from msplatform.storage import ArtifactStore"),
             ("msplatform.analysis.reflectron_compensation", "from msplatform.inputs.tracing_author import read_trace_author"),
-            ("msplatform.cli", "from msplatform.recipes import load_recipe"),
             ("msplatform.storage.other", "import os; windows = os.name == 'nt'"),
             ("msplatform.storage.other", "from msplatform.execution.file_lock import process_file_lock"),
             ("msplatform.storage.store", "from msplatform.execution import recovery"),
@@ -849,8 +647,8 @@ class ScientificCoreBoundaryTests(unittest.TestCase):
                          "msplatform.components.dual_cone_tandem_quadrupole.gas_field", dependencies=set()), [])
         self.assertEqual(core_boundary_errors("from msplatform.gas.field import GasField",
                          "msplatform.adapters.simion.gas_runtime", dependencies=set()), [])
-        self.assertEqual(core_boundary_errors("from msplatform.gas.field import prepare_gas_field",
-                         "msplatform.workflows.ion_processor.preparation", dependencies=set()), [])
+        self.assertTrue(core_boundary_errors("from msplatform.gas.field import prepare_gas_field",
+                        "msplatform.inputs.ip_native_inputs", dependencies=set()))
         for source in ("from msplatform.contracts.gas import GasState",
                        "from msplatform.io.manifest_records import validate_file_record",
                        "from .thermodynamics import number_density_m3"):
@@ -914,7 +712,7 @@ class ScientificCoreBoundaryTests(unittest.TestCase):
                 self.assertTrue(any("host/process machinery" in error for error in errors))
                 self.assertTrue(any("host/search-path state" in error for error in errors))
 
-    def test_named_mr_restart_thread_environment_does_not_allow_host_or_search_path_probes(self):
+    def test_retired_mr_restart_owner_has_no_environment_exemption(self):
         source = """
 import os
 def parallel_global_l0_family_search():
@@ -925,7 +723,7 @@ def parallel_global_l0_family_search():
         thread_limits[variable] = os.environ[variable]
 """
         module = "msplatform.workflows.mr_design"
-        self.assertEqual(core_boundary_errors(source, module, dependencies=set()), [])
+        self.assertTrue(core_boundary_errors(source, module, dependencies=set()))
         for other in ("msplatform.workflows.other", "msplatform.analysis.example",
                       "msplatform.components.multi_reflection_tof.mirror_l0"):
             with self.subTest(module=other):
@@ -954,63 +752,81 @@ lib.import_module('.helper', __package__)
 """
         self.assertEqual(core_boundary_errors(source, "msplatform.analysis.example", dependencies={"numpy", "scipy"}), [])
 
-    def test_applications_child_import_does_not_authorize_simion_sibling_access(self):
-        module = "msplatform.applications.operations"
-        for namespace, child in (
-                ("msplatform.backends.simion", "field_closure"),
-                ("msplatform.backends.simion", "model"),
-                ("msplatform.backends.simion", "model_view_preparation"),
-                ("msplatform.adapters.simion", "resources"),
-                ("msplatform.adapters.simion", "layout_registration")):
+    def test_application_adapter_access_requires_the_actual_owner(self):
+        module = "msplatform.applications.simion_operations"
+        for child in ("prepared_model", "resources"):
             allowed = (
-                f"import {namespace}.{child}; value = {namespace}.{child}.member",
-                f"import {namespace}.{child} as preparation; value = preparation.member",
-                f"from {namespace} import {child} as preparation; value = preparation.member",
-                f"import {namespace}.{child}; preparation = {namespace}.{child}; value = preparation.member",
+                f"import msplatform.adapters.simion.{child}; value = msplatform.adapters.simion.{child}.member",
+                f"from msplatform.adapters.simion import {child} as adapter; value = adapter.member",
             )
             for source in allowed:
                 with self.subTest(source=source):
                     self.assertEqual(core_boundary_errors(source, module, dependencies=set()), [])
         rejected = (
-            "import msplatform.backends.simion.model; track = msplatform.backends.simion.trace_particles; solve_fields = msplatform.backends.simion.solve_fields",
-            "import msplatform.backends.simion.model; msplatform.backends.simion.trace_particles()",
-            "import msplatform.backends.simion.model; backend = msplatform.backends.simion; backend.solve_fields()",
-            "import msplatform.backends.simion.model as preparation; import msplatform.adapters.simion.resources; operation = msplatform.backends.simion.solve_fields",
-            "import msplatform.backends.simion.model; operation = msplatform.backends.simion.trace_particles; operation()",
+            "from msplatform.backends.simion import solve_fields",
+            "from msplatform.workflows import simion_field_reference",
             "import msplatform.adapters.simion.resources; msplatform.adapters.simion.unrelated.solve_fields()",
+            "import msplatform.adapters.simion.prepared_model; backend = msplatform.backends.simion; backend.solve_fields()",
         )
         for source in rejected:
             with self.subTest(source=source):
-                errors = core_boundary_errors(source, module, dependencies=set())
-                self.assertTrue(any("applications import exceeds named SIMION model preparation" in error
-                                    or "application imports a missing installed adapter owner" in error
-                                    for error in errors))
-        reverse = "from msplatform.results.simion_layout_registration import validate_structure_report"
-        errors = core_boundary_errors(reverse, "msplatform.adapters.simion.layout_registration", dependencies=set())
-        self.assertTrue(any("reverse dependency" in error for error in errors))
+                self.assertTrue(core_boundary_errors(source, module, dependencies=set()))
+        for domain in ("analysis", "components.orthogonal_accelerator", "adapters.simion.frontend", "results.model"):
+            with self.subTest(domain=domain):
+                errors = core_boundary_errors("from msplatform.applications import oa_focus_model",
+                                              "msplatform." + domain, dependencies=set())
+                self.assertTrue(any("reverse dependency" in error for error in errors))
+
+    def test_native_trace_input_and_application_reject_reverse_layer_edges(self):
+        for module in ("inputs.native_trace_request", "inputs.tracing_author", "inputs.native_trace_contract",
+                       "inputs.oa_focus_request", "inputs.oa_mr", "inputs.mr_operations"):
+            with self.subTest(module=module):
+                source = CORE_ROOT.joinpath(*module.split(".")).with_suffix(".py").read_text(encoding="utf-8")
+                self.assertEqual(core_boundary_errors(source, "msplatform." + module, dependencies={"jsonschema"}), [])
+        for module in ("applications.oa_focus_adjustment", "applications.oa_focus_field_contrast", "applications.oa_mr",
+                       "applications.mr_analysis", "applications.cad_execution"):
+            with self.subTest(module=module):
+                source = CORE_ROOT.joinpath(*module.split(".")).with_suffix(".py").read_text(encoding="utf-8")
+                errors = core_boundary_errors(source, "msplatform." + module, dependencies={"numpy", "jsonschema"})
+                self.assertFalse(any("msplatform.compute" in error for error in errors), errors)
+        edges = (
+            ("inputs.tracing_author", "from msplatform.compute.api import NativeTraceRequest"),
+            ("inputs.native_trace_request", "from msplatform.applications.native_tracing import run_native_trace"),
+            ("applications.native_tracing", "from msplatform.compute import native_trace"),
+            ("applications.native_tracing", "from msplatform.compute.api import NativeTraceRequest"),
+            ("applications.oa_focus_adjustment", "from msplatform.compute.api import calculate"),
+            ("applications.oa_mr", "from msplatform.compute import oa_mr"),
+            ("applications.mr_analysis", "from msplatform.compute.mr_analysis import ExactKOperatingPointRequest"),
+            ("applications.cad_execution", "from msplatform.compute.cad import CadExportRequest"),
+        )
+        for module, source in edges:
+            with self.subTest(module=module, source=source):
+                errors = core_boundary_errors(source, "msplatform." + module, dependencies=set())
+                self.assertTrue(any("reverse dependency" in error for error in errors), errors)
+
+    def test_retired_domains_are_rejected_even_without_imports(self):
+        for module in ("msplatform.backends", "msplatform.backends.simion.geometry",
+                       "msplatform.workflows", "msplatform.workflows.mr_design"):
+            with self.subTest(module=module):
+                self.assertTrue(core_boundary_errors("import math", module, dependencies=set()))
 
     def test_installed_outer_domains_follow_explicit_directions(self):
         allowed = (
             ("msplatform.cli", "from msplatform.io.strict_json import load_json_object"),
             ("msplatform.capabilities", "from msplatform.components.rf_multipole import design"),
-            ("msplatform.capabilities", "from msplatform.examples import load_example"),
-            ("msplatform.backends.simion.geometry", "from msplatform.execution import recovery"),
+            ("msplatform.capabilities", "from msplatform.compute.capability_planning import validate_capability_plan"),
             ("msplatform.components.single_reflection_oa_tof.design",
              "from msplatform.components.orthogonal_accelerator import sectioned_geometry"),
             ("msplatform.execution.process", "import subprocess; import os; os.environ.get('PATH')"),
-            ("msplatform.capabilities", "from msplatform.compute.cad import plan_step_export"),
+            ("msplatform.compute.capability_planning", "from msplatform.compute.cad import plan_step_export"),
             ("msplatform.adapters.cadquery.step", "from msplatform.components.rf_multipole import geometry_members"),
             (SOLIDWORKS_VIEWER_WORKER, "from msplatform.execution.recorded_file_removal import write_json_atomic"),
             ("msplatform.adapters.cadquery.step", "import cadquery; from OCP.Precision import Precision"),
             ("msplatform.adapters.solidworks.session", "import pythoncom"),
-            ("msplatform.compute.api", "from msplatform.applications.mr_cad_delivery import deliver_mr_cad"),
-            ("msplatform.applications.mr_cad_worker", "from msplatform.execution import process_transport"),
             ("msplatform.applications.model_execution", "from msplatform.execution import owner"),
-            ("msplatform.applications.ip_diagnostics", "from msplatform.visualization.ip_extraction_force_budget import build_force_budget_figure"),
-            ("msplatform.visualization.ip_extraction_force_budget", "from msplatform.analysis.ip_extraction_force_budget import TERMS"),
             ("msplatform.applications.simion", "from msplatform.execution import run_session"),
             ("msplatform.applications.simion_model_execution", "from msplatform.execution import run_session"),
-            ("msplatform.applications.operations", "from msplatform.backends.simion import model"),
+            ("msplatform.applications.simion_operations", "from msplatform.adapters.simion import prepared_model"),
             (SOLIDWORKS_VIEWER_WORKER, "import subprocess; import os; child = os.environ.copy()"),
             ("msplatform.results.artifacts", "from msplatform.io.manifest_records import verify_record"),
             ("msplatform.io.file_identity", "import ctypes; import os; supported = os.name == 'nt'"),
@@ -1020,6 +836,8 @@ lib.import_module('.helper', __package__)
             with self.subTest(module=module, source=source):
                 self.assertEqual(core_boundary_errors(source, module, dependencies={"cadquery", "OCP", "pythoncom"}), [])
         rejected = (
+            ("msplatform.cli", "from msplatform.adapters.comsol.wehnelt_model import build_wehnelt_model"),
+            ("msplatform.adapters.simion.field_worker", "from msplatform.execution import unreviewed"),
             ("msplatform.io.strict_json", "from msplatform.cli import main"),
             ("msplatform.contracts.clock", "from msplatform.execution import recovery"),
             ("msplatform.results.artifacts", "from msplatform.execution import owner"),
@@ -1050,12 +868,7 @@ lib.import_module('.helper', __package__)
             ("msplatform.contracts.clock", "import pythoncom"),
             ("msplatform.exporters.step", "from msplatform import applications"),
             ("msplatform.exporters.unreviewed", "import math"),
-            ("msplatform.applications.mr_cad_delivery", "from msplatform.compute.api import calculate"),
-            ("msplatform.inputs.mr_operations", "from msplatform.applications.mr_cad_delivery import deliver_mr_cad"),
-            ("msplatform.adapters.solidworks.mr_delivery", "from msplatform.execution import process_transport"),
             ("msplatform.applications.unreviewed", "import subprocess"),
-            ("msplatform.visualization.ip_extraction_force_budget", "from msplatform.applications.ip_diagnostics import export_force_budget"),
-            ("msplatform.analysis.ip_extraction_force_budget", "from msplatform.visualization.ip_extraction_force_budget import build_force_budget_figure"),
             (SOLIDWORKS_VIEWER_WORKER, "import ctypes"),
             (SOLIDWORKS_VIEWER_WORKER, "import multiprocessing"),
             (SOLIDWORKS_VIEWER_WORKER, "import sys; sys.path.append(author_checkout)"),

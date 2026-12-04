@@ -111,7 +111,7 @@ def _extraction_exit_port(native_projection: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def resolve_assembly_interface(
+def _native_interface_facts(
     native_projection: dict[str, Any], *, geometry_profile_id: str | None = None,
 ) -> dict[str, Any]:
     """Publish both ports and the provider's named electrode assemblies.
@@ -130,8 +130,7 @@ def resolve_assembly_interface(
         raise ValueError("IP assembly electrode identities are ambiguous")
     if not {1, 2, 14}.issubset(ids):
         raise ValueError("IP assembly requires the guide rods and extraction shield")
-    return dict(schema_version=1, role="component_geometry_interface",
-        project_id="ion_processor", variant_id="native_ion_processor",
+    return dict(variant_id="native_ion_processor",
         geometry_profile_id=geometry_profile_id, local_frame_id=frame, length_unit="mm",
         ports=dict(guide_inlet=_guide_inlet_port(native_projection),
                    extraction_exit=_extraction_exit_port(native_projection)),
@@ -140,7 +139,7 @@ def resolve_assembly_interface(
 
 
 def build_assembly_interface(selected: dict[str, Any], *, geometry_profile_id: str | None = None) -> dict[str, Any]:
-    """Publish schema 3 from the complete explicitly selected physical projection."""
+    """Publish schema 5 from the complete explicitly selected physical projection."""
     from msplatform.contracts.machine_contracts import validate_schema
 
     if geometry_profile_id is not None:
@@ -149,18 +148,18 @@ def build_assembly_interface(selected: dict[str, Any], *, geometry_profile_id: s
             or type(selected.get("schema_version")) is not int
             or selected.get("role") != "ip_selected_physical_design"):
         raise ValueError("IP interface requires the selected physical design")
-    legacy = resolve_assembly_interface(selected["projection"])
+    facts = _native_interface_facts(selected["projection"])
     expected = ["guide_positive", "guide_negative", "hp_y_rf", "hp_z_rf", "lp_pull",
                 "lp_push", "lp_side_upper", "lp_side_lower", "hp_corner_auxiliary",
                 "lp_outer_auxiliary", "lp_inner_auxiliary", "entrance_lens", "exit_lens",
                 "lp_commonmode_shield", "hp_commonmode_shield"]
-    rows = legacy["component_electrodes"]
+    rows = facts["component_electrodes"]
     if [(row["component_electrode_id"], row["role"]) for row in rows] != list(enumerate(expected, 1)):
         raise ValueError("IP interface requires all 15 distinct physical electrode groups")
-    result = dict(schema_version=3, role=legacy["role"], project_id=legacy["project_id"],
-                  variant_id=legacy["variant_id"], geometry_profile_id=None,
-                  local_frame_id=legacy["local_frame_id"], length_unit=legacy["length_unit"],
-                  ports=legacy["ports"],
+    result = dict(schema_version=5, role="component_geometry_interface", component_id="ion_processor",
+                  variant_id=facts["variant_id"], geometry_profile_id=None,
+                  local_frame_id=facts["local_frame_id"], length_unit=facts["length_unit"],
+                  ports=facts["ports"],
                   component_electrodes=[dict(electrode_group_id=name, role=name) for name in expected])
-    validate_schema(result, "component_geometry_interface_v3.schema.json")
+    validate_schema(result, "component_geometry_interface_v5.schema.json")
     return result

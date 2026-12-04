@@ -87,40 +87,41 @@ stage and exact deployment/stage authorities in their normal request and manifes
 Independent sources and offline analysis need no execution context. `ExecutionContext`
 remains an explicit expert constructor for callers already holding resolved paths.
 
-## 配方解析
+## 装配组成与计划
 
-作者显式引用冻结完整父配方；默认执行其全部实例，局部范围必须从该父装配声明派生。
+作者显式声明完整装配的所有实例。默认选择全部实例，局部范围由同一完整装配声明派生。
 参数职责与源／时钟语义见[统一装配标准](COMPONENT_CONNECTION_ARCHITECTURE.md#完整装配粒子源与局部求解范围)，
 波形与同步职责见[驱动标准](COMPONENT_CONNECTION_ARCHITECTURE.md#电压波形器件驱动与同步)。
 
-配方格式为[assembly_recipe.schema.json](../src/msplatform/contracts/schemas/assembly_recipe.schema.json)，
-新科学组链的提供者接口为[component 3](../src/msplatform/contracts/schemas/component_geometry_interface_v3.schema.json)，
-原[component 1](../src/msplatform/contracts/schemas/component_geometry_interface.schema.json)与
-[component 2](../src/msplatform/contracts/schemas/component_geometry_interface_v2.schema.json)按明确版本读取。
-实例直接声明局部到唯一装配frame的刚体位姿；连接只校验真实端面、法向与间隙，不沿连接反算位姿或补偿偏移。
+现行作者使用 [Assembly 组成 v5](../src/msplatform/contracts/schemas/assembly_composition_v5.schema.json)，
+引用 [Component 接口 v5](../src/msplatform/contracts/schemas/component_geometry_interface_v5.schema.json)，
+生成 [Assembly 计划 v9](../src/msplatform/contracts/schemas/composition_plan_v9.schema.json)。
+`assembly_definition_id` 标识作者定义。`instance_id` 标识装配实例，`component_id` 标识其物理组件，
+`provider_id` 选择组件解析器。原生输入的 `assembly_id` 仍是按实际装配内容计算的 SHA-256。
+实例直接给出局部到装配坐标的刚体位姿。声明的连接校验真实端面、法向和间隙。
+独立几何可用空连接和空包含关系列表。历史计划 v3–v8 由 `read_historical_assembly_plan` 按原格式只读校验。
+旧作者字段与计划用于历史证据，新请求使用 v5 并重新核验产物复用资格。
 
-从仓库根使用公共入口，先替换占位路径：
+从任意目录用已安装的命令，输入根须明确给出。
 
 ```powershell
-.\.venv\Scripts\python.exe -m msplatform.workflows.connection_inputs --source-root . `
-  --recipe "<recipe.json>" --components "<resolved-components.json>" `
+msplatform assembly-compile --source-root "<inputs>" `
+  --composition "<composition.json>" --components "<resolved-components.json>" `
   --plan-output "<run-inputs>/composition_plan.json"
-.\.venv\Scripts\python.exe -m msplatform.workflows.connection_inputs --source-root . `
-  --verify-plan "<run-inputs>/composition_plan.json"
+msplatform assembly-verify --source-root "<inputs>" `
+  --plan "<run-inputs>/composition_plan.json"
 ```
 
-component 3输入生成composition plan 5；显式旧component 1／2输入分别保留plan 3／4协议。
 可选`--local-scope "<local-scope.json>"`显式派生范围。
 `stage=layout_only`不代表任何求解器都能执行该装配；实际支持集、资格和拒绝边界见集成状态。
 
-## 活动工作流
+## 活动计算入口
 
 以下为公开入口。商业执行须有明确科学输入、授权及相称预算；准备成功不代表求场、Fly或物理验收。
 跨项目新run归`instrument_assembly`，独立组件几何／场／CAD仍归其提供者项目。
-统一 Recipe 由公共追踪入口解析；仍存的独立研究工作流以
-`src/msplatform/workflows/config/assembly_registry.json` 的实际登记为准。入口和运行资源属于 `msplatform`。
+每项计算由显式领域输入提交。数值阶段与结果由对应运行记录和 ArtifactStore 管理。
 
-公开原生追踪通过同一 Recipe/Study 选择真实场和显式原出生。历史 recorded-birth 请求版本12
+公开原生追踪直接读取组件、装配、真实场和显式原出生。历史 recorded-birth 请求版本12
 仅可用 `results.historical_flight.decode_flight_request` 读取，不自动补造粒子种类或恢复旧执行入口。
 当前 canonical recorded source 必须显式冻结物种、原母群与时钟；能力与 native 证据以
 [追踪合同](TRACING.md)和[迁移记录](development/architecture-migration.md)为准。
@@ -137,8 +138,8 @@ component 3输入生成composition plan 5；显式旧component 1／2输入分别
 
 ### 联合连续模拟
 
-当前公共入口是 `msplatform run` 和 `msplatform.workflows.tracing.run_recipe`。Study 明确完整组件、
-连接、场、原出生、时钟和数值；一次连续追踪保留同一母群，中间观测不触发重新释放。
+当前公共入口是 `msplatform run` 和 `compute.trace_input.calculate_trace_input`。显式输入确定组件、
+连接、场、原出生、时钟和数值。一次连续追踪保留同一母群，中间观测不触发重新释放。
 完整配方、部署文件和逐项能力状态见[追踪合同](TRACING.md)。历史 `FullJoint`、分段重释放和
 旧单反射脚本不再作为新执行入口；历史资产按原版本读取。
 
@@ -151,26 +152,25 @@ python -m msplatform results inspect <run-id> --artifact-root <store>
 OA + 单反射 TOF 支持显式原出生和选定场；RF → IP 支持原出生、显式 HS1 和空观察面，
 其原始场 producer 可经严格身份与来源保护复用；商业 native 资格尚未验证。
 IP → MR 及 RF → IP → MR 的公共路径要求实际匹配的
-已发布采样场及显式 HS1 环境。单 MR 局部研究需要版本2 Study 的 `local_scope`、独立原出生和与模型
+已发布采样场及显式 HS1 环境。单 MR 局部研究需要明确 `local_scope`、独立原出生和与模型
 完全匹配的已发布 neutral sampled 场；当前尚无该组合的实际场与 native 资格证据。
 自动发现脉冲的公共两阶段按原母群先进行 held-off 采样，再认证占据决策并进行 timed 追踪；
 现有证据限惰性软件，尚未证明该组合的商业原生运行，不能将单次飞行或默认时间视为完成。
 
-OA→MR 的独立研究入口是 `msplatform.workflows.oa_mr.store_workflow`。调用方显式提供科学请求、
-ExecutionContext 和 ArtifactStore；Python 只组合一次 `standalone_native_store` 与 `run_managed_stage`，
-内部 controller 保留 Fast Adjust、整批恢复、GUI、源/场/粒子身份和分段／连续语义。它不是通用
-`msplatform run` 的别名，也不把该独立组合声明为公共原出生 tracing 已覆盖的能力。
+OA→MR 的独立计算入口是 `msplatform oa-mr-continuous`。API 将 `OaMrContinuousFlightRequest`
+交给 `compute.api.calculate`，使用明确的 `ExecutionContext` 与 `ArtifactStore`。
+该计算保留 Fast Adjust、整批恢复、GUI 和原源／场／粒子身份，实际资格范围见集成状态。
 
 共同静态场比较使用 `msplatform paired-static-field`，也可将 `PairedStaticFieldRequest` 直接提交给
 `calculate(request, context=..., artifact_store=..., run_id=..., committed_new_bytes=...)`。
 它支持新求解、受保护的已保存解原位采样、同边值问题同采样点的已完成样本复用，及有完整 writer/host
-证据的 Store failed prepared 模型原位重开。`recover_paired_static_publication` 只恢复已有终态发布。
+证据的 Store failed prepared 模型原位重开。当前输入引用同一 Store 发布的 SIMION `prepared_model`，从中核对 OA 的几何、坐标与电极电压。
 请求与来源模式的用法见[配对场与脉冲](INTEGRATION.md#当前-paired-静态场脉冲-store-入口)。
-经验证的历史平面成功借用链同时保护消费者与原成功来源；缺 writer completion 的历史失败资产、
-未认证借用链和中断状态不会自动获准。有限脉冲研究使用同一节登记的
-`run_paired_pulse_comparison`；可选 `predecessor_manifest` 只消费显式父 run 的已完成阶段和完整批。
-`recover_paired_pulse_stage` 与 `recover_paired_pulse_publication` 分别重放已有 stage／父 run 的终态发布，
-不重新准备、求解或飞行。这些能力的软件惰性测试不代表商业原生求解、联合飞行或数值准确度已获资格。
+历史平面成功借用链按冻结版本只读，核对消费者及原成功来源。有限脉冲诊断使用 `msplatform paired-accelerator-pulse` 或
+`calculate(PairedAcceleratorPulseRequest(...), ...)`，消费同一 Store 的已求解配对静场与实际轨迹观测。
+发现模式还要核验轨迹绑定的 pilot 和冻结决策。可选前驱仅消费同 Store 的已完成阶段和完整批。
+`msplatform recover-store-stage` 接续已有阶段或 Run 发布，不重新准备、求解或飞行。
+软件测试覆盖准备与接续。商业原生求解、联合飞行和数值精度的验收见当前迁移记录。
 
 ## 当前文本绑定编译
 

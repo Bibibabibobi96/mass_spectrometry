@@ -266,13 +266,13 @@ class SimionLayoutRegistrationTests(unittest.TestCase):
             self.assertEqual(owner.call_args.kwargs['descriptor']['mode'],'simion_layout_placeholder_preparation')
 
     def test_original_oa_registration_rows_are_only_cold_read_and_never_rewritten(self):
-        from msplatform.results.oa_simion_template import read_registered_oa_template
+        from msplatform.results.historical_oa_simion_template import read_historical_oa_template
         from tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_support.candidate_fixtures import CandidateFixtures
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);project=root/'project'
             run=CandidateFixtures().registered_template_run(project)
             before={path:path.read_bytes() for path in root.rglob('*') if path.is_file()}
-            history=read_registered_oa_template(run,project)
+            history=read_historical_oa_template(run,project)
             self.assertEqual(history['registration_run'],run)
             self.assertEqual(before,{path:path.read_bytes() for path in before})
             with self.assertRaises(ValueError):

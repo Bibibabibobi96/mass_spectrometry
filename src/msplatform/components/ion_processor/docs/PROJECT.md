@@ -5,12 +5,13 @@
 ## C 生命周期切片：standalone IP Store
 
 `native_functional`现编译到既有`python -m msplatform.cli ion-processor-native`，显式消费
-execution environment、profile、workspace和ArtifactStore。`applications.ion_processor`经公共计算入口提交同一
-`run_managed_stage`；显式输入准备、首批观测、分批及封存分析由具名IP应用接线，原始ID、时钟与接受判据不变。`evaluate_ion_processor.ps1`仅保留这些原生科学步骤和源guard，
+execution environment、profile、workspace和ArtifactStore。`applications.ion_processor`组合公共
+`standalone_native_store`与`run_managed_stage`；独立IP的prepare、正式首批观测、分批、原始ID、时钟、
+recovery planning及analyze仍由原科学实现执行。`adapters/simion/resources/evaluate_ion_processor.ps1`保留这些原生科学步骤和源guard，
 不再建立容量会话、`New-RunPackage`、PowerShell owner、旧Result或独立收尾。
 
-Store父run与native stage分别保留其实际身份；科学run ID仍绑定原生stage。恢复只调用公共
-`recover-store-stage`（具名stage或parent run），不重放prepare、分析、Refine或Fly。
+Store父run与native stage分别保留其实际身份；科学run ID仍绑定原生stage。恢复只调用
+`recover_managed_native_store_stage`或`recover_run_publication`，不重放prepare、分析、Refine或Fly。
 旧`-ResumeFinalization`及旧组件run根不是新生产路径；历史封存run仍按原manifest只读消费。
 本轮仅做软件与inert进程验证，不启动真实SIMION，不新增原生飞行、GUI或科学资格。
 定向64项IP guard/批次/恢复/配置测试、43项功能消费者（1项既有Lua环境跳过）、45项执行编译器及
@@ -21,10 +22,9 @@ Store-scope及错误文本问题阻断，因此本轮不声明Changed或全仓�
 
 ## C 生命周期切片：IP GUI replay Store
 
-GUI准备与终态分析由`msplatform ip-gui-replay-prepare` / `msplatform ip-gui-replay-finalize`显式消费ExecutionContext和ArtifactStore；
-旧两个PowerShell owner及`functional.py`的`prepare-replay/finalize-replay`旁路已删除。新workflow复用
-`standalone_native_store/run_managed_stage`，原生科学资源只保留GEM→Refine→IOB→场查询和原4 GiB查询准入，
-不再调用旧容量会话、run package、manifest writer或`run_capacity_lifecycle`收尾。
+现行 `msplatform ip-gui-replay-prepare` 与 `ip-gui-replay-finalize` 将独立请求提交给公共计算入口和 Store。
+准备使用 `standalone_native_store/run_managed_stage`，原生命令为 GEM→Refine→IOB→场查询，
+沿用实际 4 GiB 查询准入。
 
 baseline轻量投影、只读`verify_retirement`、原GEM/程序/源/时钟、私有场族及分析比较算法保持；实际消费文件由OS guard
 阻止写入和替换。准备stage封存后不可原地Fly，用户在独立可写副本中操作；`finalize`以新run ID发布已停止副本的
@@ -122,8 +122,8 @@ HS1截面仍为未标定示例值。原解析规定电场已退役，活动生�
 健康worker自然结束；该恢复不是原生积分checkpoint，不改变前驱终态。
 
 旧 `accelerator_interface/execute.ps1 -FullJoint` 的 MP→IP 分支及其准备 RunId 恢复参数已退役，
-不再启动跨组件重释放。独立 IP 仍可通过上述 `-ContinuationPredecessorManifestPath` 恢复自己的完整批次；
-历史 MP→IP 准备包只作为显式、只读的注入输入按原身份核验。当前跨组件追踪从公共 SimulationRecipe 的
+不再启动跨组件重释放。独立 IP 通过上述 `ion-processor-replay --source-manifest` 恢复自己的完整批次；
+历史 MP→IP 准备包只作为显式、只读的注入输入按原身份核验。当前跨组件追踪从公共 TraceAuthorSnapshot 的
 原始出生母群开始，保持原 ID、物种和实验时钟，不把旧出口状态重标为新源。
 
 上游注入的冻结准备按已声明资源集合去重，同一canonical clock schema只冻结一次，已有目标仍由公共freeze_file严格拒绝。保护接线夹具使用正式公共路径上下文和本次解释器，并保留成功、非零退出、已确认异常及未知writer的原停止事实与主／收尾错误断言；纯软件opaque seed不证明原生资产有效性。
@@ -197,7 +197,7 @@ snapshots and the component's section operations, then emits figures and produce
 
 An electrode may contain several solids; CSG pieces and PA labels do not redefine its physical identity. Retained projections use their actual geometry, without invented apertures, equipotential faces or clocks. An interface does not replace geometry and field verification.
 
-`msplatform.backends.simion.ip_exit`只读封存运行，发布公共canonical粒子状态、原ID、物种、实测6D、绝对时间和全母群census；
+D 轮迁移前的历史 MP→IP 出口实现（原模块 `msplatform.backends.simion.ip_exit`，已退役）曾只读封存运行并发布公共canonical粒子状态、原ID、物种、实测6D、绝对时间和全母群census；
 历史 MP→IP 准备记录的母群终态可携带每ID相对权重，IP出口census同时保留未转交粒子的权重；记录缺少
 母群权重时保留未知，不能把缺失权重当单位权重计算全链效率。转交分类复用公共`particle_census`。
 零出口发布`zero_exit`和完整母群census，不构造空粒子状态；下游应停止匹配和飞行并保留负结果。
@@ -225,7 +225,7 @@ consumer and ordinary wheel/sdist-rebuilt-wheel checks passed, including refusal
 when the selected reader is missing. Execution protection remains with the
 existing owner; this migration does not establish a new SIMION or recovery run.
 
-原生时序编译器位于`msplatform.components.ion_processor.timing`，项目`functional`直接消费其唯一实现；Lua驱动资源位于`msplatform.backends.simion/resources/native_drive.lua`，prepare仍按原字节冻结为运行内`simion/native_drive.lua`。旧项目函数与Lua路径已退役且无转发；phase、仪器时钟、15电极顺序、无PA／无求解边界不变。
+原生时序编译器位于`msplatform.components.ion_processor.timing`，`applications.ip_native_preparation`消费其唯一实现；Lua驱动资源位于`msplatform.adapters.simion/resources/native_drive.lua`，prepare仍按原字节冻结为运行内`simion/native_drive.lua`。旧项目函数与Lua路径已退役且无转发；phase、仪器时钟、15电极顺序、无PA／无求解边界不变。
 科学事件CSV writer亦从安装SIMION backend冻结，原运行内相对路径、列、精度和字节保持。
 
 公共functional入口的`-InjectedSource`接受冻结状态包，默认独立源行为不变。
@@ -331,6 +331,8 @@ loss_count／diagnostic_losses.csv语义明确为非出口终止，包含timeout
 等权分位使用具名linear算法；非等权分位为weighted ECDF左逆，不在观测间插值；相对权重不表示电流。
 
 受控几何比较把完整原ID到相对权重映射与源6D／时间共同视为源不变量，包含未提取母粒子；
+`msplatform ip-geometry-compare` 按精确文件身份读取具名记录，在明确选择的 Store 发布摘要、类型化表和图。
+束流、可选时间聚焦与假设孔径诊断各保存一份结构化 JSON；摘要记录相对路径、字节和 SHA，绘图和科学值沿用原算法。
 权重比例变化或全体共同缩放均拒绝，不通过归一化掩盖输入变化。公共beam的单个群体统计仍保留
 相对权重比例不变性；sources、exits、共同群、状态及权重键在比较或聚合前均要求正整数ID，拒绝bool／float且不重编号。
 该输入guard修复保持原方法身份；84项相关分析／渲染测试通过，另40组等权输入的47,054个旧数值字段
@@ -361,9 +363,8 @@ IP的210 DPI及白底。manifest记录实际导出的尺寸／格式／DPI／字
 IP功能入口的正式首批观测及重规划由公共SIMION机制执行；IP继续负责批次物化和物理判据。
 
 IP批次请求可在提供已验证场身份及冻结程序后计算，计算过程不创建IOB或场；正常准备入口继续使用同一身份投影。
-完整母群已归并的显式终态来源通过 `ion-processor-analyze` 独立消费：
-验证母群、科学输入与manifest身份后直接读取原观测重分析，不启动PA、IOB或Fly，也不改父run。
-`ion-processor-replay --source-manifest <manifest>` 只接受同一显式Store注册的当前原生producer，未知或未完成单元按其原分区重算；已完成母群被拒绝进入新原生运行。
+`msplatform ion-processor-replay --source-manifest <原manifest>`支持完整母群已归并的显式终态前驱：
+验证原生批完成、母群、科学输入与程序身份后直接引用原CSV重分析，不启动PA、IOB或Fly，也不改父run。
 多代重分析先验证前驱与数据源的 manifest 绑定，在容量会话中保护来源链，再引用原始完整母群；出口也沿该绑定读取原生证据。
 正式批次完成回调持久记录每个原生进程的实际退出码与批次身份；旧结果缺少该证据时不能仅凭结束日志推断单批成功。
 未归并的终态前驱按原批次计划恢复：完整单元须有原进程退出码、日志、输入和输出的 manifest 绑定；
@@ -383,11 +384,11 @@ summary与stdout报告失败阶段、原因、恢复动作、稳定结果路径�
 stdout的最终owner总耗时另含发布及资源释放。未知写者保留保护并要求先确认其完成，不能直接重试。
 正常IP收尾由Store stage的既有`run_managed_stage`执行：冻结request、实际进程／host完成事实和保留记录，
 随后seal native stage并由外层`standalone_native_store`发布父run。发布中断沿
-`msplatform.cli recover-store-stage --store-run-id <id> --artifact-root <store> --project ion_processor --mode native_electrode_functional`重放；已终止且证据完整的stage沿
-同一命令用于`--stage-asset-id <id>`，并显式提供 `--host-context`。两者均不准备源／场／IOB、
+`msplatform recover-store-stage --project ion_processor --mode native_electrode_functional --store-run-id <id> --artifact-root <store>`重放；已终止且证据完整的stage沿
+同一 `msplatform recover-store-stage --project ion_processor --mode native_electrode_functional --stage-asset-id <id> --artifact-root <store>` 恢复；需要核实 host 停止事实时显式提供 `--host-context`。两者均不准备源／场／IOB、
 不重飞、不修改前驱。活writer、active binding、缺件或篡改失败关闭；ready重读与重复恢复保持幂等。
 未知writer不进入终态，原始科学异常与收尾次错分别保留。
-`msplatform.results.ip_source`与`msplatform.results.ip_continuation`验证封存的IP来源与结果；科学门限失败、诊断失败与写入状态未知分别记录，
+D 轮迁移前的历史 `msplatform.backends.simion.ip_exit.load_component_source` 的封存来源读取不再是现行入口；当前记录分析由 `applications.ip_population_analysis` 验证绑定的来源与结果。科学门限失败、诊断失败与写入状态未知分别记录，
 未知写入者不发布终态或显式释放受保护资源。
 原生准备命令与IOB模板构建同样以公共观察器的实际退出事实决定停写；退出未知时保留PA句柄、资源和容量保护，原始异常不被收尾覆盖。
 
@@ -416,7 +417,7 @@ stdout的最终owner总耗时另含发布及资源释放。未知写者保留保
 Root 六个不同方法取得通过证据：初轮五项通过、一项诊断解码错误；显式 UTF-8 后仅补公共用例通过2.590秒。
 
 profile 区分软件检查与实际科学动作；现有 ConfigurationDirectory 接口继续消费声明配置，不增加新 runner。
-能力查询与执行编译见[公共合同](../../../../../tools/repository/README.md#执行dry-run)；READY 仅描述声明条件。
+能力查询见[公共合同](../../../../../tools/repository/README.md#能力查询与输入诊断)。查询只描述声明条件。
 
 ## 结构化记录与默认诊断
 
@@ -520,13 +521,15 @@ IP原CLI沿公共workspace路径约定优先消费SIMULATION_PYTHON_EXE，未显
 
 ### Installed batching dependency
 
-Batch partitioning uses `msplatform.execution.partitioning`. SIMION CSV and
-summary handling uses `msplatform.adapters.simion.particle_batch_io`, preserving
-global particle IDs and native emission order.
+Active IP batching uses `applications.ip_batch_materialization`, `ip_batch_dispatch`,
+`ip_batch_merge`, `ip_batch_restore` and `ip_batch_continuation`; native batch wire I/O
+is owned by `adapters.simion.particle_batch_io`. Existing batch
+plans, ID rebasing, emission ordering and project-owned scientific checks are
+unchanged. This migration provides no new native or scientific qualification.
 
 ### Historical MP-to-IP preparation
 
-The former MP-to-IP state-handoff producer and launcher are retired. Existing published records remain readable under their original identities; current cross-component tracking starts from explicitly authored original births through the public SimulationRecipe and a single GasEnvironment. This change does not add native transport or scientific qualification.
+The former MP-to-IP state-handoff producer and launcher are retired. Existing published records remain readable under their original identities; current cross-component tracking starts from explicitly authored original births through the public TraceAuthorSnapshot and a single GasEnvironment. This change does not add native transport or scientific qualification.
 
 The shared recorded-beam moments, crossing and focus methods now come directly from installed
 `msplatform.analysis`; IP preparation freezes those same modules and its original detached consumer
@@ -564,12 +567,12 @@ not a claim of physical impossibility.
 The sole IP source/profile/scientific-input and observation-boundary checks now live in
 `msplatform.applications.ip_native_preparation`, together with the existing diagnostic
 control validators. Their original bodies and rejection semantics are preserved. The
-root functional workflow delegates scientific compilation/materialization to the installed
-`msplatform.applications.ip_native_preparation` owner. SIMION batching and GUI replay
-belong to `msplatform.backends.simion`; project PowerShell entries are one-way adapters
-with an explicit repository root for research configuration. Installed resources own
-PowerShell lifecycle, workspace resolution, resource profiles and the structural seed
-placeholder. This owner migration does not itself qualify a native operation.
+`applications.ion_processor` admission calls that preparation owner and the
+`adapters.simion.ip_evaluation` native launcher. IP batch applications own recorded
+unit composition; `applications.ip_gui_replay` and `adapters.simion.ip_gui_replay`
+own replay admission and native projection respectively. The installed
+`evaluate_ion_processor.ps1` resource performs the native scientific steps under
+public execution and Store ownership. This owner migration does not itself qualify a native operation.
 
 `compile_source(config)` accepts an explicit in-memory IP release request and preserves
 the existing sampler, original birth, mother/species identity and clock. It needs no vendor file,
@@ -611,7 +614,7 @@ exact frozen baseline/numerics/source/vendor bytes and package payload joins.
 All source and checkout guards remained unchanged. These distinct snapshots do not
 constitute a final whole-Repository or native acceptance.
 
-The HS1 lifecycle adapter has one installed owner, `msplatform.backends.simion.collision_hs1`.
+The HS1 lifecycle adapter has one installed owner, `msplatform.adapters.simion.collision_hs1`.
 Its source and the retained IP caller remain unchanged by the cooled withdrawal.
 The four original IP Lua bodies are byte-identical installed `ip_*.lua` resources and are
 materialized under their original run filenames. NativeDrive, the 15 electrode IDs,
@@ -632,22 +635,15 @@ acceptance, not new HS1 trajectories, scientific qualification or full Repositor
 
 ### P4 existing native-field references
 
-The existing producer-reference and field-adoption policy now has one installed owner,
-`msplatform.applications.ip_field_adoption`. `bind_native_field(run, config, parent)`
-checks the same terminal IP manifest, geometry/grid/refine identity, completed-Refine log,
-GEM bytes and uniquely bound 18-member family (`pa#`, `pa0` through `pa15`, `pa-surf`).
-It uses the unchanged canonical manifest CLI with explicit native retention policy and the
-selected Python environment; its cwd is the explicit consumer run, with no repository-root
-lookup. `adopt_native_field(run, parent)` records that reference in the existing consumer
-configuration. The two old root bodies have exited; root preparation and the existing
-`adopt-native-field` CLI call the workflow directly.
+`msplatform.applications.ip_field_adoption` checks the terminal IP manifest, geometry/grid/Refine
+identity, completed-Refine log, GEM bytes and exact 18-member family (`pa#`, `pa0` through `pa15`, `pa-surf`).
+`msplatform.results.ip_native_field` reads the recorded family inventory. The application uses the canonical
+typed manifest verifier with the native retention policy and writes the small reference to a separate consumer run.
 
-These are reference/adoption operations, not field construction or a FieldBundle publication.
-They neither copy/re-hash the external PA family nor authorize native use. The unchanged
-public launcher must still hold the existing immutable-source guards before any vendor
-consumer. Existing failed producers with completed field evidence retain their original
-permitted prefix-reuse semantics; incomplete terminal publication still fails closed.
-Historical owner labels, records and source hashes are not rewritten.
+A run that needs native Fly or partial replay must hold the exact ready producer from the same Store throughout
+native use. Complete batch reuse follows the common whole-unit planner and need not reopen unused PA. The native
+launcher validates the member bytes before their use. Historical failed and incomplete publications keep their original
+status and evidence. Adoption writes only the current consumer metadata and leaves source records and PA bytes intact.
 
 Scoped software and two ordinary wheel/sdist-rebuilt installed consumers passed, using
 explicit inert owner records and the actual canonical manifest CLI. Final workflow-namespace
@@ -740,12 +736,13 @@ private evidence above; the complete Repository was not rerun for this selector 
 
 ### P4 installed analysis and diagnostic consumers
 
-The existing event analysis and its diagnostics run from `msplatform.applications.ip_population_analysis`;
-the root functional CLI and GUI replay delegate to that same owner. Continuation source
+The event analysis runs from `applications.ip_population_analysis` and delegates
+diagnostics to `applications.ip_diagnostics` and `analysis.ip_field_diagnostics`;
+the native CLI and GUI replay consume those installed owners. Continuation source
 selection and already-bound diagnostic records use `msplatform.results.ip_continuation`.
 RF and IP figures use the same deterministic `msplatform.analysis.particle_styles` map.
 No event arithmetic, output order, terminal classifications, or physical qualification is
-changed by the owner move. Historical manifests and frozen sources remain available as read-only evidence.
+changed by the owner move. Historical runs continue to execute their own frozen closure.
 
 New diagnostics record the executing producer source identity. Field diagnostics compare it
 with `inputs/code/src/msplatform/analysis/ip_field_diagnostics.py` in the selected
@@ -787,7 +784,7 @@ acceptance remain open. The successor adds a software continuous RF–IP track
 consumer through the same public owner, with explicit finite bath and outer gas
 coverage, selected IP pose, original vendor/seed identity and sequential HS1 state.
 Original particles retain IDs, clock and collision stream across gas transitions.
-The API contract is documented at `msplatform.backends.simion.operations.trace_particles`;
+The API contract is documented at `msplatform.applications.simion_operations.trace_particles`;
 no implicit vacuum, second geometry source or new gas-property catalog is added.
 The integrated affected successor passed 39 parents / 81 records, including actual
 managed-owner/frozen-input and rendered-Lua checks with inert native substitutes.
@@ -799,7 +796,7 @@ original births, an explicit complete field and typed HS1 inputs to that same
 installed consumer. Eight focused parents passed with nineteen successful records,
 covering CLI forwarding, relative vendor identity, invalid composition and
 missing-vendor refusal. The old segmented producer and that dedicated adapter have
-since been removed; current authoring uses the public SimulationRecipe. These
+since been removed; current authoring uses the public TraceAuthorSnapshot. These
 historical fixture results add no native field or flight claim.
 
 The installed IP launcher now initializes the explicit research project root before

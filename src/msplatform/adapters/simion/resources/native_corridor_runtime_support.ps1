@@ -71,12 +71,13 @@ function Protect-MrtofContinuationEvidence {
   return $Session
 }
 
-# Production adapter for run_two_prism_trial: only standalone source copies
-# enter SIMION; the native family belongs to a flight or its sequential workflow.
+# Build a current MR producer family from manifest-bound standalone copies.
+# Store ownership and consumer lifetime are supplied by the calling application.
 function New-NativeCorridorRuntimeFamily {
   [CmdletBinding()]
   param(
     [Parameter(Mandatory)][string]$BankGenerationDirectory,
+    [Parameter(Mandatory)][string]$StoreRoot,
     [Parameter(Mandatory)][string]$CacheKey,
     [Parameter(Mandatory)][string]$GenerationSha256,
     [Parameter(Mandatory)][string]$DestinationDirectory,
@@ -87,7 +88,7 @@ function New-NativeCorridorRuntimeFamily {
     [Parameter(Mandatory)][string]$RunId,
     [Collections.Generic.List[object]]$NativeOperationObservations=$null,[scriptblock]$InvokeNativeOperation=$null
   )
-  return New-NativeFastAdjustRuntimeFamily -GenerationDirectory $BankGenerationDirectory `
+  return New-NativeFastAdjustRuntimeFamily -GenerationDirectory $BankGenerationDirectory -StoreRoot $StoreRoot `
     -ExpectedCacheKey $CacheKey -ExpectedGenerationSha256 $GenerationSha256 `
     -ReceiptName 'mrtof_analyzer_corridor.standalone_responses.json' `
     -RawName 'mrtof_analyzer_corridor.pa#' -FamilyPrefix 'mrtof_analyzer_corridor' `
@@ -171,24 +172,6 @@ function Assert-NativeCorridorRuntimeSessionDirectory {
   throw 'Native workflow shared family requires a managed owner run.'
 }
 
-function Get-NativeCorridorRuntimeFamily {
-  [CmdletBinding()]
-  param(
-    [Parameter(Mandatory)]$Session,[Parameter(Mandatory)]$CapacityWorkflowSession,
-    [Parameter(Mandatory)][string]$BankGenerationDirectory,
-    [Parameter(Mandatory)][string]$CacheKey,[Parameter(Mandatory)][string]$GenerationSha256,
-    [Parameter(Mandatory)][string]$Python,[Parameter(Mandatory)][string]$RepoRoot,
-    [Parameter(Mandatory)][string]$SimionExe,[Parameter(Mandatory)]$ResourceLease,
-    [Parameter(Mandatory)][string]$RunId,
-    [Collections.Generic.List[object]]$NativeOperationObservations=$null,[scriptblock]$InvokeNativeOperation=$null
-  )
-  if([string]$CapacityWorkflowSession.status-ne'active'-or[string]::IsNullOrWhiteSpace([string]$Session.lease_id)-or
-     [string]$Session.lease_id-ne[string]$CapacityWorkflowSession.lease_id){
-    throw 'Native workflow runtime requires its active capacity lease.'
-  }
-  return Get-ManagedNativeCorridorRuntimeFamily @PSBoundParameters
-}
-
 function Suspend-NativeCorridorRuntimeSession {
   param([Parameter(Mandatory)]$Session)
   if($null-ne$Session.PSObject.Properties['guards']){
@@ -206,33 +189,6 @@ function Suspend-NativeCorridorRuntimeSession {
   }
 }
 
-function Get-NativeFamilyGeneratorIdentity {
-  param([Parameter(Mandatory)][string]$SimionExe)
-  $identity=[ordered]@{}
-  foreach($name in @('native_fast_adjust_runtime_support.ps1','assemble_native_fast_adjust_family.lua')){
-    $identity[$name]=(Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name) -Algorithm SHA256).Hash
-  }
-  $identity.simion_binary_sha256=(Get-FileHash -LiteralPath $SimionExe -Algorithm SHA256).Hash
-  return $identity
-}
-
-function Get-NativeRuntimeInventory {
-  param([Parameter(Mandatory)][string]$Directory,[Parameter(Mandatory)][string]$Python,[Parameter(Mandatory)][string]$RepoRoot)
-  $code=@'
-import json,sys
-from pathlib import Path
-from msplatform.io.file_identity import file_sha256_unbuffered
-p=Path(sys.argv[1]); names=[f'mrtof_analyzer_corridor.pa{i}' for i in range(9)]
-assert sorted(x.name for x in p.iterdir())==sorted(names), 'native runtime must contain exactly nine arrays'
-print(json.dumps([dict(name=n,bytes=(p/n).stat().st_size,sha256=file_sha256_unbuffered(p/n)) for n in names]))
-'@
-  $text=@(Invoke-RunToolRootContext -RepoRoot $RepoRoot -Operation {
-    & $Python -c $code $Directory
-    if($LASTEXITCODE-ne0){throw 'Private native family persisted inventory failed.'}
-  })
-  return @(($text-join"`n")|ConvertFrom-Json)
-}
-
 function Protect-ManagedNativeFamily {
   param([Parameter(Mandatory)]$Session,[switch]$FreshGeneration)
   $directory=Assert-NativeCorridorRuntimeSessionDirectory -Session $Session
@@ -247,112 +203,4 @@ function Protect-ManagedNativeFamily {
     }elseif(-not(Get-Item -LiteralPath $path).IsReadOnly){throw 'Native checkpoint member is no longer read-only; payload retained.'}
     $Session.guards+=,[IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
   }
-}
-
-function Open-NativeCorridorRuntimeCheckpoint {
-  param([Parameter(Mandatory)]$Session,[Parameter(Mandatory)]$CapacityWorkflowSession,
-    [Parameter(Mandatory)][string]$BankGenerationDirectory,[Parameter(Mandatory)][string]$CacheKey,
-    [Parameter(Mandatory)][string]$GenerationSha256,[Parameter(Mandatory)][string]$Python,
-    [Parameter(Mandatory)][string]$RepoRoot,[Parameter(Mandatory)][string]$SimionExe)
-  if($CapacityWorkflowSession.status-ne'active'-or$Session.lease_id-ne$CapacityWorkflowSession.lease_id){throw 'Native checkpoint requires the current active workflow lease.'}
-  $directory=Assert-NativeCorridorRuntimeSessionDirectory -Session $Session
-  $checkpoint=Get-Content -LiteralPath $Session.checkpoint_path -Raw|ConvertFrom-Json -AsHashtable
-  if($checkpoint.role-ne'mrtof_native_runtime_checkpoint'-or$checkpoint.status-ne'prepared'-or
-     [IO.Path]::GetFullPath([string]$checkpoint.directory)-ne$directory-or
-     $checkpoint.runtime_receipt.cache_key-ne$CacheKey-or$checkpoint.runtime_receipt.generation_sha256-ne$GenerationSha256-or
-     [IO.Path]::GetFullPath([string]$checkpoint.runtime_receipt.generation_directory)-ne[IO.Path]::GetFullPath($BankGenerationDirectory)-or
-     $checkpoint.runtime_receipt.controller_refine-ne'solutions={0}'-or
-     [bool]$checkpoint.runtime_receipt.response_refine_performed-or
-     [bool]$checkpoint.runtime_receipt.published_native_members_opened){
-    throw 'Native checkpoint field or PA-family format identity differs; payload retained.'
-  }
-  try{
-    Protect-ManagedNativeFamily -Session $Session
-    $members=@($checkpoint.members)
-    $expectedNames=@(0..8|ForEach-Object{'mrtof_analyzer_corridor.pa'+$_})
-    if($members.Count-ne9-or@(Compare-Object @($members.name) $expectedNames).Count-ne0){throw 'Native checkpoint member inventory differs; payload retained.'}
-    foreach($member in $members){
-      $file=Get-Item -LiteralPath (Join-Path $directory ([string]$member.name))
-      if([int64]$file.Length-ne[int64]$member.bytes){throw 'Native checkpoint member byte count differs; payload retained.'}
-    }
-    # The creation checkpoint already sealed every member SHA. Resume needs
-    # only the consumed family, so byte counts plus read-only live guards are
-    # sufficient; rereading roughly 75 GB on every controller start adds no
-    # new consumed evidence.
-    $Session|Add-Member -NotePropertyName members -NotePropertyValue $members -Force
-    # Generator and SIMION hashes are provenance of the one-time materializer,
-    # not the identity of an already sealed PA family.  Field identity is the
-    # response-bank generation above; format identity is the pa0..pa8 inventory
-    # and controller/response semantics.  Editing a generator comment or
-    # updating the executable must not invalidate unchanged read-only arrays.
-    $Session|Add-Member -NotePropertyName generator_identity -NotePropertyValue $checkpoint.generator_identity -Force
-    $Session.runtime=[pscustomobject]@{receipt=$checkpoint.runtime_receipt;controller_path=(Join-Path $directory 'mrtof_analyzer_corridor.pa0')}
-    $Session.resident_bytes=[int64](($members|Measure-Object -Property bytes -Sum).Sum)
-  }catch{Suspend-NativeCorridorRuntimeSession -Session $Session;throw}
-}
-
-function Get-ManagedNativeCorridorRuntimeFamily {
-  param([Parameter(Mandatory)]$Session,[Parameter(Mandatory)]$CapacityWorkflowSession,
-    [Parameter(Mandatory)][string]$BankGenerationDirectory,[Parameter(Mandatory)][string]$CacheKey,
-    [Parameter(Mandatory)][string]$GenerationSha256,[Parameter(Mandatory)][string]$Python,
-    [Parameter(Mandatory)][string]$RepoRoot,[Parameter(Mandatory)][string]$SimionExe,
-    [Parameter(Mandatory)]$ResourceLease,[Parameter(Mandatory)][string]$RunId,
-    [Collections.Generic.List[object]]$NativeOperationObservations=$null,[scriptblock]$InvokeNativeOperation=$null)
-  $directory=Assert-NativeCorridorRuntimeSessionDirectory -Session $Session
-  $reused=$null-ne$Session.runtime
-  if(-not$reused-and(Test-Path -LiteralPath $Session.checkpoint_path)){
-    $open=@{};foreach($key in $PSBoundParameters.Keys){if($key-notin@('ResourceLease','RunId','NativeOperationObservations','InvokeNativeOperation')){$open[$key]=$PSBoundParameters[$key]}}
-    Open-NativeCorridorRuntimeCheckpoint @open
-    $reused=$true
-  }
-  if(-not$reused-and(Test-Path -LiteralPath $directory)-and@(Get-ChildItem -LiteralPath $directory -Force).Count){
-    throw 'Incomplete private native family retained for owner recovery; automatic reconstruction forbidden.'
-  }
-  New-Item -ItemType Directory -Path $directory -Force|Out-Null
-  if($null-eq$Session.PSObject.Properties['execution_alias']-or-not$Session.execution_alias){
-    $alias=New-RunExecutionAlias -TargetDirectory $directory
-    $Session|Add-Member -NotePropertyName execution_alias -NotePropertyValue $alias.execution_alias -Force
-  }
-  if(-not$reused){
-    $runtime=New-NativeCorridorRuntimeFamily -BankGenerationDirectory $BankGenerationDirectory `
-      -CacheKey $CacheKey -GenerationSha256 $GenerationSha256 `
-      -DestinationDirectory $Session.execution_alias -Python $Python -RepoRoot $RepoRoot -SimionExe $SimionExe `
-      -ResourceLease $ResourceLease -RunId $RunId `
-      -NativeOperationObservations $NativeOperationObservations -InvokeNativeOperation $InvokeNativeOperation
-    $ResourceLease=$runtime.resource_lease
-    Protect-ManagedNativeFamily -Session $Session -FreshGeneration
-    $members=@(Get-NativeRuntimeInventory -Directory $directory -Python $Python -RepoRoot $RepoRoot)
-    $Session|Add-Member -NotePropertyName members -NotePropertyValue $members -Force
-    $Session|Add-Member -NotePropertyName generator_identity -NotePropertyValue (Get-NativeFamilyGeneratorIdentity -SimionExe $SimionExe) -Force
-    $runtime.receipt.controller_path=Join-Path $directory 'mrtof_analyzer_corridor.pa0'
-    $Session.runtime=[pscustomobject]@{receipt=$runtime.receipt;controller_path=$runtime.receipt.controller_path}
-    $Session.resident_bytes=[int64](($members|Measure-Object -Property bytes -Sum).Sum)
-    Write-RunJson -Path ($Session.checkpoint_path+'.pending') -Depth 30 -Value ([ordered]@{
-      schema_version=1;role='mrtof_native_runtime_checkpoint';status='prepared';directory=$directory
-      generator_identity=$Session.generator_identity;members=$members;runtime_receipt=$runtime.receipt
-    })
-    Move-Item -LiteralPath ($Session.checkpoint_path+'.pending') -Destination $Session.checkpoint_path -Force
-    $ownerOutputs=@((Join-Path $Session.owner_run_directory 'summary.json'),$Session.checkpoint_path)
-    $acceleratorCheckpoint=Join-Path $Session.owner_run_directory 'results/accelerator_runtime_checkpoint.json'
-    if(Test-Path -LiteralPath $acceleratorCheckpoint){$ownerOutputs+=$acceleratorCheckpoint}
-    $bootstrapPath=Join-Path $Session.owner_run_directory 'results/workpoint_bootstrap.json'
-    if(Test-Path -LiteralPath $bootstrapPath){$ownerOutputs+=$bootstrapPath}
-    Write-VerifiedRunManifest -Python $Python -RepoRoot $RepoRoot -RunConfig $Session.owner_run_config `
-      -Status checkpoint -Software @('SIMION 2020','Python 3.11','NumPy') `
-      -Outputs $ownerOutputs | Out-Host
-  }
-  $runtime=$Session.runtime
-  if($runtime.receipt.cache_key-ne$CacheKey-or$runtime.receipt.generation_sha256-ne$GenerationSha256-or
-     [IO.Path]::GetFullPath([string]$runtime.receipt.generation_directory)-ne[IO.Path]::GetFullPath($BankGenerationDirectory)){
-    throw 'Managed native family belongs to another bank; payload retained.'
-  }
-  if($Session.guards.Count-ne9){throw 'Managed native family has lost its guards.'}
-  foreach($index in 0..8){
-    $member=$Session.members[$index];$file=Get-Item -LiteralPath (Join-Path $directory $member.name)
-    if(-not$Session.guards[$index].CanRead-or$file.Length-ne$member.bytes-or-not$file.IsReadOnly){throw 'Managed native family member protection differs.'}
-  }
-  $receipt=[ordered]@{};foreach($key in $runtime.receipt.Keys){$receipt[$key]=$runtime.receipt[$key]}
-  $receipt.created_run_id=$runtime.receipt.run_id;$receipt.run_id=$RunId;$receipt.reused=$reused
-  $receipt.capacity_lease_id=$Session.lease_id;$receipt.checkpoint_path=$Session.checkpoint_path
-  return [pscustomobject]@{controller_path=(Join-Path $Session.execution_alias 'mrtof_analyzer_corridor.pa0');receipt=$receipt;resource_lease=$ResourceLease}
 }

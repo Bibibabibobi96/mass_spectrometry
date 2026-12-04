@@ -26,7 +26,7 @@ def postprocess_source_fixture(directory, *, unknown=False, cold=False, comsol_b
     source = parent / "inputs/source.ion"
     source.write_text("\n".join("0,524,1,0,0,0,0,0,1,1,1" for _ in range(100))+"\n", encoding="utf-8")
     budget = parent / "inputs/candidate_runtime.json"
-    budget.write_bytes((PROJECT_ROOT / "config/candidate_runtime.json").read_bytes())
+    budget.write_bytes((REPO_ROOT / "docs/history/projects/single_reflection_oa_tof_mass_analyzer/frozen_inputs/candidate_runtime.json").read_bytes())
     if comsol_bytes is not None:
         budget_document=load_json(budget)
         budget_document["artifact_capacity"]["comsol_bytes"]=comsol_bytes

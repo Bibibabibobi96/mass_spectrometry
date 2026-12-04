@@ -306,31 +306,29 @@ def _reconcile_group(store, binding_id: str, row, worker: dict, native: dict) ->
 
 
 def require_active_store_worker(store_root: Path, store_run_id: str, operation_id: str,
-                                process_id: int, started: int | None = None, *, label: str) -> dict:
-    """Read an existing Store/host writer registration without acquiring a grant."""
-    database = Path(store_root).resolve(strict=True) / "catalog.sqlite"
-    # The process owner records the worker before acknowledging launch. While
-    # registration is pending this worker cannot do any native work.
+        process_id: int, started: int | None = None, *, label: str) -> dict:
+    """Read the existing exact Store/host writer registration; never acquire a grant."""
+    database = Path(store_root).resolve(strict=True) / 'catalog.sqlite'
+    row = None
+    # Common process_owner records the worker before acknowledging launch. Allow
+    # only that bounded initial registration handoff, never native work meanwhile.
     deadline = time.monotonic() + 5.0
-    while True:
-        with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
-            rows = db.execute(
-                """SELECT host_state_path, host_token, host_owner, worker_started
-                   FROM native_bindings WHERE run_id=? AND operation_id=? AND worker_pid=?
-                   AND state='active'""",
-                (store_run_id, operation_id, process_id),
-            ).fetchall()
+    while row is None:
+        with closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True)) as db:
+            rows = db.execute('''SELECT host_state_path,host_token,host_owner,worker_started
+                FROM native_bindings WHERE run_id=? AND operation_id=? AND worker_pid=?
+                AND state='active' ''',
+                (store_run_id, operation_id, process_id)).fetchall()
         if len(rows) > 1:
-            raise ValueError(f"ambiguous {label} active worker")
-        if rows:
-            break
-        if time.monotonic() >= deadline:
-            raise ValueError(f"{label} has no exact active Store worker")
-        time.sleep(0.03)
-    state, token, owner_json, birth = rows[0]
-    if started is not None and not _same_creation_time(str(birth), str(started)):
-        raise ValueError(f"{label} worker creation identity differs")
-    owner = json.loads(owner_json)
-    host = validate_host_binding(Path(state), token, owner)["record"]
-    validate_host_worker(Path(state), token, owner, process_id, birth)
+            raise ValueError('ambiguous '+label+' active worker')
+        row = rows[0] if rows else None
+        if row is None:
+            if time.monotonic() >= deadline:
+                raise ValueError(label+' has no exact active Store worker')
+            time.sleep(.03)
+    state, token, owner, birth = row
+    if started is not None and not _same_creation_time(str(birth),str(started)):
+        raise ValueError(label+' worker creation identity differs')
+    host=validate_host_binding(Path(state),token,json.loads(owner))['record']
+    validate_host_worker(Path(state), token, json.loads(owner), process_id, birth)
     return host

@@ -10,10 +10,10 @@ def prepare(repo: Path, root: Path) -> None:
     project = repo / "src/msplatform/components/multi_reflection_tof"
     native = repo / "src/msplatform/adapters/simion/resources"
     copies = {
-        "program_current.lua": native / "mrtof_candidate.lua",
+        "program_current.lua": native / "mr_transport.lua",
         "program_current.voltage_waveforms.lua": native / "voltage_waveforms.lua",
         "program_current.mirror_cycle_counter.lua": native / "mirror_cycle_counter.lua",
-        "voltage_map_current.lua": project.parents[3] / "src/msplatform/adapters/simion/resources/candidate_voltage_map.lua",
+        "voltage_map_current.lua": project.parents[3] / "src/msplatform/adapters/simion/resources/mr_electrode_voltages.lua",
         "scientific_event_csv.lua": repo / "src/msplatform/adapters/simion/resources/scientific_event_csv.lua",
         "scientific_event_reconciliation.lua": repo / "src/msplatform/adapters/simion/resources/scientific_event_reconciliation.lua",
     }
@@ -27,7 +27,7 @@ def prepare(repo: Path, root: Path) -> None:
         records[name] = dict(source=file_record(source), frozen=file_record(target))
     # Explicit synthetic observation geometry. All drives zero, no real MR field.
     # This preserves the complete production callbacks and their existing timeout policy.
-    point = r"""return {
+    point = r"""return {schema_version=2,role='mrtof_native_transport_controls',accelerator_provider='orthogonal_accelerator',
  mirror_voltages_v={0,0,0,0,0},stripe_biases_v={0,0},prism_voltages_v={0,0},
  accelerator_voltages_v={0,0,0},accelerator_ring_voltages_v={0,0,0,0}, -- 4 endpoint slots + 4 rings = this fixture family's 8 IDs
  nonaccelerator_scale=1,detector_box_mm={100,100,100,101,101,101},detector_normal_project='+z',

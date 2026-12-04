@@ -223,7 +223,7 @@ class OriginalSourceStatusTests(unittest.TestCase):
     def test_failed_original_producer_refused(self):
         from types import SimpleNamespace
         from unittest.mock import patch
-        from msplatform.backends.simion import scalar_sample_binding as binding
+        from msplatform.results import scalar_sample_lineage as binding
         derived=SimpleNamespace(metadata={'derivation':'offline_from_published_raw_samples','original_samples_reference':{'manifest':{},'product_id':'samples'}})
         original=SimpleNamespace(metadata={},producer={'status':'failed'})
         with patch.object(binding,'open_artifact',return_value=original):

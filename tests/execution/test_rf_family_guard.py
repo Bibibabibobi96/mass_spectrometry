@@ -6,12 +6,12 @@ import unittest
 from pathlib import Path
 
 from msplatform.execution.manifest_publication import build_run_manifest
-from msplatform.backends.simion.native_source_guard import guard_simion_native_source
+from msplatform.adapters.simion.native_source_guard import guard_simion_native_source
 from msplatform.execution.native_source_guard import guard_native_source
 from msplatform.io.manifest_records import file_record
 from msplatform.results.artifacts import open_artifact
 from tests.contracts.test_support.rf_ip_inert_field import prepare_inert_field
-from msplatform.backends.simion.model import RF_IP_PHYSICS, compile_prepared_model
+from msplatform.adapters.simion.prepared_model import RF_IP_PHYSICS, compile_prepared_model
 
 
 @unittest.skipUnless(os.name == 'nt' and os.environ.get('MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH'), 'shared Windows host ledger required')

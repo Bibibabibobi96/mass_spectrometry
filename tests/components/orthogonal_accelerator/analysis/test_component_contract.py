@@ -46,9 +46,9 @@ class ComponentContractTest(unittest.TestCase):
                          "caller_supplied_repository_particle_release_spec__run_input_only__excluded_from_pa_geometry_identity")
         self.assertEqual(api["request_api"]["two_zone"]["geometry_authority"],
                          "provider_owned__consumer_requests_only_source_envelope_mesh_and_rigid_placement")
-        self.assertTrue((REPO / "src/msplatform/backends/simion/two_zone_candidate.py").is_file())
+        self.assertTrue((REPO / "src/msplatform/adapters/simion/two_zone_electrodes.py").is_file())
         self.assertEqual(api["request_api"]["three_zone"]["role"], "orthogonal_accelerator_bare_three_zone_requirements")
-        self.assertTrue((REPO / "src/msplatform/backends/simion/bare_three_zone_component.py").is_file())
+        self.assertTrue((REPO / "src/msplatform/adapters/simion/bare_three_zone_electrodes.py").is_file())
         self.assertEqual(descriptor["asset_references"]["types"], [])
 
     def test_consumers_explicitly_declare_provider_and_variant(self) -> None:

@@ -10,9 +10,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from msplatform.backends.simion.oatof_inputs import render_resolved_lua, render_program, render_fly2
+from msplatform.adapters.simion.oatof_inputs import render_resolved_lua, render_program, render_fly2
 from msplatform.compute.api import calculate
-from msplatform.compute.oa_simion_inputs import SimionInputsRequest, prepare_simion_inputs
+from msplatform.inputs.oa_simion_inputs import SimionInputsRequest
+from msplatform.applications.oa_simion_inputs import prepare_simion_inputs
 
 
 class SimionInputPreparationTests(unittest.TestCase):

@@ -19,10 +19,9 @@ def _open_simion_model(model: OpenedArtifact | Mapping[str, Any], context: Execu
     from datetime import datetime
     from functools import partial
     from uuid import uuid4
-    from msplatform.applications.simion_model_execution import execute_simion_open_model
-    from msplatform.backends.simion.field_closure import load_field_model
+    from msplatform.applications.simion_model_execution import execute_simion_open_model, prepare_view
+    from msplatform.applications.field_admission import load_field_model
     from msplatform.adapters.simion.prepared_model import model_geometry
-    from msplatform.backends.simion.model_view_preparation import prepare_view
     from msplatform.adapters.simion.resources import structural_seed_path
     from msplatform.io.manifest_records import file_record
     from msplatform.execution.owner import run_managed_stage

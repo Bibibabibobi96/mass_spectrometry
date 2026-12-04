@@ -13,7 +13,7 @@ import unittest
 
 from msplatform.execution.retention import verify_record
 from msplatform.execution.retention import file_record
-from msplatform.workflows.connection_inputs import resolve_assembly_recipe, verify_composition_plan
+from msplatform.applications.assembly import compile_assembly_files,verify_assembly_plan_file
 from msplatform.assembly.electrode_binding import ElectrodeKey, validate_electrode_bindings
 from msplatform.assembly.resolve_assembly import compile_assembly_layout, derive_assembly_scope
 from msplatform.contracts.machine_contracts import ContractError
@@ -65,8 +65,8 @@ def actual_fixture() -> tuple[dict, dict, dict]:
                         downstream=dict(instance_id=down, port_id=port), gap_mm=1,
                         coupling_mode="monolithic_joint_solve") for name, up, down, port in (
         ("a_to_b", "guide_a", "guide_b", "mechanical_entrance"), ("b_to_oa", "guide_b", "oa", "side_entry"))]
-    recipe = dict(schema_version=1, role="assembly_recipe", integration_id="instrument_assembly",
-                  recipe_id="actual_rf_rf_oa", assembly_frame_id="instrument_global",
+    recipe = dict(schema_version=3, role="assembly_composition", integration_id="instrument_assembly",
+                  assembly_frame_id="instrument_global",
                   position_tolerance_mm=1e-9, angular_tolerance_rad=1e-12,
                   instances=instances, connections=connections)
     return recipe, interfaces, dict(rf=resolved, rf_request=request, oa_request=oa_request)
@@ -100,7 +100,7 @@ class ScientificProviderAssemblyTests(unittest.TestCase):
     def test_actual_two_rf_instances_and_oa_compile_and_bind_in_one_frame(self):
         before = copy.deepcopy((self.recipe, self.interfaces, self.sources))
         plan = compile_assembly_layout(self.recipe, self.interfaces)
-        self.assertEqual(plan["schema_version"], 5)
+        self.assertEqual(plan["schema_version"], 7)
         self.assertEqual([row["schema_version"] for row in self.interfaces.values()], [3, 3, 3])
         checks = plan["connection_checks"]
         self.assertEqual([row["gap_mm"] for row in checks], [1, 1])
@@ -149,10 +149,10 @@ class ScientificProviderAssemblyTests(unittest.TestCase):
             root = Path(directory)
             recipe_path = write_json(root / "recipe.json", self.recipe)
             components_path = write_json(root / "components.json", self.interfaces)
-            plan = resolve_assembly_recipe(recipe_path, components_path, root)
-            self.assertEqual(plan["schema_version"], 5)
+            plan = compile_assembly_files(recipe_path, components_path, root)
+            self.assertEqual(plan["schema_version"], 7)
             plan_path = write_json(root / "plan.json", plan)
-            verify_composition_plan(plan_path, source_root=root)
+            verify_assembly_plan_file(plan_path, source_root=root)
             before = copy.deepcopy(plan)
             declaration = dict(instance_ids=["guide_b", "oa"], research_scope="last real RF and OA",
                                boundary_assumptions="first guide omitted only in declared local scope")
@@ -161,11 +161,11 @@ class ScientificProviderAssemblyTests(unittest.TestCase):
             self.assertEqual(local["scope"]["boundary_connection_ids"], ["a_to_b"])
             self.assertEqual(local["scope"]["connection_ids"], ["b_to_oa"])
             local_path = write_json(root / "local_plan.json", local)
-            verify_composition_plan(local_path, source_root=root)
+            verify_assembly_plan_file(local_path, source_root=root)
             self.assertEqual(plan, before)
             recipe_path.write_text(recipe_path.read_text(encoding="utf-8") + " ", encoding="utf-8")
             with self.assertRaisesRegex(ContractError, "stale"):
-                verify_composition_plan(plan_path, source_root=root)
+                verify_assembly_plan_file(plan_path, source_root=root)
 
     def test_missing_provider_record_stale_identity_and_unknown_version_fail(self):
         with tempfile.TemporaryDirectory() as directory:

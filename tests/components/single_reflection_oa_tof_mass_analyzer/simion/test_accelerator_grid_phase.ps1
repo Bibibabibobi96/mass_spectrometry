@@ -2,6 +2,8 @@ param(
   [string]$SimionExe = 'C:\Program Files\SIMION-2020\simion.exe',
   [string]$PythonExe = (Get-Command python -ErrorAction Stop).Path,
   [string]$ArtifactRoot = '',
+  [Parameter(Mandatory = $true)][string]$AnalysisStoreRoot,
+  [Parameter(Mandatory = $true)][long]$ReserveBytes,
   [string]$RunId = '',
   [switch]$ReuseExisting,
   [switch]$ForceFlights
@@ -10,9 +12,15 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+function Get-GridPhaseFileRecord([string]$Path) {
+  $item = Get-Item -LiteralPath $Path -ErrorAction Stop
+  if ($item.PSIsContainer) { throw "Expected file: $Path" }
+  return [ordered]@{path=$item.FullName; exists=$true; bytes=[long]$item.Length; sha256=(Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256).Hash; retention_role='required_evidence'}
+}
+
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..\..')).Path
 $projectRoot = Join-Path $repoRoot 'src\msplatform\components\single_reflection_oa_tof'
-$simionRoot = Join-Path $repoRoot 'src\msplatform\backends\simion\resources'
+$simionRoot = Join-Path $repoRoot 'src\msplatform\adapters\simion\resources'
 if (-not $ArtifactRoot) { $ArtifactRoot = $env:MASS_SPECTROMETRY_ARTIFACT_ROOT }
 if (-not $ArtifactRoot) { throw 'Explicit ArtifactRoot or MASS_SPECTROMETRY_ARTIFACT_ROOT is required.' }
 $ArtifactRoot = [IO.Path]::GetFullPath($ArtifactRoot)
@@ -29,7 +37,7 @@ $gem = Join-Path $simionRoot 'two_zone_accelerator.gem'
 $program = Join-Path $simionRoot 'oatof_ideal_grounded.lua'
 $fieldExporter = Join-Path $PSScriptRoot 'test_support\export_accelerator_grid_phase_field.lua'
 $logAnalyzer = Join-Path $simionRoot 'analyze_ideal_field_log.ps1'
-$pythonAnalyzer = Join-Path $repoRoot 'src\msplatform\workflows\oa_tof_design\analyze_accelerator_grid_phase.py'
+$pythonAnalyzer = Join-Path $repoRoot 'src\msplatform\applications\oa_accelerator_field.py'
 $fixedN100 = Join-Path $formalDir 'oatof_comsol_524amu_gaussian_N100.ion'
 $contract = Get-Content -LiteralPath (Join-Path $projectRoot 'config\resolved_geometry.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $geometry = $contract.geometry_mm
@@ -79,7 +87,9 @@ foreach ($case in $cases) {
   if ($case.Build) {
     $paSharp = Join-Path $caseModelDir 'accelerator.pa#'
     $case.Pa = Join-Path $caseModelDir 'accelerator.pa0'
-    if (-not $ReuseExisting -or -not (Test-Path -LiteralPath $case.Pa)) {
+    if ($ReuseExisting -and -not (Test-Path -LiteralPath $case.Pa -PathType Leaf)) { throw 'Recorded PA is missing; reuse refused. Use a new run identity.' }
+    if (-not $ReuseExisting) {
+      if (Test-Path -LiteralPath $case.Pa) { throw 'Existing PA cannot be overwritten; use a new run identity.' }
       Write-Host ("Building {0}: phase={1} mm, margins=({2},{3}) mm" -f $case.Name,$case.Phase,$case.Back,$case.Front)
       Invoke-SimionProcess @('--nogui','lua',$builder,$gem,$paSharp,
         ([string]$build.cell_xy_mm),([string]$build.cell_z_mm),
@@ -117,8 +127,19 @@ foreach ($case in $cases) {
     $fieldCsv = Join-Path $caseRunDir 'axis_field.csv'
     $env:OATOF_FORMAL_IOB_PATH = $fieldIob
     $env:OATOF_SIMION_FIELD_CSV = $fieldCsv
-    Invoke-SimionProcess @('--nogui','lua',$fieldExporter) $workbenchDir `
-      (Join-Path $caseRunDir 'field.log') (Join-Path $caseRunDir 'field.stderr.log')
+    $fieldReceipt = Join-Path $caseRunDir 'field_source.json'
+    $fieldIdentity = [ordered]@{pa=(Get-GridPhaseFileRecord $case.Pa); iob=(Get-GridPhaseFileRecord $fieldIob); exporter=(Get-GridPhaseFileRecord $fieldExporter); simion=(Get-GridPhaseFileRecord $SimionExe); name=$case.Name; phase=[double]$case.Phase; back=[double]$case.Back; front=[double]$case.Front}
+    if ($ReuseExisting) {
+      if (-not (Test-Path -LiteralPath $fieldReceipt -PathType Leaf) -or -not (Test-Path -LiteralPath $fieldCsv -PathType Leaf)) { throw 'Recorded field identity or sample is missing; reuse refused.' }
+      $recorded = Get-Content -LiteralPath $fieldReceipt -Raw -Encoding UTF8 | ConvertFrom-Json
+      $actualField = Get-GridPhaseFileRecord $fieldCsv
+      if (($recorded.identity | ConvertTo-Json -Depth 8 -Compress) -ne ($fieldIdentity | ConvertTo-Json -Depth 8 -Compress) -or $recorded.field.sha256 -ne $actualField.sha256 -or [long]$recorded.field.bytes -ne $actualField.bytes) { throw 'Recorded field identity differs; reuse refused.' }
+    } else {
+      if ((Test-Path -LiteralPath $fieldCsv) -or (Test-Path -LiteralPath $fieldReceipt)) { throw 'Existing field evidence cannot be overwritten; use a new run identity.' }
+      Invoke-SimionProcess @('--nogui','lua',$fieldExporter) $workbenchDir `
+        (Join-Path $caseRunDir 'field.log') (Join-Path $caseRunDir 'field.stderr.log')
+      [ordered]@{schema_version=1; identity=$fieldIdentity; field=(Get-GridPhaseFileRecord $fieldCsv)} | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $fieldReceipt -Encoding UTF8
+    }
 
     foreach ($run in @(
       [pscustomobject]@{ Name='single'; N=1; Ion=$singleIon },
@@ -126,8 +147,18 @@ foreach ($case in $cases) {
     )) {
       $stdout = Join-Path $caseRunDir ($run.Name + '.log')
       $stderr = Join-Path $caseRunDir ($run.Name + '.stderr.log')
-      $particleCsv = Join-Path $caseRunDir ($run.Name + '_particles.csv')
-      if ($ForceFlights -or -not $ReuseExisting -or -not (Test-Path -LiteralPath $particleCsv)) {
+      $receiptPath = Join-Path $caseRunDir ($run.Name + '_census_source.json')
+      $arrayIdentities = @(Get-ChildItem -LiteralPath $workbenchDir -File | Where-Object { $_.Name -match '\.pa[0-9]*$' } | Sort-Object Name | ForEach-Object { Get-GridPhaseFileRecord $_.FullName })
+      $identity = [ordered]@{ion=(Get-GridPhaseFileRecord $run.Ion); iob=(Get-GridPhaseFileRecord $candidateIob); fly2=(Get-GridPhaseFileRecord (Join-Path $workbenchDir 'oatof_ideal_grounded.fly2')); arrays=$arrayIdentities; pa=(Get-GridPhaseFileRecord $case.Pa); program=(Get-GridPhaseFileRecord $runtimeProgram); simion=(Get-GridPhaseFileRecord $SimionExe); name=$case.Name; phase=[double]$case.Phase; back=[double]$case.Back; front=[double]$case.Front; count=[int]$run.N; trajectory_quality=8}
+      if ($ReuseExisting -and -not $ForceFlights) {
+        if (-not (Test-Path -LiteralPath $receiptPath -PathType Leaf)) { throw 'Recorded flight identity is missing; reuse refused.' }
+        $receipt = Get-Content -LiteralPath $receiptPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        if (($receipt.identity | ConvertTo-Json -Depth 8 -Compress) -ne ($identity | ConvertTo-Json -Depth 8 -Compress) -or
+            ($receipt.log.sha256 -ne (Get-GridPhaseFileRecord $stdout).sha256) -or
+            ([long]$receipt.log.bytes -ne (Get-GridPhaseFileRecord $stdout).bytes)) { throw 'Recorded grid-phase flight identity differs; reuse refused.' }
+        & $logAnalyzer -Log $stdout -IonFile $run.Ion -Mode $case.Name -Distribution $run.Name | Out-Null
+      } else {
+        if ((Test-Path -LiteralPath $stdout) -or (Test-Path -LiteralPath $stderr) -or (Test-Path -LiteralPath $receiptPath)) { throw 'Existing grid-phase flight evidence cannot be overwritten; use a new run identity.' }
         Write-Host ("Flying {0} / {1}" -f $case.Name,$run.Name)
         $args = @('--nogui','fly','--trajectory-quality','8','--retain-trajectories','0','--particles',$run.Ion,
           '--adjustable','trajectory_quality=8','--adjustable','trajectory_log_enable=1',
@@ -138,7 +169,8 @@ foreach ($case in $cases) {
           $args = @('--default-num-particles',[string]$run.N) + $args
         }
         Invoke-SimionProcess $args $workbenchDir $stdout $stderr
-        & $logAnalyzer -Log $stdout -IonFile $run.Ion -Mode $case.Name -Distribution $run.Name -ParticleCsv $particleCsv | Out-Null
+        & $logAnalyzer -Log $stdout -IonFile $run.Ion -Mode $case.Name -Distribution $run.Name | Out-Null
+        [ordered]@{schema_version=1; identity=$identity; log=(Get-GridPhaseFileRecord $stdout)} | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $receiptPath -Encoding UTF8
       }
     }
   } finally {
@@ -154,26 +186,30 @@ foreach ($case in $cases) {
   $manifestCases.Add([pscustomobject]@{
     name=$case.Name; phase_mm=$case.Phase; back_margin_mm=$case.Back; front_margin_mm=$case.Front
     pa_path=$case.Pa
-    particle_csv=(Join-Path $caseRunDir 'fixedN100_particles.csv')
-    single_particle_csv=(Join-Path $caseRunDir 'single_particles.csv')
-    field_csv=(Join-Path $caseRunDir 'axis_field.csv')
+    log=(Get-GridPhaseFileRecord (Join-Path $caseRunDir 'fixedN100.log'))
+    ion=(Get-GridPhaseFileRecord $fixedN100)
+    field=(Get-GridPhaseFileRecord (Join-Path $caseRunDir 'axis_field.csv'))
   })
 }
 
 $manifest = [pscustomobject]@{
-  schema_version=1
+  schema_version=2
+  detector_radius_mm=[double]$contract.simion_detector_marker.active_radius_mm
   ideal_grid_model='simion_one_row_zero_width_native_transmission'
   cases=$manifestCases
 }
 $manifestPath = Join-Path $runDir 'grid_phase_manifest.json'
 $manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $manifestPath -Encoding utf8
-& $pythonExe -m msplatform.workflows.oa_tof_design.analyze_accelerator_grid_phase $manifestPath --output $resultDir
+if ($ReserveBytes -le 0) { throw 'ReserveBytes must be positive.' }
+$analysisJson = & $pythonExe -m msplatform.cli oa-grid-phase --manifest $manifestPath --artifact-root $AnalysisStoreRoot --reserve-bytes $ReserveBytes
 if ($LASTEXITCODE -ne 0) { throw "Grid-phase Python analysis failed with exit code $LASTEXITCODE" }
+$analysis = ($analysisJson -join "`n") | ConvertFrom-Json
+if ($analysis.status -ne 'PASS' -or -not $analysis.store_run_id -or -not $analysis.report.path) { throw 'Grid-phase Store result is incomplete.' }
 $runConfig = Join-Path $runDir 'run_config.json'
 [ordered]@{schema_version=1;run_id=$RunId;project='single_reflection_oa_tof_mass_analyzer';mode='accelerator_grid_phase';project_root=$projectRoot;inputs=[ordered]@{formal_iob=(Join-Path $formalDir 'oatof_ideal_grounded.iob');resolved_geometry='config/resolved_geometry.json'};ideal_grid_model='simion_one_row_zero_width_native_transmission'} |
   ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $runConfig -Encoding UTF8
 $summaryPath = Join-Path $runDir 'summary.json'
-[ordered]@{schema_version=1;role='oa_tof_accelerator_grid_phase_summary';status='success';case_count=$manifestCases.Count;results='results'} |
+[ordered]@{schema_version=1;role='oa_tof_accelerator_grid_phase_summary';status='success';case_count=$manifestCases.Count;results='results';analysis_store_run_id=$analysis.store_run_id;analysis_report=$analysis.report} |
   ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $summaryPath -Encoding UTF8
 $manifestArgs=@('-c','from msplatform.execution.manifest_publication import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)','--run-config',$runConfig,'--status','success','--software','SIMION 2020','--output',$summaryPath,'--output',$manifestPath)
 foreach($file in Get-ChildItem -LiteralPath $resultDir -Recurse -File){$manifestArgs+=@('--output',$file.FullName)}
@@ -182,4 +218,5 @@ foreach($file in Get-ChildItem -LiteralPath $modelScratch -Recurse -File){$manif
 if($LASTEXITCODE -ne 0){throw 'Grid-phase manifest failed.'}
 Write-Host "GRID_PHASE_DIAGNOSTIC_STATUS=PASS"
 Write-Host "Manifest: $manifestPath"
-Write-Host "Results: $resultDir"
+Write-Host "Native records: $resultDir"
+Write-Host "Analysis Store result: $($analysis.store_run_path)"

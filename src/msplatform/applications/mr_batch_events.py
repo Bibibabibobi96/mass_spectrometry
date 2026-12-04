@@ -1,0 +1,145 @@
+"""Validate complete MR batch observation coverage and publish merged evidence.
+
+The caller supplies the original batch order and cohort interval. This operation
+never selects survivors, regenerates births, or runs the native transport.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+from typing import Any
+
+from msplatform.io.file_identity import file_sha256
+from msplatform.execution.retention import file_record
+from msplatform.adapters.simion.mr_observations import (
+    read_scientific_events, copy_rebased_legacy_batch_log,
+    append_rebased_batch_trajectory, batch_completion_line, write_merged_batch_observations,
+)
+
+
+def merge_rebased_event_logs(
+    *, batches: list[tuple[Path, int, int]], particle_count: int,
+    output_path: Path, receipt_path: Path, particle_id_min: int = 1,
+    scientific_event_outputs: list[dict[str, Any] | None] | None = None,
+) -> dict[str, Any]:
+    if not batches:
+        raise ValueError("at least one batch log is required")
+    if scientific_event_outputs is not None:
+        return merge_declared_batches(batches=batches, declarations=scientific_event_outputs,
+            particle_count=particle_count, particle_id_min=particle_id_min, output_path=output_path, receipt_path=receipt_path)
+    # Explicit historical-log READ adapter. New materializers declare CSV and
+    # take the structured branch above; never duplicate native scientific output.
+    covered: list[int] = []
+    records = []
+    total_splats = 0
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = output_path.with_name(output_path.name + ".legacy.partial")
+    try:
+        with temporary.open("w", encoding="utf-8", newline="\n") as merged:
+            for path, offset, count in batches:
+                if offset < 0 or count < 1:
+                    raise ValueError("batch offset/count is invalid")
+                completions, log_identity = copy_rebased_legacy_batch_log(
+                    path, merged, offset=offset, count=count,
+                )
+                if len(completions) != 1 or completions[0].splats != count:
+                    raise ValueError(f"batch completion differs from its plan: {path}")
+                covered.extend(range(offset + 1, offset + count + 1))
+                total_splats += count
+                records.append({"path": str(path.resolve()), "sha256": log_identity,
+                                "offset": offset, "count": count})
+            expected_ids = list(range(particle_id_min, particle_id_min + particle_count))
+            if covered != expected_ids or total_splats != particle_count:
+                raise ValueError("batch logs do not cover the frozen cohort exactly once")
+            merged.write(batch_completion_line(particle_count))
+        temporary.replace(output_path)
+    finally:
+        temporary.unlink(missing_ok=True)
+    receipt = {
+        "schema_version": 1,
+        "role": "mrtof_rebased_batch_log_merge",
+        "status": "success",
+        "particle_count": particle_count,
+        "global_particle_ids": [expected_ids[0], expected_ids[-1]],
+        "all_batch_losses_retained": True,
+        "batches": records,
+        "merged_log": {"path": str(output_path.resolve()), "sha256": file_sha256(output_path).lower()},
+    }
+    receipt_path.parent.mkdir(parents=True, exist_ok=True)
+    receipt_path.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+    return receipt
+
+
+def merge_declared_batches(*, batches, declarations, particle_count, particle_id_min, output_path, receipt_path, batch_original_ids=None):
+    if len(batches) != len(declarations):
+        raise ValueError("every batch must declare its scientific event output")
+    records, events, covered = [], [], []
+    trajectory_path=receipt_path.with_name(receipt_path.stem+".trajectory.csv")
+    trajectory_created=False
+    for batch_number, ((log, offset, count), declaration) in enumerate(zip(batches, declarations, strict=True)):
+        actual_ids = batch_original_ids[batch_number] if batch_original_ids is not None else list(range(1,count+1))
+        rows, completions, log_identity = read_scientific_events(log, scientific_event_output=declaration)
+        if len(completions) != 1 or completions[0].splats != count:
+            raise ValueError("structured batch lacks exact native completion")
+        terminal = []
+        for row in rows:
+            local = int(row["ion"])
+            if local not in actual_ids:
+                raise ValueError("structured batch ID is outside its frozen interval")
+            row = dict(row, ion=local if batch_original_ids is not None else local+offset)
+            if row["kind"] == "terminal": terminal.append(local)
+            events.append(row)
+        if sorted(terminal) != sorted(actual_ids):
+            raise ValueError("structured batch lacks exact terminal coverage")
+        if declaration is not None and declaration.get("trajectory_path") is not None:
+            id_map = {local: local if batch_original_ids is not None else local + offset for local in actual_ids}
+            append_rebased_batch_trajectory(declaration=declaration,
+                trajectory_path=trajectory_path, id_map=id_map, append=trajectory_created)
+            trajectory_created=True
+        covered.extend(actual_ids if batch_original_ids is not None else range(offset+1,offset+count+1))
+        records.append(dict(path=str(log.resolve()),bytes=log.stat().st_size,sha256=log_identity,scientific_event_output=declaration,offset=offset,count=count))
+    expected=[particle for group in batch_original_ids for particle in group] if batch_original_ids is not None else list(range(particle_id_min,particle_id_min+particle_count))
+    if covered != expected:
+        raise ValueError("structured batches do not cover frozen cohort exactly once")
+    output_path.parent.mkdir(parents=True,exist_ok=True)
+    event_path=receipt_path.with_name(receipt_path.stem+".events.csv")
+    write_merged_batch_observations(event_path=event_path, output_path=output_path,
+        events=events, particle_count=particle_count)
+    event_record=file_record(event_path)
+    result=dict(schema_version=1,role="mrtof_rebased_batch_log_merge",status="success",particle_count=particle_count,
+        global_particle_ids=[expected[0],expected[-1]],all_batch_losses_retained=True,batches=records,
+        merged_log=file_record(output_path),scientific_event_output=dict(events_path=str(event_path.resolve()),events_record=event_record),
+        scientific_event_records=dict(events=event_record))
+    if trajectory_created:
+        result["scientific_event_output"]["trajectory_path"]=str(trajectory_path.resolve())
+        trajectory_record=file_record(trajectory_path)
+        result["scientific_event_output"]["trajectory_record"]=trajectory_record
+        result["scientific_event_records"]["trajectory"]=trajectory_record
+    receipt_path.write_text(json.dumps(result,indent=2)+"\n",encoding="utf-8")
+    return result
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    merge = sub.add_parser("merge")
+    merge.add_argument("--particle-count", required=True, type=int)
+    merge.add_argument("--particle-id-min", type=int, default=1)
+    merge.add_argument("--batch-log", action="append", nargs=3, required=True)
+    merge.add_argument("--output", required=True, type=Path)
+    merge.add_argument("--receipt", required=True, type=Path)
+    merge.add_argument("--batch-scientific-output", action="append")
+    args = parser.parse_args()
+    merge_rebased_event_logs(
+        batches=[(Path(path), int(offset), int(count)) for path, offset, count in args.batch_log],
+        particle_count=args.particle_count, output_path=args.output,
+        receipt_path=args.receipt, particle_id_min=args.particle_id_min,
+        scientific_event_outputs=([json.loads(value) for value in args.batch_scientific_output] if args.batch_scientific_output is not None else None),
+    )
+    print("MRTOF_BATCH_LOG_MERGE=PASS")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

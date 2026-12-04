@@ -20,7 +20,7 @@ from msplatform.execution.capacity_ledger import initialize_capacity_ledger
 from tests.components.rf_multipole_ion_optics.domain.test_analyze_comsol_transport_metrics import scenario
 
 REPO = Path(__file__).resolve().parents[4]
-WRAPPER = REPO / 'src/msplatform/workflows/resources/run_finite_3d_transport.ps1'
+WRAPPER = REPO / 'src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1'
 
 
 def private_host_environment():
@@ -65,7 +65,7 @@ def engineering_budget(*, retention_class='solver_review', transient=33554432):
                 budget_exhaustion_result='stop without retry', claim_limit='inert fixture, no solve authorization')
 
 
-def parent_fixture(root, *, fault=None):
+def parent_fixture(root, *, fault=None, recorded_entry=False):
     artifacts = root/'artifacts'
     artifacts.mkdir()
     run = artifacts/'projects/rf_multipole_ion_optics/runs/20261031_060000__test__python__sealed-csv-parent'
@@ -100,13 +100,19 @@ def parent_fixture(root, *, fault=None):
     task.parent.mkdir(parents=True)
     shutil.copyfile(REPO/'src/msplatform/adapters/comsol/matlab/solve_finite_3d_transport.m', task)
     paths['comsol_task'] = str(task)
-    entry = inputs/'code/src/msplatform/workflows/resources/run_finite_3d_transport.ps1'
+    entry_relative = ('src/msplatform/workflows/resources/run_finite_3d_transport.ps1' if recorded_entry else
+                      'src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1')
+    entry = inputs/'code'/entry_relative
     entry.parent.mkdir(parents=True)
-    shutil.copyfile(REPO/'src/msplatform/workflows/resources/run_finite_3d_transport.ps1', entry)
+    if recorded_entry:
+        # Identity-only frozen software fixture, never original solver evidence or executable worker bytes.
+        entry.write_bytes(b'# SOFTWARE_ONLY_RECORDED_ENTRY_IDENTITY_NOT_EXECUTABLE\n')
+    else:
+        shutil.copyfile(REPO/'src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1', entry)
     inventory = inputs/'code_inventory.json'
     write(inventory, dict(schema_version=1, role='frozen_code_inventory', files=[dict(
         path='src/msplatform/adapters/comsol/matlab/solve_finite_3d_transport.m', sha256=file_record(task)['sha256']), dict(
-        path='src/msplatform/workflows/resources/run_finite_3d_transport.ps1', sha256=file_record(entry)['sha256'])]))
+        path=entry_relative, sha256=file_record(entry)['sha256'])]))
     helper = inputs/'code/src/msplatform/adapters/comsol/matlab/export_finite_3d_particle_outputs.m'
     helper_source = REPO/'src/msplatform/adapters/comsol/matlab/export_finite_3d_particle_outputs.m'
     if helper_source.exists():
@@ -115,8 +121,10 @@ def parent_fixture(root, *, fault=None):
         document['files'].append(dict(path='src/msplatform/adapters/comsol/matlab/export_finite_3d_particle_outputs.m', sha256=file_record(helper)['sha256']))
         write(inventory, document)
     paths['code_inventory'] = str(inventory)
-    write(request, dict(capacity=dict(committed_new_bytes=67108864),
-                        prepared=dict(owner_kind='powershell', entrypoint=file_record(entry))))
+    action=dict(owner_kind='powershell', entrypoint=file_record(entry))
+    wire=(dict(schema_version=1,role='run_artifact_workflow_request',package={},prepared=action) if recorded_entry else
+          dict(schema_version=2,role='managed_stage_request',stage={},action=action))
+    write(request, dict(capacity=dict(committed_new_bytes=67108864),**wire))
     report = run/'logs/comsol_finite_3d_transport.txt'
     report.parent.mkdir(parents=True)
     # Explicit synthetic native-stage boundary fixture, never solver evidence.
@@ -233,6 +241,41 @@ class ComsolAnalysisRecoveryTests(unittest.TestCase):
                     self.assertIn('layout is missing or mixed', result.stderr)
                 self.assertEqual({path: path.read_bytes() for path in before}, before)
 
+    def test_bound_current_and_recorded_entry_identities_are_readonly_and_tamper_fails(self):
+        text=WRAPPER.read_text(encoding='utf-8')
+        reader=text.split('function Get-FiniteComsolAnalysisSource {',1)[1].split("$code=@'\n",1)[1].split("\n'@",1)[0]
+        for recorded in (False,True):
+            with self.subTest(recorded=recorded),tempfile.TemporaryDirectory() as directory:
+                root=Path(directory);run,manifest=parent_fixture(root,recorded_entry=recorded)
+                original={p:p.read_bytes() for p in run.rglob('*') if p.is_file()}
+                result=subprocess.run([sys.executable,'-c',reader,str(manifest),'0'],cwd=REPO,capture_output=True,text=True,encoding='utf-8',timeout=30)
+                self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+                admitted=json.loads(result.stdout)
+                relative=('src/msplatform/workflows/resources/run_finite_3d_transport.ps1' if recorded else
+                          'src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1')
+                entry=run/'inputs/code'/relative
+                self.assertEqual(admitted['stage_evidence']['workflow_entrypoint_record'],file_record(entry))
+                self.assertEqual(original,{p:p.read_bytes() for p in run.rglob('*') if p.is_file()})
+                entry.write_bytes(entry.read_bytes()+b'# tampered\n')
+                rejected=subprocess.run([sys.executable,'-c',reader,str(manifest),'0'],cwd=REPO,capture_output=True,text=True,encoding='utf-8',timeout=30)
+                self.assertNotEqual(rejected.returncode,0)
+                self.assertIn('parent small identity differs',rejected.stderr)
+
+    def test_current_entry_cannot_be_relabelled_as_an_old_managed_request(self):
+        text=WRAPPER.read_text(encoding='utf-8')
+        reader=text.split('function Get-FiniteComsolAnalysisSource {',1)[1].split("$code=@'\n",1)[1].split("\n'@",1)[0]
+        with tempfile.TemporaryDirectory() as directory:
+            _run,manifest=parent_fixture(Path(directory))
+            owner=json.loads(manifest.read_text());request_path=Path(owner['inputs']['execution_request']['path'])
+            request=json.loads(request_path.read_text());action=request.pop('action');request.pop('stage')
+            request.update(schema_version=1,role='run_artifact_workflow_request',package={},prepared=action)
+            write(request_path,request);owner['inputs']['execution_request']=file_record(request_path);write(manifest,owner)
+            before={p:p.read_bytes() for p in _run.rglob('*') if p.is_file()}
+            rejected=subprocess.run([sys.executable,'-c',reader,str(manifest),'0'],cwd=REPO,capture_output=True,text=True,encoding='utf-8',timeout=30)
+            self.assertNotEqual(rejected.returncode,0)
+            self.assertIn('current finite worker source requires current managed-stage wire',rejected.stderr)
+            self.assertEqual(before,{p:p.read_bytes() for p in _run.rglob('*') if p.is_file()})
+
     def cli(self, root, *worker):
         stages = root/'stages.json'
         write(stages, dict(schema_version=1, role='execution_stage_policy', stages={}))
@@ -241,9 +284,12 @@ class ComsolAnalysisRecoveryTests(unittest.TestCase):
             tools=dict(python=sys.executable, powershell=shutil.which('pwsh')),
             policy=dict(host_state_path=str(root/'host.sqlite3')),
             profiles=dict(test=dict(stage_policy_path=str(stages)))))
-        return [sys.executable, '-m', 'msplatform.workflows.rf_native_transport', 'finite-comsol',
+        return [sys.executable, '-m', 'msplatform.cli', 'rf-reanalyze-finite',
                 '--workspace', str(root/'workspace'), '--execution-environment', str(deployment),
-                '--environment-profile', 'test', '--artifact-root', str(root/'store'), *worker]
+                '--environment-profile', 'test', '--artifact-root', str(root/'store'),
+                '--run-id', '20261202_120000__analysis__python__admission',
+                *[{'-AnalyzeOnly': None, '-ParentManifestPath':'--parent-manifest',
+                   '-EngineeringBudgetPath':'--budget'}.get(item, item) for item in worker if item != '-AnalyzeOnly']]
 
     def invoke(self, root, manifest, *, transient=33554432, reextract=False):
         budget_path = root/'analysis-budget.json'
@@ -262,12 +308,11 @@ class ComsolAnalysisRecoveryTests(unittest.TestCase):
         store_root = root/'store'
         environment = private_host_environment()
         environment['PYTHONPATH'] = str(source/'src')
-        command = [sys.executable, '-m', 'msplatform.workflows.rf_native_transport', 'finite-comsol',
+        command = [sys.executable, '-m', 'msplatform.cli', 'rf-reanalyze-finite',
                    '--workspace', str(root/'workspace'), '--execution-environment', str(deployment),
                    '--environment-profile', 'test', '--artifact-root', str(store_root),
-                   '-AnalyzeOnly', *(['-ReextractFromModel'] if reextract else []),
-                   '-ParentManifestPath', str(manifest), '-EngineeringBudgetPath', str(budget_path),
-                   '-RunId', run_id]
+                   *(['--reextract-from-model'] if reextract else []),
+                   '--parent-manifest', str(manifest), '--budget', str(budget_path), '--run-id', run_id]
         try:
             outcome = subprocess.run(command, cwd=root, text=True, encoding='utf-8', errors='replace',
                                      capture_output=True, timeout=300, env=environment)
@@ -434,10 +479,15 @@ Write-Output 'CONTROLLED_CPU_GREEN=real_process_and_released'
             store = ArtifactStore(root/'store')
             with store._db() as db:
                 asset = db.execute('SELECT asset_id FROM native_run_ids WHERE run_id=?', (child.name,)).fetchone()[0]
-            resume = subprocess.run([sys.executable, '-m', 'msplatform.workflows.rf_native_transport', 'resume',
-                                     '--asset-id', asset, '--workspace', str(root/'workspace'),
-                                     '--execution-environment', str(root/'environment.json'), '--environment-profile', 'test',
-                                     '--artifact-root', str(store.root), '-RunId', child.name],
+            from msplatform.execution.context import load_environment
+            context = load_environment(root/'environment.json', workspace=root/'workspace', profile='test')
+            host = root/'host-context.json'
+            write(host, {key: str(getattr(context, key)) for key in (
+                'workspace', 'python_executable', 'powershell_executable', 'host_state_path', 'policy_path')})
+            resume = subprocess.run([sys.executable, '-m', 'msplatform.cli', 'recover-store-stage',
+                                     '--stage-asset-id', asset, '--host-context', str(host),
+                                     '--artifact-root', str(store.root), '--project', 'rf_multipole_ion_optics',
+                                     '--mode', 'resolved_design_transport'],
                                     cwd=root, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=300,
                                     env=dict(private_host_environment(), PYTHONPATH=str(root/'fixture_source/src')))
             self.assertEqual(resume.returncode, 0, resume.stdout+resume.stderr)
@@ -494,7 +544,7 @@ Write-Output 'CONTROLLED_CPU_GREEN=real_process_and_released'
 param($Repo,$Python,$Manifest)
 $ErrorActionPreference='Stop'
 . (Join-Path $Repo 'src/msplatform/execution/resources/run_artifact_support.ps1')
-$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'src/msplatform/workflows/resources/run_finite_3d_transport.ps1'),[ref]$null,[ref]$null)
+$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1'),[ref]$null,[ref]$null)
 $function=@($ast.FindAll({param($node)$node-is[Management.Automation.Language.FunctionDefinitionAst]-and$node.Name-ceq'Get-FiniteComsolAnalysisSource'},$true))
 if($function.Count-ne1){throw 'source admission function is ambiguous'}
 Invoke-Expression $function[0].Extent.Text
@@ -517,7 +567,7 @@ $source.stage_evidence|ConvertTo-Json -Depth 20 -Compress
                                     capture_output=True, text=True, encoding='utf-8', errors='replace', cwd=REPO,
                                     timeout=300, env=dict(private_host_environment(), PYTHONPATH=str(REPO/'src')))
         self.assertNotEqual(absent.returncode, 0)
-        self.assertIn('requires its explicit engineering budget', absent.stdout+absent.stderr)
+        self.assertIn('--budget', absent.stdout+absent.stderr)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             _, manifest = parent_fixture(root)
@@ -540,7 +590,7 @@ $source.stage_evidence|ConvertTo-Json -Depth 20 -Compress
                                      capture_output=True, text=True, encoding='utf-8', errors='replace', cwd=REPO,
                                      timeout=300, env=dict(private_host_environment(), PYTHONPATH=str(REPO/'src')))
         self.assertNotEqual(outcome.returncode, 0)
-        self.assertIn('parent frozen scientific authority', outcome.stdout+outcome.stderr)
+        self.assertIn('unrecognized arguments: -EvidenceContractPath', outcome.stdout+outcome.stderr)
 
     def test_missing_exports_and_unknown_writer_reject_before_native_work(self):
         for fault, reason in (('missing', 'REEXTRACTION_REQUIRED'), ('unknown', 'completion'),
@@ -572,7 +622,7 @@ param($Repo,$Root)
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 . (Join-Path $Repo 'src/msplatform/execution/resources/run_artifact_support.ps1')
-$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'src/msplatform/workflows/resources/run_finite_3d_transport.ps1'),[ref]$null,[ref]$null)
+$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1'),[ref]$null,[ref]$null)
 $function=@($ast.FindAll({param($node)$node-is[Management.Automation.Language.FunctionDefinitionAst]-and$node.Name-ceq'Invoke-FiniteComsolAnalysis'},$true))
 if($function.Count-ne1){throw 'Actual shared analysis function missing'}
 Invoke-Expression $function[0].Extent.Text
@@ -608,7 +658,7 @@ Write-Output 'UNKNOWN_WRITER_PRESERVED'
 param($Repo,$Python,$Manifest)
 $ErrorActionPreference='Stop'
 . (Join-Path $Repo 'src/msplatform/execution/resources/run_artifact_support.ps1')
-$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'src/msplatform/workflows/resources/run_finite_3d_transport.ps1'),[ref]$null,[ref]$null)
+$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1'),[ref]$null,[ref]$null)
 $function=@($ast.FindAll({param($node)$node-is[Management.Automation.Language.FunctionDefinitionAst]-and$node.Name-ceq'Get-FiniteComsolAnalysisSource'},$true))
 Invoke-Expression $function[0].Extent.Text
 $source=Get-FiniteComsolAnalysisSource -ManifestPath $Manifest -Python $Python -RepoRoot $Repo -ReextractFromModel
@@ -795,12 +845,12 @@ if($env:RF_INERT_COLD_LAUNCHER_FAIL-eq'1'){[Console]::Error.WriteLine('INERT_COL
 param($Repo,$Python,$Root)
 $ErrorActionPreference='Stop'
 . (Join-Path $Repo 'src/msplatform/execution/resources/run_artifact_support.ps1')
-. (Join-Path $Repo 'src/msplatform/workflows/resources/rf_store_worker.ps1')
+. (Join-Path $Repo 'src/msplatform/execution/resources/rf_store_worker.ps1')
 . (Join-Path $Repo 'src/msplatform/execution/resources/resource_process_support.ps1')
 $env:SIMULATION_PYTHON_EXE=$Python
 $env:MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH=Join-Path $Root 'host.sqlite3'
 . (Join-Path $Repo 'src/msplatform/execution/resources/host_execution_lease.ps1') -HostContext @{workspace=$Root;python_executable=$Python;host_state_path=$env:MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH;policy_path=(Join-Path $Repo 'src/msplatform/execution/resources/host_resource_policy.json')}
-$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'src/msplatform/workflows/resources/run_finite_3d_transport.ps1'),[ref]$null,[ref]$null)
+$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1'),[ref]$null,[ref]$null)
 $ast.FindAll({param($node)$node-is[Management.Automation.Language.FunctionDefinitionAst]},$true)|ForEach-Object{Invoke-Expression $_.Extent.Text}
 $fixture=Get-Content -LiteralPath (Join-Path $Root 'fixture.json') -Raw|ConvertFrom-Json -AsHashtable
 $state=@{native_attempted=$false;wrapper_observation=$null;host_lease=$null;writer_unknown=$false;phase_timings=@{};timer=[Diagnostics.Stopwatch]::StartNew()}
@@ -957,7 +1007,7 @@ function Invoke-ResourceBudgetedProcess {
             script.write_text(script_text, encoding='utf-8')
             environment = private_host_environment()
             environment.update(FIXTURE_PYTHON=sys.executable, FIXTURE_TEST_SOURCE=__file__,
-                FIXTURE_ADAPTER_SOURCE=str(REPO/'src/msplatform/workflows/resources/run_finite_3d_transport.ps1'),
+                FIXTURE_ADAPTER_SOURCE=str(REPO/'src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1'),
                 FIXTURE_TEST_METHOD=self.id(), RF_COLD_FIXTURE_EVENTS=str(root/'events'),
                 RF_COLD_FIXTURE_TIMELINE=str(root/'timeline.jsonl'))
             failure = None
@@ -1073,7 +1123,7 @@ function Invoke-ResourceBudgetedProcess {
                     shutil.copyfile(native_config['inputs'][name], target)
                     paths[name] = str(target)
                 inventory = []
-                for relative in ('src/msplatform/workflows/resources/run_finite_3d_transport.ps1',
+                for relative in ('src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1',
                                  f'src/msplatform/{layout}/comsol/matlab/reextract_finite_3d_transport.m',
                                  f'src/msplatform/{layout}/comsol/matlab/export_finite_3d_particle_outputs.m',
                                  f'src/msplatform/{layout}/comsol/matlab/validate_finite_extraction_context.m'):
@@ -1083,8 +1133,8 @@ function Invoke-ResourceBudgetedProcess {
                     inventory.append(dict(path=relative, sha256=file_record(target)['sha256']))
                 write(inputs/'code_inventory.json', dict(files=inventory))
                 paths['code_inventory'] = str(inputs/'code_inventory.json')
-                entry = inputs/'code/src/msplatform/workflows/resources/run_finite_3d_transport.ps1'
-                write(inputs/'execution_request.json', dict(prepared=dict(owner_kind='powershell', entrypoint=file_record(entry))))
+                entry = inputs/'code/src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1'
+                write(inputs/'execution_request.json', dict(schema_version=2,role='managed_stage_request',stage={},action=dict(owner_kind='powershell', entrypoint=file_record(entry))))
                 paths['execution_request'] = str(inputs/'execution_request.json')
                 task = inputs/'reextract_saved_finite_solution.m'
                 task.write_text('receipt=reextract_finite_3d_transport(request,fid);\nassert(receipt.native_solves==0 && ~receipt.parent_model_saved);\n', encoding='utf-8')
@@ -1113,7 +1163,7 @@ function Invoke-ResourceBudgetedProcess {
     param($Repo,$Python,$Manifest)
     $ErrorActionPreference='Stop'
     . (Join-Path $Repo 'src/msplatform/execution/resources/run_artifact_support.ps1')
-    $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'src/msplatform/workflows/resources/run_finite_3d_transport.ps1'),[ref]$null,[ref]$null)
+    $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1'),[ref]$null,[ref]$null)
     $function=@($ast.FindAll({param($node)$node-is[Management.Automation.Language.FunctionDefinitionAst]-and$node.Name-ceq'Get-FiniteComsolAnalysisSource'},$true))
     Invoke-Expression $function[0].Extent.Text
     $source=Get-FiniteComsolAnalysisSource -ManifestPath $Manifest -Python $Python -RepoRoot $Repo

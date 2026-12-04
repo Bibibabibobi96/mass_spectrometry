@@ -17,17 +17,19 @@ PROVIDER = "src/msplatform/components/multi_reflection_tof/provider.py"
 
 # Test-only entry: all scientific imports below are from the real frozen selection.
 ENTRY = r'''import json, pathlib, sys
-from msplatform.components.multi_reflection_tof import provider, candidate_contract, resolved_geometry
+from msplatform.components.multi_reflection_tof import provider, physical_model, resolved_geometry
+from msplatform.inputs.mr_physical_model import read_current_physical_model
 from msplatform.components.multi_reflection_tof.assembly_interface import resolve_assembly_interface as mr_interface
 from msplatform.components.orthogonal_accelerator.assembly_interface import resolve_assembly_interface as oa_interface
-from msplatform.backends.simion.oa_focus_plan import derive
-from msplatform.backends.simion import collision_overlay
+from msplatform.applications.oa_focus_model import derive_focus_pa
+from msplatform.applications import static_field_binding as collision_overlay
 from msplatform.adapters.simion import collision_pa
-from msplatform.backends.comsol.static_field_binding import verify_joint_asset_records
+from msplatform.applications.static_field_binding import verify_joint_asset_records
 from msplatform.assembly.resolve_assembly import compile_assembly_layout
-from msplatform.backends.simion.native_system_geometry import resolve_accelerator_iob_origin, resolve_oa_mr_direct_pose
+from msplatform.applications.oa_mr_geometry import resolve_accelerator_iob_origin
+from msplatform.assembly.models.oa_mr import resolve_oa_mr_direct_pose
 root = pathlib.Path(sys.argv[1]).resolve()
-collision_path = root / 'src/msplatform/backends/simion/collision_overlay.py'
+collision_path = root / 'src/msplatform/applications/static_field_binding.py'
 assert pathlib.Path(collision_overlay.__file__).resolve() == collision_path.resolve()
 assert pathlib.Path(collision_overlay.__spec__.origin).resolve() == collision_path.resolve()
 header_path = root / 'src/msplatform/adapters/simion/collision_pa.py'
@@ -43,11 +45,11 @@ else:
     raise AssertionError('incomplete overlay was accepted')
 inputs = pathlib.Path(sys.argv[2]).resolve()
 profile_id = sys.argv[3]
-for mod, relative in ((provider, 'provider.py'), (candidate_contract, 'candidate_contract.py'), (resolved_geometry, 'resolved_geometry.py')):
+for mod, relative in ((provider, 'provider.py'), (physical_model, 'physical_model.py'), (resolved_geometry, 'resolved_geometry.py')):
     expected = root / 'src/msplatform/components/multi_reflection_tof' / relative
     assert pathlib.Path(mod.__file__).resolve() == expected.resolve()
     assert pathlib.Path(mod.__spec__.origin).resolve() == expected.resolve()
-contract = candidate_contract.load_contract(inputs / 'candidate.json')
+contract = read_current_physical_model(inputs / 'physical_model.json').document
 profile = json.loads((inputs / 'oa.json').read_text(encoding='utf-8'))['geometry_profiles'][profile_id]
 requirements = resolved_geometry.build_two_zone_accelerator_requirements(contract, geometry_profile=profile)
 authority = {'accelerator_requirements': requirements, 'geometry_profile': profile, 'geometry_profile_id': profile_id}
@@ -57,12 +59,12 @@ assert result['assembly_interface']['schema_version'] == 3
 assert len(result['assembly_interface']['component_electrodes']) == 22
 plan = json.loads((inputs / 'plan.json').read_text(encoding='utf-8'))
 campaign = inputs / 'campaign.json'
-provider_plan = derive(campaign, geometry_profile=profile, mesh_mm_per_gu=[0.25, 0.25, 0.1])
+provider_plan = derive_focus_pa(campaign, geometry_profile=profile, mesh_mm_per_gu=[0.25, 0.25, 0.1])
 direct = resolve_oa_mr_direct_pose(provider_plan, plan)
 plan['components'][direct['oa_instance_id']] = oa_interface(provider_plan['requirements'], geometry_profile_id=profile_id, geometry_profile=profile)
 plan['components'][direct['mr_instance_id']] = mr_interface(result['resolved_design'], geometry_profile_id=profile_id, schema_version=3)
-plan = compile_assembly_layout(plan['recipe'], plan['components'])
-assert plan['schema_version'] == 5
+plan = compile_assembly_layout(plan['composition'], plan['components'])
+assert plan['schema_version'] == 7
 assert resolve_accelerator_iob_origin(contract, provider_plan, plan, accelerator_geometry_authority=authority, mr_source_design=source) == (0.0, -72.25, -6.0)
 print('MR_FROZEN_CONSUMER_PASS')
 '''
@@ -77,7 +79,7 @@ if ($Mode -eq 'freeze') {
   exit 0
 }
 $c=Get-Content -LiteralPath $Config -Raw -Encoding UTF8 | ConvertFrom-Json
-Invoke-IsolatedFrozenPythonModule -Python $Python -Package $c.package -Module frozen_mr_probe -Arguments @($c.snapshot,$c.fixture,$c.profile) -RequiredModuleNames @('msplatform.components.multi_reflection_tof.provider','msplatform.components.multi_reflection_tof.candidate_contract','msplatform.components.multi_reflection_tof.resolved_geometry','msplatform.backends.simion.collision_overlay') -ForbiddenRoots @($Repo) -WorkingDirectory $c.fixture | ConvertTo-Json -Depth 40 -Compress
+Invoke-IsolatedFrozenPythonModule -Python $Python -Package $c.package -Module frozen_mr_probe -Arguments @($c.snapshot,$c.fixture,$c.profile) -RequiredModuleNames @('msplatform.components.multi_reflection_tof.provider','msplatform.components.multi_reflection_tof.physical_model','msplatform.components.multi_reflection_tof.resolved_geometry','msplatform.applications.static_field_binding') -ForbiddenRoots @($Repo) -WorkingDirectory $c.fixture | ConvertTo-Json -Depth 40 -Compress
 '''
 
 
@@ -101,10 +103,10 @@ class MrProviderFreezeTests(unittest.TestCase):
             self.assertEqual(frozen.returncode, 0, frozen.stdout + frozen.stderr)
             snapshot = Path(json.loads(frozen.stdout)['execution_root'])
             for name, source in {
-                'candidate.json': ROOT / 'src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json',
+                'physical_model.json': ROOT / 'src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json',
                 'oa.json': ROOT / 'src/msplatform/components/orthogonal_accelerator/component_contract.json',
                 'campaign.json': ROOT / 'src/msplatform/components/orthogonal_accelerator/config/two_zone_component_focus_campaign.json',
-                'plan.json': ROOT / 'src/msplatform/workflows/config/oa_mr_two_zone_gap30_plan.json',
+                'plan.json': ROOT / 'tests/assembly/fixtures/oa_mr_gap30_current_plan.json',
             }.items():
                 shutil.copyfile(source, fixture / name)
                 self.assertEqual((fixture / name).read_bytes(), source.read_bytes())
@@ -150,20 +152,20 @@ class MrProviderFreezeTests(unittest.TestCase):
             self.assertNotEqual(tampered.returncode, 0, tampered.stdout + tampered.stderr)
             self.assertIn('Frozen Python dependency hash differs', tampered.stderr)
             provider.write_bytes(original)
-            collision = snapshot / 'src/msplatform/backends/simion/collision_overlay.py'
+            collision = snapshot / 'src/msplatform/applications/static_field_binding.py'
             collision_original = collision.read_bytes()
             collision.unlink()
             missing_collision = invoke('run')
             self.assertNotEqual(missing_collision.returncode, 0, missing_collision.stdout + missing_collision.stderr)
             self.assertIn('Frozen Python dependency is missing', missing_collision.stderr)
             omitted_collision = dict(package)
-            omitted_collision['files'] = [row for row in files if row['relative_path'] != 'src/msplatform/backends/simion/collision_overlay.py']
+            omitted_collision['files'] = [row for row in files if row['relative_path'] != 'src/msplatform/applications/static_field_binding.py']
             config.write_text(json.dumps({'package': omitted_collision, 'snapshot': str(snapshot), 'fixture': str(fixture), 'profile': PROFILE_ID}), encoding='utf-8')
             no_collision_backfill = invoke('run')
             self.assertNotEqual(no_collision_backfill.returncode, 0, no_collision_backfill.stdout + no_collision_backfill.stderr)
-            self.assertIn('msplatform.backends.simion.collision_overlay', no_collision_backfill.stderr)
+            self.assertIn('msplatform.applications.static_field_binding', no_collision_backfill.stderr)
             collision.write_bytes(collision_original)
-            for name, source in {'candidate.json': ROOT / 'src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json', 'oa.json': ROOT / 'src/msplatform/components/orthogonal_accelerator/component_contract.json', 'campaign.json': ROOT / 'src/msplatform/components/orthogonal_accelerator/config/two_zone_component_focus_campaign.json', 'plan.json': ROOT / 'src/msplatform/workflows/config/oa_mr_two_zone_gap30_plan.json'}.items():
+            for name, source in {'physical_model.json': ROOT / 'src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json', 'oa.json': ROOT / 'src/msplatform/components/orthogonal_accelerator/component_contract.json', 'campaign.json': ROOT / 'src/msplatform/components/orthogonal_accelerator/config/two_zone_component_focus_campaign.json', 'plan.json': ROOT / 'tests/assembly/fixtures/oa_mr_gap30_current_plan.json'}.items():
                 self.assertEqual((fixture / name).read_bytes(), source.read_bytes())
 
 
@@ -178,19 +180,16 @@ class FrozenCollectionGateBoundaryTests(unittest.TestCase):
             author = base / 'author'
             fixture = base / 'fixture'
             fixture.mkdir()
-            source_paths = (
-                'src/msplatform/__init__.py', 'src/msplatform/workflows/__init__.py',
-                'src/msplatform/workflows/oa_mr/__init__.py',
-                'src/msplatform/workflows/oa_mr/collection_gate.py',
-                'src/msplatform/execution/resources/frozen_python_package.ps1',
-            )
+            from msplatform.execution.inputs import enumerate_python_sources
+            source_paths = [*enumerate_python_sources(ROOT, package_roots=("src/msplatform",),
+                require_python_source=True), "src/msplatform/execution/resources/frozen_python_package.ps1"]
             for relative in source_paths:
                 target = snapshot / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(ROOT / relative, target)
             # A real competing author module is present throughout all cases.
             shutil.copytree(snapshot / 'src/msplatform', author / 'src/msplatform')
-            (author / 'src/msplatform/workflows/oa_mr/collection_gate.py').write_text(
+            (author / 'src/msplatform/applications/oa_mr_collection.py').write_text(
                 "raise RuntimeError('AUTHOR_FALLBACK_EXECUTED')\n", encoding='utf-8')
             contract = snapshot / 'contract.json'
             contract.write_text('{}', encoding='utf-8')
@@ -220,7 +219,7 @@ Invoke-FrozenCollectionGate -Frozen $frozen -Observation $Observation -Output $O
             env = {**os.environ, 'PYTHONPATH': str(author / 'src')}
             def invoke():
                 return subprocess.run([pwsh, '-NoProfile', '-File', str(script),
-                    str(ROOT / 'src/msplatform/workflows/resources/oa_mr.ps1'), str(descriptor),
+                    str(ROOT / 'src/msplatform/applications/resources/oa_mr_continuous_stage.ps1'), str(descriptor),
                     str(observation), str(output), sys.executable, str(author)], cwd=fixture,
                     env=env, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=90)
             positive = invoke()
@@ -228,7 +227,7 @@ Invoke-FrozenCollectionGate -Frozen $frozen -Observation $Observation -Output $O
             self.assertEqual(json.loads(output.read_text(encoding='utf-8'))['status'], 'accepted')
             self.assertIn('MRTOF_BUNCH_COLLECTION_GATE=accepted', positive.stdout)
             output.unlink()
-            module = snapshot / 'src/msplatform/workflows/oa_mr/collection_gate.py'
+            module = snapshot / 'src/msplatform/applications/oa_mr_collection.py'
             original = module.read_bytes()
             try:
                 module.unlink()
@@ -240,11 +239,11 @@ Invoke-FrozenCollectionGate -Frozen $frozen -Observation $Observation -Output $O
                 full_descriptor = descriptor.read_text(encoding='utf-8')
                 omitted = json.loads(full_descriptor)
                 omitted['identities'] = [entry for entry in omitted['identities']
-                    if entry['source_repo_path'] != 'src/msplatform/workflows/oa_mr/collection_gate.py']
+                    if entry['source_repo_path'] != 'src/msplatform/applications/oa_mr_collection.py']
                 descriptor.write_text(json.dumps(omitted), encoding='utf-8')
                 no_fallback = invoke()
                 self.assertNotEqual(no_fallback.returncode, 0)
-                self.assertIn('msplatform.workflows.oa_mr.collection_gate', no_fallback.stderr)
+                self.assertIn('msplatform.applications.oa_mr_collection', no_fallback.stderr)
                 self.assertNotIn('AUTHOR_FALLBACK_EXECUTED', no_fallback.stderr)
                 self.assertFalse(output.exists())
                 descriptor.write_text(full_descriptor, encoding='utf-8')
@@ -277,7 +276,11 @@ class PublicFrozenCollectionGateTests(unittest.TestCase):
             self.assertEqual(frozen.returncode, 0, frozen.stdout + frozen.stderr)
             data = json.loads(frozen.stdout)
             snapshot = Path(data['execution_root'])
-            relative = 'src/msplatform/workflows/oa_mr/collection_gate.py'
+            criterion = 'src/msplatform/components/multi_reflection_tof/collection_gate.py'
+            criterion_records = [row for row in data['identities'] if row['source_repo_path'] == criterion]
+            self.assertEqual(len(criterion_records), 1)
+            self.assertEqual((snapshot / criterion).read_bytes(), (ROOT / criterion).read_bytes())
+            relative = 'src/msplatform/applications/oa_mr_collection.py'
             module = snapshot / relative
             self.assertEqual(module.read_bytes(), (ROOT / relative).read_bytes())
             identities = [row for row in data['identities'] if row['source_repo_path'] == relative]
@@ -291,7 +294,7 @@ class PublicFrozenCollectionGateTests(unittest.TestCase):
             runner.write_text(r"""param($Repo,$Descriptor,$Observation,$Output,$Python)
 $ErrorActionPreference='Stop'
 $tokens=$null;$errors=$null
-$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'src/msplatform/workflows/resources/oa_mr.ps1'),[ref]$tokens,[ref]$errors)
+$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'src/msplatform/applications/resources/oa_mr_continuous_stage.ps1'),[ref]$tokens,[ref]$errors)
 $fn=$ast.Find({param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq 'Invoke-FrozenCollectionGate'},$true)
 if($null-eq$fn){throw 'Actual gate invocation function missing'}
 Invoke-Expression $fn.Extent.Text

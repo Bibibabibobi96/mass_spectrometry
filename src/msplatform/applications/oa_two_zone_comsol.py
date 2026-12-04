@@ -85,6 +85,10 @@ def _freeze_code(session, contract, analysis):
     selected += ['msplatform/'+path.relative_to(package).as_posix()
                  for directory in ('adapters/comsol/matlab', 'adapters/comsol/launcher')
                  for path in sorted((package/directory).rglob('*')) if path.is_file() and path.suffix in {'.m', '.ps1'}]
+    required_analysis = {'msplatform/inputs/oa_detector_analysis.py',
+        'msplatform/applications/oa_detector_analysis.py','msplatform/applications/oa_peak_analysis.py'}
+    if not required_analysis <= set(selected):
+        raise ValueError('two-zone frozen detector analysis source closure is incomplete')
     root = session.input_dir/'code'
     replacements = {'msplatform/components/single_reflection_oa_tof/config/'+name+'.json'
                     for name in ('resolved_geometry','analysis_contract')}
@@ -138,10 +142,14 @@ def execute_two_zone_model(session, *, contract, analysis, source_record, valida
             request_path = Path(_report_value(reports['solve_model'], 'PYTHON_ANALYSIS_REQUEST'))
             task = session.declare_file(session.input_dir/'analyze_detector.py', 'required_evidence')
             task.write_text("import sys\nfrom pathlib import Path\nroot=Path(sys.argv[1]).resolve()\nsys.path[:0]=[str(root)]\n"
-                "from msplatform.compute.api import calculate\nfrom msplatform.compute.oa_detector_analysis import DetectorAnalysisRequest\n"
-                "calculate(DetectorAnalysisRequest(Path(sys.argv[2])))\n"
-                "assert all(Path(v.__file__).resolve().is_relative_to(root) for n,v in tuple(sys.modules.items()) "
-                "if (n=='msplatform' or n.startswith('msplatform.')) and getattr(v,'__file__',None))\n",
+                "from msplatform.inputs.oa_detector_analysis import DetectorAnalysisRequest\n"
+                "from msplatform.applications.oa_detector_analysis import analyze_detector_events\n"
+                "def require_frozen_package():\n"
+                "    assert all(Path(v.__file__).resolve().is_relative_to(root) for n,v in tuple(sys.modules.items()) "
+                "if (n=='msplatform' or n.startswith('msplatform.')) and getattr(v,'__file__',None))\n"
+                "require_frozen_package()\n"
+                "analyze_detector_events(DetectorAnalysisRequest(Path(sys.argv[2])))\n"
+                "require_frozen_package()\n",
                 encoding='utf-8', newline='\n')
             try:
                 session.run_process(operation, executable=session.context.python_executable,

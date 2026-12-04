@@ -1,0 +1,1256 @@
+"""Admit one MR/IP static-field operation and prepare its frozen native inputs.
+
+This application selects explicit source/response/geometry operations, retains
+sealed ancestry, and delegates SIMION encoding and payload workers to its adapter.
+It neither launches a solver nor owns a second Store or scheduler.
+"""
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import math
+from pathlib import Path
+from typing import Any
+
+from msplatform.execution import retention as _records
+from msplatform.io.file_identity import file_sha256
+from msplatform.results import static_field_lineage as _lineage
+from msplatform.applications import static_field_binding as _admission
+from msplatform.assembly.models import mr_static_field as _assembly
+from msplatform.adapters.simion import static_field_codec as _codec
+from msplatform.adapters.simion.refine_numerics import (
+    resolve_native_refine_numerics, native_refine_options, native_refine_identity_matches,
+)
+from msplatform.components.multi_reflection_tof.candidate_voltage import PS_GROUPS, candidate_authority
+from msplatform.components.multi_reflection_tof.native_field_science import (
+    RESPONSE_NORMALIZATION_V, TE1_AXIS, _response_authority, _te1_basis_metadata,
+    check_mirror_parent_bounds,
+)
+
+from msplatform.components.multi_reflection_tof.native_field_science import compile_response_coefficients
+from msplatform.adapters.simion import mr_static_field as _native
+from msplatform.adapters.simion import gem_primitives, native_corridor_plan as _grid_validator
+from msplatform.applications.mr_field_authority import derive_reference_field_authority
+from msplatform.adapters.simion.mr_geometry import resolve_mr_geometry as resolve_geometry
+from msplatform.inputs.mr_physical_model import read_current_physical_model
+from msplatform.contracts.native_grid import _grid_shape, validate_generation_grid_pitch
+
+ROLE = "mrtof_native_static_field_provider_request"
+
+def _resolve_new_geometry(path: Path, source: dict[str, Any], numerical_contract: dict[str, Any]) -> dict[str, Any]:
+    """Replace only analyzer mirror solids; retain the frozen component assembly."""
+    contract = read_current_physical_model(path).document
+    for key in ("coordinate_system", "accelerator", "detector"):
+        if contract.get(key) != numerical_contract.get(key):
+            raise ValueError(f"geometry contract changes {key}; component/frame changes require a new assembly")
+    accelerator_geometry_authority = source["authority"]["assembly"].get("accelerator_geometry_authority")
+    if source["geometry"].get("schema_version") != 2 or not isinstance(accelerator_geometry_authority, dict):
+        raise ValueError("new mirror geometry requires schema2 source with complete frozen OA geometry authority; legacy fixed-field read remains available")
+    geometry = resolve_geometry(contract, accelerator_geometry_authority=accelerator_geometry_authority,
+                                accelerator_assembly=source["authority"]["assembly"])
+    mutable = {
+        "mirror_electrodes",
+        "mirror_ground_shields",
+        "mirror_e_closures",
+        "mirror_convergence_transform",
+        "metadata",
+    }
+    # The upper vacuum interval is mirror-derived; the chosen observation plane
+    # and prism-side bound remain fixed, rather than silently moving a target.
+    reference_key = "two_prism_low_field_reference_section"
+    if reference_key in geometry or reference_key in source["geometry"]:
+        references = []
+        for item in (geometry[reference_key], source["geometry"][reference_key]):
+            reference = copy.deepcopy(item)
+            reference["open_project_z_interval_mm"] = reference["open_project_z_interval_mm"][:1]
+            for key in ("upper_boundary_candidates_mm", "selected_upper_boundary_mm", "mirror_inner_face"):
+                reference["derivation"].pop(key, None)
+            references.append(reference)
+        if references[0] != references[1]:
+            raise ValueError("new mirror geometry must retain the observation plane and prism-side reference")
+        mutable.add(reference_key)
+    for key in set(geometry) | set(source["geometry"]):
+        if key not in mutable and geometry.get(key) != source["geometry"].get(key):
+            raise ValueError(f"geometry contract changes {key}; only mirror solids may change in this provider")
+    if geometry["detector"] != source["authority"]["assembly"]["detector"]:
+        raise ValueError("geometry contract differs from frozen detector assembly")
+    return geometry
+
+
+def _compile_ip_fine_extension(request: dict[str, Any]) -> dict[str, Any]:
+    """Reuse one ordinary operator, rebuilding only its extended IP fine domain."""
+    from msplatform.adapters.simion.ip_geometry import render_assembled_ip_gem as _gem
+    from msplatform.components.multi_reflection_tof.native_field_science import extend_fine_z_domain
+    from msplatform.adapters.simion.mr_geometry import ordinary_pa_file_bytes, _analyzer_geometry_lines
+    required = {"schema_version", "role", "source_binding_path", "source_field_manifest",
+                "numerical_contract_path", "reuse_source_levels", "ion_processor_local_domain_update"}
+    if (set(request) - {"run_id"} != required or request["schema_version"] != 1
+            or request["role"] != ROLE
+            or request["reuse_source_levels"] != ["parent", "window_1", "window_2", "window_3"]):
+        raise ValueError("IP fine extension requires its closed ordinary-only request and four exact reused levels")
+    source_path = Path(request["source_binding_path"]).resolve()
+    descriptor = _native.read(source_path)
+    source = _admission.load_binding(source_path)
+    if (not _assembly.ip_provider_metadata(source) or source.get("consumer_view") or descriptor.get("local_domain_update")
+            or descriptor.get("role") != "mrtof_native_static_field_binding"
+            or [w["name"] for w in source["refinement_windows"]]
+            != ["ion_processor_local", "positive_integer_grid_a", "negative_integer_grid_a", "covered_local"]):
+        raise ValueError("IP fine extension requires an ordinary complete IP source with unchanged route order")
+    source_owner = Path(source["manifest"])
+    _records.verify_record("IP extension source binding", _lineage._record(source_owner, source_path), base_dir=source_owner.parent)
+    contract_path = Path(request["numerical_contract_path"]).resolve()
+    if not _admission.native_numerics_match(source, contract_path):
+        raise ValueError("IP fine extension cannot change actual Refine stopping")
+    if Path(request["source_field_manifest"]).resolve() != source_owner.resolve():
+        raise ValueError("IP fine extension source manifest differs")
+    fine_source = source["refinement_windows"][0]
+    fine_grid, active = extend_fine_z_domain(fine_source["grid"], fine_source["active_box_mm"],
+        request["ion_processor_local_domain_update"], source["grid"])
+    # Compile through the ordinary public provider; no response bank or solver.
+    ordinary = {k: request[k] for k in required - {"reuse_source_levels", "ion_processor_local_domain_update"}}
+    if "run_id" in request:
+        ordinary["run_id"] = request["run_id"]
+    ordinary["candidate_voltages_v"] = {name: source["authority"]["analyzer_electrode_voltages_v"][ids[0]-1]
+                                       for name, ids in PS_GROUPS.items()}
+    plan = compile_request(ordinary)
+    if plan["candidate_authority"] != source["authority"] or plan["resolved_geometry"] != source["geometry"]:
+        raise ValueError("IP fine extension must preserve all voltages and geometry")
+    labels = ["parent", *plan["window_labels"]]
+    for label, original in zip(labels, [descriptor["parent"], *descriptor["refinement_windows"]], strict=True):
+        if label == "window_0":
+            continue
+        plan["levels"][label]["reuse_source"] = copy.deepcopy(original)
+        plan["levels"][label]["committed_new_bytes"] = 0
+        plan["levels"][label]["final_retained_estimate_bytes"] = 0
+        plan["levels"][label].pop("gem", None)
+    fine = plan["levels"]["window_0"]
+    if fine["parent_label"] != "parent":
+        raise ValueError("IP fine extension must retain its direct global parent dependency")
+    fine.update(box_mm=fine_grid["origin_mm"] + [fine_grid["origin_mm"][a]
+        + (fine_grid["dimensions"][a]-1)*fine_grid["pitch_mm"][a] for a in range(3)],
+        dimensions=fine_grid["dimensions"], active_box_mm=active)
+    _assembly._native_active_box(active, fine_grid)
+    fine["gem"], fine["geometry_report"] = _native.static_field_gem(plan["resolved_geometry"], plan["candidate_authority"],
+        fine, boundary_mode="x_mirror_five_faces")
+    pa_bytes = ordinary_pa_file_bytes(fine["dimensions"], fine["pitch_mm"])
+    surface_allowance = math.ceil(fine_source["records"]["surface"]["bytes"]
+                                  * fine_grid["dimensions"][2] / fine_source["grid"]["dimensions"][2])
+    committed = math.ceil(pa_bytes*1.05 + surface_allowance*1.1) + 16*1024**2
+    fine.update(committed_new_bytes=committed, final_retained_estimate_bytes=committed,
+        capacity_basis=dict(pa_node_bytes=pa_bytes, source_surface_bytes=surface_allowance,
+            allowance="5% PA + 10% z-extent-scaled source surface + 16MiB evidence; no reused PA copies"))
+    plan["ip_collision_build"] = dict(origin_mm=fine_grid["origin_mm"], pitch_mm=fine_grid["pitch_mm"],
+        dimensions=fine_grid["dimensions"], symmetry="x", pa_bytes=pa_bytes,
+        committed_new_bytes=committed, surface_allowance_bytes=surface_allowance,
+        refine_performed=False, fast_adjust_performed=False)
+    rows = source["authority"]["component_voltages_v"]
+    plan["ip_collision_build"]["gem"] = _gem(source["geometry"], source["geometry"]["ion_processor_electrodes"],
+        [r["voltage_v"] for r in rows if r["component_namespace"] == "ion_processor"],
+        source["authority"]["analyzer_electrode_voltages_v"], 0, fine, analyzer_geometry_lines=_analyzer_geometry_lines(source["geometry"]), occupancy=True)
+    plan["local_domain_update"] = dict(schema_version=1, role="mrtof_ip_fine_domain_update",
+        update=copy.deepcopy(request["ion_processor_local_domain_update"]),
+        reused_levels=copy.deepcopy(request["reuse_source_levels"]),
+        source_manifest=dict(path=str(source_owner.resolve()), bytes=source_owner.stat().st_size,
+                             sha256=file_sha256(source_owner)))
+    plan["committed_new_bytes"] = plan["final_retained_estimate_bytes"] = 2*committed
+    plan["protected_paths"] = sorted(set(plan["protected_paths"] + [str(source_owner.parent)]
+        + [str(Path(i["manifest"]).parent) for i in source["instances"]]
+        + [i["pa_path"] for i in source["instances"]]))
+    return plan
+
+
+def _compile_ip_fine_response_reuse(request: dict[str, Any]) -> dict[str, Any]:
+    """Rebuild the extended fine response with four sealed same-axis pure fields."""
+    required = {"schema_version", "role", "source_binding_path", "source_field_manifest",
+                "numerical_contract_path", "response_axis", "reuse_response_basis_path", "reuse_source_levels"}
+    if (set(request) - {"run_id"} != required or request["schema_version"] != 1 or request["role"] != ROLE
+            or request["response_axis"] not in {"p1", "p2"}
+            or request["reuse_source_levels"] != ["parent", "window_1", "window_2", "window_3"]):
+        raise ValueError("IP fine response reuse requires its closed pure P1/P2 request")
+    source = _admission.load_binding(Path(request["source_binding_path"]))
+    old_path = Path(request["reuse_response_basis_path"]).resolve()
+    old_descriptor = _native.read(old_path)
+    if old_descriptor.get("response_level_reuse"):
+        raise ValueError("IP fine response reuse requires an original complete pure response")
+    old_source = _lineage._load_operator_ancestry(Path(old_descriptor["source_binding_path"]),
+        copy_owner=Path(old_descriptor["refinement_windows"][0]["manifest"]))
+    old = _admission.load_native_response_basis(old_path, old_source)
+    _admission.validate_ip_fine_response_reuse(old, source, request["response_axis"])
+    ordinary_request = {k: v for k, v in request.items() if k not in {"reuse_response_basis_path", "reuse_source_levels"}}
+    plan = compile_request(ordinary_request)
+    if plan["candidate_authority"] != old["authority"]:
+        raise ValueError("IP fine response reuse differs from exact pure voltage authority")
+    for label, original in zip(["parent", *plan["window_labels"]],
+            [old_descriptor["parent"], *old_descriptor["refinement_windows"]], strict=True):
+        if label == "window_0":
+            continue
+        spec = plan["levels"][label]
+        spec.update(reuse_source=copy.deepcopy(original), committed_new_bytes=0, final_retained_estimate_bytes=0)
+        spec.pop("gem", None)
+    if plan["levels"]["window_0"]["parent_label"] != "parent":
+        raise ValueError("IP fine response requires its direct reused pure parent")
+    old_owner = Path(old["refinement_windows"][0]["manifest"])
+    plan["response_level_reuse"] = dict(schema_version=1, role="mrtof_ip_fine_response_reuse",
+        axis=request["response_axis"], reused_levels=copy.deepcopy(request["reuse_source_levels"]),
+        source_basis=dict(path=str(old_path), bytes=old_path.stat().st_size, sha256=file_sha256(old_path)),
+        source_basis_manifest=dict(path=str(old_owner.resolve()), bytes=old_owner.stat().st_size,
+                                   sha256=file_sha256(old_owner)))
+    plan["inputs"]["reused_response_basis"] = str(old_path)
+    plan["protected_paths"] = sorted(set(plan["protected_paths"] + [str(old_owner.parent), str(old_path)]
+        + [str(Path(i["manifest"]).parent) for i in source["instances"]]
+        + [i["pa_path"] for i in source["instances"]]))
+    fine = plan["levels"]["window_0"]
+    plan["committed_new_bytes"] = fine["committed_new_bytes"]
+    plan["final_retained_estimate_bytes"] = fine["final_retained_estimate_bytes"]
+    return plan
+
+
+def _compile_collision_overlay(request: dict[str, Any]) -> dict[str, Any]:
+    required = {"schema_version", "role", "source_binding_path", "source_field_manifest",
+                "numerical_contract_path", "collision_overlay_update"}
+    if set(request)-{"run_id"} != required or request["schema_version"] != 1 or request["role"] != ROLE:
+        raise ValueError("unsupported collision-only overlay request")
+    run_id = request.get("run_id")
+    if run_id is not None and (not isinstance(run_id, str) or not run_id or run_id in {".", ".."} or any(c in run_id for c in "/\\")):
+        raise ValueError("invalid overlay run_id")
+    path = Path(request["source_binding_path"]).resolve()
+    if _native.read(path).get("role") != "mrtof_native_static_field_binding":
+        raise ValueError("collision overlay source must be an original ordinary or materialized native binding")
+    source = _admission.load_binding(path)
+    owner = Path(source.get("descriptor_owner", source["manifest"])).resolve()
+    if Path(request["source_field_manifest"]).resolve() != owner:
+        raise ValueError("collision overlay source descriptor owner differs")
+    record = _lineage._record(owner, path)
+    _records.verify_record("collision overlay source", record, base_dir=owner.parent)
+    contract_path = Path(request["numerical_contract_path"]).resolve()
+    patch = _admission.collision_overlay_plan(source, request["collision_overlay_update"], _native.read(contract_path))
+    source_plan = _native.read(Path(source["sources"]["numerical_plan"]))
+    limits = copy.deepcopy(source_plan["resource_limits"])
+    if limits.get("automatic_retry_count") != 0:
+        raise ValueError("collision overlay cannot enable automatic retry")
+    protected = [str(owner.parent), str(path)]
+    for level in [source, *source["refinement_windows"]]:
+        protected += [level["manifest"], *[v for v in level["sources"].values() if v]]
+    for instance in source["instances"]:
+        protected += [instance["manifest"], instance["pa_path"]]
+    return dict(schema_version=1, role="mrtof_native_static_field_provider_plan", operation="collision_overlay",
+                run_id=run_id, project=_native.PROJECT, inputs=dict(source_binding=str(path), source_manifest=str(owner),
+                numerical_contract=str(contract_path)), protected_paths=sorted(set(protected)), levels={},
+                execution_order=[], window_labels=[], source_authority=source["authority"],
+                candidate_authority=source["authority"], resolved_geometry=source["geometry"],
+                source_binding_record={k: record[k] for k in ("path", "bytes", "sha256")}, source_descriptor_owner=str(owner), resource_limits=limits,
+                guard_paths=sorted({v for v in protected if Path(v).suffix.lower() == ".pa" or v.endswith(".pa-surf")}),
+                analyzer_collision_patch_build=patch, committed_new_bytes=patch["committed_new_bytes"],
+                final_retained_estimate_bytes=patch["committed_new_bytes"], automatic_retry_count=0,
+                refine_stopping="not_performed_collision_only", fly_authorized=False, qualification_passed=False,
+                official_sources=[dict(title="SIMION Multiple PAs", url="https://simion.com/info/multiple_pas.html",
+                    consulted="2026-10-18", installed_version="SIMION 2020",
+                    method="Highest-priority instance replaces the complete overlap volume, including vacuum; project collision-only overlay uses unchanged field callback."),
+                    dict(title="SIMION GEM Geometry File", url="https://simion.com/info/gem_geometry_file.html",
+                    consulted="2026-10-18", installed_version="SIMION 2020",
+                    method="Native gem2pa of the same complete analyzer CSG; fractional surface; electric_ persists refinable=false (supported since 8.1.1.0); no Refine/Fast Adjust."),
+                    dict(title="SIMION 2020 official MATLAB PA writer", path="C:/Program Files/SIMION-2020/examples/matlab/simion_pa_save.m",
+                    consulted="2026-10-18", installed_version="SIMION 2020",
+                    method="NOTREFINABLE = 2^28 in mirrordata; collision-only header validation accepts this documented flag, leaving affine composition readers unchanged.")])
+
+
+def _compile_refinement_plan(request, source, authority, geometry, geometry_path, numerical_contract,
+                            contract_path, numerics, reused, response_axis, response_basis,
+                            mirror_paths, reused_basis, run_id, *, load_response_basis):
+    """Admit sealed solve ancestry and plan the existing native field operation."""
+    layout = (_assembly.ip_source_layout(source) if _assembly.ip_provider_metadata(source) else
+              numerical_contract["simion"]["numerical_profiles"]["native_static_field"].get("target_layout"))
+    if (
+        not isinstance(layout, dict)
+        or set(layout) != {"parent", "windows"}
+        or not isinstance(layout["windows"], list)
+        or len(layout["windows"]) != len(source["refinement_windows"])
+    ):
+        raise ValueError("explicit target_layout must match source window priority length")
+    labels = ["window"] if len(layout["windows"]) == 1 else [f"window_{i}" for i in range(len(layout["windows"]))]
+    sources = dict(zip(["parent", *labels], [source, *source["refinement_windows"]]))
+    identities = {
+        (Path(level["manifest"]).resolve(), Path(level["sources"]["scalar_pa"]).resolve()): label
+        for label, level in sources.items()
+    }
+    if len(identities) != len(sources):
+        raise ValueError("source levels require distinct sealed PA identities")
+    levels = {}
+    inputs = {
+        "source_binding": str(Path(request["source_binding_path"]).resolve()),
+        "numerical_contract": str(contract_path),
+        "grid_validator": str(Path(_grid_validator.__file__).resolve()),
+    }
+    ancestry_bindings = [source]
+    if _assembly.ip_provider_metadata(source):
+        from msplatform.adapters.simion import ip_geometry
+
+        inputs["ion_processor_emitter"] = str(Path(ip_geometry.__file__).resolve())
+        inputs["gem_primitives"] = str(Path(gem_primitives.__file__).resolve())
+    if reused_basis is not None:
+        inputs["source_response_basis"] = inputs["source_binding"]
+        inputs["source_binding"] = reused_basis["source_binding_path"]
+    if geometry_path is not None:
+        inputs["geometry_contract"] = str(geometry_path)
+    if response_axis == TE1_AXIS:
+        inputs["te1_reference"] = str(Path(request["te1_reference_path"]).resolve())
+    protected = [request["source_binding_path"]]
+    targets = dict(zip(["parent", *labels], [layout["parent"], *layout["windows"]]))
+    for label, level in sources.items():
+        manifest = Path(level["manifest"])
+        path = Path(level["sources"]["numerical_plan"])
+        _lineage._record(manifest, path)
+        original = _lineage._read(path)
+        source_plan = original
+        # Composition stores the consumer grid, not the original full solve.
+        # Recover only sealed small numerical ancestry; no retired PA is opened.
+        solve_manifest = manifest
+        seen = {path.resolve()}
+        while original.get("source_solve_plan_path") is not None:
+            ancestor = Path(original["source_solve_plan_path"]).resolve()
+            solve_manifest = Path(original["source_solve_manifest"]).resolve()
+            if ancestor in seen:
+                raise ValueError("source numerical solve ancestry contains a cycle")
+            _records.verify_record("source_solve_plan", _lineage._record(solve_manifest, ancestor), base_dir=solve_manifest.parent)
+            inherited = _lineage._read(ancestor)
+            if any(
+                inherited.get(key) != original.get(key)
+                for key in (
+                    "box_mm",
+                    "pitch_mm",
+                    "dimensions",
+                    "mirror_axes",
+                    "surface",
+                    "boundary_mode",
+                    "ordinary_static_pa",
+                )
+            ):
+                raise ValueError("composition consumer grid differs from its sealed source solve")
+            inputs[label + "_solve_ancestor_" + str(len(seen))] = str(ancestor)
+            inputs[label + "_solve_manifest_" + str(len(seen))] = str(solve_manifest)
+            seen.add(ancestor)
+            original, path = inherited, ancestor
+        consumer_plan = original
+        if original.get("crop") is not None:
+            full_path = original.get("full_solve_plan_path")
+            if not isinstance(full_path, str) or not full_path:
+                raise ValueError("cropped source requires sealed full_solve_plan_path")
+            path = Path(full_path).resolve()
+            _records.verify_record("full_solve_plan", _lineage._record(solve_manifest, path), base_dir=solve_manifest.parent)
+            original = _lineage._read(path)
+            if (
+                path == Path(level["sources"]["numerical_plan"]).resolve()
+                or original.get("full_solve_plan_path") is not None
+                or any(
+                    original.get(k) != consumer_plan.get(k)
+                    for k in (
+                        "pitch_mm",
+                        "mirror_axes",
+                        "surface",
+                        "parent_pa",
+                        "parent_manifest",
+                        "frozen_input",
+                        "resolved_geometry",
+                        "boundary_mode",
+                        "ordinary_static_pa",
+                    )
+                )
+                or original["box_mm"][:3] != consumer_plan["box_mm"][:3]
+                or original["box_mm"][4:] != consumer_plan["box_mm"][4:]
+                or original["box_mm"][3] <= consumer_plan["box_mm"][3]
+                or original.get("crop", {}).get("consumer_dimensions") != consumer_plan["dimensions"]
+                or original.get("crop", {}).get("consumer_box_mm") != consumer_plan["box_mm"]
+            ):
+                raise ValueError("full solve source differs from its cropped physical grid")
+        grid = {k: copy.deepcopy(original[k]) for k in ("box_mm", "pitch_mm", "dimensions", "mirror_axes", "surface")}
+        target = targets[label]
+        if (
+            not isinstance(target, dict)
+            or not {"pitch_mm"} <= set(target)
+            or set(target) - {"pitch_mm", "stored_xmax_mm", "box_mm"}
+            or label == "parent"
+            and "stored_xmax_mm" in target
+        ):
+            raise ValueError("invalid target layout level")
+        grid["pitch_mm"] = copy.deepcopy(target["pitch_mm"])
+        active = copy.deepcopy(level.get("active_box_mm"))
+        if "box_mm" in target:
+            box = target["box_mm"]
+            if (
+                not reused
+                or label not in {"window_0", "window_1"}
+                or not isinstance(box, list)
+                or len(box) != 6
+                or any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in box)
+                or any(box[a] != original["box_mm"][a] for a in (0, 1, 2, 3, 5))
+                or box[4] < original["box_mm"][4]
+                or grid["pitch_mm"] != original["pitch_mm"]
+            ):
+                raise ValueError("mirror box override may only extend y maximum at unchanged pitch")
+            grid["box_mm"] = copy.deepcopy(box)
+            active[1][1] += box[4] - original["box_mm"][4]
+        if response_basis is not None and (
+            grid["pitch_mm"] != source_plan["pitch_mm"]
+            or ("stored_xmax_mm" in target) != (consumer_plan.get("crop") is not None)
+            or "stored_xmax_mm" in target
+            and target["stored_xmax_mm"] != source_plan["box_mm"][3]
+        ):
+            raise ValueError("response target layout must match the actual baseline grid and crop")
+        quantum = validate_generation_grid_pitch(numerical_contract, grid["pitch_mm"])
+        if "box_mm" in target and not math.isclose(
+            grid["box_mm"][4] / quantum, round(grid["box_mm"][4] / quantum), abs_tol=1e-8, rel_tol=0
+        ):
+            raise ValueError("mirror y maximum must align with grid generation quantum")
+        grid["dimensions"] = _grid_shape(grid["box_mm"], grid["pitch_mm"])
+        if geometry_path is not None and label == "parent":
+            check_mirror_parent_bounds(geometry, grid["box_mm"])
+        parent_label = None
+        if label != "parent":
+            identity = (Path(source_plan["parent_manifest"]).resolve(), Path(source_plan["parent_pa"]).resolve())
+            parent_label = identities.get(identity)
+            if parent_label is None or parent_label == label:
+                raise ValueError("source window boundary parent is not a declared distinct level")
+        mode = "grounded_enclosure" if label == "parent" else "x_mirror_five_faces"
+        gem, report = _native.static_field_gem(geometry, authority, grid, boundary_mode=mode)
+        if original.get("resource_limits", {}).get("automatic_retry_count") != 0:
+            raise ValueError("native provider requires no automatic retry")
+        pa_bytes = math.prod(grid["dimensions"]) * 8 + 56
+        surface_bytes = level["records"]["surface"]["bytes"]
+        committed_bytes = math.ceil(pa_bytes * 1.05 + surface_bytes * 1.1) + 16 * 1024**2
+        levels[label] = dict(
+            grid,
+            boundary_mode=mode,
+            ordinary_static_pa=True,
+            parent_label=parent_label,
+            **numerics,
+            numerical_contract_path=str(contract_path),
+            resource_budget=copy.deepcopy(original["resource_budget"]),
+            resource_limits=copy.deepcopy(original["resource_limits"]),
+            committed_new_bytes=committed_bytes,
+            capacity_basis={
+                "pa_node_bytes": pa_bytes,
+                "source_surface_bytes": surface_bytes,
+                "allowance": "5% PA + 10% surface + 16MiB small evidence per level; no PA copies",
+            },
+            geometry_report=report,
+            gem=gem,
+        )
+        if response_basis is not None:
+            levels[label]["response_basis"] = copy.deepcopy(response_basis)
+        if label != "parent":
+            levels[label].update(name=level["name"], active_box_mm=active)
+        if "stored_xmax_mm" in target:
+            xmax = target["stored_xmax_mm"]
+            if (
+                isinstance(xmax, bool)
+                or not isinstance(xmax, (int, float))
+                or not math.isfinite(xmax)
+                or not grid["box_mm"][0] < xmax < grid["box_mm"][3]
+            ):
+                raise ValueError("stored_xmax_mm must lie inside full solved x domain")
+            consumer = copy.deepcopy(grid)
+            consumer["box_mm"][3] = xmax
+            consumer["dimensions"] = _grid_shape(consumer["box_mm"], consumer["pitch_mm"])
+            if max(abs(v) for v in active[0]) + grid["pitch_mm"][0] > xmax:
+                raise ValueError("crop consumer lacks active x gradient halo")
+            levels[label]["consumer_grid"] = consumer
+            levels[label]["crop"] = {
+                "method": "pa:crop",
+                "start_grid": [0, 0, 0],
+                "width_grid": [n - 1 for n in consumer["dimensions"]],
+                "persist": False,
+                "overwrite_private_working_pa": True,
+                "refine_after_crop": False,
+                "consumer_box_mm": consumer["box_mm"],
+                "consumer_dimensions": consumer["dimensions"],
+                "expected_consumer_pa_bytes": math.prod(consumer["dimensions"]) * 8 + 56,
+            }
+        stored = levels[label].get("consumer_grid", grid)
+        if label != "parent":
+            _assembly._native_active_box(
+                active,
+                {
+                    "origin_mm": stored["box_mm"][:3],
+                    "pitch_mm": stored["pitch_mm"],
+                    "dimensions": stored["dimensions"],
+                    "symmetry": "x",
+                },
+            )
+        retained_bytes = math.prod(stored["dimensions"]) * 8 + 56
+        levels[label]["capacity_basis"].update(
+            final_pa_bytes=retained_bytes, crop_storage="same private PA path; no permanent full-plus-crop pair"
+        )
+        levels[label]["final_retained_estimate_bytes"] = (
+            math.ceil(retained_bytes * 1.05 + surface_bytes * 1.1) + 16 * 1024**2
+        )
+        if reused:
+            if ("box_mm" not in target and grid["box_mm"] != original["box_mm"]) or grid["pitch_mm"][:2] != original[
+                "pitch_mm"
+            ][:2]:
+                raise ValueError("mirror-only refinement must retain full boxes and x/y pitches")
+            if label in reused:
+                if (
+                    grid["pitch_mm"] != source_plan["pitch_mm"]
+                    or stored["box_mm"] != source_plan["box_mm"]
+                    or stored["dimensions"] != source_plan["dimensions"]
+                ):
+                    raise ValueError("reused level target grid or crop differs from its sealed source")
+                for role in ("numerical_plan", "geometry_authority", "voltage_authority"):
+                    _records.verify_record(role, _lineage._record(manifest, Path(level["sources"][role])), base_dir=manifest.parent)
+                descriptor = {
+                    "manifest": level["manifest"],
+                    "pa_path": level["sources"]["scalar_pa"],
+                    "surface_path": level["sources"]["surface"],
+                    "numerical_plan_path": level["sources"]["numerical_plan"],
+                    "geometry_authority_path": level["sources"]["geometry_authority"],
+                    "voltage_authority_path": level["sources"]["voltage_authority"],
+                    "grid": copy.deepcopy(level["grid"]),
+                }
+                if label != "parent":
+                    descriptor.update(
+                        name=level["name"],
+                        active_box_mm=copy.deepcopy(level["active_box_mm"]),
+                        parent_manifest=source_plan["parent_manifest"],
+                    )
+                levels[label]["reuse_source"] = descriptor
+                levels[label]["committed_new_bytes"] = 0
+                levels[label]["final_retained_estimate_bytes"] = 0
+        for role in ("numerical_plan", "geometry_authority", "voltage_authority"):
+            inputs[label + "_" + role] = level["sources"][role]
+        inputs[label + "_manifest"] = str(manifest.resolve())
+        inputs[label + "_full_solve_plan"] = str(path.resolve())
+        protected.extend([str(manifest.parent), *level["sources"].values()])
+    for name, path in mirror_paths.items():
+        inputs["mirror_" + Path(name).stem] = path
+    execution_order = ["parent"]
+    while len(execution_order) < len(levels):
+        ready = [
+            label
+            for label in labels
+            if label not in execution_order and levels[label]["parent_label"] in execution_order
+        ]
+        if not ready:
+            raise ValueError("native source boundary dependency contains a cycle")
+        execution_order.extend(ready)
+    for label in labels:
+        child, parent = levels[label], levels[levels[label]["parent_label"]]
+        parent_grid = parent.get("consumer_grid", parent)
+        if any(
+            child["box_mm"][a] < parent_grid["box_mm"][a] or child["box_mm"][a + 3] > parent_grid["box_mm"][a + 3]
+            for a in range(3)
+        ):
+            raise ValueError("target full solve lies outside its actual parent")
+    for instance in source["instances"][1:]:
+        protected.extend([instance["manifest"], instance["pa_path"]])
+    if "response_basis_paths" in request:
+        # A fixed-offset solve still freezes/protects the declared reusable bank.
+        for axis, path in request["response_basis_paths"].items():
+            basis = load_response_basis(Path(path), source)
+            ancestry_bindings.append(basis)
+            inputs["response_" + axis] = path
+            protected.append(path)
+            for level in [basis, *basis["refinement_windows"]]:
+                protected.extend([level["manifest"], *[p for p in level["sources"].values() if p]])
+    ancestry = _lineage.operator_ancestry_inputs(inputs, ancestry_bindings)
+    retained, peak = 0, 0
+    for label in execution_order:
+        peak = max(peak, retained + levels[label]["committed_new_bytes"])
+        retained += levels[label]["final_retained_estimate_bytes"]
+    collision = None
+    if geometry_path is not None:
+        collision = _native.collision_rebuild_plan(source, geometry)
+        peak += collision["committed_new_bytes"]
+        retained += collision["committed_new_bytes"]
+    return {
+        "schema_version": 1,
+        "role": "mrtof_native_static_field_provider_plan",
+        "operation": "refine",
+        **_assembly.ip_provider_metadata(source),
+        "run_id": run_id,
+        "project": "multi_reflection_tof",
+        "inputs": inputs,
+        "operator_ancestry_projections": ancestry,
+        "protected_paths": sorted(set(protected)),
+        "candidate_authority": authority,
+        "source_authority": (reused_basis["source_authority"] if reused_basis is not None else source["authority"]),
+        "resolved_geometry": geometry,
+        "levels": levels,
+        "window_labels": labels,
+        "execution_order": execution_order,
+        "target_layout": copy.deepcopy(layout),
+        "response_basis": response_basis,
+        "fly_authorized": False,
+        "collision_instances": [
+            {k: item[k] for k in ("role", "manifest", "pa_path", "origin_mm")} for item in source["instances"]
+        ],
+        **({"collision_build": collision} if collision is not None else {}),
+        "committed_new_bytes": peak,
+        "final_retained_estimate_bytes": retained,
+        **numerics,
+        "refine_options": native_refine_options(numerics),
+        "grid_generation": {"spacing_quantum_mm": quantum},
+        "automatic_retry_count": 0,
+        "qualification_passed": False,
+        "official_sources": [
+            {
+                "url": "https://simion.com/info/gem_geometry_file.html",
+                "title": "SIMION GEM Geometry File",
+                "consulted": "2026-10-10",
+                "installed_version": "SIMION 2020",
+                "method": "ordinary fractional x-mirrored GEM; supported since 8.1/8.2",
+            },
+            {
+                "url": "https://simion.com/info/refine.html",
+                "title": "SIMION Refine",
+                "consulted": "2026-10-19",
+                "installed_version": "SIMION 2020 / 8.2.0.11",
+                "local_document": "docs/simion.chm::/lua_simion.pas.html (pa:refine)",
+                "method": "ordinary Refine with contract-owned convergence and optional Boolean skipped_point; other options installed defaults",
+            },
+        ],
+    }
+
+
+def compile_request(request: dict[str, Any]) -> dict[str, Any]:
+    """Validate a native source and derive one four-coordinate candidate."""
+    if "collision_overlay_update" in request:
+        return _compile_collision_overlay(request)
+    if "reuse_response_basis_path" in request:
+        return _compile_ip_fine_response_reuse(request)
+    if "ion_processor_local_domain_update" in request:
+        return _compile_ip_fine_extension(request)
+    if "replacement_assembly_path" in request:
+        from msplatform.applications.mr_replacement_field import compile_materializable_fields
+
+        return compile_materializable_fields(request)
+    allowed = {
+        "schema_version",
+        "role",
+        "source_binding_path",
+        "source_field_manifest",
+        "candidate_voltages_v",
+        "mirror_voltage_variation_path",
+        "mirror_reference_trial_manifest",
+        "mirror_contract_path",
+        "run_id",
+        "numerical_contract_path",
+        "response_axis",
+        "response_basis_paths",
+        "te1_reference_path",
+        "consumer_view_source_path",
+        "geometry_contract_path",
+        "reuse_source_levels",
+    }
+    if request.get("schema_version") != 1 or request.get("role") != ROLE or set(request) - allowed:
+        raise ValueError("unsupported native static provider request")
+    run_id = request.get("run_id")
+    if run_id is not None and (
+        not isinstance(run_id, str) or not run_id or run_id in {".", ".."} or any(c in run_id for c in "/\\")
+    ):
+        raise ValueError("invalid provider run_id")
+    geometry_path = request.get("geometry_contract_path")
+    if "geometry_contract_path" in request:
+        if not isinstance(geometry_path, str) or not geometry_path:
+            raise ValueError("geometry_contract_path must identify an explicit geometry contract")
+        if any(key in request for key in ("consumer_view_source_path", "response_axis", "response_basis_paths")):
+            raise ValueError("new geometry requires direct build, not an old response or consumer view")
+        geometry_path = Path(geometry_path).resolve()
+    if "consumer_view_source_path" in request:
+        return compile_consumer_view(request)
+    response_axis = request.get("response_axis")
+    if "response_axis" in request:
+        if (
+            not isinstance(response_axis, str)
+            or response_axis not in set(PS_GROUPS) | {TE1_AXIS}
+            or "response_basis_paths" in request
+            or any(
+                key in request
+                for key in (
+                    "candidate_voltages_v",
+                    "mirror_voltage_variation_path",
+                    "mirror_reference_trial_manifest",
+                    "mirror_contract_path",
+                )
+            )
+        ):
+            raise ValueError("response_axis requires one pure axis and no candidate or mirror update")
+    if (response_axis == TE1_AXIS) != ("te1_reference_path" in request):
+        raise ValueError("te1_reference_path is required only for the pure TE1 response_axis")
+    if response_axis is None:
+        candidate = request.get("candidate_voltages_v")
+        if (
+            not isinstance(candidate, dict)
+            or set(candidate) != set(PS_GROUPS)
+            or any(
+                isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)
+                for v in candidate.values()
+            )
+        ):
+            raise ValueError("candidate requires exactly four finite P/S voltages")
+    contract_path = request.get("numerical_contract_path")
+    if not isinstance(contract_path, str) or not contract_path:
+        raise ValueError("native provider requires numerical_contract_path")
+    contract_path = Path(contract_path).resolve()
+    numerical_contract = _native.read(contract_path)
+    numerics = resolve_native_refine_numerics(numerical_contract)
+    requested_layout = numerical_contract["simion"]["numerical_profiles"]["native_static_field"].get(
+        "target_layout", {}
+    )
+    if any(
+        isinstance(item, dict) and "box_mm" in item
+        for item in [requested_layout.get("parent"), *requested_layout.get("windows", [])]
+    ) and (
+        request.get("reuse_source_levels") != ["parent", "window_2"]
+        or any(
+            key in request for key in ("response_basis_paths", "consumer_view_source_path", "geometry_contract_path")
+        )
+        or response_axis not in (None, "s1")
+    ):
+        raise ValueError("box override requires ordinary mirror-only level reuse")
+    reused = request.get("reuse_source_levels", [])
+    reused_basis = None
+    if reused and response_axis is not None:
+        if response_axis != "s1":
+            raise ValueError("response level reuse requires the same pure S1 excitation")
+        descriptor_path = Path(request["source_binding_path"])
+        descriptor = _native.read(descriptor_path)
+        if descriptor.get("role") != "mrtof_native_static_field_response_basis":
+            raise ValueError("response level reuse requires a sealed pure response source")
+        ordinary = _admission.load_binding(Path(descriptor["source_binding_path"]))
+        source = _admission.load_native_response_basis(descriptor_path, ordinary)
+        reused_basis = source
+    else:
+        source = _admission.load_binding(Path(request["source_binding_path"]))
+    if "reuse_source_levels" in request and (
+        reused != ["parent", "window_2"]
+        or len(source["refinement_windows"]) != 3
+        or any(key in request for key in ("response_basis_paths", "geometry_contract_path"))
+    ):
+        raise ValueError("level reuse requires ordinary same-geometry parent/window_2 and two new mirror solves")
+    if source["mode"] != "native_static_pa" or len(source["refinement_windows"]) not in ({4} if _assembly.ip_provider_metadata(source) else {1, 3}):
+        raise ValueError("native static provider requires native parent and local windows")
+    if Path(request["source_field_manifest"]).resolve() != Path(source.get("descriptor_owner", source["manifest"])).resolve():
+        raise ValueError("source field manifest differs from native parent")
+    if response_axis is not None and not _admission.native_numerics_match(source, contract_path):
+        raise ValueError("response stopping contract must match its actual baseline")
+    response_basis = None
+    if response_axis is not None:
+        response_basis = (
+            _te1_basis_metadata(Path(request["te1_reference_path"]).resolve())
+            if response_axis == TE1_AXIS
+            else {
+                "axis": response_axis,
+                "normalization_v": RESPONSE_NORMALIZATION_V,
+                "physical_electrode_ids": list(PS_GROUPS[response_axis]),
+                "excitation_semantics": "pure axis response; all other analyzer/component potentials zero",
+                "combination_semantics": "base PA plus (target axis minus base axis)/normalization_v times this PA",
+            }
+        )
+        authority = _response_authority(source["authority"], response_basis)
+        mirror_paths = {}
+        if reused_basis is not None and response_basis != reused_basis["response_basis"]:
+            raise ValueError("reused response axis or normalization differs")
+    else:
+        authority, mirror_paths = derive_reference_field_authority(request, source["authority"])
+    if reused and (authority != source["authority"] or not _admission.native_numerics_match(source, contract_path)):
+        raise ValueError("reused levels require identical complete voltage authority and stopping contract")
+    if "response_basis_paths" in request:
+        composition = compile_composition(request, source, authority, contract_path, numerics)
+        if composition is not None:
+            return composition
+        if "materialization" in source:
+            source = _admission.load_binding(Path(source["materialization"]["base_binding"]))
+    if source.get("consumer_view"):
+        raise ValueError("a consumer view cannot be Refined or supply a new solve boundary")
+    if _assembly.ip_provider_metadata(source) and (geometry_path is not None or reused or response_axis == TE1_AXIS):
+        raise ValueError("IP P/S operator cannot change geometry, reuse levels or vary mirrors")
+    geometry = (
+        source["geometry"]
+        if geometry_path is None
+        else _resolve_new_geometry(geometry_path, source, numerical_contract)
+    )
+    return _compile_refinement_plan(request, source, authority, geometry, geometry_path,
+        numerical_contract, contract_path, numerics, reused, response_axis, response_basis,
+        mirror_paths, reused_basis, run_id, load_response_basis=_admission.load_native_response_basis)
+
+
+def prepare_run(plan: dict[str, Any], run_directory: Path) -> dict[str, Any]:
+    """Emit full-solve GEMs and consumer plans, without PA I/O or solver calls."""
+    inputs = run_directory / "inputs"
+    if plan.get("operation") == "collision_overlay":
+        source = _admission.load_binding(inputs / "source_binding.json")
+        _records.verify_record("collision overlay frozen source", dict(plan["source_binding_record"],
+                      path=str((inputs / "source_binding.json").resolve())))
+        update = {k: plan["analyzer_collision_patch_build"][k] for k in ("box_mm", "pitch_mm", "priority_probes")}
+        patch = _admission.collision_overlay_plan(source, update, _native.read(inputs / "numerical_contract.json"))
+        if (patch != plan["analyzer_collision_patch_build"] or source["authority"] != plan["candidate_authority"]
+                or source["geometry"] != plan["resolved_geometry"]):
+            raise ValueError("collision overlay frozen source or compiled plan differs")
+        return _native.prepare_collision_overlay(plan, run_directory, source=source, patch=patch)
+    _native.prepare_ancestry_projection(plan, run_directory)
+    if plan.get("accelerator_provider") == _assembly.IP_PROVIDER and "replacement_assembly" in plan["inputs"]:
+        return _native.prepare_replacement_run(plan, run_directory)
+    if plan.get("operation") == "crop_view":
+        return _native.prepare_consumer_view(plan, run_directory)
+    basis = plan.get("response_basis")
+    if basis is not None:
+        if (
+            basis.get("axis") not in set(PS_GROUPS) | {TE1_AXIS}
+            or basis.get("normalization_v") != RESPONSE_NORMALIZATION_V
+            or basis.get("axis") != TE1_AXIS
+            and basis.get("physical_electrode_ids") != list(PS_GROUPS[basis["axis"]])
+            or plan.get("fly_authorized") is not False
+            or plan["candidate_authority"] != _response_authority(plan["source_authority"], basis)
+            or any(level.get("response_basis") != basis for level in plan["levels"].values())
+        ):
+            raise ValueError("pure response excitation or no-Fly identity differs")
+        if basis["axis"] == TE1_AXIS and basis != _te1_basis_metadata(inputs / "te1_reference.json"):
+            raise ValueError("pure TE1 response differs from its frozen reference direction")
+    numerical_contract = _native.read(inputs / "numerical_contract.json")
+    if "geometry_contract" in plan["inputs"]:
+        frozen_geometry = _resolve_new_geometry(
+            inputs / "geometry_contract.json",
+            {"authority": plan["source_authority"], "geometry": plan["resolved_geometry"]},
+            numerical_contract,
+        )
+        if frozen_geometry != plan["resolved_geometry"]:
+            raise ValueError("compiled geometry differs from frozen geometry contract")
+    numerics = resolve_native_refine_numerics(numerical_contract)
+    if plan.get("operation") == "compose":
+        if not native_refine_identity_matches(plan, numerics):
+            raise ValueError("composition stopping differs from frozen operator")
+        return _native.prepare_composition(plan, run_directory)
+    layout = (_assembly.ip_source_layout(_admission.load_binding(inputs / "source_binding.json")) if _assembly.ip_provider_metadata(plan) else
+              numerical_contract["simion"]["numerical_profiles"]["native_static_field"].get("target_layout"))
+    if (
+        layout != plan.get("target_layout")
+        or not isinstance(layout, dict)
+        or set(layout) != {"parent", "windows"}
+        or not isinstance(layout["windows"], list)
+        or len(layout["windows"]) != len(plan["window_labels"])
+    ):
+        raise ValueError("compiled target layout differs from its frozen numerical contract")
+    targets = dict(zip(["parent", *plan["window_labels"]], [layout["parent"], *layout["windows"]]))
+    for label, level in plan["levels"].items():
+        target = targets[label]
+        if (
+            level["pitch_mm"] != target.get("pitch_mm")
+            or "box_mm" in target
+            and level["box_mm"] != target["box_mm"]
+            or level["dimensions"] != _grid_shape(level["box_mm"], level["pitch_mm"])
+            or ("crop" in level) != ("stored_xmax_mm" in target)
+            or "crop" in level
+            and level["consumer_grid"]["box_mm"][3] != target["stored_xmax_mm"]
+        ):
+            raise ValueError("compiled target layout differs from its frozen numerical contract")
+        quantum = validate_generation_grid_pitch(numerical_contract, level["pitch_mm"])
+        if plan.get("grid_generation") != {"spacing_quantum_mm": quantum}:
+            raise ValueError("compiled native grid policy differs from its frozen numerical contract")
+    if (
+        not native_refine_identity_matches(plan, numerics)
+        or plan.get("refine_options") != native_refine_options(numerics)
+        or plan.get("refine_options", {}).get("skipped_point") is not numerics.get("refine_skipped_point")
+        or any(not native_refine_identity_matches(level, numerics) for level in plan["levels"].values())
+    ):
+        raise ValueError("compiled native stopping differs from its frozen numerical contract")
+    return _native.emit_refinement_inputs(plan, run_directory, local_domain_source=
+        _admission.load_binding(inputs / "source_binding.json") if plan.get("local_domain_update") else None)
+
+
+def compile_composition(
+    request: dict[str, Any],
+    source: dict[str, Any],
+    authority: dict[str, Any],
+    contract_path: Path,
+    numerics: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Compose from one sealed anchor; undeclared mirror directions need Refine."""
+    paths = request["response_basis_paths"]
+    if (
+        not isinstance(paths, dict)
+        or not paths
+        or not set(paths) <= set(PS_GROUPS) | {TE1_AXIS}
+        or any(not isinstance(value, str) or not value for value in paths.values())
+    ):
+        raise ValueError("response_basis_paths requires named pure axis descriptors")
+    if not _admission.native_numerics_match(source, contract_path):
+        raise ValueError("composition stopping differs from its current source operator")
+    for path in paths.values():
+        _admission.load_native_response_basis(Path(path), source)
+    base_path = (
+        source["materialization"]["base_binding"] if "materialization" in source else request["source_binding_path"]
+    )
+    base = _admission.load_binding(Path(base_path))
+    view = _codec.validate_native_consumer_view(
+        _native.read(contract_path)["simion"]["numerical_profiles"]["native_static_field"].get("consumer_view")
+    )
+    if view != base.get("consumer_view") or view != source.get("consumer_view"):
+        raise ValueError("composition consumer view differs from frozen source")
+    layout = (_assembly.ip_source_layout(base) if _assembly.ip_provider_metadata(base) else
+              _native.read(contract_path)["simion"]["numerical_profiles"]["native_static_field"].get("target_layout"))
+    if (
+        not isinstance(layout, dict)
+        or not isinstance(layout.get("windows"), list)
+        or len(layout["windows"]) != len(base["refinement_windows"])
+    ):
+        raise ValueError("composition requires its bank-compatible target layout")
+    for level, target in zip(
+        [base, *base["refinement_windows"]], [layout.get("parent"), *layout["windows"]], strict=True
+    ):
+        original = _native.read(Path(level["numerical_plan_path"]))
+        if (
+            not isinstance(target, dict)
+            or target.get("pitch_mm") != level["grid"]["pitch_mm"]
+            or not view
+            and (
+                ("stored_xmax_mm" in target) != (original.get("crop") is not None)
+                or "stored_xmax_mm" in target
+                and target["stored_xmax_mm"] != original["box_mm"][3]
+            )
+        ):
+            raise ValueError("composition target layout differs from its immutable bank operator")
+    if _admission.native_response_operator(source, base["authority"]) != _admission.native_response_operator(base, base["authority"]):
+        raise ValueError("bank anchor differs from current native operator")
+    bases = {axis: _admission.load_native_response_basis(Path(path), base) for axis, path in paths.items()}
+    if any(value["response_basis"]["axis"] != axis for axis, value in bases.items()):
+        raise ValueError("response axis differs from response_basis_paths key")
+    coefficients = compile_response_coefficients(
+        base["authority"],
+        request["candidate_voltages_v"],
+        list(bases),
+        mirror_voltages_v=(authority["analyzer_electrode_voltages_v"][:5] if TE1_AXIS in bases else None),
+        te1_basis=(bases[TE1_AXIS]["response_basis"] if TE1_AXIS in bases else None),
+    )
+    if coefficients["target_authority"] != authority:
+        mirror_target = candidate_authority(
+            coefficients["target_authority"],
+            request["candidate_voltages_v"],
+            mirror_voltages_v=authority["analyzer_electrode_voltages_v"][:5],
+        )
+        if mirror_target != authority:
+            raise ValueError("composition cannot change fixed components/assembly")
+        # Keep the declared bank: the normal direct path builds only the new
+        # fixed-mirror offset. Subsequent P/S targets compose from that offset.
+        return None
+    labels = (
+        ["window"]
+        if len(base["refinement_windows"]) == 1
+        else [f"window_{i}" for i in range(len(base["refinement_windows"]))]
+    )
+    sources = dict(zip(["parent", *labels], [base, *base["refinement_windows"]]))
+    identities = {
+        (Path(x["manifest"]).resolve(), Path(x["sources"]["scalar_pa"]).resolve()): label
+        for label, x in sources.items()
+    }
+    levels, protected = {}, [base_path]
+    inputs = {
+        "source_binding": request["source_binding_path"],
+        "combination_base_binding": base_path,
+        "numerical_contract": str(contract_path),
+    }
+    for axis, path in paths.items():
+        inputs["response_" + axis] = path
+    ancestry = _lineage.operator_ancestry_inputs(inputs, [source, base, *bases.values()])
+    for label, level in sources.items():
+        original = _native.read(Path(level["numerical_plan_path"]))
+        parent = (
+            None
+            if label == "parent"
+            else identities[(Path(original["parent_manifest"]).resolve(), Path(original["parent_pa"]).resolve())]
+        )
+        spec = copy.deepcopy(original)
+        for key in (
+            "crop",
+            "full_solve_plan_path",
+            "consumer_grid",
+            "gem",
+            "response_basis",
+            "consumer_view_source",
+            "consumer_view_receipt_path",
+        ):
+            spec.pop(key, None)
+        grid = level["grid"]
+        pa_bytes = math.prod(grid["dimensions"]) * 8 + 56
+        if level["sources"]["surface"] is None:
+            raise ValueError("native composition currently requires explicit fractional sidecar provenance")
+        surface_bytes = level["records"]["surface"]["bytes"]
+        commitment = math.ceil(pa_bytes * 1.05 + surface_bytes * 1.1) + 16 * 1024**2
+        responses = []
+        index = (["parent", *labels]).index(label)
+        for axis, basis in bases.items():
+            response = [basis, *basis["refinement_windows"]][index]
+            responses.append(
+                dict(axis=axis, path=response["sources"]["scalar_pa"], coefficient=coefficients["coefficients"][axis])
+            )
+        spec.update(
+            parent_label=parent,
+            **numerics,
+            numerical_contract_path=str(contract_path),
+            refine_performed=False,
+            committed_new_bytes=commitment,
+            final_retained_estimate_bytes=commitment,
+            source_solve_plan_path=level["numerical_plan_path"],
+            source_solve_manifest=level["manifest"],
+            composition=dict(base_pa=level["sources"]["scalar_pa"], responses=responses),
+        )
+        if label != "parent":
+            spec.update(name=level["name"], active_box_mm=level["active_box_mm"])
+        levels[label] = spec
+        inputs[label + "_source_plan"] = level["numerical_plan_path"]
+        protected.extend([level["manifest"], *[p for p in level["sources"].values() if p]])
+    for basis in bases.values():
+        protected.append(basis["descriptor_path"])
+        for level in [basis, *basis["refinement_windows"]]:
+            protected.extend([level["manifest"], *[p for p in level["sources"].values() if p]])
+    for instance in base["instances"]:
+        protected.extend([instance["manifest"], instance["pa_path"]])
+    order = ["parent"]
+    while len(order) < len(levels):
+        ready = [label for label in labels if label not in order and levels[label]["parent_label"] in order]
+        if not ready:
+            raise ValueError("composition parent chain contains a cycle")
+        order.extend(ready)
+    return dict(
+        schema_version=1,
+        role="mrtof_native_static_field_provider_plan",
+        operation="compose",
+        **_assembly.ip_provider_metadata(base),
+        run_id=request.get("run_id"),
+        project=_native.PROJECT,
+        inputs=inputs,
+        operator_ancestry_projections=ancestry,
+        protected_paths=sorted(set(protected)),
+        candidate_authority=authority,
+        source_authority=base["authority"],
+        resolved_geometry=base["geometry"],
+        levels=levels,
+        execution_order=order,
+        window_labels=labels,
+        response_basis=None,
+        fly_authorized=False,
+        refine_performed=False,
+        response_basis_paths=paths,
+        coefficients=coefficients["coefficients"],
+        **({"consumer_view": view} if view else {}),
+        combination_base_binding=base_path,
+        target_voltages_v=request["candidate_voltages_v"],
+        **({"target_mirror_voltages_v": authority["analyzer_electrode_voltages_v"][:5]} if TE1_AXIS in bases else {}),
+        collision_instances=[
+            {k: i[k] for k in ("role", "manifest", "pa_path", "origin_mm")} for i in base["instances"]
+        ],
+        committed_new_bytes=sum(x["committed_new_bytes"] for x in levels.values()),
+        final_retained_estimate_bytes=sum(x["committed_new_bytes"] for x in levels.values()),
+        **numerics,
+        automatic_retry_count=0,
+        qualification_passed=False,
+    )
+
+
+def compile_consumer_view(request: dict[str, Any]) -> dict[str, Any]:
+    """Plan a storage-only official crop of a sealed field or pure response."""
+    allowed = {
+        "schema_version",
+        "role",
+        "run_id",
+        "source_binding_path",
+        "source_field_manifest",
+        "numerical_contract_path",
+        "consumer_view_source_path",
+    }
+    if set(request) - allowed:
+        raise ValueError("consumer view creation cannot change voltages or solve inputs")
+    contract_path = Path(request["numerical_contract_path"]).resolve()
+    profile = _native.read(contract_path)["simion"]["numerical_profiles"]["native_static_field"]
+    view = _codec.validate_native_consumer_view(profile.get("consumer_view"))
+    if view is None:
+        raise ValueError("consumer view creation requires numerical consumer_view authority")
+    baseline = _admission.load_binding(Path(request["source_binding_path"]))
+    source_path = Path(request["consumer_view_source_path"]).resolve()
+    descriptor = _native.read(source_path)
+    source = (
+        _admission.load_native_response_basis(source_path, baseline)
+        if descriptor.get("role") == "mrtof_native_static_field_response_basis"
+        else _admission.load_binding(source_path)
+    )
+    if source.get("consumer_view") or source["mode"] != "native_static_pa":
+        raise ValueError("consumer view requires an original three-dimensional native field")
+    if Path(request["source_field_manifest"]).resolve() != Path(source["manifest"]).resolve():
+        raise ValueError("consumer view source manifest differs")
+    numerics = resolve_native_refine_numerics(_native.read(contract_path))
+    if not _admission.native_numerics_match(source, contract_path):
+        raise ValueError("consumer view cannot change Refine precision")
+    labels = (
+        ["window"]
+        if len(source["refinement_windows"]) == 1
+        else [f"window_{i}" for i in range(len(source["refinement_windows"]))]
+    )
+    ordered = [source, *source["refinement_windows"]]
+    identities = {
+        (Path(x["manifest"]).resolve(), Path(x["sources"]["scalar_pa"]).resolve()): label
+        for label, x in zip(["parent", *labels], ordered, strict=True)
+    }
+    levels, protected = {}, [str(source_path), request["source_binding_path"]]
+    specs = [descriptor["parent"], *descriptor["refinement_windows"]]
+    for label, level, source_spec in zip(["parent", *labels], ordered, specs, strict=True):
+        original = _native.read(Path(level["numerical_plan_path"]))
+        grid = level["grid"]
+        if grid["dimensions"][0] <= view["stored_x_nodes"]:
+            raise ValueError("consumer view must crop a wider original field")
+        value = copy.deepcopy(original)
+        for key in ("crop", "consumer_grid", "full_solve_plan_path", "gem", "materialization_receipt_path"):
+            value.pop(key, None)
+        value.update(
+            consumer_view=view,
+            consumer_view_source=copy.deepcopy(source_spec),
+            source_solve_plan_path=level["numerical_plan_path"],
+            source_solve_manifest=level["manifest"],
+            refine_performed=False,
+            parent_label=None,
+            **numerics,
+        )
+        value["dimensions"] = [view["stored_x_nodes"], *grid["dimensions"][1:]]
+        value["box_mm"] = [
+            *grid["origin_mm"],
+            *[grid["origin_mm"][a] + (value["dimensions"][a] - 1) * grid["pitch_mm"][a] for a in range(3)],
+        ]
+        value["pitch_mm"] = grid["pitch_mm"]
+        value["boundary_mode"] = "grounded_enclosure" if label == "parent" else "x_mirror_five_faces"
+        if label != "parent":
+            value["parent_label"] = identities[
+                (Path(original["parent_manifest"]).resolve(), Path(original["parent_pa"]).resolve())
+            ]
+            value.update(
+                name=level["name"],
+                active_box_mm=[[-2 * grid["pitch_mm"][0], 2 * grid["pitch_mm"][0]], *level["active_box_mm"][1:]],
+            )
+        size = math.prod(value["dimensions"]) * 8 + 56
+        surface_size = level["records"]["surface"]["bytes"] if level["records"]["surface"] else 0
+        value.update(
+            committed_new_bytes=math.ceil(size * 1.05 + surface_size * 1.1) + 16 * 1024**2,
+            final_retained_estimate_bytes=math.ceil(size * 1.05 + surface_size * 1.1) + 16 * 1024**2,
+        )
+        levels[label] = value
+        protected.extend([level["manifest"], *[p for p in level["sources"].values() if p]])
+    inputs = {
+        "source_binding": request["source_binding_path"],
+        "view_source_binding": str(source_path),
+        "numerical_contract": str(contract_path),
+    }
+    if source.get("response_basis", {}).get("axis") == TE1_AXIS:
+        inputs["te1_reference"] = descriptor["direction_reference_path"]
+    for item in source["instances"]:
+        protected.extend([item["manifest"], item["pa_path"]])
+    return dict(
+        schema_version=1,
+        role="mrtof_native_static_field_provider_plan",
+        operation="crop_view",
+        run_id=request.get("run_id"),
+        project=_native.PROJECT,
+        inputs=inputs,
+        protected_paths=sorted(set(protected)),
+        consumer_view=view,
+        candidate_authority=source["authority"],
+        source_authority=baseline["authority"],
+        resolved_geometry=source["geometry"],
+        levels=levels,
+        execution_order=["parent", *labels],
+        window_labels=labels,
+        response_basis=source.get("response_basis"),
+        fly_authorized=False,
+        collision_instances=[
+            {k: i[k] for k in ("role", "manifest", "pa_path", "origin_mm")} for i in source["instances"]
+        ],
+        committed_new_bytes=sum(v["committed_new_bytes"] for v in levels.values()),
+        final_retained_estimate_bytes=sum(v["final_retained_estimate_bytes"] for v in levels.values()),
+        refine_performed=False,
+        automatic_retry_count=0,
+        qualification_passed=False,
+        **numerics,
+    )
+
+
+def native_input_binding(plan: dict[str, Any], run_directory: Path) -> dict[str, Any]:
+    """Select only sealed payloads this execution reads, without opening them."""
+    levels: list[dict[str, Any]] = []
+    instances: list[dict[str, Any]] = []
+    if plan.get("operation") == "collision_overlay":
+        source = _admission.load_binding(run_directory / "inputs/source_binding.json")
+        instances = source["instances"][1:]
+    elif plan.get("operation") == "compose":
+        base = _admission.load_binding(Path(plan["combination_base_binding"]))
+        bindings = [base, *[_admission.load_native_response_basis(Path(path), base)
+                           for path in plan["response_basis_paths"].values()]]
+        available = {Path(level["sources"]["scalar_pa"]).resolve(): level
+                     for binding in bindings for level in [binding, *binding["refinement_windows"]]}
+        for label in plan["execution_order"]:
+            composition = plan["levels"][label]["composition"]
+            for path in [composition["base_pa"], *[item["path"] for item in composition["responses"]]]:
+                level = available[Path(path).resolve()]
+                levels.append(dict(sources=dict(scalar_pa=path), records=dict(scalar_pa=level["records"]["scalar_pa"])))
+    else:
+        for level in plan["levels"].values():
+            source = level.get("reuse_source", level.get("consumer_view_source"))
+            if source is None:
+                continue
+            owner, path = Path(source["manifest"]), Path(source["pa_path"])
+            sources, records = dict(scalar_pa=str(path)), dict(scalar_pa=_lineage._sealed_record(owner, path))
+            if source.get("surface_path"):
+                surface = Path(source["surface_path"])
+                sources["surface"], records["surface"] = str(surface), _lineage._sealed_record(owner, surface)
+            levels.append(dict(sources=sources, records=records))
+    for instance in instances:
+        owner = Path(instance["manifest"])
+        surface = Path(str(instance["pa_path"]) + "-surf").resolve()
+        manifest = _native.read(owner)
+        if any(Path(record["path"]).resolve() == surface
+               for record in [*manifest.get("outputs", []), *manifest.get("inputs", {}).values()]):
+            levels.append(dict(sources=dict(surface=str(surface)), records=dict(surface=_lineage._sealed_record(owner, surface))))
+    return dict(sources={}, records={}, instances=instances, refinement_windows=levels)
+
+
+def verify_native_provider_inputs(plan: dict[str, Any], run_directory: Path) -> None:
+    """Verify selected inputs after their workflow guards and before native reads."""
+    _admission.verify_joint_asset_records(native_input_binding(plan, run_directory))
+    if plan.get("operation") == "collision_overlay":
+        source = _admission.load_binding(run_directory / "inputs/source_binding.json")
+        _admission.verify_collision_overlay_support(source, plan["analyzer_collision_patch_build"])
+
+
+def compose_run(plan, run_directory):
+    """Admit sealed sources before the actual bounded PA composition."""
+    verify_native_provider_inputs(plan, run_directory)
+    _native.compose_run(plan, run_directory)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--request", type=Path)
+    parser.add_argument("--plan", type=Path)
+    parser.add_argument("--run-directory", type=Path)
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--prepare", action="store_true")
+    modes.add_argument("--binding", action="store_true")
+    modes.add_argument("--compose", action="store_true")
+    args = parser.parse_args()
+    if args.request:
+        print(json.dumps(compile_request(_native.read(args.request)), allow_nan=False))
+        return
+    if args.plan is None or args.run_directory is None or not any((args.prepare, args.binding, args.compose)):
+        parser.error("plan/run-directory and operation required")
+    plan = _native.read(args.plan)
+    if args.prepare:
+        prepare_run(plan, args.run_directory)
+    elif args.compose:
+        compose_run(plan, args.run_directory)
+    else:
+        if plan.get("operation") == "refine":
+            _native.write_json(args.run_directory / "results/pa_payload_validation.json",
+                               _native.validate_refined_field_payloads(plan, args.run_directory))
+        path = args.run_directory / "results" / ("response_basis.json" if plan.get("response_basis") is not None else "field_binding.json")
+        _native.write_json(path, _native.binding_spec(plan, args.run_directory))
+        print(str(path.resolve()))
+
+
+if __name__ == "__main__":
+    main()

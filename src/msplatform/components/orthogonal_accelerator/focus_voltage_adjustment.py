@@ -189,3 +189,108 @@ def adjustment_record_from_si(analysis: dict[str, Any]) -> dict[str, Any]:
         geometry_diagnostic='cohort_Ex_Ey_geometry_gate_passed' if acceptable else 'cohort_Ex_Ey_geometry_gate_failed',
         center_axial_energy_passed=abs(values['center_axial_residual_v'])<=limits['maximum_exit_axial_energy_error_per_charge_v'],
         valid=True)
+
+
+def legacy_adjustment_record(value: dict[str, Any], *, geometry_profile: dict[str, Any]) -> dict[str, Any]:
+    """Validate the original measured focus record without files or execution."""
+    from msplatform.components.orthogonal_accelerator.focus_campaign import geometry_profile_identity
+
+    if not isinstance(value, dict) or value.get("schema_version") != 2 or value.get("role") != "orthogonal_accelerator_component_focus_analysis":
+        raise ComponentFocusFastAdjustError("component-focus analysis identity is invalid")
+    identity = value.get("identity")
+    if not isinstance(identity, dict) or identity.get("geometry_profile_sha256") != geometry_profile_identity(geometry_profile):
+        raise ComponentFocusFastAdjustError("component-focus analysis belongs to a different geometry profile")
+    metrics, hard_gate, energy = value.get("focus_metrics"), value.get("hard_gate"), value.get("exit_energy_assessment")
+    if not isinstance(metrics, dict) or not isinstance(hard_gate, dict) or not isinstance(energy, dict):
+        raise ComponentFocusFastAdjustError("component-focus analysis lacks focus or exit-energy evidence")
+    center, cohort, tolerances = energy.get("center_particle"), energy.get("cohort"), energy.get("tolerances")
+    if not isinstance(center, dict) or not isinstance(cohort, dict) or not isinstance(tolerances, dict):
+        raise ComponentFocusFastAdjustError("component-focus exit-energy evidence is incomplete")
+    axial = _number(center.get("axial_energy_residual_per_charge_v"), "center axial-energy residual")
+    slow_tolerance = _number(tolerances.get("maximum_exit_slow_energy_error_per_charge_v"), "slow-energy tolerance")
+    axial_tolerance = _number(tolerances.get("maximum_exit_axial_energy_error_per_charge_v"), "axial-energy tolerance")
+    transverse_tolerance = _number(tolerances.get("maximum_exit_transverse_energy_error_per_charge_v"), "transverse-energy tolerance")
+    velocity_bias_tolerance = _number(tolerances.get("maximum_exit_transverse_velocity_bias_mm_per_us"), "transverse-velocity bias tolerance")
+    cohort_slow = _number(cohort.get("maximum_absolute_slow_energy_residual_per_charge_v"), "cohort slow-energy residual")
+    cohort_axial = _number(cohort.get("maximum_absolute_axial_energy_residual_per_charge_v"), "cohort axial-energy residual")
+    cohort_transverse = _number(cohort.get("maximum_absolute_transverse_energy_residual_per_charge_v"), "cohort transverse-energy residual")
+    mean_delta_vx = _number(cohort.get("mean_delta_vx_mm_per_us"), "cohort mean transverse-velocity bias")
+    center_delta_vx = _number(center.get("delta_vx_mm_per_us"), "center transverse-velocity bias")
+    if min(slow_tolerance, axial_tolerance, transverse_tolerance, velocity_bias_tolerance) <= 0.0:
+        raise ComponentFocusFastAdjustError("exit-energy tolerances must be positive")
+    accepted = (
+        value.get("status") == "candidate_complete"
+        and hard_gate.get("complete_transport_passed") is True
+        and hard_gate.get("exit_slow_energy_passed") is True
+        and hard_gate.get("exit_axial_energy_passed") is True
+        and hard_gate.get("exit_transverse_energy_passed") is True
+        and hard_gate.get("exit_transverse_velocity_bias_passed") is True
+    )
+    transport_complete = hard_gate.get("complete_transport_passed") is True
+    geometry_acceptable = (
+        transport_complete
+        and cohort_slow <= slow_tolerance
+        and cohort_transverse <= transverse_tolerance
+        and abs(center_delta_vx) <= velocity_bias_tolerance
+        and abs(mean_delta_vx) <= velocity_bias_tolerance
+    )
+    geometry_diagnostic = (
+        "transport_incomplete"
+        if not transport_complete
+        else (
+            "cohort_Ex_Ey_geometry_gate_passed"
+            if geometry_acceptable
+            else "cohort_Ex_Ey_geometry_gate_failed"
+        )
+    )
+    return {
+        "residuals": [axial],
+        "maximum_normalized_residual": abs(axial) / axial_tolerance,
+        "score": max(cohort_slow / slow_tolerance, cohort_axial / axial_tolerance,
+                     cohort_transverse / transverse_tolerance),
+        "peak_to_peak_t_ns": _number(metrics.get("peak_to_peak_t_ns"), "focus peak-to-peak time"),
+        "accepted": accepted, "geometry_acceptable": geometry_acceptable,
+        "geometry_diagnostic": geometry_diagnostic,
+        "center_axial_energy_passed": abs(axial) <= axial_tolerance,
+        "valid": transport_complete,
+    }
+
+
+
+def validate_recorded_focus_state(state):
+    if (not isinstance(state,dict) or state.get('schema_version')!=1
+            or state.get('role')!='oa_focus_bounded_adjustment' or state.get('status')!='running'
+            or not isinstance(state.get('next_parameters'),dict)):
+        raise ValueError('focus bounded adjustment state is invalid')
+
+
+def validate_recorded_trial_limit(maximum_trials):
+    if type(maximum_trials) is not int or not 4<=maximum_trials<=20:
+        raise ValueError('maximum trials must be between 4 and 20')
+
+
+def initialize_recorded_focus_adjustment(campaign,*,base_analysis_run_id,campaign_sha256,model_profile_sha256,maximum_trials):
+    validate_recorded_trial_limit(maximum_trials)
+    return dict(schema_version=1,role='oa_focus_bounded_adjustment',status='running',
+        base_analysis_run_id=base_analysis_run_id,campaign_sha256=campaign_sha256,
+        model_profile_sha256=model_profile_sha256,maximum_trials=maximum_trials,
+        records=[],next_parameters=_parameters(campaign),phase='base',base_record_index=None,
+        probe_relative_step=None,best_record_index=None)
+
+
+def advance_recorded_focus_adjustment(state,*,base_campaign,trial_campaign,trial_analysis,geometry_profile,analysis_run_id):
+    """Consume exactly the pending measured SI decision without selecting or executing a child."""
+    import copy
+    validate_recorded_focus_state(state)
+    if (state['phase']=='base' and not state['records'] and state['next_parameters']!=_parameters(base_campaign)):
+        raise ValueError('focus adjustment initial parameters differ from its author')
+    expected=(base_campaign if state['phase']=='base' and not state['records'] else
+        _candidate_campaign(base_campaign,state['next_parameters'],geometry_profile=geometry_profile))
+    if trial_campaign!=expected:
+        raise ValueError('focus adjustment analysis does not match its pending authored parameters')
+    record=dict(kind=state['phase'],parameters=copy.deepcopy(state['next_parameters']),
+        analysis_run_id=analysis_run_id,**adjustment_record_from_si(trial_analysis))
+    updated=advance_adjustment_state(copy.deepcopy(state),record,base_campaign,geometry_profile=geometry_profile)
+    next_campaign=None if updated['next_parameters'] is None else _candidate_campaign(
+        base_campaign,updated['next_parameters'],geometry_profile=geometry_profile)
+    return dict(state=updated,next_campaign=next_campaign)

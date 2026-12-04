@@ -38,3 +38,18 @@ def collision_pa_header(path: Path) -> PaHeader:
             or path.stat().st_size != (56 if header.mode == -2 else 32)+header.node_count*8):
         raise ValueError("invalid ordinary collision occupancy header or payload")
     return header
+
+
+def collision_carrier_bounds(instance, *, carrier_bounds):
+    key = (instance["pa_path"], tuple(instance["origin_mm"]))
+    if key in carrier_bounds:
+        return carrier_bounds[key]
+    header = collision_pa_header(Path(instance["pa_path"]))
+    if header.symmetry != 1 or header.raw_mirror & 7 not in (0, 1):
+        raise ValueError("collision overlay requires planar independent collision instances")
+    origin = instance["origin_mm"]
+    extent = [(n-1)*d for n, d in zip((header.nx, header.ny, header.nz),
+              (header.dx_mm, header.dy_mm, header.dz_mm), strict=True)]
+    carrier_bounds[key] = [origin[0]-extent[0] if header.raw_mirror & 1 else origin[0], *origin[1:],
+                           *[origin[a]+extent[a] for a in range(3)]]
+    return carrier_bounds[key]

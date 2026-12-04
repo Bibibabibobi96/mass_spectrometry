@@ -183,7 +183,7 @@ class IndependentGeometryComparisonTests(unittest.TestCase):
         owner = self.root/"redirected-report";owner.mkdir()
         alias = owner/"results"
         linked = subprocess.run(["cmd", "/c", "mklink", "/J", str(alias), str(source)],
-            cwd=self.root, capture_output=True, timeout=10)
+            cwd=owner, capture_output=True, timeout=10)
         self.assertEqual(linked.returncode, 0, linked.stderr)
         try:
             with self.assertRaisesRegex(TypeError, "output_directory"):

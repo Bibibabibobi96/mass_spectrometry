@@ -1,5 +1,4 @@
 """Installed public generic geometry compilation with an explicit test provider."""
-from msplatform.adapters.simion import prepared_model as prepared_reader
 import copy
 import importlib.util
 import sys
@@ -13,8 +12,13 @@ def run_dynamic(root, product, compiled, packet, clocks, propagation, lua_provid
     import sysconfig
     from msplatform.adapters.comsol import assembly_geometry, assembly_electrostatic_model
     from msplatform.adapters.simion import resources
-    from msplatform.backends.simion import (model, generic_scalar_binding, neutral_sampled_field,
-        rf_tracing_program, tracing_execution, tracing_units, tracing_collection)
+    from msplatform.applications import linear_scalar_fields
+    from msplatform.adapters.simion import (prepared_model as model, rf_tracing_program, tracing_execution)
+    from msplatform.applications import neutral_sampled_fields as neutral_sampled_field
+    from msplatform.adapters.simion import tracing_units
+    from msplatform.applications import tracing_recovery
+    from msplatform.results import simion_tracing_units as unit_records
+    from msplatform.adapters.simion import tracing_collection
     from msplatform.adapters.simion.lua_serialization import lua_value
 
     from msplatform.io.manifest_records import verify_record
@@ -23,8 +27,8 @@ def run_dynamic(root, product, compiled, packet, clocks, propagation, lua_provid
     lua = Path(lua_provider['path']).resolve(strict=True)
 
     purelib = Path(sysconfig.get_paths()['purelib']).resolve()
-    for module in (assembly_geometry, assembly_electrostatic_model, model, generic_scalar_binding,
-                   neutral_sampled_field, rf_tracing_program, tracing_execution, tracing_units,
+    for module in (assembly_geometry, assembly_electrostatic_model, model, linear_scalar_fields,
+                   neutral_sampled_field, rf_tracing_program, tracing_execution, tracing_units, tracing_recovery, unit_records,
                    tracing_collection, resources):
         assert Path(module.__file__).resolve().is_relative_to(purelib), module.__file__
     names = ('model_drive.lua', 'rf_drive.lua', 'rf_tracing.lua', 'pulse_timing_hook.lua',
@@ -43,7 +47,7 @@ def run_dynamic(root, product, compiled, packet, clocks, propagation, lua_provid
                 rf_amplitude_v=3.0, polarity=1, common_mode_v=2.0, dc_v=0.0)},
             'second': {'body': dict(kind='pulse', off_voltage_v=-2.0, on_voltage_v=5.0)}})
     dynamic = model.compile_prepared_model(compiled, product.components_resolved, drive=drive, physics=model.RF_PHYSICS)
-    document = prepared_reader.require_prepared_model(dynamic)
+    document = model.require_prepared_model(dynamic)
     vectors = {'one': {'first': 1.0, 'second': 0.0}, 'two': {'first': 0.0, 'second': 1.0}}
     samples = {}
     weights = {}
@@ -64,11 +68,11 @@ def run_dynamic(root, product, compiled, packet, clocks, propagation, lua_provid
             'field_v': {'path': str(Path(root)/('generic_'+name+'_v.pa'))},
             'field_valid': {'path': str(Path(root)/('generic_'+name+'_mask.pa'))}},
             ideal_sheet_projection=[])
-    terms = generic_scalar_binding.compile_linear_terms(projection, drive, samples)
+    terms = linear_scalar_fields.compile_linear_terms(projection, drive, samples)
     assert set(terms['terms']) == {'carrier', 'pulse', 'rf_0'}
     missing = {'two': samples['two']}
     try:
-        generic_scalar_binding.compile_linear_terms(projection, drive, missing)
+        linear_scalar_fields.compile_linear_terms(projection, drive, missing)
     except ValueError as error:
         assert 'span' in str(error), error
     else:
@@ -152,8 +156,9 @@ print('INSTALLED_GENERIC_RF_PULSE_LUA=PASS slots=2 invalid_mask=refused fast_adj
 
 def run(root, lua_provider):
     from msplatform import assembly, components
-    from msplatform.backends import simion
-    from msplatform.backends.simion import generic_geometry
+    from msplatform.adapters import simion
+    from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
+    from msplatform.adapters.simion import generic_geometry
     import msplatform.capabilities as capability_module
     import msplatform.components.geometry_members as geometry_members_module
     from msplatform.capabilities import capabilities
@@ -168,15 +173,15 @@ def run(root, lua_provider):
     a=components.resolve_component({'provider_id':'toy_registered','design':{'width_mm':2}})
     b=components.resolve_component({'provider_id':'toy_registered','design':{'width_mm':3}})
     def pose(x):return dict(schema_version=1,role='rigid_transform',from_frame_id='toy_local',to_frame_id='world',rotation=[[1,0,0],[0,1,0],[0,0,1]],translation_mm=[x,0,0])
-    recipe=dict(schema_version=1,role='assembly_recipe',integration_id='unlisted_fixture',recipe_id='two_instances',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=[dict(instance_id='second',project_id='toy_registered',transform=pose(10)),dict(instance_id='first',project_id='toy_registered',transform=pose(0))],connections=[])
+    recipe=dict(schema_version=3,role='assembly_composition',integration_id='unlisted_fixture',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=[dict(instance_id='second',project_id='toy_registered',transform=pose(10)),dict(instance_id='first',project_id='toy_registered',transform=pose(0))],connections=[])
     product=assembly.assemble(recipe,{'first':a,'second':b})
     numerics=dict(representation='neutral_world_collision',domain=dict(frame_id='world',minimum_mm=[-20,-20,-20],maximum_mm=[20,20,20]),pitch_mm=1,boundary='native_zero_neumann',metal_witnesses=[dict(instance_id='first',electrode_group_id='body',gu=[20,20,20]),dict(instance_id='second',electrode_group_id='body',gu=[30,20,20])],void_witnesses=[[0,0,0]])
-    compiled=simion.compile_geometry(product,numerics=numerics)
+    compiled=compile_assembly_geometry(product,numerics=numerics)
     assert len(compiled.frontend_geometry['physical_samples'])==3
     renamed=copy.deepcopy(recipe);renamed['instances']=[dict(instance_id='alpha',project_id='toy_registered',transform=pose(0)),dict(instance_id='beta',project_id='toy_registered',transform=pose(10))]
     second=assembly.assemble(renamed,{'alpha':a,'beta':b})
     renamed_numerics=copy.deepcopy(numerics);renamed_numerics['metal_witnesses'][0]['instance_id']='alpha';renamed_numerics['metal_witnesses'][1]['instance_id']='beta'
-    renamed_compiled=simion.compile_geometry(second,numerics=renamed_numerics)
+    renamed_compiled=compile_assembly_geometry(second,numerics=renamed_numerics)
     assert len(renamed_compiled.frontend_geometry['physical_samples'])==3
     def geometry(assembly_value):
         snapshot=dict(composition_plan=assembly_value.composition_plan,components_resolved=assembly_value.components_resolved,components_source=assembly_value.components_source)
@@ -187,7 +192,8 @@ def run(root, lua_provider):
     assert capability['contract_status']=='rejected',capability
     # Exercise the installed static scientific and tracing planners; no solver or Fly.
     from msplatform import examples, particle_release
-    from msplatform.backends.simion import model, tracing_execution, rf_tracing_program
+    from msplatform.adapters.simion import rf_tracing_program
+    from msplatform.adapters.simion import prepared_model as model, tracing_execution
     from msplatform.adapters.simion import assembly_fields as field_execution
     from msplatform.adapters.simion.resources import native_resource_path
     from msplatform.io.manifest_records import file_record
@@ -196,7 +202,7 @@ def run(root, lua_provider):
         assert Path(selected_module.__file__).resolve().is_relative_to(purelib), selected_module.__file__
     for name in ('model_drive.lua','rf_drive.lua','rf_tracing.lua','export_detached_standalone_pa.lua','audit_static_operating_pa.lua'):
         assert native_resource_path(name).resolve().is_relative_to(purelib), name
-    release=copy.deepcopy(examples.load_example('rf_split_oatof_native_small_v1').release)
+    release=copy.deepcopy(examples.load_example_document('rf_split_oatof_native_small_v1')['release'])
     release['source_component_id']='first'
     release['release_spec']['frame_id']='toy_local'
     release['release_spec']['particle_count']=release['release_spec']['mother_particle_count']=2
@@ -206,7 +212,7 @@ def run(root, lua_provider):
     drive=dict(clock=clock,groups={'first':{'body':dict(kind='static',voltage_v=1.25)},
                                   'second':{'body':dict(kind='static',voltage_v=0.)}})
     prepared=model.compile_prepared_model(compiled,product.components_resolved,drive=drive,physics=model.RF_PHYSICS)
-    doc=prepared_reader.require_prepared_model(prepared)
+    doc=model.require_prepared_model(prepared)
     assert doc['field_status']=='not_solved' and doc['drive']==drive
     mapped={(row['instance_id'],row['electrode_group_id']):row['native_targets'][0]['electrode_id'] for row in doc['native_drive_rows']}
     assert mapped=={(row['instance_id'],row['electrode_group_id']):row['native_id'] for row in compiled.frontend_geometry['electrode_mapping']}
@@ -244,18 +250,20 @@ def run_neutral_ip(root, lua_provider):
     from msplatform import assembly, components
     from msplatform.adapters.comsol import assembly_geometry, assembly_electrostatic_model
     from msplatform.adapters.simion import resources
-    from msplatform.backends.simion import model, generic_scalar_binding, rf_tracing_program
+    from msplatform.adapters.simion import prepared_model as model
+    from msplatform.adapters.simion import rf_tracing_program
+    from msplatform.applications import linear_scalar_fields
 
     from msplatform.io.manifest_records import verify_record
 
     purelib = Path(sysconfig.get_paths()['purelib']).resolve()
     for module in (assembly, components, assembly_geometry, assembly_electrostatic_model, model,
-                   generic_scalar_binding, rf_tracing_program, resources):
+                   linear_scalar_fields, rf_tracing_program, resources):
         assert Path(module.__file__).resolve().is_relative_to(purelib), module.__file__
     fixture = json.loads((Path(root) / 'installed_neutral_ip_fixture.json').read_text(encoding='utf8'))
     component = components.resolve_component(fixture['request'])
-    product = assembly.assemble(fixture['recipe'], {'ion_processor': component})
-    from msplatform.backends.simion.operations import compile_geometry
+    product = assembly.assemble(fixture['composition'], {'ion_processor': component})
+    from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry as compile_geometry
     compiled = compile_geometry(product, numerics=fixture['numerics'])
     electrodes = product.components_resolved['ion_processor']['projection']['electrodes']
     assert len(electrodes) == 15
@@ -265,7 +273,7 @@ def run_neutral_ip(root, lua_provider):
                          native_operating_point=fixture['operating_point'], clock=clock),
         groups={'ion_processor': {e['name']: dict(kind='ip_schedule', schedule_index=e['electrode_id']) for e in electrodes}})
     prepared = model.compile_prepared_model(compiled, product.components_resolved, drive=drive, physics=model.RF_PHYSICS)
-    document = prepared_reader.require_prepared_model(prepared)
+    document = model.require_prepared_model(prepared)
     snapshot = dict(composition_plan=product.composition_plan, components_resolved=product.components_resolved,
                     components_source=product.components_source)
     projection = assembly_geometry.project_assembly_geometry(snapshot, outer_box_mm={'min': [-1000]*3, 'max': [1000]*3})
@@ -281,9 +289,9 @@ def run_neutral_ip(root, lua_provider):
         samples[name] = {'request': request, 'weights': rows}; weights[name] = rows
         bases[name] = dict(grid=dict(frame_id='world', origin_mm=[0,0,0], pitch_mm=[1,1,1], dimensions=[3,3,3]),
             records={'field_v': {'path': 'basis_'+name}, 'field_valid': {'path': 'basis_'+name+'_field_valid'}}, ideal_sheet_projection=[])
-    terms = generic_scalar_binding.compile_linear_terms(projection, document['drive'], samples)
+    terms = linear_scalar_fields.compile_linear_terms(projection, document['drive'], samples)
     assert sum(name.startswith('schedule_') for name in terms['terms']) == len(electrodes)
-    try: generic_scalar_binding.compile_linear_terms(projection, document['drive'], dict(list(samples.items())[1:]))
+    try: linear_scalar_fields.compile_linear_terms(projection, document['drive'], dict(list(samples.items())[1:]))
     except ValueError: pass
     else: raise AssertionError('incomplete IP basis accepted')
     names = ('scalar_field_adapter.lua','generic_scalar_field.lua','model_drive.lua','rf_drive.lua','rf_tracing.lua',

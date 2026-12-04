@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import hashlib
 import io
 import json
@@ -23,17 +24,26 @@ from msplatform.execution.verify_artifact_layout import (
     verify_project,
     verify_verified_pulse_cache_entry,
 )
-from msplatform.backends.simion.verify_artifact_layout import main, verify_artifacts_root
+from msplatform.applications.artifact_layout_verification import (
+    add_layout_verification_arguments, run_layout_verification, verify_artifacts_root,
+)
 from tests.contracts.test_artifact_identity_archive import (
     CURRENT,
     LEGACY,
     retirement_fixture,
 )
-from msplatform.backends.simion.pa_family_cache import validate_pa_family_cache_generation
+from msplatform.adapters.simion.pa_family_records import validate_pa_family_cache_generation
+from msplatform.adapters.simion.recorded_pa_family import read_recorded_pa_family
 from tests.simion.test_pa_family_cache import write_historical_family
 
 
 RUN_ID = "20260721_120000__sim__cross__formal-validation__n100"
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    add_layout_verification_arguments(parser)
+    run_layout_verification(parser.parse_args(), parser)
 
 
 def write_json(path: Path, document: dict) -> None:
@@ -50,16 +60,23 @@ def record(path: Path, root: Path) -> dict[str, object]:
 
 
 class ArtifactLayoutIdentityTests(unittest.TestCase):
-    def test_module_help_with_explicit_source_root(self) -> None:
+    def test_current_public_layout_command_and_retired_module(self) -> None:
         repo = Path(__file__).resolve().parents[2]
         env = dict(os.environ)
         env["PYTHONPATH"] = str(repo / "src")
         result = subprocess.run(
-            [sys.executable, "-m", "msplatform.backends.simion.verify_artifact_layout", "--help"],
+            [sys.executable, "-m", "msplatform", "verify-artifact-layout", "--help"],
             cwd=repo, env=env, capture_output=True, text=True, check=False, timeout=30,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("--verify-hashes", result.stdout)
+        self.assertIn("--archived-releases-only", result.stdout)
+        retired = subprocess.run(
+            [sys.executable, "-m", "msplatform.backends.simion.verify_artifact_layout", "--help"],
+            cwd=repo, env=env, capture_output=True, text=True, check=False, timeout=30,
+        )
+        self.assertNotEqual(retired.returncode, 0)
+        self.assertIn("No module named", retired.stderr)
 
     @staticmethod
     def _common_pa_family_identity() -> dict[str, object]:
@@ -261,7 +278,7 @@ class ArtifactLayoutIdentityTests(unittest.TestCase):
             projects = artifacts / "projects"
             projects.mkdir(parents=True)
             generation = self.write_common_pa_family_cache(artifacts)
-            with patch("msplatform.backends.simion.pa_family_cache._verify_payload_record",
+            with patch("msplatform.adapters.simion.pa_family_records._verify_payload_record",
                        side_effect=AssertionError("layout read payload bytes")):
                 verify_artifacts_root(projects)
             family = generation / "family.pa0"
@@ -281,11 +298,11 @@ class ArtifactLayoutIdentityTests(unittest.TestCase):
             projects.mkdir(parents=True)
             generation = self.write_common_pa_family_cache(artifacts, recovery_policy="xor")
             manifest = validate_pa_family_cache_generation(generation, verify_payload=False)
-            with patch("msplatform.backends.simion.pa_family_cache._verify_payload_record",
+            with patch("msplatform.adapters.simion.pa_family_records._verify_payload_record",
                        side_effect=AssertionError("metadata read PA or parity payload")):
                 verify_artifacts_root(projects)
-            with patch("msplatform.backends.simion.verify_artifact_layout.validate_pa_family_cache_generation",
-                       wraps=validate_pa_family_cache_generation) as verify:
+            with patch("msplatform.adapters.simion.recorded_pa_layout.read_recorded_pa_family",
+                       wraps=read_recorded_pa_family) as verify:
                 verify_artifacts_root(projects, verify_hashes=True)
             self.assertEqual(verify.call_count, 1)
             self.assertTrue(verify.call_args.kwargs["verify_payload"])
@@ -353,7 +370,7 @@ class ArtifactLayoutIdentityTests(unittest.TestCase):
                     moved.rmdir()
                 try:
                     with self.assertRaisesRegex(AssertionError, "generation differs"), patch(
-                        "msplatform.backends.simion.verify_artifact_layout.validate_pa_family_cache_generation",
+                        "msplatform.adapters.simion.recorded_pa_layout.read_recorded_pa_family",
                         side_effect=AssertionError("followed recovery reparse before rejecting it"),
                     ):
                         verify_artifacts_root(projects)
@@ -384,7 +401,7 @@ class ArtifactLayoutIdentityTests(unittest.TestCase):
             self.assertIn("duplicate case-insensitive", str(caught.exception.__cause__))
 
     def test_recovery_projection_validates_noncurrent_generations_only_by_metadata(self) -> None:
-        from msplatform.backends.simion.verify_artifact_layout import _verify_pa_family_recovery_tree
+        from msplatform.adapters.simion.recorded_pa_layout import _verify_pa_family_recovery_tree
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -399,13 +416,13 @@ class ArtifactLayoutIdentityTests(unittest.TestCase):
             damaged = old / "family.pa0"
             damaged.chmod(damaged.stat().st_mode | 0o200)
             damaged.write_bytes(b"bad")
-            with patch("msplatform.backends.simion.verify_artifact_layout.validate_pa_family_cache_generation",
-                       wraps=validate_pa_family_cache_generation) as verify:
+            with patch("msplatform.adapters.simion.recorded_pa_layout.read_recorded_pa_family",
+                       wraps=read_recorded_pa_family) as verify:
                 manifest = _verify_pa_family_recovery_tree(
                     current.parents[1], [old, current], current, verify_hashes=True
                 )
             self.assertEqual(manifest["generation_sha256"], current.name)
-            calls = {call.args[0]: call.kwargs["verify_payload"] for call in verify.call_args_list}
+            calls = {Path(call.args[0]["path"]).parent: call.kwargs["verify_payload"] for call in verify.call_args_list}
             self.assertEqual(calls, {old: False, current: True})
             self.assertEqual(verify.call_count, 2)
 
@@ -422,7 +439,7 @@ class ArtifactLayoutIdentityTests(unittest.TestCase):
             # Formal-only avoids requiring an unrelated producer run fixture
             # while still exercising main's real common-root hash forwarding.
             for arguments, rejects in (([], False), (["--verify-hashes"], True)):
-                with patch.object(sys, "argv", ["layout", str(projects), "--formal-only", *arguments]), redirect_stdout(io.StringIO()):
+                with patch.object(sys, "argv", ["layout", str(projects), "--archived-releases-only", *arguments]), redirect_stdout(io.StringIO()):
                     if rejects:
                         with self.assertRaisesRegex(AssertionError, "generation differs"):
                             main()

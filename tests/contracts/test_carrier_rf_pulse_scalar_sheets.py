@@ -4,8 +4,8 @@ from pathlib import Path
 
 from tests.contracts.test_simion_prepared_model import LUA
 from msplatform.adapters.simion.resources import native_resource_path
-from msplatform.backends.simion.carrier_rf_pulse_scalar_binding import _ideal_sheet_projection
-from msplatform.backends.simion.tracing_program import _instrument_common_scalar, _lua_value
+from msplatform.assembly.scalar_representation import ideal_sheet_grid_projection as _ideal_sheet_projection
+from msplatform.adapters.simion.tracing_program import _instrument_common_scalar, _lua_value
 
 root = Path(__file__).resolve().parents[2]
 
@@ -283,7 +283,7 @@ binding.ideal_sheet_projection=""" + _lua_value(rectangle) + """; marked=0; adap
 
 class ScalarRepresentationPreflightTests(unittest.TestCase):
     def test_partial_alignment_and_ordered_overlap(self):
-        from msplatform.backends.simion.scalar_sample_binding import preflight_scalar_representation
+        from msplatform.assembly.scalar_representation import preflight_scalar_representation
         sheet=member(dict(kind='box',center_mm=[0.,0.,.5],size_mm=[2.,2.,0.]))
         projection=dict(assembly_frame_id='world',members=[sheet])
         base=dict(frame_id='world',origin_mm=[-4.,-4.,-4.],pitch_mm=[1.,1.,1.],dimensions=[11,11,11])
@@ -298,7 +298,7 @@ class ScalarRepresentationPreflightTests(unittest.TestCase):
 
     def test_invalid_grid_policy_shape_and_halo(self):
         import copy
-        from msplatform.backends.simion.scalar_sample_binding import preflight_scalar_representation
+        from msplatform.assembly.scalar_representation import preflight_scalar_representation
         sheet=member(dict(kind='box',center_mm=[0.,0.,0.],size_mm=[2.,2.,0.]))
         projection=dict(assembly_frame_id='world',members=[sheet]);grid=dict(frame_id='world',origin_mm=[-4.,-4.,-4.],pitch_mm=[1.,1.,1.],dimensions=[11,11,11])
         window=dict(name='a',active_box_mm=[[-1.,1.]]*3,grid=grid)
@@ -315,7 +315,7 @@ class ScalarRepresentationPreflightTests(unittest.TestCase):
 
     def test_disjoint_unsupported_orientation_and_two_node_capability(self):
         import copy
-        from msplatform.backends.simion.scalar_sample_binding import preflight_scalar_representation
+        from msplatform.assembly.scalar_representation import preflight_scalar_representation
         grid=dict(frame_id='world',origin_mm=[-4.,-4.,-4.],pitch_mm=[1.,1.,1.],dimensions=[11,11,11])
         sheet=member(dict(kind='box',center_mm=[100.,0.,0.],size_mm=[0.,2.,2.]))
         projection=dict(assembly_frame_id='world',members=[sheet])

@@ -63,7 +63,7 @@ class PairedStaticPublicStoreTests(unittest.TestCase):
             env=dict(MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN='',MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID='',
                      MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE='')
             with patch.dict(os.environ,env),patch.object(RunSession,'run_process',new=transport), \
-                 patch('msplatform.workflows.paired_accelerator_static_field.store_workflow.require_launcher_completion'):
+                 patch('msplatform.adapters.comsol.paired_static_execution.require_launcher_completion'):
                 result=calculate(PairedStaticFieldRequest(request_path), context=context, artifact_store=store, run_id='20261127_145000__test__python__paired-public', committed_new_bytes=32 * 1024 * 1024)
                 self.assertEqual(result['status'],'success')
                 run=Path(result['run_directory'])
@@ -80,7 +80,7 @@ class PairedStaticPublicStoreTests(unittest.TestCase):
 
     def test_completed_samples_enter_store_without_comsol_process(self):
         import csv
-        from msplatform.workflows.paired_accelerator_static_field.preparation import prepare
+        from msplatform.applications.paired_static_preparation import prepare
         from msplatform.io.manifest_records import file_record
         with tempfile.TemporaryDirectory(prefix='paired-samples-store-') as directory:
             root=Path(directory);author=root/'author';author.mkdir()
@@ -206,7 +206,7 @@ class PairedPreparedRecoveryTests(unittest.TestCase):
             env=dict(MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN='',MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID='',
                      MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE='')
             with patch.dict(os.environ,env),patch.object(RunSession,'run_process',new=transport), \
-                 patch('msplatform.workflows.paired_accelerator_static_field.store_workflow.require_launcher_completion'):
+                 patch('msplatform.adapters.comsol.paired_static_execution.require_launcher_completion'):
                 with self.assertRaises(Exception) as first_failure:
                     calculate(PairedStaticFieldRequest(request_path), context=context, artifact_store=store, run_id='20261127_145010__test__python__paired-failed', committed_new_bytes=32 * 1024 * 1024)
                 manifests=list(store.root.glob('assets/native_stage/*/*/runs/*paired-failed/run_manifest.json'))

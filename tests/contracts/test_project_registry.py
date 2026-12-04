@@ -198,7 +198,7 @@ class ProjectRegistryTests(unittest.TestCase):
         described = sorted(path.parents[1].name for path in descriptor_paths(REPO_ROOT))
         self.assertEqual(component_directories, described)
 
-    def test_mrtof_descriptor_registers_current_candidate_baseline(self) -> None:
+    def test_mrtof_descriptor_registers_current_physical_model(self) -> None:
         descriptor = load_json(
             REPO_ROOT
             / "src/msplatform/components/multi_reflection_tof/config/project.json"
@@ -206,7 +206,7 @@ class ProjectRegistryTests(unittest.TestCase):
         self.assertNotIn("lifecycle_status", descriptor)
         self.assertEqual(
             descriptor["contracts"]["baseline"],
-            "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json",
+            "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json",
         )
         self.assertIsNone(descriptor["contracts"]["resolved"])
         self.assertIn("simion", descriptor["toolchains"])
@@ -227,41 +227,29 @@ class ProjectRegistryTests(unittest.TestCase):
         with self.assertRaises(ContractError):
             validate_schema(descriptor, "project.schema.json")
 
-    def test_execution_runtime_binding_schema_rejects_invalid_declarations(self) -> None:
-        original = load_json(REPO_ROOT / "src/msplatform/components/multi_reflection_tof/config/execution_profiles.json")
-        profile_index = next(index for index, row in enumerate(original["profiles"])
-                             if row["profile_id"] == "native_condition")
-        valid = original["profiles"][profile_index]["runtime_binding"]
-        invalid = [None, {}, {**valid, "callable": "other_function"}, {**valid, "required_bindings": []},
-                   {**valid, "required_bindings": ["condition_path", "condition_path"]}]
-        invalid.extend({**valid, "entrypoint": entrypoint} for entrypoint in (
-            "../other_project/runtime.py", "/external.py", "C:/external.py", "runtime/not-python.json",
-        ))
-        for declaration in invalid:
-            document = copy.deepcopy(original)
-            document["profiles"][profile_index]["runtime_binding"] = declaration
-            with self.subTest(declaration=declaration), self.assertRaises(ContractError):
-                validate_schema(document, "execution_profiles.schema.json")
+    def test_current_execution_schema_rejects_the_retired_runtime_port(self) -> None:
+        original = load_json(REPO_ROOT / "src/msplatform/components/rf_multipole/config/execution_profiles.json")
+        validate_schema(original, "execution_profiles.schema.json")
+        original["profiles"][0]["runtime_binding"] = dict(entrypoint="runtime/legacy.py",
+            required_bindings=["runtime_profile_id"])
+        with self.assertRaisesRegex(ContractError, "runtime_binding"):
+            validate_schema(original, "execution_profiles.schema.json")
 
-    def test_project_registration_rejects_missing_runtime_resolver_and_unknown_selectors(self) -> None:
-        project_root = REPO_ROOT / "src/msplatform/components/multi_reflection_tof"
+    def test_project_registration_rejects_the_retired_runtime_port(self) -> None:
+        project_root = REPO_ROOT / "src/msplatform/components/rf_multipole"
         descriptor_path = project_root / "config/project.json"
         descriptor = load_json(descriptor_path)
         execution_path = project_root / "config/execution_profiles.json"
-        for field, value, message in (
-            ("entrypoint", "runtime/missing_resolver.py", "entrypoint is missing"),
-            ("required_bindings", ["not_a_profile_binding"], "must be required bindings"),
-        ):
-            execution = load_json(execution_path)
-            profile = next(row for row in execution["profiles"] if row["profile_id"] == "native_condition")
-            profile["runtime_binding"][field] = value
+        execution = load_json(execution_path)
+        execution["profiles"][0]["runtime_binding"] = dict(entrypoint="runtime/legacy.py",
+            required_bindings=["runtime_profile_id"])
 
-            def changed_load(path):
-                return execution if Path(path) == execution_path else load_json(path)
+        def changed_load(path):
+            return execution if Path(path) == execution_path else load_json(path)
 
-            with self.subTest(field=field), patch("tools.repository.build_project_registry.load_json", side_effect=changed_load):
-                with self.assertRaisesRegex(ContractError, message):
-                    validate_descriptor(descriptor, descriptor_path, REPO_ROOT)
+        with patch("tools.repository.build_project_registry.load_json", side_effect=changed_load):
+            with self.assertRaisesRegex(ContractError, "runtime_binding"):
+                validate_descriptor(descriptor, descriptor_path, REPO_ROOT)
 
     def test_formal_project_retains_contracts_and_identity_requirement(self) -> None:
         path = REPO_ROOT / "src/msplatform/components/single_reflection_oa_tof" / "config" / "project.json"

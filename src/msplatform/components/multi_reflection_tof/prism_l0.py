@@ -15,9 +15,7 @@ from dataclasses import asdict, dataclass
 import math
 from typing import Any
 
-from msplatform.components.multi_reflection_tof.candidate_contract import (
-    derive_two_zone_placement,
-)
+from msplatform.components.multi_reflection_tof.physical_model import derive_two_zone_placement
 
 
 class PrismL0Error(ValueError):

@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 from matplotlib import pyplot as plt
 from msplatform.io.figure_export import export_figures
+from msplatform.io.file_identity import file_sha256
 
 def _write(path: Path, data: Any) -> None:
     path.write_text(json.dumps(data, indent=2, allow_nan=False) + "\n", encoding="utf-8", newline="\n")
@@ -42,3 +43,7 @@ def save_figure(figure, path: Path, metadata: dict, *, record_file) -> None:
                figure_size_inches=list(figure.get_size_inches()), dpi=180, outputs=outputs))
     finally:
         plt.close(figure)
+
+
+def record_analysis_file(path: Path) -> dict[str, Any]:
+    return {"path": str(path.resolve()), "bytes": path.stat().st_size, "sha256": file_sha256(path)}

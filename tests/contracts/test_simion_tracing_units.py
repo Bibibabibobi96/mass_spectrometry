@@ -3,6 +3,7 @@
 Inert Python emits explicitly synthetic TRACE. No SIMION/PA/native qualification.
 """
 import copy
+from msplatform.applications.tracing_recovery import tracing_applicability, prepare_tracing_recovery_for_session
 import json
 import os
 from pathlib import Path
@@ -15,8 +16,11 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from tests.contracts import test_simion_tracing_execution as base_fixture
-from msplatform.backends.simion.tracing_execution import plan_tracing_execution,execute_tracing
-from msplatform.backends.simion.tracing_units import partition_tracing_units,slice_tracing_plan,inspect_tracing_recovery,require_tracing_executable_identity,select_tracing_recovery_records
+from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
+from msplatform.applications.simion_tracing_execution import execute_tracing
+from msplatform.adapters.simion.tracing_units import partition_tracing_units, slice_tracing_plan, require_tracing_executable_identity
+from msplatform.applications.tracing_recovery import inspect_tracing_recovery
+from msplatform.results.simion_tracing_units import select_tracing_recovery_records
 from msplatform.execution import owner
 from msplatform.execution.capacity_policy import load_capacity_policy as _capacity_policy
 from msplatform.execution.context import ExecutionContext
@@ -79,13 +83,13 @@ class TracingUnitPlanTests(unittest.TestCase):
                 records[name] = file_record(index_path, 'required_evidence')
                 self.assertEqual(select_tracing_recovery_records({'outputs': [records[name]]}),
                                  [records[name], immutable, stdout, process])
-            from msplatform.backends.simion import tracing_units
+            from msplatform.results import simion_tracing_units as unit_records
             held = []
-            original_read = tracing_units._read_tracing_unit_index
+            original_read = unit_records._read_tracing_unit_index
             def read_after_hold(record):
                 self.assertEqual(held, [records['tracing_units.json']])
                 return original_read(record)
-            with patch.object(tracing_units, '_read_tracing_unit_index', side_effect=read_after_hold):
+            with patch.object(unit_records, '_read_tracing_unit_index', side_effect=read_after_hold):
                 select_tracing_recovery_records({'outputs': [records['tracing_units.json']]}, hold_records=held.extend)
             self.assertEqual(held, [records['tracing_units.json'], immutable, stdout, process])
             with self.assertRaisesRegex(ValueError, 'exactly one'):
@@ -104,7 +108,7 @@ class TracingUnitPlanTests(unittest.TestCase):
                         select_tracing_recovery_records({'outputs': [records[name]]})
 
     def test_all_consumers_bind_shared_terminal_collection(self):
-        from msplatform.backends.simion.tracing_units import tracing_applicability
+        from msplatform.applications.tracing_recovery import tracing_applicability
         case=base_fixture.TracingExecutionPlanTests();case.setUp()
         original_read=Path.read_bytes
         def changed_collector(path):
@@ -116,10 +120,20 @@ class TracingUnitPlanTests(unittest.TestCase):
             before=tracing_applicability(plan)
             with patch.object(Path,'read_bytes',new=changed_collector):
                 self.assertNotEqual(tracing_applicability(plan),before)
+            package = Path(__file__).resolve().parents[2] / 'src/msplatform'
+            for relative in ('applications/tracing_recovery.py', 'applications/simion_tracing_execution.py',
+                             'adapters/simion/tracing_units.py',
+                             'results/simion_tracing_units.py'):
+                selected_path = (package / relative).resolve()
+                def changed_role(path):
+                    body = original_read(path)
+                    return body + b'\n# actual unit role mutation\n' if path.resolve() == selected_path else body
+                with patch.object(Path, 'read_bytes', changed_role):
+                    self.assertNotEqual(tracing_applicability(plan), before)
 
     def test_sampled_recovery_fingerprints_selected_generic_composer(self):
         import hashlib
-        from msplatform.backends.simion import tracing_units
+        from msplatform.applications import tracing_recovery
         from msplatform.adapters.simion.resources import native_resource_path
 
         case=base_fixture.TracingExecutionPlanTests();case.setUp()
@@ -135,7 +149,7 @@ class TracingUnitPlanTests(unittest.TestCase):
                 names.append(name)
                 return generic if name=='generic_scalar_field.lua' else native_resource_path(name)
             with patch('msplatform.adapters.simion.resources.native_resource_path',side_effect=selected_resource):
-                applicability=tracing_units.tracing_applicability(plan)
+                applicability=tracing_recovery.tracing_applicability(plan)
                 self.assertIn('generic_scalar_field.lua',names)
                 self.assertNotIn('ip_mr_scalar_field.lua',names)
                 manifest=root/'run_manifest.json';manifest.write_text('{}',encoding='utf-8')
@@ -144,30 +158,30 @@ class TracingUnitPlanTests(unittest.TestCase):
                        'units':[{'key':unit['key']} for unit in plan['units']]}
                 index_path.write_text(json.dumps(index),encoding='utf-8')
                 hashes={index_path.resolve():hashlib.sha256(index_path.read_bytes()).hexdigest().upper()}
-                with patch.object(tracing_units,'_whole_unit_artifact_hashes',
+                with patch.object(tracing_recovery,'_whole_unit_artifact_hashes',
                                   return_value=(hashes,{'outputs':[file_record(index_path)]})):
                     with self.assertRaisesRegex(ValueError,'lacks its frozen execution input closure'):
-                        tracing_units.inspect_tracing_recovery(plan,file_record(manifest))
+                        tracing_recovery.inspect_tracing_recovery(plan,file_record(manifest))
                     generic.write_bytes(b'fixture-composer-b')
-                    self.assertNotEqual(tracing_units.tracing_applicability(plan),applicability)
+                    self.assertNotEqual(tracing_recovery.tracing_applicability(plan),applicability)
                     with self.assertRaisesRegex(ValueError,'scientific applicability'):
-                        tracing_units.inspect_tracing_recovery(plan,file_record(manifest))
+                        tracing_recovery.inspect_tracing_recovery(plan,file_record(manifest))
 
                 names.clear();plan['flight']['tracing_kind']='neutral_sampled'
                 plan['neutral_source_identity']={'explicit':'fixture'}
-                tracing_units.tracing_applicability(plan)
+                tracing_recovery.tracing_applicability(plan)
                 self.assertIn('generic_scalar_field.lua',names)
                 self.assertNotIn('ip_mr_scalar_field.lua',names)
                 # SFI retains its separate existing composer identity.
                 names.clear();plan['flight']['tracing_kind']='independent_rf'
-                tracing_units.tracing_applicability(plan)
+                tracing_recovery.tracing_applicability(plan)
                 self.assertIn('carrier_rf_pulse_scalar_field.lua',names)
                 self.assertNotIn('generic_scalar_field.lua',names)
 
     def test_recovery_rejects_same_directory_sidecar_before_reading_manifest(self):
         with tempfile.TemporaryDirectory() as directory:
             sidecar=Path(directory)/'result.json';sidecar.write_text('{}',encoding='utf-8')
-            with patch('msplatform.backends.simion.tracing_units._whole_unit_artifact_hashes') as read:
+            with patch('msplatform.applications.tracing_recovery._whole_unit_artifact_hashes') as read:
                 with self.assertRaisesRegex(ValueError,'canonical run_manifest.json'):
                     inspect_tracing_recovery({},file_record(sidecar,'required_evidence'))
                 read.assert_not_called()
@@ -194,7 +208,7 @@ class TracingUnitPlanTests(unittest.TestCase):
 
     def test_reused_version_comes_only_from_completed_matching_parent(self):
         # Software-only adapter seam; no binary or native output is claimed.
-        from msplatform.backends.simion.tracing_execution import _publish_split_particle_data
+        from msplatform.applications.simion_tracing_execution import _publish_split_particle_data
         identity={'bytes':123,'sha256':'A'*64}
         plan={'expected_operation_ids':[],'observations':{'plane_observations':[]},'rows':[],
               'flight':{'detector_instance':4},'species':[]}
@@ -216,8 +230,8 @@ class TracingUnitPlanTests(unittest.TestCase):
             with self.subTest(status=status,parent_version=parent_version,previous=previous), tempfile.TemporaryDirectory() as directory:
                 recovery={'manifest':{'products':{'trajectory':{'status':status,'metadata':{'backend_version':parent_version}}}},
                           'index':{'native_executable_identity':previous}}
-                with patch('msplatform.backends.simion.tracing_execution.windows_binary_version') as lookup,\
-                     patch('msplatform.backends.simion.particle_data.adapt_native_results',return_value='inert'),\
+                with patch('msplatform.applications.simion_tracing_execution.windows_binary_version') as lookup,\
+                     patch('msplatform.adapters.simion.particle_data.adapt_native_results',return_value='inert'),\
                      patch('msplatform.results.particle_data.write_particle_data',side_effect=write_fixture),\
                      patch('msplatform.results.particle_data.read_particle_data'):
                     if expected is None:
@@ -230,7 +244,7 @@ class TracingUnitPlanTests(unittest.TestCase):
 
     def test_complete_reuse_preserves_recorded_or_unknown_identity_without_tools(self):
         prior={'bytes':17,'sha256':'A'*64}
-        with patch('msplatform.backends.simion.tracing_units.file_record',side_effect=AssertionError('no tool read')):
+        with patch('msplatform.adapters.simion.tracing_units.file_record',side_effect=AssertionError('no tool read')):
             for identity in (prior,None):
                 recovery={'index':{'native_executable_identity':identity},'reused_unit_keys':['unit_0001']}
                 self.assertEqual(require_tracing_executable_identity({'expected_operation_ids':[]},recovery,None),identity)
@@ -333,7 +347,7 @@ class TracingUnitOwnerTests(unittest.TestCase):
                     inspected=inspect_tracing_recovery(graph,recovery)
                     graph=case.plan(unit_size=25,reused_unit_keys=inspected['reused_unit_keys'],field_manifest_record=artifact.reference['manifest'])
                 run_id='20261104_120000__test__python__tracing-'+label
-                action=partial(execute_tracing,fields_reference=artifact,particles=case.packet,propagation=case.policy,
+                action=partial(execute_tracing,tracing_identity=tracing_applicability,recovery_preparer=prepare_tracing_recovery_for_session,fields_reference=artifact,particles=case.packet,propagation=case.policy,
                     observations=copy.deepcopy(case.observations),numerics=case.numerics,limits={},unit_size=25,recovery_reference=recovery)
                 if after_error:action=partial(fail_after_reuse,execute_action=action)
                 from dataclasses import replace
@@ -350,11 +364,11 @@ class TracingUnitOwnerTests(unittest.TestCase):
             policy=dict(_capacity_policy(),target_gib=1,minimum_free_gib=0)
             real_resource=resource_path
             # Inert Python is not SIMION: this explicit fixture label is not vendor evidence.
-            with patch('msplatform.backends.simion.tracing_execution.windows_binary_version',
+            with patch('msplatform.applications.simion_tracing_execution.windows_binary_version',
                     return_value='inert_fixture_not_simion') as version_lookup,patch.dict(os.environ,private),patch(
                     'msplatform.execution.capacity_policy.load_capacity_policy',return_value=policy),patch(
-                    'msplatform.adapters.simion.model_execution._protected_source'),patch.object(RunSession,'run_process',new=single),patch.object(
-                    RunSession,'run_process_group',new=group),patch('msplatform.backends.simion.tracing_execution.plan_tracing_execution',wraps=plan_tracing_execution),patch(
+                    'msplatform.applications.simion_model_execution._protected_source'),patch.object(RunSession,'run_process',new=single),patch.object(
+                    RunSession,'run_process_group',new=group),patch('msplatform.adapters.simion.tracing_execution.plan_tracing_execution',wraps=plan_tracing_execution),patch(
                     'msplatform.execution.simion_dispatch.plan_simion_dispatch',side_effect=dispatch),patch(
                     'msplatform.execution.processes.resource_path',side_effect=lambda name:copied/name if name=='batch_process_owner.ps1' else real_resource(name)):
                 with self.assertRaisesRegex(Exception,'batch wave failed'):run('failed')

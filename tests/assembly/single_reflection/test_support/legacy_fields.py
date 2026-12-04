@@ -10,7 +10,7 @@ PAYLOAD_SHA256 = '9f80d562d38c6e91aba6171e416d862ab528ebf077eda118fe59550273d74d
 
 def _payload():
     """Verify the complete immutable witness before decoding any named input."""
-    path = Path(__file__).resolve().parents[3] / 'fixtures/single_reflection_historical/legacy_field_geometry.json'
+    path = Path(__file__).resolve().parents[4] / 'tests/fixtures/single_reflection_historical/legacy_field_geometry.json'
     record = json.loads(path.read_text(encoding='utf-8'))
     if record['schema_version'] != 1 or record['role'] != 'historical_single_reflection_field_geometry_witness':
         raise ValueError('unsupported field geometry witness')

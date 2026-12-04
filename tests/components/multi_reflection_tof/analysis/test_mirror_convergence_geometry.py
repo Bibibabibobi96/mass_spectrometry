@@ -10,12 +10,9 @@ import unittest
 from msplatform.components.multi_reflection_tof.resolved_geometry import (
     _converging_mirror_solid, resolve_geometry,
 )
-from msplatform.components.multi_reflection_tof.candidate_contract import (
-    CandidateContractError, load_contract,
-)
-from msplatform.backends.simion.mr_geometry import (
-    _mirror_lines, _mirror_ground_shield_lines,
-)
+from msplatform.contracts.machine_contracts import ModelContractError
+from msplatform.inputs.mr_physical_model import read_current_physical_model
+from msplatform.adapters.simion.mr_geometry import _mirror_lines, _mirror_ground_shield_lines
 from msplatform.analysis.mr_observations import collision_diagnostics
 
 
@@ -25,7 +22,7 @@ PROJECT = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi
 class MirrorConvergenceGeometryTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.contract = load_contract(PROJECT.parents[3] / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json")
+        cls.contract = read_current_physical_model(PROJECT.parents[3] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").document
         cls.parallel = resolve_geometry(cls.contract, **pure_geometry_inputs(cls.contract))
         cls.authored = copy.deepcopy(cls.contract)
         cls.authored["mirror"]["convergence_transform"] = {"angle_deg": 0.025688743, "pivot_y_mm": 0.0}
@@ -82,7 +79,7 @@ class MirrorConvergenceGeometryTest(unittest.TestCase):
                           {"angle_deg": 10.0, "pivot_y_mm": 0.0}):
             contract = copy.deepcopy(self.contract)
             contract["mirror"]["convergence_transform"] = transform
-            with self.subTest(transform=transform), self.assertRaises(CandidateContractError):
+            with self.subTest(transform=transform), self.assertRaises(ModelContractError):
                 resolve_geometry(contract, **pure_geometry_inputs(contract))
 
     def test_collision_uses_tilted_occupancy_and_x_bounded_hole(self):

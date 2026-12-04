@@ -7,7 +7,7 @@
     "family_id": "tof_mass_analyzers",
     "preferred_project_id": "single_reflection_oa_tof_mass_analyzer",
     "function": "mass_analysis",
-    "mode": "design_candidate"
+    "mode": "design_parameters"
   },
   "operating_points": [
     {

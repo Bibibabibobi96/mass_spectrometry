@@ -1,8 +1,8 @@
 """Axial focusability falsification on the exact ideal-field oracle.
 
-This module deliberately reduces a frozen C1 source to its declared OA axial
+This module deliberately reduces a recorded source to its declared OA axial
 ``z, v_z`` coordinates.  It is a low-cost gate, not a replacement for the
-full 6D/3D verification required in C3--C7.  No detector result is read.
+full 6D/3D verification required in downstream instrument verification.  No detector result is read.
 """
 
 from __future__ import annotations
@@ -36,8 +36,8 @@ from msplatform.assembly.models.oa_tof.ideal_time_of_flight import (
 
 
 @dataclass(frozen=True)
-class AxialC2Source:
-    """Frozen axial C1 reduction and its detector-blind cohort membership."""
+class AxialFocusSource:
+    """Recorded axial reduction and its detector-blind cohort membership."""
 
     source_id: str
     particle_ids: NDArray[np.int64]
@@ -50,7 +50,7 @@ class AxialC2Source:
 
 
 @dataclass(frozen=True)
-class AxialC2Design:
+class AxialFocusDesign:
     """Exact three-zone oracle controls; eta is omitted for the two-zone arm."""
 
     source: AffineSource
@@ -61,7 +61,7 @@ class AxialC2Design:
     parameter_scale: NDArray[np.float64]
 
 
-def _source_manifold(source: AxialC2Source) -> tuple[AffineSource, Callable[[NDArray[np.float64]], NDArray[np.float64]]]:
+def _source_manifold(source: AxialFocusSource) -> tuple[AffineSource, Callable[[NDArray[np.float64]], NDArray[np.float64]]]:
     """Fit the C1-selected axial mean using development plus validation only."""
 
     selection = np.isin(source.roles, ("development", "validation"))
@@ -84,14 +84,14 @@ def _source_manifold(source: AxialC2Source) -> tuple[AffineSource, Callable[[NDA
     return manifold, mean
 
 
-def _controls(design: AxialC2Design) -> NDArray[np.float64]:
+def _controls(design: AxialFocusDesign) -> NDArray[np.float64]:
     values = [design.inner.stage1_voltage_drop_v, design.inner.stage2_field_v_per_mm]
     if design.include_eta:
         values.append(design.inner.eta)
     return np.asarray(values, dtype=float)
 
 
-def _inner_from_controls(design: AxialC2Design, values: NDArray[np.float64]) -> InnerSolution:
+def _inner_from_controls(design: AxialFocusDesign, values: NDArray[np.float64]) -> InnerSolution:
     if values.size != (3 if design.include_eta else 2):
         raise ValueError("control dimension differs from the selected architecture")
     return InnerSolution(values[0], values[1], values[2] if design.include_eta else 0.0)
@@ -112,7 +112,7 @@ def _derivative(function: Callable[[NDArray[np.float64]], NDArray[np.float64]], 
     return result
 
 
-def _design_state(design: AxialC2Design, controls: NDArray[np.float64]):
+def _design_state(design: AxialFocusDesign, controls: NDArray[np.float64]):
     inner = _inner_from_controls(design, controls)
     state = derive_three_zone_state(design.source, design.outer, inner.eta)
     drift = derive_first_order_focus_drift(design.source, state)
@@ -120,7 +120,7 @@ def _design_state(design: AxialC2Design, controls: NDArray[np.float64]):
 
 
 def _time_gradient(
-    design: AxialC2Design, controls: NDArray[np.float64], x_mm: float, vz_m_per_s: float
+    design: AxialFocusDesign, controls: NDArray[np.float64], x_mm: float, vz_m_per_s: float
 ) -> float:
     """Differentiate exact time with respect to an independent axial velocity residual."""
 
@@ -135,7 +135,7 @@ def _time_gradient(
 
 
 def analytic_time_gradient(
-    design: AxialC2Design, controls: NDArray[np.float64], x_mm: float, vz_m_per_s: float
+    design: AxialFocusDesign, controls: NDArray[np.float64], x_mm: float, vz_m_per_s: float
 ) -> float:
     """Return the independent analytic ``d t / d v_z`` of the exact oracle.
 
@@ -173,14 +173,14 @@ def analytic_time_gradient(
     return normalized_gradient * root * design.source.time_scale_s_sqrt_v_per_mm * 1.0e6
 
 
-def _constraint_values(design: AxialC2Design, controls: NDArray[np.float64]) -> NDArray[np.float64]:
+def _constraint_values(design: AxialFocusDesign, controls: NDArray[np.float64]) -> NDArray[np.float64]:
     state, inner, _ = _design_state(design, controls)
     derivatives = compute_time_derivatives(design.source, state, design.reflectron, inner)
     return np.asarray((derivatives.d1, derivatives.d2), dtype=float)
 
 
 def _axial_time_us(
-    design: AxialC2Design, controls: NDArray[np.float64], x_mm: NDArray[np.float64], vz_m_per_s: NDArray[np.float64]
+    design: AxialFocusDesign, controls: NDArray[np.float64], x_mm: NDArray[np.float64], vz_m_per_s: NDArray[np.float64]
 ) -> NDArray[np.float64]:
     state, inner, drift = _design_state(design, controls)
     root = design.source.time_scale_s_sqrt_v_per_mm / 1.0e-3
@@ -191,7 +191,7 @@ def _axial_time_us(
 
 
 def _build_problem(
-    source: AxialC2Source, design: AxialC2Design, *, weighting_mode: str,
+    source: AxialFocusSource, design: AxialFocusDesign, *, weighting_mode: str,
 ) -> tuple[FocusabilityProblem, dict[str, Any]]:
     """Build one preregistered weighting baseline from identical axial bins."""
 
@@ -200,7 +200,7 @@ def _build_problem(
     }:
         raise ValueError("C2 weighting mode is unsupported")
     manifold, mean = _source_manifold(source)
-    design = AxialC2Design(manifold, design.outer, design.reflectron, design.inner, design.include_eta, design.parameter_scale)
+    design = AxialFocusDesign(manifold, design.outer, design.reflectron, design.inner, design.include_eta, design.parameter_scale)
     controls = _controls(design)
     steps = np.asarray((1.0, 0.01, 0.01)[:controls.size], dtype=float)
     constraints = _derivative(lambda values: _constraint_values(design, values), controls, steps)
@@ -313,8 +313,8 @@ def _build_problem(
     }
 
 
-def run_axial_c2_screen(source: AxialC2Source, design: AxialC2Design) -> dict[str, Any]:
-    """Run the C2 axial screen for one source/architecture pair."""
+def evaluate_axial_source_focusability(source: AxialFocusSource, design: AxialFocusDesign) -> dict[str, Any]:
+    """Evaluate the ideal axial screen for one source/architecture pair."""
 
     source_distribution_weighted, metadata = _build_problem(
         source, design, weighting_mode="source_distribution_weighted"
@@ -480,7 +480,7 @@ def _target_gates(
         }
     if target == "additional_control_direction":
         return base_gates
-    raise ValueError("C2 claim target is unsupported")
+    raise ValueError("axial claim target is unsupported")
 
 
 def evaluate_axial_focusability(sources, designs, *, bootstrap_seed=20260825, bootstrap_replicates=200, claim_target="source_weighted_focus_prediction"):
@@ -493,8 +493,8 @@ def evaluate_axial_focusability(sources, designs, *, bootstrap_seed=20260825, bo
     if two_zone.include_eta or not three_zone.include_eta:
         raise ValueError("axial focusability requires two-zone then three-zone designs")
     if len({source.source_id for source in sources}) != 2:
-        raise ValueError("C2 requires two distinct C1 source conditions")
-    rows = [run_axial_c2_screen(source, design) for source in sources for design in (two_zone, three_zone)]
+        raise ValueError("axial comparison requires two distinct source conditions")
+    rows = [evaluate_axial_source_focusability(source, design) for source in sources for design in (two_zone, three_zone)]
     derivative_error = max(
         max(item["gradient_relative_error"] for item in row["derivative_audits"])
         for row in rows

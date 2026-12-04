@@ -1,0 +1,318 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mass-spectrometry.local/schemas/composition_plan_v9.schema.json",
+  "title": "Current Assembly composition plan",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "role",
+    "assembly_definition_id",
+    "stage",
+    "assembly_frame_id",
+    "composition",
+    "components",
+    "connection_checks",
+    "scope",
+    "containment_checks"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 9
+    },
+    "role": {
+      "const": "assembly_composition_plan"
+    },
+    "stage": {
+      "const": "layout_only"
+    },
+    "assembly_frame_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "components": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$"
+      },
+      "additionalProperties": {
+        "$ref": "https://mass-spectrometry.local/schemas/component_geometry_interface_v5.schema.json"
+      }
+    },
+    "connection_checks": {
+      "type": "array",
+      "minItems": 0,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "connection_id",
+          "upstream_center_mm",
+          "downstream_center_mm",
+          "upstream_outward_normal",
+          "downstream_outward_normal",
+          "gap_mm"
+        ],
+        "properties": {
+          "connection_id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$"
+          },
+          "upstream_center_mm": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "number"
+            }
+          },
+          "downstream_center_mm": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "number"
+            }
+          },
+          "upstream_outward_normal": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "number"
+            }
+          },
+          "downstream_outward_normal": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "number"
+            }
+          },
+          "gap_mm": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "input_files": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "composition",
+        "components"
+      ],
+      "properties": {
+        "components": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path",
+            "sha256"
+          ],
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[A-F0-9]{64}$"
+            }
+          }
+        },
+        "local_scope": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path",
+            "sha256"
+          ],
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[A-F0-9]{64}$"
+            }
+          }
+        },
+        "composition": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path",
+            "sha256"
+          ],
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[A-F0-9]{64}$"
+            }
+          }
+        }
+      }
+    },
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "instance_ids",
+        "connection_ids",
+        "boundary_connection_ids",
+        "containment_ids",
+        "boundary_containment_ids"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "full",
+            "local"
+          ]
+        },
+        "instance_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$"
+          },
+          "minItems": 1
+        },
+        "connection_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$"
+          }
+        },
+        "boundary_connection_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$"
+          }
+        },
+        "containment_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$"
+          }
+        },
+        "boundary_containment_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$"
+          }
+        }
+      }
+    },
+    "local_scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "instance_ids",
+        "research_scope",
+        "boundary_assumptions"
+      ],
+      "properties": {
+        "instance_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$"
+          },
+          "minItems": 1
+        },
+        "research_scope": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "boundary_assumptions": {
+          "type": "string",
+          "pattern": "\\S"
+        }
+      }
+    },
+    "containment_checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "relation_id",
+          "status",
+          "contained_corners_in_container_mm"
+        ],
+        "properties": {
+          "relation_id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$"
+          },
+          "status": {
+            "const": "contained_in_envelope"
+          },
+          "contained_corners_in_container_mm": {
+            "type": "array",
+            "minItems": 8,
+            "maxItems": 8,
+            "items": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "number"
+              }
+            }
+          }
+        }
+      }
+    },
+    "composition": {
+      "$ref": "https://mass-spectrometry.local/schemas/assembly_composition_v5.schema.json"
+    },
+    "assembly_definition_id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "connection_checks": {
+            "minItems": 1
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "composition": {
+            "properties": {
+              "connections": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

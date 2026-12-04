@@ -6,11 +6,9 @@ import copy
 import unittest
 from unittest.mock import patch
 
-from msplatform.backends.simion.native_system_geometry import (
-    build_static_c0_gem,
-)
+from msplatform.adapters.simion.native_system_geometry import build_static_c0_gem
 
-MODULE = "msplatform.backends.simion.native_system_geometry"
+MODULE = "msplatform.adapters.simion.native_system_geometry"
 
 
 def box(values):

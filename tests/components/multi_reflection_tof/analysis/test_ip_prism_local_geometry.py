@@ -8,8 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from msplatform.components.ion_processor.assembly_geometry import transform_shape
-from msplatform.backends.simion.assembled_field_plan import _bounds
+from msplatform.components.ion_processor.assembly_geometry import transform_shape, transformed_shape_bounds
 from msplatform.adapters.simion.ip_geometry import _assembled_primitive as _primitive
 from msplatform.components.ion_processor.convex_geometry import contains_shape
 from msplatform.results.ip_prism_records import validate_recorded_aperture_specification
@@ -22,7 +21,7 @@ class IpPrismRecordedGeometryTests(unittest.TestCase):
         transformed = transform_shape(shape, [[0, 0, -1], [1, 0, 0], [0, -1, 0]], [10, 20, 30])
         self.assertEqual(transformed, dict(shape="convex_polyhedron", vertices_mm=[
             [10, 20, 30], [10, 22, 30], [10, 20, 27], [6, 20, 30]]))
-        self.assertEqual(_bounds(transformed), [6, 20, 27, 10, 22, 30])
+        self.assertEqual(transformed_shape_bounds(transformed), [6, 20, 27, 10, 22, 30])
         self.assertEqual(shape, original)
         self.assertTrue(contains_shape(transformed, [9.5, 20.25, 29.625]))
         self.assertFalse(contains_shape(transformed, [6, 22, 27]))  # Inside AABB, outside tetrahedron.
@@ -41,7 +40,7 @@ class IpPrismRecordedGeometryTests(unittest.TestCase):
     def test_degenerate_convex_geometry_fails_before_rendering(self):
         shape = dict(shape="convex_polyhedron", vertices_mm=[[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0]])
         for action in (lambda: transform_shape(shape, [[1, 0, 0], [0, 1, 0], [0, 0, 1]], [0, 0, 0]),
-                       lambda: _bounds(shape), lambda: _primitive(shape)):
+                       lambda: transformed_shape_bounds(shape), lambda: _primitive(shape)):
             with self.assertRaises(ValueError):
                 action()
 

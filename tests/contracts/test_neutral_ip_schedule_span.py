@@ -2,7 +2,7 @@
 import copy
 import unittest
 from tests.contracts import test_generic_scalar_binding as fixture_module
-from msplatform.backends.simion.generic_scalar_binding import compile_linear_terms
+from msplatform.applications.linear_scalar_fields import compile_linear_terms
 
 class NeutralScheduleSpanTests(unittest.TestCase):
     def test_complete_keyed_unit_span_and_missing_basis(self):

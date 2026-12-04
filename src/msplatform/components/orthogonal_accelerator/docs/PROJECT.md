@@ -1,39 +1,22 @@
-2026-12-01：Fast-Adjust与field-contrast的候选循环／选择脚本归安装后的 `workflows/resources/`；flight原生调用仍归SIMION backend。`oa_focus_component`直接解析所选安装包资源，组件合同同步，无旧路径回退。27项聚焦／注册测试通过，科学边界16/16通过；参数、循环、阈值和失败行为未改，未启动商业native。
+## Recorded focus analysis and adjustment
 
-## Installed recorded-focus analysis and bounded adjustment
+Use `oa-focus-controller` to prepare a response bank and `oa-focus-flight` to fly the frozen source.
+The component owns the geometry, original birth distribution and bounded voltage update.
+The SIMION adapter prepares, materializes and flies the selected field resources through the existing managed Store operations.
+The managed paths record raw events, original release and clock, the full cohort, energy acceptance and trial limits.
 
-The historical closed-two-zone recorded analyzer remains `msplatform.workflows.oa_focus_analysis`;
-its existing workflow is `msplatform.workflows.oa_focus_fast_adjust`. The current public Store path
-uses `msplatform.workflows.oa_focus_store_analysis` for cold SI analysis and bounded decision steps.
-The original numerical theory and bounded update now reside in the OA component, and a guarded
-original-birth packet is available to continuous consumers. Software-only Store tests and an inert
-public owner run cover this path; native scientific validation and the public-Recipe multi-round
-adjustment loop remain open. The legacy closed-focus runners have now moved to the Store-owned
-`oa_focus_component` chain; their field contrast and bounded Fast-Adjust science remain in the
-existing actions, with no commercial native execution or new qualification implied by the migration.
-Current analyzer and controller-state records use protocol revision 2. Their
-validated profile-content SHA is a scientific authority bound at initialization and
-checked when consuming state or analysis. Revision-1 historical files are retained
-unchanged but are not accepted for a new controller continuation; there is no fallback.
-Both require explicit geometry-profile content in Python and an explicit component
-contract on their CLI. They use the existing campaign validator and ideal two-zone
-formula, without selecting a project default. The native trial loop remains in its
-existing PowerShell runner and invokes the installed modules through the shared
-frozen Python transport. Raw events, original release/clock identities, full cohort,
-unknown/not-reached distinction, hard energy gates and bounded correction policy
-are preserved. MR energy-reference evaluation uses the gaps of its actual frozen
-provider plan, not a checkout profile. This source migration is not native qualification.
+For a completed public native trace, run `oa-focus-analyze-trace` with its exact run ID, the same Store
+and a positive analysis budget. The [analysis application](../../../applications/oa_focus_results.py)
+checks the protected source and publishes its SI analysis. The
+[result reader](../../../results/oa_focus.py) holds and verifies the selected publication.
+`oa-focus-adjustment-step` takes the original and trial analysis IDs and a positive publication budget.
+The [component update](../focus_voltage_adjustment.py) evaluates the recorded trial, chooses a bounded next voltage
+and retains the original birth identity. Use the existing Store publication recovery for prepared analysis or adjustment results.
 
-The component-focus execution profile now directly registers the
-`msplatform.workflows.oa_focus_component` Python CLI; the former public PowerShell shells are removed. The existing `oa_focus_controller` Store implementation owns the
-PA response asset and controlled private runtime; managed PowerShell actions retain the original flight,
-four-field contrast and bounded Fast-Adjust calls but no longer create legacy packages, capacity sessions or
-terminal manifests. Parent/child run modes, receipt filenames, original release and birth identities, complete
-cohort gates and MR energy/source-offset projection are preserved. Store claims and managed writer closure
-cover source use and resource release; interrupted work uses `recover_managed_native_store_stage` and
-`recover_run_publication`, not a project-specific recovery state machine. Real inert tests cover cache miss/hit,
-legacy runtime materialization, parent success, Fast-Adjust exhaustion, Store-source tampering and manifest-bound
-MR projection. No SIMION commercial process, new native result or GUI/scientific qualification was run.
+Current recorded analysis and adjustment state bind the validated geometry-profile SHA. Prior measurements
+and analyzer records remain in their frozen form. The controlled Store fixtures cover successful readback,
+same-birth refusal, tampering and interrupted publication. Commercial focus accuracy and native end-to-end execution
+require their own evidence.
 
 The Store PA handoff now records its explicit Store root and the small response-bank manifest identity.
 The MR receipt consumer claims the exact asset at that root, checks the claimed path and frozen manifest
@@ -73,7 +56,7 @@ The project verifier now loads the installed execution lease resource with an ex
 
 ## Installed legacy closed-focus PA planning
 
-`msplatform.backends.simion.oa_focus_plan` is the sole closed two-zone focus PA
+`msplatform.adapters.simion.oa_focus_plan` is the sole closed two-zone focus PA
 planner. Its CLI requires explicit campaign, component-contract and three-axis
 `--mesh-mm-per-gu` inputs; its Python API requires explicit profile content and mesh.
 The shared campaign validator is owned by
@@ -98,7 +81,7 @@ consumer migration remain open.
 
 
 Current API2/API3 implementation declarations now name the installed
-`src/msplatform/adapters/simion/accelerator_renderer.py` directly. The provider reader
+`src/msplatform/backends/simion/accelerator_renderer.py` directly. The provider reader
 resolves that explicit package namespace from the source root while preserving
 project-relative declarations in historical frozen contracts. Scientific roles,
 variants, geometry requests and old frozen bytes are unchanged; no deleted
@@ -227,9 +210,10 @@ regression is separate from native occupancy and field qualification.
 真实 FLY2/Lua 文本和来源/输出字节身份；campaign 或 provider 不一致仍拒绝。
 该文件六项测试通过，仅证明软件投影与身份保持，不替代下述 N100 原生组件验收。
 
-`src/msplatform/workflows/oa_focus_component.py --action workflow`消费窄器件request与公共ion-release spec，
-由`oa_focus_component`冻结profile、campaign和plan，依次调用现有Store controller与flight action，并发布绑定子manifest的父receipt。
-源速度、能量和粒子状态只进入flight，不进入PA几何身份；不复制另一套释放器或响应库。
+聚焦设计、响应库构建、原生飞行、有界调焦与 MR 场来源各有独立的公共计算请求。
+[器件 README](../README.md)列出 CLI。响应库和飞行各自发布到公共 Store。
+MR 场来源收据绑定已接受的飞行 manifest 与分析，沿用同一粒子母群。
+源速度、能量和粒子状态进入飞行合同，PA 几何身份只保留实际建场所需输入。
 
 封闭二区组件合同要求完整N100按负z方向穿过声明焦面，保留全粒子终态和事件身份；
 100%传输是硬门，1.5 ns峰峰时间阈值与带符号横向速度判据按campaign解释，横向RMS只作诊断。
@@ -345,7 +329,7 @@ N100全部穿过出口；后续私有runtime恢复及K=25.5、23.5工况也各�
 ## 机器能力与解析输入
 
 execution profile 由纯几何与 release 解析器绑定本次结构、质量和电荷；准备状态不表示 SIMION 运行完成。
-能力查询与执行编译见[公共合同](../../../../../tools/repository/README.md#执行dry-run)；READY 仅描述声明条件。
+能力查询见[公共合同](../../../../../tools/repository/README.md#能力查询与输入诊断)。查询只描述声明条件。
 
 ## 公共科学CSV接线
 

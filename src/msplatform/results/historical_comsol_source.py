@@ -116,6 +116,29 @@ def guard_oa_failed_historical_run(manifest_record: Mapping[str, Any], *,
         yield source
 
 
+def read_sealed_two_zone_extraction_validation(report):
+    """Interpret a report only after its published product/member source guard is held.
+
+    Original sealed unversioned reports retain their recorded marker. This does
+    not admit them as a current extraction request or current native output.
+    """
+    if not isinstance(report,dict):
+        raise ValueError('sealed two-zone extraction report must be an object')
+    if 'schema_version' not in report and 'role' not in report and 'two_zone_model_validation' not in report:
+        marker=report.get('candidate_model_validation')
+    elif (type(report.get('schema_version')) is int and report['schema_version']==2
+            and report.get('role')=='oa_tof_two_zone_saved_extraction' and 'candidate_model_validation' not in report):
+        marker=report.get('two_zone_model_validation')
+    else:
+        raise ValueError('unsupported sealed two-zone extraction report identity')
+    if (marker!='passed' or report.get('parent_model_saved') is not False
+            or any(type(report.get(key)) is not int or report[key]!=0 for key in ('native_particle_solve_count','native_field_solve_count'))
+            or any(type(report.get(key)) is not int or report[key]!=100 for key in ('nP','nDet'))):
+        raise ValueError('sealed two-zone extraction validation differs')
+    return dict(particle_count=report['nP'],detected_particle_count=report['nDet'],
+        native_particle_solve_count=0,native_field_solve_count=0,parent_model_saved=False)
+
+
 def read_sealed_two_zone_context_identity(context):
     """Read recorded identity only while its sealed model/context source guard is held.
 
@@ -135,3 +158,187 @@ def read_sealed_two_zone_context_identity(context):
     else:
         raise ValueError('unsupported sealed two-zone context version')
     return {'schema_version': context['schema_version'], 'role': context['role']}
+
+def read_historical_detector_records(source, *, request_output, events_output, analysis_contract_input, geometry_input):
+    """Select all actually consumed records while the caller holds its source guard."""
+    return {"request": source.output(request_output), "events": source.output(events_output),
+            "analysis_contract": source.input(analysis_contract_input), "geometry": source.input(geometry_input)}
+
+
+def read_extracted_detector_records(artifact, reference):
+    """Decode an already held native historical export; never start extraction."""
+    if (artifact.metadata.get("scope") != "saved_solution_read_only"
+            or artifact.metadata.get("native_particle_solve_count") != 0
+            or artifact.metadata.get("native_field_solve_count") != 0
+            or set(artifact.data_records) != {"events", "request", "report", "geometry", "analysis_contract", "saved_context"}):
+        raise ValueError("historical detector export product differs")
+    report = json.loads(artifact.data_path("report").read_text(encoding="utf-8-sig"))
+    read_sealed_two_zone_extraction_validation(report)
+    if (Path(str(report.get("model_path", ""))).resolve() != Path(artifact.metadata["source_model"]["path"]).resolve()
+            or Path(str(report.get("raw_detector_events_path", ""))).resolve() != artifact.data_path("events")
+            or Path(str(report.get("analysis_request_path", ""))).resolve() != artifact.data_path("request")):
+        raise ValueError("historical detector export report differs")
+    context = json.loads(artifact.data_path("saved_context").read_text(encoding="utf-8-sig"))
+    if (context.get("schema_version") != 1 or context.get("role") != "oatof_saved_particle_solution"
+            or type(context.get("particle_count")) is not int or context["particle_count"] != 100):
+        raise ValueError("saved detector context does not establish the original cohort")
+    records = {name: dict(artifact.data_records[name], path=str(artifact.data_path(name)))
+               for name in ("request", "events", "analysis_contract", "geometry")}
+    return records, {"native_validation_report.json": artifact.data_path("report"),
+                     "original_saved_context.json": artifact.data_path("saved_context")}, {
+        "reference": reference, "metadata": artifact.metadata,
+        "source_execution_status": artifact.metadata["source_execution_status"],
+        "extraction_execution_status": "succeeded", "expected_mother_count": context["particle_count"]}
+
+
+def read_failed_extracted_detector_records(manifest, hold, *, manifest_record, events_record, request_record,
+                                           launcher_validator):
+    """Classify only explicitly held stopped export data, retaining its real failure."""
+    from msplatform.results.historical_comsol_request import validate_detector_cohort
+    if (manifest.get("status") != "failed" or manifest.get("project") != "single_reflection_oa_tof_mass_analyzer"
+            or manifest.get("mode") != "saved_detector_extraction"):
+        raise ValueError("failed detector evidence is not a failed cold extraction")
+    hold([events_record, request_record])
+    launchers = [row for row in manifest["outputs"] if Path(row["path"]).name == "cold_extraction.launcher.json"]
+    if len(launchers) != 1:
+        raise ValueError("failed cold launcher completion is missing or ambiguous")
+    hold(launchers)
+    launcher_validator(record_path(launchers[0]), manifest["run_id"])
+    events = record_path(events_record)
+    request_path = record_path(request_record)
+    validate_detector_cohort(events, request_path)
+    inputs = manifest.get("inputs", {})
+    required = ("execution_request", "source_manifest", "source_model", "saved_context",
+                "geometry", "analysis_contract")
+    if any(name not in inputs for name in required):
+        raise ValueError("failed cold extraction source identity is incomplete")
+    saved_context = json.loads(record_path(inputs["saved_context"]).read_text(encoding="utf-8-sig"))
+    if (saved_context.get("schema_version") != 1 or saved_context.get("role") != "oatof_saved_particle_solution"
+            or type(saved_context.get("particle_count")) is not int or saved_context["particle_count"] != 100):
+        raise ValueError("failed cold source does not establish the original cohort")
+    execution_record = validate_file_record(inputs["execution_request"], "cold execution request")
+    execution = json.loads(record_path(execution_record).read_text(encoding="utf-8-sig"))
+    entrypoint = _failed_cold_execution_entrypoint(execution, manifest.get("run_id"))
+    # The stopped-stage guard holds all local manifest-bound inputs; explicitly
+    # require the frozen action itself to be a member rather than an arbitrary path.
+    hold([entrypoint])
+    completions = [row for row in manifest["outputs"] if Path(row["path"]).name == "execution_completion.json"]
+    if len(completions) != 1:
+        raise ValueError("failed cold completion is missing or ambiguous")
+    hold(completions)
+    completion = json.loads(record_path(completions[0]).read_text(encoding="utf-8-sig"))
+    if completion.get("status") != "failed" or not completion.get("exception"):
+        raise ValueError("failed cold completion does not retain its error")
+    records = {"events": events_record, "request": request_record,
+               "analysis_contract": inputs["analysis_contract"], "geometry": inputs["geometry"]}
+    return records, {"failed_execution_completion.json": record_path(completions[0]),
+                     "cold_launcher_completion.json": record_path(launchers[0])}, {
+        "source_execution_status": "failed", "source_manifest": manifest_record,
+        "expected_mother_count": saved_context["particle_count"],
+        "source_model": inputs["source_model"], "failure": completion["exception"]}
+
+
+def read_failed_historical_detector_records(child, producer, *, child_manifest, producer_manifest,
+                                            events_output, request_output, analysis_contract_input, geometry_input, child_records=None):
+    """Read exact failed historical science consensus under both admitted owner guards."""
+    from msplatform.results.historical_comsol_request import validate_detector_cohort
+    expected = producer_manifest
+    if child.manifest.get("mode") == "design_candidate":
+        actual = validate_file_record(child_manifest, "failed original producer manifest")
+        if (record_path(actual) != record_path(expected) or actual["bytes"] != expected["bytes"]
+                or actual["sha256"].lower() != expected["sha256"].lower()):
+            raise ValueError("direct historical CSV requires its own producer manifest")
+        direct_events = child.output(events_output)
+        direct_request = child.output(request_output)
+        validate_detector_cohort(Path(direct_events["path"]), Path(direct_request["path"]))
+        completion_record = child.output("results/execution_completion.json")
+        completion = json.loads(Path(completion_record["path"]).read_text(encoding="utf-8-sig"))
+        return read_historical_detector_records(child, request_output=request_output, events_output=events_output,
+            analysis_contract_input=analysis_contract_input, geometry_input=geometry_input), {
+                "failed_execution_completion.json": Path(completion_record["path"])}, {
+                "source_execution_status": "failed", "source_manifest": child_manifest,
+                "failure": completion.get("exception")}
+    if child.manifest.get("mode") != "candidate_comsol_postprocess":
+        raise ValueError("historical CSV must be from its stopped postprocess child")
+    if child_records is None:
+        raise ValueError("historical child selection must be verified before reading its producer")
+    selection_record, selection, events_record, request_record, completion_record, completion = child_records
+    if producer is None:
+        raise ValueError("historical child requires its guarded original producer")
+    if producer.manifest.get("mode") != "design_candidate":
+        raise ValueError("historical science owner is not its original design producer")
+    selected_geometry = validate_file_record(selection.get("inputs", {}).get("contract_path"),
+                                             "selected historical geometry")
+    original_geometry = producer.input(geometry_input)
+    if (record_path(selected_geometry) != record_path(original_geometry)
+            or selected_geometry["bytes"] != original_geometry["bytes"]
+            or selected_geometry["sha256"].lower() != original_geometry["sha256"].lower()):
+        raise ValueError("historical child geometry differs from its producer")
+    context_count = None
+    extra_context = {}
+    if selection.get("context_record") is not None:
+        selected_context = validate_file_record(selection["context_record"], "selected saved context")
+        context_path = record_path(selected_context)
+        if not context_path.is_relative_to(producer.root):
+            raise ValueError("historical saved context escapes its producer")
+        original_context = producer.output(context_path.relative_to(producer.root).as_posix())
+        if (record_path(selected_context) != record_path(original_context)
+                or selected_context["bytes"] != original_context["bytes"]
+                or selected_context["sha256"].lower() != original_context["sha256"].lower()):
+            raise ValueError("historical child saved context differs from its producer")
+        context = json.loads(Path(original_context["path"]).read_text(encoding="utf-8-sig"))
+        if (context.get("schema_version") != 1 or context.get("role") != "oatof_saved_particle_solution"
+                or type(context.get("particle_count")) is not int or context["particle_count"] != 100):
+            raise ValueError("historical saved context does not establish the original cohort")
+        context_count = context["particle_count"]
+        extra_context["original_saved_context.json"] = Path(original_context["path"])
+    records = {"events": events_record, "request": request_record,
+               "analysis_contract": producer.input(analysis_contract_input), "geometry": producer.input(geometry_input)}
+    return records, {"postprocess_source_selection.json": Path(selection_record["path"]),
+                     "original_producer_manifest.json": record_path(producer_manifest),
+                     "failed_execution_completion.json": Path(completion_record["path"]), **extra_context}, {
+        "source_execution_status": "failed", "source_manifest": child_manifest,
+        "expected_mother_count": context_count, "original_producer_manifest": producer_manifest,
+        "source_model": selection.get("model_record"), "failure": completion.get("exception")}
+
+def read_failed_historical_child_records(child, producer_manifest, *, events_output, request_output):
+    """Verify child selection and raw evidence before the producer guard is entered."""
+    from msplatform.results.historical_comsol_request import validate_detector_cohort
+    expected = producer_manifest
+    selection_record = child.input("postprocess_source_selection")
+    selection = json.loads(Path(selection_record["path"]).read_text(encoding="utf-8-sig"))
+    def same_manifest(value):
+        identity = validate_file_record(value, "selected original producer manifest")
+        return (record_path(identity) == record_path(expected) and identity["bytes"] == expected["bytes"]
+                and identity["sha256"].lower() == expected["sha256"].lower())
+    if not same_manifest(selection.get("manifest_record")):
+        raise ValueError("historical child does not bind the explicit original producer")
+    for name in ("science_reference", "source_reference", "export_source_reference"):
+        reference = selection.get(name)
+        if not isinstance(reference, dict) or not same_manifest(reference.get("manifest_record")):
+            raise ValueError("historical child source references disagree")
+    events_record = child.output(events_output)
+    request_record = child.output(request_output)
+    validate_detector_cohort(Path(events_record["path"]), Path(request_record["path"]))
+    completion_record = child.output("results/execution_completion.json")
+    completion = json.loads(Path(completion_record["path"]).read_text(encoding="utf-8-sig"))
+    return selection_record, selection, events_record, request_record, completion_record, completion
+
+def _failed_cold_execution_entrypoint(execution, run_id):
+    """Decode only manifest-held stopped cold requests using the sole stage wire codec."""
+    from msplatform.contracts.stage_wire import request_stage_action
+    package, prepared = request_stage_action(execution)
+    if (package.get("project") != "single_reflection_oa_tof_mass_analyzer" or package.get("mode") != "saved_detector_extraction"
+            or package.get("run_id") != run_id
+            or execution.get("payload", {}).get("action") != "reextract_oatof_saved_solution"
+            or execution.get("expected_operation_ids") != ["reextract_saved_detector"]):
+        raise ValueError("failed cold execution request differs")
+    entrypoint = prepared.get("entrypoint")
+    original = prepared.get("source_entrypoint")
+    entrypoint = validate_file_record(entrypoint, "frozen cold action")
+    original = validate_file_record(original, "original cold action")
+    if (Path(original["path"]).name != "historical_detector_extraction.py"
+            or entrypoint["bytes"] != original["bytes"]
+            or entrypoint["sha256"].lower() != original["sha256"].lower()):
+        raise ValueError("failed cold action source identity differs")
+    return entrypoint

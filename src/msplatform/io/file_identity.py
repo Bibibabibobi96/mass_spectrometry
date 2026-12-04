@@ -132,6 +132,28 @@ def _expected_identity(bytes_count: int, sha256: str) -> str:
 
 
 @contextmanager
+def held_read_file(path: FilePath) -> Iterator[Path]:
+    """Deny Windows writes/replacement while open, without reading or hashing.
+
+    This is only the existing read-share exclusion. It proves no byte identity,
+    native writer stop, publication completion or Store ownership.
+    """
+    if os.name != 'nt':
+        raise OSError('held read file requires Windows write exclusion')
+    import ctypes
+    actual = Path(path).resolve(strict=True)
+    api = _windows_file_api()
+    handle = api.CreateFileW(str(actual), 0x80000000, 1, None, 3, 0, None)
+    if handle == ctypes.c_void_p(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        yield actual
+    finally:
+        if not api.CloseHandle(handle):
+            raise ctypes.WinError(ctypes.get_last_error())
+
+
+@contextmanager
 def guarded_file_identity(
     path: FilePath, *, expected_bytes: int | None = None, expected_sha256: str | None = None
 ) -> Iterator[FileIdentityGuard]:

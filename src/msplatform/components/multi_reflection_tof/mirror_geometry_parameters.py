@@ -4,6 +4,14 @@ from __future__ import annotations
 
 from typing import Any
 
+
+def recorded_mirror_model_kind(name: str) -> str:
+    """Project the sealed v1 planar model label onto the same physical kind."""
+    if name == "planar_five_electrode_gridless_candidate":
+        return "planar_five_electrode_gridless"
+    return name
+
+
 def derive_mirror_boundaries(mirror: dict[str, Any]) -> dict[str, list[float] | float]:
     """Return mechanical and analytic boundaries derived from one mirror contract.
 

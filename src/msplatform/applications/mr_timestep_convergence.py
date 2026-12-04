@@ -3,14 +3,14 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 from typing import Any
-from msplatform.contracts.machine_contracts import CandidateContractError
+from msplatform.contracts.machine_contracts import ModelContractError
 from msplatform.results.mr_timestep_runs import _read_run
 from msplatform.analysis.mr_timestep_convergence import make_level, analyze_levels
 
 
 def analyze_timestep_convergence(run_dirs: list[Path]) -> dict[str, Any]:
     if len(run_dirs) != 3:
-        raise CandidateContractError("trajectory-step convergence requires exactly three runs")
+        raise ModelContractError("trajectory-step convergence requires exactly three runs")
     return analyze_levels([make_level(_read_run(path)) for path in run_dirs])
 
 

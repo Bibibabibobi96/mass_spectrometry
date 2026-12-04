@@ -23,7 +23,7 @@ try:
         sys.argv=[module,*arguments]
         runpy.run_module(module,run_name="__main__",alter_sys=True)
     else:
-        for name in ("msplatform.particle_release.cylinder","msplatform.backends.simion.oa_focus_source","msplatform.workflows.oa_focus_analysis"):
+        for name in ("msplatform.particle_release.cylinder","msplatform.applications.oa_focus_flight","msplatform.applications.oa_focus_results"):
             importlib.import_module(name)
         campaign=json.loads(Path(arguments[0]).read_text(encoding="utf-8-sig"))
         from msplatform.components.orthogonal_accelerator.focus_campaign import validate_campaign
@@ -74,6 +74,8 @@ print(json.dumps(paths))
   if($LASTEXITCODE-ne0){throw 'Focus Python package enumeration failed'}
   $files=@($selection|ConvertFrom-Json|ForEach-Object{'src/'+[string]$_})
   $files+='src/msplatform/components/orthogonal_accelerator/component_contract.json'
+  $files+='src/msplatform/execution/resources/artifact_retention.json'
+  $files+='src/msplatform/execution/resources/artifact_capacity_policy.json'
   $files+='src/msplatform/adapters/simion/resources/focus_python.ps1'
   foreach($relative in @($files|Sort-Object)){
     $destination=Join-Path $code $relative

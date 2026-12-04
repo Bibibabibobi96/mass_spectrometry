@@ -4,9 +4,7 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-from msplatform.workflows.oa_focus_workflow import (
-    compile_workflow,
-)
+from msplatform.applications.oa_focus_model import prepare_focus_design
 
 
 class AcceleratorComponentProviderAdapterTests(unittest.TestCase):
@@ -16,7 +14,7 @@ class AcceleratorComponentProviderAdapterTests(unittest.TestCase):
     def test_active_mr_request_compiles_with_the_existing_common_release(self) -> None:
         request = self.project / "config" / "accelerator_component_request_n100.json"
         release = self.project / "config" / "accelerator_component_release_n100.json"
-        result = compile_workflow(request, release)
+        result = prepare_focus_design(request, release)
 
         self.assertEqual(result["consumer_project_id"], "multi_reflection_tof")
         self.assertEqual(result["campaign"]["release_spec"]["geometry"]["center_mm"], [0.0, 0.0, 32.0])

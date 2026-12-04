@@ -94,3 +94,19 @@ def contains_shape(shape: dict[str, Any], point: list[float] | tuple[float, floa
                 math.hypot(position[1] - shape["center_y_mm"], position[2] - shape["center_z_mm"]) <= shape["radius_mm"])
     tolerance = _roundoff_mm(np.array([lower, upper, position]))
     return all(float(np.dot(plane[:3], position)) + plane[3] <= tolerance for plane in convex_planes(shape))
+
+
+def contains_electrode(electrode: dict, point: list[float]) -> bool:
+    return any(contains_shape(shape, point) for shape in electrode["solids"]) and not any(
+        contains_shape_interior(shape, point) for shape in electrode["cutouts"])
+
+
+def contains_shape_interior(shape: dict, point: list[float]) -> bool:
+    low, high = shape_bounds(shape)
+    if any(not a < p < b for a, p, b in zip(low, point, high, strict=True)):
+        return False
+    if shape["shape"] == "box":
+        return True
+    if shape["shape"] == "cylinder_x":
+        return math.hypot(point[1] - shape["center_y_mm"], point[2] - shape["center_z_mm"]) < shape["radius_mm"]
+    return all(sum(plane[i] * point[i] for i in range(3)) + plane[3] < 0 for plane in convex_planes(shape))

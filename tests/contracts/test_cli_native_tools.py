@@ -123,20 +123,20 @@ class NativeToolsCliTests(unittest.TestCase):
             path.write_text(json.dumps(controls), encoding="utf-8")
             args = ["run", "recipe.toml", "--artifact-root", str(Path(directory) / "store"),
                     "--tracing-execution", str(path)]
-            with patch("msplatform.workflows.tracing.run_recipe", return_value={}) as run, \
+            with patch("msplatform.compute.trace_input.calculate_trace_input", return_value={}) as run, \
                  redirect_stdout(io.StringIO()):
                 self.assertEqual(main(args), 0)
             self.assertEqual(run.call_args.kwargs["tracing_execution"], controls)
             for invalid in ('{"unit_size":1,"unit_size":2}', '[1]', '{"unit_size":NaN}'):
                 with self.subTest(invalid=invalid):
                     path.write_text(invalid, encoding="utf-8")
-                    with patch("msplatform.workflows.tracing.run_recipe") as run, \
+                    with patch("msplatform.compute.trace_input.calculate_trace_input") as run, \
                          redirect_stderr(io.StringIO()):
                         with self.assertRaises(SystemExit) as rejected:
                             main(args)
                     self.assertEqual(rejected.exception.code, 2)
                     run.assert_not_called()
-            with patch("msplatform.workflows.tracing.run_recipe") as run, \
+            with patch("msplatform.compute.trace_input.calculate_trace_input") as run, \
                  redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit) as rejected:
                     main(["run", "recipe.toml", "--artifact-root", str(Path(directory) / "store"),
@@ -145,7 +145,7 @@ class NativeToolsCliTests(unittest.TestCase):
             run.assert_not_called()
 
     def test_public_run_keeps_interrupted_execution_unsuccessful(self):
-        with patch("msplatform.workflows.tracing.run_recipe", return_value={
+        with patch("msplatform.compute.trace_input.calculate_trace_input", return_value={
                 "summary": {"execution_status": "interrupted"}}), redirect_stdout(io.StringIO()):
             self.assertEqual(main(["run", "recipe.toml", "--artifact-root", "store"]), 1)
 

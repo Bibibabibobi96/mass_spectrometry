@@ -39,7 +39,7 @@ def resolve_component(design: Mapping[str, Any], *, geometry_profile_id: str | N
                        min(g["shield_outer_z_min"], g["detector_z"]-g["detector_thickness"])],
               "max": [max(x+radius, c["detector_x"]+dr), max(y+radius, dr),
                        max(g["L_flight"] + physical["local_extents"]["reflectron_axial_span_mm"], g["detector_z"])]}
-    interface = {"schema_version": 4, "role": "component_geometry_interface", "project_id": "single_reflection_tof",
+    interface = {"schema_version": 5, "role": "component_geometry_interface", "component_id": "single_reflection_tof",
                  "variant_id": "single_reflection_tof", "geometry_profile_id": None, "local_frame_id": frame,
                  "length_unit": "mm", "ports": {},
                  "component_electrodes": [{"electrode_group_id": group, "role": role} for group, role in groups.items()],

@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "role": "mr_condition_grid_input",
+  "conditions": [
+  {
+    "K": 25.5,
+    "accelerator_y": -50.0
+  },
+  {
+    "K": 24.5,
+    "accelerator_y": -50.0
+  },
+  {
+    "K": 23.5,
+    "accelerator_y": -50.0
+  },
+  {
+    "K": 25.5,
+    "accelerator_y": -55.0
+  },
+  {
+    "K": 24.5,
+    "accelerator_y": -55.0
+  },
+  {
+    "K": 23.5,
+    "accelerator_y": -55.0
+  }
+  ]
+}

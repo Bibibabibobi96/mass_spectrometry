@@ -13,8 +13,8 @@ import tempfile
 import unittest
 
 from tests.components.orthogonal_accelerator.analysis import test_component_focus_analysis as fixtures
-from msplatform.backends.simion.oa_focus_source import materialize
-from msplatform.workflows.oa_focus_analysis import analyze
+from msplatform.applications.oa_focus_flight import materialize_focus_source as materialize
+from msplatform.applications.oa_focus_results import analyze
 from msplatform.execution.manifest_publication import build_run_manifest
 
 REPO = Path(__file__).resolve().parents[4]
@@ -37,7 +37,7 @@ foreach($name in @('Invoke-FocusFrozenPython','Initialize-FocusFrozenPython')){
 $modules=@($ast.FindAll({param($n)$n-is[Management.Automation.Language.CommandAst]-and$n.GetCommandName()-eq'Invoke-FocusFrozenPython'},$true)|ForEach-Object{
  $elements=@($_.CommandElements);for($i=0;$i-lt$elements.Count-1;$i++){if($elements[$i].Extent.Text-eq'-Module'){$elements[$i+1].Extent.Text}}
 })
-if(($modules-join',')-ne'msplatform.particle_release.cylinder,msplatform.backends.simion.oa_focus_source,msplatform.workflows.oa_focus_analysis'){throw 'Actual leaf scientific invocations differ'}
+if(($modules-join',')-ne'msplatform.particle_release.cylinder,msplatform.applications.oa_focus_flight,msplatform.applications.oa_focus_results'){throw 'Actual leaf scientific invocations differ'}
 New-Item -ItemType Directory -Path (Join-Path $Root inputs),(Join-Path $Root results),(Join-Path $Root simion) -Force|Out-Null
 $dataFiles=Get-Content $Data -Raw|ConvertFrom-Json -AsHashtable
 foreach($pair in $dataFiles.GetEnumerator()){Copy-VerifiedRunInput $pair.Value (Join-Path $Root ('inputs/'+$pair.Key))|Out-Null}
@@ -56,7 +56,7 @@ try{
  if(-not[object]::ReferenceEquals($OutputEncoding,$savedEncoding)){throw 'Package enumeration changed caller OutputEncoding'}
  if($Mode-eq'failure'){
   $cases=@()
-  foreach($relative in @('src/msplatform/components/orthogonal_accelerator/component_contract.json','src/msplatform/components/orthogonal_accelerator/accelerator_time_focus.py','src/msplatform/particle_release/cylinder.py','src/msplatform/backends/simion/oa_focus_source.py')){
+  foreach($relative in @('src/msplatform/components/orthogonal_accelerator/component_contract.json','src/msplatform/components/orthogonal_accelerator/accelerator_time_focus.py','src/msplatform/particle_release/cylinder.py','src/msplatform/components/orthogonal_accelerator/focus_source.py')){
    $path=Join-Path $context.code_root $relative;$bytes=[IO.File]::ReadAllBytes($path);Remove-Item -LiteralPath $path
    try{
     $vendorCalls=0
@@ -71,9 +71,9 @@ try{
   $receipt=Join-Path $Root 'inputs/release_receipt.json';$release=Join-Path $Root 'inputs/release.csv'
   Invoke-FocusFrozenPython -Python $Python -CodeRoot $context.code_root -OriginsPath $context.origins_path -Module msplatform.particle_release.cylinder -Arguments @('--materialize',(Join-Path $Root 'inputs/release_spec.json'),'--state-table',$release,'--receipt',$receipt)
   if($LASTEXITCODE-ne0){throw 'Frozen release failed'}
-  Invoke-FocusFrozenPython -Python $Python -CodeRoot $context.code_root -OriginsPath $context.origins_path -Module msplatform.backends.simion.oa_focus_source -Arguments @('--release-receipt',$receipt,'--campaign',(Join-Path $Root 'inputs/campaign.json'),'--provider-plan',(Join-Path $Root 'inputs/component_focus_pa_plan.json'),'--resolved-projection',(Join-Path $Root 'inputs/resolved_projection.json'),'--fly2',(Join-Path $Root 'simion/source.fly2'),'--source-states',(Join-Path $Root 'simion/source.lua'),'--receipt',(Join-Path $Root 'results/source_projection.json'))
+  Invoke-FocusFrozenPython -Python $Python -CodeRoot $context.code_root -OriginsPath $context.origins_path -Module msplatform.applications.oa_focus_flight -Arguments @('--release-receipt',$receipt,'--campaign',(Join-Path $Root 'inputs/campaign.json'),'--provider-plan',(Join-Path $Root 'inputs/component_focus_pa_plan.json'),'--resolved-projection',(Join-Path $Root 'inputs/resolved_projection.json'),'--fly2',(Join-Path $Root 'simion/source.fly2'),'--source-states',(Join-Path $Root 'simion/source.lua'),'--receipt',(Join-Path $Root 'results/source_projection.json'))
   if($LASTEXITCODE-ne0){throw 'Frozen projection failed'}
-  Invoke-FocusFrozenPython -Python $Python -CodeRoot $context.code_root -OriginsPath $context.origins_path -Module msplatform.workflows.oa_focus_analysis -Arguments @('--component-contract',(Join-Path $context.code_root 'src/msplatform/components/orthogonal_accelerator/component_contract.json'),'--events',(Join-Path $Root 'inputs/events.csv'),'--release-receipt',$receipt,'--campaign',(Join-Path $Root 'inputs/campaign.json'),'--output',(Join-Path $Root 'results/analysis.json'))
+  Invoke-FocusFrozenPython -Python $Python -CodeRoot $context.code_root -OriginsPath $context.origins_path -Module msplatform.applications.oa_focus_results -Arguments @('--component-contract',(Join-Path $context.code_root 'src/msplatform/components/orthogonal_accelerator/component_contract.json'),'--events',(Join-Path $Root 'inputs/events.csv'),'--release-receipt',$receipt,'--campaign',(Join-Path $Root 'inputs/campaign.json'),'--output',(Join-Path $Root 'results/analysis.json'))
   if($LASTEXITCODE-ne0){throw 'Frozen scientific analysis failed'}
  }
  if($env:PYTHONPATH-cne$Repo){throw 'Scientific adapter changed caller environment'}
@@ -89,23 +89,22 @@ def _geometry_profile():
 
 class ComponentFocusEntrypointTests(unittest.TestCase):
     def test_entries_resolve_resources_from_selected_installed_package(self):
-        profile = json.loads((REPO / "src/msplatform/components/orthogonal_accelerator/config/execution_profiles.json").read_text(encoding="utf-8"))["profiles"][0]
-        self.assertEqual(profile["steps"][0]["shell"], "python")
-        self.assertEqual(profile["steps"][0]["entrypoint"], "src/msplatform/workflows/oa_focus_component.py")
-        self.assertIn("--powershell-exe", profile["steps"][0]["arguments"])
+        self.assertFalse((REPO/'src/msplatform/workflows/oa_focus_component.py').exists())
         action = ENTRY.read_text(encoding="utf-8")
         self.assertIn("$executionResources=Join-Path $packageRoot 'execution/resources'", action)
         self.assertIn("Resolve-WorkspacePaths -SourceRoot $workspaceRoot -ArtifactRoot $artifactRoot", action)
         self.assertIn("host_state_path=[string]$pathContext.host_resource_state_path", action)
 
     def test_parent_forwards_explicit_execution_and_output_roots(self):
-        source = REPO / "src/msplatform/workflows/oa_focus_component.py"
-        owner = source.read_text(encoding="utf-8")
-        self.assertIn("run_focus_controller_campaign", owner)
-        self.assertIn("action='flight'", owner)
-        self.assertIn("WorkspaceRoot=context.workspace", owner)
-        self.assertIn("ArtifactRoot=artifact_store.root", owner)
-        self.assertIn("PythonExe=context.python_executable", owner)
+        source = REPO/'src/msplatform/applications/resources/mr_condition.ps1'
+        owner=source.read_text(encoding='utf8')
+        for command in ('oa-focus-controller','oa-focus-flight','oa-focus-field-contrast','oa-focus-adjustment','oa-focus-mr-handoff'):
+            self.assertIn('msplatform.cli '+command+' --request',owner)
+        self.assertIn('MASS_SPECTROMETRY_HOST_CONTEXT_JSON',owner)
+        self.assertIn('MASS_SPECTROMETRY_EXECUTION_ROOT',owner)
+        flight=(REPO/'src/msplatform/applications/oa_focus_flight.py').read_text(encoding='utf8')
+        self.assertIn('WorkspaceRoot=context.workspace',flight)
+        self.assertIn('ArtifactRoot=artifact_store.root',flight)
 
     def test_snapshot_helper_audits_only_installed_package_modules(self):
         source = (ENTRY.parent / "focus_python.ps1").read_text(encoding="utf-8")
@@ -192,8 +191,8 @@ class FocusFrozenPythonTests(unittest.TestCase):
             self.assertFalse(any(path.name.startswith("test_") for path in copied))
             origins = json.loads((run / "results/python_execution.json").read_text(encoding="utf-8"))
             self.assertEqual([row["module"] for row in origins], ["preflight", "msplatform.particle_release.cylinder",
-                "msplatform.backends.simion.oa_focus_source",
-                "msplatform.workflows.oa_focus_analysis"])
+                "msplatform.applications.oa_focus_flight",
+                "msplatform.applications.oa_focus_results"])
             self.assertTrue(all(Path(path).is_relative_to(code) for row in origins for path in row["module_paths"].values()))
             self.assertTrue(all(Path(row["geometry_contract_path"]).is_relative_to(code) for row in origins))
 

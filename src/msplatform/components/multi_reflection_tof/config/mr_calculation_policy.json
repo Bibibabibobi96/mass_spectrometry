@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "role": "execution_stage_policy",
+  "stages": {
+    "mr_mirror_family": {
+      "limits": {
+        "wall_clock_seconds": 86400,
+        "transient_run_directory_bytes": 2097152,
+        "process_tree_working_set_bytes": 4294967296,
+        "minimum_system_available_memory_bytes": 1073741824,
+        "compact_final_retained_bytes": 2097152,
+        "automatic_retry_count": 0
+      },
+      "artifact_retention": {
+        "policy_version": 1,
+        "class": "compact"
+      }
+    },
+    "mr_mirror_exact_k_operating_point": {
+      "limits": {
+        "wall_clock_seconds": 86400,
+        "transient_run_directory_bytes": 2097152,
+        "process_tree_working_set_bytes": 4294967296,
+        "minimum_system_available_memory_bytes": 1073741824,
+        "compact_final_retained_bytes": 2097152,
+        "automatic_retry_count": 0
+      },
+      "artifact_retention": {
+        "policy_version": 1,
+        "class": "compact"
+      }
+    },
+    "mr_dual_stripe_operating_seed": {
+      "limits": {
+        "wall_clock_seconds": 86400,
+        "transient_run_directory_bytes": 1048576,
+        "process_tree_working_set_bytes": 4294967296,
+        "minimum_system_available_memory_bytes": 1073741824,
+        "compact_final_retained_bytes": 1048576,
+        "automatic_retry_count": 0
+      },
+      "artifact_retention": {
+        "policy_version": 1,
+        "class": "compact"
+      }
+    },
+    "mr_mirror_fixed_grid_voltage_correction": {
+      "limits": {
+        "wall_clock_seconds": 86400,
+        "transient_run_directory_bytes": 1048576,
+        "process_tree_working_set_bytes": 4294967296,
+        "minimum_system_available_memory_bytes": 1073741824,
+        "compact_final_retained_bytes": 1048576,
+        "automatic_retry_count": 0
+      },
+      "artifact_retention": {
+        "policy_version": 1,
+        "class": "compact"
+      }
+    },
+    "mr_single_center_timestep_convergence": {
+      "limits": {
+        "wall_clock_seconds": 86400,
+        "transient_run_directory_bytes": 2097152,
+        "process_tree_working_set_bytes": 4294967296,
+        "minimum_system_available_memory_bytes": 1073741824,
+        "compact_final_retained_bytes": 2097152,
+        "automatic_retry_count": 0
+      },
+      "artifact_retention": {
+        "policy_version": 1,
+        "class": "compact"
+      }
+    },
+    "mr_freeze_bunch_pulse_schedule": {
+      "limits": {
+        "wall_clock_seconds": 86400,
+        "transient_run_directory_bytes": 1048576,
+        "process_tree_working_set_bytes": 4294967296,
+        "minimum_system_available_memory_bytes": 1073741824,
+        "compact_final_retained_bytes": 1048576,
+        "automatic_retry_count": 0
+      },
+      "artifact_retention": {
+        "policy_version": 1,
+        "class": "compact"
+      }
+    },
+    "mr_resolved_cad_export": {
+      "limits": {
+        "wall_clock_seconds": 86400,
+        "transient_run_directory_bytes": 1099511627776,
+        "process_tree_working_set_bytes": 17179869184,
+        "minimum_system_available_memory_bytes": 1073741824,
+        "compact_final_retained_bytes": 1099511627776,
+        "automatic_retry_count": 0
+      },
+      "artifact_retention": {
+        "policy_version": 1,
+        "class": "solver_review",
+        "reason": "Engineering neutral and native CAD delivery; frozen physical simulation geometry, not manufacturing qualification."
+      }
+    }
+  }
+}

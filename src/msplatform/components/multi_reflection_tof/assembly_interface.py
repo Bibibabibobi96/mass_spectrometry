@@ -40,7 +40,7 @@ def _component_electrodes(resolved: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def resolve_assembly_interface(
-    resolved_geometry: dict[str, Any], *, geometry_profile_id: str | None = None, schema_version: int = 1,
+    resolved_geometry: dict[str, Any], *, geometry_profile_id: str | None = None, schema_version: int = 5,
 ) -> dict[str, Any]:
     """Publish the actual +z slot mouth of the resolved accelerator_exit frame.
 
@@ -48,8 +48,8 @@ def resolve_assembly_interface(
     through-slot and a recessed Prism clearance. It does not approximate other
     CSG topologies by their bounding boxes.
     """
-    if type(schema_version) is not int or schema_version not in (1, 3):
-        raise ValueError("MR interface requires schema version 1 or 3")
+    if type(schema_version) is not int or schema_version != 5:
+        raise ValueError("current MR interface requires schema version 5")
     frame = resolved_geometry.get("frame_id")
     if (resolved_geometry.get("project_id") != "multi_reflection_tof"
             or frame != "astral.xyz.reflection_z.drift_y.transverse_x.v2"):
@@ -83,11 +83,10 @@ def resolve_assembly_interface(
             and max(p[1] for p in clearance) < z1):
         raise ValueError("MR E18 accelerator_exit slot does not reach the actual outer face with a closed rectangular rim")
     electrodes = _component_electrodes(resolved_geometry)
-    if schema_version == 3:
-        electrodes = _scientific_groups(resolved_geometry, electrodes)
+    electrodes = _scientific_groups(resolved_geometry, electrodes)
     return {
         "schema_version": schema_version, "role": "component_geometry_interface",
-        "project_id": "multi_reflection_tof",
+        "component_id": "multi_reflection_tof",
         "variant_id": "complete_mr_analyzer", "geometry_profile_id": geometry_profile_id,
         "local_frame_id": frame, "length_unit": "mm",
         "ports": {"accelerator_entry": {

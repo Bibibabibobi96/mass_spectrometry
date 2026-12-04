@@ -22,7 +22,7 @@
       "items": {"enum": ["theory", "resolved", "comsol", "simion", "spatial_interface", "cad"]}
     },
     "compile_status": {
-      "enum": ["declared", "candidate_contract", "solver_synced", "cad_synced"]
+      "enum": ["declared", "compiler_governed", "solver_synced", "cad_synced"]
     },
     "oatof_catalog": {
       "type": "object",
@@ -39,7 +39,7 @@
         "invariants"
       ],
       "properties": {
-        "schema_version": {"const": 1},
+        "schema_version": {"const": 2},
         "role": {"const": "project_design_variable_catalog"},
         "project_id": {"const": "single_reflection_oa_tof_mass_analyzer"},
         "optimization_strategy": {"const": "expandable_reference_envelope_compaction"},
@@ -112,7 +112,7 @@
         "invariants"
       ],
       "properties": {
-        "schema_version": {"const": 1},
+        "schema_version": {"const": 2},
         "role": {"const": "project_design_variable_catalog"},
         "project_id": {"$ref": "#/$defs/identifier"},
         "family_id": {"const": "rf_multipole_ion_optics"},

@@ -6,13 +6,13 @@ serialization only; it does not solve fields or place assembled components.
 from __future__ import annotations
 
 import re
+import copy
+from collections.abc import Mapping
+
+from msplatform.adapters.simion.rf_electrode_mapping import SIMION_MAX_ADJUSTABLE_ELECTRODE_ID
 
 from msplatform.components.ion_processor.convex_geometry import convex_planes
 from msplatform.adapters.simion.gem_primitives import centered_box3d, format_number
-
-
-
-
 
 
 def _box(lo: list[float], hi: list[float]) -> dict:
@@ -147,3 +147,24 @@ def render_assembled_ip_gem(
             lines.append("e(0) { " + _assembled_primitive({"shape": "box", "min_mm": face[:3], "max_mm": face[3:]}) + " }")
     text = "\n".join([*lines, "}", ""])
     return re.sub(r"\be\([^)]*\)", "e(1)", text) if occupancy else text
+
+
+def render_grouped_ip_body(projection: Mapping, *, electrode_groups: list[str],
+                           native_ids: Mapping[str, int]) -> tuple[str, dict[str, int]]:
+    """Lower an admitted physical projection using explicit native electrode slots.
+
+    The current application supplies a source-validated Assembly. This technical
+    writer does not select or authorize a physical design, grid, voltage or pose.
+    """
+    groups = list(electrode_groups)
+    if not isinstance(projection, Mapping) or [row['name'] for row in projection['electrodes']] != groups:
+        raise ValueError('IP native projection differs from its supplied electrode groups')
+    if not isinstance(native_ids, Mapping) or set(native_ids) != set(groups):
+        raise ValueError("IP native IDs must cover all physical electrode groups")
+    ids = [native_ids[group] for group in groups]
+    if any(type(value) is not int or not 1 <= value <= SIMION_MAX_ADJUSTABLE_ELECTRODE_ID for value in ids) or len(set(ids)) != len(ids):
+        raise ValueError("IP native IDs must be distinct valid adjustable electrodes")
+    native_projection = copy.deepcopy(dict(projection))
+    for row in native_projection['electrodes']:
+        row['electrode_id'] = native_ids[row['name']]
+    return render_projection_electrodes(native_projection), {group: native_ids[group] for group in groups}

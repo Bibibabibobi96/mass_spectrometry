@@ -11,11 +11,9 @@ from unittest.mock import patch
 from msplatform.components.multi_reflection_tof.segmented_transport import (
     TransportNumerics,
 )
-from msplatform.components.multi_reflection_tof.candidate_contract import (
-    CandidateContractError,
-)
-from msplatform.workflows.mr_design.two_prism_segmented_coverage import (
-    deterministic_sobol_voltage_pairs,
+from msplatform.contracts.machine_contracts import ModelContractError
+from msplatform.components.multi_reflection_tof.prism_voltage_coverage import deterministic_sobol_voltage_pairs
+from msplatform.applications.mr_prism_coverage import (
     load_segmented_operating_authority,
     run_coverage,
     validate_accelerator_exit_source_binding,
@@ -24,17 +22,33 @@ from msplatform.io.file_identity import file_sha256
 
 
 class TwoPrismSegmentedCoverageTests(unittest.TestCase):
+    def test_worker_admission_preserves_actual_native_profile_guard_before_science(self):
+        from msplatform.applications import mr_prism_coverage as application
+        from msplatform.inputs.mr_physical_model import read_current_physical_model
+        path = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json"
+        contract = read_current_physical_model(path).document
+        authority = geometry_authority(path)
+        authority["geometry_profile"] = {}
+        context = dict(contract=contract, accelerator_geometry_authority=authority)
+        original_context = {"admission": "unchanged"}
+        with patch.object(application, "_WORKER_CONTEXT", original_context), \
+                patch("msplatform.components.multi_reflection_tof.prism_voltage_coverage.evaluate_two_prism_segmented_voltage_pair") as evaluate:
+            with self.assertRaises(ValueError):
+                application._initialize_worker(context)
+            self.assertIs(application._WORKER_CONTEXT, original_context)
+            evaluate.assert_not_called()
+
     def test_fixed_grid_stripe_target_k_must_match_downstream_contract(self) -> None:
         fixed = SimpleNamespace(
             contract={"nominal": {"target_drift_period_ratio": 24.5}},
             target_period_ratio=25.5,
         )
         with patch(
-            "msplatform.workflows.mr_design."
-            "two_prism_segmented_coverage.load_fixed_mirror_stripe_operating_point",
+            "msplatform.applications."
+            "mr_prism_coverage.load_fixed_mirror_stripe_operating_point",
             return_value=fixed,
         ):
-            with self.assertRaisesRegex(CandidateContractError, "target K differs"):
+            with self.assertRaisesRegex(ModelContractError, "target K differs"):
                 load_segmented_operating_authority(
                     contract_path=Path("contract.json"),
                     fixed_mirror_stripe_manifest_path=Path("stripe.json"),
@@ -52,11 +66,11 @@ class TwoPrismSegmentedCoverageTests(unittest.TestCase):
         self.assertTrue(all(120.0 <= p1 < 280.0 and -150.0 <= p2 < 400.0 for p1, p2 in first))
 
     def test_non_power_of_two_and_invalid_domain_fail_closed(self) -> None:
-        with self.assertRaisesRegex(CandidateContractError, "power of two"):
+        with self.assertRaisesRegex(ModelContractError, "power of two"):
             deterministic_sobol_voltage_pairs(
                 p1_bounds_v=(0.0, 1.0), p2_bounds_v=(0.0, 1.0), sample_count=3,
             )
-        with self.assertRaisesRegex(CandidateContractError, "positive width"):
+        with self.assertRaisesRegex(ModelContractError, "positive width"):
             deterministic_sobol_voltage_pairs(
                 p1_bounds_v=(1.0, 1.0), p2_bounds_v=(0.0, 1.0), sample_count=2,
             )
@@ -77,23 +91,24 @@ class TwoPrismSegmentedCoverageTests(unittest.TestCase):
             p1 = kwargs["prism_bias_v_by_electrode_id"][16]
             p2 = kwargs["prism_bias_v_by_electrode_id"][17]
             if p1 == 3.0:
-                raise CandidateContractError("deliberate topology rejection")
+                raise ModelContractError("deliberate topology rejection")
             return SimpleNamespace(voltage_residuals=(
                 ("P1_P2_positive_mirror_turn_y_mm", p1 - 1.5),
                 ("P1_P2_P2_shield_low_field_signed_vy_over_vz", p2 - 1.5),
             ))
 
         with (
-            patch("msplatform.workflows.mr_design.two_prism_segmented_coverage.evaluate_two_prism_segmented_voltage_pair", side_effect=evaluate),
-            patch("msplatform.workflows.mr_design.two_prism_segmented_coverage.two_prism_topology_signature", return_value=("branch",)),
-            patch("msplatform.workflows.mr_design.two_prism_segmented_coverage.two_prism_legacy_topology_signature", return_value=("legacy-branch",)),
-            patch("msplatform.workflows.mr_design.two_prism_segmented_coverage.selected_positive_mirror_turn_identity", return_value=("turn-branch",)),
+            patch("msplatform.applications.mr_prism_coverage._resolve_native_geometry"),
+            patch("msplatform.components.multi_reflection_tof.prism_voltage_coverage.evaluate_two_prism_segmented_voltage_pair", side_effect=evaluate),
+            patch("msplatform.components.multi_reflection_tof.prism_voltage_coverage.two_prism_topology_signature", return_value=("branch",)),
+            patch("msplatform.components.multi_reflection_tof.prism_voltage_coverage.two_prism_legacy_topology_signature", return_value=("legacy-branch",)),
+            patch("msplatform.components.multi_reflection_tof.prism_voltage_coverage.selected_positive_mirror_turn_identity", return_value=("turn-branch",)),
         ):
             result = run_coverage(
                 context=self._context(),
                 sobol_pairs=((1.0, 1.0), (2.0, 2.0), (3.0, 2.0)),
                 local_pairs=((1.0, 2.0),), worker_count=1,
-            accelerator_geometry_authority=geometry_authority(Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json"))
+            accelerator_geometry_authority=geometry_authority(Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json"))
         self.assertEqual(result["sobol"]["legal_topology_count"], 2)
         self.assertEqual(result["sobol"]["invalid_topology_count"], 1)
         self.assertEqual(result["combined"]["sample_count"], 4)
@@ -109,15 +124,15 @@ class TwoPrismSegmentedCoverageTests(unittest.TestCase):
         )
 
     def test_unexpected_evaluator_failure_is_not_classified_as_topology(self) -> None:
-        with patch(
-            "msplatform.workflows.mr_design.two_prism_segmented_coverage.evaluate_two_prism_segmented_voltage_pair",
+        with patch("msplatform.applications.mr_prism_coverage._resolve_native_geometry"), patch(
+            "msplatform.components.multi_reflection_tof.prism_voltage_coverage.evaluate_two_prism_segmented_voltage_pair",
             side_effect=RuntimeError("programming fault"),
         ):
             with self.assertRaisesRegex(RuntimeError, "programming fault"):
                 run_coverage(
                     context=self._context(), sobol_pairs=((1.0, 1.0),),
                     local_pairs=(), worker_count=1,
-                accelerator_geometry_authority=geometry_authority(Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json"))
+                accelerator_geometry_authority=geometry_authority(Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json"))
 
     def test_exit_source_receipt_is_bound_to_observation_and_exact_k_energy(self) -> None:
         value = {
@@ -142,8 +157,8 @@ class TwoPrismSegmentedCoverageTests(unittest.TestCase):
                 }},
             }
             with patch(
-                "msplatform.workflows.mr_design."
-                "two_prism_segmented_coverage.axial_potential_v",
+                "msplatform.applications."
+                "mr_prism_coverage.axial_potential_v",
                 return_value=0.25,
             ):
                 result = validate_accelerator_exit_source_binding(
@@ -153,13 +168,13 @@ class TwoPrismSegmentedCoverageTests(unittest.TestCase):
             self.assertEqual(result["selected_axial_energy_per_charge_v"], 4198.0)
             self.assertEqual(result["measured_axial_hamiltonian_per_charge_v"], 4197.75)
             self.assertEqual(result["measured_minus_selected_axial_energy_v"], -0.25)
-            with self.assertRaisesRegex(CandidateContractError, "differs from exact-K"):
+            with self.assertRaisesRegex(ModelContractError, "differs from exact-K"):
                 validate_accelerator_exit_source_binding(
                     source_receipt_path=path, source_handoff_receipt=handoff,
                     managed=SimpleNamespace(axial_energy_per_charge_v=4198.1, design=object()),
                 )
             handoff["input"]["accelerator_exit_observation"]["source_receipt_sha256"] = "0" * 64
-            with self.assertRaisesRegex(CandidateContractError, "does not identify"):
+            with self.assertRaisesRegex(ModelContractError, "does not identify"):
                 validate_accelerator_exit_source_binding(
                     source_receipt_path=path, source_handoff_receipt=handoff,
                     managed=SimpleNamespace(axial_energy_per_charge_v=4198.0, design=object()),
@@ -210,8 +225,8 @@ class TwoPrismSegmentedCoverageTests(unittest.TestCase):
                 expected_accelerator_y_anchor_mm=-45.0,
             )
             with patch(
-                "msplatform.workflows.mr_design."
-                "two_prism_segmented_coverage.axial_potential_v",
+                "msplatform.applications."
+                "mr_prism_coverage.axial_potential_v",
                 return_value=0.25,
             ):
                 result = validate_accelerator_exit_source_binding(**arguments)
@@ -228,7 +243,7 @@ class TwoPrismSegmentedCoverageTests(unittest.TestCase):
                 receipt["source_slow_kinetic_energy_per_charge_v"] = 4.961
                 receipt_path.write_text(json.dumps(receipt), encoding="utf-8")
                 handoff["input"]["accelerator_exit_observation"]["source_receipt_sha256"] = file_sha256(receipt_path).lower()
-                with self.assertRaisesRegex(CandidateContractError, "K/slow-energy authority"):
+                with self.assertRaisesRegex(ModelContractError, "K/slow-energy authority"):
                     validate_accelerator_exit_source_binding(**arguments)
 
 

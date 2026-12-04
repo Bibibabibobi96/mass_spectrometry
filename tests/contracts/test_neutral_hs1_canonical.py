@@ -1,3 +1,4 @@
+import copy
 """Real canonical IP and typed HS1 preparation, no solver or native Fly."""
 import json
 import tempfile
@@ -6,8 +7,8 @@ from pathlib import Path
 
 from tests.contracts import test_neutral_ip_primitives as fixture
 from tests.components.ion_processor.test_functional import HS1_SOURCE_FIXTURE
-from msplatform.backends.simion.model import RF_PHYSICS, compile_prepared_model
-from msplatform.backends.simion.rf_tracing_execution import prepare_neutral_ip_hs1
+from msplatform.adapters.simion.prepared_model import RF_PHYSICS, compile_prepared_model
+from msplatform.applications.ip_hs1_admission import prepare_neutral_ip_hs1
 from msplatform.contracts.gas import BoxDomain
 from tests.contracts.test_support.ip_hs1_author import environment_record
 from msplatform.io.file_identity import file_sha256
@@ -28,7 +29,6 @@ class NeutralCanonicalHs1Tests(unittest.TestCase):
         electrodes=assembly.components_resolved['ion_processor']['projection']['electrodes']
         drive={'clock':dict(epoch,phase_reference_instrument_time_us=0.),'ip_schedule':{'baseline':assembly.components_source['ion_processor']['baseline'],'native_operating_point':point,'clock':epoch},'groups':{'ion_processor':{e['name']:{'kind':'ip_schedule','schedule_index':e['electrode_id']} for e in electrodes}}}
         model=compile_prepared_model(geometry,assembly.components_resolved,drive=drive,physics=RF_PHYSICS)
-        import copy
         keyed_drive=copy.deepcopy(drive)
         keyed_drive['ip_schedules']={'ion_processor':keyed_drive.pop('ip_schedule')}
         keyed_model=compile_prepared_model(geometry,assembly.components_resolved,drive=keyed_drive,physics=RF_PHYSICS)
@@ -54,8 +54,8 @@ class NeutralCanonicalHs1Tests(unittest.TestCase):
                 prepare_neutral_ip_hs1(model,too_small,basis=routed)
             from unittest.mock import patch
             from msplatform import examples, particle_release
-            from msplatform.backends.simion.tracing_execution import plan_tracing_execution
-            packet=particle_release.sample_release(examples.load_example('rf_split_oatof_native_small_v1').release).to_dict()
+            from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
+            packet=particle_release.sample_release(examples.load_example_document('rf_split_oatof_native_small_v1')['release']).to_dict()
             for source_row in packet['rows']:
                 source_row['source_component_id']=source_row['target_component_id']='ion_processor'
                 source_row['frame_id']='dual_pressure_ion_processor_local_v1'
@@ -63,20 +63,32 @@ class NeutralCanonicalHs1Tests(unittest.TestCase):
                 mother['source_component_id']=mother['target_component_id']='ion_processor';mother['frame_id']=source_row['frame_id']
             clocks={name:file_record(SOURCE/'src/msplatform/examples'/filename) for name,filename in [('clock_authority','instrument_clock_authority_v1.json'),('instrument_epoch','instrument_epoch_v1.json')]}
             propagation={'schema_version':1,'scope':'continuous_assembly','dynamics':{'kinematics':'nonrelativistic','collisions':'hs1','space_charge':'none'},'end_policy':{'maximum_particle_age_us':200.},'consumed_plane_events':[],'stop':None}
-            with patch('msplatform.backends.simion.rf_tracing_execution.admit_neutral_sampled_tracing_fields',return_value={'model':model,'basis':{'grid':grid},'code_records':{}}):
-                planned=plan_tracing_execution(model,particles=packet,clock_records=clocks,propagation=propagation,observations={'plane_observations':[]},numerics={'maximum_step_us':.001,'trajectory_quality':17,'rf_steps_per_period':80,'grouped':0},hs1_request=request,neutral_sampled_field_reference={'test_only':True})
+            with patch('msplatform.applications.neutral_sampled_fields.admit_neutral_sampled_tracing_fields',return_value={'model':model,'basis':{'grid':grid},'code_records':{}}) as admission:
+                planned=plan_tracing_execution(model,particles=packet,clock_records=clocks,propagation=propagation,observations={'plane_observations':[]},numerics={'maximum_step_us':.001,'trajectory_quality':17,'rf_steps_per_period':80,'grouped':0},hs1_request=request,neutral_ip_hs1_admission=prepare_neutral_ip_hs1,neutral_sampled_field_reference={'test_only':True},neutral_field_admission=admission)
                 self.assertTrue(planned['flight']['has_hs1'])
                 self.assertEqual(planned['hs1_identity'],result['identity'])
                 self.assertEqual(planned['propagation']['dynamics']['collisions'],'hs1')
                 no_collision=dict(propagation,dynamics=dict(propagation['dynamics'],collisions='none'))
-                plain=plan_tracing_execution(model,particles=packet,clock_records=clocks,propagation=no_collision,observations={'plane_observations':[]},numerics={'maximum_step_us':.001,'trajectory_quality':17,'rf_steps_per_period':80,'grouped':0},neutral_sampled_field_reference={'test_only':True})
+                plain=plan_tracing_execution(model,particles=packet,clock_records=clocks,propagation=no_collision,observations={'plane_observations':[]},numerics={'maximum_step_us':.001,'trajectory_quality':17,'rf_steps_per_period':80,'grouped':0},neutral_sampled_field_reference={'test_only':True},neutral_field_admission=admission)
                 self.assertNotIn('has_hs1',plain['flight'])
+                from msplatform.applications.tracing_recovery import tracing_applicability
+                selected_identity, plain_identity = tracing_applicability(planned), tracing_applicability(plain)
+                original_read = Path.read_bytes
+                package = SOURCE / 'src/msplatform'
+                for relative in ('applications/ip_hs1_admission.py', 'adapters/simion/gas_runtime.py'):
+                    selected_path = (package / relative).resolve()
+                    def changed_read(path):
+                        body = original_read(path)
+                        return body + b'\n# source mutation counterexample\n' if path.resolve() == selected_path else body
+                    with patch.object(Path, 'read_bytes', changed_read):
+                        self.assertNotEqual(selected_identity, tracing_applicability(planned))
+                        self.assertEqual(plain_identity, tracing_applicability(plain))
                 with self.assertRaises(ValueError):
-                    plan_tracing_execution(model,particles=packet,clock_records=clocks,propagation=propagation,observations={'plane_observations':[]},numerics={'maximum_step_us':.001,'trajectory_quality':17,'rf_steps_per_period':80,'grouped':0},neutral_sampled_field_reference={'test_only':True})
+                    plan_tracing_execution(model,particles=packet,clock_records=clocks,propagation=propagation,observations={'plane_observations':[]},numerics={'maximum_step_us':.001,'trajectory_quality':17,'rf_steps_per_period':80,'grouped':0},neutral_sampled_field_reference={'test_only':True},neutral_field_admission=admission)
             self.assertEqual(result['query_frame_id'],domain['frame_id'])
             self.assertEqual(result['identity']['common_world_domain']['minimum_mm'],tuple(domain['minimum_mm']))
             self.assertIn('pressure',result['bath_runtime'])
-            from msplatform.backends.simion.rf_tracing_program import render_rf_controls
+            from msplatform.adapters.simion.rf_tracing_program import render_rf_controls
             from msplatform.adapters.simion.resources import native_resource_path
             names=('scalar_field_adapter.lua','generic_scalar_field.lua','rf_ip_tracing_hs1.lua',
                    'collision_hs1_gas.lua','rf_ip_gas_selection.lua','model_drive.lua','rf_drive.lua',

@@ -40,7 +40,7 @@
           "kind": "run",
           "shell": "python",
           "entrypoint": "src/msplatform/cli.py",
-          "run_id_template": "{timestamp}__sim__simion__ion-processor-native",
+          "run_id_template": "{timestamp}__sim__simion__ion-processor-native-functional",
           "arguments": [
             "ion-processor-native",
             "--run-id",
@@ -62,7 +62,7 @@
       ],
       "limitations": [
         "Fixed existing native-electrode functional evaluation; no optimization or request-specific physical parameter synthesis.",
-        "Only the canonical 524 Da/+1 functional source and project configuration are registered; explicit custom configuration, exploration and GUI replay use their named public requests.",
+        "Only the canonical 524 Da/+1 functional source and project configuration are registered; custom configuration, exploration, upstream admission and GUI replay remain project workflows.",
         "Prototype engineering execution only: no Static, Candidate or Formal scientific qualification is granted, and measured acceptance may fail.",
         "Retention and resource declarations are owned by config/runtime_profiles.json; live worker scheduling remains repository-owned and new runs require an explicit ArtifactStore and execution environment."
       ],

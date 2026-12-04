@@ -14,7 +14,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from msplatform.backends.simion.prototype_materialization import _particle_source_record
+from tests.contracts.test_support.legacy_mr_source_record import _particle_source_record
 from msplatform.analysis.peak_metrics import histogram_half_height_bin_span, peak_time_metrics
 from msplatform.analysis.mr_event_analysis import _mirrored_branch_turn_diagnostics, summarize_events
 from msplatform.applications.mr_event_report import write_recorded_event_report
@@ -24,8 +24,8 @@ from msplatform.adapters.simion.resources import native_resource_path
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[4]
-PROGRAM = native_resource_path("mrtof_candidate.lua")
-PEAK_CONTRACT = json.loads((Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json").read_text(encoding="utf-8"))["peak_analysis"]
+PROGRAM = native_resource_path("mr_transport.lua")
+PEAK_CONTRACT = json.loads((Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").read_text(encoding="utf-8"))["peak_analysis"]
 
 
 def terminal(ion: int, **changes: object) -> dict[str, object]:
@@ -103,8 +103,8 @@ def fixture_manifest(root: Path) -> Path:
     return path
 
 
-def current_fixture_manifest(root: Path) -> Path:
-    """Create a schema-3 fixture whose diagnostic and full-center roles differ."""
+def recorded_schema3_fixture_manifest(root: Path) -> Path:
+    """Recorded schema3 fixture; no current source creation or execution."""
     particle_source = {
         "species": {"mass_th": 524, "charge_e": 1},
         "center_particle_count": 1,
@@ -1118,9 +1118,9 @@ scientific_events:close()
                     load_particle_source(path, "center_fly2")
                 target.write_bytes(payload)
 
-    def test_current_manifest_keeps_mirror_diagnostic_out_of_full_center(self):
+    def test_recorded_schema3_manifest_keeps_mirror_diagnostic_out_of_full_center(self):
         with tempfile.TemporaryDirectory() as directory:
-            path = current_fixture_manifest(Path(directory))
+            path = recorded_schema3_fixture_manifest(Path(directory))
             diagnostic = load_particle_source(path, "mirror_internal_diagnostic_center_fly2")
             self.assertEqual(diagnostic["axial_kinetic_energy_ev"], 4000.0)
             self.assertEqual(diagnostic["provenance"]["source_key"], "mirror_internal_diagnostic_center_fly2")

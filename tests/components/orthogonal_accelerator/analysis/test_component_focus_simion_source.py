@@ -1,9 +1,10 @@
 from __future__ import annotations
 import tempfile, unittest
+import importlib.util
 from pathlib import Path
 import json
 from msplatform.particle_release.release import generate_release_states, materialize_release
-from msplatform.backends.simion.oa_focus_source import materialize
+from msplatform.applications.oa_focus_flight import materialize_focus_source as materialize
 
 
 def write_provider_plan(root: Path, local_exit_z_mm: float = 6.0) -> Path:
@@ -11,10 +12,12 @@ def write_provider_plan(root: Path, local_exit_z_mm: float = 6.0) -> Path:
 
 class SimionSourceTests(unittest.TestCase):
  def test_complete_projection_preserves_release_units_ids_and_bound_identities(self):
-  self.assertEqual(materialize.__module__, 'msplatform.backends.simion.oa_focus_source')
+  self.assertIsNone(importlib.util.find_spec('msplatform.backends.simion.oa_focus_source'))
+  self.assertIsNone(importlib.util.find_spec('msplatform.workflows.oa_focus_analysis'))
+  self.assertEqual(materialize.__module__, 'msplatform.applications.oa_focus_flight')
   self.assertFalse((Path(__file__).resolve().parents[4] / 'projects/orthogonal_accelerator').exists())
   self.assertEqual(materialize.__globals__['validate_materialized_release'].__module__, 'msplatform.particle_release.release')
-  self.assertEqual(materialize.__globals__['kinetic_energy_ev'].__module__, 'msplatform.contracts.particle_physics')
+  self.assertEqual(materialize.__globals__['project_focus_source'].__globals__['kinetic_energy_ev'].__module__, 'msplatform.contracts.particle_physics')
   self.assertEqual(materialize.__globals__['file_sha256'].__module__, 'msplatform.io.file_identity')
   import copy
   import hashlib
@@ -101,7 +104,7 @@ $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 $source=Join-Path $Repo 'src/msplatform/adapters/simion/resources/component_focus_flight_action.ps1'
 $ast=[Management.Automation.Language.Parser]::ParseFile($source,[ref]$null,[ref]$null)
 $calls=@($ast.FindAll({param($n)$n-is[Management.Automation.Language.CommandAst]-and$n.GetCommandName()-eq'Invoke-FocusFrozenPython'-and
- @($n.CommandElements|Where-Object{$_-is[Management.Automation.Language.StringConstantExpressionAst]-and$_.Value-eq'msplatform.backends.simion.oa_focus_source'}).Count},$true))
+ @($n.CommandElements|Where-Object{$_-is[Management.Automation.Language.StringConstantExpressionAst]-and$_.Value-eq'msplatform.applications.oa_focus_flight'}).Count},$true))
 if($calls.Count-ne1){throw 'Expected one actual frozen source call'}
 $inputs=$Root;$releaseReceipt=Join-Path $Root 'release_receipt.json';$runCampaign=Join-Path $Root 'campaign.json'
 $projectionPath=Join-Path $Root 'resolved projection.json';$fly=Join-Path $Root 'component_focus_input.fly2'
@@ -116,7 +119,7 @@ Invoke-Expression $calls[0].Extent.Text
    selected=subprocess.run([shutil.which('pwsh'),'-NoProfile','-File',str(harness),str(repo),str(root),sys.executable],cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30)
    self.assertEqual(selected.returncode,0,selected.stdout+selected.stderr)
    call=json.loads(selected.stdout)
-   self.assertEqual(call['module'],'msplatform.backends.simion.oa_focus_source')
+   self.assertEqual(call['module'],'msplatform.applications.oa_focus_flight')
    self.assertEqual(call['arguments'],['--release-receipt',str(receipt),'--campaign',str(campaign_path),'--provider-plan',str(root/'component_focus_pa_plan.json'),'--resolved-projection',str(projection),'--fly2',str(fly),'--source-states',str(source_states),'--receipt',str(root/'projection_receipt.json')])
    self.assertEqual(call['code_root'],str(root/'frozen code'))
    actual=subprocess.run([sys.executable,'-m',call['module'],*call['arguments']],cwd=repo,capture_output=True,text=True,encoding='utf-8',timeout=30)

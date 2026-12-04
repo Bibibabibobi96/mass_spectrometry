@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -45,13 +46,20 @@ class MrRepositoryGateTests(unittest.TestCase):
         )
         for name in ("gate_unittest.py", "build_project_registry.py"):
             (self.gate.parent / name).write_text(module)
-        self.runner = self.root / "src/msplatform/workflows/resources/native_candidate_condition_action.ps1"
+        self.runner = self.root / "src/msplatform/applications/resources/mr_condition.ps1"
         self.runner.parent.mkdir(parents=True)
         self.runner.write_text("# Inert syntax fixture, never executed.\n")
+        runner_section = GATE.read_text(encoding="utf-8").split("$runnerPaths = @(", 1)[1].split(
+            "$runnerPaths |", 1)[0]
+        for relative in re.findall(r"Join-Path \$repoRoot '([^']+\.ps1)'", runner_section):
+            path = self.root / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if not path.exists():
+                path.write_text("# Inert syntax fixture, never executed.\n")
         native = self.root / "src/msplatform/adapters/simion/resources"
-        native.mkdir(parents=True)
+        native.mkdir(parents=True, exist_ok=True)
         comsol = self.root / "src/msplatform/adapters/comsol/launcher/run_corridor_field_provider.ps1"
-        comsol.parent.mkdir(parents=True)
+        comsol.parent.mkdir(parents=True, exist_ok=True)
         comsol.write_text("# Inert syntax fixture, never executed.\n")
         self.test_root = self.root / "tests/components/multi_reflection_tof"
         for relative in ("analysis/test_one.py", "contracts/test_two.py"):
@@ -60,7 +68,7 @@ class MrRepositoryGateTests(unittest.TestCase):
             path.write_text("# Dispatch fixture, never imported.\n")
         lua_root = self.test_root / "simion"
         lua_root.mkdir()
-        for name in ("test_candidate_plane_events.lua", "test_candidate_voltage_map.lua", "test_mirror_cycle_counter.lua"):
+        for name in ("test_mr_transport_plane_events.lua", "test_mr_electrode_voltages.lua", "test_mirror_cycle_counter.lua"):
             (lua_root / name).write_text("-- Dispatch fixture, never evaluated as Lua.\n")
         self.lua = self.root / "lua-probe.ps1"
         self.lua.write_text(
@@ -141,6 +149,14 @@ class MrRepositoryGateTests(unittest.TestCase):
             self.assertIn(message, result.stderr)
             self.assertEqual(calls[-1], ["exit"])
             self.assertNotIn("PROJECT_GATE=PASS", result.stdout)
+
+    def test_mr_preflight_has_no_retired_solidworks_writer_dependency(self):
+        self.assertNotIn("mr_cad_worker.ps1", self.gate.read_text(encoding="utf-8"))
+        self.assertFalse((self.root / "src/msplatform/adapters/solidworks").exists())
+        result, calls = self.run_gate(preflight=True, registry=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse(any(call[0] == "gate_unittest" for call in calls))
+        self.assertFalse((self.root / "src/msplatform/adapters/solidworks").exists())
 
     def test_partition_duplicates_foreign_and_mixed_modes_refuse(self):
         module = "tests.components.multi_reflection_tof.analysis.test_one"

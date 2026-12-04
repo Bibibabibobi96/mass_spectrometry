@@ -6,7 +6,7 @@
     "version": 3
   },
   "governance": {
-    "design_variables_sha256": "45F8D28E1601E829DCB9F33B8C7AF21C2A79F0E81B7B996D8347DD525274F6FD",
+    "design_variables_sha256": "EA8D8934C59CD6B7862A064DB41112BC0FFA835B604F13CA8222841B9AB178CF",
     "optimization_envelope_sha256": "63FE49E6B1C21C1CA44005BF5EC0372D92E74FEE987ECBBB4405806862DB1CF1",
     "design_request_file_sha256": "AF72BE4F120503AB9451F7F498598292F651A9B2F2E2327E9B76751B3B097026"
   },
@@ -23,7 +23,7 @@
     {
       "label": "design_variables",
       "path": "src/msplatform/components/rf_multipole/variants/quadrupole/config/design_variables.json",
-      "sha256": "45F8D28E1601E829DCB9F33B8C7AF21C2A79F0E81B7B996D8347DD525274F6FD"
+      "sha256": "EA8D8934C59CD6B7862A064DB41112BC0FFA835B604F13CA8222841B9AB178CF"
     },
     {
       "label": "operating_mode_registry__no_acceleration_full_length",
@@ -480,5 +480,5 @@
       ]
     }
   },
-  "resolved_sha256": "025A4195E6F8A4307F52EA6DFA18AAE7C0294CF8D03B7B1E6CEE8FC70E100E47"
+  "resolved_sha256": "27E4599DF50EA2EDB3E68C47334091D133EF4ABA4C63A4C6B620402379DA2BD3"
 }

@@ -10,7 +10,7 @@ import math
 import sys
 from typing import Any, Mapping, Sequence
 
-from msplatform.components.multi_reflection_tof.candidate_contract import CandidateContractError
+from msplatform.contracts.machine_contracts import ModelContractError
 
 RECOVERY_VERSION = 8
 RECOVERY_ROLE = "mrtof_downstream_workpoint_local_model_recovery"
@@ -18,13 +18,13 @@ RECOVERY_ROLE = "mrtof_downstream_workpoint_local_model_recovery"
 
 def _finite(value: Any, label: str) -> float:
     if isinstance(value, bool):
-        raise CandidateContractError(f"{label} must be finite")
+        raise ModelContractError(f"{label} must be finite")
     try:
         result = float(value)
     except (TypeError, ValueError) as exc:
-        raise CandidateContractError(f"{label} must be finite") from exc
+        raise ModelContractError(f"{label} must be finite") from exc
     if not math.isfinite(result):
-        raise CandidateContractError(f"{label} must be finite")
+        raise ModelContractError(f"{label} must be finite")
     return result
 
 
@@ -33,12 +33,12 @@ def relative_voltage_step(profile: Mapping[str, Any], maximum_scaled_residual: f
     tiers = profile.get("jacobian_relative_step_tiers")
     keys = {"coarse", "medium", "fine", "medium_maximum_scaled_residual", "fine_maximum_scaled_residual"}
     if not isinstance(tiers, Mapping) or set(tiers) != keys:
-        raise CandidateContractError("relative voltage step tiers are invalid")
+        raise ModelContractError("relative voltage step tiers are invalid")
     coarse, medium, fine = (_finite(tiers[key], key) for key in ("coarse", "medium", "fine"))
     medium_limit = _finite(tiers["medium_maximum_scaled_residual"], "medium threshold")
     fine_limit = _finite(tiers["fine_maximum_scaled_residual"], "fine threshold")
     if not 0 < fine < medium < coarse or not 0 < fine_limit < medium_limit:
-        raise CandidateContractError("relative voltage step tiers must decrease toward convergence")
+        raise ModelContractError("relative voltage step tiers must decrease toward convergence")
     if maximum_scaled_residual is None:
         return coarse
     residual = _finite(maximum_scaled_residual, "maximum scaled residual")
@@ -49,7 +49,7 @@ def voltage_stencil_steps(voltages_v: Sequence[float], profile: Mapping[str, Any
                           maximum_scaled_residual: float | None = None) -> list[float]:
     """Return the four positive S1/S2/P1/P2 stencil magnitudes in volts."""
     if len(voltages_v) != 4:
-        raise CandidateContractError("stencil requires S1/S2/P1/P2 voltages")
+        raise ModelContractError("stencil requires S1/S2/P1/P2 voltages")
     relative = relative_voltage_step(profile, maximum_scaled_residual)
     return [relative * max(abs(_finite(value, "voltage")), 1.0) for value in voltages_v]
 
@@ -68,11 +68,11 @@ def continuation_transport_candidates(seed: Mapping[str, Any], profile: Mapping[
     tiers = profile["jacobian_relative_step_tiers"]
     relative = [_finite(tiers[key], key) for key in ("coarse", "medium", "fine")]
     if len(set(relative)) != 3 or any(value <= 0 for value in relative):
-        raise CandidateContractError("Continuation transport-seed search requires three positive contract relative tiers.")
+        raise ModelContractError("Continuation transport-seed search requires three positive contract relative tiers.")
     origin = [_finite(value, "continuation prism voltage") for value in seed["prism_voltages_v"]]
     bounds = seed["prism_voltage_bounds_v"]
     if len(origin) != 2 or len(bounds) != 2 or any(len(pair) != 2 for pair in bounds):
-        raise CandidateContractError("Continuation transport seed must bind two prism voltages and bounds.")
+        raise ModelContractError("Continuation transport seed must bind two prism voltages and bounds.")
     candidates = [origin[:]]
     for step in relative:
         for axis in (0, 1):
@@ -141,7 +141,7 @@ def plan_bootstrap_stencil(voltages_v: Sequence[float], forward_steps_v: Sequenc
     steps = [float(value) for value in forward_steps_v]
     scales = [float(value) for value in (step_scales if step_scales is not None else [1.0])]
     if not scales or any(not math.isfinite(value) or not 0 < value <= 1 for value in scales):
-        raise CandidateContractError("Bootstrap stencil step scales are invalid.")
+        raise ModelContractError("Bootstrap stencil step scales are invalid.")
     groups = []
     for axis in range(-1, 4):
         trials = []
@@ -183,13 +183,13 @@ def validate_recovery_policy(policy: Mapping[str, Any]) -> dict[str, Any]:
     required = {"schema_version", "role", "maximum_recovery_rounds", "total_probe_budget"}
     if (set(policy) != required or policy.get("schema_version") != 1
             or policy.get("role") != "mrtof_local_model_recovery_policy"):
-        raise CandidateContractError("local model recovery policy identity differs")
+        raise ModelContractError("local model recovery policy identity differs")
     for key in ("maximum_recovery_rounds", "total_probe_budget"):
         if type(policy[key]) is not int or policy[key] <= 0:
-            raise CandidateContractError(f"recovery policy {key} must be a positive integer")
+            raise ModelContractError(f"recovery policy {key} must be a positive integer")
     # Three rounds use the two adjacent ratios from the scientific contract tiers.
     if policy["maximum_recovery_rounds"] != 3:
-        raise CandidateContractError("recovery rounds must correspond to coarse, medium and fine tiers")
+        raise ModelContractError("recovery rounds must correspond to coarse, medium and fine tiers")
     return dict(policy)
 
 
@@ -226,7 +226,7 @@ def import_recovery_checkpoint(stored: Mapping[str, Any], history: Mapping[str, 
     version = stored.get("recovery_policy_version")
     if (stored.get("role") != RECOVERY_ROLE or type(version) is not int
             or version not in (5, 6, 7, RECOVERY_VERSION)):
-        raise CandidateContractError("unsupported recovery checkpoint; explicit v5/v6/v7 import required")
+        raise ModelContractError("unsupported recovery checkpoint; explicit v5/v6/v7 import required")
     state = copy.deepcopy(dict(stored))
     # Preserve the original order: lineage correction invalidates an old model
     # before the historical repeat-recovery transition chooses its fine tier.
@@ -261,10 +261,10 @@ def import_recovery_checkpoint(stored: Mapping[str, Any], history: Mapping[str, 
 
 def _validate_current_recovery(state: Mapping[str, Any], policy: Mapping[str, Any]) -> None:
     if state.get("role") != RECOVERY_ROLE or state.get("recovery_policy_version") != RECOVERY_VERSION:
-        raise CandidateContractError("ordinary recovery requires current format; import the parent checkpoint explicitly")
+        raise ModelContractError("ordinary recovery requires current format; import the parent checkpoint explicitly")
     for key in ("maximum_recovery_rounds", "total_probe_budget"):
         if state.get(key) != policy[key]:
-            raise CandidateContractError(f"recovery checkpoint differs from frozen policy: {key}")
+            raise ModelContractError(f"recovery checkpoint differs from frozen policy: {key}")
 
 
 def advance_recovery_round(state: Mapping[str, Any], profile: Mapping[str, Any],
@@ -273,7 +273,7 @@ def advance_recovery_round(state: Mapping[str, Any], profile: Mapping[str, Any],
     result = copy.deepcopy(dict(state))
     next_round = int(result["recovery_round"]) + 1
     if next_round > int(result["maximum_recovery_rounds"]):
-        raise CandidateContractError("recovery has no smaller contract tier")
+        raise ModelContractError("recovery has no smaller contract tier")
     relative_voltage_step(profile, None)
     tiers = profile["jacobian_relative_step_tiers"]
     levels = [tiers[name] for name in ("coarse", "medium", "fine")]
@@ -331,7 +331,7 @@ def _recovery_model_inputs(state: Mapping[str, Any]) -> dict[str, Any]:
                     and str(probe["status"]).casefold() == "accepted_physical_probe"
                     and int(probe["round"]) == int(state["recovery_round"])]
         if len(accepted) != 1:
-            raise CandidateContractError("Accepted local S probe columns are incomplete.")
+            raise ModelContractError("Accepted local S probe columns are incomplete.")
         columns.append(copy.deepcopy(accepted[0]))
     return dict(columns=columns, supported_directions=[int(probe["direction"]) for probe in columns],
                 trusted_radius_linf_v=max(float(state["probe_steps_v"][0]), float(state["probe_steps_v"][1])))
@@ -350,7 +350,7 @@ def plan_recovery_probe(state: Mapping[str, Any], directions: Sequence[int],
         existing = [probe for probe in result["probes"] if int(probe["axis"]) == axis
                     and str(probe["status"]).casefold() == "accepted_physical_probe" and int(probe["round"]) == current]
         if len(existing) > 1:
-            raise CandidateContractError("Recovery has more than one accepted physical probe for an axis and round.")
+            raise ModelContractError("Recovery has more than one accepted physical probe for an axis and round.")
         if existing:
             continue
         preferred = int(directions[axis])
@@ -396,7 +396,7 @@ def complete_recovery_model(state: Mapping[str, Any], model: Mapping[str, Any],
     validation = updated["history_validation"]
     if not isinstance(validation, Mapping):
         # The former strict-mode PS property access also failed before final Save.
-        raise CandidateContractError("Recovery model history validation is not an object.")
+        raise ModelContractError("Recovery model history validation is not an object.")
     current, maximum = int(result["recovery_round"]), int(result["maximum_recovery_rounds"])
     inputs = _recovery_model_inputs(result)
     # The old PS [int] conversion rounds numeric JSON values, rather than truncating.
@@ -459,7 +459,7 @@ def assess_staged_model_prediction(
     if model is not None:
         matrix = np.asarray(model, dtype=float)
         if matrix.shape != (len(names), len(axes)) or not np.all(np.isfinite(matrix)):
-            raise CandidateContractError("staged prediction model rows or columns differ")
+            raise ModelContractError("staged prediction model rows or columns differ")
         executed = observed_v - _vector(decision["voltages_v"], 4, "prediction anchor voltages")
         computed = np.asarray([_scientific_finite(base_values[name], name) for name in names]) + matrix @ executed[list(axes)]
         predicted = dict(zip(names, computed.tolist(), strict=True))
@@ -497,10 +497,10 @@ def assess_candidate_prediction(
     existing completion transition consumes this assessment exactly once.
     """
     if recovery_resume and coordinate_group != "stripe_1_stripe_2":
-        raise CandidateContractError("recovery resume is only valid for the S1/S2 phase")
+        raise ModelContractError("recovery resume is only valid for the S1/S2 phase")
     improvement_floor = _finite(improvement_floor, "improvement floor")
     if not 0.0 <= improvement_floor < 1.0:
-        raise CandidateContractError("automatic iteration improvement floor is invalid")
+        raise ModelContractError("automatic iteration improvement floor is invalid")
     accepted = recovery_resume or anchor_active_norm is None or current_active_norm <= (
         (1.0 - improvement_floor) * anchor_active_norm)
     previous_assessment = (previous_decision.get("prediction_assessment")
@@ -610,14 +610,14 @@ def complete_staged_trial(state: Mapping[str, Any], pending: Mapping[str, Any],
 
 def _voltages(value: Any, label: str) -> list[float]:
     if not isinstance(value, (list, tuple)) or len(value) != 4:
-        raise CandidateContractError(f"{label} must contain S1/S2/P1/P2")
+        raise ModelContractError(f"{label} must contain S1/S2/P1/P2")
     return [_finite(item, label) for item in value]
 
 
 def _stripe_stage_axes(active: list[int], profile: Mapping[str, Any]) -> list[int]:
     if "single_stripe_refinement_mode" in profile:
         if profile["single_stripe_refinement_mode"] != "joint_ps_constrained" or active != [0]:
-            raise CandidateContractError("Joint P/S refinement requires the explicit single-S1 profile.")
+            raise ModelContractError("Joint P/S refinement requires the explicit single-S1 profile.")
         return [0, 2, 3]
     return active
 
@@ -625,11 +625,11 @@ def _stripe_stage_axes(active: list[int], profile: Mapping[str, Any]) -> list[in
 def _staged_axes(stage: str, profile: Mapping[str, Any]) -> list[int]:
     names = profile.get("active_stripe_axes")
     if names not in (["stripe_1_voltage_v"], ["stripe_1_voltage_v", "stripe_2_voltage_v"]):
-        raise CandidateContractError("Active Stripe axes must explicitly declare S1 or S1/S2 in canonical order.")
+        raise ModelContractError("Active Stripe axes must explicitly declare S1 or S1/S2 in canonical order.")
     if stage == "prism_preclosure":
         return [2, 3]
     if stage != "stripe_preclosure":
-        raise CandidateContractError("unknown staged controller stage")
+        raise ModelContractError("unknown staged controller stage")
     return _stripe_stage_axes(list(range(len(names))), profile)
 
 
@@ -646,7 +646,7 @@ def restored_stage_columns(stage: str, profile: Mapping[str, Any]) -> list[int]:
     names = names if isinstance(names, list) else [names]
     canonical = ["stripe_1_voltage_v", "stripe_2_voltage_v"]
     if ",".join(names).casefold() not in (canonical[0], ",".join(canonical)):
-        raise CandidateContractError("Active Stripe axes must explicitly declare S1 or S1/S2 in canonical order.")
+        raise ModelContractError("Active Stripe axes must explicitly declare S1 or S1/S2 in canonical order.")
     active = [canonical.index(name) if name in canonical else -1 for name in names]
     projected = dict(profile)
     if "single_stripe_refinement_mode" in projected:
@@ -658,7 +658,7 @@ def main_iteration_budget(maximum_iterations: int, terminal_decision: Mapping[st
                           *, next_iteration: int | None = None, phase: str = "start") -> dict[str, Any]:
     """Apply the main-flight budget at its original pre/post-loop boundary."""
     if phase not in ("start", "exhausted"):
-        raise CandidateContractError("unknown main iteration budget phase")
+        raise ModelContractError("unknown main iteration budget phase")
     terminal = copy.deepcopy(terminal_decision)
     if terminal is None and (phase == "exhausted" or next_iteration > maximum_iterations):
         terminal = dict(schema_version=1, role="mrtof_downstream_workpoint_iteration_decision",
@@ -682,10 +682,10 @@ def plan_staged_trial(state: Mapping[str, Any], profile: Mapping[str, Any],
     tiers = [_finite(profile["jacobian_relative_step_tiers"][name], name) for name in ("coarse", "medium", "fine")]
     tier = result["local_model_tier_index"]
     if type(tier) is not int or not 0 <= tier < len(tiers):
-        raise CandidateContractError("invalid staged local-model tier")
+        raise ModelContractError("invalid staged local-model tier")
     for key in ("flight_count", "candidate_count", "consecutive_candidate_rejections"):
         if type(result[key]) is not int or result[key] < 0:
-            raise CandidateContractError(f"invalid staged {key}")
+            raise ModelContractError(f"invalid staged {key}")
     loop = profile["automatic_iteration"]
     response = dict(state=result, action="dispatch", voltages_v=None, selected=None,
                     terminal=None, history_decision=None)
@@ -711,7 +711,7 @@ def plan_staged_trial(state: Mapping[str, Any], profile: Mapping[str, Any],
                       columns={}, attempts=[], step_factor=1.0)
         return response
     if phase != "trial" or not isinstance(decision, Mapping):
-        raise CandidateContractError("staged trial requires a decision and a known phase")
+        raise ModelContractError("staged trial requires a decision and a known phase")
     if decision["status"] == "terminal":
         response.update(action="terminal", terminal=copy.deepcopy(dict(decision)))
         return response
@@ -726,12 +726,12 @@ def plan_staged_trial(state: Mapping[str, Any], profile: Mapping[str, Any],
     if decision["status"] == "needs_stencil":
         axis = decision["required_axes"][0]
         if type(axis) is not int or axis not in axes:
-            raise CandidateContractError("Controller requested an inactive stage stencil axis.")
+            raise ModelContractError("Controller requested an inactive stage stencil axis.")
         anchor = _voltages(decision["voltages_v"], "anchor voltages")
         lower = _voltages(decision["resolved_numerics"]["lower_bounds_v"], "lower bounds")
         upper = _voltages(decision["resolved_numerics"]["upper_bounds_v"], "upper bounds")
         if any(lo > hi for lo, hi in zip(lower, upper)):
-            raise CandidateContractError("staged lower bounds exceed upper bounds")
+            raise ModelContractError("staged lower bounds exceed upper bounds")
         if result["stage"] == "stripe_preclosure":
             residual_tier = tiers.index(relative_voltage_step(profile, decision["maximum_scaled_abs_residual"]))
             result["local_model_tier_index"] = max(tier, residual_tier)
@@ -769,7 +769,7 @@ def plan_staged_trial(state: Mapping[str, Any], profile: Mapping[str, Any],
     else:
         return terminal(decision["status"], decision["next_action"])
     if len(profile["active_stripe_axes"]) == 1 and voltages[1] != 0.0:
-        raise CandidateContractError("Inactive S2 must remain at the authored zero-volt seed.")
+        raise ModelContractError("Inactive S2 must remain at the authored zero-volt seed.")
     result["flight_count"] += 1
     return response
 
@@ -904,4 +904,4 @@ def dispatch_controller_request(request: Mapping[str, Any]) -> Any:
         return plan_staged_trial(request["state"], request["profile"], request.get("decision"), phase=request.get("phase", "trial"))
     if action == "interrupted_topology_recovery_decision":
         return interrupted_topology_recovery_decision(request["history"])
-    raise CandidateContractError(f"unknown controller request: {action}")
+    raise ModelContractError(f"unknown controller request: {action}")

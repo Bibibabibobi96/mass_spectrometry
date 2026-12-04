@@ -12,7 +12,7 @@ from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.owner import run_managed_stage
 from msplatform.io.manifest_records import file_record
 from msplatform.storage.store import ArtifactStore
-from msplatform.workflows.historical_joint_analysis import publish_joint_analysis
+from msplatform.applications.joint_analysis import publish_joint_analysis
 from tests.contracts import test_execution_runtime
 from tests.components.multi_reflection_tof.analysis import test_recorded_joint_diagnostics
 
@@ -135,6 +135,48 @@ class HistoricalJointPublicationTests(unittest.TestCase):
             self.assertEqual(result["diagnostics"]["counts"]["mother_source"],3)
             self.assertEqual(result["diagnostics"]["counts"]["detected"],1)
             self.assertTrue(store.inspect_run(result["store_run_id"]).is_dir())
+            source_assets=[]
+            for actual in (component,source):
+                run=Path(actual["run_directory"]).resolve()
+                registration=store.native_run_status(run.name)
+                self.assertEqual(registration["state"],"ready")
+                self.assertTrue(run.is_relative_to(registration["path"]))
+                self.assertTrue(run.is_relative_to(store.root/"assets/native_stage"))
+                self.assertEqual(Path(actual["manifest"]["path"]),run/"run_manifest.json")
+                source_assets.append(registration["asset_id"])
+                request=json.loads((run/"inputs/execution_request.json").read_text(encoding="utf-8-sig"))
+                completion=json.loads((run/"results/execution_completion.json").read_text(encoding="utf-8-sig"))
+                self.assertEqual((request["schema_version"],request["role"]),(2,"managed_stage_request"))
+                self.assertEqual((completion["schema_version"],completion["role"]),(2,"managed_stage_completion"))
+                self.assertEqual(request["stage"]["run_id"],run.name)
+                self.assertEqual(completion["run_id"],run.name)
+                self.assertEqual(completion["status"],"success")
+                with store._db() as db:
+                    work=db.execute("SELECT work FROM assets WHERE id=?",(registration["asset_id"],)).fetchone()[0]
+                    bindings=db.execute("""SELECT b.operation_id,b.state,b.completion FROM native_bindings b
+                        JOIN native_binding_controls c ON c.binding_id=b.id WHERE c.control_id=?""",(work[8:],)).fetchall()
+                self.assertEqual(len(bindings),1)
+                operation,state,raw=bindings[0]
+                self.assertEqual((operation,state),("fixture","complete"))
+                proof=json.loads(raw)
+                self.assertEqual(proof["operations"][0]["observation"],
+                                 completion["writer_completion"]["operations"][0]["observation"])
+                self.assertEqual(proof["operations"][0]["observation"]["returncode"],0)
+                self.assertEqual(proof["resource_releases"][0]["completion_receipt"]["host_release"],
+                                 completion["writer_completion"]["resource_releases"][0]["completion_receipt"]["host_release"])
+            self.assertEqual(len(set(source_assets)),2)
+            diagnostic_inputs=result["diagnostics"]["inputs"]
+            for name in ("preparation","merged_log","source_receipt","field_binding"):
+                self.assertTrue(Path(diagnostic_inputs[name]["path"]).is_relative_to(Path(source["run_directory"])))
+            analysis_run=Path(result["run_directory"])
+            self.assertTrue(analysis_run.is_relative_to(store.root/"assets/native_stage"))
+            self.assertNotEqual(analysis_run,Path(source["run_directory"]))
+            analysis_request=json.loads((analysis_run/"inputs/execution_request.json").read_text(encoding="utf-8-sig"))
+            commitments=analysis_request["capacity"]["commitment_inputs"]
+            for actual in (component,source):
+                expected=actual["manifest"]
+                self.assertTrue(any(all(row.get(key)==expected.get(key) for key in ("path","bytes","sha256"))
+                                    for row in commitments))
 
             original_bytes=original_contract.read_bytes()
             contract=json.loads(original_bytes)

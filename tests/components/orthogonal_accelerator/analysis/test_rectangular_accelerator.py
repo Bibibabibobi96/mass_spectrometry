@@ -9,13 +9,7 @@ from msplatform.components.orthogonal_accelerator.two_zone_geometry import (
     TwoZoneGeometryError,
     derive_shielded_rectangular_enclosure,
 )
-from msplatform.backends.simion.rectangular_accelerator import (
-    emit_closed_two_zone_endplates,
-    emit_grounded_enclosure,
-    emit_grounded_enclosure_with_rear_aperture,
-    emit_ideal_grid,
-    emit_open_rectangular_frame,
-)
+from msplatform.adapters.simion.rectangular_accelerator import emit_closed_two_zone_endplates, emit_grounded_enclosure, emit_grounded_enclosure_with_rear_aperture, emit_ideal_grid, emit_open_rectangular_frame
 
 
 class RectangularAcceleratorTest(unittest.TestCase):

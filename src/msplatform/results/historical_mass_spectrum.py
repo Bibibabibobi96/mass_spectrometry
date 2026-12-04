@@ -2,7 +2,7 @@
 
 Original solver-local IDs, declared mother populations, signed charge states
 and selected geometry remain explicit. Calibration and plots belong to
-``compute.mass_spectrum``; reading history does not grant scientific qualification.
+``applications.mass_spectrum``; reading history does not grant scientific qualification.
 """
 
 from __future__ import annotations

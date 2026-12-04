@@ -171,7 +171,7 @@ class FormalDiagnosticsStoreTests(unittest.TestCase):
     def test_request_has_no_old_root_selector_and_native_entries_are_absent(self):
         with tempfile.TemporaryDirectory() as external:
             retired = subprocess.run([sys.executable, '-I', '-m', 'msplatform.workflows.oa_recorded_release_diagnostics', '--help'],
-                cwd=external, capture_output=True, text=True, timeout=20, check=False)
+                cwd=external, timeout=15, capture_output=True, text=True, check=False)
             self.assertNotEqual(retired.returncode, 0)
             self.assertIn('No module named', retired.stderr)
         self.assertFalse((ROOT/'src/msplatform/workflows/resources/run_cross_solver_diagnostics.ps1').exists())

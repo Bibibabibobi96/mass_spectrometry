@@ -7,10 +7,21 @@
 -- Usage:
 --   simion --nogui --noprompt lua export_detached_standalone_pa.lua \
 --     SOURCE.pa0 OUTPUT.pa [WORKPOINT.lua]
+--   or SOURCE.pa0 CARRIER.pa --collision-carrier MASK.csv VERIFIED_MASK.lua
+-- CARRIER is collision geometry only; never use it as field authority.
+-- Official SIMION 8.1+ point()/surface_info() access (also in 2020 help):
+-- https://simion.com/info/lua_simion.pas.html (checked 2026-12-03).
+-- Save/readback encoding and native flight are qualified separately by caller.
 
 local source = assert(arg[1], 'solved source PA required')
 local output = assert(arg[2], 'new standalone output PA required')
-local workpoint_path = arg[3]
+-- The managed caller authenticates source/mask bytes against these frozen
+-- identities before launching. This leaf does not hash files or serve fields.
+local collision_carrier = arg[3] == '--collision-carrier'
+local mask_path = collision_carrier and assert(arg[4], 'projection mask required') or nil
+local metadata_path = collision_carrier and assert(arg[5], 'verified mask metadata required') or nil
+assert(not collision_carrier or arg[6] == nil, 'unexpected collision-carrier arguments')
+local workpoint_path = not collision_carrier and arg[3] or nil
 
 local function file_exists(path)
   local handle = io.open(path, 'rb')
@@ -36,6 +47,23 @@ assert(not file_exists(output), 'standalone output already exists')
 local source_has_surface = file_exists(surface_path(source))
 assert(not file_exists(surface_path(output)),
        'standalone output surface companion already exists')
+
+local mask_metadata
+if collision_carrier then
+  assert(source:match('%.[pP][aA]0$'), 'collision carrier requires ordinary operating .pa0 source')
+  mask_metadata = assert(loadfile(metadata_path), 'cannot load verified mask metadata')()
+  assert(type(mask_metadata) == 'table' and mask_metadata.schema_version == 1
+    and mask_metadata.role == 'simion_background_collision_carrier'
+    and mask_metadata.source_kind == 'ordinary_operating_pa', 'invalid collision-carrier metadata')
+  local keys = {schema_version=true,role=true,source_kind=true,source_sha256=true,
+    mask_sha256=true,expected_rows=true,expected_extra_nodes=true,allowed_native_ids=true}
+  for key in pairs(mask_metadata) do assert(keys[key], 'unknown collision-carrier metadata field') end
+  for _, key in ipairs({'source_sha256','mask_sha256'}) do
+    local digest=mask_metadata[key]
+    assert(type(digest)=='string' and #digest==64 and digest:match('^[0-9a-fA-F]+$'),
+      'verified SHA256 identity required')
+  end
+end
 
 simion.pas:close()
 local source_pa = assert(simion.pas:open(source), 'cannot open source PA')
@@ -72,6 +100,57 @@ else
     local potential, is_electrode = source_pa:point(x, y, z)
     output_pa:point(x, y, z, potential, is_electrode)
   end
+end
+
+-- Remove numerical projection flags only in the separate collision product.
+-- False rows are physical coincident electrodes and must remain untouched.
+local cleared_nodes = 0
+if collision_carrier then
+  assert(source_pa.potential_type == 'electric', 'collision carrier requires electric operating PA')
+  local function integer(value, minimum)
+    assert(type(value)=='number' and value==value and value>=minimum
+      and value<=9007199254740991 and value%1==0, 'exact safe integer required')
+    return value
+  end
+  local expected_rows=integer(mask_metadata.expected_rows,1)
+  local expected_extra=integer(mask_metadata.expected_extra_nodes,1)
+  assert(expected_extra<=expected_rows, 'extra count exceeds mask rows')
+  local allowed={}
+  assert(type(mask_metadata.allowed_native_ids)=='table', 'allowed native IDs required')
+  for key,id in pairs(mask_metadata.allowed_native_ids) do
+    integer(key,1);integer(id,1)
+    assert(not allowed[id], 'duplicate allowed native ID')
+    allowed[id]=true
+  end
+  assert(next(allowed), 'allowed native IDs must be nonempty')
+  local mask=assert(io.open(mask_path,'rb'), 'cannot open projection mask')
+  assert(mask:read('*l')=='x_gu,y_gu,z_gu,sheet_native_id,actual_native_id,is_extra_projected_node',
+    'invalid projection mask header')
+  local seen,rows={},0
+  for line in mask:lines() do
+    local x,y,z,sheet,actual,extra=line:match('^(%d+),(%d+),(%d+),(%d+),(%d+),(%a+)$')
+    assert(x and (extra=='true' or extra=='false'), 'invalid typed projection mask row')
+    x,y,z=integer(tonumber(x),0),integer(tonumber(y),0),integer(tonumber(z),0)
+    sheet,actual=integer(tonumber(sheet),1),integer(tonumber(actual),1)
+    assert(x<source_pa.nx and y<source_pa.ny and z<source_pa.nz, 'projection index outside PA')
+    assert(allowed[sheet] and allowed[actual], 'undeclared projection native ID')
+    local key=string.format('%.0f,%.0f,%.0f',x,y,z)
+    assert(not seen[key], 'duplicate projection node');seen[key]=true
+    local potential,metal=source_pa:point(x,y,z)
+    assert(metal, 'projection mask node is not an electrode')
+    local copied,copied_metal=output_pa:point(x,y,z)
+    assert(copied==potential and copied_metal==metal, 'projection source copy differs')
+    if extra=='true' then
+      assert(sheet==actual, 'extra projection native IDs differ')
+      output_pa:point(x,y,z,potential,false)
+      local retained,flag=output_pa:point(x,y,z)
+      assert(retained==potential and flag==false, 'collision carrier changed numerical potential')
+      cleared_nodes=cleared_nodes+1
+    end
+    rows=rows+1
+  end
+  assert(mask:close())
+  assert(rows==expected_rows and cleared_nodes==expected_extra, 'projection mask observed count differs')
 end
 
 -- A saved enhanced source carries a companion. Transfer each actual nonempty
@@ -111,3 +190,4 @@ end
 print(string.format(
   'DETACHED_STANDALONE_PA_EXPORT=PASS copy_mode=%s source=%s output=%s',
   copy_mode, source, output))
+if collision_carrier then print('COLLISION_CARRIER_CLEARED_NODES='..cleared_nodes) end

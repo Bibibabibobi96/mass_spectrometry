@@ -6,10 +6,10 @@ from typing import Callable, Mapping
 
 from msplatform.adapters.simion.downstream_fields_worker import DOWNSTREAM_RESOURCES
 from msplatform.adapters.simion.prepared_model import model_geometry, require_prepared_model
-from msplatform.backends.simion.native_plans import plan_solve_fields
+from msplatform.adapters.simion.native_plans import plan_solve_fields
 
 
-def plan_fields_execution(model, *, numerics: dict, reuse_fields_reference=None, compensated_basis=None) -> dict:
+def plan_fields_execution(model, *, numerics: dict, reuse_fields_reference=None, compensated_basis=None, field_facts=None) -> dict:
     """Derive the actual stage-worker graph without source, I/O or native side effects.
 
     Reuse still executes real member/downstream workers, copies an owned response
@@ -40,17 +40,13 @@ def plan_fields_execution(model, *, numerics: dict, reuse_fields_reference=None,
     if not isinstance(numerics, dict) or 'downstream_convergence_v' not in numerics:
         raise ValueError('field numerics require explicit downstream convergence')
     frontend = {key:value for key,value in numerics.items() if key != 'downstream_convergence_v'}
-    field_plan = plan_solve_fields(model, numerics=frontend)
+    field_plan = plan_solve_fields(model, numerics=frontend, field_facts=field_facts)
     # Reject unsupported field-container science before any expensive member,
     # not after producing otherwise valid responses. The writer repeats these
     # same canonical projections at its later input-publication boundary.
-    from msplatform.backends.simion.field_validation import interface_field_probes, native_priority_occupancy_probes
-    from msplatform.backends.simion.frontend import native_frontend_instances
+    from msplatform.adapters.simion.field_validation import interface_field_probes, native_priority_occupancy_probes
     geometry = model_geometry(model).frontend_geometry
-    if geometry.get('role') == 'simion_split_oa_tof_geometry':
-        tof = geometry['tof_instance_id']
-    else:
-        _, tof = native_frontend_instances(geometry['composition_plan'])
+    tof = geometry['tof_instance_id']
     native_priority_occupancy_probes(geometry, field_plan['field_design'])
     interface_field_probes(geometry, require_prepared_model(model)['components_resolved'][tof])
     roles = {'flight_tube','reflectron','detector'}

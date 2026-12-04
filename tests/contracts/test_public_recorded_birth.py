@@ -11,7 +11,8 @@ import unittest
 from msplatform.particle_release import sample_release
 from msplatform.particle_release.cylinder import CANONICAL_COLUMNS
 from msplatform.inputs.tracing_author import read_trace_author
-from msplatform.workflows.native_tracing import _realizations, preflight_native
+from msplatform.applications.native_tracing import preflight_native
+from msplatform.particle_release.realization import realize_particle_release
 
 EXAMPLES = Path(__file__).resolve().parents[2] / 'src/msplatform/examples'
 
@@ -21,22 +22,21 @@ class PublicRecordedBirthTests(unittest.TestCase):
         from contextlib import contextmanager
         from types import SimpleNamespace
         from unittest.mock import patch
-        import re
         import sys
         import numpy as np
         from msplatform.physics import CONSTANTS
         from msplatform.results.model import TraceResult
         from msplatform.results.detector_observation import detector_observation
         from msplatform.results.particle_data import write_particle_data
-        from msplatform.workflows.tracing import run_recipe
+        from msplatform.compute.trace_input import calculate_trace_input
         from tests.contracts.test_simion_field_reference import fixture
-        from msplatform.workflows.native_tracing import _admit_simion_field_reference
+        from msplatform.applications.native_tracing import _admit_simion_field_reference
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
             original,model,_,_,_=fixture(root)
             selected=_admit_simion_field_reference(original,expected_model=model,
-                field_numerics=original['study']['document']['numerics']['fields'])
-            study=copy.deepcopy(original['study']['document']);release=study['release']
+                field_numerics=original['numerics']['fields'])
+            study=json.loads((root/'author.json').read_bytes());release=original['resolved_release']
             generated=sample_release(release).to_dict()['realization']['generator_rows']
             source=root/'birth.csv'
             with source.open('w',encoding='utf8',newline='') as handle:
@@ -49,13 +49,10 @@ class PublicRecordedBirthTests(unittest.TestCase):
                 'species_id':release['species_id'],'species':release['release_spec']['species'],
                 'source_component_id':release['source_component_id'],'frame_id':release['release_spec']['frame_id'],
                 'relative_weights':release['relative_weights'],'particle_ids':[row['particle_id'] for row in generated]}
-            content=json.dumps(study).encode();(root/'oa_split_tof_native_small_v1.json').write_bytes(content)
-            author=root/'recipe.toml';text=author.read_text(encoding='utf8')
-            text=re.sub(r'(?m)^sha256 = "[a-fA-F0-9]{64}"', 'sha256 = "'+hashlib.sha256(content).hexdigest()+'"',text,count=1)
-            author.write_text(text,encoding='utf8')
+            author=root/'author.json';author.write_text(json.dumps(study),encoding='utf8')
             loaded=read_trace_author(author);recipe=loaded.to_dict()
             frozen=root/'inputs';frozen.mkdir();(frozen/'recorded_birth.csv').write_bytes(data)
-            packet=_realizations(study['release'],resource_root=frozen)[0]
+            packet=realize_particle_release(recipe['resolved_release'],resource_root=frozen)[0]
             initial=[];terminal=[]
             for row in packet['rows']:
                 position=[row['position_'+a+'_mm']/1000 for a in 'xyz'];velocity=[row['velocity_'+a+'_m_s'] for a in 'xyz'];time=row['instrument_time_us']/1e6
@@ -86,28 +83,23 @@ class PublicRecordedBirthTests(unittest.TestCase):
                 powershell_executable=Path(sys.executable),tools={'simion':Path(sys.executable)})
             with patch('msplatform.execution.native_source_guard.guard_native_source',guard), \
                  patch('msplatform.execution.native_artifact_controls.protect_native_controls',protect), \
-                 patch('msplatform.workflows.native_tracing._native_reference',side_effect=reference), \
-                 patch('msplatform.backends.simion.grounded_runtime.prepare_grounded_runtime_fields',return_value=selected), \
-                 patch('msplatform.backends.simion.trace_particles',side_effect=track) as fly:
-                output=run_recipe(author,artifact_root=root/'store',context=context,reserve_bytes=100_000_000)
+                 patch('msplatform.applications.native_tracing._native_reference',side_effect=reference), \
+                 patch('msplatform.applications.analytic_ground.prepare_grounded_runtime_fields',return_value=selected), \
+                 patch('msplatform.applications.simion_operations.trace_particles',side_effect=track) as fly:
+                output=calculate_trace_input(author,artifact_root=root/'store',context=context,reserve_bytes=100_000_000)
                 fly.assert_called_once()
-                text = author.read_text(encoding='utf8').replace('[gas_environment]',
-                    'field_interventions = [{id="base", selector="real"}, {id="drift", selector="ideal:drift.ez"}]\n\n[gas_environment]')
-                author.write_text(text, encoding='utf8')
+                intervention_author=copy.deepcopy(study)
+                intervention_author['recording']['field_interventions']=[dict(id='base',selector='real'),dict(id='drift',selector='ideal:drift.ez')]
+                author.write_text(json.dumps(intervention_author),encoding='utf8')
                 fly.reset_mock()
-                collection=run_recipe(author,artifact_root=root/'store',context=context,reserve_bytes=100_000_000)
+                collection=calculate_trace_input(author,artifact_root=root/'store',context=context,reserve_bytes=100_000_000)
                 self.assertEqual(fly.call_count, 2)
                 self.assertIs(fly.call_args_list[0].args[1], fly.call_args_list[1].args[1])
                 self.assertEqual([call.kwargs['observations']['field_intervention']['id'] for call in fly.call_args_list], ['base', 'drift'])
                 pulse = study['drive']['pulse']
                 study['drive']['pulse'] = {'mode': 'discover', 'width_us': pulse['width_us'],
                     'candidate_times_us': [pulse['time_us'], pulse['time_us'] + 5.0]}
-                updated = json.dumps(study).encode()
-                (root/'oa_split_tof_native_small_v1.json').write_bytes(updated)
-                discovery_text = re.sub(r'(?m)^sha256 = "[a-fA-F0-9]{64}"',
-                    'sha256 = "' + hashlib.sha256(updated).hexdigest() + '"', text, count=1)
-                discovery_text = discovery_text.replace('field_interventions = [{id="base", selector="real"}, {id="drift", selector="ideal:drift.ez"}]\n', '')
-                author.write_text(discovery_text, encoding='utf8')
+                author.write_text(json.dumps(study),encoding='utf8')
                 pilot_dir = root/'inert-pilot'; pilot_dir.mkdir()
                 for key in ('collection', 'observations', 'source_provenance', 'compiled_model'):
                     (pilot_dir/(key+'.json')).write_text('{}', encoding='utf8')
@@ -122,7 +114,7 @@ class PublicRecordedBirthTests(unittest.TestCase):
                     phase = kwargs['observations']['pulse_discovery']['phase']
                     return pilot if phase == 'discovery' else trajectory
                 fly.side_effect = phase_track; fly.reset_mock()
-                discovery = run_recipe(author,artifact_root=root/'store',context=context,reserve_bytes=100_000_000)
+                discovery = calculate_trace_input(author,artifact_root=root/'store',context=context,reserve_bytes=100_000_000)
                 self.assertEqual([call.kwargs['observations']['pulse_discovery']['phase'] for call in fly.call_args_list], ['discovery', 'selected'])
                 self.assertIs(fly.call_args_list[0].args[1], fly.call_args_list[1].args[1])
                 self.assertEqual(fly.call_args_list[1].kwargs['observations']['pulse_discovery']['pilot'], pilot.reference)
@@ -131,7 +123,8 @@ class PublicRecordedBirthTests(unittest.TestCase):
             self.assertEqual([case['id'] for case in collection['summary']['cases']], ['base', 'drift'])
             self.assertEqual(collection['summary']['cases'][0]['summary'], collection['summary']['cases'][1]['summary'])
             with self.assertRaisesRegex(ValueError, 'unique'):
-                author.write_text(text.replace('id="drift"', 'id="base"'), encoding='utf8')
+                intervention_author['recording']['field_interventions'][1]['id']='base'
+                author.write_text(json.dumps(intervention_author), encoding='utf8')
                 read_trace_author(author)
             from msplatform.applications.tracing import inspect_results
             index = Path(collection['run_path']) / 'collection.json'
@@ -149,7 +142,7 @@ class PublicRecordedBirthTests(unittest.TestCase):
 
     def test_owner_evidence_distinguishes_native_asset_and_external_reference(self):
         from types import SimpleNamespace
-        from msplatform.workflows.native_tracing import _native_owner_evidence
+        from msplatform.applications.native_tracing import _native_owner_evidence
         with tempfile.TemporaryDirectory() as directory:
             store=SimpleNamespace(root=Path(directory)/'store')
             stage=store.root/'assets/native_stage/ab/0123456789abcdef/runs/actual/run_manifest.json'
@@ -162,28 +155,28 @@ class PublicRecordedBirthTests(unittest.TestCase):
             self.assertEqual(_native_owner_evidence(store,artifact)['kind'],'protected_external_native_source')
 
     def test_trace_reuse_changes_with_gas_data_or_vendor_identity(self):
-        from msplatform.workflows.native_tracing import _trace_cache_key
+        from msplatform.applications.native_tracing import _trace_cache_key
         recipe={'gas_environment':{'status':'hs1','path':'hs1.json','sha256':'A'*64},
                 'gas_data':{'species_data':{'dataset_sha256':'1'*64},'collision_assumption':{'dataset_sha256':'2'*64}},
                 'resource_snapshots':{'hs1_environment.json':{'sha256':'3'*64},'hs1_vendor.lua':{'sha256':'4'*64}}}
         values=dict(field_key='field',particles={'source':'birth'},propagation={'scope':'continuous_assembly'},
-                    observations={'plane_observations':[]},numerics={'step':1},recipe=recipe,implementation={'source':'fixed'})
+                    observations={'plane_observations':[]},numerics={'step':1},inputs=recipe,implementation={'source':'fixed'})
         original=_trace_cache_key(**values)
         for mutate in ('species_data','collision_assumption','vendor'):
             changed=copy.deepcopy(recipe)
             if mutate=='vendor': changed['resource_snapshots']['hs1_vendor.lua']['sha256']='5'*64
             else: changed['gas_data'][mutate]['dataset_sha256']='5'*64
-            self.assertNotEqual(original,_trace_cache_key(**dict(values,recipe=changed)))
+            self.assertNotEqual(original,_trace_cache_key(**dict(values,inputs=changed)))
         self.assertEqual(original,_trace_cache_key(**values))
 
     def test_cache_admits_no_detector_only_when_not_requested(self):
         from types import SimpleNamespace
         from unittest.mock import patch
-        from msplatform.workflows.native_tracing import _complete_trajectory
+        from msplatform.applications.native_tracing import _complete_trajectory
         artifact=SimpleNamespace(kind='trajectory_result',data_path=lambda key:Path('/tmp/particle_data_execution.json'))
         data={'execution_status':'succeeded','metadata':{'species':[{'species_id':'ion'}]},
               'data_integrity':{'status':'complete','detector_observation':{'status':'not_requested'}}}
-        with patch('msplatform.workflows.native_tracing.read_particle_data',return_value=data):
+        with patch('msplatform.applications.native_tracing.read_particle_data',return_value=data):
             self.assertFalse(_complete_trajectory(artifact))
             self.assertTrue(_complete_trajectory(artifact,detector_required=False))
             data['data_integrity']['detector_observation']['status']='incomplete'
@@ -193,8 +186,9 @@ class PublicRecordedBirthTests(unittest.TestCase):
             self.assertFalse(_complete_trajectory(artifact,detector_required=False))
 
     def test_hs1_resources_are_frozen_and_typed_without_defaults(self):
-        from msplatform.inputs.native_trace_contract import _resource_snapshots, _validate_resources
-        from msplatform.workflows.native_tracing import _hs1_request
+        from msplatform.inputs.native_trace_author import _resource_snapshots
+        from msplatform.inputs.native_trace_contract import _validate_resources
+        from msplatform.applications.native_tracing import _hs1_request
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
             study=json.loads((EXAMPLES/'oa_split_tof_native_small_v1.json').read_bytes())
@@ -212,7 +206,8 @@ class PublicRecordedBirthTests(unittest.TestCase):
                 'environment_record':record('environment.json',environment),'vendor_record':record('vendor.lua',vendor)}
             payload=json.dumps(request).encode();(root/'hs1.json').write_bytes(payload)
             gas={'status':'hs1','path':'hs1.json','sha256':hashlib.sha256(payload).hexdigest().upper()}
-            snapshots=_resource_snapshots(study,root/'study.json',gas,root/'recipe.toml')
+            study['gas_environment']=gas
+            snapshots=_resource_snapshots(study,root/'author.json')
             _validate_resources(study,snapshots,gas)
             staged=root/'staged';staged.mkdir()
             for name,snapshot in snapshots.items():
@@ -223,16 +218,16 @@ class PublicRecordedBirthTests(unittest.TestCase):
             self.assertEqual(parsed['vendor_record']['sha256'],hashlib.sha256(vendor).hexdigest().upper())
             (root/'environment.json').write_bytes(b'tamper')
             with self.assertRaisesRegex(ValueError,'environment_record differs'):
-                _resource_snapshots(study,root/'study.json',gas,root/'recipe.toml')
+                _resource_snapshots(study,root/'author.json')
 
     def test_explicit_observations_do_not_invent_tof_detector(self):
         from types import SimpleNamespace
-        from msplatform.workflows.native_tracing import _flight_request
+        from msplatform.applications.native_tracing import _flight_request
         instrument=SimpleNamespace(components={'ip':SimpleNamespace(provider_id='ion_processor'),
                                                 'mr':SimpleNamespace(provider_id='multi_reflection_tof')},
                                    composition_plan={'scope':{'instance_ids':['ip','mr']}})
         study={'numerics':{'tracing':{'end_policy':{'maximum_particle_age_us':100.}}}}
-        recipe={'study':{'document':study},'recording':{'observation_times_us':[1.0], 'plane_observations':[]},
+        recipe={**study,'recording':{'observation_times_us':[1.0], 'plane_observations':[]},
                 'gas_environment':{'status':'vacuum'}}
         _, observations=_flight_request(recipe,instrument,{'rows':[{'particle_id':1}]})
         self.assertEqual(observations['plane_observations'],[])
@@ -258,22 +253,18 @@ class PublicRecordedBirthTests(unittest.TestCase):
                 'species_id':release['species_id'],'species':release['release_spec']['species'],
                 'source_component_id':release['source_component_id'],'frame_id':release['release_spec']['frame_id'],
                 'relative_weights':release['relative_weights'], 'particle_ids':[row['particle_id'] for row in generated]}
-            content=json.dumps(study).encode(); (root/(name+'.json')).write_bytes(content)
-            text=(EXAMPLES/(name+'.toml')).read_text(encoding='utf8')
-            import re
-            text=re.sub(r'(?m)^sha256 = "[a-fA-F0-9]{64}"', 'sha256 = "'+hashlib.sha256(content).hexdigest()+'"', text, count=1)
-            author=root/(name+'.toml');author.write_text(text,encoding='utf8')
+            author=root/'author.json';author.write_text(json.dumps(study),encoding='utf8')
             recipe=read_trace_author(author).to_dict()
             self.assertTrue(preflight_native(recipe)['implemented'])
             self.assertFalse(preflight_native(recipe)['native_verified'])
             frozen=root/'frozen';frozen.mkdir();(frozen/'recorded_birth.csv').write_bytes(base64.b64decode(recipe['resource_snapshots']['recorded_birth.csv']['bytes_base64']))
-            actual=_realizations(study['release'],resource_root=frozen)[0]
+            actual=realize_particle_release(recipe['resolved_release'],resource_root=frozen)[0]
             self.assertEqual(actual['recorded_source']['species_kind'],'ion')
             self.assertEqual([row['particle_id'] for row in actual['rows']], study['release']['particle_ids'])
             bad=copy.deepcopy(study['release']);bad['species']['mass_amu'] *= 2
             with self.assertRaisesRegex(ValueError,'rows differ from the explicit species'):
-                _realizations(bad,resource_root=frozen)
-            bad=copy.deepcopy(recipe);del bad['study']['document']['release']['species']['species_kind']
+                realize_particle_release(bad,resource_root=frozen)
+            bad=copy.deepcopy(recipe);del bad['resolved_release']['species']['species_kind']
             with self.assertRaises(ValueError): preflight_native(bad)
             csv_path.write_bytes(payload+b'tamper')
             self.assertTrue(preflight_native(recipe)['implemented'])

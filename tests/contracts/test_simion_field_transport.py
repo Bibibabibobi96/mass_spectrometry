@@ -1,11 +1,12 @@
 """Real public example field identity across the worker's persisted JSON boundary."""
+from msplatform.applications.assembly_fields import admit_split_field_facts
 import copy
 import json
 import unittest
 
 from msplatform.adapters.simion.prepared_model import require_prepared_model
-from msplatform.backends.simion.native_plans import plan_solve_fields, operating_member_identity
-from msplatform.backends.simion.pa_family_cache import canonical_pa_family_cache_key
+from msplatform.adapters.simion.native_plans import plan_solve_fields, operating_member_identity
+from msplatform.adapters.simion.pa_identity import canonical_pa_family_cache_key
 
 
 class FieldTransportTests(unittest.TestCase):
@@ -15,7 +16,7 @@ class FieldTransportTests(unittest.TestCase):
         require_prepared_model(model)
         numerical = copy.deepcopy(numerical)
         numerical.pop('downstream_convergence_v')
-        plan = plan_solve_fields(model, numerics=numerical)
+        plan = plan_solve_fields(model, numerics=numerical, field_facts=admit_split_field_facts(model, rf_reference_voltage_v=(numerical).get("rf_reference_voltage_v")))
         transported = json.loads(json.dumps(plan))
         tool = dict(simion_identity=dict(release="SIMION 2020", executable_bytes=1, executable_sha256="A"*64),
                     builder_identity=dict(operating_builder="B"*64, exporter="C"*64))

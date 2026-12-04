@@ -6,7 +6,12 @@ import json
 import unittest
 from pathlib import Path
 
-from msplatform.backends.simion.ip_assembly_geometry import render_selected_ip_body
+from msplatform.adapters.simion.ip_geometry import render_grouped_ip_body
+from msplatform.assembly.factory import assemble
+from msplatform.components.catalog import resolve_component as resolve_provider
+from msplatform.components.model import ResolvedComponent
+from msplatform.contracts.machine_contracts import ContractError
+from unittest.mock import patch
 from msplatform.adapters.simion.ip_geometry import render_projection_electrodes
 from msplatform.components.ion_processor.native_geometry import represent_selected_ip_design
 from msplatform.components.ion_processor.native_geometry import select_physical_design
@@ -22,9 +27,27 @@ class IpAssemblyBodyTests(unittest.TestCase):
         self.selected = select_physical_design(self.baseline, selection_grid_mm=0.1, auxiliary_segments=60)
         self.ids = {row["name"]: row["electrode_id"] for row in self.selected["projection"]["electrodes"]}
 
+    @staticmethod
+    def groups(part):
+        return [row['electrode_group_id'] for row in part.assembly_interface['component_electrodes']]
+
+    def admit(self, selected, baseline):
+        """Use the real current public Assembly guard, including forged foreign data."""
+        part = resolve_provider(dict(provider_id='ion_processor', design=dict(baseline=baseline)))
+        supplied = ResolvedComponent(part.provider_id, selected, part.assembly_interface, source_design=part.source_design)
+        frame = part.assembly_interface['local_frame_id']
+        composition = dict(schema_version=3, role='assembly_composition', integration_id='instrument_assembly',
+            assembly_frame_id='world', position_tolerance_mm=1e-9, angular_tolerance_rad=1e-12,
+            instances=[dict(instance_id='ip', project_id='ion_processor', transform=dict(schema_version=1,
+                role='rigid_transform', from_frame_id=frame, to_frame_id='world',
+                rotation=[[1,0,0],[0,1,0],[0,0,1]], translation_mm=[0,0,0]))], connections=[])
+        return assemble(composition, {'ip': supplied}).components['ip']
+
     def test_identity_preserves_complete_physical_body_and_selected_source(self):
         before = copy.deepcopy((self.baseline, self.selected, self.ids))
-        body, mapping = render_selected_ip_body(self.selected, baseline=self.baseline, native_ids=self.ids)
+        part = self.admit(self.selected, self.baseline)
+        body, mapping = render_grouped_ip_body(part.resolved_design["projection"],
+            electrode_groups=self.groups(part), native_ids=self.ids)
         self.assertEqual(body, render_projection_electrodes(self.selected["projection"]))
         self.assertEqual(mapping, self.ids)
         self.assertEqual((self.baseline, self.selected, self.ids), before)
@@ -61,9 +84,8 @@ class IpAssemblyBodyTests(unittest.TestCase):
         self.assertEqual(self.baseline, before)
         self.assertEqual(self.baseline['geometry']['lp_length_mm'], 80)
         self.assertEqual(resolve_component({'baseline': self.baseline}), default)
-        ids = {row['name']: row['electrode_id'] for row in rows}
-        with self.assertRaisesRegex(ValueError, 'source authority'):
-            render_selected_ip_body(selected['resolved_design'], baseline=self.baseline, native_ids=ids)
+        with self.assertRaisesRegex(ContractError, 'differs from explicit source'):
+            self.admit(selected['resolved_design'], self.baseline)
         broken = copy.deepcopy(shorter)
         broken['geometry']['lp_length_mm'] = 0
         with self.assertRaises(ValueError):
@@ -71,7 +93,9 @@ class IpAssemblyBodyTests(unittest.TestCase):
 
     def test_remap_preserves_all_ordered_solids_and_tools(self):
         remapped = {name: value + 20 for name, value in self.ids.items()}
-        actual, mapping = render_selected_ip_body(self.selected, baseline=self.baseline, native_ids=remapped)
+        part = self.admit(self.selected, self.baseline)
+        actual, mapping = render_grouped_ip_body(part.resolved_design["projection"],
+            electrode_groups=self.groups(part), native_ids=remapped)
         expected = copy.deepcopy(self.selected["projection"])
         for row in expected["electrodes"]:
             row["electrode_id"] = remapped[row["name"]]
@@ -82,16 +106,51 @@ class IpAssemblyBodyTests(unittest.TestCase):
     def test_tampered_source_and_bad_mapping_fail(self):
         changed = copy.deepcopy(self.selected)
         changed["projection"]["electrodes"][0]["solids"].pop()
-        with self.assertRaisesRegex(ValueError, "source authority"):
-            render_selected_ip_body(changed, baseline=self.baseline, native_ids=self.ids)
+        with self.assertRaisesRegex(ValueError, "declared source"):
+            represent_selected_ip_design(changed, baseline=self.baseline, grid_mm=.2)
+        with patch("msplatform.adapters.simion.ip_geometry.render_projection_electrodes", side_effect=AssertionError("no native lowering before admission")):
+            with self.assertRaisesRegex(ContractError, "differs from explicit source"):
+                self.admit(changed, self.baseline)
         for mapping in ({}, {**self.ids, "guide_negative": self.ids["guide_positive"]},
                         {**self.ids, "guide_negative": True}, {**self.ids, "guide_negative": 0}):
             with self.subTest(mapping=mapping), self.assertRaises(ValueError):
-                render_selected_ip_body(self.selected, baseline=self.baseline, native_ids=mapping)
+                render_grouped_ip_body(self.selected["projection"],
+                    electrode_groups=list(self.ids), native_ids=mapping)
         baseline = copy.deepcopy(self.baseline)
         del baseline["physical_design_selection"]
         with self.assertRaisesRegex(ValueError, "explicit physical design selection"):
-            render_selected_ip_body(self.selected, baseline=baseline, native_ids=self.ids)
+            self.admit(self.selected, baseline)
+
+    def test_foreign_numeric_type_refuses_at_registration_and_current_compiler(self):
+        from msplatform.components.ion_processor.registration import validate
+        from msplatform.adapters.simion.ip_compiler import compile_ip_assembly_geometry
+        from tests.assembly.rf_ip.test_ip_compiler import IpCompilerTests
+        current = resolve_provider(dict(provider_id='ion_processor', design=dict(baseline=self.baseline)))
+        changed = current.resolved_design
+        changed['projection']['electrodes'][0]['electrode_id'] = 1.0
+        with self.assertRaisesRegex(ContractError, 'differs from explicit source'):
+            validate(current.source_design, changed, current.assembly_interface)
+        fixture = IpCompilerTests()
+        fixture.setUp()
+        forged = copy.deepcopy(fixture.assembly)
+        selected = forged._components['ion_processor']._resolved_design
+        selected['projection']['electrodes'][0]['electrode_id'] = 1.0
+        with patch('msplatform.adapters.simion.ip_geometry.render_projection_electrodes', side_effect=AssertionError('no native writer')):
+            with self.assertRaisesRegex(ContractError, 'differs from explicit source'):
+                compile_ip_assembly_geometry(forged, numerics=fixture.numerics)
+
+    def test_old_selected_definition_refuses_at_real_public_admission(self):
+        import importlib.util
+        old = copy.deepcopy(self.selected)
+        old['schema_version'] = 1
+        with patch('msplatform.adapters.simion.ip_geometry.render_projection_electrodes', side_effect=AssertionError('no native writer')):
+            with self.assertRaisesRegex(ContractError, 'version differs from its explicit source'):
+                self.admit(old, self.baseline)
+        try:
+            old_spec = importlib.util.find_spec('msplatform.backends.simion.ip_assembly_geometry')
+        except ModuleNotFoundError:
+            old_spec = None
+        self.assertIsNone(old_spec)
 
 
 if __name__ == "__main__":

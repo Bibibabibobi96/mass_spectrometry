@@ -6,9 +6,9 @@ from msplatform.components.catalog import resolve_component
 from msplatform.components.geometry_members import assembly_geometry_members
 from msplatform.components.shape_query import shape_bounds
 from msplatform.contracts.rigid_transform import RigidTransform
-from msplatform.backends.simion import assembly_geometry as target
+from msplatform.adapters.simion import assembly_geometry as target
 from msplatform.adapters.simion.ip_geometry import _primitive
-from msplatform.backends.simion.operations import compile_geometry
+from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry as compile_geometry
 
 REPO=Path(__file__).resolve().parents[2]
 
@@ -17,7 +17,7 @@ class CanonicalIpNeutralTests(unittest.TestCase):
     def setUpClass(cls):
         fixture=json.loads((REPO/'tests/contracts/test_support/ip_mr_current_requests.json').read_text(encoding='utf8'))
         cls.component=resolve_component(fixture['component_requests']['ion_processor'])
-        recipe=copy.deepcopy(fixture['recipe']);recipe['instances']=recipe['instances'][:1];recipe['connections']=[]
+        recipe=copy.deepcopy(fixture['composition']);recipe['instances']=recipe['instances'][:1];recipe['connections']=[]
         cls.assembly=assemble(recipe,{'ion_processor':cls.component})
         cls.snapshot=dict(composition_plan=cls.assembly.composition_plan,components_resolved=cls.assembly.components_resolved,components_source=cls.assembly.components_source)
         cls.members=assembly_geometry_members(cls.snapshot)
@@ -52,7 +52,7 @@ class CanonicalIpNeutralTests(unittest.TestCase):
         from msplatform.contracts.rigid_transform import FramedPosition
         snapshot=dict(composition_plan=assembly.composition_plan,components_resolved=assembly.components_resolved,components_source=assembly.components_source)
         members=assembly_geometry_members(snapshot)
-        frame=snapshot['composition_plan']['recipe']['assembly_frame_id']
+        frame=snapshot['composition_plan']['composition']['assembly_frame_id']
         witnesses=[]
         for member in members:
             key=(member['instance_id'],member['electrode_group_id'])
@@ -80,7 +80,7 @@ class CanonicalIpNeutralTests(unittest.TestCase):
         from importlib.resources import files
         example=json.loads(files('msplatform').joinpath('examples/rf_split_oatof_native_small_v1.json').read_text(encoding='utf8'))
         rf=resolve_component(example['component_requests']['multipole'])
-        recipe=copy.deepcopy(self.assembly.composition_plan['recipe'])
+        recipe=copy.deepcopy(self.assembly.composition_plan['composition'])
         recipe['instances'].insert(0,dict(instance_id='multipole',project_id='rf_multipole_ion_optics',transform=dict(
             schema_version=1,role='rigid_transform',from_frame_id=rf.assembly_interface['local_frame_id'],
             to_frame_id=recipe['assembly_frame_id'],rotation=[[0,-1,0],[0,0,1],[-1,0,0]],translation_mm=[0,-305.6,3])))
@@ -95,7 +95,7 @@ class CanonicalIpNeutralTests(unittest.TestCase):
         old=large.frontend_geometry['metal_witnesses'];delta=[9960,7745,9990]
         selected=[dict(instance_id=row['instance_id'],electrode_group_id=row['electrode_group_id'],
                        gu=[value-offset for value,offset in zip(row['gu'],delta,strict=True)]) for row in old]
-        frame=self.snapshot['composition_plan']['recipe']['assembly_frame_id']
+        frame=self.snapshot['composition_plan']['composition']['assembly_frame_id']
         numerics=dict(representation='neutral_world_collision',domain=dict(frame_id=frame,minimum_mm=[-4,-225.5,-1],maximum_mm=[4,-34,7]),
             pitch_mm=.1,boundary='native_zero_neumann',metal_witnesses=selected,void_witnesses=[[0,0,0],[40,1907,40]])
         result=compile_geometry(self.assembly,numerics=numerics)
@@ -113,7 +113,7 @@ class CanonicalIpNeutralTests(unittest.TestCase):
             target._world_primitive(dict(kind='ip_box',min_mm=[0,0,0],max_mm=[1,1,1]),rotated,[])
     def test_overlapping_different_groups_still_refuse(self):
         member=copy.deepcopy(self.members[0]);other=copy.deepcopy(member);other['electrode_group_id']='other'
-        frame=self.snapshot['composition_plan']['recipe']['assembly_frame_id']
+        frame=self.snapshot['composition_plan']['composition']['assembly_frame_id']
         domain=dict(frame_id=frame,minimum_mm=[-1000,-1000,-1000],maximum_mm=[1000,1000,1000])
         with self.assertRaisesRegex((ValueError,RuntimeError), 'overlap' if importlib.util.find_spec('cadquery') else 'optional cad-step'):
             target._render_assembly_members_gem(self.snapshot,[member,other],domain=domain,pitch_mm=1,boundary='native_zero_neumann')

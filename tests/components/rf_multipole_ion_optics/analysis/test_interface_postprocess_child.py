@@ -10,9 +10,10 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import venv
 
 PROJECT = Path(__file__).resolve().parents[4] / "src" / "msplatform" / "components" / "rf_multipole"
-CLI = PROJECT.parents[3] / "src/msplatform/workflows/resources/run_comsol.ps1"
+CLI = PROJECT.parents[3] / "src/msplatform/applications/resources/rf_interface_comsol_stage.ps1"
 
 
 def literal(value):
@@ -32,7 +33,7 @@ class InterfacePostprocessChildTests(unittest.TestCase):
             command = r"""
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 . (Join-Path REPO 'src/msplatform/execution/resources/run_artifact_support.ps1')
-. (Join-Path REPO 'src/msplatform/workflows/resources/rf_store_worker.ps1')
+. (Join-Path REPO 'src/msplatform/execution/resources/rf_store_worker.ps1')
 $t=$null;$e=$null;$ast=[Management.Automation.Language.Parser]::ParseFile(ENTRY,[ref]$t,[ref]$e)
 $definition=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Invoke-InterfacePostprocessChild'},$true)
 . ([scriptblock]::Create($definition.Extent.Text))
@@ -200,8 +201,20 @@ if(-not$ownerState.writer_unknown){throw 'unknown writer failed to retain protec
             from tests.contracts.test_support.host_cpu import install_controlled_cpu_snapshot
 
             install_controlled_cpu_snapshot(repo, facade)
-            target = facade / "src/msplatform/workflows/resources/run_comsol.ps1"
+            target = facade / "src/msplatform/applications/resources/rf_interface_comsol_stage.ps1"
             shutil.copyfile(CLI, target)
+            # The worker locates the package through its explicit interpreter under -I.
+            # Bind that interpreter to this controlled copy, including during recovery.
+            deployment_python = root / "python"
+            venv.EnvBuilder(with_pip=False).create(deployment_python)
+            windows = os.name == 'nt'
+            interpreter = deployment_python / ('Scripts/python.exe' if windows else 'bin/python')
+            site = deployment_python / ('Lib/site-packages' if windows else
+                f'lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages')
+            dependencies = dict.fromkeys(str(Path(path).resolve()) for path in sys.path
+                if path and Path(path).name == 'site-packages' and Path(path).is_dir())
+            (site / 'fixture-provider.pth').write_text('\n'.join([str(facade/'src'), *dependencies])+'\n',
+                                                       encoding='utf-8')
             registry = json.loads((repo / "config/project_registry.json").read_text(encoding="utf-8"))
             registry_path = facade / "config/project_registry.json"
             registry_path.parent.mkdir(parents=True)
@@ -217,6 +230,7 @@ if(-not$ownerState.writer_unknown){throw 'unknown writer failed to retain protec
             policy.write_text(json.dumps(document), encoding="utf-8")
             artifact = root / "artifacts"
             artifact.mkdir()
+            (root / "workspace").mkdir()
             initialize_capacity_ledger(artifact, objects=[])
             ions = root / "fixture.ion"
             ions.write_text("0.25,100,1,0,0,0,0,0,2,1,3\n", encoding="utf-8")
@@ -258,15 +272,16 @@ $store=Join-Path ROOT 'store';$stages=Join-Path ROOT 'stages.json';$deployment=J
 Write-RunJson -Path $stages -Value @{schema_version=1;role='execution_stage_policy';stages=@{}}
 Write-RunJson -Path $deployment -Value @{schema_version=1;role='execution_environment';tools=@{python=$python;powershell=(Get-Command pwsh).Source};policy=@{host_state_path=$env:MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH};profiles=@{test=@{stage_policy_path=$stages}}}
 $env:PYTHONPATH=Join-Path $repo 'src'
+$recoveryHost=Join-Path ROOT 'recovery-host.json'
+Write-RunJson -Path $recoveryHost -Value @{workspace=(Join-Path ROOT 'workspace');python_executable=$python;powershell_executable=(Get-Command pwsh).Source;host_state_path=$env:MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH;policy_path=(Join-Path $repo 'src/msplatform/execution/resources/host_resource_policy.json')}
 function Get-StoreRun([string]$Id){
  $run=Get-ChildItem -LiteralPath $store -Recurse -Directory -Filter $Id|Where-Object{$_.Parent.Name-eq'runs'}
  if(@($run).Count-ne1){throw 'Store run identity is not unique'};return $run[0].FullName
 }
 function Invoke-StoreAnalysis([string]$Id,[string]$Parent,[string]$Stopped){
- $script:storeOutput=@(& $python -m msplatform.workflows.rf_native_transport interface-comsol --workspace (Join-Path ROOT 'workspace') `
-  --execution-environment $deployment --environment-profile test --artifact-root $store -AnalyzeOnly `
-  -ParentManifestPath $Parent -StoppedReceiptPath $Stopped -LimitsPath LIMITS -RunId $Id `
-  -CorePackageRoot (Join-Path $repo 'src/msplatform') 2>&1)
+ $script:storeOutput=@(& $python -m msplatform.cli rf-reanalyze-interface --workspace (Join-Path ROOT 'workspace') `
+  --execution-environment $deployment --environment-profile test --artifact-root $store `
+  --parent-manifest $Parent --stopped-receipt $Stopped --limits LIMITS --run-id $Id 2>&1)
  $script:storeOutput|Write-Host
  if($LASTEXITCODE){
   $failedRun=Get-ChildItem -LiteralPath $store -Recurse -Directory -Filter $Id|Where-Object{$_.Parent.Name-eq'runs'}
@@ -338,7 +353,7 @@ $completion=Get-Content (Join-Path $outRun 'results/store_worker_completion.json
 if($completion.writer_completion.operations.Count-ne1-or$completion.writer_completion.operations[0].observation.process_id-le0){throw 'actual analysis process fact missing'}
 $manifest=Join-Path $outRun 'run_manifest.json';$manifestBefore=[Convert]::ToBase64String([IO.File]::ReadAllBytes($manifest))
 $asset=(Get-Item $outRun).Parent.Parent.Name
-& $python -m msplatform.workflows.rf_native_transport resume --asset-id $asset --workspace (Join-Path ROOT 'workspace') --execution-environment $deployment --environment-profile test --artifact-root $store -RunId $childId
+& $python -m msplatform.cli recover-store-stage --stage-asset-id $asset --host-context $recoveryHost --artifact-root $store --project rf_multipole_ion_optics --mode transport_interface_postprocess
 if($LASTEXITCODE){throw 'Store resume failed'}
 if([Convert]::ToBase64String([IO.File]::ReadAllBytes($manifest))-cne$manifestBefore){throw 'resume rewrote sealed child manifest'}
 # A changed analysis fails in its own successor; immutable parent and previous
@@ -357,15 +372,17 @@ $stderr=Get-Content (Join-Path $failedRun 'logs/postprocess.stderr.log') -Raw
 if($stderr-notlike'*injected isolated analysis failure*'){throw 'actual Python primary error absent'}
 $failedManifest=Join-Path $failedRun 'run_manifest.json';$failedBytes=[Convert]::ToBase64String([IO.File]::ReadAllBytes($failedManifest))
 $failedAsset=(Get-Item $failedRun).Parent.Parent.Name
-& $python -m msplatform.workflows.rf_native_transport resume --asset-id $failedAsset --workspace (Join-Path ROOT 'workspace') --execution-environment $deployment --environment-profile test --artifact-root $store -RunId $failedId
-if($LASTEXITCODE-ne1-or[Convert]::ToBase64String([IO.File]::ReadAllBytes($failedManifest))-cne$failedBytes){throw 'failed terminal resume reran analysis or changed status'}
+$failedRecoveryText = & $python -m msplatform.cli recover-store-stage --stage-asset-id $failedAsset --host-context $recoveryHost --artifact-root $store --project rf_multipole_ion_optics --mode transport_interface_postprocess
+$recoveryExit = $LASTEXITCODE
+$failedRecovery = ($failedRecoveryText -join "`n") | ConvertFrom-Json
+if($recoveryExit-ne1-or$failedRecovery.stage.state-cne'failed'-or$failedRecovery.stage_recovered-or[Convert]::ToBase64String([IO.File]::ReadAllBytes($failedManifest))-cne$failedBytes){throw 'failed terminal resume reran analysis or changed status'}
 Write-Output ('ACTUAL_POSTPROCESS_OPERATION='+($completion.writer_completion|ConvertTo-Json -Depth 12 -Compress))
 foreach($key in $before.Keys){if([Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $parent.artifact_run_dir $key)))-cne$before[$key]){throw 'analysis changed parent bytes'}}
 $origins=Get-Content (Join-Path $outRun 'results/analysis_module_origins.json') -Raw|ConvertFrom-Json
 foreach($property in $origins.PSObject.Properties){if(-not$property.Value.StartsWith((Join-Path $outRun 'inputs/code')+[IO.Path]::DirectorySeparatorChar)){throw 'active analysis source fallback'}}
 Write-Output ('ACTUAL_INTERFACE_CHILD='+$outRun)
 """
-            bindings = {"REPO": facade, "TEST_REPO": Path(__file__).resolve().parents[4], "PYTHON": sys.executable, "ARTIFACT": artifact,
+            bindings = {"REPO": facade, "TEST_REPO": Path(__file__).resolve().parents[4], "PYTHON": interpreter, "ARTIFACT": artifact,
                         "IONS": ions, "SOURCE_MAP": source_map, "STATE": state, "LIMITS": limits, "ROOT": root, "ENTRY": target}
             for key, value in bindings.items():
                 command = re.sub(r"\b" + key + r"\b", lambda _: literal(value), command)

@@ -34,8 +34,10 @@ def check_containments(recipe: dict, interfaces: dict, poses: dict[str, RigidTra
             raise ContractError("containment requires unique relations and a single distinct known enclosure")
         seen.add(name)
         parents[inner] = outer
-        if any(interfaces[key]["schema_version"] != 4 for key in (outer, inner)):
-            raise ContractError("containment endpoints require explicit version4 physical envelopes")
+        if any(interfaces[key]["schema_version"] not in (4, 5) or
+               "material_bounds_mm" not in interfaces[key] or "vacuum_domains" not in interfaces[key]
+               for key in (outer, inner)):
+            raise ContractError("containment endpoints require explicit physical envelopes")
         domains = {row["domain_id"]: row for row in interfaces[outer]["vacuum_domains"]}
         if relation["domain_id"] not in domains:
             raise ContractError("containment selects an unknown enclosure domain")

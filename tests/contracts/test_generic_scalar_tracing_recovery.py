@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from tests.contracts import test_generic_scalar_derived_tracing_managed as fixture
 from tests.contracts.test_support.grouped_tracing_fixture import grouped_inert_transport
-from msplatform.backends.simion import operations
+from msplatform.applications import simion_operations as operations
 from msplatform.execution.resources import resource_path
 from msplatform.execution.run_session import RunSession
 from msplatform.io.manifest_records import file_record
@@ -79,7 +79,8 @@ class NeutralSampledRecoveryTests(unittest.TestCase):
             actual = {str(Path(row['path']).resolve()) for row in records}
             self.assertTrue(expected_paths <= actual)
             self.assertTrue(globals().get('COLD_PROVIDER_PATHS', set()) <= actual)
-            from msplatform.backends.simion import generic_geometry, mr_geometry
+            from msplatform.adapters.simion import generic_geometry
+            from msplatform.adapters.simion import mr_geometry
             from msplatform.components import cad_geometry
             from msplatform.adapters.cadquery import geometry as cadquery_geometry
             for module in (generic_geometry, mr_geometry, cad_geometry, cadquery_geometry):
@@ -185,7 +186,7 @@ class NeutralSampledRecoveryTests(unittest.TestCase):
             finally:
                 target.write_bytes(saved)
             # Select the same real-byte copy for both recovery attempts; only its bytes change.
-            from msplatform.backends.simion import neutral_sampled_field
+            from msplatform.applications import neutral_sampled_fields as neutral_sampled_field
             from msplatform.adapters.cadquery import geometry as cadquery_geometry
             source_paths = neutral_sampled_field.neutral_source_paths
             source_name = 'msplatform.adapters.cadquery.geometry'
@@ -198,7 +199,7 @@ class NeutralSampledRecoveryTests(unittest.TestCase):
                 paths[source_name] = selected
                 return paths
             fail[0] = False
-            with patch.object(neutral_sampled_field, 'neutral_source_paths', side_effect=selected_source):
+            with patch.object(neutral_sampled_field, 'neutral_source_paths', new=selected_source):
                 prior = len(calls)
                 result = track(predecessor)
                 names = [name for _, name in calls[prior:]]

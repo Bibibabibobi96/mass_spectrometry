@@ -722,6 +722,12 @@ def _prism_phase_space_diagnostic(
     }
 
 
+
+
+
+
+
+
 def _box_contains(point: tuple[float, float, float], box: list[float], tolerance: float) -> bool:
     return all(
         float(box[index]) - tolerance <= point[index] <= float(box[index + 3]) + tolerance

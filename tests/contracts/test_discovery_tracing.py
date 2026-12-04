@@ -1,17 +1,16 @@
 """Software evidence for detector-blind discovery admission; no native Fly."""
-from msplatform.adapters.simion import prepared_model as prepared_reader
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from msplatform.backends.simion.tracing_execution import resolve_discovery_selection
+from msplatform.applications.native_tracing_admission import resolve_discovery_selection
 
 
 class DiscoverySelectionTests(unittest.TestCase):
     def test_published_pilot_is_reopened_and_tamper_rejected(self):
-        from msplatform.backends.simion import model as model_module
+        from msplatform.adapters.simion import prepared_model as model_module
         from msplatform.execution.terminal_publication import publish_terminal_state
         from msplatform.io.manifest_records import file_record
         from tests.contracts.test_split_tof_simion import SplitTofSimionTests
@@ -25,9 +24,9 @@ class DiscoverySelectionTests(unittest.TestCase):
             return model
         with patch.object(model_module, 'compile_prepared_model', side_effect=capture):
             SplitTofSimionTests('test_split_two_component_geometry_uses_real_provider_snapshots').test_split_two_component_geometry_uses_real_provider_snapshots()
-        model = next(value for value in models if prepared_reader.model_geometry(value).frontend_geometry.get('role') == 'simion_split_oa_tof_geometry')
+        model = next(value for value in models if model_module.model_geometry(value).frontend_geometry.get('role') == 'simion_split_oa_tof_geometry')
         doc = model.document
-        geometry = prepared_reader.model_geometry(model, downstream_drive=True).frontend_geometry
+        geometry = model_module.model_geometry(model, downstream_drive=True).frontend_geometry
         bounds = _capture_bounds(geometry)
         pulse = doc['drive']['pulse']
         times = [pulse['time_us'], pulse['time_us'] + 1.]
@@ -142,8 +141,8 @@ class DiscoverySelectionTests(unittest.TestCase):
                 frontend_geometry = geometry
 
             discovery = publish('current-pilot')
-            with patch('msplatform.backends.simion.tracing_execution.require_prepared_model', return_value=document),\
-                 patch('msplatform.backends.simion.tracing_execution.model_geometry', return_value=Geometry()):
+            with patch('msplatform.applications.native_tracing_admission.require_prepared_model', return_value=document),\
+                 patch('msplatform.applications.native_tracing_admission.model_geometry', return_value=Geometry()):
                 result = resolve_discovery_selection(discovery, object(), field_manifest_record=identity, field_product_id='field', provenance=source)
                 self.assertEqual(result['effective_pulse'], dict(mode='timed', time_us=10., width_us=2.))
                 self.assertEqual(result['decision']['selection']['selected']['eligible_ids'], [1])

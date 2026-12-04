@@ -8,11 +8,10 @@ from importlib.resources import files
 from tests.contracts import test_ip_mr_model as fixtures
 from msplatform.assembly.model import Assembly
 from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
-from msplatform.adapters.comsol.ip_mr_scalar_basis import project_ip_mr_scalar_basis
+from msplatform.applications.ip_mr_scalar_sources import project_ip_mr_scalar_basis
 from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.adapters.simion.model_types import CompiledPreparedModel
-from msplatform.backends.simion.model import RF_IP_PHYSICS, compile_prepared_model
-from msplatform.adapters.simion.prepared_model import require_prepared_model
+from msplatform.adapters.simion.prepared_model import RF_IP_PHYSICS, compile_prepared_model, require_prepared_model
 from msplatform.components.catalog import resolve_component
 
 class IpMrScalarBasisTests(unittest.TestCase):
@@ -36,7 +35,7 @@ class IpMrScalarBasisTests(unittest.TestCase):
                           mesh={'global_automatic_level':9,'electrode_hmax_mm':5.},study={'kind':'stationary'})
 
     def test_legacy_lowercase_digest_and_removed_private_owner(self):
-        from msplatform.backends.simion import compiler
+        from msplatform.adapters.simion import geometry_compiler as compiler
 
         document = {'z': '离子', 'a': [1, {'b': True}]}
         legacy = hashlib.sha256(json.dumps(document, sort_keys=True, separators=(',', ':'),

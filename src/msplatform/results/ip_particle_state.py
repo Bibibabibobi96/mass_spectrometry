@@ -71,6 +71,7 @@ def write_particle_state(run: Path, rows: list[dict], config: dict, *, output_di
         raise ValueError("IP state columns differ")
     _validate_rows(rows)
     table = pa.Table.from_pylist(rows, schema=schema)
+    output.mkdir(parents=True, exist_ok=True)
     path = output / "particle_state.parquet"
     pq.write_table(table, path)
     return path

@@ -3,10 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 import unittest
 
-from msplatform.components.multi_reflection_tof.candidate_contract import (
-    CandidateContractError,
-)
-from msplatform.workflows.mr_design.two_prism_segmented_voltage_continuation import (
+from msplatform.contracts.machine_contracts import ModelContractError
+from msplatform.components.multi_reflection_tof.prism_voltage_continuation import (
     ContinuationControls,
     continue_angle_zero_branch,
     continue_y_zero_branch,
@@ -93,9 +91,9 @@ class SegmentedVoltageContinuationTests(unittest.TestCase):
             {"status": "legal_topology", "topology_signature_sha256": SIGNATURE,
              "prism_voltages_v": [11.0, -19.0], "residual_vector": [-1.0, 0.1]},
         ]
-        with self.assertRaisesRegex(CandidateContractError, "ambiguous nearest"):
+        with self.assertRaisesRegex(ModelContractError, "ambiguous nearest"):
             select_coverage_continuation_seed(_coverage(sample_pairs))
-        with self.assertRaisesRegex(CandidateContractError, "exactly one branch"):
+        with self.assertRaisesRegex(ModelContractError, "exactly one branch"):
             select_coverage_continuation_seed(_coverage([], branches=[]))
 
     def test_coverage_auto_selection_never_brackets_across_p1(self):
@@ -105,11 +103,11 @@ class SegmentedVoltageContinuationTests(unittest.TestCase):
             {"status": "legal_topology", "topology_signature_sha256": SIGNATURE,
              "prism_voltages_v": [11.0, -19.0], "residual_vector": [-1.0, 0.1]},
         ]
-        with self.assertRaisesRegex(CandidateContractError, "same-P1 P2 sign bracket"):
+        with self.assertRaisesRegex(ModelContractError, "same-P1 P2 sign bracket"):
             select_coverage_continuation_seed(_coverage(samples))
     def test_fixed_grid_main_revalidates_pair_identity(self) -> None:
         source = (
-            Path(__file__).resolve().parents[4] / "src/msplatform/workflows/mr_design/two_prism_segmented_voltage_continuation.py"
+            Path(__file__).resolve().parents[4] / "src/msplatform/applications/mr_prism_continuation.py"
         ).read_text(encoding="utf-8-sig")
         self.assertIn("expected_slow_energy_per_charge_v=(", source)
         self.assertIn("expected_target_k=(", source)
@@ -366,7 +364,7 @@ class SegmentedVoltageContinuationTests(unittest.TestCase):
         )
 
     def test_initial_bracket_requires_the_frozen_signature(self) -> None:
-        with self.assertRaisesRegex(CandidateContractError, "changed topology signature"):
+        with self.assertRaisesRegex(ModelContractError, "changed topology signature"):
             continue_angle_zero_branch(
                 lambda pair: _record(*pair, signature="wrong"),
                 expected_signature_sha256=SIGNATURE,

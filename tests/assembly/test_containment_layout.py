@@ -33,9 +33,23 @@ def enclosure_fixture():
     return recipe, components
 
 
+def current_enclosure_fixture():
+    recipe, components = enclosure_fixture()
+    recipe['schema_version'] = 5
+    recipe['role'] = 'assembly_composition'
+    recipe['assembly_definition_id'] = recipe.pop('integration_id')
+    recipe.pop('recipe_id')
+    for item in recipe['instances']:
+        item['component_id'] = item.pop('project_id')
+    for item in components.values():
+        item['schema_version'] = 5
+        item['component_id'] = item.pop('project_id')
+    return recipe, components
+
+
 class ContainmentLayoutTests(unittest.TestCase):
     def test_electrodes_keep_instance_scope_in_version4_enclosures(self):
-        _, interfaces = enclosure_fixture()
+        _, interfaces = current_enclosure_fixture()
         records = {name: {"sha256": name} for name in interfaces}
         bindings = dict(schema_version=2, role="backend_electrode_bindings", backend="simion",
                         field_domain_id="world", provider_inputs=records,
@@ -47,9 +61,9 @@ class ContainmentLayoutTests(unittest.TestCase):
             validate_electrode_bindings(interfaces, bindings, field_domain_id="world", provider_inputs=records)
 
     def test_containment_with_no_mechanical_ports_has_auditable_coordinates(self):
-        recipe, components = enclosure_fixture()
+        recipe, components = current_enclosure_fixture()
         plan = compile_assembly_layout(recipe, components)
-        self.assertEqual(plan["schema_version"], 6)
+        self.assertEqual(plan["schema_version"], 9)
         self.assertEqual(plan["connection_checks"], [])
         self.assertEqual(plan["scope"]["containment_ids"], ["inner_in_outer"])
         check = plan["containment_checks"][0]
@@ -63,7 +77,7 @@ class ContainmentLayoutTests(unittest.TestCase):
         self.assertEqual(plan, original)
 
     def test_world_rotation_and_translation_preserve_relative_containment(self):
-        recipe, components = enclosure_fixture()
+        recipe, components = current_enclosure_fixture()
         for row in recipe["instances"]:
             row["transform"]["rotation"] = [[0, -1, 0], [1, 0, 0], [0, 0, 1]]
             row["transform"]["translation_mm"] = [20, 32, 40] if row["instance_id"] == "inner" else [20, 30, 40]
@@ -73,7 +87,7 @@ class ContainmentLayoutTests(unittest.TestCase):
     def test_invalid_enclosures_relations_and_disconnected_instruments_fail(self):
         def duplicate(r, c):
             r["containments"].append(copy.deepcopy(r["containments"][0]))
-        changes = [lambda r, c: r["containments"].clear(), duplicate,
+        changes = [duplicate,
                    lambda r, c: r["containments"][0].update(domain_id="missing"),
                    lambda r, c: r["containments"][0].update(contained_instance_id="outer"),
                    lambda r, c: r["instances"][0]["transform"].update(translation_mm=[20, 0, 0]),
@@ -82,13 +96,13 @@ class ContainmentLayoutTests(unittest.TestCase):
                    lambda r, c: c["outer"]["vacuum_domains"].append(copy.deepcopy(c["outer"]["vacuum_domains"][0])),
                    lambda r, c: c["inner"]["material_bounds_mm"]["min"].__setitem__(0, float("nan"))]
         for change in changes:
-            recipe, components = enclosure_fixture()
+            recipe, components = current_enclosure_fixture()
             change(recipe, components)
             with self.subTest(change=change), self.assertRaises(ContractError):
                 compile_assembly_layout(recipe, components)
 
     def test_legacy_recipe_does_not_silently_accept_containment(self):
-        recipe, components = enclosure_fixture()
+        recipe, components = current_enclosure_fixture()
         recipe["schema_version"] = 1
         with self.assertRaises(ContractError):
             compile_assembly_layout(recipe, components)

@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from msplatform.workflows.native_tracing import _hs1_request
+from msplatform.applications.native_tracing import _hs1_request
 
 
 class PublicHs1AuthorityTests(unittest.TestCase):

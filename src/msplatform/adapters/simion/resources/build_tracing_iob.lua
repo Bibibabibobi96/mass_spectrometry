@@ -27,3 +27,5 @@ if spec.role=='static_world_tracing_iob' then print(mode=='build' and 'STATIC_WO
 if spec.role=='neutral_sampled_tracing_iob' or spec.role=='neutral_multi_sampled_tracing_iob' then print(mode=='build' and 'NEUTRAL_SAMPLED_TRACING_IOB=PASS' or 'NEUTRAL_SAMPLED_TRACING_IOB_REOPEN=PASS') end
 
 if spec.role=='split_scalar_world_tracing_iob' then print(mode=='build' and 'SPLIT_SCALAR_WORLD_TRACING=PASS' or 'SPLIT_SCALAR_WORLD_TRACING_REOPEN=PASS') end
+
+if spec.role=='assembly_pulse_tracing_iob' then print(mode=='build' and 'ASSEMBLY_PULSE_TRACING_IOB=PASS' or 'ASSEMBLY_PULSE_TRACING_IOB_REOPEN=PASS') end

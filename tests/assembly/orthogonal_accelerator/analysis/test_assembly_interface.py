@@ -18,9 +18,9 @@ from msplatform.contracts.rigid_transform import FramedPosition, FramedVector, R
 from msplatform.components.orthogonal_accelerator.assembly_interface import (
     resolve_assembly_interface,
 )
-from msplatform.backends.simion.oa_focus_plan import derive
-from msplatform.backends.simion.two_zone_candidate import compile_closed_two_zone_accelerator
-from msplatform.backends.simion.bare_three_zone_component import (
+from msplatform.applications.oa_focus_model import derive_focus_pa as derive
+from msplatform.adapters.simion.two_zone_electrodes import compile_resolved_two_zone_accelerator
+from msplatform.adapters.simion.bare_three_zone_electrodes import (
     render_bare_three_zone_electrode_body,
 )
 from tests.components.orthogonal_accelerator.analysis import test_two_zone_geometry as two_zone
@@ -38,9 +38,19 @@ def two_zone_requirements() -> dict:
     return request
 
 
+
+def _compile_prepared_geometry(requirements, *, geometry_profile, geometry_profile_id=None):
+    from msplatform.components.orthogonal_accelerator.two_zone_geometry import (
+        resolve_closed_two_zone_geometry,CLOSED_TWO_ZONE_PROFILE_ID,
+    )
+    model=resolve_closed_two_zone_geometry(requirements,
+        geometry_profile_id=geometry_profile_id or CLOSED_TWO_ZONE_PROFILE_ID,geometry_profile=geometry_profile)
+    return compile_resolved_two_zone_accelerator(model,requirements)
+
+
 class AssemblyInterfaceTests(unittest.TestCase):
     def test_legacy_two_zone_outer_face_and_component_ids(self) -> None:
-        with patch("msplatform.backends.simion.two_zone_candidate.render_closed_two_zone_local_pa",
+        with patch("msplatform.adapters.simion.two_zone_electrodes.render_closed_two_zone_local_pa",
                    side_effect=AssertionError("interface query must not render GEM")):
             result = resolve_assembly_interface(two_zone_requirements(), geometry_profile_id=TWO_ZONE_PROFILE, schema_version=1)
         self.assertEqual(set(result["ports"]), {"side_entry", "axial_exit"})
@@ -61,7 +71,7 @@ class AssemblyInterfaceTests(unittest.TestCase):
     def test_closed_two_zone_actual_provider_publishes_its_real_axial_exit(self) -> None:
         project_root = (Path(__file__).resolve().parents[4] / "src/msplatform/components/orthogonal_accelerator")
         plan = derive(project_root / "config" / "two_zone_component_focus_campaign.json", geometry_profile=load_geometry_profile(json.loads((project_root / "config" / "two_zone_component_focus_campaign.json").read_text(encoding="utf-8"))["geometry_profile_id"]), mesh_mm_per_gu=[0.25, 0.25, 0.1])
-        compiled = compile_closed_two_zone_accelerator(
+        compiled = _compile_prepared_geometry(
             plan["requirements"], geometry_profile_id=plan["geometry_profile_id"],
          geometry_profile=_load_oa_geometry_profile(plan["geometry_profile_id"]))
         result = resolve_assembly_interface(
@@ -180,14 +190,14 @@ class AssemblyInterfaceTests(unittest.TestCase):
         two = two_zone_requirements()
         three = three_zone_requirements_fixture()
         original = copy.deepcopy((two, three))
-        before_two = compile_closed_two_zone_accelerator(two, geometry_profile=_load_oa_geometry_profile('closed_two_zone_compact_mr_axial_r3_gap1_4mm'))
+        before_two = _compile_prepared_geometry(two, geometry_profile=_load_oa_geometry_profile('closed_two_zone_compact_mr_axial_r3_gap1_4mm'))
         before_three = resolve_bare_three_zone_component(three)
         ids = {i: i + 40 for i in range(1, 10)}
         cells = dict(x=.2, y=.1, z=.1)
         before_body = render_bare_three_zone_electrode_body(before_three, cell_mm_xyz=cells, local_electrode_ids=ids)
         resolve_assembly_interface(two, geometry_profile_id=TWO_ZONE_PROFILE)
         resolve_assembly_interface(three, geometry_profile_id=None)
-        after_two = compile_closed_two_zone_accelerator(two, geometry_profile=_load_oa_geometry_profile('closed_two_zone_compact_mr_axial_r3_gap1_4mm'))
+        after_two = _compile_prepared_geometry(two, geometry_profile=_load_oa_geometry_profile('closed_two_zone_compact_mr_axial_r3_gap1_4mm'))
         after_three = resolve_bare_three_zone_component(three)
         self.assertEqual((two, three), original)
         self.assertEqual(after_two.gem, before_two.gem)
@@ -211,7 +221,7 @@ class AssemblyInterfaceTests(unittest.TestCase):
                 self.assertEqual(resolve_assembly_interface(candidate, geometry_profile_id=TWO_ZONE_PROFILE), expected)
         request["local_pa"]["span_mm"] = [1, 1, 1]
         with self.assertRaises(ValueError):
-            compile_closed_two_zone_accelerator(request, geometry_profile=_load_oa_geometry_profile('closed_two_zone_compact_mr_axial_r3_gap1_4mm'))
+            _compile_prepared_geometry(request, geometry_profile=_load_oa_geometry_profile('closed_two_zone_compact_mr_axial_r3_gap1_4mm'))
 
     def test_physical_profile_changes_reach_interface_and_emitter_together(self) -> None:
         from msplatform.components.orthogonal_accelerator.two_zone_geometry import load_geometry_profile
@@ -221,7 +231,7 @@ class AssemblyInterfaceTests(unittest.TestCase):
                    return_value=profile), patch("msplatform.components.orthogonal_accelerator.two_zone_geometry.load_geometry_profile",
                    return_value=profile):
             interface = resolve_assembly_interface(two_zone_requirements(), geometry_profile_id=TWO_ZONE_PROFILE)
-            compiled = compile_closed_two_zone_accelerator(two_zone_requirements(), geometry_profile=profile)
+            compiled = _compile_prepared_geometry(two_zone_requirements(), geometry_profile=profile)
         self.assertEqual(interface["ports"]["axial_exit"]["cross_section"]["width_mm"], 24)
         self.assertEqual(compiled.resolved_electrodes.aperture_half_x_mm, 12)
         invalid = two_zone_requirements()
@@ -248,21 +258,21 @@ assert result['ports']['axial_exit']['center_mm']==[0.0,0.0,0.0]
         self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
 
     def test_actual_frontend_adapter_does_not_render_unused_local_pa(self) -> None:
-        from msplatform.backends.simion.bare_frontend_geometry import _canonical_component
-        from tests.assembly.frontend.frontend_fixtures import canonical_frontend_fixture
-        _, _, component = canonical_frontend_fixture()
-        with patch("msplatform.backends.simion.two_zone_candidate.render_closed_two_zone_local_pa",
+        from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
+        from msplatform.assembly.factory import assemble
+        from msplatform.components.catalog import resolve_component
+        from tests.assembly.frontend.frontend_fixtures import canonical_bare_assembly_fixture
+        instrument, numerics, witness = canonical_bare_assembly_fixture()
+        with patch("msplatform.adapters.simion.two_zone_electrodes.render_closed_two_zone_local_pa",
                    side_effect=AssertionError("assembly must not render a discarded local PA")):
-            projected = _canonical_component(component)
-        self.assertEqual(projected["planes"]["exit"], 34)
-        self.assertEqual(projected["canonical_electrodes"]["grounded_enclosure"]["outer_box_mm"]["z_min_mm"], 6)
-        self.assertEqual(projected["accelerator_component"]["transform"]["translation_mm"], [0, 0, 40])
-        shifted = copy.deepcopy(component)
-        shifted["requirements"]["local_pa"]["exit_z_mm"] = 17
-        after = _canonical_component(shifted)
-        for key in ("planes", "ring_z_mm", "actual_bounds_mm", "port"):
-            self.assertEqual(after[key], projected[key], key)
-        self.assertEqual(after["accelerator_component"]["transform"]["translation_mm"], [0, 0, 51])
+            baseline = compile_assembly_geometry(instrument, numerics=numerics)
+            request = copy.deepcopy(witness['current_component_requests']['two_zone'])
+            request['design']['requirements']['local_pa']['exit_z_mm'] = 17
+            shifted = assemble(witness['cases']['two_zone_oatof']['current_composition'],
+                {'multipole': instrument.components['multipole'], 'oa': resolve_component(request)})
+            current = compile_assembly_geometry(shifted, numerics=numerics)
+        self.assertEqual(current.frontend_gems, baseline.frontend_gems)
+        self.assertEqual(current.frontend_geometry['electrode_bindings'], baseline.frontend_geometry['electrode_bindings'])
 
     def test_invalid_identity_fails_closed(self) -> None:
         for profile in (None, "", " padded ", 12):

@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from tests.contracts.test_simion_geometry_compiler import compiler_inputs
-from msplatform.backends.simion.compiler import compile_geometry
+from msplatform.adapters.simion.geometry_compiler import compile_geometry
 
 LUA = (os.environ["SIMION_LUA_EXE"] if "SIMION_LUA_EXE" in os.environ else
        shutil.which("lua") or shutil.which("lua5.1") or "C:/Program Files/SIMION-2020/lua.exe")
@@ -75,7 +75,7 @@ class DetectorBuilderBudgetTests(unittest.TestCase):
 
 class DetectorOffGridTests(unittest.TestCase):
     def test_nonintegral_thickness_keeps_active_plane_and_complete_body(self):
-        from msplatform.backends.simion.downstream import compile_downstream_specs
+        from msplatform.adapters.simion.downstream import compile_downstream_specs
         with tempfile.TemporaryDirectory() as directory:
             assembly, numerics, _ = compiler_inputs(Path(directory))
             resolved = assembly['components_resolved']['tof']
@@ -94,7 +94,7 @@ class DetectorOffGridTests(unittest.TestCase):
 
 class DetectorNondefaultFaceTests(unittest.TestCase):
     def test_nonzero_physical_face_and_radius_are_preserved(self):
-        from msplatform.backends.simion.downstream import compile_downstream_specs
+        from msplatform.adapters.simion.downstream import compile_downstream_specs
         with tempfile.TemporaryDirectory() as directory:
             assembly, numerics, _ = compiler_inputs(Path(directory))
             resolved = assembly["components_resolved"]["tof"]
@@ -114,7 +114,7 @@ class DetectorNondefaultFaceTests(unittest.TestCase):
 class DetectorNativePlanTests(unittest.TestCase):
     def test_real_geometry_plan_transports_body_and_marker_without_refine(self):
         from tests.contracts.test_simion_native_plans import SEED, NATIVE_PATH
-        from msplatform.backends.simion.native_plans import plan_geometry_build
+        from msplatform.adapters.simion.geometry_plan import plan_geometry_build
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             assembly, numerics, _ = compiler_inputs(root / 'author')

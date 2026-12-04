@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "role": "project_design_variable_catalog",
   "project_id": "rf_multipole_ion_optics",
   "family_id": "rf_multipole_ion_optics",
@@ -15,7 +15,7 @@
       "unit": "mm",
       "minimum": 2.0,
       "maximum": 8.0,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": [
         "theory",
         "resolved",
@@ -32,7 +32,7 @@
       "unit": "ratio",
       "minimum": 0.35,
       "maximum": 0.65,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": [
         "theory",
         "resolved",
@@ -49,7 +49,7 @@
       "unit": "mm",
       "minimum": 0.0,
       "maximum": 20.0,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": [
         "resolved",
         "comsol",
@@ -66,7 +66,7 @@
       "unit": "mm",
       "minimum": 40.0,
       "maximum": 160.0,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": [
         "resolved",
         "comsol",
@@ -83,7 +83,7 @@
       "unit": "mm",
       "minimum": 1.0,
       "maximum": 8.0,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": [
         "resolved",
         "comsol",
@@ -100,7 +100,7 @@
       "unit": "mm",
       "minimum": -40.0,
       "maximum": 0.0,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": [
         "resolved",
         "comsol",
@@ -117,7 +117,7 @@
       "unit": "mm",
       "minimum": 40.0,
       "maximum": 200.0,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": [
         "resolved",
         "comsol",
@@ -134,7 +134,7 @@
       "unit": "V",
       "minimum": 10.0,
       "maximum": 500.0,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": [
         "theory",
         "resolved",
@@ -151,7 +151,7 @@
       "unit": "V",
       "minimum": -250.0,
       "maximum": 250.0,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": [
         "theory",
         "resolved",
@@ -168,7 +168,7 @@
       "unit": "V",
       "minimum": -250.0,
       "maximum": 250.0,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": [
         "theory",
         "resolved",
@@ -185,7 +185,7 @@
       "unit": "Hz",
       "minimum": 100000.0,
       "maximum": 5000000.0,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": [
         "theory",
         "resolved",
@@ -202,7 +202,7 @@
       "unit": "rad",
       "minimum": -3.141592653589793,
       "maximum": 3.141592653589793,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": [
         "theory",
         "resolved",
@@ -219,7 +219,7 @@
       "unit": "count",
       "minimum": 2,
       "maximum": 20,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": [
         "resolved",
         "comsol",
@@ -235,7 +235,7 @@
       "unit": "mm",
       "minimum": 0.0,
       "maximum": 2.0,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": [
         "resolved",
         "comsol",
@@ -251,7 +251,7 @@
       "unit": "V",
       "minimum": -250.0,
       "maximum": 250.0,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": [
         "resolved",
         "comsol",
@@ -267,7 +267,7 @@
       "unit": "V",
       "minimum": -250.0,
       "maximum": 250.0,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": [
         "resolved",
         "comsol",
@@ -283,7 +283,7 @@
       "unit": "V",
       "minimum": -250.0,
       "maximum": 250.0,
-      "compile_status": "candidate_contract",
+      "compile_status": "compiler_governed",
       "rebuild_effects": [
         "resolved",
         "comsol",

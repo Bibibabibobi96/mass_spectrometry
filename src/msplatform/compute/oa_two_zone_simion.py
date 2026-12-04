@@ -18,9 +18,7 @@ class OaTwoZoneSimionEvaluationRequest:
     baseline: Mapping[str, Any]
     source_ion: Mapping[str, Any]
     source_validation: Mapping[str, Any]
-    template_iob: Mapping[str, Any]
-    template_con: Mapping[str, Any]
-    template_registration: Mapping[str, Any]
+    layout_reference: Mapping[str, Any]
     particle_seed: int
     pa_producer_handoffs: tuple[tuple[Path, Path], ...] = ()
     handoff_artifact_root: Path | None = None

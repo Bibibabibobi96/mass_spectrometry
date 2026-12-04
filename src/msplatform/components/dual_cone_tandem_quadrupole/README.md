@@ -4,7 +4,7 @@
 导引器。它是三重四极杆质量分析器 Q1 之前的独立离子传输组件；当前公开尺寸与 SCIEX QJet/Q0 类
 前端相似，但尚无足够证据绑定厂商或型号。
 
-Installed SIMION preparation is `msplatform.backends.simion.dual_cone_transport`.
+Installed SIMION preparation uses `msplatform sds-prepare-collisionless` and `msplatform sds-prepare-uniform`.
 Managed fresh transport and independent geometry/model/field/tracing software
 operations are described in [`docs/SIMION.md`](docs/SIMION.md); their actual native
 acceptance and remaining limits are recorded in [`PROJECT`](docs/PROJECT.md).
@@ -41,11 +41,11 @@ and the existing Assembly/STEP exporter; see [CAD usage and profile limits](docs
 | N=100 圆柱离子释放 | [`config/cylindrical_particle_source.json`](config/cylindrical_particle_source.json)，由 `msplatform.particle_release` 物化和签收 |
 | SIMION 数值 | [`config/simion_solver_numerics.json`](config/simion_solver_numerics.json) |
 
-## 工作流入口
+## 执行入口
 
 | 任务 | 入口 |
 |---|---|
-| 几何新鲜度 | `src/msplatform/workflows/resources/dual_cone_verify.ps1`（工作流资源向组件显式传 baseline/resolved 路径） |
+| 几何新鲜度 | 仓库工具 [`dual_cone_verify.ps1`](../../../../tools/repository/dual_cone_verify.ps1) 向组件显式传入 baseline/resolved 路径 |
 | 计算气流、导出和校验 | [COMSOL 实施说明](docs/COMSOL.md#运行) |
 | SIMION 阶段能力与准备 | [SIMION 实施说明](docs/SIMION.md#当前能力与验证边界) |
 | 规定均匀场对照／GEM smoke | [SIMION 实施说明](docs/SIMION.md) |
@@ -60,17 +60,22 @@ SIMION 的正式准备与运行实现归安装包；fresh 和独立阶段的软�
 ```text
 src/msplatform/components/dual_cone_tandem_quadrupole/
 ├─ config/                 # 唯一科学、几何、数值、mode和执行定义
-轨迹诊断入口：`msplatform.workflows.dual_cone_trajectory_projection`。
 └─ docs/                   # 当前PROJECT与软件说明
-src/msplatform/workflows/resources/dual_cone_*.ps1
-                            # 薄输入适配器与软件验收入口
+src/msplatform/applications/dual_cone_native.py
+                            # 具名原生操作接入公共执行与 Store
+src/msplatform/adapters/simion/dual_cone_stage_operations.py
+                            # 原生阶段的技术投影与执行
+src/msplatform/applications/dual_cone_trajectory_projection.py
+                            # 已记录轨迹的投影诊断
 tests/components/dual_cone_tandem_quadrupole/
                             # 静态、合同、装配和失败/恢复回归
 ```
 
-正式 SIMION 实现与资源位于 `src/msplatform/backends/simion/`，具名阶段工作流位于
-`src/msplatform/workflows/dual_cone_stages.py`；组件不复制这些生产职责。旧
-`projects/dual_cone_tandem_quadrupole/` 已退出活动树，历史仍由原历史索引追溯。
+`msplatform dual-cone-trajectory-projection --trajectory <csv> --final-state <csv> --output <png>` 读取原轨迹与终态。
+使用装配坐标的记录还应传明确的 `--placement`。未知终态保留为未知。
+
+SIMION 电极及场族投影归 `adapters.simion`，具名阶段由 `applications.dual_cone_native`
+接入公共 Run 和 Store。组件配置提供双锥科学、几何及数值输入。
 
 不存在的实现目录不为空占位。大型模型、场、PA/IOB、轨迹、结果和日志只进入工作区
 `artifacts/components/dual_cone_tandem_quadrupole/`，不进入 Git。
@@ -79,7 +84,6 @@ tests/components/dual_cone_tandem_quadrupole/
 
 [历史索引](../../../../docs/history/projects/dual_cone_tandem_quadrupole_ion_interface/README.md)集中列出已冻结实验、迁移和旧方案；需要追溯证据时按需进入。
 
-Named target planning and explicit saved-product continuation use
-`msplatform.workflows.dual_cone_stages.plan_to` / `run_to`; request groups call the
-same four existing stages. See [PROJECT](docs/PROJECT.md#explicit-target-composition)
-for dependency, read-only selection, reuse and validation limits.
+`msplatform run` accepts a native tracing input. The Python entry is
+`calculate(NativeTraceRequest(...))`. The same Store verifies existing stage products
+and binds them to the new request. See [PROJECT](docs/PROJECT.md#explicit-stage-inputs).

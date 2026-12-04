@@ -1,5 +1,4 @@
 """Independent RF field contracts; inert PA bytes never stand for native evidence."""
-from msplatform.adapters.simion import prepared_model as prepared_reader
 import copy
 import json
 import os
@@ -15,9 +14,10 @@ from unittest.mock import patch
 
 from tests.contracts.test_simion_rf_prepared_model import rf_inputs, clock_reference, assets_at
 from tests.contracts.test_simion_model_execution import _InertModelSession, _inert_small_materialization
-from msplatform.backends.simion import model as model_api, field_closure
+from msplatform.adapters.simion import prepared_model as model_api
+from msplatform.applications import field_admission as field_closure
 from msplatform.adapters.simion import rf_fields as rf_plan
-from msplatform.backends.simion import field_closure as rf_reader
+from msplatform.applications import field_admission as rf_reader
 from msplatform.adapters.simion import assembly_fields as field_execution
 from msplatform.io.clock_authority import validate_clock_authority
 from msplatform.execution.terminal_publication import publish_terminal_state as _publish_terminal_state
@@ -120,7 +120,7 @@ def session_for(root,source,numerics,reuse=None):
     graph=rf_plan.plan_rf_fields(source.model,numerics=numerics,reuse_fields_reference=reuse)
     session=InertFieldSession(root,source.artifact.data_path('compiled_model').parent,graph)
     session.context.workspace=root.parents[1]
-    geometry=prepared_reader.model_geometry(source.model).frontend_geometry
+    geometry=model_api.model_geometry(source.model).frontend_geometry
     session.labels={name:sorted(set(values.values())) for name,values in geometry['electrode_bindings'].items()}
     return session
 
@@ -239,16 +239,16 @@ class RfFieldTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             source=model_source(Path(directory)/'source')
             args=dict(numerics=dict(refine_policy='vendor_default'),tool_identity=dict(sha256='A'*64),auditor_identity='B'*64)
-            identity=rf_plan.rf_spatial_identity(source,**args)
+            identity=rf_plan.rf_spatial_identity(source.model,source.native_assets,**args)
             compiled,components,drive=rf_inputs()
             for row in drive['groups']['first'].values():
                 if row['kind']=='rf':row['phase_rad']+=.3
             changed=SimpleNamespace(model=model_api.compile_prepared_model(compiled,components,drive=drive,physics=model_api.RF_PHYSICS),native_assets=source.native_assets)
-            self.assertEqual(rf_plan.rf_spatial_identity(changed,**args),identity)
+            self.assertEqual(rf_plan.rf_spatial_identity(changed.model,changed.native_assets,**args),identity)
             varied=copy.deepcopy(args);varied['numerics']=dict(refine_policy='explicit_convergence',convergence_v=dict(first=.001,second=.001))
-            self.assertNotEqual(rf_plan.rf_spatial_identity(source,**varied),identity)
+            self.assertNotEqual(rf_plan.rf_spatial_identity(source.model,source.native_assets,**varied),identity)
             assets=copy.deepcopy(source.native_assets);assets['first']['raw_record']['sha256']='C'*64
-            self.assertNotEqual(rf_plan.rf_spatial_identity(SimpleNamespace(model=source.model,native_assets=assets),**args),identity)
+            self.assertNotEqual(rf_plan.rf_spatial_identity(source.model,assets,**args),identity)
 
     def test_capability_uses_same_field_plan_and_refuses_bad_policy(self):
         from msplatform.capabilities import capabilities
@@ -273,7 +273,7 @@ class RfFieldTests(unittest.TestCase):
             publish_terminal_state(first.run_dir,{'status':'success'},manifest)
             reference=dict(manifest=file_record(first.run_dir/'run_manifest.json'),product_id='fields')
             original=open_artifact(reference,expected_kind='field_bundle')
-            geometry=prepared_reader.model_geometry(source.model).frontend_geometry
+            geometry=model_api.model_geometry(source.model).frontend_geometry
             identity=product['metadata']['spatial_identity']
             for mutation,reason in [('missing','exact same-producer'),('chain','original producer'),('receipt','successful actual Refine')]:
                 damaged=copy.copy(original)
@@ -337,7 +337,7 @@ class RfFieldTests(unittest.TestCase):
                     self.assertIn('INDEPENDENT_RF_FIELDS_READBACK=PASS',result.stdout)
 
     def test_public_dispatch_protects_both_selected_bundle_and_original_producer(self):
-        from msplatform.backends.simion.operations import solve_fields
+        from msplatform.applications.simion_operations import solve_fields
         from msplatform.execution import owner, stage_policy
         from msplatform.results import artifacts
         from msplatform.storage import ArtifactStore
@@ -373,7 +373,7 @@ class RfFieldTests(unittest.TestCase):
         from msplatform.storage import ArtifactStore
         from msplatform.execution.context import ExecutionContext
         from msplatform.execution.resources import resource_path
-        from msplatform.backends.simion import solve_fields
+        from msplatform.applications.simion_operations import solve_fields
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);store=ArtifactStore(root/'store')
             seeded=model_source(root/'seeded_inert_model')

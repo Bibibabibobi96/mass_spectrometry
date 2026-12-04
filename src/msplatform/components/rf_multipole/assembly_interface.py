@@ -14,12 +14,12 @@ def build_assembly_interface(resolved_design: Mapping[str, Any], *, geometry_pro
     geometry = resolved_design["geometry_mm"]
     if geometry["enclosure"]["model"] == "rectangular_reference_enclosure_v1":
         raise ContractError("the independent rectangular reference has no bare/shell assembly interface")
-    result = dict(schema_version=3, role="component_geometry_interface",
-        project_id=resolved_design["identity"]["project_id"],
+    result = dict(schema_version=5, role="component_geometry_interface",
+        component_id=resolved_design["identity"]["project_id"],
         variant_id="bare_rods" if geometry["enclosure"]["model"] == "bare" else "cylindrical_grounded_shell",
         geometry_profile_id=geometry_profile_id, local_frame_id=resolved_design["coordinate"]["coordinate_id"],
         length_unit="mm", ports=geometry["enclosure_layout"]["ports"],
         component_electrodes=[dict(electrode_group_id=row['electrode_group_id'], role=row['roles'][0])
                               for row in build_electrode_topology(resolved_design)])
-    validate_schema(result, "component_geometry_interface_v3.schema.json")
+    validate_schema(result, "component_geometry_interface_v5.schema.json")
     return result

@@ -21,7 +21,7 @@ class TwoZoneCliTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             names = ("resolved-contract", "analysis-contract", "baseline", "source-ion", "source-validation",
-                     "template-iob", "template-con", "template-registration")
+                     "layout-reference")
             paths = {}
             for name in names:
                 path = root / name
@@ -32,7 +32,7 @@ class TwoZoneCliTests(unittest.TestCase):
                        "--workspace", str(root), "--artifact-root", str(root / "store")]
             seed = ["--particle-seed", "20260729"]
             first = ("solve-comsol", names[:2] + names[3:5], seed, "failed")
-            second = ("evaluate-simion", (names[0],) + names[2:8], seed, "success")
+            second = ("evaluate-simion", (names[0],) + names[2:6], seed, "success")
             context = object()
             with patch("msplatform.execution.context.load_environment", return_value=context) as deployment, \
                  patch("msplatform.compute.api.calculate") as calculate:
@@ -55,5 +55,6 @@ class TwoZoneCliTests(unittest.TestCase):
             self.assertEqual(comsol.particle_source_record, simion.source_ion)
             self.assertEqual(comsol.particle_source_validation_record, simion.source_validation)
             self.assertEqual(comsol.particle_source_seed, simion.particle_seed)
+            self.assertEqual(simion.layout_reference, {"fixture": "layout-reference"})
             verify_record("CLI-frozen source", dict(simion.source_ion))
             self.assertEqual(comsol.resolved_contract, {"fixture": "resolved-contract"})

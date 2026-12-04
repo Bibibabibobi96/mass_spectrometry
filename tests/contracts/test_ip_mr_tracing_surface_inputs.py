@@ -5,7 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from msplatform.backends.simion import rf_tracing_execution
+from msplatform.applications import tracing_field_binding
 from msplatform.io.manifest_records import file_record, verify_record
 
 
@@ -39,20 +39,18 @@ class TracingSurfaceInputsTests(unittest.TestCase):
                 return admission
 
             compiled = SimpleNamespace(frontend_geometry={})
-            with patch('msplatform.backends.simion.ip_mr_tracing_admission.admit_ip_mr_tracing_fields', side_effect=admit),\
-                 patch('msplatform.backends.simion.tracing_execution._execute_tracing_bound_source', side_effect=lambda *a, **k: k),\
-                 patch.object(rf_tracing_execution, '_clock_reference', return_value={}),\
-                 patch.object(rf_tracing_execution, 'model_geometry', return_value=compiled):
-                result = rf_tracing_execution.execute_ip_mr_tracing(None, source=source, model=model,
-                    document={'native_frame_id': 'world'})
+            with patch.object(tracing_field_binding, '_clock_reference', return_value={}),\
+                 patch.object(tracing_field_binding, 'model_geometry', return_value=compiled):
+                result = tracing_field_binding.bind_ip_mr_tracing_fields(None, source=source, model=model,
+                    document={'native_frame_id': 'world'}, ip_mr_field_admission=admit)
                 family = result['frontend']['detector']['family_records']
                 self.assertEqual([r['path'] for r in family], [records['detector_collision']['path'], str(state)])
                 removed = records.pop('detector_surface_state')
                 with self.assertRaisesRegex(ValueError, 'surface evidence missing'):
-                    rf_tracing_execution.execute_ip_mr_tracing(None, source=source, model=model,
-                        document={'native_frame_id': 'world'})
+                    tracing_field_binding.bind_ip_mr_tracing_fields(None, source=source, model=model,
+                        document={'native_frame_id': 'world'}, ip_mr_field_admission=admit)
                 records['detector_surface_state'] = removed
                 state.write_text('tampered', encoding='utf-8')
                 with self.assertRaisesRegex(AssertionError, 'changed'):
-                    rf_tracing_execution.execute_ip_mr_tracing(None, source=source, model=model,
-                        document={'native_frame_id': 'world'})
+                    tracing_field_binding.bind_ip_mr_tracing_fields(None, source=source, model=model,
+                        document={'native_frame_id': 'world'}, ip_mr_field_admission=admit)

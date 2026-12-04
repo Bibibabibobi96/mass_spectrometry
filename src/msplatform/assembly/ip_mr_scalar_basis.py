@@ -22,7 +22,7 @@ def project_ip_mr_basis_vectors(plan: Mapping[str, Any], drive_rows: Sequence[Ma
     by_group={(row['instance_id'],row['electrode_group_id']):row for row in rows}
     if len(rows)!=len(by_group) or set(by_group)!=set(groups):
         raise ValueError('model and projection scientific group coverage differs')
-    projects={name:plan['components'][name]['project_id'] for name in plan['scope']['instance_ids']}
+    projects={name:plan['components'][name]['component_id'] for name in plan['scope']['instance_ids']}
     ips=[name for name,project in projects.items() if project=='ion_processor']
     mrs=[name for name,project in projects.items() if project=='multi_reflection_tof']
     rfs=[name for name,project in projects.items() if project=='rf_multipole_ion_optics']

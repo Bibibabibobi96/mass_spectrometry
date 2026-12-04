@@ -1,7 +1,7 @@
-"""Pure admission of the current single dual-cone SDS scientific inputs.
+"""Pure admission of the current single dual-cone SDS inputs.
 
 This does not admit a native execution or validate a published gas payload.
-Those checks belong to the consuming application and its artifact owner.
+Those checks belong to the consuming backend and its artifact owner.
 """
 from __future__ import annotations
 
@@ -13,8 +13,8 @@ import math
 from pathlib import Path, PureWindowsPath
 
 from msplatform import components
-from msplatform.components.dual_cone_tandem_quadrupole import gas_environment
 from msplatform.components.dual_cone_tandem_quadrupole.gas_environment import (
+    require_sds_complete_cohort,
     require_sds_positive_ion,
     resolve_dual_cone_conditions,
 )
@@ -23,13 +23,13 @@ from msplatform.io.strict_json import parse_json_object
 from msplatform.particle_release.release import validate_release_spec
 
 
-def project_sds_numerics(study: Mapping, recording: Mapping) -> dict:
+def project_sds_numerics(inputs: Mapping, recording: Mapping) -> dict:
     """Project one authored numerical policy into the existing native document."""
     import copy
 
-    numerics = study.get("numerics") if isinstance(study, Mapping) else None
+    numerics = inputs.get("numerics") if isinstance(inputs, Mapping) else None
     if not isinstance(numerics, Mapping) or set(numerics) != {"geometry", "fields", "tracing"}:
-        raise ValueError("SDS study requires explicit geometry, fields and tracing numerics")
+        raise ValueError("SDS inputs requires explicit geometry, fields and tracing numerics")
     geometry, fields, tracing = (numerics[key] for key in ("geometry", "fields", "tracing"))
     if (not isinstance(geometry, Mapping) or set(geometry) != {"schema_version", "role", "project_id", "solver", "qualification_status", "pa", "workbench"}
             or geometry["schema_version"] != 1 or geometry["role"] != "dual_cone_simion_solver_numerics"
@@ -76,11 +76,11 @@ def project_sds_numerics(study: Mapping, recording: Mapping) -> dict:
     return result
 
 
-def validate_sds_physics(study: Mapping) -> tuple[dict, dict]:
+def validate_sds_physics(inputs: Mapping) -> tuple[dict, dict]:
     """Require the explicitly authored interface and model-only collision view."""
     import copy
 
-    physics = study.get("physics") if isinstance(study, Mapping) else None
+    physics = inputs.get("physics") if isinstance(inputs, Mapping) else None
     if not isinstance(physics, Mapping):
         raise ValueError("SDS physics must be explicit")
     interface, collision = physics.get("gas_field_interface"), physics.get("sds_collision_science")
@@ -108,7 +108,7 @@ def validate_sds_release(release: Mapping) -> dict:
         raise ValueError("SDS requires an explicit zero-time cylinder source")
     require_sds_positive_ion(spec)
     ids = release.get("particle_ids")
-    count = gas_environment.require_sds_complete_cohort(spec)
+    count = require_sds_complete_cohort(spec)
     if ids is not None and ids != list(range(1, count + 1)):
         raise ValueError("SDS source supports the generator's original particle IDs only")
     weights = release.get("relative_weights")
@@ -239,21 +239,21 @@ def sds_environment_bytes(resources: Mapping, expected_sha256: str) -> bytes:
     return _decode(resources["sds_environment.json"])
 
 
-def resolve_sds_conditions(study: Mapping, environment_author: dict, species: Sequence[Mapping]) -> dict:
+def resolve_sds_conditions(inputs: Mapping, environment_author: dict, species: Sequence[Mapping]) -> dict:
     """Bind the sole supported instance and explicitly positive species to gas authority.
 
     The existing native stage currently names this domain ``dual_cone``.  Keep
     that limitation explicit until the stage can project arbitrary instance IDs.
     Assembly validation and source/snapshot verification remain caller duties.
     """
-    requests = study.get("component_requests")
+    requests = inputs.get("component_requests")
     if not isinstance(requests, Mapping) or set(requests) != {"dual_cone"}:
         raise ValueError("SDS requires the single supported dual_cone instance")
     component = components.resolve_component(requests["dual_cone"])
     if component.provider_id != "dual_cone_tandem_quadrupole":
         raise ValueError("SDS requires the dual-cone provider")
-    recipe = study.get("recipe")
-    instances = recipe.get("instances") if isinstance(recipe, Mapping) else None
+    composition = inputs.get("composition")
+    instances = composition.get("instances") if isinstance(composition, Mapping) else None
     if (not isinstance(instances, list) or len(instances) != 1
             or instances[0].get("instance_id") != "dual_cone"):
         raise ValueError("SDS Assembly must select the dual_cone instance")

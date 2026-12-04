@@ -96,7 +96,6 @@ def summarize_voltage_family(contract_path: Path, l0_path: Path, l1_path: Path) 
             energy_nodes_v=derive_operating_energy_envelope(contract).mirror_energy_nodes_v,
             voltage_bounds_v=derive_mirror_voltage_bounds(contract))
 
-
 def run_worker_package(package_path: Path) -> dict[str, object]:
     """Evaluate frozen mirror science inside an already admitted Store action."""
     from contextlib import ExitStack

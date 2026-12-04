@@ -7,7 +7,7 @@ from pathlib import Path
 from tests.contracts import test_static_world_model as toy_fixture
 from tests.contracts import test_carrier_rf_pulse_scalar_binding as fixtures
 from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
-from msplatform.backends.simion.generic_scalar_binding import (
+from msplatform.applications.linear_scalar_fields import (
     admit_linear_samples,
 )
 from tests.contracts.test_support import generic_other_provider
@@ -78,8 +78,8 @@ class GenericScalarTests(unittest.TestCase):
                 },
             },
         )
-        from msplatform.backends.simion.operations import compile_geometry
-        from msplatform.backends.simion.model import compile_prepared_model, RF_PHYSICS
+        from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry as compile_geometry
+        from msplatform.adapters.simion.prepared_model import compile_prepared_model, RF_PHYSICS
 
         numerics = dict(
             representation="neutral_world_collision",
@@ -206,7 +206,7 @@ class GenericScalarTests(unittest.TestCase):
 
     def test_actual_lua_model_and_scalar_adapter(self):
         import os, shutil, subprocess
-        from msplatform.backends.simion.model import render_model_configuration
+        from msplatform.adapters.simion.prepared_model import render_model_configuration
         from msplatform.adapters.simion.resources import native_resource_path
         from msplatform.adapters.simion.lua_serialization import lua_value
 

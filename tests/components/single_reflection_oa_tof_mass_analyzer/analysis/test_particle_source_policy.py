@@ -15,7 +15,7 @@ from msplatform.particle_release.dotnet_gaussian_box_ion11 import (
     _serialized_particle_source,
     generate_particle_source,
 )
-from msplatform.workflows.oa_tof_design.particle_source import validate_particle_source
+from msplatform.components.single_reflection_oa_tof.particle_source import validate_particle_source
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[4] / "src/msplatform/components/single_reflection_oa_tof"

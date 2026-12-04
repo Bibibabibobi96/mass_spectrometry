@@ -2,22 +2,27 @@ from __future__ import annotations
 
 import csv
 import json
+import subprocess
+import sys
 import unittest
 import tempfile
 from pathlib import Path
 
 from msplatform.contracts.particle_count_policy import validate_prefix_particle_sources
 from msplatform.particle_release.cylinder import generate_center_axis_pair_halton_cylinder_phase_space
-from msplatform.backends.simion.mr_bunch_source import bunch_identity, deterministic_ideal_bunch_states, materialize_bunch_source, materialize_bunch_source_from_definition
-from msplatform.components.multi_reflection_tof.bunch_timing import derive_bunch_pulse_schedule, solver_problem_identity_from_trial_receipt, validate_fixed_global_pulse_events
+from msplatform.components.multi_reflection_tof.bunch_timing import (
+    derive_bunch_pulse_schedule,
+    solver_problem_identity_from_trial_receipt,
+    validate_fixed_global_pulse_events,
+)
+from msplatform.components.multi_reflection_tof.bunch_source import bunch_identity, deterministic_ideal_bunch_states
+from msplatform.applications.mr_bunch_source import materialize_bunch_source, materialize_bunch_source_from_definition
 from msplatform.applications.mr_bunch_source import freeze_bunch_pulse_schedule_from_files, load_verified_bunch_source_receipt, resolve_bunch_source_interval
 from msplatform.adapters.simion.particle_source_wire import render_bunch_fly2
 from msplatform.results.mr_bunch_source import source_cohort_identity
-from msplatform.components.multi_reflection_tof.candidate_contract import (
-    CandidateContractError,
-    derive_two_zone_placement,
-    load_contract,
-)
+from msplatform.inputs.mr_physical_model import read_current_physical_model
+from msplatform.contracts.machine_contracts import ModelContractError
+from msplatform.components.multi_reflection_tof.physical_model import derive_two_zone_placement
 from msplatform.analysis.mr_observations import parse_events
 
 
@@ -39,12 +44,187 @@ def _states(count: int, mother: int = 1000):
     )
 
 
+def _focus_pair():
+    """The known z±0.1-mm diagnostic pair declared by _states' 0.2-mm axial width."""
+    return {"coordinate": "z_mm", "negative_particle_id": 2, "positive_particle_id": 3,
+            "coordinate_span_mm": 0.2,
+            "fixed_variables": "position_x_y__kinetic_energy__direction__mass__charge__birth_time"}
+
+
 PROJECT = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"
-GEOMETRY_CONTRACT = PROJECT.parents[3] / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json"
+GEOMETRY_CONTRACT = PROJECT.parents[3] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json"
 CANDIDATE_DEFINITION = PROJECT / "config" / "candidate_bunch_source_n100.json"
 
 
 class BunchSourceAndScheduleTest(unittest.TestCase):
+    def test_isolated_private_interval_entry_and_retired_worker_verbs(self) -> None:
+        import shutil
+        source_root = Path(__file__).resolve().parents[4] / "src"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            library = root / "installed"
+            shutil.copytree(source_root / "msplatform", library / "msplatform",
+                ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+            receipt = root / "receipt.json"
+            materialize_bunch_source(controlled_focus_pair=_focus_pair(), states=_states(100), mother_particle_count=1000,
+                source_profile_id="installed-births", frame_id="mr-workbench",
+                state_table_path=root / "states.csv", fly2_path=root / "source.fly2",
+                receipt_path=receipt)
+            frozen = {path: path.read_bytes() for path in (receipt, root / "states.csv", root / "source.fly2")}
+            output = root / "selected.fly2"
+            code = "import runpy,sys;sys.path.insert(0,sys.argv.pop(1));runpy.run_module(sys.argv.pop(1),run_name='__main__')"
+            def invoke(module, *arguments):
+                return subprocess.run([sys.executable, "-I", "-B", "-c", code,
+                    str(library), module, *map(str, arguments)], cwd=root,
+                    timeout=30, capture_output=True, text=True, check=False)
+            result = invoke("msplatform.applications.mr_bunch_source", "materialize",
+                "--receipt", receipt, "--particle-id-min", 97, "--particle-id-max", 98,
+                "--output", output)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(json.loads(result.stdout)["simion_particle_id_offset"], 96)
+            expected = resolve_bunch_source_interval(receipt_path=receipt,
+                particle_id_min=97, particle_id_max=98)
+            self.assertEqual(output.read_bytes(), expected["fly2"].encode("utf-8"))
+            provider = self._write_provider_receipt(root / "provider.json")
+            created = invoke("msplatform.applications.mr_bunch_source", "materialize-source",
+                "--definition", CANDIDATE_DEFINITION, "--geometry-contract", GEOMETRY_CONTRACT,
+                "--accelerator-provider-receipt", provider, "--state-table", root / "created.csv",
+                "--fly2", root / "created.fly2", "--receipt", root / "created.receipt.json")
+            self.assertEqual(created.returncode, 0, created.stdout + created.stderr)
+            self.assertIn("MRTOF_BUNCH_SOURCE_MATERIALIZE=PASS N=100", created.stdout)
+            self.assertEqual(load_verified_bunch_source_receipt(root / "created.receipt.json")["particle_count"], 100)
+            for module, verb in (("msplatform.backends.simion.mr_bunch_source", "freeze-schedule"),
+                                 ("msplatform.backends.simion.mrtof_batch_flight", "materialize")):
+                refused = invoke(module, verb)
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertIn("No module named", refused.stderr)
+            changed = json.loads(receipt.read_text(encoding="utf-8"))
+            changed["clock_basis"] = "different_epoch"
+            receipt.write_text(json.dumps(changed), encoding="utf-8")
+            refused = invoke("msplatform.applications.mr_bunch_source", "materialize",
+                "--receipt", receipt, "--particle-id-min", 97, "--particle-id-max", 98,
+                "--output", root / "refused.fly2")
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn("receipt identity is invalid", refused.stderr)
+            self.assertFalse((root / "refused.fly2").exists())
+            receipt.write_bytes(frozen[receipt])
+            self.assertEqual({path: path.read_bytes() for path in frozen}, frozen)
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows source guards")
+    def test_frozen_source_reads_preserve_held_file_identity(self) -> None:
+        from contextlib import ExitStack
+        from msplatform.io.file_identity import guarded_file_identity
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            receipt_path = root / "receipt.json"
+            materialize_bunch_source(controlled_focus_pair=_focus_pair(), states=_states(100), mother_particle_count=1000,
+                source_profile_id="held-births", frame_id="mr-workbench",
+                state_table_path=root / "states.csv", fly2_path=root / "source.fly2",
+                receipt_path=receipt_path)
+            paths = [receipt_path, root / "states.csv", root / "source.fly2"]
+            original = {path: path.read_bytes() for path in paths}
+            with ExitStack() as held:
+                for path in paths:
+                    held.enter_context(guarded_file_identity(path))
+                verified = load_verified_bunch_source_receipt(receipt_path)
+                self.assertEqual(verified["particle_count"], 100)
+                selected = resolve_bunch_source_interval(receipt_path=receipt_path,
+                    particle_id_min=97, particle_id_max=98)
+                self.assertEqual(selected["particle_ids"], [97, 98])
+                for path in paths:
+                    with self.assertRaises(PermissionError):
+                        with path.open("ab"):
+                            pass
+                    with self.assertRaises(PermissionError):
+                        path.unlink()
+                    self.assertEqual(path.read_bytes(), original[path])
+            self.assertEqual({path: path.read_bytes() for path in paths}, original)
+
+    def test_timing_science_imports_without_execution_or_vendor_modules(self) -> None:
+        source_root = Path(__file__).resolve().parents[4] / "src"
+        code = """
+import importlib.abc
+import sys
+sys.path.insert(0, sys.argv[1])
+class RejectRuntime(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname.startswith(("msplatform.backends", "msplatform.adapters",
+                                "msplatform.applications", "msplatform.execution",
+                                "msplatform.workflows", "msplatform.store")):
+            raise AssertionError(fullname)
+sys.meta_path.insert(0, RejectRuntime())
+from msplatform.components.multi_reflection_tof import bunch_timing
+assert bunch_timing.derive_bunch_pulse_schedule.__module__ == bunch_timing.__name__
+assert bunch_timing.validate_fixed_global_pulse_events.__module__ == bunch_timing.__name__
+assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bunch_timing.__name__
+"""
+        result = subprocess.run(
+            [sys.executable, "-I", "-B", "-c", code, str(source_root)],
+            cwd=source_root.parent, timeout=15, capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_new_source_creation_rejects_retired_versions_and_placement_shapes(self) -> None:
+        import copy
+        source = json.loads(CANDIDATE_DEFINITION.read_text(encoding="utf-8"))
+        cases = []
+        for version in (1, 2, 3, 4.0, True):
+            value = copy.deepcopy(source)
+            value["schema_version"] = version
+            cases.append((str(version), value, "definition identity is invalid"))
+        for field in ("center_workbench_mm", "center_offset_workbench_mm", "center_authority"):
+            value = copy.deepcopy(source)
+            value[field] = [0, -55, -60]
+            cases.append((field, value, "retired bunch source placement"))
+        value = copy.deepcopy(source)
+        value["undefined_source_option"] = 1
+        cases.append(("unknown", value, "unknown bunch source definition fields"))
+        for label, definition, message in cases:
+            with self.subTest(case=label), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                path = root / "definition.json"
+                path.write_text(json.dumps(definition), encoding="utf-8")
+                with self.assertRaisesRegex(ModelContractError, message):
+                    materialize_bunch_source_from_definition(definition_path=path,
+                        geometry_contract_path=GEOMETRY_CONTRACT,
+                        accelerator_provider_receipt_path=self._write_provider_receipt(root / "provider.json"),
+                        state_table_path=root / "states.csv", fly2_path=root / "source.fly2",
+                        receipt_path=root / "receipt.json")
+                for name in ("states.csv", "source.fly2", "receipt.json"):
+                    self.assertFalse((root / name).exists())
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.assertRaisesRegex(ModelContractError, "explicit current sentinel metadata"):
+                materialize_bunch_source(states=_states(100), mother_particle_count=1000,
+                    source_profile_id="undefined-mode", frame_id="mr-workbench",
+                    state_table_path=root / "states.csv", fly2_path=root / "source.fly2",
+                    receipt_path=root / "receipt.json")
+            self.assertFalse((root / "states.csv").exists())
+
+    def test_original_legacy_source_bytes_remain_read_only(self) -> None:
+        import hashlib
+        fixture_path = Path(__file__).with_name("fixtures") / "mr_bunch_source_legacy_read.json"
+        original_bytes = fixture_path.read_bytes()
+        fixture = json.loads(original_bytes)
+        original_receipt = fixture["original_receipt_utf8"].encode("utf-8")
+        self.assertEqual(hashlib.sha256(original_receipt).hexdigest(), fixture["original_receipt_sha256"])
+        receipt = json.loads(original_receipt)
+        self.assertEqual(receipt["sampling_method"], "center_first_halton_position_energy_angle_v1")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            # Relocate only the declared paths in a private copy; keep original receipt and payload bytes sealed.
+            for key, name in (("state_table", "states.csv"), ("fly2", "source.fly2")):
+                path = root / name
+                path.write_bytes(fixture["payloads"][name].encode("utf-8"))
+                self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), receipt[key]["sha256"])
+                receipt[key]["path"] = str(path)
+            path = root / "receipt.json"
+            path.write_text(json.dumps(receipt), encoding="utf-8", newline="\n")
+            verified = load_verified_bunch_source_receipt(path)
+            self.assertEqual(verified, receipt)
+            self.assertEqual(verified["particle_count"], 100)
+        self.assertEqual(fixture_path.read_bytes(), original_bytes)
+
     def test_controlled_slow_energy_list_publishes_seven_pure_probe_states(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -53,7 +233,7 @@ class BunchSourceAndScheduleTest(unittest.TestCase):
                               controlled_slow_energy_half_spans_ev_per_charge=[0.1, 0.2, 0.3])
             path = root / "definition.json"
             path.write_text(json.dumps(definition), encoding="utf-8")
-            receipt = materialize_bunch_source_from_definition(
+            receipt = materialize_bunch_source_from_definition(geometry_contract_path=GEOMETRY_CONTRACT, accelerator_provider_receipt_path=self._write_provider_receipt(root / "provider.json"),
                 definition_path=path, state_table_path=root / "states.csv",
                 fly2_path=root / "source.fly2", receipt_path=root / "receipt.json",
             )
@@ -77,7 +257,7 @@ class BunchSourceAndScheduleTest(unittest.TestCase):
             damaged["controlled_slow_energy_pairs"] = [dict(p) for p in receipt["controlled_slow_energy_pairs"]]
             damaged["controlled_slow_energy_pairs"][2]["positive_particle_id"] = 5
             (root / "receipt.json").write_text(json.dumps(damaged), encoding="utf-8")
-            with self.assertRaisesRegex(CandidateContractError, "slow-energy pairs"):
+            with self.assertRaisesRegex(ModelContractError, "slow-energy pairs"):
                 load_verified_bunch_source_receipt(root / "receipt.json")
 
     def test_controlled_slow_energy_list_rejects_mixed_or_invalid_heads(self) -> None:
@@ -100,19 +280,162 @@ class BunchSourceAndScheduleTest(unittest.TestCase):
                 definition.update(mutation)
                 path = root / "definition.json"
                 path.write_text(json.dumps(definition), encoding="utf-8")
-                with self.assertRaises(CandidateContractError):
-                    materialize_bunch_source_from_definition(
+                with self.assertRaises(ModelContractError):
+                    materialize_bunch_source_from_definition(geometry_contract_path=GEOMETRY_CONTRACT, accelerator_provider_receipt_path=self._write_provider_receipt(root / "provider.json"),
                         definition_path=path, state_table_path=root / "states.csv",
                         fly2_path=root / "source.fly2", receipt_path=root / "receipt.json",
                     )
 
+    def _inert_source_session(self, root):
+        """Software action fixture only: no Store, ready Stage, host or native authority."""
+        from types import SimpleNamespace
+        from msplatform.execution.processes import ProcessExecutionError
+        root.mkdir(exist_ok=True)
+        session = SimpleNamespace(artifact_run_dir=root, run_dir=root, input_dir=root / "inputs",
+            result_dir=root / "results", log_dir=root / "logs", run_config=root / "run_config.json",
+            context=SimpleNamespace(python_executable=Path(sys.executable).resolve()), file_roles={}, calls=[])
+        for path in (session.input_dir, session.result_dir, session.log_dir):
+            path.mkdir(exist_ok=True)
+        session.run_config.write_text(json.dumps({"inputs": {}, "parameters": {}}))
+        def declare(path, role):
+            session.file_roles[str(path)] = role
+            return path
+        def add_input(name, record):
+            config = json.loads(session.run_config.read_text())
+            config["inputs"][name] = record["path"]
+            session.run_config.write_text(json.dumps(config))
+        def run_process(operation_id, **kwargs):
+            session.calls.append((operation_id, kwargs))
+            result = subprocess.run([str(kwargs["executable"]), *kwargs["arguments"]], cwd=root,
+                timeout=30, capture_output=True, check=False)
+            (session.log_dir / "operation_0001.stdout.log").write_bytes(result.stdout)
+            (session.log_dir / "operation_0001.stderr.log").write_bytes(result.stderr)
+            if result.returncode:
+                raise ProcessExecutionError("actual installed software worker failed", {"exit_code": result.returncode})
+            return {"software_fixture": True, "returncode": result.returncode}
+        session.declare_file, session.add_input, session.run_process = declare, add_input, run_process
+        return session
+
     def test_publisher_uses_parent_store_without_capacity_owner(self) -> None:
-        source = (PROJECT.parents[3] / "src/msplatform/workflows/resources/run_publish_bunch_source.ps1").read_text(encoding="utf-8-sig")
-        self.assertIn("PackagePath", source)
-        for token in ("New-RunPackage", "Enter-ArtifactWorkflowCapacitySession",
-                      "Update-ArtifactWorkflowCapacitySession", "Exit-ArtifactWorkflowCapacitySession",
-                      "Write-VerifiedRunManifest", "Complete-FailedRun", "Apply-RunArtifactRetention"):
-            self.assertNotIn(token, source)
+        from msplatform.applications import mr_bunch_source as owner
+        from unittest.mock import patch
+        from msplatform.execution import owner as lifecycle
+        from types import SimpleNamespace
+        resource = PROJECT.parents[3] / "src/msplatform/workflows/resources/run_publish_bunch_source.ps1"
+        self.assertFalse(resource.exists())
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            provider = self._write_provider_receipt(root / "provider.json")
+            store, context = object(), SimpleNamespace(python_executable=Path(sys.executable).resolve())
+            arguments = dict(SourceDefinitionPath=str(CANDIDATE_DEFINITION), GeometryContractPath=str(GEOMETRY_CONTRACT),
+                AcceleratorProviderReceiptPath=str(provider), RunId="same-run", PythonExe=sys.executable,
+                WorkspaceRoot=str(root), ArtifactRoot=str(root))
+            with patch.object(lifecycle, "current_managed_native_store", return_value={"store": store}), \
+                    patch.object(lifecycle, "run_managed_stage", return_value={"software_fixture": True}) as managed:
+                actual = owner.execute_source(context, artifact_store=store, run_id="same-run", arguments=arguments,
+                    policy={"policy": 1}, retention={"class": "solver_review"}, limits={"threads": 1}, committed_new_bytes=12345)
+            self.assertEqual(actual, {"software_fixture": True})
+            launch = managed.call_args.kwargs
+            self.assertEqual(launch["expected_operation_ids"], ["source_action"])
+            self.assertEqual(launch["operation_dependencies"], {})
+            self.assertEqual(launch["descriptor"], dict(project="multi_reflection_tof",
+                mode="deterministic_bunch_source_materialization", software=["Python 3.11"]))
+            self.assertEqual(launch["run_id"], "same-run")
+            self.assertEqual(launch["committed_new_bytes"], 12345)
+            self.assertEqual(launch["protected_paths"], [CANDIDATE_DEFINITION.resolve(), GEOMETRY_CONTRACT.resolve(), provider.resolve()])
+            self.assertIs(launch["action"].func, owner._source_action)
+            self.assertIs(launch["artifact_store"], store)
+
+    def test_source_action_real_installed_worker_matches_original_materializer_bytes(self):
+        from msplatform.applications import mr_bunch_source as owner
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            provider = self._write_provider_receipt(root / "provider.json")
+            session = self._inert_source_session(root / "software-action")
+            inputs = {path: path.read_bytes() for path in (CANDIDATE_DEFINITION, GEOMETRY_CONTRACT, provider)}
+            result = owner._source_action(session, definition=CANDIDATE_DEFINITION,
+                geometry=GEOMETRY_CONTRACT, provider_receipt=provider, limits={"threads": 1})
+            self.assertEqual(result["status"], "success")
+            receipt = session.artifact_run_dir / result["summary"]["source_receipt"]
+            self.assertEqual(owner.load_verified_bunch_source_receipt(receipt)["particle_count"], 100)
+            self.assertEqual(result["summary"]["qualification"], "deterministic_source_materialized")
+            self.assertEqual(result["summary"]["schema_version"], 2)
+            self.assertEqual(result["summary"]["source_receipt"], "results/bunch_source_receipt.json")
+            call = session.calls[0]
+            self.assertEqual(call[0], "source_action")
+            self.assertEqual(call[1]["arguments"][:5], ["-I", "-B", "-m", "msplatform.applications.mr_bunch_source", "materialize-source"])
+            self.assertEqual(call[1]["role"], "GATE")
+            self.assertEqual(call[1]["stage"], "mr_native_condition")
+            outputs = [session.result_dir / name for name in ("bunch_source_states.csv", "bunch_source.fly2", "bunch_source_receipt.json")]
+            expected = {path: path.read_bytes() for path in outputs}
+            for path in outputs:
+                self.assertIn(path, result["required_output_paths"])
+                path.unlink()
+            owner.materialize_bunch_source_from_definition(
+                definition_path=session.input_dir / "bunch_source_definition.json",
+                geometry_contract_path=session.input_dir / "geometry_contract.json",
+                accelerator_provider_receipt_path=session.input_dir / "accelerator_provider_receipt.json",
+                state_table_path=outputs[0], fly2_path=outputs[1], receipt_path=outputs[2])
+            self.assertEqual({path: path.read_bytes() for path in outputs}, expected)
+            self.assertEqual({path: path.read_bytes() for path in inputs}, inputs)
+            self.assertEqual(len(session.calls), 1)
+
+    def test_source_action_wrong_authority_preserves_original_bytes_and_failure_logs(self):
+        from msplatform.applications import mr_bunch_source as owner
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            provider = self._write_provider_receipt(root / "provider.json")
+            data = json.loads(provider.read_text())
+            data["mrtof_projection"]["geometry"]["acceleration_direction"] = "+z"
+            provider.write_text(json.dumps(data))
+            original = provider.read_bytes()
+            session = self._inert_source_session(root / "refused-action")
+            result = owner._source_action(session, definition=CANDIDATE_DEFINITION,
+                geometry=GEOMETRY_CONTRACT, provider_receipt=provider, limits={"threads": 1})
+            self.assertEqual(result["status"], "failed")
+            self.assertEqual(result["summary"]["failure_stage"], "materialize_source")
+            self.assertEqual(result["summary"]["reason"], "Bunch source materialization failed.")
+            self.assertEqual(provider.read_bytes(), original)
+            self.assertFalse((session.result_dir / "bunch_source_receipt.json").exists())
+            self.assertTrue((session.log_dir / "operation_0001.stderr.log").read_bytes())
+            self.assertIn(session.log_dir / "operation_0001.stderr.log", result["output_paths"])
+            self.assertEqual(len(session.calls), 1)
+
+    def test_source_publication_guards_current_inputs_and_refuses_foreign_requests(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from msplatform.applications import mr_bunch_source as owner
+        from msplatform.execution import owner as lifecycle
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            provider = self._write_provider_receipt(root / "provider.json")
+            original = provider.read_bytes()
+            context, store = SimpleNamespace(python_executable=Path(sys.executable).resolve()), object()
+            arguments = dict(SourceDefinitionPath=str(CANDIDATE_DEFINITION), GeometryContractPath=str(GEOMETRY_CONTRACT),
+                AcceleratorProviderReceiptPath=str(provider), RunId="same-run", PythonExe=sys.executable,
+                WorkspaceRoot=str(root), ArtifactRoot=str(root / "not-created"))
+            def stopped(*args, **kwargs):
+                with self.assertRaises(PermissionError):
+                    provider.write_bytes(b"changed")
+                raise RuntimeError("original stopped publication")
+            with patch.object(lifecycle, "current_managed_native_store", return_value={"store": store}), \
+                    patch.object(lifecycle, "run_managed_stage", side_effect=stopped):
+                with self.assertRaisesRegex(RuntimeError, "original stopped publication"):
+                    owner.execute_source(context, artifact_store=store, run_id="same-run", arguments=arguments,
+                        policy={}, retention={}, limits={}, committed_new_bytes=1)
+            self.assertEqual(provider.read_bytes(), original)
+            provider.write_bytes(original)  # Its read guard was released after the failure.
+            for scope, changes in ((None, {}), ({"store": object()}, {}), ({"store": store}, {"RunId": "wrong"}),
+                                    ({"store": store}, {"script_name": "retired.ps1"}),
+                                    ({"store": store}, {"PythonExe": str(root / "wrong-python")})):
+                with self.subTest(scope=scope, changes=changes), \
+                        patch.object(lifecycle, "current_managed_native_store", return_value=scope), \
+                        patch.object(lifecycle, "run_managed_stage") as managed:
+                    with self.assertRaises(ValueError):
+                        owner.execute_source(context, artifact_store=store, run_id="same-run",
+                            arguments=dict(arguments, **changes), policy={}, retention={}, limits={}, committed_new_bytes=1)
+                    managed.assert_not_called()
+            self.assertFalse((root / "not-created").exists())
 
     def test_gaussian_formal_energy_receipt_and_pairing(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -154,7 +477,7 @@ class BunchSourceAndScheduleTest(unittest.TestCase):
                                      {k: v for k, v in rows[0].items() if k != "kinetic_energy_ev"})
             definition["angular_full_width_deg"] = 0.1
             path.write_text(json.dumps(definition), encoding="utf-8")
-            with self.assertRaisesRegex(CandidateContractError, "zero-angle"):
+            with self.assertRaisesRegex(ModelContractError, "zero-angle"):
                 materialize_bunch_source_from_definition(
                     definition_path=path, geometry_contract_path=GEOMETRY_CONTRACT,
                     accelerator_provider_receipt_path=provider,
@@ -178,14 +501,21 @@ class BunchSourceAndScheduleTest(unittest.TestCase):
 
     def _definition(self) -> dict:
         return {
-            "schema_version": 1,
+            "schema_version": 4,
             "role": "mrtof_ideal_bunch_source_definition",
             "status": "frozen",
-            "source_profile_id": "full_mrtof_ideal_bunch_v1",
-            "frame_id": "mrtof_workbench_v2",
+            "source_profile_id": "full_mrtof_ideal_bunch_v4",
+            "frame_id": read_current_physical_model(GEOMETRY_CONTRACT).document["coordinate_system"]["frame_id"],
             "particle_count": 100,
             "mother_particle_count": 1000,
-            "center_workbench_mm": [0.0, -55.0, -60.0],
+            "center_rule": "resolved_provider_accelerator_release_position",
+            "source_y_offset_mm": -55.0 - derive_two_zone_placement(read_current_physical_model(GEOMETRY_CONTRACT).document).focus_y_mm,
+            "field_cache_dependency": "none",
+            "cohort_role": "controlled_diagnostic",
+            "coordinate_semantics": {
+                "x": "transverse_mirror_focusing", "y": "slow_drift_positive_stripe_function_argument",
+                "z": "fast_reflection_and_acceleration_axis", "workbench_from_project": "identity",
+            },
             "aperture_plane_axes": [0, 1],
             "acceleration_axis": 2,
             "position_radius_mm": 0.1,
@@ -214,7 +544,7 @@ class BunchSourceAndScheduleTest(unittest.TestCase):
             "continue_main_drift": True,
             "x_symmetry_plane_constraint": False,
         }
-        with self.assertRaisesRegex(CandidateContractError, "complete 3-D flight scope"):
+        with self.assertRaisesRegex(ModelContractError, "complete 3-D flight scope"):
             solver_problem_identity_from_trial_receipt(trial)
 
     def test_solver_identity_requires_target_k_and_derived_half_count(self) -> None:
@@ -229,7 +559,7 @@ class BunchSourceAndScheduleTest(unittest.TestCase):
             "inputs": {"reviewed_contract_sha256": "a" * 64},
             "flight_scope": "complete_three_dimensional_static_return",
         }
-        with self.assertRaisesRegex(CandidateContractError, "target_drift_period_ratio"):
+        with self.assertRaisesRegex(ModelContractError, "target_drift_period_ratio"):
             solver_problem_identity_from_trial_receipt(trial)
 
     def test_bunch_sampler_projects_the_common_cylinder_phase_space(self) -> None:
@@ -283,7 +613,7 @@ class BunchSourceAndScheduleTest(unittest.TestCase):
             for count in (100, 1000):
                 states = _states(count)
                 table = root / f"n{count}.csv"
-                receipt = materialize_bunch_source(
+                receipt = materialize_bunch_source(controlled_focus_pair=_focus_pair(),
                     states=states, mother_particle_count=1000,
                     source_profile_id="full_mrtof_ideal_bunch_v1",
                     frame_id="mrtof_workbench_v2",
@@ -304,13 +634,13 @@ class BunchSourceAndScheduleTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             table, fly2, receipt_path = root / "source.csv", root / "source.fly2", root / "source.json"
-            materialize_bunch_source(
+            materialize_bunch_source(controlled_focus_pair=_focus_pair(),
                 states=_states(100), mother_particle_count=1000,
                 source_profile_id="full_mrtof_ideal_bunch_v1", frame_id="mrtof_workbench_v2",
                 state_table_path=table, fly2_path=fly2, receipt_path=receipt_path,
             )
             fly2.write_text(fly2.read_text(encoding="utf-8") + "-- changed\n", encoding="utf-8")
-            with self.assertRaisesRegex(CandidateContractError, "fly2 identity changed"):
+            with self.assertRaisesRegex(ModelContractError, "fly2 identity changed"):
                 load_verified_bunch_source_receipt(receipt_path)
 
     def test_complete_frozen_definition_is_the_only_source_materialization_authority(self) -> None:
@@ -320,7 +650,7 @@ class BunchSourceAndScheduleTest(unittest.TestCase):
             definition_path.write_text(
                 json.dumps(self._definition()), encoding="utf-8"
             )
-            receipt = materialize_bunch_source_from_definition(
+            receipt = materialize_bunch_source_from_definition(geometry_contract_path=GEOMETRY_CONTRACT, accelerator_provider_receipt_path=self._write_provider_receipt(root / "provider.json"),
                 definition_path=definition_path,
                 state_table_path=root / "source.csv",
                 fly2_path=root / "source.fly2",
@@ -333,8 +663,8 @@ class BunchSourceAndScheduleTest(unittest.TestCase):
             incomplete = self._definition()
             del incomplete["angular_full_width_deg"]
             definition_path.write_text(json.dumps(incomplete), encoding="utf-8")
-            with self.assertRaisesRegex(CandidateContractError, "angular_full_width_deg"):
-                materialize_bunch_source_from_definition(
+            with self.assertRaisesRegex(ModelContractError, "angular_full_width_deg"):
+                materialize_bunch_source_from_definition(geometry_contract_path=GEOMETRY_CONTRACT, accelerator_provider_receipt_path=self._write_provider_receipt(root / "provider.json"),
                     definition_path=definition_path,
                     state_table_path=root / "bad.csv",
                     fly2_path=root / "bad.fly2",
@@ -350,7 +680,7 @@ class BunchSourceAndScheduleTest(unittest.TestCase):
             definition_path = root / "definition.json"
             definition_path.write_text(json.dumps(definition), encoding="utf-8")
             receipt_path = root / "source.json"
-            receipt = materialize_bunch_source_from_definition(
+            receipt = materialize_bunch_source_from_definition(geometry_contract_path=GEOMETRY_CONTRACT, accelerator_provider_receipt_path=self._write_provider_receipt(root / "provider.json"),
                 definition_path=definition_path,
                 state_table_path=root / "source.csv",
                 fly2_path=root / "source.fly2",
@@ -378,7 +708,7 @@ class BunchSourceAndScheduleTest(unittest.TestCase):
                 fly2_path=root / "source.fly2",
                 receipt_path=root / "source.json",
             )
-            contract = load_contract(GEOMETRY_CONTRACT)
+            contract = read_current_physical_model(GEOMETRY_CONTRACT).document
             placement = derive_two_zone_placement(contract)
             definition = json.loads(CANDIDATE_DEFINITION.read_text(encoding="utf-8"))
             expected = [
@@ -477,7 +807,7 @@ class BunchSourceAndScheduleTest(unittest.TestCase):
             )
             self.assertEqual(frozen_receipt["particle_count"], 100)
             frozen_definition.write_text("{}\n", encoding="utf-8")
-            with self.assertRaisesRegex(CandidateContractError, "definition identity changed"):
+            with self.assertRaisesRegex(ModelContractError, "definition identity changed"):
                 load_verified_bunch_source_receipt(root / "bound.json")
 
     def test_schema4_formal_volume_source_contains_no_controlled_head(self) -> None:
@@ -533,7 +863,7 @@ class BunchSourceAndScheduleTest(unittest.TestCase):
                 mutate(definition)
                 path = root / "definition.json"
                 path.write_text(json.dumps(definition), encoding="utf-8")
-                with self.assertRaisesRegex(CandidateContractError, message):
+                with self.assertRaisesRegex(ModelContractError, message):
                     materialize_bunch_source_from_definition(
                         definition_path=path,
                         geometry_contract_path=GEOMETRY_CONTRACT,
@@ -547,7 +877,7 @@ class BunchSourceAndScheduleTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source_receipt_path = root / "source.json"
-            materialize_bunch_source(
+            materialize_bunch_source(controlled_focus_pair=_focus_pair(),
                 states=_states(100), mother_particle_count=1000,
                 source_profile_id="full_mrtof_ideal_bunch_v1",
                 frame_id="mrtof_workbench_v2",
@@ -600,7 +930,7 @@ class BunchSourceAndScheduleTest(unittest.TestCase):
             self.assertAlmostEqual(schedule["pulse_off_time_us"], 1.803)
             trial["accelerator_pulse"]["mode"] = "fixed_global_time"
             trial_path.write_text(json.dumps(trial), encoding="utf-8")
-            with self.assertRaisesRegex(CandidateContractError, "static accelerator"):
+            with self.assertRaisesRegex(ModelContractError, "static accelerator"):
                 freeze_bunch_pulse_schedule_from_files(
                     source_receipt_path=source_receipt_path,
                     pilot_log_path=log_path,
@@ -613,7 +943,7 @@ class BunchSourceAndScheduleTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source_receipt_path = root / "source.json"
-            materialize_bunch_source(
+            materialize_bunch_source(controlled_focus_pair=_focus_pair(),
                 states=_states(100), mother_particle_count=1000,
                 source_profile_id="interval_schedule_test",
                 frame_id="mrtof_workbench_v2",
@@ -669,7 +999,7 @@ class BunchSourceAndScheduleTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source_receipt_path = root / "source.json"
-            materialize_bunch_source(
+            materialize_bunch_source(controlled_focus_pair=_focus_pair(),
                 states=_states(100), mother_particle_count=1000,
                 source_profile_id="complete_interval_schedule_test",
                 frame_id="mrtof_workbench_v2",
@@ -720,24 +1050,6 @@ class BunchSourceAndScheduleTest(unittest.TestCase):
             )
             self.assertEqual(schedule["source_cohort"], interval["source_cohort"])
             self.assertEqual(schedule["safe_exit_definition"]["event_count"], 100)
-
-    def test_current_schedule_has_no_old_backend_alias(self) -> None:
-        from msplatform.backends.simion import mr_bunch_source as old
-        from msplatform.applications import mr_bunch_source as current
-        for name in ('freeze_bunch_pulse_schedule_from_files','load_verified_bunch_source_receipt',
-                     'resolve_bunch_source_interval','derive_bunch_pulse_schedule',
-                     'solver_problem_identity_from_trial_receipt','validate_fixed_global_pulse_events',
-                     'source_cohort_identity','render_bunch_fly2'):
-            self.assertFalse(hasattr(old,name),name)
-        with self.assertRaises(SystemExit) as refused:
-            current.main(['freeze-schedule','--output','not-managed.json'])
-        self.assertEqual(refused.exception.code,2)
-        from unittest.mock import patch
-        with patch('sys.argv',['mr_bunch_source','freeze-schedule']),self.assertRaises(SystemExit) as refused_old:
-            old.main()
-        self.assertEqual(refused_old.exception.code,2)
-        repo = Path(__file__).resolve().parents[4]
-        self.assertFalse((repo/'src/msplatform/workflows/resources/freeze_bunch_pulse_schedule_action.ps1').exists())
 
     def test_schedule_uses_last_unique_safe_exit_plus_explicit_guard(self) -> None:
         events = [
@@ -794,7 +1106,7 @@ class BunchSourceAndScheduleTest(unittest.TestCase):
         )
         self.assertAlmostEqual(schedule["pulse_off_time_us"], 1.9)
         self.assertAlmostEqual(schedule["additional_common_envelope_margin_us"], 0.058)
-        with self.assertRaisesRegex(CandidateContractError, "precedes"):
+        with self.assertRaisesRegex(ModelContractError, "precedes"):
             derive_bunch_pulse_schedule(**arguments, pulse_off_time_us=1.841)
 
     def test_safe_exit_event_is_accepted_by_the_production_log_parser(self) -> None:
@@ -819,14 +1131,14 @@ class BunchSourceAndScheduleTest(unittest.TestCase):
             "source_cohort_identity": {"state": "x"},
             "solver_problem_identity": {"solver": "x"},
         }
-        with self.assertRaisesRegex(CandidateContractError, "exactly one"):
+        with self.assertRaisesRegex(ModelContractError, "exactly one"):
             derive_bunch_pulse_schedule(events=[], **arguments)
-        with self.assertRaisesRegex(CandidateContractError, "exactly one"):
+        with self.assertRaisesRegex(ModelContractError, "exactly one"):
             derive_bunch_pulse_schedule(events=valid + valid, **arguments)
         wrong = [{**valid[0], "vz_mm_us": 1.0}]
-        with self.assertRaisesRegex(CandidateContractError, "non-injection"):
+        with self.assertRaisesRegex(ModelContractError, "non-injection"):
             derive_bunch_pulse_schedule(events=wrong, **arguments)
-        with self.assertRaisesRegex(CandidateContractError, "at least one"):
+        with self.assertRaisesRegex(ModelContractError, "at least one"):
             derive_bunch_pulse_schedule(events=valid, **{**arguments, "guard_us": 0.001})
 
     def test_schedule_rejects_pre_exit_terminal(self) -> None:
@@ -835,7 +1147,7 @@ class BunchSourceAndScheduleTest(unittest.TestCase):
             {"kind": "accelerator_safe_exit", "ion": 1, "t_us": 1.8,
              "from_instance": 3, "to_instance": 1, "vz_mm_us": -10.0},
         ]
-        with self.assertRaisesRegex(CandidateContractError, "terminated before"):
+        with self.assertRaisesRegex(ModelContractError, "terminated before"):
             derive_bunch_pulse_schedule(
                 events=events, expected_particle_ids=[1], guard_us=0.002,
                 pilot_maximum_step_us=0.002,
@@ -875,12 +1187,12 @@ class BunchSourceAndScheduleTest(unittest.TestCase):
                          "t_us": 1.802, "scheduled_t_us": 1.802, "instance": 1.0,
                          "trigger": "fixed_global_time"}
                 self.assertEqual(validate_fixed_global_pulse_events(events=[event], **args)["status"], "pass")
-                with self.assertRaisesRegex(CandidateContractError, "remained in the accelerator"):
+                with self.assertRaisesRegex(ModelContractError, "remained in the accelerator"):
                     validate_fixed_global_pulse_events(events=[{**event, "instance": accelerator}], **args)
                 for invalid in (None, -1, True, 1.5):
-                    with self.assertRaisesRegex(CandidateContractError, "valid pulse-off instance"):
+                    with self.assertRaisesRegex(ModelContractError, "valid pulse-off instance"):
                         validate_fixed_global_pulse_events(events=[{**event, "instance": invalid}], **args)
-                with self.assertRaisesRegex(CandidateContractError, "accelerator instance"):
+                with self.assertRaisesRegex(ModelContractError, "accelerator instance"):
                     validate_fixed_global_pulse_events(events=[event], **{**args, "accelerator_instance": 2})
 
     def test_fixed_global_pulse_requires_one_same_time_event_per_particle(self) -> None:
@@ -895,12 +1207,12 @@ class BunchSourceAndScheduleTest(unittest.TestCase):
             time_tolerance_us=1e-12,
         )
         self.assertEqual(result["event_count"], 2)
-        with self.assertRaisesRegex(CandidateContractError, "exactly one"):
+        with self.assertRaisesRegex(ModelContractError, "exactly one"):
             validate_fixed_global_pulse_events(
                 events=events[:1], expected_particle_ids=[1, 2], pulse_off_time_us=1.842,
                 time_tolerance_us=1e-12,
             )
-        with self.assertRaisesRegex(CandidateContractError, "remained in the accelerator"):
+        with self.assertRaisesRegex(ModelContractError, "remained in the accelerator"):
             validate_fixed_global_pulse_events(
                 events=[{**event, "instance": 3} for event in events],
                 expected_particle_ids=[1, 2], pulse_off_time_us=1.842,

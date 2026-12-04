@@ -12,8 +12,8 @@ import unittest
 from unittest.mock import patch
 
 from msplatform.inputs.tracing_author import read_trace_author
-from msplatform.workflows.tracing import run_recipe
-from tests.contracts.test_support.oa_focus_study import make_focus_recipe
+from msplatform.compute.trace_input import calculate_trace_input
+from tests.contracts.test_support.oa_focus_native_input import make_focus_native_input
 
 
 class PublicOaFocusStoreTests(unittest.TestCase):
@@ -24,7 +24,8 @@ class PublicOaFocusStoreTests(unittest.TestCase):
         from msplatform.execution.capacity_ledger import initialize_capacity_ledger
         from msplatform.execution import run_session
         from msplatform.storage import ArtifactStore
-        from msplatform.workflows.oa_focus_store_analysis import publish_focus_analysis
+        from msplatform.compute.api import calculate
+        from msplatform.compute.oa_focus import FocusTraceAnalysisRequest
         with (nullcontext(tempfile.mkdtemp(prefix='oa-focus-store-inert-', dir=os.environ['OA_FOCUS_TEST_EVIDENCE_ROOT']))
               if os.environ.get('OA_FOCUS_TEST_EVIDENCE_ROOT') else tempfile.TemporaryDirectory(prefix='oa-focus-store-inert-')) as directory:
             root=Path(directory); helper=NormalOwnerTests(); context=helper._context(root)
@@ -41,29 +42,25 @@ class PublicOaFocusStoreTests(unittest.TestCase):
             policy=root/'stages.json';policy.write_text(json.dumps(dict(schema_version=1,role='execution_stage_policy',stages=stages)))
             context=replace(context,capacity_policy_path=capacity,stage_policy_path=policy,tools={'simion':binary})
             artifact_root=context.workspace/'artifacts';artifact_root.mkdir(parents=True);initialize_capacity_ledger(artifact_root,objects=[])
-            author,_,_=make_focus_recipe(root/'author')
+            author,_,_=make_focus_native_input(root/'author')
             # Explicit synthetic small cohort; only this test's campaign copy is changed.
             campaign=author.parent/'focus_campaign.json';payload=json.loads(campaign.read_text())
             payload['release_spec']['particle_count']=3
             raw=(json.dumps(payload,indent=2)+'\n').encode();campaign.write_bytes(raw)
-            study_path=author.parent/'study.json';study=json.loads(study_path.read_text())
-            study['model_input_sources']['oa_focus_campaign']['sha256']=hashlib.sha256(raw).hexdigest()
-            study_bytes=(json.dumps(study,indent=2)+'\n').encode();study_path.write_bytes(study_bytes)
-            text=author.read_text();import re
-            author.write_text(re.sub(r'(?m)^sha256 = "[a-fA-F0-9]{64}"',
-                'sha256 = "'+hashlib.sha256(study_bytes).hexdigest()+'"',text,count=1))
+            native_input=json.loads(author.read_text())
+            native_input['model_input_sources']['oa_focus_campaign']['sha256']=hashlib.sha256(raw).hexdigest()
+            author.write_text(json.dumps(native_input,indent=2)+'\n',encoding='utf8')
             actual=run_session.run_observed_process
-            with patch('msplatform.backends.simion.tracing_execution.windows_binary_version',return_value='inert'), \
+            with patch('msplatform.applications.simion_tracing_execution.windows_binary_version',return_value='inert'), \
                  patch('msplatform.execution.run_session.run_observed_process',side_effect=partial(run_leaf,actual)) as observed:
-                result=run_recipe(author,context=context,artifact_root=root/'store',reserve_bytes=256*1024**2)
+                result=calculate_trace_input(author,context=context,artifact_root=root/'store',reserve_bytes=256*1024**2)
                 before=observed.call_count
-                repeated=run_recipe(author,context=context,artifact_root=root/'store',reserve_bytes=256*1024**2)
+                repeated=calculate_trace_input(author,context=context,artifact_root=root/'store',reserve_bytes=256*1024**2)
                 self.assertEqual(observed.call_count,before)
                 self.assertTrue(all(row['reused'] for row in repeated['provenance']['stages'].values()))
             self.assertEqual(result['run_state']['execution_status'],'succeeded')
             self.assertEqual(repeated['run_state']['execution_status'],'succeeded')
             store=ArtifactStore(root/'store')
-            report=publish_focus_analysis(store=store,source_run_id=result['run_id'],budget_bytes=64*1024**2,
-                exit_surface_id='oa_focus_exit',focus_surface_id='oa_focus_plane')
+            report=calculate(FocusTraceAnalysisRequest(result['run_id'],64*1024**2),artifact_store=store)
             self.assertIsNotNone(report)
-            self.assertEqual(read_trace_author(author).to_dict()['study']['document']['release']['release_spec']['particle_count'],3)
+            self.assertEqual(read_trace_author(author).to_dict()['resolved_release']['release_spec']['particle_count'],3)

@@ -1,4 +1,4 @@
-"""Resolve native tracing inputs from explicit immutable snapshots."""
+"""Validate native tracing from explicit immutable input snapshots."""
 from __future__ import annotations
 
 import base64
@@ -6,17 +6,39 @@ import copy
 from decimal import Decimal
 import hashlib
 from importlib.resources import files
-import json
 import math
 from pathlib import Path
 from typing import Any, Mapping
 
 from msplatform import assembly, components
+from msplatform.assembly.electrostatic_domain import ElectrostaticDomain
 from msplatform.contracts.machine_contracts import validate_schema
 from msplatform.contracts.species import validate_species
 from msplatform.io.file_identity import canonical_json_sha256
+from msplatform.io.strict_json import parse_json_object
 from msplatform.particle_release.release import validate_release_spec
 from msplatform.physics import CONSTANTS, GasEnvironment
+
+NATIVE_SCHEMA_VERSION = 4
+NATIVE_AUTHOR_FIELDS = frozenset({
+    "schema_version", "label", "component_requests", "composition", "drive", "physics",
+    "release", "numerics", "model_input_sources", "field_source", "particle_tracer",
+    "field_assembly_strategy", "particle_field_coupling", "recording", "constants_version",
+    "gas_environment",
+})
+# The physical source has one byte identity shared by independent technical
+# choices. Numerical controls and solver selection remain in each launcher.
+NATIVE_PHYSICAL_FIELDS = NATIVE_AUTHOR_FIELDS - {
+    'label', 'schema_version', 'field_source', 'particle_tracer',
+    'field_assembly_strategy', 'numerics',
+}
+NATIVE_TECHNICAL_FIELDS = frozenset({
+    'schema_version', 'label', 'physical_input', 'field_source',
+    'particle_tracer', 'field_assembly_strategy', 'numerics',
+})
+_NATIVE_RESOLVED_FIELDS = frozenset({
+    "assembly", "resolved_release", "resource_snapshots", "constants", "gas_data", "species", "input_id",
+})
 
 
 def _keys(value: Any, required: set[str], name: str) -> None:
@@ -41,28 +63,41 @@ def _decode(snapshot: dict) -> bytes:
 
 
 def _json(payload: bytes) -> dict:
-    def pairs(items):
-        result = {}
-        for key, value in items:
-            if key in result:
-                raise ValueError(f"duplicate JSON key: {key}")
-            result[key] = value
-        return result
-    def invalid(value):
-        raise ValueError(f"nonfinite JSON number: {value}")
-    value = json.loads(payload.decode("utf-8-sig"), object_pairs_hook=pairs, parse_constant=invalid)
-    if not isinstance(value, dict):
-        raise ValueError("study resource must be a JSON object")
-    return value
+    return parse_json_object(payload, source="frozen native input")
 
 
 def _relative_file_record(record: Any, name: str) -> None:
     _keys(record, {"path", "bytes", "sha256"}, name)
     path, size, digest = record["path"], record["bytes"], record["sha256"]
-    if (not isinstance(path, str) or not path or Path(path).is_absolute() or ".." in Path(path).parts
+    if (not isinstance(path, str) or not path or Path(path).anchor or ".." in Path(path).parts
             or type(size) is not int or size < 0 or not isinstance(digest, str) or len(digest) != 64
             or any(c not in "0123456789abcdefABCDEF" for c in digest)):
         raise ValueError(name + " requires a relative path, byte count and SHA-256")
+
+
+def physical_input_document(payload: bytes) -> dict:
+    """Decode the sole physical authority, never a technical override source."""
+    value = _json(payload)
+    _keys(value, NATIVE_PHYSICAL_FIELDS | {'schema_version', 'role'}
+          | ({'local_scope'} if 'local_scope' in value else set()), 'native physical input')
+    if (type(value['schema_version']) is not int or value['schema_version'] != NATIVE_SCHEMA_VERSION
+            or value['role'] != 'native_trace_physical_input'):
+        raise ValueError('native physical input requires its current schema 4 role')
+    return value
+
+
+def _validate_physical_binding(inputs: dict, resources: dict) -> None:
+    if 'physical_input' not in inputs:
+        return
+    record = inputs['physical_input']
+    _relative_file_record(record, 'physical input')
+    payload = _decode(resources.get('physical_input.json', {}))
+    if len(payload) != record['bytes'] or hashlib.sha256(payload).hexdigest().upper() != record['sha256'].upper():
+        raise ValueError('frozen physical input differs from its declared byte identity')
+    physical = physical_input_document(payload)
+    fields = NATIVE_PHYSICAL_FIELDS | ({'local_scope'} if 'local_scope' in physical else set())
+    if ('local_scope' in inputs) != ('local_scope' in physical) or any(inputs.get(key) != physical[key] for key in fields):
+        raise ValueError('resolved physical fields differ from the sole physical input')
 
 
 def _positive(value: Any, name: str) -> None:
@@ -101,46 +136,45 @@ def _tracing_numerics(value: dict, tracer: str) -> None:
             _positive(item, key)
 
 
-def _study(data: dict, tracer: str) -> None:
-    keys = {"schema_version", "name", "component_requests", "recipe", "drive", "physics", "release",
-            "numerics", "cad_export", "claim_limit", "model_input_sources"}
-    if type(data.get("schema_version")) is not int or data["schema_version"] not in (1, 2):
-        raise ValueError("unsupported study version")
-    if data["schema_version"] == 2:
-        keys.add("local_scope")
-    _keys(data, keys, "study")
-    if data["schema_version"] == 2 and not isinstance(data["local_scope"], dict):
-        raise ValueError("study version 2 requires an explicit local scope")
-    for name in ("component_requests", "recipe", "drive", "physics", "release", "numerics", "cad_export", "model_input_sources"):
+def validate_scientific_inputs(data: dict) -> None:
+    if "local_scope" in data and not isinstance(data["local_scope"], dict):
+        raise ValueError("local tracing scope requires an explicit object")
+    for name in ("component_requests", "composition", "drive", "physics", "release", "numerics", "model_input_sources"):
         if not isinstance(data[name], dict) or not data[name]:
-            raise ValueError(f"study {name} must be a nonempty object")
-    if not isinstance(data["claim_limit"], str) or not data["claim_limit"]:
-        raise ValueError("study must state its existing claim limit")
-    if not isinstance(data["name"], str) or not data["name"]:
-        raise ValueError("study must have an explicit name")
-    _keys(data["numerics"], {"geometry", "fields", "tracing"}, "study numerics")
+            raise ValueError(f"native tracing {name} must be a nonempty object")
+    validate_schema(data["composition"], "assembly_composition_authoring.schema.json")
+    tracer = data["particle_tracer"]
+    _keys(data["numerics"], {"geometry", "fields", "tracing"}, "native tracing numerics")
     if not all(isinstance(data["numerics"][key], dict) and data["numerics"][key] for key in ("geometry", "fields")):
         raise ValueError("geometry and field numerical settings are required")
     _tracing_numerics(data["numerics"]["tracing"], tracer)
     for key in ("clock", "clock_authority"):
         if not isinstance(data["drive"].get(key), dict) or not data["drive"][key]:
-            raise ValueError(f"study drive requires {key}")
+            raise ValueError(f"native tracing drive requires {key}")
     pulse = data["drive"].get("pulse")
     if pulse is not None and (not isinstance(pulse, dict) or pulse.get("mode") not in {"timed", "held_off", "discover"}):
-        raise ValueError("unsupported study pulse mode")
+        raise ValueError("unsupported native tracing pulse mode")
     field_reference_drive(data["drive"])
     phase = data["drive"]["clock"].get("phase_reference_instrument_time_us")
     if type(phase) not in (int, float) or not math.isfinite(phase):
-        raise ValueError("study drive needs a finite experiment clock reference")
-    required_physics = {"field_model", "boundary_policy"}
+        raise ValueError("native tracing drive needs a finite experiment clock reference")
+    physics = data['physics']
+    required_physics = {"field_model"}
     if pulse is not None:
         required_physics.add("pulse_voltage_policy_id")
-    if not required_physics <= data["physics"].keys():
-        raise ValueError("study physics is missing its explicit field or drive policy")
-    if any(not isinstance(data["physics"][key], str) or not data["physics"][key] for key in required_physics):
-        raise ValueError("study physics policies must be explicit strings")
-    if not {"representation", "write_pcurves", "precision_mode"} <= data["cad_export"].keys():
-        raise ValueError("study CAD export settings are incomplete")
+    if "field_domain" in physics:
+        _keys(physics, required_physics | {"field_domain"}, "finite electrostatic physics")
+        if physics.get("field_model") != "external_electrostatic_linear":
+            raise ValueError("finite electrostatic domain requires the linear external field model")
+        domain = ElectrostaticDomain.from_document(physics["field_domain"], frame_id=data["composition"]["assembly_frame_id"])
+        if data['gas_environment']['status'] != 'vacuum' or domain.relative_permittivity != 1:
+            raise ValueError('shared electrostatic domain requires vacuum with relative permittivity one')
+    else:
+        required_physics.add("boundary_policy")
+    if not required_physics <= physics.keys():
+        raise ValueError("native tracing physics requires explicit field and drive policies")
+    if any(not isinstance(physics[key], str) or not physics[key] for key in required_physics):
+        raise ValueError("native tracing physics policies must be explicit strings")
     requests = release_requests(data["release"])
     if (("oa_focus_campaign" in data["model_input_sources"])
             != (len(requests) == 1 and requests[0].get("role") == "oa_focus_campaign_birth_request")):
@@ -250,77 +284,17 @@ def _validate_birth_request(release: dict) -> None:
 
 from msplatform.contracts.pulse import field_reference_drive
 
-def _resource_snapshots(study: dict, study_path: Path, gas: dict, author_path: Path) -> dict:
-    clock = study["drive"].get("clock_authority")
-    if clock != {"example_resource": "instrument_clock_authority_v1.json"}:
-        raise ValueError("native study requires the supported package clock authority resource")
-    root = files("msplatform.examples")
-    snapshots = {name: _snapshot(root.joinpath(name).read_bytes()) for name in
-                 ("instrument_clock_authority_v1.json", "instrument_epoch_v1.json")}
-    provenance = study["model_input_sources"].get("compensation_provenance")
-    if provenance is not None:
-        _keys(provenance, {"path", "sha256"}, "compensation provenance reference")
-        path = provenance["path"]
-        digest = provenance["sha256"]
-        if (not isinstance(path, str) or not path or Path(path).is_absolute() or ".." in Path(path).parts
-                or not isinstance(digest, str) or len(digest) != 64
-                or any(char not in "0123456789abcdefABCDEF" for char in digest)):
-            raise ValueError("compensation provenance requires an explicit relative path and SHA-256")
-        payload = (study_path.parent / path).read_bytes()
-        if hashlib.sha256(payload).hexdigest().upper() != digest.upper():
-            raise ValueError("compensation provenance differs from its author identity")
-        snapshots["compensation_provenance.json"] = _snapshot(payload)
-    focus = study["model_input_sources"].get("oa_focus_campaign")
-    if focus is not None:
-        _keys(focus, {"path", "sha256"}, "OA focus campaign")
-        path = focus["path"]
-        if (not isinstance(path, str) or not path or Path(path).is_absolute() or ".." in Path(path).parts
-                or not isinstance(focus["sha256"], str) or len(focus["sha256"]) != 64
-                or any(c not in "0123456789abcdefABCDEF" for c in focus["sha256"])):
-            raise ValueError("OA focus campaign requires a relative path and SHA-256")
-        data = (study_path.parent / path).read_bytes()
-        if hashlib.sha256(data).hexdigest().upper() != focus["sha256"].upper():
-            raise ValueError("OA focus campaign differs from its author identity")
-        snapshots["oa_focus_campaign.json"] = _snapshot(data)
-        snapshots["oa_focus_component_contract.json"] = _snapshot(
-            files("msplatform.components.orthogonal_accelerator").joinpath("component_contract.json").read_bytes())
-    release = study["release"]
-    if release.get("role") == "canonical_recorded_birth_request":
-        record = release["source_record"]
-        payload = (study_path.parent / record["path"]).read_bytes()
-        if len(payload) != record["bytes"] or hashlib.sha256(payload).hexdigest().upper() != record["sha256"].upper():
-            raise ValueError("recorded birth source bytes differ from the declared identity")
-        snapshots["recorded_birth.csv"] = _snapshot(payload)
-    if gas.get("status") == "hs1":
-        request_path = author_path.parent / gas["path"]
-        payload = request_path.read_bytes()
-        if hashlib.sha256(payload).hexdigest().upper() != gas["sha256"].upper():
-            raise ValueError("HS1 request snapshot differs from its declared identity")
-        request = _json(payload)
-        _keys(request, {"bath_domain", "outer_domain", "numerics", "environment_instance_id", "environment_record", "vendor_record"}, "HS1 request")
-        snapshots["hs1_request.json"] = _snapshot(payload)
-        for name, resource_name in (("environment_record", "hs1_environment.json"), ("vendor_record", "hs1_vendor.lua")):
-            record = request[name]
-            _relative_file_record(record, name)
-            data = (request_path.parent / record["path"]).read_bytes()
-            if len(data) != record["bytes"] or hashlib.sha256(data).hexdigest().upper() != str(record["sha256"]).upper():
-                raise ValueError(name + " differs from its declared identity")
-            snapshots[resource_name] = _snapshot(data)
-    if gas.get("status") == "sds":
-        from msplatform.inputs.dual_cone_tracing import freeze_sds_resources
-        snapshots["sds"] = freeze_sds_resources(author_path.parent / gas["path"], gas["sha256"])
-    return snapshots
-
-
-def _validate_resources(study: dict, resources: dict, gas: dict) -> None:
+def _validate_resources(inputs: dict, resources: dict, gas: dict) -> None:
     required = {"instrument_clock_authority_v1.json", "instrument_epoch_v1.json"}
-    if study["release"].get("role") == "canonical_recorded_birth_request":
+    if 'physical_input' in inputs:
+        required.add('physical_input.json')
+    if inputs["release"].get("role") == "canonical_recorded_birth_request":
         required.add("recorded_birth.csv")
         payload = _decode(resources.get("recorded_birth.csv", {}))
-        record = study["release"]["source_record"]
+        record = inputs["release"]["source_record"]
         if len(payload) != record["bytes"] or hashlib.sha256(payload).hexdigest().upper() != record["sha256"].upper():
             raise ValueError("frozen recorded birth differs from source identity")
-    provenance = study["model_input_sources"].get("compensation_provenance")
+    provenance = inputs["model_input_sources"].get("compensation_provenance")
     if provenance is not None:
         required.add("compensation_provenance.json")
         _keys(provenance, {"path", "sha256"}, "compensation provenance reference")
@@ -328,17 +302,20 @@ def _validate_resources(study: dict, resources: dict, gas: dict) -> None:
         if hashlib.sha256(payload).hexdigest().upper() != provenance["sha256"].upper():
             raise ValueError("frozen compensation provenance differs from its author identity")
         value = _json(payload)
-        _keys(value, {"schema_version", "role", "original_recipe_id", "original_resolved_recipe", "original_model_identity_sha256",
+        _keys(value, {"schema_version", "role", "original_input_id", "original_request", "original_model_identity_sha256",
                       "axis_samples_reference", "original_field_reference", "fit", "instance_id",
                       "resulting_drive_sha256"}, "compensation provenance")
-        if (type(value["schema_version"]) is not int or value["schema_version"] != 1
+        if (type(value["schema_version"]) is not int or value["schema_version"] != 2
                 or value["role"] != "reflectron_compensation_provenance"
+                or not isinstance(value["original_request"], dict)
+                or value["original_request"].get("schema_version") != NATIVE_SCHEMA_VERSION
+                or value["original_request"].get("input_id") != value["original_input_id"]
                 or not isinstance(value["resulting_drive_sha256"], str)
-                or value["resulting_drive_sha256"].upper() != canonical_json_sha256(study["drive"]).upper()
+                or value["resulting_drive_sha256"].upper() != canonical_json_sha256(inputs["drive"]).upper()
                 or not isinstance(value["instance_id"], str) or not value["instance_id"]
                 or not isinstance(value["fit"], dict)):
-            raise ValueError("compensation provenance differs from the frozen study drive")
-    focus = study["model_input_sources"].get("oa_focus_campaign")
+            raise ValueError("compensation provenance differs from the frozen native input")
+    focus = inputs["model_input_sources"].get("oa_focus_campaign")
     if focus is not None:
         _keys(focus, {"path", "sha256"}, "OA focus campaign")
         required.update({"oa_focus_campaign.json", "oa_focus_component_contract.json"})
@@ -361,11 +338,11 @@ def _validate_resources(study: dict, resources: dict, gas: dict) -> None:
             if len(data) != record["bytes"] or hashlib.sha256(data).hexdigest().upper() != str(record["sha256"]).upper():
                 raise ValueError("frozen " + name + " differs from source identity")
     if gas.get("status") == "sds":
-        from msplatform.inputs.dual_cone_tracing import validate_sds_resources
+        from .dual_cone_tracing import validate_sds_resources
         required.add("sds")
         validate_sds_resources(resources.get("sds", {}), gas["sha256"])
     _keys(resources, required, "resources")
-    if study["drive"].get("clock_authority") != {"example_resource": "instrument_clock_authority_v1.json"}:
+    if inputs["drive"].get("clock_authority") != {"example_resource": "instrument_clock_authority_v1.json"}:
         raise ValueError("unsupported clock authority reference")
     authority = _json(_decode(resources["instrument_clock_authority_v1.json"]))
     epoch = _json(_decode(resources["instrument_epoch_v1.json"]))
@@ -376,19 +353,28 @@ def _validate_resources(study: dict, resources: dict, gas: dict) -> None:
             or identity.get("field") != "instrument_time_us" or "instrument_time_us" not in epoch
             or any(release.get("clock", {}).get("authority_sha256") != identity.get("sha256")
                    or release.get("clock", {}).get("clock_epoch_id") != authority.get("clock_epoch_id")
-                   for release in release_requests(study["release"]))):
-        raise ValueError("study clock and frozen authority/epoch do not agree")
+                   for release in release_requests(inputs["release"]))):
+        raise ValueError("native input clock and frozen authority/epoch do not agree")
 
 
-def _sequence(recipe: dict, resolved: dict) -> list[str]:
-    instances = recipe["instances"]
+def drive_with_frozen_clock(inputs: Mapping[str, Any]) -> dict:
+    """Project validated native inputs onto the verified drive clock identity."""
+    drive = copy.deepcopy(inputs['drive'])
+    authority = _json(_decode(inputs['resource_snapshots']['instrument_clock_authority_v1.json']))
+    drive.pop('clock_authority')
+    drive['clock'].update(clock_epoch_id=authority['clock_epoch_id'], authority_sha256=authority['authority']['sha256'])
+    return drive
+
+
+def _sequence(composition: dict, resolved: dict) -> list[str]:
+    instances = composition["instances"]
     ids = [row["instance_id"] for row in instances]
     if not ids or len(set(ids)) != len(ids) or set(ids) != set(resolved):
         raise ValueError("assembly instances must be unique and match component requests")
     edges = [(edge["upstream"]["instance_id"], edge["downstream"]["instance_id"])
-             for edge in recipe["connections"]]
+             for edge in composition["connections"]]
     edges += [(edge["contained_instance_id"], edge["container_instance_id"])
-              for edge in recipe.get("containments", [])]
+              for edge in composition.get("containments", [])]
     if len(set(edges)) != len(edges):
         raise ValueError("duplicate assembly relation")
     index = {name: position for position, name in enumerate(ids)}
@@ -409,24 +395,25 @@ def _sequence(recipe: dict, resolved: dict) -> list[str]:
     return ids
 
 
-def _assembly(study: dict) -> dict:
+def _assembly(inputs: dict) -> dict:
     from msplatform.assembly.identity import assembly_name
-    resolved = {key: components.resolve_component(request) for key, request in study["component_requests"].items()}
-    order = _sequence(study["recipe"], resolved)
-    assembled = assembly.assemble(study["recipe"], resolved, local_scope=study.get("local_scope"))
-    physical = {"instances": study["recipe"]["instances"], "connections": study["recipe"]["connections"],
-                "containments": study["recipe"].get("containments", []),
-                "frame_id": study["recipe"]["assembly_frame_id"], "components": assembled.components_resolved}
-    if study.get("local_scope") is not None:
+    resolved = {key: components.resolve_component(request) for key, request in inputs["component_requests"].items()}
+    composition = inputs["composition"]
+    order = _sequence(composition, resolved)
+    assembled = assembly.assemble(composition, resolved, local_scope=inputs.get("local_scope"))
+    physical = {"instances": composition["instances"], "connections": composition["connections"],
+                "containments": composition.get("containments", []),
+                "frame_id": composition["assembly_frame_id"], "components": assembled.components_resolved}
+    if inputs.get("local_scope") is not None:
         physical["local_scope"] = assembled.composition_plan["local_scope"]
-    return {"name_version": 1, "name": assembly_name([resolved[key].provider_id for key in order if key in assembled.composition_plan["scope"]["instance_ids"]]),
+    return {"name_version": 1, "name": assembly_name([resolved[key].assembly_interface["component_id"] for key in order if key in assembled.composition_plan["scope"]["instance_ids"]]),
             "assembly_id": canonical_json_sha256(physical), "composition_plan": assembled.composition_plan,
             "components_resolved": assembled.components_resolved, "components_source": assembled.components_source}
 
 
 def _options(raw: dict, *, resolved: bool = False) -> None:
-    if type(raw["schema_version"]) is not int or raw["schema_version"] != 2:
-        raise ValueError("unsupported native recipe version")
+    if type(raw["schema_version"]) is not int or raw["schema_version"] != NATIVE_SCHEMA_VERSION:
+        raise ValueError("unsupported native trace input version")
     if not isinstance(raw["label"], str) or not raw["label"].strip():
         raise ValueError("label must be nonempty")
     if raw["constants_version"] != CONSTANTS["version"]:
@@ -443,14 +430,29 @@ def _options(raw: dict, *, resolved: bool = False) -> None:
             raise ValueError("HS1 currently requires the SIMION tracer")
     source = raw["field_source"]
     if not isinstance(source, dict) or set(source) not in ({"kind"}, {"kind", "reference"},
-            {"kind", "reference", "collision_reference", "sampling"}):
+            {"kind", "reference", "collision_reference", "sampling"}, {"kind", "assembly_workpoints"}):
         raise ValueError("field_source requires kind and an optional explicit field reference")
+    if "assembly_workpoints" in source:
+        if (source['kind'] != 'simion_native' or raw['particle_tracer'] != 'simion'
+                or gas != {'status': 'vacuum'} or 'physical_input' not in raw
+                or raw['field_assembly_strategy'] != 'native_domain_composition'
+                or raw['numerics'].get('geometry', {}).get('representation') != 'assembly_background'):
+            raise ValueError('Assembly workpoints require frozen physical SIMION vacuum background tracing')
+        from .native_trace_assets import validate_assembly_workpoints
+        if resolved:
+            validate_assembly_workpoints(source['assembly_workpoints'])
+        else:
+            _keys(source['assembly_workpoints'], {'background', 'oa', 'tof'}, 'Assembly workpoints')
+            for row in source['assembly_workpoints'].values():
+                _keys(row, {'geometry', 'fields'}, 'Assembly workpoint')
+                for reference in row.values():
+                    _keys(reference, {'path', 'sha256', 'product_id'}, 'Assembly workpoint reference')
     if "reference" in source:
         if source["kind"] == "simion_native" and (raw['particle_tracer'] != 'simion'
                 or raw['field_assembly_strategy'] not in {'native_domain_composition', 'sampled_joint_field'}):
             raise ValueError('SIMION field references require an explicit supported SIMION field strategy')
         if resolved:
-            from msplatform.inputs.native_trace_assets import validate_collision_reference, validate_field_reference
+            from .native_trace_assets import validate_collision_reference, validate_field_reference
             (validate_collision_reference if source['kind'] == 'simion_native' else validate_field_reference)(source["reference"])
         else:
             _keys(source["reference"], {"path", "sha256", "product_id"}, "field reference")
@@ -458,7 +460,7 @@ def _options(raw: dict, *, resolved: bool = False) -> None:
         if raw["particle_tracer"] != "simion" or raw["field_assembly_strategy"] != "sampled_joint_field":
             raise ValueError("collision reference requires the COMSOL-to-SIMION sampled strategy")
         if resolved:
-            from msplatform.inputs.native_trace_assets import validate_collision_reference, normalize_sampling
+            from .native_trace_assets import validate_collision_reference, normalize_sampling
             validate_collision_reference(source["collision_reference"])
             if normalize_sampling(source["sampling"]) != source["sampling"]:
                 raise ValueError("resolved sampling differs from its normalized declaration")
@@ -528,7 +530,7 @@ def _resolved_hs1_gas(study: dict, resources: dict) -> dict:
     request = _json(_decode(resources["hs1_request.json"]))
     instance = request["environment_instance_id"]
     if (not isinstance(instance, str) or instance not in study["component_requests"]
-            or components.resolve_component(study["component_requests"][instance]).provider_id != "ion_processor"):
+            or components.resolve_component(study["component_requests"][instance]).assembly_interface["component_id"] != "ion_processor"):
         raise ValueError("HS1 environment must bind its selected IP instance")
     schedule = resolve_ip_schedule_authorities(study["drive"], {instance})[instance]
     def domain(name):
@@ -542,100 +544,89 @@ def _resolved_hs1_gas(study: dict, resources: dict) -> dict:
                                              outer_domain=domain("outer_domain")).to_dict()
 
 
-def _build(raw: dict, study_snapshot: dict, resources: dict) -> dict:
+def build_native_inputs(raw: dict, resources: dict) -> dict:
+    _validate_physical_binding(raw, resources)
     _options(raw, resolved=True)
-    document = _json(_decode(study_snapshot))
-    _study(document, raw["particle_tracer"])
+    validate_scientific_inputs(raw)
+    release = copy.deepcopy(raw["release"])
     if ("oa_focus_field_modes" in raw["recording"]
-            and document["release"].get("role") != "oa_focus_campaign_birth_request"):
+            and release.get("role") != "oa_focus_campaign_birth_request"):
         raise ValueError("OA focus field modes require the unique original focus campaign birth")
     if (raw["gas_environment"]["status"] != "sds" and raw["particle_tracer"] == "simion"
-            and "random_seed" in document["numerics"]["tracing"]["simion"]):
+            and "random_seed" in raw["numerics"]["tracing"]["simion"]):
         raise ValueError("random_seed is currently supported only by SDS tracing")
-    _validate_resources(document, resources, raw["gas_environment"])
-    if document["release"].get("role") == "oa_focus_campaign_birth_request":
+    _validate_resources(raw, resources, raw["gas_environment"])
+    if release.get("role") == "oa_focus_campaign_birth_request":
         campaign = _json(_decode(resources["oa_focus_campaign.json"]))
-        source = document["release"]
-        document["release"] = {**source, "role": "canonical_birth_source_request",
-                               "release_spec": copy.deepcopy(campaign["release_spec"])}
-        _validate_birth_request(document["release"])
-        if document["release"]["release_spec"]["species"]["species_kind"] == "electron":
+        release.update(role="canonical_birth_source_request", release_spec=campaign["release_spec"])
+        _validate_birth_request(release)
+        if release["release_spec"]["species"]["species_kind"] == "electron":
             raise ValueError("SIMION native electron tracing is not yet validated")
-    compiled = _assembly(document)
-    result = {key: copy.deepcopy(raw[key]) for key in ("schema_version", "label", "field_source", "particle_tracer", "field_assembly_strategy", "particle_field_coupling", "recording")}
+    compiled = _assembly(raw)
+    result = copy.deepcopy(raw)
     if raw["gas_environment"]["status"] == "vacuum":
         gas_data = GasEnvironment("vacuum").to_dict()
     elif raw["gas_environment"]["status"] == "hs1":
-        gas_data = _resolved_hs1_gas(document, resources)
+        gas_data = _resolved_hs1_gas(raw, resources)
     else:
-        from msplatform.inputs.dual_cone_tracing import (project_sds_numerics, resolve_sds_conditions,
+        from .dual_cone_tracing import (project_sds_numerics, resolve_sds_conditions,
                                 validate_sds_physics, validate_sds_release)
-        validate_sds_release(document["release"])
-        project_sds_numerics(document, raw["recording"])
-        validate_sds_physics(document)
-        conditions = resolve_sds_conditions(document, _json(_decode(resources["sds"]["sds_environment.json"])),
-                                            native_species_registry(document))
+        validate_sds_release(release)
+        project_sds_numerics(raw, raw["recording"])
+        validate_sds_physics(raw)
+        conditions = resolve_sds_conditions(raw, _json(_decode(resources["sds"]["sds_environment.json"])),
+                                            native_species_registry(raw))
         gas_data = {"status": "pending_guarded_cfd_admission", "conditions": conditions}
-    result.update(constants_version=raw["constants_version"], gas_environment=copy.deepcopy(raw["gas_environment"]),
-                  constants=dict(CONSTANTS), gas_data=gas_data)
+    result.update(constants=dict(CONSTANTS), gas_data=gas_data)
     if result["recording"]["mode"] == "observation_times":
         result["recording"]["observation_times_us"] = [float(t) for t in result["recording"]["observation_times_us"]]
     else:
         for name in ("sample_interval_us", "end_time_us"):
             result["recording"][name] = float(result["recording"][name])
-    result.update(study={"document": document, "snapshot": copy.deepcopy(study_snapshot)},
+    result.update(resolved_release=release,
                   resource_snapshots=copy.deepcopy(resources), assembly=compiled,
-                  species=native_species_registry(document))
-    identity = {key: value for key, value in result.items() if key not in {"label", "study", "resource_snapshots"}}
-    if result["gas_environment"]["status"] == "sds":
-        identity["gas_environment"] = {"status": "sds", "sha256": result["gas_environment"]["sha256"].upper()}
+                  species=native_species_registry({"release": release}))
+    identity = {key: value for key, value in result.items() if key not in {"label", "resource_snapshots"}}
+    if 'physical_input' in identity:
+        identity['physical_input'] = {key: raw['physical_input'][key] for key in ('bytes', 'sha256')}
+        identity['physical_input']['sha256'] = identity['physical_input']['sha256'].upper()
+    if "sha256" in result["gas_environment"]:
+        gas = result["gas_environment"]
+        identity["gas_environment"] = {"status": gas["status"], "sha256": gas["sha256"].upper()}
     if "reference" in result["field_source"]:
-        from msplatform.inputs.native_trace_assets import collision_reference_identity, field_reference_identity
+        from .native_trace_assets import collision_reference_identity, field_reference_identity
         identity["field_source"] = {"kind": result["field_source"]["kind"],
                                     "reference": (collision_reference_identity if result['field_source']['kind'] == 'simion_native'
                                                   else field_reference_identity)(result["field_source"]["reference"])}
         if "collision_reference" in result["field_source"]:
-            from msplatform.inputs.native_trace_assets import collision_reference_identity
+            from .native_trace_assets import collision_reference_identity
             identity["field_source"].update(
                 collision_reference=collision_reference_identity(result["field_source"]["collision_reference"]),
                 sampling=copy.deepcopy(result["field_source"]["sampling"]))
-    identity["study_document"] = document
+    if 'assembly_workpoints' in result['field_source']:
+        from .native_trace_assets import assembly_workpoints_identity
+        identity['field_source'] = {'kind': result['field_source']['kind'],
+            'assembly_workpoints': assembly_workpoints_identity(result['field_source']['assembly_workpoints'])}
     identity["resources"] = {name: record["sha256"] for name, record in resources.items() if name != "sds"}
     if "sds" in resources:
         identity["resources"]["sds"] = {name: (record["snapshot"]["sha256"] if name == "sds_gas_field"
                                                  else record["sha256"])
                                         for name, record in resources["sds"].items()}
-    result["recipe_id"] = canonical_json_sha256(identity)
+    result["input_id"] = canonical_json_sha256(identity)
     return result
-
-
-def resolve_native(raw: dict, author_path: Path) -> dict:
-    """Resolve one file-bound study exactly once; package resources are frozen."""
-    _keys(raw, {"schema_version", "label", "study", "field_source", "particle_tracer", "field_assembly_strategy", "particle_field_coupling", "recording", "constants_version", "gas_environment"}, "native recipe")
-    _options(raw)
-    _keys(raw["study"], {"path", "sha256"}, "study reference")
-    reference = raw["study"]
-    if not isinstance(reference["path"], str) or not reference["path"] or Path(reference["path"]).is_absolute():
-        raise ValueError("study path must be explicit and relative to the author recipe")
-    if not isinstance(reference["sha256"], str) or len(reference["sha256"]) != 64:
-        raise ValueError("study SHA-256 must be explicit")
-    snapshot = _snapshot((author_path.parent / reference["path"]).read_bytes())
-    if snapshot["sha256"] != reference["sha256"].upper():
-        raise ValueError("study SHA-256 mismatch")
-    document = _json(_decode(snapshot))
-    _study(document, raw["particle_tracer"])
-    from msplatform.inputs.native_trace_assets import freeze_field_source
-    frozen = copy.deepcopy(raw)
-    frozen["field_source"] = freeze_field_source(raw["field_source"], author_path)
-    return _build(frozen, snapshot, _resource_snapshots(document, author_path.parent / reference["path"], raw["gas_environment"], author_path))
 
 
 def validate_native(resolved: Mapping[str, Any]) -> dict:
     """Recompile only frozen bytes and reject tampering or changed provider output."""
+    if not isinstance(resolved, Mapping) or type(resolved.get("schema_version")) is not int \
+            or resolved["schema_version"] != NATIVE_SCHEMA_VERSION:
+        raise ValueError("native tracing requires schema 4 resolved inputs")
     data = copy.deepcopy(dict(resolved))
-    _keys(data, {"schema_version", "label", "study", "field_source", "particle_tracer", "field_assembly_strategy", "particle_field_coupling", "recording", "resource_snapshots", "assembly", "recipe_id", "constants_version", "gas_environment", "constants", "gas_data", "species"}, "resolved native recipe")
-    _keys(data["study"], {"document", "snapshot"}, "resolved study")
-    expected = _build(data, data["study"]["snapshot"], data["resource_snapshots"])
+    author_fields = (NATIVE_AUTHOR_FIELDS | ({"local_scope"} if "local_scope" in data else set())
+                     | ({'physical_input'} if 'physical_input' in data else set()))
+    _keys(data, author_fields | _NATIVE_RESOLVED_FIELDS, "resolved native trace input")
+    authored = {key: data[key] for key in sorted(author_fields)}
+    expected = build_native_inputs(authored, data["resource_snapshots"])
     if data != expected:
-        raise ValueError("resolved native recipe differs from frozen inputs or identity")
+        raise ValueError("resolved native trace input differs from its frozen resource or scientific identity")
     return expected

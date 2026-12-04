@@ -71,7 +71,7 @@ try {
         script = r"""
 param($Repo,$Root,$Simion)
 $ErrorActionPreference='Stop'
-. (Join-Path $Repo 'common/host_execution_lease.ps1')
+. (Join-Path $Repo 'src/msplatform/execution/resources/host_execution_lease.ps1')
 $lease=Enter-HostExecutionLease -Role SIMION -Stage prepare
 $guard=$null
 try{
@@ -145,7 +145,48 @@ try{
         self.assertIn("short_pa_path_support.ps1", source)
         self.assertNotIn("Invoke-RunCapacityLifecycleAdapter", source)
         self.assertNotIn("Update-ArtifactWorkflowCapacitySession", source)
-        self.assertIn("Write-VerifiedRunManifest", source)
+        for name in ('Get-NativeCorridorRuntimeFamily', 'Get-ManagedNativeCorridorRuntimeFamily',
+                'Open-NativeCorridorRuntimeCheckpoint', 'Get-NativeFamilyGeneratorIdentity', 'Get-NativeRuntimeInventory'):
+            self.assertNotIn('function '+name+' {', source)
+        for name in ('New-NativeCorridorRuntimeFamily', 'Get-NativeAcceleratorRuntimeFamily',
+                'Assert-NativeCorridorRuntimeSessionDirectory', 'Protect-ManagedNativeFamily', 'Suspend-NativeCorridorRuntimeSession'):
+            self.assertIn('function '+name+' {', source)
+        self.assertNotIn('Write-VerifiedRunManifest', source)
+
+    def test_current_producer_seals_arrays_and_retired_commands_are_absent(self):
+        script = r"""
+param($Support,$Root)
+$ErrorActionPreference='Stop'
+. $Support
+foreach($name in @('Get-NativeCorridorRuntimeFamily','Get-ManagedNativeCorridorRuntimeFamily',
+ 'Open-NativeCorridorRuntimeCheckpoint','Get-NativeFamilyGeneratorIdentity','Get-NativeRuntimeInventory')){
+ if(Get-Command $name -ErrorAction SilentlyContinue){throw "Retired runtime command remains: $name"}
+}
+$owner=Join-Path $Root 'runs/owner';$directory=Join-Path $owner 'runtime/native_corridor_family'
+New-Item -ItemType Directory -Path $directory -Force|Out-Null
+[IO.File]::WriteAllText((Join-Path $owner 'run_config.json'),'{}')
+foreach($i in 0..8){[IO.File]::WriteAllText((Join-Path $directory ('mrtof_analyzer_corridor.pa'+$i)),('inert-'+$i))}
+$session=[pscustomobject]@{directory=$directory;owner_run_directory=$owner}
+try{
+ Protect-ManagedNativeFamily -Session $session -FreshGeneration
+ if($session.guards.Count-ne9){throw 'Producer lost its nine live guards'}
+ foreach($i in 0..8){
+  $path=Join-Path $directory ('mrtof_analyzer_corridor.pa'+$i)
+  if(-not(Get-Item -LiteralPath $path).IsReadOnly){throw 'Producer array is not read-only'}
+  try{[IO.File]::WriteAllText($path,'changed');throw 'Borrowed write succeeded'}catch{if($_.Exception.Message-eq'Borrowed write succeeded'){throw}}
+  if([IO.File]::ReadAllText($path)-ne('inert-'+$i)){throw 'Guarded producer array changed'}
+ }
+}finally{Suspend-NativeCorridorRuntimeSession -Session $session}
+if($session.guards.Count-ne0){throw 'Producer guards were not released'}
+'CURRENT_PRODUCER_SEAL=PASS'
+"""
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = root/'seal.ps1'; path.write_text(script, encoding='utf-8')
+            result = subprocess.run(['pwsh', '-NoProfile', '-File', str(path), str(SUPPORT), str(root)],
+                cwd=root, capture_output=True, text=True, encoding='utf-8', timeout=30)
+            self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+            self.assertIn('CURRENT_PRODUCER_SEAL=PASS', result.stdout)
 
     def test_continuation_projection_uses_selected_source_with_workspace_local_cwd(self) -> None:
         with TemporaryDirectory(prefix="mrtof-continuation-normal-") as temporary:
@@ -238,105 +279,19 @@ try{
         self.assertNotIn('New-NativeFastAdjustRuntimeFamily', function)
         self.assertNotIn('Write-VerifiedRunManifest', function)
 
-    def test_managed_family_survives_session_and_resumes_without_reconstruction(self):
-        script = r"""
-param($Repo,$Root,$Python)
-$ErrorActionPreference='Stop'
-. (Join-Path $Repo 'src/msplatform/execution/resources/run_artifact_support.ps1')
-. (Join-Path $Repo 'src/msplatform/adapters/simion/resources/native_corridor_runtime_support.ps1')
-$owner=Join-Path $Root 'runs/owner'
-New-Item -ItemType Directory -Path (Join-Path $owner 'results') -Force|Out-Null
-[IO.File]::WriteAllText((Join-Path $owner 'run_config.json'),'{}')
-$binary=Join-Path $Root 'simion.exe';[IO.File]::WriteAllText($binary,'fixture solver identity')
-$script:builds=0;$script:registered=0;$script:inventories=0
-function New-NativeCorridorRuntimeFamily {
-  param($BankGenerationDirectory,$DestinationDirectory,$Python,$RepoRoot,$SimionExe,$ResourceLease,$RunId)
-  $script:builds++
-  foreach($i in 0..8){[IO.File]::WriteAllText((Join-Path $DestinationDirectory ('mrtof_analyzer_corridor.pa'+$i)),('fixture-'+$i))}
-  return [pscustomobject]@{controller_path=(Join-Path $DestinationDirectory 'mrtof_analyzer_corridor.pa0');resource_lease=$ResourceLease;
-    receipt=[ordered]@{run_id=$RunId;cache_key=('A'*64);generation_sha256=('B'*64);generation_directory=$BankGenerationDirectory;source_raw=@{bytes=10};controller_path='temporary';controller_refine='solutions={0}';response_refine_performed=$false;published_native_members_opened=$false}}
-}
-function Write-VerifiedRunManifest {param($Python,$RepoRoot,$RunConfig,$Status,$Software,$Outputs)
-  if($Status-ne'checkpoint'-or$RunConfig-ne(Join-Path $owner 'run_config.json')-or
-     $Outputs-notcontains(Join-Path $owner 'results/native_corridor_runtime_checkpoint.json')){throw 'Prepared family lacks owner manifest binding'}
-  Write-Output 'RUN_MANIFEST=PASS'
-  Write-Output 'RUN_MANIFEST_VERIFY=PASS'
-}
-$originalInventory=${function:Get-NativeRuntimeInventory}
-function Get-NativeRuntimeInventory {param($Directory,$Python,$RepoRoot)
-  $script:inventories++
-  & $originalInventory -Directory $Directory -Python $Python -RepoRoot $RepoRoot
-}
-function New-Session {
-  return [pscustomobject]@{lease_id='lease';directory=(Join-Path $owner 'runtime/native_corridor_family');runtime=$null;
-    owner_run_directory=$owner;owner_run_config=(Join-Path $owner 'run_config.json');resident_bytes=[int64]0;
-    checkpoint_path=(Join-Path $owner 'results/native_corridor_runtime_checkpoint.json')}
-}
-$capacity=[pscustomobject]@{status='active';lease_id='lease';artifact_root=$Root;committed_new_bytes=[int64]125}
-$session=New-Session
-$args=@{Session=$session;CapacityWorkflowSession=$capacity;BankGenerationDirectory=$Root;CacheKey=('A'*64);GenerationSha256=('B'*64);
-  Python=$Python;RepoRoot=$Repo;SimionExe=$binary;ResourceLease=@{};RunId='first'}
-try{
-  $first=Get-NativeCorridorRuntimeFamily @args
-  if(@($first).Count-ne1-or$null-eq$first.PSObject.Properties['resource_lease']){throw 'Manifest logging polluted the runtime return value'}
-  $second=Get-NativeCorridorRuntimeFamily @args
-  if($script:builds-ne1-or$script:inventories-ne1-or-not$second.receipt.reused){throw 'Active session redundantly materialized or hashed'}
-  if($session.resident_bytes-ne81-or$capacity.committed_new_bytes-ne125){throw 'Family resident or Store commitment changed'}
-  $args.CacheKey='C'*64
-  try{$null=Get-NativeCorridorRuntimeFamily @args;throw 'Wrong bank accepted'}catch{if($_.Exception.Message-notlike'*another bank*'){throw}}
-  $args.CacheKey='A'*64;$capacity.lease_id='other'
-  try{$null=Get-NativeCorridorRuntimeFamily @args;throw 'Wrong lease accepted'}catch{if($_.Exception.Message-notlike'*active capacity lease*'){throw}}
-  $capacity.lease_id='lease'
-  $alias=$session.execution_alias
-  Suspend-NativeCorridorRuntimeSession -Session $session
-  if((Test-Path -LiteralPath $alias)-or-not(Test-Path -LiteralPath $session.directory)){throw 'Suspend deleted payload or left alias'}
-  $session=New-Session;$args.Session=$session;$args.RunId='resumed'
-  $resumed=Get-NativeCorridorRuntimeFamily @args
-  if($script:builds-ne1-or$script:inventories-ne1-or-not$resumed.receipt.reused){throw 'Cross-session resume rebuilt or reread the sealed payload'}
-  $blocked=$false;try{[IO.File]::WriteAllText($resumed.controller_path,'changed')}catch{$blocked=$true}
-  if(-not$blocked){throw 'Restored private family is writable'}
-  Suspend-NativeCorridorRuntimeSession -Session $session
-  $path=Join-Path $session.directory 'mrtof_analyzer_corridor.pa1'
-  (Get-Item -LiteralPath $path).IsReadOnly=$false;[IO.File]::WriteAllText($path,'changed-size');(Get-Item -LiteralPath $path).IsReadOnly=$true
-  $session=New-Session;$args.Session=$session
-  try{$null=Get-NativeCorridorRuntimeFamily @args;throw 'Changed byte count accepted'}catch{if($_.Exception.Message-notlike'*member byte count differs*'){throw}}
-  if($script:builds-ne1-or-not(Test-Path -LiteralPath $session.directory)){throw 'Invalid family was reconstructed or deleted'}
-  (Get-Item -LiteralPath $path).IsReadOnly=$false;[IO.File]::WriteAllText($path,'fixture-1');(Get-Item -LiteralPath $path).IsReadOnly=$true
-  [IO.File]::WriteAllText($binary,'changed generator')
-  $session=New-Session;$args.Session=$session
-  $afterGeneratorChange=Get-NativeCorridorRuntimeFamily @args
-  if(-not$afterGeneratorChange.receipt.reused-or$script:builds-ne1-or$script:inventories-ne1){throw 'Generator provenance change invalidated sealed PA payload'}
-  Write-Output 'MANAGED_NATIVE_RECOVERY=PASS'
-}finally{
-  Suspend-NativeCorridorRuntimeSession -Session $session
-  Get-ChildItem -LiteralPath $owner -Recurse -File|ForEach-Object{$_.IsReadOnly=$false}
-}
-"""
-        with TemporaryDirectory(prefix='mrtof-native-checkpoint-') as temporary:
-            fixture = Path(temporary) / 'test.ps1'
-            fixture.write_text(script, encoding='utf-8')
-            result = subprocess.run(
-                ['pwsh', '-NoProfile', '-File', str(fixture), str(PROJECT.parents[3]), temporary,
-                 sys.executable],
-                cwd=PROJECT, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=60,
-                env={**os.environ, 'MASS_SPECTROMETRY_EXECUTION_ROOT': str(Path(temporary) / 'execution')},
-            )
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn('MANAGED_NATIVE_RECOVERY=PASS', result.stdout)
-
     @unittest.skipUnless(os.environ.get('SIMION_EXE'), 'requires explicit SIMION_EXE')
     def test_real_fast_adjust_reopens_guarded_family_without_writing(self) -> None:
         script = r"""
 param($Repo,$Root,$Simion)
 $ErrorActionPreference='Stop'
-. (Join-Path $Repo 'common/host_execution_lease.ps1')
+. (Join-Path $Repo 'src/msplatform/execution/resources/host_execution_lease.ps1')
 $lease=$null;$guards=@()
 try{
   $lease=Enter-HostExecutionLease -Role SIMION -Stage prepare -RunId ('native-readonly-fixture-'+[guid]::NewGuid().ToString('N'))
-  $project=Join-Path $Repo 'src/msplatform/components/multi_reflection_tof'
-  & $Simion --nogui --noprompt lua (Join-Path $project 'tests/simion/test_native_local_family_fixture.lua') $Root
+  $project=Join-Path $Repo 'tests/components/multi_reflection_tof'
+  & $Simion --nogui --noprompt lua (Join-Path $project 'simion/test_native_local_family_fixture.lua') $Root
   if($LASTEXITCODE-ne0){throw 'Tiny native fixture construction failed'}
-  $iobFixture=Join-Path $project 'tests/simion/test_native_corridor_iob_fixture.lua'
+  $iobFixture=Join-Path $project 'simion/test_native_corridor_iob_fixture.lua'
   & $Simion --nogui --noprompt lua $iobFixture $Root prepare
   if($LASTEXITCODE-ne0){throw 'Tiny IOB fixture construction failed'}
   $before=@()
@@ -368,10 +323,10 @@ try{
   }
   # Reuse this same explicit native test owner and tiny family, not a second runner.
   $accelerator=Join-Path $Root 'tiny_accelerator';New-Item -ItemType Directory -Path $accelerator|Out-Null
-  & $Simion --nogui --noprompt lua (Join-Path $project 'tests/simion/test_native_local_family_fixture.lua') $accelerator 0.2 x
+  & $Simion --nogui --noprompt lua (Join-Path $project 'simion/test_native_local_family_fixture.lua') $accelerator 0.2 x
   if($LASTEXITCODE-ne0){throw 'Tiny accelerator family construction failed'}
   $python='@@PYTHON@@'
-  $helper=Join-Path $project 'tests/test_support/native_csv_fixture.py'
+  $helper=Join-Path $project 'test_support/native_csv_fixture.py'
   $oldPythonPath=$env:PYTHONPATH;$env:PYTHONPATH=$Repo
   try{
   & $python -B $helper prepare --repo $Repo --root $Root
@@ -431,11 +386,14 @@ try{
             root=Path(temporary)
             (root/'priority.lua').write_text('return {}',encoding='utf-8')
             helper.prepare(PROJECT.parents[3],root)
-            self.assertEqual((root/'program_current.lua').read_bytes(),(PROJECT.parents[3]/'src/msplatform/adapters/simion/resources/mrtof_candidate.lua').read_bytes())
+            self.assertEqual((root/'program_current.lua').read_bytes(),(PROJECT.parents[3]/'src/msplatform/adapters/simion/resources/mr_transport.lua').read_bytes())
             records=json.loads((root/'current_source_records.json').read_text(encoding='utf-8'))
             self.assertEqual(len(records),6)
             self.assertIn('scientific_event_reconciliation.lua',records)
             point=(root/'operating_current.lua').read_text(encoding='utf-8')
+            self.assertIn('schema_version=2',point)
+            self.assertIn("role='mrtof_native_transport_controls'",point)
+            self.assertIn("accelerator_provider='orthogonal_accelerator'",point)
             self.assertIn('reconciliation_path=',point)
             self.assertIn('environment_required=true',point)
             self.assertIn('full_path_timeout_us=0.02',point)
@@ -459,7 +417,7 @@ param($Support,$Root,$Bank)
 $ErrorActionPreference='Stop'
 . $Support
 $script:active=0;$script:copies=0;$script:stages=@()
-function Invoke-RunToolRootContext { param($RepoRoot,$Operation) return $Bank }
+function Get-NativeFastAdjustRuntimeSource { return $Bank|ConvertFrom-Json -Depth 40 }
 function New-ShortPaCopy {
   param($Source,$Destination,$ExpectedBytes,$ExpectedSha256,[switch]$GuardDestinationReadOnly)
   if($script:active-ne0){throw 'More than one source retained'}
@@ -477,7 +435,7 @@ function Invoke-FixtureSimion {
   [IO.File]::WriteAllText($destination,'new object')
   $global:LASTEXITCODE=0
 }
-$result=New-NativeCorridorRuntimeFamily -BankGenerationDirectory $Root -CacheKey ('A'*64) -GenerationSha256 ('B'*64) -DestinationDirectory (Join-Path $Root 'private') -Python 'unused' -RepoRoot $Root -SimionExe 'Invoke-FixtureSimion' -ResourceLease ([pscustomobject]@{id='fixture'}) -RunId 'fixture'
+$result=New-NativeCorridorRuntimeFamily -BankGenerationDirectory $Root -StoreRoot $Root -CacheKey ('A'*64) -GenerationSha256 ('B'*64) -DestinationDirectory (Join-Path $Root 'private') -Python 'unused' -RepoRoot $Root -SimionExe 'Invoke-FixtureSimion' -ResourceLease ([pscustomobject]@{id='fixture'}) -RunId 'fixture'
 if($script:active-ne0-or$script:copies-ne9){throw 'Source release/count differs'}
 if(($script:stages-join',')-ne'pa_refine,prepare'){throw 'Controller heavy stage differs'}
 if(@(Get-ChildItem (Join-Path $Root 'private') -File).Count-ne9){throw 'Expected controller and eight responses'}

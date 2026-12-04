@@ -18,8 +18,9 @@ local joint_ip_tracing=spec.role=='rf_ip_tracing_iob'
 local neutral_multi_sampled=spec.role=='neutral_multi_sampled_collision_iob_build' or spec.role=='neutral_multi_sampled_tracing_iob'
 local neutral_sampled_tracing=spec.role=='neutral_sampled_tracing_iob' or spec.role=='neutral_multi_sampled_tracing_iob'
 local sampled_tracing=spec.role=='ip_mr_sampled_tracing_iob' or neutral_sampled_tracing
+local assembly_pulse_tracing=spec.role=='assembly_pulse_tracing_iob'
 local static_tracing=spec.role=='static_world_tracing_iob'
-local component_tracing=static_tracing or sampled_tracing or joint_ip_tracing or spec.role=='independent_rf_tracing_iob' or spec.role=='independent_oa_tracing_iob' or spec.role=='dual_cone_tracing_iob'
+local component_tracing=assembly_pulse_tracing or static_tracing or sampled_tracing or joint_ip_tracing or spec.role=='independent_rf_tracing_iob' or spec.role=='independent_oa_tracing_iob' or spec.role=='dual_cone_tracing_iob'
 local tracing_role=component_tracing
 local independent_oa=spec.role=='independent_oa_geometry_iob_build'
 local joint_rf_ip=spec.role=='rf_ip_geometry_iob_build'
@@ -52,6 +53,12 @@ assert(not independent_component or mode=='build_geometry' or mode=='verify_geom
 assert(spec.schema_version==1 and (spec.role=='single_reflection_iob_build' or independent_component or split_scalar_world),
   'unsupported single-reflection IOB build specification')
 local count=#spec.instances
+if assembly_pulse_tracing then
+  assert(count==3,'assembly pulse requires three native slots')
+  for index,role in ipairs({'background','oa','tof'}) do
+    assert(spec.instances[index].role==role,'assembly pulse slot role differs')
+  end
+end
 assert(not generic_collision or count==1,'neutral collision requires exactly one world slot')
 assert(not joint_rf_ip or count==1,'RF–IP geometry requires one actual PA instance')
 assert(not joint_rf_oa or count==1,'RF-OA geometry requires one actual PA instance')
@@ -170,8 +177,8 @@ for _,extension in ipairs(source_free and {'.lua','.ion','.con','.rec'} or {'.lu
     companions[path]=input:read('*a');input:close()
   end
 end
-if independent_component and (not tracing_role or sampled_tracing) then
-  local checked_bases=sampled_tracing and {assert(spec.seed_iob):gsub('%.iob$','')} or {stem,assert(spec.seed_iob):gsub('%.iob$','')}
+if independent_component and (not tracing_role or sampled_tracing or assembly_pulse_tracing) then
+  local checked_bases=(sampled_tracing or assembly_pulse_tracing) and {assert(spec.seed_iob):gsub('%.iob$','')} or {stem,assert(spec.seed_iob):gsub('%.iob$','')}
   for _,base in ipairs(checked_bases) do
     for _,extension in ipairs({'.wgem','.lua','.ion','.con','.rec'}) do
       local file=io.open(base..extension,'rb')
@@ -179,9 +186,9 @@ if independent_component and (not tracing_role or sampled_tracing) then
     end
   end
   for _,row in ipairs(spec.instances) do
-    assert(row.path:match(collision_iob and '%.pa$' or '%.pa#$'),
+    assert(row.path:match((collision_iob or assembly_pulse_tracing) and '%.pa$' or '%.pa#$'),
       'geometry PA representation differs from declared role')
-    if collision_iob then
+    if collision_iob or assembly_pulse_tracing then
       local pa_stem=assert(row.path:match('^(.*)%.pa$'))
       for _,extension in ipairs({'.wgem','.lua','.fly2','.ion','.con','.rec','.pa0','.pa#'}) do
         local file=io.open(pa_stem..extension,'rb')
@@ -247,6 +254,8 @@ local function verify_fractional_component(item,row)
       assert(id==row.response_ids[index] and type(voltage)=='number' and voltage==voltage and math.abs(voltage)<math.huge and static_voltages[id]==nil,'invalid static operating voltage')
       static_voltages[id]=voltage
     end
+  elseif assembly_pulse_tracing then
+    assert(row.path:match('%.pa$') and item.pa.refinable==false, 'assembly pulse requires nonrefinable collision carrier')
   elseif component_tracing and not sampled_tracing then
     assert(row.path:match('%.pa0$'),'RF tracing requires the original solved carrier')
     local actual={}
@@ -318,9 +327,9 @@ local function verify_fractional_component(item,row)
   end
   for _,sample in ipairs(row.physical_samples) do
     local potential,metal=item.pa:point(unpack(sample.gu))
-    local expected=static_tracing and static_voltages[sample.electrode_id] or sample.electrode_id
+    local expected=assembly_pulse_tracing and sample.potential_v or static_tracing and static_voltages[sample.electrode_id] or sample.electrode_id
     local matches=potential==expected
-    if static_tracing and sample.metal~=false then
+    if assembly_pulse_tracing or (static_tracing and sample.metal~=false) then
       assert(type(expected)=='number' and type(potential)=='number' and type(item.pa.debug_max_voltage)=='number'
         and expected==expected and potential==potential and item.pa.debug_max_voltage==item.pa.debug_max_voltage
         and math.abs(expected)<math.huge and math.abs(potential)<math.huge and item.pa.debug_max_voltage>0 and item.pa.debug_max_voltage<math.huge,
@@ -330,7 +339,7 @@ local function verify_fractional_component(item,row)
       assert(bound<math.huge,'static operating voltage encoding bound overflow')
       matches=math.abs(potential-expected)<=bound
     end
-    assert(metal==(sample.metal~=false) and ((component_tracing and not sampled_tracing and not static_tracing) or sample.metal==false or matches),'cold RF physical node differs')
+    assert(metal==(sample.metal~=false) and ((component_tracing and not sampled_tracing and not static_tracing and not assembly_pulse_tracing) or (not assembly_pulse_tracing and sample.metal==false) or matches),'cold RF physical node differs')
   end
 end
 
@@ -506,6 +515,20 @@ if mode=='verify' or mode=='verify_geometry' or mode=='verify_model' or mode=='v
   if split_scalar_tracing then print('SPLIT_SCALAR_WORLD_TRACING_REOPEN=PASS INSTANCES=5 FLY=False REFINE=False');return end
   if geometry_only then
     print((independent_component and independent_marker..'_REOPEN=PASS INSTANCES=' or 'SINGLE_REFLECTION_GEOMETRY_IOB_REOPEN=PASS INSTANCES=')..count..' FLY=False SOURCE=False REFINE=False')
+    return
+  end
+  if assembly_pulse_tracing then
+    local probes=assert(spec.cold_static_probes,'assembly pulse cold static probes required')
+    assert(#probes>0,'assembly pulse cold static probes empty')
+    for _,probe in ipairs(probes) do
+      local point=probe.point_mm
+      local electrode,electric,magnetic=simion.wb:find_at(unpack(point))
+      print(string.format('ASSEMBLY_PULSE_COLD_STATIC_POINT label=%q scope=%s x_mm=%.17g y_mm=%.17g z_mm=%.17g electrode=%s electric_instance=%s magnetic_instance=%s expected_electrode=%s expected_instance=%s PROGRAM_INSTANCE_ADJUST=False',
+        probe.label,probe.scope,point[1],point[2],point[3],tostring(electrode),tostring(electric),tostring(magnetic),tostring(probe.expected_electrode),tostring(probe.expected_instance)))
+      assert(electric==probe.expected_instance and electrode==probe.expected_electrode,
+        'assembly pulse cold static selection differs: '..probe.label)
+    end
+    print('ASSEMBLY_PULSE_COLD_STATIC=PASS INSTANCES=3 FLY=False PROGRAM_INSTANCE_ADJUST=False SCOPE=declared_points_only')
     return
   end
   if component_tracing then

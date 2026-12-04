@@ -4,6 +4,12 @@ local function load_native_field(binding, reuse_workbench)
   local pa
   local crop = binding.memory_consumer_crop
   local size = crop and crop.consumer_dimensions or binding.dimensions
+  local mirrored = binding.symmetry == 'x'
+  local native_outer = binding.outer_boundary == 'native_zero_neumann'
+  assert(mirrored or binding.symmetry == 'none', 'explicit native PA symmetry required')
+  assert(binding.outer_boundary==nil or (native_outer and not mirrored and not crop),
+    'native zero-normal finite outer box requires the complete unmirrored PA')
+  local native_symmetry = mirrored and '3dplanar[x]' or '3dplanar'
   if crop then
     assert(not reuse_workbench and (binding.name=='positive_integer_grid_a'
       or binding.name=='negative_integer_grid_a'), 'memory consumer crop requires a non-WB mirror window')
@@ -35,7 +41,7 @@ local function load_native_field(binding, reuse_workbench)
     return type(path)=='string' and path:gsub('\\','/'):lower()==binding.scalar_pa:gsub('\\','/'):lower()
   end
   local function matches_shape(candidate, dimensions)
-    return candidate and same_path(candidate.path) and candidate.symmetry=='3dplanar[x]'
+    return candidate and same_path(candidate.path) and candidate.symmetry==native_symmetry
       and candidate.nx==dimensions[1] and candidate.ny==dimensions[2]
       and candidate.nz==dimensions[3] and candidate.dx_mm==binding.pitch_mm[1]
       and candidate.dy_mm==binding.pitch_mm[2] and candidate.dz_mm==binding.pitch_mm[3]
@@ -91,7 +97,7 @@ local function load_native_field(binding, reuse_workbench)
     print('MRTOF_NATIVE_PA_MEMORY_CROP name='..binding.name..' performed='..tostring(cropped)
       ..' source_nx='..crop.source_dimensions[1]..' consumer_nx='..size[1]..' save=false refine=false')
   end
-  assert(binding.symmetry == 'x' and pa.symmetry == '3dplanar[x]', 'native PA requires actual x mirror')
+  assert(pa.symmetry == native_symmetry, 'native PA symmetry differs')
   assert(pa.nx == size[1] and pa.ny == size[2] and pa.nz == size[3], 'native dimensions differ')
   assert(pa.dx_mm == pitch[1] and pa.dy_mm == pitch[2] and pa.dz_mm == pitch[3], 'native pitch differs')
   local verified_lo,verified_hi
@@ -100,9 +106,16 @@ local function load_native_field(binding, reuse_workbench)
       (z-binding.origin_mm[3])/pitch[3]}
     local lo,hi={},{}
     for a=1,3 do
-      local u=a==1 and math.abs(q[a]) or q[a]
+      local u=mirrored and a==1 and math.abs(q[a]) or q[a]
       lo[a],hi[a]=math.floor(u)-1,math.ceil(u)+1
-      assert((a==1 or lo[a]>=0) and hi[a]<size[a], 'NUMERICAL_COVERAGE_FAILURE NATIVE_SUPPORT_OUTSIDE')
+      if native_outer then
+        -- Native field_vc owns the witnessed physical outer boundary stencil.
+        -- The finite-node guard can inspect only the actual in-array nodes.
+        assert(u>=0 and u<=size[a]-1, 'NUMERICAL_COVERAGE_FAILURE NATIVE_DOMAIN_EXIT')
+        lo[a],hi[a]=math.max(0,lo[a]),math.min(size[a]-1,hi[a])
+      else
+        assert((mirrored and a==1 or lo[a]>=0) and hi[a]<size[a], 'NUMERICAL_COVERAGE_FAILURE NATIVE_SUPPORT_OUTSIDE')
+      end
     end
     -- Native static PAs are immutable during flight. Cache only the last fully
     -- checked integer support box; every new box must still fail on bad support.
@@ -112,7 +125,7 @@ local function load_native_field(binding, reuse_workbench)
     end
     if not verified then
       for k=lo[3],hi[3] do for j=lo[2],hi[2] do for i=lo[1],hi[1] do
-        local v=pa:potential(math.abs(i),j,k)
+        local v=pa:potential(mirrored and math.abs(i) or i,j,k)
         assert(type(v)=='number' and v==v and math.abs(v)<math.huge,
           'NUMERICAL_COVERAGE_FAILURE NATIVE_SUPPORT_NONFINITE')
       end end end

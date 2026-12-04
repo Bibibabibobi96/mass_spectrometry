@@ -8,7 +8,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from msplatform.compute.oa_detector_analysis import DetectorAnalysisRequest, analyze_detector_events
+from msplatform.inputs.oa_detector_analysis import DetectorAnalysisRequest
+from msplatform.applications.oa_detector_analysis import analyze_detector_events
 
 
 class AnalyzeComsolDetectorEventsTest(unittest.TestCase):
@@ -42,7 +43,7 @@ class AnalyzeComsolDetectorEventsTest(unittest.TestCase):
             completed = subprocess.run(
                 [sys.executable, "-c",
                  "import sys;from pathlib import Path;from msplatform.compute.api import calculate;"
-                 "from msplatform.compute.oa_detector_analysis import DetectorAnalysisRequest;"
+                 "from msplatform.inputs.oa_detector_analysis import DetectorAnalysisRequest;"
                  "receipt=calculate(DetectorAnalysisRequest(Path(sys.argv[1])));"
                  "sys.exit(0 if receipt['status']=='PASS' else 1)", str(request)], cwd=Path(__file__).resolve().parents[4],
                 capture_output=True, text=True, timeout=60, check=False,
@@ -89,17 +90,19 @@ class AnalyzeComsolDetectorEventsTest(unittest.TestCase):
     def test_lightweight_request_import_does_not_load_plotting_or_scientific_defaults(self):
         with tempfile.TemporaryDirectory() as temporary:
             completed = subprocess.run([sys.executable, "-I", "-B", "-c",
-                "import sys;from msplatform.compute.oa_detector_analysis import DetectorAnalysisRequest;"
-                "assert 'msplatform.compute.oa_peak_analysis' not in sys.modules;"
+                "import sys;from msplatform.inputs.oa_detector_analysis import DetectorAnalysisRequest;"
+                "assert 'msplatform.applications.oa_peak_analysis' not in sys.modules;"
                 "assert 'matplotlib' not in sys.modules"], cwd=Path(temporary),
                 capture_output=True, text=True, timeout=30)
             self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
 
     def test_retired_detector_analysis_cli_is_absent(self):
         import importlib.util
-        self.assertIsNone(importlib.util.find_spec("msplatform.workflows.oa_tof_design.comsol_detector_events"))
-        from msplatform.workflows.oa_tof_design import single_reflection_analysis
-        self.assertFalse(hasattr(single_reflection_analysis, "analyze_single"))
+        self.assertIsNone(importlib.util.find_spec("msplatform.workflows"))
+        self.assertIsNone(importlib.util.find_spec("msplatform.compute.oa_detector_analysis"))
+        self.assertIsNone(importlib.util.find_spec("msplatform.compute.oa_peak_analysis"))
+        from msplatform.applications.oa_peak_analysis import _write_single
+        self.assertTrue(callable(_write_single))
 
     def test_rejects_non_python_metric_owner(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

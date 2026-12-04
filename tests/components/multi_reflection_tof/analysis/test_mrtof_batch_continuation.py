@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -10,11 +11,8 @@ import unittest.mock
 
 from msplatform.io.file_identity import file_sha256
 from msplatform.contracts.machine_contracts import ContractError
-from msplatform.workflows.mr_design.batch_continuation import (
-    REQUIRED_INPUT_ROLES,
-    build_continuation_plan,
-    continuation_protection_projection,
-)
+from msplatform.applications.mr_batch_continuation import build_continuation_plan
+from msplatform.results.mr_batch_continuation import REQUIRED_INPUT_ROLES, continuation_protection_projection
 from msplatform.execution.retention import file_record
 
 
@@ -48,11 +46,13 @@ class MrtofBatchContinuationTests(unittest.TestCase):
             self.assertIn(str(exit_fact), projection["files"])
             self.assertEqual(len(projection["manifests"]), 3)
             cli = subprocess.run([sys.executable, "-m",
-                "msplatform.workflows.mr_design.batch_continuation",
-                "--predecessor-run-dir", str(third), "--protection-projection"],
-                cwd=Path(__file__).resolve().parents[4], capture_output=True, text=True, timeout=30)
+                "msplatform.results.mr_batch_continuation",
+                "--predecessor-run-dir", str(third)],
+                cwd=Path(directory), env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[4] / "src")},
+                capture_output=True, text=True, timeout=30)
             self.assertEqual(cli.returncode, 0, cli.stdout + cli.stderr)
             self.assertEqual(json.loads(cli.stdout), projection)
+            self.assertEqual(cli.stdout, json.dumps(projection) + "\n")
             source_manifest_path = original / "run_manifest.json"
             source = json.loads(source_manifest_path.read_text())
             source["outputs"][0]["sha256"] = "0" * 64
@@ -64,13 +64,53 @@ class MrtofBatchContinuationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "output"
             cli = subprocess.run([sys.executable, "-m",
-                "msplatform.workflows.mr_design.batch_continuation",
+                "msplatform.applications.mr_batch_continuation",
                 "--predecessor-run-dir", directory, "--current-run-config", str(Path(directory) / "current.json"),
                 "--output-dir", str(output), "--current-preparation", str(Path(directory) / "prepared.json")],
                 cwd=Path(__file__).resolve().parents[4], capture_output=True, text=True, timeout=30)
             self.assertNotEqual(cli.returncode, 0)
             self.assertIn("unrecognized arguments: --current-preparation", cli.stderr)
             self.assertFalse((output / "simion_whole_unit_replay_plan.json").exists())
+
+    def test_outside_cwd_current_planner_and_retired_cli_preserve_complete_batch_reuse(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            parent, current = self._fixture(root, static_mode="native_static_pa")
+            (parent / "logs/native_two_prism_flight__batch02.log").write_text(
+                "MRTOF_EVENT terminal ion=2 splat=1 t_us=1\n"
+                "MRTOF_EVENT terminal ion=1 splat=1 t_us=1\n"
+                "status,Fly completed. 2 splats\nIOB_FLIGHT: PASS iob=source.iob\n")
+            self._seal_oa_parent(parent)
+            before = {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
+            output = root / "owned_replay"
+            env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[4] / "src")}
+            cli = subprocess.run([sys.executable, "-B", "-m", "msplatform.applications.mr_batch_continuation",
+                "--predecessor-run-dir", str(parent), "--current-run-config", str(current), "--output-dir", str(output)],
+                cwd=root, env=env, capture_output=True, text=True, timeout=30)
+            self.assertEqual(cli.returncode, 0, cli.stdout + cli.stderr)
+            self.assertEqual(cli.stdout.strip(), "MRTOF_BATCH_CONTINUATION=PASS COMPLETED=3 REPLAY=0")
+            plan = json.loads((output / "simion_whole_unit_replay_plan.json").read_bytes())
+            self.assertEqual([batch["action"] for batch in plan["batches"]], ["reuse", "reuse"])
+            self.assertEqual([batch["offset"] for batch in plan["batches"]], [0, 1])
+            self.assertEqual({path: path.read_bytes() for path in before}, before)
+            old = subprocess.run([sys.executable, "-B", "-m", "msplatform.workflows.mr_design.batch_continuation", "--help"],
+                cwd=root, env=env, capture_output=True, text=True, timeout=30)
+            self.assertNotEqual(old.returncode, 0)
+            self.assertIn("No module named msplatform.workflows.mr_design.batch_continuation", old.stderr)
+            self.assertEqual(list(output.iterdir()), [output / "simion_whole_unit_replay_plan.json"])
+
+    def test_owned_staging_rejects_input_roots_and_nonempty_foreign_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            parent, current = self._fixture(root)
+            unrelated = root / "foreign"
+            unrelated.mkdir()
+            (unrelated / "retained.txt").write_bytes(b"not replay output")
+            before = {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
+            for output in (parent / "inputs/replay", current.parent, current.parent / "inputs", unrelated):
+                with self.subTest(output=output), self.assertRaises(ContractError):
+                    build_continuation_plan(predecessor_run_dir=parent, current_run_config=current, output_dir=output)
+            self.assertEqual({path: path.read_bytes() for path in root.rglob("*") if path.is_file()}, before)
 
     def _exit(self, root: Path, index: int, code: int = 0) -> Path:
         path = root / f"results/batches/batch_{index:03d}/owner_exit.json"

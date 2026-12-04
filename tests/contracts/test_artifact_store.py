@@ -445,6 +445,63 @@ class ArtifactStoreTests(unittest.TestCase):
         self.assertEqual(self.store.collect(100)["released_bytes"], len(b"small native stand-in"))
         self.assertIsNone(self.store.find_asset("native-key"))
 
+    def test_adopt_inplace_asset_requires_released_exact_control(self) -> None:
+        with self.store.inplace_asset('simion_pa_family', 'pa-key') as (identity, path, token, _seal):
+            (path / 'partial').write_bytes(b'original')
+            with self.assertRaises((TimeoutError, ValueError)):
+                with self.store.adopt_inplace_asset(identity, expected_key='pa-key'):
+                    pass
+        with self.assertRaises(ValueError):
+            with self.store.adopt_inplace_asset(identity, expected_key='wrong'):
+                pass
+        with self.store.adopt_inplace_asset(identity, expected_key='pa-key') as (claimed, selected, _seal):
+            self.assertEqual((claimed, selected), (token, path))
+            self.assertEqual((selected / 'partial').read_bytes(), b'original')
+            with self.store._db() as db:
+                self.assertEqual(db.execute('SELECT asset_id FROM claims WHERE id=?', (token,)).fetchone(),
+                                 (identity,))
+            self.assertEqual(self.store.collect(100)['released_bytes'], 0)
+        with self.store._db() as db:
+            self.assertIsNone(db.execute('SELECT 1 FROM claims WHERE id=?', (token,)).fetchone())
+        self.assertEqual(self.store.asset_status(identity)['state'], 'publishing')
+
+    def test_adopt_killed_inplace_writer_only_after_control_recovery(self) -> None:
+        ctx = get_context('spawn')
+        ready = ctx.Event()
+        receive, send = ctx.Pipe(duplex=False)
+        process = ctx.Process(target=_inplace_writer, args=(str(self.store.root), ready, send))
+        process.start()
+        try:
+            self.assertTrue(ready.wait(20))
+            identity, raw_path = receive.recv()
+            with self.assertRaises(TimeoutError):
+                with self.store.adopt_inplace_asset(identity, expected_key='interrupted-native'):
+                    pass
+            process.terminate()
+            process.join(20)
+            self.assertFalse(process.is_alive())
+            with self.assertRaisesRegex(ValueError, 'unresolved native controls'):
+                with self.store.adopt_inplace_asset(identity, expected_key='interrupted-native'):
+                    pass
+            self.store.recover_controls()
+            with self.store.adopt_inplace_asset(identity, expected_key='interrupted-native') as (_, path, _seal):
+                self.assertEqual(path, Path(raw_path))
+                self.assertEqual((path / 'partial').read_bytes(), b'evidence')
+        finally:
+            if process.is_alive():
+                process.terminate()
+                process.join(20)
+
+    def test_adopted_inplace_seals_without_releasing_its_claim(self) -> None:
+        with self.store.inplace_asset('simion_pa_family', 'adopt-and-seal') as (identity, path, _, _):
+            (path / 'generation').write_bytes(b'private generation')
+        with self.store.adopt_inplace_asset(identity, expected_key='adopt-and-seal') as (_, selected, seal):
+            seal()
+            self.assertEqual(self.store.asset_status(identity)['state'], 'ready')
+            self.assertEqual(self.store.collect(100)['released_bytes'], 0)
+            self.assertEqual((selected / 'generation').read_bytes(), b'private generation')
+        self.assertEqual(self.store.collect(100)['released_bytes'], len(b'private generation'))
+
     def test_inplace_native_failure_retains_evidence_without_cache_success(self) -> None:
         with self.store.inplace_asset("native_stage", "failed-native") as (identity, path, _claim, seal):
             (path / "failure.json").write_text('{"reason":"start failed"}', encoding="utf-8")

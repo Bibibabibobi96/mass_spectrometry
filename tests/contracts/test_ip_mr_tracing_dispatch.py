@@ -5,9 +5,9 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from msplatform.backends.simion import tracing_execution as subject
-from msplatform.backends.simion import rf_tracing_execution as executor
-from msplatform.backends.simion import artifacts as artifacts_module
+from msplatform.applications import simion_tracing_execution as subject
+from msplatform.applications import tracing_field_binding as bindings
+from msplatform.adapters.simion import model_types as artifacts_module
 from msplatform.results import artifacts as results_module
 
 class Session:
@@ -29,14 +29,21 @@ class SampledTracingDispatchTests(unittest.TestCase):
             observations={'plane_observations':[]};numerics={'unchanged':True};hs1={'explicit':'gas'}
             def call(**changes):
                 options=dict(fields_reference={'manifest':'fixture'},particles=particles,propagation=propagation,
-                    observations=observations,numerics=numerics,limits={},hs1_request=hs1)
+                    observations=observations,numerics=numerics,limits={},hs1_request=hs1,ip_mr_field_binding=binder)
                 options.update(changes);return subject.execute_tracing(Session(),**options)
             with patch.object(results_module,'open_artifact',return_value=source),\
                  patch.object(artifacts_module,'CompiledPreparedModel',return_value=model),\
                  patch.object(subject,'require_prepared_model',return_value=doc),\
                  patch.object(subject,'model_geometry',return_value=geometry),\
-                 patch.object(executor,'execute_ip_mr_tracing',return_value=marker) as run:
+                 patch.object(bindings,'bind_ip_mr_tracing_fields',return_value={'source':source,'model':model,'document':doc}) as binder,\
+                 patch.object(subject,'_execute_tracing_bound_source',return_value=marker) as run:
                 self.assertIs(call(),marker)
+                binder.assert_called_once()
+                self.assertIs(binder.call_args.kwargs['source'], source)
+                self.assertIs(binder.call_args.kwargs['model'], model)
+                self.assertIs(binder.call_args.kwargs['document'], doc)
+                with self.assertRaisesRegex(ValueError, 'explicit application admission callback'):
+                    call(ip_mr_field_binding=None)
                 kw=run.call_args.kwargs
                 self.assertIs(kw['source'],source);self.assertIs(kw['model'],model)
                 self.assertIs(kw['particles'],particles);self.assertIs(kw['propagation'],propagation)

@@ -55,7 +55,7 @@ class StaticFieldConsumersTests(unittest.TestCase):
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
             historical=json.loads((root/'out.json').read_text(encoding='utf-8'))
             from msplatform.io.manifest_records import file_record
-            from msplatform.components.rf_multipole.stationary_field_sampling import FIELD_OUTPUT_COLUMNS
+            from msplatform.contracts.rf_stationary_samples import FIELD_OUTPUT_COLUMNS
             for name,payload in (("a",a),("b",b)):
                 folder=root/name;folder.mkdir();members={}
                 for case in ("differential","static"):
@@ -74,7 +74,7 @@ class StaticFieldConsumersTests(unittest.TestCase):
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
             value=json.loads((root/'out.json').read_text(encoding='utf-8'))
             self.assertEqual(value,historical)
-            from msplatform.components.rf_multipole.stationary_field_sampling import load_stationary_field_output_csv
+            from msplatform.results.rf_stationary_samples import load_stationary_field_output_csv
             with self.assertRaises(ValueError):
                 load_stationary_field_output_csv(root/'b/index.json')
             self.assertEqual(value['schema_version'],1);self.assertEqual(value['role'],'multipole_static_field_comparison')

@@ -7,12 +7,10 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from msplatform.workflows.mr_design.accelerator_exit_transport_source import (
+from msplatform.applications.mr_prism_source import (
     materialize_accelerator_exit_transport_source,
 )
-from msplatform.components.multi_reflection_tof.candidate_contract import (
-    CandidateContractError,
-)
+from msplatform.contracts.machine_contracts import ModelContractError
 from msplatform.components.multi_reflection_tof.prism_handoff import (
     ProjectPhaseSpaceState,
 )
@@ -124,7 +122,7 @@ class AcceleratorExitTransportSourceTests(unittest.TestCase):
         )
 
     def test_rejects_wrong_observation_digest(self) -> None:
-        with self.assertRaisesRegex(CandidateContractError, "SHA-256 differs"):
+        with self.assertRaisesRegex(ModelContractError, "SHA-256 differs"):
             self._materialize(expected_sha="0" * 64)
 
     def test_rejects_identity_direction_species_and_missing_state(self) -> None:
@@ -155,18 +153,18 @@ class AcceleratorExitTransportSourceTests(unittest.TestCase):
         variants.append(("energy", inconsistent_energy, "recorded velocity components"))
         for label, observation, message in variants:
             with self.subTest(label=label):
-                with self.assertRaisesRegex(CandidateContractError, message):
+                with self.assertRaisesRegex(ModelContractError, message):
                     self._materialize(observation=observation)
 
     def test_rejects_malformed_upstream_input_hashes_and_nonfinite_state(self) -> None:
         bad_hash = copy.deepcopy(self.observation)
         bad_hash["inputs"]["log_sha256"] = "not-a-digest"
-        with self.assertRaisesRegex(CandidateContractError, "log SHA-256"):
+        with self.assertRaisesRegex(ModelContractError, "log SHA-256"):
             self._materialize(observation=bad_hash)
 
         nonfinite = copy.deepcopy(self.observation)
         nonfinite["safe_exit_state"]["position_mm"][1] = float("nan")
-        with self.assertRaisesRegex(CandidateContractError, "position\[1\]"):
+        with self.assertRaisesRegex(ModelContractError, "position\[1\]"):
             self._materialize(observation=nonfinite)
 
 

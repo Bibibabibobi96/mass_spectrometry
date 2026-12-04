@@ -1,4 +1,4 @@
-"""Pure capability planning over canonical domain and backend operations.
+"""Pure capability planning over canonical domain and native operations.
 
 Importing this module does not discover tools, open models, or create a workspace.
 Scientific defaults are visible in versioned examples, not inferred here.
@@ -9,9 +9,6 @@ import copy
 from collections.abc import Mapping
 from typing import Any
 
-from msplatform import assembly as assembly_domain
-from msplatform import components as component_catalog
-from msplatform.backends import simion as simion_backend
 from msplatform.contracts.machine_contracts import ContractError
 
 
@@ -20,8 +17,8 @@ def _resolved_view(value: Any) -> dict[str, Any]:
     interface = value.assembly_interface
     identity = design.get("identity", {})
     return {
-        "component_id": value.provider_id,
-        "project_id": interface.get("project_id", identity.get("project_id")),
+        "provider_id": value.provider_id,
+        "component_id": interface["component_id"],
         "variant_id": interface.get("variant_id", design.get("variant_id", identity.get("structural_variant_id"))),
         "structural_variant_id": identity.get("structural_variant_id", design.get("variant_id")),
         "radial_order_n": identity.get("radial_order_n"),
@@ -48,14 +45,14 @@ def _component_views(operation: str, arguments: Mapping[str, Any], validated: An
             design = request.get("design", {})
             identity = design.get("identity", {}) if isinstance(design, Mapping) else {}
             requirements = design.get("requirements", {}) if isinstance(design, Mapping) else {}
-            return [{"component_id": request["provider_id"],
-                     "project_id": identity.get("project_id"),
+            return [{"provider_id": request["provider_id"],
+                     "component_id": None,
                      "variant_id": requirements.get("variant_id", identity.get("structural_variant_id")),
                      "model_id": None, "identity_source": "requested_but_not_successfully_resolved",
                      "implementation": "msplatform.components.catalog.resolve_component"}]
-    if operation == "trace_reference" and isinstance(arguments.get("recipe"), Mapping):
-        assembly = arguments["recipe"].get("assembly", {})
-        field = arguments["recipe"].get("field_source", {})
+    if operation == "trace_reference" and isinstance(arguments.get("inputs"), Mapping):
+        assembly = arguments["inputs"].get("assembly", {})
+        field = arguments["inputs"].get("field_source", {})
         return [{"component_id": value, "project_id": value,
                  "variant_id": field.get("variant_id"), "model_id": field.get("model_id", field.get("kind")),
                  "identity_source": "actual_validated_reference_contract",
@@ -77,15 +74,15 @@ def _component_views(operation: str, arguments: Mapping[str, Any], validated: An
 
 def _combination(operation: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
     if operation == "trace_reference":
-        recipe = arguments["recipe"]
-        field = recipe.get("field_source", {})
-        gas = recipe.get("gas_environment", {})
+        inputs = arguments["inputs"]
+        field = inputs.get("field_source", {})
+        gas = inputs.get("gas_environment", {})
         return {"field_source": field.get("kind"), "field_model_id": field.get("model_id"),
-                "particle_tracer": recipe.get("particle_tracer"),
-                "species_kind": sorted({row.get("species_kind") for row in recipe.get("species", [])}),
+                "particle_tracer": inputs.get("particle_tracer"),
+                "species_kind": sorted({row.get("species_kind") for row in inputs.get("species", [])}),
                 "collision_model": gas.get("collision_model"),
                 "time_dependence": field.get("time_dependence"),
-                "key_options": sorted(recipe.get("numerics", {}))}
+                "key_options": sorted(inputs.get("numerics", {}))}
     if operation == "trace":
         propagation = arguments.get("propagation", {})
         dynamics = propagation.get("dynamics", {}) if isinstance(propagation, Mapping) else {}
@@ -137,59 +134,13 @@ def capabilities(request: Mapping[str, Any], *, environment: Mapping[str, Any] |
                   native_qualification="not_granted", missing_arguments=[], reason=None,
                   execution_prerequisites=[], limitations=[], component_views=[], combination={})
 
-    if operation == "resolve_component":
-        validator, scope = component_catalog.resolve_component, "provider_scientific_document_and_component_interface"
-    elif operation == "compile_assembly":
-        validator, scope = assembly_domain.assemble, "complete_parent_mechanical_layout"
-    elif operation == "compile_geometry":
-        validator, scope = simion_backend.compile_geometry, "native_geometry_specifications_not_built"
-    elif operation == "prepare_model":
-        from msplatform.backends.simion.model import compile_prepared_model
-        validator, scope = compile_prepared_model, "pure_drive_physics_binding_not_native_preparation"
-        result["execution_prerequisites"] = ["published_geometry", "verified_clock_records", "execution_owner_and_stage_policy", "explicit_SIMION"]
-    elif operation == "solve_fields":
-        from msplatform.adapters.simion.assembly_fields import plan_fields_execution
-        validator, scope = plan_fields_execution, "actual_field_operation_plan_not_solved"
-        result["execution_prerequisites"] = ["published_prepared_model", "verified_payload_records", "execution_owner_and_stage_policy", "explicit_SIMION"]
-    elif operation == "trace_reference":
-        from msplatform.tracing import preflight
-        validator, scope = preflight, "actual_reference_field_tracer_species_and_numerics_combination_not_execution"
-    elif operation == "trace":
-        from msplatform.backends.simion.tracing_execution import plan_tracing_execution
-        validator, scope = plan_tracing_execution, "whole_unit_tracing_plan_not_Fly"
-        result["execution_prerequisites"] = ["published_FieldBundle", "verified_original_source_and_clock", "execution_owner_and_stage_policy", "explicit_SIMION"]
-        result["limitations"] = ["incomplete_units_replay_whole_not_process_checkpoint_resume"]
-    elif operation == "export_cad":
-        from msplatform.compute.cad import plan_step_export
-        validator, scope = plan_step_export, "complete_physical_STEP_member_projection_not_exported"
-        result["execution_prerequisites"] = ["cad-step_optional_dependencies", "execution_owner_and_stage_policy", "actual_STEP_export_and_reopen"]
-    elif operation == "build_geometry":
-        from msplatform.backends.simion.native_plans import plan_geometry_build
-        validator, scope = plan_geometry_build, "actual_native_geometry_operation_plan_not_built"
-        result["execution_prerequisites"] = ["actual_seed_and_native_resource_records", "execution_owner_and_stage_policy", "explicit_SIMION"]
-    elif operation == "build_comsol_geometry":
-        from msplatform.adapters.comsol.geometry_execution import resolve_geometry_request
-        validator, scope = resolve_geometry_request, "canonical_assembly_geometry_request_not_built"
-        result["execution_prerequisites"] = ["execution_owner_and_stage_policy", "explicit_COMSOL_and_MATLAB", "native_save_and_fresh_reopen"]
-        result["limitations"] = ["geometry_only_no_fields_or_scientific_qualification"]
-    elif operation == "build_ei_model":
-        from msplatform.adapters.comsol.ei_model import resolve_ei_build_request
-        validator, scope = resolve_ei_build_request, "resolved_EI_build_only_request_not_native_model"
-        result["execution_prerequisites"] = ["execution_owner_and_stage_policy", "explicit_COMSOL_and_MATLAB", "native_save_and_fresh_reopen"]
-        result["limitations"] = ["unsolved_collision_counting_model_not_heavy_ion_source_or_scientific_qualification"]
-    elif operation == "solve_axisymmetric_gas_flow":
-        from msplatform.components.dual_cone_tandem_quadrupole.gas_flow_request import resolve_gas_flow_request
-        validator, scope = resolve_gas_flow_request, "validated_gas_flow_inputs_not_solved"
-        result["execution_prerequisites"] = ["execution_owner_and_stage_policy", "explicit_COMSOL_CFD_and_MATLAB"]
-        result["limitations"] = ["prototype_axisymmetric_empty_enclosure_gas_flow_not_ion_transport_or_scientific_qualification"]
-    elif operation == "build_wehnelt_model":
-        from msplatform.components.transverse_helical_filament_wehnelt_electron_gun.build_request import resolve_wehnelt_build_request
-        validator, scope = resolve_wehnelt_build_request, "resolved_Wehnelt_build_only_request_not_native_model"
-        result["execution_prerequisites"] = ["execution_owner_and_stage_policy", "explicit_COMSOL_and_MATLAB", "native_save_and_fresh_reopen"]
-        result["limitations"] = ["unsolved_thermal_electron_model_not_beam_current_or_scientific_qualification"]
-    else:
+    from msplatform.compute.capability_planning import select_capability_plan, validate_capability_plan
+
+    selected = select_capability_plan(operation, result)
+    if selected is None:
         result["reason"] = "No pure planning adapter for this requested operation; no execution was attempted"
         return result
+    validator, scope = selected
     signature = inspect.signature(validator)
     required = [name for name, parameter in signature.parameters.items()
                 if parameter.default is inspect.Parameter.empty
@@ -203,7 +154,7 @@ def capabilities(request: Mapping[str, Any], *, environment: Mapping[str, Any] |
     validated = None
     try:
         signature.bind(**arguments)
-        validated = validator(**arguments)
+        validated = validate_capability_plan(operation, validator, arguments)
     except (ValueError, TypeError, KeyError, OSError) as error:
         result.update(contract_status="rejected", reason=dict(type=type(error).__name__, message=str(error)),
                       component_views=_component_views(operation, arguments, None),

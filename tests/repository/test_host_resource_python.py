@@ -443,21 +443,21 @@ if __name__ == "__main__":
 
 class HeavyConsumerEntryTests(unittest.TestCase):
     def test_theory_clis_check_before_reading_inputs_or_computing(self):
-        consumers = {
-            "msplatform.applications.mr_mirror_geometry": ["--package", "missing.json"],
-        }
-        for name, arguments in consumers.items():
-            with self.subTest(module=name):
-                module = importlib.import_module(name)
-                with patch.object(sys, "argv", [name, *arguments]), \
-                        patch.object(adapter, "ensure_heavy_entry", side_effect=SystemExit(77)) as enter:
-                    with self.assertRaises(SystemExit) as raised:
-                        module.main()
-                    self.assertEqual(raised.exception.code, 77)
-                    self.assertEqual(enter.call_args.args[0], name)
+        for retired in ('msplatform.workflows.mr_design.mirror_l0_hardware_candidate',
+                        'msplatform.workflows.mr_design.mirror_l0_l1_hardware_candidate',
+                        'msplatform.workflows.rf_ideal_transport'):
+            with self.subTest(module=retired), self.assertRaises(ModuleNotFoundError):
+                importlib.import_module(retired)
 
-        with self.assertRaises(ModuleNotFoundError):
-            importlib.import_module("msplatform.workflows.rf_ideal_transport")
+        name = 'msplatform.applications.mr_mirror_geometry'
+        module = importlib.import_module(name)
+        with patch.object(adapter, 'ensure_heavy_entry', side_effect=SystemExit(77)) as enter, \
+                patch.object(module, 'run_worker_package') as worker:
+            with self.assertRaises(SystemExit) as raised:
+                module.main(['--package', 'missing.json'])
+            self.assertEqual(raised.exception.code, 77)
+            enter.assert_called_once_with(name)
+            worker.assert_not_called()
 
         # TOF now admits through its actual managed owner, before worker/science.
         from tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_support.ideal_source_workflow import (
@@ -468,11 +468,9 @@ class HeavyConsumerEntryTests(unittest.TestCase):
         project = Path(__file__).resolve().parents[2] / "src/msplatform/components/single_reflection_oa_tof"
         with self.subTest(module=module.__name__), retained_workspace() as root:
             inputs = copy_input_root(project, root / "author")
-            with patch.dict(os.environ, {
-                "MASS_SPECTROMETRY_HOST_CONTEXT_JSON": json.dumps({
+            with patch.dict(os.environ, {"MASS_SPECTROMETRY_HOST_CONTEXT_JSON": json.dumps({
                     "policy_path": str(resource_path("host_resource_policy.json"))}),
-                "MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH": str(root / "host-resource-state.sqlite3"),
-            }):
+                    "MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH": str(root / "host.sqlite3")}):
                 context = make_context(root / "workspace")
             store = ArtifactStore(root / "store")
             with patch("msplatform.execution.owner.run_managed_stage", side_effect=SystemExit(77)) as enter, \

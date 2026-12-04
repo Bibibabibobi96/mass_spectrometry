@@ -1,7 +1,7 @@
 """Shared ordered scalar windows: finite software contract only."""
 import copy
 import unittest
-from msplatform.backends.simion.scalar_sample_binding import attach_refinement_windows
+from msplatform.applications.scalar_samples import attach_refinement_windows
 
 
 def level(tag):
@@ -40,7 +40,7 @@ class ScalarWindowTests(unittest.TestCase):
         import json
         from msplatform.adapters.simion.standalone_pa_composition import PaHeader
         from msplatform.results.artifacts import open_artifact
-        from msplatform.backends.simion.ip_mr_scalar_binding import resolve_ip_mr_scalar_basis
+        from msplatform.applications.ip_mr_scalar_sources import resolve_ip_mr_scalar_basis
         joint.IpMrScalarAdmissionTests.setUpClass()
         case=joint.IpMrScalarAdmissionTests(methodName='runTest');case.setUp();self.addCleanup(case.doCleanups)
         def sample_level(name, ref):
@@ -61,8 +61,8 @@ class ScalarWindowTests(unittest.TestCase):
         from tests.contracts import test_ip_mr_model as model_fixture
         from msplatform.assembly.factory import assemble
         from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
-        from msplatform.adapters.comsol.ip_mr_scalar_basis import project_ip_mr_scalar_basis
-        from msplatform.backends.simion.model import RF_IP_PHYSICS, compile_prepared_model
+        from msplatform.applications.ip_mr_scalar_sources import project_ip_mr_scalar_basis
+        from msplatform.adapters.simion.prepared_model import RF_IP_PHYSICS, compile_prepared_model
         from msplatform.components.catalog import resolve_component
         from pathlib import Path
         model_fixture.RfIpMrModelTests.setUpClass()
@@ -70,7 +70,7 @@ class ScalarWindowTests(unittest.TestCase):
         example=json.loads(files('msplatform').joinpath('examples/rf_split_oatof_native_small_v1.json').read_text(encoding='utf8'))
         parts={name:resolve_component(value) for name,value in fixture['component_requests'].items()}
         rf=resolve_component(example['component_requests']['multipole']);parts['multipole']=rf
-        recipe=copy.deepcopy(fixture['recipe'])
+        recipe=copy.deepcopy(fixture['composition'])
         recipe['instances'].insert(0,dict(instance_id='multipole',project_id='rf_multipole_ion_optics',transform=dict(
             schema_version=1,role='rigid_transform',from_frame_id=rf.assembly_interface['local_frame_id'],
             to_frame_id=recipe['assembly_frame_id'],rotation=[[0,-1,0],[0,0,1],[-1,0,0]],translation_mm=[0,-305.6,3])))
@@ -93,7 +93,7 @@ class ScalarWindowTests(unittest.TestCase):
             return resolve_ip_mr_scalar_basis(model=model,assembly=assembly,geometry_artifact=geometry,
                 operator=case.operator,samples=samples,refinement_windows=ws)
         from unittest.mock import patch
-        from msplatform.backends.simion import ip_mr_scalar_binding as binding_module
+        from msplatform.applications import ip_mr_scalar_sources as binding_module
         with patch.object(binding_module, 'project_ip_mr_scalar_basis', wraps=binding_module.project_ip_mr_scalar_basis) as project:
             result=resolve(windows)
         self.assertEqual(project.call_count, 1)

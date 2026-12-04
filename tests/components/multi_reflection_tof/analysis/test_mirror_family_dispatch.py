@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from msplatform.applications import mr_mirror_search as dispatch
 from msplatform.components.multi_reflection_tof import mirror_family_selection as science
-from msplatform.contracts.machine_contracts import CandidateContractError
+from msplatform.contracts.machine_contracts import ModelContractError
 from pathlib import Path
 
 
@@ -41,7 +41,7 @@ class MirrorFamilyDispatchTests(unittest.TestCase):
                 self.assertEqual((values, count), ([6, 2, 4], expected))
                 self.assertEqual(InlinePool.counts[-1], expected)
         with patch.object(dispatch, "ProcessPoolExecutor") as pool:
-            with self.assertRaisesRegex(CandidateContractError, "positive worker count"):
+            with self.assertRaisesRegex(ModelContractError, "positive worker count"):
                 dispatch.map_l1_family_jobs(lambda x: x, [1], 0)
             pool.assert_not_called()
 
@@ -55,7 +55,7 @@ class MirrorFamilyDispatchTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             science.screen_l1_family({}, (1., 2., 3.), .001, .00001, 1)
         with patch.object(dispatch, "ProcessPoolExecutor") as pool:
-            with self.assertRaisesRegex(CandidateContractError, "accepted L0"):
+            with self.assertRaisesRegex(ModelContractError, "accepted L0"):
                 science.screen_l1_family({}, (1., 2., 3.), .001, .00001, 1,
                                          map_jobs=dispatch.map_l1_family_jobs)
             pool.assert_not_called()

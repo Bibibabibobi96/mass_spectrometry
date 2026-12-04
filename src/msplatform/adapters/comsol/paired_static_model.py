@@ -31,7 +31,7 @@ def _role_voltages(plan: dict) -> dict:
     """Project a versioned OA-only frontend binding to ordered physical voltages."""
     try:
         composition = plan['composition_plan']['schema_version']
-        if type(composition) is not int or composition not in (3, 5):
+        if type(composition) is not int or composition not in (3, 5, 7, 8):
             raise ValueError('unsupported composition version')
         if plan['accelerator_variant'] != 'three_zone_square':
             raise ValueError('unsupported accelerator variant')
@@ -45,6 +45,16 @@ def _role_voltages(plan: dict) -> dict:
             if not isinstance(rings, list):
                 raise ValueError('legacy ring IDs must be ordered')
             fixed = {role: bindings[key] for role, key in _LEGACY_OA_ROLES.items()}
+        elif plan.get('schema_version') == 3:
+            short = {'common_ground': 'grounded_shield', 'accelerator_repeller': 'repeller',
+                     'accelerator_intermediate_grid_1': 'intermediate_grid_1',
+                     'accelerator_intermediate_grid_2': 'intermediate_grid_2',
+                     'accelerator_exit_grid': 'exit_grid'}
+            fixed = {role: bindings[name] for role, name in short.items()}
+            ring_names = sorted(set(bindings) - set(short.values()))
+            if ring_names != [f'ring_{index:04d}' for index in range(1, len(ring_names) + 1)]:
+                raise ValueError('current OA ring identities must be consecutive')
+            rings = [bindings[name] for name in ring_names]
         else:
             fixed = {role: bindings[role] for role in _LEGACY_OA_ROLES}
             ring_names = sorted(set(bindings) - set(fixed))
@@ -117,8 +127,9 @@ def load_paired_static_model_source(
         # model provenance directly, never an inferred ancestor/history chain.
         consumer_plan = read(record_path(bound(base/'inputs/bvp/paired_accelerator_static_field_plan.json')))
         _role_voltages(consumer_plan)
-        if (consumer_plan.get('schema_version') != 2 or expected_plan is not None and (
-                expected_plan.get('schema_version') != 2 or paired_comsol_inputs(consumer_plan) != paired_comsol_inputs(expected_plan))):
+        version = consumer_plan.get('schema_version')
+        if (version not in (2, 3) or expected_plan is not None and (
+                expected_plan.get('schema_version') != version or paired_comsol_inputs(consumer_plan) != paired_comsol_inputs(expected_plan))):
             raise ValueError('saved COMSOL field common BVP differs')
         expected_plan = consumer_plan
         borrowed = read(record_path(bound(base/'inputs/comsol_source.json')))
@@ -180,8 +191,9 @@ def load_paired_static_model_source(
     source_plan = record_path(plan_record, base_dir=base)
     previous = read(source_plan)
     _role_voltages(previous)
-    if previous.get('schema_version') != 2 or (expected_plan is not None and (
-            expected_plan.get('schema_version') != 2 or paired_comsol_inputs(previous) != paired_comsol_inputs(expected_plan))):
+    version = previous.get('schema_version')
+    if version not in (2, 3) or (expected_plan is not None and (
+            expected_plan.get('schema_version') != version or paired_comsol_inputs(previous) != paired_comsol_inputs(expected_plan))):
         raise ValueError('saved COMSOL field common BVP differs')
     # Original points are not an ES input: export-only may sample a new exact set.
     model = bound(base/'comsol/paired_accelerator_static.mph', verify=False)

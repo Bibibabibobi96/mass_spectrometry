@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from msplatform.workflows.oa_focus_model_projection import project_focus_model
+from msplatform.applications.oa_focus_model import project_focus_model
 
 ROOT=Path(__file__).resolve().parents[2]
 COMPONENT=ROOT/'src/msplatform/components/orthogonal_accelerator'
@@ -39,7 +39,7 @@ class FocusModelProjectionTests(unittest.TestCase):
         for i in range(15):self.assertEqual(groups[f'ring_{i+1:04d}']['voltage_v'],volts[i+4])
         self.assertEqual(result['focus_plan']['requirements']['schema_version'],1)
         self.assertEqual(result['release_spec'],author['release_spec'])
-        from msplatform.backends.simion.oa_focus_model_projection import focus_model_facts
+        from msplatform.applications.oa_focus_model import focus_model_facts
         contract=json.loads((COMPONENT/'component_contract.json').read_text(encoding='utf8'))
         facts=focus_model_facts(result['observations'],campaign=author,component_contract=contract,model_document=model)
         self.assertEqual(facts['release_spec'],author['release_spec'])
@@ -112,7 +112,7 @@ class FocusModelProjectionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path=Path(directory)/'campaign.json';path.write_text(json.dumps(author),encoding='utf8')
             result=project_focus_model(path,geometry_profile=profile,mesh_mm_per_gu=[.25,.25,.1],clock=clock)
-        recipe=result['model'].document['geometry']['frontend_geometry']['composition_plan']['recipe']
+        recipe=result['model'].document['geometry']['frontend_geometry']['composition_plan']['composition']
         self.assertEqual(recipe['instances'][0]['transform']['translation_mm'],[0.,1.25,0.])
 
     def test_original_release_is_wrapped_once_with_explicit_clock_and_species(self):
@@ -134,7 +134,7 @@ class FocusModelProjectionTests(unittest.TestCase):
 
     def test_backend_rederives_authority_and_rejects_forged_plane_or_model(self):
         import copy
-        from msplatform.backends.simion.oa_focus_model_projection import validate_focus_authority
+        from msplatform.applications.oa_focus_model import validate_focus_authority
         campaign_path=COMPONENT/'config/two_zone_component_focus_campaign.json'
         campaign=json.loads(campaign_path.read_text(encoding='utf8'))
         contract=json.loads((COMPONENT/'component_contract.json').read_text(encoding='utf8'))

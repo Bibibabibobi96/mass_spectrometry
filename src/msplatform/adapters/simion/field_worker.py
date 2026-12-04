@@ -18,9 +18,9 @@ from msplatform.io.manifest_records import file_record, verify_record
 from msplatform.execution.processes import ProcessExecutionError, run_observed_process, inherited_host_token
 from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.io.file_identity import file_sha256
-from msplatform.backends.simion.field_audit import audit_input_identity
-from msplatform.backends.simion.field_identity import render_audit_spec
-from msplatform.backends.simion.native_plans import operating_member_identity, plan_operating_member
+from msplatform.adapters.simion.field_audit import audit_input_identity
+from msplatform.adapters.simion.field_audit import render_audit_spec
+from msplatform.adapters.simion.native_plans import operating_member_identity, plan_operating_member
 from msplatform.adapters.simion.native_io import apply_native_io_mode
 
 
@@ -459,6 +459,211 @@ def run_rf_field_lua(session, *, operation_id, script, arguments, stage, limits,
     if immutable_input_records is not None:
         options['immutable_input_records'] = immutable_input_records
     session.run_process(operation_id, executable=executable, arguments=argv[1:], **options)
+
+
+def plan_assembly_background_workpoints(*, raw_geometry_record: Mapping[str, Any],
+        projection_mask_record: Mapping[str, Any], source_identity: Mapping[str, Any],
+        origin_mm: list[float] | tuple[float, ...],
+        workpoint_voltages_v: Mapping[str, Mapping[int, float]], output_directory: Path,
+        operating_builder: Path, convergence_v: float | None = None,
+        native_surface_record: Mapping[str, Any] | None = None,
+        parent_workpoints: Mapping[str, Mapping[str, Any]] | None = None,
+        parent_origin_mm: list[float] | tuple[float, ...] | None = None,
+        parent_source_identity: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """Plan OFF/ON operating solves from one frozen raw geometry.
+
+    Without parents these are field-only full-domain Neumann solves. Explicit
+    same-condition parents instead supply artificial Dirichlet boundaries for
+    a local PA; its original physical surfaces remain intact. Neither mode
+    installs a workbench or qualifies collision behavior/cold solved fields.
+    """
+    import math
+    from msplatform.io.file_identity import canonical_json_sha256
+
+    if set(workpoint_voltages_v) != {'off', 'on'}:
+        raise ValueError('Background requires explicit off and on workpoints')
+    vectors = {}
+    for name in ('off', 'on'):
+        values = workpoint_voltages_v[name]
+        if (not values or any(type(key) is not int for key in values)
+                or set(values) != set(range(1, len(values) + 1))):
+            raise ValueError('Background native IDs must be contiguous positive integers')
+        if any(type(value) not in (int, float) or not math.isfinite(value) for value in values.values()):
+            raise ValueError('Background workpoint voltages must be finite')
+        vectors[name] = [values[key] for key in range(1, len(values) + 1)]
+    if len(vectors['off']) != len(vectors['on']):
+        raise ValueError('Background off/on native ID coverage differs')
+    if (len(origin_mm) != 3 or any(type(value) not in (int, float) or not math.isfinite(value)
+                                 for value in origin_mm)):
+        raise ValueError('Background origin must contain three finite mm values')
+    if convergence_v is not None and (type(convergence_v) not in (int, float)
+            or not math.isfinite(convergence_v) or convergence_v <= 0):
+        raise ValueError('Background convergence must be finite and positive')
+    sources = dict(raw_geometry=dict(raw_geometry_record), projection_mask=dict(projection_mask_record),
+                   operating_builder=file_record(operating_builder, 'required_evidence'))
+    raw = Path(raw_geometry_record['path'])
+    if not raw.is_absolute() or not str(raw).endswith('.pa#'):
+        raise ValueError('Background raw geometry requires an absolute .pa# path')
+    if native_surface_record is not None:
+        if Path(native_surface_record['path']) != raw.with_suffix('.pa-surf'):
+            raise ValueError('Background fractional surface must accompany the same raw PA')
+        sources['native_surface'] = dict(native_surface_record)
+    if not source_identity:
+        raise ValueError('Background requires its frozen source cohort identity')
+    parents = None
+    if any(value is not None for value in (parent_workpoints, parent_origin_mm, parent_source_identity)):
+        if (parent_workpoints is None or parent_origin_mm is None
+                or parent_source_identity != source_identity):
+            raise ValueError('Local operating PA requires the same frozen parent source identity')
+        if set(parent_workpoints) != {'off', 'on'}:
+            raise ValueError('Local operating PA requires explicit off and on parents')
+        if (len(parent_origin_mm) != 3 or any(type(value) not in (int, float)
+                or not math.isfinite(value) for value in parent_origin_mm)):
+            raise ValueError('Parent origin must contain three finite mm values')
+        parents = copy.deepcopy(dict(parent_workpoints))
+        parent_paths = set()
+        for name, row in parents.items():
+            if set(row) not in ({'record'}, {'record', 'native_surface_record'}):
+                raise ValueError('Parent requires its exact solved PA and optional surface record')
+            parent = Path(row['record']['path'])
+            if not parent.is_absolute() or parent.suffix != '.pa0':
+                raise ValueError('Parent operating PA requires an absolute .pa0 path')
+            key = str(parent.resolve()).casefold()
+            if key in parent_paths or key == str(raw.resolve()).casefold():
+                raise ValueError('Local operating PA requires distinct directed parent workpoints')
+            parent_paths.add(key)
+            if ('native_surface_record' in row and
+                    Path(row['native_surface_record']['path']) != parent.with_suffix('.pa-surf')):
+                raise ValueError('Parent fractional surface must accompany its solved PA')
+    root = Path(output_directory)
+    if not root.is_absolute():
+        raise ValueError('Background output directory must be absolute')
+    origin = ','.join(format(value, '.17g') for value in origin_mm)
+    parent_origin = ','.join(format(value, '.17g') for value in parent_origin_mm) if parents else origin
+    prefix = 'local_operating' if parents else 'background_field_only'
+    operation_prefix = 'solve_local_' if parents else 'solve_background_'
+    operations = []
+    for name in ('off', 'on'):
+        output = root / (prefix + '_' + name + '.pa0')
+        parent_path = str(parents[name]['record']['path']) if parents else 'zero_neumann'
+        arguments = [str(raw), str(output), parent_path, parent_origin, origin,
+                     ','.join(format(value, '.17g') for value in vectors[name])]
+        if convergence_v is not None:
+            arguments.append(format(convergence_v, '.17g'))
+        operations.append(dict(operation_id=operation_prefix + name, arguments=arguments,
+            output=str(output), optional_surface=str(output.with_suffix('.pa-surf'))))
+    identity = dict(schema_version=1, role='simion_assembly_background_field_only',
+        boundary_policy='native_zero_neumann', source_identity=copy.deepcopy(dict(source_identity)),
+        sources=sources, origin_mm=list(origin_mm), native_voltages_v=vectors,
+        refine_convergence_v=convergence_v, collision_installation='forbidden',
+        cold_solved_pa_verification='not_performed')
+    if parents:
+        identity.update(role='simion_assembly_local_operating',
+            boundary_policy='same_condition_parent_dirichlet', parent_workpoints=parents,
+            parent_origin_mm=list(parent_origin_mm),
+            parent_source_identity=copy.deepcopy(dict(parent_source_identity)),
+            collision_installation='original_local_surfaces_not_yet_qualified')
+    return dict(identity=identity, identity_sha256=canonical_json_sha256(identity),
+                operations=operations, report_path=str(root/(prefix + '.json')))
+
+
+def run_assembly_background_workpoints(session: Any, *, plan: Mapping[str, Any],
+        limits: Mapping[str, Any], allow_asynchronous_io: bool | None) -> dict[str, Any]:
+    """Run the two admitted background or parent-bound local Refines.
+
+    Parent PAs and fractional surfaces are guarded read-only child inputs;
+    the Lua builder only samples parents and never saves them. A successful
+    Refine is not a cold solved-field audit or permission to Fly.
+    """
+    from msplatform.io.manifest_records import freeze_file
+    from msplatform.execution.owner import current_managed_native_store
+    from msplatform.io.file_identity import canonical_json_sha256
+
+    if current_managed_native_store() is None:
+        raise ValueError('Background solves require the managed native Store scope')
+    identity = plan['identity']
+    if canonical_json_sha256(identity) != plan['identity_sha256']:
+        raise ValueError('Background plan identity changed')
+    expected = plan_assembly_background_workpoints(
+        raw_geometry_record=identity['sources']['raw_geometry'],
+        projection_mask_record=identity['sources']['projection_mask'],
+        source_identity=identity['source_identity'], origin_mm=identity['origin_mm'],
+        workpoint_voltages_v={name: dict(enumerate(values, 1))
+                              for name, values in identity['native_voltages_v'].items()},
+        output_directory=Path(plan['report_path']).parent,
+        operating_builder=Path(identity['sources']['operating_builder']['path']),
+        convergence_v=identity['refine_convergence_v'],
+        native_surface_record=identity['sources'].get('native_surface'),
+        parent_workpoints=identity.get('parent_workpoints'),
+        parent_origin_mm=identity.get('parent_origin_mm'),
+        parent_source_identity=identity.get('parent_source_identity'))
+    if expected != plan:
+        raise ValueError('Background native plan differs from frozen identity')
+    operations = plan['operations']
+    if tuple(row['operation_id'] for row in operations) != tuple(session.expected_operation_ids):
+        raise ValueError('Background solves differ from admitted operations')
+    sources = identity['sources']
+    for name, record in sources.items():
+        verify_record('background ' + name, record)
+    raw = Path(sources['raw_geometry']['path'])
+    if raw.with_suffix('.pa-surf').exists() != ('native_surface' in sources):
+        raise ValueError('Background fractional surface closure differs')
+    parent_records = []
+    for name, row in identity.get('parent_workpoints', {}).items():
+        for label, record in row.items():
+            verify_record('local parent ' + name + ' ' + label, record)
+            parent_records.append(record)
+        parent = Path(row['record']['path'])
+        if parent.with_suffix('.pa-surf').exists() != ('native_surface_record' in row):
+            raise ValueError('Parent fractional surface closure differs')
+    destinations = [Path(row[key]) for row in operations for key in ('output', 'optional_surface')]
+    report_path = Path(plan['report_path'])
+    builder = session.input_dir/'native_sources'/'build_dirichlet_patch_operating_pa.lua'
+    frozen_plan = session.input_dir/('local_workpoints.json' if parent_records else 'background_workpoints.json')
+    destinations.extend((report_path, builder, frozen_plan))
+    if len(set(destinations)) != len(destinations):
+        raise ValueError('Background destinations overlap')
+    for path in destinations:
+        if not session.canonical_path(path).is_relative_to(session.artifact_run_dir):
+            raise ValueError('Background output escapes its owning run')
+        if path.exists():
+            raise FileExistsError('Background refuses existing destination: ' + str(path))
+    builder.parent.mkdir(parents=True, exist_ok=True)
+    builder_record = freeze_file(Path(sources['operating_builder']['path']), builder,
+                                 retention_role='required_evidence')
+    session.declare_file(builder, 'required_evidence')
+    session.add_input('background_operating_builder', builder_record)
+    session.declare_file(frozen_plan, 'required_evidence')
+    write_json_atomic(frozen_plan, dict(plan), allow_nan=False)
+    plan_record = file_record(session.canonical_path(frozen_plan), 'required_evidence')
+    session.add_input('background_workpoints', plan_record)
+    records = []
+    for ordinal, operation in enumerate(operations, 1):
+        output = session.declare_file(operation['output'], 'solver_native_binary')
+        surface = session.declare_file(operation['optional_surface'], 'solver_native_binary')
+        output.parent.mkdir(parents=True, exist_ok=True)
+        run_rf_field_lua(session, operation_id=operation['operation_id'], script=builder,
+            arguments=operation['arguments'], stage='pa_refine', limits=limits,
+            allow_asynchronous_io=allow_asynchronous_io,
+            immutable_input_records=[*sources.values(), *parent_records, builder_record, plan_record])
+        stdout = session.log_dir/f'operation_{ordinal:04d}.stdout.log'
+        if b'DIRICHLET_PATCH_OPERATING_PA=PASS' not in stdout.read_bytes():
+            raise ValueError('Background Refine completion marker missing')
+        record = file_record(session.canonical_path(output), 'solver_native_binary')
+        if not record.get('exists') or record.get('bytes', 0) <= 0:
+            raise ValueError('Background solved field-only PA missing or empty')
+        if surface.exists() != ('native_surface' in sources):
+            raise ValueError('Background solved fractional surface closure differs')
+        row = dict(workpoint=operation['operation_id'].rsplit('_', 1)[1], record=record)
+        if surface.exists():
+            row['native_surface_record'] = file_record(session.canonical_path(surface), 'solver_native_binary')
+        records.append(row)
+    result = dict(status='success', identity=copy.deepcopy(identity),
+                  identity_sha256=plan['identity_sha256'])
+    result['local_operating_workpoints' if parent_records else 'field_only_workpoints'] = records
+    session.declare_file(report_path, 'required_evidence')
+    write_json_atomic(report_path, result, allow_nan=False)
+    return result
 
 
 if __name__ == "__main__":

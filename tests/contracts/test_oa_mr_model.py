@@ -1,20 +1,41 @@
 """Complete source-free OA–MR model from real providers; no SIMION."""
+
+from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
 import copy
+import json
 import tempfile
 import unittest
 from pathlib import Path
 
 from msplatform.assembly.factory import assemble
-from msplatform.backends.simion import operations
-from msplatform.backends.simion.model import RF_PHYSICS, compile_prepared_model
-from msplatform.adapters.simion.prepared_model import model_geometry, require_prepared_model
-from msplatform.backends.simion.native_plans import plan_model_preparation
+from msplatform.applications import simion_operations as operations
+from msplatform.adapters.simion.prepared_model import RF_PHYSICS, compile_prepared_model, model_geometry, require_prepared_model
+from msplatform.adapters.simion.native_plans import plan_model_preparation
 from msplatform.adapters.simion.resources import structural_seed_path
 from msplatform.components.catalog import resolve_component
 from msplatform.io.manifest_records import file_record
 from tests.components.multi_reflection_tof.analysis.test_mr_provider_trial_transport import _plans
 from tests.components.multi_reflection_tof.test_support.mr_geometry_inputs import geometry_authority
 from tests.contracts.test_simion_rf_prepared_model import assets_at
+
+
+class OaMrDriveTransportTests(unittest.TestCase):
+    def test_stripe_overrides_are_paired_finite_and_reach_native_arguments(self):
+        from msplatform.adapters.simion.oa_mr_transport import _controller_arguments
+        from msplatform.applications.oa_mr import _REQUIRED, _request
+
+        base = dict.fromkeys(_REQUIRED, 'explicit')
+        base.update(prism1_voltage_v=190.0, prism2_voltage_v=-186.0)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'request.json'
+            path.write_text(json.dumps(dict(base, stripe1_voltage_v=32.5, stripe2_voltage_v=-19.25)), encoding='utf-8')
+            arguments = _controller_arguments(_request(path))
+            self.assertEqual(arguments[arguments.index('-Stripe1VoltageV') + 1], '32.5')
+            self.assertEqual(arguments[arguments.index('-Stripe2VoltageV') + 1], '-19.25')
+            for overrides in (dict(stripe1_voltage_v=32.5), dict(stripe1_voltage_v=True, stripe2_voltage_v=-19.25)):
+                path.write_text(json.dumps(dict(base, **overrides)), encoding='utf-8')
+                with self.assertRaisesRegex(ValueError, 'two finite voltages'):
+                    _request(path)
 
 
 class OaMrModelTests(unittest.TestCase):
@@ -33,7 +54,7 @@ class OaMrModelTests(unittest.TestCase):
         d = dict(cell_mm_xyz=dict.fromkeys('xyz', .1), pa_bounds_mm={axis+suffix: (-1000. if suffix == '_min' else 1000.) for axis in 'xyz' for suffix in ('_min','_max')})
         names = [r['electrode_group_id'] for r in mr.assembly_interface['component_electrodes']]
         permutation = dict(zip(names, reversed(range(1, len(names)+1)), strict=True))
-        cls.compiled = operations.compile_geometry(assembly, numerics=dict(domains=dict.fromkeys(('oa','analyzer','detector'),d), electrode_group_native_ids={cls.mr:permutation}))
+        cls.compiled = compile_assembly_geometry(assembly, numerics=dict(domains=dict.fromkeys(('oa','analyzer','detector'),d), electrode_group_native_ids={cls.mr:permutation}))
         groups = {name:dict(kind='static',voltage_v=0.) for name in cls.compiled.frontend_geometry['electrode_bindings'][cls.oa]}
         groups['repeller'] = dict(kind='pulse',off_voltage_v=0.,on_voltage_v=100.)
         cls.drive = dict(clock=dict(clock_epoch_id='instrument_clock_epoch_v1',authority_sha256='6a035131b2bdba6f7f20cbf6b6fd20edaa5dcb3d7ec8eb7349f74f7ac35238a0',phase_reference_instrument_time_us=0.), oa_groups=groups,
@@ -66,7 +87,7 @@ class OaMrModelTests(unittest.TestCase):
 
     def test_component_group_voltages_and_native_binding_remain_independent(self):
         from msplatform.components.multi_reflection_tof.drive import scientific_group_voltages
-        from msplatform.backends.simion.mr_model import _validated_mr_voltages
+        from msplatform.adapters.simion.oa_mr_prepared_model import _validated_mr_voltages
         authority = copy.deepcopy(self.drive['mr_authority'])
         authority['candidate']['s1'] = -31.
         authority['mirror_voltages_v'][0] = -11.
@@ -119,7 +140,7 @@ class OaMrModelTests(unittest.TestCase):
         import shutil
         import subprocess
         from tests.contracts.test_dual_cone_iob import HARNESS
-        from msplatform.backends.simion.model import render_model_configuration
+        from msplatform.adapters.simion.prepared_model import render_model_configuration
         from msplatform.adapters.simion.resources import native_resource_path
         from msplatform.adapters.simion.lua_serialization import lua_value
         selected = os.environ.get('SIMION_LUA_EXE') or shutil.which('lua') or shutil.which('lua5.1')
@@ -175,9 +196,9 @@ class OaMrModelTests(unittest.TestCase):
         import json
         from types import SimpleNamespace
         from unittest.mock import patch
-        from msplatform.backends.simion.field_closure import load_field_model
+        from msplatform.applications.field_admission import load_field_model
         with tempfile.TemporaryDirectory() as directory:
             path=Path(directory)/'model.json';path.write_text(json.dumps(require_prepared_model(self.compiled_model())),encoding='utf-8')
             source=SimpleNamespace(kind='prepared_model',metadata=dict(backend='simion',drive_configured=True,geometry_materialized=True,field_status='not_solved',source_status='not_requested'),data_path=lambda key:path)
-            with patch('msplatform.backends.simion.field_closure.open_artifact',return_value=source):
+            with patch('msplatform.applications.field_admission.open_artifact',return_value=source):
                 with self.assertRaisesRegex(ValueError,'OA–MR field solve is not supported'):load_field_model({})

@@ -1,15 +1,14 @@
 from __future__ import annotations
 
 import json
+import importlib.util
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-from msplatform.workflows.oa_tof_design.verify_axial_ideal_closure import (
-    compute_receipt,
-)
+from msplatform.applications.oa_longitudinal_theory import analyze_axial_ideal_closure
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[4]
@@ -25,15 +24,44 @@ RESOLVED_PATH = (
 
 
 class AxialIdealClosureTest(unittest.TestCase):
+    def test_author_resource_hashes_alias_refusal_and_invalid_source_are_exact(self):
+        from msplatform.io.file_identity import file_sha256
+        from msplatform.components.orthogonal_accelerator.accelerator_time_focus import PhysicsContractError
+        before = {path: path.read_bytes() for path in (CONTRACT_PATH, RESOLVED_PATH)}
+        receipt = self._receipt()
+        self.assertEqual(receipt['inputs']['contract']['sha256'], file_sha256(CONTRACT_PATH))
+        self.assertEqual(receipt['inputs']['resolved_geometry']['sha256'], file_sha256(RESOLVED_PATH))
+        registry = Path(receipt['inputs']['layout_profile']['registry_path'])
+        self.assertEqual(receipt['inputs']['layout_profile']['registry_sha256'], file_sha256(registry))
+        registry_bytes = registry.read_bytes()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for source in (CONTRACT_PATH, RESOLVED_PATH, registry):
+                alias = root/('alias-'+source.name); alias.hardlink_to(source)
+                with self.assertRaisesRegex(ValueError, 'aliases an original input'):
+                    analyze_axial_ideal_closure(CONTRACT_PATH, output=alias)
+            invalid = json.loads(CONTRACT_PATH.read_text())
+            invalid['source']['sample_count'] = 2
+            path = root/'invalid.json'; path.write_text(json.dumps(invalid), encoding='utf8')
+            with self.assertRaisesRegex(PhysicsContractError, 'integer >= 3'):
+                analyze_axial_ideal_closure(path, output=root/'refused.json')
+            self.assertFalse((root/'refused.json').exists())
+        self.assertEqual(before, {path: path.read_bytes() for path in before})
+        self.assertEqual(registry.read_bytes(), registry_bytes)
+
+    def test_old_axial_module_has_no_import_or_executable_entry(self):
+        retired = 'msplatform.workflows.oa_tof_design.verify_axial_ideal_closure'
+        self.assertIsNone(importlib.util.find_spec(retired))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            result = subprocess.run([sys.executable, '-I', '-B', '-m', retired],
+                cwd=root, capture_output=True, timeout=20, check=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(b'No module named '+retired.encode(), result.stderr)
+            self.assertEqual(list(root.iterdir()), [])
+
     def _receipt(self) -> dict:
-        contract = json.loads(CONTRACT_PATH.read_text(encoding="utf-8"))
-        resolved = json.loads(RESOLVED_PATH.read_text(encoding="utf-8"))
-        return compute_receipt(
-            contract,
-            resolved,
-            contract_path=CONTRACT_PATH,
-            resolved_path=RESOLVED_PATH,
-        )
+        return analyze_axial_ideal_closure(CONTRACT_PATH)
 
     def test_arm8_analytic_closure_passes_all_physics_and_peak_gates(self) -> None:
         receipt = self._receipt()
@@ -84,13 +112,16 @@ class AxialIdealClosureTest(unittest.TestCase):
             completed = subprocess.run(
                 [
                     sys.executable,
+                    "-I",
+                    "-B",
                     "-m",
-                    "msplatform.workflows.oa_tof_design.verify_axial_ideal_closure",
+                    "msplatform.cli",
+                    "oa-axial-ideal-closure",
                     str(CONTRACT_PATH),
                     "--output",
                     str(output),
                 ],
-                cwd=REPOSITORY_ROOT,
+                cwd=Path(directory),
                 check=False,
                 capture_output=True,
                 text=True,
@@ -100,6 +131,13 @@ class AxialIdealClosureTest(unittest.TestCase):
             receipt = json.loads(output.read_text(encoding="utf-8"))
             self.assertEqual(receipt["arm_id"], "axial_source_all_ideal")
             self.assertEqual(receipt["claim_scope"], "analytic_closure_not_a_simion_or_comsol_solver_result")
+            original_receipt = output.read_bytes()
+            repeated = subprocess.run(
+                completed.args, cwd=Path(directory), check=False, capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(repeated.returncode, 2, repeated.stdout + repeated.stderr)
+            self.assertEqual(output.read_bytes(), original_receipt)
+            self.assertEqual(list(Path(directory).iterdir()), [output])
 
 
 if __name__ == "__main__":

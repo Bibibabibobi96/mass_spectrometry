@@ -57,7 +57,7 @@ class TrajectoryRecordingTest(unittest.TestCase):
     def test_fixed_interval_actual_lua_callbacks_keep_clock_identity_and_state(self):
         lua=shutil.which("lua") or shutil.which("lua5.1") or "C:/Program Files/SIMION-2020/lua.exe"
         if not Path(lua).exists() and shutil.which(lua) is None:self.skipTest("plain Lua unavailable")
-        source=(native_resource_path("mrtof_candidate.lua")).read_text(encoding="utf-8")
+        source=(native_resource_path("mr_transport.lua")).read_text(encoding="utf-8")
         # Include the real writer, ID encoder and sampling closure together.
         function=source[source.index("-- The frozen sidecar"):source.index("local static_field_adjust")]
         with TemporaryDirectory() as temporary:
@@ -117,7 +117,7 @@ scientific_events:close();scientific_trajectory:close()
         lua = shutil.which("lua") or shutil.which("lua5.1") or "C:/Program Files/SIMION-2020/lua.exe"
         if not Path(lua).exists() and shutil.which(lua) is None:
             self.skipTest("plain Lua unavailable")
-        source = (native_resource_path("mrtof_candidate.lua")).read_text(encoding="utf-8")
+        source = (native_resource_path("mr_transport.lua")).read_text(encoding="utf-8")
         function = source[source.index("-- The frozen sidecar"):source.index("local static_field_adjust")]
         for hook in ("record_trajectory_sample('birth', birth_time_us)", "record_trajectory_sample('step')", "record_trajectory_sample('terminal')"):
             self.assertIn(hook, source)
@@ -160,7 +160,7 @@ scientific_events:close();scientific_trajectory:close()
             result = subprocess.run([sys.executable, "-m", "msplatform.contracts.trajectory_recording", "--contract", str(contract)], cwd=PROJECT.parents[3], env=dict(os.environ, PYTHONPATH=str(PROJECT.parents[3] / "src")), capture_output=True, text=True, encoding="utf-8", timeout=20)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIsNone(json.loads(result.stdout))
-        runner = (PROJECT.parents[3] / "src/msplatform/workflows/resources/oa_mr.ps1").read_text(encoding="utf-8")
+        runner = (PROJECT.parents[3] / "src/msplatform/applications/resources/oa_mr_continuous_stage.ps1").read_text(encoding="utf-8")
         self.assertIn("$config.parameters.trajectory_recording=$trajectoryRecording", runner)
         self.assertIn("$manifestOutputs+=@($trajectorySamples,$trajectorySampleReceipt)", runner)
         self.assertIn("'extract-trajectory','--log',$rawLog", runner)
@@ -174,7 +174,7 @@ scientific_events:close();scientific_trajectory:close()
             with self.subTest(fail=fail):
                 command = """$ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 $errors=$null
-$ast=[Management.Automation.Language.Parser]::ParseFile('src/msplatform/workflows/resources/oa_mr.ps1',[ref]$null,[ref]$errors)
+$ast=[Management.Automation.Language.Parser]::ParseFile('src/msplatform/applications/resources/oa_mr_continuous_stage.ps1',[ref]$null,[ref]$errors)
 if($errors.Count){throw ($errors|Out-String)}
 $ownerTry=@($ast.EndBlock.Statements|Where-Object{$_-is[Management.Automation.Language.TryStatementAst]})[-1]
 $deferredHostCompletionNotification=$true;$terminalStatus='success'

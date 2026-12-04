@@ -10,7 +10,9 @@ import pandas as pd
 
 
 from msplatform.analysis.oa_accelerator_field import analyze
-from msplatform.applications.oa_accelerator_field import analyze_transverse_field
+from msplatform.applications.oa_accelerator_field import _write_transverse_field as analyze_transverse_field, calculate_transverse_field
+from msplatform.inputs.oa_transverse_field import TransverseFieldRequest
+from msplatform.storage import ArtifactStore
 from msplatform.results.export import export_csv
 from msplatform.results.oa_transverse_field import CURVE_FILENAME, REPORT_FILENAME, read_report_transverse_curve
 
@@ -25,6 +27,41 @@ class TransverseFieldUniformityTests(unittest.TestCase):
         pd.DataFrame(rows).to_csv(samples, index=False)
         baseline.write_text(json.dumps({'particle_source': {'size_y_mm': 1.}}), encoding='utf-8')
         return samples, baseline
+
+    def test_store_publication_cold_read_and_failure_retains_source(self):
+        from unittest.mock import patch
+        import msplatform.applications.oa_accelerator_field as app
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory); samples,baseline=self._inputs(root); before=(samples.read_bytes(),baseline.read_bytes())
+            store=ArtifactStore(root/'store',safety_bytes=0,high_water_bytes=100000000,low_water_bytes=80000000)
+            result=calculate_transverse_field(TransverseFieldRequest(samples,baseline),artifact_store=store,budget_bytes=16000000)
+            self.assertEqual(store.inspect_run(result['store_run_id']),Path(result['store_run_path']))
+            report=Path(result['report']['path']); product=Path(result['curve_product']['path'])
+            curve,_=analyze(pd.read_csv(samples),.5)
+            pd.testing.assert_frame_equal(read_report_transverse_curve(report).to_pandas(),curve)
+            export=root/'curve.csv'; export_csv('oa-transverse-field-curve',report,export,artifact_root=store.root)
+            self.assertEqual(export.read_bytes(),curve.to_csv(index=False).encode())
+            original=export.read_bytes()
+            with self.assertRaises((ValueError,FileExistsError)): export_csv('oa-transverse-field-curve',report,export,artifact_root=store.root)
+            self.assertEqual(export.read_bytes(),original);self.assertEqual(before,(samples.read_bytes(),baseline.read_bytes()))
+            with patch.object(app.plt.Figure,'savefig',side_effect=RuntimeError('plot failed')):
+                with self.assertRaisesRegex(RuntimeError,'plot failed') as failure:
+                    calculate_transverse_field(TransverseFieldRequest(samples,baseline),artifact_store=store,budget_bytes=16000000)
+            run_id=next(x.removeprefix('Store run_id: ') for x in failure.exception.__notes__ if x.startswith('Store run_id: '))
+            self.assertEqual(store.run_status(run_id)['execution_status'],'failed')
+            self.assertEqual(before,(samples.read_bytes(),baseline.read_bytes()))
+            product.write_bytes(product.read_bytes()+b'tamper')
+            with self.assertRaises((ValueError,OSError)):export_csv('oa-transverse-field-curve',report,root/'bad.csv',artifact_root=store.root)
+            self.assertFalse((root/'bad.csv').exists())
+
+    def test_same_input_or_hardlink_rejected_before_publication(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);samples,baseline=self._inputs(root);before=samples.read_bytes()
+            store=ArtifactStore(root/'store',safety_bytes=0,high_water_bytes=100000000,low_water_bytes=80000000)
+            alias=root/'alias';os.link(samples,alias)
+            with self.assertRaises(ValueError):
+                calculate_transverse_field(TransverseFieldRequest(samples,alias),artifact_store=store,budget_bytes=16000000)
+            self.assertEqual(samples.read_bytes(),before)
 
     def test_explicit_files_preserve_report_and_curve(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -78,29 +115,25 @@ class TransverseFieldUniformityTests(unittest.TestCase):
 
     def test_current_cli_outside_checkout_and_retired_entry_absent(self):
         old = 'msplatform.workflows.oa_tof_design.analyze_accelerator_transverse_field_uniformity'
-        self.assertIsNone(importlib.util.find_spec(old))
+        try:
+            self.assertIsNone(importlib.util.find_spec(old))
+        except ModuleNotFoundError as error:
+            self.assertTrue(old.startswith(error.name + '.'))
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            samples, baseline = self._inputs(root)
-            result = subprocess.run([sys.executable, '-I', '-B', '-m', 'msplatform.cli',
-                'oa-transverse-field', '--input', str(samples), '--baseline', str(baseline),
-                '--output-dir', str(root/'out')], cwd=root, capture_output=True, text=True, timeout=60)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn('CLOSED_SHIELD_FULL_WIDTH_MM=1', result.stdout)
-            self.assertEqual(json.loads((root/'out/transverse_field_uniformity_metrics.json').read_text())['closed_shield_contiguous_full_width_mm'], 1.)
-            refused_output = root/'refused'; refused_output.mkdir()
-            original = samples.read_bytes()
-            os.link(samples, refused_output/CURVE_FILENAME)
-            refused = subprocess.run([sys.executable, '-I', '-B', '-m', 'msplatform.cli',
-                'oa-transverse-field', '--input', str(samples), '--baseline', str(baseline),
-                '--output-dir', str(refused_output)], cwd=root, capture_output=True, text=True, timeout=60)
-            self.assertNotEqual(refused.returncode, 0)
-            self.assertIn('aliases', refused.stderr)
-            self.assertEqual(samples.read_bytes(), original)
-            self.assertEqual(len(list(refused_output.iterdir())), 1)
-            retired = subprocess.run([sys.executable, '-I', '-B', '-m', old], cwd=root,
-                                     capture_output=True, text=True, timeout=60)
-            self.assertNotEqual(retired.returncode, 0)
+            root = Path(directory); samples, baseline = self._inputs(root)
+            before=(samples.read_bytes(),baseline.read_bytes())
+            command=[sys.executable,'-I','-B','-m','msplatform.cli','oa-transverse-field',
+                '--input',str(samples),'--baseline',str(baseline),'--artifact-root',str(root/'store'),'--reserve-bytes','16000000']
+            result=subprocess.run(command,cwd=root,capture_output=True,text=True,timeout=60)
+            self.assertEqual(result.returncode,0,result.stderr)
+            receipt=json.loads(result.stdout)
+            self.assertEqual(receipt['summary']['closed_shield_contiguous_full_width_mm'],1.)
+            self.assertEqual(ArtifactStore(root/'store').inspect_run(receipt['store_run_id']),Path(receipt['store_run_path']))
+            refused=subprocess.run([*command,'--output-dir',str(root/'out')],cwd=root,capture_output=True,text=True,timeout=60)
+            self.assertNotEqual(refused.returncode,0);self.assertIn('unrecognized arguments',refused.stderr)
+            self.assertFalse((root/'out').exists());self.assertEqual(before,(samples.read_bytes(),baseline.read_bytes()))
+            retired=subprocess.run([sys.executable,'-I','-B','-m',old],cwd=root,capture_output=True,text=True,timeout=60)
+            self.assertNotEqual(retired.returncode,0)
 
     def test_current_native_sampler_uses_one_owner_and_old_controller_is_absent(self):
         import msplatform
@@ -108,6 +141,8 @@ class TransverseFieldUniformityTests(unittest.TestCase):
         self.assertFalse((package/'workflows/resources/run_accelerator_transverse_field_uniformity.ps1').exists())
         source=(package/'applications/oa_saved_transverse_field.py').read_text(encoding='utf-8')
         self.assertIn('guarded_input_records([*code_records,*frozen_analysis])',source)
+        self.assertIn('analyze_output._write_transverse_field(samples,contract,output_dir=session.run_dir/', source)
+        self.assertNotIn('calculate_transverse_field(', source)
         self.assertIn('freeze_native_sources(session,(EXPORTER',source)
         self.assertIn('run_managed_stage(context',source)
         self.assertNotIn('formal/comsol',source)

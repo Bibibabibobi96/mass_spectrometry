@@ -1,8 +1,11 @@
 """Actual Store/process-owner regression for sealed v1 mass analysis."""
 import json
+import importlib.util
 import os
 from pathlib import Path
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from dataclasses import replace
@@ -11,13 +14,46 @@ from unittest.mock import patch
 from msplatform.execution import processes
 from msplatform.results.historical_mass_spectrum import OUTPUT_NAMES
 from msplatform.storage.store import ArtifactStore
-from msplatform.workflows.historical_mass_analysis import analyze_recorded_mass_spectrum
+from msplatform.applications.historical_mass_analysis import analyze_recorded_mass_spectrum
 from tests.contracts import test_execution_runtime as runtime_fixture
 from tests.contracts.test_support.historical_mass_fixture import sealed_mass_source
 
 
 @unittest.skipUnless(os.name == 'nt' and shutil.which('pwsh'), 'Windows OS source guard required')
 class HistoricalMassAnalysisTests(unittest.TestCase):
+    def test_retired_module_has_no_import_or_executable_entry(self):
+        retired = 'msplatform.workflows.historical_mass_analysis'
+        self.assertIsNone(importlib.util.find_spec(retired))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            result = subprocess.run([sys.executable, '-I', '-B', '-m', retired],
+                cwd=root, capture_output=True, timeout=20, check=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(b'No module named ' + retired.encode(), result.stderr)
+            self.assertEqual(list(root.iterdir()), [])
+        for retired in ('msplatform.execution.historical_mass_spectrum_worker',
+                        'msplatform.compute.mass_spectrum'):
+            self.assertIsNone(importlib.util.find_spec(retired))
+
+    def test_recorded_calculation_publishes_neutral_schema_without_changing_source(self):
+        from msplatform.applications.mass_spectrum import analyze_mass_spectrum
+        from msplatform.results.historical_mass_spectrum import read_mass_spectrum_inputs
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            _, source, _, _ = sealed_mass_source(root)
+            before = {p: p.read_bytes() for p in source.rglob('*') if p.is_file()}
+            config = json.loads((source/'run_config.json').read_text(encoding='utf8'))
+            inputs = read_mass_spectrum_inputs(
+                Path(config['inputs']['mode_config']), source/'comsol',
+                source/'results/simion_particles.csv',
+                Path(config['inputs']['resolved_geometry']))
+            result = analyze_mass_spectrum(**inputs, output_dir=root/'analysis',
+                                           python_version='software-test')
+            self.assertEqual((result['schema_version'], result['role'], result['status']),
+                (4, 'oa_tof_recorded_mass_spectrum_analysis', 'PASS'))
+            self.assertEqual(before, {p: p.read_bytes() for p in before})
+            self.assertTrue(all((root/'analysis'/name).is_file() for name in OUTPUT_NAMES))
+
     def test_history_guard_rejects_tampering_and_preserves_source(self):
         from msplatform.execution.native_source_guard import guard_historical_run
         from msplatform.io.manifest_records import file_record
@@ -78,9 +114,9 @@ class HistoricalMassAnalysisTests(unittest.TestCase):
 
     def test_frozen_worker_rejects_modified_source_or_geometry(self):
         import hashlib
-        from msplatform.execution.historical_mass_spectrum_worker import _verify_required_sources
-        required = ('msplatform/execution/historical_mass_spectrum_worker.py',
-            'msplatform/results/historical_mass_spectrum.py', 'msplatform/compute/mass_spectrum.py',
+        from msplatform.applications.historical_mass_spectrum_worker import _verify_required_sources
+        required = ('msplatform/applications/historical_mass_spectrum_worker.py',
+            'msplatform/results/historical_mass_spectrum.py', 'msplatform/applications/mass_spectrum.py',
             'msplatform/results/mass_spectrum.py',
         'msplatform/compute/__init__.py',
         'msplatform/analysis/spectra/mass_spectrum.py',
@@ -117,9 +153,9 @@ class HistoricalMassAnalysisTests(unittest.TestCase):
             _, source, _, _ = sealed_mass_source(root)
             context = runtime_fixture.NormalOwnerTests()._context(root)
             store = ArtifactStore(root/'store')
-            with patch('msplatform.workflows.historical_mass_analysis.read_stage_policy',
+            with patch('msplatform.applications.historical_mass_analysis.read_stage_policy',
                        return_value=({'artifact_retention': {}, 'limits': {}}, {})), \
-                 patch('msplatform.workflows.historical_mass_analysis.run_managed_stage',
+                 patch('msplatform.applications.historical_mass_analysis.run_managed_stage',
                        return_value={'status': 'failed'}):
                 with self.assertRaisesRegex(RuntimeError, 'stage failed'):
                     analyze_recorded_mass_spectrum(context, source_manifest=source/'run_manifest.json',

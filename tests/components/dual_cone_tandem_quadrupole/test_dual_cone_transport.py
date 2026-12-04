@@ -8,58 +8,36 @@ from tests.components.dual_cone_tandem_quadrupole.test_simion_layer import GAS_I
 
 class MismatchTests(unittest.TestCase):
     def test_original_prepare_rejects_other_producer_geometry(self):
+        from msplatform.storage import ArtifactStore
+        from tests.contracts.test_support.dual_cone_current_gas import current_gas_fixture
+        from tests.contracts.test_support.dual_cone_transport import CONFIG
+        from tests.components.dual_cone_tandem_quadrupole.test_sds_preparation import prepare_current_cfd_fixture
+        from msplatform.adapters.simion.dual_cone_input_files import SDS_FILES
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            from tests.components.dual_cone_tandem_quadrupole.test_gas_flow_contract import (
-                _write_fixture, NUMERICS_PATH, GEOMETRY_PATH,
-            )
-            from msplatform.contracts.gas_field import read_gas_field_data
-            from msplatform.components.dual_cone_tandem_quadrupole.gas_field import prepare_cfd_gas_field
-            from msplatform.adapters.simion.gas_runtime import materialize_gas_runtime
-            from msplatform.io.manifest_records import file_record
-
-            interface = json.loads(GAS_INTERFACE.read_text())
-            interface["runtime_artifact_contract"]["domain"] = dict(minimum_z_mm=0, maximum_z_mm=9,
-                minimum_radius_mm=0, maximum_radius_mm=9)
-            csv_path, metadata_path = _write_fixture(root)
-            science_path = root / "science_resolved.json"
-            changed_geometry = root / "other_geometry.json"
-            changed_geometry.write_bytes(GEOMETRY_PATH.read_bytes() + b" ")
-            metadata = json.loads(metadata_path.read_text())
-            metadata["source_contract_sha256"]["resolved_geometry"] = hashlib.sha256(changed_geometry.read_bytes()).hexdigest()
-            metadata_path.write_text(json.dumps(metadata))
-            data = read_gas_field_data(csv_path, metadata_path, science_path, NUMERICS_PATH, changed_geometry)
-            files = dict(field_csv=csv_path, field_metadata=metadata_path, science=science_path,
-                         numerics=NUMERICS_PATH, geometry=changed_geometry)
-            field, manifest = prepare_cfd_gas_field(data, interface=interface,
-                source_records={name: file_record(path, "required_evidence") for name,path in files.items()})
-            path = root / "manifest.json"
-            materialize_gas_runtime(field, root/"field.lua", path, manifest_metadata=manifest)
-            selected_interface = root / "interface.json"
-            selected_interface.write_text(json.dumps(interface))
+            fixture = current_gas_fixture(ArtifactStore(root / "store"), cover_transport_domain=True)
+            changed = root / "other_geometry.json"
+            changed.write_bytes((CONFIG / "resolved_geometry.json").read_bytes() + b" ")
             sds = root / "sds"
             sds.mkdir()
-            for name in ("collision_sds.lua", "mbmr.dat", "textfilelib.lua", "arraylib.lua", "m_defs.dat"):
-                (sds / name).write_text("INERT")
-            with self.assertRaisesRegex(ValueError, "geometry"):
-                from msplatform.backends.simion.dual_cone_transport import prepare_transport
-                from tests.components.dual_cone_tandem_quadrupole.test_simion_layer import PROJECT
-                config = PROJECT / "config"
-                prepare_transport(root / "prepared", mode="gas_assisted_transport", gas_field_manifest=path,
-                    collision_sds_dir=sds, interface_path=selected_interface,
-                    resolved_path=config/"resolved_geometry.json", numerics_path=config/"simion_solver_numerics.json",
-                    science_path=config/"ion_transport_science.json", gas_science_path=config/"gas_flow_science.json",
-                    environment_path=config/"gas_environment.json",
-                    source_spec_path=config/"cylindrical_particle_source.json")
+            for name in SDS_FILES:
+                (sds / name).write_bytes(b"INERT")
+            with self.assertRaisesRegex(ValueError, "producer geometry"):
+                prepare_current_cfd_fixture(root / "prepared", reference=fixture["reference"],
+                    resolved_path=changed, numerics_path=CONFIG / "simion_solver_numerics.json",
+                    science_path=CONFIG / "ion_transport_science.json", interface_path=GAS_INTERFACE,
+                    gas_science_path=CONFIG / "gas_flow_science.json", environment_path=CONFIG / "gas_environment.json",
+                    source_spec_path=CONFIG / "cylindrical_particle_source.json", collision_sds_dir=sds)
+            self.assertFalse((root / "prepared").exists())
 
 
 class OriginalParticleIdentityTests(unittest.TestCase):
     def test_actual_program_preserves_sparse_ids_and_rejects_missing_mapping(self):
         from tests.contracts.test_support.dual_cone_transport import LUA, native_request
-        from msplatform.backends.simion.dual_cone_transport_execution import DUAL_CONE_TERMINAL_CALLBACKS
-        from msplatform.backends.simion.dual_cone_transport import _render_run_config
+        from msplatform.adapters.simion.dual_cone_transport_operations import DUAL_CONE_TERMINAL_CALLBACKS
+        from msplatform.adapters.simion.dual_cone_input_files import _render_run_config
         from msplatform.adapters.simion.resources import native_resource_path
-        from msplatform.backends.simion.terminal_evidence import append_terminal_recorder, collect_terminal_evidence
+        from msplatform.adapters.simion.terminal_recording import append_terminal_recorder, collect_terminal_evidence
 
         if not LUA.is_file():
             self.skipTest("standalone Lua 5.1 required for actual Program consumer; no native fallback")
@@ -233,7 +211,8 @@ class OfficialSdsInitializationTests(unittest.TestCase):
 
 class PublishedGasPreparationTests(unittest.TestCase):
     def test_explicit_published_product_freezes_original_contracts_and_rejects_geometry_change(self):
-        from msplatform.backends.simion.dual_cone_transport import prepare_transport, SDS_FILES
+        from msplatform.adapters.simion.dual_cone_input_files import SDS_FILES
+        from tests.components.dual_cone_tandem_quadrupole.test_sds_preparation import prepare_current_cfd_fixture
         from msplatform.io.manifest_records import file_record
         from tests.components.dual_cone_tandem_quadrupole.test_gas_flow_contract import _write_fixture
         from tests.components.dual_cone_tandem_quadrupole.test_simion_layer import PROJECT
@@ -291,7 +270,6 @@ class PublishedGasPreparationTests(unittest.TestCase):
             for name in SDS_FILES:
                 (sds / name).write_text("EXPLICIT_INERT_PREPARATION_ONLY", encoding="utf-8")
             kwargs = dict(
-                mode="gas_assisted_transport",
                 resolved_path=paths["geometry"],
                 numerics_path=config / "simion_solver_numerics.json",
                 science_path=config / "ion_transport_science.json",
@@ -299,10 +277,10 @@ class PublishedGasPreparationTests(unittest.TestCase):
                 gas_science_path=config / "gas_flow_science.json",
                 environment_path=config / "gas_environment.json",
                 source_spec_path=config / "cylindrical_particle_source.json",
-                gas_field_reference=reference,
+                reference=reference,
                 collision_sds_dir=sds,
             )
-            receipt = prepare_transport(root / "positive", **kwargs)
+            receipt = prepare_current_cfd_fixture(root / "positive", **kwargs)
             self.assertFalse(receipt["qualified_evidence"])
             self.assertEqual(receipt["inputs"]["gas_producer_manifest"]["sha256"], reference["manifest"]["sha256"])
             for name in ("science", "numerics", "geometry"):
@@ -313,12 +291,12 @@ class PublishedGasPreparationTests(unittest.TestCase):
             altered.write_bytes(paths["geometry"].read_bytes() + b" ")
             kwargs["resolved_path"] = altered
             with self.assertRaisesRegex(ValueError, "producer geometry"):
-                prepare_transport(root / "negative", **kwargs)
+                prepare_current_cfd_fixture(root / "negative", **kwargs)
             self.assertFalse((root / "negative").exists())
 
 
     def test_current_runtime_keeps_direct_source_and_rejects_explicit_broken_producer(self):
-        from msplatform.backends.simion.dual_cone_transport import validate_runtime_manifest
+        from msplatform.adapters.simion.sds_runtime_source import validate_runtime_manifest
         from msplatform.adapters.simion.gas_runtime import materialize_gas_runtime
         from msplatform.components.dual_cone_tandem_quadrupole.gas_field import prepare_cfd_gas_field
         from msplatform.contracts.gas_field import read_gas_field_data
@@ -375,21 +353,23 @@ class PublishedGasPreparationTests(unittest.TestCase):
 
 class LargeGasRuntimeFreezeTests(unittest.TestCase):
     def test_public_preparation_freezes_large_valid_runtime_with_original_receipt_shape(self):
-        from msplatform.backends.simion.dual_cone_transport import prepare_transport, SDS_FILES
+        from msplatform.adapters.simion.dual_cone_input_files import SDS_FILES
+        from tests.components.dual_cone_tandem_quadrupole.test_sds_preparation import prepare_current_cfd_fixture
         from tests.components.dual_cone_tandem_quadrupole.test_simion_layer import PROJECT
         from msplatform.io.file_identity import file_sha256
-        from msplatform.workflows.dual_cone_transport import prepare_published_gas_runtime
-        from tests.contracts.test_support.dual_cone_transport import write_published_gas_fixture
+        from msplatform.compute.api import calculate
+        from msplatform.inputs.sds_collision_source import SDSCollisionSourceRequest
+        from msplatform.storage import ArtifactStore
+        from tests.contracts.test_support.dual_cone_current_gas import current_gas_fixture
 
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             config = PROJECT / "config"
-            fixture = write_published_gas_fixture(
-                root / "source", cover_transport_domain=True, grid_size=(1024, 1024)
-            )
-            manifest_path = prepare_published_gas_runtime(
-                fixture["reference"], interface_path=config / "gas_field_interface.json", output_dir=root
-            )
+            store = ArtifactStore(root / "store")
+            fixture = current_gas_fixture(store, cover_transport_domain=True, grid_size=(1024, 1024))
+            source = root / "reference.json"
+            source.write_text(json.dumps(fixture["reference"]), encoding="utf8")
+            calculate(SDSCollisionSourceRequest(source, config / "gas_field_interface.json", root), artifact_store=store)
             runtime = root / "gas_field_runtime.lua"
             original = runtime.read_bytes()
             self.assertGreater(len(original), 8 * 1024 * 1024)
@@ -398,9 +378,8 @@ class LargeGasRuntimeFreezeTests(unittest.TestCase):
             for name in SDS_FILES:
                 (sds / name).write_text("INERT_PREPARATION_ONLY", encoding="utf-8")
             output = root / "prepared"
-            receipt = prepare_transport(
+            receipt = prepare_current_cfd_fixture(
                 output,
-                mode="gas_assisted_transport",
                 resolved_path=config / "resolved_geometry.json",
                 numerics_path=config / "simion_solver_numerics.json",
                 science_path=config / "ion_transport_science.json",
@@ -409,7 +388,7 @@ class LargeGasRuntimeFreezeTests(unittest.TestCase):
                 environment_path=config / "gas_environment.json",
                 source_spec_path=config / "cylindrical_particle_source.json",
                 collision_sds_dir=sds,
-                gas_field_manifest=manifest_path,
+                reference=fixture["reference"],
             )
             record = receipt["inputs"]["gas_field_runtime"]
             self.assertGreater(record["bytes"], 8 * 1024 * 1024)
@@ -425,7 +404,9 @@ class LargeGasRuntimeFreezeTests(unittest.TestCase):
 
 class ExplicitUniformStudyTests(unittest.TestCase):
     def test_named_control_and_explicit_pressure_reach_actual_preparation_and_program(self):
-        from msplatform.backends.simion.dual_cone_transport import prepare_transport, SDS_FILES
+        from msplatform.adapters.simion.dual_cone_input_files import SDS_FILES
+        from msplatform.applications.sds_preparation import prepare_uniform_inputs
+        from msplatform.inputs.sds_preparation import SDSUniformInputPreparationRequest
         from msplatform.adapters.simion.gas_runtime import materialize_gas_runtime
         from msplatform.adapters.simion.resources import native_resource_path
         from msplatform.components.dual_cone_tandem_quadrupole.gas_field import prepare_uniform_rear_gas_field
@@ -469,11 +450,11 @@ class ExplicitUniformStudyTests(unittest.TestCase):
                     sds = root / ("sds-"+str(pressure)); sds.mkdir()
                     for name in SDS_FILES:(sds/name).write_text("INERT_TEST_ONLY",encoding="utf8")
                     output = root / ("prepared-"+str(pressure))
-                    arguments=dict(mode="gas_assisted_transport",resolved_path=config/"resolved_geometry.json",
+                    arguments=dict(resolved_path=config/"resolved_geometry.json",
                         numerics_path=config/"simion_solver_numerics.json",science_path=config/"ion_transport_science.json",
                         interface_path=interface_path,gas_science_path=config/"gas_flow_science.json",environment_path=environment_path,
-                        source_spec_path=config/"cylindrical_particle_source.json",gas_field_manifest=manifest,collision_sds_dir=sds)
-                    receipt=prepare_transport(output,**arguments)
+                        source_spec_path=config/"cylindrical_particle_source.json",uniform_spec_path=spec_path,collision_sds_dir=sds)
+                    receipt=prepare_uniform_inputs(SDSUniformInputPreparationRequest(output_dir=output,**arguments))
                     self.assertFalse(receipt["qualified_evidence"])
                     self.assertEqual(list(output.rglob("*.pa*")),[])
                     self.assertEqual(receipt["inputs"]["cylindrical_particle_source_receipt"]["identity"]["particle_count"],100)
@@ -566,8 +547,10 @@ assert(installs==1 and seeds==1);print('SDS_COVERAGE_PROGRAM=PASS')
                     broken=json.loads(manifest.read_text(encoding="utf8"))
                     broken["source"]["spec_record"]["sha256"]="0"*64
                     manifest.write_text(json.dumps(broken),encoding="utf8")
+                    from msplatform.adapters.simion.sds_runtime_source import guard_runtime_manifest
                     with self.assertRaisesRegex(AssertionError,"SHA-256 changed"):
-                        prepare_transport(root/("bad-source-"+str(pressure)),**arguments)
+                        with guard_runtime_manifest(manifest, interface):
+                            self.fail("tampered selected historical source admitted")
                     self.assertFalse((root/("bad-source-"+str(pressure))).exists())
             for pressure in (-1.,float("nan"),float("inf"),True):
                 with self.subTest(invalid_pressure=pressure):

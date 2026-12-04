@@ -22,10 +22,10 @@ def members(resolved, interface):
 def validate_connections(mr, plan, components, sources, poses):
     """Match a connected real OA to MR authority; never synthesize one."""
     selected=set(plan['scope']['instance_ids'])
-    edges=[edge for edge in plan['recipe']['connections'] if edge['connection_id'] in plan['scope']['connection_ids']]
+    edges=[edge for edge in plan['composition']['connections'] if edge['connection_id'] in plan['scope']['connection_ids']]
     links=[edge for edge in edges if edge['downstream']=={'instance_id':mr,'port_id':'accelerator_entry'}
            and edge['upstream']['instance_id'] in selected
-           and plan['components'][edge['upstream']['instance_id']]['project_id']=='orthogonal_accelerator'
+           and plan['components'][edge['upstream']['instance_id']]['component_id']=='orthogonal_accelerator'
            and edge['upstream']['port_id']=='axial_exit']
     if len(links)>1:raise ValueError('MR accelerator connection is ambiguous')
     if not links: return

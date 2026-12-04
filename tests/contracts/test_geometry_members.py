@@ -10,9 +10,9 @@ from msplatform.contracts.rigid_transform import RigidTransform, FramedPosition
 
 
 def real_snapshot():
-    case=example_api.load_example('rf_split_oatof_native_small_v1')
-    parts={name:component_api.resolve_component(req) for name,req in case.component_requests.items()}
-    assembly=assembly_api.assemble(case.recipe,parts)
+    case=example_api.load_example_document('rf_split_oatof_native_small_v1')
+    parts={name:component_api.resolve_component(req) for name,req in case['component_requests'].items()}
+    assembly=assembly_api.assemble(case['composition'],parts)
     return dict(composition_plan=assembly.composition_plan,components_resolved=assembly.components_resolved,
                 components_source=assembly.components_source)
 
@@ -60,8 +60,8 @@ class GeometryMemberTests(unittest.TestCase):
         for mutate in ('missing','unknown','frame','nan'):
             changed=copy.deepcopy(snapshot)
             if mutate=='missing': changed['components_resolved'].pop('multipole')
-            elif mutate=='unknown': changed['composition_plan']['components']['multipole']['project_id']='unknown'
-            elif mutate=='frame': changed['composition_plan']['recipe']['instances'][0]['transform']['from_frame_id']='wrong'
+            elif mutate=='unknown': changed['composition_plan']['components']['multipole']['component_id']='unknown'
+            elif mutate=='frame': changed['composition_plan']['composition']['instances'][0]['transform']['from_frame_id']='wrong'
             else: changed['components_resolved']['multipole']['segmentation']['segmented_rod_array']['electrodes'][0]['radius_mm']=float('nan')
             with self.subTest(mutate=mutate),self.assertRaises(ValueError): assembly_geometry_members(changed)
 
@@ -105,7 +105,7 @@ class GeometryMemberTests(unittest.TestCase):
     def test_explicit_local_scope_retains_parent_but_exports_only_selected_instance(self):
         from msplatform.assembly.resolve_assembly import compile_assembly_layout
         snapshot=real_snapshot();plan=snapshot['composition_plan']
-        snapshot['composition_plan']=compile_assembly_layout(plan['recipe'],plan['components'],local_scope=dict(instance_ids=['multipole'],research_scope='RF physical solids only',boundary_assumptions='Explicitly omit downstream TOF solids; retain full parent source'))
+        snapshot['composition_plan']=compile_assembly_layout(plan['composition'],plan['components'],local_scope=dict(instance_ids=['multipole'],research_scope='RF physical solids only',boundary_assumptions='Explicitly omit downstream TOF solids; retain full parent source'))
         members=assembly_geometry_members(snapshot)
         self.assertEqual({m['instance_id'] for m in members},{'multipole'})
         self.assertEqual(len(members),32)
@@ -124,10 +124,10 @@ class GeometryMemberTests(unittest.TestCase):
 
 def independent_oa_objects():
     """Load the versioned two/three-zone OA study without checkout or placeholders."""
-    study = example_api.load_example('oa_two_three_geometric_v1')
+    study = example_api.load_example_document('oa_two_three_geometric_v1')
     parts = {name: component_api.resolve_component(request)
-             for name, request in study.component_requests.items()}
-    instrument = assembly_api.assemble(study.recipe, parts)
+             for name, request in study['component_requests'].items()}
+    instrument = assembly_api.assemble(study['composition'], parts)
     snapshot = dict(composition_plan=instrument.composition_plan, components_resolved=instrument.components_resolved,
                     components_source=instrument.components_source)
     return parts, instrument, snapshot
@@ -148,7 +148,7 @@ class IndependentOAProviderTests(unittest.TestCase):
                          {'electrode_group_id': 'repeller', 'role': 'repeller'})
         self.assertEqual([row['electrode_group_id'] for row in parts['three'].assembly_interface['component_electrodes'][1:5]],
                          ['repeller', 'intermediate_grid_1', 'intermediate_grid_2', 'exit_grid'])
-        self.assertEqual(instrument.composition_plan['schema_version'], 5)
+        self.assertEqual(instrument.composition_plan['schema_version'], 9)
         members = assembly_geometry_members(snapshot)
         self.assertEqual(len(members), 30)
         self.assertEqual(len([m for m in members if m['representation_role'] == 'physical_solid']), 25)
@@ -161,7 +161,7 @@ class IndependentOAProviderTests(unittest.TestCase):
     def test_local_scope_retains_complete_oa_parent_and_inputs_remain_independent(self):
         parts, instrument, snapshot = independent_oa_objects()
         before = copy.deepcopy(snapshot)
-        local = assembly_api.assemble(instrument.composition_plan['recipe'], parts,
+        local = assembly_api.assemble(instrument.composition_plan['composition'], parts,
             local_scope=dict(instance_ids=['three'], research_scope='three-zone OA only',
                              boundary_assumptions='Explicit local CAD scope; retain full parent'))
         selected = dict(composition_plan=local.composition_plan, components_resolved=local.components_resolved,
@@ -194,7 +194,7 @@ class IndependentOAProviderTests(unittest.TestCase):
         self.assertEqual(encode(legacy), encode(parts['two'].resolved_design))
         self.assertIsInstance(parts['two'].resolved_design['grid_supports'], list)
         self.assertIsInstance(parts['two'].resolved_design['rings'], list)
-        payload = dict(recipe=instrument.composition_plan['recipe'], components={name:dict(
+        payload = dict(composition=instrument.composition_plan['composition'], components={name:dict(
             provider_id=item.provider_id, resolved_design=item.resolved_design,
             assembly_interface=item.assembly_interface, source_design=item.source_design)
             for name,item in parts.items()})
@@ -205,7 +205,7 @@ class IndependentOAProviderTests(unittest.TestCase):
         decoded = {name:component_api.ResolvedComponent(value['provider_id'], value['resolved_design'],
             value['assembly_interface'], source_design=value['source_design'])
             for name,value in restored['components'].items()}
-        rebuilt = assembly_api.assemble(restored['recipe'], decoded)
+        rebuilt = assembly_api.assemble(restored['composition'], decoded)
         actual = dict(composition_plan=rebuilt.composition_plan, components_resolved=rebuilt.components_resolved,
                       components_source=rebuilt.components_source)
         self.assertEqual(actual, snapshot)
@@ -226,7 +226,7 @@ class IndependentOAProviderTests(unittest.TestCase):
             tampered = {name:component_api.ResolvedComponent(value['provider_id'], value['resolved_design'],
                 value['assembly_interface'], source_design=value['source_design']) for name,value in changed.items()}
             with self.subTest(family=family), self.assertRaises(ValueError):
-                assembly_api.assemble(restored['recipe'], tampered)
+                assembly_api.assemble(restored['composition'], tampered)
 
     def test_oa_source_and_interface_mismatch_fail_at_public_boundaries(self):
         parts, instrument, _ = independent_oa_objects()
@@ -239,7 +239,7 @@ class IndependentOAProviderTests(unittest.TestCase):
         direct = component_api.ResolvedComponent('orthogonal_accelerator', parts['three'].resolved_design, interface,
                                                  source_design=parts['three'].source_design)
         with self.assertRaisesRegex(ContractError, 'interface differs'):
-            assembly_api.assemble(instrument.composition_plan['recipe'], {'two': parts['two'], 'three': direct})
+            assembly_api.assemble(instrument.composition_plan['composition'], {'two': parts['two'], 'three': direct})
         invalid_design = parts['three'].resolved_design
         invalid_design['geometry']['ring_thickness_mm'] = 10.0
         invalid_component = component_api.ResolvedComponent('orthogonal_accelerator', invalid_design,

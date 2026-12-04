@@ -30,13 +30,7 @@ class ComputeSamplingTests(unittest.TestCase):
                 parameters = ROOT / 'research' / question / 'requests.toml'
                 requests = load_reference_requests(parameters)
                 store_path = outside / question
-                entry = (
-                    'from pathlib import Path; import runpy, sys; '
-                    'source = Path(sys.argv.pop(1)).resolve(); sys.path.insert(0, str(source)); '
-                    'import msplatform; assert Path(msplatform.__file__).resolve().is_relative_to(source); '
-                    'runpy.run_module("msplatform", run_name="__main__", alter_sys=True)'
-                )
-                run = subprocess.run([sys.executable, '-I', '-B', '-c', entry, str(ROOT/'src'), 'run-batch',
+                run = subprocess.run([sys.executable, '-I', '-B', '-m', 'msplatform', 'run-batch',
                     str(parameters), '--artifact-root', str(store_path)], cwd=outside,
                     capture_output=True, text=True, encoding='utf-8', timeout=60, check=False)
                 self.assertEqual(run.returncode, 0, run.stdout + run.stderr)

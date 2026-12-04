@@ -7,6 +7,7 @@
 
 ## 归档记录
 
+- [宽质量谱及截断的原作者控制文件](frozen_inputs/mass_spectrum.json)
 - [组装接口、回归与状态文档收敛](20261026__assembly-documentation-consolidation.md)
 - [原生事件积分器／方程形式隔离与曲面几何阶次收敛](20261022__curved-events-and-formulation-isolation.md)
 - [稀疏 Counter 原因隔离、原生辅助事件读取与重复验证](20261022__sparse-counter-cause-and-native-event-reader.md)
@@ -43,5 +44,3 @@
 - [oa-TOF SIMION 验证与进展记录](SIMION_VALIDATION.md)
 - [oa-TOF 已被取代的验证结果](SUPERSEDED_RESULTS.md)
 - [oaTOF 旧身份产物迁移与减容审计（2026-08-01）](20260801__oatof-legacy-artifact-migration-audit.md)
-
-- [宽质量谱及截断的原作者控制文件](frozen_inputs/mass_spectrum.json)

@@ -1,5 +1,6 @@
 """Actual owner/inert-process model viewing; no SIMION or GUI is started."""
 from __future__ import annotations
+from msplatform.applications.assembly_fields import admit_split_field_facts
 
 from functools import partial
 import inspect
@@ -16,9 +17,10 @@ from unittest.mock import patch
 from tests.contracts.test_simion_model_execution import model_plan, _InertModelSession, _inert_small_materialization
 from msplatform.applications.simion import _gui_inputs
 from msplatform.applications.simion_model_execution import execute_simion_open_model
-from msplatform.backends.simion.field_closure import load_field_model
-from msplatform.backends.simion.model_view_preparation import prepare_view
-from msplatform.backends.simion.native_plans import plan_solve_fields
+from msplatform.applications.field_admission import load_field_model
+
+from msplatform.applications.simion_model_execution import prepare_view
+from msplatform.adapters.simion.native_plans import plan_solve_fields
 from msplatform.execution import owner
 from msplatform.results.artifacts import open_artifact
 from msplatform.storage import ArtifactStore
@@ -107,7 +109,7 @@ class SimionModelOpenTests(unittest.TestCase):
             field_numerics = dict(frontend_domains=numerics['frontend_domains'], rf_reference_voltage_v=10000.)
             for value in field_numerics['frontend_domains'].values():
                 value['refine_convergence_v'] = dict(carrier_off=.001, rf_reference=.001, pulse_delta=.001)
-            self.assertEqual(plan_solve_fields(selected.model, numerics=field_numerics)['field_design']['schema_version'], 3)
+            self.assertEqual(plan_solve_fields(selected.model, numerics=field_numerics, field_facts=admit_split_field_facts(selected.model, rf_reference_voltage_v=(field_numerics).get("rf_reference_voltage_v")))['field_design']['schema_version'], 3)
             session = _InertModelSession(root/'view', moved)
             session.expected_operation_ids += ('view_model',)
             # Relocation is a read-only decoder capability; a native action
@@ -153,7 +155,12 @@ class SimionModelOpenTests(unittest.TestCase):
 
     @unittest.skipUnless(os.name == 'nt' and shutil.which('pwsh'), 'Windows managed immutable inputs required')
     def test_actual_sole_owner_four_operations_and_before_gui_hook_failure_without_native(self):
-        with tempfile.TemporaryDirectory() as directory:
+        from contextlib import nullcontext
+
+        evidence_root = os.environ.get('MASS_SPECTROMETRY_MODEL_VIEW_EVIDENCE_ROOT')
+        directory_scope = (nullcontext(tempfile.mkdtemp(prefix='inert-model-view-', dir=evidence_root))
+                           if evidence_root else tempfile.TemporaryDirectory())
+        with directory_scope as directory:
             root = Path(directory)
             model, assets, seed, _ = model_plan(root/'author')
             tool = root/'simion.exe'

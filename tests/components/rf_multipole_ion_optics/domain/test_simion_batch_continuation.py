@@ -42,7 +42,7 @@ class RfContinuationTests(unittest.TestCase):
             script = root/'fixed_profile.ps1'
             script.write_text(r'''param($Repo,$Root,$Python)
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
-$errors=$null;$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'src/msplatform/workflows/resources/rf_store_worker.ps1'),[ref]$null,[ref]$errors)
+$errors=$null;$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'src/msplatform/execution/resources/rf_store_worker.ps1'),[ref]$null,[ref]$errors)
 if($errors.Count){throw ($errors|Out-String)}
 $helper=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Initialize-RfStoreSimionPreparedContinuation'},$true)
 $branch=$helper.Find({param($n)$n-is[Management.Automation.Language.IfStatementAst]-and$n.Clauses[0].Item1.Extent.Text.Replace(' ','')-eq'-not$context.all_reused'},$true)
@@ -85,7 +85,7 @@ exit 0
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 . (Join-Path $Repo 'src/msplatform/execution/resources/run_artifact_support.ps1')
-$errors=$null;$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'src/msplatform/workflows/resources/run_simion_finite_3d_transport.ps1'),[ref]$null,[ref]$errors)
+$errors=$null;$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1'),[ref]$null,[ref]$errors)
 if($errors.Count){throw ($errors|Out-String)}
 $fixed=$ast.Find({param($n)$n-is[Management.Automation.Language.IfStatementAst]-and$n.Clauses[0].Item1.Extent.Text-eq'$continuationPredecessor-and$pendingRuns.Count-gt0'},$true)
 $observe=$ast.Find({param($n)$n-is[Management.Automation.Language.IfStatementAst]-and$n.Clauses[0].Item1.Extent.Text-eq'$script:resourceCalibrationRequired-and$pendingRuns.Count-gt0'},$true)
@@ -175,7 +175,7 @@ if(-not$caught){throw 'Actual selector error was swallowed'}
 $ErrorActionPreference='Stop'
 . (Join-Path $PWD 'src/msplatform/execution/resources/run_artifact_support.ps1')
 . (Join-Path $PWD 'src/msplatform/adapters/simion/resources/simion_execution.ps1')
-. (Join-Path $PWD 'src/msplatform/workflows/resources/rf_store_worker.ps1')
+. (Join-Path $PWD 'src/msplatform/execution/resources/rf_store_worker.ps1')
 function Invoke-ArtifactCapacityGate {return @{satisfied=$true;fixture_admission=$true}}
 function Invoke-ResourceBudgetedProcess {throw 'NATIVE_MUST_NOT_START'}
 function Initialize-RfSimionPaBasis {throw 'REFINE_MUST_NOT_START'}
@@ -202,7 +202,7 @@ catch{
 }
 exit 0
 """
-                runner = repo / "src/msplatform/workflows/resources/run_simion.ps1"
+                runner = repo / "src/msplatform/applications/resources/rf_interface_simion_stage.ps1"
                 result = subprocess.run([shutil.which("pwsh"), "-NoProfile", "-Command", script], cwd=repo,
                     env={**os.environ, "RF_TEST_RUNNER": str(runner), "RF_TEST_PARENT": str(parent), "RF_TEST_PYTHON": sys.executable,
                          "RF_TEST_PROJECT_ROOT": str(project_root)},
@@ -302,7 +302,7 @@ exit 0
 $ErrorActionPreference='Stop'
 . (Join-Path $PWD 'src/msplatform/execution/resources/run_artifact_support.ps1')
 . (Join-Path $PWD 'src/msplatform/adapters/simion/resources/simion_execution.ps1')
-. (Join-Path $PWD 'src/msplatform/workflows/resources/rf_store_worker.ps1')
+. (Join-Path $PWD 'src/msplatform/execution/resources/rf_store_worker.ps1')
 $child=$env:RF_TEST_CHILD;$parent=$env:RF_TEST_PARENT
 $config=Get-Content (Join-Path $child 'run_config.json') -Raw|ConvertFrom-Json -AsHashtable
 $context=Initialize-RfStoreSimionPreparedContinuation -ManifestPath (Join-Path $parent 'run_manifest.json') `

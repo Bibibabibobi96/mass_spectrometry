@@ -5,8 +5,8 @@ import unittest
 from pathlib import Path
 
 from msplatform.adapters.comsol import assembly_field_export as subject
-from msplatform.execution.owner import validate_writer_completion
 from msplatform.results import comsol_field_source
+from msplatform.execution.owner import validate_writer_completion
 
 HERE = Path(__file__).resolve().parent
 

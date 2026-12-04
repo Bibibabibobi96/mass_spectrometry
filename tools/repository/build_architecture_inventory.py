@@ -17,7 +17,7 @@ D0_INVENTORY = "docs/development/architecture-migration-d0-inventory.json"
 D0_COMMIT = "6457c4744909284b3c85a4cc6cac443d2d352bf5"
 D0_SHA256 = "ee8a45ae542f5e3b9b5a6f4fc80903bb3eb5a3d18f78837dc2d958cc46acfdb9"
 CODE_SUFFIXES = {".py", ".ps1", ".lua", ".m", ".gem", ".fly2"}
-AUTHOR_ROOTS = ("recipes/", "research/", "presets/")
+AUTHOR_ROOTS = ("research/", "presets/")
 REQUIRED_FIELDS = {
     "path", "entry", "responsibility", "consumers", "scientific_owner", "execution_owner",
     "data_owner", "target", "disposition", "exception", "verification", "relation", "review",
@@ -34,7 +34,7 @@ def read_source(path: Path) -> str:
 def tracked_files(root: Path) -> list[str]:
     result = subprocess.run([
         "git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--",
-        "src", "tools", "tests", "recipes", "research", "presets", "config", "pyproject.toml",
+        "src", "tools", "tests", "research", "presets", "config", "pyproject.toml",
     ], cwd=root, check=True, capture_output=True, timeout=60).stdout
     return sorted(item.decode("utf-8") for item in result.split(b"\0")
                   if item and (root / item.decode("utf-8")).is_file())
@@ -52,7 +52,7 @@ def source_observation(root: Path, tracked: list[str]) -> dict[str, Any]:
         digest.update(encoded)
         digest.update(content_hash)
     status = git("status", "--porcelain=v1", "-z", "--untracked-files=all", "--",
-                 "src", "tools", "tests", "recipes", "research", "presets", "config", "pyproject.toml")
+                 "src", "tools", "tests", "research", "presets", "config", "pyproject.toml")
     return {"head_sha": git("rev-parse", "HEAD").decode().strip(),
             "head_tree_sha": git("rev-parse", "HEAD^{tree}").decode().strip(),
             "input_files_sha256": digest.hexdigest(),
@@ -313,7 +313,7 @@ def verification(path: str, consumers: list[str]) -> dict[str, str]:
 
 def seed_override(path: str) -> dict[str, Any] | None:
     seeds: dict[str, dict[str, Any]] = {
-        "src/msplatform/backends/simion/tracing_execution.py": {
+        "src/msplatform/adapters/simion/tracing_execution.py": {
             "disposition": "deleted state_relaunch producer; retain continuous, batch, observation and checkpoint paths",
             "exception": "historical mother selection and snapshot provenance are read-only outside new-run admission",
             "verification": {"selected": "simion tracing execution/recovery tests and cross-component negative cases", "status": "D1 targeted evidence recorded in migration checkpoint", "final": "ordinary installed old-request rejection"},
@@ -337,11 +337,11 @@ def seed_override(path: str) -> dict[str, Any] | None:
             "target": "research matrix outside core; component/Assembly regions; SIMION flags in the SIMION adapter",
             "disposition": "split research, scientific and vendor policy in D4", "relation": "author_input_selection_and_field_intervention_contract",
         },
-        "src/msplatform/workflows/native_tracing.py": {
-            "disposition": "direct NativeTraceRequest now uses the existing owner; mixed flight policy still requires separation",
+        "src/msplatform/applications/native_tracing.py": {
+            "disposition": "direct NativeTraceRequest submits through this application, with solver work in the SIMION adapter",
             "exception": "unsupported combinations still fail before native run creation",
         },
-        "src/msplatform/compute/native_trace.py": {
+        "src/msplatform/inputs/native_trace_request.py": {
             "disposition": "freeze one validated native request; independently retain real author bytes when available",
             "exception": "direct resolved input needs no author path and cannot synthesize author provenance",
         },
@@ -363,13 +363,13 @@ def seed_override(path: str) -> dict[str, Any] | None:
             "disposition": "current shared policy for ideal sheets, voltage scope and native binding problem; no asset reads",
             "relation": "scientific_coupling",
         },
-        "src/msplatform/workflows/paired_accelerator_static_field/preparation.py": {
+        "src/msplatform/applications/paired_static_preparation.py": {
             "target": "shared preparation and existing paired field process owner",
             "disposition": "current saved-source and common BVP preparation; old COMSOL backend entry deleted",
             "exception": "reads sealed full or scoped layout snapshots; no new solver qualification from preparation",
         },
-        "src/msplatform/compute/oa_simion_detector.py": {
-            "disposition": "shared detector request used by the frozen N100 stage; vendor parsing remains in its adapter",
+        "src/msplatform/inputs/oa_simion_detector.py": {
+            "disposition": "explicit recorded detector census input; vendor parsing remains in its adapter",
             "relation": "analysis_or_product_selection",
         },
         "src/msplatform/compute/paired_static_field.py": {
@@ -429,15 +429,12 @@ def seed_override(path: str) -> dict[str, Any] | None:
         "src/msplatform/workflows/mr_design/mirror_real_field_l1_screen.py": {
             "scientific_owner": "multi_reflection_tof", "disposition": "consume AMU_KG/ELEMENTARY_CHARGE_C in D1; retain MR screening policy",
         },
-        "src/msplatform/workflows/mr_design/mirror_exact_k_operating_point.py": {
-            "scientific_owner": "multi_reflection_tof", "disposition": "consume public constants in D1; retain nested MR root/continuation algorithm",
+        "src/msplatform/components/multi_reflection_tof/mirror_exact_k.py": {
+            "scientific_owner": "multi_reflection_tof", "disposition": "authoritative nested MR root and continuation algorithm",
         },
-        "src/msplatform/backends/simion/prototype_materialization.py": {
-            "disposition": "use the public speed/constant implementation in D1; retain native materialization and timeout semantics",
-        },
-        "src/msplatform/applications/ip_population_analysis.py": {
+        "src/msplatform/workflows/ion_processor/analysis.py": {
             "scientific_owner": "ion_processor", "data_owner": "canonical particle results; CSV only at explicit native/export boundaries",
-            "disposition": "publish canonical populations and retain the component acceptance policy",
+            "disposition": "replace current default CSV tracing authority with canonical results in D4; retain IP acceptance policy",
             "relation": "analysis_or_product_selection",
         },
         "src/msplatform/capabilities.py": {
@@ -460,8 +457,8 @@ def seed_override(path: str) -> dict[str, Any] | None:
             "disposition": "delete current exported-state to local-source/native-Fly production arms in D1; retain recorded analysis and replay assembly",
             "exception": "historical contour versions and recorded products are read-only; replay never creates a new physical flight",
         },
-        "src/msplatform/adapters/simion/resources/mrtof_candidate.lua": {
-            "disposition": "delete measured-source override/relaunch callbacks in D1; preserve original-birth OA–MR flight",
+        "src/msplatform/adapters/simion/resources/mr_transport.lua": {
+            "disposition": "preserve original-birth OA–MR flight with current typed controls; no measured-source relaunch",
         },
         "src/msplatform/backends/simion/mr_field_audit.py": {
             "disposition": "delete the unconsumered measured-source sidecar producer in D1; retain read-only field audit queries",

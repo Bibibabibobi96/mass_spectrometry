@@ -14,13 +14,13 @@ def _supported_geometry(root):
     from msplatform.adapters.comsol.geometry_execution import resolve_geometry_request
     from msplatform.io.manifest_records import file_record
 
-    example = examples.load_example('rf_split_oatof_native_small_v1')
-    recipe = copy.deepcopy(example.recipe)
+    example = examples.load_example_document('rf_split_oatof_native_small_v1')
+    recipe = copy.deepcopy(example['composition'])
     if 'containments' in recipe:
         recipe['containments'] = []
     recipe['instances'] = recipe['instances'][:1]
     recipe['connections'] = []
-    instrument = assembly.assemble(recipe, {'multipole': components.resolve_component(example.component_requests['multipole'])})
+    instrument = assembly.assemble(recipe, {'multipole': components.resolve_component(example['component_requests']['multipole'])})
     resolved = resolve_geometry_request(instrument, outer_box_mm={'min': [-1000, -1000, -1000], 'max': [1000, 1000, 2000]},
                                         geometry_validation={'position_mm': 1e-6, 'normal_abs': 1e-6})
     projection = root/'projection.json'

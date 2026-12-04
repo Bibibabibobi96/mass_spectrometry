@@ -14,9 +14,7 @@ from dataclasses import dataclass
 import math
 from typing import Any, Sequence
 
-from msplatform.components.multi_reflection_tof.candidate_contract import (
-    CandidateContractError,
-)
+from msplatform.contracts.machine_contracts import ModelContractError
 
 
 def audit_two_prism_voltage_definition(contract: dict[str, Any]) -> dict[str, Any]:
@@ -31,11 +29,11 @@ def audit_two_prism_voltage_definition(contract: dict[str, Any]) -> dict[str, An
     from symmetry and is not an independently steerable residual.
     """
     if not isinstance(contract, dict):
-        raise CandidateContractError("two-prism definition audit needs a contract object")
+        raise ModelContractError("two-prism definition audit needs a contract object")
     transport = contract.get("prism_transport")
     model = transport.get("two_prism_injection_l0") if isinstance(transport, dict) else None
     if not isinstance(model, dict):
-        raise CandidateContractError("two-prism definition audit needs prism_transport.two_prism_injection_l0")
+        raise ModelContractError("two-prism definition audit needs prism_transport.two_prism_injection_l0")
     try:
         prism_ids = (
             int(transport["first_prism"]["electrode_id"]),
@@ -46,21 +44,21 @@ def audit_two_prism_voltage_definition(contract: dict[str, Any]) -> dict[str, An
             ["function_y_zero_project_y_mm"]
         )
     except (KeyError, TypeError, ValueError) as error:
-        raise CandidateContractError("two-prism definition audit lacks prism identities or function-origin y") from error
+        raise ModelContractError("two-prism definition audit lacks prism identities or function-origin y") from error
     if prism_ids[0] == prism_ids[1] or not math.isfinite(origin_y):
-        raise CandidateContractError("two-prism identities must be distinct and the function-origin y finite")
+        raise ModelContractError("two-prism identities must be distinct and the function-origin y finite")
     geometry = contract.get("prisms")
     electrodes = geometry.get("electrodes") if isinstance(geometry, dict) else None
     shields = geometry.get("ground_shields") if isinstance(geometry, dict) else None
     if not isinstance(electrodes, list) or not isinstance(shields, list):
-        raise CandidateContractError("two-prism definition audit needs prism and grounded-shield geometry")
+        raise ModelContractError("two-prism definition audit needs prism and grounded-shield geometry")
     second_electrodes = [item for item in electrodes if isinstance(item, dict) and item.get("id") == prism_ids[1]]
     if len(second_electrodes) != 1:
-        raise CandidateContractError("two-prism definition audit needs exactly one P2 geometry")
+        raise ModelContractError("two-prism definition audit needs exactly one P2 geometry")
     p2_station = second_electrodes[0].get("station")
     matching_shields = [item for item in shields if isinstance(item, dict) and item.get("station") == p2_station]
     if len(matching_shields) != 1:
-        raise CandidateContractError("two-prism definition audit needs exactly one grounded shield at the P2 station")
+        raise ModelContractError("two-prism definition audit needs exactly one grounded shield at the P2 station")
     aperture = matching_shields[0].get("cross_aperture")
     try:
         mechanical_z = tuple(float(value) for value in aperture["z_mm"])
@@ -69,17 +67,17 @@ def audit_two_prism_voltage_definition(contract: dict[str, Any]) -> dict[str, An
             for point in matching_shields[0]["prism_clearance_polygon_yz_mm"]
         )
     except (KeyError, TypeError, ValueError) as error:
-        raise CandidateContractError(
+        raise ModelContractError(
             "P2 shield must declare its cross-aperture and prism-clearance z bounds"
         ) from error
     if len(mechanical_z) != 2 or not all(math.isfinite(value) for value in mechanical_z) or not mechanical_z[0] < mechanical_z[1]:
-        raise CandidateContractError("P2 shield cross-aperture z bounds must be finite and ordered")
+        raise ModelContractError("P2 shield cross-aperture z bounds must be finite and ordered")
     low_field_lower = max(clearance_z)
     low_field_upper = mechanical_z[1]
     if not all(math.isfinite(value) for value in clearance_z) or not (
         mechanical_z[0] < low_field_lower < low_field_upper
     ):
-        raise CandidateContractError("P2 shield geometry has no positive-z low-field section")
+        raise ModelContractError("P2 shield geometry has no positive-z low-field section")
     low_field_plane = 0.5 * (low_field_lower + low_field_upper)
 
     common = {
@@ -134,10 +132,10 @@ def audit_two_prism_voltage_definition(contract: dict[str, Any]) -> dict[str, An
 
 def _finite_vector(values: Sequence[float], label: str) -> tuple[float, float, float]:
     if len(values) != 3:
-        raise CandidateContractError(f"{label} must have exactly three project-frame components")
+        raise ModelContractError(f"{label} must have exactly three project-frame components")
     result = tuple(float(value) for value in values)
     if not all(math.isfinite(value) for value in result):
-        raise CandidateContractError(f"{label} must be finite")
+        raise ModelContractError(f"{label} must be finite")
     return result
 
 
@@ -145,7 +143,7 @@ def _unit(values: Sequence[float], label: str) -> tuple[float, float, float]:
     vector = _finite_vector(values, label)
     norm = math.sqrt(sum(value * value for value in vector))
     if norm <= 0.0:
-        raise CandidateContractError(f"{label} must be nonzero")
+        raise ModelContractError(f"{label} must be nonzero")
     return tuple(value / norm for value in vector)
 
 
@@ -177,10 +175,10 @@ class TwoPrismTransportObservation:
 
     def __post_init__(self) -> None:
         if self.completed_without_electrode_collision is not True:
-            raise CandidateContractError("P1/P2 hand-off must reject an electrode-collision trajectory")
+            raise ModelContractError("P1/P2 hand-off must reject an electrode-collision trajectory")
         _vx, vy, vz = self.p2_shield_low_field_reference.velocity_mm_per_us
         if vy <= 0.0 or vz <= 0.0:
-            raise CandidateContractError(
+            raise ModelContractError(
                 "P2-shield low-field reference must have positive project-y and project-z velocity"
             )
         _turn_vx, turn_vy, turn_vz = self.positive_mirror_turn.velocity_mm_per_us
@@ -189,7 +187,7 @@ class TwoPrismTransportObservation:
             or turn_vy <= 0.0
             or abs(turn_vz) > 1e-9
         ):
-            raise CandidateContractError(
+            raise ModelContractError(
                 "first post-P2 positive-mirror turn must be on +z with vy>0 and event-localized vz=0"
             )
 
@@ -199,7 +197,7 @@ def _state_from_event(event: dict[str, Any], label: str) -> ProjectPhaseSpaceSta
         position = tuple(float(event[key]) for key in ("x_mm", "y_mm", "z_mm"))
         velocity = tuple(float(event[key]) for key in ("vx_mm_us", "vy_mm_us", "vz_mm_us"))
     except (KeyError, TypeError, ValueError) as error:
-        raise CandidateContractError(f"{label} event has no complete finite phase-space state") from error
+        raise ModelContractError(f"{label} event has no complete finite phase-space state") from error
     return ProjectPhaseSpaceState(position, velocity)
 
 
@@ -210,11 +208,11 @@ def observation_from_simion_events(
 ) -> TwoPrismTransportObservation:
     """Extract the post-P2 low-field direction and first positive-mirror turn."""
     if not isinstance(ion_number, int) or isinstance(ion_number, bool) or ion_number <= 0:
-        raise CandidateContractError("P1/P2 event receipt needs one positive ion identity")
+        raise ModelContractError("P1/P2 event receipt needs one positive ion identity")
     ion_events = [event for event in events if event.get("ion") == ion_number]
     if any(event.get("kind") in {"terminal", "splat"} and event.get("splat", event.get("code")) == -1
            for event in ion_events):
-        raise CandidateContractError("P1/P2 hand-off cannot consume an electrode-collision event")
+        raise ModelContractError("P1/P2 hand-off cannot consume an electrode-collision event")
     prism_passes = [event for event in ion_events if event.get("kind") == "prism_pass"]
     p1 = [event for event in prism_passes if event.get("n") == 1]
     p2 = [event for event in prism_passes if event.get("n") == 2]
@@ -229,7 +227,7 @@ def observation_from_simion_events(
     if any(len(events) != 1 for events in (
         p1, pre_reflections, p2, references, positive_turns,
     )):
-        raise CandidateContractError(
+        raise ModelContractError(
             "P1/P2 hand-off needs one P1 pass, the negative-mirror pre-reflection, "
             "one P2 pass, one P2-shield low-field reference crossing, and one "
             "first post-P2 positive-mirror turn"
@@ -237,7 +235,7 @@ def observation_from_simion_events(
     ordered = (p1[0], pre_reflections[0], p2[0], references[0], positive_turns[0])
     if any(float(left["t_us"]) >= float(right["t_us"])
            for left, right in zip(ordered, ordered[1:])):
-        raise CandidateContractError(
+        raise ModelContractError(
             "P1/pre-reflection/P2/low-field-reference/positive-turn events are not in physical order"
         )
     p1_state = _state_from_event(p1[0], "P1")
@@ -262,11 +260,11 @@ def prism_handoff_residuals(
         target_y = float(target_positive_mirror_turn_y_mm)
         target_ratio = float(target_tangent_ratio_vy_over_vz)
     except (TypeError, ValueError) as error:
-        raise CandidateContractError("P1/P2 turn/low-field targets must be finite numbers") from error
+        raise ModelContractError("P1/P2 turn/low-field targets must be finite numbers") from error
     if not math.isfinite(target_y) or not math.isfinite(target_ratio):
-        raise CandidateContractError("P1/P2 turn/low-field targets must be finite numbers")
+        raise ModelContractError("P1/P2 turn/low-field targets must be finite numbers")
     if target_ratio <= 0.0:
-        raise CandidateContractError("P1/P2 target entrance tangent ratio must be positive")
+        raise ModelContractError("P1/P2 target entrance tangent ratio must be positive")
     actual_turn = observation.positive_mirror_turn
     reference = observation.p2_shield_low_field_reference
     actual_ratio = reference.velocity_mm_per_us[1] / reference.velocity_mm_per_us[2]

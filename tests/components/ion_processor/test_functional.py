@@ -465,11 +465,11 @@ print('IP_ZERO_HS1_SOFTWARE_WITNESS=PASS')
         return project, vendor
 
     def test_preparation_private_worker_is_current_and_old_prepare_route_is_absent(self) -> None:
-        refused = subprocess.run([sys.executable, "-I", "-B", "-m",
+        refused = subprocess.run([sys.executable, "-B", "-m",
             "msplatform.workflows.ion_processor.functional", "prepare", "--run", str(self.run)],
-            cwd=self.run, capture_output=True, text=True, timeout=30)
+            cwd=PROJECT.parents[3], capture_output=True, text=True, timeout=30)
         self.assertNotEqual(refused.returncode, 0)
-        self.assertIn("No module named", refused.stderr)
+        self.assertIn("ModuleNotFoundError", refused.stderr)
         project = Path(self.temporary.name) / "explicit-project"
         vendor = Path(self.temporary.name) / "inert-vendor"
         with patch.object(functional, "prepare") as prepare:
@@ -964,7 +964,7 @@ Invoke-RunToolRootContext -RepoRoot $Closure -Operation {
                 "assert Path(p.__file__).resolve().is_relative_to(Path('inputs/code/src').resolve()); "
                 "frozen = freeze_file(p.POLICY_PATH, Path('isolated_policy.json')); "
                 "assert frozen['source_path'] == str(p.POLICY_PATH.resolve()); "
-                "from msplatform.execution import resource_profile; from msplatform.execution import partitioning as particle_batching; from msplatform.execution import simion_dispatch as resource_scheduler;assert Path(particle_batching.__file__).resolve().is_relative_to(Path('inputs/code/src').resolve());"
+                "from msplatform.execution import resource_profile; from msplatform.execution import partitioning as particle_batching; from msplatform.execution import simion_dispatch as resource_scheduler;assert Path(batch_partition.__file__).resolve().is_relative_to(Path('inputs/code/src').resolve());"
                 "assert resource_profile.PROFILE_ROLE == 'simion_resource_profile'; "
                 "from msplatform.adapters.simion import native_completion; "
                 "completion = native_completion.require_one_fly_completion(['status,Fly completed. 10 splats, 2.19 seconds']); "
@@ -1110,11 +1110,11 @@ Invoke-RunToolRootContext -RepoRoot $Closure -Operation {
         self.assertEqual(measured["functional_status"], "functional_pass")
         self.assertEqual(raw_path.read_bytes(), raw)
         self.assertTrue(particle_state_path(self.run).is_file())
-        refused = subprocess.run([sys.executable, "-I", "-B", "-m",
+        refused = subprocess.run([sys.executable, "-B", "-m",
             "msplatform.workflows.ion_processor.functional", "analyze", "--run", str(self.run)],
-            cwd=self.run, capture_output=True, text=True, timeout=30)
+            cwd=PROJECT.parents[3], capture_output=True, text=True, timeout=30)
         self.assertNotEqual(refused.returncode, 0)
-        self.assertIn("No module named", refused.stderr)
+        self.assertIn("ModuleNotFoundError", refused.stderr)
         resource = native_resource_path("evaluate_ion_processor.ps1").read_text(encoding="utf-8")
         self.assertIn("-m msplatform.applications.ip_population_analysis --run $run", resource)
         self.assertNotIn("-m msplatform.workflows.ion_processor.functional analyze", resource)

@@ -3,7 +3,7 @@ import copy
 import unittest
 
 from msplatform.adapters.simion.accelerator_renderer import render_accelerator_local_geometry
-from msplatform.backends.simion.bare_frontend_geometry import _canonical_three_zone_component
+from msplatform.components.catalog import resolve_component
 from msplatform.components.orthogonal_accelerator.assembly_interface import build_assembly_interface
 from msplatform.components.orthogonal_accelerator.geometry_members import iter_geometry_members
 from msplatform.components.orthogonal_accelerator.sectioned_geometry import resolve_bare_three_zone_component, project_instrument_sectioned_mechanics
@@ -40,12 +40,8 @@ class SharedOAPhysicalPolicyTests(unittest.TestCase):
         # a standalone first-gap port/study must reject it.
         with self.assertRaisesRegex(ValueError,'first gap'):
             build_assembly_interface(standalone,geometry_profile_id=None)
-        component=dict(schema_version=1,role='rf_oatof_accelerator_component',variant_id='three_zone',
-            geometry_profile_id='explicit',requirements=request(geometry),
-            transform=dict(rotation=[[1,0,0],[0,1,0],[0,0,1]],translation_mm=[0,0,0]),
-            local_electrode_ids={},electrode_voltages_v={},pulse_voltage_policy_id='explicit')
         with self.assertRaisesRegex(ValueError,'first gap'):
-            _canonical_three_zone_component(component,cells={'x':.25,'y':.25,'z':.1},target_solver_frame=None)
+            resolve_component(dict(provider_id='orthogonal_accelerator', design=dict(requirements=request(geometry))))
         self.assertEqual(geometry,before)
 
     def test_shared_perturbations_and_instance_isolation(self):

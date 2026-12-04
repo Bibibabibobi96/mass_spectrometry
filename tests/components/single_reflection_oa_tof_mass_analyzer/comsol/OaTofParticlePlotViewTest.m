@@ -11,7 +11,6 @@ classdef OaTofParticlePlotViewTest < matlab.unittest.TestCase
   function addProjectPath(testCase)
    root=fileparts(fileparts(fileparts(mfilename('fullpath'))));
    testCase.applyFixture(matlab.unittest.fixtures.PathFixture(root));
-   testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'comsol')));
    repositoryRoot = fileparts(fileparts(root));
    testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(repositoryRoot,'src','msplatform','adapters','comsol','matlab')));
   end
@@ -40,6 +39,18 @@ classdef OaTofParticlePlotViewTest < matlab.unittest.TestCase
  end
 
  methods (Test)
+  function currentContextUsesSameSavedPopulationAndRejectsRetiredLabel(testCase)
+   [context,folder,mockFolder]=postprocessFixture(testCase);
+   configureLargePopulation(mockFolder,100);context.particle_count=100;
+   context.schema_version=2;context.role='oa_tof_two_zone_saved_particle_solution';
+   context.native_mode='oa_two_zone_comsol';context.label='OaTwoZoneN100';
+   [result,~]=oatof_postprocess_saved_solution(struct('param',[]),context,folder);
+   testCase.verifyEqual(result.nP,100);testCase.verifyEqual(result.nDet,100);
+   rows=readtable(result.raw_detector_events_path);testCase.verifyEqual(rows.Ion,(1:100)');
+   context.label='ContractCandidate';
+   testCase.verifyError(@()oatof_postprocess_saved_solution(struct('param',[]),context,folder), ...
+    'oatof:SavedContext');
+  end
   function sharedPostprocessUsesBoundedWindowsForWholeCohort(testCase,population)
    [context,folder,mockFolder]=postprocessFixture(testCase);
    configureLargePopulation(mockFolder,population);context.particle_count=population;
@@ -189,6 +200,14 @@ classdef OaTofParticlePlotViewTest < matlab.unittest.TestCase
    testCase.verifyEmpty(getappdata(0,'oatof_fixture_state_calls'));
    testCase.verifyEmpty(getappdata(0,'oatof_fixture_calls'));
   end
+  function coldAdapterRejectsRetiredRequestBeforeNativeOpen(testCase)
+   request=coldReadFixture(testCase,[0;1]*1e-6,[1 1]);
+   request=rmfield(request,{'schema_version','role'});
+   request.candidate_contract_path=request.geometry_contract_path;
+   request=rmfield(request,'geometry_contract_path');
+   testCase.verifyError(@()reextract_oatof_saved_solution(request),'oatof:ColdRequest');
+   testCase.verifyEmpty(getappdata(0,'oatof_fixture_calls'));
+  end
   function coldAdapterRejectsUnboundRequestBeforeNativeOpen(testCase)
    testCase.verifyError(@()reextract_oatof_saved_solution(struct()),'oatof:ColdRequest');
   end
@@ -260,12 +279,12 @@ function request=coldReadFixture(testCase,times,states)
    [context,folder,mockFolder]=postprocessFixture(testCase);
    parent=fullfile(folder,'parent');mkdir(parent);
    child=fullfile(folder,'child');mkdir(child);mkdir(fullfile(child,'nested'));
-   request=struct('model_path',fullfile(parent,'model.mph'), ...
+   request=struct('schema_version',2,'role','oa_tof_two_zone_saved_extraction_request','model_path',fullfile(parent,'model.mph'), ...
     'context_path',fullfile(parent,'model.mph.postprocess.json'), ...
     'parent_run_directory',parent,'child_run_directory',child, ...
     'output_dir',fullfile(child,'nested','..','results'), ...
-    'candidate_contract_path',fullfile(fileparts(fileparts(fileparts(mfilename('fullpath')))), ...
-        'config','resolved_geometry.json'));
+    'geometry_contract_path',fullfile(fileparts(fileparts(fileparts(fileparts(fileparts(mfilename('fullpath')))))), ...
+        'src','msplatform','components','single_reflection_oa_tof','config','resolved_geometry.json'));
    context.saved_model_bytes=3;
    context.solution_times_s=times;
    writeFixtureText(request.model_path,'MPH');
@@ -274,11 +293,11 @@ function request=coldReadFixture(testCase,times,states)
     'function model=mphopen(varargin)\nmodel=struct(''param'',[],''result'',struct(''dataset'',@(unused)struct(''getString'',@(key)''sol2'')));\nend\n'));
    writeFixtureText(fullfile(mockFolder,'mphsolinfo.m'),sprintf( ...
     'function info=mphsolinfo(varargin)\ndata=load(fullfile(fileparts(mfilename(''fullpath'')),''inventory.mat''));info=struct(''soltype'',''Time'',''solvals'',data.times);\nend\n'));
-   writeFixtureText(fullfile(mockFolder,'oatof_validate_candidate_solution.m'),sprintf( ...
-    'function validation=oatof_validate_candidate_solution(varargin)\nvalidation=struct();\nend\n'));
+   writeFixtureText(fullfile(mockFolder,'oatof_validate_two_zone_solution.m'),sprintf( ...
+    'function validation=oatof_validate_two_zone_solution(varargin)\nvalidation=struct();\nend\n'));
    rehash
-   testCase.assertEqual(which('oatof_validate_candidate_solution'), ...
-    fullfile(mockFolder,'oatof_validate_candidate_solution.m'));
+   testCase.assertEqual(which('oatof_validate_two_zone_solution'), ...
+    fullfile(mockFolder,'oatof_validate_two_zone_solution.m'));
    testCase.assertEqual(which('mphopen'),fullfile(mockFolder,'mphopen.m'));
    testCase.assertEqual(which('mphsolinfo'),fullfile(mockFolder,'mphsolinfo.m'));
    save(fullfile(mockFolder,'inventory.mat'),'times','states');

@@ -5,14 +5,20 @@ from pathlib import Path
 import tempfile
 import unittest
 from tests.contracts.test_support import ip_mr_sampled_field_fixture as fixture
-from msplatform.backends.simion.ip_mr_collision_priority import compile_ip_mr_priority,project_ip_mr_collision_iob,render_ip_mr_instance_adjust
+from msplatform.applications.ip_mr_collision import compile_ip_mr_priority, project_ip_mr_collision_iob
+from msplatform.adapters.simion.ip_mr_collision import render_ip_mr_instance_adjust
 from msplatform.adapters.simion.iob_placement import rigid_iob_placement
 from msplatform.adapters.simion.resources import structural_seed_path
 from msplatform.io.manifest_records import file_record
 
 class CollisionPriorityTests(unittest.TestCase):
     @classmethod
-    def setUpClass(cls): cls.assembly,cls.geometry,_=fixture._fixture_geometry()
+    def setUpClass(cls): cls.assembly,cls.geometry,cls.model=fixture._fixture_geometry()
+
+    def test_retired_collision_owners_have_no_live_entry(self):
+        from importlib.util import find_spec
+        for name in ('ip_mr_collision_priority','ip_mr_collision_lineage'):
+            self.assertIsNone(find_spec('msplatform.backends.simion.'+name))
 
     def make_args(self,root):
         proof=fixture._priority_records(root,self.assembly,self.geometry)
@@ -23,6 +29,18 @@ class CollisionPriorityTests(unittest.TestCase):
             domain=geo['numerical_domains'][role];pose=geo['asset_poses'][role]
             instances.append(dict(role=role,instance_index=index,priority_number=index,rotation=pose['rotation'],grid={**domain['dimensions'],**{'d'+a+'_mm':domain['cell_mm_xyz'][a] for a in 'xyz'}},placement=rigid_iob_placement(pose,origin_mm=[domain['instance_origin_mm'][a] for a in 'xyz'])))
         return dict(instances=list(reversed(instances)),roles=roles,background_bounds_mm=[[-400,600]]*3,**proof)
+
+    def test_native_layout_requires_explicit_canonical_admission(self):
+        from msplatform.adapters.simion.ip_mr_field_transport import _priority_projection
+        with tempfile.TemporaryDirectory() as tmp:
+            args=self.make_args(Path(tmp))
+            evidence={key:args[key] for key in ('boxes_record','clearance_record','source_record')}
+            binding={'grid':dict(origin_mm=[-400]*3,pitch_mm=[1]*3,dimensions=[1001]*3)}
+            with self.assertRaisesRegex(ValueError,'explicit source and clearance admission'):
+                _priority_projection(self.model,binding,evidence)
+            projected=_priority_projection(self.model,binding,evidence,priority_validator=compile_ip_mr_priority)
+            self.assertEqual(projected['verified_priority']['analyzer_slot'],4)
+            self.assertEqual(projected['verified_priority']['evidence_records'],list(evidence.values()))
 
     def test_priority_and_negative_boundaries(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -43,7 +61,7 @@ class CollisionPriorityTests(unittest.TestCase):
             from unittest.mock import patch
             path=Path(args['clearance_record']['path']);original=path.read_bytes()
             evidence=json.loads(original);evidence['rows'].pop()
-            from msplatform.backends.simion import ip_mr_collision_priority as priority
+            from msplatform.applications import ip_mr_collision as priority
             original_read=priority._record_json
             def read(name,record):return evidence if name=='priority clearance' else original_read(name,record)
             with patch.object(priority,'_record_json',side_effect=read):

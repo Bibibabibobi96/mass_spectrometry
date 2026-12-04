@@ -75,14 +75,11 @@ def sweep_source_fixture(root: Path) -> tuple[Path, Path]:
 
 @unittest.skipUnless(shutil.which('pwsh'), 'PowerShell required')
 class PreparedGeometryContractTests(unittest.TestCase):
-    def test_prepared_geometry_branch_uses_frozen_runtime_and_default_retains_formal_qualification(self):
+    def test_prepared_geometry_uses_explicit_runtime_and_has_no_formal_default(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            project = root/'repo/projects'/PROJECT_ID
-            verifier = project/'workflows/formal_reference/verify_geometry_contract.ps1'
-            write(verifier, (PROJECT.parents[1]/'workflows/resources/verify_geometry_contract.ps1').read_text(encoding='utf-8'))
-            write(root/'repo/src/msplatform/workflows/resources/oatof_lifecycle_preflight.ps1',
-                  "function Assert-OaTofFormalAssetsReadable {param($ProjectRoot) throw 'FORMAL_QUALIFICATION_REQUIRED'}\n")
+            verifier = root/'repo/src/msplatform/adapters/simion/resources/verify_oa_diagnostic_runtime.ps1'
+            write(verifier, (ROOT/'src/msplatform/adapters/simion/resources/verify_oa_diagnostic_runtime.ps1').read_text(encoding='utf-8'))
             write(root/'repo/src/msplatform/adapters/simion/resources/verify_iob_runtime_contract.ps1', r'''
 param($IobPath,$ExpectedTrajectoryQuality,$ExpectedInstances,$SimionExe)
 if(-not(Test-Path $IobPath)-or$ExpectedTrajectoryQuality-ne8-or$ExpectedInstances-ne4){throw 'wrong actual runtime'}
@@ -109,9 +106,10 @@ $global:LASTEXITCODE=0
             result = subprocess.run(command, cwd=ROOT, timeout=120, env=dict(env, DIAGNOSTIC_FAIL_NATIVE='1'), capture_output=True, text=True, encoding="utf-8", errors="replace")
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('runtime geometry validation failed', result.stderr)
-            result = subprocess.run(['pwsh','-NoProfile','-File',str(verifier)], cwd=ROOT, timeout=120, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
+            result = subprocess.run(['pwsh','-NoProfile','-NonInteractive','-File',str(verifier)], cwd=ROOT, timeout=120, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn('FORMAL_QUALIFICATION_REQUIRED', result.stderr)
+            self.assertIn('PreparedRuntime', result.stderr)
+            self.assertNotIn('FORMAL_QUALIFICATION_REQUIRED', result.stderr)
 
 
 if __name__ == '__main__':

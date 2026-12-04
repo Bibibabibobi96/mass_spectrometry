@@ -1,5 +1,4 @@
 """Actual canonical IOB Lua over inert indexed PA objects; never launch SIMION."""
-from msplatform.adapters.simion import dual_cone_geometry as native_geometry
 
 import copy
 import json
@@ -139,7 +138,7 @@ class DualConeIobTests(unittest.TestCase):
                 )
                 if role == "dual_cone_model":
                     from tests.components.dual_cone_tandem_quadrupole.test_dual_cone_stages import model
-                    from msplatform.backends.simion.dual_cone_stages import render_model_stage_configuration
+                    from msplatform.adapters.simion.dual_cone_model_projection import render_model_stage_configuration
 
                     configuration = root / "model_drive_configuration.lua"
                     configuration.write_text(render_model_stage_configuration(model()))
@@ -220,9 +219,10 @@ class DualConeIobTests(unittest.TestCase):
                 if role.startswith("dual_cone"):
                     from tests.components.dual_cone_tandem_quadrupole.test_dual_cone_placement import pose
                     from tests.contracts.test_support.dual_cone_transport import request as actual_request
+                    from msplatform.adapters.simion.dual_cone_geometry import native_instance_pose
 
                     values = actual_request()
-                    transform, native = native_geometry.native_instance_pose(values["resolved"], values["numerics"], pose(values))
+                    transform, native = native_instance_pose(values["resolved"], values["numerics"], pose(values))
                     spec["instances"][0]["rotation"] = transform["rotation"]
                     spec["instances"][0]["placement"] = native
                     if role in {"dual_cone_geometry_iob", "dual_cone_model"}:
@@ -235,7 +235,7 @@ class DualConeIobTests(unittest.TestCase):
 
     def test_actual_sds_adapter_inverse_translation_and_velocity_axes_in_declared_pose(self):
         from tests.contracts.test_support.dual_cone_transport import native_request as request
-        from msplatform.backends.simion.dual_cone_transport import _render_run_config
+        from msplatform.adapters.simion.dual_cone_input_files import _render_run_config
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -300,7 +300,7 @@ print('DUAL_CONE_DECLARED_GAS_FRAME=PASS INVERSE=translation VELOCITY_ROTATION=i
 
     def test_actual_program_global_callbacks_preserve_outside_instance_terminal_census(self):
         from tests.contracts.test_support.dual_cone_transport import native_request as request
-        from msplatform.backends.simion.dual_cone_transport import _render_run_config
+        from msplatform.adapters.simion.dual_cone_input_files import _render_run_config
 
         for mode in ("c0_gem_smoke", "gas_assisted_transport"):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
@@ -361,7 +361,7 @@ print('DUAL_CONE_OUTSIDE_INSTANCE_CENSUS=PASS')
     def test_actual_source_birth_and_workbench_projection_keep_complete_mother(self):
         import csv
         from tests.contracts.test_support.dual_cone_transport import native_request as request, CONFIG
-        from msplatform.backends.simion.dual_cone_transport import _materialize_gas_source
+        from msplatform.applications.sds_preparation import _materialize_gas_source
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

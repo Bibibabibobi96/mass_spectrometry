@@ -4,9 +4,6 @@ import unittest
 import base64
 import re
 import subprocess
-import shutil
-import sys
-import tempfile
 from pathlib import Path
 
 
@@ -14,45 +11,26 @@ PROJECT_ROOT = Path(__file__).resolve().parents[4] / "src/msplatform/components/
 
 
 class FormalReferenceWorkflowLayoutTests(unittest.TestCase):
-    @unittest.skipUnless(shutil.which('pwsh'), 'PowerShell 7 required')
-    def test_stable_gate_uses_explicit_science_root_from_external_cwd(self):
-        source = PROJECT_ROOT.parents[1]
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            package = root / 'installed/msplatform'
-            for relative in ('workflows/resources/verify_stable_entry.ps1',
-                             'workflows/resources/oatof_lifecycle_preflight.ps1',
-                             'execution/resources/workspace_paths.ps1'):
-                target = package / relative
-                target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(source / relative, target)
-            science = root / 'science'
-            (science / 'config').mkdir(parents=True)
-            (science / 'config/simion_stable_entry.json').write_text(
-                '{"schema_version":0,"frozen_on":"x","role":"x",'
-                '"artifact_workspace_relative":"formal","entries":[]}', encoding='utf-8')
-            result = subprocess.run([
-                'pwsh', '-NoProfile', '-NonInteractive', '-File',
-                str(package / 'workflows/resources/verify_stable_entry.ps1'),
-                '-WorkspaceRoot', str(root), '-ArtifactRootPath', str(root / 'artifacts'),
-                '-ScienceRoot', str(science), '-PythonExe', sys.executable, '-SkipRuntime',
-            ], cwd=root, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=30)
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn('SIMION stable-entry identity differs', result.stderr)
-            self.assertFalse((root / 'artifacts').exists())
 
-    def test_geometry_gate_resolves_artifact_root_before_formal_paths(self):
-        gate = (
-            PROJECT_ROOT.parents[1] / "workflows/resources" / "verify_geometry_contract.ps1"
-        ).read_text(encoding="utf-8")
-        self.assertLess(
-            gate.index("$artifactRoot = Resolve-RunArtifactRoot"),
-            gate.index("$formalReleaseManifestPath = Join-Path $artifactRoot"),
-        )
-        self.assertNotIn("Join-Path $repoRoot '.venv", gate)
+    def test_retired_lifecycle_and_native_stable_entries_are_absent(self):
+        resources=PROJECT_ROOT.parents[1]/'workflows/resources'
+        self.assertFalse((resources/'oatof_lifecycle_preflight.ps1').exists())
+        self.assertFalse((resources/'verify_stable_entry.ps1').exists())
+        from msplatform.results.oa_simion_history import read_historical_simion_delivery
+        self.assertTrue(callable(read_historical_simion_delivery))
+
+    def test_geometry_gate_is_source_only_and_requires_explicit_python(self):
+        gate=(PROJECT_ROOT.parents[3]/'tools/repository/verify_oa_geometry.ps1').read_text(encoding='utf-8')
+        self.assertIn('[Parameter(Mandatory=$true)][string]$PythonExe',gate)
+        for retired in ('Assert-OaTofFormalAssetsReadable','Resolve-RunArtifactRoot','New-OaTofFormalSimionRuntime',
+                        'formal_assets.json','formal_validation.json','$formalMph','$formalCadAssembly','PreparedRuntime','& $SimionExe'):
+            self.assertNotIn(retired,gate)
+        self.assertIn('verify_geometry_derivation',gate)
+        self.assertIn('msplatform.applications.oa_geometry_publication --check',gate)
+        self.assertIn("GEOMETRY_CONTRACT_STATUS=PASS",gate)
 
     def test_managed_builder_source_gate_requires_deferred_stage_summary(self):
-        gate = (PROJECT_ROOT.parents[1] / "workflows/resources" / "verify_geometry_contract.ps1").read_text(encoding="utf-8")
+        gate = (PROJECT_ROOT.parents[3] / "tools/repository/verify_oa_geometry.ps1").read_text(encoding="utf-8")
         builder = (PROJECT_ROOT.parents[1] / "adapters/simion/resources" / "build_oatof_simion_runtime.ps1").read_text(encoding="utf-8")
         helpers = "\n".join(re.findall(r"(?ms)^function Assert-(?:Not)?Contains\([^\n]*\n.*?^\}", gate))
         checks = "\n".join(line for line in gate.splitlines() if line.startswith("Assert-Contains $deliveryBuilder"))
@@ -76,75 +54,26 @@ class FormalReferenceWorkflowLayoutTests(unittest.TestCase):
 
 
 
-    def test_project_formal_gate_forwards_explicit_reference_context(self):
+    def test_repository_gate_runs_current_scientific_checks_with_selected_python(self):
         gate = (
-            PROJECT_ROOT.parents[1] / "workflows/resources" / "oatof_verify.ps1"
+            PROJECT_ROOT.parents[3] / "tools/repository/oatof_verify.ps1"
         ).read_text(encoding="utf-8")
-        self.assertIn(
-            "$packageRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)",
-            gate,
-        )
-        self.assertIn("$artifactRootPath = Join-Path $workspaceRoot 'artifacts'", gate)
-        self.assertIn(
-            "& (Join-Path $packageRoot 'workflows/resources/verify_reference_analysis.ps1')",
-            gate,
-        )
-        self.assertIn(
-            "-WorkspaceRoot $workspaceRoot -ArtifactRootPath $artifactRootPath "
-            "-ScienceRoot $projectRoot -PythonExe $python",
-            gate,
-        )
-        self.assertNotIn(
-            "& (Join-Path $repoRoot "
-            "'src/msplatform/workflows/resources/verify_reference_analysis.ps1')",
-            gate,
-        )
+        self.assertIn('msplatform.applications.oa_geometry_publication --check', gate)
+        self.assertIn('test_reflectron_derivatives_match_independent_finite_difference', gate)
+        self.assertIn("verify_oa_geometry.ps1') -PythonExe $python", gate)
+        self.assertIn('& $python -m tools.repository.gate_unittest @testModules', gate)
+        self.assertNotIn('verify_reference_analysis.ps1', gate)
 
-    def test_formal_runtime_accepts_governed_result_generations(self):
-        gate = (
-            PROJECT_ROOT.parents[1] / "workflows/resources" / "verify_geometry_contract.ps1"
-        ).read_text(encoding="utf-8")
-        self.assertIn("'formal_n1000_coupled_longitudinal'", gate)
-        self.assertIn("'formal_vnext_zero_physics_change_n1000'", gate)
-        self.assertIn(
-            "$allowedFormalResultStatuses -cnotcontains "
-            "[string]$formalAssets.results.status",
-            gate,
-        )
-        self.assertNotIn(
-            "$formalAssets.results.status -ne 'formal_n1000_coupled_longitudinal'",
-            gate,
-        )
+    def test_native_geometry_observation_has_a_separate_explicit_current_owner(self):
+        gate=(PROJECT_ROOT.parents[3]/'tools/repository/verify_oa_geometry.ps1').read_text(encoding='utf-8')
+        self.assertNotIn('allowedFormalResultStatuses',gate)
+        native=(PROJECT_ROOT.parents[1]/'adapters/simion/resources/verify_oa_diagnostic_runtime.ps1').read_text(encoding='utf-8')
+        self.assertIn('[Parameter(Mandatory=$true)][string]$PreparedRuntime',native)
+        self.assertIn('verify_iob_runtime_contract.ps1',native)
+        self.assertIn('verify_oatof_runtime.lua',native)
+        self.assertNotIn('Assert-OaTofFormalAssetsReadable',native)
 
-    def test_stable_runtime_uses_selected_python_and_component_artifact_root(self):
-        gate = (
-            PROJECT_ROOT.parents[1] / "workflows/resources" / "verify_stable_entry.ps1"
-        ).read_text(encoding="utf-8")
-        self.assertIn("$artifactRoot = Resolve-RunArtifactRoot", gate)
-        self.assertIn("$formalRoot = Join-Path $artifactRoot", gate)
-        self.assertIn("-ArtifactRoot $artifactRoot -PythonExe $python", gate)
-        self.assertNotIn("Join-Path $repoRoot '.venv", gate)
 
-    def test_formal_runtime_uses_immutable_simion_manifests_not_git_source_hashes(self):
-        gate = (
-            PROJECT_ROOT.parents[1] / "workflows/resources" / "verify_geometry_contract.ps1"
-        ).read_text(encoding="utf-8")
-        stable_gate = (
-            PROJECT_ROOT.parents[1] / "workflows/resources" / "verify_stable_entry.ps1"
-        ).read_text(encoding="utf-8")
-        self.assertIn("$formalAssets.simion_manifest", gate)
-        self.assertIn("verify_stable_entry.ps1", gate)
-        self.assertIn("artifact_workspace_relative -ne 'formal'", stable_gate)
-        self.assertIn("$entry.manifests.formal_asset_manifest", stable_gate)
-        self.assertIn("$entry.manifests.simion_delivery_manifest", stable_gate)
-        self.assertIn("program = 'simion_program'", stable_gate)
-        self.assertIn("fly2 = 'simion_fly2'", stable_gate)
-        self.assertNotIn(
-            "Get-FileHash -LiteralPath $simionLua", gate
-        )
-        self.assertNotIn(
-            "Get-FileHash -LiteralPath $simionFly2", gate
-        )
 
 
 if __name__ == "__main__":

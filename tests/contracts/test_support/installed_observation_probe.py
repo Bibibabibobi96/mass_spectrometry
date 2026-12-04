@@ -15,12 +15,16 @@ class DenyAuthor(importlib.abc.MetaPathFinder):
   if fullname.split('.')[0] in {'common','integrations','projects'}: raise AssertionError('author import: '+fullname)
 sys.meta_path.insert(0,DenyAuthor())
 from msplatform.adapters.simion.model_types import CompiledPreparedModel
-from msplatform.backends.simion import operations
-from msplatform.backends.simion.tracing_execution import plan_tracing_execution,_render_tracing_controls
-from msplatform.backends.simion.tracing_units import slice_tracing_plan,tracing_applicability
-from msplatform.backends.simion.tracing_execution import _collect_unit_field_observation
-from msplatform.backends.simion import tracing_field_observation as observation_parser
-from msplatform.backends.simion.native_plans import plan_solve_fields
+from msplatform.applications import simion_operations as operations
+from msplatform.applications.assembly_fields import admit_split_field_facts
+from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
+from msplatform.adapters.simion.tracing_execution import plan_tracing_execution,_render_tracing_controls
+from msplatform.adapters.simion.tracing_units import slice_tracing_plan
+from msplatform.applications.tracing_recovery import tracing_applicability
+from msplatform.adapters.simion.tracing_execution import _collect_unit_field_observation
+from msplatform.adapters.simion import tracing_field_observation as observation_parser
+from msplatform.adapters.simion.native_plans import plan_solve_fields
+from msplatform.adapters.simion.prepared_model import model_geometry
 from msplatform.adapters.simion.field_bank import field_bank
 from msplatform.adapters.simion.field_identity import working_point_member_id
 from msplatform.adapters.simion.resources import native_resource_path
@@ -32,8 +36,8 @@ from msplatform.storage import ArtifactStore
 from contextlib import ExitStack,nullcontext
 
 purelib=Path(__import__('sysconfig').get_path('purelib')).resolve()
-import msplatform.backends.simion.tracing_execution as te
-import msplatform.backends.simion.tracing_program as tp
+import msplatform.adapters.simion.tracing_execution as te
+import msplatform.adapters.simion.tracing_program as tp
 for module in (operations,te,tp,observation_parser): assert Path(module.__file__).resolve().is_relative_to(purelib)
 f=json.loads(Path(sys.argv[1]).read_text(encoding='utf-8')); model=CompiledPreparedModel(json.dumps(f['model'],allow_nan=False)); packet=f['packet']; obs=f['observations']
 clockfiles={k:Path(str(files('msplatform.examples').joinpath(n))) for k,n in [('clock_authority','instrument_clock_authority_v1.json'),('instrument_epoch','instrument_epoch_v1.json')]}
@@ -62,7 +66,11 @@ with tempfile.TemporaryDirectory() as directory:
    else: raise AssertionError('invalid accepted '+k)
    owner.assert_not_called()
  numerical=copy.deepcopy(f['field_numerics']);numerical.pop('downstream_convergence_v')
- design=plan_solve_fields(model,numerics=numerical)['field_design'];domains=[d['domain_id'] for d in design['domains']]
+ geometry=model_geometry(model).frontend_geometry
+ geometry_facts=admit_split_geometry_facts(dict(composition_plan=geometry['composition_plan'],
+    components_resolved=model.document['components_resolved']))
+ field_facts=admit_split_field_facts(model,rf_reference_voltage_v=numerical.get('rf_reference_voltage_v'))
+ design=plan_solve_fields(model,numerics=numerical,field_facts=field_facts)['field_design'];domains=[d['domain_id'] for d in design['domains']]
  names={'analyzer_component_source':'oatof_analyzer_component.lua','pulse_hook_source':'pulse_timing_hook.lua','frontend_hook_source':'rf_oatof_frontend_hook.lua','rf_drive_kernel_source':'rf_drive.lua','voltage_waveforms_source':'voltage_waveforms.lua'}
  sources={k:native_resource_path(v).read_text(encoding='utf-8') for k,v in names.items()};sources['native_path_source']=resource_path('native_run_path.lua').read_text(encoding='utf-8')
  def record(name):return {'path':str(root/name),'exists':True,'bytes':123,'sha256':'A'*64}
@@ -71,7 +79,8 @@ with tempfile.TemporaryDirectory() as directory:
  for role in ('flight_tube','reflectron','detector'):
   family=[record(role+s) for s in ('.pa#','.pa0','.pa1','.pa-surf')] if role!='reflectron' else []
   downstream[role]={'carrier_record':family[1] if family else record(role+'.pa'),'family_records':family}
- kwargs={'field_design':design,'stored_bank':field_bank(design,domains),'frontend_records':front,'downstream_assets':downstream,'downstream_receipt':record('audit.json'),'native_sources':sources}
+ kwargs={'field_design':design,'stored_bank':field_bank(design,domains),'frontend_records':front,'downstream_assets':downstream,
+   'downstream_receipt':record('audit.json'),'native_sources':sources,'split_facts':geometry_facts,'field_facts':field_facts}
  first=_render_tracing_controls(model,slice_tracing_plan(observed,observed['units'][0]),**kwargs);second=_render_tracing_controls(model,slice_tracing_plan(observed,observed['units'][1]),**kwargs)
  assert 'applied_field_observation_header' in first['program'] and first['build_metadata']['native_field_observation']['specification']==obs['native_field_observation']
  assert 'applied_field_observation_header' not in second['program'] and 'native_field_observation' not in second['build_metadata']
@@ -142,9 +151,9 @@ with tempfile.TemporaryDirectory() as directory:
  if parser_backup.exists(): raise FileExistsError(parser_backup)
  parser_bytes=parser_path.read_bytes();parser_path.rename(parser_backup)
  try:
-  code="import json,sys;from msplatform.backends.simion.tracing_execution import _collect_unit_field_observation;d=json.load(open(sys.argv[1],encoding='utf-8'));_collect_unit_field_observation(d['plan'],d['cases'],d['logs'],lambda unit:d['metadata'])"
+  code="import json,sys;from msplatform.adapters.simion.tracing_execution import _collect_unit_field_observation;d=json.load(open(sys.argv[1],encoding='utf-8'));_collect_unit_field_observation(d['plan'],d['cases'],d['logs'],lambda unit:d['metadata'])"
   missing_parser=subprocess.run([sys.executable,'-I','-B','-c',code,str(collection_input)],cwd=root,capture_output=True,text=True,timeout=30)
-  assert missing_parser.returncode!=0 and 'ModuleNotFoundError' in missing_parser.stderr and 'msplatform.backends.simion.tracing_field_observation' in missing_parser.stderr,missing_parser.stderr
+  assert missing_parser.returncode!=0 and 'ModuleNotFoundError' in missing_parser.stderr and 'msplatform.adapters.simion.tracing_field_observation' in missing_parser.stderr,missing_parser.stderr
  finally:
   parser_backup.rename(parser_path)
  assert parser_path.read_bytes()==parser_bytes
@@ -152,8 +161,8 @@ with tempfile.TemporaryDirectory() as directory:
  if backup.exists(): raise FileExistsError(backup)
  original=module_path.read_bytes(); module_path.rename(backup)
  try:
-  missing=subprocess.run([sys.executable,'-I','-B','-c','import msplatform.backends.simion.tracing_program'],cwd=root,capture_output=True,text=True,timeout=30)
-  assert missing.returncode!=0 and 'ModuleNotFoundError' in missing.stderr and 'msplatform.backends.simion.tracing_program' in missing.stderr,missing.stderr
+  missing=subprocess.run([sys.executable,'-I','-B','-c','import msplatform.adapters.simion.tracing_program'],cwd=root,capture_output=True,text=True,timeout=30)
+  assert missing.returncode!=0 and 'ModuleNotFoundError' in missing.stderr and 'msplatform.adapters.simion.tracing_program' in missing.stderr,missing.stderr
  finally:
   backup.rename(module_path)
  assert module_path.read_bytes()==original

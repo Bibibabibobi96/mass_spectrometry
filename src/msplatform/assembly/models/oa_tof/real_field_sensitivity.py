@@ -15,6 +15,9 @@ import math
 from typing import Any, Mapping
 
 from msplatform.contracts.particle_events import POSITION_MM_VELOCITY_M_PER_S_FIELDS as STATE_NAMES
+from msplatform.io.manifest_records import validate_file_record
+
+STATE_UNITS = ("mm", "mm", "mm", "m/s", "m/s", "m/s")
 
 
 def _canonical_sha256(value: object) -> str:
@@ -38,39 +41,58 @@ def _finite_vector(value: object, *, label: str, positive: bool = False) -> list
 def evaluate_paired_field_sensitivity(observations: Mapping[str, Any]) -> dict[str, Any]:
     """Return six-state gradients and observation identities, without an evidence role."""
 
-    required = {"role", "source_id", "candidate_pool_sha256", "state_names", "state_steps", "numeric_identity_sha256", "candidates"}
-    if set(observations) != required or observations.get("role") != "oatof_paper1_real_field_central_difference_observations":
-        raise ValueError("J2 finite-difference observation fields differ from the contract")
-    source_id, pool_sha, numeric_sha = (observations.get(name) for name in ("source_id", "candidate_pool_sha256", "numeric_identity_sha256"))
-    if not all(isinstance(value, str) and value for value in (source_id, pool_sha, numeric_sha)) or len(pool_sha) != 64 or len(numeric_sha) != 64:
-        raise ValueError("J2 finite-difference identities are invalid")
+    required = {
+        "schema_version", "role", "source_id", "source_state", "cohort_salt",
+        "reference_particle_id", "recorded_instrument_time_us", "pool_sha256",
+        "state_names", "state_units", "state_steps", "numerics", "alternatives",
+    }
+    if (set(observations) != required or type(observations.get("schema_version")) is not int
+            or observations["schema_version"] != 1 or observations.get("role") != "oa_paired_field_observations"):
+        raise ValueError("paired field observation fields or current version differ")
+    source_id, pool_sha = observations.get("source_id"), observations.get("pool_sha256")
+    if (not isinstance(source_id, str) or not source_id.strip() or not isinstance(pool_sha, str)
+            or len(pool_sha) != 64 or any(c not in "0123456789abcdefABCDEF" for c in pool_sha)
+            or not isinstance(observations.get("cohort_salt"), str) or not observations["cohort_salt"].strip()):
+        raise ValueError("paired field source, cohort or pool identities are invalid")
+    if (type(observations.get("reference_particle_id")) is not int or observations["reference_particle_id"] < 1
+            or type(observations.get("recorded_instrument_time_us")) not in (int, float)
+            or not math.isfinite(observations["recorded_instrument_time_us"])):
+        raise ValueError("paired field reference particle or clock is invalid")
+    for field in ("source_state", "numerics"):
+        record = validate_file_record(observations[field], "paired " + field)
+        if record["bytes"] < 1:
+            raise ValueError("paired evidence must be nonempty")
     if tuple(observations.get("state_names", ())) != STATE_NAMES:
-        raise ValueError("J2 finite-difference state order differs from the canonical order")
+        raise ValueError("paired field state order differs from the canonical order")
+    if tuple(observations.get("state_units", ())) != STATE_UNITS:
+        raise ValueError("paired field state units differ")
     steps = _finite_vector(observations.get("state_steps"), label="state_steps", positive=True)
-    candidates = observations.get("candidates")
-    if not isinstance(candidates, list) or len(candidates) < 2:
-        raise ValueError("J2 finite-difference observations require at least two candidates")
+    alternatives = observations.get("alternatives")
+    if not isinstance(alternatives, list) or len(alternatives) < 2:
+        raise ValueError("Paired field finite-difference observations require at least two alternatives")
     reduced: list[dict[str, Any]] = []
     seen: set[str] = set()
-    for item in candidates:
-        if not isinstance(item, Mapping) or set(item) != {"candidate_id", "plus_arrival_time_us", "minus_arrival_time_us"}:
-            raise ValueError("J2 finite-difference candidate fields differ from the contract")
-        candidate_id = item.get("candidate_id")
-        if not isinstance(candidate_id, str) or not candidate_id or candidate_id in seen:
-            raise ValueError("J2 finite-difference candidate IDs must be unique")
-        seen.add(candidate_id)
-        plus = _finite_vector(item.get("plus_arrival_time_us"), label=f"{candidate_id}.plus_arrival_time_us")
-        minus = _finite_vector(item.get("minus_arrival_time_us"), label=f"{candidate_id}.minus_arrival_time_us")
-        reduced.append({"candidate_id": candidate_id, "time_gradient_us_per_state": [(plus[index] - minus[index]) / (2.0 * steps[index]) for index in range(len(STATE_NAMES))]})
+    for item in alternatives:
+        if not isinstance(item, Mapping) or set(item) != {"alternative_id", "field_evidence", "plus_arrival_time_us", "minus_arrival_time_us"}:
+            raise ValueError("Paired field finite-difference alternative fields differ from the contract")
+        alternative_id = item.get("alternative_id")
+        if validate_file_record(item["field_evidence"], "paired field evidence")["bytes"] < 1:
+            raise ValueError("paired field evidence must be nonempty")
+        if not isinstance(alternative_id, str) or not alternative_id or alternative_id in seen:
+            raise ValueError("Paired field finite-difference alternative IDs must be unique")
+        seen.add(alternative_id)
+        plus = _finite_vector(item.get("plus_arrival_time_us"), label=f"{alternative_id}.plus_arrival_time_us")
+        minus = _finite_vector(item.get("minus_arrival_time_us"), label=f"{alternative_id}.minus_arrival_time_us")
+        reduced.append({"alternative_id": alternative_id, "time_gradient_us_per_state": [(plus[index] - minus[index]) / (2.0 * steps[index]) for index in range(len(STATE_NAMES))]})
     observation_identity = _canonical_sha256(observations)
     return {
         "source_id": source_id,
-        "candidate_pool_sha256": pool_sha,
+        "pool_sha256": pool_sha,
         "state_names": list(STATE_NAMES),
-        "candidates": reduced,
-        "method": "paired_central_difference_real_field_v1",
+        "alternatives": reduced,
+        "method": "paired_central_difference_real_field_v2",
         "state_steps": steps,
-        "numeric_identity_sha256": numeric_sha,
+        "numerics": dict(observations["numerics"]),
         "finite_difference_observations_sha256": observation_identity,
-        "claim_limit": "Local real-field derivative receipt only; no source fit, candidate ranking, FWHM, transmission, or locked-test conclusion.",
+        "claim_limit": "Local real-field derivative receipt only; no source fit, control ranking, FWHM, transmission, or locked-test conclusion.",
     }

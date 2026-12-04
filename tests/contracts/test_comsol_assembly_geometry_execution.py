@@ -11,14 +11,14 @@ from msplatform.adapters.comsol import geometry_execution as subject
 
 
 def real_assembly():
-    case = examples.load_example('rf_split_oatof_native_small_v1')
-    parts = {key: components.resolve_component(value) for key, value in case.component_requests.items()}
-    return assembly.assemble(case.recipe, parts)
+    case = examples.load_example_document('rf_split_oatof_native_small_v1')
+    parts = {key: components.resolve_component(value) for key, value in case['component_requests'].items()}
+    return assembly.assemble(case['composition'], parts)
 
 
 class ComsolResourceOwnershipTests(unittest.TestCase):
     def test_registered_resources_have_one_actual_adapter_owner(self):
-        import importlib.util
+        import importlib
         from msplatform.adapters.comsol import resources
         root = Path(resources.__file__).parent
         self.assertEqual(resources.native_resource_directory(), root / 'matlab')
@@ -26,13 +26,12 @@ class ComsolResourceOwnershipTests(unittest.TestCase):
             directory = 'launcher' if name in resources.LAUNCHER_RESOURCES else 'matlab'
             self.assertEqual(resources.native_resource_path(name), root / directory / name)
             self.assertTrue(resources.native_resource_text(name))
-        self.assertIsNone(importlib.util.find_spec('msplatform.backends.comsol.resources'))
+        with self.assertRaises(ModuleNotFoundError):
+            importlib.import_module('msplatform.backends.comsol.resources')
 
     def test_python_technology_has_one_actual_adapter_owner(self):
         import importlib
-        import importlib.util
         import msplatform.adapters.comsol as adapter
-        import msplatform.backends.comsol as remaining
         modules = (
             'native_execution', 'model_execution', 'ei_model', 'wehnelt_model',
             'geometry_execution', 'assembly_geometry', 'assembly_native_scope',
@@ -45,11 +44,13 @@ class ComsolResourceOwnershipTests(unittest.TestCase):
             with self.subTest(module=name):
                 actual = importlib.import_module('msplatform.adapters.comsol.' + name)
                 self.assertEqual(Path(actual.__file__).parent, Path(adapter.__file__).parent)
-                self.assertIsNone(importlib.util.find_spec('msplatform.backends.comsol.' + name))
+                with self.assertRaises(ModuleNotFoundError):
+                    importlib.import_module('msplatform.backends.comsol.' + name)
         for name in adapter.__all__:
             with self.subTest(operation=name):
                 self.assertTrue(getattr(adapter, name).__module__.startswith('msplatform.adapters.comsol.'))
-                self.assertFalse(hasattr(remaining, name))
+                with self.assertRaises(ModuleNotFoundError):
+                    importlib.import_module('msplatform.backends.comsol.' + name)
 
     def test_unknown_or_missing_resource_has_no_checkout_fallback(self):
         from msplatform.adapters.comsol import resources
@@ -92,12 +93,11 @@ class ComsolResourceOwnershipTests(unittest.TestCase):
 
 class ComsolAssemblyGeometryExecutionTests(unittest.TestCase):
     def test_public_stage_freezes_complete_projection_and_uses_existing_owner(self):
-        from msplatform.inputs.tracing_author import read_trace_author
+        from msplatform.examples import load_example_document
 
-        example = Path(__file__).resolve().parents[2] / 'src/msplatform/examples/rf_split_oatof_native_small_v1.toml'
-        study = read_trace_author(example).to_dict()['study']['document']
+        study = load_example_document('rf_split_oatof_native_small_v1')
         parts = {key: components.resolve_component(value) for key, value in study['component_requests'].items()}
-        instrument = assembly.assemble(study['recipe'], parts)
+        instrument = assembly.assemble(study['composition'], parts)
         before = copy.deepcopy(instrument.composition_plan)
         with TemporaryDirectory() as folder:
             root = Path(folder)
@@ -121,7 +121,7 @@ class ComsolAssemblyGeometryExecutionTests(unittest.TestCase):
             projection = call['payload']['projection']
             self.assertEqual(len(projection['members']), 77)
             self.assertEqual(len(projection['electrode_groups']), 51)
-            self.assertEqual({component['project_id'] for component in call['payload']['assembly']['composition_plan']['components'].values()},
+            self.assertEqual({component['component_id'] for component in call['payload']['assembly']['composition_plan']['components'].values()},
                              {'rf_multipole_ion_optics', 'orthogonal_accelerator', 'single_reflection_tof'})
             self.assertEqual(call['payload']['assembly']['composition_plan'], before)
             reader.assert_called_once_with({'manifest': {'identity': 'manifest'}, 'product_id': 'geometry'},

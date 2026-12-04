@@ -39,7 +39,7 @@ class ArchitectureInventoryTests(unittest.TestCase):
         # Independently enumerate the required always-in-scope production paths.
         root = Path(__file__).resolve().parents[2]
         listing = subprocess.run(["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--",
-                                  "src/msplatform", "tools/repository", "recipes", "research", "presets", "config", "pyproject.toml"],
+                                  "src/msplatform", "tools/repository", "research", "presets", "config", "pyproject.toml"],
                                  cwd=root, check=True, capture_output=True, timeout=60).stdout
         code = {".py", ".ps1", ".lua", ".m", ".gem", ".fly2"}
         expected = set()
@@ -51,7 +51,7 @@ class ArchitectureInventoryTests(unittest.TestCase):
                 continue
             suffix = PurePosixPath(name).suffix
             if ((name.startswith(("src/msplatform/", "tools/repository/")) and suffix in code | {".json"})
-                    or (name.startswith(("recipes/", "research/", "presets/")) and suffix in {".json", ".toml"})
+                    or (name.startswith(("research/", "presets/")) and suffix in {".json", ".toml"})
                     or name in {"pyproject.toml", "config/project_registry.json"}):
                 expected.add(name)
         self.assertTrue(expected <= set(paths), sorted(expected - set(paths)))
@@ -118,7 +118,7 @@ class ArchitectureInventoryTests(unittest.TestCase):
 
     def test_seed_retirement_and_constant_units_are_explicit(self) -> None:
         items = {item["path"]: item for item in _observed_repository_inventory()["items"]}
-        tracing = items["src/msplatform/backends/simion/tracing_execution.py"]
+        tracing = items["src/msplatform/adapters/simion/tracing_execution.py"]
         self.assertIn("deleted state_relaunch", tracing["disposition"])
         self.assertIn("retain continuous", tracing["disposition"])
         theory = items["src/msplatform/components/orthogonal_accelerator/accelerator_time_focus.py"]
@@ -145,24 +145,19 @@ class ArchitectureInventoryTests(unittest.TestCase):
             tracked = paths + ["src/msplatform/producer.py", "tests/support/payload.py"]
             self.assertIn("tests/support/payload.py", selected_paths(root, tracked))
 
-    def test_project_registry_has_real_python_powershell_and_compiler_consumers(self) -> None:
+    def test_project_registry_has_current_python_and_powershell_consumers(self) -> None:
         items = {item["path"]: item for item in _observed_repository_inventory()["items"]}
         consumers = set(items["config/project_registry.json"]["consumers"])
         expected = {
-            "src/msplatform/workflows/design_request.py",
             "src/msplatform/inputs/rf_design.py",
-            "src/msplatform/workflows/oa_tof_design/science_paths.py",
-            "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1",
-            "src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1",
+            "src/msplatform/inputs/oa_design.py",
             "tools/repository/build_project_registry.py",
-            "tools/repository/compile_execution_plan.py",
-            "tools/repository/plan_design_request.py",
         }
         self.assertTrue(expected <= consumers, sorted(expected - consumers))
-        for retired in ("src/msplatform/workflows/rf_design_profiles.py",
-                        "src/msplatform/workflows/resources/run_round_rod_field_screen.ps1"):
-            self.assertNotIn(retired, consumers)
-            self.assertFalse((Path(__file__).resolve().parents[2] / retired).exists())
+        self.assertIn("src/msplatform/applications/rf_round_rod_field.py", items)
+        self.assertNotIn("run_round_rod_field_screen.ps1", {Path(path).name for path in items})
+        self.assertTrue(consumers.isdisjoint({"tools/repository/compile_execution_plan.py",
+                                             "tools/repository/plan_design_request.py"}))
 
     def test_binary_package_members_and_historical_costs_are_explicit(self) -> None:
         document = _observed_repository_inventory()

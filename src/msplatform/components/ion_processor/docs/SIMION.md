@@ -24,7 +24,7 @@
 同组件的`convex_geometry`提供凸体边界与截面，`native_geometry`拥有15电极中性CSG唯一实现；GEM字符串渲染由
 `msplatform.adapters.simion.ip_geometry`承担。默认几何图按真实多边形减孔绘制，不以AABB替代金属。
 几何改变必须重新求解全部15个响应，不能复用旧几何PA。
-- 现行已记录几何对比使用 `ip-geometry-compare --request <JSON> --artifact-root <STORE> --reserve-bytes <N>`；输入为明确绑定 manifest 的 typed request，七类表只发布到所选 Store。历史 study 声明仅由记录 reader 冷读，不能作为现行作者或启动原生运行。
+跨组诊断通过现有functional入口`compare-geometry-study --run <analysis-run>`消费冻结三组或四组合同，
 不启动求解器；物理判据失败但具有完整真实终态的组仍保留并参与比较。
 受力诊断用E5/E14真实CSG的轴向包络定义分区；成形斜面不能再按单个box读取，也不能把包络平面当金属碰撞面。
 历史已封存运行若缺该派生诊断，比较入口核验原始step/impulse记录后在新的分析run中补齐，
@@ -46,7 +46,7 @@ LP浮动屏蔽件电极14平时与LP common-mode同步，引出脉冲时消费�
 单位响应的尺寸、原点、电极映射、网格、Refine误差与源码身份必须冻结；几何壁碰撞和状态事件由实际积分记录。
 
 公共离子初态和receipt来自`src/msplatform/particle_release/release.py`，FLY2序列化复用
-`src/msplatform/backends/simion/source.py`。单槽IOB从公共干净种子派生，运行包装复用公共容量生命周期与主机租约。
+`src/msplatform/adapters/simion/particle_source_wire.py`。单槽IOB从公共干净种子派生，运行包装复用公共容量生命周期与主机租约。
 源、场、时钟、数值、程序和HS1输入必须冻结至run-local并进入manifest。
 
 ## 官方资料查证
@@ -110,8 +110,8 @@ Pull与LP shield的狭缝是实体cutout，狭缝几何本身不是独立单位�
 
 ## 执行与验收边界
 
-生产入口为`python -m msplatform.cli ion-processor-native`，科学准备与分析继续由现有`msplatform.applications.ip_native_preparation`承担；
-`evaluate_ion_processor.ps1`仅是Store stage调用的原生科学资源。`tools/repository/ip_verify.ps1`执行轻量unittest。
+生产入口为 `msplatform ion-processor-native`。`applications.ion_processor` 接收公共计算请求，准备输入与读取结果分别调用其专用模块。
+`adapters/simion/resources/evaluate_ion_processor.ps1` 是 Store stage 调用的原生资源。仓库工具 [`ip_verify.ps1`](../../../../../tools/repository/ip_verify.ps1) 执行轻量测试。
 注册profile先验证输入、显式deployment和ArtifactStore，再启动真实SIMION。
 不得通过旧oaTOF或多极杆入口偷偷覆盖科学参数。终态发布run_config、summary和manifest，
 保留canonical粒子事件、必要日志与轻量图。
@@ -159,11 +159,10 @@ HP入口按论文2 mm钢孔解释为圆孔直径；LP outer以中心4 mm、端�
 
 ## GUI准备与批处理区别
 
-唯一生命周期入口为`msplatform ip-gui-replay-prepare` / `msplatform ip-gui-replay-finalize`。`prepare`从明确、完整核验的baseline创建独立
-`solver_review` Store stage，要求显式execution environment、profile、workspace和`--artifact-root`；旧
-`ip_prepare_gui_replay.ps1`与`ip_finalize_gui_replay.ps1`已删除，无转发入口。Python组合现有
-`standalone_native_store`与`run_managed_stage`，`ip_gui_replay_native.ps1`只执行原生科学命令，不建立容量会话、run package或终态。
-`applications.ip_gui_replay`精确复制baseline冻结的GEM、source、HS1、RF、drive、builder和runtime；
+用 `msplatform ip-gui-replay-prepare` 从完整核验的 baseline 创建独立 `solver_review` Store stage。
+提交需要显式 host context、Store 根和 run ID。应用沿用 `standalone_native_store` 与 `run_managed_stage`，
+`ip_gui_replay_native.ps1` 执行原生准备命令。
+`applications.ip_gui_replay` 精确复制 baseline 冻结的 GEM、source、HS1、RF、drive、builder 和 runtime；
 不复制、哈希或向供应商重新打开baseline原生PA族。具名轻量消费投影仅核验实际所需的配置JSON、GEM、
 冻结程序/源、summary、events、samples及canonical状态；原manifest中的PA记录仅作历史来源，不声称重新核验。
 如baseline具有历史公共owner-retirement收据，先调用只读公共`verify_retirement`核验完整收尾及保留库存，再核验所需记录，
@@ -175,23 +174,23 @@ HP入口按论文2 mm钢孔解释为圆孔直径；LP outer以中心4 mm、端�
 保留`.pa-surf`及完整新私有族、Refine日志、实际vendor姿态检查和IOB身份，随后证明writer停止并封存。
 不调用Fly，不操作GUI；Load/Fly及视觉确认由用户进行。它不使用仅支持surface=none的standalone导出，
 也不把旧raw family复制改名冒充新构建。准备stage封存后不可原地修改；用户先复制其run到独立可写目录，
-在副本中Load/Fly并关闭全部writer。`finalize --replay-run <可写副本> --run-id <新run>`在只读guard下复制该已停止副本，
+在副本中Load/Fly并关闭全部writer。`ip-gui-replay-finalize --replay-run <可写副本> --run-id <新run>`在只读guard下复制该已停止副本，
 以新身份执行原分析和比较并发布终态Store stage，不重开准备资产或改写baseline。新私有PA0允许用户工作台保存，
 编号响应与fractional surface身份单独记录；终态复制的是本次GUI副本自己的场族，不是baseline PA。
 
 ```powershell
-python -m msplatform.cli ip-gui-replay-prepare `
-  --run-id <准备run> --baseline-run <终态baseline> --repeat-fly-count 1 `
-  --execution-environment <deployment.json> --environment-profile <profile> `
-  --workspace <workspace> --artifact-root <store>
+msplatform ip-gui-replay-prepare `
+  --run-id '<准备 run ID>' --baseline-run '<终态 baseline>' --repeat-fly-count 1 `
+  --host-context '<host-context.json>' --artifact-root '<store>'
 # 将返回的replay_run_path复制到独立可写目录，在其中手动Load/Fly并关闭SIMION。
-python -m msplatform.cli ip-gui-replay-finalize `
-  --replay-run <可写副本> --run-id <新的终态run> --manual-gui-confirmed `
-  --execution-environment <deployment.json> --environment-profile <profile> `
-  --workspace <workspace> --artifact-root <store>
+msplatform ip-gui-replay-finalize `
+  --replay-run '<可写副本>' --run-id '<新的终态 run ID>' --manual-gui-confirmed `
+  --host-context '<host-context.json>' --artifact-root '<store>'
 ```
 
-只有真实手动GUI确认后才传`--manual-gui-confirmed`。发布中断时调用公共 `msplatform recover-store-stage`，给出原 Store、`--project ion_processor --mode native_gui_replay` 和原 `--stage-asset-id` 或 `--store-run-id`；只完成 Store 收尾，不重放准备、Refine、Fly或分析。
+只有真实手动 GUI 确认后才传 `--manual-gui-confirmed`。发布中断使用 `msplatform recover-store-stage`，
+给出原 Store、`--project ion_processor --mode native_gui_replay` 及原 `--stage-asset-id` 或 `--store-run-id`。
+恢复重放 Store 收尾。
 活writer、active binding、缺件和篡改均失败关闭；已ready对象重复恢复保持幂等。
 
 默认runtime逐字节来自baseline，不消费工作树runtime；只有显式`--repeat-fly-count 2`才追加可追溯编排，
@@ -216,7 +215,7 @@ builder不做Fast Adjust；运行时由冻结动态回调驱动电压。
 
 ## HS1运行副本生命周期适配
 
-项目准备入口调用[公共HS1生命周期适配](../../../../../docs/SIMION_BACKEND.md#hs1运行副本生命周期)，
+项目准备入口调用[公共HS1生命周期适配](../../../../../docs/SIMION_ADAPTER.md#hs1运行副本生命周期)，
 同时冻结官方安装源与适配运行副本身份。reset与只读参数审计的机制由公共实现维护，
 碰撞采样及弹性碰撞方程不因生命周期适配改变。项目runtime顶层只import一次，在Fly回调中调用reset，
 不在回调内重新import；SIMION曾拒绝后一用法。
@@ -320,8 +319,8 @@ SIMION的`adjustable`具有独立作用域；不能用普通Lua全局赋值推�
 候选目录仅是求解输入，不表示已经求场或完成出口匹配。
 
 Store组合进程只持有普通`workflow`阶段租约；实际Refine/Fly仍由原host重阶段准入，避免嵌套重复占用heavy grant。
-粒子worker并发由公共`msplatform.execution.simion_dispatch`、`msplatform.execution.partitioning`及
-既有SIMION批次owner决定。未知资源身份先保留首正式批，观测峰值后重规划；
+粒子worker并发由公共`msplatform.execution.simion_dispatch`及
+`applications.ip_batch_dispatch`，原生批次输入输出由`adapters.simion.particle_batch_io`投影。未知资源身份先保留首正式批，观测峰值后重规划；
 不在项目固定并发路数或以PA磁盘大小代替进程峰值。
 观测后的准备或调度错误会停止新worker启动，但不会中止仍健康的首正式worker；运行器等待其自然终态，
 保留其原生日志和输出后才将本次运行发布为失败。
@@ -355,7 +354,7 @@ The registered geometry comparison also exports recorded envelope minima, projec
 
 The 2026-10-20 switch audit found a roughly −62 m/s z impulse consistent with a post-switch end-node contribution of weight 1/6, while the passive quadrature intentionally takes the left limit at that boundary. Internal field-call nodes were not recorded, so this is an inference requiring a fixed-state short-step control. SIMION's [official flowchart](https://simion.com/info/_images/fig-prg-flow.pdf) and [FAQ](https://simion.com/info/faq.html) document multiple fast_adjust calls per integration step and step-end other_actions. These callback semantics are used for installed SIMION 2020 8.2.0.11; current online documentation does not certify this particular inferred node sequence. Source-bound raw steps, neighboring steps and all 15 electrode responses are retained in the mechanism evidence run linked from PROJECT.
 
-The existing `functional.analyze` → `export_diagnostics` path exports the English structure/section atlas (including E9), timed section clouds, extraction section clouds, three population/energy/phase-space panels, and the combined post-extraction packet/axis-energy figure. Both producer modules are imported before `prepare` captures the Python source closure; each fresh run freezes the implementation it uses. No separate manual plotting command is required.
+The `applications.ip_population_analysis.analyze` → `applications.ip_diagnostics.export_diagnostics` path exports the English structure/section atlas (including E9), timed section clouds, extraction section clouds, three population/energy/phase-space panels, and the combined post-extraction packet/axis-energy figure. Both producer modules are imported before `prepare` captures the Python source closure; each fresh run freezes the implementation it uses. No separate manual plotting command is required.
 
 The post-extraction common time is selected from recorded crossings and sampling support, with bounded interpolation and no extrapolation. Missing extracted ions or insufficient common-time support produce explicit availability metadata, header-only tables where appropriate, and explanatory panels; these diagnostic states do not upgrade the measured physical `functional_status`. Source paths, timings, cohort counts and electrode dimensions come from the run's frozen inputs and recorded data. Existing evidence is never overwritten; historical sealed runs retain their frozen diagnostic implementation.
 
@@ -377,7 +376,8 @@ and the P11 placement gap are recorded in PROJECT.
 
 ### Canonical preparation versus native execution
 
-Scientific preparation is available from `msplatform.applications.ip_native_preparation`;
+`msplatform.applications.ip_native_preparation` prepares the declared inputs.
+`msplatform.inputs.ip_native_inputs` validates the scientific and numerical configuration.
 `compile_source` accepts the explicit research dictionary for a local IP release. It uses the
 existing source sampler and source/clock projection without requiring HS1, an IOB seed or a field.
 Use the public continuous assembly for particles traversing more than one component.
@@ -395,29 +395,26 @@ and [`ip_extraction_force_audit.lua`](../../../../../src/msplatform/adapters/sim
 They retain exact original bytes and run-local names, so sibling dependencies are unchanged.
 No large legacy placeholder PA or vendor source is shipped in the wheel.
 
-The root `functional.prepare` still supplies its managed run's existing seed pair, adopts
-any explicit guarded field and freezes the genuine downstream analysis producers. That
-remaining orchestration is explicit P4 work. Unsolved materialized inputs alone do not
+The `applications.ip_native_preparation.prepare` supplies its managed run's existing seed pair, adopts
+any explicit guarded field and freezes the genuine downstream analysis producers. The native admission is owned by `applications.ion_processor`. Unsolved materialized inputs alone do not
 permit IOB/Fly or bypass native-field/priority/frame guards. Installed software checks use
 real official HS1 source bytes without executing them; their results do not replace native
 Refine/Fly, collision verification, GUI or P11 placement acceptance.
 
 ### Existing-field reference API
 
-[`ip_field_adoption.py`](../../../../../src/msplatform/applications/ip_field_adoption.py)
-owns `bind_native_field(run, config, parent)` and `adopt_native_field(run, parent)`.
+[`applications.ip_field_adoption`](../../../applications/ip_field_adoption.py) owns field binding and adoption.
 The consumer must already contain its explicit GEM; the producer is an explicit terminal
 IP run. The existing metadata/Refine/projection checks bind the original producer manifest
 and exact family records without cloning PA payloads. No vendor installation, HS1 source,
 seed or new solver invocation is required for this metadata operation.
 
-The workflow calls the canonical structured `verify_run_manifest` API directly with its
+The adoption application calls the canonical structured `verify_run_manifest` API directly with its
 explicit backend retention policy. This metadata-only verification no longer starts a child
 interpreter or has a separate 120-second process timeout/isolation/CalledProcessError wrapper;
 actual integrity exceptions propagate directly. The existing verifier CLI delegates to the same API. Public native-use guards and source protection remain the
-launcher's responsibility; a successful reference is not permission to Fly or scientific
-field qualification. The root CLI's `adopt-native-field` action remains the same thin
-workflow consumer. Ordinary software proof covers actual CLI verification, adoption,
+launcher's responsibility. The root CLI's `adopt-native-field` action calls this application.
+Ordinary software proof covers CLI verification, adoption,
 incomplete-publication rejection, missing canonical owner rejection and installed origins;
 it uses inert PA-shaped test files and does not claim native PA readback.
 
@@ -430,11 +427,7 @@ for region/unit/callback guarantees and software-only acceptance limits. This do
 add a new native launcher, implicit Refine/Fly, or boundary-resolved integration policy.
 
 The installed `msplatform.cli` composition root resolves the explicit research project
-and Store deployment before its `evaluate_ion_processor.ps1` science resource reads `runtime_profiles.json`
+and Store deployment before its `adapters/simion/resources/evaluate_ion_processor.ps1` science resource reads `runtime_profiles.json`
 and the selected configuration directory. Its production-source regression and the two affected modules
 passed 67 tests with one existing environment skip; this verifies configuration
 resolution before native admission, not an actual SIMION launcher or flight.
-
-几何与记录分析的纯物理来源分别为 `components.ion_processor.native_geometry`、`observation_contracts` 和 `analysis.ip_*`；原生 prepare、批次与普通运行入口保持原有职责。结果 CSV 仅显式使用 `results export-csv --kind ip-geometry-comparison --table <TABLE>` 导出到 Store 和原来源之外。
-
-GUI 准备与终态比较保留其引用的 ready Store 基线资产；历史和失败终态仅按原证据资格只读核验，不将其提升为 ready 或新的物理通过。原生 GUI 手动 Load/Fly 仍需独立验收。
