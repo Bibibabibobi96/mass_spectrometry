@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class ReferenceFieldProductTests(unittest.TestCase):
     def setUp(self):
-        self.document = load_recipe(ROOT / 'recipes/reference/uniform_e.toml').to_dict()
+        self.document = load_recipe(ROOT / 'research/reference_trace/inputs/uniform_e.toml').to_dict()
 
     def test_upstream_survives_downstream_failure_and_retry_with_same_identity(self):
         with tempfile.TemporaryDirectory() as directory:

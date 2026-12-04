@@ -8421,7 +8421,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
                 checkout_before = checkout_state()
                 source_inventory = {name: hashlib.sha256((source / name).read_bytes()).hexdigest()
                                     for name in filter(None, tracked) if (source / name).is_file()}
-                self.assertIn('recipes/reference/uniform_e.toml', source_inventory)
+                self.assertIn('research/reference_trace/inputs/uniform_e.toml', source_inventory)
                 self.assertIn('src/msplatform/physics/data/reference.json', source_inventory)
                 self.assertIn('src/msplatform/physics/data/electron.json', source_inventory)
                 for name in b_resources:
@@ -8490,9 +8490,9 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
             (root / 'installed_sweep_fixture.json').write_text(json.dumps(dict(source=str(sweep_source),
                 tampered=str(sweep_bad))), encoding='utf-8')
             if reference_only:
-                recipe_source = source / 'recipes/reference/uniform_e.toml'
+                recipe_source = source / 'research/reference_trace/inputs/uniform_e.toml'
                 recipe_bytes = recipe_source.read_bytes()
-                self.assertEqual(hashlib.sha256(recipe_bytes).hexdigest(), source_inventory['recipes/reference/uniform_e.toml'])
+                self.assertEqual(hashlib.sha256(recipe_bytes).hexdigest(), source_inventory['research/reference_trace/inputs/uniform_e.toml'])
                 (root / 'installed_reference_uniform_e.toml').write_bytes(recipe_bytes)
                 section = INSTALLED_PROBE.split('# REFERENCE_TRACING_INSTALLED_BEGIN\n', 1)[1].split(
                     '# REFERENCE_TRACING_INSTALLED_END', 1)[0]
@@ -8962,8 +8962,8 @@ print('INSTALLED_REFERENCE_ORIGINS=PASS', flush=True)
                 if hasattr(observation_case, 'case'):
                     observation_case.case.doCleanups()
                 observation_case.doCleanups()
-            reference_source = source / 'recipes/reference/uniform_e.toml'
-            self.assertEqual(reference_source.read_bytes(), (REPO_ROOT / 'recipes/reference/uniform_e.toml').read_bytes())
+            reference_source = source / 'research/reference_trace/inputs/uniform_e.toml'
+            self.assertEqual(reference_source.read_bytes(), (REPO_ROOT / 'research/reference_trace/inputs/uniform_e.toml').read_bytes())
             reference_fixture_bytes = reference_source.read_bytes()
             (root / 'installed_reference_uniform_e.toml').write_bytes(reference_fixture_bytes)
             # Remove both private author trees from their original locations;
@@ -9048,7 +9048,7 @@ print('INSTALLED_REFERENCE_ORIGINS=PASS', flush=True)
                     'tests/contracts/test_simion_tracing_execution.py',
                     'tests/assembly/single_reflection/test_single_reflection_program.py',
                     'tests/contracts/test_installed_scientific_core.py',
-                    'recipes/reference/uniform_e.toml'))
+                    'research/reference_trace/inputs/uniform_e.toml'))
                 source_files.extend(path for path in (actual_source / 'src').rglob('*') if path.is_file())
                 source_records = [dict(path=path.relative_to(actual_source).as_posix(), bytes=path.stat().st_size,
                     sha256=hashlib.sha256(path.read_bytes()).hexdigest()) for path in sorted(source_files)]

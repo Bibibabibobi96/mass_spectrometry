@@ -703,7 +703,7 @@
       "matches": [
         {"exact": "src/msplatform/adapters/comsol/gas_flow.py", "reason": "comsol_gas_model_evidence_reader_changed"},
         {
-          "prefix": "recipes/reference/",
+          "prefix": "research/reference_trace/inputs/",
           "reason": "reference_recipe_changed"
         },
         {
@@ -1250,7 +1250,7 @@
           {
             "matches": [
               {
-                "prefix": "recipes/reference/",
+                "prefix": "research/reference_trace/inputs/",
                 "reason": "reference_recipe_changed"
               },
               {

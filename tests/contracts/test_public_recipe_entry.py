@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class PublicRecipeEntryTests(unittest.TestCase):
     def test_both_current_author_schemas_and_reject_old_schema(self):
-        for path, schema in ((ROOT / 'recipes/reference/uniform_e.toml', 3),
+        for path, schema in ((ROOT / 'research/reference_trace/inputs/uniform_e.toml', 3),
                              (ROOT / 'src/msplatform/examples/oa_split_tof_native_small_v1.toml', 2)):
             recipe = load_recipe(path)
             self.assertEqual(recipe.to_dict()['schema_version'], schema)

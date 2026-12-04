@@ -178,7 +178,7 @@ class ArchitectureInventoryTests(unittest.TestCase):
         for path in research:
             self.assertEqual(items[path]["relation"], "author_input_selection")
             self.assertIn("src/msplatform/compute/inputs.py", items[path]["consumers"])
-        self.assertTrue(research <= set(items["recipes/reference/uniform_e.toml"]["consumers"]))
+        self.assertTrue(research <= set(items["research/reference_trace/inputs/uniform_e.toml"]["consumers"]))
         costs = document["verification_cost_baseline"]
         self.assertEqual(costs["evidence_kind"], "historical_C_final_not_rerun_in_D0")
         self.assertEqual(costs["combined_full_gate_outer_wall_s"], 11211.299)

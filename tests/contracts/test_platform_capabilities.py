@@ -369,7 +369,7 @@ class ComponentCapabilityViewTests(unittest.TestCase):
 
     def test_reference_field_tracer_particle_combination_uses_real_preflight(self):
         from msplatform.recipes import load_recipe
-        source = Path(__file__).resolve().parents[2] / "recipes/reference/uniform_e.toml"
+        source = Path(__file__).resolve().parents[2] / "research/reference_trace/inputs/uniform_e.toml"
         resolved = load_recipe(source).to_dict()
         accepted = self.query("trace_reference", dict(recipe=resolved))
         self.assertEqual(accepted["contract_status"], "accepted", accepted)

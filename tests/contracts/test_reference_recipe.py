@@ -12,7 +12,7 @@ from msplatform.recipes import load_recipe, validate_recipe
 from msplatform.tracing import trace_particles
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "recipes/reference/uniform_e.toml"
+SOURCE = ROOT / "research/reference_trace/inputs/uniform_e.toml"
 
 
 class ReferenceRecipeTests(unittest.TestCase):
@@ -105,7 +105,7 @@ class ReferenceRecipeTests(unittest.TestCase):
     def test_all_reference_recipes_load(self):
         for name in ('no_field', 'uniform_e', 'uniform_b', 'crossed_e_b'):
             with self.subTest(name=name):
-                self.assertEqual(load_recipe(ROOT / 'recipes/reference' / (name + '.toml')).to_dict()['gas_environment']['status'], 'vacuum')
+                self.assertEqual(load_recipe(ROOT / 'research/reference_trace/inputs' / (name + '.toml')).to_dict()['gas_environment']['status'], 'vacuum')
 
 
 if __name__ == '__main__':

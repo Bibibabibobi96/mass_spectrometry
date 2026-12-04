@@ -16,7 +16,7 @@ from msplatform.workflows.tracing import run_recipe
 
 class ReferenceSpeciesTests(unittest.TestCase):
     def test_three_species_independent_uniform_e_oracle_and_cold_read(self):
-        original = Path("recipes/reference/uniform_e.toml").read_text(encoding="utf-8")
+        original = Path("research/reference_trace/inputs/uniform_e.toml").read_text(encoding="utf-8")
         replacement = f'''[[species]]
 species_id = "positive_ion"
 species_kind = "ion"

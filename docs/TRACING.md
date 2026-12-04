@@ -1,7 +1,7 @@
 # 公共粒子 tracing
 
 新公开链数值积分非相对论 Lorentz 方程，支持明确真空中静态均匀 E+B、具名 OA 二区分段理想场和轴对齐平面。
-四份作者配置在[参考配方](../recipes/reference/uniform_e.toml)及其同目录；参考单元不是完整仪器。
+四份作者配置在[参考输入](../research/reference_trace/inputs/uniform_e.toml)及其同目录；参考单元不是完整仪器。
 
 `components.orthogonal_accelerator.ideal_field.two_zone_ideal_field()` 从既有 OA 理论生成 `model_id=orthogonal_accelerator.two_zone_piecewise_uniform.v1` 的公共 `FieldProvider`。局部 frame 为 `orthogonal_accelerator_repeller_to_exit_si_v1`，原点在排斥极、+z 朝出口；两区使用显式 SI 电场区间，区外显式为零 E/B，区间内下界含、上界不含。`trace_particles(..., field_provider=...)` 核对其与 resolved `field_source` 完全一致后交给同一个 DOP853；也可只由序列化合同重建。该模型不含边缘场、碰撞、空间电荷或相对论修正，当前通用作者 TOML 编译器仍只接受参考均匀场。
 

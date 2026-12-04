@@ -1,4 +1,4 @@
-base = "../../recipes/reference/uniform_e.toml"
+base = "../reference_trace/inputs/uniform_e.toml"
 
 [parameters]
 mode = "zip"

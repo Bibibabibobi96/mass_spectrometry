@@ -1,8 +1,7 @@
 # Reference electric field response
 
 Question: how does a positive 100 u ion respond to 1000 and 2000 V/m in vacuum?
-The ordinary [parameter file](requests.toml) references the existing uniform-field
-author. Its product expansion changes only the SI electric field vector.
+The ordinary [parameter file](requests.toml) references the [uniform-field author](../reference_trace/inputs/uniform_e.toml). Its product expansion changes only the SI electric field vector.
 It uses the same SciPy DOP853 reference calculation as the injection question.
 
 From the repository root in the installed development environment:

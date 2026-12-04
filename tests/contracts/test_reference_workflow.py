@@ -20,7 +20,7 @@ from msplatform.applications.tracing import inspect_results
 from msplatform.workflows.tracing import run_recipe
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "recipes/reference/uniform_e.toml"
+SOURCE = ROOT / "research/reference_trace/inputs/uniform_e.toml"
 
 
 class ReferenceWorkflowTests(unittest.TestCase):

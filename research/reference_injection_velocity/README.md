@@ -5,7 +5,7 @@ Question: compare injection at 5000 m/s for 1 microsecond with 10000 m/s for
 conditions, not a velocity distribution or repeated statistical samples.
 
 The ordinary [parameter file](requests.toml) uses equal-length `zip` axes over
-the existing uniform-field author. Both resolved fields and source data use SI.
+the [uniform-field author](../reference_trace/inputs/uniform_e.toml). Both resolved fields and source data use SI.
 The shared loader also accepts `mode = "pairs"` with `[[parameters.pairs]]`
 rows containing the same quoted dotted parameter names.
 

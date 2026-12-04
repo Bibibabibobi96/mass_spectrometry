@@ -2,6 +2,9 @@
 import copy
 import hashlib
 import json
+import math
+import subprocess
+import sys
 from pathlib import Path
 import tempfile
 import unittest
@@ -16,6 +19,44 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class ComputeSamplingTests(unittest.TestCase):
+    def test_relocated_authors_run_batch_from_outside_checkout(self):
+        authorities = ROOT / 'research/reference_trace/inputs'
+        self.assertFalse((ROOT / 'recipes/reference').exists() and any((ROOT / 'recipes/reference').glob('*.toml')))
+        before = {path.name: path.read_bytes() for path in authorities.glob('*.toml')}
+        self.assertEqual(set(before), {'no_field.toml', 'uniform_e.toml', 'uniform_b.toml', 'crossed_e_b.toml'})
+        with tempfile.TemporaryDirectory() as directory:
+            outside = Path(directory)
+            for question in ('reference_field_response', 'reference_injection_velocity'):
+                parameters = ROOT / 'research' / question / 'requests.toml'
+                requests = load_reference_requests(parameters)
+                store_path = outside / question
+                run = subprocess.run([sys.executable, '-I', '-B', '-m', 'msplatform', 'run-batch',
+                    str(parameters), '--artifact-root', str(store_path)], cwd=outside,
+                    capture_output=True, text=True, encoding='utf-8', timeout=60, check=False)
+                self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+                results = json.loads(run.stdout)
+                self.assertEqual(len(results), 2)
+                store = ArtifactStore(store_path)
+                for request, result in zip(requests, results, strict=True):
+                    state = request.to_dict()
+                    data = read_particle_data(store.inspect_run(result['run_id']))
+                    terminal = data['terminal_states'][0]
+                    particle = state['initial_states'][0]
+                    acceleration = particle['charge_c'] * state['field_source']['electric_field_v_m'][0] / particle['mass_kg']
+                    x0, v0 = particle['position_m'][0], particle['velocity_m_s'][0]
+                    distance = state['surfaces'][0]['position_m'] - x0
+                    hit = 2 * distance / (v0 + math.sqrt(v0**2 + 2 * acceleration * distance))
+                    numerics = state['numerics']
+                    dt = min(hit, numerics['end_time_s'] - particle['time_s'])
+                    expected_x = x0 + v0 * dt + .5 * acceleration * dt**2
+                    expected_v = v0 + acceleration * dt
+                    position_bound = numerics['position_atol_m'] + numerics['rtol'] * abs(expected_x)
+                    velocity_bound = numerics['velocity_atol_m_s'] + numerics['rtol'] * abs(expected_v)
+                    self.assertAlmostEqual(terminal['time_s'], particle['time_s'] + dt, delta=position_bound / v0)
+                    self.assertAlmostEqual(terminal['velocity_m_s'][0], expected_v, delta=velocity_bound)
+                    self.assertAlmostEqual(terminal['position_m'][0], expected_x, delta=position_bound)
+        self.assertEqual(before, {path.name: path.read_bytes() for path in authorities.glob('*.toml')})
+
     def test_explicit_modes_freeze_values_and_refuse_ambiguous_pairs(self):
         base = {'a': 0, 'b': [0, 0]}
         axes = {'a': [1, 2], 'b.0': [3, 4]}
@@ -40,7 +81,7 @@ class ComputeSamplingTests(unittest.TestCase):
     def test_all_requests_preflight_without_starting_runs(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'parameters.toml'
-            base = (ROOT / 'recipes/reference/uniform_e.toml').as_posix()
+            base = (ROOT / 'research/reference_trace/inputs/uniform_e.toml').as_posix()
             path.write_text(f'base = "{base}"\n[parameters]\nmode = "product"\n'
                             '[parameters.axes]\n"numerics.end_time_s" = [1e-6, -1.0]\n', encoding='utf-8')
             with self.assertRaises(ValueError):
@@ -55,8 +96,8 @@ class ComputeSamplingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'unrelated-question.toml'
             text = source.read_text(encoding='utf-8').replace(
-                '../../recipes/reference/uniform_e.toml',
-                (ROOT / 'recipes/reference/uniform_e.toml').as_posix())
+                '../reference_trace/inputs/uniform_e.toml',
+                (ROOT / 'research/reference_trace/inputs/uniform_e.toml').as_posix())
             path.write_text(text, encoding='utf-8')
             moved = load_reference_requests(path)
             path.write_text('invalid after capture', encoding='utf-8')

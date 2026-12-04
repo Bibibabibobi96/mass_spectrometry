@@ -34,7 +34,7 @@ class NativeSpeciesTests(unittest.TestCase):
                 plan_tracing_execution(None, particles=packet, clock_records={}, propagation={}, observations={}, numerics={})
 
     def test_synthetic_native_v2_data_retains_species_and_rejects_mass_mismatch(self):
-        recipe = load_recipe(Path("recipes/reference/uniform_e.toml")).to_dict()
+        recipe = load_recipe(Path("research/reference_trace/inputs/uniform_e.toml")).to_dict()
         result = trace_particles(recipe)
         result.initial_states[0]["lineage_status"] = "primary_birth"
         metadata = {"schema_version": 2, "initial_state_basis": "native_birth_verified",

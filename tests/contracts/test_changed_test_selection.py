@@ -823,7 +823,7 @@ foreach($scope in @('Owner','Repository')){
             return selected
 
     def test_reference_chain_sources_and_recipe_select_contracts(self) -> None:
-        paths = ["recipes/reference/uniform_e.toml", "src/msplatform/contracts/particle_physics.py",
+        paths = ["research/reference_trace/inputs/uniform_e.toml", "src/msplatform/contracts/particle_physics.py",
                  "src/msplatform/recipes/reference.py", "src/msplatform/fields/__init__.py",
                  "src/msplatform/tracing/__init__.py", "src/msplatform/storage/store.py",
                  "src/msplatform/results/particle_data.py", "src/msplatform/results/model.py",
