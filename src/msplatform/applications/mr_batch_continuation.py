@@ -5,6 +5,8 @@ import argparse
 import copy
 import json
 from pathlib import Path
+
+from msplatform.io.mr_batch_trajectory import declared_trajectory, read_trajectory
 from typing import Any, Mapping
 
 from msplatform.io.file_identity import file_sha256
@@ -274,7 +276,18 @@ def build_continuation_plan(
             else:
                 science=bound_scientific_output(science,manifest,predecessor_run_dir)
         extra=tuple(Path(science[key]) for key in ("events_path","trajectory_path") if science and science.get(key))
-        complete = exit_complete and science is not None and complete_native_batch(log, size, science)
+        trajectory_expected = bool(trial.get("trajectory_recording"))
+        trajectory_complete = True
+        if trajectory_expected:
+            try:
+                trajectory_complete = science is not None and {
+                    row["ion"] for row in read_trajectory(declared_trajectory(science))
+                } == set(range(first + selection_offset, last + 1 + selection_offset))
+            except (OSError, ValueError, TypeError, KeyError, AssertionError):
+                trajectory_complete = False
+        elif science is not None and science.get("trajectory_path"):
+            trajectory_complete = False
+        complete = exit_complete and science is not None and trajectory_complete and complete_native_batch(log, size, science)
         units.append(WholeUnitReplayUnit(key=f"batch-{index:03d}", terminal_outputs=(log, owner_exit,*extra), is_complete=complete))
         normalized.append(dict(index=index, particle_id_min=first, particle_id_max=last, count=size, offset=first-1, scientific_event_output=science))
     if expected_first != count+1:

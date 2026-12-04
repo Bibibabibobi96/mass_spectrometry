@@ -13,9 +13,12 @@ from typing import Any
 from msplatform.io.file_identity import file_sha256
 from msplatform.io.mr_batch_events import FORMAT as BATCH_FORMAT, ID_SPACE, write_batch_events
 from msplatform.execution.retention import file_record
+from msplatform.io.mr_batch_trajectory import (
+    declared_trajectory, native_trajectory_rows, read_trajectory, write_trajectory,
+)
 from msplatform.adapters.simion.mr_observations import (
     read_scientific_events, copy_rebased_legacy_batch_log,
-    append_rebased_batch_trajectory, batch_completion_line, complete_native_batch,
+    batch_completion_line, complete_native_batch,
 )
 
 
@@ -29,7 +32,7 @@ def merge_rebased_event_logs(
     if scientific_event_outputs is not None:
         return merge_declared_batches(batches=batches, declarations=scientific_event_outputs,
             particle_count=particle_count, particle_id_min=particle_id_min, output_path=output_path, receipt_path=receipt_path)
-    # Explicit historical-log READ adapter. New materializers declare CSV and
+    # Explicit historical-log READ adapter. New materializers declare typed events and
     # take the structured branch above; never duplicate native scientific output.
     covered: list[int] = []
     records = []
@@ -84,8 +87,8 @@ def merge_declared_batches(*, batches, declarations, particle_count, particle_id
         if len(original_ids) != particle_count or len(set(original_ids)) != particle_count:
             raise ValueError("original particle IDs must cover the frozen cohort exactly once")
     records, covered = [], []
-    trajectory_path=receipt_path.with_name(receipt_path.stem+".trajectory.csv")
-    trajectory_created=False
+    trajectory_path=receipt_path.with_name(receipt_path.stem+".trajectory.parquet")
+    trajectories = []
     for batch_number, ((log, offset, count), declaration) in enumerate(zip(batches, declarations, strict=True)):
         actual_ids = batch_original_ids[batch_number] if batch_original_ids is not None else list(range(1,count+1))
         if batch_original_ids is None and isinstance(declaration, dict) and declaration.get("format") == BATCH_FORMAT:
@@ -104,10 +107,9 @@ def merge_declared_batches(*, batches, declarations, particle_count, particle_id
         if sorted(terminal) != sorted(actual_ids):
             raise ValueError("structured batch lacks exact terminal coverage")
         if declaration is not None and declaration.get("trajectory_path") is not None:
-            id_map = {local: local if batch_original_ids is not None else local + offset for local in actual_ids}
-            append_rebased_batch_trajectory(declaration=declaration,
-                trajectory_path=trajectory_path, id_map=id_map, append=trajectory_created)
-            trajectory_created=True
+            expected_trajectory_ids = set(actual_ids if batch_original_ids is not None else
+                                          (local + offset for local in actual_ids))
+            trajectories.append((declared_trajectory(declaration), expected_trajectory_ids))
         covered.extend(actual_ids if batch_original_ids is not None else range(offset+1,offset+count+1))
         record = dict(path=str(log.resolve()),bytes=log.stat().st_size,sha256=log_identity,scientific_event_output=declaration,offset=offset,count=count)
         if batch_original_ids is not None:
@@ -119,15 +121,31 @@ def merge_declared_batches(*, batches, declarations, particle_count, particle_id
     expected=[particle for group in batch_original_ids for particle in group] if batch_original_ids is not None else list(range(particle_id_min,particle_id_min+particle_count))
     if covered != expected:
         raise ValueError("structured batches do not cover frozen cohort exactly once")
+    trajectory_record = None
+    if trajectories:
+        if len(trajectories) != len(batches):
+            raise ValueError("trajectory recording is missing from one or more batches")
+
+        def joined_trajectories():
+            for record, expected_ids in trajectories:
+                seen = set()
+                for row in read_trajectory(record):
+                    if row["ion"] not in expected_ids:
+                        raise ValueError("trajectory ID is outside frozen batch")
+                    seen.add(row["ion"])
+                    yield row
+                if seen != expected_ids:
+                    raise ValueError("trajectory does not cover frozen batch")
+
+        trajectory_record = write_trajectory(trajectory_path, joined_trajectories(), expected_ids=expected)
     output_path.parent.mkdir(parents=True,exist_ok=True)
     output_path.write_text(batch_completion_line(particle_count), encoding="utf-8")
     result=dict(schema_version=1,role="mrtof_rebased_batch_log_merge",status="success",particle_count=particle_count,
         global_particle_ids=[expected[0],expected[-1]],all_batch_losses_retained=True,batches=records,
         merged_log=file_record(output_path),scientific_event_output=dict(format="mr_batch_event_view_v1", batches=records),
         scientific_event_records={})
-    if trajectory_created:
+    if trajectory_record is not None:
         result["scientific_event_output"]["trajectory_path"]=str(trajectory_path.resolve())
-        trajectory_record=file_record(trajectory_path)
         result["scientific_event_output"]["trajectory_record"]=trajectory_record
         result["scientific_event_records"]["trajectory"]=trajectory_record
     receipt_path.write_text(json.dumps(result,indent=2)+"\n",encoding="utf-8")
@@ -144,6 +162,8 @@ def main() -> int:
     publish.add_argument("--declaration", required=True, type=Path)
     publish.add_argument("--offset", required=True, type=int)
     publish.add_argument("--count", required=True, type=int)
+    publish.add_argument("--trajectory-wire", type=Path)
+    publish.add_argument("--trajectory-output", type=Path)
     merge = sub.add_parser("merge")
     merge.add_argument("--particle-count", required=True, type=int)
     merge.add_argument("--particle-id-min", type=int, default=1)
@@ -159,6 +179,15 @@ def main() -> int:
         rows, _, _ = read_scientific_events(args.log, scientific_event_output=wire)
         record = write_batch_events(args.output, rows, offset=args.offset, count=args.count)
         declaration = dict(events_path=str(args.output.resolve()), format=BATCH_FORMAT, id_space=ID_SPACE, events_record=record)
+        if (args.trajectory_wire is None) != (args.trajectory_output is None):
+            parser.error("trajectory wire and typed output must be supplied together")
+        if args.trajectory_wire is not None:
+            trajectory = write_trajectory(
+                args.trajectory_output,
+                native_trajectory_rows(args.trajectory_wire, offset=args.offset, count=args.count),
+                expected_ids=range(args.offset + 1, args.offset + args.count + 1),
+            )
+            declaration.update(trajectory_path=trajectory["path"], trajectory_record=trajectory)
         args.declaration.write_text(json.dumps(declaration) + "\n", encoding="utf-8")
         return 0
     merge_rebased_event_logs(

@@ -36,6 +36,8 @@
     "trj*.tmp",
     "trajectory_samples*.csv",
     "trajectory_samples*.csv.gz",
+    "oa_mr_batch_trajectory.parquet",
+    "batch_log_merge_receipt.trajectory.parquet",
     "*.trace.log",
     "*trajectory*.h5",
     "*trajectory*.hdf5"

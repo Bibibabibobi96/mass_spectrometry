@@ -801,7 +801,11 @@ try{
       New-Item -ItemType Directory -Path $scienceDir -Force|Out-Null
       $wireEvents=[IO.Path]::GetFullPath((Join-Path $batchDir 'events.csv'))
       $science=[ordered]@{events_path=[IO.Path]::GetFullPath((Join-Path $scienceDir 'events.parquet'));format='mr_batch_events_parquet_v1';id_space='local_and_original_offset_v1'}
-      if($trial.trajectory_recording){$science.trajectory_path=[IO.Path]::GetFullPath((Join-Path $scienceDir 'trajectory.csv'))}
+      $wireTrajectory=$null
+      if($trial.trajectory_recording){
+        $wireTrajectory=[IO.Path]::GetFullPath((Join-Path $batchDir 'trajectory.csv'))
+        $science.trajectory_path=[IO.Path]::GetFullPath((Join-Path $scienceDir 'oa_mr_batch_trajectory.parquet'))
+      }
       $batchConfig=Get-Content -LiteralPath $runConfig -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
       if(-not$batchConfig.parameters.Contains('scientific_event_outputs')){$batchConfig.parameters.scientific_event_outputs=@{}}
       $batchConfig.parameters.scientific_event_outputs[[string]$batchIndex]=$science
@@ -810,7 +814,7 @@ try{
       return [pscustomobject]@{
         index=$batchIndex;count=$batchCount;offset=$batchOffset;runtime_dir=$batchDir;iob=$batchIob
         source_fly2=$batchFly2
-        scientific_event_output=$science;private_event_wire=$wireEvents
+        scientific_event_output=$science;private_event_wire=$wireEvents;private_trajectory_wire=$wireTrajectory
         stdout=Join-Path $logDir ('native_two_prism_flight__batch{0:D2}.log'-f$batchIndex)
         stderr=Join-Path $logDir ('native_two_prism_flight__batch{0:D2}.stderr.log'-f$batchIndex)
         scheduler_batch=$PlannedBatch
@@ -820,7 +824,7 @@ try{
       param([Parameter(Mandatory)]$Record)
       return [pscustomobject]@{
         name=('mrtof_simion_batch_{0:D2}'-f$Record.index);scheduler_batch=$Record.scheduler_batch
-        file_path=$simion;working_directory=$Record.runtime_dir;stdout=$Record.stdout;stderr=$Record.stderr;environment=@{MRTOF_SCIENTIFIC_EVENTS_PATH=(Project-RunPath -Path ([string]$Record.private_event_wire) -ArtifactRunDir $package.artifact_run_dir -RunDir $package.run_dir -Python $python);MRTOF_SCIENTIFIC_TRAJECTORY_PATH=$(if($Record.scientific_event_output.Contains('trajectory_path')){Project-RunPath -Path ([string]$Record.scientific_event_output.trajectory_path) -ArtifactRunDir $package.artifact_run_dir -RunDir $package.run_dir -Python $python}else{''})}
+        file_path=$simion;working_directory=$Record.runtime_dir;stdout=$Record.stdout;stderr=$Record.stderr;environment=@{MRTOF_SCIENTIFIC_EVENTS_PATH=(Project-RunPath -Path ([string]$Record.private_event_wire) -ArtifactRunDir $package.artifact_run_dir -RunDir $package.run_dir -Python $python);MRTOF_SCIENTIFIC_TRAJECTORY_PATH=$(if($Record.private_trajectory_wire){Project-RunPath -Path ([string]$Record.private_trajectory_wire) -ArtifactRunDir $package.artifact_run_dir -RunDir $package.run_dir -Python $python}else{''})}
         argument_list=[string[]]@('--nogui','--noprompt','lua',(Join-Path $solverDir 'run_iob_flight.lua'),$Record.iob,$Record.source_fly2)
       }
     }
@@ -927,9 +931,12 @@ try{
         $record=$batchRecords[$completedBatchIndex]
         if(-not[bool]$completedRecord.completed-or[int]$completedRecord.exit_code-ne0){throw 'Native batch did not complete successfully.'}
         $declarationPath=Join-Path $record.runtime_dir 'events_declaration.json'
-        Invoke-ProjectPython -Arguments @('-m','msplatform.applications.mr_batch_events','publish','--log',$record.stdout,'--wire',$record.private_event_wire,'--output',$record.scientific_event_output.events_path,'--declaration',$declarationPath,'--offset',([string]$record.offset),'--count',([string]$record.count))
+        $publishArguments=@('-m','msplatform.applications.mr_batch_events','publish','--log',$record.stdout,'--wire',$record.private_event_wire,'--output',$record.scientific_event_output.events_path,'--declaration',$declarationPath,'--offset',([string]$record.offset),'--count',([string]$record.count))
+        if($record.scientific_event_output.Contains('trajectory_path')){
+          $publishArguments+=@('--trajectory-wire',$record.private_trajectory_wire,'--trajectory-output',$record.scientific_event_output.trajectory_path)
+        }
+        Invoke-ProjectPython -Arguments $publishArguments
         $published=Get-Content -LiteralPath $declarationPath -Raw|ConvertFrom-Json -AsHashtable
-        if($record.scientific_event_output.Contains('trajectory_path')){$published.trajectory_path=$record.scientific_event_output.trajectory_path}
         $record.scientific_event_output=$published
         $exitValue.scientific_event_output=$published
         $sciencePaths=@([string]$exitValue.scientific_event_output.events_path)
@@ -1005,9 +1012,14 @@ try{
   $rawLog=Join-Path $logDir 'native_two_prism_flight.log';$observation=Join-Path $resultDir 'two_prism_trial_observation.json'
   if($null-ne$trajectoryRecording){
     $failureStage='extract_trajectory'
-    $trajectorySamples=Join-Path $resultDir 'trajectory_samples.csv'
     $trajectorySampleReceipt=Join-Path $resultDir 'trajectory_samples_receipt.json'
-    Invoke-ProjectPython -Arguments @('-m','msplatform.analysis.mr_observations','extract-trajectory','--log',$rawLog,'--output',$trajectorySamples,'--receipt',$trajectorySampleReceipt)
+    if($isBunchFlight){
+      $mergedScience=Get-Content -LiteralPath $batchMergeReceipt -Raw|ConvertFrom-Json -AsHashtable
+      Invoke-ProjectPython -Arguments @('-m','msplatform.analysis.mr_observations','extract-trajectory','--log',$rawLog,'--output',([string]$mergedScience.scientific_event_output.trajectory_path),'--receipt',$trajectorySampleReceipt,'--contract',$trajectoryContract,'--scientific-event-receipt',$batchMergeReceipt)
+    }else{
+      $trajectorySamples=Join-Path $resultDir 'trajectory_samples.csv'
+      Invoke-ProjectPython -Arguments @('-m','msplatform.analysis.mr_observations','extract-trajectory','--log',$rawLog,'--output',$trajectorySamples,'--receipt',$trajectorySampleReceipt)
+    }
   }
   $failureStage='analyze_trial'
   $analysisArguments=@('-m','msplatform.applications.oa_mr_trial','analyze','--log',$rawLog,'--trial-receipt',$trialReceipt,'--output',$observation)
@@ -1265,7 +1277,8 @@ return t
     } *>&1|Tee-Object -FilePath $sourceTimingDiagnosticLog|Out-Host
   }
   $manifestOutputs=@($summary,$observation,$trialReceipt,$voltageReceipt,$posePath,$startupPath)
-  if($null-ne$trajectorySamples){$manifestOutputs+=@($trajectorySamples,$trajectorySampleReceipt)}
+  if($null-ne$trajectorySamples){$manifestOutputs+=$trajectorySamples}
+  if($null-ne$trajectorySampleReceipt){$manifestOutputs+=$trajectorySampleReceipt}
   if($null-ne$sourceTimingDiagnostic){$manifestOutputs+=@($sourceTimingDiagnostic,$sourceTimingDiagnosticLog)}
   if($null-ne$collectionGatePath){$manifestOutputs+=$collectionGatePath}
   if($null-ne$earlyAberrationReport-and(Test-Path -LiteralPath $earlyAberrationReport -PathType Leaf)){$manifestOutputs+=$earlyAberrationReport}

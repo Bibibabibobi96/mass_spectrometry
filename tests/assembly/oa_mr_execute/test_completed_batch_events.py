@@ -54,6 +54,9 @@ class CompletedBatchEventsTests(unittest.TestCase):
                 (batch / 'log').write_text('status,Fly completed. 1 splats\nIOB_FLIGHT: PASS iob=inert.iob\n')
                 (batch / 'error').write_text('')
                 (batch / 'wire.csv').write_text('kind,ion,splat,t_us,turns,x_mm,y_mm,z_mm,vx_mm_us,vy_mm_us,vz_mm_us,central_crossings\nterminal,1,1,2,0,0,0,0,0,0,0,0\n')
+                (batch / 'trajectory_wire.csv').write_text(
+                    'ion,phase,t_us,x_mm,y_mm,z_mm,vx_mm_us,vy_mm_us,vz_mm_us\n'
+                    '1,birth,0,0,0,0,0,0,0\n1,terminal,2,0,0,0,0,0,0\n')
             script = root / 'callback.ps1'
             script.write_text(r"""param($Root,$Python)
 Set-StrictMode -Version Latest
@@ -62,22 +65,36 @@ $python=$Python;$sourceRoot=$Root;$runConfig=Join-Path $Root config.json;$runDir
 $checkpointOutputs=[Collections.Generic.List[string]]::new();$nativeOperations=[Collections.Generic.List[object]]::new();$batchRecords=@{}
 function Invoke-ProjectPython {param([string[]]$Arguments) & $python @Arguments; if($LASTEXITCODE-ne 0){throw 'publisher failed'}}
 function Write-RunJson {param($Path,$Value) $Value|ConvertTo-Json -Depth 30|Set-Content -LiteralPath $Path}
-function Write-VerifiedRunManifest {param($Python,$RepoRoot,$RunConfig,$Manifest,$Status,$Software,$Outputs) 'checkpoint'}
+function Write-VerifiedRunManifest {param($Python,$RepoRoot,$RunConfig,$Manifest,$Status,$Software,$Outputs) $Outputs|ConvertTo-Json -AsArray|Set-Content -LiteralPath (Join-Path $Root checkpoint_members.json); 'checkpoint'}
 function Publish-MrtofFirstBatchAberration {param($Record)}
 """ + callback + r"""
 foreach($index in 1,2){
  $dir=Join-Path $Root ([string]$index)
- $batchRecords[$index]=[pscustomobject]@{runtime_dir=$dir;stdout=(Join-Path $dir log);private_event_wire=(Join-Path $dir wire.csv);offset=($index-1);count=1;scientific_event_output=[ordered]@{events_path=(Join-Path $dir events.parquet);format='mr_batch_events_parquet_v1';id_space='local_and_original_offset_v1'}}
+ $batchRecords[$index]=[pscustomobject]@{runtime_dir=$dir;stdout=(Join-Path $dir log);private_event_wire=(Join-Path $dir wire.csv);private_trajectory_wire=(Join-Path $dir trajectory_wire.csv);offset=($index-1);count=1;scientific_event_output=[ordered]@{events_path=(Join-Path $dir events.parquet);trajectory_path=(Join-Path $dir oa_mr_batch_trajectory.parquet);format='mr_batch_events_parquet_v1';id_space='local_and_original_offset_v1'}}
  $spec=[pscustomobject]@{stdout=(Join-Path $dir log);stderr=(Join-Path $dir error);scheduler_batch=[pscustomobject]@{index=$index}}
  & $checkpointAction ([pscustomobject]@{specification=$spec;completed=$true;exit_code=0;root_process_id=1;root_process_started_at_utc_ticks=1})
 }
 """, encoding='utf-8')
             subprocess.run(['pwsh', '-NoProfile', '-File', str(script), str(root), sys.executable], check=True, cwd=REPO_ROOT, timeout=30)
+            from msplatform.io.mr_batch_trajectory import FORMAT, read_trajectory
+            members = {Path(item) for item in json.loads(
+                (root / 'checkpoint_members.json').read_text(encoding='utf-8-sig'))}
             for index in (1, 2):
                 result = json.loads((root / 'batches' / f'batch_{index:03d}' / 'owner_exit.json').read_text(encoding='utf-8-sig'))
                 self.assertTrue(result['completed'])
                 self.assertTrue(complete_native_batch(root / str(index) / 'log', 1, result['scientific_event_output']))
                 self.assertNotIn(str(root / str(index) / 'wire.csv'), json.dumps(result))
+                science = result['scientific_event_output']
+                trajectory = science['trajectory_record']
+                self.assertEqual(trajectory['format'], FORMAT)
+                self.assertEqual(Path(trajectory['path']), root / str(index) / 'oa_mr_batch_trajectory.parquet')
+                self.assertIn(Path(trajectory['path']), members)
+                wire = root / str(index) / 'trajectory_wire.csv'
+                self.assertNotIn(str(wire), json.dumps(result))
+                self.assertNotIn(wire, members)
+                wire.unlink()
+                self.assertEqual([(row['ion'], row['phase']) for row in read_trajectory(trajectory)],
+                                 [(index, 'birth'), (index, 'terminal')])
 
     def test_continuation_reads_sealed_table_and_rejects_bad_identity(self):
         from msplatform.applications.mr_batch_continuation import build_continuation_plan
@@ -116,6 +133,106 @@ foreach($index in 1,2){
             target.write_bytes(target.read_bytes() + b'x')
             plan = build_continuation_plan(predecessor_run_dir=parent, current_run_config=current, output_dir=root/'tampered')
             self.assertEqual([x['action'] for x in plan['batches']], ['replay', 'replay'])
+
+    def test_typed_trajectory_recovers_without_wire_and_rejects_corrupt_checkpoint(self):
+        from msplatform.analysis.mr_observations import extract_trajectory_samples
+        from msplatform.applications.mr_batch_continuation import build_continuation_plan
+        from msplatform.execution.retention import classify_file
+        from msplatform.io.manifest_records import file_record
+        from msplatform.io.mr_batch_trajectory import read_trajectory
+        from tests.components.multi_reflection_tof.analysis.test_mrtof_batch_continuation import MrtofBatchContinuationTests
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            parent, current = MrtofBatchContinuationTests()._fixture(root)
+            manifest_path = parent / "run_manifest.json"
+            manifest = json.loads(manifest_path.read_text())
+            for cfg in (parent / "run_config.json", current):
+                trial_path = Path(json.loads(cfg.read_text())["inputs"]["trial_materialization"])
+                trial = json.loads(trial_path.read_text())
+                trial["trajectory_recording"] = {"schema_version": 1, "mode": "fixed_interval",
+                    "interval_us": 0.25, "retention_class": "solver_review", "reason": "software", "output_budget_bytes": 1024}
+                trial_path.write_text(json.dumps(trial))
+                if cfg != current:
+                    manifest["inputs"]["trial_materialization"] = file_record(trial_path)
+
+            batches = []
+            declarations = []
+            paths = []
+            expected_rows = []
+            for index, offset, count in ((1, 0, 1), (2, 1, 2)):
+                log = parent / "logs" / f"native_two_prism_flight__batch{index:02d}.log"
+                log.write_text(f"status,Fly completed. {count} splats\nIOB_FLIGHT: PASS iob=inert.iob\n")
+                run_batch = parent / "results" / "batches" / f"batch_{index:03d}"
+                run_batch.mkdir(parents=True, exist_ok=True)
+                event_wire = root / f"event_wire_{index}.csv"
+                event_wire.write_text("kind,ion,splat,t_us,turns,x_mm,y_mm,z_mm,vx_mm_us,vy_mm_us,vz_mm_us,central_crossings\n"
+                    + "".join(f"terminal,{ion},0,1,0,0,0,0,0,0,0,0\n" for ion in range(1, count + 1)))
+                trajectory_wire = root / f"trajectory_wire_{index}.csv"
+                # Sparse acquisition retains birth and terminal even with no intermediate bucket.
+                trajectory_wire.write_text("ion,phase,t_us,x_mm,y_mm,z_mm,vx_mm_us,vy_mm_us,vz_mm_us\n"
+                    + "".join(f"{ion},birth,0,{ion},0,0,0,0,0\n{ion},terminal,1,{ion},0,0,0,0,0\n"
+                              for ion in range(1, count + 1)))
+                for local in range(1, count+1):
+                    expected_rows.extend([(local+offset, "birth", 0., float(local)),
+                                          (local+offset, "terminal", 1., float(local))])
+                event_path = run_batch / "events.parquet"
+                trajectory_path = run_batch / "oa_mr_batch_trajectory.parquet"
+                receipt = root / f"publish_{index}.json"
+                subprocess.run([sys.executable, "-m", "msplatform.applications.mr_batch_events", "publish",
+                    "--log", str(log), "--wire", str(event_wire), "--output", str(event_path),
+                    "--declaration", str(receipt), "--offset", str(offset), "--count", str(count),
+                    "--trajectory-wire", str(trajectory_wire), "--trajectory-output", str(trajectory_path)],
+                    check=True, cwd=REPO_ROOT, timeout=30)
+                event_wire.unlink()
+                trajectory_wire.unlink()
+                declaration = json.loads(receipt.read_text())
+                owner = run_batch / "owner_exit.json"
+                owner.write_text(json.dumps({"schema_version": 1, "role": "simion_batch_owner_exit",
+                    "batch_index": index, "completed": True, "exit_code": 0, "scientific_event_output": declaration}))
+                manifest["outputs"] = [r for r in manifest["outputs"] if Path(r["path"]) not in {owner, log}]
+                manifest["outputs"] += [file_record(owner), file_record(log), file_record(event_path),
+                                        file_record(trajectory_path, "dense_trajectory")]
+                batches.append((log, offset, count))
+                declarations.append(declaration)
+                paths.append(trajectory_path)
+                self.assertEqual(classify_file(trajectory_path), "dense_trajectory")
+            manifest_path.write_text(json.dumps(manifest))
+
+            plan = build_continuation_plan(predecessor_run_dir=parent, current_run_config=current,
+                output_dir=root / "cold")
+            self.assertEqual([batch["action"] for batch in plan["batches"]], ["reuse", "reuse"])
+            self.assertTrue(all(any(Path(record["path"]) == path for record in batch["terminal_outputs"])
+                                for batch, path in zip(plan["batches"], paths, strict=True)))
+            sealed = {item: item.read_bytes() for item in parent.rglob("*") if item.is_file()}
+
+            log = root / "merged.log"
+            receipt = root / "batch_log_merge_receipt.json"
+            merged = merge_declared_batches(batches=batches, declarations=declarations,
+                particle_count=3, particle_id_min=1, output_path=log, receipt_path=receipt)
+            record = merged["scientific_event_output"]["trajectory_record"]
+            self.assertEqual(classify_file(Path(record["path"])), "dense_trajectory")
+            self.assertEqual([(r["ion"], r["phase"], r["t_us"], r["x_mm"]) for r in read_trajectory(record)],
+                             expected_rows)
+            extracted = extract_trajectory_samples(log_path=log, output_path=root / "must_not_exist.csv",
+                receipt_path=root / "trajectory_receipt.json", recording_config=trial["trajectory_recording"],
+                scientific_event_output=merged["scientific_event_output"])
+            self.assertEqual(extracted["samples_per_particle"], {1: 2, 2: 2, 3: 2})
+            self.assertFalse((root / "must_not_exist.csv").exists())
+            self.assertEqual({item: item.read_bytes() for item in sealed}, sealed)
+
+            first = paths[0]
+            # A same-size modification detects the content lock/hash, not just size changes.
+            first.write_bytes(b"X" + first.read_bytes()[1:])
+            result = build_continuation_plan(predecessor_run_dir=parent, current_run_config=current,
+                output_dir=root / "corrupt")
+            self.assertEqual([batch["action"] for batch in result["batches"]], ["replay", "reuse"])
+            rejected_path = root / "corrupt_merge.json"
+            with self.assertRaisesRegex((ValueError, AssertionError), "SHA-256"):
+                merge_declared_batches(batches=batches, declarations=declarations, particle_count=3,
+                    particle_id_min=1, output_path=root / "corrupt.log", receipt_path=rejected_path)
+            self.assertFalse(rejected_path.exists())
+            self.assertFalse((root / "corrupt_merge.trajectory.parquet").exists())
 
     def test_reserved_field_and_existing_schema_rejected(self):
         from msplatform.io.mr_batch_events import write_batch_events

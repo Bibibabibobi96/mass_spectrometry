@@ -14,6 +14,7 @@ import re
 from statistics import mean, pstdev
 from typing import Any
 from msplatform.io.scientific_csv import iter_csv_rows
+from msplatform.io.mr_batch_trajectory import FORMAT as BATCH_TRAJECTORY_FORMAT, declared_trajectory, read_trajectory
 from msplatform.io.file_identity import file_sha256
 from msplatform.contracts.particle_physics import AMU_KG as ATOMIC_MASS_KG, ELEMENTARY_CHARGE_C
 from msplatform.contracts.trajectory_recording import resolve_trajectory_recording
@@ -931,7 +932,7 @@ def _collision_geometry_projection(resolved: dict[str, Any]) -> dict[str, Any]:
 def extract_trajectory_samples(*, log_path: Path, output_path: Path, receipt_path: Path,
                                recording_config: dict[str, Any] | None = None,
                                scientific_event_output: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Stream solver callback states into CSV, rejecting incomplete per-ion lifecycles."""
+    """Validate callback lifecycles; typed batch evidence is not rewritten."""
     recording = resolve_trajectory_recording({"simion": {"trajectory_recording": recording_config}})
     mode = recording["mode"] if recording else "every_step"
     columns = ["ion", "phase", "t_us", "x_mm", "y_mm", "z_mm", "vx_mm_us", "vy_mm_us", "vz_mm_us"]
@@ -943,13 +944,20 @@ def extract_trajectory_samples(*, log_path: Path, output_path: Path, receipt_pat
     output_path.parent.mkdir(parents=True, exist_ok=True)
     trajectory_identity = {}
     declared_path = None
+    typed = (scientific_event_output is not None
+             and (scientific_event_output.get("trajectory_record") or {}).get("format") == BATCH_TRAJECTORY_FORMAT)
     def actual_rows():
         nonlocal declared_path
         if scientific_event_output is not None:
             if not scientific_event_output.get("trajectory_path"):
                 raise ValueError("declared trajectory output missing")
             declared_path = Path(scientific_event_output["trajectory_path"])
-            yield from iter_csv_rows(declared_path, columns, exact_header=columns, identity_result=trajectory_identity, expected_record=scientific_event_output.get("trajectory_record"))
+            if typed:
+                record = declared_trajectory(scientific_event_output)
+                yield from read_trajectory(record)
+                trajectory_identity.update(record)
+            else:
+                yield from iter_csv_rows(declared_path, columns, exact_header=columns, identity_result=trajectory_identity, expected_record=scientific_event_output.get("trajectory_record"))
         else:
             with log_path.open(encoding="utf-8-sig") as source:
                 for line in source:
@@ -1006,8 +1014,12 @@ def extract_trajectory_samples(*, log_path: Path, output_path: Path, receipt_pat
               "sample_count": sum(counts.values()), "samples_per_particle": counts,
               "terminal_clock_backsteps": terminal_clock_backsteps,
               "record_order": "solver_callback_order__raw_terminal_clock_retained",
-              "source_log": str(log_path.resolve()), "source_log_sha256": file_sha256(log_path).lower(),
-              "trajectory_csv": str(output_path.resolve()), "trajectory_csv_sha256": trajectory_identity["sha256"] if declared_path is not None else file_sha256(output_path).lower()}
+              "source_log": str(log_path.resolve()), "source_log_sha256": file_sha256(log_path).lower()}
+    if typed:
+        result.update(schema_version=2, trajectory_format=BATCH_TRAJECTORY_FORMAT, trajectory_record=trajectory_identity)
+    else:
+        result.update(trajectory_csv=str(output_path.resolve()),
+                      trajectory_csv_sha256=trajectory_identity["sha256"] if declared_path is not None else file_sha256(output_path).lower())
     receipt_path.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     return result
 
@@ -1020,10 +1032,24 @@ def main() -> None:
     extract.add_argument("--output", required=True, type=Path)
     extract.add_argument("--receipt", required=True, type=Path)
     extract.add_argument("--contract", type=Path)
+    extract.add_argument("--scientific-event-receipt", type=Path)
     args = parser.parse_args()
     recording = resolve_trajectory_recording(json.loads(args.contract.read_text(encoding="utf-8-sig"))) if args.contract else None
+    science = None
+    if args.scientific_event_receipt is not None:
+        from msplatform.io.manifest_records import verify_record
+        receipt = json.loads(args.scientific_event_receipt.read_text(encoding="utf-8-sig"))
+        log_record = receipt["merged_log"]
+        if (receipt.get("role") != "mrtof_rebased_batch_log_merge" or receipt.get("status") != "success"
+                or Path(log_record["path"]).resolve() != args.log.resolve()):
+            raise ValueError("trajectory receipt differs from completed batch log")
+        verify_record("batch trajectory merged log", log_record)
+        science = receipt["scientific_event_output"]
+        if (science.get("format") != "mr_batch_event_view_v1"
+                or declared_trajectory(science).get("format") != BATCH_TRAJECTORY_FORMAT):
+            raise ValueError("trajectory receipt does not declare a typed batch view")
     result = extract_trajectory_samples(log_path=args.log, output_path=args.output, receipt_path=args.receipt,
-        recording_config=recording)
+        recording_config=recording, scientific_event_output=science)
     print(f"MRTOF_TRAJECTORY_EXTRACT=PASS SAMPLES={result['sample_count']}")
 
 

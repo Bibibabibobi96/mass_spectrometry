@@ -58,10 +58,12 @@ class MrtofBatchFlightTest(unittest.TestCase):
             receipt = json.loads((root / "current.json").read_text(encoding="utf-8"))
             self.assertEqual(receipt["global_particle_ids"], [97, 98])
             self.assertTrue(receipt["all_batch_losses_retained"])
-            with (root / "current.events.csv").open(encoding="utf-8", newline="") as stream:
-                rows = list(csv.DictReader(stream))
+            from msplatform.adapters.simion.mr_observations import read_scientific_events
+            rows, _, _ = read_scientific_events(root / "current.log",
+                scientific_event_output=receipt["scientific_event_output"])
             self.assertEqual([int(row["ion"]) for row in rows], [97, 98])
             self.assertEqual([float(row["splat"]) for row in rows], [-1, 2])
+            self.assertFalse((root / "current.events.csv").exists())
             missing = [dict(declarations[0], events_path=str(root / "missing.csv")), declarations[1]]
             for label, kwargs, message in (("partial", dict(count=3), "cover frozen cohort exactly once"),
                                            ("missing", dict(supplied=missing), "missing.csv")):
@@ -75,21 +77,23 @@ class MrtofBatchFlightTest(unittest.TestCase):
             failed = invoke("unknown", supplied=[dict(events_path=str(unknown)), declarations[1]])
             self.assertNotEqual(failed.returncode, 0)
             self.assertIn("outside its frozen interval", failed.stderr)
-            trajectory = root / "unknown.trajectory.csv"
-            trajectory.write_text("ion,phase,t_us,x_mm,y_mm,z_mm,vx_mm_us,vy_mm_us,vz_mm_us\n"
-                                  "2,terminal,1,0,0,0,0,0,-1\n", encoding="utf-8")
-            failed = invoke("trajectory", supplied=[dict(declarations[0], trajectory_path=str(trajectory)), declarations[1]])
+            from msplatform.io.mr_batch_trajectory import write_trajectory
+            trajectory = root / "wrong_batch.trajectory.parquet"
+            record = write_trajectory(trajectory, [dict(ion=98, phase="terminal", t_us=1.,
+                x_mm=0., y_mm=0., z_mm=0., vx_mm_us=0., vy_mm_us=0., vz_mm_us=-1.)], expected_ids=[98])
+            supplied = [dict(declaration, trajectory_path=str(trajectory), trajectory_record=record)
+                        for declaration in declarations]
+            failed = invoke("trajectory", supplied=supplied)
             self.assertNotEqual(failed.returncode, 0)
             self.assertIn("trajectory ID is outside frozen batch", failed.stderr)
-            self.assertFalse((root / "trajectory.json").exists())
-            partial = root / "trajectory.trajectory.csv"
-            self.assertEqual(partial.read_bytes(), b"ion,phase,t_us,x_mm,y_mm,z_mm,vx_mm_us,vy_mm_us,vz_mm_us\n")
+            for name in ("trajectory.json", "trajectory.log", "trajectory.trajectory.parquet"):
+                self.assertFalse((root / name).exists())
             retired = invoke("retired", module="msplatform.backends.simion.mrtof_batch_flight")
             self.assertNotEqual(retired.returncode, 0)
             self.assertIn("No module named", retired.stderr)
             self.assertEqual({path: path.read_bytes() for path in parent_paths}, original)
-            self.assertEqual(hashlib.sha256((root / "current.events.csv").read_bytes()).hexdigest().upper(),
-                             receipt["scientific_event_records"]["events"]["sha256"])
+            self.assertEqual(hashlib.sha256((root / "current.log").read_bytes()).hexdigest().upper(),
+                             receipt["merged_log"]["sha256"])
 
     def test_materializes_one_contiguous_local_id_fly2(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
