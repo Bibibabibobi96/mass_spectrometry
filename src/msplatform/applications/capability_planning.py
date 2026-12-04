@@ -1,5 +1,6 @@
 """Bind current Assembly, solver and source-authority planners without executing."""
 
+import copy
 from collections.abc import Mapping
 from functools import partial
 
@@ -38,8 +39,20 @@ def _plan_geometry_build(compiled, *, run_directory, seed_record, native_path_re
     from msplatform.adapters.simion.geometry_plan import plan_geometry_build
     from msplatform.applications.simion_operations import admit_published_neutral_layout
 
+    canonical_layout = admit_published_neutral_layout(compiled)
+    members = None
+    geometry = compiled.frontend_geometry
+    if (geometry.get('role') in {'simion_neutral_world_collision_geometry',
+                                 'simion_neutral_multi_domain_collision_geometry'}
+            and 'producer_validated_members' not in geometry):
+        from msplatform.components.geometry_members import assembly_geometry_members
+
+        snapshot = copy.deepcopy(geometry['source_snapshot'])
+        members = assembly_geometry_members(snapshot)
+        canonical_layout = snapshot['composition_plan']
     return plan_geometry_build(compiled, run_directory=run_directory, seed_record=seed_record,
-        native_path_resource=native_path_resource, canonical_neutral_layout=admit_published_neutral_layout(compiled))
+        native_path_resource=native_path_resource, canonical_neutral_layout=canonical_layout,
+        admitted_neutral_members=members)
 
 
 def _field_planners():

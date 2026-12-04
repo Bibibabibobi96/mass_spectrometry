@@ -163,6 +163,64 @@ print(module.__file__)
                     injected = dict(plan_args, canonical_neutral_layout=canonical)
                     self.assertEqual(capabilities(dict(query, arguments=injected))['contract_status'], 'rejected')
 
+    def test_public_raw_build_capability_admits_members_before_technical_plan(self):
+        from msplatform.adapters.simion import generic_geometry, geometry_plan
+        from msplatform.adapters.simion.resources import STRUCTURAL_SEEDS
+        from msplatform.capabilities import capabilities
+
+        design, world, multi = current_neutral_numerics()
+        root = Path.cwd() / 'neutral-raw-capability'
+        for slots, request in ((1, world), (2, multi)):
+            with self.subTest(role=request['representation']):
+                compiled = compile_admitted_simion_geometry(design, numerics=request)
+                supplied = dict(compiled=compiled, run_directory=root, native_path_resource=root/'native.lua',
+                    seed_record=dict(zip(('bytes','sha256'), STRUCTURAL_SEEDS[slots]), path=str(root/'seed.iob')))
+                baseline = geometry_plan.plan_geometry_build(**supplied)
+                query = dict(schema_version=1, operation='build_geometry', arguments=supplied)
+                returned = []
+                original = geometry_plan.plan_geometry_build
+
+                def observed(*args, **kwargs):
+                    result = original(*args, **kwargs)
+                    returned.append(result)
+                    return result
+
+                with (patch.object(generic_geometry, 'assembly_geometry_members',
+                                   side_effect=AssertionError('raw capability planner entered Assembly from adapter')),
+                      patch.object(geometry_plan, 'plan_geometry_build', side_effect=observed),
+                      patch('msplatform.execution.owner.run_managed_stage',
+                            side_effect=AssertionError('capability may only plan'))):
+                    report = capabilities(query)
+                    self.assertEqual(report['contract_status'], 'accepted')
+                    self.assertEqual(report['execution_readiness'], 'not_assessed')
+                    self.assertEqual(report['native_qualification'], 'not_granted')
+                    self.assertEqual(returned, [baseline])
+                    self.assertNotIn('producer_validated_members', compiled.frontend_geometry)
+
+                    bad_gem, bad_plan, bad_source = (copy.deepcopy(compiled) for _ in range(3))
+                    bad_gem.frontend_gems[next(iter(bad_gem.frontend_gems))] += '-- changed GEM'
+                    bad_plan.frontend_geometry['source_snapshot']['composition_plan']['scope']['instance_ids'].pop()
+                    bad_source.frontend_geometry['source_snapshot']['components_source'].pop('left')
+                    for invalid, reason in ((bad_gem, 'canonical source'), (bad_plan, 'canonical parent layout'),
+                                            (bad_source, 'source/resolved coverage')):
+                        reply = capabilities(dict(query, arguments=dict(supplied, compiled=invalid)))
+                        self.assertEqual(reply['contract_status'], 'rejected')
+                        self.assertIn(reason, reply['reason']['message'])
+                    for field in ('canonical_neutral_layout', 'admitted_neutral_members'):
+                        injected = capabilities(dict(query, arguments=dict(supplied, **{field: ()})))
+                        self.assertEqual(injected['contract_status'], 'rejected')
+                        self.assertIn('unexpected keyword argument', injected['reason']['message'])
+                    from msplatform.components.geometry_members import assembly_geometry_members
+
+                    snapshot = compiled.frontend_geometry['source_snapshot']
+                    members = assembly_geometry_members(snapshot)
+                    with self.assertRaisesRegex(ValueError, 'admitted canonical plan'):
+                        original(**supplied, admitted_neutral_members=members)
+                    with self.assertRaises(ValueError):
+                        original(**supplied, admitted_neutral_members=members[:-1],
+                                 canonical_neutral_layout=snapshot['composition_plan'])
+                    self.assertEqual(returned, [baseline])
+
     def test_public_build_seals_both_neutral_shapes_before_owner(self):
         import json
         import tempfile

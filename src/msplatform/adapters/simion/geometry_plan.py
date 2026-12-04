@@ -21,20 +21,25 @@ def geometry_plan_source_paths() -> dict[str, Path]:
 
 def plan_geometry_build(compiled: CompiledSimionGeometry, *, run_directory: Path,
                         seed_record: Mapping[str, Any], native_path_resource: Path,
-                        canonical_neutral_layout: Mapping[str, Any] | None = None) -> NativeStagePlan:
+                        canonical_neutral_layout: Mapping[str, Any] | None = None,
+                        admitted_neutral_members: tuple[dict[str, Any], ...] | None = None) -> NativeStagePlan:
     """Plan actual raw builds and source-free IOB save/reopen, without writing.
 
     The supplied structural seed is copied by the admitted owner. Only the
     reviewed Git-controlled four/five-slot seed identities are accepted; no
     author PA is bundled. Tiny neutral placeholders are made privately by Lua.
     Native validation of those seeds remains an explicit subsequent action.
+    Raw admitted members are application facts, not a publication proof.
     """
     root = native_plan_primitives.native_ascii_path(run_directory)
     path_resource = native_plan_primitives.native_ascii_path(native_path_resource)
-    if compiled.frontend_geometry.get("role") == "simion_neutral_multi_domain_collision_geometry":
-        return _plan_neutral_multi_build(compiled, root, seed_record, path_resource, canonical_neutral_layout)
-    if compiled.frontend_geometry.get("role") == "simion_neutral_world_collision_geometry":
-        return _plan_neutral_world_build(compiled, root, seed_record, path_resource, canonical_neutral_layout)
+    role = compiled.frontend_geometry.get("role")
+    if role in {"simion_neutral_world_collision_geometry", "simion_neutral_multi_domain_collision_geometry"}:
+        multi = role == "simion_neutral_multi_domain_collision_geometry"
+        _validate_neutral_build(compiled, multi=multi, canonical_neutral_layout=canonical_neutral_layout,
+                                admitted_neutral_members=admitted_neutral_members)
+        planner = _plan_neutral_multi_build if multi else _plan_neutral_world_build
+        return planner(compiled, root, seed_record, path_resource)
     if compiled.frontend_geometry.get("role") in {"simion_rf_ip_geometry", "simion_oa_mr_complete_geometry", "simion_ip_mr_complete_geometry", "simion_rf_oa_geometry"}:
         return _plan_joint_geometry_build(compiled, root, seed_record, path_resource)
     if compiled.frontend_geometry.get("role") in {"simion_independent_rf_geometry", "simion_independent_oa_geometry"}:
@@ -119,15 +124,36 @@ def plan_geometry_build(compiled: CompiledSimionGeometry, *, run_directory: Path
                            tuple(operations),outputs)
 
 
-def _plan_neutral_multi_build(compiled, root, seed_record, path_resource, canonical_neutral_layout):
-    """Build each complete collision domain in its own N-slot geometry IOB."""
-    from types import SimpleNamespace
-    from .generic_geometry import compile_generic_multi_domain_geometry, validate_published_multi_domain_geometry, _multi_numerics
-    geometry=compiled.frontend_geometry; names=geometry['domain_order']; count=len(names)
+def _validate_neutral_build(compiled, *, multi, canonical_neutral_layout, admitted_neutral_members):
+    from . import generic_geometry as neutral
+
+    geometry = compiled.frontend_geometry
     if 'producer_validated_members' in geometry:
-        validate_published_multi_domain_geometry(compiled, canonical_neutral_layout=canonical_neutral_layout)
-    elif compile_generic_multi_domain_geometry(SimpleNamespace(**copy.deepcopy(geometry['source_snapshot'])), numerics=_multi_numerics(geometry)) != compiled:
-        raise ValueError('multi-domain geometry differs from canonical source')
+        validate = (neutral.validate_published_multi_domain_geometry if multi
+                    else neutral.validate_published_neutral_geometry)
+        validate(compiled, canonical_neutral_layout=canonical_neutral_layout)
+        return
+    snapshot = copy.deepcopy(geometry['source_snapshot'])
+    numerics = neutral._multi_numerics(geometry) if multi else neutral._neutral_numerics(geometry)
+    if admitted_neutral_members is not None:
+        if canonical_neutral_layout != snapshot['composition_plan']:
+            raise ValueError('raw neutral geometry differs from its admitted canonical plan')
+        render = neutral._compile_multi_from_members if multi else neutral._compile_generic_from_members
+        rebuilt = render(snapshot, numerics=numerics, members=admitted_neutral_members)
+    else:
+        # Remaining technical callers still replay raw input; capability supplies admitted facts.
+        from types import SimpleNamespace
+        recompile = (neutral.compile_generic_multi_domain_geometry if multi
+                     else neutral.compile_generic_collision_geometry)
+        rebuilt = recompile(SimpleNamespace(**snapshot), numerics=numerics)
+    if rebuilt != compiled:
+        raise ValueError('multi-domain geometry differs from canonical source' if multi
+                         else 'neutral geometry differs from its canonical source snapshot')
+
+
+def _plan_neutral_multi_build(compiled, root, seed_record, path_resource):
+    """Build each complete collision domain in its own N-slot geometry IOB."""
+    geometry=compiled.frontend_geometry; names=geometry['domain_order']; count=len(names)
     if count not in STRUCTURAL_SEEDS:
         raise ValueError('no registered geometry structural seed for this domain count')
     if set(compiled.frontend_gems)!=set(names) or (seed_record.get('bytes'),str(seed_record.get('sha256','')).lower())!=STRUCTURAL_SEEDS[count]:
@@ -152,22 +178,9 @@ def _plan_neutral_multi_build(compiled, root, seed_record, path_resource, canoni
     return NativeStagePlan(materializations,(dict(source_record=dict(seed_record),destination=str(seed)),),tuple(operations),outputs)
 
 
-def _plan_neutral_world_build(compiled, root, seed_record, path_resource, canonical_neutral_layout):
+def _plan_neutral_world_build(compiled, root, seed_record, path_resource):
     """Build and cold-reopen one explicitly positioned raw collision PA."""
-    from types import SimpleNamespace
-    from .generic_geometry import compile_generic_collision_geometry
     geometry = compiled.frontend_geometry
-    snapshot = geometry['source_snapshot']
-    if 'producer_validated_members' in geometry:
-        from .generic_geometry import validate_published_neutral_geometry
-        validate_published_neutral_geometry(compiled, canonical_neutral_layout=canonical_neutral_layout)
-    else:
-        source = SimpleNamespace(**copy.deepcopy(snapshot))
-        rebuilt = compile_generic_collision_geometry(source, numerics=dict(
-            representation='neutral_world_collision', domain=geometry['domain'], pitch_mm=geometry['pitch_mm'],
-            boundary=geometry['boundary'], metal_witnesses=geometry['metal_witnesses'], void_witnesses=geometry['void_witnesses']))
-        if rebuilt != compiled:
-            raise ValueError('neutral geometry differs from its canonical source snapshot')
     if set(compiled.frontend_gems) != {'world'} or (seed_record.get('bytes'), str(seed_record.get('sha256', '')).lower()) != STRUCTURAL_SEEDS[1]:
         raise ValueError('neutral world geometry requires its registered one-slot seed')
     native_plan_primitives.absolute_path(Path(seed_record['path']))
