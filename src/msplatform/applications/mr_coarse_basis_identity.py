@@ -14,7 +14,8 @@ from typing import Any
 from msplatform.adapters.simion.mr_response_bank import derive_coarse_basis_identity
 from msplatform.adapters.simion.pa_family_records import validate_store_pa_family_cache
 from msplatform.io.file_identity import file_sha256
-from msplatform.results.mr_corridor_inputs import RECIPE_NAME, read_frozen_corridor_inputs
+from msplatform.contracts.mr_corridor_freeze import RECIPE_NAME
+from msplatform.results.mr_corridor_inputs import read_frozen_corridor_inputs
 from msplatform.applications.mr_response_bank_worker import require_identity_output_disjoint
 from msplatform.execution.recorded_file_removal import write_json_atomic
 

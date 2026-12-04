@@ -184,7 +184,8 @@ class ChangedGateContractTests(unittest.TestCase):
         }
         for path in ('applications/mr_corridor_preparation.py',
                      'adapters/simion/resources/run_native_corridor_response_bank.ps1',
-                     'results/mr_corridor_inputs.py'):
+                     'results/mr_corridor_inputs.py',
+                     'contracts/mr_corridor_freeze.py'):
             with self.subTest(path=path):
                 request, _ = self.plan('-ChangedPath', f'src/msplatform/{path}')
                 selected = [row for row in request['stages'] if row['selected']]

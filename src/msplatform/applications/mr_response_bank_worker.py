@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 from msplatform.adapters.simion import mr_response_bank as _bank
 from msplatform.results import mr_corridor_inputs as _inputs
-from msplatform.results.mr_corridor_inputs import FROZEN_NAMES
+from msplatform.contracts.mr_corridor_freeze import FROZEN_NAMES
 from msplatform.contracts.machine_contracts import ModelContractError
 from msplatform.io.file_identity import file_sha256
 

@@ -29,10 +29,9 @@ from msplatform.adapters.simion.mr_corridor_identity import (
     build_native_corridor_identity,
     native_corridor_family_filenames,
 )
-from msplatform.results.mr_corridor_inputs import IDENTITY_NAME, MANIFEST_NAME, PLAN_NAME, RECIPE_NAME
+from msplatform.contracts.mr_corridor_freeze import IDENTITY_NAME, MANIFEST_NAME, PLAN_NAME, PUBLICATION_NAMES, RECIPE_NAME
 
 
-FROZEN_NAMES = (PLAN_NAME, IDENTITY_NAME, RECIPE_NAME, MANIFEST_NAME)
 PROJECT_ID = "multi_reflection_tof"
 RESPONSE_BANK_MODE = "native_corridor_detached_response_bank"
 FREEZE_RELATIVE_DIRECTORY = Path("inputs") / "native_corridor_freeze"
@@ -168,15 +167,15 @@ def _file_record(path: Path) -> dict[str, Any]:
 def _same_frozen_directory(existing: Path, staged: Path) -> bool:
     if not existing.is_dir() or existing.is_symlink():
         return False
-    if {item.name for item in existing.iterdir()} != set(FROZEN_NAMES):
+    if {item.name for item in existing.iterdir()} != set(PUBLICATION_NAMES):
         return False
-    return all((existing / name).read_bytes() == (staged / name).read_bytes() for name in FROZEN_NAMES)
+    return all((existing / name).read_bytes() == (staged / name).read_bytes() for name in PUBLICATION_NAMES)
 
 
 def _seal_frozen_directory(directory: Path) -> None:
     """Make the four small frozen contracts read-only after publication."""
 
-    for name in FROZEN_NAMES:
+    for name in PUBLICATION_NAMES:
         path = directory / name
         path.chmod(path.stat().st_mode & ~stat.S_IWRITE)
 
@@ -336,7 +335,7 @@ def freeze_native_corridor_inputs(*, accelerator_geometry_authority, physical_mo
             "files": files,
         }
         (stage / MANIFEST_NAME).write_bytes(_canonical_json(manifest))
-        if {item.name for item in stage.iterdir()} != set(FROZEN_NAMES):
+        if {item.name for item in stage.iterdir()} != set(PUBLICATION_NAMES):
             raise ModelContractError("corridor freeze staging contains unexpected files")
         if output_directory.exists():
             if not _same_frozen_directory(output_directory, stage):
@@ -361,7 +360,7 @@ def freeze_native_corridor_inputs(*, accelerator_geometry_authority, physical_mo
             "disposition": disposition,
             "output_directory": str(output_directory),
             "pa_family_cache_key": manifest["pa_family_cache_key"],
-            "files": list(FROZEN_NAMES),
+            "files": list(PUBLICATION_NAMES),
         }
     finally:
         if stage.exists():

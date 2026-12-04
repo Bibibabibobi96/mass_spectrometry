@@ -33,7 +33,7 @@ PROJECT = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi
 
 def frozen_inputs_at(root):
     """Tiny metadata-only recorded package; never a native field qualification."""
-    from msplatform.results.mr_corridor_inputs import FROZEN_NAMES
+    from msplatform.contracts.mr_corridor_freeze import FROZEN_NAMES
     root.mkdir()
     identity = {key:{} for key in ('geometry','gem','basis_namespace','mesh','grid_phase',
         'simion_identity','refine_policy','builder_identity')}
@@ -50,7 +50,7 @@ def frozen_inputs_at(root):
 
 
 def rewrite_fixture_recipe(frozen, recipe):
-    from msplatform.results.mr_corridor_inputs import RECIPE_NAME, MANIFEST_NAME, FROZEN_NAMES
+    from msplatform.contracts.mr_corridor_freeze import RECIPE_NAME, MANIFEST_NAME, FROZEN_NAMES
     (frozen/RECIPE_NAME).write_text(json.dumps(recipe),encoding='utf-8')
     manifest = json.loads((frozen/MANIFEST_NAME).read_text(encoding='utf-8'))
     manifest['files'] = [{'name':name,'bytes':(frozen/name).stat().st_size,
@@ -253,7 +253,7 @@ function Write-RunJson {param($Path,$Depth,$Value) $Value|ConvertTo-Json -Depth 
     def test_response_contract_identity_tracks_canonical_body(self) -> None:
         from msplatform.adapters.simion import mr_response_bank as response_bank
         from msplatform.applications.mr_response_bank_worker import prepare_response_bank_identity
-        from msplatform.results.mr_corridor_inputs import FROZEN_NAMES
+        from msplatform.contracts.mr_corridor_freeze import FROZEN_NAMES
         from msplatform.adapters.simion.pa_identity import canonical_pa_family_cache_key
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -296,8 +296,8 @@ function Write-RunJson {param($Path,$Depth,$Value) $Value|ConvertTo-Json -Depth 
 
     def test_cache_identity_excludes_run_specific_freeze_manifest_hash(self) -> None:
         source = (PROJECT.parents[3] / 'src/msplatform/results/mr_corridor_inputs.py').read_text(encoding='utf-8-sig')
-        self.assertIn('set(FROZEN_NAMES[:3])', source)
-        self.assertNotIn('for name in FROZEN_NAMES\n', source)
+        self.assertIn('set(_freeze.FROZEN_NAMES[:3])', source)
+        self.assertNotIn('for name in _freeze.FROZEN_NAMES\n', source)
 
     def test_private_receipt_selects_only_detached_runtime_inputs(self) -> None:
         with TemporaryDirectory() as temporary:
@@ -315,7 +315,8 @@ function Write-RunJson {param($Path,$Depth,$Value) $Value|ConvertTo-Json -Depth 
         })
 
     def test_small_frozen_reader_uses_same_verified_bytes_and_refuses_tamper(self):
-        from msplatform.results.mr_corridor_inputs import FROZEN_NAMES, read_frozen_corridor_inputs
+        from msplatform.contracts.mr_corridor_freeze import FROZEN_NAMES
+        from msplatform.results.mr_corridor_inputs import read_frozen_corridor_inputs
         with TemporaryDirectory() as temporary:
             root = Path(temporary)/'frozen'
             documents = frozen_inputs_at(root)
@@ -331,6 +332,11 @@ function Write-RunJson {param($Path,$Depth,$Value) $Value|ConvertTo-Json -Depth 
             self.assertEqual(sorted(reads),sorted(FROZEN_NAMES))
             self.assertEqual(hashes,{name:file_sha256(root/name).upper() for name in FROZEN_NAMES[:3]})
             self.assertEqual(before,{name:(root/name).read_bytes() for name in FROZEN_NAMES})
+            missing = root / FROZEN_NAMES[1]
+            missing.unlink()
+            with self.assertRaisesRegex(ValueError, 'frozen input inventory differs'):
+                read_frozen_corridor_inputs(root)
+            missing.write_bytes(before[missing.name])
             (root/FROZEN_NAMES[1]).write_bytes(b'{}')
             with self.assertRaisesRegex(ValueError,'frozen input identity differs'):
                 read_frozen_corridor_inputs(root)
@@ -342,7 +348,7 @@ function Write-RunJson {param($Path,$Depth,$Value) $Value|ConvertTo-Json -Depth 
                 read_frozen_corridor_inputs(root)
 
     def test_private_identity_worker_refuses_source_aliases_before_writing(self):
-        from msplatform.results.mr_corridor_inputs import FROZEN_NAMES
+        from msplatform.contracts.mr_corridor_freeze import FROZEN_NAMES
         from msplatform.applications.mr_response_bank_worker import require_identity_output_disjoint
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -415,7 +421,7 @@ function Write-RunJson {param($Path,$Depth,$Value) $Value|ConvertTo-Json -Depth 
 
     def test_coarse_identity_uses_current_store_records_without_payload_reread(self):
         from msplatform.applications.mr_coarse_basis_identity import prepare_identity
-        from msplatform.results.mr_corridor_inputs import RECIPE_NAME,FROZEN_NAMES
+        from msplatform.contracts.mr_corridor_freeze import RECIPE_NAME,FROZEN_NAMES
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
             frozen,manifest,builder,executable,recipe,records = coarse_identity_inputs_at(root)
@@ -435,7 +441,7 @@ function Write-RunJson {param($Path,$Depth,$Value) $Value|ConvertTo-Json -Depth 
 
     def test_coarse_identity_worker_outside_checkout_rejects_archive_foreign_and_alias(self):
         from importlib.util import find_spec
-        from msplatform.results.mr_corridor_inputs import RECIPE_NAME,FROZEN_NAMES
+        from msplatform.contracts.mr_corridor_freeze import RECIPE_NAME,FROZEN_NAMES
         self.assertIsNone(find_spec('msplatform.backends.simion.native_corridor_coarse_basis_bank'))
         with TemporaryDirectory() as temporary:
             root = Path(temporary)

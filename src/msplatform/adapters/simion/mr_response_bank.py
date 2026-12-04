@@ -16,7 +16,7 @@ from msplatform.adapters.simion.standalone_pa_response_set import (
     write_standalone_pa_response_set,
 )
 from msplatform.contracts.machine_contracts import ModelContractError
-from msplatform.results.mr_corridor_inputs import FROZEN_NAMES, _sha256
+from msplatform.contracts.mr_corridor_freeze import FROZEN_NAMES, validate_sha256
 
 RECEIPT_NAME = "mrtof_analyzer_corridor.standalone_responses.json"
 RAW_NAME = "mrtof_analyzer_corridor.pa#"
@@ -63,7 +63,7 @@ def derive_response_bank_identity(
         "geometry": {
             "component_role": "mrtof_native_corridor_detached_response_bank",
             "frozen_package_sha256": {
-                name: _sha256(frozen_package_sha256[name], label="frozen package hash")
+                name: validate_sha256(frozen_package_sha256[name], label="frozen package hash")
                 for name in FROZEN_NAMES[:3]
             },
             "source_corridor_geometry": native_identity["geometry"],
@@ -90,7 +90,7 @@ def derive_response_bank_identity(
         },
         "builder_identity": {
             "response_bank_adapter_sha256": file_sha256(Path(__file__)).upper(),
-            **{name:_sha256(value,label='response bank admission source hash')
+            **{name:validate_sha256(value,label='response bank admission source hash')
                for name,value in admission_source_sha256.items()},
             "geometry_generator_sha256": file_sha256(adapter_root / "mr_corridor_geometry.py").upper(),
             "legacy_private_worker_sha256": file_sha256(native_resource_path("run_native_corridor_qualification.ps1")).upper(),
@@ -196,12 +196,12 @@ def derive_coarse_basis_identity(
         "surface": manifest["identity"]["surface"],
         "simion_identity": {
             "release": simion_release,
-            "executable_sha256": _sha256(simion_executable_sha256,label="coarse donor executable hash"),
+            "executable_sha256": validate_sha256(simion_executable_sha256,label="coarse donor executable hash"),
         },
         "refine_policy": {"mode": "native_refine_one_physical_solution_per_member"},
         "builder_identity": {
             "path": "src/msplatform/adapters/simion/resources/build_component_basis.lua",
-            "sha256": _sha256(builder_sha256,label="coarse donor builder hash"),
+            "sha256": validate_sha256(builder_sha256,label="coarse donor builder hash"),
         },
     }
     canonical_pa_family_cache_key(identity)
