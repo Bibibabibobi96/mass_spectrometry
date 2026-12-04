@@ -6,7 +6,7 @@ import unittest
 
 from msplatform.examples import load_example
 from msplatform.recipes import load_recipe
-from msplatform.workflows.mass_scan import prepare_mass_scan
+from msplatform.particle_release.authoring import prepare_mass_scan
 from msplatform.workflows.native_tracing import preflight_native
 
 
@@ -14,6 +14,13 @@ EXAMPLES = Path(__file__).resolve().parents[2]/'src/msplatform/examples'
 
 
 class NativeMassScanExampleTests(unittest.TestCase):
+    def test_retired_mass_scan_module_cannot_start(self):
+        import importlib.util
+        import runpy
+        self.assertIsNone(importlib.util.find_spec("msplatform.workflows.mass_scan"))
+        with self.assertRaises(ImportError):
+            runpy.run_module("msplatform.workflows.mass_scan", run_name="__main__")
+
     def test_original_science_and_recording_are_identical(self):
         original=load_example('oa_split_tof_native_small_v1').document
         example=load_example('oa_split_tof_mass_scan_small_v1').document

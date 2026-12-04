@@ -1883,6 +1883,20 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [
+              {"exact": "src/msplatform/particle_release/authoring.py", "reason": "species_batch_release_authoring_changed"},
+              {"exact": "src/msplatform/results/model.py", "reason": "species_batch_merge_changed"},
+              {"exact": "src/msplatform/results/particle_data.py", "reason": "species_detection_results_changed"}
+            ],
+            "modules": [
+              "tests/contracts/test_mass_scan.py",
+              "tests/contracts/test_native_mass_scan_example.py",
+              "tests/contracts/test_scalar_workflow.py",
+              "tests/contracts/test_installed_scientific_core.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [{"exact": "src/msplatform/results/artifacts.py", "reason": "opened_field_member_record_changed"}],
             "modules": [
               "tests/contracts/test_simion_model_open.py",

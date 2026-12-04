@@ -320,7 +320,7 @@ with section_timing('b_native_preflight', sys.argv[2]):
     from msplatform.backends import simion as installed_simion
     from msplatform.contracts.machine_contracts import ContractError as InstalledContractError
     from msplatform.recipes import load_recipe as installed_load_recipe
-    from msplatform.workflows.mass_scan import prepare_mass_scan as installed_prepare_mass_scan
+    from msplatform.particle_release.authoring import prepare_mass_scan as installed_prepare_mass_scan
     from msplatform.workflows.native_tracing import preflight_native as installed_preflight
     from msplatform.inputs.native_trace_request import NativeTraceRequest as InstalledNativeTraceRequest
     installed_expected = json.loads((root / 'installed_b_resource_hashes.json').read_text(encoding='utf-8'))
@@ -559,7 +559,8 @@ with section_timing('b_native_preflight', sys.argv[2]):
         raise AssertionError('legacy composite author remains registered')
     assert not pathlib.Path(installed_examples.__file__).with_name('rf_oatof_functional_v1.json').exists()
     assert importlib.util.find_spec('msplatform.backends.simion.mass_spectrum') is None
-    for installed_name in ('msplatform.workflows.native_tracing','msplatform.workflows.mass_scan','msplatform.backends.simion.operations'):
+    assert installed_missing_module('msplatform.workflows.mass_scan')
+    for installed_name in ('msplatform.workflows.native_tracing','msplatform.particle_release.authoring','msplatform.backends.simion.operations'):
         assert pathlib.Path(sys.modules[installed_name].__file__).resolve().is_relative_to(installed_purelib), installed_name
     from msplatform.results import single_reflection_continuation as installed_continuation
     import inspect as installed_inspect

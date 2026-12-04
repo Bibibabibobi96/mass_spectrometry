@@ -265,3 +265,55 @@ def author_release(spec: Mapping, *, clock: ClockIdentity, instrument_origin_us:
         realization=dict(spec=original_spec, generator_rows=copy.deepcopy(generated), source_id_map=mapping,
                          time_mapping=dict(instrument_origin_us=instrument_origin_us, native_origin_us=0.,
                                            sampler_time_unit="s", instrument_time_unit="us")))
+
+
+def prepare_mass_scan(request: Mapping[str, Any]) -> list:
+    """Freeze one canonical realization per species with globally unique IDs.
+
+    Omitted IDs allocate the lowest unused positive integers in species order.
+    Explicit weight maps for omitted IDs use the sampler's local IDs 1..N.
+    Each returned realization records its actual ID mapping and source specification.
+    """
+    if (not isinstance(request, Mapping) or set(request) != {'schema_version', 'role', 'species_requests'}
+            or type(request['schema_version']) is not int or request['schema_version'] != 1
+            or request['role'] != 'canonical_mass_scan_request'
+            or not isinstance(request['species_requests'], list) or not request['species_requests']):
+        raise ValueError('mass scan requires a nonempty canonical species request list')
+    requests = copy.deepcopy(request['species_requests'])
+    if any(not isinstance(row, dict) for row in requests):
+        raise ValueError('species requests must be objects')
+    species = [row.get('species_id') for row in requests]
+    if any(not isinstance(x, str) or not x.strip() for x in species) or len(set(species)) != len(species):
+        raise ValueError('mass scan species IDs must be nonempty and unique')
+    if any(row.get('clock') != requests[0].get('clock') for row in requests):
+        raise ValueError('mass scan species must share the same clock identity')
+    used = set()
+    for row in requests:
+        ids = row.get('particle_ids')
+        if ids is not None:
+            if (not isinstance(ids, list) or any(type(pid) is not int or not 0 < pid < 2**63 for pid in ids)
+                    or len(set(ids)) != len(ids) or used.intersection(ids)):
+                raise ValueError('explicit mass scan particle IDs must be globally unique positive int64')
+            used.update(ids)
+    next_id = 1
+    for row in requests:
+        if row.get('particle_ids') is not None:
+            continue
+        count = row.get('release_spec', {}).get('particle_count')
+        if type(count) is not int or count <= 0:
+            raise ValueError('species particle_count must be positive integer')
+        ids = []
+        while len(ids) < count:
+            if next_id >= 2**63:
+                raise ValueError('mass scan particle IDs exceed int64')
+            if next_id not in used:
+                ids.append(next_id)
+                used.add(next_id)
+            next_id += 1
+        weights = row.get('relative_weights')
+        if weights is not None:
+            if not isinstance(weights, Mapping) or set(weights) != {str(i) for i in range(1, count + 1)}:
+                raise ValueError('implicit ID weights must use canonical species-local keys 1..N')
+            row['relative_weights'] = {str(pid): weights[str(i)] for i, pid in enumerate(ids, 1)}
+        row['particle_ids'] = ids
+    return [sample_release(row) for row in requests]

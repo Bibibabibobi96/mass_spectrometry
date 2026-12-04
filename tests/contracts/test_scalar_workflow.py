@@ -217,7 +217,7 @@ class ScalarWorkflowTests(unittest.TestCase):
     def test_birth_must_match_frozen_source_and_mass_scan_allocated_ids(self):
         from msplatform.workflows.scalar_tracing import run_scalar_stages
         from msplatform.particle_release import sample_release
-        from msplatform.workflows.mass_scan import prepare_mass_scan
+        from msplatform.particle_release.authoring import prepare_mass_scan
         admitted = self.compile()
         release = self.recipe["study"]["document"]["release"]
         original = sample_release(release)

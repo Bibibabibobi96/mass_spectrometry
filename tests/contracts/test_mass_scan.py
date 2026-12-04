@@ -11,7 +11,9 @@ from msplatform.backends.simion.particle_data import adapt_native_results
 from msplatform.physics import CONSTANTS
 from tests.contracts.test_support.species import fixture_ion_species
 from msplatform.results.particle_data import read_particle_data, write_particle_data
-from msplatform.workflows.mass_scan import prepare_mass_scan, merge_mass_scan, analyze_mass_scan
+from msplatform.particle_release.authoring import prepare_mass_scan
+from msplatform.results.model import merge_complete_trace_batches
+from msplatform.results.particle_data import summarize_species_detection
 
 
 def request(name, n, charge=1):
@@ -32,13 +34,13 @@ class MassScanTests(unittest.TestCase):
         source, collection, bindings = particle_fixture.SimionParticleDataTests.collected_fixture()
         batch = adapt_native_results(source, collection, backend_version='fixture', observation_bindings=bindings,
             observation_times_us=[1.5], constants=CONSTANTS, detector_instance=4)
-        merged = merge_mass_scan([batch])
+        merged = merge_complete_trace_batches([batch])
         with TemporaryDirectory() as folder:
             root = Path(folder)
             write_particle_data(root, merged, metadata=dict(schema_version=2, initial_state_basis='native_birth_verified',
                 frame_id='world', clock=dict(clock_epoch_id='epoch', authority_sha256='a'*64), species=fixture_ion_species(merged.initial_states)))
             data = read_particle_data(root)
-            analysis = analyze_mass_scan(data)
+            analysis = summarize_species_detection(data)
         self.assertEqual([row['detected_count'] for row in analysis['species']], [1, 0, 0])
         self.assertTrue(all(row['peak_analysis']['status'] == 'not_applicable' for row in analysis['species']))
         self.assertEqual(analysis['calibration_analysis']['status'], 'not_applicable')
@@ -61,13 +63,13 @@ class MassScanTests(unittest.TestCase):
                 'complete' if index == 0 else 'unavailable', list(ids),
                 reason=None if index == 0 else 'detector_observation_unsupported')
             results.append(part)
-        merged = merge_mass_scan(results)
+        merged = merge_complete_trace_batches(results)
         with TemporaryDirectory() as folder:
             root = Path(folder)
             write_particle_data(root, merged, metadata=dict(schema_version=2, initial_state_basis='native_birth_verified',
                 frame_id='world', clock=dict(clock_epoch_id='epoch', authority_sha256='a'*64), species=fixture_ion_species(merged.initial_states)))
             data = read_particle_data(root)
-            analysis = analyze_mass_scan(data)
+            analysis = summarize_species_detection(data)
         self.assertEqual(analysis['summary']['detector_observation']['status'], 'unavailable')
         self.assertIsNone(analysis['summary']['detection_efficiency'])
         self.assertEqual(analysis['species'][0]['detected_count'], 1)
@@ -86,10 +88,10 @@ class MassScanTests(unittest.TestCase):
         batch.events = []
         batch.data_integrity['detector_observation'] = detector_observation('unavailable',
             [row['particle_id'] for row in batch.initial_states], reason='detector_observation_unsupported')
-        result = merge_mass_scan([batch])
+        result = merge_complete_trace_batches([batch])
         data = dict(initial_states=result.initial_states, terminal_states=result.terminal_states, events=result.events,
                     trajectories=result.trajectories, execution_status=result.execution_status, data_integrity=result.data_integrity)
-        analysis = analyze_mass_scan(data)
+        analysis = summarize_species_detection(data)
         self.assertIsNone(analysis['summary']['detection_efficiency'])
         self.assertEqual(analysis['summary']['arrival_analysis']['status'], 'unavailable')
         self.assertTrue(all(item['detection_fraction'] is None for item in analysis['species']))
@@ -115,10 +117,10 @@ class MassScanTests(unittest.TestCase):
             result = read_observations(path, initial_states=source, epoch_us=10, backend_version='COMSOL 6.4',
                 observation_times_us=[10, 12], position_atol_m=1e-12, velocity_atol_m_s=1e-9,
                 boundary_policy='metal_and_outer_freeze_ideal_pass')
-            merged = merge_mass_scan([result])
+            merged = merge_complete_trace_batches([result])
             write_particle_data(root, merged, metadata=dict(schema_version=2, initial_state_basis='native_birth_verified',
                 frame_id='world', clock=dict(clock_epoch_id='epoch', authority_sha256='a'*64), species=fixture_ion_species(merged.initial_states)))
-            analysis = analyze_mass_scan(read_particle_data(root))
+            analysis = summarize_species_detection(read_particle_data(root))
         self.assertEqual(analysis['summary']['census']['counts']['unknown'], 1)
         self.assertIsNone(analysis['summary']['detection_efficiency'])
         self.assertIsNone(analysis['species'][0]['detection_fraction'])
@@ -145,7 +147,7 @@ class MassScanTests(unittest.TestCase):
         self.assertEqual(batch.data_integrity['status'], 'incomplete')
         self.assertEqual(batch.data_integrity['detector_observation']['status'], 'incomplete')
         with self.assertRaises(ValueError):
-            merge_mass_scan([batch])
+            merge_complete_trace_batches([batch])
 
     def test_canonical_sampler_preserves_species_counts_charge_weights_and_ids(self):
         one = prepare_mass_scan(scan(request('one', 1)))
@@ -193,10 +195,10 @@ class MassScanTests(unittest.TestCase):
         collection['canonical_events'] = []
         batch = adapt_native_results(source, collection, backend_version='fixture', observation_bindings=bindings,
             observation_times_us=[1.5], constants=CONSTANTS, detector_instance=4)
-        result = merge_mass_scan([batch])
+        result = merge_complete_trace_batches([batch])
         data = dict(initial_states=result.initial_states, terminal_states=result.terminal_states, events=result.events,
                     trajectories=result.trajectories, execution_status=result.execution_status, data_integrity=result.data_integrity)
-        analysis = analyze_mass_scan(data)
+        analysis = summarize_species_detection(data)
         self.assertTrue(all(row['detection_fraction'] == 0 for row in analysis['species']))
         self.assertEqual(analysis['calibration_analysis']['status'], 'not_applicable')
         partitions = []
@@ -208,17 +210,17 @@ class MassScanTests(unittest.TestCase):
             mask = np.isin(part.trajectories['particle_id'], list(ids))
             part.trajectories = {k: v[mask] for k, v in part.trajectories.items()}
             partitions.append(part)
-        joined = merge_mass_scan(partitions)
+        joined = merge_complete_trace_batches(partitions)
         self.assertEqual(joined.initial_states, result.initial_states)
         self.assertEqual(joined.terminal_states, result.terminal_states)
         np.testing.assert_array_equal(joined.trajectories['particle_id'], result.trajectories['particle_id'])
-        with self.assertRaises(ValueError): merge_mass_scan([batch, batch])
+        with self.assertRaises(ValueError): merge_complete_trace_batches([batch, batch])
         missing = copy.deepcopy(batch)
         missing.terminal_states.pop()
-        with self.assertRaises(ValueError): merge_mass_scan([missing])
+        with self.assertRaises(ValueError): merge_complete_trace_batches([missing])
         incomplete = copy.deepcopy(batch)
         incomplete.data_integrity['status'] = 'incomplete'
-        with self.assertRaises(ValueError): merge_mass_scan([incomplete])
+        with self.assertRaises(ValueError): merge_complete_trace_batches([incomplete])
 
 
 if __name__ == '__main__':

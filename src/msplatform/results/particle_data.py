@@ -253,3 +253,73 @@ def _summarize_particle_data(data: Mapping[str, Any], *, legacy: bool) -> dict[s
         result["detector_observation"] = {"status": observation_status,
                                           "reason": record["reason"] if record is not None else "legacy_unqualified"}
     return result
+
+
+def summarize_species_detection(data: Mapping[str, Any]) -> dict[str, Any]:
+    """Report cohort detection and analysis admission independently of tracing."""
+    lineage = {row.get('lineage_status') for row in data['initial_states']}
+    if lineage not in ({'primary_birth'}, {'unavailable_initial_snapshot'}):
+        raise ValueError('analysis requires one supported initial lineage contract')
+    _validate_records(dict(data, schema_version=2 if lineage == {'primary_birth'} else 1))
+    summary = summarize_particle_data(data)
+    if summary['execution_status'] != 'succeeded' or summary['data_integrity'].get('status') != 'complete' or summary['missing_terminal_ids']:
+        raise ValueError('analysis requires a complete successful census')
+    initial = data['initial_states']
+    by_id = {row['particle_id']: row for row in initial}
+    if len(by_id) != len(initial):
+        raise ValueError('duplicate mother IDs')
+    species = list(dict.fromkeys(row['species_id'] for row in initial))
+    detected = {row['particle_id'] for row in data['terminal_states'] if row['physical_outcome'] == 'detected'}
+    rows = []
+    eligible_mz = set()
+    unavailable_species = False
+    batches = data['data_integrity'].get('batch_integrity')
+    def detector_complete(cohort):
+        expected = {row['particle_id'] for row in cohort}
+        records = ([item.get('detector_observation') for item in batches] if isinstance(batches, list)
+                   else [data['data_integrity'].get('detector_observation')])
+        covered = set()
+        seen = set()
+        from msplatform.results.detector_observation import validate_detector_observation
+        mother = set(by_id)
+        for record in records:
+            if not isinstance(record, dict):
+                continue
+            validate_detector_observation(record, record.get('cohort_particle_ids', []))
+            record_ids = set(record['cohort_particle_ids'])
+            if not record_ids <= mother or seen.intersection(record_ids):
+                raise ValueError('detector batch coverage overlaps or exceeds the mother cohort')
+            seen.update(record_ids)
+            overlap = expected.intersection(record.get('cohort_particle_ids', []))
+            if overlap and record.get('status') == 'complete':
+                covered.update(overlap)
+        return covered == expected
+    for sid in species:
+        cohort = [row for row in initial if row['species_id'] == sid]
+        identities = {(row['mass_kg'], row['charge_state']) for row in cohort}
+        if len(identities) != 1:
+            raise ValueError('species mass and charge must remain constant')
+        mass, charge = next(iter(identities))
+        if type(charge) is not int or charge == 0:
+            raise ValueError('species charge must be nonzero integer')
+        hits = sum(row['particle_id'] in detected for row in cohort)
+        available = detector_complete(cohort)
+        unavailable_species |= not available
+        if available and hits >= 3:
+            eligible_mz.add(mass / abs(charge))
+        row = dict(species_id=sid, particle_count=len(cohort), detected_count=hits if available else None,
+                   detection_fraction=hits / len(cohort) if available else None,
+                   weighted_detection_fraction=(math.fsum(item['weight'] for item in cohort if item['particle_id'] in detected)
+                       / math.fsum(item['weight'] for item in cohort)) if available else None,
+                   peak_analysis=dict(status=('applicable' if hits >= 3 else 'not_applicable') if available else 'unavailable',
+                       reason=(None if hits >= 3 else 'insufficient_detected_particles') if available else 'detector_observation_unavailable'))
+        if not available:
+            row['observed_detected_count'] = hits
+        rows.append(row)
+    calibration_status = ('applicable' if len(eligible_mz) >= 3 else
+                          'unavailable' if unavailable_species else 'not_applicable')
+    return dict(summary=summary, species=rows,
+                calibration_analysis=dict(status=calibration_status,
+                    reason=None if calibration_status == 'applicable' else
+                           'detector_observation_unavailable' if calibration_status == 'unavailable' else
+                           'insufficient_distinct_species_with_detected_particles'))

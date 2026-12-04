@@ -57,7 +57,7 @@ def _assembly(recipe: dict):
 def _realizations(release, *, resource_root=None):
     from msplatform.particle_release import load_recorded_release, sample_release
     if release["role"] == "canonical_mass_scan_request":
-        from .mass_scan import prepare_mass_scan
+        from msplatform.particle_release.authoring import prepare_mass_scan
         return prepare_mass_scan(release)
     if release["role"] == "canonical_recorded_birth_request":
         if resource_root is None:
@@ -1035,7 +1035,8 @@ def _execute(store, recipe, context, run_id, work, reservation, source_revision,
             case_prefix = "" if case is None else "case_" + case["id"] + "_"
             case_path = work if collection_cases is None else work / "cases" / f"{case_index:04d}"
             case_path.mkdir(parents=True, exist_ok=True)
-            from .mass_scan import merge_mass_scan, analyze_mass_scan
+            from msplatform.results.model import merge_complete_trace_batches
+            from msplatform.results.particle_data import summarize_species_detection
             batches, common = [], None
             for ordinal, particles in enumerate(cohort):
                 if comsol:
@@ -1149,14 +1150,14 @@ def _execute(store, recipe, context, run_id, work, reservation, source_revision,
             results = [TraceResult(**{key: batch[key] for key in ("initial_states", "terminal_states", "events", "trajectories", "execution_status", "data_integrity")})
                        for batch in batches]
             if all(result.execution_status == "succeeded" and result.data_integrity.get("status") == "complete" for result in results):
-                merged = merge_mass_scan(results)
+                merged = merge_complete_trace_batches(results)
             else:
                 from msplatform.results.model import merge_trace_batches
                 merged = merge_trace_batches(batches)
             write_particle_data(case_path, merged, metadata={"schema_version": 2, **common, "species": recipe["species"]})
             data = read_particle_data(case_path)
             if data["execution_status"] == "succeeded" and data["data_integrity"].get("status") == "complete":
-                _write(case_path / "analysis.json", analyze_mass_scan(data))
+                _write(case_path / "analysis.json", summarize_species_detection(data))
             else:
                 _write(case_path / "analysis.json", {"status": "not_applicable", "reason": "incomplete_or_failed_tracing"})
             summary = summarize_particle_data(data)
