@@ -145,7 +145,7 @@ def _parameterized_static_plan(binding: Mapping[str, Any], manifest: Path,
         raise ModelContractError("parameterized field saved mesh origin differs")
     # The grid request identifies the saved mesh, not this solve's voltage
     # target. Use the actual full authority verified above for consumption.
-    plan = {**plan, "candidate_authority": copy.deepcopy(authority)}
+    plan = {**plan, "voltage_authority": copy.deepcopy(authority)}
     model_record = record(source_manifest, Path(export["source_mph"]))
     if diagnostic is not None:
         native_log = source_manifest.parent / "logs" / "native.log"

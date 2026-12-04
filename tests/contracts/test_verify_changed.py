@@ -175,6 +175,18 @@ class ChangedGateContractTests(unittest.TestCase):
                   for value in row['command']['arguments'][2:]}
         self.assertIn('tests.contracts.test_installed_scientific_core', common)
 
+    def test_mr_comsol_voltage_authority_routes_actual_consumers(self) -> None:
+        required = {
+            "test_corridor_field_provider", "test_downstream_fixed_grid_workpoint",
+            "test_static_field_binding", "test_static_workpoint_iteration",
+        }
+        request, _ = self.plan("-ChangedPath", "src/msplatform/applications/mr_corridor_field.py")
+        mr = next(row for row in request["stages"]
+                  if row["selected"] and row["name"] == "multi_reflection_tof_static")
+        selected = [module.rsplit(".", 1)[-1] for module in mr["command"]["parameters"]["ChangedTestModules"]]
+        for module in required:
+            self.assertEqual(selected.count(module), 1)
+
     def test_mr_corridor_preparation_selects_actual_consumers_and_installation(self):
         required = {
             'tests.components.multi_reflection_tof.analysis.test_native_corridor_freeze',

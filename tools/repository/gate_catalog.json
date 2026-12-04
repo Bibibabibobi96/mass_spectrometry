@@ -5046,7 +5046,7 @@
           "reason": "mr_reference_field_authority_changed"
         },
         {
-          "regex": "^src/msplatform/(?:assembly/models/mr_static_field|adapters/comsol/static_field_source|adapters/simion/(?:refine_numerics|collision_pa|scalar_binding_transport))\\.py$",
+          "regex": "^src/msplatform/(?:applications/mr_corridor_field|assembly/models/mr_static_field|adapters/comsol/static_field_source|adapters/simion/(?:refine_numerics|collision_pa|scalar_binding_transport))\\.py$",
           "reason": "mr_static_field_current_owners_changed"
         },
         {
@@ -5857,6 +5857,16 @@
             "modules": [
               "tests/components/multi_reflection_tof/analysis/test_static_field_binding.py",
               "tests/components/multi_reflection_tof/analysis/test_native_static_field_provider_runner.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"regex": "^src/msplatform/(?:applications/mr_corridor_field|assembly/models/mr_static_field|adapters/comsol/static_field_source)\\.py$", "reason": "mr_comsol_voltage_authority_consumer_changed"}],
+            "modules": [
+              "tests/components/multi_reflection_tof/analysis/test_corridor_field_provider.py",
+              "tests/components/multi_reflection_tof/analysis/test_downstream_fixed_grid_workpoint.py",
+              "tests/components/multi_reflection_tof/analysis/test_static_field_binding.py",
+              "tests/components/multi_reflection_tof/analysis/test_static_workpoint_iteration.py"
             ],
             "dependency_profile": "locked"
           },

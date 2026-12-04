@@ -141,7 +141,7 @@ class StaticFieldIdentityTest(unittest.TestCase):
         if numerics is not None:
             solver.update(numerics)
         compiled = copy.deepcopy(plan)
-        compiled["candidate_authority"] = copy.deepcopy(binding["authority"])
+        compiled["voltage_authority"] = copy.deepcopy(binding["authority"])
         export_plan = dict(source_model_summary="/field/summary.json",artifact_retention={},resource_threshold_action="warn",
                            solve_memory_bytes=1,solve_seconds=1,artifact_budget_bytes=1) if ordinary else plan
         plan_name = "diagnostic_plan.json" if ordinary else "plan.json"

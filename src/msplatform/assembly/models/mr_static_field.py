@@ -149,7 +149,7 @@ def scalar_binding_problem_from_admitted_sources(
     """
     from msplatform.components.multi_reflection_tof.voltage_authority import PS_GROUPS
 
-    if plan["candidate_authority"] != binding["authority"]:
+    if plan["voltage_authority"] != binding["authority"]:
         raise ModelContractError("compiled field voltages differ from bound actual authority")
     if solver["active_mesh_tag"] != plan["active_mesh_tag"]:
         raise ModelContractError("actual solver mesh differs from the sealed source mesh")

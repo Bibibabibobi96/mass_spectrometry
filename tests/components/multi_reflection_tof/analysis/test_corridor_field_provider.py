@@ -400,14 +400,14 @@ class SealedSourceCompileTest(unittest.TestCase):
         variation = json.loads(Path(request["mirror_voltage_variation_path"]).read_text(encoding="utf-8"))
         plan = compile_request(request)
         expected = variation["target_mirror_voltages_v"]*2
-        self.assertEqual(plan["candidate_authority"]["analyzer_electrode_voltages_v"][:10],expected)
+        self.assertEqual(plan["voltage_authority"]["analyzer_electrode_voltages_v"][:10],expected)
         self.assertEqual(len(plan["mirror_reference_paths"]),7)
         request["candidate_voltages_v"]["p1"] += 1
         repeated = compile_request(request)
-        self.assertEqual(repeated["candidate_authority"]["analyzer_electrode_voltages_v"][:10],expected)
+        self.assertEqual(repeated["voltage_authority"]["analyzer_electrode_voltages_v"][:10],expected)
         scalar_source = load_binding(Path(request["source_binding_path"]))
         authority, paths = derive_reference_field_authority(request, scalar_source["authority"])
-        self.assertEqual(authority, repeated["candidate_authority"])
+        self.assertEqual(authority, repeated["voltage_authority"])
         self.assertEqual(paths, repeated["mirror_reference_paths"])
 
     def test_existing_variation_validator_rejects_wrong_base_delta_and_range(self) -> None:
@@ -448,9 +448,9 @@ class SealedSourceCompileTest(unittest.TestCase):
              patch.object(provider,"admit_recorded_mr_model",side_effect=contract_scaled):
             plan = compile_request(request)
         variation = real_read(Path(request["mirror_voltage_variation_path"]))
-        self.assertEqual(plan["candidate_authority"]["analyzer_electrode_voltages_v"][:10],
+        self.assertEqual(plan["voltage_authority"]["analyzer_electrode_voltages_v"][:10],
                          [v*2 for v in variation["target_mirror_voltages_v"]]*2)
-        self.assertEqual(plan["candidate_authority"]["analyzer_electrode_voltages_v"][15],request["candidate_voltages_v"]["p1"])
+        self.assertEqual(plan["voltage_authority"]["analyzer_electrode_voltages_v"][15],request["candidate_voltages_v"]["p1"])
 
     def test_source_mirror_mismatch_rejected_before_field_solve(self) -> None:
         import msplatform.applications.mr_field_authority as provider
@@ -479,7 +479,7 @@ class SealedSourceCompileTest(unittest.TestCase):
         self.assertEqual(plan["expected_vacuum_domain_count"],1)
         self.assertEqual(plan["source_dataset"]["dataset_tag"],"dset1")
         self.assertTrue(plan["source_model_not_copied_or_rehashed"])
-        self.assertEqual(plan["candidate_authority"]["assembly"],plan["source_authority"]["assembly"])
+        self.assertEqual(plan["voltage_authority"]["assembly"],plan["source_authority"]["assembly"])
 
     def test_public_manifest_finalize_to_consumer_binding(self) -> None:
         # Lifecycle/consumer integration only: tiny byte fixtures, never a claimed solved field.
@@ -638,6 +638,20 @@ class RefinementWindowProviderTest(unittest.TestCase):
                 (local / name).write_bytes(b"fake")
         return run, plan
 
+    def test_prepare_rejects_injected_derived_voltage_authority(self):
+        repo = Path(__file__).resolve().parents[4]
+        runner = repo / "src/msplatform/adapters/comsol/launcher/run_corridor_field_provider.ps1"
+        request_path = self.root / "provider-request.json"
+        run = self.runs / "20261007_001121__test__python__inadmissible-provider"
+        for key in ("candidate_authority", "voltage_authority"):
+            request = dict(self.request, **{key: self.authority})
+            self.write(request_path, request)
+            original = request_path.read_bytes()
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "cannot supply a derived voltage authority"):
+                prepare(request_path, run, repository_root=repo, runner_path=runner)
+            self.assertFalse(run.exists())
+            self.assertEqual(request_path.read_bytes(), original)
+
     def test_managed_store_prepare_preserves_owner_metadata_without_legacy_capacity(self):
         request_path = self.root / "managed-request.json"
         self.write(request_path, self.request)
@@ -651,8 +665,16 @@ class RefinementWindowProviderTest(unittest.TestCase):
             paths={"artifact_root": "owner-root"},
             artifact_retention={"policy_version": 1, "class": "compact"}))
         repo = Path(__file__).resolve().parents[4]
+        projected = compile_request(self.request)
+        self.assertNotIn("candidate_authority", projected)
+        authority = projected["voltage_authority"]
         prepare(request_path, run, repository_root=repo,
             runner_path=repo / "src/msplatform/adapters/comsol/launcher/run_corridor_field_provider.ps1")
+        persisted = json.loads((run / "inputs/plan.json").read_text(encoding="utf-8"))
+        self.assertNotIn("candidate_authority", persisted)
+        self.assertNotIn("voltage_authority", persisted)
+        self.assertEqual(json.loads((run / "inputs/frozen_input.json").read_text(encoding="utf-8")), authority)
+        self.assertEqual(json.loads((run / "inputs/request.json").read_text(encoding="utf-8")), self.request)
         config = json.loads((run / "run_config.json").read_text(encoding="utf-8"))
         self.assertEqual(config["inputs"]["execution_request"], str(execution_request))
         self.assertTrue(config["parameters"]["store_managed"])

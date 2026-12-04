@@ -24,6 +24,8 @@ def compile_request(request: dict[str, Any]) -> dict[str, Any]:
     """Read sealed small receipts and inherit large model identities by record/size."""
     if request.get("schema_version") != 1 or request.get("role") != "mrtof_same_mesh_field_provider_request":
         raise ValueError("unsupported field provider request")
+    if {"candidate_authority", "voltage_authority"}.intersection(request):
+        raise ValueError("field provider request cannot supply a derived voltage authority")
     # Optional official launcher override; absence retains the common entry's default.
     if "comsol_allocator" in request and request["comsol_allocator"] not in ("auto", "scalable", "native"):
         raise ValueError("comsol_allocator must be auto, scalable or native")
@@ -92,7 +94,7 @@ def compile_request(request: dict[str, Any]) -> dict[str, Any]:
                 source_study_mesh_readback=str(study_mesh_path) if study_mesh_path else None,
                 expected_tetrahedra=int(source_result["tetrahedra"]),
                 expected_vacuum_domain_count=int(source_result["vacuum_domain_count"]),
-                candidate_authority=candidate, source_authority=source_authority,
+                voltage_authority=candidate, source_authority=source_authority,
                 mirror_reference_paths=mirror_paths,
                 geometry=source_geometry, source_dataset=dataset, writer=str(writer),
                 assembly_manifest=binding["assembly_manifest"], collision_manifest=binding["collision_manifest"])
@@ -155,12 +157,12 @@ def resolve_completed_provider(request: dict[str, Any], manifest: Path) -> str |
                 or window["grid"].get("active_mesh_tag") != expected["active_mesh_tag"]):
             raise ValueError("completed provider refinement window grid/mesh differs")
     fixed = {k:v for k,v in binding["authority"].items() if k != "analyzer_electrode_voltages_v"}
-    if fixed != {k:v for k,v in expected["candidate_authority"].items() if k != "analyzer_electrode_voltages_v"}:
+    if fixed != {k:v for k,v in expected["voltage_authority"].items() if k != "analyzer_electrode_voltages_v"}:
         raise ValueError("completed provider fixed voltage/assembly authority differs")
     voltages = binding["authority"]["analyzer_electrode_voltages_v"]
     if len(voltages) != 20 or any(not math.isfinite(float(v)) for v in voltages):
         raise ValueError("completed provider requires twenty finite analyzer voltages")
-    return str(binding_path.resolve()) if binding["authority"] == expected["candidate_authority"] else None
+    return str(binding_path.resolve()) if binding["authority"] == expected["voltage_authority"] else None
 
 
 def prepare(
@@ -224,7 +226,7 @@ def prepare(
         destination.parent.mkdir(parents=True, exist_ok=True)
         freeze_file(source, destination)
     for name, value in (("source_authority.json", plan.pop("source_authority")),
-                        ("frozen_input.json", plan.pop("candidate_authority")),
+                        ("frozen_input.json", plan.pop("voltage_authority")),
                         ("resolved_geometry.json", plan.pop("geometry"))):
         write_json_atomic(inputs / name, value)
     write_json_atomic(inputs / "plan.json", plan)

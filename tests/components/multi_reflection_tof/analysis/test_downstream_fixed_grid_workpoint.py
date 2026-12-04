@@ -336,7 +336,7 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
                        assembly_manifest='assembly', collision_manifest='collision')
         materialization = dict(analyzer_electrode_voltages_v=values.copy(),
                                stripe_biases_v=[values[10], values[12]], prism_voltages_v=[values[15], values[16]])
-        plan = dict(candidate_authority=copy.deepcopy(authority), active_mesh_tag='mesh6', export_grid=grid,
+        plan = dict(voltage_authority=copy.deepcopy(authority), active_mesh_tag='mesh6', export_grid=grid,
                     source_mph_record={'path': 'sealed-large.mph', 'bytes': 10**10}, source_dataset={'dataset': 'dset1'})
         solver = {'active_mesh_tag': 'mesh6', 'stationary_stol': 1e-9}
         before = copy.deepcopy((binding, materialization, plan, solver))
@@ -351,7 +351,7 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
                 invalid_plan = copy.deepcopy(plan); invalid_materialization = copy.deepcopy(materialization)
                 if change == 'mesh': invalid_plan['active_mesh_tag'] = 'mesh7'
                 elif change == 'grid': invalid_plan['export_grid']['pitch_mm'][0] = .25
-                elif change == 'source_voltage': invalid_plan['candidate_authority']['analyzer_electrode_voltages_v'][0] += 1
+                elif change == 'source_voltage': invalid_plan['voltage_authority']['analyzer_electrode_voltages_v'][0] += 1
                 else: invalid_materialization['analyzer_electrode_voltages_v'][0] += 1
                 with self.subTest(change=change), self.assertRaises(ModelContractError):
                     scalar_binding_problem_from_admitted_sources(binding, invalid_materialization, invalid_plan, solver)
@@ -398,7 +398,7 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
                 "parameter": {"name": "s2", "electrode_ids": [13, 14]}},
             "export/inputs/grid_authority.json": {"role": "grid_origin_only"},
         }
-        plan = dict(candidate_authority=authority, active_mesh_tag="mesh6", export_grid=grid,
+        plan = dict(voltage_authority=authority, active_mesh_tag="mesh6", export_grid=grid,
                     source_mph_record={"path": "mesh/original.mph"}, expected_tetrahedra=7,
                     source_dataset={"solution_tag": "sol1", "dataset_tag": "dset1"})
         with patch("msplatform.components.multi_reflection_tof.operating_authority.load_object", side_effect=lambda p: copy.deepcopy(data[p.as_posix()])), \
@@ -459,7 +459,7 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
             "actual/results/solver_before.json": solver, "actual/results/solver_after.json": copy.deepcopy(solver),
             "export/inputs/grid_authority.json": {"role": "grid_origin_only"},
         }
-        plan = {"candidate_authority": authority, "active_mesh_tag": "mesh6", "export_grid": grid,
+        plan = {"voltage_authority": authority, "active_mesh_tag": "mesh6", "export_grid": grid,
                 "source_mph_record": {"path": "mesh/original.mph"}, "expected_tetrahedra": 7,
                 "source_dataset": {"dataset_tag": "dset1", "solution_tag": "sol1"}}
         with patch("msplatform.components.multi_reflection_tof.operating_authority.load_object", side_effect=lambda p: copy.deepcopy(data[p.as_posix()])), \
@@ -499,7 +499,7 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
             data["actual/inputs/source_authority.json"] = {"analyzer_electrode_voltages_v": source_values}
             # Grid authority still names the original workpoint, not this
             # multi-PS saved solution; its mesh origin must remain unchanged.
-            plan["candidate_authority"] = copy.deepcopy(data["actual/inputs/source_authority.json"])
+            plan["voltage_authority"] = copy.deepcopy(data["actual/inputs/source_authority.json"])
             data["actual/inputs/candidate_affine_binding.json"] = {"target_ps_voltages_v": {
                 "s1": values[10], "s2": values[12], "p1": values[15], "p2": values[16]}}
             solve = data["actual/inputs/diagnostic_plan.json"]
@@ -515,7 +515,7 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
             self.assertEqual(family["solver_numerics"], after)
             self.assertEqual(diagnostic["actual_solver_numerics"], after)
             self.assertEqual(family["source_mesh_record"], plan["source_mph_record"])
-            self.assertEqual(plan["candidate_authority"], data["actual/inputs/source_authority.json"])
+            self.assertEqual(plan["voltage_authority"], data["actual/inputs/source_authority.json"])
             self.assertEqual(data["actual/results/solver_before.json"]["study_stol"], 1e-9)
             after["stationary_stol"] = 1e-9
             self.assertEqual(scalar_binding_problem(binding, receipt, "binding.json", record=_source_records._record, compile_request=mr_corridor_field.compile_request)["solver_numerics"], after)

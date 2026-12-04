@@ -2208,7 +2208,7 @@ class VoltageResponseBindingTest(unittest.TestCase):
             authority = {"analyzer_electrode_voltages_v": values}
             grid = {"origin_mm": [0, 0, 0], "pitch_mm": [1, 1, 1], "dimensions": [3, 3, 3]}
             solver = {"active_mesh_tag": "mesh1", "study_stol": .001}
-            plan = {"candidate_authority": authority, "active_mesh_tag": "mesh1",
+            plan = {"voltage_authority": authority, "active_mesh_tag": "mesh1",
                     "export_grid": grid, "source_mph_record": {"bytes": 12, "sha256": "mesh"},
                     "source_dataset": "dset1"}
             paths = [root / name for name in ("plan.json", "solver_before.json", "solver_after.json")]
@@ -2245,7 +2245,7 @@ class NoWorkpoint(importlib.abc.MetaPathFinder):
 sys.meta_path.insert(0, NoWorkpoint())
 from msplatform.applications import static_field_binding as binding
 from msplatform.applications import mr_field_authority as authority
-from msplatform.adapters.comsol import corridor_field as provider
+from msplatform.applications import mr_corridor_field as provider
 fixture = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
 original_open = Path.open
 def metadata_only(path, *args, **kwargs):
@@ -2274,7 +2274,7 @@ print("METADATA_WITHOUT_WORKPOINT_PASS")
 '''
             for mode in ("native", "scalar"):
                 with self.subTest(mode=mode):
-                    completed = subprocess.run([sys.executable, "-I", "-B", "-c", code, str(REPO_ROOT), str(fixture), mode],
+                    completed = subprocess.run([sys.executable, "-I", "-B", "-c", code, str(REPO_ROOT / "src"), str(fixture), mode],
                                                cwd=root, capture_output=True, text=True, timeout=30, check=False)
                     self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
                     self.assertIn("METADATA_WITHOUT_WORKPOINT_PASS", completed.stdout)
