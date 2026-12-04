@@ -11,7 +11,7 @@ from typing import Any
 from msplatform.analysis.particle_census import partition_cohort
 from msplatform.contracts.particle_state import load_component_particle_state_csv
 from msplatform.io.clock_authority import validate_clock_authority
-from msplatform.io.scientific_csv import iter_csv_rows
+from msplatform.io.scientific_csv import iter_csv_rows, parse_positive_int64
 from msplatform.io.manifest_records import file_record, record_path, verify_record
 from msplatform.results.historical_run import HistoricalRun, guard_historical_writer
 
@@ -299,7 +299,8 @@ def write_loss_evidence(merged_log: Path, destination: Path, census: list[dict],
                 if not scientific_event_output.get(key): continue
                 path=Path(scientific_event_output[key])
                 for row_number,row in enumerate(iter_csv_rows(path,("ion",)),2):
-                    particle=int(float(row["ion"]))
+                    particle = parse_positive_int64(row["ion"],
+                        error_message=f"invalid_particle_id_or_time in {path.name} at CSV row {row_number}")
                     if particle in downstream:
                         handles[particle].write(json.dumps(dict(source=str(path),row_number=row_number,fields=row))+"\n")
                         counts[particle]+=1

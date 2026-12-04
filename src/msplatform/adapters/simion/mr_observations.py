@@ -3,14 +3,13 @@ from __future__ import annotations
 
 import hashlib
 import csv
-from decimal import Decimal, InvalidOperation
 import re
 from pathlib import Path
 from typing import Any
 
 from msplatform.analysis.mr_observations import LOG_REQUIRED_FIELDS, _event_error, parse_event_lines, parse_events
 from msplatform.adapters.simion.native_completion import parse_fly_completed_line
-from msplatform.io.scientific_csv import iter_csv_rows
+from msplatform.io.scientific_csv import iter_csv_rows, parse_positive_int64
 from msplatform.contracts.machine_contracts import ContractError
 
 
@@ -52,14 +51,8 @@ def read_scientific_events(log_path: Path, *, scientific_event_output: dict[str,
                     continue
                 if key == "ion":
                     # Decode the wire identity before any binary64 conversion.
-                    try:
-                        particle_id = Decimal(value)
-                        if (not particle_id.is_finite() or not 1 <= particle_id <= 2**63 - 1
-                                or particle_id != particle_id.to_integral_value()):
-                            raise ValueError
-                    except (InvalidOperation, ValueError) as error:
-                        raise ValueError(f"invalid_particle_id_or_time at CSV row {number}") from error
-                    event[key] = int(particle_id)
+                    event[key] = parse_positive_int64(value,
+                        error_message=f"invalid_particle_id_or_time at CSV row {number}")
                     continue
                 try:
                     event[key] = float(value) if key != "kind" else value

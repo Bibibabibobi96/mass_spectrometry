@@ -2,8 +2,21 @@
 from __future__ import annotations
 import csv
 import hashlib
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from collections.abc import Iterator, Mapping, Sequence
+
+
+def parse_positive_int64(value: str, *, error_message: str) -> int:
+    """Decode an exact scientific wire integer, including integral exponent notation."""
+    try:
+        number = Decimal(value)
+        if (not number.is_finite() or not 1 <= number <= 2**63 - 1
+                or number != number.to_integral_value()):
+            raise ValueError
+    except (InvalidOperation, ValueError) as error:
+        raise ValueError(error_message) from error
+    return int(number)
 
 
 def iter_csv_rows(path: Path, required_columns: Sequence[str], *, exact_header: Sequence[str] | None = None, identity_result: dict | None = None, expected_record: Mapping | None = None) -> Iterator[Mapping[str, str]]:

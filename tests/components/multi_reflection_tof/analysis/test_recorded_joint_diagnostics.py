@@ -301,6 +301,28 @@ class RecordedJointDiagnosticsTests(unittest.TestCase):
         with self.assertRaises((ValueError, AssertionError)):
             verify_joint_asset_records(metadata_after)
 
+    def test_loss_evidence_preserves_neighboring_native_csv_ids(self) -> None:
+        from msplatform.results.historical_joint_source import write_loss_evidence
+
+        lower = 2**53
+        upper = lower + 1
+        native_csv = self.root / "precise_loss.csv"
+        native_csv.write_text(f"ion,kind\n{lower},neighbor\n9.007199254740993e15,terminal\n", encoding="utf-8")
+        before = native_csv.read_bytes()
+        source = json.loads((self.source / "source_receipt.json").read_bytes())
+        census = [{"particle_id": particle, "downstream_status": "loss"} for particle in (lower, upper)]
+        target = self.root / "precise_losses"
+        result = write_loss_evidence(self.log, target, census, source,
+            scientific_event_output={"events_path": str(native_csv)}, verify=verify_record, record_file=file_record)
+        self.assertEqual(result["raw_record_counts"], {lower: 1, upper: 1})
+        upper_evidence = json.loads((target / f"particle_{upper}.jsonl").read_text(encoding="utf-8"))
+        self.assertEqual(upper_evidence["fields"]["kind"], "terminal")
+        self.assertEqual(native_csv.read_bytes(), before)
+        native_csv.write_text("ion,kind\n2.5,terminal\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "invalid_particle_id_or_time"):
+            write_loss_evidence(self.log, self.root / "invalid_losses", census, source,
+                scientific_event_output={"events_path": str(native_csv)}, verify=verify_record, record_file=file_record)
+
     def test_explicit_nested_export_cannot_write_into_standalone_joint_publication(self) -> None:
         from msplatform.results.export import export_csv
 
