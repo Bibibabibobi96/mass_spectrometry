@@ -4869,16 +4869,26 @@ for rf_transport_probe_mode in ('no_collision','interface'):
     rf_transport_probe_before={rf_transport_probe_key:rf_transport_probe_path.read_bytes() for rf_transport_probe_key,rf_transport_probe_path in rf_transport_probe_paths.items()}
     rf_transport_probe_output=rf_transport_probe_directory/'result.json';rf_transport_probe_census=rf_transport_probe_directory/'census.csv'
     rf_transport_probe_mode_key='no_collision_mode' if rf_transport_probe_mode=='no_collision' else 'interface_mode'
+    # Keep the frozen witness intact; construct the current author control separately.
+    rf_transport_archived_mode = rf_transport_probe_paths[rf_transport_probe_mode_key]
+    rf_transport_current_mode = json.loads(rf_transport_archived_mode.read_bytes())
+    rf_transport_current_mode.update(schema_version=2, status='cross_solver_qualification_pending')
+    if rf_transport_probe_mode == 'interface':
+        rf_transport_current_mode['interface_acceptance_targets'] = rf_transport_current_mode.pop('candidate_acceptance_targets')
+    rf_transport_author_mode = rf_transport_probe_directory/'current-author-mode.json'
+    rf_transport_author_mode.write_text(json.dumps(rf_transport_current_mode), encoding='utf-8')
     rf_transport_probe_request=dict(paths={key:str(path) for key,path in rf_transport_probe_paths.items()},
         output=str(rf_transport_probe_output),census=str(rf_transport_probe_census),
         blocked_roots=[str(path) for path in blocked_source_roots])
-    rf_transport_probe_request['paths']['mode']=str(rf_transport_probe_paths[rf_transport_probe_mode_key])
+    rf_transport_probe_request['paths']['mode']=str(rf_transport_author_mode)
     rf_transport_probe_command=[sys.executable,'-I','-B','-c',rf_transport_child]
     rf_transport_probe_run=subprocess.run(rf_transport_probe_command,cwd=root,input=json.dumps(rf_transport_probe_request),capture_output=True,text=True,encoding='utf-8',timeout=30,check=False)
     assert rf_transport_probe_run.returncode==0,rf_transport_probe_run.stdout+rf_transport_probe_run.stderr
     rf_transport_probe_origins=json.loads(rf_transport_probe_run.stdout)['origins']
     rf_transport_probe_expected=json.loads(bytes.fromhex(rf_transport_files[rf_transport_probe_mode+':result.json']['hex']))
-    rf_transport_probe_expected.update(schema_version=3,mode=rf_transport_probe_expected.pop('workflow'))
+    rf_transport_probe_expected.update(schema_version=3,mode=rf_transport_probe_expected.pop('workflow'),
+        claim_status='cross_solver_qualification_pending')
+    rf_transport_probe_expected['inputs']['mode_contract_sha256'] = hashlib.sha256(rf_transport_author_mode.read_bytes()).hexdigest().upper()
     assert json.loads(rf_transport_probe_output.read_text(encoding='utf-8'))==rf_transport_probe_expected
     assert rf_transport_probe_census.read_bytes()==bytes.fromhex(rf_transport_files[rf_transport_probe_mode+':census.csv']['hex'])
     assert {rf_transport_probe_key:rf_transport_probe_path.read_bytes() for rf_transport_probe_key,rf_transport_probe_path in rf_transport_probe_paths.items()}==rf_transport_probe_before
