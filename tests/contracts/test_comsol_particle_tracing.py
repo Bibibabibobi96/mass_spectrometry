@@ -292,7 +292,7 @@ class ComsolParticleTracingTests(unittest.TestCase):
         plan = {'source': {'rows': [birth], 'mass_kg': 1e-25, 'clock': {},
                            'species': fixture_ion_species([species_state])},
                 'background': {'projection': {'assembly_frame_id': 'world'}}, 'observation_times_us': [10., 12.]}
-        for scenario in ('success', 'writer-fails', 'invalid-facts'):
+        for scenario in ('success', 'writer-fails', 'invalid-facts', 'invalid-birth'):
             with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 for name in ('inputs', 'results', 'logs'):
@@ -316,14 +316,22 @@ class ComsolParticleTracingTests(unittest.TestCase):
                     self.assertEqual(operation_id, 'trace_assembly_particles')
                     task=(root/'inputs/particle_task.m').read_text(encoding='utf-8')
                     args=re.search(r'trace_assembly_particles\((.*)\)',task)[1]
-                    wire=Path(re.findall(r"'([^']*)'",args)[-1])
+                    plan_input, _, release, results, wire, native_release = map(Path,re.findall(r"'([^']*)'",args))
+                    self.assertEqual(plan_input,root/'inputs/particle_plan.json')
+                    self.assertEqual(json.loads(plan_input.read_text(encoding='utf-8')), plan)
+                    self.assertEqual(results,root/'results')
                     self.assertEqual(wire,root/'logs/cpt-wire.csv')
+                    self.assertEqual(release,root/'logs/cpt-birth.csv')
+                    self.assertEqual(native_release,root/'logs/cpt-release.txt')
+                    source_rows = list(csv.reader(release.read_text(encoding='utf-8').splitlines()))
+                    self.assertEqual(source_rows, [['1.0', '2.0', '3.0', '1.0', '2.0', '3.0']])
+                    self.assertNotIn(release, [Path(record['path']) for record in kwargs['immutable_input_records']])
+                    native_release.write_text('\t'.join(source_rows[0])+'\n',encoding='utf-8')
                     with wire.open('w', newline='', encoding='utf-8') as stream:
                         writer=csv.writer(stream)
                         writer.writerow(COLUMNS)
-                        writer.writerow([9,1,10,1,2,3,1,2,3,1,1,'nan'])
+                        writer.writerow([9,1,10,1.1 if scenario=='invalid-birth' else 1,2,3,1,2,3,1,1,'nan'])
                         writer.writerow([9,1,12,1.2,2,3,1,2,3,1,1,'nan'])
-                    (root/'results/assembly_release.txt').write_text('native release witness',encoding='utf-8')
                     (root/'results/assembly_particle_facts.json').write_text(json.dumps(dict(
                         comsol_version='6.4', study_completed=scenario!='invalid-facts', particle_count=1,
                         stored_times_us=[10.,12.], boundary_policy='metal_and_outer_freeze_ideal_pass',
@@ -347,13 +355,19 @@ class ComsolParticleTracingTests(unittest.TestCase):
                         evidence=Path(products['observations']['path'])
                         self.assertEqual(evidence.name,'assembly_native_observations.parquet')
                         self.assertEqual(pq.read_table(evidence)['particle_id'].to_pylist(), [9, 9])
+                        self.assertNotIn('release', products)
+                        initial = pq.read_table(products['particle_data_initial_states_parquet']['path'])
+                        self.assertEqual(initial['particle_id'].to_pylist(), [9])
+                        self.assertEqual(initial['lineage_status'].to_pylist(), ['primary_birth'])
                         self.assertEqual(set(p.name for p in (root/'results').glob('*.csv')), set())
                     else:
                         with self.assertRaises((RuntimeError,ValueError)) as failed:
                             run()
                         self.assertIn(root/'results/assembly_particle_facts.json', failed.exception.failure_output_paths)
                         self.assertFalse((root/'results/assembly_native_observations.parquet').exists())
-                    self.assertFalse((root/'logs/cpt-wire.csv').exists())
+                    for relative in ('logs/cpt-wire.csv', 'logs/cpt-birth.csv', 'logs/cpt-release.txt',
+                                     'inputs/birth_6d.csv', 'results/assembly_release.txt'):
+                        self.assertFalse((root/relative).exists(), relative)
 
     def test_native_detector_flag_hit_zero_and_missing(self):
         source = [{'particle_id': 9, 'species_id': 'ion', 'time_s': 0.0,

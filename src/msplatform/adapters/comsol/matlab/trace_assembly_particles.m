@@ -1,4 +1,4 @@
-function trace_assembly_particles(planPath, modelPath, releasePath, outputDir, observationsWirePath)
+function trace_assembly_particles(planPath, modelPath, releasePath, outputDir, observationsWirePath, nativeReleasePath)
 %TRACE_ASSEMBLY_PARTICLES COMSOL 6.4/R2025b co-resident field CPT.
 % Official APIs checked 2026-11-27: Electric Force particle_ug_acdc.07.22,
 % withsol comsol_ref_definitions.21.039, mphparticle llmatlab_ug_ref.9.51.
@@ -93,7 +93,6 @@ cpt.feature('pp1').set('mp',sprintf('%.17g[kg]',plan.source.mass_kg));
 cpt.feature('pp1').set('Z',sprintf('%.0f',plan.source.charge_state));
 cpt.prop('StoreParticleStatusData').set('StoreParticleStatusData',true);
 rel=cpt.create('rel1','ReleaseFromDataFile',-1);
-nativeReleasePath=fullfile(outputDir,'assembly_release.txt');
 writematrix(data,nativeReleasePath,'Delimiter','tab');
 rel.set('Filename',nativeReleasePath); rel.set('icolp','0');
 rel.set('VelocitySpecification','SpecifyVelocity'); rel.set('InitialVelocity','FromFile'); rel.set('icolv','3');

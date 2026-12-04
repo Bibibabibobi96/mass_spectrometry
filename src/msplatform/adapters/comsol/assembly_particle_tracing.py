@@ -515,7 +515,7 @@ def _execute_particle_trace(session: Any, *, background: OpenedArtifact, plan: d
     from msplatform.adapters.comsol.native_execution import declare_runtime_files, freeze_native_sources, matlab_text, require_launcher_completion
     from msplatform.adapters.comsol.particle_data import read_observations
     from msplatform.execution.recorded_file_removal import write_json_atomic
-    from msplatform.io.manifest_records import file_record, verify_record
+    from msplatform.io.manifest_records import file_record, guarded_input_records, verify_record
     from msplatform.physics import CONSTANTS
     from msplatform.results.particle_data import write_particle_data, read_particle_data, summarize_particle_data
 
@@ -527,34 +527,32 @@ def _execute_particle_trace(session: Any, *, background: OpenedArtifact, plan: d
     write_json_atomic(plan_path, plan)
     plan_record = file_record(plan_path, 'required_evidence')
     session.add_input('particle_plan', plan_record)
-    release = session.declare_file(session.input_dir / 'birth_6d.csv', 'required_evidence')
-    initial = []
-    with release.open('w', newline='', encoding='utf-8') as stream:
-        writer = csv.writer(stream)
-        for row in plan['source']['rows']:
-            position = [row[f'position_{axis}_mm'] for axis in 'xyz']
-            velocity = [row[f'velocity_{axis}_m_s'] for axis in 'xyz']
-            writer.writerow(position + velocity)
-            initial.append({'particle_id': row['particle_id'], 'species_id': row['species_id'],
-                'position_m': [v * 1e-3 for v in position], 'velocity_m_s': velocity,
-                'time_s': (row['instrument_time_us'] - epoch_us) * 1e-6,
-                'mass_kg': plan['source']['mass_kg'], 'charge_state': row['charge_state'],
-                'charge_c': row['charge_state'] * CONSTANTS['elementary_charge_c'], 'weight': row['particle_weight'],
-                'parent_particle_id': None, 'lineage_status': 'primary_birth'})
-    release_record = file_record(release, 'required_evidence')
-    session.add_input('birth_6d', release_record)
+    # The frozen plan is the birth authority; native projections exist only during this operation.
+    release = session.log_dir / 'cpt-birth.csv'
+    native_release = session.log_dir / 'cpt-release.txt'
+    wire_output = session.log_dir / 'cpt-wire.csv'
+    for wire_path in (release, native_release, wire_output):
+        if wire_path.exists() or wire_path.is_symlink():
+            raise FileExistsError(wire_path)
+    initial, birth_rows = [], []
+    for row in plan['source']['rows']:
+        position = [row[f'position_{axis}_mm'] for axis in 'xyz']
+        velocity = [row[f'velocity_{axis}_m_s'] for axis in 'xyz']
+        birth_rows.append(position + velocity)
+        initial.append({'particle_id': row['particle_id'], 'species_id': row['species_id'],
+            'position_m': [v * 1e-3 for v in position], 'velocity_m_s': velocity,
+            'time_s': (row['instrument_time_us'] - epoch_us) * 1e-6,
+            'mass_kg': plan['source']['mass_kg'], 'charge_state': row['charge_state'],
+            'charge_c': row['charge_state'] * CONSTANTS['elementary_charge_c'], 'weight': row['particle_weight'],
+            'parent_particle_id': None, 'lineage_status': 'primary_birth'})
     runtime = session.run_dir / 'comsol_runtime' / 'trace_assembly_particles'
     runtime.mkdir(parents=True)
     report = session.declare_file(session.log_dir / 'particle.bootstrap.log', 'required_evidence')
     completion = session.declare_file(session.log_dir / 'particle.launcher.json', 'required_evidence')
     task = session.declare_file(session.input_dir / 'particle_task.m', 'required_evidence')
     output = session.declare_file(session.result_dir / 'assembly_native_observations.parquet', 'required_evidence')
-    wire_output = session.log_dir / 'cpt-wire.csv'
-    if wire_output.exists() or wire_output.is_symlink():
-        raise FileExistsError(wire_output)
     facts = session.declare_file(session.result_dir / 'assembly_particle_facts.json', 'required_evidence')
-    native_release = session.declare_file(session.result_dir / 'assembly_release.txt', 'required_evidence')
-    call = 'trace_assembly_particles(' + ','.join(map(matlab_text, (plan_path, model['path'], release, session.result_dir, wire_output))) + ')'
+    call = 'trace_assembly_particles(' + ','.join(map(matlab_text, (plan_path, model['path'], release, session.result_dir, wire_output, native_release))) + ')'
     task.write_text('addpath(' + matlab_text(launcher.parent.parent / 'matlab') + ');\n' + call + ';\n', encoding='utf-8', newline='\n')
     host = json.dumps({name: str(getattr(session.context, name)) for name in
                        ('workspace', 'python_executable', 'host_state_path', 'policy_path')})
@@ -562,17 +560,22 @@ def _execute_particle_trace(session: Any, *, background: OpenedArtifact, plan: d
             '-ComsolLauncherPath', str(session.context.tools['comsol_launcher']), '-MatlabRootPath',
             str(session.context.tools['matlab_root']), '-TaskScript', str(task), '-ReportPath', str(report),
             '-StartupAttempts', '1', '-RunId', session.run_id, '-RunDir', str(runtime), '-CompletionPath', str(completion)]
-    guards = [*code, model, epoch_record, frozen_epoch, plan_record, release_record, file_record(task, 'required_evidence')]
+    guards = [*code, model, epoch_record, frozen_epoch, plan_record, file_record(task, 'required_evidence')]
     failure = None
     try:
         primary = None
         try:
-            session.run_process('trace_assembly_particles', executable=session.context.powershell_executable,
-                                arguments=args, role='COMSOL', stage='solver', limits=limits, immutable_input_records=guards)
+            with release.open('x', newline='', encoding='utf-8') as stream:
+                csv.writer(stream).writerows(birth_rows)
+            release_wire_record = file_record(release, 'required_evidence')
+            # Stage-owned guards outlive the operation; this guard must not.
+            with guarded_input_records((release_wire_record,), output_paths=(native_release, wire_output)):
+                session.run_process('trace_assembly_particles', executable=session.context.powershell_executable,
+                                    arguments=args, role='COMSOL', stage='solver', limits=limits, immutable_input_records=guards)
         except BaseException as error:
             primary = error
             error.failure_output_paths = [*getattr(error, 'failure_output_paths', ()),
-                *(path for path in (output, facts, native_release) if path.is_file())]
+                *(path for path in (output, facts) if path.is_file())]
             raise
         finally:
             try:
@@ -607,10 +610,10 @@ def _execute_particle_trace(session: Any, *, background: OpenedArtifact, plan: d
                                         'statistics': summarize_particle_data(canonical)})
             records = {'observations': file_record(output, 'required_evidence'), 'integrity': file_record(summary, 'required_evidence'),
                        'native_facts': file_record(facts, 'required_evidence'),
-                       'plan': plan_record, 'release': release_record, 'clock_epoch': frozen_epoch}
+                       'plan': plan_record, 'clock_epoch': frozen_epoch}
             for name, particle_path in particle_paths.items():
                 records['particle_data_' + name.replace('.', '_')] = file_record(particle_path, 'required_evidence')
-            products = [str(output), str(summary), str(facts), str(native_release)] + [str(path) for path in particle_paths.values()]
+            products = [str(output), str(summary), str(facts)] + [str(path) for path in particle_paths.values()]
             return {'status': 'success', 'summary': {'native_execution': 'succeeded', 'data_integrity': result.data_integrity},
                     'output_paths': products, 'required_output_paths': products,
                     'retention_preserve_paths': [], 'manifest_extra_fields': {'products': {'trajectory': {
@@ -618,18 +621,23 @@ def _execute_particle_trace(session: Any, *, background: OpenedArtifact, plan: d
                         'metadata': {'particle_tracer': 'comsol', 'data_integrity': result.data_integrity}, 'data': records}}}}
         except BaseException as error:
             error.failure_output_paths = [*getattr(error, 'failure_output_paths', ()),
-                *(path for path in (output, facts, native_release) if path.is_file())]
+                *(path for path in (output, facts) if path.is_file())]
             raise
     except BaseException as error:
         failure = error
         raise
     finally:
-        try:
-            wire_output.unlink(missing_ok=True)
-        except OSError as error:
+        cleanup_errors = []
+        for wire_path in (release, native_release, wire_output):
+            try:
+                wire_path.unlink(missing_ok=True)
+            except OSError as error:
+                cleanup_errors.append(error)
+        if cleanup_errors:
             if failure is None:
-                raise
-            failure.add_note('COMSOL native observations wire cleanup failed: ' + repr(error))
+                raise cleanup_errors[0]
+            for error in cleanup_errors:
+                failure.add_note('COMSOL particle wire cleanup failed: ' + repr(error))
 
 
 def _validate_failed_basis_evidence(manifest: Mapping[str, Any], summary: Mapping[str, Any],
