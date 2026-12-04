@@ -8,13 +8,19 @@ import shutil
 from importlib.resources import files
 
 
-def run(root, arm, timer, blocked_roots, installed_find_spec):
+def run(root, arm, timer, blocked_roots, installed_find_spec, context_settings):
     """Exercise actual installed direct and CLI routes; no SIMION is started."""
+    from msplatform.adapters.simion import native_completion
     from msplatform.adapters.simion.native_completion import retention_api
     from msplatform.contracts.machine_contracts import ContractError
     from msplatform.execution.manifest_publication import build_run_manifest
     from msplatform.execution.retention import verify_record
     from msplatform.execution.terminal_publication import publish_terminal_state
+    from msplatform.execution.owner import run_managed_stage
+    from msplatform.execution.context import ExecutionContext
+    from msplatform.execution.resources import resource_path
+    from msplatform.io.manifest_records import file_record
+    from msplatform.storage import ArtifactStore
     from msplatform.io.strict_json import StrictJsonError
     from msplatform.results.rf_continuation import read_rf_ancestry
     from msplatform.applications import rf_continuation as continuation
@@ -33,7 +39,7 @@ def run(root, arm, timer, blocked_roots, installed_find_spec):
     names=['resolved_design','particle_table','simion_program_source','numerical_contract',
            'simion_layout_template_iob','simion_layout_template_con']
     case='interface_readiness';project='rf_multipole_ion_optics';mode='transport_interface_readiness'
-    for run in (parent,direct,cli,worker_parent,worker_child):
+    def configure(run, *, session=None, version=2):
         for directory in ('inputs','results','logs'): (run/directory).mkdir(parents=True,exist_ok=True)
         inputs={}
         for name in names:
@@ -46,9 +52,15 @@ def run(root, arm, timer, blocked_roots, installed_find_spec):
         partition.write_text(json.dumps({'particle_count':2,'batch_count':2,'batches':[
             {'index':i,'particle_id_min':i,'particle_id_max':i,'simion_particle_id_offset':i-1} for i in (1,2)]}),encoding='utf8')
         inputs['simion_execution_batch_plan']=str(partition)
-        config={'schema_version':1 if run in (parent,worker_parent) else 2,'run_id':run.name,'project':project,'mode':mode,'inputs':inputs}
-        (run/'run_config.json').write_text(json.dumps(config),encoding='utf8')
-    def publish_original(run,indices):
+        if session is None:
+            config={'schema_version':version,'run_id':run.name,'project':project,'mode':mode,'inputs':inputs}
+            (run/'run_config.json').write_text(json.dumps(config),encoding='utf8')
+        else:
+            session.add_inputs((name,file_record(Path(path),'required_evidence')) for name,path in inputs.items())
+    for child in (direct,cli,worker_child):
+        configure(child)
+    def inert_outputs(run,indices):
+        """Explicit inert transport bytes; never claim an actual SIMION flight."""
         outputs=[]
         for index in indices:
             unit=[]
@@ -58,10 +70,43 @@ def run(root, arm, timer, blocked_roots, installed_find_spec):
             receipt.write_text(json.dumps({'role':'multipole_simion_completed_batch','case':case,'batch_index':index,
                 'particle_id_min':index,'particle_id_max':index,'particle_count':1,
                 'outputs':[str(p.relative_to(run)) for p in unit]}),encoding='utf8');outputs.extend([*unit,receipt])
-        manifest=build_run_manifest(run/'run_config.json','failed',output_paths=outputs,retention_api=retention_api)
-        publish_terminal_state(run,{'status':'failed'},manifest)
-    publish_original(parent,[2])
-    publish_original(worker_parent,[1,2])
+        return outputs
+    settings=context_settings
+    context=ExecutionContext(workspace=base/'workspace',python_executable=Path(sys.executable),
+        powershell_executable=Path(settings['powershell_executable']),tools={},
+        host_state_path=Path(settings['host_state_path']),policy_path=resource_path('host_resource_policy.json'),
+        capacity_policy_path=Path(settings['capacity_policy_path']),stage_policy_path=Path(settings['stage_policy_path']))
+    context.workspace.mkdir(parents=True,exist_ok=True)
+    store=ArtifactStore(base/'store')
+    def managed_parent(label,indices):
+        def inert_action(session):
+            configure(session.artifact_run_dir,session=session)
+            outputs=inert_outputs(session.artifact_run_dir,indices)
+            for path in outputs:session.declare_file(path,"required_evidence")
+            return dict(status='failed',summary=dict(scope='inert_contract_fixture_no_native_execution'),
+                output_paths=outputs,required_output_paths=outputs,retention_preserve_paths=[],manifest_extra_fields={})
+        authority=file_record(Path(__file__).resolve(),'required_evidence')
+        result=run_managed_stage(context,descriptor=dict(project=project,mode=mode,software=[]),
+            run_id='20261114_120000__sim__python__'+label,payload=dict(scope='inert_contract_fixture'),
+            committed_new_bytes=16*1024**2,commitment_inputs=[authority],
+            retention=dict(policy_version=1,**{'class':'solver_review'},reason='Inert continuation contract only'),
+            expected_operation_ids=[],operation_dependencies={},action=inert_action,action_record=authority,
+            completion_api=lambda: native_completion,artifact_store=store)
+        return Path(result['run_directory'])
+    parent=managed_parent('partial',[2])
+    worker_parent=managed_parent('complete',[1,2])
+    legacy=base/'20261114_120005__sim__simion__historical'
+    configure(legacy,version=1)
+    legacy_outputs=inert_outputs(legacy,[2])
+    publish_terminal_state(legacy,{'status':'failed'},build_run_manifest(legacy/'run_config.json','failed',
+        output_paths=legacy_outputs,retention_api=retention_api))
+    legacy_before={p:p.read_bytes() for p in legacy.rglob('*') if p.is_file()}
+    try:continuation.prepare_rf_continuation(direct,legacy,[case],'compact',False,names,'prepared')
+    except ValueError as error:assert str(error)=='RF historical configuration is read-only and cannot supply new replay units'
+    else:raise AssertionError('historical schema1 source was used for new replay')
+    assert all(p.read_bytes()==value for p,value in legacy_before.items())
+    assert not (direct/'inputs/simion_whole_unit_replay_plan.json').exists()
+
     worker_original={p:p.read_bytes() for p in worker_parent.rglob('*') if p.is_file()}
     original=(parent/'run_manifest.json').read_bytes()
     blocked=json.dumps([str(Path(p).resolve()) for p in blocked_roots])

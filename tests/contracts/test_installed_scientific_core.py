@@ -4090,7 +4090,7 @@ finally:
     recording_backup.rename(recording_path)
 
 rf_continuation_probe = runpy.run_path(str(root / 'installed_rf_continuation_probe.py'))
-rf_continuation_probe['run'](root, sys.argv[2], section_timing, blocked_source_roots, installed_find_spec)
+rf_continuation_probe['run'](root, sys.argv[2], section_timing, blocked_source_roots, installed_find_spec, fixture['rf_ip_inert_fixtures'][int(sys.argv[2])]['context'])
 
 rf_ip_probe = runpy.run_path(str(root / 'rf_ip_installed_probe.py'))
 rf_ip_leaf = runpy.run_path(str(root / 'rf_ip_inert_leaf.py'))

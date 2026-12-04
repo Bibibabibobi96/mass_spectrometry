@@ -1,6 +1,7 @@
 """Outside-checkout installed RF-IP consumer with inert native process only."""
 
 import json
+import importlib.util
 import os
 from pathlib import Path
 import sys
@@ -22,8 +23,10 @@ def run(fixture, leaf):
     purelib = Path(sysconfig.get_paths()["purelib"]).resolve()
     assert (
         Path(operations.__file__).resolve()
-        == purelib / "msplatform/backends/simion/operations.py"
+        == purelib / "msplatform/applications/simion_operations.py"
     )
+
+    assert importlib.util.find_spec('msplatform.backends') is None
 
     def box(lo, hi):
         return BoxDomain(lo, hi, (True, True, True), (True, True, True))
