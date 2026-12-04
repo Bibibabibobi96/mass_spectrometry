@@ -1093,6 +1093,11 @@
         ],
         "dependencies": [
           {
+            "matches": [{"regex": "^src/msplatform/(?:applications/simion_layout_(?:registration|materialization)|adapters/simion/layout_registration|compute/simion_layout_registration|results/simion_layout_registration)\\.py$", "reason": "explicit_simion_layout_product_consumers"}],
+            "modules": ["tests/contracts/test_simion_layout_registration.py", "tests/contracts/test_installed_resource_entrypoints.py"],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [{"regex": "^src/msplatform/(?:applications/comsol_gas_flow|compute/gas_flow)\\.py$", "reason": "gas_flow_public_store_owner_changed"}],
             "modules": [
               "tests/contracts/test_public_gas_flow_store.py",
@@ -3662,7 +3667,7 @@
           "reason": "installed_source_serialization_changed"
         },
         {
-          "regex": "^src/msplatform/components/rf_multipole/(?!runtime/comsol_solver_numerics\\.ps1$)(?!(?:.*/)?test_[^/]+\\.(?:py|ps1|m|lua)$)(?:core/|runtime/|analysis/|comsol/|simion/|config/(?:contracts|campaigns|sources)/|config/simion_layout_template\\.json$|tests/domain/)",
+          "regex": "^src/msplatform/components/rf_multipole/(?!runtime/comsol_solver_numerics\\.ps1$)(?!(?:.*/)?test_[^/]+\\.(?:py|ps1|m|lua)$)(?:core/|runtime/|analysis/|comsol/|simion/|config/(?:contracts|campaigns|sources)/|tests/domain/)",
           "reason": "rf_multipole_domain_changed"
         },
         {
@@ -4063,7 +4068,7 @@
           "reason": "simion_backend_direct_dependency_changed"
         },
         {
-          "regex": "^src/msplatform/components/rf_multipole/(?!runtime/comsol_solver_numerics\\.ps1$)(?!(?:.*/)?test_[^/]+\\.(?:py|ps1|m|lua)$)(?:core/|runtime/|analysis/|comsol/|simion/|config/(?:contracts|campaigns|sources)/|config/simion_layout_template\\.json$|tests/domain/)",
+          "regex": "^src/msplatform/components/rf_multipole/(?!runtime/comsol_solver_numerics\\.ps1$)(?!(?:.*/)?test_[^/]+\\.(?:py|ps1|m|lua)$)(?:core/|runtime/|analysis/|comsol/|simion/|config/(?:contracts|campaigns|sources)/|tests/domain/)",
           "reason": "rf_multipole_domain_dependency_changed"
         },
         {

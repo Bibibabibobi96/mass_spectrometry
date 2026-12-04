@@ -691,8 +691,11 @@ with section_timing('rf_event_protocol', sys.argv[2]):
     assert rf_observation_application.event_table is rfe_events
     assert rf_observation_application.project_exit_observation_plan is rf_observation_adapter.project_exit_observation_plan
     assert not hasattr(rf_observation_application, 'PARTICLE_STATE_COLUMNS')
-    assert importlib.util.find_spec('msplatform.backends.simion.rf_observations') is None
-    assert importlib.util.find_spec('msplatform.backends.simion.rf_field_checkpoint') is None
+    assert installed_missing_module('msplatform.backends.simion.rf_observations')
+    assert installed_missing_module('msplatform.backends.simion.rf_field_checkpoint')
+    assert installed_missing_module('msplatform.backends.simion.rf_layout_template')
+    assert not (rfe_purelib / 'msplatform/workflows/resources/register_simion_layout_template.ps1').exists()
+    assert not (rfe_purelib / 'msplatform/components/rf_multipole/config/simion_layout_template.json').exists()
     assert rfe_events.PARTICLE_STATE_COLUMNS[0] == 'particle_id'
     assert rfe_events.kinetic_energy_ev is rfe_physics.kinetic_energy_ev
     assert not hasattr(rfe_ion11, 'read_canonical_rf_source_expectations')

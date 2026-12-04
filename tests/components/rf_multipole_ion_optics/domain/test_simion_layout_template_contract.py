@@ -9,9 +9,9 @@ ROOT = Path(__file__).resolve().parents[4] / "src" / "msplatform" / "components"
 REPO = ROOT.parents[3]
 GEM = REPO / "src/msplatform/adapters/simion/resources/multipole_layout_placeholder.gem"
 BUILDER = REPO / "src/msplatform/adapters/simion/resources/build_simion_layout_placeholder.ps1"
-REGISTER = REPO / "src/msplatform/workflows/resources/register_simion_layout_template.ps1"
+REGISTER = REPO / "src/msplatform/applications/simion_layout_registration.py"
 INSPECTOR = REPO / "src/msplatform/adapters/simion/resources/inspect_simion_layout_template.lua"
-RUNNER = REPO / "src/msplatform/workflows/resources/run_simion_finite_3d_transport.ps1"
+RUNNER = REPO / "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1"
 RUNTIME_BUILDER = REPO / "src/msplatform/adapters/simion/resources/build_simion_runtime_iob.lua"
 TEMPLATE_SUPPORT = REPO / "src/msplatform/adapters/simion/resources/simion_layout_template_support.ps1"
 
@@ -25,11 +25,11 @@ class SimionLayoutTemplateContractTests(unittest.TestCase):
             self.assertNotIn(forbidden, source.lower())
 
     def test_builder_only_prepares_gui_source(self) -> None:
-        self.assertFalse((REPO / "src/msplatform/workflows/resources/build_simion_layout_placeholder.ps1").exists())
+        self.assertFalse((REPO/"src/msplatform/workflows/resources/build_simion_layout_placeholder.ps1").exists())
         source = BUILDER.read_text(encoding="utf-8-sig")
-        for dependency in ("execution/resources/require_powershell7.ps1", "execution/resources/workspace_paths.ps1"):
-            self.assertIn(dependency, source)
-            self.assertTrue((REPO / "src/msplatform" / dependency).is_file())
+        for dependency in ("execution/resources/require_powershell7.ps1","execution/resources/workspace_paths.ps1"):
+            self.assertIn(dependency,source)
+            self.assertTrue((REPO/"src/msplatform"/dependency).is_file())
         for token in (
             "multipole_layout_placeholder.gem",
             "quad_monolithic.pa0",
@@ -42,20 +42,15 @@ class SimionLayoutTemplateContractTests(unittest.TestCase):
             self.assertNotIn(forbidden, source.lower())
 
     def test_registration_is_one_fail_closed_boundary(self) -> None:
-        source = REGISTER.read_text(encoding="utf-8-sig")
-        for token in (
-            "ConfirmGuiCreatedAndReopened",
-            "provider project scratch directory",
-            "multipole_simion_layout_template_build",
-            "msplatform.execution.manifest_publication",
-            "msplatform.execution.manifest_verification",
-            "INSTANCE_COUNT=1",
-            "PARTICLE_FLY_EXECUTED=false",
-        ):
+        source = REGISTER.read_text(encoding='utf-8')
+        adapter = (REPO / 'src/msplatform/adapters/simion/layout_registration.py').read_text(encoding='utf-8')
+        for token in ('provider project scratch directory', 'run_managed_stage',
+                      'simion_layout_template_registration', 'guarded_file_identity', 'products'):
             self.assertIn(token, source)
-        self.assertEqual(source.count("Start-Process -FilePath $SimionExe"), 1)
-        for forbidden in ("--programs", " refine ", " fly "):
-            self.assertNotIn(forbidden, source.lower())
+        self.assertEqual(adapter.count("session.run_process('inspect_layout'"), 1)
+        self.assertFalse((REPO/'src/msplatform/workflows/resources/register_simion_layout_template.ps1').exists())
+        for forbidden in ('--programs', "'refine'", "'fly'"):
+            self.assertNotIn(forbidden, adapter.lower())
 
     def test_inspector_checks_instance_transform_axes_and_local_pa(self) -> None:
         source = INSPECTOR.read_text(encoding="utf-8")
@@ -85,15 +80,16 @@ class SimionLayoutTemplateContractTests(unittest.TestCase):
     def test_production_runner_has_one_bound_template_and_no_vendor_escape(self) -> None:
         runners = (
             RUNNER,
-            REPO / "src/msplatform/workflows/resources/run_simion.ps1",
-            REPO / "src/msplatform/workflows/resources/run_mass_filter_simion.ps1",
+            REPO / "src/msplatform/applications/resources/rf_interface_simion_stage.ps1",
+            REPO / "src/msplatform/applications/resources/rf_mass_filter_simion_stage.ps1",
         )
         support = TEMPLATE_SUPPORT.read_text(encoding="utf-8-sig")
         for token in (
-            "msplatform.backends.simion.rf_layout_template",
+            "msplatform.applications.simion_layout_materialization",
             "registration_run_manifest.json",
             "quad_monolithic.con",
-            "Copy-VerifiedRunInput",
+            "--reference",
+            "--store-root",
         ):
             self.assertIn(token, support)
         self.assertNotIn("examples\\quad", support)
@@ -103,7 +99,10 @@ class SimionLayoutTemplateContractTests(unittest.TestCase):
                 self.assertIn(
                     "simion_layout_template_support.ps1", source
                 )
-                self.assertIn("Resolve-MultipoleSimionLayoutTemplate", source)
+                self.assertIn("Copy-RegisteredMultipoleSimionLayout", source)
+                self.assertIn("LayoutTemplateReferencePath", source)
+                self.assertNotIn("LayoutTemplateRegistryPath", source)
+                self.assertNotIn("HistoricalWorkspaceRoot", source)
                 self.assertNotRegex(source, r"\[string\]\$TemplateIob(?:Path)?\b")
                 self.assertNotIn("examples\\quad", source)
 

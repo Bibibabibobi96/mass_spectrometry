@@ -13,7 +13,6 @@ import unittest
 REPO = Path(__file__).resolve().parents[2]
 ENTRIES = {
     "candidate": "adapters/simion/resources/register_candidate_layout_template.ps1",
-    "multipole_template": "workflows/resources/register_simion_layout_template.ps1",
     "responses": "workflows/resources/compare_responses.ps1",
 }
 
@@ -170,17 +169,13 @@ class InstalledResourceEntrypointTests(unittest.TestCase):
         self.assertNotIn("source_is_user_created_nonformal_layout", document)
 
     def test_multipole_registration_uses_isolated_installed_python(self) -> None:
-        result = self.invoke(
-            "multipole_template",
-            [
-                "-ConfirmGuiCreatedAndReopened",
-                "-SourceIobPath", "unused.iob", "-SourceConPath", "unused.con",
-                "-RunId", "20261124_120001__build__simion__template-registration",
-                "-SimionExe", str(self.root / "missing-simion.exe"),
-                "-ArtifactProjectRoot", str(self.artifacts / "multipole"),
-            ],
-        )
-        self.assert_boundary(result, "SIMION executable is missing")
+        self.assertFalse((self.package / 'workflows/resources/register_simion_layout_template.ps1').exists())
+        code = ("from pathlib import Path; "
+                "from msplatform.compute.simion_layout_registration import SimionLayoutRegistrationRequest; "
+                "SimionLayoutRegistrationRequest(Path('layout.iob'),Path('layout.con'),Path('source'),False,'rf_multipole_single_pa')")
+        result = subprocess.run([str(self.python), '-I', '-B', '-c', code], cwd=self.caller,
+            env=self.environment, capture_output=True, text=True, timeout=30)
+        self.assert_boundary(result, 'explicit GUI creation and reopen confirmation is required')
 
 
 if __name__ == "__main__":

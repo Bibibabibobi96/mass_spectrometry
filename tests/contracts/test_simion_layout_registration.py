@@ -159,14 +159,24 @@ class SimionLayoutRegistrationTests(unittest.TestCase):
     def test_archived_rf_registry_cannot_select_current_layout(self):
         repository = Path(__file__).resolve().parents[2]
         archived = repository / 'docs/history/projects/rf_multipole_ion_optics/frozen_inputs/simion_layout_template.json'
+        from hashlib import sha256
+
         original = archived.read_bytes()
+        self.assertEqual(sha256(original).hexdigest(),
+                         'e122bebcd53907bcf5047e062d3f56ec1ac37ebc6c6b3c1d410f022582a46860')
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             store = ArtifactStore(root / 'store')
             with self.assertRaises(ValueError):
                 materializer.materialize_layout(archived, root / 'downstream', artifact_store=store)
             self.assertFalse((root / 'downstream').exists())
-            old = subprocess.run([sys.executable, '-I', '-B', '-m',
+            entry = (
+                "import runpy, sys; from pathlib import Path; "
+                "root=Path(sys.argv.pop(1)).resolve(); sys.path.insert(0,str(root)); "
+                "import msplatform; assert Path(msplatform.__file__).resolve().is_relative_to(root); "
+                "runpy.run_module(sys.argv[1],run_name='__main__')"
+            )
+            old = subprocess.run([sys.executable, '-I', '-B', '-c', entry, str(repository/'src'),
                 'msplatform.backends.simion.rf_layout_template', '--help'],
                 cwd=root, capture_output=True, text=True, timeout=30)
             self.assertNotEqual(old.returncode, 0)
@@ -255,13 +265,13 @@ class SimionLayoutRegistrationTests(unittest.TestCase):
             self.assertEqual(owner.call_args.kwargs['descriptor']['mode'],'simion_layout_placeholder_preparation')
 
     def test_original_oa_registration_rows_are_only_cold_read_and_never_rewritten(self):
-        from msplatform.results.historical_oa_simion_template import read_historical_oa_template
+        from msplatform.results.oa_simion_template import read_registered_oa_template
         from tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_support.candidate_fixtures import CandidateFixtures
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);project=root/'project'
             run=CandidateFixtures().registered_template_run(project)
             before={path:path.read_bytes() for path in root.rglob('*') if path.is_file()}
-            history=read_historical_oa_template(run,project)
+            history=read_registered_oa_template(run,project)
             self.assertEqual(history['registration_run'],run)
             self.assertEqual(before,{path:path.read_bytes() for path in before})
             with self.assertRaises(ValueError):
