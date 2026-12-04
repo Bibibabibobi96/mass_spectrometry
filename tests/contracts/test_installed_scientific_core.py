@@ -26,6 +26,17 @@ from tests.particle_release.test_cylinder import halton_spec
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
+def _rf_convergence_witness_authority(relative):
+    """Resolve frozen witness inputs separately from current production authors."""
+    frozen = {
+        'variants/quadrupole/config/resolved_design_official.json': 'rf_convergence_old_resolved_design_official.json',
+        'config/modes/quadrupole_transport_interface_readiness.json': 'rf_convergence_old_interface_mode.json',
+    }
+    if relative in frozen:
+        return REPO_ROOT / 'tests/components/rf_multipole_ion_optics/fixtures' / frozen[relative]
+    return REPO_ROOT / 'src/msplatform/components/rf_multipole' / relative
+
+
 @contextmanager
 def retained_installed_workspace():
     """Keep the complete installed tree after any incomplete acceptance."""
@@ -6840,6 +6851,19 @@ print(json.dumps(dict(executable=sys.executable, cwd=str(root), distribution=dis
 
 
 class InstalledScientificCoreTests(unittest.TestCase):
+    def test_rf_convergence_witness_authenticates_frozen_mode_without_replacing_current_author(self):
+        witness = json.loads((REPO_ROOT / 'tests/components/rf_multipole_ion_optics/fixtures/rf_convergence_old_witness.json').read_bytes())
+        for relative, expected in witness['authorities'].items():
+            with self.subTest(authority=relative):
+                self.assertEqual(hashlib.sha256(_rf_convergence_witness_authority(relative).read_bytes()).hexdigest().lower(), expected.lower())
+        relative = 'config/modes/quadrupole_transport_interface_readiness.json'
+        historical = json.loads(_rf_convergence_witness_authority(relative).read_bytes())
+        current = json.loads((REPO_ROOT / 'src/msplatform/components/rf_multipole' / relative).read_bytes())
+        self.assertEqual((historical['schema_version'], current['schema_version']), (1, 2))
+        self.assertEqual(historical['candidate_acceptance_targets'], current['interface_acceptance_targets'])
+        self.assertEqual(historical['physics'], current['physics'])
+        self.assertEqual(historical['operating_point_policy'], current['operating_point_policy'])
+
     def tof_workflow_probe_fixture(self, root: Path) -> dict:
         """Explicit original scientific inputs and test-only deployment; no new oracle."""
         project = REPO_ROOT / "src/msplatform/components/single_reflection_oa_tof"
@@ -8684,9 +8708,7 @@ print('INSTALLED_REFERENCE_ORIGINS=PASS', flush=True)
             ipread_oracle = json.loads((REPO_ROOT / 'tests/components/ion_processor/fixtures/ip_reader_old_witness.json').read_text(encoding='utf-8'))
             rfconv_project = REPO_ROOT / 'src/msplatform/components/rf_multipole'
             for rfconv_name, rfconv_hash in rfconv_oracle['authorities'].items():
-                authority = rfconv_project / rfconv_name
-                if rfconv_name == 'variants/quadrupole/config/resolved_design_official.json':
-                    authority = REPO_ROOT / 'tests/components/rf_multipole_ion_optics/fixtures/rf_convergence_old_resolved_design_official.json'
+                authority = _rf_convergence_witness_authority(rfconv_name)
                 self.assertEqual(hashlib.sha256(authority.read_bytes()).hexdigest().lower(), rfconv_hash.lower())
             rfconv_policy = REPO_ROOT / 'src/msplatform/contracts/particle_count_policy.json'
             self.assertEqual(hashlib.sha256(rfconv_policy.read_bytes()).hexdigest().lower(), rfconv_oracle['policy_sha256'].lower())

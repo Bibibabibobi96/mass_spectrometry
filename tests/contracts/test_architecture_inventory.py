@@ -150,14 +150,19 @@ class ArchitectureInventoryTests(unittest.TestCase):
         consumers = set(items["config/project_registry.json"]["consumers"])
         expected = {
             "src/msplatform/workflows/design_request.py",
-            "src/msplatform/workflows/rf_design_profiles.py",
+            "src/msplatform/inputs/rf_design.py",
             "src/msplatform/workflows/oa_tof_design/science_paths.py",
-            "src/msplatform/workflows/resources/run_round_rod_field_screen.ps1",
+            "src/msplatform/adapters/simion/resources/run_simion_finite_3d_transport.ps1",
+            "src/msplatform/adapters/comsol/launcher/run_finite_3d_transport.ps1",
             "tools/repository/build_project_registry.py",
             "tools/repository/compile_execution_plan.py",
             "tools/repository/plan_design_request.py",
         }
         self.assertTrue(expected <= consumers, sorted(expected - consumers))
+        for retired in ("src/msplatform/workflows/rf_design_profiles.py",
+                        "src/msplatform/workflows/resources/run_round_rod_field_screen.ps1"):
+            self.assertNotIn(retired, consumers)
+            self.assertFalse((Path(__file__).resolve().parents[2] / retired).exists())
 
     def test_binary_package_members_and_historical_costs_are_explicit(self) -> None:
         document = _observed_repository_inventory()
