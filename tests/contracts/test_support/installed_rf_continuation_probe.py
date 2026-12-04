@@ -6,10 +6,9 @@ import sys
 import sysconfig
 import shutil
 from importlib.resources import files
-import importlib.util
 
 
-def run(root, arm, timer, blocked_roots):
+def run(root, arm, timer, blocked_roots, installed_find_spec):
     """Exercise actual installed direct and CLI routes; no SIMION is started."""
     from msplatform.adapters.simion.native_completion import retention_api
     from msplatform.contracts.machine_contracts import ContractError
@@ -23,7 +22,7 @@ def run(root, arm, timer, blocked_roots):
     purelib=Path(sysconfig.get_paths()['purelib']).resolve()
     module=Path(continuation.__file__).resolve()
     assert module==purelib/'msplatform/applications/rf_continuation.py'
-    assert importlib.util.find_spec('msplatform.workflows.rf_batch_continuation') is None
+    assert installed_find_spec('msplatform.workflows.rf_batch_continuation') is None
     assert Path(read_rf_ancestry.__code__.co_filename).resolve()==purelib/'msplatform/results/rf_continuation.py'
     base=Path(root)/('installed-rf-continuation-'+str(arm));base.mkdir(exist_ok=False)
     parent=base/'20261114_120000__sim__simion__fixture'
