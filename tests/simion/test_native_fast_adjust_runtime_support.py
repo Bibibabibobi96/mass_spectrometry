@@ -34,8 +34,9 @@ class NativeFastAdjustRuntimeSupportTests(unittest.TestCase):
         self.assertIn('$bank.source_claim_process.HasExited', adapter)
         self.assertIn('finally { & $ReleaseSource $bank }', adapter)
         for name in ('build_oatof_simion_runtime.ps1', 'build_mr_native_family.ps1'):
-            source = (scripts/name).read_text(encoding='utf-8')
-            self.assertIn('applications/resources/'+broker_name, source)
+            self.assertFalse((scripts/name).exists())
+            source = (root/'applications/resources'/name).read_text(encoding='utf-8')
+            self.assertIn("$PSScriptRoot '"+broker_name, source)
             self.assertIn('-RetainSourceClaim', source)
             self.assertIn('Close-NativeFastAdjustRuntimeSource', source)
 

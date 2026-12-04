@@ -96,7 +96,7 @@ RELATIVE_PATHS = (
     "src/msplatform/adapters/comsol/matlab/oatof_parse_field_idealization.m",
     "src/msplatform/adapters/comsol/matlab/verify_oatof_comsol_sync.m",
     "src/msplatform/adapters/comsol/matlab/oatof_assert_historical_output_protected.m",
-    "src/msplatform/adapters/simion/resources/build_oatof_simion_runtime.ps1",
+    "src/msplatform/applications/resources/build_oatof_simion_runtime.ps1",
     "src/msplatform/adapters/simion/resources/build_oatof_iob.lua",
     "src/msplatform/inputs/oa_simion_detector.py",
     "src/msplatform/applications/oa_recorded_census.py",

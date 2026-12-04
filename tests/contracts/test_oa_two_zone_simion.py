@@ -12,7 +12,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from msplatform.adapters.simion.oa_two_zone_evaluation import TwoZoneNativeInputs, build_runtime, fly_n100
+from msplatform.adapters.simion.oa_two_zone_evaluation import TwoZoneNativeInputs, fly_n100
+from msplatform.applications.oa_two_zone_simion import build_runtime
 from msplatform.applications import oa_two_zone_simion as operation
 from msplatform.compute.oa_two_zone_simion import OaTwoZoneSimionEvaluationRequest
 from msplatform.components.single_reflection_oa_tof.particle_source import validate_particle_source
@@ -201,7 +202,7 @@ class TwoZoneSimionTests(unittest.TestCase):
                       policy_path=str(package/'execution/resources/host_resource_policy.json'))
             base=dict(repository=str(repository),run=str(run),aliases=str(root/'aliases'),python=sys.executable,host=host)
             harness=root/'preflight.ps1';harness.write_text(PREFLIGHT,encoding='utf8')
-            case=dict(base,mode='build',entrypoint=str(package/'adapters/simion/resources/build_oatof_simion_runtime.ps1'),
+            case=dict(base,mode='build',entrypoint=str(package/'applications/resources/build_oatof_simion_runtime.ps1'),
                 parameters=dict(SimionExe=sys.executable,ArtifactProjectRoot=str(project),RunId='inert',
                     StoreCapacitySessionPath=str(capacity),ComponentPlanPath=str(run/'inputs/component.json'),
                     CompletionPath=str(completion),ContextSha256='A'*64,ParticleCount=100,DeferRunFinalization=True))
@@ -304,7 +305,7 @@ class TwoZoneSimionTests(unittest.TestCase):
                 root/'code',Path(sys.executable),Path(sys.executable))
             calls = []
             receipt = build_runtime(inputs, lambda *args: calls.append(args))
-            self.assertEqual(calls[0][1].name,'build_oatof_simion_runtime.ps1')
+            self.assertEqual(calls[0][1], inputs.source_root/'src/msplatform/applications/resources/build_oatof_simion_runtime.ps1')
             args = calls[0][2]
             self.assertEqual(args[args.index('-SourceIonPath')+1],str(inputs.source_ion))
             self.assertEqual(args[args.index('-ParticleCount')+1],'100')

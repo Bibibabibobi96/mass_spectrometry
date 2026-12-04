@@ -172,7 +172,7 @@ if(-not$rejected-or$null-ne$script:codeExecutionAlias){throw 'External code was 
 """
         with tempfile.TemporaryDirectory(prefix="oa-lua-path-") as directory:
             environment = dict(os.environ, TEMP=directory, OA_TEST_REPO=str(PROJECT.parents[3]),
-                               OA_TEST_BUILDER=str(PROJECT.parents[1] / "adapters/simion/resources" / "build_oatof_simion_runtime.ps1"))
+                               OA_TEST_BUILDER=str(PROJECT.parents[1] / "applications/resources" / "build_oatof_simion_runtime.ps1"))
             environment.pop("MASS_SPECTROMETRY_HOST_CONTEXT_JSON", None)
             result = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", script],
                                     cwd=PROJECT, env=environment, capture_output=True, encoding="utf-8", errors="replace", timeout=30)
@@ -225,7 +225,7 @@ foreach($fail in @($false,$true)) {
 """
         for name, function in (("build_oatof_simion_runtime.ps1", "Invoke-SimionLua"),):
             with self.subTest(builder=name), tempfile.TemporaryDirectory() as directory:
-                environment = dict(os.environ, OA_TEST_BUILDER=str(PROJECT.parents[1] / "adapters/simion/resources" / name),
+                environment = dict(os.environ, OA_TEST_BUILDER=str(PROJECT.parents[1] / "applications/resources" / name),
                                    OA_TEST_FUNCTION=function, TEMP=directory)
                 result = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", script],
                                         cwd=PROJECT, env=environment, capture_output=True, text=True,
@@ -278,7 +278,7 @@ foreach($nested in @($false,$true)) {
         self.assertIn('role="SIMION", stage="flight"', smoke)
         self.assertLess(smoke.index('"single_particle_fly"'), smoke.index('role="SIMION", stage="flight"'))
         self.assertNotIn("Start-Process", smoke)
-        builder = (PROJECT.parents[1] / "adapters/simion/resources" / "build_oatof_simion_runtime.ps1").read_text(encoding="utf-8")
+        builder = (PROJECT.parents[1] / "applications/resources" / "build_oatof_simion_runtime.ps1").read_text(encoding="utf-8")
         for name in ("build_two_zone_pa.lua", "build_reflectron_variant.lua",
                      "build_flight_tube_variant.lua", "build_detector_variant.lua"):
             line = next(line for line in builder.splitlines() if "Invoke-SimionLua -Refines" in line and name in line)

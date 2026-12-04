@@ -23,11 +23,12 @@ $repoRoot=Split-Path -Parent $packageRoot
 $executionResources=Join-Path $packageRoot 'execution/resources'
 . (Join-Path $executionResources 'run_artifact_support.ps1')
 . (Join-Path $executionResources 'host_execution_lease.ps1') -HostContext $hostContext
-. (Join-Path $PSScriptRoot 'native_corridor_runtime_support.ps1')
-. (Join-Path $packageRoot 'applications/resources/pa_family_source_lease.ps1')
+$simionResources=Join-Path $packageRoot 'adapters/simion/resources'
+. (Join-Path $simionResources 'native_corridor_runtime_support.ps1')
+. (Join-Path $PSScriptRoot 'pa_family_source_lease.ps1')
 # Invoke-SimionStage is the existing technical PID/pipe-drain transport. It
 # selects no OA geometry, particle cohort, field, or scientific operation.
-. (Join-Path $PSScriptRoot 'oa_mr_transport.ps1')
+. (Join-Path $simionResources 'oa_mr_transport.ps1')
 $simion=[string]$hostContext.tools.simion
 $canonicalSolverDir=Join-Path $runRoot 'runtime/native_corridor_family'
 $solverDir=Join-Path ([string]$package.run_dir) 'runtime/native_corridor_family'

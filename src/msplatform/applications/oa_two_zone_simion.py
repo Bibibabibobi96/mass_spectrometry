@@ -8,8 +8,9 @@ from uuid import uuid4
 from importlib.resources import files
 import json
 from pathlib import Path
+from typing import Callable
 
-from msplatform.adapters.simion.oa_two_zone_evaluation import TwoZoneNativeInputs, build_runtime, fly_n100
+from msplatform.adapters.simion.oa_two_zone_evaluation import TwoZoneNativeInputs, fly_n100
 from msplatform.applications.pa_family_store import (select_store_pa_producer_transaction,
     hold_private_pa_builders, publish_private_pa_builders, snapshot_stopped_pa_builder)
 from msplatform.adapters.simion.oa_component_pa import compile_component_pa_plan
@@ -199,6 +200,7 @@ def _evaluate_action(session, *, records, particle_seed, executable, limits, exp
     bootstrap = """
 import json,sys
 from pathlib import Path
+from typing import Callable
 root=Path(sys.argv[1]).resolve(); sys.path[:0]=[str(root/'src'),str(root)]
 from msplatform.applications.oa_simion_inputs import prepare_simion_inputs
 from msplatform.inputs.oa_simion_inputs import SimionInputsRequest
@@ -320,6 +322,7 @@ for name,module in tuple(sys.modules.items()):
     analysis = """
 import sys
 from pathlib import Path
+from typing import Callable
 root=Path(sys.argv[1]).resolve(); sys.path[:0]=[str(root/'src'),str(root)]
 from msplatform.applications.oa_two_zone_simion import analyze_transport
 analyze_transport(*(Path(value) for value in sys.argv[2:]))
@@ -342,6 +345,29 @@ for name,module in tuple(sys.modules.items()):
         build_summary=root/'simion/stage_summary.json',build_completion=root/'logs/simion_build_completion.json',
         flight_completion=root/'logs/simion_flight_completion.json',particles=particles,diagnostics=diagnostics,transport_summary=transport)
     return _evaluation_publication(session, paths, build_runtime_receipt=pending_receipt)
+
+
+def build_runtime(inputs: TwoZoneNativeInputs, run: Callable) -> Path:
+    """Use the sole PA builder; source copy, cache/recovery and guards stay there."""
+    root = inputs.run_root
+    completion = root/'logs/simion_build_completion.json'
+    arguments = [
+        '-OutputDir', str(root/'simion'), '-ArtifactProjectRoot', str(root.parent.parent),
+        '-RunId', inputs.run_id, '-ContractPath', str(inputs.contract),
+        '-BaselinePath', str(inputs.baseline), '-GeneratedTextDir', str(inputs.text_directory),
+        '-SimionExe', str(inputs.simion_executable), '-DeferRunFinalization',
+        '-TemplateIob', str(inputs.template_iob), '-ParticleSeed', str(inputs.particle_seed),
+        '-SourceIonPath', str(inputs.source_ion), '-StoreCapacitySessionPath', str(inputs.capacity_session),
+        '-ComponentPlanPath', str(inputs.component_plan), '-CompletionPath', str(completion),
+        '-ContextSha256', inputs.context_sha256, '-ParticleCount', '100',
+    ]
+    if inputs.producer_handoff is not None:
+        arguments.extend(['-ProducerHandoffPath', str(inputs.producer_handoff)])
+    if inputs.private_builder_descriptor is not None:
+        arguments.extend(['-PrivateBuilderDescriptorPath', str(inputs.private_builder_descriptor)])
+    run('simion_build', inputs.source_root/'src/msplatform/applications/resources/build_oatof_simion_runtime.ps1',
+        arguments, completion, 'oatof_component_build_completion')
+    return root/'simion/simion_runtime_receipt.json'
 
 
 def _evaluation_publication(session, paths, *, build_runtime_receipt=None):

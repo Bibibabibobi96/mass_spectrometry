@@ -2202,7 +2202,7 @@ Invoke-GateCatalogCommand -Command $command -RepoRoot $PWD.Path -PythonExe __PYT
             prefix + "geometry_execution.py": ["tests/contracts/test_geometry_execution.py",
                                                "tests/contracts/test_joint_geometry_plan.py",
                                                "tests/contracts/test_platform_api.py"],
-            prefix + "resources/build_oatof_simion_runtime.ps1": [
+            "src/msplatform/applications/resources/build_oatof_simion_runtime.ps1": [
                 "tests/contracts/test_oa_two_zone_simion.py",
                 "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_historical_simion_delivery.py"],
             prefix + "rf_batch_completion.py": ["tests/components/rf_multipole_ion_optics/domain/test_simion_batch_completion.py",

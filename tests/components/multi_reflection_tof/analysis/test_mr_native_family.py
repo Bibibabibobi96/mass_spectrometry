@@ -223,7 +223,7 @@ class NativeFamilyTests(unittest.TestCase):
                 log_dir=str(run/'logs'), summary=str(run/'summary.json'), capacity_session=dict(artifact_root=str(root)))
             package_path = root/'package.json'
             package_path.write_text(json.dumps(package))
-            action = Path(family.__file__).parents[1]/'adapters/simion/resources/build_mr_native_family.ps1'
+            action = Path(family.__file__).parents[1]/'applications/resources/build_mr_native_family.ps1'
             text = action.read_text(encoding='utf-8')
             # Execute the actual action body with only native/environment leaves
             # replaced. No commercial process or resource ledger is opened.

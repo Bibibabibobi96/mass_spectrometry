@@ -21,7 +21,8 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..\..\..')).Path
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..\..')).Path
+$simionResources = Join-Path $repoRoot 'src/msplatform/adapters/simion/resources'
 function Copy-ComponentFrozenIon {
   [CmdletBinding()]
   param([Parameter(Mandatory)][string]$Source,[Parameter(Mandatory)][string]$Destination,
@@ -134,7 +135,7 @@ if(-not[IO.Path]::GetFullPath([string]$hostContext.python_executable).Equals($py
 }
 . (Join-Path $executionResources 'host_execution_lease.ps1') -HostContext $hostContext
 . (Join-Path $repoRoot 'src\msplatform\adapters\simion\resources\native_fast_adjust_runtime_support.ps1')
-. (Join-Path $repoRoot 'src/msplatform/applications/resources/pa_family_source_lease.ps1')
+. (Join-Path $PSScriptRoot 'pa_family_source_lease.ps1')
 . (Join-Path $executionResources 'resource_process_support.ps1')
 $runRoot=Join-Path $artifactRoot ('runs/'+$RunId)
 $storeSession=Get-Content -LiteralPath $StoreCapacitySessionPath -Raw|ConvertFrom-Json -Depth 80
@@ -352,7 +353,7 @@ function Assert-GeneratedReflectronSet([string]$Directory,[int]$MaxElectrode) {
 function Invoke-SegmentedReflectronRefine([string]$Directory,[int]$MaxElectrode) {
   $hostExecutionLease = Update-HostResourceStage -Lease $hostExecutionLease -Stage pa_refine `
     -Budget (Get-HostResourceBudget -Role SIMION -Stage pa_refine) -RetainedMemoryBytes 0
-  $singleRefiner = Join-Path $PSScriptRoot 'refine_single_pa.lua'
+  $singleRefiner = Join-Path $simionResources 'refine_single_pa.lua'
   foreach ($electrode in 0..$MaxElectrode) {
     Invoke-SimionLua $singleRefiner @(
       (Join-Path $Directory "reflectron.pa$electrode")
@@ -506,7 +507,7 @@ foreach($component in $componentPlan.components){
     $scratch=[string]$transaction.scratch_directory;$payload=[string]$transaction.build_directory
     $scratchAlias=$null
     try{
-      $verifier=Join-Path $PSScriptRoot 'verify_component_pa.lua'
+      $verifier=Join-Path $simionResources 'verify_component_pa.lua'
       $verificationOutput=$null
       $reuseScratch=$false
       if($null-ne$handoff-and$handoff.response_build_complete-and-not$transaction.inventory_sha256){
@@ -633,7 +634,7 @@ foreach($component in $componentPlan.components){
     controller_path=$private.receipt.controller_path;asset=$private.receipt;wall_seconds=$watch.Elapsed.TotalSeconds}
 }
 
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'SIMION_DELIVERY_CHECKLIST.md') `
+Copy-Item -LiteralPath (Join-Path $simionResources 'SIMION_DELIVERY_CHECKLIST.md') `
   -Destination (Join-Path $outputFull 'SIMION_DELIVERY_CHECKLIST.md')
 Copy-Item -LiteralPath $baselinePath -Destination (Join-Path $outputFull 'baseline.json')
 Copy-Item -LiteralPath $contractPath -Destination (Join-Path $outputFull 'resolved_geometry.json')
@@ -660,7 +661,7 @@ $iobOutput = Join-Path $outputFull 'oatof_ideal_grounded.iob'
 # deletion-free.
 Copy-Item -LiteralPath $template -Destination $iobOutput
 Copy-Item -LiteralPath $templateCon -Destination ([IO.Path]::ChangeExtension($iobOutput, '.con'))
-Invoke-SimionLua (Join-Path $PSScriptRoot 'build_oatof_iob.lua') @(
+Invoke-SimionLua (Join-Path $simionResources 'build_oatof_iob.lua') @(
   (Join-Path $runtimeOutput 'oatof_resolved.lua'), (Join-Path $runtimeOutput 'oatof_ideal_grounded.iob'), (Join-Path $runtimeOutput 'oatof_ideal_grounded.iob'),
   (Join-Path $textDir 'oatof_ideal_grounded.lua'),
   (Join-Path $textDir 'oatof_ideal_grounded.fly2'),
@@ -680,7 +681,7 @@ try{
   $env:OATOF_SIMION_EXPECTED_INSTANCES='4'
   $env:OATOF_SIMION_PROGRAM_LOAD_REPORT=Join-Path $buildLogs 'canonical_program_load.txt'
   $env:OATOF_SIMION_TEMPLATE_STRUCTURE_ONLY='0'
-  Invoke-SimionLua (Join-Path $PSScriptRoot 'verify_iob_runtime_contract.lua') @()
+  Invoke-SimionLua (Join-Path $simionResources 'verify_iob_runtime_contract.lua') @()
   if(-not(Select-String -LiteralPath $env:OATOF_SIMION_IOB_REPORT -Pattern '^STATUS=PASS$' -Quiet)){
     throw 'Canonical workbench reload did not verify.'
   }

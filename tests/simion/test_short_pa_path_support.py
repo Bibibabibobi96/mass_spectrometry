@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import uuid
 
 
@@ -353,12 +354,15 @@ if((Get-Location).Path-ne$before){throw 'Verification leaked the working directo
             verify_oa_source_closure(closure)
             original_identity = identity_module.read_bytes()
             identity_module.write_bytes(original_identity + b"\n# tampered\n")
-            with self.assertRaisesRegex(ValueError, "frozen candidate source changed: src/msplatform/io/file_identity.py"):
-                verify_oa_source_closure(closure)
+            self.assertNotEqual(identity_module.read_bytes(), original_identity)
+            with mock.patch("subprocess.run") as unexpected_launch:
+                with self.assertRaisesRegex(ValueError, r'\Afrozen OA source changed: src/msplatform/io/file_identity\.py\Z'):
+                    verify_oa_source_closure(closure)
+                unexpected_launch.assert_not_called()
             identity_module.write_bytes(original_identity)
             verify_oa_source_closure(closure)
             identity_module.unlink()
-            with self.assertRaisesRegex(ValueError, "frozen candidate source changed: src/msplatform/io/file_identity.py"):
+            with self.assertRaisesRegex(ValueError, r'\Afrozen OA source changed: src/msplatform/io/file_identity\.py\Z'):
                 verify_oa_source_closure(closure)
             missing = subprocess.run(
                 ["pwsh", "-NoProfile", "-Command", script], cwd=root,
