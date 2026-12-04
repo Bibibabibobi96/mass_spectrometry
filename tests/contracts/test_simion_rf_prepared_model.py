@@ -294,14 +294,15 @@ class RfPreparedModelTests(unittest.TestCase):
     def test_single_real_rf_model_needs_no_connection_or_placeholder(self):
         from msplatform import assembly as assembly_api
         instrument,numerics=independent_rf_inputs()
-        recipe=instrument.composition_plan['recipe']
-        recipe['instances']=recipe['instances'][:1]
-        recipe['connections']=[]
-        single=assembly_api.assemble(recipe,{'first':instrument.components['first']})
+        composition=copy.deepcopy(instrument.composition_plan['composition'])
+        composition['instances']=[row for row in composition['instances'] if row['instance_id']=='first']
+        composition['connections']=[]
+        single=assembly_api.assemble(composition,{'first':instrument.components['first']})
         compiled=compile_assembly_geometry(single,numerics=dict(component_domains={'first':numerics['component_domains']['first']}))
         components={'first':compiled.components_resolved['first']}
         drive=model_api.project_resolved_drive(compiled,components,clock=dict(clock_epoch_id='single_RF',authority_sha256='A'*64,phase_reference_instrument_time_us=0.))
         document=model_api.compile_prepared_model(compiled,components,drive=drive,physics=model_api.RF_PHYSICS).document
         self.assertEqual(set(document['components_resolved']),{'first'})
+        self.assertEqual(set(compiled.frontend_gems),{'first'})
         self.assertEqual(document['geometry']['frontend_geometry']['composition_plan']['connection_checks'],[])
         self.assertTrue(all(row['native_targets'][0]['domain']=='first' for row in document['native_drive_rows']))
