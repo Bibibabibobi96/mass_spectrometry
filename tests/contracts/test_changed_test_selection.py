@@ -886,6 +886,7 @@ foreach($scope in @('Owner','Repository')){
                  "src/msplatform/workflows/dual_cone_transport.py",
                  "src/msplatform/backends/simion/dual_cone_transport_execution.py",
                  "src/msplatform/backends/simion/dual_cone_geometry.py",
+                 "src/msplatform/adapters/simion/dual_cone_grid.py",
                  "src/msplatform/analysis/terminal_plane.py"]
         cases = [dict(stage="machine_contracts", paths=[path]) for path in paths]
         cases.append(dict(stage="simion_backend", paths=[paths[-1]]))

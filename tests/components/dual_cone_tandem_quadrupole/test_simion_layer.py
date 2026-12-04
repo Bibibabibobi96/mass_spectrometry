@@ -13,10 +13,8 @@ from unittest import mock
 
 from msplatform.io.file_identity import file_sha256
 from msplatform.particle_release.release import generate_release_states, validate_release_spec
-from msplatform.backends.simion.dual_cone_geometry import (
-    device_to_workbench_offsets,
-    render_gem,
-)
+from msplatform.adapters.simion.dual_cone_grid import device_to_workbench_offsets
+from msplatform.backends.simion.dual_cone_geometry import render_gem
 from msplatform.backends.simion.dual_cone_transport import (
     SDS_FILES, prepare_transport, validate_runtime_manifest,
 )
@@ -289,6 +287,17 @@ class GasPreparationTests(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 prepare(output, mode="c0_gem_smoke")
             self.assertEqual((output / "preparation_receipt.json").read_bytes(), original_receipt)
+
+    def test_preparation_cache_identity_binds_actual_grid_projection_source(self):
+        from msplatform.adapters.simion import dual_cone_grid
+        with tempfile.TemporaryDirectory() as directory:
+            output=Path(directory)/'prepared'
+            receipt=prepare(output,mode='c0_gem_smoke',simion_exe=Path(sys.executable))
+            record=receipt['inputs']['pa_cache_identity']
+            identity=json.loads(Path(record['path']).read_text())
+            self.assertEqual(identity['builder_identity']['grid_projection_sha256'],
+                file_sha256(Path(dual_cone_grid.__file__).resolve()))
+            self.assertEqual(list(output.rglob('*.pa#')),[])
 
     def test_preparation_rejects_missing_selected_source_and_changed_copy(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

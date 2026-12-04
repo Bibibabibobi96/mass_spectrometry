@@ -15,7 +15,8 @@ from pathlib import Path
 
 from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.results.artifacts import OpenedArtifact, open_artifact
-from .dual_cone_geometry import device_to_workbench_offsets, geometry_grid, render_gem
+from msplatform.adapters.simion.dual_cone_grid import device_to_workbench_offsets, geometry_grid
+from .dual_cone_geometry import render_gem
 from .model import RF_PHYSICS, _validate_timing
 
 

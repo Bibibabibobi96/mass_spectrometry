@@ -31,8 +31,20 @@ class TransportPlanTests(unittest.TestCase):
         gem = render_gem(values["resolved"], values["numerics"])
         self.assertIn("pa_define($(53/mmgu+1),$(53/mmgu+1)", gem)
 
+    def test_grid_projection_has_one_native_owner_without_legacy_alias(self):
+        import ast
+        from msplatform.adapters.simion import dual_cone_grid as grid
+        from msplatform.backends.simion import dual_cone_geometry as compiler
+        self.assertFalse(hasattr(compiler,'geometry_grid'))
+        self.assertFalse(hasattr(compiler,'device_to_workbench_offsets'))
+        self.assertEqual(Path(grid.__file__).resolve().parent.name,'simion')
+        modules=[node.module for node in ast.walk(ast.parse(Path(grid.__file__).read_text()))
+                 if isinstance(node,ast.ImportFrom)]
+        self.assertFalse(any(name and name.startswith(('msplatform.execution','msplatform.applications',
+            'msplatform.backends','msplatform.components')) for name in modules),modules)
+
     def test_geometry_grid_rejects_invalid_cells_and_mismatched_offset(self):
-        from msplatform.backends.simion.dual_cone_geometry import geometry_grid
+        from msplatform.adapters.simion.dual_cone_grid import geometry_grid
 
         for patch in ({"x": 0}, {"x": 0.5, "y": 1}):
             values = request()
@@ -46,7 +58,8 @@ class TransportPlanTests(unittest.TestCase):
             geometry_grid(values["resolved"], values["numerics"])
 
     def test_explicit_grid_freedom_and_default_bytes(self):
-        from msplatform.backends.simion.dual_cone_geometry import geometry_grid, render_gem
+        from msplatform.adapters.simion.dual_cone_grid import geometry_grid
+        from msplatform.backends.simion.dual_cone_geometry import render_gem
         from msplatform.backends.simion.dual_cone_stages import plan_geometry_stage
 
         values = request()

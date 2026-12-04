@@ -22,10 +22,9 @@ from msplatform.adapters.simion.particle_source_wire import render_standard_beam
 from msplatform.adapters.simion.lua_serialization import lua_value
 from msplatform.particle_release.source_rows import transform_source_rows
 from msplatform.backends.simion import dual_cone_geometry
-from msplatform.backends.simion.dual_cone_geometry import (
-    device_to_workbench_offsets,
-    render_gem,
-)
+from msplatform.adapters.simion import dual_cone_grid
+from msplatform.adapters.simion.dual_cone_grid import device_to_workbench_offsets
+from msplatform.backends.simion.dual_cone_geometry import render_gem
 
 
 SDS_FILES = ("collision_sds.lua", "mbmr.dat", "textfilelib.lua", "arraylib.lua", "m_defs.dat")
@@ -257,7 +256,7 @@ def _render_run_config(
     plate = resolved["geometry_mm"]["downstream_aperture_plate"]
     pa_cell_z = float(numerics["pa"]["cell_mm_xyz"]["z"])
     terminal_device_z = float(plate["downstream_observation_end_z_mm"]) - 0.5 * pa_cell_z
-    from .dual_cone_geometry import geometry_grid
+    from msplatform.adapters.simion.dual_cone_grid import geometry_grid
     grid = geometry_grid(resolved, numerics)
     offset_x, offset_y, offset_z = device_to_workbench_offsets(numerics)
     if not 0 <= terminal_device_z + offset_z <= (grid["nz"] - 1) * grid["dz_mm"]:
@@ -382,7 +381,7 @@ def _materialize_gas_source(
         source_rows = list(csv.DictReader(stream))
     projected = transform_source_rows(source_rows, world) if registration is not None else None
     local_rows = transform_source_rows(source_rows, registration) if registration is not None else None
-    from .dual_cone_geometry import geometry_grid
+    from msplatform.adapters.simion.dual_cone_grid import geometry_grid
     grid = geometry_grid(resolved, numerics)
     for index, row in enumerate(source_rows):
         local = [float(local_rows[index]["position_"+axis+"_mm"]) if local_rows is not None else float(row[axis+"_mm"]) for axis in "xyz"]
@@ -508,7 +507,7 @@ def prepare_transport(
             source_placement(resolved, numerics, _load(source_spec_path, "repository_particle_release"),
                              placement=placement, source_to_device=source_to_device)
     if mode == "c0_gem_smoke":
-        from .dual_cone_geometry import geometry_grid
+        from msplatform.adapters.simion.dual_cone_grid import geometry_grid
         grid = geometry_grid(resolved, numerics)
         offsets = device_to_workbench_offsets(numerics)
         for axis, local, offset in zip("xyz", (0., 0., -1.), offsets, strict=True):
@@ -769,7 +768,8 @@ def prepare_transport(
             "surface": numerics["pa"]["surface_enhancement"],
             "simion_identity": {"executable_sha256": file_sha256(executable)},
             "refine_policy": numerics["pa"]["refine_policy"],
-            "builder_identity": {"geometry_compiler_sha256": file_sha256(Path(dual_cone_geometry.__file__).resolve())},
+            "builder_identity": {"geometry_compiler_sha256": file_sha256(Path(dual_cone_geometry.__file__).resolve()),
+                                 "grid_projection_sha256": file_sha256(Path(dual_cone_grid.__file__).resolve())},
         }
         identity_path = frozen / "pa_cache_identity.json"
         identity_path.write_text(json.dumps(identity, indent=2) + "\n", encoding="utf-8")

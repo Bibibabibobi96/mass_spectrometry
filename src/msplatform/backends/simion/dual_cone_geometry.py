@@ -9,15 +9,9 @@ from pathlib import Path
 from typing import Any
 
 from msplatform.adapters.simion.rf_geometry import render_grouped_rod_array_gem
+from msplatform.adapters.simion import dual_cone_grid
 
 
-def device_to_workbench_offsets(numerics: dict[str, Any]) -> tuple[float, float, float]:
-    """Return the governed device-to-workbench translation in x, y, z order."""
-    record = numerics["workbench"]["coordinate_mapping"]["device_to_workbench_offset_mm"]
-    offsets = tuple(float(record[axis]) for axis in "xyz")
-    if not all(math.isfinite(value) for value in offsets):
-        raise ValueError("SIMION coordinate offsets must be finite")
-    return offsets
 
 
 def _number(value: float) -> str:
@@ -60,65 +54,17 @@ def _aperture_plate_electrode(plate: dict[str, Any], electrode_id: int) -> str:
     )
 
 
-def geometry_grid(resolved: dict[str, Any], numerics: dict[str, Any]) -> dict[str, Any]:
-    if resolved.get("role") != "dual_cone_tandem_quadrupole_resolved_geometry":
-        raise ValueError("resolved geometry role differs")
-    if numerics.get("role") != "dual_cone_simion_solver_numerics":
-        raise ValueError("SIMION numerics role differs")
-    cell = numerics["pa"]["cell_mm_xyz"]
-    if len({float(cell[axis]) for axis in "xyz"}) != 1:
-        raise ValueError("the first GEM compiler requires isotropic SIMION cells")
-    mmgu = float(cell["x"])
-    if not math.isfinite(mmgu) or mmgu <= 0:
-        raise ValueError("SIMION cell size must be positive and finite")
-    counts = numerics["pa"]["grid_points_xyz"]
-    if not isinstance(counts, dict) or set(counts) != set("xyz") or any(
-        type(counts[axis]) is not int or counts[axis] < 3 for axis in "xyz"
-    ):
-        raise ValueError("PA grid_points_xyz must contain integer counts of at least three")
-    offsets = device_to_workbench_offsets(numerics)
-    spans = tuple((counts[axis] - 1) * mmgu for axis in "xyz")
-    geometry = resolved["geometry_mm"]
-    radius = float(geometry["low_pressure_enclosure"]["radius_mm"])
-    bounds = []
-    for name in ("first_cone", "second_cone"):
-        cone = geometry[name]
-        bounds.append(((-radius, radius), (-radius, radius),
-                       (float(cone["aperture_reference_z_mm"]),
-                        float(cone["theoretical_base_z_at_enclosure_radius_mm"]))))
-    plate = geometry["downstream_aperture_plate"]
-    pr = float(plate["outer_radius_mm"])
-    bounds.append(((-pr, pr), (-pr, pr),
-                   (float(plate["upstream_face_z_mm"]), float(plate["downstream_face_z_mm"]))))
-    for name in ("stage_1_elliptical_quadrupole", "stage_2_round_quadrupole"):
-        for rod in geometry[name]["rod_array"]["rods"]:
-            if "radius_mm" in rod:
-                ex = ey = float(rod["radius_mm"])
-            else:
-                a, b, angle = (float(rod[key]) for key in
-                               ("semi_major_axis_mm", "semi_minor_axis_mm", "major_axis_angle_rad"))
-                ex = math.hypot(a * math.cos(angle), b * math.sin(angle))
-                ey = math.hypot(a * math.sin(angle), b * math.cos(angle))
-            x, y = float(rod["center_x_mm"]), float(rod["center_y_mm"])
-            bounds.append(((x-ex, x+ex), (y-ey, y+ey),
-                           (float(rod["z_min_mm"]), float(rod["z_max_mm"]))))
-    for body in bounds:
-        for (lo, hi), offset, span in zip(body, offsets, spans, strict=True):
-            if not all(math.isfinite(v) for v in (lo, hi, span)) or lo > hi or lo+offset < 0 or hi+offset > span:
-                raise ValueError("declared metal geometry lies outside the explicit PA grid")
-    return {"nx": counts["x"], "ny": counts["y"], "nz": counts["z"],
-            "dx_mm": mmgu, "dy_mm": mmgu, "dz_mm": mmgu}
 
 
 def render_gem(resolved: dict[str, Any], numerics: dict[str, Any]) -> str:
-    grid = geometry_grid(resolved, numerics)
+    grid = dual_cone_grid.geometry_grid(resolved, numerics)
     mmgu = grid["dx_mm"]
     transverse_span = (grid["nx"] - 1) * mmgu
     transverse_y_span = (grid["ny"] - 1) * mmgu
     axial_span = (grid["nz"] - 1) * mmgu
     geometry = resolved["geometry_mm"]
     radius = float(geometry["low_pressure_enclosure"]["radius_mm"])
-    offset_x, offset_y, offset_z = device_to_workbench_offsets(numerics)
+    offset_x, offset_y, offset_z = dual_cone_grid.device_to_workbench_offsets(numerics)
     lines = [
         "; Generated from config/resolved_geometry.json; do not edit.",
         "; Device-to-array map is governed by config/simion_solver_numerics.json.",
@@ -171,7 +117,7 @@ def native_geometry_specification(resolved, numerics, solver):
 
     solver = Path(solver)
     raw = solver / "dual_cone_tandem.pa#"
-    grid = geometry_grid(resolved, numerics)
+    grid = dual_cone_grid.geometry_grid(resolved, numerics)
     offsets = numerics["workbench"]["coordinate_mapping"]["device_to_workbench_offset_mm"]
     return dict(
         schema_version=1,
