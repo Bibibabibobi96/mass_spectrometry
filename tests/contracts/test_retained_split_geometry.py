@@ -16,7 +16,7 @@ from tests.contracts.test_simion_geometry_compiler import compiler_inputs
 
 
 def retained_inputs(root: Path, *, count=2, fine=False, reverse=False, gap_mm=1., identical=False):
-    """Resolve real RF providers and mate their mechanical ports in a plan8 chain."""
+    """Resolve real RF providers and mate their mechanical ports in a current Assembly v5 chain."""
     assembly, numerics, _ = compiler_inputs(root)
     plan = assembly['composition_plan']
     composition = copy.deepcopy(plan['composition'])
@@ -52,7 +52,7 @@ def retained_inputs(root: Path, *, count=2, fine=False, reverse=False, gap_mm=1.
         pose = copy.deepcopy(terminal['transform'])
         # Match the actual terminal exit face; earlier guides mate to next entrance.
         pose['translation_mm'][0] -= shift + length-79.6
-        composition['instances'].insert(0,dict(instance_id=name,project_id=interfaces[name]['project_id'],transform=pose))
+        composition['instances'].insert(0,dict(instance_id=name,component_id=interfaces[name]['component_id'],transform=pose))
         edge = copy.deepcopy(original_edge)
         edge['connection_id'] = 'connection_'+name
         edge['upstream'] = dict(instance_id=name,port_id='mechanical_exit')
