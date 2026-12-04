@@ -9052,6 +9052,14 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
 
     def test_wheel_and_sdist_install_and_compute_outside_worktree(self, reference_only: bool = False) -> None:
         self.assertEqual(sys.version_info[:2], (3, 11), 'Python 3.11 is required')
+        # Fixtures run against this checkout; wheel consumers run separately off-checkout.
+        import msplatform
+
+        expected_driver = REPO_ROOT / "src/msplatform/__init__.py"
+        self.assertEqual(
+            Path(msplatform.__file__).resolve(), expected_driver,
+            f"Installation test driver must import this checkout: set PYTHONPATH to {expected_driver.parents[1]}.",
+        )
         config = tomllib.loads((REPO_ROOT / 'pyproject.toml').read_text(encoding='utf-8'))
         scalar_adapter = None if reference_only else self.scalar_adapter_probe_fixture()
         retained = os.environ.get('MASS_SPECTROMETRY_INSTALLED_CORE_ARTIFACT_DIR')
