@@ -2038,6 +2038,14 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [{"regex": "^src/msplatform/(?:applications/oa_saved_(?:axis|vector)_field|adapters/(?:comsol/oa_axis_sampling|simion/oa_axis_sampling|(?:comsol|simion)/tool_paths)|io/executable_files)\\.py$", "reason": "oa_saved_field_sampling_tools_changed"}],
+            "modules": [
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_oa_saved_axis_field.py",
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_oa_saved_vector_field.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [{"regex": "^src/msplatform/(?:io/executable_files|adapters/comsol/tool_paths)\\.py$", "reason": "paired_static_selected_field_tools_changed"}],
             "modules": ["tests/contracts/test_paired_static_workflow.py"],
             "dependency_profile": "locked"

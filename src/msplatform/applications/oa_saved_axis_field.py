@@ -6,12 +6,15 @@ from functools import partial
 from pathlib import Path
 from uuid import uuid4
 
+from msplatform.adapters.comsol.tool_paths import comsol_tool_paths
+from msplatform.adapters.simion.tool_paths import available_simion_2020_executable
 from msplatform.execution.native_source_guard import guard_formal_v1, guard_historical_run
 from msplatform.execution.resources import resource_path
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.owner import run_managed_stage, standalone_native_store
 from msplatform.execution.stage_policy import read_stage_policy
 from msplatform.inputs.oa_saved_axis_field import OaSavedAxisFieldRequest
+from msplatform.io.executable_files import missing_executable_files
 from msplatform.io.manifest_records import file_record, guarded_input_records, validate_file_record
 from msplatform.results.oa_saved_axis_field import KIND, write_saved_axis_field
 
@@ -87,10 +90,7 @@ def sample_saved_axis_field(request, *, context, artifact_store):
     else:
         from msplatform.adapters.simion.oa_axis_sampling import DEPENDENCIES, OPERATIONS, execute_historical_axis_sampling
 
-        simion = context.tools.get('simion')
-        if simion is None or not simion.is_file():
-            raise ValueError('saved OA axis sampling requires a configured SIMION executable')
-        sample = partial(execute_historical_axis_sampling, simion_executable=simion)
+        sample = execute_historical_axis_sampling
         operation_ids, dependencies, software = OPERATIONS, DEPENDENCIES, ['SIMION']
 
     started = datetime.now().strftime('%Y%m%d_%H%M%S')
@@ -100,11 +100,17 @@ def sample_saved_axis_field(request, *, context, artifact_store):
         source_guards.enter_context(guarded_input_records(manifests.values()))
         if request.backend == 'simion':
             binding = source_guards.enter_context(guard_saved_simion_fields(request.formal_manifest))
-            sample = partial(sample, **binding)
+            simion = available_simion_2020_executable(context.tools.get('simion'))
+            if simion is None:
+                raise ValueError('saved OA axis sampling requires a configured SIMION executable')
+            sample = partial(sample, simion_executable=simion, **binding)
         else:
             model, geometry = source_guards.enter_context(guard_saved_axis_sources(
                 flight_manifest=request.flight_manifest, formal_manifest=request.formal_manifest,
                 diagnostic_manifest=request.diagnostic_manifest))
+            missing = missing_executable_files(comsol_tool_paths(context.tools))
+            if missing:
+                raise ValueError('saved OA axis sampling requires explicit tool: ' + ', '.join(missing))
             sample = partial(sample, model=model, geometry=geometry)
         with standalone_native_store(
             artifact_store, task_key=f'{KIND}:{run_id}', budget=budget,

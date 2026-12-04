@@ -1,8 +1,12 @@
 """Saved fields preserve observations and reject invalid source combinations."""
 
+from contextlib import nullcontext
+import json
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 import pyarrow.parquet as pq
 
@@ -11,10 +15,85 @@ from msplatform.io.manifest_records import file_record
 from msplatform.results.oa_saved_axis_field import SCHEMA, write_saved_axis_field
 
 
+def saved_observation_sources(root):
+    """Seal source records on disk; inert model bytes must never reach a vendor."""
+    from msplatform.adapters.simion.oa_axis_sampling import GEOMETRY_ROLE, ROLES
+    from msplatform.applications import oa_saved_axis_field as app
+    from msplatform.execution.terminal_publication import publish_terminal_state
+
+    formal = root / 'formal'
+    (formal / 'comsol').mkdir(parents=True)
+    (formal / 'simion').mkdir()
+    model = formal / 'comsol/model.mph'
+    model.write_bytes(b'inert archived MPH; no vendor starts')
+    diagnostic_root = root / 'historical-diagnostic'
+    diagnostic_root.mkdir()
+    geometry = diagnostic_root / 'resolved_geometry.json'
+    geometry.write_bytes((Path(app.__file__).parents[1] / 'components/single_reflection_oa_tof/config/resolved_geometry.json').read_bytes())
+    assets = {'comsol_model': file_record(model, 'solver_native_binary', recorded_path='comsol/model.mph')}
+    names = [item['name'] for item in json.loads(geometry.read_text(encoding='utf-8'))['derived']['simion_instances']]
+    for role, name in zip((*ROLES, GEOMETRY_ROLE), (*names, 'resolved_geometry.json'), strict=True):
+        path = formal / 'simion' / name
+        path.write_bytes(role.encode() if role in ROLES else geometry.read_bytes())
+        assets[role] = file_record(path, 'solver_native_binary' if role in ROLES else 'required_evidence',
+                                   recorded_path='simion/' + name)
+    path = formal / 'asset_manifest.json'
+    path.write_text(json.dumps(dict(schema_version=1, role='formal_asset_manifest', project=app.PROJECT, assets=assets)), encoding='utf-8')
+    formal_record = file_record(path)
+
+    def closed_run(directory, mode, inputs):
+        directory.mkdir(exist_ok=True)
+        config = directory / 'run_config.json'
+        identity = dict(run_id=directory.name, project=app.PROJECT, mode=mode)
+        config.write_text(json.dumps(dict(identity, inputs={k: str(v) for k, v in inputs.items()})), encoding='utf-8')
+        manifest = dict(identity, schema_version=2, role='simulation_run_manifest', status='success',
+                        run_config=file_record(config), inputs={k: file_record(v) for k, v in inputs.items()}, outputs=[])
+        publish_terminal_state(directory, {'status': 'success'}, manifest)
+        return file_record(directory / 'run_manifest.json')
+
+    flight = closed_run(root / 'historical-flight', app.FLIGHT_MODE, {'candidate_mph': model})
+    diagnostic = closed_run(diagnostic_root, app.DIAGNOSTIC_MODE,
+                            {'formal_source_manifest': Path(flight['path']), 'formal_comsol_model': model,
+                             'resolved_geometry': geometry})
+    return formal_record, flight, diagnostic, model, geometry
+
+
+class InertComsolSamplerSession:
+    """Provide only the native process output; keep adapter/model checks real."""
+    def __init__(self, run_dir, context, *, expected, writer):
+        self.run_dir, self.context, self.writer = run_dir, context, writer
+        self.run_id = run_dir.name
+        self.expected_operation_ids = expected
+        self.input_dir, self.result_dir, self.log_dir = (run_dir / name for name in ('inputs', 'results', 'logs'))
+        for path in (self.input_dir, self.result_dir, self.log_dir):
+            path.mkdir(parents=True)
+        self.inputs, self.operations = {}, []
+
+    def add_input(self, name, record):
+        self.inputs[name] = record
+
+    def declare_file(self, path, role):
+        return path
+
+    def canonical_path(self, path):
+        return path
+
+    def run_process(self, operation, **options):
+        self.operations.append({'operation_id': operation})
+        args = options['arguments']
+        def selected(flag):
+            return Path(args[args.index(flag) + 1])
+        self.writer(self, operation, selected)
+        selected('-ReportPath').write_text('STATUS=PASS\n', encoding='utf-8')
+        completion = dict(schema_version=1, role='comsol_launcher_completion', run_id=self.run_id,
+            operations=[dict(observation=dict(exit_confirmed=True, returncode=0, process_id=123,
+                process_started_at_utc_ticks=456))], host_release=dict(inherited=True))
+        selected('-CompletionPath').write_text(json.dumps(completion), encoding='utf-8')
+
+
 class SavedAxisFieldTests(unittest.TestCase):
     def test_application_holds_exact_formal_family_and_rejects_bad_hash(self):
         import ast
-        import json
         import os
         from msplatform.applications.oa_saved_axis_field import guard_saved_simion_fields, PROJECT
         from msplatform.adapters.simion import oa_axis_sampling as adapter
@@ -43,9 +122,19 @@ class SavedAxisFieldTests(unittest.TestCase):
             # Exercise the actual public application scope: Store publication exits
             # before the real formal source guard releases its OS handles.
             from contextlib import contextmanager
-            from types import SimpleNamespace
-            from unittest.mock import patch
             from msplatform.applications import oa_saved_axis_field as application
+            simion = root / 'simion.exe'
+            simion.write_bytes(b'inert SIMION presence fixture')
+            unrelated = {'comsol_launcher': root / 'not-selected-launcher.ps1',
+                         'matlab_root': root / 'not-selected-matlab'}
+            original_is_file = Path.is_file
+            checked = []
+            def audit_file(path):
+                if path in (unrelated['comsol_launcher'], unrelated['matlab_root'] / 'bin/matlab.exe'):
+                    self.fail('SIMION-only axis request must not probe LiveLink')
+                if path == simion:
+                    checked.append(path)
+                return original_is_file(path)
             stages = []
             def assert_held():
                 if os.name == 'nt':
@@ -65,9 +154,10 @@ class SavedAxisFieldTests(unittest.TestCase):
                 return {'status': 'success', 'manifest': {'fixture': 'no native launched'}}
             with patch.object(application, 'read_stage_policy', return_value=({'limits': {'transient_run_directory_bytes': 1}, 'artifact_retention': {}}, record)), \
                  patch.object(application, 'standalone_native_store', owner), \
-                 patch.object(application, 'run_managed_stage', stage):
+                 patch.object(application, 'run_managed_stage', stage), patch.object(Path, 'is_file', audit_file):
                 application.sample_saved_axis_field(OaSavedAxisFieldRequest('simion', record),
-                    context=SimpleNamespace(tools={'simion': manifest}), artifact_store=object())
+                    context=SimpleNamespace(tools=dict(unrelated, simion=simion)), artifact_store=object())
+            self.assertEqual(checked, [simion])
             self.assertEqual(stages, ['published_while_guarded'])
             self.assertEqual(before, {p: p.read_bytes() for p in formal.rglob('*') if p.is_file()})
             corrupt = dict(record, sha256='0' * 64)
@@ -79,9 +169,90 @@ class SavedAxisFieldTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 with guard_saved_simion_fields(record):
                     self.fail('bad PA must fail before sampling')
+            with patch.object(application, 'read_stage_policy', return_value=({'limits': {'transient_run_directory_bytes': 1}}, record)), \
+                    patch.object(application, 'available_simion_2020_executable', side_effect=AssertionError('source must fail first')), \
+                    patch.object(application, 'standalone_native_store') as owner:
+                with self.assertRaises(ValueError):
+                    application.sample_saved_axis_field(OaSavedAxisFieldRequest('simion', record),
+                        context=SimpleNamespace(tools={}), artifact_store=object())
+                owner.assert_not_called()
             tree = ast.parse(Path(adapter.__file__).read_text(encoding='utf-8'))
             self.assertFalse(any(isinstance(n, ast.ImportFrom) and (n.module or '').startswith('msplatform.execution')
                                  for n in ast.walk(tree)))
+
+    def test_comsol_axis_checks_only_selected_tools_after_real_source_admission(self):
+        from msplatform.adapters.comsol.oa_axis_sampling import OPERATION
+        from msplatform.applications import oa_saved_axis_field as app
+        from msplatform.compute.api import calculate
+        from msplatform.execution.terminal_publication import publish_terminal_state
+        from msplatform.results.oa_saved_axis_field import read_saved_axis_field
+        from msplatform.storage import ArtifactStore
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            formal, flight, diagnostic, model, geometry = saved_observation_sources(root)
+            request = OaSavedAxisFieldRequest('comsol', formal, flight, diagnostic)
+            store = ArtifactStore(root / 'store')
+            launcher, matlab = root / 'inert-launcher.ps1', root / 'bin/matlab.exe'
+            launcher.write_bytes(b'# inert'); matlab.parent.mkdir()
+            unrelated = {name: root / f'{name}.exe' for name in ('simion', 'solidworks', 'comsol')}
+            context = SimpleNamespace(tools=dict(unrelated, comsol_launcher=launcher, matlab_root=root),
+                workspace=root, python_executable=root/'inert-python', powershell_executable=root/'inert-powershell',
+                policy_path=root/'policy', host_state_path=root/'host.sqlite')
+            policy = {'limits': {'transient_run_directory_bytes': 1}, 'artifact_retention': {}}
+            real_is_file = Path.is_file
+            def audit_file(path):
+                if path in unrelated.values():
+                    self.fail(f'COMSOL-only axis sampling probed unselected software: {path}')
+                return real_is_file(path)
+            def inert_receipt(session, operation, selected):
+                self.assertEqual(operation, OPERATION)
+                self.assertEqual(selected('-ComsolLauncherPath'), launcher)
+                self.assertEqual(selected('-MatlabRootPath'), root)
+                script = selected('-TaskScript').read_text(encoding='utf-8')
+                self.assertIn(str(model), script); self.assertIn(str(geometry), script)
+                (session.result_dir/'comsol_axis.native.csv').write_text(
+                    'region,sample_index,x_mm,y_mm,z_mm,potential_V,Ez_V_per_m\n'
+                    'accelerator_source,1,1,0,-0.75,2,-1.25\naccelerator_full,1,1,0,-2.5,-4,2\n'
+                    'reflectron,1,3,0,9,0,0\n', encoding='utf-8')
+
+            def stage(*args, **kwargs):
+                session = InertComsolSamplerSession(root/'inert-axis', context, expected=(OPERATION,), writer=inert_receipt)
+                result = kwargs['action'](session)
+                self.assertEqual(session.operations, [{'operation_id': OPERATION}])
+                self.assertEqual(result['summary']['solve_calls'], 0)
+                product = result['manifest_extra_fields']['products']
+                manifest = dict(schema_version=2, role='simulation_run_manifest', status='success', inputs={},
+                    outputs=list(product['axis_field']['data'].values()), products=product)
+                publish_terminal_state(session.run_dir, {'status': 'success'}, manifest)
+                return {'status': 'success', 'manifest': file_record(session.run_dir/'run_manifest.json')}
+
+            with patch.object(Path, 'is_file', audit_file), \
+                    patch.object(app, 'read_stage_policy', return_value=(policy, formal)), \
+                    patch.object(app, 'standalone_native_store', return_value=nullcontext({'parent_run_id': 'inert'})) as owner, \
+                    patch.object(app, 'run_managed_stage', side_effect=stage) as dispatch:
+                with self.assertRaisesRegex(ValueError, 'requires explicit tool: matlab$'):
+                    calculate(request, context=context, artifact_store=store)
+                owner.assert_not_called(); dispatch.assert_not_called()
+                matlab.write_bytes(b'inert MATLAB fixture')
+                result = calculate(request, context=context, artifact_store=store)
+                self.assertEqual(result['product_id'], 'axis_field')
+                self.assertEqual(dispatch.call_args.kwargs['expected_operation_ids'], (OPERATION,))
+                sample = dispatch.call_args.kwargs['action'].keywords['sample'].keywords
+                self.assertEqual(sample['model']['sha256'], file_record(model)['sha256'])
+                self.assertEqual(sample['geometry']['sha256'], file_record(geometry)['sha256'])
+                matlab.unlink()
+                with patch.object(app, 'comsol_tool_paths', side_effect=AssertionError('cold axis cannot probe')), \
+                        patch('subprocess.Popen', side_effect=AssertionError('cold axis cannot launch')):
+                    table = read_saved_axis_field({key: result[key] for key in ('manifest', 'product_id')})
+                self.assertEqual(table['potential_V'].to_pylist(), [2., -4., 0.])
+                owner.reset_mock(); dispatch.reset_mock()
+                original = model.read_bytes()
+                model.write_bytes(b'!' + original[1:])
+                with patch.object(app, 'comsol_tool_paths', side_effect=AssertionError('source must fail first')):
+                    with self.assertRaisesRegex(ValueError, 'guarded file SHA-256 does not match'):
+                        calculate(request, context=SimpleNamespace(tools={}), artifact_store=store)
+                owner.assert_not_called(); dispatch.assert_not_called()
 
     def test_requires_exact_backend_source_roles(self):
         with tempfile.TemporaryDirectory() as temporary:

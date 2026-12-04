@@ -9,6 +9,8 @@ from uuid import uuid4
 import pandas as pd
 
 from msplatform.adapters.comsol.oa_axis_sampling import VECTOR_OPERATION, execute_saved_vector_sampling
+from msplatform.adapters.comsol.tool_paths import comsol_tool_paths
+from msplatform.adapters.simion.tool_paths import available_simion_2020_executable
 from msplatform.applications.oa_saved_axis_field import guard_saved_simion_fields, guard_saved_axis_sources
 from msplatform.analysis.vector_comparison import compare_vector_field_samples
 from msplatform.execution.completion import no_particle_batch_completion_api
@@ -17,6 +19,7 @@ from msplatform.execution.owner import run_managed_stage, standalone_native_stor
 from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.execution.stage_policy import read_stage_policy
 from msplatform.inputs.oa_saved_axis_field import OaSavedVectorFieldRequest
+from msplatform.io.executable_files import missing_executable_files
 from msplatform.io.manifest_records import file_record, validate_file_record
 from msplatform.results.artifacts import open_artifact
 from msplatform.results.oa_saved_trajectory import COLUMNS as COORDINATE_COLUMNS, KIND as TRAJECTORY_KIND, read_saved_trajectory
@@ -33,9 +36,6 @@ def observe_saved_vector_fields(request, *, context, artifact_store):
 
     if type(request) is not OaSavedVectorFieldRequest:
         raise TypeError('expected OaSavedVectorFieldRequest')
-    simion = context.tools.get('simion')
-    if simion is None or not simion.is_file():
-        raise ValueError('saved OA vector observations require a configured SIMION executable')
     policy, authority = read_stage_policy(context, ACTION, required_roles=('required_evidence', 'solver_native_binary'))
     records = {key: dict(getattr(request, key)) for key in ('flight_manifest', 'formal_manifest', 'diagnostic_manifest')}
     trajectory = dict(request.trajectory_manifest)
@@ -50,6 +50,12 @@ def observe_saved_vector_fields(request, *, context, artifact_store):
         saved = open_artifact({'manifest': trajectory, 'product_id': 'saved_trajectory'}, expected_kind=TRAJECTORY_KIND)
         _require_same_source(saved.metadata, model=model, flight=records['flight_manifest'], formal=records['formal_manifest'])
         coordinates = read_saved_trajectory(saved).to_pandas()
+        simion = available_simion_2020_executable(context.tools.get('simion'))
+        if simion is None:
+            raise ValueError('saved OA vector observations require a configured SIMION executable')
+        missing = missing_executable_files(comsol_tool_paths(context.tools))
+        if missing:
+            raise ValueError('saved OA vector observations require explicit tool: ' + ', '.join(missing))
         dependencies = {**VECTOR_DEPENDENCIES, VECTOR_OPERATION: [VECTOR_OPERATIONS[-1]]}
         with standalone_native_store(artifact_store, task_key=f'{ACTION}:{run_id}', budget=budget, required_assets=required) as scope:
             result = run_managed_stage(
