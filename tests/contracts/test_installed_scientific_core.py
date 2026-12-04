@@ -5026,7 +5026,7 @@ for mr_case in mr_cases:
     else:
         mr_actual = mr_interface_owner.resolve_assembly_interface(mr_case['source'])
         assert mr_actual == mr_case['expected'], mr_case['case']
-        machine_contracts.validate_schema(mr_actual, 'component_geometry_interface.schema.json')
+        machine_contracts.validate_schema(mr_actual, 'component_geometry_interface_v5.schema.json')
     assert mr_case['source'] == mr_before, mr_case['case']
 mr_input_path = root / ('mr-interface-' + sys.argv[2] + '.json')
 mr_input_path.write_text(json.dumps(mr_cases), encoding='utf-8')
@@ -5050,9 +5050,9 @@ assert pathlib.Path(assembly_interface.__file__).resolve().is_relative_to(pathli
 case=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8'))[0]
 actual=assembly_interface.resolve_assembly_interface(case['source'])
 assert actual==case['expected']
-validate_schema(actual,'component_geometry_interface.schema.json')
+validate_schema(actual,'component_geometry_interface_v5.schema.json')
 """
-mr_schema_path = machine_contracts.SCHEMA_DIR / 'component_geometry_interface.schema.json'
+mr_schema_path = machine_contracts.SCHEMA_DIR / 'component_geometry_interface_v5.schema.json'
 mr_fresh_arguments = [sys.executable, '-I', '-B', '-c', mr_negative_child,
     str(mr_input_path), json.dumps([str(path) for path in blocked_source_roots])]
 mr_fresh = subprocess.run(mr_fresh_arguments, cwd=root, capture_output=True,
@@ -5060,7 +5060,7 @@ mr_fresh = subprocess.run(mr_fresh_arguments, cwd=root, capture_output=True,
 assert mr_fresh.returncode == 0, mr_fresh.stdout + mr_fresh.stderr
 for mr_label, mr_missing, mr_diagnostic in (
     ('mr_interface_owner', mr_owner_path, 'assembly_interface'),
-    ('mr_interface_schema', mr_schema_path, 'component_geometry_interface.schema.json'),
+    ('mr_interface_schema', mr_schema_path, 'component_geometry_interface_v5.schema.json'),
 ):
     mr_resource_before = mr_missing.read_bytes()
     mr_hold = mr_missing.with_name(mr_missing.name + '.mr-interface-held')
@@ -8851,8 +8851,26 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
     }
   ]
 }''')
+        # Preserve the frozen original physical port oracle. The ordered v5
+        # group identities are independently specified from the ten mirror
+        # layers, four stripes, central ground, two prisms and shields, detector,
+        # and the two 5-mm slotted mirror plates in mr_physical_model_v2.
+        baseline['schema_version'] = 5
+        baseline['component_id'] = baseline.pop('project_id')
+        ordered_groups = [
+            *((f'{side}_mirror_layer_{layer}', 'mirror')
+              for side in ('positive', 'negative') for layer in range(1, 6)),
+            ('positive_stripe_set_1', 'stripe'), ('negative_stripe_set_1', 'stripe'),
+            ('positive_stripe_set_2', 'stripe'), ('negative_stripe_set_2', 'stripe'),
+            ('central_ground', 'central_ground'), ('accelerator_exit_prism', 'prism'),
+            ('central_ground_left_prism', 'prism'), ('accelerator_exit_prism_shield', 'prism_ground_shield'),
+            ('central_ground_left_prism_shield', 'prism_ground_shield'), ('detector', 'detector'),
+            ('positive_mirror_ground_shield', 'mirror_ground_shield'),
+            ('negative_mirror_ground_shield', 'mirror_ground_shield'),
+        ]
+        baseline['component_electrodes'] = [dict(electrode_group_id=group, role=role) for group, role in ordered_groups]
         golden = [copy.deepcopy(baseline)]
-        # Exact original-oracle port deltas; the 20-electrode inventory is shared.
+        # Exact original-oracle port deltas; all three share the v5 physical groups.
         rectangular = copy.deepcopy(baseline)
         rectangular["ports"]["accelerator_entry"]["center_mm"] = [0.0, -55.0, 5.3]
         rectangular["ports"]["accelerator_entry"]["cross_section"]["width_mm"] = 4
