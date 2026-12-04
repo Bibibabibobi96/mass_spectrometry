@@ -8,7 +8,8 @@ from msplatform.contracts.gas import BoxDomain
 from msplatform.contracts.rigid_transform import RigidTransform
 from msplatform.adapters.simion import model_types
 from msplatform.adapters.simion.model_types import CompiledPreparedModel
-from .model import model_geometry, resolve_ip_schedule_authorities
+from .model import resolve_ip_schedule_authorities
+from msplatform.adapters.simion.prepared_model import model_geometry
 from msplatform.adapters.simion.model_execution import _clock_reference
 from .native_plans import plan_geometry_build
 from msplatform.adapters.simion.resources import structural_seed_path,native_resource_path
@@ -310,7 +311,7 @@ def _prepare_ip_hs1(model: CompiledPreparedModel, request: Mapping[str, Any], *,
     from dataclasses import asdict
     from msplatform.adapters.simion.collision_hs1 import adapt_hs1_for_repeat_fly
     from msplatform.io.manifest_records import validate_file_record, verify_record
-    from .model import require_prepared_model
+    from msplatform.adapters.simion.prepared_model import require_prepared_model
 
     if not isinstance(request, Mapping) or set(request) != {'bath_domain', 'outer_domain', 'vendor_record', 'numerics', 'environment_record', 'environment_instance_id'}:
         raise ValueError('RF-IP HS1 requires explicit bath and outer domains, vendor, numerics and bound environment')

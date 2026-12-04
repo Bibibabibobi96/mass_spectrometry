@@ -88,7 +88,7 @@ def preflight_frontend_resources(design: dict, limits: dict, *, reused_member_id
 
 def plan_analytic_ground_carriers(model, *, boundary_conditions: Mapping, run_directory: Path, native_path_resource: Path) -> model_types.NativeStagePlan:
     """Plan private geometry regeneration and independently verified zero-ground PAs."""
-    from .model import model_geometry, require_prepared_model
+    from msplatform.adapters.simion.prepared_model import model_geometry, require_prepared_model
 
     document = require_prepared_model(model)
     if boundary_conditions != {'flight_tube': 'ground_dirichlet_zero_outer_homogeneous_neumann', 'detector': 'ground_dirichlet_zero_outer_homogeneous_neumann'}:
@@ -592,7 +592,8 @@ def plan_model_preparation(model, *, geometry_assets: Mapping[str, dict], run_di
     operations. Input copies are declarations for the admitted payload owner;
     this pure function never copies a PA or opens a source workbench.
     """
-    from .model import model_geometry, render_model_configuration
+    from .model import render_model_configuration
+    from msplatform.adapters.simion.prepared_model import model_geometry
 
     compiled = model_geometry(model)
     root = _native_ascii(run_directory)
@@ -673,7 +674,7 @@ def plan_solve_fields(model, components_resolved=None, *, drive=None, numerics: 
     plan_legacy_solve_fields. New models never accept a second drive authority.
     """
     from msplatform.adapters.simion.model_types import CompiledPreparedModel
-    from .model import model_geometry, require_prepared_model
+    from msplatform.adapters.simion.prepared_model import model_geometry, require_prepared_model
 
     if isinstance(model, model_types.CompiledSimionGeometry):
         return plan_legacy_solve_fields(model, components_resolved, drive=drive, numerics=numerics)
@@ -847,7 +848,7 @@ def _plan_downstream_solve_with_assets(compiled: model_types.CompiledSimionGeome
     """
     from msplatform.adapters.simion.model_types import CompiledPreparedModel
     if isinstance(compiled, CompiledPreparedModel):
-        from .model import model_geometry
+        from msplatform.adapters.simion.prepared_model import model_geometry
         compiled = model_geometry(compiled, downstream_drive=True)
     roles={"flight_tube","reflectron","detector"}
     if set(raw_geometry_assets)!=roles or set(convergence_v)!=roles:

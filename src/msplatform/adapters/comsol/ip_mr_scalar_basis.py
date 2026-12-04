@@ -14,7 +14,7 @@ from msplatform.adapters.comsol.assembly_electrostatic_model import validate_req
 from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.backends.simion.ip_model import compile_ip_mr_model
-from msplatform.backends.simion.model import model_geometry, require_prepared_model
+from msplatform.adapters.simion.prepared_model import model_geometry, require_prepared_model
 
 
 def project_ip_mr_scalar_basis(model: Any, *, assembly: Assembly, projection: Mapping[str, Any],

@@ -581,7 +581,7 @@ class PlatformApiTests(unittest.TestCase):
     def test_prepare_model_binds_geometry_clock_and_original_owner_without_solving(self):
         from dataclasses import asdict
         from types import SimpleNamespace
-        from msplatform.backends.simion.model import require_prepared_model
+        from msplatform.adapters.simion.prepared_model import require_prepared_model
         from msplatform.adapters.simion.model_execution import execute_model
         case, _, _, compiled = split_example()
         with tempfile.TemporaryDirectory() as directory:

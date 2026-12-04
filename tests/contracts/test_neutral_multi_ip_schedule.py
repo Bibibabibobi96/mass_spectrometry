@@ -6,7 +6,8 @@ from pathlib import Path
 from tests.contracts import test_neutral_ip_primitives as fixture
 from msplatform.assembly.factory import assemble
 from msplatform.components.catalog import resolve_component
-from msplatform.backends.simion.model import RF_PHYSICS, compile_prepared_model, require_prepared_model
+from msplatform.backends.simion.model import RF_PHYSICS, compile_prepared_model
+from msplatform.adapters.simion.prepared_model import require_prepared_model
 from msplatform.backends.simion.generic_scalar_binding import compile_linear_terms
 from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request

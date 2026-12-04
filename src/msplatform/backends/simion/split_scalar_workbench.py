@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from msplatform.adapters.simion.model_types import CompiledPreparedModel
-from .model import model_geometry, require_prepared_model
+from msplatform.adapters.simion.prepared_model import model_geometry, require_prepared_model
 
 WORLD_SLOTS = {"background": 1, "flight_tube": 2, "reflectron": 3, "accelerator": 4, "detector": 5}
 WORLD_REPRESENTATION = "split_scalar_world_with_collision_geometry"

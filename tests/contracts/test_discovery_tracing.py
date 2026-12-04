@@ -1,4 +1,5 @@
 """Software evidence for detector-blind discovery admission; no native Fly."""
+from msplatform.adapters.simion import prepared_model as prepared_reader
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -24,9 +25,9 @@ class DiscoverySelectionTests(unittest.TestCase):
             return model
         with patch.object(model_module, 'compile_prepared_model', side_effect=capture):
             SplitTofSimionTests('test_split_two_component_geometry_uses_real_provider_snapshots').test_split_two_component_geometry_uses_real_provider_snapshots()
-        model = next(value for value in models if model_module.model_geometry(value).frontend_geometry.get('role') == 'simion_split_oa_tof_geometry')
+        model = next(value for value in models if prepared_reader.model_geometry(value).frontend_geometry.get('role') == 'simion_split_oa_tof_geometry')
         doc = model.document
-        geometry = model_module.model_geometry(model, downstream_drive=True).frontend_geometry
+        geometry = prepared_reader.model_geometry(model, downstream_drive=True).frontend_geometry
         bounds = _capture_bounds(geometry)
         pulse = doc['drive']['pulse']
         times = [pulse['time_us'], pulse['time_us'] + 1.]

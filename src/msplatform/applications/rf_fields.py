@@ -9,7 +9,7 @@ from typing import Mapping
 from msplatform.io.manifest_records import freeze_file
 from msplatform.io.file_identity import file_sha256, guarded_file_identity
 from msplatform.io.manifest_records import file_record
-from msplatform.backends.simion.model import model_geometry, require_prepared_model
+from msplatform.adapters.simion.prepared_model import model_geometry, require_prepared_model
 from msplatform.adapters.simion.model_execution import _clock_reference, _require_materializer
 from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.adapters.simion.lua_serialization import lua_value

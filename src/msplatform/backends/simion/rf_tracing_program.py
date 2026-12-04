@@ -4,7 +4,8 @@ import copy
 import math
 from pathlib import Path
 from typing import Any, Mapping
-from .model import require_prepared_model,model_geometry,render_model_configuration
+from .model import render_model_configuration
+from msplatform.adapters.simion.prepared_model import require_prepared_model, model_geometry
 from msplatform.adapters.simion.lua_serialization import lua_value
 from msplatform.adapters.simion.particle_source_wire import canonical_clock_lua
 from msplatform.adapters.simion.resources import native_resource_path

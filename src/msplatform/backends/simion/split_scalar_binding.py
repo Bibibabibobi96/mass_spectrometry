@@ -10,7 +10,8 @@ from msplatform.adapters.comsol.assembly_geometry import project_assembly_geomet
 from msplatform.io.manifest_records import record_path, validate_file_record, verify_record
 from msplatform.results.artifacts import OpenedArtifact
 from .frontend import split_frontend_instances
-from .model import compile_prepared_model, model_geometry, require_prepared_model
+from .model import compile_prepared_model
+from msplatform.adapters.simion.prepared_model import model_geometry, require_prepared_model
 from .scalar_sample_binding import _read, _small_product, attach_refinement_windows, verify_scalar_sample
 
 

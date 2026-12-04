@@ -26,7 +26,7 @@ class GenericScalarManagedTests(unittest.TestCase):
         case = fixture.GenericScalarTests(methodName="runTest")
         case.setUp()
         self.addCleanup(case.doCleanups)
-        from msplatform.backends.simion.model import model_geometry
+        from msplatform.adapters.simion.prepared_model import model_geometry
 
         compiled = model_geometry(case.model)
         original = RunSession.run_process

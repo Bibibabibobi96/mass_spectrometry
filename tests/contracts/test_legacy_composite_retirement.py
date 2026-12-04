@@ -57,7 +57,7 @@ class LegacyCompositeRetirementTests(unittest.TestCase):
                  patch('msplatform.execution.stage_policy.read_stage_policy', return_value=(stage, {})), \
                  patch('msplatform.backends.simion.field_closure.load_field_model', return_value=SimpleNamespace(model=SimpleNamespace(document=document))), \
                  patch('msplatform.adapters.simion.model_types.CompiledPreparedModel', return_value=object()), \
-                 patch('msplatform.backends.simion.model.require_prepared_model', return_value=document):
+                 patch('msplatform.adapters.simion.prepared_model.require_prepared_model', return_value=document):
                 with self.assertRaisesRegex(ValueError, 'historical read-only'):
                     from msplatform.backends.simion.compiler import compile_geometry
                     compile_geometry(dict(composition_plan=old.frontend_geometry["composition_plan"], components_resolved=old.components_resolved), numerics={})
@@ -72,7 +72,8 @@ class LegacyCompositeRetirementTests(unittest.TestCase):
                 owner.assert_not_called()
 
     def test_old_prepared_model_is_readable_but_has_no_producer(self):
-        from msplatform.backends.simion.model import compile_prepared_model, project_resolved_drive, require_prepared_model
+        from msplatform.backends.simion.model import compile_prepared_model, project_resolved_drive
+        from msplatform.adapters.simion.prepared_model import require_prepared_model
         from tests.contracts.test_support.legacy_plan5_model import load_legacy_prepared_model
         frozen = load_legacy_prepared_model()
         original = require_prepared_model(frozen)

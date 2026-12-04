@@ -31,7 +31,7 @@ def collision_preparation_source_paths() -> dict[str, Path]:
 def _priority_projection(model: Any, binding: Mapping[str, Any],
                          priority_evidence: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
     """Validate explicit background/slot geometry without materializing an output."""
-    from msplatform.backends.simion.model import model_geometry
+    from msplatform.adapters.simion.prepared_model import model_geometry
     from msplatform.adapters.simion import iob_placement
     from msplatform.backends.simion.ip_mr_collision_priority import compile_ip_mr_priority
     if not isinstance(priority_evidence,Mapping) or set(priority_evidence)!={'boxes_record','clearance_record','source_record'}:

@@ -12,9 +12,8 @@ import unittest
 
 from tests.contracts.test_simion_geometry_compiler import compiler_inputs
 from msplatform.backends.simion.compiler import compile_geometry
-from msplatform.backends.simion.model import (
-    PHYSICS, compile_prepared_model, project_resolved_drive, render_model_configuration, require_prepared_model,
-)
+from msplatform.backends.simion.model import PHYSICS, compile_prepared_model, project_resolved_drive, render_model_configuration
+from msplatform.adapters.simion.prepared_model import require_prepared_model
 from msplatform.backends.simion.native_plans import plan_solve_fields, plan_downstream_solve
 from msplatform.adapters.simion.resources import native_resource_path
 
@@ -142,6 +141,42 @@ class PreparedModelTests(unittest.TestCase):
             model = compile_prepared_model(compiled, assembly['components_resolved'], drive=held, physics=PHYSICS)
             plan = plan_solve_fields(model, numerics=dict(frontend_domains=domains, rf_reference_voltage_v=10000.))
             self.assertEqual([row['kind'] for row in plan['field_design']['working_points']], ['carrier_off', 'rf_reference'])
+
+    def test_portable_reader_rejects_all_unsupported_downstream_roles(self):
+        from dataclasses import asdict
+        from msplatform.adapters.simion.prepared_model import model_geometry
+        from msplatform.adapters.simion.model_types import CompiledPreparedModel
+        from msplatform.io.file_identity import canonical_json_sha256
+        from msplatform.backends.simion import model as compiler
+        self.assertFalse(hasattr(compiler, 'require_prepared_model'))
+        self.assertFalse(hasattr(compiler, 'model_geometry'))
+        messages = {
+            'simion_ip_mr_complete_geometry': 'IP–MR continuous tracing is not supported',
+            'simion_oa_mr_complete_geometry': 'OA–MR continuous tracing is not supported',
+            'simion_rf_ip_geometry': 'RF–IP continuous tracing is not supported',
+            'simion_independent_rf_geometry': 'independent RF fields/tracing require a separately validated fractional field protocol',
+            'simion_independent_oa_geometry': 'independent OA fields/tracing require a separately validated field protocol',
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            assembly, _, compiled, drive = model_inputs(Path(directory))
+            model = compile_prepared_model(compiled, assembly['components_resolved'], drive=drive, physics=PHYSICS)
+            document = require_prepared_model(model)
+            cold = CompiledPreparedModel(json.dumps(document, allow_nan=False))
+            self.assertEqual(require_prepared_model(cold), document)
+            self.assertEqual(asdict(model_geometry(cold, downstream_drive=True)),
+                             asdict(model_geometry(model, downstream_drive=True)))
+            for role, message in messages.items():
+                changed = copy.deepcopy(document)
+                changed['geometry']['frontend_geometry']['role'] = role
+                changed.pop('model_identity_sha256')
+                changed['model_identity_sha256'] = canonical_json_sha256(changed).lower()
+                with self.subTest(role=role), self.assertRaises(ValueError) as error:
+                    model_geometry(CompiledPreparedModel(json.dumps(changed)), downstream_drive=True)
+                self.assertEqual(str(error.exception), message)
+            changed = copy.deepcopy(document)
+            changed['model_identity_sha256'] = '0'*64
+            with self.assertRaisesRegex(ValueError, 'prepared model identity differs'):
+                require_prepared_model(CompiledPreparedModel(json.dumps(changed)))
 
     def test_real_complete_provider_snapshot_and_no_source_or_numeric_dt(self):
         with tempfile.TemporaryDirectory() as directory:

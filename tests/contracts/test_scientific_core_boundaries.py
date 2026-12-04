@@ -119,9 +119,8 @@ SIMION_FIELD_APPLICATION_EDGES = {
     "adapters.simion.field_worker": {"__file__", "_run_rebias_operations", "run_field_workbench_operations", "run_member"},
     "adapters.simion.model_execution": {"_clock_reference"},
     "adapters.simion.field_bank": {"field_bank"},
-    "backends.simion.field_closure": {"downstream_identity", "load_field_model",
+    "backends.simion.field_closure": {"load_field_model",
                                      "load_reflectron_response_records", "require_downstream_reuse"},
-    "backends.simion.model": {"model_geometry", "require_prepared_model"},
     "backends.simion.native_plans": {"_plan_downstream_solve_with_assets", "plan_field_workbench"},
     "backends.simion.native_source_guard": {"guard_simion_native_source"},
     "backends.simion.reflectron_response_binding": {"plan_compensated_reflectron"},
@@ -129,12 +128,9 @@ SIMION_FIELD_APPLICATION_EDGES = {
 SIMION_FIELD_PLANNER_EDGES = {
     "backends.simion.field_validation": {"interface_field_probes", "native_priority_occupancy_probes"},
     "backends.simion.frontend": {"native_frontend_instances"},
-    "backends.simion.model": {"model_geometry", "require_prepared_model"},
     "backends.simion.native_plans": {"plan_solve_fields"},
 }
 SIMION_DOWNSTREAM_WORKER_EDGES = {
-    "backends.simion.field_closure": {"downstream_identity"},
-    "backends.simion.model": {"require_prepared_model"},
     "backends.simion.native_plans": {"_plan_downstream_solve_with_assets"},
     "execution.context": {"ExecutionContext"},
     "execution.processes": {"inherited_host_token"},
@@ -150,13 +146,12 @@ SIMION_RF_APPLICATION_EDGES = {
                                   "static_world_operating_identity", "static_world_voltage_vector",
                                   "STATIC_WORLD_OPERATING_REPRESENTATION"},
     "backends.simion.field_closure": {"__file__", "require_rf_reuse", "require_static_world_reuse"},
-    "backends.simion.model": {"model_geometry", "require_prepared_model"},
     "backends.simion.native_source_guard": {"_protect_field_source"},
     "backends.simion.source": {"lua_value"},
 }
 SIMION_RF_PLANNER_EDGES = {
     "backends.simion.field_closure": {"FieldModelSource"},
-    "backends.simion.model": {"model_geometry", "require_prepared_model", "RF_IP_PHYSICS", "RF_PHYSICS"},
+    "backends.simion.model": {"RF_IP_PHYSICS", "RF_PHYSICS"},
 }
 IP_MR_FIELD_APPLICATION_EDGES = {
     "adapters.simion.ip_mr_field_transport": {"_priority_projection", "execute_ip_mr_collision_preparation", "collision_preparation_source_paths", "__file__"},
@@ -166,14 +161,12 @@ IP_MR_FIELD_APPLICATION_EDGES = {
     "backends.simion.ip_mr_collision_lineage": {"plan_collision_conversions", "__file__"},
     "backends.simion.ip_mr_collision_priority": {"__file__"},
     "backends.simion.ip_mr_scalar_binding": {"resolve_ip_mr_scalar_basis", "__file__"},
-    "backends.simion.model": {"require_prepared_model"},
     "backends.simion.scalar_sample_binding": {"_read", "_small_product", "__file__"},
     "components.catalog": {"_from_provider"},
 }
 IP_MR_FIELD_TRANSPORT_EDGES = {
     "backends.simion.ip_mr_collision_lineage": {"collision_conversion_result"},
     "backends.simion.ip_mr_collision_priority": {"compile_ip_mr_priority", "project_ip_mr_collision_iob"},
-    "backends.simion.model": {"model_geometry"},
     "adapters.simion.iob_placement": {"rigid_iob_placement"},
     "backends.simion.source": {"lua_value"},
     "execution.resources": {"resource_path"},

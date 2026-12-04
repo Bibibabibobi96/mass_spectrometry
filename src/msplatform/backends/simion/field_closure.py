@@ -9,7 +9,7 @@ from typing import Mapping
 from msplatform.results.artifacts import OpenedArtifact, open_artifact
 from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.adapters.simion.model_types import CompiledPreparedModel
-from .model import model_geometry, require_prepared_model
+from msplatform.adapters.simion.prepared_model import model_geometry, require_prepared_model
 from msplatform.adapters.simion.model_execution import _clock_reference
 
 
@@ -76,25 +76,6 @@ def load_field_model(reference: Mapping | OpenedArtifact, *, field_representatio
         if 'surface_state' in keys:
             assets[domain]['state_record'] = source.data_record(keys['surface_state'])
     return FieldModelSource(source, model, assets, clock)
-
-
-def downstream_identity(model: CompiledPreparedModel, *, raw_assets: Mapping, convergence_v: Mapping,
-                        tool_identity: Mapping, builder_identities: Mapping) -> dict:
-    """Bind only actual spatial inputs; exclude source, RF phase/frequency and clock."""
-    geometry = model_geometry(model, downstream_drive=True)
-    roles = {'flight_tube', 'reflectron', 'detector'}
-    if set(raw_assets) != roles or set(convergence_v) != roles:
-        raise ValueError('downstream spatial identity requires all three physical roles')
-    specs = {row['role']: row for row in geometry.downstream_specs}
-    records = lambda rows: [dict(bytes=row['bytes'], sha256=str(row['sha256']).upper()) for row in rows]
-    result = dict(schema_version=1, role='simion_downstream_spatial_identity',
-        raw_geometry={role:records([raw_assets[role]['raw_record'], *raw_assets[role]['surface_records']]) for role in sorted(roles)},
-        physical_inputs={role:dict(template_variables=specs[role]['template_variables'],
-            grid={key:specs[role]['native_instance'][key] for key in ('nx','ny','nz')}) for role in sorted(roles)},
-        convergence_v=dict(convergence_v), tool_identity=dict(tool_identity), builder_identities=dict(builder_identities))
-    # Hash the persisted JSON meaning, never Python int-key ordering.
-    result = json.loads(json.dumps(result, allow_nan=False))
-    return dict(result, identity_sha256=canonical_json_sha256(result))
 
 
 def require_downstream_reuse(reference: Mapping, expected_identity: Mapping) -> tuple[OpenedArtifact, dict]:

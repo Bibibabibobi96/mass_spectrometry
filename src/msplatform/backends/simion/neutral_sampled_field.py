@@ -182,7 +182,7 @@ def execute_neutral_sampled_fields(session: RunSession, *, model_reference: Mapp
     from msplatform.execution.run_paths import project_run_path
     from msplatform.io.manifest_records import file_record
     from .ip_mr_collision_lineage import collision_conversion_result
-    from .model import require_prepared_model, model_geometry
+    from msplatform.adapters.simion.prepared_model import require_prepared_model, model_geometry
     from msplatform.adapters.simion.native_io import apply_native_io_mode
     from msplatform.adapters.simion.resources import native_resource_path, structural_seed_path
     from msplatform.adapters.simion.lua_serialization import lua_value
@@ -292,7 +292,7 @@ def _execute_neutral_multi(session, *, plan, owned, project, run, frozen):
     from msplatform.adapters.simion.lua_serialization import lua_value
     from msplatform.adapters.simion.resources import structural_seed_path
     from .ip_mr_collision_lineage import collision_conversion_result
-    from .model import require_prepared_model
+    from msplatform.adapters.simion.prepared_model import require_prepared_model
     from msplatform.io.manifest_records import freeze_file
     from msplatform.io.manifest_records import file_record,verify_record
     geometry=plan['model'].document['geometry']['frontend_geometry'];tasks=plan['geometry_plan']['tasks'];sample_grid=neutral_multi_background_grid(plan['model'],plan['binding'])

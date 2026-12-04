@@ -15,7 +15,7 @@ from msplatform.contracts.particle_physics import kinetic_energy_ev
 from msplatform.contracts.particle_state import validate_component_particle_state_rows
 from msplatform.contracts.rigid_transform import PhaseSpaceState, RigidTransform, relative_transform
 from msplatform.adapters.simion import model_types
-from .model import require_prepared_model, model_geometry
+from msplatform.adapters.simion.prepared_model import require_prepared_model, model_geometry
 from msplatform.particle_release.source_rows import project_source_states
 from msplatform.adapters.simion.lua_serialization import lua_value
 from msplatform.adapters.simion.particle_source_wire import render_restart_fly2

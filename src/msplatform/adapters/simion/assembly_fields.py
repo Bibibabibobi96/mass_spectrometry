@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Callable, Mapping
 
 from msplatform.adapters.simion.downstream_fields_worker import DOWNSTREAM_RESOURCES
-from msplatform.backends.simion.model import model_geometry, require_prepared_model
+from msplatform.adapters.simion.prepared_model import model_geometry, require_prepared_model
 from msplatform.backends.simion.native_plans import plan_solve_fields
 
 

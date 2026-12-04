@@ -11,11 +11,12 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from msplatform.backends.simion.field_closure import downstream_identity, load_field_model
+from msplatform.adapters.simion.field_identity import downstream_identity
+from msplatform.backends.simion.field_closure import load_field_model
 from msplatform.backends import simion
 from msplatform.backends.simion import operations
 from msplatform.adapters.simion.downstream_fields_worker import DOWNSTREAM_RESOURCES
-from msplatform.backends.simion.model import model_geometry
+from msplatform.adapters.simion.prepared_model import model_geometry
 from msplatform.adapters.simion.resources import native_resource_path, structural_seed_path
 from msplatform.execution import owner
 from msplatform.execution.context import ExecutionContext
@@ -107,7 +108,7 @@ class CompensatedFullStoreTests(unittest.TestCase):
             tool={'release':'SIMION 2020','executable_bytes':Path(sys.executable).stat().st_size,
                   'executable_sha256':file_sha256(sys.executable)}
             raw={name:old_source.native_assets[name] for name in ('flight_tube','reflectron','detector')}
-            identity=downstream_identity(model,raw_assets=raw,convergence_v=numerics['downstream_convergence_v'],
+            identity=downstream_identity(model_geometry(model, downstream_drive=True).downstream_specs,raw_assets=raw,convergence_v=numerics['downstream_convergence_v'],
                 tool_identity=tool,builder_identities={name:file_sha256(native_resource_path(name)) for name in DOWNSTREAM_RESOURCES})
             projection=model_geometry(model,downstream_drive=True)
             reflectron=next(row for row in projection.downstream_specs if row['role']=='reflectron')

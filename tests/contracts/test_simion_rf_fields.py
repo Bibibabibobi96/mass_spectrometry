@@ -1,4 +1,5 @@
 """Independent RF field contracts; inert PA bytes never stand for native evidence."""
+from msplatform.adapters.simion import prepared_model as prepared_reader
 import copy
 import json
 import os
@@ -119,7 +120,7 @@ def session_for(root,source,numerics,reuse=None):
     graph=rf_plan.plan_rf_fields(source.model,numerics=numerics,reuse_fields_reference=reuse)
     session=InertFieldSession(root,source.artifact.data_path('compiled_model').parent,graph)
     session.context.workspace=root.parents[1]
-    geometry=model_api.model_geometry(source.model).frontend_geometry
+    geometry=prepared_reader.model_geometry(source.model).frontend_geometry
     session.labels={name:sorted(set(values.values())) for name,values in geometry['electrode_bindings'].items()}
     return session
 
@@ -272,7 +273,7 @@ class RfFieldTests(unittest.TestCase):
             publish_terminal_state(first.run_dir,{'status':'success'},manifest)
             reference=dict(manifest=file_record(first.run_dir/'run_manifest.json'),product_id='fields')
             original=open_artifact(reference,expected_kind='field_bundle')
-            geometry=model_api.model_geometry(source.model).frontend_geometry
+            geometry=prepared_reader.model_geometry(source.model).frontend_geometry
             identity=product['metadata']['spatial_identity']
             for mutation,reason in [('missing','exact same-producer'),('chain','original producer'),('receipt','successful actual Refine')]:
                 damaged=copy.copy(original)

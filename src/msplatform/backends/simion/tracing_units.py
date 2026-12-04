@@ -86,6 +86,11 @@ def tracing_applicability(plan):
     resources['terminal_evidence.py'] = hashlib.sha256(Path(__file__).with_name('terminal_evidence.py').read_bytes()).hexdigest()
     resources['native_run_path.lua'] = hashlib.sha256(resource_path('native_run_path.lua').read_bytes()).hexdigest()
     resources['tracing_program.py'] = hashlib.sha256(Path(tracing_program.__file__).read_bytes()).hexdigest()
+    # Keep both the still-active model compiler and the portable snapshot reader in recovery identity.
+    from msplatform.adapters.simion import prepared_model
+    from msplatform.backends.simion import model as model_compiler
+    resources['model.py'] = hashlib.sha256(Path(model_compiler.__file__).read_bytes()).hexdigest()
+    resources['prepared_model.py'] = hashlib.sha256(Path(prepared_model.__file__).read_bytes()).hexdigest()
     from msplatform.adapters.simion import trajectory_quality
     resources['trajectory_quality.py'] = hashlib.sha256(Path(trajectory_quality.__file__).read_bytes()).hexdigest()
     if plan.get('scalar_field_basis') is not None:

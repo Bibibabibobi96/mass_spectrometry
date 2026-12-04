@@ -338,7 +338,8 @@ end
         with self.assertRaisesRegex(ValueError, "canonical physical detector body is required"):
             self.build(frontend_geometry=geometry)
     def test_prepared_model_real_public_example_is_the_only_tracing_drive(self):
-        from msplatform.backends.simion.model import PHYSICS, compile_prepared_model, model_geometry
+        from msplatform.backends.simion.model import PHYSICS, compile_prepared_model
+        from msplatform.adapters.simion.prepared_model import model_geometry
         from msplatform.backends.simion.native_plans import plan_solve_fields
         from msplatform.backends.simion.tracing_program import build_successor_program as canonical_build
         from msplatform.adapters.simion.model_types import CompiledPreparedModel

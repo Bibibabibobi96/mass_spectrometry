@@ -159,7 +159,7 @@ def execute_ip_mr_sampled_fields(session, *, model_reference: Mapping[str, Any],
     """
     from msplatform.io.manifest_records import freeze_file
     from msplatform.io.manifest_records import file_record
-    from msplatform.backends.simion.model import require_prepared_model
+    from msplatform.adapters.simion.prepared_model import require_prepared_model
 
     if set(priority_evidence)!={'boxes_record','clearance_record','source_record'}:
         raise ValueError('explicit numerical boxes and clearance/source evidence required')
@@ -269,7 +269,7 @@ def execute_ip_mr_sampled_fields(session, *, model_reference: Mapping[str, Any],
 def prepare_reused_ip_mr_collisions(model_reference, *, scalar_field_basis, priority_evidence, reuse_reference, output_directory):
     """Admit a fresh basis while borrowing one verified collision producer."""
     from msplatform.results.artifacts import open_artifact
-    from msplatform.backends.simion.model import require_prepared_model
+    from msplatform.adapters.simion.prepared_model import require_prepared_model
     normalized_evidence={name:dict(record,retention_role='required_evidence')
                          for name,record in priority_evidence.items()}
     plan = prepare_ip_mr_field_inputs(model_reference, scalar_field_basis=scalar_field_basis,

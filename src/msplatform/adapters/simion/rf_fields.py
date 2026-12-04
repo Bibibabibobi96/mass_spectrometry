@@ -11,7 +11,8 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from msplatform.backends.simion.field_closure import FieldModelSource
 from msplatform.adapters.simion.model_types import CompiledPreparedModel
-from msplatform.backends.simion.model import model_geometry, require_prepared_model, RF_PHYSICS, RF_IP_PHYSICS
+from msplatform.backends.simion.model import RF_PHYSICS, RF_IP_PHYSICS
+from msplatform.adapters.simion.prepared_model import model_geometry, require_prepared_model
 
 
 REPRESENTATION = 'producer_owned_rf_fractional_family'

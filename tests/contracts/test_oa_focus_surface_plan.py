@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from msplatform.backends.simion.model import model_geometry
+from msplatform.adapters.simion.prepared_model import model_geometry
 from msplatform.backends.simion.native_plans import plan_geometry_build, plan_model_preparation
 from msplatform.adapters.simion.resources import STRUCTURAL_SEEDS
 from msplatform.adapters.simion.rf_fields import _field_contract

@@ -1,4 +1,5 @@
 """Independent OA field closure from actual canonical model producers; software only."""
+from msplatform.adapters.simion import prepared_model as prepared_reader
 from pathlib import Path
 import copy
 import inspect
@@ -164,7 +165,7 @@ class OaFieldTests(unittest.TestCase):
             drive=copy.deepcopy(document['drive'])
             drive['clock']['clock_epoch_id']='different_explicit_clock'
             for rows in drive['groups'].values(): rows['repeller']['on_voltage_v']+=123.
-            compiled=model_api.model_geometry(source.model)
+            compiled=prepared_reader.model_geometry(source.model)
             changed=model_api.compile_prepared_model(compiled,document['components_resolved'],drive=drive,physics=model_api.RF_PHYSICS)
             self.assertEqual(family_plan.rf_spatial_identity(SimpleNamespace(model=changed,native_assets=source.native_assets),**kwargs),original)
             varied=dict(kwargs,numerics=dict(refine_policy='explicit_convergence',convergence_v=dict(two=.001,three=.002)))

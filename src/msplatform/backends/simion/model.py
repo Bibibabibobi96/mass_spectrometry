@@ -17,7 +17,7 @@ from msplatform.contracts.clock import ClockIdentity, validate_drive_clock
 from msplatform.contracts.pulse import validate_pulse_timing
 from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.adapters.simion.model_types import CompiledPreparedModel
-from msplatform.adapters.simion import model_types
+from msplatform.adapters.simion import model_types, prepared_model as _prepared_model
 from .electrode_contract import scientific_multipole_drive
 from msplatform.adapters.simion.lua_serialization import lua_value
 
@@ -483,23 +483,11 @@ def compile_prepared_model(compiled: model_types.CompiledSimionGeometry, compone
     return CompiledPreparedModel(json.dumps(document, sort_keys=True, separators=(',', ':'), allow_nan=False))
 
 
-def require_prepared_model(model: CompiledPreparedModel) -> dict:
-    """Check serialized identity before any pure consumer uses its private view."""
-    if not isinstance(model, CompiledPreparedModel):
-        raise TypeError('field preparation requires a CompiledPreparedModel')
-    document = model.document
-    identity = document.pop('model_identity_sha256', None)
-    if canonical_json_sha256(document).lower() != identity:
-        raise ValueError('prepared model identity differs')
-    if document.get('role') != 'compiled_prepared_simion_model' or document.get('field_status') != 'not_solved':
-        raise ValueError('prepared model kind/status differs')
-    document['model_identity_sha256'] = identity
-    return document
 
 
 def render_model_configuration(model: CompiledPreparedModel) -> str:
     """Save the actual Lua consumer input; it contains no particles or field paths."""
-    document = require_prepared_model(model)
+    document = _prepared_model.require_prepared_model(model)
     configuration = dict(schema_version=1, role='simion_model_drive',
         model_identity_sha256=document['model_identity_sha256'], clock=document['drive']['clock'],
         groups=document['native_drive_rows'])
@@ -512,21 +500,3 @@ def render_model_configuration(model: CompiledPreparedModel) -> str:
     if 'pulse' in document['drive']:
         configuration['pulse'] = document['drive']['pulse']
     return 'return ' + lua_value(configuration) + '\n'
-
-
-def model_geometry(model: CompiledPreparedModel, *, downstream_drive: bool = False) -> model_types.CompiledSimionGeometry:
-    """Restore the typed geometry view from the verified portable JSON snapshot."""
-    document = require_prepared_model(model)
-    if downstream_drive and document['geometry']['frontend_geometry'].get('role') == 'simion_ip_mr_complete_geometry':
-        raise ValueError('IP–MR continuous tracing is not supported')
-    if downstream_drive and document['geometry']['frontend_geometry'].get('role') == 'simion_oa_mr_complete_geometry':
-        raise ValueError('OA–MR continuous tracing is not supported')
-    if downstream_drive and document['geometry']['frontend_geometry'].get('role') == 'simion_rf_ip_geometry':
-        raise ValueError('RF–IP continuous tracing is not supported')
-    if downstream_drive and document['geometry']['frontend_geometry'].get('role') == 'simion_independent_rf_geometry':
-        raise ValueError('independent RF fields/tracing require a separately validated fractional field protocol')
-    if downstream_drive and document['geometry']['frontend_geometry'].get('role') == 'simion_independent_oa_geometry':
-        raise ValueError('independent OA fields/tracing require a separately validated field protocol')
-    values = document['downstream_geometry' if downstream_drive else 'geometry']
-    values['downstream_specs'] = tuple(values['downstream_specs'])
-    return model_types.CompiledSimionGeometry(**values)

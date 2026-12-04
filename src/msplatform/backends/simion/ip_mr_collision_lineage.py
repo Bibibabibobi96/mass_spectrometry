@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 from typing import Any, Mapping
 
-from msplatform.backends.simion.model import model_geometry
+from msplatform.adapters.simion.prepared_model import model_geometry
 from msplatform.io.manifest_records import record_path, verify_record
 from msplatform.results.artifacts import open_artifact
 

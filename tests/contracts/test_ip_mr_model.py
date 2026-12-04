@@ -6,7 +6,8 @@ from pathlib import Path
 
 from msplatform.assembly.factory import assemble
 from msplatform.backends.simion.mr_compiler import compile_complete_mr_geometry
-from msplatform.backends.simion.model import RF_IP_PHYSICS, compile_prepared_model, model_geometry, require_prepared_model
+from msplatform.backends.simion.model import RF_IP_PHYSICS, compile_prepared_model
+from msplatform.adapters.simion.prepared_model import model_geometry, require_prepared_model
 from msplatform.components.catalog import resolve_component
 from msplatform.io.file_identity import file_sha256
 

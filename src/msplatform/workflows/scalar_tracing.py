@@ -56,7 +56,8 @@ def compile_scalar_inputs(recipe: dict) -> dict:
     from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
     from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
     from msplatform.adapters.simion.model_types import CompiledPreparedModel
-    from msplatform.backends.simion.model import compile_prepared_model, model_geometry, require_prepared_model
+    from msplatform.backends.simion.model import compile_prepared_model
+    from msplatform.adapters.simion.prepared_model import model_geometry, require_prepared_model
     from msplatform.backends.simion.scalar_sample_binding import preflight_scalar_representation
     from msplatform.inputs.native_trace_contract import release_requests
 

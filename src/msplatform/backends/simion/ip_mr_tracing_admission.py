@@ -11,7 +11,7 @@ from msplatform.io.manifest_records import record_path, validate_file_record, ve
 from msplatform.results.artifacts import OpenedArtifact, open_artifact
 from msplatform.adapters.simion.model_types import CompiledPreparedModel
 from msplatform.adapters.simion.ip_mr_field_transport import _priority_projection
-from .model import require_prepared_model
+from msplatform.adapters.simion.prepared_model import require_prepared_model
 from .scalar_sample_binding import _small_product, original_sample_source
 from .rf_tracing_program import _ip_mr_bindings
 

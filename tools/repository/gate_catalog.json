@@ -1943,6 +1943,22 @@
           },
           {
             "matches": [
+              {"exact": "src/msplatform/adapters/simion/prepared_model.py", "reason": "prepared_simion_model_reader_changed"},
+              {"exact": "src/msplatform/adapters/simion/field_identity.py", "reason": "simion_downstream_spatial_identity_changed"}
+            ],
+            "modules": [
+              "tests/contracts/test_simion_prepared_model.py",
+              "tests/contracts/test_simion_model_open.py",
+              "tests/contracts/test_simion_fields_execution.py",
+              "tests/contracts/test_simion_field_guards.py",
+              "tests/contracts/test_native_compute_request.py",
+              "tests/contracts/test_compensated_full_store.py",
+              "tests/contracts/test_installed_scientific_core.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
               {"exact": "src/msplatform/adapters/simion/field_bank.py", "reason": "simion_field_bank_protocol_changed"},
               {"exact": "src/msplatform/adapters/simion/field_identity.py", "reason": "simion_working_point_member_identity_changed"},
               {"exact": "src/msplatform/backends/simion/tracing_program.py", "reason": "simion_discovery_rendering_changed"}

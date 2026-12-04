@@ -12,7 +12,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from msplatform.backends.simion.reflectron_response_binding import compile_response_fit, plan_response_axis_sampling, fit_sampled_axis, sample_response_axis, plan_compensated_reflectron
-from msplatform.backends.simion.model import compile_prepared_model, model_geometry
+from msplatform.backends.simion.model import compile_prepared_model
+from msplatform.adapters.simion.prepared_model import model_geometry
 from msplatform.io.manifest_records import file_record
 from msplatform.results.artifacts import open_artifact
 from tests.contracts import test_split_scalar_binding as split_fixture

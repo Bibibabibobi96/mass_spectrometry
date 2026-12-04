@@ -16,7 +16,8 @@ class MrLocalAssemblyTests(unittest.TestCase):
         # Pure geometry/model only; the zero workpoint is a software test input,
         # not an instrument field, refinement, native run or precision claim.
         from msplatform.backends.simion.operations import compile_geometry
-        from msplatform.backends.simion.model import RF_PHYSICS, compile_prepared_model, require_prepared_model
+        from msplatform.backends.simion.model import RF_PHYSICS, compile_prepared_model
+        from msplatform.adapters.simion.prepared_model import require_prepared_model
         author = json.loads((ROOT / 'tests/contracts/test_support/ip_mr_current_requests.json').read_text(encoding='utf-8'))
         providers = {key: resolve_component(value) for key, value in author['component_requests'].items()}
         assembly = assemble(author['recipe'], providers, local_scope=dict(instance_ids=['mrtof'],

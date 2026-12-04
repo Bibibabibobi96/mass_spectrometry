@@ -234,12 +234,8 @@ def admit_linear_samples(
     *, model_reference, assembly, geometry_artifact, operator, samples, refinement_windows=None
 ):
     """Verify actual public sample products and exact source workpoints; no qualification."""
-    from .model import (
-        require_prepared_model,
-        model_geometry,
-        compile_prepared_model,
-        _compile_static_world_published_model,
-    )
+    from .model import compile_prepared_model, _compile_static_world_published_model
+    from msplatform.adapters.simion.prepared_model import require_prepared_model, model_geometry
     from .field_closure import load_field_model
 
     source = load_field_model(model_reference)

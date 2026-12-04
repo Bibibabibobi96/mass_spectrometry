@@ -3,7 +3,7 @@ import copy
 import json
 import unittest
 
-from msplatform.backends.simion.model import require_prepared_model
+from msplatform.adapters.simion.prepared_model import require_prepared_model
 from msplatform.backends.simion.native_plans import plan_solve_fields, operating_member_identity
 from msplatform.backends.simion.pa_family_cache import canonical_pa_family_cache_key
 

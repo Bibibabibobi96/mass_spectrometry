@@ -128,7 +128,7 @@ class SampledTracingProducerTests(unittest.TestCase):
             self.assertIn('collision_iob_spec',fields.data_records);self.assertIn('zero_particle_format_control',fields.data_records)
             from msplatform.backends.simion.ip_mr_tracing_admission import admit_ip_mr_tracing_fields
             from msplatform.backends.simion.rf_tracing_execution import plan_ip_mr_tracing_workbench
-            from msplatform.backends.simion.model import model_geometry
+            from msplatform.adapters.simion.prepared_model import model_geometry
             from msplatform.execution.resources import resource_path
             from msplatform.backends.simion.ip_mr_tracing_admission import _verified_solution_manifest
             from msplatform.backends.simion import ip_mr_tracing_admission as admission_module

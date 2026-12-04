@@ -14,7 +14,8 @@ from unittest.mock import patch
 from tests.contracts.test_simion_model_execution import model_plan
 from tests.contracts.test_simion_prepared_model import model_inputs
 from msplatform.adapters.simion.downstream_fields_worker import DOWNSTREAM_RESOURCES, run_downstream
-from msplatform.backends.simion.field_closure import downstream_identity
+from msplatform.adapters.simion.field_identity import downstream_identity
+from msplatform.adapters.simion.prepared_model import model_geometry
 from msplatform.adapters.simion.assembly_fields import plan_fields_execution
 from msplatform.backends.simion.model import compile_prepared_model, PHYSICS
 from msplatform.backends.simion.native_plans import _plan_downstream_solve_with_assets
@@ -47,7 +48,7 @@ def field_case(root):
         executable_sha256=file_sha256(sys.executable))
     # The tool is deliberately Python for the inert transport fixture, not a
     # statement that a native SIMION executable or numerical result was tested.
-    identity = downstream_identity(model, raw_assets=assets, convergence_v=numerics['downstream_convergence_v'],
+    identity = downstream_identity(model_geometry(model, downstream_drive=True).downstream_specs, raw_assets=assets, convergence_v=numerics['downstream_convergence_v'],
         tool_identity=tool, builder_identities={name:file_sha256(path) for name,path in resources.items()})
     return model, assets, numerics, resources, identity
 
@@ -118,7 +119,7 @@ class FieldExecutionPlanningTests(unittest.TestCase):
                     self.assertNotIn('ACTUAL_BUILDER_CLOSURE_PASS',result.stdout)
             changed={name:file_sha256(path) for name,path in resources.items()}
             changed['gem2pa_geometry.lua']='F'*64
-            self.assertNotEqual(identity,downstream_identity(model,raw_assets=assets,
+            self.assertNotEqual(identity,downstream_identity(model_geometry(model, downstream_drive=True).downstream_specs,raw_assets=assets,
                 convergence_v=numerics['downstream_convergence_v'],tool_identity=identity['tool_identity'],builder_identities=changed))
             self.assertEqual(native_resource_path('gem2pa_geometry.lua').read_bytes(),original)
 
@@ -146,6 +147,8 @@ class FieldExecutionPlanningTests(unittest.TestCase):
                     plan_fields_execution(model, numerics=invalid)
 
     def test_downstream_identity_excludes_temporal_drive_but_binds_actual_spatial_inputs(self):
+        from msplatform.backends.simion import field_closure
+        self.assertFalse(hasattr(field_closure, 'downstream_identity'))
         with tempfile.TemporaryDirectory() as directory:
             model, assets, numerics, resources, identity = field_case(Path(directory))
             document = model.document
@@ -156,18 +159,18 @@ class FieldExecutionPlanningTests(unittest.TestCase):
                     if group['kind'] == 'rf':
                         group['frequency_hz'] *= 2
                         group['phase_rad'] += .1
-            from msplatform.backends.simion.model import model_geometry
+            from msplatform.adapters.simion.prepared_model import model_geometry
             changed = compile_prepared_model(model_geometry(model), document['components_resolved'], drive=drive, physics=PHYSICS)
             kwargs = dict(raw_assets=assets, convergence_v=numerics['downstream_convergence_v'],
                 tool_identity=identity['tool_identity'], builder_identities={name:file_sha256(path) for name,path in resources.items()})
-            self.assertEqual(downstream_identity(changed, **kwargs), identity)
+            self.assertEqual(downstream_identity(model_geometry(changed, downstream_drive=True).downstream_specs, **kwargs), identity)
             voltage_drive = copy.deepcopy(document['drive'])
             reflectron = next(groups for groups in voltage_drive['groups'].values()
                               if 'reflectron_stage1_ring_1' in groups)
             reflectron['reflectron_stage1_ring_1']['voltage_v'] += 1
             voltage_model = compile_prepared_model(model_geometry(model), document['components_resolved'],
                                                   drive=voltage_drive, physics=PHYSICS)
-            self.assertNotEqual(downstream_identity(voltage_model, **kwargs), identity)
+            self.assertNotEqual(downstream_identity(model_geometry(voltage_model, downstream_drive=True).downstream_specs, **kwargs), identity)
             for field in ('raw_assets','convergence_v','tool_identity','builder_identities'):
                 broken = copy.deepcopy(kwargs)
                 if field == 'raw_assets': broken[field]['detector']['raw_record']['sha256'] = 'F'*64
@@ -175,7 +178,7 @@ class FieldExecutionPlanningTests(unittest.TestCase):
                 elif field == 'tool_identity': broken[field]['executable_sha256'] = 'F'*64
                 else: broken[field]['build_reflectron_variant.lua'] = 'F'*64
                 with self.subTest(field=field):
-                    self.assertNotEqual(downstream_identity(model, **broken), identity)
+                    self.assertNotEqual(downstream_identity(model_geometry(model, downstream_drive=True).downstream_specs, **broken), identity)
 
     def test_response_exports_are_private_stage_standalone_outputs(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -362,6 +365,33 @@ class DownstreamWorkerTests(unittest.TestCase):
                     self.assertFalse((root/'outside-owned-run').exists())
                     print('INERT_DOWNSTREAM_PATH_REFUSAL='+json.dumps(dict(case=case,
                         operations=session.operations, releases=session.resource_releases), ensure_ascii=True), flush=True)
+
+    def test_worker_accepts_real_frozen_model_identity_and_refuses_mismatch(self):
+        from msplatform.adapters.simion import downstream_fields_worker as worker
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            model, assets, numerics, resources, identity = field_case(root)
+            run = root / 'run'
+            run.mkdir()
+            model_path = run / 'compiled_model.json'
+            model_path.write_text(json.dumps(model.document), encoding='utf8')
+            record = file_record(model_path, 'required_evidence')
+            context = SimpleNamespace(tools={'simion': Path(sys.executable)})
+            kwargs = dict(compiled_model_record=record, raw_geometry_assets=assets, owned_geometry_records=[],
+                run_directory=run, working_directory=run/'work', log_directory=run/'logs',
+                receipt_path=run/'receipt.json', convergence_v=numerics['downstream_convergence_v'],
+                resources=resources, spatial_identity=identity, limits={})
+            with patch.object(worker, 'inherited_host_token', return_value='inert'), \
+                    patch.object(worker, '_plan_downstream_solve_with_assets', side_effect=RuntimeError('plan reached')) as plan:
+                with self.assertRaisesRegex(RuntimeError, 'plan reached'):
+                    worker.execute_downstream(context, **kwargs)
+                plan.assert_called_once()
+                changed = copy.deepcopy(identity)
+                changed['physical_inputs']['detector']['grid']['nx'] += 1
+                plan.reset_mock()
+                with self.assertRaisesRegex(ValueError, 'spatial identity differs'):
+                    worker.execute_downstream(context, **dict(kwargs, spatial_identity=changed))
+                plan.assert_not_called()
 
     def test_large_executable_evidence_role_preserves_bytes_sha_and_avoids_pa_reader(self):
         from msplatform.adapters.simion import downstream_fields_worker as worker

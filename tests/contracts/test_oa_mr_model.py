@@ -6,7 +6,8 @@ from pathlib import Path
 
 from msplatform.assembly.factory import assemble
 from msplatform.backends.simion import operations
-from msplatform.backends.simion.model import RF_PHYSICS, compile_prepared_model, model_geometry, require_prepared_model
+from msplatform.backends.simion.model import RF_PHYSICS, compile_prepared_model
+from msplatform.adapters.simion.prepared_model import model_geometry, require_prepared_model
 from msplatform.backends.simion.native_plans import plan_model_preparation
 from msplatform.adapters.simion.resources import structural_seed_path
 from msplatform.components.catalog import resolve_component

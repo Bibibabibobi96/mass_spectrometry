@@ -434,7 +434,7 @@ def _solve_fields(model: OpenedArtifact | Mapping[str, Any], *, numerics: Mappin
     if scalar_field_basis is not None:
         # Representation is selected from the actual published model, never a provider name.
         from msplatform.adapters.simion.model_types import CompiledPreparedModel
-        from msplatform.backends.simion.model import require_prepared_model
+        from msplatform.adapters.simion.prepared_model import require_prepared_model
         candidate = model if isinstance(model, OpenedArtifact) else artifact_reader.open_artifact(model, expected_kind='prepared_model')
         candidate_model = CompiledPreparedModel(candidate.data_path('compiled_model').read_text(encoding='utf8'))
         _reject_legacy_composite_execution(require_prepared_model(candidate_model)['geometry']['frontend_geometry'])
@@ -747,7 +747,7 @@ def _trace(fields: OpenedArtifact | Mapping[str, Any],
     from functools import partial
     from uuid import uuid4
     from msplatform.adapters.simion.model_types import CompiledPreparedModel
-    from msplatform.backends.simion.model import require_prepared_model
+    from msplatform.adapters.simion.prepared_model import require_prepared_model
     from msplatform.backends.simion.tracing_execution import execute_tracing, plan_tracing_execution, validate_birth_authority
     from msplatform.backends.simion.tracing_units import inspect_tracing_recovery, tracing_applicability
     from msplatform.adapters.simion import native_completion

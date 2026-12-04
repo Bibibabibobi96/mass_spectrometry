@@ -1,4 +1,5 @@
 """Split OA鈥揟OF native collector keeps full mixed-mass mother identities."""
+from msplatform.adapters.simion import prepared_model as prepared_reader
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import subprocess
@@ -93,9 +94,9 @@ class SplitTofTracingTests(unittest.TestCase):
             return result
         with patch.object(model_module, 'compile_prepared_model', side_effect=capture):
             SplitTofSimionTests('test_split_two_component_geometry_uses_real_provider_snapshots').test_split_two_component_geometry_uses_real_provider_snapshots()
-        model = next(item for item in produced if model_module.model_geometry(item).frontend_geometry.get('role') == 'simion_split_oa_tof_geometry')
-        doc = model_module.require_prepared_model(model)
-        geometry = model_module.model_geometry(model, downstream_drive=True).frontend_geometry
+        model = next(item for item in produced if prepared_reader.model_geometry(item).frontend_geometry.get('role') == 'simion_split_oa_tof_geometry')
+        doc = prepared_reader.require_prepared_model(model)
+        geometry = prepared_reader.model_geometry(model, downstream_drive=True).frontend_geometry
         flight = dict(pulse=doc['drive']['pulse'], maximum_flight_us=10., maximum_step_us=.1, trajectory_quality=8)
         numerics = dict(parent=dict(refine_convergence_v=dict(carrier_off=.01, pulse_delta=.01)))
         design = plan_solve_fields(model, numerics=dict(frontend_domains=numerics))['field_design']

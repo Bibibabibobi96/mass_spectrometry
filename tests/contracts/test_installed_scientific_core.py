@@ -2631,6 +2631,15 @@ with section_timing('independent_assembly_field_entries', sys.argv[2]):
     for installed_module in (downstream_fields_worker, simion_rf_fields, managed_rf_fields, ip_mr_field_transport, ip_mr_fields):
         assert pathlib.Path(installed_module.__file__).resolve().is_relative_to(installed_purelib)
     assert installed_missing_module('msplatform.backends.simion.downstream_fields_worker')
+    from msplatform.adapters.simion import field_identity, prepared_model
+    for installed_module in (field_identity, prepared_model):
+        assert pathlib.Path(installed_module.__file__).resolve().is_relative_to(installed_purelib)
+    retired_field_reader = importlib.import_module('msplatform.backends.simion.field_closure')
+    retired_model_reader = importlib.import_module('msplatform.backends.simion.model')
+    assert not hasattr(retired_field_reader, 'downstream_identity')
+    assert not hasattr(retired_model_reader, 'model_geometry')
+    assert not hasattr(retired_model_reader, 'require_prepared_model')
+    assert callable(prepared_model.model_geometry) and callable(prepared_model.require_prepared_model)
     assert installed_missing_module('msplatform.backends.simion.rf_field_execution')
     assert installed_missing_module('msplatform.backends.simion.ip_mr_field_execution')
 
@@ -3497,7 +3506,7 @@ print('INSTALLED_RF_FINITE_EXTRACTION=PASS')
 from msplatform.inputs.tracing_author import read_trace_author as sfi_load_recipe
 from msplatform.workflows.native_tracing import (_realizations as sfi_realizations,
     preflight_native as sfi_preflight, compile_simion_model as sfi_compile_model)
-from msplatform.backends.simion.model import model_geometry as sfi_model_geometry
+from msplatform.adapters.simion.prepared_model import model_geometry as sfi_model_geometry
 from msplatform.backends.simion import native_plans as sfi_native_plans
 from msplatform.backends.simion.native_plans import plan_solve_fields as sfi_plan_fields
 workflow_modes = []
@@ -7582,7 +7591,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
         from msplatform.particle_release.cylinder import CANONICAL_COLUMNS
         from msplatform.inputs.tracing_author import read_trace_author
         from msplatform.workflows.native_tracing import _realizations, compile_simion_model
-        from msplatform.backends.simion.model import model_geometry
+        from msplatform.adapters.simion.prepared_model import model_geometry
 
         cases = []
         for kind in ('release_spec', 'recorded_birth'):

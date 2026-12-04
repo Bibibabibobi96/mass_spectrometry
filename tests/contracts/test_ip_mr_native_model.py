@@ -9,7 +9,8 @@ from pathlib import Path
 from tests.contracts.test_dual_cone_iob import HARNESS
 from tests.contracts import test_ip_mr_model as fixture_models
 from tests.contracts.test_simion_rf_prepared_model import assets_at
-from msplatform.backends.simion.model import RF_IP_PHYSICS, compile_prepared_model, render_model_configuration, require_prepared_model
+from msplatform.backends.simion.model import RF_IP_PHYSICS, compile_prepared_model, render_model_configuration
+from msplatform.adapters.simion.prepared_model import require_prepared_model
 from msplatform.backends.simion.native_plans import plan_model_preparation
 from msplatform.adapters.simion.resources import native_resource_path, structural_seed_path
 from msplatform.adapters.simion.lua_serialization import lua_value

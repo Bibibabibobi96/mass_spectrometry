@@ -130,7 +130,7 @@ class SplitTofSimionTests(unittest.TestCase):
                 triple_result.frontend_geometry["electrode_bindings"]["multipole"])
             triple_model = compile_prepared_model(triple_result, triple_inputs["components_resolved"], drive=drive, physics=PHYSICS)
             self.assertTrue(triple_model.document["electrical_projection"]["rf_groups"]["multipole"])
-            from msplatform.backends.simion.model import model_geometry
+            from msplatform.adapters.simion.prepared_model import model_geometry
             roundtrip = triple_model.document
             rebuilt = compile_prepared_model(model_geometry(triple_model), roundtrip["components_resolved"],
                                               drive=roundtrip["drive"], physics=roundtrip["physics"])

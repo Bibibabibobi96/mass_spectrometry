@@ -1119,7 +1119,7 @@ def _execute(store, recipe, context, run_id, work, reservation, source_revision,
                     account(work)
                 data = read_particle_data(trajectory.data_path("particle_data_execution_json").parent)
                 if scalar:
-                    from msplatform.backends.simion.model import require_prepared_model
+                    from msplatform.adapters.simion.prepared_model import require_prepared_model
                     from msplatform.adapters.simion.model_types import CompiledPreparedModel
                     from .scalar_tracing import compile_scalar_inputs
                     collision = compile_scalar_inputs(recipe)["collision"]

@@ -1,4 +1,5 @@
 """Installed public generic geometry compilation with an explicit test provider."""
+from msplatform.adapters.simion import prepared_model as prepared_reader
 import copy
 import importlib.util
 import sys
@@ -42,7 +43,7 @@ def run_dynamic(root, product, compiled, packet, clocks, propagation, lua_provid
                 rf_amplitude_v=3.0, polarity=1, common_mode_v=2.0, dc_v=0.0)},
             'second': {'body': dict(kind='pulse', off_voltage_v=-2.0, on_voltage_v=5.0)}})
     dynamic = model.compile_prepared_model(compiled, product.components_resolved, drive=drive, physics=model.RF_PHYSICS)
-    document = model.require_prepared_model(dynamic)
+    document = prepared_reader.require_prepared_model(dynamic)
     vectors = {'one': {'first': 1.0, 'second': 0.0}, 'two': {'first': 0.0, 'second': 1.0}}
     samples = {}
     weights = {}
@@ -205,7 +206,7 @@ def run(root, lua_provider):
     drive=dict(clock=clock,groups={'first':{'body':dict(kind='static',voltage_v=1.25)},
                                   'second':{'body':dict(kind='static',voltage_v=0.)}})
     prepared=model.compile_prepared_model(compiled,product.components_resolved,drive=drive,physics=model.RF_PHYSICS)
-    doc=model.require_prepared_model(prepared)
+    doc=prepared_reader.require_prepared_model(prepared)
     assert doc['field_status']=='not_solved' and doc['drive']==drive
     mapped={(row['instance_id'],row['electrode_group_id']):row['native_targets'][0]['electrode_id'] for row in doc['native_drive_rows']}
     assert mapped=={(row['instance_id'],row['electrode_group_id']):row['native_id'] for row in compiled.frontend_geometry['electrode_mapping']}
@@ -264,7 +265,7 @@ def run_neutral_ip(root, lua_provider):
                          native_operating_point=fixture['operating_point'], clock=clock),
         groups={'ion_processor': {e['name']: dict(kind='ip_schedule', schedule_index=e['electrode_id']) for e in electrodes}})
     prepared = model.compile_prepared_model(compiled, product.components_resolved, drive=drive, physics=model.RF_PHYSICS)
-    document = model.require_prepared_model(prepared)
+    document = prepared_reader.require_prepared_model(prepared)
     snapshot = dict(composition_plan=product.composition_plan, components_resolved=product.components_resolved,
                     components_source=product.components_source)
     projection = assembly_geometry.project_assembly_geometry(snapshot, outer_box_mm={'min': [-1000]*3, 'max': [1000]*3})

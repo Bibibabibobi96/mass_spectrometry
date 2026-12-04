@@ -11,7 +11,8 @@ from msplatform.adapters.comsol.assembly_geometry import project_assembly_geomet
 from msplatform.adapters.comsol.ip_mr_scalar_basis import project_ip_mr_scalar_basis
 from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.adapters.simion.model_types import CompiledPreparedModel
-from msplatform.backends.simion.model import RF_IP_PHYSICS, compile_prepared_model, require_prepared_model
+from msplatform.backends.simion.model import RF_IP_PHYSICS, compile_prepared_model
+from msplatform.adapters.simion.prepared_model import require_prepared_model
 from msplatform.components.catalog import resolve_component
 
 class IpMrScalarBasisTests(unittest.TestCase):

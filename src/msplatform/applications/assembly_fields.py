@@ -20,10 +20,11 @@ from msplatform.execution.resources import resource_path
 from msplatform.io.file_identity import file_sha256
 from msplatform.io.manifest_records import file_record
 from msplatform.adapters.simion.field_bank import field_bank
-from msplatform.backends.simion.field_closure import (load_field_model, downstream_identity,
+from msplatform.adapters.simion.field_identity import downstream_identity
+from msplatform.backends.simion.field_closure import (load_field_model,
     require_downstream_reuse, load_reflectron_response_records)
 from msplatform.adapters.simion.downstream_fields_worker import DOWNSTREAM_RESOURCES, run_downstream
-from msplatform.backends.simion.model import model_geometry, require_prepared_model
+from msplatform.adapters.simion.prepared_model import model_geometry, require_prepared_model
 from msplatform.backends.simion.native_plans import _plan_downstream_solve_with_assets, plan_field_workbench
 
 
@@ -148,7 +149,7 @@ def _execute_fields(session, *, model_reference: Mapping, numerics: dict, limits
         operating_builder=records['resource_build_dirichlet_patch_operating_pa.lua']['sha256'],
         exporter=records['resource_export_detached_standalone_pa.lua']['sha256']))
     raw_static = {role:source.native_assets[role] for role in ('flight_tube','reflectron','detector')}
-    static_identity = downstream_identity(model, raw_assets=raw_static, convergence_v=graph['downstream_convergence_v'],
+    static_identity = downstream_identity(model_geometry(model, downstream_drive=True).downstream_specs, raw_assets=raw_static, convergence_v=graph['downstream_convergence_v'],
         tool_identity=tool, builder_identities={name:records['resource_'+name]['sha256'] for name in DOWNSTREAM_RESOURCES})
     work = session.run_dir/'simion/fields/downstream'
     downstream_plan, asset_plan = _plan_downstream_solve_with_assets(model, raw_geometry_assets=raw_static,
@@ -174,7 +175,7 @@ def _execute_fields(session, *, model_reference: Mapping, numerics: dict, limits
             from msplatform.backends.simion.reflectron_response_binding import plan_compensated_reflectron
             reuse_source = open_artifact(compensated_basis['reference'], expected_kind='field_bundle')
             old_model = CompiledPreparedModel(reuse_source.data_path('compiled_model').read_text(encoding='utf-8-sig'))
-            old_identity = downstream_identity(old_model, raw_assets=raw_static,
+            old_identity = downstream_identity(model_geometry(old_model, downstream_drive=True).downstream_specs, raw_assets=raw_static,
                 convergence_v=graph['downstream_convergence_v'], tool_identity=tool,
                 builder_identities={name:records['resource_'+name]['sha256'] for name in DOWNSTREAM_RESOURCES})
             rebias_plan = plan_compensated_reflectron(reuse_source, original_model=old_model, compensated_model=model,

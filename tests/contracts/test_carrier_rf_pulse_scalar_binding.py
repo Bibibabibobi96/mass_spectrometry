@@ -9,7 +9,8 @@ from msplatform import assembly as assembly_api, components as component_api, ex
 from msplatform import particle_release as particle_release_api
 from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
-from msplatform.backends.simion.model import PHYSICS, compile_prepared_model, model_geometry
+from msplatform.backends.simion.model import PHYSICS, compile_prepared_model
+from msplatform.adapters.simion.prepared_model import model_geometry
 from msplatform.backends.simion.native_plans import plan_solve_fields
 from msplatform.backends.simion.carrier_rf_pulse_scalar_binding import _group_vectors, resolve_carrier_rf_pulse_scalar_basis
 from msplatform.adapters.simion.standalone_pa_composition import PaHeader

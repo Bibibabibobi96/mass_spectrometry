@@ -3,7 +3,7 @@ import hashlib
 import json
 from pathlib import Path
 from msplatform.adapters.simion.model_types import CompiledPreparedModel
-from msplatform.backends.simion.model import require_prepared_model
+from msplatform.adapters.simion.prepared_model import require_prepared_model
 
 
 def load_legacy_prepared_model():

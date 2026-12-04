@@ -22,7 +22,7 @@ from msplatform.execution.resources import resource_path
 from msplatform.execution.run_session import RunSession
 from msplatform.components.ion_processor.timing import require_zero_schedule_epoch
 
-from msplatform.backends.simion.model import require_prepared_model
+from msplatform.adapters.simion.prepared_model import require_prepared_model
 from msplatform.adapters.simion.native_io import apply_native_io_mode
 from msplatform.backends.simion.native_plans import plan_model_preparation
 from msplatform.adapters.simion.resources import native_resource_path
@@ -245,7 +245,7 @@ def _execute_model_preparation(session: RunSession, *, model, assets: Mapping[st
     provider_paths={}
     if document['geometry']['frontend_geometry'].get('role')=='simion_neutral_multi_domain_collision_geometry':
         from msplatform.backends.simion.generic_geometry import multi_domain_source_paths
-        from msplatform.backends.simion.model import model_geometry
+        from msplatform.adapters.simion.prepared_model import model_geometry
         provider_paths=multi_domain_source_paths(model_geometry(model))
         if not isinstance(provider_source_records,Mapping) or set(provider_source_records)!=set(provider_paths):raise ValueError('multi-domain model source closure differs')
         for name,path in provider_paths.items():

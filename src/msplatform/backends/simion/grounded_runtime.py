@@ -16,7 +16,7 @@ from msplatform.io.manifest_records import file_record, verify_record
 from msplatform.results.artifacts import OpenedArtifact, open_artifact
 from msplatform.adapters.simion.model_types import CompiledPreparedModel
 from .field_closure import require_downstream_reuse
-from .model import require_prepared_model
+from msplatform.adapters.simion.prepared_model import require_prepared_model
 from .native_plans import plan_analytic_ground_carriers
 from msplatform.adapters.simion.resources import native_resource_path
 

@@ -12,7 +12,8 @@ from msplatform import assembly, components
 from msplatform.backends import simion
 from msplatform.adapters.simion.field_bank import field_bank
 from msplatform.adapters.simion.field_identity import working_point_member_id
-from msplatform.backends.simion.model import compile_prepared_model, model_geometry
+from msplatform.backends.simion.model import compile_prepared_model
+from msplatform.adapters.simion.prepared_model import model_geometry
 from msplatform.backends.simion.native_plans import plan_solve_fields
 from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.io.manifest_records import file_record

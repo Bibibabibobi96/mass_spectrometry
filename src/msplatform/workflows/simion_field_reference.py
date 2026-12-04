@@ -9,7 +9,8 @@ from msplatform.adapters.simion.model_types import CompiledPreparedModel
 from msplatform.adapters.simion.field_bank import field_bank
 from msplatform.backends.simion.field_closure import require_downstream_reuse
 from msplatform.adapters.simion.field_identity import working_point_member_id
-from msplatform.backends.simion.model import compile_prepared_model, model_geometry, require_prepared_model
+from msplatform.backends.simion.model import compile_prepared_model
+from msplatform.adapters.simion.prepared_model import model_geometry, require_prepared_model
 from msplatform.adapters.simion.model_execution import _clock_reference
 from msplatform.backends.simion.native_plans import plan_solve_fields
 from msplatform.io.file_identity import canonical_json_sha256

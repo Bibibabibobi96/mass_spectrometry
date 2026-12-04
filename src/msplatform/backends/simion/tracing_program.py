@@ -1290,7 +1290,8 @@ def _bound_tracing_model(prepared_model, multipoles, oatof, geometry, design, fl
                           field_manifest_identity=None, field_product_id=None, discovery_resolver=None):
     """Verify the sole model compiler's complete geometry/mapping/drive snapshot."""
     import hashlib
-    from .model import require_prepared_model, model_geometry, compile_prepared_model
+    from .model import compile_prepared_model
+    from msplatform.adapters.simion.prepared_model import require_prepared_model, model_geometry
     from .frontend import native_frontend_instances, split_frontend_instances
     from .fields import prepare_field_design, prepare_split_field_design
     from copy import deepcopy
