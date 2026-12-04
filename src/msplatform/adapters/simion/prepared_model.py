@@ -17,7 +17,7 @@ from msplatform.contracts.clock import validate_drive_clock
 from msplatform.contracts.pulse import validate_pulse_timing
 from msplatform.components.rf_multipole.drive import validate_multipole_groups
 from msplatform.components.orthogonal_accelerator.drive import validate_oa_drive_groups
-from msplatform.assembly.electrode_binding import validate_contact_voltages
+from msplatform.contracts.electrode_sources import validate_contact_voltages
 from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.adapters.simion.model_types import CompiledPreparedModel
 from msplatform.adapters.simion.model_types import CompiledSimionGeometry

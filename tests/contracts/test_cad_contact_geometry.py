@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from msplatform.adapters.simion import assembly_geometry
 from msplatform.applications import linear_scalar_fields
-from msplatform.assembly.electrode_binding import validate_contact_voltages
+from msplatform.contracts.electrode_sources import validate_contact_voltages
 from msplatform.adapters.simion import rf_fields as rf_field_execution_plan
 from msplatform.adapters.cadquery import geometry as cad_geometry
 
@@ -20,6 +20,65 @@ def member(shape, translation=(0, 0, 0)):
 def polygon(y0, y1):
     return dict(kind='extruded_yz_polygon', x=[-2,2],
                 polygon_yz_mm=[[y0,0],[y1,0],[y1,2],[y0,2]])
+
+
+def contact_model_requests():
+    """Current Assembly with a proven touching pair contained in one domain."""
+    from msplatform import assembly, components
+    from msplatform.components.registry import ProviderDescriptor, register_provider
+    from tests.contracts.test_support import registered_component as toy
+
+    def resolve(source, profile):
+        resolved, interface = toy.resolve(source, profile)
+        interface.update(component_id='toy_contact_pair', variant_id='adjacent_conductors',
+                         component_electrodes=[dict(electrode_group_id=key, role=key) for key in ('left', 'right')])
+        return resolved, interface
+
+    def validate(source, resolved, interface):
+        if resolve(source, interface['geometry_profile_id']) != (resolved, interface):
+            raise ValueError('contact fixture source and interface differ')
+
+    def members(resolved, interface):
+        width = resolved['width_mm']
+        rows = []
+        for key, lo, hi in (('left', 0, width), ('right', width, 2*width)):
+            rows.append(dict(member_id=key, electrode_group_id=key, representation_role='physical_solid',
+                             local_frame_id=interface['local_frame_id'], length_unit='mm',
+                             source_refs=['/width_mm'], shape=polygon(lo, hi)))
+        return rows
+
+    toy.ensure_registered()
+    register_provider(ProviderDescriptor('toy_contact_pair', 'toy_contact_pair', resolve, validate, members,
+                                         ('tests.contracts.test_cad_contact_geometry',)))
+    parts = {key: components.resolve_component(dict(provider_id=provider, design=dict(width_mm=2)))
+             for key, provider in (('pair', 'toy_contact_pair'), ('remote', 'toy_registered'))}
+    instances = [dict(instance_id=key, component_id=provider,
+                      transform=member({}, translation=(x, 0, 0))['transform'])
+                 for key, provider, x in (('pair', 'toy_contact_pair', 0), ('remote', 'toy_registered', 12))]
+    for instance in instances:
+        instance['transform']['from_frame_id'] = 'toy_local'
+    design = assembly.assemble(dict(schema_version=5, role='assembly_composition',
+        assembly_definition_id='contact_voltage_fixture', assembly_frame_id='world',
+        position_tolerance_mm=1e-6, angular_tolerance_rad=1e-6,
+        instances=instances, connections=[], containments=[]), parts)
+
+    def domain(lo, hi, witnesses):
+        return dict(domain=dict(frame_id='world', minimum_mm=lo, maximum_mm=hi), pitch_mm=1,
+                    boundary='native_zero_neumann', void_witnesses=[[0, 0, 0]],
+                    metal_witnesses=[dict(instance_id=key, electrode_group_id=group, gu=coordinate)
+                                     for key, group, coordinate in witnesses])
+
+    world = dict(representation='neutral_world_collision', **domain([-8,-8,-8], [18,8,8], (
+        ('pair','left',[8,9,9]), ('pair','right',[8,11,9]), ('remote','body',[20,8,8]))))
+    multi = dict(representation='neutral_multi_domain_collision', domains=[
+        dict(domain_id='pair', owner_instance_id='pair', member_ids=['left','right'],
+             **domain([-5,-5,-5], [5,6,5], (('pair','left',[5,6,6]), ('pair','right',[5,8,6])))),
+        dict(domain_id='remote', owner_instance_id='remote', member_ids=['body'],
+             **domain([7,-5,-5], [17,5,5], (('remote','body',[5,5,5]),)))])
+    drive = dict(groups={'pair': {key: dict(kind='static', voltage_v=-7.) for key in ('left','right')},
+                         'remote': {'body': dict(kind='static', voltage_v=2.)}},
+                 clock=dict(clock_epoch_id='contact_fixture', authority_sha256='0'*64, phase_reference_instrument_time_us=0.))
+    return design, world, multi, drive
 
 
 class ContactGeometryTests(unittest.TestCase):
@@ -43,6 +102,44 @@ class ContactGeometryTests(unittest.TestCase):
             changed=copy.deepcopy(groups);changed['b']['y']=bad
             with self.subTest(bad=bad),self.assertRaisesRegex(ValueError,'equal static'):
                 validate_contact_voltages(contacts,changed)
+
+    @unittest.skipUnless(importlib.util.find_spec('cadquery'), 'optional cad-step unavailable')
+    def test_authored_and_sealed_world_and_multidomain_reject_contact_mismatch(self):
+        from math import inf, nextafter
+        from msplatform.adapters.simion import generic_geometry as geometry, prepared_model as model
+        from msplatform.applications.capability_planning import compile_admitted_simion_geometry
+        from msplatform.applications.simion_operations import admit_published_neutral_layout
+
+        source, world, multi, drive = contact_model_requests()
+        components = source.components_resolved
+        for tag, request in (('world', world), ('multi', multi)):
+            compiled = compile_admitted_simion_geometry(source, numerics=request)
+            domain = compiled.frontend_geometry if tag == 'world' else compiled.frontend_geometry['domains']['pair']
+            self.assertEqual(domain['contact_obligations'], [
+                dict(first=dict(instance_id='pair',electrode_group_id='left'),
+                     second=dict(instance_id='pair',electrode_group_id='right'))])
+            sealed = (geometry.seal_neutral_geometry_for_publication(compiled) if tag == 'world' else
+                      geometry.seal_multi_domain_geometry_for_publication(compiled))
+            canonical = admit_published_neutral_layout(sealed)
+            for form, build in (
+                ('authored', lambda voltage: model.compile_prepared_model(compiled, components, drive=voltage,
+                                                                          physics=model.RF_PHYSICS)),
+                ('published', lambda voltage: model._compile_static_world_published_model(
+                    sealed, components, drive=voltage, physics=model.RF_PHYSICS,
+                    canonical_neutral_layout=canonical)),
+            ):
+                with self.subTest(role=tag, form=form):
+                    document = build(drive).document
+                    by_group = {(row['instance_id'], row['electrode_group_id']): row['voltage_v']
+                                for row in document['native_drive_rows']}
+                    self.assertEqual(by_group, {('pair','left'): -7., ('pair','right'): -7., ('remote','body'): 2.})
+                    for bad in (dict(kind='static', voltage_v=nextafter(-7., inf)),
+                                dict(kind='rf', waveform='sine', frequency_hz=1e6, phase_rad=0.,
+                                     rf_amplitude_v=1., polarity=1, common_mode_v=0., dc_v=-7.)):
+                        unequal = copy.deepcopy(drive)
+                        unequal['groups']['pair']['right'] = bad
+                        with self.assertRaisesRegex(ValueError, '^contacting conductor groups require exactly equal static voltages$'):
+                            build(unequal)
 
     def test_existing_primitive_serialized_bounds_on_all_axes(self):
         from msplatform.contracts.rigid_transform import RigidTransform
