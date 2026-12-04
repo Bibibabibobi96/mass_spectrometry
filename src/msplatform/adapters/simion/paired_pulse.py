@@ -15,17 +15,10 @@ from msplatform.adapters.simion.particle_source_wire import canonical_clock_lua,
 from msplatform.contracts.paired_pulse_identity import (
     pulse_source_identity, record_fingerprint, simion_field_identity, simion_numerical_identity,
 )
-from msplatform.results.paired_pulse_observations import write_observations, read_observations
+from msplatform.io import paired_pulse_observation_table as _observation_table
 
 def _read(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8-sig"))
-
-
-COLUMNS = [
-    "particle_id", "native_particle_index", "event", "instrument_time_us", "requested_time_us",
-    "x_mm", "y_mm", "z_mm", "vx_m_per_s", "vy_m_per_s", "vz_m_per_s",
-    "state_present", "solver_raw_status", "original_birth_time_us", "terminal_reason",
-]
 
 
 def _write(path: Path, text: str) -> None:
@@ -96,7 +89,7 @@ local single_flight_particle_id_offset=0
 local single_flight_time_origin_us={lua_value([source_time]*len(particle_ids))}
 {canonical_clock_lua()}
 local cfg={lua_value(config)}
-local columns={lua_value(COLUMNS)}
+local columns={lua_value(list(_observation_table.COLUMNS))}
 local function emit(row)
  local values={{}}
  for i,key in ipairs(columns) do
@@ -234,9 +227,9 @@ def collect_simion_batches(plan_path: Path,workbench_receipt_path: Path,run: Pat
         if native.splats!=len(ids) or sum(line.strip()==marker for line in lines)!=1:
             raise ValueError("pulse native completion does not cover the explicit batch")
         rows=[next(csv.reader([line[len(ROW_PREFIX):].rstrip("\r\n")])) for line in lines if line.startswith(ROW_PREFIX)]
-        if any(len(row)!=len(COLUMNS) for row in rows):
+        if any(len(row)!=len(_observation_table.COLUMNS) for row in rows):
             raise ValueError("pulse native row columns differ")
-        records=[dict(zip(COLUMNS,row,strict=True)) for row in rows]
+        records=[dict(zip(_observation_table.COLUMNS,row,strict=True)) for row in rows]
         grouped={pid:[] for pid in ids}
         for row in records:
             pid=int(row["particle_id"]);index=int(row["native_particle_index"])
@@ -270,7 +263,7 @@ def collect_simion_batches(plan_path: Path,workbench_receipt_path: Path,run: Pat
         raise ValueError("native pulse batches do not cover the frozen selected population")
     output=run/f"results/simion_pulse_{phase}.parquet"
     output.parent.mkdir(parents=True,exist_ok=True)
-    samples=write_observations(output,all_rows)
+    samples=_observation_table.write_observations(output,all_rows)
     result=dict(schema_version=2,role="paired_accelerator_pulse_simion_collection",phase=phase,native_complete=True,
         particle_count=len(seen),particle_ids=plan["selected_particle_ids"],physical_identity=pulse_source_identity(plan),
         simion_numerics=simion_numerical_identity(plan),
@@ -286,13 +279,13 @@ def collect_simion_batches(plan_path: Path,workbench_receipt_path: Path,run: Pat
         raise ValueError("saved-default replay source or SIMION field differs from baseline")
     if original.get("schema_version") != 2:
         raise ValueError("historical pulse CSV cannot seed a new replay")
-    baseline=read_observations(original["samples"])
-    all_rows=read_observations(result["samples"])
+    baseline=_observation_table.read_observations(original["samples"])
+    all_rows=_observation_table.read_observations(result["samples"])
     ids=plan["selected_particle_ids"]
     left=group_particle_events(baseline,ids,key=lambda row:int(row["particle_id"]))
     right=group_particle_events(all_rows,ids,key=lambda row:int(row["particle_id"]))
     differences=[]
-    fields=[key for key in COLUMNS if key!="native_particle_index"]
+    fields=[key for key in _observation_table.COLUMNS if key!="native_particle_index"]
     for pid,index,key,a,b in iter_particle_event_fields(left,right,particle_ids=ids,fields=fields):
         if index==-1:
             differences.append(dict(particle_id=pid,field="event_count"))

@@ -86,7 +86,7 @@ def load_completed_pulse_stages(plan_path: Path,predecessor_manifest: Path,snaps
             raise ValueError("published pulse log identity differs")
         return actual
     def reusable_observations(declared: dict, version: int) -> dict | None:
-        from msplatform.results.paired_pulse_observations import open_observation_batches
+        from msplatform.io.paired_pulse_observation_table import open_observation_batches
 
         path = record_path(declared, base_dir=base)
         actual = bound(path)

@@ -4273,7 +4273,7 @@
           "reason": "scientific_csv_reader_changed"
         },
         {
-          "regex": "^src/msplatform/(?:analysis/paired_accelerator_pulse|adapters/comsol/prepulse_replay|results/paired_pulse_(?:differences|observations)|contracts/paired_pulse_identity)\\.py$",
+          "regex": "^src/msplatform/(?:analysis/paired_accelerator_pulse|adapters/comsol/prepulse_replay|results/paired_pulse_(?:differences|observations)|contracts/paired_pulse_identity|io/paired_pulse_observation_table)\\.py$",
           "reason": "installed_paired_pulse_analysis_changed"
         },
         {
@@ -4819,7 +4819,7 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/results/paired_pulse_observations.py",
+                "regex": "^src/msplatform/(?:results/paired_pulse_observations|io/paired_pulse_observation_table)\\.py$",
                 "reason": "paired_pulse_observation_product_changed"
               }
             ],

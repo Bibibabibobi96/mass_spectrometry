@@ -15,7 +15,7 @@ import unittest
 from unittest.mock import patch
 
 from msplatform.adapters.simion.paired_pulse import (
-    COLUMNS, ROW_PREFIX, collect_simion_batches,
+    ROW_PREFIX, collect_simion_batches,
 )
 
 from msplatform.applications.paired_accelerator_pulse import (
@@ -30,6 +30,7 @@ from msplatform.contracts.paired_pulse_identity import (
 )
 from msplatform.contracts.particle_physics import AMU_KG
 from msplatform.io.file_identity import canonical_json_sha256
+from msplatform.io.paired_pulse_observation_table import COLUMNS, read_observations
 from msplatform.execution.manifest_publication import build_run_manifest
 from msplatform.execution.retention import file_record
 from msplatform.execution.partitioning import plan_single_wave_batches
@@ -479,7 +480,7 @@ class PairedPulseRuntimeTests(unittest.TestCase):
         return work
 
     def test_recorded_csv_observations_do_not_become_a_current_table(self):
-        from msplatform.results.paired_pulse_observations import COLUMNS, read_historical_csv, read_observations
+        from msplatform.results.paired_pulse_observations import read_historical_csv
 
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

@@ -1713,6 +1713,9 @@ $result|ConvertTo-Json -Compress
                 "tests.execution.test_rf_family_guard",
                 "tests.contracts.test_simion_field_action",
             ),
+            "io/paired_pulse_observation_table.py": (
+                "tests.assembly.paired_accelerator.test_paired_pulse_observations",
+            ),
         }
         for path, modules in cases.items():
             with self.subTest(path=path):

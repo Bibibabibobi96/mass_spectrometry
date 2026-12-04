@@ -532,6 +532,7 @@ def prepare_dispatch_request(run: Path,plan_path: Path,code_root: Path,field_pa:
     code={name:record_fingerprint(file_record(code_root/name)) for name in (
         "src/msplatform/applications/paired_accelerator_pulse.py",
         "src/msplatform/contracts/paired_pulse_identity.py",
+        "src/msplatform/io/paired_pulse_observation_table.py",
         "src/msplatform/adapters/simion/paired_pulse.py","src/msplatform/adapters/simion/particle_source_wire.py",
         "src/msplatform/adapters/simion/trajectory_quality.py",
         "src/msplatform/results/single_reflection_source.py",

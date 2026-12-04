@@ -5,11 +5,23 @@ from pathlib import Path
 import tempfile
 import unittest
 import pyarrow as pa
-from msplatform.results.paired_pulse_observations import COLUMNS,write_observations,read_observations,open_observation_batches
+from msplatform.io.paired_pulse_observation_table import (
+    COLUMNS, open_observation_batches, read_observations, write_observations,
+)
 from tests.assembly.paired_accelerator import test_paired_accelerator_pulse_comparison as comparison_tests
 from msplatform.analysis.paired_accelerator_pulse import compare_paired_accelerator_pulse, COMSOL_COLUMNS
 
 class PairedPulseObservationTests(unittest.TestCase):
+    def test_report_reader_does_not_offer_a_second_table_codec(self):
+        from msplatform.results import paired_pulse_observations as reports
+
+        for name in ("COLUMNS", "FORMAT", "observation_schema", "write_observations",
+                     "read_observations", "open_observation_batches"):
+            with self.subTest(name=name):
+                self.assertFalse(hasattr(reports, name))
+        self.assertTrue(callable(reports.read_historical_csv))
+        self.assertTrue(callable(reports.open_observation_report_batches))
+
     def test_typed_records_feed_actual_comparison_and_reject_tamper(self):
         fixture=comparison_tests.PairedPulseComparisonTests()
         with tempfile.TemporaryDirectory() as temp:

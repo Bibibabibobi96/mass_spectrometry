@@ -14,7 +14,7 @@ from unittest.mock import patch
 from msplatform.analysis.paired_accelerator_pulse import (
     COMSOL_COLUMNS, FIELDS, SIMION_COLUMNS, SOURCE_COLUMNS, compare_paired_accelerator_pulse,
 )
-from msplatform.adapters.simion.paired_pulse import COLUMNS
+from msplatform.io.paired_pulse_observation_table import COLUMNS
 
 
 class PairedPulseComparisonTests(unittest.TestCase):
@@ -51,7 +51,7 @@ class PairedPulseComparisonTests(unittest.TestCase):
         return path, plan, comsol, simion
 
     def compare(self, root: Path, plan: Path, comsol: list[dict], simion: list[dict]) -> dict:
-        from msplatform.results.paired_pulse_observations import write_observations
+        from msplatform.io.paired_pulse_observation_table import write_observations
         self.write_csv(root / "comsol.csv", COMSOL_COLUMNS, comsol)
         samples = write_observations(root / "simion.parquet", [{key: str(row[key]) for key in SIMION_COLUMNS} for row in simion])
         receipt = root / "baseline.json"
@@ -92,7 +92,7 @@ class PairedPulseComparisonTests(unittest.TestCase):
 
     def test_public_export_preserves_original_simion_observation_states(self):
         from msplatform.results.export import export_csv
-        from msplatform.results.paired_pulse_observations import read_observations
+        from msplatform.io.paired_pulse_observation_table import read_observations
 
         with tempfile.TemporaryDirectory() as temporary:
             outside = Path(temporary)
