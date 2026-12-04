@@ -3651,6 +3651,7 @@ from msplatform.execution.terminal_publication import publish_terminal_state
 from msplatform.applications.paired_accelerator_pulse import compare_paired_accelerator_pulse
 from msplatform.components.orthogonal_accelerator.finite_pulse import admitted_pulse_source_rows
 from msplatform.adapters.comsol.paired_pulse import materialize_comsol_task
+from msplatform.adapters.comsol.resources import native_resource_path as paired_comsol_resource_path
 from msplatform.io.paired_pulse_source_table import read_source_table
 from msplatform.applications.paired_accelerator_pulse_inputs import select_current_prepulse_states
 from msplatform.results.artifacts import open_artifact
@@ -3685,7 +3686,7 @@ native_matlab.mkdir(parents=True)
 paired_native_resources = ('run_paired_accelerator_pulse.m', 'oatof_read_cartesian_release.m',
                            'oatof_cpt_solver_policy.m')
 for name in paired_native_resources:
-    installed_native = native_resource_path(name).resolve()
+    installed_native = paired_comsol_resource_path(name).resolve()
     assert installed_native.is_relative_to(pathlib.Path(sysconfig.get_path('purelib')).resolve())
     frozen_native = native_matlab/name
     freeze_file(installed_native, frozen_native, retention_classifier=lambda _path, **_options: 'required_evidence')
