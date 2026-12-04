@@ -112,9 +112,9 @@ class PlatformApiTests(unittest.TestCase):
         from msplatform.inputs.tracing_author import read_trace_author
         from msplatform.applications.native_tracing import compile_simion_model
 
-        recipe_path = Path(__file__).resolve().parents[2] / 'src/msplatform/examples/rf_split_oatof_native_small_v1.toml'
+        recipe_path = Path(__file__).resolve().parents[2] / 'src/msplatform/examples/rf_split_oatof_native_small_v1.json'
         recipe = read_trace_author(recipe_path).to_dict()
-        request = recipe['study']['document']['release']
+        request = recipe['resolved_release']
         generated = particle_release_api.sample_release(request).to_dict()['realization']['generator_rows']
         for row, particle_id in zip(generated, request['particle_ids'], strict=True):
             row['particle_id'] = particle_id
@@ -129,6 +129,7 @@ class PlatformApiTests(unittest.TestCase):
             with source_path.open(encoding='utf-8-sig', newline='') as stream:
                 original = list(csv.DictReader(stream))
             ids = request['particle_ids']
+            self.assertEqual(ids, [1000003, 1000020, 1000037])
             clock = ClockIdentity(**request['clock'])
             clock_records = {}
             for name, resource in (('clock_authority', 'instrument_clock_authority_v1.json'),
@@ -136,7 +137,8 @@ class PlatformApiTests(unittest.TestCase):
                 path = root / (name + '.json')
                 path.write_bytes(files('msplatform.examples').joinpath(resource).read_bytes())
                 clock_records[name] = file_record(path)
-            with patch('msplatform.particle_release.authoring.generate_release_states', side_effect=AssertionError('resampled')):
+            with patch('msplatform.particle_release.authoring.generate_release_states', side_effect=AssertionError('resampled')),\
+                 patch('subprocess.Popen', side_effect=AssertionError('recorded-birth planning launched a tool')):
                 packet = load_recorded_release(source_record, clock=clock,
                     frame_id=request['release_spec']['frame_id'], source_component_id=request['source_component_id'],
                     species_id=request['species_id'], species_kind=request['release_spec']['species']['species_kind'],
@@ -952,6 +954,8 @@ class PlatformApiTests(unittest.TestCase):
             particle_release_api.sample_release(invalid)
 
     def test_real_example_full_geometry_without_source_or_side_effects(self):
+        from msplatform.assembly.resolve_assembly import validate_composition_plan_contract
+
         with patch("subprocess.Popen", side_effect=AssertionError("native launch")),\
              patch.object(Path, "mkdir", side_effect=AssertionError("workspace creation")),\
              patch.object(Path, "write_text", side_effect=AssertionError("file write")):
@@ -965,7 +969,8 @@ class PlatformApiTests(unittest.TestCase):
                          independent['numerics']['geometry']), compiled)
         self.assertEqual(set(components), {"multipole", "oa", "tof"})
         self.assertEqual(len(components["tof"].assembly_interface["component_electrodes"]), 18)
-        self.assertEqual(assembly.composition_plan["schema_version"], 6)
+        validate_composition_plan_contract(assembly.composition_plan)
+        self.assertEqual(assembly.composition_plan["schema_version"], 9)
         self.assertTrue(all(compiled.frontend_gems.values()))
         self.assertEqual(len(compiled.downstream_specs), 3)
         self.assertEqual(set(compiled.provider_content_identities), set(components))
