@@ -73,7 +73,7 @@ local function output_particle_id()
 end
 
 local function emit_sample()
-  trajectory_stream:write(string.format('%d,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g\n',
+  trajectory_stream:write(string.format('%d,%.17g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g\n',
     output_particle_id(), ion_time_of_flight, ion_px_mm, ion_py_mm, ion_pz_mm,
     ion_vx_mm, ion_vy_mm, ion_vz_mm))
 end
@@ -145,7 +145,7 @@ local function emit_final(code)
   if final_recorded[ion_number] then return end
   terminal_code[ion_number] = code or terminal_code[ion_number] or 0
   emit_sample()
-  final_stream:write(string.format('%d,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%d\n',
+  final_stream:write(string.format('%d,%.17g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%d\n',
     output_particle_id(), ion_time_of_flight, ion_px_mm, ion_py_mm, ion_pz_mm,
     ion_vx_mm, ion_vy_mm, ion_vz_mm, terminal_code[ion_number]))
   trajectory_stream:flush()

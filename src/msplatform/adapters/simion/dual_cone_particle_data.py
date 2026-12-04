@@ -15,8 +15,9 @@ def decode_dual_cone_particle_rows(source_rows: Sequence[Mapping], final_rows: S
     """Adapt actual callback states; inputs are already in the declared workbench frame.
 
     Caller supplies source rows in that frame after applying its actual Assembly
-    transform. Samples retain their actual callback times; no exact-time claim is
-    made. Terminal plane reach is not a detector observation.
+    transform. SIMION uses experiment-zero time; elapsed flight is terminal
+    minus original birth time. Samples are not shifted or moved to an exact
+    grid. Terminal plane reach is not a detector observation.
     """
     if (not isinstance(backend_version, str) or not backend_version
             or species.get("species_kind") != "ion" or type(species.get("charge_state")) is not int
@@ -46,9 +47,13 @@ def decode_dual_cone_particle_rows(source_rows: Sequence[Mapping], final_rows: S
         values = numbers(row, (time_key, *columns))
         return values[0] * 1e-6, [x * 1e-3 for x in values[1:4]], [x * 1e3 for x in values[4:7]]
     initial, terminal = [], []
+    start_by_id = {}
     for pid, source_row in source.items():
-        if float(source_row["birth_time_s"]) != 0:
-            raise ValueError("dual-cone callback time requires zero-time births")
+        # The installed Fly2 writer sends source birth in microseconds as .15g.
+        requested_birth = float(source_row["birth_time_s"]) * 1e6
+        if not math.isfinite(requested_birth) or requested_birth < 0:
+            raise ValueError("dual-cone publication requires a finite nonnegative birth")
+        authored_birth = float(format(requested_birth, ".15g"))
         if (int(source_row["charge_state"]) != species["charge_state"]
                 or float(source_row["mass_amu"]) * CONSTANTS["atomic_mass_constant_kg"] != species["mass_kg"]
                 or species["charge_c"] != species["charge_state"] * CONSTANTS["elementary_charge_c"]):
@@ -59,17 +64,24 @@ def decode_dual_cone_particle_rows(source_rows: Sequence[Mapping], final_rows: S
         if raw.get("status") != "recorded_v1" or len(phases) != len(records) or not {"initialize", "terminate"} <= phases.keys():
             raise ValueError("actual initialize and terminate callbacks are required")
         birth, end = phases["initialize"], phases["terminate"]
+        for observed in records:
+            clock = tuple(observed.get(name) for name in (
+                "raw_birth_us", "source_origin_us", "raw_tof_us", "pipeline_clock_us", "instrument_time_us"))
+            if (any(type(value) not in (int, float) or not math.isfinite(value) for value in clock)
+                    or clock[:2] != (authored_birth, authored_birth) or clock[2:] != (clock[2],) * 3):
+                raise ValueError("native callback clock differs from the original birth or experiment clock")
+        if birth["raw_tof_us"] != authored_birth or end["raw_tof_us"] < birth["raw_tof_us"]:
+            raise ValueError("native callback lifetime must begin at birth and cannot end before it")
         for name in columns:
             if float(format(float(birth[name]), ".9g")) != float(format(float(source_row[name]), ".9g")):
                 raise ValueError("native initialize differs from the transformed source")
             if float(format(float(end[name]), ".9g")) != float(final[pid][name]):
                 raise ValueError("native terminate differs from final-state CSV")
-        if float(format(float(end["raw_tof_us"]), ".9g")) != float(final[pid]["time_us"]):
+        if float(end["raw_tof_us"]) != float(final[pid]["time_us"]):
             raise ValueError("native terminate time differs from final-state CSV")
         start_t, start_p, start_v = state(birth, "raw_tof_us")
         end_t, end_p, end_v = state(end, "raw_tof_us")
-        if start_t != 0 or end_t < start_t:
-            raise ValueError("native callback lifetime differs from zero-time source")
+        start_by_id[pid] = birth["raw_tof_us"]
         initial.append(dict(particle_id=pid, species_id=species["species_id"], position_m=start_p,
             velocity_m_s=start_v, time_s=start_t, mass_kg=species["mass_kg"], charge_state=species["charge_state"],
             charge_c=species["charge_c"], weight=1., parent_particle_id=None, lineage_status="primary_birth"))
@@ -89,10 +101,12 @@ def decode_dual_cone_particle_rows(source_rows: Sequence[Mapping], final_rows: S
         pid = int(row["ion_number"])
         if pid not in source:
             raise ValueError("sample references an unknown particle")
-        time, position, velocity = state(row, "time_us")
-        end_time = float(final[pid]["time_us"]) * 1e-6
-        if time < 0 or time > end_time:
+        # Bound the original wire value before converting to SI, which can
+        # round adjacent binary64 microseconds to the same seconds value.
+        time_us = float(row["time_us"])
+        if time_us < start_by_id[pid] or time_us > float(final[pid]["time_us"]):
             raise ValueError("sample lies outside the native particle lifetime")
+        time, position, velocity = state(row, "time_us")
         key = (pid, time)
         if key in samples and samples[key] != (position, velocity):
             raise ValueError("contradictory duplicate native samples")
