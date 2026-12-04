@@ -1,6 +1,7 @@
 """Application admission precedes SIMION geometry translation."""
 import ast
 import copy
+from hashlib import sha256
 import subprocess
 import sys
 import unittest
@@ -11,6 +12,17 @@ from msplatform.applications.capability_planning import compile_admitted_simion_
 from msplatform.contracts.machine_contracts import ContractError
 from msplatform import assembly, components, examples
 from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
+
+# Frozen backend geometry bytes for the same assembly on either host. Raw
+# provider floats are verified against the local authority, not another libm.
+NEUTRAL_GEM_HASHES = {
+    'neutral_world_collision': {'world': '896b01e748c2171cc01e1b4358c2413ca51bc8fa37cac1737e8c47ec24f9ff29'},
+    'neutral_multi_domain_collision': {
+        'left': '48b0888de00ee2491f911a0bc220197c9a0c1ba6262811f505d5a62b88b27355',
+        'right': 'd7708c89cc385505706feab041f88dd86814ec01b19915c16d0148126357c540',
+    },
+}
+
 
 def current_design():
     case = examples.load_example_document("rf_split_oatof_native_small_v1")
@@ -101,7 +113,6 @@ print(module.__file__)
         self.assertEqual(Path(result.stdout.strip()).resolve(), root / 'src/msplatform/adapters/simion/geometry_compiler.py')
 
     def test_real_neutral_authoring_projects_members_before_the_adapter(self):
-        from dataclasses import asdict
         from msplatform.adapters.simion import assembly_geometry, generic_geometry, geometry_compiler
         from msplatform.io.file_identity import canonical_json_sha256
 
@@ -109,11 +120,7 @@ print(module.__file__)
         self.assertFalse(hasattr(generic_geometry, 'compile_generic_multi_domain_geometry'))
         self.assertFalse(hasattr(generic_geometry, 'assembly_geometry_members'))
         design, world, multi = current_neutral_numerics()
-        # Complete geometry/GEM artifacts from the fixed pre-retirement dispatcher.
-        for name, numerics, expected in (
-            ('world', world, 'DC5A7D1434B75168E1089239233F838E34FB139A26901207758C3843A909516E'),
-            ('multi', multi, '62A079DF2E4DDE67C71080324107FD7C54E69A11CCCC0421E7862A9858B68CD3'),
-        ):
+        for name, numerics in (('world', world), ('multi', multi)):
             with self.subTest(name=name):
                 with self.assertRaisesRegex(ValueError, 'requires explicit admitted physical facts'):
                     geometry_compiler.compile_assembly_geometry(design, numerics=numerics)
@@ -122,7 +129,25 @@ print(module.__file__)
                 with patch.object(assembly_geometry, 'assembly_geometry_members',
                                   side_effect=AssertionError('adapter must not re-enter provider projection')):
                     actual = compile_admitted_simion_geometry(design, numerics=numerics)
-                self.assertEqual(canonical_json_sha256(asdict(actual)), expected)
+                geometry = actual.frontend_geometry
+                self.assertEqual({key: sha256(value.encode('utf-8')).hexdigest()
+                                  for key, value in actual.frontend_gems.items()},
+                                 NEUTRAL_GEM_HASHES[numerics['representation']])
+                self.assertEqual(geometry['source_snapshot'], dict(composition_plan=frozen[0],
+                    components_resolved=frozen[1], components_source=frozen[2]))
+                self.assertEqual(actual.provider_content_identities, {
+                    key: {'content_sha256': canonical_json_sha256(dict(
+                        source=frozen[2][key], resolved=value,
+                        interface=frozen[0]['components'][key])).lower()}
+                    for key, value in frozen[1].items()})
+                domains = geometry.get('domains', {'world': geometry})
+                expected_domains = {entry['domain_id']: entry for entry in numerics['domains']} if name == 'multi' else {'world': numerics}
+                self.assertEqual(set(domains), set(expected_domains))
+                for key, domain in domains.items():
+                    expected = expected_domains[key]
+                    self.assertEqual(domain['domain'], expected['domain'])
+                    self.assertEqual(domain['metal_witnesses'], expected['metal_witnesses'])
+                    self.assertEqual(domain['void_witnesses'], expected['void_witnesses'])
                 self.assertEqual((design.composition_plan, design.components_resolved,
                                   design.components_source, numerics), frozen)
                 if name == 'world':

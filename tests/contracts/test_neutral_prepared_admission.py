@@ -10,6 +10,7 @@ from msplatform.applications.simion_operations import (
     _seal_neutral_geometry_for_publication, admit_published_neutral_layout,
 )
 from msplatform.capabilities import capabilities
+from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.components.geometry_members import assembly_geometry_members
 from tests.contracts.test_simion_geometry_admission import current_neutral_numerics
 
@@ -17,12 +18,7 @@ from tests.contracts.test_simion_geometry_admission import current_neutral_numer
 class NeutralPreparedAdmissionTests(unittest.TestCase):
     def test_public_raw_admission_and_producer_sealed_validation_are_distinct(self):
         instrument, world, multi = current_neutral_numerics()
-        for numerics, raw_id, sealed_id in (
-            (world, 'c55e5ea640f15672dbdd4f83f9c6a61a68eca2647749b8ef6df277245b69bbab',
-             '051f922757fc55bc1495b933d049bc3f458f86ae24a8dcbc28c2ef18350721d9'),
-            (multi, 'f328807f8bdfdae173a8130c5ae6bd9996c66eeaf8cdf20fd43e0ab614151430',
-             'ca33d957e4958159961392b9181151d5de50a39988d90819e328edec4778551d'),
-        ):
+        for numerics in (world, multi):
             with self.subTest(representation=numerics['representation']):
                 raw = compile_admitted_simion_geometry(instrument, numerics=numerics)
                 groups = {}
@@ -48,7 +44,16 @@ class NeutralPreparedAdmissionTests(unittest.TestCase):
                     public = capability()
                     self.assertEqual(public['contract_status'], 'accepted')
                     self.assertEqual(public['native_qualification'], 'not_granted')
-                    self.assertEqual(compile_admitted_prepared_model(**args).document['model_identity_sha256'], raw_id)
+                    admitted = compile_admitted_prepared_model(**args).document
+                    self.assertEqual(compile_admitted_prepared_model(**args).document, admitted)
+                    raw_id = admitted.pop('model_identity_sha256')
+                    self.assertEqual(raw_id, canonical_json_sha256(admitted).lower())
+                    self.assertEqual(admitted['geometry']['frontend_geometry'], raw.frontend_geometry)
+                    self.assertEqual(admitted['geometry']['frontend_gems'], raw.frontend_gems)
+                    self.assertEqual(admitted['drive'], args['drive'])
+                    self.assertEqual(admitted['physics'], args['physics'])
+                    self.assertEqual(len(admitted['native_drive_rows']), 16)
+                    self.assertTrue(all(row['voltage_v'] == -2 for row in admitted['native_drive_rows']))
                     with self.assertRaisesRegex(ValueError, 'requires admitted canonical plan and members'):
                         prepared_model.compile_prepared_model(**args)
                     with self.assertRaisesRegex(ValueError, 'requires admitted canonical plan and members'):
@@ -72,7 +77,13 @@ class NeutralPreparedAdmissionTests(unittest.TestCase):
                             candidate, args['components_resolved'], drive=args['drive'], physics=args['physics'],
                             canonical_neutral_layout=canonical)
 
-                    self.assertEqual(use_published(sealed).document['model_identity_sha256'], sealed_id)
+                    published = use_published(sealed).document
+                    sealed_id = published.pop('model_identity_sha256')
+                    self.assertEqual(sealed_id, canonical_json_sha256(published).lower())
+                    self.assertNotEqual(sealed_id, raw_id)
+                    proof = published['geometry']['frontend_geometry'].pop('producer_validated_members')
+                    self.assertEqual(proof, sealed.frontend_geometry['producer_validated_members'])
+                    self.assertEqual(published, admitted)
                     with self.assertRaisesRegex(ValueError, 'admitted canonical plan'):
                         use_published(sealed, canonical=None)
                     bad_proof = copy.deepcopy(sealed)
