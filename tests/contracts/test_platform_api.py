@@ -446,12 +446,13 @@ class PlatformApiTests(unittest.TestCase):
     def test_tracing_dispatch_preserves_real_source_clock_graph_and_rejects_relaunch(self):
         from dataclasses import replace
         import hashlib
-        from msplatform.adapters.simion.prepared_model import compile_prepared_model
+        from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
+        from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
         from msplatform.applications.simion_tracing_execution import execute_tracing
         from msplatform.results.artifacts import OpenedArtifact
         from msplatform.io.manifest_records import file_record
 
-        case, _, _, compiled = compile_example()
+        case, _, assembly, compiled = compile_example()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             epoch = root / "epoch.bin"
@@ -468,7 +469,8 @@ class PlatformApiTests(unittest.TestCase):
             drive = copy.deepcopy(case['drive'])
             drive.pop('clock_authority')
             drive['clock'].update(packet['clock'])
-            model = compile_prepared_model(compiled, components, drive=drive, physics=case['physics'])
+            model = compile_admitted_prepared_model(compiled, components, drive=drive, physics=case['physics'],
+                split_facts=admit_split_geometry_facts(assembly))
             paths = dict(compiled_model=root / "model.json", clock_authority=root / "clock.json", instrument_epoch=epoch)
             paths["compiled_model"].write_text(json.dumps(model.document), encoding="utf-8")
             paths["clock_authority"].write_text('{"software_fixture":true}', encoding="utf-8")
@@ -583,11 +585,12 @@ class PlatformApiTests(unittest.TestCase):
 
     def test_example_field_numerics_expand_one_geometry_grid_without_mutation(self):
         from msplatform.adapters.simion.assembly_fields import plan_fields_execution
-        from msplatform.adapters.simion.prepared_model import compile_prepared_model
+        from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
+        from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
 
-        case, _, _, compiled = compile_example()
+        case, _, assembly, compiled = compile_example()
         before = copy.deepcopy(case)
-        numerics = case['numerics']['fields']
+        numerics = copy.deepcopy(case['numerics']['fields'])
         self.assertEqual(numerics, before["numerics"]["fields"])
         self.assertEqual(numerics["rf_reference_voltage_v"], 139.81792)
         self.assertEqual(numerics["downstream_convergence_v"], dict(flight_tube=1e-5, reflectron=1e-5, detector=1e-5))
@@ -597,10 +600,12 @@ class PlatformApiTests(unittest.TestCase):
         components = {name: compiled.components_resolved[name] for name in selected}
         drive = dict(groups=case['drive']["groups"], pulse=case['drive']["pulse"],
             clock=dict(clock_epoch_id="explicit-software-fixture", authority_sha256="A" * 64, phase_reference_instrument_time_us=0.))
-        model = compile_prepared_model(compiled, components, drive=drive, physics=case['physics'])
+        model = compile_admitted_prepared_model(compiled, components, drive=drive, physics=case['physics'],
+            split_facts=admit_split_geometry_facts(assembly))
         with patch("subprocess.Popen", side_effect=AssertionError("example planning must not execute tools")):
             plan = plan_fields_execution(model, numerics=numerics, field_facts=admit_split_field_facts(model, rf_reference_voltage_v=(numerics).get("rf_reference_voltage_v")))
         self.assertEqual(len(plan["expected_operation_ids"]), 8)
+        self.assertEqual(numerics, before["numerics"]["fields"])
         numerics["frontend_domains"]["parent"]["refine_convergence_v"]["carrier_off"] *= 2
         self.assertEqual(copy.deepcopy(case), before)
         self.assertEqual(case['numerics']['fields'], before['numerics']['fields'])
@@ -780,17 +785,19 @@ class PlatformApiTests(unittest.TestCase):
 
     def test_field_action_binds_real_model_graph_budget_and_explicit_reuse(self):
         from types import SimpleNamespace
-        from msplatform.adapters.simion.prepared_model import compile_prepared_model
+        from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
+        from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
         from msplatform.applications.assembly_fields import execute_fields
         from msplatform.io.manifest_records import file_record, verify_record
 
-        case, _, _, compiled = compile_example()
+        case, _, assembly, compiled = compile_example()
         selected = compiled.frontend_geometry["composition_plan"]["scope"]["instance_ids"]
         components = {name: compiled.components_resolved[name] for name in selected}
         drive = copy.deepcopy(case['drive'])
         drive.pop('clock_authority')
         drive['clock'].update(clock_epoch_id="explicit-software-fixture", authority_sha256="A" * 64)
-        model = compile_prepared_model(compiled, components, drive=drive, physics=case['physics'])
+        model = compile_admitted_prepared_model(compiled, components, drive=drive, physics=case['physics'],
+            split_facts=admit_split_geometry_facts(assembly))
         numerics = copy.deepcopy(case['numerics']['fields'])
         original = copy.deepcopy(numerics)
         with tempfile.TemporaryDirectory() as directory:
@@ -817,7 +824,8 @@ class PlatformApiTests(unittest.TestCase):
                  patch("msplatform.execution.native_source_guard.guard_native_source", side_effect=lambda *args, **kwargs: nullcontext()),\
                  patch("msplatform.applications.field_admission.load_field_model", return_value=source),\
                  patch("msplatform.execution.owner.run_managed_stage", return_value={"manifest": {"fixture": True}}) as owner,\
-                 patch("msplatform.results.artifacts.open_artifact", return_value=sentinel) as reader:
+                 patch("msplatform.results.artifacts.open_artifact", return_value=sentinel) as reader,\
+                 patch("subprocess.Popen", side_effect=AssertionError("field planning must not execute tools")):
                 self.assertIs(simion_api.solve_fields(reference, numerics=numerics, context=context), sentinel)
                 call = owner.call_args.kwargs
                 self.assertEqual(call["expected_operation_ids"], ("materialize_geometry", "frontend_parent_carrier_off",
