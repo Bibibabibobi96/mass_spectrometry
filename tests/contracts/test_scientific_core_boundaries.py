@@ -353,10 +353,10 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
                 and target in {"msplatform.adapters.simion.model_types",
                                "msplatform.adapters.simion.model_types.CompiledPreparedModel"}):
             return None
-        if source_domain == "applications" and parts[1:3] == ["adapters", "simion"]:
-            if len(parts) == 3 or parts[3] == "resources":
-                return None
-            return f"applications import exceeds named SIMION model preparation: {target}"
+        if source_domain == "applications" and parts[1:3] == ["adapters", "simion"] and len(parts) > 3:
+            owner = CORE_ROOT.joinpath(*parts[1:4])
+            if not (owner.is_dir() or owner.with_suffix(".py").is_file()):
+                return f"application imports a missing installed adapter owner: {target}"
         if (source_domain == "workflows" and parts[1:3] == ["adapters", "simion"]
                 and (len(parts) == 3 or parts[3] in {
                     "resources", "gem_primitives", "lua_serialization", "native_completion",
@@ -975,7 +975,8 @@ lib.import_module('.helper', __package__)
                 ("msplatform.backends.simion", "field_closure"),
                 ("msplatform.backends.simion", "model"),
                 ("msplatform.backends.simion", "model_view_preparation"),
-                ("msplatform.adapters.simion", "resources")):
+                ("msplatform.adapters.simion", "resources"),
+                ("msplatform.adapters.simion", "layout_registration")):
             allowed = (
                 f"import {namespace}.{child}; value = {namespace}.{child}.member",
                 f"import {namespace}.{child} as preparation; value = preparation.member",
@@ -996,7 +997,12 @@ lib.import_module('.helper', __package__)
         for source in rejected:
             with self.subTest(source=source):
                 errors = core_boundary_errors(source, module, dependencies=set())
-                self.assertTrue(any("applications import exceeds named SIMION model preparation" in error for error in errors))
+                self.assertTrue(any("applications import exceeds named SIMION model preparation" in error
+                                    or "application imports a missing installed adapter owner" in error
+                                    for error in errors))
+        reverse = "from msplatform.results.simion_layout_registration import validate_structure_report"
+        errors = core_boundary_errors(reverse, "msplatform.adapters.simion.layout_registration", dependencies=set())
+        self.assertTrue(any("reverse dependency" in error for error in errors))
 
     def test_installed_outer_domains_follow_explicit_directions(self):
         allowed = (

@@ -11,13 +11,14 @@ from unittest.mock import patch
 
 from msplatform.applications import simion_layout_registration as app
 from msplatform.applications import simion_layout_materialization as materializer
+from msplatform.contracts.simion_layout import OA_LAYOUT_KIND, RF_LAYOUT_KIND
 from msplatform.storage import ArtifactStore
 from msplatform.compute.simion_layout_registration import SimionLayoutRegistrationRequest, register_simion_layout
 from msplatform.execution.manifest_publication import publish_run_manifest
 from msplatform.execution.retention import retention_api
 from msplatform.io.manifest_records import file_record
 from msplatform.results.simion_layout_registration import (
-    RF_LAYOUT_KIND, OA_LAYOUT_KIND, RF_REPORT_TOKENS, OA_REPORT_TOKENS,
+    RF_REPORT_TOKENS, OA_REPORT_TOKENS,
     layout_bundle_names, read_layout_registration, validate_layout_registration, validate_structure_report,
 )
 

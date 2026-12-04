@@ -7,6 +7,7 @@ from pathlib import Path
 
 from msplatform.adapters.simion.layout_registration import inspect_layout, build_oa_placeholders
 from msplatform.adapters.simion.resources import native_resource_path
+from msplatform.contracts.simion_layout import OA_LAYOUT_KIND, RF_LAYOUT_KIND
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.inputs import freeze_file
 from msplatform.execution.owner import run_managed_stage
@@ -15,7 +16,7 @@ from msplatform.execution.stage_policy import read_stage_policy
 from msplatform.io.file_identity import guarded_file_identity
 from msplatform.io.manifest_records import file_record
 from msplatform.results.simion_layout_registration import (
-    RF_LAYOUT_KIND, OA_LAYOUT_KIND, layout_bundle_names, registration_metadata, validate_layout_registration,
+    layout_bundle_names, registration_metadata, validate_layout_registration, validate_structure_report,
 )
 
 MODE = 'simion_layout_template_registration'
@@ -62,6 +63,7 @@ def _action(session, *, sources, inspector_source, layout_kind, limits):
     if layout_kind == OA_LAYOUT_KIND:
         session.declare_file(report.with_suffix('.program.txt'),'required_evidence')
     inspect_layout(session,layout_kind=layout_kind,paths=paths,inspector=inspector,report=report,limits=limits)
+    validate_structure_report(report,layout_kind=layout_kind)
     metadata = registration_metadata(sources,layout_kind=layout_kind)
     product = dict(schema_version=1, kind='simion_layout_template', status='complete', metadata=metadata,
         data={name:file_record(session.canonical_path(path), 'required_evidence')

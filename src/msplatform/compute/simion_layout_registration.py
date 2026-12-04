@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from msplatform.contracts.simion_layout import OA_LAYOUT_KIND, RF_LAYOUT_KIND
+
 
 @dataclass(frozen=True)
 class SimionLayoutRegistrationRequest:
@@ -20,7 +22,7 @@ class SimionLayoutRegistrationRequest:
         for name in ('source_iob_path', 'source_con_path', 'source_artifact_project_root'):
             if not isinstance(getattr(self, name), Path):
                 raise TypeError('layout registration requires explicit Path: ' + name)
-        if self.layout_kind not in {'rf_multipole_single_pa','oa_tof_four_slot'}:
+        if self.layout_kind not in {RF_LAYOUT_KIND, OA_LAYOUT_KIND}:
             raise ValueError('unknown SIMION layout kind')
         if self.confirm_gui_created_and_reopened is not True:
             raise ValueError('explicit GUI creation and reopen confirmation is required')
@@ -45,7 +47,7 @@ class SimionLayoutPlaceholderRequest:
     layout_kind: Literal['oa_tof_four_slot']
 
     def __post_init__(self):
-        if self.layout_kind != 'oa_tof_four_slot':
+        if self.layout_kind != OA_LAYOUT_KIND:
             raise ValueError('placeholder preparation supports the explicit OA four-slot seed')
 
 

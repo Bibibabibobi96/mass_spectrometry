@@ -1093,7 +1093,7 @@
         ],
         "dependencies": [
           {
-            "matches": [{"regex": "^src/msplatform/(?:applications/simion_layout_(?:registration|materialization)|adapters/simion/layout_registration|compute/simion_layout_registration|results/simion_layout_registration)\\.py$", "reason": "explicit_simion_layout_product_consumers"}],
+            "matches": [{"regex": "^src/msplatform/(?:applications/simion_layout_(?:registration|materialization)|adapters/simion/layout_registration|compute/simion_layout_registration|contracts/simion_layout|results/simion_layout_registration)\\.py$", "reason": "explicit_simion_layout_product_consumers"}],
             "modules": ["tests/contracts/test_simion_layout_registration.py", "tests/contracts/test_installed_resource_entrypoints.py"],
             "dependency_profile": "locked"
           },

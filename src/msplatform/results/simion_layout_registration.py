@@ -4,11 +4,10 @@ from __future__ import annotations
 from copy import deepcopy
 from pathlib import Path, PurePosixPath
 
+from msplatform.contracts.simion_layout import OA_LAYOUT_KIND, OA_SLOT_NAMES, RF_LAYOUT_KIND
 from msplatform.io.manifest_records import validate_file_record
 
-RF_LAYOUT_KIND = 'rf_multipole_single_pa'
-OA_LAYOUT_KIND = 'oa_tof_four_slot'
-OA_SLOT_NAMES = ('flight_tube_ground.pa0', 'reflectron.pa0', 'accelerator.pa0', 'detector_ground.pa0')
+
 RF_STRUCTURAL_CONTRACT = dict(instance_count=1, pa_basename='quad_monolithic.pa0',
     transform=dict(x=0, y=0, z=0, az=-90, el=0, rt=180, scale=1))
 OA_STRUCTURAL_CONTRACT = dict(instance_count=4, pa_order=list(OA_SLOT_NAMES), inspection_scope='editable_slot_order_only')

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from msplatform.io.manifest_records import file_record
-from msplatform.results.simion_layout_registration import RF_LAYOUT_KIND, OA_LAYOUT_KIND, validate_structure_report
+from msplatform.contracts.simion_layout import OA_LAYOUT_KIND, OA_SLOT_NAMES, RF_LAYOUT_KIND
 
 
 def inspect_layout(session, *, layout_kind, paths, inspector, report, limits) -> None:
@@ -13,14 +13,13 @@ def inspect_layout(session, *, layout_kind, paths, inspector, report, limits) ->
             'MULTIPOLE_TEMPLATE_BUNDLE_ROOT':str(paths['iob'].parent)}
     elif layout_kind == OA_LAYOUT_KIND:
         environment = {'OATOF_SIMION_IOB_REPORT':str(report),'OATOF_SIMION_IOB_PATH':str(paths['iob']),
-            'OATOF_SIMION_EXPECTED_INSTANCES':'4','OATOF_SIMION_TEMPLATE_STRUCTURE_ONLY':'1',
+            'OATOF_SIMION_EXPECTED_INSTANCES':str(len(OA_SLOT_NAMES)),'OATOF_SIMION_TEMPLATE_STRUCTURE_ONLY':'1',
             'OATOF_SIMION_EXPECTED_QUALITY':'8','OATOF_SIMION_PROGRAM_LOAD_REPORT':str(report.with_suffix('.program.txt'))}
     else:
         raise ValueError('unknown SIMION layout kind')
     session.run_process('inspect_layout',executable=session.context.tools['simion'],
         arguments=['--nogui','--noprompt','lua',str(inspector)],role='SIMION',stage='inspect',limits=limits,
         environment=environment,immutable_input_records=records)
-    validate_structure_report(report,layout_kind=layout_kind)
 
 
 def build_oa_placeholders(session, *, builder, gem, directory, limits):
