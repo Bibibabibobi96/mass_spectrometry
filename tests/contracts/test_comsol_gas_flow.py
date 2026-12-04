@@ -126,17 +126,21 @@ class GasModelResumeTests(unittest.TestCase):
             for scenario in (
                 "valid_failed_export",
                 "missing_model_membership",
+                "wrong_model_role",
                 "unknown_writer",
+                "wrong_operation",
+                "unconfirmed_release",
                 "changed_contract",
                 "incomplete_publication",
                 "missing_identity",
                 "mixed_wire",
             ):
-                with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as directory:
+                with self.subTest(version=version, scenario=scenario), tempfile.TemporaryDirectory() as directory:
                     root = Path(directory)
                     model = root / "retained.mph"
                     model.write_bytes(b"INERT_RETAINED_MODEL_NO_CSV")
-                    model_record = file_record(model, "solver_native_binary")
+                    model_role = "required_evidence" if scenario == "wrong_model_role" else "solver_native_binary"
+                    model_record = file_record(model, model_role)
                     completion = dict(
                         schema_version=version,
                         role="run_artifact_workflow_completion" if version == 1 else "managed_stage_completion",
@@ -147,7 +151,7 @@ class GasModelResumeTests(unittest.TestCase):
                         writer_completion=dict(
                             operations=[
                                 dict(
-                                    operation_id="solve_gas_flow",
+                                    operation_id="different_operation" if scenario == "wrong_operation" else "solve_gas_flow",
                                     resource_release_id="release1",
                                     observation=dict(
                                         exit_confirmed=scenario != "unknown_writer",
@@ -165,7 +169,8 @@ class GasModelResumeTests(unittest.TestCase):
                                             inherited=False,
                                             token="inert-token",
                                             error=None,
-                                            result=dict(status="released", token="inert-token"),
+                                            result=dict(status="unknown" if scenario == "unconfirmed_release" else "released",
+                                                        token="inert-token"),
                                         )
                                     ),
                                 )

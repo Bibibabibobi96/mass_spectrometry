@@ -14,7 +14,7 @@ from msplatform.components.dual_cone_tandem_quadrupole.gas_field_validation impo
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.inputs import freeze_file
-from msplatform.execution.owner import run_managed_stage
+from msplatform.execution.owner import run_managed_stage, validate_writer_completion
 from msplatform.execution.stage_policy import read_stage_policy
 from msplatform.io.manifest_records import file_record, require_completed_terminal_publication, verify_record
 from msplatform.results.artifacts import OpenedArtifact
@@ -303,7 +303,7 @@ def read_gas_model(reference: Mapping[str, Any], expected_contracts: Mapping[str
         or manifest.get("lifecycle_state") == "provisional"
     ):
         raise ValueError("Gas model resume requires a published terminal producer")
-    if model not in manifest.get("outputs", []):
+    if model.get("retention_role") != "solver_native_binary" or model not in manifest.get("outputs", []):
         raise ValueError("Gas model is not an exact published producer output")
     completion_record = dict(reference["completion"])
     if completion_record not in manifest.get("outputs", []):
@@ -317,32 +317,10 @@ def read_gas_model(reference: Mapping[str, Any], expected_contracts: Mapping[str
         raise ValueError("Gas model writer completion differs from its producer")
     writer = completion.get("writer_completion", {})
     operations, releases = writer.get("operations"), writer.get("resource_releases")
-    if not isinstance(operations, list) or not operations or not isinstance(releases, list):
-        raise ValueError("Gas model lacks actual native writer closure")
-    released = set()
-    for row in releases:
-        release = row.get("completion_receipt", {}).get("host_release", {})
-        if (
-            isinstance(release.get("token"), str)
-            and release["token"]
-            and release.get("error") is None
-            and release.get("inherited") is False
-            and release.get("result") == {"status": "released", "token": release["token"]}
-        ):
-            released.add(row["release_id"])
-    for operation in operations:
-        observation = operation.get("observation", {})
-        if (
-            observation.get("exit_confirmed") is not True
-            or any(
-                type(observation.get(name)) is not int
-                for name in ("returncode", "process_id", "process_started_at_utc_ticks")
-            )
-            or observation["process_id"] <= 0
-            or observation["process_started_at_utc_ticks"] <= 0
-            or operation.get("resource_release_id") not in released
-        ):
-            raise ValueError("Gas model has an unknown native writer or unconfirmed release")
+    if not isinstance(operations, list) or len(operations) != 1 or not isinstance(releases, list):
+        raise ValueError("Gas model requires one native writer operation")
+    validate_writer_completion(writers_stopped=True, expected_operation_ids=("solve_gas_flow",),
+                               operations=operations, resource_releases=releases)
     for name in ("science", "numerics", "geometry", "environment", "species_data", "constants_data", "transport_data"):
         expected = expected_contracts[name]
         if not any(
