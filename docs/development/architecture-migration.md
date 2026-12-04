@@ -13,6 +13,7 @@
 - [MR 棱镜准入定向修复](https://github.com/Bibibabibobi96/mass_spectrometry/commit/9649ac6fe5fdb7a8fd611c08d58cfefb9f38194f)复用已有 v2 夹具，原失败方法与六类负例通过。Changed PlanOnly 明确选择装配合同及仪器装配。本机原始记录 `prism-admission-70d316-targeted-v4.log`。OA–MR 冻结导入仍需现行装配和轨迹合同。
 - 远端 Changed `47233143609` 越过 RF 历史来源对账，首次已安装 `msplatform --help` 在重定向 CP1252 控制台因五处损坏标签失败。[CLI 标签修复](https://github.com/Bibibabobi96/mass_spectrometry/commit/d359908e6942dd6ea5991e6c5a99d354a0805dd5)复现原 UnicodeEncodeError 后，用普通 wheel 安装，在源码树外以 CP1252 启动 CLI，根帮助及五个命令帮助均退出 0。该证据只覆盖帮助命令，完整双发行仍待。见本机 `cli-help-cp1252-wheel-bea4aef0b/`。[远端 Changed](https://github.com/Bibibabibobi96/mass_spectrometry/actions/runs/47233143609)
 - [COMSOL 气流恢复准入](https://github.com/Bibibabibobi96/mass_spectrometry/commit/cb1f8b7c3151093da699d3ad3c24d5fc235c73de)以共有完成校验认证 `solve_gas_flow` 的实际退出及租约释放，并要求原已发布模型成员。恢复合同的两版 wire 共 20 个子例通过，此外部件原用例及软件替身下的实际 Store 出版与失败接续通过。Changed 单文件计划命中两处真实合同测试。未启动 COMSOL/MATLAB。见本机 `gas-resume-cloud-integration-12fcab9d4.log`、`gas-resume-public-owner-12fcab9d4.log`、`gas-resume-leaf-changed-plan.json`。
+- [参考研究输入迁移](https://github.com/Bibibabibobi96/mass_spectrometry/commit/7b0ebb0a30fb4afe82052b906487cd4df62acc2e)将四份 TOML 逐字节迁至 `research/reference_trace/inputs`，同步研究请求、安装源清单和 Changed。源码树外的 `run-batch` 对两组研究各跑两点，终点时钟、位置和速度均通过解析匀加速及探测面交点对账。源清单验证新文件存在及旧路径缺席。原混合解析器的 native 消费者和普通双发行仍待。见本机 `reference-inputs-d3c251-evidence/`。
 - 后续范围保持 M06–M08、完整 2D/3D、高级 AMR、自洽求解及新调度平台留待单独授权。普通推送只到任务跟踪分支，历史和研究产物保留。
 
 ### D0–D6 状态
