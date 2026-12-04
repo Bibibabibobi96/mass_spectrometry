@@ -235,6 +235,14 @@ assert(#events==2 and events[2].kind=='terminal' and events[2].t_us==0.018 and e
             events, finished, _ = _native_observations.read_scientific_events(root / 'merged.log', scientific_event_output=result['scientific_event_output'])
             self.assertEqual([int(row['ion']) for row in events], [11, 45])
             self.assertEqual(finished[0].splats, 2)
+            for bad_ids, count in (([[11], [11]], 2), ([[11]], 2), ([[11], [45]], 3)):
+                with self.subTest(ids=bad_ids, count=count):
+                    rejected = root / "rejected"
+                    with self.assertRaisesRegex(ValueError, "original particle IDs"):
+                        merger.merge_declared_batches(batches=batches, declarations=declarations,
+                            particle_count=count, particle_id_min=1, output_path=rejected / "merged.log",
+                            receipt_path=rejected / "merge.json", batch_original_ids=bad_ids)
+                    self.assertFalse(rejected.exists())
             self.assertNotIn('MRTOF_EVENT', (root / 'merged.log').read_text())
 
     def test_actual_pilot_schedule_consumes_explicit_csv_and_keeps_legacy(self):

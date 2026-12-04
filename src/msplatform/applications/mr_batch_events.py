@@ -74,6 +74,14 @@ def merge_rebased_event_logs(
 def merge_declared_batches(*, batches, declarations, particle_count, particle_id_min, output_path, receipt_path, batch_original_ids=None):
     if len(batches) != len(declarations):
         raise ValueError("every batch must declare its scientific event output")
+    if batch_original_ids is not None:
+        if len(batch_original_ids) != len(batches) or any(
+            len(ids) != batch[2] for ids, batch in zip(batch_original_ids, batches, strict=True)
+        ):
+            raise ValueError("original particle IDs must match every frozen batch count")
+        original_ids = [particle for group in batch_original_ids for particle in group]
+        if len(original_ids) != particle_count or len(set(original_ids)) != particle_count:
+            raise ValueError("original particle IDs must cover the frozen cohort exactly once")
     records, events, covered = [], [], []
     trajectory_path=receipt_path.with_name(receipt_path.stem+".trajectory.csv")
     trajectory_created=False
