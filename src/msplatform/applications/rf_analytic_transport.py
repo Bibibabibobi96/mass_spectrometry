@@ -80,14 +80,13 @@ def _action(session, *, selection: dict, implementation: Mapping[str, Path],
             ('field_screen_manifest', 'run_manifest.json'),
             ('field_screen_design', 'inputs/multipole_resolved_design.json'),
             ('field_screen_contract', 'inputs/round_rod_field_screen.json'),
-            ('field_screen_samples', 'results/round_rod_potential_samples.csv'),
         ):
             frozen[name] = _freeze(session, name, source_dir / relative, 'source/' + Path(relative).name)
         screen._verify_frozen_source(frozen, source_dir, initial_manifest)
         frozen_contract = json.loads(frozen['field_screen_contract'].read_text(encoding='utf-8-sig'))
-        import csv
-        with frozen['field_screen_samples'].open(newline='', encoding='utf-8-sig') as stream:
-            frozen_rows = screen._validated_selected_samples(list(csv.DictReader(stream)), frozen_contract, resolved)
+        source_samples, rows = screen.read_source_samples(source_dir, initial_manifest)
+        session.add_input('field_screen_samples', dict(source_samples, retention_role='required_evidence'))
+        frozen_rows = screen._validated_selected_samples(rows, frozen_contract, resolved)
         metrics, rows = ideal_transport.evaluate_round_rod_contract(contract,
             analyze(frozen_rows, frozen_contract), resolved,
             minimum_adjacent_gap_mm=float(frozen_contract['selection']['minimum_adjacent_surface_gap_mm']))

@@ -3,11 +3,11 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import csv
 from functools import partial
 import json
 import math
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from msplatform.adapters.comsol.rf_round_rod_field import solve_screen
 from msplatform.analysis.analyze_round_rod_screen import analyze
@@ -20,7 +20,7 @@ from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.execution.stage_policy import read_stage_policy
 from msplatform.inputs.rf_round_rod_field import RoundRodFieldRequest
 from msplatform.io.manifest_records import file_record, guarded_input_records, verify_record
-from msplatform.results.rf_round_rod_screen import _validated_selected_samples
+from msplatform.results.rf_round_rod_screen import SAMPLE_COLUMNS, SAMPLE_FILENAME, _validated_selected_samples, read_native_screen_csv, write_screen_samples
 
 
 def _audit_full_grid(rows, contract):
@@ -33,11 +33,9 @@ def _audit_full_grid(rows, contract):
         raise ValueError('round-rod field-screen grid is invalid')
     seen = set()
     close = lambda a, b: math.isclose(a, b, rel_tol=1e-10, abs_tol=1e-9)
-    names = ('rod_radius_ratio','rod_radius_mm','rod_center_radius_mm','adjacent_surface_gap_mm',
-             'sample_radius_mm','theta_rad','x_mm','y_mm','potential_V')
     for row in rows:
         try:
-            value = {name: float(row[name]) for name in names}
+            value = {name: float(row[name]) for name in SAMPLE_COLUMNS}
         except (KeyError, TypeError, ValueError) as error:
             raise ValueError('round-rod field-screen row is invalid') from error
         if not all(math.isfinite(x) for x in value.values()):
@@ -79,22 +77,24 @@ def _action(session, *, selection, contract, limits, implementation, author_reco
         verify_record("frozen field-screen author", dict(author_record, path=str(contract_path)))
     session.add_input('resolved_design', file_record(design_path, 'required_evidence'))
     session.add_input('field_screen', file_record(contract_path, 'required_evidence'))
-    samples = session.declare_file(session.result_dir / 'round_rod_potential_samples.csv', 'required_evidence')
+    samples = session.declare_file(session.result_dir / SAMPLE_FILENAME, 'required_evidence')
     metrics_path = session.declare_file(session.result_dir / 'round_rod_field_screen_metrics.json', 'required_evidence')
-    report, completion = solve_screen(session, design_path=design_path, contract_path=contract_path,
-                                       samples_path=samples, limits=limits)
-    with samples.open(encoding='utf-8-sig', newline='') as stream:
-        rows = list(csv.DictReader(stream))
+    with TemporaryDirectory(prefix='rrw_', dir=session.run_dir) as private:
+        wire = Path(private) / 'samples.csv'
+        report, completion = solve_screen(session, design_path=design_path, contract_path=contract_path,
+                                          samples_path=wire, limits=limits)
+        rows = read_native_screen_csv(wire)
     _audit_full_grid(rows, contract)
     _validated_selected_samples(rows, contract, selection['resolved_design'])
     metrics = analyze(rows, contract)
     write_json_atomic(metrics_path, metrics)
+    product = write_screen_samples(samples, rows)
     return dict(status='success', summary=dict(project_id='rf_multipole_ion_optics',
         design_profile_id=selection['profile']['design_profile_id'], model_level='L2',
         candidate_count=len(metrics['candidates']), particle_tracing=False),
         output_paths=list(map(str, (samples, metrics_path, report, completion))),
         required_output_paths=list(map(str, (samples, metrics_path, report, completion))),
-        retention_preserve_paths=[], manifest_extra_fields={})
+        retention_preserve_paths=[], manifest_extra_fields=product)
 
 
 def solve_round_rod_field(request, *, context, artifact_store, run_id):

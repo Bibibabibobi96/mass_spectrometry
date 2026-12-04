@@ -60,7 +60,7 @@ class RoundRodBindingTest(unittest.TestCase):
             (source / 'run_manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
             with self.subTest(source="explicit_manifest"):
                 _, _, rows = run_round_rod_transport.load_source(source / 'run_manifest.json', expected_design=design)
-                self.assertEqual(rows[0]['rod_radius_ratio'], '0.5')
+                self.assertEqual(rows[0]['rod_radius_ratio'], 0.5)
                 for key in ('rod_radius_mm', 'rod_center_radius_mm', 'adjacent_surface_gap_mm', 'x_mm', 'y_mm', 'theta_rad', 'sample_radius_mm', 'potential_V'):
                     damaged = [dict(row) for row in rows]
                     damaged[0][key] = 'nan' if key == 'potential_V' else '999'
@@ -72,12 +72,11 @@ class RoundRodBindingTest(unittest.TestCase):
                     run_round_rod_transport._validated_selected_samples(rows + rows[:1], contract, design)
                 frozen = {}
                 for name, path in (("field_screen_manifest", source / "run_manifest.json"),
-                                   ("field_screen_design", design_path), ("field_screen_contract", contract_path),
-                                   ("field_screen_samples", samples)):
+                                   ("field_screen_design", design_path), ("field_screen_contract", contract_path)):
                     frozen[name] = root / name
                     frozen[name].write_bytes(path.read_bytes())
                 run_round_rod_transport._verify_frozen_source(frozen, source, manifest)
-                frozen["field_screen_samples"].write_text('replaced', encoding='utf-8')
+                frozen["field_screen_contract"].write_text('replaced', encoding='utf-8')
                 with self.assertRaises(AssertionError):
                     run_round_rod_transport._verify_frozen_source(frozen, source, manifest)
                 frozen["field_screen_manifest"].write_text('{}', encoding='utf-8')
@@ -102,7 +101,8 @@ class RoundRodBindingTest(unittest.TestCase):
                 self.assertEqual(events.num_rows, 200)
                 self.assertEqual(set(events.column('case_id').to_pylist()), {'round_rod_rf_on', 'zero_rf_control'})
                 self.assertFalse((session.result_dir / 'particle_events.csv').exists())
-                self.assertEqual(samples.read_bytes(), (session.input_dir / 'source/round_rod_potential_samples.csv').read_bytes())
+                self.assertEqual(session.inputs['field_screen_samples'], file_record(samples, 'required_evidence'))
+                self.assertFalse(list(session.input_dir.rglob('*.csv')))
                 from msplatform.applications import rf_analytic_transport as application
                 store = SimpleNamespace(root=root / 'store')
                 scope = dict(store=store, retain_source_assets=True, required_source_assets=set())
@@ -134,8 +134,10 @@ class CurrentRoundRodScreenTests(unittest.TestCase):
         contract=json.loads((PROJECT/'variants/hexapole/config/round_rod_field_screen.json').read_text(encoding='utf-8'))
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary); session=AnalyticSession(root/'run');session.expected_operation_ids=('solve_field',)
+            session.run_dir=root/'run'
             author=root/'author.json';author.write_text(json.dumps(contract,indent=3)+'\n',encoding='utf-8'); author_record=file_record(author,'required_evidence');author_bytes=author.read_bytes()
             session.log_dir=root/'run/logs';session.log_dir.mkdir()
+            native_output = []
             def inert(session, *, design_path, contract_path, samples_path, limits):
                 # Software-only analytic potential; this is not a COMSOL observation.
                 design=json.loads(design_path.read_text(encoding='utf-8'));screen=json.loads(contract_path.read_text(encoding='utf-8'))
@@ -150,6 +152,7 @@ class CurrentRoundRodScreenTests(unittest.TestCase):
                             for index in range(screen['sampling']['azimuth_samples_per_radius']):
                                 theta=2*math.pi*index/screen['sampling']['azimuth_samples_per_radius']
                                 writer.writerow([ratio,rod,center,gap,radius,theta,radius*math.cos(theta),radius*math.sin(theta),100*(radius/r0)**design['identity']['radial_order_n']*math.cos(design['identity']['radial_order_n']*theta)])
+                native_output.append((samples_path, samples_path.read_text(encoding='utf-8')))
                 report=session.log_dir/'field.txt';report.write_text('STATUS=PASS\n');receipt=session.log_dir/'receipt.json';receipt.write_text('{}')
                 return report,receipt
             with patch.object(app,'solve_screen',side_effect=inert):
@@ -157,14 +160,34 @@ class CurrentRoundRodScreenTests(unittest.TestCase):
             self.assertEqual((session.input_dir/'round_rod_field_screen.json').read_bytes(),author_bytes)
             self.assertEqual(result['status'],'success')
             self.assertEqual(result['summary']['candidate_count'],len(contract['geometry_mm']['rod_radius_ratio_sweep']))
-            samples=session.result_dir/'round_rod_potential_samples.csv'
-            with samples.open(newline='',encoding='utf-8') as f: rows=list(csv.DictReader(f))
+            samples=session.result_dir/run_round_rod_transport.SAMPLE_FILENAME
+            manifest = dict(outputs=[file_record(samples)], **result['manifest_extra_fields'])
+            _, rows = run_round_rod_transport.read_source_samples(session.run_dir, manifest)
+            self.assertEqual(rows, [{key: float(value) for key, value in row.items()}
+                                    for row in csv.DictReader(io.StringIO(native_output[0][1]))])
+            self.assertFalse(native_output[0][0].exists())
             app._audit_full_grid(rows,contract)
             with self.assertRaisesRegex(ValueError,'incomplete'):app._audit_full_grid(rows[:-1],contract)
             with self.assertRaisesRegex(ValueError,'identity'):app._audit_full_grid(rows+[rows[0]],contract)
             run_round_rod_transport._validated_selected_samples(rows,contract,selection['resolved_design'])
             self.assertEqual((session.result_dir/'round_rod_field_screen_metrics.json').is_file(),True)
-            self.assertEqual(list(session.result_dir.glob('*.csv')),[samples])
+            self.assertFalse(list(session.run_dir.rglob('*.csv')))
+
+            legacy = samples.with_suffix('.csv')
+            legacy.write_text(native_output[0][1], encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'not uniquely bound'):
+                run_round_rod_transport.read_source_samples(session.run_dir, dict(manifest, outputs=[file_record(samples), file_record(legacy)]))
+            with self.assertRaisesRegex(ValueError, 'not uniquely bound'):
+                run_round_rod_transport.read_source_samples(session.run_dir, dict(manifest, outputs=[file_record(legacy)]))
+            marker = result['manifest_extra_fields']['round_rod_field_samples']
+            with self.assertRaisesRegex(ValueError, 'schema or row count differs'):
+                run_round_rod_transport.read_source_samples(session.run_dir,
+                    dict(manifest, round_rod_field_samples=dict(marker, rows=marker['rows'] + 1)))
+            original = samples.read_bytes()
+            samples.write_bytes(bytes([original[0] ^ 1]) + original[1:])
+            with self.assertRaises((AssertionError, ValueError)) as caught:
+                run_round_rod_transport.read_source_samples(session.run_dir, manifest)
+            self.assertIn('SHA-256', str(caught.exception))
 
     def test_invalid_author_contract_fails_before_stage(self):
         from msplatform.applications import rf_round_rod_field as app
@@ -258,5 +281,44 @@ with open(out,'w',newline='',encoding='utf-8') as f:
             self.assertEqual(len(rows),2*256)
             self.assertEqual(source.name,'20261203_120001__test__python__round-rod-field')
             self.assertEqual((source/'inputs/round_rod_field_screen.json').read_bytes(),author_bytes)
+            manifest_path = source / 'run_manifest.json'
+            manifest=json.loads(manifest_path.read_text(encoding='utf-8'))
+            sample_path = source / 'results' / run_round_rod_transport.SAMPLE_FILENAME
+            self.assertTrue(sample_path.exists())
+            self.assertFalse(list(source.rglob('*.csv')))
+            self.assertGreater(manifest['round_rod_field_samples']['rows'], len(rows))
+            with run_round_rod_transport.open_round_rod_field_samples(file_record(manifest_path), batch_size=113) as (schema, observations):
+                self.assertEqual(schema.names, list(run_round_rod_transport.SAMPLE_COLUMNS))
+                counts = [batch.num_rows for batch in observations]
+                self.assertTrue(all(0 < count <= 113 for count in counts))
+                self.assertEqual(sum(counts), manifest['round_rod_field_samples']['rows'])
             self.assertEqual(author.read_bytes(),author_bytes)
             self.assertFalse((ROOT/'src/msplatform/workflows/resources/run_round_rod_field_screen.ps1').exists())
+
+            from msplatform.applications.rf_analytic_transport import run_round_rod_transport as calculate_transport
+            from msplatform.execution.context import execution_context_from_record
+            from msplatform.storage import ArtifactStore
+
+            selected_manifest = file_record(manifest_path)
+            original = sample_path.read_bytes()
+            case = dict(design_profile_id='hexapole_no_acceleration_full_length', field_screen_manifest=selected_manifest,
+                        context=execution_context_from_record(host_context), committed_new_bytes=10_000_000,
+                        artifact_store=ArtifactStore(root/'store'))
+            result = calculate_transport(**case, run_id='20261203_120002__test__python__round-rod-transport')
+            self.assertEqual(result['status'], 'success')
+            child_manifest_path = Path(result['manifest']['path'])
+            child_manifest = json.loads(child_manifest_path.read_text(encoding='utf-8'))
+            self.assertEqual(child_manifest['inputs']['field_screen_samples'], file_record(sample_path, 'required_evidence'))
+            self.assertFalse(list(child_manifest_path.parent.rglob('*.csv')))
+            self.assertFalse(list(child_manifest_path.parent.rglob(run_round_rod_transport.SAMPLE_FILENAME)))
+            self.assertEqual(sample_path.read_bytes(), original)
+
+            # A child cannot borrow a different member if the original typed source is absent.
+            hidden = sample_path.with_name('not-the-bound-path.parquet')
+            sample_path.rename(hidden)
+            try:
+                with self.assertRaises((OSError, ValueError, AssertionError)):
+                    calculate_transport(**case, run_id='20261203_120003__test__python__missing-bound-screen')
+            finally:
+                hidden.rename(sample_path)
+            self.assertEqual(sample_path.read_bytes(), original)
