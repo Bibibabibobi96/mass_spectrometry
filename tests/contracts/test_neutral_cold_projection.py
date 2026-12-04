@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from tests.contracts import test_static_world_model as fixture
 from msplatform.adapters.simion import generic_geometry
 from msplatform.adapters.simion import prepared_model as model
-from msplatform.applications.simion_operations import admit_published_neutral_layout
+from msplatform.applications.simion_operations import _seal_neutral_geometry_for_publication, admit_published_neutral_layout
 
 
 class NeutralColdProjectionTests(unittest.TestCase):
@@ -20,22 +20,22 @@ class NeutralColdProjectionTests(unittest.TestCase):
         self.case = fixture.StaticWorldModelTests(methodName='runTest')
         self.case.setUp()
         self.compiled = self.case.compiled
-        self.sealed = generic_geometry.seal_neutral_geometry_for_publication(self.compiled)
+        self.sealed = _seal_neutral_geometry_for_publication(self.compiled)
 
     def test_source_validation_precedes_producer_projection(self):
         proof = self.sealed.frontend_geometry['producer_validated_members']
         self.assertEqual(len(proof['members']), 2)
         self.assertTrue(all('shape' in row and 'transform' in row and 'source_refs' in row for row in proof['members']))
         with self.assertRaisesRegex(ValueError, 'caller-supplied'):
-            generic_geometry.seal_neutral_geometry_for_publication(self.sealed)
+            _seal_neutral_geometry_for_publication(self.sealed)
         forged = copy.deepcopy(self.compiled)
         forged.frontend_gems['world'] += '-- forged'
         with self.assertRaisesRegex(ValueError, 'canonical source'):
-            generic_geometry.seal_neutral_geometry_for_publication(forged)
+            _seal_neutral_geometry_for_publication(forged)
         stale = copy.deepcopy(self.compiled)
         stale.frontend_geometry['source_snapshot']['components_source']['first']['width_mm'] = 20
         with self.assertRaises(ValueError):
-            generic_geometry.seal_neutral_geometry_for_publication(stale)
+            _seal_neutral_geometry_for_publication(stale)
         with self.assertRaises(ValueError):
             model.compile_prepared_model(self.sealed, self.case.assembly.components_resolved,
                                          drive=self.case.drive, physics=model.RF_PHYSICS)

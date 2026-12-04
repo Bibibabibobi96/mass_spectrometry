@@ -87,10 +87,11 @@ class GenericScalarTests(unittest.TestCase):
         )
         compiled = compile_geometry(self.assembly, numerics=numerics)
         if sealed:
-            from msplatform.adapters.simion.generic_geometry import seal_neutral_geometry_for_publication
             from msplatform.adapters.simion.prepared_model import _compile_static_world_published_model
-            from msplatform.applications.simion_operations import admit_published_neutral_layout
-            compiled = seal_neutral_geometry_for_publication(compiled)
+            from msplatform.applications.simion_operations import (
+                _seal_neutral_geometry_for_publication, admit_published_neutral_layout,
+            )
+            compiled = _seal_neutral_geometry_for_publication(compiled)
             self.model = _compile_static_world_published_model(
                 compiled, self.assembly.components_resolved, drive=self.drive, physics=RF_PHYSICS,
                 canonical_neutral_layout=admit_published_neutral_layout(compiled),

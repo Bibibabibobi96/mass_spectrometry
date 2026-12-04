@@ -32,6 +32,23 @@ def current_neutral_design():
     return assembly.assemble(composition, {"left": multipole, "right": multipole})
 
 
+def current_neutral_numerics():
+    from tests.contracts.test_neutral_multi_domain import declaration
+
+    design = current_neutral_design()
+    multi = declaration(design)
+    world_min = multi['domains'][0]['domain']['minimum_mm']
+    world_max = multi['domains'][-1]['domain']['maximum_mm']
+    metal = []
+    for domain in multi['domains']:
+        offset = [value-origin for value, origin in zip(domain['domain']['minimum_mm'], world_min, strict=True)]
+        metal.extend(dict(row, gu=[gu+delta for gu, delta in zip(row['gu'], offset, strict=True)])
+                     for row in domain['metal_witnesses'])
+    world = dict(representation='neutral_world_collision',
+                 domain=dict(frame_id='world', minimum_mm=world_min, maximum_mm=world_max),
+                 pitch_mm=1, boundary='native_zero_neumann', metal_witnesses=metal, void_witnesses=[[0, 0, 0]])
+    return design, world, multi
+
 class SimionGeometryAdmissionTests(unittest.TestCase):
     def test_translation_keeps_accepted_snapshot_and_gem(self):
         from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
@@ -86,20 +103,8 @@ print(module.__file__)
     def test_real_neutral_authoring_projects_members_before_the_adapter(self):
         from msplatform.adapters.simion import generic_geometry
         from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
-        from tests.contracts.test_neutral_multi_domain import declaration
 
-        design = current_neutral_design()
-        multi = declaration(design)
-        world_min = multi['domains'][0]['domain']['minimum_mm']
-        world_max = multi['domains'][-1]['domain']['maximum_mm']
-        metal = []
-        for domain in multi['domains']:
-            offset = [value-origin for value, origin in zip(domain['domain']['minimum_mm'], world_min, strict=True)]
-            metal.extend(dict(row, gu=[gu+delta for gu, delta in zip(row['gu'], offset, strict=True)])
-                         for row in domain['metal_witnesses'])
-        world = dict(representation='neutral_world_collision',
-                     domain=dict(frame_id='world', minimum_mm=world_min, maximum_mm=world_max),
-                     pitch_mm=1, boundary='native_zero_neumann', metal_witnesses=metal, void_witnesses=[[0, 0, 0]])
+        design, world, multi = current_neutral_numerics()
         for name, numerics in (('world', world), ('multi', multi)):
             with self.subTest(name=name):
                 baseline = compile_assembly_geometry(design, numerics=numerics)
@@ -117,13 +122,13 @@ print(module.__file__)
                                   design.components_source, numerics), frozen)
                 if name == 'world':
                     self.assertEqual(len(actual.frontend_geometry['members']), 64)
-                    seal = generic_geometry.seal_neutral_geometry_for_publication
                     cold_validate = generic_geometry.validate_published_neutral_geometry
                 else:
                     self.assertEqual(sum(len(domain['members']) for domain in actual.frontend_geometry['domains'].values()), 64)
-                    seal = generic_geometry.seal_multi_domain_geometry_for_publication
                     cold_validate = generic_geometry.validate_published_multi_domain_geometry
-                sealed = seal(actual)
+                from msplatform.applications.simion_operations import _seal_neutral_geometry_for_publication
+
+                sealed = _seal_neutral_geometry_for_publication(actual)
                 with patch.object(generic_geometry, 'assembly_geometry_members',
                                   side_effect=AssertionError('cold checking must not reopen providers')):
                     from msplatform.adapters.simion.geometry_plan import plan_geometry_build
@@ -157,6 +162,66 @@ print(module.__file__)
                     self.assertEqual(capabilities(dict(query, arguments=forged_args))['contract_status'], 'rejected')
                     injected = dict(plan_args, canonical_neutral_layout=canonical)
                     self.assertEqual(capabilities(dict(query, arguments=injected))['contract_status'], 'rejected')
+
+    def test_public_build_seals_both_neutral_shapes_before_owner(self):
+        import json
+        import tempfile
+        from dataclasses import asdict
+        from types import SimpleNamespace
+        from msplatform.adapters.simion import generic_geometry
+        from msplatform.applications.simion_operations import build_geometry
+        from msplatform.components import geometry_members
+
+        design, world, multi = current_neutral_numerics()
+        limits = dict(wall_clock_seconds=120, transient_run_directory_bytes=1048576,
+                      process_tree_working_set_bytes=1048576, minimum_system_available_memory_bytes=1048576,
+                      compact_final_retained_bytes=1048576, automatic_retry_count=0)
+        policy = dict(schema_version=1, role='execution_stage_policy', stages={'build_geometry': dict(
+            limits=limits, artifact_retention={'policy_version':1, 'class':'solver_review', 'reason':'inert test'})})
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)/'stage.json'
+            path.write_text(json.dumps(policy), encoding='utf-8')
+            context = SimpleNamespace(tools={'simion': Path(sys.executable)}, stage_policy_path=path,
+                                      environment=None, execution_root=Path(directory)/'execution')
+            for numerics, expected_ids in (
+                (world, ('geometry_world', 'build_geometry', 'verify_geometry')),
+                (multi, ('geometry_domain_01', 'geometry_domain_02', 'build_geometry', 'verify_geometry')),
+            ):
+                with self.subTest(role=numerics['representation']):
+                    compiled = compile_admitted_simion_geometry(design, numerics=numerics)
+                    with (patch.object(generic_geometry, 'assembly_geometry_members', create=True,
+                                       side_effect=AssertionError('geometry adapter re-entered the Assembly owner')),
+                          patch('msplatform.execution.owner.run_managed_stage',
+                                side_effect=RuntimeError('reached native owner; not executed')) as owner):
+                        with self.assertRaisesRegex(RuntimeError, 'reached native owner'):
+                            build_geometry(compiled, context=context, artifact_store=object())
+                        owner.assert_called_once()
+                        kwargs = owner.call_args.kwargs
+                        self.assertEqual(kwargs['expected_operation_ids'], expected_ids)
+                        sealed = kwargs['action'].keywords['compiled']
+                        proof = sealed.frontend_geometry['producer_validated_members']
+                        self.assertEqual(proof['schema_version'], 1)
+                        self.assertEqual(len(proof['members']), 64)
+                        self.assertEqual(kwargs['payload']['compiled_geometry'], asdict(sealed))
+                        plain = asdict(sealed)
+                        plain['frontend_geometry'].pop('producer_validated_members')
+                        self.assertEqual(plain, asdict(compiled))
+                        owner.reset_mock()
+                        bad_gem, bad_source = copy.deepcopy(compiled), copy.deepcopy(compiled)
+                        bad_gem.frontend_gems[next(iter(bad_gem.frontend_gems))] += '-- changed GEM'
+                        bad_source.frontend_geometry['source_snapshot']['components_source'].pop('left')
+                        for invalid, error in ((sealed, 'caller-supplied'), (bad_gem, 'canonical source'),
+                                               (bad_source, 'source/resolved coverage')):
+                            with self.assertRaisesRegex(ValueError, error):
+                                build_geometry(invalid, context=context, artifact_store=object())
+                        # A changed second projection cannot become the frozen publication payload.
+                        snapshot = compiled.frontend_geometry['source_snapshot']
+                        actual = geometry_members.assembly_geometry_members(snapshot)
+                        with patch.object(geometry_members, 'assembly_geometry_members',
+                                          side_effect=(actual, actual[:-1])):
+                            with self.assertRaises(ValueError):
+                                build_geometry(compiled, context=context, artifact_store=object())
+                        owner.assert_not_called()
 
     def test_neutral_authoring_refuses_bad_geometry_before_renderer(self):
         from msplatform.adapters.simion import generic_geometry

@@ -106,9 +106,9 @@ class ContactGeometryTests(unittest.TestCase):
     @unittest.skipUnless(importlib.util.find_spec('cadquery'), 'optional cad-step unavailable')
     def test_authored_and_sealed_world_and_multidomain_reject_contact_mismatch(self):
         from math import inf, nextafter
-        from msplatform.adapters.simion import generic_geometry as geometry, prepared_model as model
+        from msplatform.adapters.simion import prepared_model as model
         from msplatform.applications.capability_planning import compile_admitted_simion_geometry
-        from msplatform.applications.simion_operations import admit_published_neutral_layout
+        from msplatform.applications.simion_operations import _seal_neutral_geometry_for_publication, admit_published_neutral_layout
 
         source, world, multi, drive = contact_model_requests()
         components = source.components_resolved
@@ -118,8 +118,7 @@ class ContactGeometryTests(unittest.TestCase):
             self.assertEqual(domain['contact_obligations'], [
                 dict(first=dict(instance_id='pair',electrode_group_id='left'),
                      second=dict(instance_id='pair',electrode_group_id='right'))])
-            sealed = (geometry.seal_neutral_geometry_for_publication(compiled) if tag == 'world' else
-                      geometry.seal_multi_domain_geometry_for_publication(compiled))
+            sealed = _seal_neutral_geometry_for_publication(compiled)
             canonical = admit_published_neutral_layout(sealed)
             for form, build in (
                 ('authored', lambda voltage: model.compile_prepared_model(compiled, components, drive=voltage,

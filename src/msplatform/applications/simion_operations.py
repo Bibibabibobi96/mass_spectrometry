@@ -44,6 +44,47 @@ def admit_published_neutral_layout(compiled: CompiledSimionGeometry) -> dict[str
     return canonical
 
 
+def _seal_neutral_geometry_for_publication(compiled: CompiledSimionGeometry) -> CompiledSimionGeometry:
+    """Revalidate the current member authority before binding the producer projection."""
+    from dataclasses import replace
+    from msplatform.adapters.simion import generic_geometry
+    from msplatform.components.geometry_members import assembly_geometry_members
+
+    geometry = compiled.frontend_geometry
+    role = geometry['role']
+    world = role == 'simion_neutral_world_collision_geometry'
+    if not world and role != 'simion_neutral_multi_domain_collision_geometry':
+        raise ValueError('producer sealing requires neutral collision geometry')
+    if 'producer_validated_members' in geometry:
+        raise ValueError('caller-supplied neutral producer projection is forbidden')
+    if world:
+        rebuild_error = 'neutral geometry differs from its canonical source before build'
+        projection_error = 'neutral producer members differ from its validated compiled geometry'
+        numerics = generic_geometry._neutral_numerics(geometry)
+        generic_geometry.validate_neutral_world_numerics(numerics)
+        render = generic_geometry._compile_generic_from_members
+    else:
+        rebuild_error = projection_error = 'multi-domain geometry differs from canonical source'
+        numerics = generic_geometry._multi_numerics(geometry)
+        generic_geometry.validate_neutral_multi_domain_numerics(numerics)
+        render = generic_geometry._compile_multi_from_members
+
+    snapshot = geometry['source_snapshot']
+    source = copy.deepcopy(snapshot)
+    initial_members = assembly_geometry_members(source)
+    rebuilt = render(source, numerics=numerics, members=initial_members)
+    # Preserve when each representation refuses an invalid first rebuild.
+    if world and rebuilt != compiled:
+        raise ValueError(rebuild_error)
+    members = list(assembly_geometry_members(copy.deepcopy(snapshot)))
+    if rebuilt != compiled:
+        raise ValueError(rebuild_error)
+    if render(copy.deepcopy(snapshot), numerics=numerics, members=copy.deepcopy(members)) != compiled:
+        raise ValueError(projection_error)
+    return replace(compiled, frontend_geometry=dict(copy.deepcopy(geometry),
+        producer_validated_members=dict(schema_version=1, members=members)))
+
+
 def multi_domain_source_paths(compiled):
     """Resolve the canonical projection and registered-provider source closure."""
     from msplatform.execution.inputs import resolve_python_module_sources
@@ -233,16 +274,14 @@ def build_geometry(compiled: CompiledSimionGeometry | Mapping[str, Any], *, cont
     else:
         snapshot = CompiledSimionGeometry(**asdict(compiled))
         if snapshot.frontend_geometry.get('role') == 'simion_neutral_multi_domain_collision_geometry':
-            from msplatform.adapters.simion.generic_geometry import seal_multi_domain_geometry_for_publication
             from msplatform.io.manifest_records import verify_record
             provider_sources = {name: file_record(path, 'required_evidence')
                                 for name, path in multi_domain_source_paths(snapshot).items()}
-            snapshot = seal_multi_domain_geometry_for_publication(snapshot)
+            snapshot = _seal_neutral_geometry_for_publication(snapshot)
             for record in provider_sources.values():
                 verify_record('multi-domain source after admission', record)
         if snapshot.frontend_geometry.get("role") == "simion_neutral_world_collision_geometry":
-            from msplatform.adapters.simion.generic_geometry import seal_neutral_geometry_for_publication
-            snapshot = seal_neutral_geometry_for_publication(snapshot)
+            snapshot = _seal_neutral_geometry_for_publication(snapshot)
         frontend = snapshot.frontend_geometry
         count = (len(snapshot.frontend_gems) if frontend.get("role") in {"simion_independent_rf_geometry", "simion_independent_oa_geometry", "simion_rf_ip_geometry", "simion_oa_mr_complete_geometry", "simion_ip_mr_complete_geometry", "simion_rf_oa_geometry", "simion_neutral_world_collision_geometry", "simion_neutral_multi_domain_collision_geometry"}
                  else 4 + int("entrance_refinement" in frontend["numerical_domains"]))

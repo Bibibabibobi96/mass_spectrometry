@@ -131,11 +131,11 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
         self.assertEqual(model_plan.operations[1]['success_marker'],'NEUTRAL_MULTI_MODEL_BUILD=PASS')
         with self.assertRaises(ValueError):plan_model_preparation(model,geometry_assets={'left':assets['left']},run_directory=root,seed_record=seed,native_path_resource=root/'native.lua')
         from pathlib import Path
-        from msplatform.adapters.simion.generic_geometry import seal_multi_domain_geometry_for_publication, validate_published_multi_domain_geometry
-        from msplatform.applications.simion_operations import multi_domain_source_paths
+        from msplatform.adapters.simion.generic_geometry import validate_published_multi_domain_geometry
+        from msplatform.applications.simion_operations import _seal_neutral_geometry_for_publication, multi_domain_source_paths
         from msplatform.adapters.simion.geometry_plan import plan_geometry_build
         from msplatform.adapters.simion.resources import STRUCTURAL_SEEDS
-        sealed=seal_multi_domain_geometry_for_publication(compiled); validate_published_multi_domain_geometry(sealed, canonical_neutral_layout=admit_published_neutral_layout(sealed))
+        sealed=_seal_neutral_geometry_for_publication(compiled); validate_published_multi_domain_geometry(sealed, canonical_neutral_layout=admit_published_neutral_layout(sealed))
         paths=multi_domain_source_paths(sealed)
         self.assertIn('msplatform.components.cad_geometry',paths)
         self.assertIn('msplatform.adapters.cadquery.geometry',paths)
@@ -211,10 +211,11 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
         reversed_request=copy.deepcopy(request);reversed_request['domains'].reverse()
         self.assertEqual(compiled,compile_geometry(design,numerics=reversed_request))
         from pathlib import Path
-        from msplatform.adapters.simion.generic_geometry import seal_multi_domain_geometry_for_publication, validate_published_multi_domain_geometry
+        from msplatform.adapters.simion.generic_geometry import validate_published_multi_domain_geometry
+        from msplatform.applications.simion_operations import _seal_neutral_geometry_for_publication
         from msplatform.adapters.simion.geometry_plan import plan_geometry_build
         from msplatform.adapters.simion.resources import STRUCTURAL_SEEDS, structural_seed_path
-        sealed=seal_multi_domain_geometry_for_publication(compiled);validate_published_multi_domain_geometry(sealed, canonical_neutral_layout=admit_published_neutral_layout(sealed))
+        sealed=_seal_neutral_geometry_for_publication(compiled);validate_published_multi_domain_geometry(sealed, canonical_neutral_layout=admit_published_neutral_layout(sealed))
         root=Path.cwd()/'split-plan';seed=dict(path=str(root/'seed.iob'),bytes=STRUCTURAL_SEEDS[2][0],sha256=STRUCTURAL_SEEDS[2][1])
         plan=plan_geometry_build(sealed,run_directory=root,seed_record=seed,native_path_resource=root/'native.lua',
             canonical_neutral_layout=admit_published_neutral_layout(sealed))

@@ -90,26 +90,6 @@ def _neutral_numerics(geometry):
                 metal_witnesses=geometry['metal_witnesses'], void_witnesses=geometry['void_witnesses'])
 
 
-def seal_neutral_geometry_for_publication(compiled):
-    """Revalidate caller input, then bind the actual complete provider member projection."""
-    from dataclasses import replace
-    from types import SimpleNamespace
-    geometry = compiled.frontend_geometry
-    if 'producer_validated_members' in geometry:
-        raise ValueError('caller-supplied neutral producer projection is forbidden')
-    snapshot = geometry['source_snapshot']
-    rebuilt = compile_generic_collision_geometry(SimpleNamespace(**copy.deepcopy(snapshot)),
-                                                  numerics=_neutral_numerics(geometry))
-    if rebuilt != compiled:
-        raise ValueError('neutral geometry differs from its canonical source before build')
-    members = list(assembly_geometry_members(copy.deepcopy(snapshot)))
-    if _compile_generic_from_members(copy.deepcopy(snapshot), numerics=_neutral_numerics(geometry),
-                                     members=copy.deepcopy(members)) != compiled:
-        raise ValueError('neutral producer members differ from its validated compiled geometry')
-    return replace(compiled, frontend_geometry=dict(copy.deepcopy(geometry),
-        producer_validated_members=dict(schema_version=1, members=members)))
-
-
 def _verify_published_layout(snapshot, canonical_neutral_layout):
     if not isinstance(canonical_neutral_layout, Mapping):
         raise ValueError('published neutral geometry requires its admitted canonical plan')
@@ -220,21 +200,6 @@ def _multi_numerics(geometry):
     keys=('domain_id','owner_instance_id','member_ids','domain','pitch_mm','boundary','metal_witnesses','void_witnesses')
     return dict(representation='neutral_multi_domain_collision',
         domains=[{key:copy.deepcopy(geometry['domains'][name][key]) for key in keys} for name in geometry['domain_order']])
-
-
-def seal_multi_domain_geometry_for_publication(compiled):
-    """Revalidate all provider members before binding the published projection."""
-    from dataclasses import replace
-    from types import SimpleNamespace
-    geometry=compiled.frontend_geometry
-    if 'producer_validated_members' in geometry:
-        raise ValueError('caller-supplied neutral producer projection is forbidden')
-    snapshot=geometry['source_snapshot']; numerics=_multi_numerics(geometry)
-    rebuilt=compile_generic_multi_domain_geometry(SimpleNamespace(**copy.deepcopy(snapshot)),numerics=numerics)
-    members=list(assembly_geometry_members(copy.deepcopy(snapshot)))
-    if rebuilt!=compiled or _compile_multi_from_members(copy.deepcopy(snapshot),numerics=numerics,members=copy.deepcopy(members))!=compiled:
-        raise ValueError('multi-domain geometry differs from canonical source')
-    return replace(compiled,frontend_geometry=dict(copy.deepcopy(geometry),producer_validated_members=dict(schema_version=1,members=members)))
 
 
 def validate_published_multi_domain_geometry(compiled, *, canonical_neutral_layout):
