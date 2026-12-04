@@ -13,7 +13,7 @@ from unittest.mock import patch
 from msplatform.physics import CONSTANTS, ELECTRON_CONSTANTS
 from msplatform.particle_release import sample_release
 from msplatform.recipes import load_recipe
-from msplatform.recipes.native import _study, native_species_registry
+from msplatform.inputs.native_trace_contract import _study, native_species_registry
 from msplatform.results.particle_data import read_particle_data, write_particle_data
 from msplatform.tracing import trace_particles
 from tests.particle_release.test_cylinder import halton_spec

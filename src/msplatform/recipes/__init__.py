@@ -37,7 +37,7 @@ def validate_recipe(resolved: Mapping[str, Any]) -> dict:
     if type(schema) is not int:
         raise ValueError("recipe schema_version must be an integer")
     if schema == 2:
-        from .native import validate_native
+        from msplatform.inputs.native_trace_contract import validate_native
         return validate_native(resolved)
     if schema == 3:
         from msplatform.inputs.reference_trace_contract import validate_reference
@@ -53,7 +53,7 @@ def load_recipe(path: str | Path) -> SimulationRecipe:
     if type(schema) is not int:
         raise ValueError("recipe schema_version must be an integer")
     if schema == 2:
-        from .native import resolve_native
+        from msplatform.inputs.native_trace_contract import resolve_native
         document = resolve_native(raw, Path(path))
     elif schema == 3:
         from msplatform.inputs.reference_trace_contract import resolve_reference

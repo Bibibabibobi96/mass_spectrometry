@@ -23,7 +23,7 @@ EXAMPLES = ROOT / "src/msplatform/examples"
 
 class NativeWorkflowTests(unittest.TestCase):
     def test_scoped_mr_assembly_preserves_parent_boundary(self):
-        from msplatform.recipes.native import _assembly as recipe_assembly
+        from msplatform.inputs.native_trace_contract import _assembly as recipe_assembly
         from msplatform.workflows.native_tracing import _assembly as workflow_assembly
         source = json.loads((ROOT / 'tests/contracts/test_support/ip_mr_current_requests.json').read_text(encoding='utf8'))
         study = {'component_requests': source['component_requests'], 'recipe': source['recipe'],
@@ -188,7 +188,7 @@ class NativeWorkflowTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Ez only"):
                 load_recipe(author)
             import tomllib
-            from msplatform.recipes.native import _options
+            from msplatform.inputs.native_trace_contract import _options
             scalar = tomllib.loads(text)
             scalar['field_source']['kind'] = 'comsol_native'
             scalar['field_assembly_strategy'] = 'sampled_joint_field'

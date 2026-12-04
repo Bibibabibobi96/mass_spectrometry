@@ -5,7 +5,7 @@ import copy
 from dataclasses import dataclass
 from typing import Mapping
 
-from msplatform.recipes import SimulationRecipe, validate_recipe
+from msplatform.inputs.native_trace_contract import validate_native
 
 
 @dataclass(frozen=True, init=False)
@@ -19,14 +19,14 @@ class NativeTraceRequest:
     source_bytes: bytes | None
 
     def __init__(self, resolved: Mapping):
-        document = validate_recipe(resolved)
+        document = validate_native(resolved)
         if document['schema_version'] != 2:
             raise ValueError('native tracing requires the current schema2 resolved native inputs')
         object.__setattr__(self, '_document', copy.deepcopy(document))
         object.__setattr__(self, 'source_bytes', None)
 
     @classmethod
-    def from_author(cls, author: SimulationRecipe) -> NativeTraceRequest:
+    def from_author(cls, author) -> NativeTraceRequest:
         """Preserve the adapter's actual one-read author bytes without rereading."""
         request = cls(author.to_dict())
         object.__setattr__(request, 'source_bytes', author.source_bytes)

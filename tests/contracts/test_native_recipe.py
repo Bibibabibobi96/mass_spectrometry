@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from msplatform.recipes import load_recipe, validate_recipe
-from msplatform.recipes.native import _sequence
+from msplatform.inputs.native_trace_contract import _sequence
 from msplatform.physics import CONSTANTS
 
 ROOT = Path(__file__).resolve().parents[2]

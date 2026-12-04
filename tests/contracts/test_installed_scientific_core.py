@@ -322,7 +322,7 @@ with section_timing('b_native_preflight', sys.argv[2]):
     from msplatform.recipes import load_recipe as installed_load_recipe
     from msplatform.workflows.mass_scan import prepare_mass_scan as installed_prepare_mass_scan
     from msplatform.workflows.native_tracing import preflight_native as installed_preflight
-    from msplatform.compute.native_trace import NativeTraceRequest as InstalledNativeTraceRequest
+    from msplatform.inputs.native_trace_request import NativeTraceRequest as InstalledNativeTraceRequest
     installed_expected = json.loads((root / 'installed_b_resource_hashes.json').read_text(encoding='utf-8'))
     installed_package = installed_files('msplatform.examples')
     installed_purelib = pathlib.Path(sysconfig.get_path('purelib')).resolve()
@@ -344,7 +344,6 @@ with section_timing('b_native_preflight', sys.argv[2]):
         'msplatform.adapters.comsol.paired_static_sample_facts': ('read_sample_facts',),
         'msplatform.adapters.simion.standalone_pa_family_cli': ('main',),
         'msplatform.adapters.comsol.static_field_source': ('scalar_binding_problem',),
-        'msplatform.adapters.solidworks.saved_comsol_model': ('SavedModelCadExportRequest', 'export_saved_model'),
         'msplatform.assembly.models.mr_static_field': ('scalar_binding_problem_from_admitted_sources',),
         'msplatform.adapters.simion.refine_numerics': ('resolve_native_refine_numerics', 'native_refine_options', 'native_refine_identity_matches'),
         'msplatform.adapters.simion.rf_batch_completion': ('main',),
@@ -354,7 +353,10 @@ with section_timing('b_native_preflight', sys.argv[2]):
         module = importlib.import_module(module_name)
         assert pathlib.Path(module.__file__).resolve().is_relative_to(installed_purelib)
         assert all(callable(getattr(module, symbol)) for symbol in symbols)
-    assert installed_find_spec('msplatform.workflows.historical_oa_focus_receipt') is None
+    assert installed_missing_module('msplatform.workflows.historical_oa_focus_receipt')
+    assert installed_missing_module('msplatform.compute.native_trace')
+    assert installed_missing_module('msplatform.recipes.native')
+    assert installed_missing_module('msplatform.adapters.solidworks.saved_comsol_model')
     for retired_native_stage in ('collision_hs1', 'field_worker', 'geometry_execution', 'model_execution',
                                  'rf_batch_completion', 'runtime_materialization', 'pa_identity', 'scalar_pa_payload',
                                  'standalone_pa_response_set', 'standalone_pa_family_cli', 'artifacts'):
@@ -369,7 +371,6 @@ with section_timing('b_native_preflight', sys.argv[2]):
     assert installed_refine.native_refine_options(installed_refine_identity) == {'convergence': 0.1, 'skipped_point': False}
     assert not installed_refine.native_refine_identity_matches(dict(installed_refine_identity, refine_skipped_point=True), installed_refine_identity)
     assert importlib.util.find_spec('msplatform.workflows.oa_candidate.candidate_cad_stage') is None
-    assert importlib.util.find_spec('msplatform.adapters.solidworks.saved_comsol_model') is None
     comsol_cad_dir = installed_purelib/'msplatform/adapters/comsol/matlab'
     solidworks_cad_dir = installed_purelib/'msplatform/adapters/solidworks/resources'
     for saved_cad_name in ('ms_export_oatof_to_solidworks.m', 'export_oatof_cad_step.m', 'oatof_cad_export_manifest.m'):

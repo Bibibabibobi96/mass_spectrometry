@@ -193,7 +193,7 @@ class PublicRecordedBirthTests(unittest.TestCase):
             self.assertFalse(_complete_trajectory(artifact,detector_required=False))
 
     def test_hs1_resources_are_frozen_and_typed_without_defaults(self):
-        from msplatform.recipes.native import _resource_snapshots, _validate_resources
+        from msplatform.inputs.native_trace_contract import _resource_snapshots, _validate_resources
         from msplatform.workflows.native_tracing import _hs1_request
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)

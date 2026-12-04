@@ -481,14 +481,8 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
                 "msplatform.workflows.native_tracing.run_native_trace"}:
             return None
         if source_module == "msplatform.workflows.native_tracing" and target in {
-                "msplatform.compute", "msplatform.compute.native_trace"}:
-            return None
-        if source_module == "msplatform.workflows.native_tracing" and target in {
                 "msplatform.applications.comsol_tracing",
                 "msplatform.applications.comsol_tracing.run_comsol_stages"}:
-            return None
-        if source_module == "msplatform.workflows.tracing" and target in {
-                "msplatform.compute.native_trace", "msplatform.compute.native_trace.NativeTraceRequest"}:
             return None
         if source_module == SOLIDWORKS_VIEWER_WORKER and target in {
                 "msplatform.execution.recorded_file_removal",

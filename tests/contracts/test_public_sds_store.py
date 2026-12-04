@@ -21,7 +21,7 @@ class PublicSdsStoreTests(unittest.TestCase):
         from tests.test_support.historical_capacity_witness import record_historical_object
         from msplatform.recipes import load_recipe
         from msplatform.compute.api import calculate
-        from msplatform.compute.native_trace import NativeTraceRequest
+        from msplatform.inputs.native_trace_request import NativeTraceRequest
         from tests.components.dual_cone_tandem_quadrupole.test_gas_flow_contract import _write_fixture
         from tests.contracts.test_execution_runtime import NormalOwnerTests
         from tests.contracts.test_terminal_evidence import row, wire

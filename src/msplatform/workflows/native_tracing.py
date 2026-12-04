@@ -14,10 +14,10 @@ import tempfile
 from typing import Any
 
 from msplatform import assembly, components
-from msplatform.compute import native_trace
+from msplatform.inputs import native_trace_request
 from msplatform.io.file_identity import canonical_json_sha256, file_sha256
 from msplatform.io.manifest_records import file_record
-from msplatform.recipes import validate_recipe
+from msplatform.inputs.native_trace_contract import validate_native
 from msplatform.results.particle_data import read_particle_data, summarize_particle_data, write_particle_data
 from msplatform.results.model import TraceResult
 from msplatform.storage import ArtifactStore
@@ -339,7 +339,7 @@ def _validated_simion_field_reference(recipe):
     """Apply the one recipe and frozen-manifest authority before source access."""
     from msplatform.inputs.native_trace_assets import validate_collision_reference
 
-    recipe = validate_recipe(recipe)
+    recipe = validate_native(recipe)
     if recipe['schema_version'] != 2:
         raise ValueError('explicit native field reference requires a frozen native recipe')
     source = recipe.get('field_source')
@@ -362,7 +362,7 @@ def compile_simion_model(recipe: dict):
     """Recompile a validated frozen Study and clock as its one SIMION model."""
     from msplatform.backends import simion
     from msplatform.backends.simion.model import compile_prepared_model
-    recipe = validate_recipe(recipe)
+    recipe = validate_native(recipe)
     if recipe["schema_version"] != 2 or recipe["particle_tracer"] != "simion":
         raise ValueError("SIMION model requires a resolved native SIMION recipe")
     instrument = _assembly(recipe)
@@ -387,7 +387,7 @@ def _guard_compensation_sources(recipe, *, stack, context, artifact_store, compe
     from msplatform.backends.simion.reflectron_response_binding import fit_sampled_axis, plan_compensated_reflectron
     from msplatform.backends.simion.native_source_guard import guard_simion_native_source
     provenance = json.loads(base64.b64decode(snapshot["bytes_base64"]))
-    original = validate_recipe(provenance["original_resolved_recipe"])
+    original = validate_native(provenance["original_resolved_recipe"])
     if original["recipe_id"] != provenance["original_recipe_id"]:
         raise ValueError("compensation original recipe identity differs")
     original_model = compile_simion_model(original)
@@ -427,7 +427,7 @@ def _require_oa_focus_contrast_ready():
 
 def preflight_native(recipe: dict, *, context=None, artifact_store=None) -> dict:
     """Check scientific compilation independently of host availability/native evidence."""
-    recipe = validate_recipe(recipe)
+    recipe = validate_native(recipe)
     if recipe["schema_version"] != 2:
         raise ValueError("native preflight requires a native resolved recipe")
     selected = (recipe["field_source"]["kind"], recipe["particle_tracer"], recipe["field_assembly_strategy"])
@@ -679,11 +679,11 @@ def _author_sha256(work):
     return file_sha256(path) if path.is_file() else None
 
 
-def run_native_trace(request: native_trace.NativeTraceRequest, *, context, artifact_root,
+def run_native_trace(request: native_trace_request.NativeTraceRequest, *, context, artifact_root,
                       high_water_bytes=None, low_water_bytes=None, safety_bytes=0,
                       reserve_bytes=0, source_revision=None, cancelled=None, tracing_execution=None) -> dict:
     """Execute frozen native inputs through their existing owners and Store."""
-    if not isinstance(request, native_trace.NativeTraceRequest):
+    if not isinstance(request, native_trace_request.NativeTraceRequest):
         raise TypeError('native execution requires a NativeTraceRequest')
     if context is None:
         raise ValueError("native execution requires an explicit ExecutionContext")

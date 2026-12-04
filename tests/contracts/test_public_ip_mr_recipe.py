@@ -24,7 +24,7 @@ ROOT=Path(__file__).resolve().parents[2]
 
 class PublicIpMrRecipeTests(unittest.TestCase):
     def test_recipe_uses_the_selected_ip_gas_environment_authority(self):
-        from msplatform.recipes.native import _resolved_hs1_gas, _snapshot
+        from msplatform.inputs.native_trace_contract import _resolved_hs1_gas, _snapshot
         from msplatform.contracts.gas_species import HS1_EXAMPLE_ASSUMPTION
         _,_,model=fixture._fixture_geometry()
         author=json.loads((ROOT/'tests/contracts/test_support/ip_mr_current_requests.json').read_bytes())

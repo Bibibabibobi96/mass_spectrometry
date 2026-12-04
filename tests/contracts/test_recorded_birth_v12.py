@@ -6,7 +6,7 @@ from msplatform.results.historical_flight import decode_flight_request
 
 class RecordedBirthV12Tests(unittest.TestCase):
     def test_historical_without_species_is_not_a_new_release_request(self):
-        from msplatform.recipes.native import _validate_birth_request
+        from msplatform.inputs.native_trace_contract import _validate_birth_request
         record = {'path': 'source', 'bytes': 0, 'sha256': '0'*64}
         request = {'schema_version': 12, 'role': 'split_oa_tof_recorded_birth_preparation_request',
             'fields_reference': {'manifest': record, 'product_id': 'fields'},

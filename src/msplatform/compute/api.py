@@ -10,7 +10,7 @@ from .reference_trace import (
 )
 
 if TYPE_CHECKING:
-    from .native_trace import NativeTraceRequest
+    from msplatform.inputs.native_trace_request import NativeTraceRequest
     from msplatform.inputs.mr_operations import MirrorFamilyRequest, TimestepConvergenceRequest, BunchPulseScheduleRequest
     from msplatform.compute.oa_cross_solver_reanalysis import OaCrossSolverReanalysisRequest
     from msplatform.inputs.oa_export_comparison import OaAxisFieldComparisonRequest, OaTrajectoryComparisonRequest
@@ -328,7 +328,7 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
         if execution_options:
             raise TypeError("independent detector analysis takes no execution options")
         return analyze_simion_detector(request)
-    from .native_trace import NativeTraceRequest
+    from msplatform.inputs.native_trace_request import NativeTraceRequest
     if isinstance(request, NativeTraceRequest):
         from msplatform.workflows.native_tracing import run_native_trace
         return run_native_trace(request, **execution_options)

@@ -10,7 +10,7 @@ import unittest
 from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.recipes import load_recipe
 from msplatform.workflows.native_tracing import _guarded_focus_authority, compile_simion_model
-from msplatform.recipes.native import _study
+from msplatform.inputs.native_trace_contract import _study
 from tests.contracts.test_support.oa_focus_study import make_focus_recipe
 
 

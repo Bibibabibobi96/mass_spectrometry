@@ -58,7 +58,7 @@ def compile_scalar_inputs(recipe: dict) -> dict:
     from msplatform.adapters.simion.model_types import CompiledPreparedModel
     from msplatform.backends.simion.model import compile_prepared_model, model_geometry, require_prepared_model
     from msplatform.backends.simion.scalar_sample_binding import preflight_scalar_representation
-    from msplatform.recipes.native import release_requests
+    from msplatform.inputs.native_trace_contract import release_requests
 
     if (not isinstance(recipe, dict) or recipe.get("schema_version") != 2
             or recipe.get("particle_tracer") != "simion" or recipe.get("field_assembly_strategy") != "sampled_joint_field"

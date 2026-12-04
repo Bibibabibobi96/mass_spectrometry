@@ -1,4 +1,4 @@
-"""Resolve native study recipes from explicit immutable input snapshots."""
+"""Resolve native tracing inputs from explicit immutable snapshots."""
 from __future__ import annotations
 
 import base64

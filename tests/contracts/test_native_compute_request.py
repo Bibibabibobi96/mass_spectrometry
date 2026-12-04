@@ -10,7 +10,7 @@ from msplatform.compute.api import calculate
 from msplatform.recipes import load_recipe
 from msplatform.storage import ArtifactStore
 from msplatform.io.file_identity import file_sha256
-from msplatform.compute.native_trace import NativeTraceRequest
+from msplatform.inputs.native_trace_request import NativeTraceRequest
 from msplatform.workflows import native_tracing
 from msplatform.workflows.native_tracing import _native_backend_sources
 
@@ -18,6 +18,14 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class NativeComputeRequestTests(unittest.TestCase):
+    def test_native_request_owner_and_retired_modules(self):
+        import importlib.util
+        from msplatform.inputs.native_trace_request import NativeTraceRequest as CurrentRequest
+        from msplatform.workflows import native_tracing as execution
+        self.assertIs(execution.native_trace_request.NativeTraceRequest, CurrentRequest)
+        self.assertIsNone(importlib.util.find_spec('msplatform.compute.native_trace'))
+        self.assertIsNone(importlib.util.find_spec('msplatform.recipes.native'))
+
     def test_native_identity_binds_backend_and_relocated_adapter_sources(self):
         with tempfile.TemporaryDirectory() as directory:
             package = Path(directory) / 'msplatform'

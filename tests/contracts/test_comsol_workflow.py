@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from msplatform import assembly, components
 from msplatform.particle_release import sample_release
-from msplatform.recipes.native import native_species_registry
+from msplatform.inputs.native_trace_contract import native_species_registry
 from msplatform.adapters.comsol.assembly_trace_inputs import compile_comsol_inputs
 from msplatform.applications.comsol_tracing import run_comsol_stages
 

@@ -3,7 +3,7 @@ from copy import deepcopy
 from decimal import Decimal
 import unittest
 
-from msplatform.recipes.native import CONSTANTS, _options
+from msplatform.inputs.native_trace_contract import CONSTANTS, _options
 
 
 class SdsOptionsTests(unittest.TestCase):

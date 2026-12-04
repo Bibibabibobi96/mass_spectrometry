@@ -13,7 +13,7 @@ from unittest.mock import patch
 from msplatform.recipes import load_recipe
 from msplatform.io.manifest_records import file_record
 from msplatform.compute.api import calculate
-from msplatform.compute.native_trace import NativeTraceRequest
+from msplatform.inputs.native_trace_request import NativeTraceRequest
 from tests.contracts.test_support.rf_ip_native_recipe import write_rf_ip_recipe_fixture
 
 
