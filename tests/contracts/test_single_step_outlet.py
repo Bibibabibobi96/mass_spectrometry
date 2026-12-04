@@ -24,6 +24,7 @@ class SingleStepOutletTests(TestCase):
             "msplatform.compute.oa_saved_model_cad",
             "msplatform.applications.oa_saved_model_cad",
             "msplatform.adapters.solidworks.saved_comsol_model",
+            "msplatform.adapters.solidworks.import_step_to_solidworks",
             "msplatform.applications.mr_cad_delivery",
             "msplatform.applications.mr_cad_worker",
             "msplatform.adapters.solidworks.mr_delivery",

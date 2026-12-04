@@ -65,7 +65,6 @@ ENVIRONMENT_PROBES = {"os.getenv", "os.environ", "os.name", "sys.path", "sys.pla
 SOLIDWORKS_HOST_ADAPTERS = {
     "msplatform.adapters.solidworks.session",
     "msplatform.adapters.solidworks.resolved_geometry",
-    "msplatform.adapters.solidworks.import_step_to_solidworks",
     "msplatform.adapters.solidworks.installation",
 }
 SOLIDWORKS_VIEWER_WORKER = "msplatform.adapters.solidworks.viewer_worker"
