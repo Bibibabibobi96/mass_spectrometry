@@ -17,7 +17,7 @@ from msplatform.io.scientific_csv import iter_csv_rows
 from msplatform.io.file_identity import file_sha256
 from msplatform.contracts.particle_physics import AMU_KG as ATOMIC_MASS_KG, ELEMENTARY_CHARGE_C
 from msplatform.contracts.trajectory_recording import resolve_trajectory_recording
-from msplatform.components.shape_query import polygon_contains, strict_polygon_hole
+from msplatform.contracts.polygon_geometry import polygon_contains, strict_polygon_hole
 
 
 EVENT = re.compile(r"^MRTOF_EVENT\s+(?P<kind>\w+)\s+(?P<fields>.*)$")

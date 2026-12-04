@@ -12,6 +12,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 from msplatform.components import shape_query as query
+from msplatform.contracts import polygon_geometry
 
 class ShapeQueryTests(unittest.TestCase):
     def test_prepared_box_surface_culling_preserves_uncertainty_and_conflicts(self):
@@ -165,23 +166,24 @@ class ShapeQueryTests(unittest.TestCase):
 
     def test_concave_polygon_membership_and_boundary_distance(self):
         polygon = [[0, 0], [4, 0], [4, 1], [1, 1], [1, 4], [0, 4]]
-        self.assertEqual(query.polygon_membership((.5, 3), polygon), (True, .5))
-        self.assertEqual(query.polygon_membership((3, 3), polygon), (False, 2.))
-        self.assertEqual(query.polygon_membership((1, 3), polygon), (False, 0.))
-        self.assertTrue(query.polygon_contains((1.01, 3), polygon, .02))
-        self.assertFalse(query.polygon_contains((1.01, 3), polygon, .005))
-        self.assertTrue(query.strict_polygon_hole((.5, 3), polygon, .01))
-        self.assertFalse(query.strict_polygon_hole((1, 3), polygon, .01))
+        self.assertEqual(polygon_geometry.polygon_membership((.5, 3), polygon), (True, .5))
+        self.assertEqual(polygon_geometry.polygon_membership((3, 3), polygon), (False, 2.))
+        self.assertEqual(polygon_geometry.polygon_membership((1, 3), polygon), (False, 0.))
+        self.assertTrue(polygon_geometry.polygon_contains((1.01, 3), polygon, .02))
+        self.assertFalse(polygon_geometry.polygon_contains((1.01, 3), polygon, .005))
+        self.assertTrue(polygon_geometry.strict_polygon_hole((.5, 3), polygon, .01))
+        self.assertFalse(polygon_geometry.strict_polygon_hole((1, 3), polygon, .01))
 
-    def test_component_polygon_query_imports_without_assembly(self):
+    def test_contract_polygon_query_imports_without_component_or_assembly(self):
         source = """import importlib.abc
 import sys
 class NoAssembly(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
-        if fullname == 'msplatform.assembly' or fullname.startswith('msplatform.assembly.'):
+        if any(fullname == name or fullname.startswith(name + '.')
+               for name in ('msplatform.assembly', 'msplatform.components')):
             raise AssertionError(fullname)
 sys.meta_path.insert(0, NoAssembly())
-from msplatform.components.shape_query import polygon_membership, strict_polygon_hole
+from msplatform.contracts.polygon_geometry import polygon_membership, strict_polygon_hole
 polygon = [[0, 0], [2, 0], [2, 2], [0, 2]]
 assert polygon_membership((1, 1), polygon) == (True, 1.)
 assert not strict_polygon_hole((0, 1), polygon, .01)
@@ -190,6 +192,11 @@ assert not strict_polygon_hole((0, 1), polygon, .01)
             tested = subprocess.run((sys.executable, "-I", "-c", source), cwd=directory,
                                     capture_output=True, text=True, timeout=30, check=False)
         self.assertEqual(tested.returncode, 0, tested.stdout + tested.stderr)
+
+    def test_polygon_predicates_are_not_reexported_by_component_query(self):
+        for name in ("polygon_membership", "polygon_contains", "strict_polygon_hole"):
+            with self.subTest(name=name), self.assertRaises(ImportError):
+                exec(f"from msplatform.components.shape_query import {name}")
 
     def test_ip_x_cylinder_endcaps_pose_and_bore(self):
         from msplatform.contracts.rigid_transform import FramedPosition, RigidTransform
