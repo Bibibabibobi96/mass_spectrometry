@@ -113,7 +113,7 @@ if($env:INERT_FAILURE){exit 7}
         self.request_path.write_text(json.dumps(self.request), encoding='utf-8')
         self.calls = 0
 
-    def invoke(self, *, failure=False, interrupt_publication=False, tamper_request=False, admit_family=True):
+    def invoke(self, *, failure=False, interrupt_publication=False, tamper_request=False, admit_family=True, admit_accelerator=True):
         real_run = RunSession.run_process
         def inert_process(session, operation_id, **kwargs):
             self.calls += 1
@@ -157,6 +157,8 @@ if($env:INERT_FAILURE){exit 7}
             yield self.family_binding
         if admit_family:
             patches.append(patch('msplatform.applications.mr_native_family.hold_native_family', side_effect=held_family))
+        if admit_accelerator:
+            patches.append(patch.object(application, '_hold_native_accelerator', return_value=(None, None)))
         if interrupt_publication:
             real_replace = os.replace
             def interrupted(source, destination):
@@ -175,6 +177,131 @@ if($env:INERT_FAILURE){exit 7}
         finally:
             for apply in reversed(started):
                 apply.stop()
+
+    def test_public_first_native_flight_holds_the_selected_oa_authorities(self):
+        from msplatform.applications.oa_mr_runtime import _provider_accelerator_record
+        from msplatform.execution.completion import no_particle_batch_completion_api
+        from msplatform.execution.owner import run_managed_stage
+
+        cache_key, generation = 'a' * 64, 'b' * 64
+        family = dict(cache_key=cache_key, generation_sha256=generation)
+        checkpoint_relative = 'results/accelerator_runtime_checkpoint.json'
+        response = {}
+
+        def publish(mode, run_suffix, action, operations):
+            return run_managed_stage(self.context,
+                descriptor=dict(project='orthogonal_accelerator', mode=mode, software=['Python 3.11']),
+                run_id=f'20261128_12000{run_suffix}__test__python__oa-accelerator',
+                artifact_store=self.store, payload={}, committed_new_bytes=32 * 1024**2,
+                commitment_inputs=[file_record(self.request_path)],
+                retention={'policy_version': 1, 'class': 'solver_review', 'reason': 'inert OA authority'},
+                expected_operation_ids=operations, operation_dependencies={}, action=action,
+                action_record=file_record(Path(__file__)), completion_api=no_particle_batch_completion_api)
+
+        def payload(path):
+            return dict(status='success', summary={}, output_paths=[path],
+                required_output_paths=[path], retention_preserve_paths=[], manifest_extra_fields={})
+
+        def build(session):
+            records = []
+            for i, data in enumerate((b'ORIGINAL', b'RESPONSE')):
+                path = session.declare_file(session.input_dir / 'focus_runtime' /
+                    f'orthogonal_accelerator_focus.pa{i}', 'solver_native_binary')
+                path.parent.mkdir(exist_ok=True)
+                path.write_bytes(data)
+                record = file_record(path, 'solver_native_binary')
+                session.add_input(f'focus_runtime_pa{i}', record)
+                records.append(record)
+            # Only an inert Python process; this fixture needs the real ready-stage
+            # Store/native writer receipt, not an asserted or mocked native proof.
+            session.run_process('inert_build', executable=Path(sys.executable),
+                arguments=['-c', 'print("inert OA PA fixture")'], role='GATE',
+                stage='software_tests', limits=None)
+            controller = Path(records[0]['path'])
+            checkpoint = session.declare_file(session.artifact_run_dir / checkpoint_relative, 'required_evidence')
+            checkpoint.write_text(json.dumps(dict(schema_version=2,
+                role='orthogonal_accelerator_shared_runtime_checkpoint', status='prepared', **family,
+                directory=str(controller.parent), controller_refine='solutions={0}', response_refine_performed=False,
+                published_native_members_opened=False, members=[dict(name=Path(r['path']).name,
+                    bytes=r['bytes'], sha256=r['sha256']) for r in records])), encoding='utf-8')
+            response['pa'] = Path(records[1]['path'])
+            response['checkpoint'] = checkpoint
+            response['controller'] = controller
+            return payload(checkpoint)
+
+        def handoff(session):
+            target = session.declare_file(session.result_dir / 'mrtof_runtime_receipt.json', 'required_evidence')
+            checkpoint = file_record(response['checkpoint'])
+            controller = response['controller']
+            target.write_text(json.dumps(dict(role='orthogonal_accelerator_mrtof_runtime_receipt',
+                status='published_standalone_response_bank', pa_family=family,
+                standalone_response_bank=dict(generation_directory=str(controller.parent), response_ids=[1],
+                    receipt_name='inert.json', published_native_members_opened=False),
+                private_runtime_checkpoint=dict(checkpoint={k: checkpoint[k] for k in ('path', 'bytes', 'sha256')},
+                    directory=str(controller.parent), controller_path=str(controller), member_count=2))),
+                encoding='utf-8')
+            response['receipt'] = target
+            return payload(target)
+
+        clean_host = dict(MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN='',
+            MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID='', MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE='')
+        with patch.dict(os.environ, clean_host):
+            publish('component_focus_pa_build', 1, build, ('inert_build',))
+            publish('component_focus_mr_handoff', 2, handoff, ())
+        # The accepted trial has different release/plan bytes, but declares
+        # the same PA family. Do not replace its independent authority.
+        nominal = Path(self.request['accelerator_provider_receipt_path'])
+        nominal.write_text(json.dumps(dict(json.loads(nominal.read_text(encoding='utf-8')),
+            pa_family=family, trial_fixture='not the PA provider receipt')), encoding='utf-8')
+        entries = []
+        for role in ('global_fallback', 'detector'):
+            manifest = self.root / f'{role}.json'
+            manifest.write_text('{}', encoding='utf-8')
+            pa = self.root / f'{role}.pa'
+            pa.write_bytes(b'INERT')
+            entries.append(dict(role=role, source_manifest_path=str(manifest),
+                source_manifest_sha256=file_record(manifest)['sha256'], pa_path=str(pa),
+                bytes=pa.stat().st_size, sha256=file_record(pa)['sha256']))
+        bundle_path = self.root / 'bundle.json'
+        bundle = dict(schema_version=1, role='mrtof_native_system_runtime_bundle', status='prepared',
+            pa_copy_performed=False, pa_refine_performed=False, legacy_local_workbench_allowed=False,
+            native_bank_identity=dict(cache_key=cache_key.upper(), generation_sha256=generation.upper()),
+            components=[entries[0], _provider_accelerator_record(response['receipt']), entries[1]])
+        bundle_path.write_text(json.dumps(bundle), encoding='utf-8')
+        self.request['native_system_runtime_bundle_path'] = str(bundle_path)
+        self.request_path.write_text(json.dumps(self.request), encoding='utf-8')
+
+        # Python retains the producer claim and freezes the small authorities.
+        # PA hashing/write exclusion is deferred to the real PowerShell helper;
+        # test_oa_mr_runtime_guard_windows exercises that exact native-use boundary.
+        transport_arguments = transport._controller_arguments
+        def guarded_arguments(value):
+            for authority in (response['checkpoint'], response['receipt'], self.request_path):
+                before = authority.read_bytes()
+                with self.assertRaises(PermissionError):
+                    authority.write_bytes(b'TAMPERED')
+                self.assertEqual(authority.read_bytes(), before)
+            with self.store._db() as db:
+                self.assertGreater(db.execute('SELECT COUNT(*) FROM claims').fetchone()[0], 0)
+            self.assertEqual(response['pa'].read_bytes(), b'RESPONSE')
+            return transport_arguments(value)
+        with patch.object(transport, '_controller_arguments', new=guarded_arguments):
+            result = self.invoke(admit_accelerator=False)
+        self.assertEqual((result['status'], self.calls), ('success', 1))
+        self.assertEqual(response['pa'].read_bytes(), b'RESPONSE')
+        checkpoint = response['checkpoint']
+        checkpoint.chmod(stat.S_IWRITE | stat.S_IREAD)
+        original = checkpoint.read_bytes()
+        changed = original.replace(b'prepared', b'TAMPERED', 1)
+        self.assertEqual(len(changed), len(original))
+        self.assertNotEqual(changed, original)
+        checkpoint.write_bytes(changed)
+        self.request['run_id'] = '20261128_120003__test__simion__oa-mr-tampered'
+        self.request_path.write_text(json.dumps(self.request), encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'incomplete or modified|SHA-256|checkpoint'):
+            self.invoke(admit_accelerator=False)
+        self.assertEqual(self.calls, 1)
+        self.assertEqual(response['pa'].read_bytes(), b'RESPONSE')
 
     def test_real_store_success_and_repeat_recovery_without_native_rerun(self) -> None:
         result = self.invoke()

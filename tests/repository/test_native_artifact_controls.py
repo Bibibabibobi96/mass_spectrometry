@@ -38,10 +38,17 @@ def _controller(root: str, host: str, asset: str, started, native_ready, native_
     (work / "input").write_bytes(b"frozen")
     with store.run_writer(run):
         store.mark_running(run)
-        with store.claim_token(asset) as (claim, _), store.reserve(9) as reservation:
-            binding = store.bind_native_controls(run, host_state_path=Path(host), host_token="fixture-token",
-                host_owner={"pid": 7, "started": "123"}, operation_id="fly", claim_ids=(claim,),
-                reservation_ids=(reservation,))
+        from msplatform.execution.native_artifact_controls import (
+            current_native_artifact_scope, protect_native_controls, protect_native_source_claims,
+        )
+        with store.claim_token_with_records(asset) as (claim, _, _), store.reserve(9) as reservation:
+            with protect_native_controls(store, run_id=run, claim_ids=(),
+                                         reservation_ids=(reservation,), work_directory=work):
+                with protect_native_source_claims(store, (claim,)):
+                    scope = current_native_artifact_scope()
+                    binding = store.bind_native_controls(run, host_state_path=Path(host), host_token="fixture-token",
+                        host_owner={"pid": 7, "started": "123"}, operation_id="fly",
+                        claim_ids=scope["claim_ids"], reservation_ids=scope["reservation_ids"])
             worker = get_context("spawn").Process(target=_native, args=(native_ready, native_release, native_done))
             worker.start()
             if not native_ready.wait(20):
@@ -211,6 +218,32 @@ class NativeArtifactControlsTests(unittest.TestCase):
         self.host = self.root / "host.sqlite"
         _host(self.host)
 
+    def test_scoped_source_claim_uses_one_catalog_control(self) -> None:
+        from msplatform.execution.native_artifact_controls import (
+            current_native_artifact_scope, protect_native_controls, protect_native_source_claims,
+        )
+
+        with self.store.claim_token_with_records(self.asset) as (claim_id, path, records):
+            self.assertEqual(records["field"]["bytes"], 5)
+            self.assertEqual(self.store.collect(100)["released_bytes"], 0)
+            with self.store._db() as db:
+                self.assertEqual(db.execute("SELECT id,asset_id FROM claims").fetchall(),
+                                 [(claim_id, self.asset)])
+            with self.assertRaisesRegex(ValueError, "active owner of the same Store"):
+                with protect_native_source_claims(self.store, (claim_id,)):
+                    self.fail("source claims must not create owners")
+            with protect_native_controls(self.store, run_id="parent", claim_ids=("stage",),
+                                         reservation_ids=("reservation",), work_directory=path):
+                outer = current_native_artifact_scope()
+                with self.assertRaisesRegex(RuntimeError, "unknown"):
+                    with protect_native_source_claims(self.store, (claim_id,)):
+                        expected = dict(outer, claim_ids=("stage", claim_id))
+                        self.assertEqual(current_native_artifact_scope(), expected)
+                        raise RuntimeError("unknown")
+                self.assertIs(current_native_artifact_scope(), outer)
+            self.assertIsNone(current_native_artifact_scope())
+        self.assertEqual(self.store.collect(100)["released_bytes"], 5)
+
     def test_dead_holder_and_live_worker_retain_every_bound_control(self) -> None:
         context = get_context("spawn")
         started, native_ready, native_release, native_done = (context.Event() for _ in range(4))
@@ -229,7 +262,9 @@ class NativeArtifactControlsTests(unittest.TestCase):
             self.assertEqual(self.store.collect(100)["released_bytes"], 0)
             self.assertEqual(self.store.run_status(run)["execution_status"], "running")
             with self.store._db() as db:
-                self.assertEqual(db.execute("SELECT COUNT(*) FROM claims").fetchone()[0], 1)
+                self.assertEqual(db.execute("""SELECT a.asset_id FROM claims a
+                    JOIN native_binding_controls c ON c.control_id=a.id WHERE c.binding_id=?""",
+                    (binding,)).fetchall(), [(self.asset,)])
                 self.assertEqual(db.execute("SELECT SUM(remaining) FROM reservations").fetchone()[0], 9)
                 self.assertEqual(db.execute("SELECT state FROM native_bindings WHERE id=?", (binding,)).fetchone()[0], "active")
             self.assertEqual(self.store.recover_controls(), [])

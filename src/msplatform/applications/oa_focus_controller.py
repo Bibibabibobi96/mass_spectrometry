@@ -39,8 +39,13 @@ def _write_json(session, path: Path, value: dict) -> Path:
 
 
 @contextmanager
-def hold_focus_runtime_checkpoint(store, path, *, cache_key, generation_sha256, electrode_count):
-    """Claim the original producer and hold its checkpoint plus every native member."""
+def hold_focus_runtime_checkpoint(store, path, *, cache_key, generation_sha256, electrode_count,
+                                  defer_member_verification=False, claim_id_sink=None):
+    """Claim the original producer and hold its checkpoint plus every native member.
+
+    Deferred callers retain the producer claim, but must hash every returned
+    member under write exclusion before native use.
+    """
     from msplatform.execution.native_source_guard import guard_ready_store_evidence
     from msplatform.inputs.oa_focus import current_focus_runtime_records
     from msplatform.io.manifest_records import record_path
@@ -60,7 +65,12 @@ def hold_focus_runtime_checkpoint(store, path, *, cache_key, generation_sha256, 
     members = current_focus_runtime_records(checkpoint, owner_run=origin_run,
         cache_key=cache_key, generation_sha256=generation_sha256, electrode_count=electrode_count)
     origin = origin_run / 'results/accelerator_runtime_checkpoint.json'
-    with guard_ready_store_evidence(store, file_record(origin_run / 'run_manifest.json', 'required_evidence')) as (manifest, hold):
+    member_keys = tuple(f'focus_runtime_pa{index}' for index in range(len(members)))
+    producer_record = file_record(origin_run / 'run_manifest.json', 'required_evidence')
+    custody = {'deferred_inputs': member_keys} if defer_member_verification else {}
+    if claim_id_sink is not None:
+        custody['claim_id_sink'] = claim_id_sink
+    with guard_ready_store_evidence(store, producer_record, **custody) as (manifest, hold):
         if (manifest.get('project'), manifest.get('mode')) != ('orthogonal_accelerator', 'component_focus_pa_build'):
             raise ValueError('Focus runtime checkpoint has another producer')
         outputs = [record for record in manifest['outputs'] if record_path(record) == origin]
@@ -70,12 +80,13 @@ def hold_focus_runtime_checkpoint(store, path, *, cache_key, generation_sha256, 
         hold(outputs, outputs_only=True)
         if load_json_object(origin) != checkpoint:
             raise ValueError('Focus runtime forwarded checkpoint differs from its original')
-        recorded = [manifest['inputs'].get(f'focus_runtime_pa{index}') for index in range(len(members))]
+        recorded = [manifest['inputs'].get(key) for key in member_keys]
         for expected, actual in zip(members, recorded, strict=True):
             if (not isinstance(actual, dict) or record_path(actual) != record_path(expected)
                     or any(actual.get(key) != expected[key] for key in ('exists', 'bytes', 'sha256', 'retention_role'))):
                 raise ValueError('Focus runtime member is not its original sealed producer input')
-        hold(recorded)
+        if not defer_member_verification:
+            hold(recorded)
         yield origin, tuple(recorded)
 
 def _publish_runtime_projection(session, *, result: dict, plan: dict, plan_bytes: bytes,

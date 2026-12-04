@@ -106,13 +106,31 @@ function Get-NativeAcceleratorRuntimeFamily {
   param(
     [Parameter(Mandatory)]$Session,
     [Parameter(Mandatory)][string]$ProviderReceiptPath,
+    [string]$AdmissionPath,
+    [string]$AdmissionSha256,
     [Parameter(Mandatory)][string]$Python,
     [Parameter(Mandatory)][string]$RepoRoot,
     [Parameter(Mandatory)][string]$SimionExe,
     [Parameter(Mandatory)]$ResourceLease,
     [Parameter(Mandatory)][string]$RunId
   )
-  $provider=Get-Content -LiteralPath $ProviderReceiptPath -Raw -Encoding UTF8|ConvertFrom-Json -Depth 60
+  if(-not$AdmissionPath-or$AdmissionSha256-notmatch'^[0-9a-fA-F]{64}$'){
+    throw 'OA native use requires an admitted Store checkpoint.'
+  }
+  $admissionBytes=[IO.File]::ReadAllBytes($AdmissionPath)
+  $admissionHash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($admissionBytes))
+  if($admissionHash-ne$AdmissionSha256){throw 'OA accelerator admission record differs.'}
+  $admission=[Text.Encoding]::UTF8.GetString($admissionBytes)|ConvertFrom-Json -AsHashtable -Depth 60
+  if($admission.schema_version-ne1){throw 'OA accelerator admission version differs.'}
+  if($admission.Contains('reason')){throw "OA native use has no admitted Store checkpoint: $($admission.reason)"}
+  $receiptPath=(Resolve-Path -LiteralPath $ProviderReceiptPath).Path
+  $receiptBytes=[IO.File]::ReadAllBytes($receiptPath)
+  if([string]$admission.provider.path-ne$receiptPath-or
+     [long]$admission.provider.bytes-ne$receiptBytes.LongLength-or
+     [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($receiptBytes))-ne[string]$admission.provider.sha256){
+    throw 'OA accelerator provider receipt differs from the original sealed producer.'
+  }
+  $provider=[Text.Encoding]::UTF8.GetString($receiptBytes)|ConvertFrom-Json -Depth 60
   if([string]$provider.role-ne'orthogonal_accelerator_mrtof_runtime_receipt'-or
      [string]$provider.status-ne'published_standalone_response_bank'-or
      $null-eq$provider.standalone_response_bank){throw 'Accelerator provider lacks its standalone response bank.'}
@@ -122,16 +140,18 @@ function Get-NativeAcceleratorRuntimeFamily {
   $binding=$provider.private_runtime_checkpoint
   if($null-eq$binding-or$null-eq$binding.checkpoint){throw 'Accelerator provider lacks its private runtime checkpoint.'}
   $checkpoint=(Resolve-Path -LiteralPath ([string]$binding.checkpoint.path)).Path
-  $checkpointFile=Get-Item -LiteralPath $checkpoint
-  if([int64]$checkpointFile.Length-ne[int64]$binding.checkpoint.bytes-or
-     (Get-FileHash -LiteralPath $checkpoint -Algorithm SHA256).Hash-ne[string]$binding.checkpoint.sha256){throw 'Accelerator private runtime checkpoint record differs.'}
-  $saved=Get-Content -LiteralPath $checkpoint -Raw -Encoding UTF8|ConvertFrom-Json -Depth 30
+  $checkpointBytes=[IO.File]::ReadAllBytes($checkpoint)
+  if([string]$admission.checkpoint.path-ne$checkpoint-or
+     [int64]$admission.checkpoint.bytes-ne[int64]$binding.checkpoint.bytes-or
+     [string]$admission.checkpoint.sha256-ne[string]$binding.checkpoint.sha256-or
+     $checkpointBytes.LongLength-ne[int64]$binding.checkpoint.bytes-or
+     [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($checkpointBytes))-ne[string]$binding.checkpoint.sha256){
+    throw 'Accelerator private runtime checkpoint record differs.'
+  }
+  $saved=[Text.Encoding]::UTF8.GetString($checkpointBytes)|ConvertFrom-Json -Depth 30
   $directory=(Resolve-Path -LiteralPath ([string]$saved.directory)).Path
   if($null-ne$Session.PSObject.Properties['accelerator_guards']){foreach($guard in $Session.accelerator_guards){$guard.Dispose()}}
   if($null-ne$Session.PSObject.Properties['accelerator_execution_alias']-and$Session.accelerator_execution_alias){Remove-RunExecutionAlias -ExecutionAlias $Session.accelerator_execution_alias -TargetDirectory ([string]$Session.accelerator_runtime_directory)}
-  $alias=New-RunExecutionAlias -TargetDirectory $directory
-  $Session|Add-Member -NotePropertyName accelerator_execution_alias -NotePropertyValue $alias.execution_alias -Force
-  $Session|Add-Member -NotePropertyName accelerator_runtime_directory -NotePropertyValue $directory -Force
   $expected=@(0..$ids.Count|ForEach-Object{'orthogonal_accelerator_focus.pa'+$_})
   if([string]$saved.role-ne'orthogonal_accelerator_shared_runtime_checkpoint'-or[string]$saved.status-ne'prepared'-or
      [string]$saved.generation_sha256-ne[string]$provider.pa_family.generation_sha256-or
@@ -139,8 +159,42 @@ function Get-NativeAcceleratorRuntimeFamily {
      [IO.Path]::GetFullPath([string]$binding.directory)-ne$directory-or
      [IO.Path]::GetFullPath([string]$binding.controller_path)-ne[IO.Path]::GetFullPath((Join-Path $directory $expected[0]))-or
      @($saved.members).Count-ne$expected.Count-or@(Compare-Object @($saved.members.name) $expected).Count-ne0){throw 'Accelerator runtime checkpoint belongs to another field identity.'}
-  foreach($record in @($saved.members)){$file=Get-Item -LiteralPath (Join-Path $directory ([string]$record.name));if($file.Length-ne[int64]$record.bytes-or-not$file.IsReadOnly){throw 'Accelerator runtime checkpoint member differs.'}}
-  $guards=@();foreach($name in $expected){$guards+=,[IO.File]::Open((Join-Path $directory $name),[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)}
+  if($saved.schema_version-ne2-or@($admission.members).Count-ne$expected.Count){
+    throw 'Accelerator native use requires the admitted v2 member inventory.'
+  }
+  $directoryItem=Get-Item -LiteralPath $directory -Force
+  $actual=@(Get-ChildItem -LiteralPath $directory -Force)
+  if((-not$directoryItem.PSIsContainer)-or
+     ($directoryItem.Attributes-band[IO.FileAttributes]::ReparsePoint)-or
+     $actual.Count-ne$expected.Count-or
+     @(Compare-Object @($actual.Name) $expected -CaseSensitive).Count-ne0-or
+     @($actual|Where-Object{$_.PSIsContainer-or($_.Attributes-band[IO.FileAttributes]::ReparsePoint)}).Count-ne0){
+    throw 'Accelerator runtime checkpoint directory inventory differs.'
+  }
+  $guards=[Collections.Generic.List[IO.FileStream]]::new()
+  try {
+    for($index=0;$index-lt$expected.Count;$index++){
+      $record=$saved.members[$index]
+      $authorized=$admission.members[$index]
+      $path=Join-Path $directory $expected[$index]
+      if($record.name-cne$expected[$index]-or[string]$authorized.path-ne$path-or
+         [int64]$authorized.bytes-ne[int64]$record.bytes-or[string]$authorized.sha256-ne[string]$record.sha256){
+        throw 'Accelerator member differs from the original sealed producer.'
+      }
+      $stream=[IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+      $guards.Add($stream)
+      if($stream.Length-ne[int64]$authorized.bytes-or-not(Get-Item -LiteralPath $path).IsReadOnly-or
+         (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash-ne[string]$authorized.sha256){
+        throw 'Accelerator runtime checkpoint member differs.'
+      }
+    }
+    $alias=New-RunExecutionAlias -TargetDirectory $directory
+  } catch {
+    foreach($stream in $guards){$stream.Dispose()}
+    throw
+  }
+  $Session|Add-Member -NotePropertyName accelerator_execution_alias -NotePropertyValue $alias.execution_alias -Force
+  $Session|Add-Member -NotePropertyName accelerator_runtime_directory -NotePropertyValue $directory -Force
   $Session|Add-Member -NotePropertyName accelerator_guards -NotePropertyValue $guards -Force
   $Session|Add-Member -NotePropertyName accelerator_checkpoint_path -NotePropertyValue $checkpoint -Force
   return [pscustomobject]@{

@@ -438,19 +438,26 @@ class ArtifactStore:
     @contextmanager
     def claim_with_records(self, asset_id: str):
         """Hold one ready asset and read its sealed member identities from the catalog."""
-        with self.claim(asset_id) as path:
+        with self.claim_token_with_records(asset_id) as (_, path, records):
+            yield path, records
+
+    @contextmanager
+    def claim_token_with_records(self, asset_id: str, *, verify: bool = False):
+        """Hold a ready asset and expose this exact claim for native binding."""
+        with self.claim_token(asset_id) as (claim_id, path):
             with self._db() as db:
                 row = db.execute("SELECT records FROM assets WHERE id=? AND state='ready'", (asset_id,)).fetchone()
             if row is None:
                 raise ValueError("asset is no longer ready")
-            yield path, json.loads(row[0])
+            records = json.loads(row[0])
+            if verify and _records(path) != records:
+                raise ValueError("published asset is incomplete or modified")
+            yield claim_id, path, records
 
     @contextmanager
     def claim_verified(self, asset_id: str):
         """Hold and revalidate one explicitly identified ready asset."""
-        with self.claim_with_records(asset_id) as (path, records):
-            if _records(path) != records:
-                raise ValueError("published asset is incomplete or modified")
+        with self.claim_token_with_records(asset_id, verify=True) as (_, path, _records_by_name):
             yield path
 
     def _release_claim(self, claim_id: str) -> None:

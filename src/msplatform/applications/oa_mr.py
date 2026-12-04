@@ -116,6 +116,64 @@ def _guard_request_sources(stack: ExitStack, request: Mapping[str, Any]) -> None
         hold(Path(publication["generation_directory"]) / "cache_manifest.json")
 
 
+def _hold_native_accelerator(stack: ExitStack, store, request, runtime_receipt, *,
+                             claim_id_sink):
+    """Hold the exact OA checkpoint selected by this native runtime bundle."""
+    from msplatform.applications.oa_focus_controller import hold_focus_runtime_checkpoint
+    from msplatform.applications.oa_mr_runtime import resolve_native_system_runtime_bundle
+    from msplatform.execution.native_source_guard import guard_scientific_store_evidence
+
+    bundle_path = request.get('native_system_runtime_bundle_path')
+    if not bundle_path:
+        raise ValueError('Native OA–MR flight requires a native system runtime bundle')
+    bundle_path = Path(bundle_path)
+    selected = resolve_native_system_runtime_bundle(bundle_path, native_corridor_runtime_receipt=runtime_receipt)
+    receipt_path = selected['accelerator']
+    if receipt_path != receipt_path.parent.parent / 'results/mrtof_runtime_receipt.json':
+        raise ValueError('Native OA–MR accelerator must select the canonical OA provider receipt')
+    manifest_path = receipt_path.parent.parent / 'run_manifest.json'
+    manifest, hold = stack.enter_context(guard_scientific_store_evidence(
+        store, file_record(manifest_path, 'required_evidence')))
+    if (manifest.get('project'), manifest.get('mode')) != ('orthogonal_accelerator', 'component_focus_mr_handoff'):
+        raise ValueError('Native OA–MR accelerator receipt has a different Store producer')
+    outputs = [record for record in manifest['outputs']
+               if Path(record['path']) == receipt_path and record.get('retention_role') == 'required_evidence']
+    if len(outputs) != 1:
+        raise ValueError('Native OA–MR accelerator receipt is not a unique sealed provider output')
+    hold(outputs, outputs_only=True)
+    # Match the claimed bytes to the already guarded bundle, not a substitute
+    # receipt at the same path. The trial release/campaign is not the PA source.
+    entry = next(item for item in _read(bundle_path)['components'] if item['role'] == 'accelerator')
+    provider = _read(receipt_path)
+    family = provider['pa_family']
+    declaration = entry.get('provider_pa_family')
+    trial = _read(Path(request['accelerator_provider_receipt_path']))['pa_family']
+    keys = ('cache_key', 'generation_sha256')
+    if (outputs[0]['sha256'].upper() != entry['provider_receipt_sha256'].upper()
+            or not isinstance(declaration, Mapping) or not isinstance(trial, Mapping)
+            or any(family[key] != declaration.get(key) or family[key] != trial.get(key) for key in keys)):
+        raise ValueError('Native OA–MR accelerator differs from the declared OA PA family')
+    private = provider['private_runtime_checkpoint']
+    checkpoint = validate_file_record(dict(private['checkpoint'], exists=True), 'OA accelerator checkpoint')
+    checkpoint_path = Path(checkpoint['path'])
+    stack.enter_context(guarded_file_identity(checkpoint_path, expected_bytes=checkpoint['bytes'],
+                                              expected_sha256=checkpoint['sha256']))
+    origin, members = stack.enter_context(hold_focus_runtime_checkpoint(
+        store, checkpoint_path, cache_key=family['cache_key'], generation_sha256=family['generation_sha256'],
+        electrode_count=len(provider['standalone_response_bank']['response_ids']),
+        defer_member_verification=True, claim_id_sink=claim_id_sink))
+    controller = Path(members[0]['path'])
+    if (private.get('member_count') != len(members)
+            or Path(private['controller_path']).resolve(strict=True) != controller
+            or Path(private['directory']).resolve(strict=True) != controller.parent):
+        raise ValueError('Native OA–MR accelerator runtime path differs from the authenticated PA members')
+    from msplatform.execution.native_source_guard import registered_store_stage
+
+    producer_manifest = file_record(origin.parent.parent / 'run_manifest.json', 'required_evidence')
+    _, original_asset_id, _ = registered_store_stage(store, producer_manifest)
+    return dict(schema_version=1, provider=outputs[0], checkpoint=checkpoint, members=members), original_asset_id
+
+
 def _guard_static_sources(stack: ExitStack, binding_path: Path) -> None:
     """Hold the same sealed static field and response layers used by the controller."""
     from msplatform.applications.static_field_binding import load_binding
@@ -181,6 +239,60 @@ def _guard_continuation(stack: ExitStack, parent: Path, *, native_family_manifes
         raise ValueError("Continuation protection projection changed during Store admission")
 
 
+def _retain_native_gui_sources(session, request, store, accelerator_admission, accelerator_asset_id,
+                               native_family_binding=None):
+    """Keep the original fields through and beyond publication of a retained workbench."""
+    receipt_path = session.artifact_run_dir / 'results/gui_workbench_receipt.json'
+    if accelerator_asset_id is None or not receipt_path.is_file():
+        return
+    scope = current_managed_native_store()
+    if scope is None or not scope['retain_source_assets']:
+        return
+    if scope['store'] is not store:
+        raise ValueError('Retained native workbench requires the publishing Store')
+    receipt = _read(receipt_path)
+    if (receipt.get('role'), receipt.get('status')) != ('simion_gui_review_workbench', 'success'):
+        raise ValueError('Retained native workbench receipt is not successful')
+    if Path(receipt['source_accelerator_pa']) != Path(accelerator_admission['members'][0]['path']):
+        raise ValueError('Retained native workbench changed its admitted accelerator source')
+
+    from msplatform.execution.native_source_guard import registered_store_stage
+
+    bundle = _read(Path(request['native_system_runtime_bundle_path']))
+    dependencies = {item['role']: item for item in receipt['pa_dependencies']}
+    asset_ids = {accelerator_asset_id}
+    with ExitStack() as pending:
+        if native_family_binding is not None:
+            _, mr_asset_id, _ = registered_store_stage(store, native_family_binding['producer_manifest'])
+            asset_ids.add(mr_asset_id)
+            pending.enter_context(store.claim(mr_asset_id))
+        for entry in bundle['components']:
+            role = entry['role']
+            if role not in ('global_fallback', 'detector'):
+                continue
+            pa_path = Path(entry['pa_path']).resolve(strict=True)
+            dependency = dependencies[role]
+            if (Path(dependency['path']).resolve(strict=True) != pa_path
+                    or dependency['source'] != entry):
+                raise ValueError('Retained native workbench changed its admitted ' + role + ' source')
+            if not pa_path.is_relative_to(store.root):
+                continue  # Explicit external dependency stays in the GUI receipt.
+            manifest = file_record(Path(entry['source_manifest_path']), 'required_evidence')
+            _, identity, _ = registered_store_stage(store, manifest)
+            if manifest['sha256'].upper() != entry['source_manifest_sha256'].upper():
+                raise ValueError('Retained native workbench changed its source manifest')
+            asset, records = pending.enter_context(store.claim_with_records(identity))
+            selected = records.get(pa_path.relative_to(asset).as_posix()) if pa_path.is_relative_to(asset) else None
+            if (not selected or selected['bytes'] != entry['bytes']
+                    or selected['sha256'].upper() != entry['sha256'].upper()):
+                raise ValueError('Retained native workbench field is not its Store producer output')
+            asset_ids.add(identity)
+        # Bridge the original PA until the parent can commit its durable reference.
+        pending.enter_context(store.claim(accelerator_asset_id))
+        scope['lifetime'].enter_context(pending.pop_all())
+    scope['required_source_assets'].update(asset_ids)
+
+
 def _declare_payload(session: RunSession) -> list[Path]:
     for path in session.artifact_run_dir.rglob("*"):
         if path.is_file() and path.name != "run_manifest.json" and str(path) not in session.file_roles:
@@ -209,7 +321,8 @@ def _declare_payload(session: RunSession) -> list[Path]:
 def _execute(session: RunSession, *, artifact_store: Any, request: Mapping[str, Any],
              request_record: Mapping[str, Any], controller_record: Mapping[str, Any],
              retention: Mapping[str, Any], committed_new_bytes: int,
-             transport_record: Mapping[str, Any], wire_record: Mapping[str, Any], native_family_binding=None) -> dict[str, Any]:
+             transport_record: Mapping[str, Any], wire_record: Mapping[str, Any], native_family_binding=None,
+             accelerator_admission=None, accelerator_claim_ids=(), accelerator_asset_id=None) -> dict[str, Any]:
     try:
         frozen_request = freeze_file(Path(request_record["path"]),
             session.input_dir / "oa_mr_request.json", retention_role="required_evidence")
@@ -241,17 +354,29 @@ def _execute(session: RunSession, *, artifact_store: Any, request: Mapping[str, 
             binding_record = file_record(binding_path, 'required_evidence')
             session.add_input('native_family_binding', binding_record)
             arguments.extend(('-NativeFamilyBindingPath', str(binding_path)))
+        admission_record = None
+        if accelerator_admission is not None:
+            admission_path = session.declare_file(session.input_dir / 'oa_accelerator_admission.json', 'required_evidence')
+            admission_path.write_text(json.dumps(accelerator_admission, allow_nan=False) + '\n', encoding='utf-8')
+            admission_record = file_record(admission_path, 'required_evidence')
+            session.add_input('oa_accelerator_admission', admission_record)
+            arguments.extend(('-AcceleratorAdmissionPath', str(admission_path),
+                              '-AcceleratorAdmissionSha256', admission_record['sha256']))
         environment = {
             "MASS_SPECTROMETRY_OA_MR_CAPACITY_JSON": json.dumps(session.capacity_session, default=str),
             "MASS_SPECTROMETRY_OA_MR_ARTIFACT_STORE_ROOT": str(artifact_store.root),
             "MASS_SPECTROMETRY_OA_MR_RETENTION_JSON": json.dumps(retention),
         }
-        receipt = session.run_process(OPERATION_ID,
-            executable=session.context.powershell_executable, arguments=arguments,
-            role="SIMION", stage="mrtof_flight",
-            limits={"transient_run_directory_bytes": committed_new_bytes},
-            environment=environment,
-            immutable_input_records=(request_record, controller_record, transport_record, wire_record, frozen_request, frozen_controller, frozen_transport, frozen_wire, *([binding_record] if binding_record else [])))
+        from msplatform.execution.native_artifact_controls import protect_native_source_claims
+        with protect_native_source_claims(artifact_store, accelerator_claim_ids):
+            receipt = session.run_process(OPERATION_ID,
+                executable=session.context.powershell_executable, arguments=arguments,
+                role="SIMION", stage="mrtof_flight",
+                limits={"transient_run_directory_bytes": committed_new_bytes},
+                environment=environment,
+                immutable_input_records=(request_record, controller_record, transport_record, wire_record,
+                    frozen_request, frozen_controller, frozen_transport, frozen_wire,
+                    *(record for record in (binding_record, admission_record) if record is not None)))
         if receipt["observation"]["exit_code"] != 0:
             raise RuntimeError("OA–MR scientific controller failed; see its frozen summary and logs")
         summary_path = session.artifact_run_dir / "summary.json"
@@ -259,6 +384,8 @@ def _execute(session: RunSession, *, artifact_store: Any, request: Mapping[str, 
         if summary.get("role") != "mrtof_finite_3d_two_prism_voltage_trial" or summary.get("status") != "success":
             raise ValueError("OA–MR controller did not publish its scientific success summary")
         outputs = _declare_payload(session)
+        _retain_native_gui_sources(session, request, artifact_store, accelerator_admission,
+                                   accelerator_asset_id, native_family_binding)
         return dict(status="success", summary=summary,
             output_paths=outputs, required_output_paths=[summary_path],
             retention_preserve_paths=[], manifest_extra_fields={})
@@ -323,6 +450,9 @@ def _run_oa_mr(*, context: ExecutionContext, artifact_store: Any, request_path: 
             with owner as active:
                 scope = parent if parent is not None else active
                 native_family_binding = None
+                accelerator_admission = None
+                accelerator_claim_ids = []
+                accelerator_asset_id = None
                 if not request.get('field_binding_path'):
                     from msplatform.applications.mr_native_family import hold_native_family
                     publication = _read(Path(request['native_corridor_bank_run_path'])/'results/pa_family_cache_publication.json')
@@ -332,6 +462,23 @@ def _run_oa_mr(*, context: ExecutionContext, artifact_store: Any, request_path: 
                     native_family_binding = dict(native_family_binding,
                         runtime_receipt=_read(Path(native_family_binding['family_receipt']['path']))['runtime_receipt'])
                     commitment.extend((request['native_family_manifest'], native_family_binding['family_receipt']))
+                    if request.get('batch_continuation_run_path'):
+                        # No PA bytes are consumed until the one continuation plan needs
+                        # native work. A cold-only merge does not require PA admission.
+                        with ExitStack() as pending:
+                            try:
+                                accelerator_admission, accelerator_asset_id = _hold_native_accelerator(
+                                    pending, artifact_store, request, native_family_binding['runtime_receipt'],
+                                    claim_id_sink=accelerator_claim_ids.append)
+                            except (KeyError, FileNotFoundError, ValueError) as error:
+                                accelerator_claim_ids.clear()
+                                accelerator_admission = dict(schema_version=1, reason=str(error))
+                            else:
+                                guards.enter_context(pending.pop_all())
+                    else:
+                        accelerator_admission, accelerator_asset_id = _hold_native_accelerator(
+                            guards, artifact_store, request, native_family_binding['runtime_receipt'],
+                            claim_id_sink=accelerator_claim_ids.append)
                 try:
                     result = run_managed_stage(context, artifact_store=artifact_store,
                         descriptor=dict(project="instrument_assembly", mode=MODE,
@@ -344,7 +491,8 @@ def _run_oa_mr(*, context: ExecutionContext, artifact_store: Any, request_path: 
                         action=partial(_execute, artifact_store=artifact_store, request=request, request_record=request_record,
                             controller_record=controller_record, retention=retention,
                             committed_new_bytes=committed, transport_record=transport_record, wire_record=wire_record,
-                            native_family_binding=native_family_binding),
+                            native_family_binding=native_family_binding, accelerator_admission=accelerator_admission,
+                            accelerator_claim_ids=tuple(accelerator_claim_ids), accelerator_asset_id=accelerator_asset_id),
                         action_record=file_record(Path(__file__).resolve(), "required_evidence"),
                         completion_api=_completion_policy, use_short_execution_path=True)
                     if parent is None:

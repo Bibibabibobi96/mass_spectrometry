@@ -156,7 +156,9 @@ def registered_store_stage(store, manifest_record):
 
 
 @contextmanager
-def _guard_store_stage_evidence(store, manifest_record: Mapping[str, Any], *, ready: bool, scientific: bool = False, registered_stage=None):
+def _guard_store_stage_evidence(store, manifest_record: Mapping[str, Any], *, ready: bool,
+                                scientific: bool = False, registered_stage=None,
+                                deferred_inputs: tuple[str, ...] = (), claim_id_sink=None):
     """Hold a proved terminal Store stage and selected manifest-bound records.
 
     Failed assets are not eligible for Store GC. This guard never promotes them
@@ -188,11 +190,24 @@ def _guard_store_stage_evidence(store, manifest_record: Mapping[str, Any], *, re
     if asset != store.root.joinpath(*parts[:4]):
         raise ValueError('failed Store stage identity differs')
     sealed = json.loads(row[2])
+    if deferred_inputs and (not ready or scientific
+            or len(set(deferred_inputs)) != len(deferred_inputs)
+            or not all(isinstance(name, str) and name for name in deferred_inputs)):
+        raise ValueError('deferred stage inputs require a ready native producer and unique keys')
+    if claim_id_sink is not None and not ready:
+        raise ValueError('only ready Store producers expose a claim for a native consumer')
     with ExitStack() as stack:
-        if ready and stack.enter_context(store.claim_verified(parts[3])) != asset:
-            raise ValueError('ready Store stage claim identity differs')
+        claim_id = None
+        if ready:
+            if deferred_inputs or claim_id_sink is not None:
+                claim_id, claimed, claim_records = stack.enter_context(
+                    store.claim_token_with_records(parts[3], verify=not deferred_inputs))
+                if claimed != asset or claim_records != sealed:
+                    raise ValueError('ready Store stage claim identity differs')
+            elif stack.enter_context(store.claim_verified(parts[3])) != asset:
+                raise ValueError('ready Store stage claim identity differs')
         held = set()
-        def hold(record):
+        def hold(record, *, read_content=True):
             value = validate_file_record(record, 'failed stage evidence')
             item = record_path(value).resolve(strict=True)
             if not item.is_relative_to(asset):
@@ -201,7 +216,7 @@ def _guard_store_stage_evidence(store, manifest_record: Mapping[str, Any], *, re
             if (not known or known['bytes'] != value['bytes']
                     or known['sha256'].upper() != value['sha256'].upper()):
                 raise ValueError('failed evidence differs from its sealed identity')
-            if item not in held:
+            if read_content and item not in held:
                 stack.enter_context(guarded_file_identity(item, expected_bytes=value['bytes'], expected_sha256=value['sha256']))
                 held.add(item)
             return item
@@ -227,11 +242,15 @@ def _guard_store_stage_evidence(store, manifest_record: Mapping[str, Any], *, re
                 elif candidates.count(record) != 1:
                     raise ValueError('selected record is not uniquely bound by the stopped manifest')
                 hold(record)
-        for record in manifest.get('inputs', {}).values():
-            if isinstance(record, dict) and isinstance(record.get('path'), str):
-                item = record_path(record)
-                if item.is_absolute() and item.resolve().is_relative_to(asset):
-                    hold(record)
+        if not set(deferred_inputs) <= set(inputs) or set(deferred_inputs) & {'execution_request', 'run_config'}:
+            raise ValueError('deferred inputs are not explicit producer payloads')
+        for key, record in inputs.items():
+            owned = (isinstance(record, dict) and isinstance(record.get('path'), str)
+                     and record_path(record).is_absolute() and record_path(record).resolve().is_relative_to(asset))
+            if key in deferred_inputs and not owned:
+                raise ValueError('deferred stage input is not owned by its producer')
+            if owned:
+                hold(record, read_content=key not in deferred_inputs)
         def output(name):
             matches = [record for record in outputs if Path(record['path']).name == name]
             if len(matches) != 1:
@@ -344,6 +363,8 @@ def _guard_store_stage_evidence(store, manifest_record: Mapping[str, Any], *, re
             if (len(proof_releases) != 1 or proof_releases[0].get('completion_receipt', {}).get('host_release')
                     != release.get('completion_receipt', {}).get('host_release')):
                 raise ValueError('failed stage host release proof differs')
+        if claim_id_sink is not None:
+            claim_id_sink(claim_id)
         yield manifest, hold_records
         if scientific:
             require_completed_terminal_publication(path)
@@ -357,9 +378,15 @@ def guard_stopped_store_evidence(store, manifest_record: Mapping[str, Any]):
 
 
 @contextmanager
-def guard_ready_store_evidence(store, manifest_record: Mapping[str, Any]):
-    """Claim and hold a successful v2 stage with matching writer/host bindings."""
-    with _guard_store_stage_evidence(store, manifest_record, ready=True) as evidence:
+def guard_ready_store_evidence(store, manifest_record: Mapping[str, Any], *,
+                               deferred_inputs: tuple[str, ...] = (), claim_id_sink=None):
+    """Hold ready producer evidence; deferred inputs are catalog-bound, not opened.
+
+    A consumer that defers the named payloads must verify their contents on a
+    held handle before use, while this Store claim remains active.
+    """
+    with _guard_store_stage_evidence(store, manifest_record, ready=True,
+                                     deferred_inputs=deferred_inputs, claim_id_sink=claim_id_sink) as evidence:
         yield evidence
 
 

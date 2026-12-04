@@ -37,6 +37,8 @@ param(
   [double]$AcceleratorSourceYOffsetMm=0.0,
   [Nullable[double]]$AcceleratorYAnchorMm=$null,
   [string]$NativeFamilyBindingPath='',
+  [string]$AcceleratorAdmissionPath='',
+  [string]$AcceleratorAdmissionSha256='',
   [string]$InheritedHostResourceLeaseJson='',
   [switch]$RetainGuiWorkbench,
   [Parameter(Mandatory)][string]$RunId,
@@ -372,6 +374,13 @@ try{
     $expectedBinding=Join-Path $package.input_dir 'native_family_binding.json'
     if(-not[string]::Equals([IO.Path]::GetFullPath($NativeFamilyBindingPath),[IO.Path]::GetFullPath($expectedBinding),[StringComparison]::OrdinalIgnoreCase)){throw 'Native family binding is not this stage owned input.'}
     $configuration.inputs.native_family_binding=$NativeFamilyBindingPath
+    if($AcceleratorAdmissionPath){
+      $expectedAdmission=Join-Path $package.input_dir 'oa_accelerator_admission.json'
+      if(-not[string]::Equals([IO.Path]::GetFullPath($AcceleratorAdmissionPath),[IO.Path]::GetFullPath($expectedAdmission),[StringComparison]::OrdinalIgnoreCase)){
+        throw 'OA accelerator admission is not this stage owned input.'
+      }
+      $configuration.inputs.oa_accelerator_admission=$AcceleratorAdmissionPath
+    }
     Write-RunJson -Path $runConfig -Depth 50 -Value $configuration
   }
   $sourceAnalyzer=[string]$nativeSystemRuntimePaths.global_fallback
@@ -744,12 +753,12 @@ try{
     $failureStage='prepare_accelerator_runtime_family'
     $temporaryAcceleratorRuntimeSession=[pscustomobject]@{}
     $acceleratorSession=$temporaryAcceleratorRuntimeSession
-    $writerCompletion.stopped=$false
+    # Admission and alias creation are synchronous; neither starts a writer.
     $acceleratorRuntime=Get-NativeAcceleratorRuntimeFamily -Session $acceleratorSession `
       -ProviderReceiptPath $acceleratorProviderBinding -Python $python -RepoRoot $script:pythonRoot `
+      -AdmissionPath $AcceleratorAdmissionPath -AdmissionSha256 $AcceleratorAdmissionSha256 `
       -SimionExe $simion -ResourceLease $resourceLease -RunId $RunId
     $resourceLease=$acceleratorRuntime.resource_lease;$sourceAccelerator=[string]$acceleratorRuntime.controller_path
-    $writerCompletion.stopped=$true
     $persistentAcceleratorController=if($null-ne$acceleratorRuntime.PSObject.Properties['persistent_controller_path']){[string]$acceleratorRuntime.persistent_controller_path}else{$sourceAccelerator}
     $iobAcceleratorInput=$sourceAccelerator
     $nativeOrigins=@(@($pose.origins_mm.analyzer),@($nativeBankCache.identity.grid_phase.origin_mm),@($pose.origins_mm.accelerator),@($pose.origins_mm.detector))
