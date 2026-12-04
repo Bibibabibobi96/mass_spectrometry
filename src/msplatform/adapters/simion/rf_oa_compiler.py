@@ -7,7 +7,6 @@ import itertools
 import math
 from collections.abc import Mapping
 
-from msplatform.assembly.model import Assembly
 from msplatform.adapters.simion.model_types import CompiledSimionGeometry
 from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.adapters.simion.gem_primitives import format_number, grounded_pa_face_lines
@@ -60,12 +59,9 @@ def _local_point(gu, pose, box, cells):
     return [sum(pose.rotation[i][j] * (world[i] - pose.translation_mm[i]) for i in range(3)) for j in range(3)]
 
 
-def compile_rf_oa_geometry(assembly: Assembly, *, numerics: Mapping) -> CompiledSimionGeometry:
-    """Compile selected whole components; field coupling and tracing remain unproven."""
-    if not isinstance(assembly, Assembly):
-        raise ValueError("RF–OA geometry requires a canonical Assembly")
-    fresh = Assembly(assembly.composition_plan, assembly.components)
-    plan, components, sources = fresh.composition_plan, fresh.components_resolved, fresh.components_source
+def compile_rf_oa_geometry(*, plan: Mapping, components: Mapping, sources: Mapping,
+                           numerics: Mapping) -> CompiledSimionGeometry:
+    """Render admitted whole components; field coupling and tracing remain unproven."""
     names = plan["scope"]["instance_ids"]
     rf = [n for n in names if plan["components"][n]["component_id"] == "rf_multipole_ion_optics"]
     oa = [n for n in names if plan["components"][n]["component_id"] == "orthogonal_accelerator"]

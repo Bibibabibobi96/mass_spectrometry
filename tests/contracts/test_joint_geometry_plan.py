@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
+from msplatform.applications.capability_planning import compile_admitted_simion_geometry
 
 import copy
 import unittest
@@ -20,7 +21,7 @@ class JointGeometryPlanTests(unittest.TestCase):
         fixture = ip_fixture.IpCompilerTests()
         fixture.setUp()
         self.fixture = fixture
-        self.compiled = compile_assembly_geometry(fixture.assembly, numerics=fixture.numerics)
+        self.compiled = compile_admitted_simion_geometry(fixture.assembly, numerics=fixture.numerics)
         self.root = (Path.cwd() / "inert-joint-geometry-plan").resolve()
         size, sha = STRUCTURAL_SEEDS[1]
         self.seed = dict(path=str(self.root / "seed.iob"), bytes=size, sha256=sha)

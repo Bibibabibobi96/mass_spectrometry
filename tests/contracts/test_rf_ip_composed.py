@@ -1,6 +1,6 @@
 """Joint RF-IP planner, gas, Program, and replay identity; no native solver."""
 
-from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
+from msplatform.applications.capability_planning import compile_admitted_simion_geometry
 import copy
 import json
 import subprocess
@@ -40,7 +40,7 @@ class ComposedRfIpHs1Tests(unittest.TestCase):
         bounds = copy.deepcopy(original.numerics)
         bounds['parent_domain']['pa_bounds_mm']['x_min'] += 5
         bounds['parent_domain']['pa_bounds_mm']['x_max'] += 5
-        compiled = compile_assembly_geometry(assembly, numerics=bounds)
+        compiled = compile_admitted_simion_geometry(assembly, numerics=bounds)
         model = compile_prepared_model(compiled, compiled.components_resolved, drive=fixture.drive, physics=RF_IP_PHYSICS)
         _, _, packet, clocks, propagation, numerics = rf_tracing_case()
         first=packet['rows'][0]

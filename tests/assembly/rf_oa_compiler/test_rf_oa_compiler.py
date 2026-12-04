@@ -1,6 +1,6 @@
 """Pure public RF-OA joint geometry tests against versioned provider examples."""
 
-from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
+from msplatform.applications.capability_planning import compile_admitted_simion_geometry
 
 import copy
 import json
@@ -12,7 +12,7 @@ from msplatform.assembly.factory import assemble
 from msplatform.components.catalog import resolve_component
 from msplatform.components.rf_multipole.electrode_topology import build_electrode_topology
 from msplatform.components.orthogonal_accelerator.geometry_members import iter_geometry_members
-from msplatform.adapters.simion.rf_oa_compiler import compile_rf_oa_geometry
+from msplatform.capabilities import capabilities
 
 
 def check_variant(variant):
@@ -21,12 +21,11 @@ def check_variant(variant):
     rf = resolve_component(example["component_requests"]["multipole"])
     oa = resolve_component(exoa["component_requests"][variant])
     recipe = copy.deepcopy(example["composition"])
-    recipe["schema_version"] = 3
-    recipe.pop("containments", None)
+    recipe["containments"] = []
     recipe["instances"] = recipe["instances"][:2]
     r, o = recipe["instances"]
     r["transform"]["translation_mm"] = [-rf.assembly_interface["ports"]["mechanical_exit"]["center_mm"][2], 0, 0]
-    o.update(instance_id="oa", project_id="orthogonal_accelerator")
+    o.update(instance_id="oa", component_id="orthogonal_accelerator")
     o["transform"]["from_frame_id"] = oa.assembly_interface["local_frame_id"]
     rot = [[1, 0, 0], [0, 1, 0], [0, 0, 1]] if variant == "three" else [[0, 1, 0], [-1, 0, 0], [0, 0, 1]]
     o["transform"]["rotation"] = rot
@@ -56,7 +55,7 @@ def check_variant(variant):
             "oa": {x: i + 101 for i, x in enumerate(oag)},
         },
     )
-    result = compile_rf_oa_geometry(ass, numerics=num)
+    result = compile_admitted_simion_geometry(ass, numerics=num)
     samples = result.frontend_geometry["raw_physical_samples"]["parent"]
     members = iter_geometry_members(oa.resolved_design)
     assert {m["member_id"] for m in members} <= {s["label"] for s in samples if s.get("metal") is not False}
@@ -78,8 +77,19 @@ def check_variant(variant):
     )
     assert rf_body.rstrip() in result.frontend_gems["parent"]
     print(variant, len(result.frontend_gems["parent"]), len(samples))
-    public = compile_assembly_geometry(ass, numerics=num)
-    assert public.frontend_gems == result.frontend_gems
+    query = dict(schema_version=1, operation="compile_geometry", arguments=dict(assembly=ass, numerics=num))
+    from unittest.mock import patch
+    from msplatform.adapters.simion import rf_oa_compiler
+    with patch.object(rf_oa_compiler, "Assembly", new=object(), create=True):
+        assert capabilities(query)["contract_status"] == "accepted"
+    from dataclasses import asdict
+    from msplatform.io.file_identity import canonical_json_sha256
+
+    expected = {
+        "three": "6D0839EBE87EAF775C22F3F0A693FEA9232CECFE1FF7107EC33E579D4FEA7620",
+        "two": "A0F84F4D88D9FC630F91B0A5F7C366C4042BFBA3F8A9B88B165110420F2A15BE",
+    }
+    assert canonical_json_sha256(asdict(result)) == expected[variant]
     from msplatform.components.catalog import _from_provider
 
     payload = json.loads(
@@ -94,12 +104,12 @@ def check_variant(variant):
         )
         for name in payload["source"]
     }
-    roundtrip = compile_assembly_geometry(assemble(recipe, restored), numerics=num)
+    roundtrip = compile_admitted_simion_geometry(assemble(recipe, restored), numerics=num)
     assert roundtrip.frontend_gems == result.frontend_gems
     bad = copy.deepcopy(num)
     bad["parent_domain"]["pa_bounds_mm"]["x_min"] = -5
     try:
-        compile_assembly_geometry(ass, numerics=bad)
+        compile_admitted_simion_geometry(ass, numerics=bad)
     except ValueError:
         pass
     else:
@@ -107,7 +117,7 @@ def check_variant(variant):
     bad = copy.deepcopy(num)
     bad["electrode_group_native_ids"]["oa"][oag[0]] = 1
     try:
-        compile_assembly_geometry(ass, numerics=bad)
+        compile_admitted_simion_geometry(ass, numerics=bad)
     except ValueError:
         pass
     else:
@@ -117,15 +127,13 @@ def check_variant(variant):
         forged._components["oa"]._resolved_design["side_entry"]["physical_cutout_box_mm"][0] += 0.1
     else:
         forged._components["oa"]._resolved_design["geometry"]["numerical_port_width_mm"] += 0.1
-    try:
-        compile_assembly_geometry(forged, numerics=num)
-    except ValueError:
-        pass
-    else:
-        raise AssertionError("forged component accepted")
+    with patch("msplatform.adapters.simion.rf_oa_compiler.compile_rf_oa_geometry") as render:
+        rejected = capabilities(dict(query, arguments=dict(assembly=forged, numerics=num)))
+        assert rejected["contract_status"] == "rejected"
+        render.assert_not_called()
     renum = copy.deepcopy(num)
     renum["electrode_group_native_ids"]["oa"] = {x: 201 + i for i, x in enumerate(reversed(oag))}
-    changed = compile_assembly_geometry(ass, numerics=renum)
+    changed = compile_admitted_simion_geometry(ass, numerics=renum)
     assert changed.frontend_geometry["electrode_bindings"]["oa"] == renum["electrode_group_native_ids"]["oa"]
     return result
 

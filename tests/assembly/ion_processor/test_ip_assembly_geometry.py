@@ -123,7 +123,7 @@ class IpAssemblyBodyTests(unittest.TestCase):
 
     def test_foreign_numeric_type_refuses_at_registration_and_current_compiler(self):
         from msplatform.components.ion_processor.registration import validate
-        from msplatform.adapters.simion.ip_compiler import compile_ip_assembly_geometry
+        from msplatform.applications.capability_planning import compile_admitted_simion_geometry
         from tests.assembly.rf_ip.test_ip_compiler import IpCompilerTests
         current = resolve_provider(dict(provider_id='ion_processor', design=dict(baseline=self.baseline)))
         changed = current.resolved_design
@@ -137,7 +137,7 @@ class IpAssemblyBodyTests(unittest.TestCase):
         selected['projection']['electrodes'][0]['electrode_id'] = 1.0
         with patch('msplatform.adapters.simion.ip_geometry.render_projection_electrodes', side_effect=AssertionError('no native writer')):
             with self.assertRaisesRegex(ContractError, 'differs from explicit source'):
-                compile_ip_assembly_geometry(forged, numerics=fixture.numerics)
+                compile_admitted_simion_geometry(forged, numerics=fixture.numerics)
 
     def test_old_selected_definition_refuses_at_real_public_admission(self):
         import importlib.util

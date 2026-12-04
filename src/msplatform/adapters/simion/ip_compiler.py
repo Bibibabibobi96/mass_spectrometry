@@ -7,7 +7,6 @@ import itertools
 from collections.abc import Mapping
 from typing import Any
 
-from msplatform.assembly.model import Assembly
 from msplatform.adapters.simion.model_types import CompiledSimionGeometry
 from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.adapters.simion.gem_primitives import format_number, grounded_pa_face_lines
@@ -108,18 +107,14 @@ def _ip_physical_samples(ip_design: dict, ip_map: dict, ip_translation: tuple, b
         samples.append(dict(label="ip_"+electrode["name"], gu=found, electrode_id=ip_map[electrode["name"]], metal=True))
     return samples
 
-def compile_ip_assembly_geometry(assembly: Assembly, *, numerics: Mapping[str, Any]) -> CompiledSimionGeometry:
-    """Compile one RF and one complete IP with explicit parent-domain numerics.
+def compile_ip_assembly_geometry(*, plan: Mapping, components: Mapping, sources: Mapping,
+                                 numerics: Mapping[str, Any]) -> CompiledSimionGeometry:
+    """Render one admitted RF and one complete IP with explicit parent-domain numerics.
 
     Only identity IP orientation and the existing RF-to-IP native orientation
     are currently supported. The explicit grounded-face/fractional representation
     uses the legacy IP fill operators; it makes no field or trajectory claim.
     """
-    if not isinstance(assembly, Assembly):
-        raise ValueError("IP geometry requires a canonical Assembly")
-    # Revalidate even if an Assembly object's internal data was forged later.
-    fresh = Assembly(assembly.composition_plan, assembly.components)
-    plan, components, sources = fresh.composition_plan, fresh.components_resolved, fresh.components_source
     names = plan["scope"]["instance_ids"]
     rf = [n for n in names if plan["components"][n]["component_id"] == "rf_multipole_ion_optics"]
     ip = [n for n in names if plan["components"][n]["component_id"] == "ion_processor"]
@@ -159,7 +154,7 @@ def compile_ip_assembly_geometry(assembly: Assembly, *, numerics: Mapping[str, A
     rf_map = build_simion_electrode_map(components[rf], build_electrode_topology(components[rf]),
                                        requested_native_ids=mappings[rf])
     ip_body, ip_map = render_grouped_ip_body(components[ip]["projection"],
-        electrode_groups=[row["electrode_group_id"] for row in fresh.components[ip].assembly_interface["component_electrodes"]],
+        electrode_groups=[row["electrode_group_id"] for row in plan["components"][ip]["component_electrodes"]],
         native_ids=mappings[ip])
     all_ids = [*rf_map.values(), *ip_map.values()]
     if len(all_ids) != len(set(all_ids)):

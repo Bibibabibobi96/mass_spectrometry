@@ -37,12 +37,6 @@ def compile_assembly_geometry(assembly: Any, *, numerics: Mapping[str, Any], spl
     plan = assembly.composition_plan
     selected = plan["scope"]["instance_ids"]
     projects = [plan["components"][name]["component_id"] for name in selected]
-    if len(projects) == 2 and set(projects) == {"rf_multipole_ion_optics", "ion_processor"}:
-        from msplatform.adapters.simion.ip_compiler import compile_ip_assembly_geometry
-        return compile_ip_assembly_geometry(assembly, numerics=copy.deepcopy(dict(numerics)))
-    if len(projects) == 2 and set(projects) == {"rf_multipole_ion_optics", "orthogonal_accelerator"}:
-        from msplatform.adapters.simion.rf_oa_compiler import compile_rf_oa_geometry
-        return compile_rf_oa_geometry(assembly, numerics=copy.deepcopy(dict(numerics)))
     if len(projects) == 2 and set(projects) == {"orthogonal_accelerator", "multi_reflection_tof"}:
         from msplatform.adapters.simion.mr_compiler import compile_complete_mr_geometry
         return compile_complete_mr_geometry(assembly, numerics=copy.deepcopy(dict(numerics)))

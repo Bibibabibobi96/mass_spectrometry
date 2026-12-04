@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from tests.assembly.rf_ip import test_ip_compiler as ip_fixture
 from tests.contracts import test_simion_tracing_execution as tracing_fixture
-from msplatform.adapters.simion.ip_compiler import compile_ip_assembly_geometry
+from msplatform.applications.capability_planning import compile_admitted_simion_geometry
 from msplatform.adapters.simion.tracing_workbench import plan_rf_tracing_workbench
 from msplatform.execution.resources import resource_path
 
@@ -12,7 +12,7 @@ from msplatform.execution.resources import resource_path
 class RfIpTracingPlanTests(unittest.TestCase):
     def test_actual_joint_source_produces_one_parent_with_all_native_ids(self):
         fixture=ip_fixture.IpCompilerTests(methodName='runTest');fixture.setUp()
-        compiled=compile_ip_assembly_geometry(fixture.assembly,numerics=fixture.numerics)
+        compiled=compile_admitted_simion_geometry(fixture.assembly,numerics=fixture.numerics)
         sources=tracing_fixture.TracingExecutionPlanTests(methodName='runTest');sources.setUp()
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory).resolve();base=root/'producer/parent'

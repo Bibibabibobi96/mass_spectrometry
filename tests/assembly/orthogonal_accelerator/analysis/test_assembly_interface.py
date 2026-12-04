@@ -258,19 +258,19 @@ assert result['ports']['axial_exit']['center_mm']==[0.0,0.0,0.0]
         self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
 
     def test_actual_frontend_adapter_does_not_render_unused_local_pa(self) -> None:
-        from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
+        from msplatform.applications.capability_planning import compile_admitted_simion_geometry
         from msplatform.assembly.factory import assemble
         from msplatform.components.catalog import resolve_component
         from tests.assembly.frontend.frontend_fixtures import canonical_bare_assembly_fixture
         instrument, numerics, witness = canonical_bare_assembly_fixture()
         with patch("msplatform.adapters.simion.two_zone_electrodes.render_closed_two_zone_local_pa",
                    side_effect=AssertionError("assembly must not render a discarded local PA")):
-            baseline = compile_assembly_geometry(instrument, numerics=numerics)
+            baseline = compile_admitted_simion_geometry(instrument, numerics=numerics)
             request = copy.deepcopy(witness['current_component_requests']['two_zone'])
             request['design']['requirements']['local_pa']['exit_z_mm'] = 17
-            shifted = assemble(witness['cases']['two_zone_oatof']['current_composition'],
+            shifted = assemble(instrument.composition_plan['composition'],
                 {'multipole': instrument.components['multipole'], 'oa': resolve_component(request)})
-            current = compile_assembly_geometry(shifted, numerics=numerics)
+            current = compile_admitted_simion_geometry(shifted, numerics=numerics)
         self.assertEqual(current.frontend_gems, baseline.frontend_gems)
         self.assertEqual(current.frontend_geometry['electrode_bindings'], baseline.frontend_geometry['electrode_bindings'])
 

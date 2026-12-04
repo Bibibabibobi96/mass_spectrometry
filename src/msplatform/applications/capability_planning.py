@@ -32,7 +32,18 @@ def compile_admitted_simion_geometry(instrument, *, numerics, split_facts=None):
                         components_source=instrument.components_source)
         members = assembly_geometry_members(snapshot)
         return render(snapshot, numerics=numerics, members=members)
-    return compile_assembly_geometry(instrument, numerics=numerics, split_facts=split_facts)
+    selected = plan['scope']['instance_ids']
+    families = {plan['components'][name]['component_id'] for name in selected} if len(selected) == 2 else set()
+    if families == {'rf_multipole_ion_optics', 'ion_processor'}:
+        from msplatform.adapters.simion.ip_compiler import compile_ip_assembly_geometry as render
+    elif families == {'rf_multipole_ion_optics', 'orthogonal_accelerator'}:
+        from msplatform.adapters.simion.rf_oa_compiler import compile_rf_oa_geometry as render
+    else:
+        return compile_assembly_geometry(instrument, numerics=numerics, split_facts=split_facts)
+    # Revalidate provider sources, exact interfaces and the canonical parent layout before translating.
+    fresh = Assembly(plan, instrument.components)
+    return render(plan=fresh.composition_plan, components=fresh.components_resolved,
+                  sources=fresh.components_source, numerics=copy.deepcopy(dict(numerics)))
 
 
 def _plan_geometry_build(compiled, *, run_directory, seed_record, native_path_resource):

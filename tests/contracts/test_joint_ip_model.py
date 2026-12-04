@@ -1,7 +1,7 @@
 """RF–IP selected drive and field-family software boundaries; no SIMION."""
 from __future__ import annotations
 
-from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
+from msplatform.applications.capability_planning import compile_admitted_simion_geometry
 
 import copy
 import json
@@ -28,7 +28,7 @@ ROOT=Path(__file__).resolve().parents[2]
 class JointIpModelTests(unittest.TestCase):
     def setUp(self):
         fixture=ip_fixture.IpCompilerTests();fixture.setUp()
-        self.compiled=compile_assembly_geometry(fixture.assembly,numerics=fixture.numerics)
+        self.compiled=compile_admitted_simion_geometry(fixture.assembly,numerics=fixture.numerics)
         self.baseline=fixture.assembly.components_source['ion_processor']['baseline']
         self.point=json.loads((ROOT/'src/msplatform/components/ion_processor/config/native_operating_point.json').read_text(encoding='utf-8'))
         epoch=ROOT/'src/msplatform/examples/instrument_epoch_v1.json'

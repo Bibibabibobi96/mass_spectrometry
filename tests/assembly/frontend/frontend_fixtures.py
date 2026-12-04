@@ -27,7 +27,14 @@ def canonical_bare_assembly_fixture(case_id='two_zone_oatof'):
     requests = witness['current_component_requests']
     parts = {name: components.resolve_component(copy.deepcopy(requests[key]))
              for name, key in (('multipole', 'multipole'), ('oa', case['variant']))}
-    instrument = assembly.assemble(copy.deepcopy(case['current_composition']), parts)
+    recorded = case['current_composition']
+    composition = {key: copy.deepcopy(recorded[key]) for key in (
+        'role', 'assembly_frame_id', 'position_tolerance_mm', 'angular_tolerance_rad', 'connections')}
+    composition.update(schema_version=5, assembly_definition_id=recorded['integration_id'], containments=[],
+        instances=[dict(instance_id=row['instance_id'], transform=copy.deepcopy(row['transform']),
+                        component_id=parts[row['instance_id']].assembly_interface['component_id'])
+                   for row in recorded['instances']])
+    instrument = assembly.assemble(composition, parts)
     groups = {'multipole': [row['electrode_group_id'] for row in build_electrode_topology(parts['multipole'].resolved_design)],
               'oa': list(dict.fromkeys(row['electrode_group_id'] for row in iter_geometry_members(parts['oa'].resolved_design)))}
     numerics = dict(parent_domain=dict(cell_mm_xyz=dict(x=.25,y=.25,z=.1),

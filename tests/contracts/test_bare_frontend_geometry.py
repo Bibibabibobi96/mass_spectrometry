@@ -9,7 +9,7 @@ import sys
 import sysconfig
 import tempfile
 import unittest
-from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
+from msplatform.applications.capability_planning import compile_admitted_simion_geometry
 from msplatform.components.catalog import resolve_component
 from msplatform.components.orthogonal_accelerator.geometry_members import iter_geometry_members
 from msplatform.components.shape_query import oa_witness_extent
@@ -20,7 +20,7 @@ from tests.assembly.frontend.frontend_fixtures import canonical_bare_assembly_fi
 class BareFrontendGeometryTests(unittest.TestCase):
     def test_explicit_two_zone_profile_required_and_science_unchanged(self):
         from importlib.util import find_spec
-        self.assertIsNone(find_spec('msplatform.backends.simion.bare_frontend_geometry'))
+        self.assertIsNone(find_spec('msplatform.backends'))
         self.assertIsNone(find_spec('msplatform.adapters.simion.bare_frontend_geometry'))
         fields = ('rod_id','electrode_group','angle_rad','center_x_mm','center_y_mm','radius_mm','z_min_mm','z_max_mm')
         for case_id in ('two_zone_oatof','two_zone_mr','three_zone_mr'):
@@ -28,7 +28,7 @@ class BareFrontendGeometryTests(unittest.TestCase):
                 instrument, numerics, witness = canonical_bare_assembly_fixture(case_id)
                 case = witness['cases'][case_id]
                 before = copy.deepcopy((instrument.components_source, instrument.composition_plan, numerics))
-                compiled = compile_assembly_geometry(instrument, numerics=numerics)
+                compiled = compile_admitted_simion_geometry(instrument, numerics=numerics)
                 self.assertEqual((instrument.components_source, instrument.composition_plan, numerics), before)
                 self.assertEqual(compiled.frontend_geometry['role'], 'simion_rf_oa_geometry')
                 self.assertFalse(witness['runtime_input'])
@@ -71,10 +71,10 @@ class BareFrontendGeometryTests(unittest.TestCase):
             resolve_component(request)
 
     def test_cold_actual_compiler_never_imports_root_modules(self):
-        _,numerics,witness = canonical_bare_assembly_fixture()
+        instrument,numerics,witness = canonical_bare_assembly_fixture()
         payload = dict(requests={n:witness['current_component_requests'][k]
                                 for n,k in (('multipole','multipole'),('oa','two_zone'))},
-                       composition=witness['cases']['two_zone_oatof']['current_composition'],numerics=numerics)
+                       composition=instrument.composition_plan['composition'],numerics=numerics)
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)/'request.json'
             path.write_text(json.dumps(payload),encoding='utf-8')
@@ -83,12 +83,12 @@ class BareFrontendGeometryTests(unittest.TestCase):
 from pathlib import Path
 sys.path[:0]=[sys.argv[1],sys.argv[2]]
 from msplatform import assembly,components
-from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
+from msplatform.applications.capability_planning import compile_admitted_simion_geometry
 request=json.loads(Path(sys.argv[3]).read_text(encoding='utf-8'))
 parts={name:components.resolve_component(value) for name,value in request['requests'].items()}
-compiled=compile_assembly_geometry(assembly.assemble(request['composition'],parts),numerics=request['numerics'])
+compiled=compile_admitted_simion_geometry(assembly.assemble(request['composition'],parts),numerics=request['numerics'])
 assert compiled.frontend_gems['parent'] and compiled.frontend_geometry['role']=='simion_rf_oa_geometry'
-assert importlib.util.find_spec('msplatform.backends.simion.bare_frontend_geometry') is None
+assert importlib.util.find_spec('msplatform.backends') is None
 assert importlib.util.find_spec('msplatform.adapters.simion.bare_frontend_geometry') is None
 assert not any(x.split('.')[0] in {'common','projects','integrations'} for x in sys.modules)
 print('COLD_CURRENT_ASSEMBLY=PASS')
