@@ -165,20 +165,11 @@ OA_IDEAL_ACCELERATOR_API = {
         "exact_accelerator_normalized_time_from_state", "compute_accelerator_time_derivatives",
     },
 }
-CAPABILITY_PLANNER_IMPORTS = {
-    "assembly": {"assemble"},
-    "applications.native_tracing_admission": {"resolve_discovery_selection", "validate_birth_authority"},
-    "applications.ip_hs1_admission": {"prepare_ip_mr_hs1", "prepare_neutral_ip_hs1", "prepare_rf_ip_hs1"},
-    "applications.neutral_sampled_fields": {"admit_neutral_sampled_tracing_fields"},
-    "applications.ip_mr_tracing_admission": {"admit_ip_mr_tracing_fields"},
-    "applications.oa_focus_model": {"validate_focus_authority"},
-    "adapters.simion.geometry_compiler": {"compile_assembly_geometry"},
-    "adapters.simion.prepared_model": {"compile_prepared_model"},
-    "adapters.simion.assembly_fields": {"plan_fields_execution"},
-    "adapters.simion.tracing_execution": {"plan_tracing_execution"},
-    "adapters.simion.native_plans": {"plan_geometry_build"},
-    "adapters.comsol.geometry_execution": {"resolve_geometry_request"},
-    "adapters.comsol.ei_model": {"resolve_ei_build_request"},
+CAPABILITY_ROOT_PLANNERS = {
+    "compute.capability_planning": {
+        "select_capability_plan", "_compile_admitted_geometry", "_prepare_admitted_model", "_plan_admitted_fields",
+    },
+    "applications.capability_planning": {"select_native_capability_plan", "validate_native_trace_plan"},
 }
 
 
@@ -330,12 +321,9 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
             allowed = allowed | {"assembly", "execution", "physics", "results", "storage"}
         if source_module == "msplatform.compute.cad":
             allowed = allowed | {"assembly", "execution", "applications", "adapters"}
-        if source_module == "msplatform.capabilities" and _named_import_edge(target, {
-                "compute.capability_planning": {"select_capability_plan", "validate_capability_plan"}}):
+        if source_module == "msplatform.capabilities" and _named_import_edge(target, CAPABILITY_ROOT_PLANNERS):
             return None
         if source_module == "msplatform.compute.capability_planning":
-            if _named_import_edge(target, CAPABILITY_PLANNER_IMPORTS):
-                return None
             allowed = allowed - {"applications"}
         if source_module == "msplatform.compute.wehnelt_model" and target in {
                 "msplatform.adapters.comsol.wehnelt_model",
@@ -501,6 +489,36 @@ def component_dependency_errors(sources: dict[str, str], declarations: dict[str,
 
 
 class ScientificCoreBoundaryTests(unittest.TestCase):
+    def test_capability_binding_hides_only_composition_dependencies(self):
+        from msplatform.capabilities import capabilities
+
+        def query(operation, **arguments):
+            return capabilities(dict(schema_version=1, operation=operation, arguments=arguments))
+
+        for operation, name, missing in (
+            ("compile_geometry", "msplatform.compute.capability_planning._compile_admitted_geometry", ["assembly", "numerics"]),
+            ("prepare_model", "msplatform.compute.capability_planning._prepare_admitted_model",
+             ["compiled", "components_resolved", "drive", "physics"]),
+            ("solve_fields", "msplatform.compute.capability_planning._plan_admitted_fields", ["model", "numerics"]),
+            ("build_geometry", "msplatform.adapters.simion.geometry_plan.plan_geometry_build",
+             ["compiled", "run_directory", "seed_record", "native_path_resource"]),
+        ):
+            with self.subTest(operation=operation):
+                result = query(operation)
+                self.assertEqual((result["contract_status"], result["validator"], result["missing_arguments"]),
+                                 ("insufficient_request", name, missing))
+        for reserved in ("birth_authority_validator", "discovery_resolver", "neutral_field_admission",
+                         "ip_mr_field_admission", "focus_authority_validator", "rf_ip_hs1_admission",
+                         "ip_mr_hs1_admission", "neutral_ip_hs1_admission"):
+            with self.subTest(reserved=reserved):
+                forged = {reserved: lambda *_: self.fail("caller-supplied admission ran")}
+                missing = query("trace", **forged)
+                self.assertEqual((missing["contract_status"], missing["missing_arguments"]),
+                                 ("insufficient_request", ["model"]))
+                rejected = query("trace", model=object(), **forged)
+                self.assertEqual(rejected["reason"], {"type": "ValueError",
+                                 "message": "trace planning uses the registered producer admissions"})
+
     def test_reference_domains_preserve_dependency_direction(self):
         allowed = (
             ("msplatform.physics.reference", "from msplatform.contracts.particle_physics import AMU_KG"),
@@ -508,9 +526,9 @@ class ScientificCoreBoundaryTests(unittest.TestCase):
             ("msplatform.tracing", "from msplatform.fields import FieldProvider"),
             ("msplatform.capabilities", "from msplatform.compute.capability_planning import select_capability_plan"),
             ("msplatform.compute.capability_planning", "from msplatform.tracing import preflight"),
-            ("msplatform.compute.capability_planning",
+            ("msplatform.applications.capability_planning",
              "from msplatform.adapters.simion.tracing_execution import plan_tracing_execution"),
-            ("msplatform.compute.capability_planning",
+            ("msplatform.applications.capability_planning",
              "from msplatform.applications.native_tracing_admission import validate_birth_authority"),
             ("msplatform.applications.native_tracing", "from msplatform.inputs.native_trace_request import NativeTraceRequest"),
             ("msplatform.components.orthogonal_accelerator.ideal_field",
@@ -530,6 +548,16 @@ class ScientificCoreBoundaryTests(unittest.TestCase):
             ("msplatform.fields", "from msplatform.components.orthogonal_accelerator import ideal_field"),
             ("msplatform.capabilities", "from msplatform.tracing import ScipyParticleTracer"),
             ("msplatform.capabilities", "from msplatform.adapters.simion.tracing_execution import plan_tracing_execution"),
+            ("msplatform.capabilities", "from msplatform.applications.native_tracing_admission import validate_birth_authority"),
+            ("msplatform.applications.capability_planning", "from msplatform.compute.capability_planning import _plan_admitted_fields"),
+            ("msplatform.compute.capability_planning",
+             "from msplatform.applications.native_tracing_admission import validate_birth_authority"),
+            ("msplatform.compute.capability_planning",
+             "from msplatform.applications.assembly_fields import admit_split_field_facts"),
+            ("msplatform.compute.capability_planning",
+             "from msplatform.assembly.models.oa_tof.split_geometry import split_geometry_facts_if_selected"),
+            ("msplatform.compute.capability_planning",
+             "from msplatform.adapters.simion.geometry_plan import plan_geometry_build"),
             ("msplatform.compute.capability_planning",
              "from msplatform.applications.simion_tracing_execution import execute_tracing"),
             ("msplatform.components.orthogonal_accelerator.ideal_field", "from msplatform.tracing import preflight"),
@@ -814,7 +842,8 @@ lib.import_module('.helper', __package__)
         allowed = (
             ("msplatform.cli", "from msplatform.io.strict_json import load_json_object"),
             ("msplatform.capabilities", "from msplatform.components.rf_multipole import design"),
-            ("msplatform.capabilities", "from msplatform.compute.capability_planning import validate_capability_plan"),
+            ("msplatform.capabilities", "from msplatform.applications.capability_planning import validate_native_trace_plan"),
+            ("msplatform.capabilities", "from msplatform.applications.capability_planning import select_native_capability_plan"),
             ("msplatform.components.single_reflection_oa_tof.design",
              "from msplatform.components.orthogonal_accelerator import sectioned_geometry"),
             ("msplatform.execution.process", "import subprocess; import os; os.environ.get('PATH')"),

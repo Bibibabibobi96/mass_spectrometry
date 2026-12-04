@@ -1,0 +1,74 @@
+"""Bind current Assembly, solver and source-authority planners without executing."""
+
+from functools import partial
+
+
+def _field_planners():
+    from msplatform.applications.assembly_fields import admit_split_field_facts
+    from msplatform.adapters.simion.assembly_fields import plan_fields_execution
+    return admit_split_field_facts, plan_fields_execution
+
+
+def select_native_capability_plan(operation: str, result: dict, *, compile_geometry, prepare_model, plan_fields):
+    """Select the producer-owned technical plan and the science it must admit."""
+    if operation == "compile_assembly":
+        from msplatform.assembly import assemble
+        validator, scope = assemble, "complete_parent_mechanical_layout"
+    elif operation == "compile_geometry":
+        from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
+        from msplatform.assembly.models.oa_tof.split_geometry import split_geometry_facts_if_selected
+        validator = partial(compile_geometry, compile_assembly_geometry, split_geometry_facts_if_selected)
+        scope = "native_geometry_specifications_not_built"
+    elif operation == "prepare_model":
+        from msplatform.adapters.simion.prepared_model import compile_prepared_model
+        from msplatform.assembly.models.oa_tof.split_geometry import split_geometry_facts_if_selected
+        validator = partial(prepare_model, compile_prepared_model, split_geometry_facts_if_selected)
+        scope = "pure_drive_physics_binding_not_native_preparation"
+        result["execution_prerequisites"] = ["published_geometry", "verified_clock_records", "execution_owner_and_stage_policy", "explicit_SIMION"]
+    elif operation == "solve_fields":
+        validator, scope = partial(plan_fields, _field_planners), "actual_field_operation_plan_not_solved"
+        result["execution_prerequisites"] = ["published_prepared_model", "verified_payload_records", "execution_owner_and_stage_policy", "explicit_SIMION"]
+    elif operation == "trace":
+        from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
+        validator, scope = plan_tracing_execution, "whole_unit_tracing_plan_not_Fly"
+        result["execution_prerequisites"] = ["published_FieldBundle", "verified_original_source_and_clock", "execution_owner_and_stage_policy", "explicit_SIMION"]
+        result["limitations"] = ["incomplete_units_replay_whole_not_process_checkpoint_resume"]
+    elif operation == "build_geometry":
+        from msplatform.adapters.simion.geometry_plan import plan_geometry_build
+        validator, scope = plan_geometry_build, "actual_native_geometry_operation_plan_not_built"
+        result["execution_prerequisites"] = ["actual_seed_and_native_resource_records", "execution_owner_and_stage_policy", "explicit_SIMION"]
+    elif operation == "build_comsol_geometry":
+        from msplatform.adapters.comsol.geometry_execution import resolve_geometry_request
+        validator, scope = resolve_geometry_request, "canonical_assembly_geometry_request_not_built"
+        result["execution_prerequisites"] = ["execution_owner_and_stage_policy", "explicit_COMSOL_and_MATLAB", "native_save_and_fresh_reopen"]
+        result["limitations"] = ["geometry_only_no_fields_or_scientific_qualification"]
+    elif operation == "build_ei_model":
+        from msplatform.adapters.comsol.ei_model import resolve_ei_build_request
+        validator, scope = resolve_ei_build_request, "resolved_EI_build_only_request_not_native_model"
+        result["execution_prerequisites"] = ["execution_owner_and_stage_policy", "explicit_COMSOL_and_MATLAB", "native_save_and_fresh_reopen"]
+        result["limitations"] = ["unsolved_collision_counting_model_not_heavy_ion_source_or_scientific_qualification"]
+    else:
+        return None
+    return validator, scope
+
+
+def validate_native_trace_plan(validator, arguments):
+    """Bind the application-owned admissions only after public argument validation."""
+    if {"birth_authority_validator", "discovery_resolver", "neutral_field_admission", "ip_mr_field_admission",
+        "focus_authority_validator", "rf_ip_hs1_admission", "ip_mr_hs1_admission",
+        "neutral_ip_hs1_admission"} & arguments.keys():
+        raise ValueError("trace planning uses the registered producer admissions")
+    from msplatform.applications.native_tracing_admission import resolve_discovery_selection, validate_birth_authority
+    from msplatform.applications.ip_hs1_admission import (
+        prepare_ip_mr_hs1, prepare_neutral_ip_hs1, prepare_rf_ip_hs1,
+    )
+    from msplatform.applications.neutral_sampled_fields import admit_neutral_sampled_tracing_fields
+    from msplatform.applications.ip_mr_tracing_admission import admit_ip_mr_tracing_fields
+    from msplatform.applications.oa_focus_model import validate_focus_authority
+    return validator(**arguments, birth_authority_validator=validate_birth_authority,
+                     discovery_resolver=resolve_discovery_selection,
+                     neutral_field_admission=admit_neutral_sampled_tracing_fields,
+                     ip_mr_field_admission=admit_ip_mr_tracing_fields,
+                     focus_authority_validator=validate_focus_authority,
+                     rf_ip_hs1_admission=prepare_rf_ip_hs1, ip_mr_hs1_admission=prepare_ip_mr_hs1,
+                     neutral_ip_hs1_admission=prepare_neutral_ip_hs1)

@@ -23,7 +23,7 @@ class OaPreparedModelCapabilitiesTests(unittest.TestCase):
              patch.object(Path, 'mkdir', side_effect=AssertionError('no workspace')):
             accepted = capability_api.capabilities(dict(schema_version=1, operation='prepare_model', arguments=arguments))
         self.assertEqual(accepted['contract_status'], 'accepted', accepted)
-        self.assertEqual(accepted['validator'], 'msplatform.adapters.simion.prepared_model.compile_prepared_model')
+        self.assertEqual(accepted['validator'], 'msplatform.compute.capability_planning._prepare_admitted_model')
         invalid = copy.deepcopy(arguments)
         invalid['drive']['groups'][next(iter(drive['groups']))].pop('repeller')
         rejected = capability_api.capabilities(dict(schema_version=1, operation='prepare_model', arguments=invalid))
