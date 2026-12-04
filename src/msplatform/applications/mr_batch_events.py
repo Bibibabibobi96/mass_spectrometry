@@ -11,10 +11,11 @@ from pathlib import Path
 from typing import Any
 
 from msplatform.io.file_identity import file_sha256
+from msplatform.io.mr_batch_events import FORMAT as BATCH_FORMAT, ID_SPACE, write_batch_events
 from msplatform.execution.retention import file_record
 from msplatform.adapters.simion.mr_observations import (
     read_scientific_events, copy_rebased_legacy_batch_log,
-    append_rebased_batch_trajectory, batch_completion_line, write_merged_batch_observations,
+    append_rebased_batch_trajectory, batch_completion_line, complete_native_batch,
 )
 
 
@@ -82,11 +83,15 @@ def merge_declared_batches(*, batches, declarations, particle_count, particle_id
         original_ids = [particle for group in batch_original_ids for particle in group]
         if len(original_ids) != particle_count or len(set(original_ids)) != particle_count:
             raise ValueError("original particle IDs must cover the frozen cohort exactly once")
-    records, events, covered = [], [], []
+    records, covered = [], []
     trajectory_path=receipt_path.with_name(receipt_path.stem+".trajectory.csv")
     trajectory_created=False
     for batch_number, ((log, offset, count), declaration) in enumerate(zip(batches, declarations, strict=True)):
         actual_ids = batch_original_ids[batch_number] if batch_original_ids is not None else list(range(1,count+1))
+        if batch_original_ids is None and isinstance(declaration, dict) and declaration.get("format") == BATCH_FORMAT:
+            record = declaration.get("events_record", {})
+            if record.get("offset") != offset or record.get("count") != count:
+                raise ValueError("batch event interval differs")
         rows, completions, log_identity = read_scientific_events(log, scientific_event_output=declaration)
         if len(completions) != 1 or completions[0].splats != count:
             raise ValueError("structured batch lacks exact native completion")
@@ -95,9 +100,7 @@ def merge_declared_batches(*, batches, declarations, particle_count, particle_id
             local = int(row["ion"])
             if local not in actual_ids:
                 raise ValueError("structured batch ID is outside its frozen interval")
-            row = dict(row, ion=local if batch_original_ids is not None else local+offset)
             if row["kind"] == "terminal": terminal.append(local)
-            events.append(row)
         if sorted(terminal) != sorted(actual_ids):
             raise ValueError("structured batch lacks exact terminal coverage")
         if declaration is not None and declaration.get("trajectory_path") is not None:
@@ -106,19 +109,22 @@ def merge_declared_batches(*, batches, declarations, particle_count, particle_id
                 trajectory_path=trajectory_path, id_map=id_map, append=trajectory_created)
             trajectory_created=True
         covered.extend(actual_ids if batch_original_ids is not None else range(offset+1,offset+count+1))
-        records.append(dict(path=str(log.resolve()),bytes=log.stat().st_size,sha256=log_identity,scientific_event_output=declaration,offset=offset,count=count))
+        record = dict(path=str(log.resolve()),bytes=log.stat().st_size,sha256=log_identity,scientific_event_output=declaration,offset=offset,count=count)
+        if batch_original_ids is not None:
+            record["original_particle_ids"] = list(actual_ids)
+            record["source_id_space"] = "declared_original_ids"
+        else:
+            record["source_id_space"] = "typed_local_offset" if isinstance(declaration, dict) and declaration.get("format") == BATCH_FORMAT else "historical_local_offset"
+        records.append(record)
     expected=[particle for group in batch_original_ids for particle in group] if batch_original_ids is not None else list(range(particle_id_min,particle_id_min+particle_count))
     if covered != expected:
         raise ValueError("structured batches do not cover frozen cohort exactly once")
     output_path.parent.mkdir(parents=True,exist_ok=True)
-    event_path=receipt_path.with_name(receipt_path.stem+".events.csv")
-    write_merged_batch_observations(event_path=event_path, output_path=output_path,
-        events=events, particle_count=particle_count)
-    event_record=file_record(event_path)
+    output_path.write_text(batch_completion_line(particle_count), encoding="utf-8")
     result=dict(schema_version=1,role="mrtof_rebased_batch_log_merge",status="success",particle_count=particle_count,
         global_particle_ids=[expected[0],expected[-1]],all_batch_losses_retained=True,batches=records,
-        merged_log=file_record(output_path),scientific_event_output=dict(events_path=str(event_path.resolve()),events_record=event_record),
-        scientific_event_records=dict(events=event_record))
+        merged_log=file_record(output_path),scientific_event_output=dict(format="mr_batch_event_view_v1", batches=records),
+        scientific_event_records={})
     if trajectory_created:
         result["scientific_event_output"]["trajectory_path"]=str(trajectory_path.resolve())
         trajectory_record=file_record(trajectory_path)
@@ -131,6 +137,13 @@ def merge_declared_batches(*, batches, declarations, particle_count, particle_id
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
+    publish = sub.add_parser("publish")
+    publish.add_argument("--log", required=True, type=Path)
+    publish.add_argument("--wire", required=True, type=Path)
+    publish.add_argument("--output", required=True, type=Path)
+    publish.add_argument("--declaration", required=True, type=Path)
+    publish.add_argument("--offset", required=True, type=int)
+    publish.add_argument("--count", required=True, type=int)
     merge = sub.add_parser("merge")
     merge.add_argument("--particle-count", required=True, type=int)
     merge.add_argument("--particle-id-min", type=int, default=1)
@@ -139,6 +152,15 @@ def main() -> int:
     merge.add_argument("--receipt", required=True, type=Path)
     merge.add_argument("--batch-scientific-output", action="append")
     args = parser.parse_args()
+    if args.command == "publish":
+        wire = {"events_path": str(args.wire)}
+        if not complete_native_batch(args.log, args.count, wire):
+            raise ValueError("native batch is incomplete")
+        rows, _, _ = read_scientific_events(args.log, scientific_event_output=wire)
+        record = write_batch_events(args.output, rows, offset=args.offset, count=args.count)
+        declaration = dict(events_path=str(args.output.resolve()), format=BATCH_FORMAT, id_space=ID_SPACE, events_record=record)
+        args.declaration.write_text(json.dumps(declaration) + "\n", encoding="utf-8")
+        return 0
     merge_rebased_event_logs(
         batches=[(Path(path), int(offset), int(count)) for path, offset, count in args.batch_log],
         particle_count=args.particle_count, output_path=args.output,

@@ -15,6 +15,7 @@ from msplatform.results.mr_batch_continuation import (
     bound_scientific_output, owner_exit_complete,
 )
 from msplatform.adapters.simion.mr_observations import complete_native_batch
+from msplatform.io.mr_batch_events import FORMAT as BATCH_FORMAT, ID_SPACE
 from msplatform.execution.recovery import WholeUnitReplayUnit, build_whole_unit_replay_plan
 
 
@@ -233,6 +234,10 @@ def build_continuation_plan(
     batches = plan.get("batches")
     if plan.get("role") != "simion_single_wave_particle_batch_plan" or not isinstance(batches, list) or not batches:
         raise ContractError("MR-TOF predecessor batch plan differs")
+    selection = trial.get("source_selection")
+    if selection is not None and (not isinstance(selection, dict) or type(selection.get("particle_id_min")) is not int or selection["particle_id_min"] < 1):
+        raise ContractError("MR-TOF source selection identity differs")
+    selection_offset = 0 if selection is None else selection["particle_id_min"] - 1
     units, normalized, expected_first = [], [], 1
     for index, batch in enumerate(batches, start=1):
         if not isinstance(batch, dict):
@@ -258,10 +263,18 @@ def build_continuation_plan(
                 owner_exit = Path(bound_parent_input(parent_inputs=parent_inputs, manifest=manifest, role=exit_role)["path"])
         exit_complete = owner_exit_complete(owner_exit,index)
         science = read_continuation_object(owner_exit,"SIMION batch owner exit").get("scientific_event_output") if exit_complete else None
-        declared_science=science
-        if science is not None: science=bound_scientific_output(science,manifest,predecessor_run_dir)
+        if science is not None and not isinstance(science, dict):
+            science = None
+        if science is not None:
+            record = science.get("events_record")
+            if (science.get("format") != BATCH_FORMAT or science.get("id_space") != ID_SPACE
+                    or not isinstance(record, dict) or record.get("offset") != first - 1 + selection_offset
+                    or record.get("count") != size):
+                science = None
+            else:
+                science=bound_scientific_output(science,manifest,predecessor_run_dir)
         extra=tuple(Path(science[key]) for key in ("events_path","trajectory_path") if science and science.get(key))
-        complete = exit_complete and (declared_science is None or science is not None) and complete_native_batch(log, size, science)
+        complete = exit_complete and science is not None and complete_native_batch(log, size, science)
         units.append(WholeUnitReplayUnit(key=f"batch-{index:03d}", terminal_outputs=(log, owner_exit,*extra), is_complete=complete))
         normalized.append(dict(index=index, particle_id_min=first, particle_id_max=last, count=size, offset=first-1, scientific_event_output=science))
     if expected_first != count+1:

@@ -10,6 +10,7 @@ from typing import Any
 from msplatform.analysis.mr_observations import LOG_REQUIRED_FIELDS, _event_error, parse_event_lines, parse_events
 from msplatform.adapters.simion.native_completion import parse_fly_completed_line
 from msplatform.io.scientific_csv import iter_csv_rows, parse_positive_int64
+from msplatform.io.mr_batch_events import FORMAT as BATCH_FORMAT, ID_SPACE, read_batch_events
 from msplatform.contracts.machine_contracts import ContractError
 
 
@@ -38,20 +39,59 @@ def read_scientific_events(log_path: Path, *, scientific_event_output: dict[str,
     if scientific_event_output is None:
         events = parse_event_lines(lines())
     else:
-        if "events_path" not in scientific_event_output:
+        if "events_path" not in scientific_event_output and scientific_event_output.get("format") != "mr_batch_event_view_v1":
             raise ValueError("declared scientific event output lacks events_path")
         for _ in lines():
             pass
         events = []
-        for number, row in enumerate(iter_csv_rows(Path(scientific_event_output["events_path"]), ("kind", "ion"),
-                expected_record=scientific_event_output.get("events_record")), 2):
+        record = scientific_event_output.get("events_record")
+        if scientific_event_output.get("format") == "mr_batch_event_view_v1":
+            for batch in scientific_event_output["batches"]:
+                declaration = batch["scientific_event_output"]
+                original_ids = batch.get("original_particle_ids")
+                mode = batch.get("source_id_space")
+                if mode == "typed_local_offset" and original_ids is None:
+                    if not isinstance(declaration, dict) or declaration.get("format") != BATCH_FORMAT:
+                        raise ValueError("batch view requires typed event tables")
+                    record = declaration.get("events_record", {})
+                    if record.get("offset") != batch["offset"] or record.get("count") != batch["count"]:
+                        raise ValueError("batch view frozen interval differs")
+                elif mode == "historical_local_offset" and original_ids is None:
+                    if declaration is not None and declaration.get("format") is not None:
+                        raise ValueError("historical batch declaration differs")
+                elif mode == "declared_original_ids" and isinstance(original_ids, list):
+                    if len(original_ids) != batch["count"] or len(set(original_ids)) != len(original_ids):
+                        raise ValueError("batch view original IDs differ")
+                else:
+                    raise ValueError("batch view ID space differs")
+                batch_events, finished, identity = read_scientific_events(Path(batch["path"]), scientific_event_output=batch["scientific_event_output"])
+                if identity.lower() != batch["sha256"].lower() or len(finished) != 1 or finished[0].splats != batch["count"]:
+                    raise ValueError("batch view source differs")
+                for event in batch_events:
+                    if original_ids is not None and event["ion"] not in original_ids:
+                        raise ValueError("batch view original particle ID differs")
+                    events.append(dict(event, ion=event["ion"] if original_ids is not None else event["ion"] + batch["offset"]))
+            return events, completions, digest.hexdigest()
+        if scientific_event_output.get("format") == BATCH_FORMAT:
+            if scientific_event_output.get("id_space") != ID_SPACE:
+                raise ValueError("batch event ID space differs")
+            if not isinstance(record, dict):
+                raise ValueError("typed batch event record is missing")
+            if Path(record["path"]).resolve() != Path(scientific_event_output["events_path"]).resolve():
+                raise ValueError("batch event path differs")
+            source_rows = read_batch_events(record)
+        elif scientific_event_output.get("format") is None:
+            source_rows = iter_csv_rows(Path(scientific_event_output["events_path"]), ("kind", "ion"), expected_record=record)
+        else:
+            raise ValueError("unknown scientific event format")
+        for number, row in enumerate(source_rows, 2):
             event = {}
             for key, value in row.items():
-                if value == "":
+                if value == "" or value is None:
                     continue
                 if key == "ion":
                     # Decode the wire identity before any binary64 conversion.
-                    event[key] = parse_positive_int64(value,
+                    event[key] = value if type(value) is int else parse_positive_int64(value,
                         error_message=f"invalid_particle_id_or_time at CSV row {number}")
                     continue
                 try:
@@ -114,17 +154,6 @@ def batch_completion_line(particle_count: int) -> str:
     return f"status,Fly completed. {particle_count} splats\n"
 
 
-def write_merged_batch_observations(*, event_path: Path, output_path: Path,
-                                    events: list[dict[str, Any]], particle_count: int) -> None:
-    """Write the native event-column dialect and its separate completion log."""
-    columns = ["kind", "ion"] + sorted(set().union(*(row.keys() for row in events)) - {"kind", "ion"})
-    with event_path.open("w", encoding="utf-8", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=columns, lineterminator="\n")
-        writer.writeheader()
-        writer.writerows(events)
-    output_path.write_text(batch_completion_line(particle_count), encoding="utf-8")
-
-
 _BATCH_TERMINAL_PATTERN = re.compile(r"^MRTOF_EVENT terminal ion=(?P<ion>\d+) .+$")
 
 def complete_native_batch(log: Path, count: int, scientific_event_output=None) -> bool:
@@ -160,7 +189,7 @@ def complete_native_batch(log: Path, count: int, scientific_event_output=None) -
             events, finished, _ = read_scientific_events(
                 log, scientific_event_output=scientific_event_output,
                 native_log_observer=observe)
-        except (OSError, ValueError, KeyError, TypeError):
+        except (OSError, ValueError, KeyError, TypeError, AssertionError):
             return False
         completions = [item.splats for item in finished]
         terminals = [int(row["ion"]) for row in events if row["kind"] == "terminal"]

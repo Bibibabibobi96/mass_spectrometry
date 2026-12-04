@@ -213,7 +213,10 @@ def bound_scientific_output(declaration,manifest,run):
         path=Path(declaration[key]).resolve()
         matches=[record for record in records if isinstance(record,dict) and record.get("path") and record_path(record,base_dir=run)==path]
         if len(matches)!=1 or not path.is_file(): return None
-        result[record_key]=dict(matches[0],path=str(path))
+        metadata = declaration.get(record_key, {})
+        if metadata and any(metadata.get(k) != matches[0].get(k) for k in ("bytes", "sha256")):
+            return None
+        result[record_key]=dict(metadata, **dict(matches[0],path=str(path)))
     return result
 
 

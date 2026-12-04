@@ -799,7 +799,8 @@ try{
       Invoke-ProjectPython -Arguments @('-m','msplatform.applications.mr_bunch_source','materialize','--receipt',$bunchSourceLocal,'--particle-id-min',([string]$batchParticleIdMin),'--particle-id-max',([string]$batchParticleIdMax),'--output',$batchFly2) | Out-Host
       $scienceDir=Join-Path (Join-Path ([string]$package.artifact_run_dir) 'results') ('batches/batch_{0:D3}'-f$batchIndex)
       New-Item -ItemType Directory -Path $scienceDir -Force|Out-Null
-      $science=[ordered]@{events_path=[IO.Path]::GetFullPath((Join-Path $scienceDir 'events.csv'))}
+      $wireEvents=[IO.Path]::GetFullPath((Join-Path $batchDir 'events.csv'))
+      $science=[ordered]@{events_path=[IO.Path]::GetFullPath((Join-Path $scienceDir 'events.parquet'));format='mr_batch_events_parquet_v1';id_space='local_and_original_offset_v1'}
       if($trial.trajectory_recording){$science.trajectory_path=[IO.Path]::GetFullPath((Join-Path $scienceDir 'trajectory.csv'))}
       $batchConfig=Get-Content -LiteralPath $runConfig -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
       if(-not$batchConfig.parameters.Contains('scientific_event_outputs')){$batchConfig.parameters.scientific_event_outputs=@{}}
@@ -809,7 +810,7 @@ try{
       return [pscustomobject]@{
         index=$batchIndex;count=$batchCount;offset=$batchOffset;runtime_dir=$batchDir;iob=$batchIob
         source_fly2=$batchFly2
-        scientific_event_output=$science
+        scientific_event_output=$science;private_event_wire=$wireEvents
         stdout=Join-Path $logDir ('native_two_prism_flight__batch{0:D2}.log'-f$batchIndex)
         stderr=Join-Path $logDir ('native_two_prism_flight__batch{0:D2}.stderr.log'-f$batchIndex)
         scheduler_batch=$PlannedBatch
@@ -819,7 +820,7 @@ try{
       param([Parameter(Mandatory)]$Record)
       return [pscustomobject]@{
         name=('mrtof_simion_batch_{0:D2}'-f$Record.index);scheduler_batch=$Record.scheduler_batch
-        file_path=$simion;working_directory=$Record.runtime_dir;stdout=$Record.stdout;stderr=$Record.stderr;environment=@{MRTOF_SCIENTIFIC_EVENTS_PATH=(Project-RunPath -Path ([string]$Record.scientific_event_output.events_path) -ArtifactRunDir $package.artifact_run_dir -RunDir $package.run_dir -Python $python);MRTOF_SCIENTIFIC_TRAJECTORY_PATH=$(if($Record.scientific_event_output.Contains('trajectory_path')){Project-RunPath -Path ([string]$Record.scientific_event_output.trajectory_path) -ArtifactRunDir $package.artifact_run_dir -RunDir $package.run_dir -Python $python}else{''})}
+        file_path=$simion;working_directory=$Record.runtime_dir;stdout=$Record.stdout;stderr=$Record.stderr;environment=@{MRTOF_SCIENTIFIC_EVENTS_PATH=(Project-RunPath -Path ([string]$Record.private_event_wire) -ArtifactRunDir $package.artifact_run_dir -RunDir $package.run_dir -Python $python);MRTOF_SCIENTIFIC_TRAJECTORY_PATH=$(if($Record.scientific_event_output.Contains('trajectory_path')){Project-RunPath -Path ([string]$Record.scientific_event_output.trajectory_path) -ArtifactRunDir $package.artifact_run_dir -RunDir $package.run_dir -Python $python}else{''})}
         argument_list=[string[]]@('--nogui','--noprompt','lua',(Join-Path $solverDir 'run_iob_flight.lua'),$Record.iob,$Record.source_fly2)
       }
     }
@@ -838,7 +839,7 @@ try{
         '--first-batch-log',$Record.stdout,'--source-receipt',$bunchSourceLocal,
         '--output',$earlyAberrationReport
       )
-      if($Record.PSObject.Properties['scientific_event_output']){$aberrationArguments+=@('--scientific-events',[string]$Record.scientific_event_output.events_path)}
+      if($Record.PSObject.Properties['scientific_event_output']){$aberrationArguments+=@('--scientific-events',[string]$Record.private_event_wire)}
       Invoke-ProjectPython -Arguments $aberrationArguments
       [void]$checkpointOutputs.Add($earlyAberrationReport)
       Write-Host "MRTOF_CONTROLLED_ABERRATION_FIRST_BATCH=PASS PATH=$earlyAberrationReport"
@@ -886,7 +887,6 @@ try{
       $adaptiveArguments+=@('--output',$runtimeDispatchPlanPath,'--observed-initial-peak-bytes',([string]$observed.observed_peak_process_tree_working_set_bytes),'--observed-initial-cpu-percent',([string]$observed.observed_process_cpu_percent),'--observed-background-cpu-percent',([string]$observed.observed_background_cpu_percent),'--available-memory-bytes',([string]$observed.available_memory_bytes),'--total-physical-memory-bytes',([string]$observed.total_physical_memory_bytes))
       if($firstBatchCompleted){$adaptiveArguments+='--first-batch-completed'}
       Invoke-ProjectPython -Arguments $adaptiveArguments
-      if($firstBatchCompleted){Publish-MrtofFirstBatchAberration -Record $batchRecords[$observedBatchIndex]}
       if($null-eq$batchContinuationPlan){
         Invoke-ProjectPython -Arguments @('-m','msplatform.execution.partitioning','--from-dispatch-plan',$runtimeDispatchPlanPath,'--output',$batchPlanPath)
         $replanned=Get-Content -Raw -LiteralPath $batchPlanPath|ConvertFrom-Json
@@ -924,11 +924,23 @@ try{
       $exitPath=Join-Path $exitDirectory 'owner_exit.json'
       $exitValue=[ordered]@{schema_version=1;role='simion_batch_owner_exit';batch_index=$completedBatchIndex;completed=$true;exit_code=[int]$completedRecord.exit_code}
       if($batchRecords[$completedBatchIndex].PSObject.Properties['scientific_event_output']){
-        $exitValue.scientific_event_output=$batchRecords[$completedBatchIndex].scientific_event_output
-        foreach($path in @($exitValue.scientific_event_output.Values)){if(Test-Path -LiteralPath $path -PathType Leaf){if(-not$checkpointOutputs.Contains($path)){[void]$checkpointOutputs.Add($path)}}}
+        $record=$batchRecords[$completedBatchIndex]
+        if(-not[bool]$completedRecord.completed-or[int]$completedRecord.exit_code-ne0){throw 'Native batch did not complete successfully.'}
+        $declarationPath=Join-Path $record.runtime_dir 'events_declaration.json'
+        Invoke-ProjectPython -Arguments @('-m','msplatform.applications.mr_batch_events','publish','--log',$record.stdout,'--wire',$record.private_event_wire,'--output',$record.scientific_event_output.events_path,'--declaration',$declarationPath,'--offset',([string]$record.offset),'--count',([string]$record.count))
+        $published=Get-Content -LiteralPath $declarationPath -Raw|ConvertFrom-Json -AsHashtable
+        if($record.scientific_event_output.Contains('trajectory_path')){$published.trajectory_path=$record.scientific_event_output.trajectory_path}
+        $record.scientific_event_output=$published
+        $exitValue.scientific_event_output=$published
+        $sciencePaths=@([string]$exitValue.scientific_event_output.events_path)
+        if($exitValue.scientific_event_output.Contains('trajectory_path')){$sciencePaths+= [string]$exitValue.scientific_event_output.trajectory_path}
+        foreach($path in $sciencePaths){if((Test-Path -LiteralPath $path -PathType Leaf)-and-not$checkpointOutputs.Contains($path)){[void]$checkpointOutputs.Add($path)}}
       }
       Write-RunJson -Path $exitPath -Value $exitValue
       if(-not$checkpointOutputs.Contains($exitPath)){[void]$checkpointOutputs.Add($exitPath)}
+      Write-VerifiedRunManifest -Python $python -RepoRoot $sourceRoot -RunConfig $runConfig `
+        -Manifest (Join-Path $runDir 'run_manifest.json') -Status checkpoint `
+        -Software @('SIMION 2020','Python 3.11') -Outputs @($checkpointOutputs)|Out-Null
       if($batchRecords.ContainsKey($completedBatchIndex)){
         Publish-MrtofFirstBatchAberration -Record $batchRecords[$completedBatchIndex]
       }
@@ -1264,7 +1276,7 @@ return t
     if($null-ne$path-and(Test-Path -LiteralPath $path -PathType Leaf)){$manifestOutputs+=$path}
   }
   if($isBunchFlight){foreach($index in $replayBatchIndexes){$record=$batchRecords[$index];$exitPath=Join-Path $resultDir ('batches/batch_{0:D3}/owner_exit.json'-f[int]$index);foreach($path in @($record.stdout,$record.stderr,$exitPath)){if($null-ne$path-and(Test-Path -LiteralPath $path -PathType Leaf)){$manifestOutputs+=$path}}}}
-  if($isBunchFlight){foreach($index in $replayBatchIndexes){$record=$batchRecords[$index];if($record.PSObject.Properties['scientific_event_output']){foreach($path in @($record.scientific_event_output.Values)){if(Test-Path -LiteralPath $path -PathType Leaf){$manifestOutputs+=$path}}}}}
+  if($isBunchFlight){foreach($index in $replayBatchIndexes){$record=$batchRecords[$index];if($record.PSObject.Properties['scientific_event_output']){foreach($key in @('events_path','trajectory_path')){if($record.scientific_event_output.Contains($key)){$path=[string]$record.scientific_event_output[$key];if(Test-Path -LiteralPath $path -PathType Leaf){$manifestOutputs+=$path}}}}}}
   if($isBunchFlight-and(Test-Path -LiteralPath $batchMergeReceipt)){$mergedScience=Get-Content $batchMergeReceipt -Raw|ConvertFrom-Json -AsHashtable;if($mergedScience.Contains('scientific_event_output')){foreach($key in @('events_path','trajectory_path')){if($mergedScience.scientific_event_output.Contains($key)){$manifestOutputs+=[string]$mergedScience.scientific_event_output[$key]}}}}
   if(-not$isBunchFlight){foreach($key in @('events_path','trajectory_path')){if($null-ne$trial.scientific_event_output.PSObject.Properties[$key]-and$trial.scientific_event_output.$key-and(Test-Path -LiteralPath $trial.scientific_event_output.$key)){$manifestOutputs+=[string]$trial.scientific_event_output.$key}}}
   $manifestOutputs+=[string]$trial.scientific_event_output.csv_writer_path
