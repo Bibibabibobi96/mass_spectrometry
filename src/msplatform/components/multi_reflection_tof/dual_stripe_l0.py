@@ -15,6 +15,9 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
 
+from msplatform.contracts.particle_physics import AMU_KG, ELEMENTARY_CHARGE_C
+from msplatform.components.multi_reflection_tof import operating_authority
+
 import numpy as np
 from scipy.special import roots_legendre
 
@@ -1536,3 +1539,22 @@ def analyze_dual_stripe_l0(contract: dict[str, Any], biases_v: Sequence[float], 
     resolved = resolve_geometry(contract, accelerator_requirements=accelerator_requirements,
                                 geometry_profile=geometry_profile, geometry_profile_id=geometry_profile_id)
     return _complete_dual_stripe_response(stripe, values, resolved)
+
+
+def clean_phase_effective_slow_action(*, state: dict[str, Any], mass_amu: float,
+                                     charge_state: int, target: dict[str, Any],
+                                     stripe_1_voltage_v: float) -> dict[str, float]:
+    """Evaluate the frozen L0 slow-action model on a measured Cartesian state.
+
+    Psi is the design effective potential, not the actual 3D scalar field.
+    Spatial applicability and crossing identity remain the caller's checks.
+    """
+    velocity = operating_authority.vector(state.get("velocity_mm_per_us"), 3, "clean velocity")
+    position = operating_authority.vector(state.get("position_mm"), 3, "clean position")
+    mass, charge = operating_authority.finite(mass_amu, "particle mass"), operating_authority.finite(charge_state, "particle charge")
+    if mass <= 0 or charge <= 0:
+        raise CandidateContractError("clean action requires positive mass and charge")
+    ky = 0.5*mass*AMU_KG*(velocity[1]*1000)**2/(ELEMENTARY_CHARGE_C*abs(charge))
+    psi = converging_design_potential_delta_v(target, stripe_1_voltage_v, position[1])
+    return dict(clean_phase_slow_energy_per_charge_v=ky, design_effective_potential_delta_v=psi,
+                **{CONVERGING_PRISM_ENERGY_RESIDUAL: ky+psi-target["slow_energy_reference_per_charge_v"]})

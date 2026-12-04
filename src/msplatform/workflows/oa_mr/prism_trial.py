@@ -57,8 +57,9 @@ from msplatform.backends.simion.native_system_geometry import (
     resolve_accelerator_iob_origin, resolve_oa_mr_direct_pose, resolve_static_iob_origins,
 )
 from msplatform.backends.simion.mr_geometry import resolve_mr_geometry as resolve_geometry
+from msplatform.components.multi_reflection_tof import dual_stripe_l0
 from msplatform.components.multi_reflection_tof.dual_stripe_l0 import (
-    CONVERGING_PRISM_ENERGY_RESIDUAL, converging_design_potential_delta_v,
+    CONVERGING_PRISM_ENERGY_RESIDUAL,
     resolve_converging_prism_target,
 )
 from msplatform.backends.comsol.static_field_binding import load_binding
@@ -888,23 +889,6 @@ def _static_consumed_analyzer_voltages(binding: dict[str, Any], requested: list[
     return list(binding['authority']['analyzer_electrode_voltages_v'])
 
 
-def clean_phase_effective_slow_action(*, state: dict[str, Any], mass_amu: float,
-                                     charge_state: int, target: dict[str, Any],
-                                     stripe_1_voltage_v: float) -> dict[str, float]:
-    """Evaluate the frozen L0 slow-action model on a measured Cartesian state.
-
-    Psi is the design effective potential, not the actual 3D scalar field.
-    Spatial applicability and crossing identity remain the caller's checks.
-    """
-    velocity = _vector(state.get("velocity_mm_per_us"), 3, "clean velocity")
-    position = _vector(state.get("position_mm"), 3, "clean position")
-    mass, charge = _finite(mass_amu, "particle mass"), _finite(charge_state, "particle charge")
-    if mass <= 0 or charge <= 0:
-        raise CandidateContractError("clean action requires positive mass and charge")
-    ky = 0.5*mass*AMU_KG*(velocity[1]*1000)**2/(ELEMENTARY_CHARGE_C*abs(charge))
-    psi = converging_design_potential_delta_v(target, stripe_1_voltage_v, position[1])
-    return dict(clean_phase_slow_energy_per_charge_v=ky, design_effective_potential_delta_v=psi,
-                **{CONVERGING_PRISM_ENERGY_RESIDUAL: ky+psi-target["slow_energy_reference_per_charge_v"]})
 
 
 def _converging_prism_energy_observation(events: list[dict[str, Any]], trial: dict[str, Any]) -> dict[str, Any]:
@@ -931,7 +915,7 @@ def _converging_prism_energy_observation(events: list[dict[str, Any]], trial: di
         raise CandidateContractError("clean-phase energy requires valid mass/charge and grounded S2")
     if any(e.get("kind") in {"terminal", "splat"} and e.get("splat", e.get("code")) == -1 for e in prefix):
         raise CandidateContractError("clean phase follows an electrode collision")
-    action = clean_phase_effective_slow_action(state=state, mass_amu=mass, charge_state=charge,
+    action = dual_stripe_l0.clean_phase_effective_slow_action(state=state, mass_amu=mass, charge_state=charge,
                                              target=target, stripe_1_voltage_v=trial["stripe_biases_v"][0])
     # Preserve the historical key for old centre receipts; the shared function
     # deliberately names the effective model term so new consumers cannot
@@ -960,7 +944,7 @@ def _measured_converging_prism_energy_observation(events: list[dict[str, Any]], 
         raise CandidateContractError("Measured clean phase is outside the declared L0 reference domain")
     if any(e.get("kind") in {"terminal","splat"} and e.get("splat",e.get("code")) == -1 for e in prefix):
         raise CandidateContractError("Measured clean action follows an electrode collision")
-    action=clean_phase_effective_slow_action(state=state,mass_amu=trial["particle_mass_th"],charge_state=trial["charge_state"],
+    action=dual_stripe_l0.clean_phase_effective_slow_action(state=state,mass_amu=trial["particle_mass_th"],charge_state=trial["charge_state"],
         target=target,stripe_1_voltage_v=trial["stripe_biases_v"][0])
     return dict(action,first_clean_phase_state=state,
                 model_scope="Measured 3D state with original x/vx; frozen L0 design effective Psi, not physical 3D potential")

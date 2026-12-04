@@ -602,6 +602,8 @@ IP后续方向是实际横向相空间与慢轴返回匹配，不能只调平均
 
 ## B/C/D局部研究的有效边界
 
+`dual_stripe_l0.clean_phase_effective_slow_action` 是测得 Cartesian 状态的 L0 slow-action 唯一科学计算。两个现存观测调用共用该实现，保留 x/vx、原慢能残差与输入不变性；实际三维电势及整条轨迹的资格由各自验证提供。
+
 轮廓、局部时间焦点、孔口筛选及默认回放见
 [局部里程碑](../../../../../docs/history/projects/parallel_mirror_dual_stripe_mr_tof/20261020__ip-bcd-local-focus-and-replay.md)与
 [三路线里程碑](../../../../../docs/history/projects/parallel_mirror_dual_stripe_mr_tof/20261020__d-routes-theory-local-validation-and-replay.md)。

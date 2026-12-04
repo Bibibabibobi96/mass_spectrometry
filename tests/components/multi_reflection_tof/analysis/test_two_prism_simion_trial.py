@@ -1,4 +1,5 @@
 from __future__ import annotations
+from msplatform.components.multi_reflection_tof.dual_stripe_l0 import clean_phase_effective_slow_action
 from tests.components.multi_reflection_tof.test_support.mr_geometry_inputs import geometry_authority
 from msplatform.components.orthogonal_accelerator.two_zone_geometry import load_geometry_profile
 from msplatform.analysis import mr_observations as _mrtof_observations
@@ -451,7 +452,7 @@ class TwoPrismSimionTrialTest(unittest.TestCase):
         _,_,target=converging_prism_fixture()
         state=dict(position_mm=[.03,9.29765627041,0.],velocity_mm_per_us=[.019,1.32963441921,-40.1278924103])
         original=copy.deepcopy(state)
-        result=two_prism_simion_trial.clean_phase_effective_slow_action(state=state,mass_amu=524,charge_state=1,
+        result=clean_phase_effective_slow_action(state=state,mass_amu=524,charge_state=1,
             target=target,stripe_1_voltage_v=-27.36410265968425)
         self.assertEqual(state,original)
         self.assertNotIn("physical_potential_v",result)
