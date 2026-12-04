@@ -2025,6 +2025,11 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [{"regex": "^src/msplatform/(?:io/executable_files|adapters/comsol/tool_paths)\\.py$", "reason": "oa_selected_livelink_tools_changed"}],
+            "modules": ["tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_two_zone_comsol_calculation.py"],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [{"regex": "^src/msplatform/(?:io/executable_files|adapters/comsol/tool_paths)\\.py$", "reason": "comsol_selected_livelink_field_tools_changed"}],
             "modules": [
               "tests/contracts/test_assembly_scalar_owner_fill.py",
@@ -6658,7 +6663,7 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:(?:compute|applications)/oa_two_zone_comsol|adapters/comsol/oa_two_zone_model|results/oa_two_zone_products|execution/completion)\\.py$", "reason": "standalone_oa_comsol_publication_changed"}],
+            "matches": [{"regex": "^src/msplatform/(?:applications/oa_two_zone_comsol|adapters/comsol/oa_two_zone_model|results/oa_two_zone_products|execution/completion)\\.py$", "reason": "standalone_oa_comsol_publication_changed"}],
             "modules": [
               "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_two_zone_comsol_calculation.py",
               "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_native_stage_completion.py"

@@ -9,18 +9,19 @@ import json
 from pathlib import Path
 from uuid import uuid4
 
-from msplatform.components.single_reflection_oa_tof.particle_source import validate_particle_source
-from msplatform.execution.completion import no_particle_batch_completion_api, require_stopped_comsol_writer
-from msplatform.execution.inputs import enumerate_python_sources, freeze_python_package
-from msplatform.io.manifest_records import freeze_file
-from msplatform.execution.owner import run_managed_stage
-from msplatform.execution.stage_policy import read_stage_policy
-from msplatform.io.file_identity import guarded_file_identity
-from msplatform.io.manifest_records import file_record, verify_record
-from msplatform.results.artifacts import open_artifact
 from msplatform.adapters.comsol.native_execution import require_launcher_completion
 from msplatform.adapters.comsol.oa_two_zone_model import (
     launch_native_model, validate_saved_context, _report_value)
+from msplatform.adapters.comsol.tool_paths import comsol_tool_paths
+from msplatform.components.single_reflection_oa_tof.particle_source import validate_particle_source
+from msplatform.execution.completion import no_particle_batch_completion_api, require_stopped_comsol_writer
+from msplatform.execution.inputs import enumerate_python_sources, freeze_python_package
+from msplatform.execution.owner import run_managed_stage
+from msplatform.execution.stage_policy import read_stage_policy
+from msplatform.io.executable_files import missing_executable_files
+from msplatform.io.file_identity import guarded_file_identity
+from msplatform.io.manifest_records import file_record, freeze_file, verify_record
+from msplatform.results.artifacts import open_artifact
 
 
 def validate_request(request):
@@ -57,6 +58,9 @@ def solve_two_zone_model(request, *, context, artifact_store=None):
         required_roles=('solver_native_binary', 'required_evidence'))
     if stage.get('runtime'):
         raise ValueError('two-zone calculation has no extra execution mode')
+    missing = missing_executable_files(comsol_tool_paths(context.tools))
+    if missing:
+        raise ValueError('OA two-zone COMSOL requires explicit tool: ' + ', '.join(missing))
     result = run_managed_stage(context, artifact_store=artifact_store,
         descriptor=dict(project='single_reflection_oa_tof_mass_analyzer', mode='oa_two_zone_comsol',
                         software=['COMSOL', 'MATLAB']),

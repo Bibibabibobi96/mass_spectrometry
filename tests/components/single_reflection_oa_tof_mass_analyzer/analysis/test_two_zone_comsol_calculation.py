@@ -46,6 +46,17 @@ def request_at(root):
     return OaTwoZoneComsolRequest(contract,analysis,file_record(ion),file_record(validation),20260713)
 
 
+def stage_policy_at(root):
+    limits=dict(wall_clock_seconds=120,transient_run_directory_bytes=268435456,
+        process_tree_working_set_bytes=2147483648,minimum_system_available_memory_bytes=1,
+        compact_final_retained_bytes=67108864,automatic_retry_count=0)
+    policy=root/'stages.json'
+    policy.write_text(json.dumps(dict(schema_version=1,role='execution_stage_policy',stages={
+        'solve_oa_two_zone':dict(limits=limits,artifact_retention=dict(policy_version=1,
+            **{'class':'solver_review'},reason='controlled software test; no commercial execution'))})),encoding='utf-8')
+    return policy,limits
+
+
 class ControlledSession:
     """Only the commercial solve/sync leaf is synthetic; it is never native evidence."""
     expected_operation_ids=('solve_model','analyze_detector','verify_model')
@@ -155,21 +166,69 @@ class TwoZoneComsolCalculationTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError,'fresh two-zone native context identity'):
                         validate_saved_context(native,saved,contract,source,writer_stopped=True)
 
+    def test_public_solve_checks_only_selected_launch_files_before_managed_dispatch(self):
+        from msplatform.compute.api import calculate
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            request=request_at(root)
+            policy,_=stage_policy_at(root)
+            store=ArtifactStore(root/'store')
+            launcher=root/'launcher.ps1'
+            launcher.write_bytes(b'inert launcher')
+            matlab=root/'bin'/'matlab.exe'
+            matlab.parent.mkdir()
+            unrelated={name:root/f'unselected-{name}.exe' for name in ('comsol','simion','solidworks')}
+            checked=[]
+            original_is_file=Path.is_file
+
+            def audit_is_file(path):
+                if path in unrelated.values():
+                    self.fail(f'unselected tool was probed: {path}')
+                if path in (launcher,matlab):
+                    checked.append(path)
+                return original_is_file(path)
+
+            def context(tools):
+                return ExecutionContext(workspace=root,python_executable=Path(sys.executable),
+                    powershell_executable=Path(sys.executable),tools=tools,
+                    host_state_path=root/'UNTOUCHED_HOST.sqlite3',
+                    policy_path=resource_path('host_resource_policy.json'),stage_policy_path=policy)
+
+            tools=dict(unrelated,comsol_launcher=launcher,matlab_root=root)
+            with patch.object(Path,'is_file',audit_is_file), \
+                    patch.object(model,'run_managed_stage',side_effect=RuntimeError('INERT_DISPATCH')) as dispatch:
+                with self.assertRaisesRegex(ValueError,r'requires explicit tool: comsol_launcher, matlab$'):
+                    calculate(request,context=context(unrelated),artifact_store=store)
+                self.assertEqual(checked,[])
+                dispatch.assert_not_called()
+
+                with self.assertRaisesRegex(ValueError,r'requires explicit tool: matlab$'):
+                    calculate(request,context=context(tools),artifact_store=store)
+                self.assertEqual(checked,[launcher,matlab])
+                dispatch.assert_not_called()
+
+                checked.clear()
+                matlab.write_bytes(b'inert MATLAB presence fixture; not executable')
+                with self.assertRaisesRegex(RuntimeError,'INERT_DISPATCH'):
+                    calculate(request,context=context(tools),artifact_store=store)
+                self.assertEqual(checked,[launcher,matlab])
+                dispatch.assert_called_once()
+                self.assertEqual(dispatch.call_args.kwargs['expected_operation_ids'],
+                                 ('solve_model','analyze_detector','verify_model'))
+            self.assertFalse((root/'UNTOUCHED_HOST.sqlite3').exists())
+
     @unittest.skipUnless(shutil.which('pwsh'),'real managed Store requires PowerShell')
     def test_public_calculate_and_cold_product_use_real_owner_with_controlled_native_leaf(self):
         from msplatform.compute.api import calculate
         with retained_workspace() as root:
             request=request_at(root)
-            limits=dict(wall_clock_seconds=120,transient_run_directory_bytes=268435456,
-                process_tree_working_set_bytes=2147483648,minimum_system_available_memory_bytes=1,
-                compact_final_retained_bytes=67108864,automatic_retry_count=0)
-            policy=root/'stages.json'
-            policy.write_text(json.dumps(dict(schema_version=1,role='execution_stage_policy',stages={
-                'solve_oa_two_zone':dict(limits=limits,artifact_retention=dict(policy_version=1,
-                    **{'class':'solver_review'},reason='controlled software test; no commercial execution'))})),encoding='utf-8')
+            policy,limits=stage_policy_at(root)
             capacity=root/'capacity.json'
             base=json.loads(resource_path('artifact_capacity_policy.json').read_text(encoding='utf-8'))
             capacity.write_text(json.dumps(dict(base,target_gib=1,minimum_free_gib=0)),encoding='utf-8')
+            matlab=root/'bin'/'matlab.exe'
+            matlab.parent.mkdir()
+            matlab.write_bytes(b'inert MATLAB presence fixture; not executable')
             context=ExecutionContext(workspace=root,python_executable=Path(sys.executable),
                 powershell_executable=Path(shutil.which('pwsh')),tools=dict(comsol_launcher=Path(sys.executable),matlab_root=root),
                 host_state_path=root/'PRIVATE_TEST_HOST.sqlite3',policy_path=resource_path('host_resource_policy.json'),
@@ -198,7 +257,9 @@ class TwoZoneComsolCalculationTests(unittest.TestCase):
                 product=calculate(request,context=context,artifact_store=store)
             self.assertEqual(native_calls,['solve_model','verify_model'])
             self.assertEqual(product.producer['status'],'success')
-            with patch.object(RunSession,'run_process',side_effect=AssertionError('cold admission must not execute')):
+            matlab.unlink()
+            with patch.object(RunSession,'run_process',side_effect=AssertionError('cold admission must not execute')), \
+                    patch.object(model,'comsol_tool_paths',side_effect=AssertionError('cold admission must not probe tools')):
                 cold=open_artifact(product.reference,expected_kind='oa_two_zone_saved_model')
             self.assertEqual(cold.data_path('source').read_bytes(),Path(request.particle_source_record['path']).read_bytes())
             self.assertEqual(cold.metadata['particle_count'],100)
