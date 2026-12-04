@@ -69,9 +69,9 @@ def deployment_action(session):
 
 
 def compile_current(assembly, numerics):
-    from msplatform.adapters.simion.geometry_compiler import compile_geometry as compile_current_geometry
-    return compile_current_geometry(dict(composition_plan=assembly.composition_plan,
-        components_resolved=assembly.components_resolved), numerics=numerics)
+    from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
+    return compile_assembly_geometry(assembly, numerics=numerics,
+        split_facts=admit_split_geometry_facts(assembly))
 
 
 def compile_example():
@@ -225,6 +225,49 @@ class PlatformApiTests(unittest.TestCase):
             with store._db() as db:
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM run_writers WHERE run_id=?", (run,)).fetchone()[0], 0)
 
+    def test_neutral_cad_and_raw_model_require_viewer_selection_without_tool_probe(self):
+        from msplatform.io.manifest_records import file_record
+        from msplatform.results.artifacts import OpenedArtifact
+        from msplatform.storage import ArtifactStore
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            store = ArtifactStore(root / "viewer-store")
+            step = root / "model.step"
+            step.write_bytes(b"opaque STEP transport fixture")
+            bound = file_record(step, "required_evidence")
+            manifest = root / "run_manifest.json"
+            manifest.write_text(json.dumps(dict(schema_version=1, role="simulation_run_manifest",
+                status="success", inputs={}, outputs=[bound], products={"cad": dict(schema_version=1,
+                    kind="cad_geometry", status="complete", metadata={}, data={"step": bound})})), encoding="utf-8")
+            raw = dict(manifest=file_record(manifest, "required_evidence"), product_id="cad")
+            cad = open_artifact(raw, expected_kind="cad_geometry")
+            unknown = OpenedArtifact(kind="prepared_model", product_id="unknown", reference=raw,
+                metadata={}, records={}, paths={}, producer=dict(status="success"))
+            comsol = OpenedArtifact(kind="prepared_model", product_id="comsol", reference=raw,
+                metadata={"backend": "comsol"}, records={}, paths={}, producer=dict(status="success"))
+            paths = {name: root / exe for name, exe in (("simion", "simion.exe"),
+                ("comsol", "comsol.exe"), ("solidworks", "sldworks.exe"))}
+            context = expert_context(workspace=root / "uncreated",
+                tools=dict(python=Path(sys.executable), powershell=Path(sys.executable), **paths),
+                policy=dict(host_state_path=root / "state.sqlite3"))
+            original_stat = Path.stat
+
+            def stat(path, *args, **kwargs):
+                if path in paths.values():
+                    raise AssertionError(f"unselected viewer probed {path}")
+                return original_stat(path, *args, **kwargs)
+
+            with patch.object(Path, "stat", stat), \
+                 patch("msplatform.execution.owner.run_managed_stage") as owner, \
+                 patch("subprocess.Popen", side_effect=AssertionError("unselected viewer was launched")):
+                for source in (raw, cad, unknown, comsol):
+                    with self.subTest(kind=getattr(source, "kind", "raw")), \
+                         self.assertRaisesRegex(ContractError, "explicit viewing application"):
+                        applications_api.open_model(source, context=context, artifact_store=store)
+                owner.assert_not_called()
+            self.assertFalse(context.workspace.exists())
+
     def test_open_model_dispatches_owned_view_without_export_solve_or_hidden_ack(self):
         from msplatform.applications.model_execution import execute_open_model
         from msplatform.results.artifacts import OpenedArtifact
@@ -252,13 +295,26 @@ class PlatformApiTests(unittest.TestCase):
                 artifact_retention=dict(policy_version=1, **{"class": "solver_review"}, reason="Viewer transport fixture"))
             policy = root / "policy.json"
             policy.write_text(json.dumps(dict(schema_version=1, role="execution_stage_policy", stages=dict(open_model=stage))), encoding="utf-8")
+            other_tools = dict(simion=root / "simion.exe", comsol=root / "comsol.exe")
             context = expert_context(workspace=root / "uncreated",
-                tools=dict(python=Path(sys.executable), powershell=Path(sys.executable), solidworks=exe),
+                tools=dict(python=Path(sys.executable), powershell=Path(sys.executable), solidworks=exe, **other_tools),
                 policy=dict(host_state_path=root / "state.sqlite3", stage_policy_path=policy))
             sentinel = {"software_fixture": True}
-            with patch("msplatform.execution.owner.run_managed_stage", return_value=sentinel) as owner,\
+            original_stat = Path.stat
+            probed = []
+
+            def stat(path, *args, **kwargs):
+                if path in other_tools.values():
+                    raise AssertionError(f"SolidWorks viewer probed an unselected tool: {path}")
+                if path == exe:
+                    probed.append(path)
+                return original_stat(path, *args, **kwargs)
+
+            with patch.object(Path, "stat", stat), \
+                 patch("msplatform.execution.owner.run_managed_stage", return_value=sentinel) as owner,\
                  patch("subprocess.Popen", side_effect=AssertionError("transport test launched a tool")):
                 self.assertIs(applications_api.open_model(source, application="solidworks", context=context, artifact_store=store), sentinel)
+                self.assertEqual(probed, [exe])
                 call = owner.call_args.kwargs
                 self.assertEqual(call["expected_operation_ids"], ("materialize_view", "view_model"))
                 self.assertEqual(call["operation_dependencies"], {"view_model": ["materialize_view"]})
@@ -288,16 +344,18 @@ class PlatformApiTests(unittest.TestCase):
         from types import SimpleNamespace
         from msplatform.applications.simion_model_execution import execute_simion_open_model
         from msplatform.adapters.simion.prepared_model import compile_prepared_model
+        from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
         from msplatform.applications.simion_model_execution import prepare_view
         from msplatform.results.artifacts import OpenedArtifact
         from msplatform.io.manifest_records import file_record, verify_record
 
-        case, _, _, compiled = compile_example()
+        case, _, assembly, compiled = compile_example()
         components = {name: compiled.components_resolved[name]
                       for name in compiled.frontend_geometry["composition_plan"]["scope"]["instance_ids"]}
         drive = dict(groups=case['drive']["groups"], pulse=case['drive']["pulse"],
             clock=dict(clock_epoch_id="view-transport-fixture", authority_sha256="A" * 64, phase_reference_instrument_time_us=0.))
-        model = compile_prepared_model(compiled, components, drive=drive, physics=case['physics'])
+        model = compile_prepared_model(compiled, components, drive=drive, physics=case['physics'],
+            split_facts=admit_split_geometry_facts(assembly))
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             from msplatform.storage import ArtifactStore
@@ -307,7 +365,7 @@ class PlatformApiTests(unittest.TestCase):
             manifest.write_text("{}", encoding="utf-8")
             artifact = OpenedArtifact(kind="prepared_model", product_id="model",
                 reference=dict(manifest=file_record(manifest, "required_evidence"), product_id="model"),
-                metadata={}, records={}, paths={}, producer=dict(status="success"))
+                metadata={"backend": "simion"}, records={}, paths={}, producer=dict(status="success"))
             source = SimpleNamespace(model=model, artifact=artifact)
             stage = dict(limits=dict(wall_clock_seconds=600, transient_run_directory_bytes=104857600,
                 process_tree_working_set_bytes=2147483648, minimum_system_available_memory_bytes=1048576,

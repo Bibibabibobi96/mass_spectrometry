@@ -69,8 +69,9 @@ def open_model(model: OpenedArtifact | Mapping[str, Any], *, application: str | 
     the imported document to finish; existing user applications are not adopted.
     SIMION viewing rebuilds/verifies an owned unsolved container from the same
     raw geometry and drive, then waits for application exit without Refine/Fly.
-    An opened PreparedModel selects SIMION by default; raw references should
-    select their application explicitly. Export/prepare never call this action.
+    Only an opened PreparedModel with a declared SIMION backend can select its
+    own viewer. Raw references and neutral STEP products require an explicit
+    application. Export, cold inspection and prepare never call this action.
     Optional SolidWorks checks select at most7 published STEP members for bounded
     readonly native observations, never automatic geometric qualification.
     An explicit ArtifactStore or matching protected parent owns the view run.
@@ -78,7 +79,6 @@ def open_model(model: OpenedArtifact | Mapping[str, Any], *, application: str | 
     from datetime import datetime
     from functools import partial
     from uuid import uuid4
-    from msplatform.applications.model_execution import execute_open_model
     from msplatform.results.artifacts import OpenedArtifact
     from msplatform.io.manifest_records import file_record
     from msplatform.execution.owner import run_managed_stage, current_managed_native_store
@@ -91,13 +91,21 @@ def open_model(model: OpenedArtifact | Mapping[str, Any], *, application: str | 
         raise ContractError('model viewing requires an explicit ArtifactStore or protected parent scope')
     if parent is not None and artifact_store is not None and parent['store'] is not artifact_store:
         raise ContractError('model viewing must use the parent Store')
-    selected = ("simion" if isinstance(model, OpenedArtifact) and model.kind == "prepared_model" else "solidworks") if application is None else application
+    selected = application
+    if selected is None:
+        if (isinstance(model, OpenedArtifact) and model.kind == "prepared_model"
+                and model.metadata.get("backend") == "simion"):
+            selected = "simion"
+        else:
+            raise ContractError("open_model requires an explicit viewing application for this artifact")
     if selected == "simion":
         if checks is not None:
             raise ContractError("SIMION model viewing does not support SolidWorks geometry checks")
         return _open_simion_model(model, context, artifact_store=artifact_store)
     if selected != "solidworks":
         raise ContractError("open_model supports the explicit SolidWorks STEP or SIMION PreparedModel action")
+    from msplatform.applications.model_execution import execute_open_model
+
     source = model if isinstance(model, OpenedArtifact) else artifact_reader.open_artifact(model, expected_kind="cad_geometry")
     if source.kind != "cad_geometry":
         raise ContractError("SolidWorks viewing requires a published CAD geometry product")
@@ -105,8 +113,10 @@ def open_model(model: OpenedArtifact | Mapping[str, Any], *, application: str | 
         from msplatform.applications.model_execution import _inspection_input
         checks = copy.deepcopy(dict(checks)) if isinstance(checks, Mapping) else checks
         _inspection_input(source, checks)
+    from msplatform.io.executable_files import missing_executable_files
+
     exe = context.tools.get("solidworks")
-    if exe is None or not exe.is_file() or exe.name.lower() != "sldworks.exe":
+    if exe is None or exe.name.lower() != "sldworks.exe" or missing_executable_files({"solidworks": exe}):
         raise ContractError("open_model requires the explicit available SolidWorks executable")
     stage, authority = read_stage_policy(context, "open_model", required_roles=("required_evidence",))
     settings = stage.get("runtime", {})
