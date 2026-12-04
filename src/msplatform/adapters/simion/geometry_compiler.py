@@ -36,15 +36,6 @@ def compile_assembly_geometry(assembly: Any, *, numerics: Mapping[str, Any], spl
         return compile_generic_collision_geometry(assembly, numerics=numerics)
     plan = assembly.composition_plan
     selected = plan["scope"]["instance_ids"]
-    projects = [plan["components"][name]["component_id"] for name in selected]
-    if len(projects) == 2 and set(projects) == {"orthogonal_accelerator", "multi_reflection_tof"}:
-        from msplatform.adapters.simion.mr_compiler import compile_complete_mr_geometry
-        return compile_complete_mr_geometry(assembly, numerics=copy.deepcopy(dict(numerics)))
-    if (len(projects) in (2, 3) and set(projects) in (
-            {"ion_processor", "multi_reflection_tof"},
-            {"rf_multipole_ion_optics", "ion_processor", "multi_reflection_tof"})):
-        from msplatform.adapters.simion.mr_compiler import compile_complete_mr_geometry
-        return compile_complete_mr_geometry(assembly, numerics=copy.deepcopy(dict(numerics)))
     if selected and all(plan["components"][name]["component_id"] == "rf_multipole_ion_optics" for name in selected):
         from msplatform.adapters.simion.rf_compiler import compile_independent_multipoles
         return compile_independent_multipoles(

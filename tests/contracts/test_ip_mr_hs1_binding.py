@@ -27,7 +27,7 @@ class IpMrHs1BindingTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from msplatform.assembly.factory import assemble
-        from msplatform.adapters.simion.mr_compiler import compile_complete_mr_geometry
+        from msplatform.applications.mr_geometry_admission import compile_admitted_mr_geometry
         from msplatform.components.catalog import resolve_component
         root = Path(__file__).resolve().parents[2]
         fixture = model_fixture.current_fixture()
@@ -35,7 +35,7 @@ class IpMrHs1BindingTests(unittest.TestCase):
                         if row['instance_id'] == 'ion_processor')
         parts = {name: resolve_component(value) for name, value in fixture['component_requests'].items()}
         assembly = assemble(fixture['composition'], parts)
-        compiled = compile_complete_mr_geometry(assembly, numerics={'domains': {
+        compiled = compile_admitted_mr_geometry(assembly, numerics={'domains': {
             'ip': model_fixture.domain(-10., 220., .1), 'analyzer': model_fixture.domain(-1000., 1000., .1),
             'detector': model_fixture.domain(-1000., 1000., .1)}})
         from msplatform.io.file_identity import file_sha256

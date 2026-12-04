@@ -33,10 +33,16 @@ def compile_admitted_simion_geometry(instrument, *, numerics, split_facts=None):
         members = assembly_geometry_members(snapshot)
         return render(snapshot, numerics=numerics, members=members)
     selected = plan['scope']['instance_ids']
-    families = {plan['components'][name]['component_id'] for name in selected} if len(selected) == 2 else set()
-    if families == {'rf_multipole_ion_optics', 'ion_processor'}:
+    families = {plan['components'][name]['component_id'] for name in selected}
+    if (len(selected) == len(families) and families in (
+            {'orthogonal_accelerator', 'multi_reflection_tof'},
+            {'ion_processor', 'multi_reflection_tof'},
+            {'rf_multipole_ion_optics', 'ion_processor', 'multi_reflection_tof'})):
+        from msplatform.applications.mr_geometry_admission import compile_admitted_mr_geometry
+        return compile_admitted_mr_geometry(instrument, numerics=copy.deepcopy(dict(numerics)))
+    if len(selected) == 2 and families == {'rf_multipole_ion_optics', 'ion_processor'}:
         from msplatform.adapters.simion.ip_compiler import compile_ip_assembly_geometry as render
-    elif families == {'rf_multipole_ion_optics', 'orthogonal_accelerator'}:
+    elif len(selected) == 2 and families == {'rf_multipole_ion_optics', 'orthogonal_accelerator'}:
         from msplatform.adapters.simion.rf_oa_compiler import compile_rf_oa_geometry as render
     else:
         return compile_assembly_geometry(instrument, numerics=numerics, split_facts=split_facts)

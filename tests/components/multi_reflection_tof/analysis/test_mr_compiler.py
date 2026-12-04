@@ -15,7 +15,7 @@ class CompleteMRGeometryTest(unittest.TestCase):
         )
         from msplatform.components.catalog import resolve_component
         from msplatform.assembly.factory import assemble
-        from msplatform.adapters.simion.mr_compiler import compile_complete_mr_geometry
+        from msplatform.applications.mr_geometry_admission import compile_admitted_mr_geometry
 
         _, plan, contract = _plans()
         a = geometry_authority(contract)
@@ -41,10 +41,10 @@ class CompleteMRGeometryTest(unittest.TestCase):
             }
         )
         cs = {
-            k: (o if v["project_id"] == "orthogonal_accelerator" else m)
+            k: (o if v["component_id"] == "orthogonal_accelerator" else m)
             for k, v in plan["components"].items()
         }
-        ass = assemble(plan["recipe"], cs)
+        ass = assemble(plan["composition"], cs)
         d = {
             "cell_mm_xyz": dict.fromkeys("xyz", 0.1),
             "pa_bounds_mm": {
@@ -53,7 +53,7 @@ class CompleteMRGeometryTest(unittest.TestCase):
                 for s in ("_min", "_max")
             },
         }
-        g = compile_complete_mr_geometry(
+        g = compile_admitted_mr_geometry(
             ass, numerics={"domains": dict.fromkeys(("oa", "analyzer", "detector"), d)}
         )
         import copy
@@ -63,12 +63,12 @@ class CompleteMRGeometryTest(unittest.TestCase):
         mr_id = next(
             k
             for k, v in plan["components"].items()
-            if v["project_id"] == "multi_reflection_tof"
+            if v["component_id"] == "multi_reflection_tof"
         )
         oa_id = next(
             k
             for k, v in plan["components"].items()
-            if v["project_id"] == "orthogonal_accelerator"
+            if v["component_id"] == "orthogonal_accelerator"
         )
         meta = g.frontend_geometry
         assert (
@@ -79,12 +79,12 @@ class CompleteMRGeometryTest(unittest.TestCase):
         assert all("shape" in member for member in meta["physical_members"][mr_id])
         assert meta["asset_poses"][oa_id] == next(
             x["transform"]
-            for x in plan["recipe"]["instances"]
+            for x in plan["composition"]["instances"]
             if x["instance_id"] == oa_id
         )
         assert meta["asset_poses"][mr_id + "_analyzer"] == next(
             x["transform"]
-            for x in plan["recipe"]["instances"]
+            for x in plan["composition"]["instances"]
             if x["instance_id"] == mr_id
         )
         names = [
@@ -279,9 +279,9 @@ class CompleteMRGeometryTest(unittest.TestCase):
             }
         )
         old_components = {k: (old_oa if k == oa_id else m) for k in cs}
-        old_ass = assemble(plan["recipe"], old_components)
+        old_ass = assemble(plan["composition"], old_components)
         try:
-            compile_complete_mr_geometry(
+            compile_admitted_mr_geometry(
                 old_ass,
                 numerics={"domains": dict.fromkeys(("oa", "analyzer", "detector"), d)},
             )
@@ -297,7 +297,7 @@ class CompleteMRGeometryTest(unittest.TestCase):
         bad = copy.deepcopy(ass)
         bad._components[mr_id]._resolved_design["stripe_electrodes"][0]["x"][0] -= 0.25
         with self.assertRaises(ContractError):
-            compile_complete_mr_geometry(
+            compile_admitted_mr_geometry(
                 bad,
                 numerics={"domains": dict.fromkeys(("oa", "analyzer", "detector"), d)},
             )
@@ -308,7 +308,7 @@ class CompleteMRGeometryTest(unittest.TestCase):
         with self.assertRaisesRegex(
             ValueError, "dual stripe requires four physical electrodes"
         ):
-            compile_complete_mr_geometry(
+            compile_admitted_mr_geometry(
                 bad,
                 numerics={"domains": dict.fromkeys(("oa", "analyzer", "detector"), d)},
             )
@@ -317,7 +317,7 @@ class CompleteMRGeometryTest(unittest.TestCase):
             "electrode_group_id"
         ] = "tampered"
         with self.assertRaises(ContractError):
-            compile_complete_mr_geometry(
+            compile_admitted_mr_geometry(
                 bad,
                 numerics={"domains": dict.fromkeys(("oa", "analyzer", "detector"), d)},
             )

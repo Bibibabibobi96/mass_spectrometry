@@ -103,6 +103,8 @@ def _native_owner_sources(inputs, *, geometry_role=None):
         if geometry_role in {"simion_independent_rf_geometry", "simion_independent_oa_geometry",
                              "simion_rf_ip_geometry", "simion_neutral_world_collision_geometry"}:
             stages["field"].add("applications/rf_fields.py")
+    if geometry_role in {"simion_ip_mr_complete_geometry", "simion_oa_mr_complete_geometry"}:
+        stages["geometry"].add("applications/mr_geometry_admission.py")
     if geometry_role == "simion_ip_mr_complete_geometry":
         # Tracing/recovery admission consumes the original scalar-source owner.
         stages["trace"].add("applications/ip_mr_scalar_sources.py")

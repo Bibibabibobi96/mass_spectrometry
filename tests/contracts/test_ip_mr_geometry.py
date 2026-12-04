@@ -9,9 +9,10 @@ from pathlib import Path
 
 from msplatform.assembly.factory import assemble
 from msplatform.components.catalog import resolve_component
-from msplatform.adapters.simion.mr_compiler import compile_complete_mr_geometry, _polygon_mirror_witness
+from msplatform.applications.mr_geometry_admission import compile_admitted_mr_geometry
+from msplatform.adapters.simion.mr_compiler import _polygon_mirror_witness
 from msplatform.io.file_identity import canonical_json_sha256
-from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry as compile_geometry
+from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_geometry
 from msplatform.adapters.simion.geometry_plan import plan_geometry_build
 from msplatform.adapters.simion.resources import structural_seed_path
 from msplatform.io.manifest_records import file_record
@@ -19,6 +20,7 @@ from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.adapters.simion.lua_serialization import lua_value
 from tests.contracts.test_dual_cone_iob import HARNESS, LUA
 from msplatform.components.geometry_members import assembly_geometry_members
+from tests.contracts.test_ip_mr_model import current_fixture
 class IpMrGeometryTests(unittest.TestCase):
     @unittest.skipUnless(LUA.is_file(), 'plain Lua unavailable; no native fallback')
     def test_ip_mr_lua_geometry_roles_and_refusals(self):
@@ -62,7 +64,7 @@ class IpMrGeometryTests(unittest.TestCase):
                     self.assertIn('fields and tracing workbench unsupported',refused.stderr)
 
     def assert_geometry_plan(self, geometry, count):
-        root=Path('C:/ip_mr_geometry_test')
+        root=Path(tempfile.gettempdir()).resolve()/'ip_mr_geometry_test'
         plan=plan_geometry_build(geometry,run_directory=root,seed_record=file_record(structural_seed_path(count)),
                                  native_path_resource=root/'native_run_path.lua')
         self.assertEqual([row['operation_id'] for row in plan.operations],
@@ -78,15 +80,24 @@ class IpMrGeometryTests(unittest.TestCase):
                                 native_path_resource=root/'native_run_path.lua')
 
     def test_bare_rf_ip_mr_geometry_uses_complete_selected_sources(self):
-        fixture=json.loads((Path(__file__).parent/'test_support/ip_mr_current_requests.json').read_text(encoding='utf8'))
+        fixture=current_fixture()
         example=json.loads(files('msplatform').joinpath('examples/rf_split_oatof_native_small_v1.json').read_text(encoding='utf8'))
         rf=resolve_component(example['component_requests']['multipole'])
         self.assertEqual(rf.assembly_interface['ports']['mechanical_exit']['center_mm'][2],79.6)
         components={name:resolve_component(request) for name,request in fixture['component_requests'].items()}
         components['multipole']=rf;recipe=copy.deepcopy(fixture['composition'])
-        recipe['instances'].insert(0,dict(instance_id='multipole',project_id='rf_multipole_ion_optics',transform=dict(
-            schema_version=1,role='rigid_transform',from_frame_id=rf.assembly_interface['local_frame_id'],
-            to_frame_id=recipe['assembly_frame_id'],rotation=[[0,-1,0],[0,0,1],[-1,0,0]],translation_mm=[0,-305.6,3])))
+        from msplatform.assembly.port_mating import mate_ports
+        from msplatform.contracts.rigid_transform import RigidTransform
+        ip = components['ion_processor'].assembly_interface
+        ip_pose = RigidTransform.from_contract(recipe['instances'][0]['transform'])
+        original_rf = RigidTransform(rf.assembly_interface['local_frame_id'], recipe['assembly_frame_id'],
+                                     ((0,-1,0),(0,0,1),(-1,0,0)), (0,-305.6,3))
+        def port(interface, name):
+            return dict(interface['ports'][name], frame_id=interface['local_frame_id'])
+        rf_pose = mate_ports(port(ip, 'guide_inlet'), port(rf.assembly_interface, 'mechanical_exit'),
+                             rotation=original_rf.then(ip_pose.inverse()).rotation, gap_mm=1.).then(ip_pose)
+        recipe['instances'].insert(0,dict(instance_id='multipole',component_id='rf_multipole_ion_optics',
+                                         transform=rf_pose.to_contract()))
         recipe['connections'].insert(0,dict(connection_id='rf_to_ip',upstream=dict(instance_id='multipole',port_id='mechanical_exit'),
             downstream=dict(instance_id='ion_processor',port_id='guide_inlet'),gap_mm=1.,coupling_mode='monolithic_joint_solve'))
         before=copy.deepcopy((recipe,components,example));assembly=assemble(recipe,components)
@@ -114,9 +125,9 @@ class IpMrGeometryTests(unittest.TestCase):
         wrong=copy.deepcopy(recipe);wrong['connections'][0]['upstream']['port_id']='mechanical_entrance'
         with self.assertRaises(ValueError): assemble(wrong,components)
         missing=copy.deepcopy(numerics);del missing['domains']['multipole']
-        with self.assertRaises(ValueError):compile_complete_mr_geometry(assembly,numerics=missing)
+        with self.assertRaises(ValueError):compile_admitted_mr_geometry(assembly,numerics=missing)
         bad=copy.deepcopy(numerics);bad['electrode_group_native_ids']={'multipole':{}}
-        with self.assertRaises(ValueError):compile_complete_mr_geometry(assembly,numerics=bad)
+        with self.assertRaises(ValueError):compile_admitted_mr_geometry(assembly,numerics=bad)
 
     def test_polygon_witness_respects_holes_edges_and_other_members(self):
         domain={'instance_origin_mm':dict.fromkeys('xyz',-5.),'cell_mm_xyz':dict.fromkeys('xyz',1.),
@@ -135,7 +146,7 @@ class IpMrGeometryTests(unittest.TestCase):
     def test_complete_ip_mr_selected_geometry(self):
         # Full component requests and recipe captured from the selected canonical
         # IP60/MR case; this fixture supplies inputs, not a second geometry formula.
-        fixture=json.loads((Path(__file__).parent/'test_support/ip_mr_current_requests.json').read_text(encoding='utf8'))
+        fixture=current_fixture()
         recipe=fixture['composition']; components={name:resolve_component(request) for name,request in fixture['component_requests'].items()}
         original=copy.deepcopy((recipe,components,fixture))
         assembly=assemble(recipe,components)
@@ -172,7 +183,7 @@ class IpMrGeometryTests(unittest.TestCase):
         mr_names=list(result['electrode_bindings']['mrtof'])
         permutation={'ion_processor':dict(zip(ip_names,reversed(range(1,len(ip_names)+1)),strict=True)),
                      'mrtof':dict(zip(mr_names,reversed(range(1,len(mr_names)+1)),strict=True))}
-        remapped=compile_complete_mr_geometry(assembly,numerics={**numerics,'electrode_group_native_ids':permutation}).frontend_geometry
+        remapped=compile_admitted_mr_geometry(assembly,numerics={**numerics,'electrode_group_native_ids':permutation}).frontend_geometry
         self.assertEqual(remapped['electrode_bindings'],permutation)
         for asset,component in (('ion_processor','ion_processor'),('mrtof_analyzer','mrtof'),('mrtof_detector','mrtof')):
             old=result['raw_physical_samples'][asset]; new=remapped['raw_physical_samples'][asset]
@@ -191,10 +202,10 @@ class IpMrGeometryTests(unittest.TestCase):
         changed=copy.deepcopy(fixture['component_requests']['ion_processor'])
         changed['design']['baseline']['geometry']['lp_length_mm']=61
         other=dict(components,ion_processor=resolve_component(changed))
-        other_geometry=compile_complete_mr_geometry(assemble(recipe,other),numerics=numerics)
+        other_geometry=compile_admitted_mr_geometry(assemble(recipe,other),numerics=numerics)
         self.assertNotEqual(geometry.frontend_gems['ion_processor'],other_geometry.frontend_gems['ion_processor'])
         self.assertEqual(geometry.frontend_gems['mrtof_analyzer'],other_geometry.frontend_gems['mrtof_analyzer'])
         bad=copy.deepcopy(numerics);bad['domains']['ip']['pa_bounds_mm']['x_max']=100.
-        with self.assertRaisesRegex(ValueError,'clips'): compile_complete_mr_geometry(assembly,numerics=bad)
+        with self.assertRaisesRegex(ValueError,'clips'): compile_admitted_mr_geometry(assembly,numerics=bad)
         bad=copy.deepcopy(numerics);bad['electrode_group_native_ids']={'ion_processor':{}}
-        with self.assertRaises(ValueError): compile_complete_mr_geometry(assembly,numerics=bad)
+        with self.assertRaises(ValueError): compile_admitted_mr_geometry(assembly,numerics=bad)

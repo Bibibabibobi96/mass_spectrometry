@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 from msplatform.assembly.factory import assemble
-from msplatform.adapters.simion.mr_compiler import compile_complete_mr_geometry
+from msplatform.applications.mr_geometry_admission import compile_admitted_mr_geometry
 from msplatform.adapters.simion.prepared_model import RF_IP_PHYSICS, compile_prepared_model, model_geometry, require_prepared_model
 from msplatform.components.catalog import resolve_component
 from msplatform.io.file_identity import file_sha256
@@ -51,7 +51,7 @@ class IpMrModelTests(unittest.TestCase):
         fixture=current_fixture()
         parts={name:resolve_component(value) for name,value in fixture['component_requests'].items()}
         assembly=assemble(fixture['composition'],parts)
-        cls.compiled=compile_complete_mr_geometry(assembly,numerics={'domains':{
+        cls.compiled=compile_admitted_mr_geometry(assembly,numerics={'domains':{
             'ip':domain(-10.,220.,.1),'analyzer':domain(-1000.,1000.,.1),'detector':domain(-1000.,1000.,.1)}})
         identity=dict(clock_epoch_id='instrument_clock_epoch_v1',authority_sha256=file_sha256(ROOT/'src/msplatform/examples/instrument_epoch_v1.json'))
         point=json.loads((ROOT/'src/msplatform/components/ion_processor/config/native_operating_point.json').read_text(encoding='utf8'))
@@ -83,6 +83,27 @@ class IpMrModelTests(unittest.TestCase):
         retired.update(schema_version=1,role='assembly_recipe',recipe_id='retired-author-selection')
         with self.assertRaises(ValueError):
             assemble(retired,{name:resolve_component(value) for name,value in fixture['component_requests'].items()})
+
+    def test_admission_rejects_noncanonical_pose_and_missing_mr_electrode_group(self):
+        from msplatform.contracts.machine_contracts import ContractError
+
+        fixture = current_fixture()
+        components = {name: resolve_component(req) for name, req in fixture["component_requests"].items()}
+        assembly = assemble(fixture["composition"], components)
+        numerics = {"domains": {
+            "ip": domain(-10., 220., .1), "analyzer": domain(-1000., 1000., .1),
+            "detector": domain(-1000., 1000., .1),
+        }}
+        altered = copy.deepcopy(assembly)
+        altered._composition_plan["composition"]["instances"][0]["transform"]["translation_mm"][1] += 0.5
+        with self.assertRaises(ContractError):
+            compile_admitted_mr_geometry(altered, numerics=numerics)
+        incomplete = copy.deepcopy(self.compiled.frontend_geometry["electrode_bindings"]["mrtof"])
+        incomplete.pop(next(iter(incomplete)))
+        with self.assertRaisesRegex(ValueError, "all scientific groups"):
+            compile_admitted_mr_geometry(
+                assembly, numerics=dict(numerics, electrode_group_native_ids={"mrtof": incomplete})
+            )
 
     def test_complete_selected_geometry_and_explicit_authorities(self):
         before=copy.deepcopy((self.compiled,self.drive));doc=require_prepared_model(self.model())
@@ -153,7 +174,7 @@ class RfIpMrModelTests(unittest.TestCase):
         recipe['connections'].insert(0,dict(connection_id='rf_to_ip',upstream=dict(instance_id='multipole',port_id='mechanical_exit'),
             downstream=dict(instance_id='ion_processor',port_id='guide_inlet'),gap_mm=1.,coupling_mode='monolithic_joint_solve'))
         assembly=assemble(recipe,components)
-        cls.compiled=compile_complete_mr_geometry(assembly,numerics={'domains':{
+        cls.compiled=compile_admitted_mr_geometry(assembly,numerics={'domains':{
             'ip':domain(-10.,220.,.1),'analyzer':domain(-1000.,1000.,.1),'detector':domain(-1000.,1000.,.1),
             'multipole':{'cell_mm_xyz':dict.fromkeys('xyz',.1)}}})
         cls.drive=copy.deepcopy(IpMrModelTests.drive)

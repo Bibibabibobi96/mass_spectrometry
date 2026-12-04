@@ -17,7 +17,7 @@ from msplatform.assembly.factory import assemble
 from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.applications.ip_mr_scalar_sources import project_ip_mr_scalar_basis
 from msplatform.adapters.simion.prepared_model import compile_prepared_model, RF_IP_PHYSICS
-from msplatform.adapters.simion.mr_compiler import compile_complete_mr_geometry
+from msplatform.applications.mr_geometry_admission import compile_admitted_mr_geometry
 from msplatform.adapters.simion.geometry_plan import plan_geometry_build
 from msplatform.adapters.simion.resources import structural_seed_path
 from msplatform.adapters.simion.standalone_pa_composition import PaHeader
@@ -174,7 +174,7 @@ def _fixture_geometry():
         'analyzer':containing_domain(analyzer_boxes,.5),
         'detector':containing_domain([(detector_box[:3],detector_box[3:])],.5),
         'multipole':{'cell_mm_xyz':dict.fromkeys('xyz',.1)}}
-    compiled=compile_complete_mr_geometry(assembly,numerics={'domains':domains})
+    compiled=compile_admitted_mr_geometry(assembly,numerics={'domains':domains})
     from msplatform.io.file_identity import file_sha256
     identity=dict(clock_epoch_id='instrument_clock_epoch_v1',authority_sha256=file_sha256(mf.ROOT/'src/msplatform/examples/instrument_epoch_v1.json'))
     point=json.loads((mf.ROOT/'src/msplatform/components/ion_processor/config/native_operating_point.json').read_text(encoding='utf8'))

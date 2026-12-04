@@ -11,18 +11,10 @@ import math
 from collections.abc import Mapping
 from typing import Any
 
-from msplatform.assembly.model import Assembly
-from msplatform.assembly.resolve_assembly import compile_assembly_layout
-from msplatform.components.orthogonal_accelerator.geometry_members import (
-    iter_geometry_members,
-)
 from msplatform.adapters.simion.model_types import CompiledSimionGeometry
-from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.adapters.simion.mr_geometry import _analyzer_geometry_lines, _polygon_bands
 from msplatform.contracts.native_grid import validate_generation_grid_pitch
 from msplatform.contracts.polygon_geometry import polygon_contains, strict_polygon_hole
-from msplatform.adapters.simion.oa_compiler import compile_independent_accelerators
-from msplatform.adapters.simion.rf_compiler import compile_independent_multipoles
 from msplatform.adapters.simion.physical_samples import box_sample, sample_node
 from msplatform.adapters.simion.gem_domain import _numerical_box
 from msplatform.contracts.transport_interface import normalize_cell_mm_xyz
@@ -30,7 +22,6 @@ from msplatform.adapters.simion.ip_geometry import render_grouped_ip_body
 from msplatform.adapters.simion.ip_compiler import _ip_physical_samples
 from msplatform.components.multi_reflection_tof.geometry_members import solid_bounds, analyzer_solid_sections
 from msplatform.components.shape_query import shape_bounds
-from msplatform.components.geometry_members import assembly_geometry_members
 from msplatform.components.multi_reflection_tof.assembly_interface import (
     _component_electrodes,
     _scientific_groups,
@@ -268,19 +259,18 @@ def _wrap_gem(domain: Mapping[str, Any], body: list[str]) -> str:
     )
 
 
-def _ip_asset(assembly: Assembly, instance_id: str, domain: Mapping[str, Any],
-              mapping: Mapping[str, int] | None) -> tuple[str, dict, dict, list, list]:
+def _ip_asset(selected: Mapping[str, Any], electrode_groups: list[str], domain: Mapping[str, Any],
+              mapping: Mapping[str, int] | None) -> tuple[str, dict, dict, list]:
     """Render the selected complete IP in its own local frame and explicit grid."""
     if not isinstance(domain, Mapping) or set(domain) != {'cell_mm_xyz', 'pa_bounds_mm'}:
         raise ValueError('IP domain requires explicit cell_mm_xyz and pa_bounds_mm')
     cells = normalize_cell_mm_xyz(domain['cell_mm_xyz'])
     box, dimensions = _numerical_box(domain['pa_bounds_mm'], cells)
-    selected = assembly.components_resolved[instance_id]
     rows = selected['projection']['electrodes']
     names = [row['name'] for row in rows]
     native_ids = mapping if mapping is not None else dict(zip(names, range(1, len(names)+1), strict=True))
     body, native_map = render_grouped_ip_body(selected['projection'],
-        electrode_groups=[row['electrode_group_id'] for row in assembly.components[instance_id].assembly_interface['component_electrodes']],
+        electrode_groups=electrode_groups,
         native_ids=native_ids)
     bounds = []
     for row in rows:
@@ -293,125 +283,23 @@ def _ip_asset(assembly: Assembly, instance_id: str, domain: Mapping[str, Any],
                 instance_origin_mm={a:box[a+'_min'] for a in 'xyz'})
     samples = _ip_physical_samples(selected, native_map, (0,0,0), box, cells, dimensions)
     samples.append(dict(label='ip_vacuum',gu=_vacuum_witness(grid,bounds),metal=False))
-    snapshot = dict(composition_plan=assembly.composition_plan,
-                    components_resolved=assembly.components_resolved,
-                    components_source=assembly.components_source)
-    members = [row for row in assembly_geometry_members(snapshot) if row['instance_id'] == instance_id]
-    return _wrap_gem(grid, body.splitlines()),grid,native_map,members,samples
+    return _wrap_gem(grid, body.splitlines()), grid, native_map, samples
 
 
-def compile_complete_mr_geometry(
-    assembly: Assembly, *, numerics: Mapping[str, Any]
-) -> CompiledSimionGeometry:
-    """Compile selected canonical OA+MR physical content with explicit local grids.
-
-    Numerical domains have keys ``oa``, ``analyzer`` and ``detector``, each
-    with ``cell_mm_xyz`` and ``pa_bounds_mm``. Optional scientific-group maps
-    are explicit per selected instance. Input positions are local mm; the
-    original parent composition retains both full rigid poses. Unsupported mixes,
-    stale designs, unmatched physical OA, and cropped domains fail closed.
-    """
-    if not isinstance(assembly, Assembly):
-        raise TypeError("explicit canonical Assembly required")
-    assembly = Assembly(assembly.composition_plan, assembly.components)
-    if (
-        not isinstance(numerics, Mapping)
-        or "domains" not in numerics
-        or set(numerics) - {"domains", "electrode_group_native_ids"}
-    ):
-        raise ValueError(
-            "OA–MR geometry requires explicit domains and optional mappings"
-        )
-    plan = assembly.composition_plan
-    selected = plan["scope"]["instance_ids"]
-    components = assembly.components_resolved
-    groups = {name: plan["components"][name]["component_id"] for name in selected}
-    oa = [
-        name for name, project in groups.items() if project == "orthogonal_accelerator"
-    ]
-    ip = [name for name, project in groups.items() if project == 'ion_processor']
-    rf = [name for name, project in groups.items() if project == 'rf_multipole_ion_optics']
-    mr = [
-        name
-        for name, project in groups.items()
-        if project == "multi_reflection_tof"
-    ]
-    if (len(mr) != 1 or not ((len(selected),len(oa),len(ip),len(rf))
-                              in ((2,1,0,0),(2,0,1,0),(3,0,1,1)))):
-        raise ValueError(
-            "OA–MR geometry requires exactly one canonical OA and one complete MR; mixed IP is unsupported"
-        )
-    is_ip = bool(ip)
-    oa_id, mr_id = (ip if is_ip else oa)[0], mr[0]
-    oa_design = components[oa_id]
-    mr_design = components[mr_id]
-    edges = [
-        e
-        for e in plan["composition"]["connections"]
-        if e["connection_id"] in plan["scope"]["connection_ids"]
-        and e["upstream"] == {"instance_id": oa_id, "port_id": "extraction_exit" if is_ip else "axial_exit"}
-        and e["downstream"] == {"instance_id": mr_id, "port_id": "accelerator_entry"}
-    ]
-    if len(edges) != 1:
-        raise ValueError(
-            "exactly one selected OA axial-exit to MR entry connection required"
-        )
-    if rf:
-        rf_edges = [e for e in plan['composition']['connections']
-                    if e['connection_id'] in plan['scope']['connection_ids']
-                    and e['upstream'] == {'instance_id':rf[0],'port_id':'mechanical_exit'}
-                    and e['downstream'] == {'instance_id':oa_id,'port_id':'guide_inlet'}]
-        if len(rf_edges) != 1:
-            raise ValueError('exactly one selected RF mechanical-exit to IP inlet connection required')
+def render_complete_mr_geometry(*, plan, components, oa_id, mr_id, rf_id, poses, contract,
+        group_roles, identities, domains, mappings, upstream_members, rf_members,
+        oa_geometry, rf_geometry) -> CompiledSimionGeometry:
+    """Lower preselected MR-connected geometry into SIMION assets; no Assembly calls."""
+    is_ip = oa_geometry is None
     if is_ip:
-        selected_edges = [e for e in plan['composition']['connections'] if e['connection_id'] in plan['scope']['connection_ids']]
-        if (len(selected_edges) != (2 if rf else 1)
-                or any(e['coupling_mode'] != 'monolithic_joint_solve' for e in selected_edges)):
-            raise ValueError('IP–MR geometry requires exactly the selected continuous mechanical connections')
-    poses = {
-        item["instance_id"]: copy.deepcopy(item["transform"])
-        for item in plan["composition"]["instances"]
-        if item["instance_id"] in selected
-    }
-    if not is_ip and iter_geometry_members(oa_design) != iter_geometry_members(
-        mr_design["accelerator_component_geometry"]
-    ):
-        raise ValueError(
-            "selected canonical OA mechanics differ from MR matching authority"
-        )
-    domains = numerics["domains"]
-    expected_domains = {'ip' if is_ip else 'oa','analyzer','detector'}
-    if rf: expected_domains.add('multipole')
-    if not isinstance(domains, Mapping) or set(domains) != expected_domains:
-        raise ValueError("exact OA, analyzer and detector domains required")
-    mappings = numerics.get("electrode_group_native_ids", {})
-    if not isinstance(mappings, Mapping) or set(mappings) - set(selected):
-        raise ValueError("native mappings name unselected component")
-    if is_ip:
-        upstream_gem, upstream_grid, upstream_map, upstream_members, upstream_samples = _ip_asset(
-            assembly, oa_id, domains['ip'], mappings.get(oa_id))
+        upstream_gem, upstream_grid, upstream_map, upstream_samples = _ip_asset(
+            components[oa_id], list(group_roles[oa_id]), domains["ip"], mappings.get(oa_id))
     else:
-        local = compile_assembly_layout(
-        plan["composition"],
-        plan["components"],
-        local_scope={
-            "instance_ids": [oa_id],
-            "research_scope": "OA geometry asset within selected OA–MR assembly",
-            "boundary_assumptions": "Geometry asset only; no field boundary or coupling is asserted",
-        },
-    )
-        oa_numerics = {"component_domains": {oa_id: copy.deepcopy(domains["oa"])}}
-        if oa_id in mappings:
-            oa_numerics["electrode_group_native_ids"] = {oa_id: copy.deepcopy(mappings[oa_id])}
-        oa_geometry = compile_independent_accelerators(
-            {"composition_plan": local, "components_resolved": {oa_id: oa_design}}, numerics=oa_numerics)
         upstream_gem = oa_geometry.frontend_gems[oa_id]
-        upstream_grid = oa_geometry.frontend_geometry['numerical_domains'][oa_id]
-        upstream_map = oa_geometry.frontend_geometry['electrode_bindings'][oa_id]
-        upstream_members = list(iter_geometry_members(oa_design))
-        upstream_samples = oa_geometry.frontend_geometry['raw_physical_samples'][oa_id]
-    source = assembly.components[mr_id].source_design
-    contract = source["contract"]
+        upstream_grid = oa_geometry.frontend_geometry["numerical_domains"][oa_id]
+        upstream_map = oa_geometry.frontend_geometry["electrode_bindings"][oa_id]
+        upstream_samples = oa_geometry.frontend_geometry["raw_physical_samples"][oa_id]
+    mr_design = components[mr_id]
     analyzer = _domain(domains["analyzer"], contract)
     detector = _domain(domains["detector"], contract)
     members = analyzer_solid_sections(mr_design)
@@ -424,19 +312,12 @@ def compile_complete_mr_geometry(
     }
     _require_contained(members, analyzer)
     _require_contained([detector_member], detector)
-    names = [
-        x["electrode_group_id"]
-        for x in plan["components"][mr_id]["component_electrodes"]
-    ]
+    names = list(group_roles[mr_id])
     mr_map = copy.deepcopy(
         mappings.get(mr_id, dict(zip(names, range(1, len(names) + 1), strict=True)))
     )
     body = _analyzer_geometry_lines(mr_design, native_group_ids=mr_map)
-    detector_group = next(
-        x["electrode_group_id"]
-        for x in plan["components"][mr_id]["component_electrodes"]
-        if x["role"] == "detector"
-    )
+    detector_group = next(name for name, role in group_roles[mr_id].items() if role == "detector")
     box = detector_member["bounds_mm"]
     detector_body = [
         "  e("
@@ -450,29 +331,10 @@ def compile_complete_mr_geometry(
         mr_id + "_analyzer": _wrap_gem(analyzer, body),
         mr_id + "_detector": _wrap_gem(detector, detector_body),
     }
-    rf_geometry = None
-    if rf:
-        rf_id = rf[0]
-        local_rf = compile_assembly_layout(plan['composition'], plan['components'], local_scope={
-            'instance_ids':[rf_id], 'research_scope':'RF geometry asset within selected RF–IP–MR assembly',
-            'boundary_assumptions':'Geometry asset only; no field boundary or coupling is asserted'})
-        rf_numerics = {'component_domains':{rf_id:copy.deepcopy(domains['multipole'])}}
-        if rf_id in mappings: rf_numerics['electrode_group_native_ids']={rf_id:copy.deepcopy(mappings[rf_id])}
-        rf_geometry = compile_independent_multipoles(
-            {'composition_plan':local_rf,'components_resolved':{rf_id:components[rf_id]}}, numerics=rf_numerics)
+    if rf_id is not None:
         assets[rf_id] = rf_geometry.frontend_gems[rf_id]
-    if len(assets) != (4 if rf else 3):
+    if len(assets) != (4 if rf_id is not None else 3):
         raise ValueError("asset identities collide")
-    identities = {
-        name: {
-            "resolved_content_sha256": canonical_json_sha256(components[name]).lower(),
-            "component_interface_sha256": canonical_json_sha256(plan["components"][name]).lower(),
-        }
-        for name in selected
-    }
-    if is_ip:
-        for name in selected:
-            identities[name]['source_content_sha256'] = canonical_json_sha256(assembly.components[name].source_design).lower()
     frontend = {
         "role": "simion_ip_mr_complete_geometry" if is_ip else "simion_oa_mr_complete_geometry",
         "composition_plan": plan,
@@ -495,12 +357,7 @@ def compile_complete_mr_geometry(
             oa_id: upstream_map,
             mr_id: mr_map,
         },
-        "electrode_group_roles": {
-            mr_id: {
-                item["electrode_group_id"]: item["role"]
-                for item in plan["components"][mr_id]["component_electrodes"]
-            }
-        },
+        "electrode_group_roles": {mr_id: group_roles[mr_id]},
         "physical_members": {
             oa_id: upstream_members,
             mr_id: members + [detector_member],
@@ -531,20 +388,14 @@ def compile_complete_mr_geometry(
         "field_status": "not_solved",
     }
     if is_ip:
-        frontend['electrode_group_roles'][oa_id] = {
-            row['electrode_group_id']: row['role']
-            for row in plan['components'][oa_id]['component_electrodes']
-        }
-    if rf:
-        rf_id=rf[0]
+        frontend["electrode_group_roles"][oa_id] = group_roles[oa_id]
+    if rf_id is not None:
         frontend['numerical_domains'][rf_id]=rf_geometry.frontend_geometry['numerical_domains'][rf_id]
         frontend['asset_components'][rf_id]=rf_id
         frontend['asset_poses'][rf_id]=poses[rf_id]
         frontend['electrode_bindings'][rf_id]=rf_geometry.frontend_geometry['electrode_bindings'][rf_id]
-        frontend['electrode_group_roles'][rf_id]={row['electrode_group_id']:row['role']
-            for row in plan['components'][rf_id]['component_electrodes']}
-        snapshot=dict(composition_plan=plan,components_resolved=components,components_source=assembly.components_source)
-        frontend['physical_members'][rf_id]=[row for row in assembly_geometry_members(snapshot) if row['instance_id']==rf_id]
+        frontend['electrode_group_roles'][rf_id] = group_roles[rf_id]
+        frontend['physical_members'][rf_id] = rf_members
         frontend['raw_physical_samples'][rf_id]=rf_geometry.frontend_geometry['raw_physical_samples'][rf_id]
     return CompiledSimionGeometry(
         assets, frontend, (), identities, copy.deepcopy(components)
