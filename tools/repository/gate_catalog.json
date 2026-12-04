@@ -674,7 +674,7 @@
       "dependency_profile": "locked",
       "repository_gate_group": "regression",
       "matches": [
-        {"exact": "src/msplatform/execution/context.py", "reason": "selected_execution_tools_changed"},
+        {"regex": "^src/msplatform/(?:execution/context|io/executable_files)\\.py$", "reason": "selected_execution_tools_changed"},
         {"regex": "^src/msplatform/applications/oa_focus_controller(?:_worker)?\\.py$", "reason": "oa_focus_controller_owner_changed"},
         {"exact": "src/msplatform/adapters/comsol/gas_flow.py", "reason": "comsol_gas_model_evidence_reader_changed"},
         {
@@ -1968,8 +1968,13 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"exact": "src/msplatform/execution/context.py", "reason": "selected_execution_tools_changed"}],
+            "matches": [{"regex": "^src/msplatform/(?:execution/context|io/executable_files)\\.py$", "reason": "selected_execution_tools_changed"}],
             "modules": ["tests/contracts/test_host_context_transport.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"regex": "^src/msplatform/(?:io/executable_files|adapters/comsol/(?:tool_paths|assembly_particle_tracing))\\.py$", "reason": "comsol_selected_livelink_executables_changed"}],
+            "modules": ["tests/contracts/test_comsol_particle_tracing.py"],
             "dependency_profile": "locked"
           },
           {

@@ -62,10 +62,12 @@ def _rows(request: dict) -> dict[tuple[str, str], float]:
 
 
 def _require_tools(context: Any) -> None:
-    for name in ('comsol_launcher', 'matlab_root'):
-        path = context.tools.get(name)
-        if path is None or not (path.is_dir() if name == 'matlab_root' else path.is_file()):
-            raise ValueError('explicit available COMSOL execution tool required: ' + name)
+    from msplatform.adapters.comsol.tool_paths import comsol_tool_paths
+    from msplatform.io.executable_files import missing_executable_files
+
+    missing = missing_executable_files(comsol_tool_paths(context.tools))
+    if missing:
+        raise ValueError('explicit available COMSOL execution tool required: ' + ', '.join(missing))
 
 
 @contextmanager

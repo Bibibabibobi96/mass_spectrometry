@@ -72,7 +72,7 @@ class PublicOaFocusAuthorityTests(unittest.TestCase):
             def deny_tools(*args, **kwargs):
                 raise AssertionError("scientific focus validation probed host tools")
 
-            with patch("msplatform.execution.context.missing_executable_files", side_effect=deny_tools):
+            with patch("msplatform.io.executable_files.missing_executable_files", side_effect=deny_tools):
                 pure = preflight_native(native_input, context=context, check_host=False)
                 self.assertEqual(pure, preflight_native(native_input, check_host=False))
             self.assertIsNone(pure["host_available"])

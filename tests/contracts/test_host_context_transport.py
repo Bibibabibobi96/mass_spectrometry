@@ -11,7 +11,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from msplatform.execution.context import ExecutionContext, missing_executable_files
+from msplatform.execution.context import ExecutionContext
+from msplatform.io.executable_files import missing_executable_files
 from msplatform.execution.run_session import RunSession
 
 

@@ -22,6 +22,53 @@ COLUMNS = ('particle_id','native_particle_index','instrument_time_us','x_mm','y_
 
 
 class ComsolParticleTracingTests(unittest.TestCase):
+    def test_public_and_worker_admission_share_selected_comsol_files(self):
+        import sys
+        from importlib.resources import files
+        from msplatform.adapters.comsol.assembly_particle_tracing import _require_tools
+        from msplatform.applications.native_tracing import preflight_native
+        from msplatform.inputs.tracing_author import read_trace_author
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            example = files("msplatform.examples").joinpath("oa_split_tof_comsol_small_v1.json")
+            author = root / example.name
+            author.write_bytes(example.read_bytes())
+            inputs = read_trace_author(author).to_dict()
+            tools = {name: root / path for name, path in {
+                "comsol": "comsol.exe", "comsol_launcher": "launch.ps1", "matlab_root": "MATLAB",
+                "simion": "simion.exe", "solidworks": "SLDWORKS.exe",
+            }.items()}
+            paths = (tools["comsol"], tools["comsol_launcher"], tools["matlab_root"] / "bin" / "matlab.exe")
+            for path in paths[:2]:
+                path.write_bytes(b"inert file")
+            context = SimpleNamespace(tools=tools, python_executable=Path(sys.executable),
+                                      powershell_executable=Path(sys.executable), workspace=root)
+            is_file = Path.is_file
+
+            def selected_only(path):
+                if path in (tools["simion"], tools["solidworks"]):
+                    raise AssertionError("COMSOL probed an unselected vendor")
+                return is_file(path)
+
+            with patch.object(Path, "is_file", selected_only):
+                for root_exists in (False, True):
+                    with self.subTest(root_exists=root_exists):
+                        if root_exists:
+                            tools["matlab_root"].mkdir()
+                        with self.assertRaisesRegex(ValueError, "execution tool required: matlab$"):
+                            _require_tools(context)
+                        self.assertFalse(preflight_native(inputs, context=context)["host_available"])
+                paths[-1].parent.mkdir()
+                paths[-1].write_bytes(b"inert MATLAB file")
+                _require_tools(context)
+                ready = preflight_native(inputs, context=context)
+                self.assertTrue(ready["host_available"])
+                self.assertFalse(ready["native_verified"])
+                tools["comsol"].unlink()
+                _require_tools(context)  # This operation uses the explicit launcher, not direct binary identity.
+                self.assertFalse(preflight_native(inputs, context=context)["host_available"])
+
     def test_actual_comsol_version_label_is_accepted_without_widening(self):
         self.assertEqual(_comsol_version_label('COMSOL Multiphysics 6.4 (Build: 293)'),
                          'COMSOL Multiphysics 6.4 (Build: 293)')

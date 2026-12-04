@@ -286,7 +286,7 @@ def _materialize_sds_inputs(inputs, directory):
 
 
 def _native_host_available(context, *, check_host, simion=False, comsol=False, process_runtime=True):
-    from msplatform.execution.context import missing_executable_files
+    from msplatform.io.executable_files import missing_executable_files
 
     if context is None or not check_host:
         return None
@@ -296,9 +296,9 @@ def _native_host_available(context, *, check_host, simion=False, comsol=False, p
     if simion:
         paths['simion'] = context.tools.get('simion')
     if comsol:
-        matlab = context.tools.get('matlab_root')
-        paths.update(comsol=context.tools.get('comsol'), comsol_launcher=context.tools.get('comsol_launcher'),
-                     matlab=None if matlab is None else matlab / 'bin/matlab.exe')
+        from msplatform.adapters.comsol.tool_paths import comsol_tool_paths
+
+        paths.update(comsol_tool_paths(context.tools, include_solver_binary=True))
     return not missing_executable_files(paths)
 
 
@@ -704,7 +704,7 @@ def preflight_native(inputs: dict, *, context=None, artifact_store=None, check_h
         if focus:
             focus_authority = _guarded_focus_authority(inputs, model, resource_root=root, stack=stack)
         if focus and check_host:
-            from msplatform.execution.context import missing_executable_files
+            from msplatform.io.executable_files import missing_executable_files
             if context is None or missing_executable_files({'simion': context.tools.get('simion')}):
                 raise ValueError("OA focus preflight requires an explicit SIMION executable and TestPlane")
             from msplatform.io.file_identity import guarded_file_identity

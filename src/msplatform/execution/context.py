@@ -23,15 +23,6 @@ def default_simion_executable() -> Path:
     return Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "SIMION-2020/simion.exe"
 
 
-def missing_executable_files(paths: Mapping[str, Path | None]) -> tuple[str, ...]:
-    """Check only the caller's selected executable roles; do not discover tools.
-
-    Call at the native execution boundary, not on configuration load or
-    scientific compilation. Identity, version and license are separate checks.
-    """
-    return tuple(role for role, path in paths.items() if path is None or not Path(path).is_file())
-
-
 def default_host_state_path(workspace: str | Path) -> Path:
     """Resolve the shared host ledger override or the workspace deployment default."""
     configured = os.environ.get("MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH")
