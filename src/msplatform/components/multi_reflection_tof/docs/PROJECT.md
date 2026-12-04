@@ -167,15 +167,11 @@ retained as distinct source-epoch results, not combined into whole-P4 acceptance
 
 ## Installed resolved-CAD owner
 
-`applications.mr_cad_delivery` admits the frozen assembly inputs and dispatches the calculation.
-`results.mr_cad_delivery` validates and publishes the selected files. The MR
-component owns exact pose composition. SolidWorks 2022 support is installed in
-`adapters.solidworks`. The project launcher verifies the selected calculation,
-delivery and adapter sources. Geometry, exact B-splines, electrode voltages, delivery
-whitelist and cold-read criteria are unchanged. All 76 original CAD, installation
-and adjacent candidate tests pass; no SolidWorks GUI or native CAD acceptance was
-run for this ownership migration.
-
+Current Component and Assembly STEP exports use the shared CadQuery endpoint,
+including the frozen engineering case described in [CAD](CAD.md).
+The MR Component remains responsible for scientific geometry and the
+frozen electrical and placement identities. Earlier SolidWorks deliveries are
+read-only evidence; their builders and recovery/publication commands are retired.
 
 The frozen Repository run at `8c3fe6a1` failed the scalar resource pin and six
 Lua cases. One fixture still rejected supported stored boundary cells; five

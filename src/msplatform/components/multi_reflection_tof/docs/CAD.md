@@ -38,108 +38,21 @@ STEP复用163154封存字节，未新增商业CAD冷读或第三方消费资格�
 五个曲线实例须按namespace及完整父子变换映射；mirror shield不因ID相同就成为central foil。
 SolidWorks API使用米，项目使用毫米，转换只在边界施加一次；冷读按实际实例矩阵验收。
 
-## 唯一活动生成入口
+## Current STEP export
 
-使用 `msplatform mr-cad-delivery` 或
-[`ManagedMrCadRequest`](../../../inputs/mr_operations.py)。应用组合组件 CAD 语义与
-SolidWorks adapter，统一支持输入预检、实际导出和已验收交付物发布。
-[交付产品校验与发布](../../../../../src/msplatform/results/mr_cad_delivery.py)只读取封存证据、验证原字节并发布，
-不导入组件生成器、SolidWorks adapter或商业SDK。旧exporters模块已删除，无转发。
-完整 MR＋OA／探测器／C0 的纯部件计划由
-[`msplatform.components.multi_reflection_tof.cad_parts`](../../../../../src/msplatform/components/multi_reflection_tof/cad_parts.py)唯一实现；
-它消费冻结几何与显式电压，不是 MR-only provider，不创建 CAD／求场／轨迹或运行 owner。
-启动器在同一显式 Python 环境中解析实际模块路径，通过现有 verified-copy 机制保存
-`inputs/mr_cad_parts.py`，将其列入 run config 输入并记录实际源路径、大小和 SHA；
-执行前后与该副本比较。应用模块继续冻结为`inputs/cad_exporter.py`，交付产品实现另冻结为
-`inputs/cad_delivery.py`，并记录所选模块、真实路径、bytes与SHA-256；交付产品与原adapter源码
-一起执行前／后检查，已有主要失败不被末尾来源漂移覆盖。当前仍以 live `-m` 执行，副本是源码审计证据，不是冻结执行。
-`CheckOnly`只运行同一物理输入／导出器预检，不创建Store run；实际`Approved`导出或发布由
-`standalone_native_store`与`run_managed_stage`管理进程、来源保护、solver-review保留和终态发布。
-本次职责拆分的五个函数体与原实现逐字相同，未改变几何、交换格式、容差、文档或发布验收。
-51项既有／扩展软件检查通过（137.473秒），包括封存STEP／Parasolid及英文Word包的逐成员字节保全、
-拒绝篡改与所选源码复制／执行前后漂移检查；纯产品和应用导入不要求商业SDK。
-Ruff、PowerShell解析与diff检查通过。此为软件与合成封存包验证，未执行新的SolidWorks、
-Parasolid／STEP商业导出或冷读，不增加CAD／场／轨迹资格。
-原始 native 曲线、商业 CAD 构建与冷读仍由原科学导出器承担。运行环境与工作副本规则见
-[操作指南](../../../../../docs/OPERATIONS.md)，几何同步验收见[仓库架构](../../../../../docs/REPOSITORY_ARCHITECTURE.md#gui-与-cad-门禁)。
+Use the shared `CadExportRequest` with the resolved Component or placed Assembly.
+An engineering reconstruction using the sealed historical MR neutral bodies uses
+`FrozenCadAssembly` and its explicit ArtifactStore asset in the same request,
+with `exchange_geometry` to include the ideal sheets. The exporter validates
+the frozen geometry sources and retains member names, positions and electrical
+identities. It writes one STEP under the managed run, with a separate evidence
+report. The standard `physical_solids` representation excludes sheets.
 
-从仓库根执行以下模板；尖括号为需替换的已封存来源，不是可直接执行的路径。
-科学参数放在请求`arguments`中，`run_id`和Store／执行上下文分开。先将`CheckOnly`设为true，
-再用相同科学输入及`Approved=true`授权生成：
-
-```powershell
-$cadArguments = @{
-    field_run = '<成功场run>'
-    assembly_run = '<对应实际飞行run>'
-    reuse_cad_run = '<已验收原生CAD run>'
-    original_stripe_run = '<原始准确曲线证据run>'
-    stripe_pose_run = '<对应完整位姿证据run>'
-    omit_mounting_holes = $true
-    machining_hole_audit_run = '<成功原孔审查run>'
-    check_only = $true
-}
-$cadArguments | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath request.json -Encoding utf8
-msplatform mr-cad-delivery --request request.json --artifact-root '<ArtifactStore根>' `
-  --host-context '<host-context.json>' --run-id '<新的build/cad运行标识>'
-# 检查通过并获准商业执行后，重写同一请求：
-$cadArguments.check_only = $false
-$cadArguments.approved = $true
-$cadArguments | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath request.json -Encoding utf8
-# 重跑上述同一CLI。
-```
-
-FieldRunPath提供冻结resolved_geometry与frozen_input；AssemblyRunPath提供实际assembly materialization。
-原曲线与位姿证据必须成对。Reuse仅复用受管来源，仍对新输出真实验收，不继承整包PASS。
-单件Smoke仅验证指定件，不能冒充全部交付。输出统一归新build/cad run，不在原始档案目录操作。
-
-上述模板仅用于无孔原生重建。倾镜独立STEP为互斥分支，不能在该请求上叠加选项；
-新建科学参数对象仅保留以下输入，不携带Reuse、OriginalStripe、StripePose、Omit或MachiningHoleAudit，
-并按上例设置`CheckOnly`、构造请求及执行同一CLI：
-
-```powershell
-$stepArguments = @{
-    FieldRunPath = '<当前倾镜成功场run>'
-    AssemblyRunPath = '<对应实际飞行run>'
-    ElectricalStepCadRunPath = '<已验收无孔原生CAD run>'
-    IndividualStepDeliveryRunPath = '<已封存独立STEP run>'
-    ConnectedStepContacts = $true
-    FrozenMirrorPose = $true
-    CheckOnly = $true
-}
-# run_id、请求写入及CLI与上例相同；获准后改CheckOnly=false、Approved=true。
-```
-
-此分支的显式输入职责如下：
-
-| 选项 | 用途及前提 |
-|---|---|
-| ElectricalStepCadRunPath | 已验收无孔原生来源，冻结电位及世界变换 |
-| IndividualStepDeliveryRunPath | 已封存独立STEP来源；不连续件、正负镜及C0分别命名 |
-| ConnectedStepContacts | 仅处理已验证同电势局部连通组，保留OA零厚sheet |
-| FrozenMirrorPose | 将原平行镜实体按新冻结几何施加完整14镜刚体变换；新镜STEP重新冷读，不复用旧world曲线样本 |
-
-倾镜分支保持非镜几何及槽不变，完整电压从新authority读取，不被旧几何记录覆盖。
-其余未变STEP可复用封存字节。准确曲线原件保持不动，不用刀具包围盒或无关去除体积判定槽改变。
-
-## 验收与再发布
-
-每次实际生成须保留独立文件、BOM/电位映射、几何验收与manifest。
-尺寸用六轴精确极值而非近似GetBodyBox；曲线比较实际trim边及共同坐标，控制点编码变化不等于形状变化。
-检查槽、零安装孔、单位、完整位姿、实体/sheet身份、设置恢复及实际冷重载。
-接触检查区分体积交集与共面/共边；只关闭体积干涉选项不能证明没有接触。
-包围盒重叠也不能单独证明实体相交。
-
-已成功封存STEP的再发布仍用同入口，另建仅含FieldRunPath、AssemblyRunPath与
-PublishCadRunPath的科学参数对象，并独立给出新`run_id`；不携带前述几何创建或STEP修复选项。
-先CheckOnly，再Approved。
-STEP-only不传Word参数，不启动SolidWorks，
-不复制原始曲线采样，也不赋予新的冷读资格。ZIP按封存白名单保持字节，不包含内部launcher或供应商临时文件。
-若原商业计算成功而发布失败，原摘要和manifest不改写；经公共封存恢复后引用其明确的发布身份，
-不能把failed摘要直接改称success。
-
-需要更新英文说明时，只有已渲染验收的DOCX及其成功document manifest才可作为输入，
-不得夹带待验收Word。该文档必须匹配倾镜几何与完整电压；旧53件native＋Word分支不是当前STEP交付。
-文档结构检查仅证明链接与归档结构，不代替CAD冷读、第三方消费或制造资格。
+The separate-member historical STEP/Parasolid and native CAD deliveries linked
+below are archived evidence. They do not serve as commands, alternative
+exporters, or publication/recovery mechanisms. The run manifest and sealed
+bytes remain unchanged. A reconstructed STEP does not inherit experimental,
+machining, or solver qualification from an old report.
 
 [delivery]: ../../../../../../artifacts/projects/parallel_mirror_dual_stripe_mr_tof/runs/20261014_163154__build__cad__mrtof-tilted-step-publication-recovery/delivery_publication.json
 [pulsar-handoff]: ../../../../../../artifacts/projects/parallel_mirror_dual_stripe_mr_tof/runs/20261016_140921__build__python__pulsar-trajectory-handoff/summary.json
