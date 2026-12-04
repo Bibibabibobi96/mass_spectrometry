@@ -38,6 +38,7 @@ class MassFilterComsolWorkerTests(unittest.TestCase):
             (launcher/'resolve_comsol_64.ps1').write_text("""function Get-ComsolLauncherParameters {
  param($HostContext,$WorkingDirectory)
  if($env:RF_INERT_RESOLVER_FAIL-eq'1'){throw 'inert resolver failure'}
+ if($env:RF_INERT_RESOLVER_FAIL-eq'2'){Write-Error 'inert nonterminating resolver failure'}
  return @{HostContextJson=($HostContext|ConvertTo-Json -Compress);WorkingDirectory=$WorkingDirectory}
 }
 """, encoding='utf-8')
@@ -45,7 +46,7 @@ class MassFilterComsolWorkerTests(unittest.TestCase):
 @{host=($HostContextJson|ConvertFrom-Json);working_directory=$WorkingDirectory;task=$TaskScript;report=$ReportPath;run_id=$RunId;run_dir=$RunDir;completion=$CompletionPath;attempts=$StartupAttempts;timeout=$StartupReportTimeoutSeconds;scan=$env:RFQUAD_SCAN_CONFIG;bootstrap=$env:COMSOL_BOOTSTRAP_REPORT}|ConvertTo-Json -Depth 10 -Compress|Set-Content -LiteralPath $env:RF_INERT_ARGS
 $global:LASTEXITCODE=[int]$env:RF_INERT_EXIT
 """, encoding='utf-8')
-            for code, resolver in ((0, False), (17, False), (0, True)):
+            for code, resolver in ((0, 0), (17, 0), (0, 1), (0, 2)):
                 with self.subTest(exit=code, resolver=resolver):
                     arguments = root/'args.json'
                     arguments.unlink(missing_ok=True)
@@ -68,7 +69,7 @@ try{Invoke-RfMassFilterComsolScan -PackageRoot ROOT -HostContext @{workspace=ROO
                     receipt = json.loads(result.stdout)
                     self.assertEqual((receipt['scan'],receipt['bootstrap']),('original-scan','original-report'))
                     self.assertEqual(receipt['attempted'], not resolver)
-                    self.assertEqual(receipt['failure'], 'inert resolver failure' if resolver else
+                    self.assertEqual(receipt['failure'], ('inert resolver failure' if resolver == 1 else 'inert nonterminating resolver failure') if resolver else
                         'COMSOL RF+DC mass-filter scan failed.' if code else None)
                     if not resolver:
                         value = json.loads(arguments.read_text(encoding='utf-8-sig'))

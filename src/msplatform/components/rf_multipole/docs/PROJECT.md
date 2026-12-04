@@ -1791,3 +1791,10 @@ modules and both RF/COMSOL Changed selectors in one frozen epoch: 71 parents,
 zero skips/failures, 107.136 seconds (112.839 guarded wall). Actual candidate
 module origins, child import paths, Ruff, PowerShell parsing and source/index
 guards were verified. This did not rebuild the installation or run a solver.
+
+The managed RF interface and mass-filter COMSOL launchers retain explicit
+StrictMode/Stop declarations in both the stage and dot-sourced task resources,
+as required by the development checks. Inert PowerShell regression probes also
+exercise nonterminating resolver errors: dispatch stops before the native call,
+the interface records its failed wrapper, and the mass-filter worker restores
+the caller environment. These are launcher software checks, not COMSOL solves.

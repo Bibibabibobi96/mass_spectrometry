@@ -38,7 +38,7 @@ class InterfacePublicOwnerTests(unittest.TestCase):
                                 "$global:LASTEXITCODE=0\n", encoding="utf-8")
             resolver = PROJECT.parents[3] / "src/msplatform/adapters/comsol/launcher/resolve_comsol_64.ps1"
             (launcher.parent / "resolve_comsol_64.ps1").write_text(resolver.read_text(encoding="utf-8") +
-                "\nfunction Get-Comsol64Launcher { Join-Path $PSScriptRoot 'inert.exe' }\n"
+                "\nfunction Get-Comsol64Launcher { if($env:RF_INERT_ERROR-eq'1'){Write-Error 'inert interface resolver failure'}; Join-Path $PSScriptRoot 'inert.exe' }\n"
                 "function Get-MatlabR2025bRoot { $PSScriptRoot }\n", encoding="utf-8")
             (root / "raw.json").write_text('{"release_files":[{"relative_path":"runtime/particle_001.txt"}]}', encoding="utf-8")
             limits = root / "limits.json"
@@ -74,6 +74,9 @@ if($script:requestedPaths.Count-ne8-or$script:requestedPaths[-1]-cne(Join-Path R
 if(@($script:requestedPaths|Select-Object -Unique).Count-ne$script:requestedPaths.Count){throw 'GUI native input/output path plan contains a duplicate'}
 if($script:requestedPaths[6]-cne(Join-Path ROOT 'results')-or[Environment]::GetEnvironmentVariable($observationName,'Process')-cne(Join-Path (Join-Path ROOT 'execution') 'results')){throw 'owned observation root was not projected by the actual native context'}
 if($state.calls.Count-ne2-or@($state.calls|Where-Object{-not$_.wrapper_returned}).Count){throw 'actual wrapper return facts missing'}
+$env:RF_INERT_ERROR='1';$failure=$false
+try{Invoke-InterfaceComsolTask -Task 'frozen/task.m' -Report 'report.txt' -Stage native -State $state}catch{if($_.Exception.Message-notmatch'inert interface resolver failure'){throw};$failure=$true}
+if(-not$failure-or$state.calls.Count-ne3-or$state.calls[2].wrapper_returned-or$state.calls[2].wrapper_error-notmatch'inert interface resolver failure'){throw 'interface nonterminating error was not captured before native return'}
 """.replace('ENGINE', literal(PROJECT.parents[3] / 'src/msplatform/adapters/comsol/launcher/rf_interface_task.ps1')).replace('CLI', literal(CLI)).replace('LIMITS', literal(limits)).replace('MISSING', literal(root/'absent.json')).replace('ROOT', literal(root)).replace('PYTHON', literal(sys.executable))
             self.run_ps(command)
 
