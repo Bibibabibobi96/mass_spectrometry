@@ -39,6 +39,11 @@ $NativeL1RunPath = [string]$actionInputs['NativeL1RunPath']
 $GammaGradientSourceRunPath = [string]$actionInputs['GammaGradientSourceRunPath']
 $SourceCorrectionRunPath = [string]$actionInputs['SourceCorrectionRunPath']
 $SecantFixedGridRunPath = [string]$actionInputs['SecantFixedGridRunPath']
+$physicalModelPath = [string]$actionInputs['PhysicalModelPath']
+$fixedPhysicalModelPath = [string]$actionInputs['FixedPhysicalModelPath']
+$secantPhysicalModelPath = [string]$actionInputs['SecantPhysicalModelPath']
+$gammaGradientSourcePath = [string]$actionInputs['GammaGradientSourcePath']
+$sourceCorrectionResult = [string]$actionInputs['SourceCorrectionPath']
 $workspaceRoot = $package['workspace_root']
 $repoRoot = $workspaceRoot
 $artifactRoot = $package['artifact_root']
@@ -83,9 +88,7 @@ $runConfig = $package['run_config']
 $summary = $package['summary']
 $lease = $null
 try {
-  $contract = Copy-VerifiedRunInput `
-    -Source (Join-Path $packageRoot "components\multi_reflection_tof\config\mr_physical_model_v2.json") `
-    -Destination (Join-Path $inputDir 'simion_candidate_two_zone.json')
+  $contract = Copy-VerifiedRunInput -Source $physicalModelPath -Destination (Join-Path $inputDir 'mr_physical_model_v2.json')
   $result = Join-Path $resultDir 'fixed_grid_multifidelity_voltage_correction.json'
   Push-Location -LiteralPath $workspaceRoot
   try {
@@ -98,10 +101,10 @@ try {
       '--fixed-probe-contract', (Join-Path $fixed 'results\mirror_period_probe_contract.json'),
       '--fixed-period', (Join-Path $fixed 'results\mirror_real_field_period_comparison.json'),
       '--fixed-l1', (Join-Path $fixed 'results\fixed_operating_field_l1.json'),
-      '--fixed-project-contract', (Join-Path $fixed 'inputs\simion_candidate_two_zone.json'),
+      '--fixed-project-contract', $fixedPhysicalModelPath,
       '--project-contract', $contract, '--output', $result)
     if ($gradientSource) {
-      $arguments += @('--gamma-gradient-source', (Join-Path $gradientSource 'results\fixed_grid_multifidelity_voltage_correction.json'))
+      $arguments += @('--gamma-gradient-source', $gammaGradientSourcePath)
     }
     if ($nativeL1) {
       $arguments += @(
@@ -110,16 +113,15 @@ try {
       )
     }
     if ($sourceCorrection) {
-      $sourceCorrectionResult = Join-Path $sourceCorrection 'results\fixed_grid_multifidelity_voltage_correction.json'
       $secantInputs = Resolve-FixedGridSecantL1Inputs -Python $python `
         -SourceCorrectionPath $sourceCorrectionResult -SecantDirectory $secantFixed
       $arguments += @(
-        '--source-correction', (Join-Path $sourceCorrection 'results\fixed_grid_multifidelity_voltage_correction.json'),
+        '--source-correction', $sourceCorrectionResult,
         '--secant-point', (Join-Path $secantFixed 'results\fixed_grid_voltage_point.json'),
         '--secant-probe-contract', (Join-Path $secantFixed 'results\mirror_period_probe_contract.json'),
         '--secant-period', (Join-Path $secantFixed 'results\mirror_real_field_period_comparison.json'),
         '--secant-l1', $secantInputs.analysis,
-        '--secant-project-contract', (Join-Path $secantFixed 'inputs\simion_candidate_two_zone.json')
+        '--secant-project-contract', $secantPhysicalModelPath
       )
       if ($secantInputs.probe) {
         $arguments += @('--secant-l1-probe', $secantInputs.probe)
@@ -155,7 +157,7 @@ try {
     gamma_gradient_source_manifest = if ($gradientSource) { Join-Path $gradientSource 'run_manifest.json' } else { $null }
     source_correction_manifest = if ($sourceCorrection) { Join-Path $sourceCorrection 'run_manifest.json' } else { $null }
     secant_fixed_grid_validation_manifest = if ($secantFixed) { Join-Path $secantFixed 'run_manifest.json' } else { $null }
-    project_contract = $contract
+    physical_model = $contract
   }
   $config.parameters = [ordered]@{
     correction_model = if ($sourceCorrection) { 'rank_one_fixed_minus_coarse_secant_discrepancy' } else { 'local_constant_fixed_minus_coarse_discrepancy' }

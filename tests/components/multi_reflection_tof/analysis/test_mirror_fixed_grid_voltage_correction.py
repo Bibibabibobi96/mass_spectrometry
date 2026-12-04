@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import copy
-import importlib.util
 import json
 import subprocess
 import sys
@@ -28,6 +27,7 @@ from msplatform.components.multi_reflection_tof.fixed_grid_voltage_correction im
     rank_one_secant_update,
 )
 from msplatform.contracts.machine_contracts import ModelContractError
+from tests.test_support.retirement import module_is_retired
 
 RUNNER = Path(__file__).resolve().parents[4] / "src/msplatform/applications/resources" / "mirror_fixed_grid_voltage_correction_action.ps1"
 
@@ -36,7 +36,136 @@ class FixedGridVoltageCorrectionTests(unittest.TestCase):
     def test_retired_standalone_modules_are_unavailable(self) -> None:
         for name in ("mirror_fixed_grid_voltage_correction", "mirror_fixed_grid_voltage_point"):
             with self.subTest(name=name):
-                self.assertIsNone(importlib.util.find_spec("msplatform.workflows.mr_design." + name))
+                self.assertTrue(module_is_retired("msplatform.workflows.mr_design." + name))
+
+    def test_correction_selects_a_unique_manifest_bound_input_without_name_fallback(self) -> None:
+        from contextlib import ExitStack
+        from msplatform.applications.mr_analysis import _hold_correction_input
+        from msplatform.io.manifest_records import file_record
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            (root / "inputs").mkdir()
+            manifest = root / "run_manifest.json"
+            current = root / "inputs/mr_physical_model_v2.json"
+            recorded = root / "inputs/simion_candidate_two_zone.json"
+            basis = root / "inputs/basis.csv"
+            current.write_bytes(b"canonical source")
+            recorded.write_bytes(b"sealed historical source")
+            basis.write_bytes(b"frozen basis")
+            inputs = {
+                "physical_model": file_record(current, "required_evidence"),
+                "frozen_model": file_record(recorded),
+                "basis": file_record(basis, "lightweight_optional"),
+            }
+
+            def write_manifest():
+                manifest.write_text(json.dumps({"inputs": inputs, "outputs": [file_record(basis)]}), encoding="utf-8")
+
+            write_manifest()
+            with ExitStack() as holds:
+                for name, path in (("physical_model", current), ("frozen_model", recorded)):
+                    record = _hold_correction_input(holds, manifest, expected_sha256=inputs[name]["sha256"])
+                    self.assertEqual(Path(record["path"]), path)
+                    self.assertEqual(record["retention_role"], "required_evidence")
+                record = _hold_correction_input(holds, manifest, relative="inputs/../inputs/basis.csv")
+                self.assertEqual(Path(record["path"]), basis)
+                self.assertEqual(record["retention_role"], "lightweight_optional")
+
+            historical_digest = inputs.pop("frozen_model")["sha256"]
+            inputs.pop("basis")
+            outside = root / "recorded.json"
+            outside.write_bytes(recorded.read_bytes())
+            inputs["outside"] = file_record(outside)
+            write_manifest()
+            for selector in ({"expected_sha256": historical_digest}, {"relative": "inputs/basis.csv"}):
+                with self.subTest(selector=selector), ExitStack() as holds:
+                    with self.assertRaisesRegex(ValueError, "exactly one manifest-bound"):
+                        _hold_correction_input(holds, manifest, **selector)
+            self.assertEqual(recorded.read_bytes(), b"sealed historical source")
+
+            other = root / "inputs/another_model.json"
+            other.write_bytes(current.read_bytes())
+            inputs["unrelated_duplicate"] = file_record(other)
+            write_manifest()
+            with ExitStack() as holds, self.assertRaisesRegex(ValueError, "exactly one manifest-bound"):
+                _hold_correction_input(holds, manifest, expected_sha256=inputs["physical_model"]["sha256"])
+
+            del inputs["unrelated_duplicate"]
+            inputs["physical_model"]["retention_role"] = "solver_native_binary"
+            write_manifest()
+            with ExitStack() as holds, self.assertRaisesRegex(ValueError, "incompatible retention_role"):
+                _hold_correction_input(holds, manifest, expected_sha256=inputs["physical_model"]["sha256"])
+
+    def test_application_dispatches_the_bound_fixed_model_and_input_basis(self) -> None:
+        from contextlib import contextmanager
+        from msplatform.applications import mr_analysis
+        from msplatform.inputs.mr_operations import FixedGridVoltageCorrectionRequest
+        from msplatform.io.manifest_records import file_record, verify_record
+
+        @contextmanager
+        def verified_bytes(path, *, expected_bytes, expected_sha256):
+            verify_record("software source", dict(path=str(path), bytes=expected_bytes, sha256=expected_sha256))
+            yield
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+
+            def make_run(name, inputs, outputs):
+                run = root / name
+                (run / "inputs").mkdir(parents=True)
+                (run / "results").mkdir()
+                for path, content in inputs.items():
+                    (run / "inputs" / path).write_bytes(content)
+                for path, content in outputs.items():
+                    (run / "results" / path).write_text(json.dumps(content), encoding="utf-8")
+                manifest = run / "run_manifest.json"
+                manifest.write_text(json.dumps({
+                    "status": "success", "run_id": name,
+                    "inputs": {name: file_record(run / "inputs" / name) for name in inputs},
+                    "outputs": [file_record(run / "results" / name) for name in outputs],
+                }), encoding="utf-8")
+                return run, manifest
+
+            coarse, coarse_manifest = make_run("coarse", dict.fromkeys((
+                "real_3d_mirror_l0_voltage_family.json", "real_3d_mirror_axis_response_basis.csv",
+                "real_3d_mirror_l1_response_basis.csv", "mirror_l1_response_sampling_plan.json",
+            ), b"scientific input"), {"real_3d_mirror_l1_continuous_refinement.json": {}})
+            fixed_model = b"frozen model bytes, never copied as current"
+            from hashlib import sha256
+            fixed, _ = make_run("fixed", {"earlier_model.json": fixed_model}, {
+                "mirror_period_probe_contract.json": {}, "mirror_real_field_period_comparison.json": {},
+                "fixed_operating_field_l1.json": {"inputs": {"project_contract_sha256": sha256(fixed_model).hexdigest()}},
+            })
+            request = FixedGridVoltageCorrectionRequest(coarse, fixed)
+            with patch("msplatform.execution.stage_sources.guarded_file_identity", side_effect=verified_bytes), \
+                 patch.object(mr_analysis, "_submit", return_value="submitted") as submit:
+                self.assertEqual(mr_analysis.fixed_grid_voltage_correction(request), "submitted")
+                _, _, _, arguments, records, _ = submit.call_args.args
+                self.assertEqual(Path(arguments["FixedPhysicalModelPath"]), fixed / "inputs/earlier_model.json")
+                self.assertEqual(Path(arguments["PhysicalModelPath"]).name, "mr_physical_model_v2.json")
+                self.assertTrue(any(Path(item["path"]).name == "real_3d_mirror_l1_response_basis.csv" for item in records))
+                self.assertEqual((fixed / "inputs/earlier_model.json").read_bytes(), fixed_model)
+                submit.reset_mock()
+                manifest = json.loads(coarse_manifest.read_text())
+                manifest["outputs"].append(manifest["inputs"].pop("real_3d_mirror_l1_response_basis.csv"))
+                coarse_manifest.write_text(json.dumps(manifest), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "exactly one manifest-bound"):
+                    mr_analysis.fixed_grid_voltage_correction(request)
+                submit.assert_not_called()
+
+    def test_packaged_correction_uses_bound_models_and_source_result(self) -> None:
+        source = RUNNER.read_text(encoding="utf-8-sig")
+        self.assertNotIn("simion_candidate_two_zone.json", source)
+        for option, binding in (
+            ("--fixed-project-contract", "$fixedPhysicalModelPath"),
+            ("--secant-project-contract", "$secantPhysicalModelPath"),
+            ("--source-correction", "$sourceCorrectionResult"),
+            ("--gamma-gradient-source", "$gammaGradientSourcePath"),
+        ):
+            self.assertIn(f"'{option}', {binding}", source)
+        self.assertIn("Join-Path $inputDir 'mr_physical_model_v2.json'", source)
+        self.assertIn("physical_model = $contract", source)
 
     def test_managed_analysis_action_rejects_missing_sources_without_output(self) -> None:
         from msplatform.applications.mr_fixed_grid_correction import execute

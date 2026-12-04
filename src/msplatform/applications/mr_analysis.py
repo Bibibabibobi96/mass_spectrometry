@@ -6,9 +6,12 @@ from contextlib import ExitStack
 from importlib.resources import files
 import math
 from pathlib import Path
-from typing import TYPE_CHECKING
+import re
+from typing import TYPE_CHECKING, Any, Mapping
 
-from msplatform.execution.stage_sources import guard_source_output, guard_source_output_path
+from msplatform.execution.stage_sources import guard_source_output, guard_source_output_path, read_stage_json
+from msplatform.inputs.mr_physical_model import read_current_physical_model
+from msplatform.io.manifest_records import guarded_input_records, record_path, validate_file_record
 from msplatform.applications._mr_action import (
     hold_sources,
     submit_action,
@@ -130,6 +133,42 @@ def stripe_operating_seed(request: StripeOperatingSeedRequest, **execution):
         return _submit("dual_stripe_operating_seed", mode, suffix, arguments, records, execution, scipy=True)
 
 
+def _hold_correction_input(
+    guards: ExitStack, manifest: Path, *, relative: str | None = None, expected_sha256: str | None = None,
+) -> dict[str, Any]:
+    """Select an already-held parent's declared input rather than a sibling file."""
+    if (relative is None) == (expected_sha256 is None):
+        raise ValueError("Select exactly one fixed-grid input identifier")
+    if expected_sha256 is not None and re.fullmatch(r"[0-9A-Fa-f]{64}", expected_sha256) is None:
+        raise ValueError("Fixed-grid model requires a frozen SHA-256 in its scientific evidence")
+    root = manifest.parent.resolve(strict=True)
+    entries = read_stage_json(manifest).get("inputs")
+    if not isinstance(entries, Mapping):
+        raise ValueError("Fixed-grid manifest inputs must be an object")
+    target = (root / relative).resolve() if relative is not None else None
+    records = []
+    for item in entries.values():
+        if not isinstance(item, Mapping) or not isinstance(item.get("path"), str):
+            continue
+        path = record_path(item, base_dir=root)
+        if path.parent != root / "inputs":
+            continue
+        if target is not None:
+            matches = path == target
+        else:
+            matches = path.suffix == ".json" and str(item.get("sha256", "")).upper() == expected_sha256.upper()
+        if matches:
+            record = validate_file_record(item, "fixed-grid recorded input")
+            role = record.get("retention_role", "required_evidence")
+            if role not in {"required_evidence", "lightweight_optional"}:
+                raise ValueError("Fixed-grid recorded input has an incompatible retention_role")
+            records.append(dict(record, path=str(path), retention_role=role))
+    if len(records) != 1:
+        raise ValueError(f"Expected exactly one manifest-bound fixed-grid input: {relative or expected_sha256}")
+    guards.enter_context(guarded_input_records(records))
+    return records[0]
+
+
 def fixed_grid_voltage_correction(request: FixedGridVoltageCorrectionRequest, **execution):
     if bool(request.source_correction_run) != bool(request.secant_fixed_grid_run):
         raise ValueError("Fixed-grid source correction and secant runs must be supplied together")
@@ -148,20 +187,24 @@ def fixed_grid_voltage_correction(request: FixedGridVoltageCorrectionRequest, **
         if value is not None
     }
     with ExitStack() as guards:
-        records = hold_sources(guards, [Path(value) for value in arguments.values()])
+        contract = _contract(None)
+        records = hold_sources(guards, [*(Path(value) for value in arguments.values()), contract])
+        read_current_physical_model(contract)
+        coarse_manifest = Path(arguments["CoarseRefinementRunPath"]) / "run_manifest.json"
+        for relative in (
+            "inputs/real_3d_mirror_l0_voltage_family.json",
+            "inputs/real_3d_mirror_axis_response_basis.csv",
+            "inputs/real_3d_mirror_l1_response_basis.csv",
+            "inputs/mirror_l1_response_sampling_plan.json",
+        ):
+            records.append(_hold_correction_input(guards, coarse_manifest, relative=relative))
+        arguments["PhysicalModelPath"] = str(contract)
         selections = {
-            "CoarseRefinementRunPath": (
-                "results/real_3d_mirror_l1_continuous_refinement.json",
-                "inputs/real_3d_mirror_l0_voltage_family.json",
-                "inputs/real_3d_mirror_axis_response_basis.csv",
-                "inputs/real_3d_mirror_l1_response_basis.csv",
-                "inputs/mirror_l1_response_sampling_plan.json",
-            ),
+            "CoarseRefinementRunPath": ("results/real_3d_mirror_l1_continuous_refinement.json",),
             "FixedGridRunPath": (
                 "results/mirror_period_probe_contract.json",
                 "results/mirror_real_field_period_comparison.json",
                 "results/fixed_operating_field_l1.json",
-                "inputs/simion_candidate_two_zone.json",
             ),
             "NativeL1RunPath": (
                 "results/native_transverse_l1.json",
@@ -174,15 +217,17 @@ def fixed_grid_voltage_correction(request: FixedGridVoltageCorrectionRequest, **
                 "results/mirror_period_probe_contract.json",
                 "results/mirror_real_field_period_comparison.json",
                 "results/fixed_operating_field_l1.json",
-                "inputs/simion_candidate_two_zone.json",
             ),
         }
+        selected_paths = {}
         for name, relatives in selections.items():
             if name not in arguments:
                 continue
             manifest = Path(arguments[name]) / "run_manifest.json"
             for relative in relatives:
-                records.append(guard_source_output(guards, manifest, relative))
+                record = guard_source_output(guards, manifest, relative)
+                records.append(record)
+                selected_paths[name, relative] = Path(record["path"])
             if name == "SecantFixedGridRunPath":
                 for relative in (
                     "results/native_transverse_l1.json",
@@ -190,6 +235,27 @@ def fixed_grid_voltage_correction(request: FixedGridVoltageCorrectionRequest, **
                 ):
                     if (manifest.parent / relative).is_file():
                         records.append(guard_source_output(guards, manifest, relative))
+        fixed_l1 = read_stage_json(selected_paths["FixedGridRunPath", "results/fixed_operating_field_l1.json"])
+        fixed_model = _hold_correction_input(
+            guards, Path(arguments["FixedGridRunPath"]) / "run_manifest.json",
+            expected_sha256=str(fixed_l1.get("inputs", {}).get("project_contract_sha256", "")),
+        )
+        records.append(fixed_model)
+        arguments["FixedPhysicalModelPath"] = fixed_model["path"]
+        if "SecantFixedGridRunPath" in arguments:
+            point = read_stage_json(selected_paths["SecantFixedGridRunPath", "results/fixed_grid_voltage_point.json"])
+            secant_model = _hold_correction_input(
+                guards, Path(arguments["SecantFixedGridRunPath"]) / "run_manifest.json",
+                expected_sha256=str(point.get("source_contract_sha256", "")),
+            )
+            records.append(secant_model)
+            arguments["SecantPhysicalModelPath"] = secant_model["path"]
+        for run_key, path_key in (
+            ("GammaGradientSourceRunPath", "GammaGradientSourcePath"),
+            ("SourceCorrectionRunPath", "SourceCorrectionPath"),
+        ):
+            if run_key in arguments:
+                arguments[path_key] = str(selected_paths[run_key, "results/fixed_grid_multifidelity_voltage_correction.json"])
         return _submit(
             "mirror_fixed_grid_voltage_correction",
             "fixed_grid_multifidelity_voltage_correction",
