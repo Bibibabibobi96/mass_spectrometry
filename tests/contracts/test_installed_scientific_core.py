@@ -4402,7 +4402,11 @@ for case in fixture['recorded_joint_diagnostics']:
     assert result['counts']['downstream_loss']==1 and result['counts']['upstream_not_transferred']==1
     assert result['prism_statistics']['p2_fixed_plane']['outside_aperture_ids']==[7]
     assert result['prism_statistics']['p2_fixed_plane']['missing_mother_particle_ids']==[9]
-    assert result['birth_clock_projection']['projected_particle_ids']==[7]
+    birth_projection=result['birth_clock_projection']
+    assert birth_projection['projected_particle_ids']==[]
+    assert birth_projection['maximum_absolute_raw_clock_difference_us']==0.0
+    assert birth_projection['authority']['actual_launch_evidence']['status']=='not_supplied'
+    assert birth_projection['six_dimensional_state_changed'] is False
     assert result['qualification']=='descriptive_diagnostics_only_no_whole_beam_acceptance_or_performance_pass'
     assert len(list(output.glob('*.png')))==4 and len(list(output.glob('*.svg')))==4
     from msplatform.results.mr_joint_output import open_joint_diagnostic_table
