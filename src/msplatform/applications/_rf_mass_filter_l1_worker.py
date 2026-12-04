@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
-from msplatform.analysis.rf_mass_filter_l1 import load_json, scan_response
+from msplatform.io.strict_json import load_json_object
+from msplatform.components.rf_multipole.mass_filter_l1 import scan_response
 from msplatform.applications.rf_mass_filter_l1 import analyze_response_file
 from msplatform.results.rf_mass_filter_response import write_response_samples
 
@@ -23,8 +24,8 @@ def main() -> None:
     if args.simulate_response is not None:
         if args.resolved_design is None or args.analysis_metrics is not None or args.analysis_figure is not None:
             parser.error("--simulate-response requires --resolved-design and no analysis outputs")
-        rows = scan_response(load_json(args.baseline), load_json(args.resolved_design),
-                             load_json(args.mode), load_json(args.source))
+        rows = scan_response(load_json_object(args.baseline), load_json_object(args.resolved_design),
+                             load_json_object(args.mode), load_json_object(args.source))
         write_response_samples(args.simulate_response, rows, solver='L1')
         print("QUADRUPOLE_MASS_FILTER_L1_SIMULATION=COMPLETED")
     else:

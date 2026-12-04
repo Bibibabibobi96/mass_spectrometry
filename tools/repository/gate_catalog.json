@@ -6688,7 +6688,7 @@
           "reason": "installed_particle_batching_dependency_changed"
         },
         {
-          "regex": "^src/msplatform/(?:applications/(_)?rf_mass_filter_[a-z_]+|inputs/rf_mass_filter_l1|analysis/rf_mass_filter_l1|compute/rf_mass_filter_l1)\\.py$",
+          "regex": "^src/msplatform/(?:applications/(_)?rf_mass_filter_[a-z_]+|inputs/rf_mass_filter_l1|components/rf_multipole/mass_filter_l1|compute/rf_mass_filter_l1)\\.py$",
           "reason": "installed_rf_mass_filter_science_changed"
         },
         {
@@ -6947,7 +6947,7 @@
                 "reason": "installed_rf_mass_filter_science_changed"
               },
               {
-                "regex": "^src/msplatform/(?:applications/(_)?rf_mass_filter_[a-z_]+|inputs/rf_mass_filter_l1|analysis/rf_mass_filter_l1|compute/rf_mass_filter_l1)\\.py$",
+                "regex": "^src/msplatform/(?:applications/(_)?rf_mass_filter_[a-z_]+|inputs/rf_mass_filter_l1|components/rf_multipole/mass_filter_l1|compute/rf_mass_filter_l1)\\.py$",
                 "reason": "installed_rf_mass_filter_science_changed"
               }
             ],

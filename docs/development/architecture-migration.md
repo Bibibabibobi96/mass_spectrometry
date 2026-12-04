@@ -27,6 +27,8 @@
 
 - [仓库几何 STEP](https://github.com/Bibibabibobi96/mass_spectrometry/commit/2c834b363a8835a4d80c72f39ac6f2578bf995f6)由公共 CAD 请求输出 Component 本地坐标或 Assembly 实际位姿下的一个 STEP，保留具名层级。EI 与 Wehnelt 当前几何可冷读，组装后的螺旋位姿只施加一次。主工作区现行 composition 的 11 个真实开源 CAD 测试通过，0 跳过，62.899 s。公开分派的离仓测试阻断研究配置、旧输入层和商业适配器导入，仍通过。MR＋OA 仓库多边形几何的 STEP 冷读通过，原工程精确曲面等价仍待证明。旧 OA 已存模型和 MR 商业输出仍待实际退役，未作为公共 STEP 的输入。见本机 `C:/Users/Liao/msd6/cad-current-composition-main-7323a2273.log`、`cad-geometry-only-dispatch-stage.log`。DA17 仍部分核验。
 
+- RF L1 四个科学函数归 RF Component，AST 与原实现逐个相同。旧 analysis 模块已删除。主工作区 8 个定向测试通过，0 跳过，含真实受管软件 N100 三阶段与数值逐值核对。隔离发布基底上 6 个方法及离仓预检通过；另一个测试的旧目录缺席断言在修改前后均失败，保留原断言与结果。见本机 `C:/Users/Liao/msd6/rf-l1-scientific-owner/`、`rf-l1-scientific-owner-isolated-ee5.log` 和 `rf-l1-baseline-retirement-assertion.log`。DA08、DA19 仍部分核验。
+
 ### D0–D6 状态
 
 | 阶段 | 当前状态 | 下一验收动作 |

@@ -9,9 +9,10 @@ if TYPE_CHECKING:
 
 
 def preflight_ideal_rf_mass_filter(request: IdealRFMassFilterRequest) -> dict:
-    from msplatform.analysis.rf_mass_filter_l1 import load_json, validate_l1_contract
+    from msplatform.components.rf_multipole.mass_filter_l1 import validate_l1_contract
+    from msplatform.io.strict_json import load_json_object
 
-    return validate_l1_contract(*(load_json(path) for path in (
+    return validate_l1_contract(*(load_json_object(path) for path in (
         request.baseline_path, request.mode_path, request.source_path)))
 
 

@@ -4,7 +4,8 @@ from pathlib import Path
 import json
 from typing import TYPE_CHECKING, Any
 
-from msplatform.analysis.rf_mass_filter_l1 import load_json, validate_l1_contract, evaluate_response
+from msplatform.io.strict_json import load_json_object
+from msplatform.components.rf_multipole.mass_filter_l1 import validate_l1_contract, evaluate_response
 from msplatform.analysis.mass_response import export_response_figure as export_sampled_response_figure
 from msplatform.results.rf_mass_filter_response import read_response_samples, response_reference, compact_metrics
 from msplatform.inputs import rf_mass_filter_l1 as request_contract
@@ -29,7 +30,7 @@ def analyze_response_file(
     metrics_path: Path, figure_path: Path,
 ) -> dict[str, Any]:
     """Analyze the typed L1 checkpoint; the scalar JSON and figure share its result."""
-    baseline, mode, source = (load_json(path) for path in (baseline_path, mode_path, source_path))
+    baseline, mode, source = (load_json_object(path) for path in (baseline_path, mode_path, source_path))
     derived = validate_l1_contract(baseline, mode, source)
     rows = read_response_samples(response_path, solver='L1')
     screen = mode["functional_screen"]
@@ -62,7 +63,7 @@ def _source_package_root() -> Path:
 
 def _checkpoint(session: RunSession, stage: str) -> None:
     from msplatform.execution.recorded_file_removal import write_json_atomic
-    config = load_json(session.run_config)
+    config = load_json_object(session.run_config)
     config['parameters']['lifecycle_stage'] = stage
     write_json_atomic(session.run_config, config)
 
@@ -129,7 +130,7 @@ def _prepare_frozen_request(session: RunSession, scientific_records: dict) -> tu
         python=str(session.context.python_executable), package_receipt=package_record, executor=executor_record,
         scientific_inputs=scientific_records, module='msplatform.applications._rf_mass_filter_l1_worker',
         required_modules=['msplatform.applications._rf_mass_filter_l1_worker',
-                          'msplatform.applications.rf_mass_filter_l1', 'msplatform.analysis.rf_mass_filter_l1',
+                          'msplatform.applications.rf_mass_filter_l1', 'msplatform.components.rf_multipole.mass_filter_l1',
                           'msplatform.components.rf_multipole.finite_length_transport',
                           'msplatform.components.rf_multipole.mass_filter_theory',
                           'msplatform.analysis.mass_response', 'msplatform.analysis.peak_metrics',
@@ -139,7 +140,7 @@ def _prepare_frozen_request(session: RunSession, scientific_records: dict) -> tu
     session.add_input('analysis_request', request_record)
     for path in (response, metrics, figure):
         session.declare_file(path, 'required_evidence')
-    config = load_json(session.run_config)
+    config = load_json_object(session.run_config)
     config['frozen_python_analysis'] = dict(package=package, request_schema_version=3)
     config.setdefault('parameters', {})['frozen_request_schema_version'] = 3
     write_json_atomic(session.run_config, config)
@@ -196,8 +197,8 @@ def _invoke_frozen_stage(session: RunSession, request_path: Path, stage: str, gu
         role='GATE', stage='rf_mass_filter_l1', limits=limits,
         environment=dict(RF_MASS_RESPONSE_REQUEST=str(request_path), RF_MASS_RESPONSE_STAGE=stage),
         immutable_input_records=guards)
-    request = load_json(request_path)
-    receipt = load_json(Path(request['stages'][stage]['execution_receipt']))
+    request = load_json_object(request_path)
+    receipt = load_json_object(Path(request['stages'][stage]['execution_receipt']))
     from msplatform.io.manifest_records import file_record
     if (receipt.get('schema_version') != 3 or receipt.get('role') != 'rf_mass_filter_l1_execution_receipt'
             or receipt.get('status') != 'success' or receipt.get('stage') != stage
@@ -225,12 +226,12 @@ def _run_action(session: RunSession, *, requested: dict, original_records: dict,
                 raise ValueError('Requested L1 scientific input changed before freezing: ' + name)
             frozen[name] = dict(record, retention_role='required_evidence')
             session.add_input(name, frozen[name])
-        validate_l1_contract(*(load_json(Path(frozen[name]['path'])) for name in ('baseline', 'mode', 'source')))
+        validate_l1_contract(*(load_json_object(Path(frozen[name]['path'])) for name in ('baseline', 'mode', 'source')))
         stage_name = 'analysis_preparation'
         _checkpoint(session, stage_name)
         request, guards = _prepare_frozen_request(session, frozen)
         prepared = _invoke_frozen_stage(session, request, 'prepare', guards, stage['limits'])
-        config = load_json(session.run_config)
+        config = load_json_object(session.run_config)
         config['frozen_python_analysis']['environment'] = prepared['environment']
         write_json_atomic(session.run_config, config)
         stage_name = 'simulation'
@@ -243,8 +244,8 @@ def _run_action(session: RunSession, *, requested: dict, original_records: dict,
         verify_record('L1 original response', original_response)
         session.add_input('response_for_analysis', original_response)
         analysis = _invoke_frozen_stage(session, request, 'analysis', [*guards, original_response], stage['limits'])
-        metrics = load_json(session.result_dir / 'mass-filter__functional-metrics.json')
-        config = load_json(session.run_config)
+        metrics = load_json_object(session.result_dir / 'mass-filter__functional-metrics.json')
+        config = load_json_object(session.run_config)
         config['frozen_python_analysis'].update(environment=analysis['environment'], producer_environment=simulation['environment'])
         write_json_atomic(session.run_config, config)
         stage_name = 'publication'
@@ -306,7 +307,7 @@ def _analysis_parent(manifest_path: Path) -> dict:
         raise ValueError('L1 analysis requires the explicit parent run_manifest.json')
     require_completed_terminal_publication(manifest_path)
     manifest_record = file_record(manifest_path, 'required_evidence')
-    manifest = load_json(manifest_path)
+    manifest = load_json_object(manifest_path)
     if (manifest.get('role') != 'simulation_run_manifest'
             or manifest.get('project') != 'rf_multipole_ion_optics'
             or manifest.get('mode') != 'mass_filter_reference'
@@ -316,7 +317,7 @@ def _analysis_parent(manifest_path: Path) -> dict:
     verify_record('L1 parent run configuration', manifest.get('run_config'), base_dir=parent)
     if record_path(manifest['run_config'], base_dir=parent).resolve() != (parent/'run_config.json').resolve():
         raise ValueError('L1 parent run configuration path differs')
-    config = load_json(parent / 'run_config.json')
+    config = load_json_object(parent / 'run_config.json')
     phase = config.get('parameters', {}).get('lifecycle_stage')
     checkpoint_only = phase == 'analysis_execution' and manifest['status'] == 'failed'
     if phase != 'complete' and not checkpoint_only:
@@ -326,7 +327,7 @@ def _analysis_parent(manifest_path: Path) -> dict:
     if len(summary_records) != 1:
         raise ValueError('L1 parent lacks its exact published summary')
     verify_record('L1 parent summary', summary_records[0], base_dir=parent)
-    summary = load_json(parent / 'summary.json')
+    summary = load_json_object(parent / 'summary.json')
     expected_status = {'PASS': 'success', 'FAIL': 'failed'}
     if not checkpoint_only and (summary.get('functional_gate') not in expected_status
             or manifest['status'] != expected_status[summary['functional_gate']]):
@@ -360,8 +361,8 @@ def _analysis_parent(manifest_path: Path) -> dict:
                 raise ValueError('L1 failed checkpoint lacks its exact ' + name)
             records[name] = dict(matches[0])
             verify_record('L1 failed checkpoint ' + name, records[name], base_dir=parent)
-        failure = load_json(parent/'results/failure_context.json')
-        completion = load_json(parent/'results/execution_completion.json')
+        failure = load_json_object(parent/'results/failure_context.json')
+        completion = load_json_object(parent/'results/execution_completion.json')
         if (type(failure.get('schema_version')) is not int or failure['schema_version'] != 2
                 or failure.get('role') != 'rf_mass_filter_l1_failure_context'
                 or failure.get('status') != 'failed' or failure.get('failure_stage') != 'analysis_execution'
@@ -389,7 +390,7 @@ def _analysis_parent(manifest_path: Path) -> dict:
             raise ValueError('Current L1 parent lacks its exact scalar response report')
         records['response_report'] = dict(matches[0])
         verify_record('L1 parent scalar report', records['response_report'], base_dir=parent)
-        metrics = load_json(parent/'results/mass-filter__functional-metrics.json')
+        metrics = load_json_object(parent/'results/mass-filter__functional-metrics.json')
         if (type(metrics.get('schema_version')) is not int or metrics['schema_version'] != 2
                 or metrics.get('role') != 'quadrupole_mass_filter_l1_metrics'
                 or metrics.get('status') not in expected_status
@@ -438,7 +439,7 @@ def _guard_analysis_parent(store, manifest_path):
             manifest_record = file_record(path, 'required_evidence')
             stack.enter_context(guarded_file_identity(path, expected_bytes=manifest_record['bytes'],
                                                       expected_sha256=manifest_record['sha256']))
-            document = load_json(path)
+            document = load_json_object(path)
             def hold(record):
                 record = validate_file_record(record, 'L1 source evidence')
                 target = record_path(record, base_dir=path.parent).resolve(strict=True)
@@ -456,7 +457,7 @@ def _guard_analysis_parent(store, manifest_path):
                     raise ValueError('L1 source lacks unique ' + name)
                 hold(found[0])
                 return found[0]
-            parent_config = load_json(record_path(document['run_config'], base_dir=path.parent))
+            parent_config = load_json_object(record_path(document['run_config'], base_dir=path.parent))
             response_name = _parent_response_filename(parent_config)
             response = unique(response_name)
             if response_name.endswith('.parquet'):
@@ -470,8 +471,8 @@ def _guard_analysis_parent(store, manifest_path):
                 if store_asset is not None:
                     stack.enter_context(guard_failed_store_evidence(store, manifest_record, response))
                 else:
-                    completion = load_json(record_path(completion_record, base_dir=path.parent))
-                    summary = load_json(path.parent / 'summary.json')
+                    completion = load_json_object(record_path(completion_record, base_dir=path.parent))
+                    summary = load_json_object(path.parent / 'summary.json')
                     writer = completion['writer_completion']
                     if completion.get('status') != 'failed' or summary.get('writers_stopped') is not True:
                         raise ValueError('L1 failed source writer is not proved stopped')
@@ -502,7 +503,7 @@ def _analysis_action(session: RunSession, *, parent: dict, stage: dict) -> dict:
             if frozen[name]['sha256'] != original['sha256']:
                 raise ValueError('L1 parent scientific input changed before freezing: ' + name)
             session.add_input(name, frozen[name])
-        validate_l1_contract(*(load_json(Path(frozen[name]['path'])) for name in ('baseline', 'mode', 'source')))
+        validate_l1_contract(*(load_json_object(Path(frozen[name]['path'])) for name in ('baseline', 'mode', 'source')))
         response = session.declare_file(session.result_dir / 'mass-response__finite-length.parquet', 'required_evidence')
         original_response = parent['records']['original_response']
         if parent['response_format'] == 'parquet':
@@ -533,8 +534,8 @@ def _analysis_action(session: RunSession, *, parent: dict, stage: dict) -> dict:
         analysis = _invoke_frozen_stage(
             session, request, 'analysis', [*guards, copied, *parent['records'].values()], stage['limits']
         )
-        metrics = load_json(session.result_dir / 'mass-filter__functional-metrics.json')
-        config = load_json(session.run_config)
+        metrics = load_json_object(session.result_dir / 'mass-filter__functional-metrics.json')
+        config = load_json_object(session.run_config)
         config['frozen_python_analysis']['environment'] = analysis['environment']
         config['parameters']['parent_run_id'] = parent['parent_run_id']
         config['parameters']['simulation_calls'] = 0
@@ -635,7 +636,7 @@ def execute_l1_scan(request: request_contract.IdealRFMassFilterRequest, *, conte
         for name, record in original.items():
             guards.enter_context(guarded_file_identity(record['path'], expected_bytes=record['bytes'], expected_sha256=record['sha256']))
             verify_record(f'L1 scientific authority {name}', record)
-        validate_l1_contract(*(load_json(requested[name]) for name in ('baseline', 'mode', 'source')))
+        validate_l1_contract(*(load_json_object(requested[name]) for name in ('baseline', 'mode', 'source')))
         policy, policy_record = read_stage_policy(context, 'rf_mass_filter_l1')
         result = run_managed_stage(context, descriptor=dict(project='rf_multipole_ion_optics',
             mode='mass_filter_reference', software=['Python solver-free quadrupole L1']), run_id=run_id,

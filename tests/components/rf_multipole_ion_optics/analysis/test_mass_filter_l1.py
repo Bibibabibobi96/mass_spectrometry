@@ -18,7 +18,7 @@ from msplatform.particle_release.numpy_box_cone import sample_numpy_box_cone_pha
 from msplatform.inputs import rf_mass_filter_l1 as INPUTS
 from msplatform.compute.rf_mass_filter_l1 import calculate_ideal_rf_mass_filter
 from msplatform.applications import rf_mass_filter_l1 as APPLICATION
-from msplatform.analysis import rf_mass_filter_l1 as MODULE
+from msplatform.components.rf_multipole import mass_filter_l1 as MODULE
 from msplatform.results import rf_mass_filter_response as PRODUCT
 from msplatform.components.rf_multipole import finite_length_transport as KERNEL
 from msplatform.contracts.particle_physics import AMU_KG, ELEMENTARY_CHARGE_C
@@ -267,6 +267,21 @@ class MassFilterL1Tests(unittest.TestCase):
             from msplatform.compute import rf_mass_filter_l1 as compute
             self.assertIn(Path(compute.__file__).resolve(),authorities)
             self.assertFalse(list((store.root/'assets').rglob('run_manifest.json')))
+
+    def test_current_science_has_one_owner_and_strict_author_reads_fail_before_science(self):
+        from importlib.util import find_spec
+        from types import SimpleNamespace
+        from msplatform.compute.rf_mass_filter_l1 import preflight_ideal_rf_mass_filter
+        from msplatform.io.strict_json import StrictJsonError
+        self.assertIsNone(find_spec('msplatform.analysis.rf_mass_filter_l1'))
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/'invalid.json'
+            request=SimpleNamespace(baseline_path=path,mode_path=path,source_path=path)
+            for text in ('{"value":1,"value":2}', '{"value":NaN}'):
+                path.write_text(text,encoding='utf-8')
+                with patch.object(MODULE,'validate_l1_contract') as validate:
+                    with self.assertRaises(StrictJsonError):preflight_ideal_rf_mass_filter(request)
+                    validate.assert_not_called()
 
     def test_contract_brackets_theory_passband(self) -> None:
         derived = MODULE.validate_l1_contract(self.baseline, self.mode, self.source)

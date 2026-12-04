@@ -1,9 +1,7 @@
 """Finite ideal quadrupole scans and their unchanged L1 sampled-response acceptance."""
 from __future__ import annotations
 
-import json
 import math
-from pathlib import Path
 from typing import Any
 import numpy as np
 from scipy.constants import electron_volt
@@ -11,10 +9,6 @@ from msplatform.analysis.mass_response import prepare_response_analysis
 from msplatform.components.rf_multipole import finite_length_transport as _transport
 from msplatform.components.rf_multipole import mass_filter_theory as _mathieu
 from msplatform.components.rf_multipole import mass_filter_reference as _reference
-
-
-def load_json(path: Path) -> dict[str, Any]:
-    return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
 def validate_l1_contract(
