@@ -29,13 +29,18 @@ class MrReusableStripeTests(unittest.TestCase):
         self.mirror=SimpleNamespace(nominal_energy_per_charge_v=1000.,nominal_reduced_period_mm_per_sqrt_v=12.,
             nominal_axial_width_w_mm=20.,design=SimpleNamespace(electrode_voltages_v=(0.,1.,2.,3.,4.)),contract=self.document)
 
-    def stage(self,*,scientific_status=SCIENCE,status='success',summary_status=None,old_author=False,bad_slow=False,bad_fixed_source=False):
+    def stage(self,*,scientific_status=SCIENCE,status='success',summary_status=None,old_author=False,bad_slow=False,bad_fixed_source=False,old_name=False,mixed_names=False):
         run_id='software-'+uuid4().hex
         with self.store.inplace_asset('native_stage','stripe-software:'+run_id,run_id=run_id) as (_,asset,_,seal):
             run=asset/'runs'/run_id;(run/'inputs').mkdir(parents=True);(run/'results').mkdir()
-            contract=run/'inputs/simion_candidate_two_zone.json'
+            contract=run/'inputs'/('simion_candidate_two_zone.json' if old_name else 'mr_physical_model_v2.json')
             doc=dict(self.document,schema_version=1) if old_author else self.document
             contract.write_text(json.dumps(doc))
+            inputs={'downstream_contract' if old_name else 'physical_model':file_record(contract,'required_evidence')}
+            if mixed_names:
+                legacy=run/'inputs'/'simion_candidate_two_zone.json'
+                legacy.write_bytes(contract.read_bytes())
+                inputs['recorded_name']=file_record(legacy,'required_evidence')
             config=run/'inputs/mirror_run_config.json';config.write_text('{"software_fact":true}')
             facts=[]
             for name in ('fixed_grid_voltage_point.json','mirror_real_field_period_comparison.json',
@@ -58,7 +63,7 @@ class MrReusableStripeTests(unittest.TestCase):
             output=run/'summary.json';output.write_text(json.dumps(summary))
             manifest=dict(schema_version=2,project='multi_reflection_tof',mode='dual_stripe_fixed_grid_native_downstream_seed',
                 status=status,run_id=run_id,run_config=file_record(config,'required_evidence'),
-                inputs=dict(parent=file_record(parent,'required_evidence'),contract=file_record(contract,'required_evidence')),
+                inputs=dict(parent_fixed_grid_run_manifest=file_record(parent,'required_evidence'),**inputs),
                 outputs=[file_record(output,'required_evidence')])
             path=run/'run_manifest.json';path.write_text(json.dumps(manifest));seal()
         return file_record(path,'required_evidence')
@@ -112,19 +117,35 @@ class MrReusableStripeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             with terminal.hold_reusable_stripe(foreign,self.point,record):pass
         summary=Path(record['path']).parent/'summary.json';summary.write_text('{}')
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex((AssertionError, ValueError), "byte count"):
             with self.selected(record):pass
 
-    def test_historical_reader_keeps_original_status_and_new_store_state_is_not_upgraded(self):
+    def test_both_readers_admit_only_the_same_current_model_member(self):
+        module='msplatform.components.multi_reflection_tof.fixed_mirror_stripe_operating_point'
         current=self.stage()
+        with patch(module+'.load_fixed_grid_mirror_point',return_value=self.mirror) as load_mirror:
+            path=Path(current['path'])
+            self.assertEqual(load_fixed_mirror_stripe_operating_point(path).slow_energy_per_charge_v,5.)
+            self.assertEqual(load_mirror.call_args.args[1],path.parent/'inputs/mr_physical_model_v2.json')
+            with self.assertRaises(ValueError):
+                load_fixed_mirror_stripe_operating_point(path,historical=True)
+        for options in ({'old_name':True},{'mixed_names':True}):
+            with self.subTest(options=options):
+                record=self.stage(**options)
+                with self.assertRaises(ValueError):
+                    with self.selected(record):pass
+                with patch(module+'.load_fixed_grid_mirror_point') as load_mirror:
+                    with self.assertRaises(ValueError):
+                        load_fixed_mirror_stripe_operating_point(Path(record['path']))
+                    load_mirror.assert_not_called()
+
+    def test_historical_reader_keeps_original_status_and_new_store_state_is_not_upgraded(self):
+        old=self.stage(summary_status=SCIENCE,scientific_status=None,old_name=True,old_author=True)
+        before={file:file.read_bytes() for file in Path(old['path']).parent.rglob('*') if file.is_file()}
         with patch('msplatform.components.multi_reflection_tof.fixed_mirror_stripe_operating_point.load_fixed_grid_mirror_point',return_value=self.mirror):
-            with self.assertRaises(ValueError):load_fixed_mirror_stripe_operating_point(Path(current['path']))
-        old=self.stage(summary_status=SCIENCE,scientific_status=None)
-        before=Path(old['path']).read_bytes()
-        with patch('msplatform.components.multi_reflection_tof.fixed_mirror_stripe_operating_point.load_fixed_grid_mirror_point',return_value=self.mirror):
-            value=load_fixed_mirror_stripe_operating_point(Path(old['path']))
+            value=load_fixed_mirror_stripe_operating_point(Path(old['path']),historical=True)
         self.assertEqual(value.slow_energy_per_charge_v,5.)
-        self.assertEqual(Path(old['path']).read_bytes(),before)
+        self.assertEqual({file:file.read_bytes() for file in before},before)
         with self.assertRaises(ValueError):
             with self.selected(old):pass
 

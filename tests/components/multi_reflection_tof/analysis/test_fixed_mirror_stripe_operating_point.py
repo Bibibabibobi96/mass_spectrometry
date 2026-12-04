@@ -40,7 +40,7 @@ DOWNSTREAM_SLOW_ENERGY_POLICY = (
 )
 class FixedMirrorStripeOperatingPointTests(unittest.TestCase):
     def test_loads_one_joined_downstream_authority(self) -> None:
-        point = load_fixed_mirror_stripe_operating_point(MANIFEST)
+        point = load_fixed_mirror_stripe_operating_point(MANIFEST, historical=True)
 
         self.assertEqual(point.fixed_grid_run_id, "20260917_223000__sim__simion__mrtof-measured-chord-root-fixed-grid-r130")
         self.assertAlmostEqual(point.axial_energy_per_charge_v, 4372.010347796059)
@@ -64,6 +64,7 @@ class FixedMirrorStripeOperatingPointTests(unittest.TestCase):
             point = load_fixed_mirror_stripe_operating_point(
                 MANIFEST,
                 downstream_contract,
+                historical=True,
             )
 
         self.assertEqual(
@@ -79,10 +80,10 @@ class FixedMirrorStripeOperatingPointTests(unittest.TestCase):
             altered = Path(directory) / "run_manifest.json"
             altered.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
             with self.assertRaisesRegex(ModelContractError, "identity is invalid"):
-                load_fixed_mirror_stripe_operating_point(altered)
+                load_fixed_mirror_stripe_operating_point(altered, historical=True)
 
     def test_compact_receipt_exposes_one_shared_downstream_energy_partition(self) -> None:
-        receipt = build_downstream_authority_receipt(MANIFEST)
+        receipt = build_downstream_authority_receipt(MANIFEST, historical=True)
 
         self.assertEqual(
             receipt["role"], "mrtof_fixed_mirror_stripe_downstream_operating_authority",

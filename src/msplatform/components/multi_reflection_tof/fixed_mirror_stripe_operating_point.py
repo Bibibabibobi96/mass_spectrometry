@@ -14,6 +14,7 @@ from msplatform.components.multi_reflection_tof.fixed_grid_mirror_stripe_handoff
     load_fixed_grid_mirror_point,
 )
 from msplatform.components.multi_reflection_tof.mirror_l0 import MirrorL0Design
+from msplatform.components.multi_reflection_tof.physical_model import validate_physical_model
 from msplatform.contracts.machine_contracts import ModelContractError
 
 
@@ -57,11 +58,46 @@ def _finite(value: Any, label: str) -> float:
     return result
 
 
+_CURRENT_MODEL = "mr_physical_model_v2.json"
+_RECORDED_MODEL = "simion_candidate_two_zone.json"
+_FIXED_STRIPE_SCIENCE = "fixed_grid_native_mirror_exact_K_slow_energy_and_spatial_return_inverse_complete"
+
+
+def current_fixed_mirror_stripe_model_record(
+    inputs: object, *, run_root: Path
+) -> Mapping[str, Any]:
+    """Select the single canonical model emitted by the current Stripe producer."""
+    if not isinstance(inputs, Mapping) or "physical_model" not in inputs or "downstream_contract" in inputs:
+        raise ModelContractError("current fixed-mirror Stripe requires its physical_model input role only")
+    record = named_manifest_record(inputs, _CURRENT_MODEL, "current downstream model", error_type=ModelContractError)
+    if (
+        record != inputs["physical_model"]
+        or record_path(record, base_dir=run_root) != run_root / "inputs" / _CURRENT_MODEL
+        or any(Path(str(item.get("path", ""))).name == _RECORDED_MODEL
+               for item in inputs.values() if isinstance(item, Mapping))
+    ):
+        raise ModelContractError("current fixed-mirror Stripe has a noncanonical or mixed model identity")
+    return record
+
+
+def current_fixed_mirror_stripe_scientific_status(summary: object, *, run_id: str) -> str:
+    if (
+        not isinstance(summary, Mapping)
+        or summary.get("status") != "success"
+        or summary.get("run_id") != run_id
+        or summary.get("scientific_status") != _FIXED_STRIPE_SCIENCE
+    ):
+        raise ModelContractError("Reusable Stripe lacks its explicit completed current scientific status")
+    return _FIXED_STRIPE_SCIENCE
+
+
 def load_fixed_mirror_stripe_operating_point(
     stripe_manifest_path: Path,
     downstream_contract_path: Path | None = None,
+    *,
+    historical: bool = False,
 ) -> FixedMirrorStripeOperatingPoint:
-    """Verify and join the r130-style mirror evidence with its r3-style Stripe seed."""
+    """Join verified current Stripe output, or explicitly cold-read frozen r3 evidence."""
     path = stripe_manifest_path.resolve()
     root = path.parent
     manifest = _object(path, "fixed-mirror Stripe manifest")
@@ -84,15 +120,29 @@ def load_fixed_mirror_stripe_operating_point(
     parent_record = named_manifest_record(
         manifest.get("inputs"), "parent_fixed_grid_run_manifest.json", "fixed-grid parent", error_type=ModelContractError,
     )
-    contract_record = named_manifest_record(
-        manifest.get("inputs"), "simion_candidate_two_zone.json", "downstream contract", error_type=ModelContractError,
-    )
+    if historical:
+        if "physical_model" in manifest["inputs"]:
+            raise ModelContractError("current fixed-mirror Stripe is not a historical recording")
+        contract_record = named_manifest_record(
+            manifest["inputs"], _RECORDED_MODEL, "recorded downstream contract", error_type=ModelContractError,
+        )
+    else:
+        if manifest.get("run_id") != root.name:
+            raise ModelContractError("current fixed-mirror Stripe manifest run identity differs")
+        contract_record = current_fixed_mirror_stripe_model_record(manifest.get("inputs"), run_root=root)
     summary_record = named_manifest_record(manifest.get("outputs"), "summary.json", "summary", error_type=ModelContractError)
     parent_path = record_path(parent_record, base_dir=root)
     contract_path = record_path(contract_record, base_dir=root)
     summary_path = record_path(summary_record, base_dir=root)
     parent_manifest = _object(parent_path, "fixed-grid parent manifest")
     summary = _object(summary_path, "fixed-mirror Stripe summary")
+    scientific_status = summary.get("status") if historical else current_fixed_mirror_stripe_scientific_status(
+        summary, run_id=manifest["run_id"],
+    )
+    if not historical:
+        if summary_path != root / "summary.json":
+            raise ModelContractError("current fixed-mirror Stripe summary is not the canonical current output")
+        validate_physical_model(_object(contract_path, "current fixed-mirror Stripe physical model"))
     if downstream_contract_path is None:
         mirror = load_fixed_grid_mirror_point(parent_path, contract_path,
             downstream_record=dict(contract_record, path=str(contract_path)))
@@ -100,7 +150,7 @@ def load_fixed_mirror_stripe_operating_point(
         mirror = load_fixed_grid_mirror_point(parent_path, downstream_contract_path.resolve())
     return decode_fixed_mirror_stripe_operating_point(
         manifest, parent_manifest, summary, mirror,
-        parent_manifest_sha256=file_sha256(parent_path), scientific_status=summary.get("status"),
+        parent_manifest_sha256=file_sha256(parent_path), scientific_status=scientific_status,
     )
 
 
@@ -118,8 +168,7 @@ def decode_fixed_mirror_stripe_operating_point(
         summary.get("schema_version") != 3
         or summary.get("role")
         != "mrtof_dual_stripe_paper_theory_instance_specific_operating_seed_family"
-        or scientific_status
-        != "fixed_grid_native_mirror_exact_K_slow_energy_and_spatial_return_inverse_complete"
+        or scientific_status != _FIXED_STRIPE_SCIENCE
         or str(summary.get("fixed_grid_manifest_sha256", "")).upper()
         != str(parent_manifest_sha256).upper()
     ):
@@ -167,9 +216,9 @@ def decode_fixed_mirror_stripe_operating_point(
     )
 
 
-def build_downstream_authority_receipt(stripe_manifest_path: Path) -> dict[str, Any]:
+def build_downstream_authority_receipt(stripe_manifest_path: Path, *, historical: bool = False) -> dict[str, Any]:
     """Serialize the compact subset consumed by accelerator and prism workflows."""
-    point = load_fixed_mirror_stripe_operating_point(stripe_manifest_path)
+    point = load_fixed_mirror_stripe_operating_point(stripe_manifest_path, historical=historical)
     return {
         "schema_version": 1,
         "role": "mrtof_fixed_mirror_stripe_downstream_operating_authority",

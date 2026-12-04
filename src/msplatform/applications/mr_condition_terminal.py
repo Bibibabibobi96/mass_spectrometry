@@ -14,7 +14,8 @@ from msplatform.results.mr_condition_records import (
     MrConditionTerminal, MrProviderReuse, MrConditionReuse, MrGridReuse,
 )
 from msplatform.components.multi_reflection_tof.fixed_mirror_stripe_operating_point import (
-    FixedMirrorStripeOperatingPoint, decode_fixed_mirror_stripe_operating_point,
+    FixedMirrorStripeOperatingPoint, current_fixed_mirror_stripe_model_record,
+    current_fixed_mirror_stripe_scientific_status, decode_fixed_mirror_stripe_operating_point,
 )
 from msplatform.components.multi_reflection_tof.fixed_grid_mirror_stripe_handoff import load_fixed_grid_mirror_point
 from msplatform.components.multi_reflection_tof.operating_authority import finite
@@ -42,16 +43,14 @@ def hold_reusable_stripe(store, point, stripe_manifest_record) -> Iterator[Fixed
                 or manifest.get('run_id') != path.parent.name):
             raise ValueError('Reusable Stripe source has a different project, role or run identity')
         parent_record = named_manifest_record(manifest['inputs'], 'parent_fixed_grid_run_manifest.json', 'fixed-grid parent')
-        contract_record = named_manifest_record(manifest['inputs'], 'simion_candidate_two_zone.json', 'downstream contract')
+        contract_record = current_fixed_mirror_stripe_model_record(manifest['inputs'], run_root=path.parent)
         summary_record = named_manifest_record(manifest['outputs'], 'summary.json', 'Stripe summary')
         hold([parent_record, contract_record, summary_record])
         summary_path = record_path(summary_record, base_dir=path.parent)
         if summary_path.resolve() != path.parent/'summary.json':
             raise ValueError('Reusable Stripe summary is not the canonical current output')
         summary = load_json_object(summary_path)
-        if (summary.get('status') != 'success' or summary.get('run_id') != manifest['run_id']
-                or summary.get('scientific_status') != 'fixed_grid_native_mirror_exact_K_slow_energy_and_spatial_return_inverse_complete'):
-            raise ValueError('Reusable Stripe lacks its explicit completed current scientific status')
+        scientific_status = current_fixed_mirror_stripe_scientific_status(summary, run_id=manifest['run_id'])
         contract_path = record_path(contract_record, base_dir=path.parent)
         current = read_current_physical_model(contract_path)
         document = current.document
@@ -83,7 +82,7 @@ def hold_reusable_stripe(store, point, stripe_manifest_record) -> Iterator[Fixed
         mirror = load_fixed_grid_mirror_point(parent_path, contract_path,
             downstream_record=dict(contract_record, path=str(contract_path)))
         selected_point = decode_fixed_mirror_stripe_operating_point(manifest,parent_manifest,summary,mirror,
-            parent_manifest_sha256=parent_record['sha256'],scientific_status=summary['scientific_status'])
+            parent_manifest_sha256=parent_record['sha256'],scientific_status=scientific_status)
         if selected_point.target_period_ratio != point.K:
             raise ValueError('Reusable Stripe selected seed belongs to a different K')
         yield selected_point
