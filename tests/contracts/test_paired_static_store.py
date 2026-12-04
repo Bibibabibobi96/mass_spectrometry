@@ -33,7 +33,7 @@ def inert(context,*,name,arguments,directory,run_directory,limits,records,marker
         p=request['parameters']; code=("import csv\nfrom pathlib import Path\np="+repr(p)+"\n"
             "rows=list(csv.DictReader(open(p['points_record']['path'],encoding='utf8')))\n"
             "fields=['point_id','x_mm','y_mm','z_mm','Ex_V_per_m','Ey_V_per_m','Ez_V_per_m']\n"
-            "f=open(p['samples_path'],'w',encoding='utf8',newline='');w=csv.DictWriter(f,fieldnames=fields);w.writeheader()\n"
+            "f=open(Path(p['execution_directory'])/'native-field-samples.csv','w',encoding='utf8',newline='');w=csv.DictWriter(f,fieldnames=fields);w.writeheader()\n"
             "for r in rows: w.writerow(dict(r,Ex_V_per_m=1,Ey_V_per_m=2,Ez_V_per_m=3))\n"
             "f.close();Path(p['facts_path']).write_text('schema_version=2\\nrole=paired_accelerator_field_sample_facts\\nfield_sampler=simion\\napi=pa:field_vc\\nnative_field_unit=V/gu\\nexport_field_unit=V/m\\nfield_sign=negative_potential_gradient\\npoint_count='+str(len(rows))+'\\n',encoding='utf8')\n")
     else:
@@ -107,11 +107,11 @@ class PairedStaticStoreTests(unittest.TestCase):
             for path in resources.values(): path.write_text('INERT_RESOURCE', encoding='utf8')
             grid = dict(dimensions=dict(nx=2,ny=2,nz=2), cell_mm_xyz=dict(x=1.,y=1.,z=1.),
                         instance_origin_mm=dict(x=0.,y=0.,z=0.))
-            plan = dict(role='oatof_paired_accelerator_static_field_plan',
+            plan = dict(role='oatof_paired_accelerator_static_field_plan', coordinate_frame='paired-test-frame',
                 native_geometry_compilation=dict(grid=grid), static_on_electrode_voltages_v={'1':1.,'2':0.},
                 sample_points=dict(path=str(points),count=1))
             p = dict(plan=plan, run_directory=str(root), log_directory=str(logs), execution_directory=str(scratch),
-                receipt_path=str(results/'worker.json'), samples_path=str(results/'samples.csv'),
+                receipt_path=str(results/'worker.json'), samples_path=str(results/'samples.parquet'),
                 facts_path=str(logs/'facts.txt'), resources={name:str(path) for name,path in resources.items()},
                 gem_record=file_record(gem), points_record=file_record(points), disposition='miss', limits={})
             calls = []
@@ -120,13 +120,18 @@ class PairedStaticStoreTests(unittest.TestCase):
                 if name in {'gem2pa', 'detach'}: Path(arguments[-1]).write_bytes(b'INERT_PA')
                 elif name == 'refine': Path(arguments[5]).write_bytes(b'INERT_PA')
                 else:
-                    Path(p['samples_path']).write_text('point_id,x_mm,y_mm,z_mm,Ex_V_per_m,Ey_V_per_m,Ez_V_per_m\n1,0,0,0,1,2,3\n',encoding='utf8')
+                    (scratch/'native-field-samples.csv').write_text('point_id,x_mm,y_mm,z_mm,Ex_V_per_m,Ey_V_per_m,Ez_V_per_m\n1,0,0,0,1,2,3\n',encoding='utf8')
                     Path(p['facts_path']).write_text('schema_version=2\nrole=paired_accelerator_field_sample_facts\nfield_sampler=simion\napi=pa:field_vc\nnative_field_unit=V/gu\nexport_field_unit=V/m\nfield_sign=negative_potential_gradient\npoint_count=1\n',encoding='utf8')
             with patch.object(worker, 'inherited_host_token', return_value='inert-token'), \
                     patch.object(worker, '_run_native', side_effect=native):
                 report = worker._worker(None, dict(parameters=p, inputs=[file_record(gem), file_record(points)]))
                 self.assertEqual((report['status'],report['native_count']), ('success',4))
                 self.assertEqual([name for name,_ in calls], ['gem2pa','refine','detach','sample'])
+                from msplatform.io.paired_field_samples import read_paired_field_samples
+                data = read_paired_field_samples(Path(p['samples_path']), sampler='simion', coordinate_frame='paired-test-frame')
+                self.assertEqual(data['Ez_V_per_m'].tolist(), [3.0])
+                self.assertFalse((scratch/'native-field-samples.csv').exists())
+                Path(p['samples_path']).unlink()
                 self.assertEqual(calls[1][1][-4:], ['zero_neumann','0,0,0','0,0,0','1,0'])
                 p.update(disposition='hit', cached_pa=file_record(scratch/'paired_static_on.pa'))
                 calls.clear()
@@ -149,7 +154,7 @@ class PairedStaticStoreTests(unittest.TestCase):
             gem=root/'paired.gem';gem.write_text('INERT_GEM',encoding='utf8')
             grid=dict(dimensions=dict(nx=2,ny=2,nz=2),cell_mm_xyz=dict(x=1.,y=1.,z=1.),
                       instance_origin_mm=dict(x=0.,y=0.,z=0.))
-            plan=dict(role='oatof_paired_accelerator_static_field_plan',accelerator_geometry=dict(role='inert'),
+            plan=dict(role='oatof_paired_accelerator_static_field_plan',coordinate_frame='paired-test-frame',accelerator_geometry=dict(role='inert'),
                 numerical_domain=dict(boundary_policy='native_zero_neumann'),
                 native_geometry_compilation=dict(grid=grid,gem_record=file_record(gem,'required_evidence')),
                 static_on_electrode_voltages_v={'1':1.,'2':0.},sample_points=dict(path=str(points),count=2))
@@ -186,8 +191,11 @@ class PairedStaticStoreTests(unittest.TestCase):
                     self.assertEqual(result['status'],'success')
                     self.assertEqual((reports[-1]['cache_disposition'],reports[-1]['native_count']),(disposition,count))
                     self.assertTrue(Path(reports[-1]['sample_record']['path']).is_file())
-                    if i==1:
-                        with store.claim_verified(reports[-1]['asset_id']) as asset:
+                    with store.claim_verified(reports[-1]['asset_id']) as asset:
+                        self.assertTrue((asset/'verification_points.parquet').is_file())
+                        self.assertTrue((asset/'verification_samples.parquet').is_file())
+                        self.assertFalse(list(asset.glob('*.csv')))
+                        if i==1:
                             (asset/'paired_static_on.pa').unlink()
             with store._db() as db:
                 self.assertEqual(db.execute('SELECT COUNT(*) FROM reservations').fetchone()[0],0)

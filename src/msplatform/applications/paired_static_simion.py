@@ -17,6 +17,7 @@ from msplatform.execution.owner import current_managed_native_store
 from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.execution.run_paths import project_run_path
 from msplatform.io.file_identity import file_sha256
+from msplatform.io import paired_field_samples
 from msplatform.io.manifest_records import file_record, record_path, verify_record
 from msplatform.results.paired_static_cache import valid_cache_evidence
 
@@ -50,7 +51,7 @@ def run_paired_static_simion(session, *, operation_id: str, plan_record: dict, g
             'build_dirichlet_patch_operating_pa.lua':file_sha256(resources['builder']),
             'export_detached_standalone_pa.lua':file_sha256(resources['exporter'])})
     key = canonical_pa_family_cache_key(science)
-    store, lifetime = scope['store'], scope['lifetime']; store_key = 'paired-oa-static-v1:'+key
+    store, lifetime = scope['store'], scope['lifetime']; store_key = 'paired-oa-static-v2:'+key
     candidate = lifetime.enter_context(store.claim_key(store_key)); token = None
     if candidate:
         asset_id, asset_dir = candidate
@@ -62,7 +63,7 @@ def run_paired_static_simion(session, *, operation_id: str, plan_record: dict, g
             hit = (metadata == {'cache_key':key,'identity':science} and (asset_dir/'paired_static_on.pa').is_file()
                    and proof.get('observation',{}).get('exit_code') == 0
                    and 'PAIRED_FIELD_EXPORT=PASS' in (asset_dir/'sample.stdout.log').read_text(encoding='utf8')
-                   and valid_cache_evidence(asset_dir, validate_native_facts=validate_native_facts))
+                   and valid_cache_evidence(asset_dir, validate_native_facts=validate_native_facts, allow_legacy=False))
         except (OSError, ValueError): hit = False
     else: hit = False
     disposition = 'hit' if hit else 'miss'
@@ -77,7 +78,7 @@ def run_paired_static_simion(session, *, operation_id: str, plan_record: dict, g
     def project(record):
         return dict(record,path=project_run_path(record['path'],str(session.artifact_run_dir),str(session.run_dir)))
     native_resources = {name:project_run_path(str(path),str(session.artifact_run_dir),str(session.run_dir)) for name,path in resources.items()}
-    samples = session.declare_file(session.result_dir/'simion_field_samples.csv','required_evidence')
+    samples = session.declare_file(session.result_dir/'simion_field_samples.parquet','required_evidence')
     facts = session.declare_file(logs/'simion_field_native_facts.txt','required_evidence')
     receipt = session.declare_file(session.result_dir/(operation_id+'.json'),'required_evidence')
     request_path = session.declare_file(session.input_dir/(operation_id+'.json'),'required_evidence')
@@ -86,7 +87,7 @@ def run_paired_static_simion(session, *, operation_id: str, plan_record: dict, g
     sources = [plan_record,gem_record,points_record,simion,*[file_record(path,'required_evidence') for path in resources.values()]]
     sources.extend(file_record(Path(module_path).resolve(strict=True), 'required_evidence') for module_path in
         (paired_static_worker.__file__, render_simion_sample_task.__code__.co_filename,
-         validate_native_facts.__code__.co_filename, validate_samples.__code__.co_filename))
+         validate_native_facts.__code__.co_filename, validate_samples.__code__.co_filename, paired_field_samples.__file__))
     if cached:
         sources.append(file_record(session.canonical_path(cached['path']),'solver_native_binary'))
     parameters = dict(plan=copy.deepcopy(plan), gem_record=project(gem_record), points_record=project(points_record),
@@ -115,21 +116,23 @@ def run_paired_static_simion(session, *, operation_id: str, plan_record: dict, g
                 for name in ('sample.process.json','sample.stdout.log'):
                     shutil.copyfile(scratch/name,work/name)
                     scope['account'](work)
-                for origin, name in ((Path(points_record['path']),'verification_points.csv'),
-                                     (Path(samples),'verification_samples.csv'),(Path(facts),'verification_facts.txt'),
+                points = paired_field_samples.read_paired_native_wire(Path(points_record['path']), samples=False)
+                paired_field_samples.write_paired_field_points(work/'verification_points.parquet', points,
+                    coordinate_frame=plan['coordinate_frame'])
+                for origin, name in ((Path(samples),'verification_samples.parquet'),(Path(facts),'verification_facts.txt'),
                                      (scratch/'sample.lua','verification_task.lua')):
                     shutil.copyfile(origin,work/name)
                     scope['account'](work)
-                proof = dict(schema_version=1, role='paired_static_pa_sample_verification',
+                proof = dict(schema_version=2, role='paired_static_pa_sample_verification', coordinate_frame=plan['coordinate_frame'],
                     pa_sha256=file_sha256(work/'paired_static_on.pa'),
-                    points_sha256=file_sha256(work/'verification_points.csv'),
-                    samples_sha256=file_sha256(work/'verification_samples.csv'),
+                    points_sha256=file_sha256(work/'verification_points.parquet'),
+                    samples_sha256=file_sha256(work/'verification_samples.parquet'),
                     facts_sha256=file_sha256(work/'verification_facts.txt'),
                     task_sha256=file_sha256(work/'verification_task.lua'),
                     sampler_sha256=file_sha256(resources['sampler']), point_count=plan['sample_points']['count'])
                 (work/'verification.json').write_text(json.dumps(proof,sort_keys=True)+'\n',encoding='utf8')
                 (work/'identity.json').write_text(json.dumps({'cache_key':key,'identity':science},sort_keys=True)+'\n',encoding='utf8')
-                if not valid_cache_evidence(work, validate_native_facts=validate_native_facts):
+                if not valid_cache_evidence(work, validate_native_facts=validate_native_facts, allow_legacy=False):
                     raise ValueError('paired static cache proof does not close')
                 scope['account'](work)
                 asset_id,asset_dir=lifetime.enter_context(store.put_asset_claimed('paired_oa_static_pa',store_key,work))

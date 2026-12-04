@@ -208,13 +208,12 @@ class PairedStaticWorkflowAdmissionTests(unittest.TestCase):
             session = Session()
             def simion(session, *, plan_record, **kwargs):
                 plan = json.loads(Path(plan_record['path']).read_text(encoding='utf8'))
-                points = list(csv.DictReader(Path(plan['sample_points']['path']).read_text(encoding='utf8').splitlines()))
-                samples = session.log_dir/'simion.csv'; facts = session.log_dir/'simion.txt'
+                from msplatform.io.paired_field_samples import read_paired_native_wire, write_paired_field_samples
+                points = read_paired_native_wire(Path(plan['sample_points']['path']), samples=False)
+                samples = session.log_dir/'simion.parquet'; facts = session.log_dir/'simion.txt'
                 samples.parent.mkdir(parents=True,exist_ok=True)
-                fields = ['point_id','x_mm','y_mm','z_mm','Ex_V_per_m','Ey_V_per_m','Ez_V_per_m']
-                with samples.open('w',newline='',encoding='utf8') as stream:
-                    writer = csv.DictWriter(stream,fieldnames=fields);writer.writeheader()
-                    for row in points: writer.writerow(dict(row,Ex_V_per_m=1,Ey_V_per_m=2,Ez_V_per_m=3))
+                write_paired_field_samples(samples, points.assign(Ex_V_per_m=1., Ey_V_per_m=2., Ez_V_per_m=3.),
+                    sampler='simion', coordinate_frame=plan['coordinate_frame'])
                 facts.write_text('INERT',encoding='utf8')
                 return dict(sample_record=file_record(samples,'required_evidence'),facts_record=file_record(facts,'required_evidence'),
                             cache_disposition='fixture',native_count=0)

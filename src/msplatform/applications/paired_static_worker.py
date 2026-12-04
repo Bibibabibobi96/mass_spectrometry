@@ -5,7 +5,8 @@ import json
 from pathlib import Path
 import sys
 
-from msplatform.analysis.paired_static_samples import validate_samples
+from msplatform.analysis.paired_static_samples import validate_native_wire_samples
+from msplatform.io.paired_field_samples import write_paired_field_samples
 from msplatform.adapters.simion.paired_static_sample_facts import validate_native_facts
 from msplatform.adapters.simion.paired_static_projection import render_simion_sample_task
 from msplatform.execution.context import ExecutionContext
@@ -38,11 +39,15 @@ def _worker(context, request):
     facts = Path(p['facts_path']).resolve()
     if (not logs.is_relative_to(run/'logs') or not scratch.is_relative_to(logs)
             or not receipt_path.is_relative_to(run/'results') or not result.is_relative_to(run/'results')
+            or result.suffix != '.parquet'
             or not facts.is_relative_to(logs)):
         raise ValueError('paired static worker paths escape owning run')
     Path(p['execution_directory']).mkdir(parents=True, exist_ok=True)
     report = dict(schema_version=1, role='paired_static_simion_worker', status='failed', native_count=0)
     primary = None
+    wire = scratch/'native-field-samples.csv'
+    if wire.exists() or wire.is_symlink():
+        raise FileExistsError(wire)
     try:
         inherited_host_token(context, required=True)
         for record in request['inputs']:
@@ -79,15 +84,16 @@ def _worker(context, request):
             raise ValueError('paired static cache disposition differs')
         sample_task = root/'sample.lua'
         sample_task.write_text(render_simion_sample_task(plan, pa=pa, points=points,
-            output=Path(p['samples_path']), native_facts=Path(p['facts_path']), exporter=resources['sampler']),
+            output=wire, native_facts=Path(p['facts_path']), exporter=resources['sampler']),
             encoding='utf8', newline='\n')
         _run_native(context, name='sample', arguments=['--nogui','--noprompt','lua',str(sample_task)],
             directory=root, run_directory=run, limits=p['limits'],
             records=[file_record(sample_task,'required_evidence'), file_record(resources['sampler'],'required_evidence'),
                      file_record(pa,'solver_native_binary'), p['points_record']], marker='PAIRED_FIELD_EXPORT=PASS')
         report['native_count'] += 1
-        validate_samples(dict(plan, sample_points=dict(plan['sample_points'], path=str(points))), Path(p['samples_path']))
+        actual = validate_native_wire_samples(points, wire)
         validate_native_facts(Path(p['facts_path']), plan['sample_points']['count'])
+        write_paired_field_samples(result, actual, sampler='simion', coordinate_frame=plan['coordinate_frame'])
         report.update(status='success', pa_path=str(pa))
         return report
     except BaseException as failure:
@@ -95,6 +101,12 @@ def _worker(context, request):
         report['exception'] = dict(type=type(failure).__name__, message=str(failure))
         raise
     finally:
+        try:
+            wire.unlink(missing_ok=True)
+        except OSError as error:
+            if primary is None:
+                raise
+            primary.add_note('paired static private-wire cleanup failed: ' + str(error))
         try: write_json_atomic(receipt_path, report)
         except BaseException as error:
             if primary is None: raise
@@ -112,7 +124,8 @@ def main():
         logs=Path(p['log_directory']).resolve();scratch=Path(p['execution_directory']).resolve()
         receipt=Path(p['receipt_path']).resolve(); samples=Path(p['samples_path']).resolve();facts=Path(p['facts_path']).resolve()
         if (not path.is_relative_to(run/'inputs') or not logs.is_relative_to(run/'logs') or not scratch.is_relative_to(logs)
-                or not receipt.is_relative_to(run/'results') or not samples.is_relative_to(run/'results') or not facts.is_relative_to(logs)):
+                or not receipt.is_relative_to(run/'results') or not samples.is_relative_to(run/'results')
+                or samples.suffix != '.parquet' or not facts.is_relative_to(logs)):
             raise ValueError('paired static request paths escape owning run')
         primary=None
         try: _worker(ExecutionContext(**request['context']),request)

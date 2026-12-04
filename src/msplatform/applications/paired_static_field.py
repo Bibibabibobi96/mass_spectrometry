@@ -196,7 +196,7 @@ def _action(session, *, caller_record, request_record, prepared_model_record, pr
         'accelerator_vector_field_comparison.png')]
     session.run_process('paired_analysis',executable=session.context.python_executable,
         arguments=['-I','-B','-m','msplatform.compute.vector_field_samples',str(samples),
-                   str(simion['sample_record']['path']),'--output',str(comparison)],
+                   str(simion['sample_record']['path']),'--simion-format','parquet','--output',str(comparison)],
         role='GATE',stage='postprocess',limits=limits,
         immutable_input_records=[file_record(samples,'required_evidence'),simion['sample_record']])
     outputs=[samples,native_facts,*products,session.result_dir/'paired_simion.json',

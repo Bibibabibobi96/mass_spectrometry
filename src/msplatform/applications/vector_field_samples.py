@@ -11,13 +11,23 @@ from msplatform.results.vector_field_comparison import write_vector_field_compar
 from msplatform.visualization.vector_field_samples import plot_vector_field_comparison
 
 
-def compare_vector_sample_files(comsol: Path, simion: Path, *, output: Path, authority_path: Path | None = None) -> dict:
-    if authority_path is not None:
-        c = pd.read_csv(comsol, float_precision="round_trip", dtype={"point_id": str}, keep_default_na=False)
-        s = pd.read_csv(simion, float_precision="round_trip", dtype={"point_id": str}, keep_default_na=False)
-    else:
-        c = pd.read_csv(comsol, float_precision="round_trip")
-        s = pd.read_csv(simion, float_precision="round_trip")
+def _read_vector_sample_file(path: Path, *, sampler: str, representation: str, use_string_ids: bool) -> pd.DataFrame:
+    if representation == "parquet":
+        from msplatform.io.paired_field_samples import read_paired_field_samples
+
+        return read_paired_field_samples(path, sampler=sampler)
+    if representation != "csv":
+        raise ValueError(f"Unsupported {sampler} field sample representation: {representation}")
+    options = {"dtype": {"point_id": str}, "keep_default_na": False} if use_string_ids else {}
+    return pd.read_csv(path, float_precision="round_trip", **options)
+
+
+def compare_vector_sample_files(comsol: Path, simion: Path, *, output: Path, authority_path: Path | None = None,
+                                comsol_format: str = "csv", simion_format: str = "csv") -> dict:
+    c = _read_vector_sample_file(comsol, sampler="comsol", representation=comsol_format,
+                                 use_string_ids=authority_path is not None)
+    s = _read_vector_sample_file(simion, sampler="simion", representation=simion_format,
+                                 use_string_ids=authority_path is not None)
     if authority_path is not None:
         from msplatform.analysis.field_comparison import compare_static_field_samples, validate_static_comparison_authority
         from msplatform.contracts.rigid_transform import RigidTransform
