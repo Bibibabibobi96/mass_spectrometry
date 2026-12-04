@@ -59,6 +59,8 @@ class StationaryManagedFailureTests(unittest.TestCase):
                 helper = execution_fixture.NormalOwnerTests()
                 capacity = root / 'capacity.json'
                 capacity.write_text(json.dumps(helper._policy()), encoding='utf-8')
+                (root / 'bin').mkdir()
+                (root / 'bin' / 'matlab.exe').write_bytes(b'inert MATLAB fixture')
                 context = replace(helper._context(root), capacity_policy_path=capacity,
                     host_state_path=root/'private-host.sqlite3',
                     tools={'comsol_launcher': Path(sys.executable), 'matlab_root': root})

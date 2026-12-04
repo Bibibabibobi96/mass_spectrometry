@@ -104,8 +104,32 @@ class ScalarOwnerFillTests(unittest.TestCase):
         (self.root/'comsol').write_bytes(b'fixture')
         grid=dict(self.grid);grid.pop('point_count');grid.pop('coordinate_sanity_mm')
         stage={'limits':{'transient_run_directory_bytes':1},'artifact_retention':{}}
+        other_tools = {name: self.root / exe for name, exe in
+                       (('simion', 'simion.exe'), ('solidworks', 'sldworks.exe'), ('comsol', 'comsol.exe'))}
+        self.context.tools.update(other_tools)
+        original_stat = Path.stat
+
+        def stat(path, *args, **kwargs):
+            if path in other_tools.values():
+                raise AssertionError(f'COMSOL export probed an unselected executable: {path}')
+            return original_stat(path, *args, **kwargs)
+
+        with (patch.object(Path,'stat',stat),
+              patch.object(subject,'open_artifact',return_value=self.source),
+              patch('msplatform.execution.native_source_guard.guard_native_source',return_value=nullcontext(self.source)),
+              patch('msplatform.execution.owner.standalone_native_store',return_value=nullcontext()),
+              patch.object(subject,'validate_solution_readback'),
+              patch.object(subject,'read_stage_policy',return_value=(stage,{})),
+              patch.object(subject.comsol_field_source,'resolve_model_source_manifests',return_value=({'path':'source'},None)),
+              patch.object(subject,'run_managed_stage',side_effect=AssertionError('unexpected native owner')) as missing_runtime):
+            with self.assertRaisesRegex(ValueError, 'scalar export requires explicit available tool: matlab'):
+                subject.export_world_scalar(None,grid=grid,context=self.context,artifact_store=self.store)
+            missing_runtime.assert_not_called()
+        matlab = self.root / 'bin' / 'matlab.exe'
+        matlab.parent.mkdir()
+        matlab.write_bytes(b'inert MATLAB fixture')
         for enabled in (False,True):
-            with self.subTest(enabled=enabled),patch.object(subject,'open_artifact',side_effect=[self.source,'published']),patch('msplatform.execution.native_source_guard.guard_native_source',return_value=nullcontext(self.source)),patch('msplatform.execution.owner.standalone_native_store',return_value=nullcontext()),patch.object(subject,'validate_solution_readback'),patch.object(subject,'read_stage_policy',return_value=(stage,{})),patch.object(subject.comsol_field_source,'resolve_model_source_manifests',return_value=({'path':'source'},None)),patch.object(subject,'run_managed_stage',return_value={'manifest':{}}) as owner:
+            with self.subTest(enabled=enabled),patch.object(Path,'stat',stat),patch.object(subject,'open_artifact',side_effect=[self.source,'published']),patch('msplatform.execution.native_source_guard.guard_native_source',return_value=nullcontext(self.source)),patch('msplatform.execution.owner.standalone_native_store',return_value=nullcontext()),patch.object(subject,'validate_solution_readback'),patch.object(subject,'read_stage_policy',return_value=(stage,{})),patch.object(subject.comsol_field_source,'resolve_model_source_manifests',return_value=({'path':'source'},None)),patch.object(subject,'run_managed_stage',return_value={'manifest':{}}) as owner:
                 self.assertEqual(subject.export_world_scalar(None,grid=grid,context=self.context,fill_conductor_interiors=enabled,artifact_store=self.store),'published')
                 self.assertIs(owner.call_args.kwargs['payload']['fill_conductor_interiors'],enabled)
                 self.assertIs(owner.call_args.kwargs['action'].keywords['fill_conductor_interiors'],enabled)

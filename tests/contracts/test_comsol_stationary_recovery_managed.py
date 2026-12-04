@@ -28,8 +28,7 @@ def _prepared_source(helper, root, context, retention, store):
 
     example = examples.load_example_document('rf_split_oatof_native_small_v1')
     recipe = copy.deepcopy(example['composition'])
-    recipe["schema_version"] = 1
-    recipe.pop("containments", None)
+    recipe['containments'] = []
     recipe['instances'] = recipe['instances'][:1]
     recipe['connections'] = []
     instrument = assembly.assemble(recipe, {'multipole': components.resolve_component(example['component_requests']['multipole'])})
@@ -102,6 +101,9 @@ class StationaryRecoveryManagedTests(unittest.TestCase):
             helper = execution_fixture.NormalOwnerTests()
             capacity = root / 'capacity.json'
             capacity.write_text(json.dumps(helper._policy()), encoding='utf-8')
+            matlab = root / 'bin' / 'matlab.exe'
+            matlab.parent.mkdir()
+            matlab.write_bytes(b'inert MATLAB fixture')
             context = replace(helper._context(root), capacity_policy_path=capacity,
                 host_state_path=Path(os.environ['MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH']),
                 tools={'comsol_launcher': Path(sys.executable), 'matlab_root': root})
@@ -151,6 +153,15 @@ class StationaryRecoveryManagedTests(unittest.TestCase):
                 selected_bytes = selected_path.read_bytes()
                 failed_record = file_record(failed_path, 'required_evidence')
                 control.write_text(json.dumps({'case': 'recovery', 'borrowed_model': str(selected_path)}), encoding='utf-8')
+                matlab.unlink()
+                with patch('msplatform.execution.owner.run_managed_stage') as missing_runtime:
+                    with self.assertRaisesRegex(ValueError, 'stationary recovery requires explicit tool: matlab'):
+                        assembly_field_solution.recover_stationary(failed_record, selected_output=selected,
+                                                                   context=context, artifact_store=store)
+                    missing_runtime.assert_not_called()
+                self.assertEqual(failed_path.read_bytes(), failed_bytes)
+                self.assertEqual(selected_path.read_bytes(), selected_bytes)
+                matlab.write_bytes(b'inert MATLAB fixture')
                 recovered = assembly_field_solution.recover_stationary(failed_record, selected_output=selected, context=context, artifact_store=store)
                 self.assertEqual(recovered.kind, 'field_solution')
                 from msplatform.execution.native_source_guard import guard_native_source
@@ -233,6 +244,9 @@ class StationaryRecoveryManagedTests(unittest.TestCase):
             helper = execution_fixture.NormalOwnerTests()
             capacity = root / 'capacity.json'
             capacity.write_text(json.dumps(helper._policy()), encoding='utf-8')
+            matlab = root / 'bin' / 'matlab.exe'
+            matlab.parent.mkdir()
+            matlab.write_bytes(b'inert MATLAB fixture')
             context = replace(helper._context(root), capacity_policy_path=capacity,
                 host_state_path=Path(os.environ['MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH']),
                 tools={'comsol_launcher': Path(sys.executable), 'matlab_root': root})

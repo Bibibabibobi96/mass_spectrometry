@@ -2020,6 +2020,16 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [{"regex": "^src/msplatform/(?:io/executable_files|adapters/comsol/tool_paths)\\.py$", "reason": "comsol_selected_livelink_field_tools_changed"}],
+            "modules": [
+              "tests/contracts/test_assembly_scalar_owner_fill.py",
+              "tests/contracts/test_comsol_assembly_field_solution.py",
+              "tests/contracts/test_comsol_stationary_managed_failure.py",
+              "tests/contracts/test_comsol_stationary_recovery_managed.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [{"regex": "^src/msplatform/(?:inputs/(?:native_trace_request|tracing_author)|compute/trace_input|applications/native_tracing|adapters/simion/tracing_execution)\\.py$", "reason": "trace_input_boundary_changed"}],
             "modules": [
               "tests/contracts/test_native_compute_request.py",
@@ -2150,6 +2160,7 @@
             ],
             "modules": [
               "tests/contracts/test_comsol_assembly_field_solution.py",
+              "tests/contracts/test_comsol_stationary_managed_failure.py",
               "tests/contracts/test_comsol_stationary_recovery_managed.py"
             ],
             "dependency_profile": "locked"

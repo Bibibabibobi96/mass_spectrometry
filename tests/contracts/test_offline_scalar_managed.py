@@ -22,6 +22,8 @@ class SupportOwner(unittest.TestCase):
  def test_owner_publication_reuse_and_failure(self):
   with tempfile.TemporaryDirectory(prefix='support-owner-') as directory:
    root=Path(directory);helper=execution_fixture.NormalOwnerTests();cap=root/'capacity.json';cap.write_text(json.dumps(helper._policy()))
+   (root / 'bin').mkdir()
+   (root / 'bin' / 'matlab.exe').write_bytes(b'inert MATLAB fixture')
    context=replace(helper._context(root),capacity_policy_path=cap,host_state_path=root/'host.sqlite3',tools={'comsol_launcher':Path(sys.executable),'matlab_root':root});context.workspace.mkdir(parents=True)
    limits={'wall_clock_seconds':120,'transient_run_directory_bytes':64*1024**2,'process_tree_working_set_bytes':1024**3,'minimum_system_available_memory_bytes':1,'compact_final_retained_bytes':64*1024**2,'automatic_retry_count':0};retention={'policy_version':1,'class':'solver_review','reason':'inert managed support lifecycle'}
    policy=root/'stages.json';policy.write_text(json.dumps({'schema_version':1,'role':'execution_stage_policy','stages':{'export_assembly_world_scalar':{'limits':limits,'artifact_retention':retention}}}));context=replace(context,stage_policy_path=policy)

@@ -92,6 +92,14 @@ class StationarySolutionReadbackTests(unittest.TestCase):
             (root/'comsol').touch();(root/'matlab').mkdir()
             context=SimpleNamespace(tools={'comsol_launcher':root/'comsol','matlab_root':root/'matlab'})
             stage={'limits':{'transient_run_directory_bytes':100},'artifact_retention':{}}
+            with patch.object(owner,'run_managed_stage',side_effect=AssertionError('unexpected native owner')) as missing_runtime:
+                with self.assertRaisesRegex(ValueError, 'stationary solve requires explicit tool: matlab'):
+                    solve_stationary(source, solver_numerics={'kind':'comsol_stationary_default'},
+                                     request=changed, context=context, stage=stage, authority={})
+                missing_runtime.assert_not_called()
+            matlab = root / 'matlab' / 'bin' / 'matlab.exe'
+            matlab.parent.mkdir()
+            matlab.write_bytes(b'inert MATLAB fixture')
             with patch.object(artifacts,'open_artifact',return_value='published'),patch.object(stage_policy,'read_stage_policy',return_value=(stage,{})),patch.object(owner,'run_managed_stage',return_value={'manifest':{}}) as run:
                 self.assertEqual(solve_stationary(source,solver_numerics={'kind':'comsol_stationary_default'},request=changed,context=context,stage=stage,authority={}),'published')
                 self.assertTrue(run.call_args.kwargs['action'].keywords['reuse'])
@@ -185,7 +193,7 @@ class StationarySolutionReadbackTests(unittest.TestCase):
         from types import SimpleNamespace
         from unittest.mock import patch
         from msplatform.adapters.comsol import native_execution
-        from msplatform.execution import inputs
+        from msplatform.io import manifest_records
         from msplatform.io.manifest_records import file_record, verify_record
         from msplatform.adapters.comsol.assembly_field_solution import execute_stationary
 
@@ -244,7 +252,7 @@ class StationarySolutionReadbackTests(unittest.TestCase):
             with patch.object(native_execution, 'freeze_native_sources', return_value=(launcher, [])), \
                  patch.object(native_execution, 'declare_runtime_files'), \
                  patch.object(native_execution, 'require_launcher_completion'), \
-                 patch.object(inputs, 'freeze_file', wraps=inputs.freeze_file) as freeze:
+                 patch.object(manifest_records, 'freeze_file', wraps=manifest_records.freeze_file) as freeze:
                 result = execute_stationary(session, source=source, manifest_record=manifest_record,
                     names=names, projection=projection, request={},
                     solver_numerics={'kind': 'comsol_stationary_default'}, limits={})

@@ -1,13 +1,14 @@
 """Validate saved single-workpoint COMSOL solution readback records."""
 from __future__ import annotations
 
-from msplatform.contracts.field_solution import validate_field_solution_metadata
-
 from collections.abc import Mapping
 from typing import Any
 
+from msplatform.adapters.comsol.tool_paths import comsol_tool_paths
+from msplatform.contracts.field_solution import validate_field_solution_metadata
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.run_session import RunSession
+from msplatform.io.executable_files import missing_executable_files
 from msplatform.results.artifacts import OpenedArtifact
 
 
@@ -114,10 +115,9 @@ def _solve_stationary_guarded(source, *, solver_numerics, context, request, stag
         request = original_request
     manifest_record = dict(source.reference['manifest'], path=str(source.manifest_location))
     upstream_record = dict(source.data_records['prepared_manifest'], path=str(source.data_path('prepared_manifest'))) if reuse else None
-    for name in ('comsol_launcher', 'matlab_root'):
-        path = context.tools.get(name)
-        if path is None or not (path.is_dir() if name == 'matlab_root' else path.is_file()):
-            raise ContractError('COMSOL stationary solve requires explicit tool: ' + name)
+    missing = missing_executable_files(comsol_tool_paths(context.tools))
+    if missing:
+        raise ContractError('COMSOL stationary solve requires explicit tool: ' + ', '.join(missing))
     save_optimization = _stationary_save_optimization(stage.get('runtime', {}))
     result = run_managed_stage(context,
         descriptor=dict(project='instrument_assembly', mode='stationary_workpoint', software=['COMSOL', 'MATLAB']),
@@ -477,10 +477,9 @@ def _recover_stationary_guarded(failed_manifest, *, selected_output, context, st
                                  model=manifest_path.parent / 'assembly-stationary-field.mph')
         _check_mesh_identity(computed, first=None)
         _check_workpoint_voltages(computed, old_request=original_request, request=request)
-    for name in ('comsol_launcher', 'matlab_root'):
-        path = context.tools.get(name)
-        if path is None or not (path.is_dir() if name == 'matlab_root' else path.is_file()):
-            raise ValueError('COMSOL stationary recovery requires explicit tool: ' + name)
+    missing = missing_executable_files(comsol_tool_paths(context.tools))
+    if missing:
+        raise ValueError('COMSOL stationary recovery requires explicit tool: ' + ', '.join(missing))
     result = run_managed_stage(context, descriptor=dict(project='instrument_assembly', mode='stationary_recovery', software=['COMSOL', 'MATLAB']),
         run_id=datetime.now().strftime('%Y%m%d_%H%M%S') + '__analysis__comsol__stationary-recovery-' + uuid4().hex[:12],
         payload=dict(action='recover_assembly_stationary', stage_policy=stage), committed_new_bytes=stage['limits']['transient_run_directory_bytes'],

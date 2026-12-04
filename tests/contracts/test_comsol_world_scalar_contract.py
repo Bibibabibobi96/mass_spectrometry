@@ -241,6 +241,8 @@ class SourceProtectionTests(unittest.TestCase):
                     data_records={'model':model_record},metadata={'backend':'comsol','scope':'single_stationary_workpoint',
                     'field_status':'solved','native_reopen_verified':True,'solution':solution},
                     data_path=lambda name: {'projection':projection_path,'reopen_geometry':baseline_path,'geometry_validation':validation_path}[name])
+            (root / 'bin').mkdir()
+            (root / 'bin' / 'matlab.exe').write_bytes(b'inert MATLAB fixture')
             context=SimpleNamespace(workspace=root,tools={'comsol_launcher':Path(sys.executable),'matlab_root':root})
             store=ArtifactStore(root/'store')
             captured=[]

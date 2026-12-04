@@ -16,8 +16,10 @@ from msplatform.adapters.simion.standalone_pa_composition import HEADER
 from msplatform.adapters.comsol.native_execution import (
     declare_runtime_files, freeze_native_sources, matlab_text, require_launcher_completion,
 )
+from msplatform.adapters.comsol.tool_paths import comsol_tool_paths
 from msplatform.contracts.machine_contracts import ContractError
 from msplatform.execution.completion import no_particle_batch_completion_api
+from msplatform.io.executable_files import missing_executable_files
 from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.owner import run_managed_stage, validate_writer_completion
 from msplatform.execution.recorded_file_removal import write_json_atomic
@@ -168,10 +170,9 @@ def _export_world_scalar_guarded(solution: Any, *, grid: Mapping[str, Any], cont
     resolved['coordinate_sanity_mm'] = position_sanity
     if resolved_grids is not None:
         for value in resolved_grids.values(): value['coordinate_sanity_mm'] = position_sanity
-    for name in ('comsol_launcher', 'matlab_root'):
-        path = context.tools.get(name)
-        if path is None or not (path.is_dir() if name == 'matlab_root' else path.is_file()):
-            raise ContractError('COMSOL scalar export requires explicit available tool: ' + name)
+    missing = missing_executable_files(comsol_tool_paths(context.tools))
+    if missing:
+        raise ContractError('COMSOL scalar export requires explicit available tool: ' + ', '.join(missing))
     stage, authority = read_stage_policy(context, 'export_assembly_world_scalar', required_roles=('solver_native_binary',))
     if stage.get('runtime'):
         raise ContractError('COMSOL scalar export has no implicit runtime overrides')
