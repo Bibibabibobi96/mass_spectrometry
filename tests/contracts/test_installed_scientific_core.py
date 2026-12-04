@@ -4348,8 +4348,17 @@ assert old_mr_analysis.returncode!=0 and b'msplatform.workflows.historical_joint
 for case in fixture['recorded_joint_diagnostics']:
     output = root / ('installed-mr-' + case['kind'] + '-' + sys.argv[2])
     arguments = [sys.executable,'-I','-c',mr_child,json.dumps([str(value) for value in blocked_source_roots]),
-        '--preparation',case['preparation'],'--log',case['log'],'--output',str(output)]
+        '--preparation',case['preparation'],'--log',case['log']]
+    if case['kind']=='legacy_log':
+        arguments.append('--historical-log-read-only')
+    arguments.extend(['--output',str(output)])
     completed = subprocess.run(arguments,cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=60)
+    if case['kind']=='declared_csv':
+        # The public batch merge publishes rebased evidence, not measured evidence.
+        assert completed.returncode!=0 and 'Measured merge receipt differs' in completed.stderr, completed.stdout+completed.stderr
+        assert not output.exists()
+        assert all(hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()==digest for path,digest in case['input_sha256'].items())
+        continue
     assert completed.returncode==0 and 'INSTALLED_MR_ANALYSIS=PASS' in completed.stdout, completed.stdout+completed.stderr
     result=json.loads((output/'diagnostics_receipt.json').read_text(encoding='utf-8'))
     assert result['counts']['mother_source']==3 and result['counts']['detected']==1
@@ -4372,13 +4381,6 @@ for case in fixture['recorded_joint_diagnostics']:
         failed=subprocess.run(arguments[:-1]+[str(output)+'-missing-binding'],cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30)
         assert failed.returncode!=0 and not pathlib.Path(str(output)+'-missing-binding').exists()
     finally:backup.rename(binding)
-    if case['kind']=='declared_csv':
-        trajectory=pathlib.Path(case['trajectory']); backup=trajectory.with_suffix('.absent')
-        trajectory.rename(backup)
-        try:
-            failed=subprocess.run(arguments[:-1]+[str(output)+'-missing-trajectory'],cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30)
-            assert failed.returncode!=0 and not (pathlib.Path(str(output)+'-missing-trajectory')/'diagnostics_receipt.json').exists()
-        finally:backup.rename(trajectory)
 
 # Actual paired source generation and response readback from the installed owners.
 from msplatform.particle_release import paired_mass_scan as paired_scan
