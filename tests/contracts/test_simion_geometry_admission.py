@@ -18,6 +18,20 @@ def current_design():
     return assembly.assemble(case["composition"], parts), case["numerics"]["geometry"]
 
 
+def current_neutral_design():
+    case = examples.load_example_document("rf_split_oatof_native_small_v1")
+    multipole = components.resolve_component(case["component_requests"]["multipole"])
+    composition = {**case["composition"], "assembly_definition_id": "neutral_collision_admission",
+                   "assembly_frame_id": "world", "instances": [], "connections": [], "containments": []}
+    for name, x in (("left", 0), ("right", 200)):
+        transform = dict(schema_version=1, role="rigid_transform", from_frame_id="multipole.cartesian.z_axis.v1",
+                         to_frame_id="world", rotation=[[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+                         translation_mm=[x, 0, 0])
+        composition["instances"].append(dict(instance_id=name, component_id="rf_multipole_ion_optics",
+                                             transform=transform))
+    return assembly.assemble(composition, {"left": multipole, "right": multipole})
+
+
 class SimionGeometryAdmissionTests(unittest.TestCase):
     def test_translation_keeps_accepted_snapshot_and_gem(self):
         from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
@@ -68,3 +82,73 @@ print(module.__file__)
         result = subprocess.run([sys.executable, '-c', code], cwd=root, capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(Path(result.stdout.strip()).resolve(), root / 'src/msplatform/adapters/simion/geometry_compiler.py')
+
+    def test_real_neutral_authoring_projects_members_before_the_adapter(self):
+        from msplatform.adapters.simion import generic_geometry
+        from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
+        from tests.contracts.test_neutral_multi_domain import declaration
+
+        design = current_neutral_design()
+        multi = declaration(design)
+        world_min = multi['domains'][0]['domain']['minimum_mm']
+        world_max = multi['domains'][-1]['domain']['maximum_mm']
+        metal = []
+        for domain in multi['domains']:
+            offset = [value-origin for value, origin in zip(domain['domain']['minimum_mm'], world_min, strict=True)]
+            metal.extend(dict(row, gu=[gu+delta for gu, delta in zip(row['gu'], offset, strict=True)])
+                         for row in domain['metal_witnesses'])
+        world = dict(representation='neutral_world_collision',
+                     domain=dict(frame_id='world', minimum_mm=world_min, maximum_mm=world_max),
+                     pitch_mm=1, boundary='native_zero_neumann', metal_witnesses=metal, void_witnesses=[[0, 0, 0]])
+        for name, numerics in (('world', world), ('multi', multi)):
+            with self.subTest(name=name):
+                baseline = compile_assembly_geometry(design, numerics=numerics)
+                frozen = copy.deepcopy((design.composition_plan, design.components_resolved,
+                                        design.components_source, numerics))
+                with (patch.object(generic_geometry, 'assembly_geometry_members',
+                                   side_effect=AssertionError('adapter must not re-enter provider projection')),
+                      patch.object(generic_geometry, 'compile_generic_collision_geometry',
+                                   side_effect=AssertionError('world authoring must not enter replay')),
+                      patch.object(generic_geometry, 'compile_generic_multi_domain_geometry',
+                                   side_effect=AssertionError('multi authoring must not enter replay'))):
+                    actual = compile_admitted_simion_geometry(design, numerics=numerics)
+                self.assertEqual(actual, baseline)
+                self.assertEqual((design.composition_plan, design.components_resolved,
+                                  design.components_source, numerics), frozen)
+                if name == 'world':
+                    self.assertEqual(len(actual.frontend_geometry['members']), 64)
+                    seal = generic_geometry.seal_neutral_geometry_for_publication
+                    cold_validate = generic_geometry.validate_published_neutral_geometry
+                else:
+                    self.assertEqual(sum(len(domain['members']) for domain in actual.frontend_geometry['domains'].values()), 64)
+                    seal = generic_geometry.seal_multi_domain_geometry_for_publication
+                    cold_validate = generic_geometry.validate_published_multi_domain_geometry
+                sealed = seal(actual)
+                with patch.object(generic_geometry, 'assembly_geometry_members',
+                                  side_effect=AssertionError('cold checking must not reopen providers')):
+                    cold_validate(sealed)
+
+    def test_neutral_authoring_refuses_bad_geometry_before_renderer(self):
+        from msplatform.adapters.simion import generic_geometry
+        from msplatform.assembly.model import Assembly
+        from tests.contracts.test_neutral_multi_domain import declaration
+
+        design = current_neutral_design()
+        request = declaration(design)
+        stale = design.composition_plan
+        wrong_pose = design.composition_plan
+        source = design.components_source
+        stale['scope']['instance_ids'].pop()
+        wrong_pose['composition']['instances'][1]['transform']['from_frame_id'] = 'unbound_local'
+        source.pop('right')
+        with patch.object(generic_geometry, '_compile_multi_from_members') as render:
+            with patch.object(Assembly, 'composition_plan', new_callable=unittest.mock.PropertyMock, return_value=stale):
+                with self.assertRaisesRegex(ValueError, 'canonical parent layout'):
+                    compile_admitted_simion_geometry(design, numerics=request)
+            with patch.object(Assembly, 'composition_plan', new_callable=unittest.mock.PropertyMock, return_value=wrong_pose):
+                with self.assertRaisesRegex(ValueError, 'frame'):
+                    compile_admitted_simion_geometry(design, numerics=request)
+            with patch.object(Assembly, 'components_source', new_callable=unittest.mock.PropertyMock, return_value=source):
+                with self.assertRaisesRegex(ValueError, 'source/resolved coverage'):
+                    compile_admitted_simion_geometry(design, numerics=request)
+            render.assert_not_called()

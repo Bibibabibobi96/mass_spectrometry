@@ -1,5 +1,6 @@
 """Bind current Assembly, solver and source-authority planners without executing."""
 
+from collections.abc import Mapping
 from functools import partial
 
 
@@ -11,7 +12,25 @@ def compile_admitted_simion_geometry(instrument, *, numerics, split_facts=None):
 
     if not isinstance(instrument, Assembly):
         raise ContractError("SIMION geometry compilation requires an explicitly assembled design")
-    require_current_composition({'composition_plan': instrument.composition_plan})
+    plan = instrument.composition_plan
+    require_current_composition({'composition_plan': plan})
+    representation = numerics.get('representation') if isinstance(numerics, Mapping) else None
+    if representation in ('neutral_world_collision', 'neutral_multi_domain_collision'):
+        from msplatform.adapters.simion import generic_geometry
+        from msplatform.components.geometry_members import assembly_geometry_members
+
+        if representation == 'neutral_world_collision':
+            generic_geometry.validate_neutral_world_numerics(numerics)
+            render = generic_geometry._compile_generic_from_members
+        else:
+            generic_geometry.validate_neutral_multi_domain_numerics(numerics)
+            render = generic_geometry._compile_multi_from_members
+        # Member traversal revalidates the complete canonical layout, component sources,
+        # local-to-world poses and provider connection obligations before projection.
+        snapshot = dict(composition_plan=plan, components_resolved=instrument.components_resolved,
+                        components_source=instrument.components_source)
+        members = assembly_geometry_members(snapshot)
+        return render(snapshot, numerics=numerics, members=members)
     return compile_assembly_geometry(instrument, numerics=numerics, split_facts=split_facts)
 
 

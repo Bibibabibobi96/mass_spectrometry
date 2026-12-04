@@ -13,13 +13,18 @@ from msplatform.adapters.simion.assembly_geometry import _render_assembly_member
 from .model_types import CompiledSimionGeometry
 
 
-def compile_generic_collision_geometry(assembly: Any, *, numerics: Mapping[str, Any]) -> CompiledSimionGeometry:
-    """Compile one source-validated world grid; no native operation or field solve."""
+def validate_neutral_world_numerics(numerics: Mapping[str, Any]) -> None:
+    """Validate the one-world SIMION grid declaration before projecting members."""
     required = {'representation', 'domain', 'pitch_mm', 'boundary', 'metal_witnesses', 'void_witnesses'}
     if not isinstance(numerics, Mapping) or set(numerics) != required or numerics['representation'] != 'neutral_world_collision':
         raise ValueError('generic collision numerics require explicit world domain, pitch, boundary and vacuum witness')
     if numerics['boundary'] != 'native_zero_neumann':
         raise ValueError('generic collision electrode scan currently supports native_zero_neumann only')
+
+
+def compile_generic_collision_geometry(assembly: Any, *, numerics: Mapping[str, Any]) -> CompiledSimionGeometry:
+    """Compile one source-validated world grid; no native operation or field solve."""
+    validate_neutral_world_numerics(numerics)
     snapshot = dict(composition_plan=copy.deepcopy(assembly.composition_plan),
                     components_resolved=copy.deepcopy(assembly.components_resolved),
                     components_source=copy.deepcopy(assembly.components_source))
@@ -29,15 +34,11 @@ def compile_generic_collision_geometry(assembly: Any, *, numerics: Mapping[str, 
 
 def _compile_generic_from_members(snapshot, *, numerics, members):
     """Rebuild an explicit projection; caller must establish member authority."""
-    from msplatform.assembly.resolve_assembly import compile_assembly_layout
     required = {'representation', 'domain', 'pitch_mm', 'boundary', 'metal_witnesses', 'void_witnesses'}
     if (not isinstance(numerics, Mapping) or set(numerics) != required
             or numerics['representation'] != 'neutral_world_collision'
             or numerics['boundary'] != 'native_zero_neumann'):
         raise ValueError('neutral member projection requires explicit supported world numerics')
-    plan = snapshot['composition_plan']
-    if compile_assembly_layout(plan['composition'], plan['components'], local_scope=plan.get('local_scope')) != plan:
-        raise ValueError('neutral source layout differs from its canonical plan')
     rendered = _render_assembly_members_gem(snapshot, members, domain=numerics['domain'],
                                             pitch_mm=numerics['pitch_mm'], boundary=numerics['boundary'])
     domain = rendered['domain']; pitch = rendered['pitch_mm']
@@ -109,6 +110,15 @@ def seal_neutral_geometry_for_publication(compiled):
         producer_validated_members=dict(schema_version=1, members=members)))
 
 
+def _verify_published_layout(snapshot):
+    # Cold read still revalidates the serialized layout independently of the
+    # provider registry.
+    from msplatform.assembly.resolve_assembly import compile_assembly_layout
+    plan = snapshot['composition_plan']
+    if compile_assembly_layout(plan['composition'], plan['components'], local_scope=plan.get('local_scope')) != plan:
+        raise ValueError('neutral source layout differs from its canonical plan')
+
+
 def validate_published_neutral_geometry(compiled):
     """Verify a producer-sealed projection without loading provider callbacks."""
     from dataclasses import replace
@@ -120,19 +130,25 @@ def validate_published_neutral_geometry(compiled):
         raise ValueError('published neutral member projection is missing or invalid')
     plain = copy.deepcopy(geometry)
     plain.pop('producer_validated_members')
+    _verify_published_layout(plain['source_snapshot'])
     rebuilt = _compile_generic_from_members(copy.deepcopy(plain['source_snapshot']),
         numerics=_neutral_numerics(plain), members=copy.deepcopy(proof['members']))
     if rebuilt != replace(compiled, frontend_geometry=plain):
         raise ValueError('published neutral member projection differs from compiled geometry')
 
 
-def compile_generic_multi_domain_geometry(assembly: Any, *, numerics: Mapping[str, Any]) -> CompiledSimionGeometry:
-    """Compile complete disjoint instance domains."""
+def validate_neutral_multi_domain_numerics(numerics: Mapping[str, Any]) -> None:
+    """Validate the SIMION domain declaration before projecting members."""
     if not isinstance(numerics, Mapping) or set(numerics) != {'representation', 'domains'} or numerics['representation'] != 'neutral_multi_domain_collision':
         raise ValueError('explicit multi-domain collision declaration required')
     entries = numerics['domains']
     if not isinstance(entries, list) or not entries:
         raise ValueError('at least one multi-domain collision declaration required')
+
+
+def compile_generic_multi_domain_geometry(assembly: Any, *, numerics: Mapping[str, Any]) -> CompiledSimionGeometry:
+    """Compile complete disjoint instance domains."""
+    validate_neutral_multi_domain_numerics(numerics)
     snapshot = dict(composition_plan=copy.deepcopy(assembly.composition_plan),
                     components_resolved=copy.deepcopy(assembly.components_resolved),
                     components_source=copy.deepcopy(assembly.components_source))
@@ -231,6 +247,7 @@ def validate_published_multi_domain_geometry(compiled):
             or proof['schema_version']!=1 or not isinstance(proof['members'],list) or not proof['members']):
         raise ValueError('published multi-domain member projection is missing or invalid')
     plain=copy.deepcopy(geometry);plain.pop('producer_validated_members')
+    _verify_published_layout(plain['source_snapshot'])
     rebuilt=_compile_multi_from_members(copy.deepcopy(plain['source_snapshot']),numerics=_multi_numerics(plain),members=copy.deepcopy(proof['members']))
     if rebuilt!=replace(compiled,frontend_geometry=plain):
         raise ValueError('published multi-domain projection differs from compiled geometry')
