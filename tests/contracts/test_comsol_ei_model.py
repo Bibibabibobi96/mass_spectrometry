@@ -47,6 +47,12 @@ class EiModelTests(unittest.TestCase):
             stage = {'limits': {}, 'artifact_retention': {}}
             with patch.object(model_execution, 'read_stage_policy', return_value=(stage, {})), \
                  patch.object(model_execution, 'run_managed_stage') as owner:
+                with self.assertRaisesRegex(ValueError, 'build_ei_model requires explicit available tool: matlab$'):
+                    model_execution.build_unsolved_model({}, {}, {}, action_name='build_ei_model',
+                        spec=ei_model.NATIVE_MODEL, context=context)
+                owner.assert_not_called()
+                (root / 'bin').mkdir()
+                (root / 'bin' / 'matlab.exe').write_bytes(b'inert MATLAB fixture')
                 with self.assertRaisesRegex(ValueError, 'explicit ArtifactStore'):
                     model_execution.build_unsolved_model({}, {}, {}, action_name='build_ei_model',
                         spec=ei_model.NATIVE_MODEL, context=context)
@@ -152,6 +158,8 @@ class EiModelTests(unittest.TestCase):
                         **{"class": "solver_review"}, reason="Inert COMSOL owner wiring fixture"))
                     policy.write_text(json.dumps(dict(schema_version=1, role="execution_stage_policy",
                         stages={action_name: stage})), encoding="utf-8")
+                    (root / "bin").mkdir(exist_ok=True)
+                    (root / "bin" / "matlab.exe").write_bytes(b"inert MATLAB fixture")
                     context = ExecutionContext(workspace=root / "workspace", python_executable=Path(sys.executable),
                         powershell_executable=Path(shutil.which("pwsh")), tools=dict(comsol_launcher=Path(sys.executable), matlab_root=root),
                         host_state_path=root / "host.sqlite3", policy_path=resource_path("host_resource_policy.json"),

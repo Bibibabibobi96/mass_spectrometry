@@ -109,6 +109,12 @@ class ComsolAssemblyGeometryExecutionTests(unittest.TestCase):
             with patch.object(subject, 'read_stage_policy', return_value=(policy, {'identity': 'policy'})), \
                  patch.object(subject, 'run_managed_stage', return_value={'manifest': {'identity': 'manifest'}}) as owner, \
                  patch.object(subject, 'open_artifact', return_value='opened') as reader:
+                with self.assertRaisesRegex(ValueError, 'COMSOL geometry requires explicit available tool: matlab$'):
+                    subject.build_geometry(instrument, outer_box_mm={'min': [-1000]*3, 'max': [1000]*3},
+                        geometry_validation={'position_mm': 1e-6, 'normal_abs': 1e-9}, context=context, artifact_store=store)
+                owner.assert_not_called()
+                (root / 'bin').mkdir()
+                (root / 'bin' / 'matlab.exe').write_bytes(b'inert MATLAB fixture')
                 output = subject.build_geometry(instrument, outer_box_mm={'min': [-1000]*3, 'max': [1000]*3},
                     geometry_validation={'position_mm': 1e-6, 'normal_abs': 1e-9}, context=context, artifact_store=store)
             self.assertEqual(output, 'opened')

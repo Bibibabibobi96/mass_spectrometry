@@ -1984,6 +1984,29 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [{"regex": "^src/msplatform/(?:io/executable_files|adapters/comsol/(?:tool_paths|assembly_electrostatic_model))\\.py$", "reason": "comsol_selected_livelink_electrostatic_model_changed"}],
+            "modules": [
+              "tests/contracts/test_comsol_assembly_electrostatic_model.py",
+              "tests/contracts/test_comsol_assembly_electrostatic_model_managed.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"regex": "^src/msplatform/(?:io/executable_files|adapters/comsol/(?:tool_paths|geometry_execution))\\.py$", "reason": "comsol_selected_livelink_geometry_changed"}],
+            "modules": ["tests/contracts/test_comsol_assembly_geometry_execution.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"regex": "^src/msplatform/(?:io/executable_files|adapters/comsol/(?:tool_paths|model_execution))\\.py$", "reason": "comsol_selected_livelink_unsolved_model_changed"}],
+            "modules": ["tests/contracts/test_comsol_ei_model.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"regex": "^src/msplatform/(?:io/executable_files|adapters/comsol/tool_paths)\\.py$", "reason": "comsol_selected_livelink_gas_changed"}],
+            "modules": ["tests/contracts/test_comsol_gas_flow.py"],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [{"regex": "^src/msplatform/(?:inputs/(?:native_trace_request|tracing_author)|compute/trace_input|applications/native_tracing|adapters/simion/tracing_execution)\\.py$", "reason": "trace_input_boundary_changed"}],
             "modules": [
               "tests/contracts/test_native_compute_request.py",

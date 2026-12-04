@@ -96,9 +96,12 @@ def _prepare_model_guarded(source, *, request, context, stage, authority):
     if source.metadata.get('backend')!='comsol' or source.metadata.get('scope')!='geometry_only' or source.metadata.get('native_reopen_verified') is not True:raise ContractError('verified COMSOL geometry-only source required')
     paths={name:source.data_path(name) for name in ('projection','geometry_validation','descriptor','build_geometry','reopen_geometry')}
     projection=json.loads(paths['projection'].read_text(encoding='utf-8-sig')); resolved=validate_request(projection,request)
-    for name in ('comsol_launcher','matlab_root'):
-        path=context.tools.get(name)
-        if path is None or not (path.is_dir() if name=='matlab_root' else path.is_file()):raise ContractError('COMSOL model requires explicit available tool: '+name)
+    from msplatform.adapters.comsol.tool_paths import comsol_tool_paths
+    from msplatform.io.executable_files import missing_executable_files
+
+    missing = missing_executable_files(comsol_tool_paths(context.tools))
+    if missing:
+        raise ContractError('COMSOL model requires explicit available tool: ' + ', '.join(missing))
     result=run_managed_stage(context,descriptor=dict(project='instrument_assembly',mode='prepared_model',software=['COMSOL','MATLAB']),
         run_id=datetime.now().strftime('%Y%m%d_%H%M%S')+'__build__comsol__assembly-model-'+uuid4().hex[:12],
         payload=dict(action='prepare_assembly_electrostatic_model',request=resolved,stage_policy=stage),

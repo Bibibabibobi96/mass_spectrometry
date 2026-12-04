@@ -116,6 +116,11 @@ class ExplicitRequestTests(unittest.TestCase):
             stage={'limits':{'transient_run_directory_bytes':123},'artifact_retention':{}}
             final=object()
             with patch.object(mod,'open_artifact',return_value=final), patch.object(mod,'read_stage_policy',return_value=(stage,{})), patch.object(mod,'file_record',return_value={}), patch.object(mod,'run_managed_stage',return_value={'manifest':{'path':'result.json'}}) as owner:
+                with self.assertRaisesRegex(ValueError, 'COMSOL model requires explicit available tool: matlab$'):
+                    mod._prepare_model_guarded(source, request=request, context=context, stage=stage, authority={})
+                owner.assert_not_called()
+                (matlab / 'bin').mkdir()
+                (matlab / 'bin' / 'matlab.exe').write_bytes(b'inert MATLAB fixture')
                 result=mod._prepare_model_guarded(source,request=request,context=context,stage=stage,authority={})
             self.assertIs(result,final)
             args=owner.call_args.kwargs

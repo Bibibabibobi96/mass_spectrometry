@@ -69,10 +69,12 @@ def build_geometry(assembly: Assembly, *, outer_box_mm: Mapping[str, Sequence[fl
     require_supported_assembly(assembly)
     request = resolve_geometry_request(assembly, outer_box_mm=outer_box_mm, geometry_validation=geometry_validation)
     snapshot, projection, validation = request['assembly'], request['projection'], request['validation']
-    for name in ('comsol_launcher', 'matlab_root'):
-        path = context.tools.get(name)
-        if path is None or not (path.is_dir() if name == 'matlab_root' else path.is_file()):
-            raise ContractError('COMSOL geometry requires explicit available tool: ' + name)
+    from msplatform.adapters.comsol.tool_paths import comsol_tool_paths
+    from msplatform.io.executable_files import missing_executable_files
+
+    missing = missing_executable_files(comsol_tool_paths(context.tools))
+    if missing:
+        raise ContractError('COMSOL geometry requires explicit available tool: ' + ', '.join(missing))
     stage, authority = read_stage_policy(context, 'build_comsol_geometry', required_roles=('solver_native_binary',))
     if stage.get('runtime'):
         raise ContractError('COMSOL geometry has no additional runtime overrides')

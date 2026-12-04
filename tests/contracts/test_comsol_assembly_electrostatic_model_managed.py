@@ -44,6 +44,8 @@ class ManagedSyntheticModelTests(unittest.TestCase):
                 helper = execution_fixture.NormalOwnerTests()
                 cap = root / 'capacity.json'
                 cap.write_text(json.dumps(helper._policy()), encoding='utf-8')
+                (root / 'bin').mkdir(exist_ok=True)
+                (root / 'bin' / 'matlab.exe').write_bytes(b'inert MATLAB fixture')
                 context = replace(helper._context(root), capacity_policy_path=cap, host_state_path=Path(os.environ.get('MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH', root / 'host_resources.sqlite3')), tools={'comsol_launcher': Path(sys.executable), 'matlab_root': root})
                 context.workspace.mkdir(parents=True)
                 policy = root / 'stages.json'

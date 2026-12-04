@@ -37,10 +37,12 @@ def build_unsolved_model(resolved: dict, baseline: Mapping[str, Any], modes: Map
                          action_name: str, spec: UnsolvedModelSpec,
                          context: ExecutionContext, artifact_store=None) -> OpenedArtifact:
     """Use the existing owner for actual model creation and separate cold verification."""
-    for name in ("comsol_launcher", "matlab_root"):
-        path = context.tools.get(name)
-        if path is None or not (path.is_dir() if name == "matlab_root" else path.is_file()):
-            raise ContractError(action_name + " requires explicit available tool: " + name)
+    from msplatform.adapters.comsol.tool_paths import comsol_tool_paths
+    from msplatform.io.executable_files import missing_executable_files
+
+    missing = missing_executable_files(comsol_tool_paths(context.tools))
+    if missing:
+        raise ContractError(action_name + " requires explicit available tool: " + ', '.join(missing))
     stage, authority = read_stage_policy(context, action_name, required_roles=("solver_native_binary",))
     if stage.get("runtime", {}):
         raise ContractError(action_name + " has no additional runtime overrides")
