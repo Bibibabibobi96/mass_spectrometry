@@ -41,6 +41,7 @@ class MirrorGeometryActionTests(unittest.TestCase):
                 report = action.run_worker_package(package)
             search.assert_called_once_with(inputs / "physical_model.json")
             select.assert_called_once()
+            self.assertIs(select.call_args.kwargs["map_jobs"], action.map_l1_family_jobs)
             self.assertEqual(report["status"], "success")
             self.assertEqual(report["role"], "mrtof_mirror_family_summary")
             self.assertEqual((inputs / "physical_model.json").read_bytes(), CONTRACT.read_bytes())

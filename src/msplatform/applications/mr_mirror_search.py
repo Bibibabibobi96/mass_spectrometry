@@ -1,4 +1,4 @@
-"""Explicit global/restart searches for the ideal MR mirror L0 model.
+"""Execute explicit MR mirror searches and ordered L0/L1 scientific jobs.
 
 Search controls and physical bounds are supplied by the caller. L0 family
 selection does not qualify transverse L1 stability or native three-dimensional
@@ -19,6 +19,20 @@ from msplatform.components.multi_reflection_tof.mirror_l0 import global_l0_famil
 def _global_l0_restart(arguments: tuple[object, ...]) -> dict[str, object]:
     """Process-safe entry point for one independent global-to-local restart."""
     return global_l0_family_search(*arguments)  # type: ignore[arg-type]
+
+
+def _ordered_process_map(worker, jobs, *, worker_count):
+    """Use one ordered process-map mechanism for the mirror search jobs."""
+    with ProcessPoolExecutor(max_workers=worker_count) as executor:
+        return list(executor.map(worker, jobs))
+
+
+def map_l1_family_jobs(worker, jobs, maximum_workers):
+    """Resolve the existing L1 process count and retain input job order."""
+    worker_count = min(len(jobs), int(maximum_workers), os.cpu_count() or 1)
+    if worker_count <= 0:
+        raise CandidateContractError("L1 family screen requires a positive worker count")
+    return _ordered_process_map(worker, jobs, worker_count=worker_count), worker_count
 
 
 def parallel_global_l0_family_search(
@@ -73,8 +87,7 @@ def parallel_global_l0_family_search(
         thread_limits[variable] = os.environ[variable]
     # Differential evolution is scalar here.  Independent restarts are the
     # parallel unit, which keeps each stochastic trajectory reproducible.
-    with ProcessPoolExecutor(max_workers=worker_count) as executor:
-        results = list(executor.map(_global_l0_restart, jobs))
+    results = _ordered_process_map(_global_l0_restart, jobs, worker_count=worker_count)
 
     def ranking(item: tuple[int, dict[str, object]]) -> tuple[float, float, int]:
         index, result = item

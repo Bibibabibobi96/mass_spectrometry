@@ -1,8 +1,6 @@
 """Select transverse-stable mirror roots and verify gamma probe convergence."""
 from __future__ import annotations
 
-from concurrent.futures import ProcessPoolExecutor
-import os
 
 
 from msplatform.components.multi_reflection_tof.mirror_l0 import MirrorL0Design
@@ -82,6 +80,7 @@ def screen_l1_family(
     position_probe_mm: float,
     angle_probe_rad: float,
     maximum_workers: int,
+    *, map_jobs,
 ) -> dict[str, object]:
     """Screen all L0-accepted restarts without altering their voltages."""
     receipts = l0_receipt.get("restart_receipts", [l0_receipt])
@@ -91,15 +90,11 @@ def screen_l1_family(
     ]
     if not accepted:
         raise CandidateContractError("L1 family screen requires at least one accepted L0 family member")
-    worker_count = min(len(accepted), int(maximum_workers), os.cpu_count() or 1)
-    if worker_count <= 0:
-        raise CandidateContractError("L1 family screen requires a positive worker count")
     jobs = [
         (index, receipt, energy_points_v, position_probe_mm, angle_probe_rad)
         for index, receipt in accepted
     ]
-    with ProcessPoolExecutor(max_workers=worker_count) as executor:
-        screens = list(executor.map(_screen_family_member, jobs))
+    screens, worker_count = map_jobs(_screen_family_member, jobs, maximum_workers)
 
     stable = [screen for screen in screens if screen["status"] == "l1_screened_stable_not_3d_validated"]
     nominal_key = str(float(energy_points_v[1]))
@@ -226,13 +221,13 @@ def _probe_convergence(
 
 
 
-def select_mapping_family(receipt: dict[str, object], contract: dict[str, object]) -> dict[str, object]:
+def select_mapping_family(receipt: dict[str, object], contract: dict[str, object], *, map_jobs) -> dict[str, object]:
     """Apply the frozen mirror mapping profile without publishing or launching a run."""
     energies = derive_operating_energy_envelope(contract).mirror_energy_nodes_v
     profile = contract["mirror"]["theory_requirements"]["l1_screen_profile"]
     result = screen_l1_family(
         receipt, energies, float(profile["position_probe_mm"]), float(profile["angle_probe_rad"]),
-        int(profile["maximum_parallel_workers"]),
+        int(profile["maximum_parallel_workers"]), map_jobs=map_jobs,
     )
     result["l1_screen_profile"] = profile
     lower_bounds, upper_bounds = derive_mirror_voltage_bounds(contract)
@@ -269,9 +264,9 @@ def select_mapping_family(receipt: dict[str, object], contract: dict[str, object
         )
         for screen in stable_screens
     ]
-    worker_count = min(len(jobs), int(profile["maximum_parallel_workers"]), os.cpu_count() or 1)
-    with ProcessPoolExecutor(max_workers=worker_count) as executor:
-        seed_results = list(executor.map(_refine_gamma_family_seed, jobs))
+    seed_results, worker_count = map_jobs(
+        _refine_gamma_family_seed, jobs, int(profile["maximum_parallel_workers"]),
+    )
     direct_roots = [
         item for item in seed_results
         if item["status"] == "gamma_target_intersection_found__probe_and_3d_validation_pending"

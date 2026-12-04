@@ -10,7 +10,7 @@ import scipy
 
 from msplatform.io.file_identity import file_sha256
 from msplatform.components.multi_reflection_tof.mirror_l0 import derive_mirror_l0_slope_tolerance_per_v
-from msplatform.applications.mr_mirror_search import parallel_global_l0_family_search
+from msplatform.applications.mr_mirror_search import map_l1_family_jobs, parallel_global_l0_family_search
 from msplatform.components.multi_reflection_tof.mirror_geometry_parameters import (
     derive_mirror_boundaries,
 )
@@ -157,7 +157,7 @@ def run_worker_package(package_path: Path) -> dict[str, object]:
         family = search_voltage_family(contract_path)
         write_json_atomic(family_path, family)
         contract = read_current_physical_model(contract_path).document
-        mapping = select_mapping_family(family, contract)
+        mapping = select_mapping_family(family, contract, map_jobs=map_l1_family_jobs)
         mapping["input"] = {
             "l0_receipt": {"filename": family_path.name, "sha256": file_sha256(family_path)},
             "contract": {"filename": contract_path.name, "sha256": file_sha256(contract_path)},

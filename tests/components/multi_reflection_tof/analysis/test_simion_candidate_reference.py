@@ -47,7 +47,7 @@ from msplatform.components.multi_reflection_tof.mirror_l0 import (
     three_point_normalized_period_slopes_per_v,
     three_point_report,
 )
-from msplatform.applications.mr_mirror_search import parallel_global_l0_family_search
+from msplatform.applications.mr_mirror_search import map_l1_family_jobs, parallel_global_l0_family_search
 from msplatform.components.multi_reflection_tof.mirror_l1 import (
     continue_fixed_e_l0_family_to_gamma,
     map_at_energy,
@@ -898,6 +898,7 @@ class SimionCandidateReferenceTest(unittest.TestCase):
         }
         result = screen_l1_family(
             {"restart_receipts": [l0_member]}, (3900.0, 4000.0, 4100.0), 1e-3, 1e-5, 1,
+            map_jobs=map_l1_family_jobs,
         )
         self.assertEqual(result["l0_accepted_count"], 1)
         self.assertEqual(result["l1_stable_count"], 1)

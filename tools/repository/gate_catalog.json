@@ -5402,6 +5402,11 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [{"regex": "^src/msplatform/(?:applications/mr_mirror_(?:geometry|search)|components/multi_reflection_tof/mirror_family_selection)\\.py$", "reason": "mr_mirror_family_dispatch_changed"}],
+            "modules": ["tests/components/multi_reflection_tof/analysis/test_mirror_family_dispatch.py"],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [
               {
                 "exact": "src/msplatform/adapters/simion/resources/scalar_field_adapter.lua",
