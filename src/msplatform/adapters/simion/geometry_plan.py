@@ -20,7 +20,8 @@ def geometry_plan_source_paths() -> dict[str, Path]:
 
 
 def plan_geometry_build(compiled: CompiledSimionGeometry, *, run_directory: Path,
-                        seed_record: Mapping[str, Any], native_path_resource: Path) -> NativeStagePlan:
+                        seed_record: Mapping[str, Any], native_path_resource: Path,
+                        canonical_neutral_layout: Mapping[str, Any] | None = None) -> NativeStagePlan:
     """Plan actual raw builds and source-free IOB save/reopen, without writing.
 
     The supplied structural seed is copied by the admitted owner. Only the
@@ -31,9 +32,9 @@ def plan_geometry_build(compiled: CompiledSimionGeometry, *, run_directory: Path
     root = native_plan_primitives.native_ascii_path(run_directory)
     path_resource = native_plan_primitives.native_ascii_path(native_path_resource)
     if compiled.frontend_geometry.get("role") == "simion_neutral_multi_domain_collision_geometry":
-        return _plan_neutral_multi_build(compiled, root, seed_record, path_resource)
+        return _plan_neutral_multi_build(compiled, root, seed_record, path_resource, canonical_neutral_layout)
     if compiled.frontend_geometry.get("role") == "simion_neutral_world_collision_geometry":
-        return _plan_neutral_world_build(compiled, root, seed_record, path_resource)
+        return _plan_neutral_world_build(compiled, root, seed_record, path_resource, canonical_neutral_layout)
     if compiled.frontend_geometry.get("role") in {"simion_rf_ip_geometry", "simion_oa_mr_complete_geometry", "simion_ip_mr_complete_geometry", "simion_rf_oa_geometry"}:
         return _plan_joint_geometry_build(compiled, root, seed_record, path_resource)
     if compiled.frontend_geometry.get("role") in {"simion_independent_rf_geometry", "simion_independent_oa_geometry"}:
@@ -118,13 +119,13 @@ def plan_geometry_build(compiled: CompiledSimionGeometry, *, run_directory: Path
                            tuple(operations),outputs)
 
 
-def _plan_neutral_multi_build(compiled, root, seed_record, path_resource):
+def _plan_neutral_multi_build(compiled, root, seed_record, path_resource, canonical_neutral_layout):
     """Build each complete collision domain in its own N-slot geometry IOB."""
     from types import SimpleNamespace
     from .generic_geometry import compile_generic_multi_domain_geometry, validate_published_multi_domain_geometry, _multi_numerics
     geometry=compiled.frontend_geometry; names=geometry['domain_order']; count=len(names)
     if 'producer_validated_members' in geometry:
-        validate_published_multi_domain_geometry(compiled)
+        validate_published_multi_domain_geometry(compiled, canonical_neutral_layout=canonical_neutral_layout)
     elif compile_generic_multi_domain_geometry(SimpleNamespace(**copy.deepcopy(geometry['source_snapshot'])), numerics=_multi_numerics(geometry)) != compiled:
         raise ValueError('multi-domain geometry differs from canonical source')
     if count not in STRUCTURAL_SEEDS:
@@ -151,7 +152,7 @@ def _plan_neutral_multi_build(compiled, root, seed_record, path_resource):
     return NativeStagePlan(materializations,(dict(source_record=dict(seed_record),destination=str(seed)),),tuple(operations),outputs)
 
 
-def _plan_neutral_world_build(compiled, root, seed_record, path_resource):
+def _plan_neutral_world_build(compiled, root, seed_record, path_resource, canonical_neutral_layout):
     """Build and cold-reopen one explicitly positioned raw collision PA."""
     from types import SimpleNamespace
     from .generic_geometry import compile_generic_collision_geometry
@@ -159,7 +160,7 @@ def _plan_neutral_world_build(compiled, root, seed_record, path_resource):
     snapshot = geometry['source_snapshot']
     if 'producer_validated_members' in geometry:
         from .generic_geometry import validate_published_neutral_geometry
-        validate_published_neutral_geometry(compiled)
+        validate_published_neutral_geometry(compiled, canonical_neutral_layout=canonical_neutral_layout)
     else:
         source = SimpleNamespace(**copy.deepcopy(snapshot))
         rebuilt = compile_generic_collision_geometry(source, numerics=dict(

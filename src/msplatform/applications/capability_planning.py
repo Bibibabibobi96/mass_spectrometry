@@ -34,6 +34,14 @@ def compile_admitted_simion_geometry(instrument, *, numerics, split_facts=None):
     return compile_assembly_geometry(instrument, numerics=numerics, split_facts=split_facts)
 
 
+def _plan_geometry_build(compiled, *, run_directory, seed_record, native_path_resource):
+    from msplatform.adapters.simion.geometry_plan import plan_geometry_build
+    from msplatform.applications.simion_operations import admit_published_neutral_layout
+
+    return plan_geometry_build(compiled, run_directory=run_directory, seed_record=seed_record,
+        native_path_resource=native_path_resource, canonical_neutral_layout=admit_published_neutral_layout(compiled))
+
+
 def _field_planners():
     from msplatform.applications.assembly_fields import admit_split_field_facts
     from msplatform.adapters.simion.assembly_fields import plan_fields_execution
@@ -64,8 +72,7 @@ def select_native_capability_plan(operation: str, result: dict, *, compile_geome
         result["execution_prerequisites"] = ["published_FieldBundle", "verified_original_source_and_clock", "execution_owner_and_stage_policy", "explicit_SIMION"]
         result["limitations"] = ["incomplete_units_replay_whole_not_process_checkpoint_resume"]
     elif operation == "build_geometry":
-        from msplatform.adapters.simion.geometry_plan import plan_geometry_build
-        validator, scope = plan_geometry_build, "actual_native_geometry_operation_plan_not_built"
+        validator, scope = _plan_geometry_build, "actual_native_geometry_operation_plan_not_built"
         result["execution_prerequisites"] = ["actual_seed_and_native_resource_records", "execution_owner_and_stage_policy", "explicit_SIMION"]
     elif operation == "build_comsol_geometry":
         from msplatform.adapters.comsol.geometry_execution import resolve_geometry_request

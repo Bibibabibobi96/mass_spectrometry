@@ -110,16 +110,14 @@ def seal_neutral_geometry_for_publication(compiled):
         producer_validated_members=dict(schema_version=1, members=members)))
 
 
-def _verify_published_layout(snapshot):
-    # Cold read still revalidates the serialized layout independently of the
-    # provider registry.
-    from msplatform.assembly.resolve_assembly import compile_assembly_layout
-    plan = snapshot['composition_plan']
-    if compile_assembly_layout(plan['composition'], plan['components'], local_scope=plan.get('local_scope')) != plan:
-        raise ValueError('neutral source layout differs from its canonical plan')
+def _verify_published_layout(snapshot, canonical_neutral_layout):
+    if not isinstance(canonical_neutral_layout, Mapping):
+        raise ValueError('published neutral geometry requires its admitted canonical plan')
+    if canonical_neutral_layout != snapshot['composition_plan']:
+        raise ValueError('published neutral geometry differs from its admitted canonical plan')
 
 
-def validate_published_neutral_geometry(compiled):
+def validate_published_neutral_geometry(compiled, *, canonical_neutral_layout):
     """Verify a producer-sealed projection without loading provider callbacks."""
     from dataclasses import replace
     geometry = compiled.frontend_geometry
@@ -130,7 +128,7 @@ def validate_published_neutral_geometry(compiled):
         raise ValueError('published neutral member projection is missing or invalid')
     plain = copy.deepcopy(geometry)
     plain.pop('producer_validated_members')
-    _verify_published_layout(plain['source_snapshot'])
+    _verify_published_layout(plain['source_snapshot'], canonical_neutral_layout)
     rebuilt = _compile_generic_from_members(copy.deepcopy(plain['source_snapshot']),
         numerics=_neutral_numerics(plain), members=copy.deepcopy(proof['members']))
     if rebuilt != replace(compiled, frontend_geometry=plain):
@@ -239,7 +237,7 @@ def seal_multi_domain_geometry_for_publication(compiled):
     return replace(compiled,frontend_geometry=dict(copy.deepcopy(geometry),producer_validated_members=dict(schema_version=1,members=members)))
 
 
-def validate_published_multi_domain_geometry(compiled):
+def validate_published_multi_domain_geometry(compiled, *, canonical_neutral_layout):
     """Rebuild the producer-bound projection without importing providers."""
     from dataclasses import replace
     geometry=compiled.frontend_geometry; proof=geometry.get('producer_validated_members')
@@ -247,7 +245,7 @@ def validate_published_multi_domain_geometry(compiled):
             or proof['schema_version']!=1 or not isinstance(proof['members'],list) or not proof['members']):
         raise ValueError('published multi-domain member projection is missing or invalid')
     plain=copy.deepcopy(geometry);plain.pop('producer_validated_members')
-    _verify_published_layout(plain['source_snapshot'])
+    _verify_published_layout(plain['source_snapshot'], canonical_neutral_layout)
     rebuilt=_compile_multi_from_members(copy.deepcopy(plain['source_snapshot']),numerics=_multi_numerics(plain),members=copy.deepcopy(proof['members']))
     if rebuilt!=replace(compiled,frontend_geometry=plain):
         raise ValueError('published multi-domain projection differs from compiled geometry')

@@ -76,12 +76,14 @@ def _verified_collision_sources(model, geometry_reference, *, neutral):
     from types import SimpleNamespace
     from msplatform.execution.owner import _writer_completion
     from msplatform.adapters.simion.geometry_plan import plan_geometry_build
+    from msplatform.applications.simion_operations import admit_published_neutral_layout
     run_root=source.manifest_location.parent
     seed=dict(manifest['inputs']['structural_seed'])
     seed['path']=str(record_path(seed,base_dir=run_root))
     verify_record('geometry structural seed',seed)
     geometry_plan=plan_geometry_build(compiled,run_directory=run_root,seed_record=seed,
-        native_path_resource=run_root/'inputs/native_sources/native_run_path.lua')
+        native_path_resource=run_root/'inputs/native_sources/native_run_path.lua',
+        canonical_neutral_layout=admit_published_neutral_layout(compiled))
     expected_ops=[row['operation_id'] for row in geometry_plan.operations]
     by_operation={row['operation_id']:row for row in geometry_plan.operations}
     completion_path=run_root/'results/execution_completion.json'

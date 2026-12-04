@@ -126,7 +126,37 @@ print(module.__file__)
                 sealed = seal(actual)
                 with patch.object(generic_geometry, 'assembly_geometry_members',
                                   side_effect=AssertionError('cold checking must not reopen providers')):
-                    cold_validate(sealed)
+                    from msplatform.adapters.simion.geometry_plan import plan_geometry_build
+                    from msplatform.adapters.simion.resources import STRUCTURAL_SEEDS
+                    from msplatform.applications.simion_operations import admit_published_neutral_layout
+                    from msplatform.capabilities import capabilities
+
+                    canonical = admit_published_neutral_layout(sealed)
+                    with patch('msplatform.assembly.resolve_assembly.compile_assembly_layout',
+                               side_effect=AssertionError('technical cold reader must not compile Assembly')):
+                        cold_validate(sealed, canonical_neutral_layout=canonical)
+                    with self.assertRaisesRegex(ValueError, 'requires its admitted canonical plan'):
+                        cold_validate(sealed, canonical_neutral_layout=None)
+                    mismatch = copy.deepcopy(canonical)
+                    mismatch['scope']['instance_ids'].reverse()
+                    with self.assertRaisesRegex(ValueError, 'differs from its admitted canonical plan'):
+                        cold_validate(sealed, canonical_neutral_layout=mismatch)
+                    root = Path.cwd() / 'neutral-cold-plan'
+                    n_slots = 1 if name == 'world' else 2
+                    bytes_, sha = STRUCTURAL_SEEDS[n_slots]
+                    plan_args = dict(compiled=sealed, run_directory=root, native_path_resource=root / 'native.lua',
+                                     seed_record=dict(path=str(root / 'seed.iob'), bytes=bytes_, sha256=sha))
+                    plan = plan_geometry_build(**plan_args, canonical_neutral_layout=canonical)
+                    self.assertEqual(len(plan.operations), 3 if name == 'world' else 4)
+                    self.assertEqual(plan.operations[-1]['operation_id'], 'verify_geometry')
+                    query = dict(schema_version=1, operation='build_geometry', arguments=plan_args)
+                    self.assertEqual(capabilities(query)['contract_status'], 'accepted')
+                    forged = copy.deepcopy(sealed)
+                    forged.frontend_geometry['source_snapshot']['composition_plan']['scope']['instance_ids'].pop()
+                    forged_args = dict(plan_args, compiled=forged)
+                    self.assertEqual(capabilities(dict(query, arguments=forged_args))['contract_status'], 'rejected')
+                    injected = dict(plan_args, canonical_neutral_layout=canonical)
+                    self.assertEqual(capabilities(dict(query, arguments=injected))['contract_status'], 'rejected')
 
     def test_neutral_authoring_refuses_bad_geometry_before_renderer(self):
         from msplatform.adapters.simion import generic_geometry

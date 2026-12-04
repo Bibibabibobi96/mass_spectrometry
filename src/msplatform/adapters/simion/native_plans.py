@@ -226,7 +226,8 @@ def plan_split_scalar_world_tracing(projection: Mapping[str, Any], *, world_iob_
     return NativeStagePlan(materializations, copies, operations, (str(output),))
 
 def plan_model_preparation(model, *, geometry_assets: Mapping[str, dict], run_directory: Path,
-                           seed_record: Mapping[str, Any], native_path_resource: Path) -> NativeStagePlan:
+                           seed_record: Mapping[str, Any], native_path_resource: Path,
+                           canonical_neutral_layout: Mapping[str, Any] | None = None) -> NativeStagePlan:
     """Declare owned raw-geometry copies and two unsolved model operations.
 
     The existing geometry compiler's IOB projection is reused, not its GEM2PA
@@ -247,7 +248,7 @@ def plan_model_preparation(model, *, geometry_assets: Mapping[str, dict], run_di
     if set(geometry_assets) != expected:
         raise ValueError('model geometry assets differ from complete selected scope')
     projection = geometry_plan.plan_geometry_build(compiled, run_directory=root, seed_record=seed_record,
-        native_path_resource=native_path_resource)
+        native_path_resource=native_path_resource, canonical_neutral_layout=canonical_neutral_layout)
     copies = []
     for operation in projection.operations:
         if not operation['operation_id'].startswith('geometry_'):

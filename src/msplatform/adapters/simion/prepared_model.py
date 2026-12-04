@@ -206,13 +206,13 @@ def _compile_static_world_model(compiled, components, *, drive, physics):
     return _finish_static_world_model(compiled, components, drive=drive, physics=physics)
 
 
-def _compile_static_world_published_model(compiled, components, *, drive, physics):
+def _compile_static_world_published_model(compiled, components, *, drive, physics, canonical_neutral_layout):
     """Consume a producer-validated projection after the public artifact check."""
     from msplatform.adapters.simion.generic_geometry import validate_published_neutral_geometry, validate_published_multi_domain_geometry
     if compiled.frontend_geometry.get('role') == 'simion_neutral_multi_domain_collision_geometry':
-        validate_published_multi_domain_geometry(compiled)
+        validate_published_multi_domain_geometry(compiled, canonical_neutral_layout=canonical_neutral_layout)
     else:
-        validate_published_neutral_geometry(compiled)
+        validate_published_neutral_geometry(compiled, canonical_neutral_layout=canonical_neutral_layout)
     return _finish_static_world_model(compiled, components, drive=drive, physics=physics)
 
 

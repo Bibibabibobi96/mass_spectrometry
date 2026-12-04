@@ -24,6 +24,26 @@ if TYPE_CHECKING:
 
 
 
+def admit_published_neutral_layout(compiled: CompiledSimionGeometry) -> dict[str, Any] | None:
+    """Recompile cold neutral geometry layout without re-entering its providers.
+
+    This validates scientific structure; it is not artifact or writer admission.
+    Execution callers still need the producer's existing Store/manifest evidence.
+    """
+    geometry = compiled.frontend_geometry
+    if (geometry.get('role') not in {'simion_neutral_world_collision_geometry',
+                                    'simion_neutral_multi_domain_collision_geometry'}
+            or 'producer_validated_members' not in geometry):
+        return None
+    from msplatform.assembly.resolve_assembly import compile_assembly_layout
+
+    plan = geometry['source_snapshot']['composition_plan']
+    canonical = compile_assembly_layout(plan['composition'], plan['components'], local_scope=plan.get('local_scope'))
+    if canonical != plan:
+        raise ValueError('neutral source layout differs from its canonical plan')
+    return canonical
+
+
 def multi_domain_source_paths(compiled):
     """Resolve the canonical projection and registered-provider source closure."""
     from msplatform.execution.inputs import resolve_python_module_sources
@@ -229,8 +249,10 @@ def build_geometry(compiled: CompiledSimionGeometry | Mapping[str, Any], *, cont
         seed = file_record(structural_seed_path(count), "required_evidence")
         planner_sources = {name: file_record(path, "required_evidence")
                            for name, path in geometry_plan_source_paths().items()}
+        canonical_layout = admit_published_neutral_layout(snapshot)
         plan = plan_geometry_build(snapshot, run_directory=planning_root, seed_record=seed,
-            native_path_resource=planning_root / "inputs/native_sources/native_run_path.lua")
+            native_path_resource=planning_root / "inputs/native_sources/native_run_path.lua",
+            canonical_neutral_layout=canonical_layout)
         executor = (_execute_geometry_with_provider_sources
                     if snapshot.frontend_geometry.get("role") == "simion_neutral_multi_domain_collision_geometry"
                     else execute_geometry)
@@ -243,7 +265,8 @@ def build_geometry(compiled: CompiledSimionGeometry | Mapping[str, Any], *, cont
             from msplatform.adapters.simion import native_surface_state
             surface_validator = file_record(Path(native_surface_state.__file__).resolve(), "required_evidence")
         execution_inputs = dict(compiled=snapshot, seed_record=seed, surface_validator_record=surface_validator,
-                                provider_source_records=provider_sources, planner_source_records=planner_sources)
+                                provider_source_records=provider_sources, planner_source_records=planner_sources,
+                                canonical_neutral_layout=canonical_layout)
     ids = tuple(row["operation_id"] for row in plan.operations)
     source = file_record(Path(executor.__code__.co_filename).resolve(), "required_evidence")
     if artifact_store is None and current_managed_native_store() is None:
@@ -397,7 +420,8 @@ def prepare_model(geometry: OpenedArtifact | Mapping[str, Any], *, drive: Mappin
                 or source.metadata.get('source_status') != 'not_requested'):
             raise ContractError('neutral producer projection requires a successful published geometry owner')
         from msplatform.adapters.simion.prepared_model import _compile_static_world_published_model
-        model = _compile_static_world_published_model(compiled, components, drive=expanded, physics=physics)
+        model = _compile_static_world_published_model(compiled, components, drive=expanded, physics=physics,
+            canonical_neutral_layout=admit_published_neutral_layout(compiled))
     else:
         model = compile_prepared_model(compiled, components, drive=expanded, physics=physics, split_facts=split_geometry_facts_if_selected(dict(composition_plan=compiled.frontend_geometry.get("composition_plan", {}), components_resolved=components)))
     model_provider_sources={}

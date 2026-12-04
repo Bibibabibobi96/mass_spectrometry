@@ -67,7 +67,8 @@ def plan_neutral_sampled_tracing_workbench(compiled: Any, *, admission: Mapping[
                            (str(output), *bootstraps))
 
 
-def plan_rf_tracing_workbench(compiled,*,carriers,run_directory,program,native_source_rows,native_path_resource,program_metadata=None):
+def plan_rf_tracing_workbench(compiled,*,carriers,run_directory,program,native_source_rows,native_path_resource,program_metadata=None,
+                              canonical_neutral_layout=None):
     root=Path(run_directory)
     joint=compiled.frontend_geometry.get('role')=='simion_rf_ip_geometry'
     static_world=compiled.frontend_geometry.get('role')=='simion_neutral_world_collision_geometry'
@@ -77,7 +78,8 @@ def plan_rf_tracing_workbench(compiled,*,carriers,run_directory,program,native_s
     if not native_source_rows or set(carriers)!=set(names):
         raise ValueError('RF tracing workbench needs its nonempty source and exact field domains')
     seed=file_record(structural_seed_path(len(names)),'required_evidence')
-    projection=plan_geometry_build(compiled,run_directory=root,seed_record=seed,native_path_resource=native_path_resource)
+    projection=plan_geometry_build(compiled,run_directory=root,seed_record=seed,native_path_resource=native_path_resource,
+        canonical_neutral_layout=canonical_neutral_layout)
     output=root/'simion/tracing/instrument.iob'
     spec=root/'inputs/tracing_iob.lua'
     original=projection.materializations[str(root/'inputs/geometry_iob.lua')]

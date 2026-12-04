@@ -28,7 +28,8 @@ def execute_geometry(session: RunSession, *, compiled: CompiledSimionGeometry,
                      allow_asynchronous_io: bool | None = None,
                      surface_validator_record: Mapping[str, Any] | None = None,
                      provider_source_records: Mapping[str, Mapping[str, Any]] | None = None,
-                     planner_source_records: Mapping[str, Mapping[str, Any]] | None = None) -> dict[str, Any]:
+                     planner_source_records: Mapping[str, Mapping[str, Any]] | None = None,
+                     canonical_neutral_layout: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """Build raw PA geometry and reopen its IOB; never sample, Refine or Fly.
 
     The caller admits capacity and supplies tool/engineering limits to the one
@@ -70,7 +71,8 @@ def execute_geometry(session: RunSession, *, compiled: CompiledSimionGeometry,
     frozen_dir = session.input_dir / "native_sources"
     # Validate the complete pure plan before any materialization or native call.
     plan = plan_geometry_build(compiled, run_directory=session.run_dir,
-        seed_record=seed_record, native_path_resource=frozen_dir / "native_run_path.lua")
+        seed_record=seed_record, native_path_resource=frozen_dir / "native_run_path.lua",
+        canonical_neutral_layout=canonical_neutral_layout)
     operation_ids = tuple(row["operation_id"] for row in plan.operations)
     if operation_ids != session.expected_operation_ids:
         raise ValueError("Geometry plan differs from the owner's admitted operations")

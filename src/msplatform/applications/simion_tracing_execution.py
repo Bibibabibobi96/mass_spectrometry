@@ -50,6 +50,8 @@ def _execute_tracing_units(session, *, applicability_sha256, model, plan, design
     from msplatform.adapters.simion.tracing_collection import collect_tracing_logs
     from msplatform.adapters.simion.tracing_units import slice_tracing_plan,_validate_completed_unit
 
+    from msplatform.applications.simion_operations import admit_published_neutral_layout
+    canonical_layout = admit_published_neutral_layout(compiled)
     source_geometry = model_geometry(model).frontend_geometry
     split_facts = split_geometry_facts_if_selected(dict(composition_plan=source_geometry.get("composition_plan", {}),
         components_resolved=require_prepared_model(model)["components_resolved"]))
@@ -89,7 +91,7 @@ def _execute_tracing_units(session, *, applicability_sha256, model, plan, design
             run_directory=root,native_path_resource=session.input_dir/'native_sources/native_run_path.lua',
             ip_mr_admission=ip_mr_admission,neutral_admission=neutral_admission,
             world_projection=plan.get('scalar_field_basis', {}).get('world_projection'),
-            canonical_run_directory=session.canonical_path(root))
+            canonical_run_directory=session.canonical_path(root), canonical_neutral_layout=canonical_layout)
         row['build_metadata'] = controls['build_metadata']
         batches.append(dict(source_row_range=unit['source_row_range'],expected_particle_ids=unit['expected_particle_ids'],
                             build_metadata=row['build_metadata']))

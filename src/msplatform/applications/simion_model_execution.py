@@ -212,8 +212,11 @@ def _execute_model_preparation(session: RunSession, *, model, assets: Mapping[st
             record=provider_source_records[name];verify_record('model provider source',dict(record))
             if Path(record['path']).resolve()!=path.resolve():raise ValueError('model provider source path differs')
     elif provider_source_records:raise ValueError('unexpected model provider source records')
+    from msplatform.adapters.simion.prepared_model import model_geometry
+    from msplatform.applications.simion_operations import admit_published_neutral_layout
     plan = plan_model_preparation(model, geometry_assets=assets, run_directory=session.run_dir,
-        seed_record=seed_record, native_path_resource=frozen/'native_run_path.lua')
+        seed_record=seed_record, native_path_resource=frozen/'native_run_path.lua',
+        canonical_neutral_layout=admit_published_neutral_layout(model_geometry(model)))
     if tuple(row['operation_id'] for row in plan.operations) != admitted[:3]:
         raise ValueError('model plan differs from the admitted owner operations')
 

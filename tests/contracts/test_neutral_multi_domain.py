@@ -5,6 +5,7 @@ import unittest
 from msplatform import assembly, components, examples
 from msplatform.adapters.simion.assembly_geometry import _pieces
 from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry as compile_geometry
+from msplatform.applications.simion_operations import admit_published_neutral_layout
 from msplatform.components.geometry_members import assembly_geometry_members
 from msplatform.components.shape_query import query_members
 from msplatform.contracts.rigid_transform import RigidTransform
@@ -134,7 +135,7 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
         from msplatform.applications.simion_operations import multi_domain_source_paths
         from msplatform.adapters.simion.geometry_plan import plan_geometry_build
         from msplatform.adapters.simion.resources import STRUCTURAL_SEEDS
-        sealed=seal_multi_domain_geometry_for_publication(compiled); validate_published_multi_domain_geometry(sealed)
+        sealed=seal_multi_domain_geometry_for_publication(compiled); validate_published_multi_domain_geometry(sealed, canonical_neutral_layout=admit_published_neutral_layout(sealed))
         paths=multi_domain_source_paths(sealed)
         self.assertIn('msplatform.components.cad_geometry',paths)
         self.assertIn('msplatform.adapters.cadquery.geometry',paths)
@@ -145,7 +146,8 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
             self.assertTrue(paths[owner].is_file())
         seed=dict(path=str(Path.cwd()/'seed.iob'),bytes=STRUCTURAL_SEEDS[2][0],sha256=STRUCTURAL_SEEDS[2][1])
         root=Path.cwd()/'multi-domain-plan'
-        def plan(value,seed_value=seed):return plan_geometry_build(value,run_directory=root,seed_record=seed_value,native_path_resource=root/'native.lua')
+        def plan(value,seed_value=seed):return plan_geometry_build(value,run_directory=root,seed_record=seed_value,native_path_resource=root/'native.lua',
+            canonical_neutral_layout=admit_published_neutral_layout(value))
         planned=plan(sealed)
         self.assertEqual([x['operation_id'] for x in planned.operations],['geometry_domain_01','geometry_domain_02','build_geometry','verify_geometry'])
         self.assertEqual([x['asset_id'] for x in planned.operations[:2]],['left','right'])
@@ -212,9 +214,10 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
         from msplatform.adapters.simion.generic_geometry import seal_multi_domain_geometry_for_publication, validate_published_multi_domain_geometry
         from msplatform.adapters.simion.geometry_plan import plan_geometry_build
         from msplatform.adapters.simion.resources import STRUCTURAL_SEEDS, structural_seed_path
-        sealed=seal_multi_domain_geometry_for_publication(compiled);validate_published_multi_domain_geometry(sealed)
+        sealed=seal_multi_domain_geometry_for_publication(compiled);validate_published_multi_domain_geometry(sealed, canonical_neutral_layout=admit_published_neutral_layout(sealed))
         root=Path.cwd()/'split-plan';seed=dict(path=str(root/'seed.iob'),bytes=STRUCTURAL_SEEDS[2][0],sha256=STRUCTURAL_SEEDS[2][1])
-        plan=plan_geometry_build(sealed,run_directory=root,seed_record=seed,native_path_resource=root/'native.lua')
+        plan=plan_geometry_build(sealed,run_directory=root,seed_record=seed,native_path_resource=root/'native.lua',
+            canonical_neutral_layout=admit_published_neutral_layout(sealed))
         self.assertEqual([row['asset_id'] for row in plan.operations[:2]],['alpha','beta'])
         self.assertTrue(structural_seed_path(10).is_file())
         with self.assertRaisesRegex(ValueError,'structural seed count'):structural_seed_path(11)

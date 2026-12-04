@@ -497,7 +497,7 @@ class ScientificCoreBoundaryTests(unittest.TestCase):
             ("prepare_model", "msplatform.compute.capability_planning._prepare_admitted_model",
              ["compiled", "components_resolved", "drive", "physics"]),
             ("solve_fields", "msplatform.compute.capability_planning._plan_admitted_fields", ["model", "numerics"]),
-            ("build_geometry", "msplatform.adapters.simion.geometry_plan.plan_geometry_build",
+            ("build_geometry", "msplatform.applications.capability_planning._plan_geometry_build",
              ["compiled", "run_directory", "seed_record", "native_path_resource"]),
         ):
             with self.subTest(operation=operation):

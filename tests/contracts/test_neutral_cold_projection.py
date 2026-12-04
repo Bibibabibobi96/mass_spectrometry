@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from tests.contracts import test_static_world_model as fixture
 from msplatform.adapters.simion import generic_geometry
 from msplatform.adapters.simion import prepared_model as model
+from msplatform.applications.simion_operations import admit_published_neutral_layout
 
 
 class NeutralColdProjectionTests(unittest.TestCase):
@@ -40,7 +41,8 @@ class NeutralColdProjectionTests(unittest.TestCase):
                                          drive=self.case.drive, physics=model.RF_PHYSICS)
 
     def test_projection_tamper_and_static_physics_refuse(self):
-        generic_geometry.validate_published_neutral_geometry(self.sealed)
+        generic_geometry.validate_published_neutral_geometry(
+            self.sealed, canonical_neutral_layout=admit_published_neutral_layout(self.sealed))
         for mode in ('shape', 'group', 'pose', 'gem', 'witness', 'port', 'interface', 'grid'):
             candidate = copy.deepcopy(self.sealed)
             proof = candidate.frontend_geometry['producer_validated_members']['members']
@@ -53,14 +55,16 @@ class NeutralColdProjectionTests(unittest.TestCase):
             elif mode == 'interface': candidate.frontend_geometry['source_snapshot']['composition_plan']['components']['first']['component_electrodes'][0]['electrode_group_id'] = 'changed'
             else: candidate.frontend_geometry['dimensions'][0] += 1
             with self.subTest(mode=mode), self.assertRaises(ValueError):
-                generic_geometry.validate_published_neutral_geometry(candidate)
+                generic_geometry.validate_published_neutral_geometry(
+                    candidate, canonical_neutral_layout=admit_published_neutral_layout(candidate))
         with self.assertRaises(ValueError):
             model._compile_static_world_published_model(self.sealed, self.case.assembly.components_resolved,
-                drive=self.case.drive, physics=dict(model.RF_PHYSICS, boundary_policy='grounded_pa_faces'))
+                drive=self.case.drive, physics=dict(model.RF_PHYSICS, boundary_policy='grounded_pa_faces'),
+                canonical_neutral_layout=admit_published_neutral_layout(self.sealed))
         bad = copy.deepcopy(self.case.drive); bad['groups']['first']['body']['voltage_v'] = float('nan')
         with self.assertRaises(ValueError):
             model._compile_static_world_published_model(self.sealed, self.case.assembly.components_resolved,
-                drive=bad, physics=model.RF_PHYSICS)
+                drive=bad, physics=model.RF_PHYSICS, canonical_neutral_layout=admit_published_neutral_layout(self.sealed))
 
     def test_isolated_cold_projection_needs_no_provider_registration(self):
         import msplatform
@@ -72,15 +76,17 @@ import json,sys
 sys.path.insert(0,sys.argv[2])
 with open(sys.argv[1],encoding="utf-8") as source:
  p=json.load(source)
-from msplatform.components.registry import project_descriptor
-try: project_descriptor("toy_registered")
+from msplatform.components.registry import component_descriptor
+try: component_descriptor("toy_registered")
 except ValueError: pass
 else: raise AssertionError("unexpected toy provider registration")
 from msplatform.adapters.simion.model_types import CompiledSimionGeometry
 from msplatform.adapters.simion.prepared_model import _compile_static_world_published_model
+from msplatform.applications.simion_operations import admit_published_neutral_layout
 p["compiled"]["downstream_specs"]=tuple(p["compiled"]["downstream_specs"])
 c=CompiledSimionGeometry(**p["compiled"])
-m=_compile_static_world_published_model(c,p["components"],drive=p["drive"],physics=p["physics"])
+m=_compile_static_world_published_model(c,p["components"],drive=p["drive"],physics=p["physics"],
+ canonical_neutral_layout=admit_published_neutral_layout(c))
 assert len(m.document["native_drive_rows"])==2
 print("COLD_PROJECTION=PASS")
 print("COLD_MODEL="+json.dumps(m.document,sort_keys=True))
@@ -229,13 +235,13 @@ def _cold_public_model(request_path):
     import os
     from unittest.mock import patch
     from msplatform.applications import simion_operations as operations
-    from msplatform.components.registry import project_descriptor
+    from msplatform.components.registry import component_descriptor
     from msplatform.execution.context import ExecutionContext
     from msplatform.execution.run_session import RunSession
     from msplatform.storage import ArtifactStore
     request = json.loads(Path(request_path).read_text(encoding='utf-8'))
     try:
-        project_descriptor('toy_registered')
+        component_descriptor('toy_registered')
     except ValueError:
         pass
     else:

@@ -456,7 +456,8 @@ def _plan_tracing_execution(model, *, particles, clock_records: Mapping, propaga
 
 def plan_tracing_workbench(compiled, *, field_design, components_resolved, carriers,
                              response_fields, field_workbench_record, run_directory,
-                             program, native_source_rows, native_path_resource, ip_mr_admission=None, neutral_admission=None, program_metadata=None, world_projection=None, canonical_run_directory=None, field_facts=None) -> NativeStagePlan:
+                             program, native_source_rows, native_path_resource, ip_mr_admission=None, neutral_admission=None, program_metadata=None, world_projection=None, canonical_run_directory=None, field_facts=None,
+                             canonical_neutral_layout=None) -> NativeStagePlan:
     """Reuse the sole full solved-slot projection, changing only control transport.
 
     The verified structural seed supplies private bootstrap slots; published
@@ -482,7 +483,7 @@ def plan_tracing_workbench(compiled, *, field_design, components_resolved, carri
         from msplatform.adapters.simion.tracing_workbench import plan_rf_tracing_workbench
         return plan_rf_tracing_workbench(compiled,carriers=carriers,run_directory=run_directory,
             program=program,native_source_rows=native_source_rows,native_path_resource=native_path_resource,
-            program_metadata=program_metadata)
+            program_metadata=program_metadata, canonical_neutral_layout=canonical_neutral_layout)
     from msplatform.adapters.simion.native_plans import plan_field_workbench
     from msplatform.adapters.simion.resources import structural_seed_path, STRUCTURAL_SEEDS, native_resource_path
     from msplatform.adapters.simion.field_identity import _require_sha256
@@ -683,7 +684,8 @@ def prepare_tracing_unit(model, subset, *, field_design, stored_bank, frontend_r
                          downstream_assets, downstream_receipt, native_sources,
                          terminal_recorder_source, native_run, compiled, field_workbench_record,
                          run_directory, native_path_resource, ip_mr_admission, neutral_admission,
-                         world_projection, canonical_run_directory, discovery_resolver=None, split_facts=None, field_facts=None):
+                         world_projection, canonical_run_directory, discovery_resolver=None, split_facts=None, field_facts=None,
+                         canonical_neutral_layout=None):
     """Project one admitted unit to exact native controls and a workbench plan."""
     from msplatform.adapters.simion.terminal_recording import append_terminal_recorder
     controls = _render_tracing_controls(model,subset,field_design=field_design,stored_bank=stored_bank,
@@ -699,7 +701,8 @@ def prepare_tracing_unit(model, subset, *, field_design, stored_bank, frontend_r
         program=controls['program'],native_source_rows=subset['native_source_rows'],
         native_path_resource=native_path_resource,ip_mr_admission=ip_mr_admission,
         neutral_admission=neutral_admission,program_metadata=controls['build_metadata'],
-        world_projection=world_projection,canonical_run_directory=canonical_run_directory,field_facts=field_facts)
+        world_projection=world_projection,canonical_run_directory=canonical_run_directory,field_facts=field_facts,
+        canonical_neutral_layout=canonical_neutral_layout)
     return controls,native_plan
 
 
