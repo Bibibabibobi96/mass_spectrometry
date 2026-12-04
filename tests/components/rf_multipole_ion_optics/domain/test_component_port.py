@@ -1,5 +1,6 @@
 from __future__ import annotations
 import copy
+from importlib.util import find_spec
 import csv
 import json
 import tempfile
@@ -8,7 +9,7 @@ import unittest
 from msplatform.contracts.machine_contracts import ContractError
 from msplatform.components.rf_multipole.event_table import PARTICLE_STATE_COLUMNS
 from msplatform.components.rf_multipole.assembly_interface import build_assembly_interface
-from msplatform.backends.simion.rf_observations import prepare_exit_observation_inputs, validate_exit_observations
+from msplatform.applications.rf_observations import prepare_exit_observation_inputs, validate_exit_observations
 from tests.components.rf_multipole_ion_optics.domain.test_compile_design_request import design_request
 from msplatform.components.rf_multipole.design_request_files import compile_design_request
 from msplatform.adapters.simion.rf_geometry import physical_electrode_view
@@ -16,6 +17,9 @@ from msplatform.backends.simion.rf_assembly_interface import build_component_geo
 
 
 class MultipoleComponentPortTests(unittest.TestCase):
+    def test_retired_observation_module_is_absent(self):
+        self.assertIsNone(find_spec("msplatform.backends.simion.rf_observations"))
+
     def resolved(self, shell=False):
         request = design_request("octupole")
         if shell:

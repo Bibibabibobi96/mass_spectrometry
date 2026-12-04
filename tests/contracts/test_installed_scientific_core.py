@@ -50,7 +50,63 @@ def retained_installed_workspace():
         shutil.rmtree(directory)
 
 # This runs with -I in a clean installed environment, without repository imports.
-INSTALLED_PROBE = r'''
+_INSTALLED_IMPORT_CHECKS = r"""
+import copy
+import importlib.util
+
+def installed_find_spec(name):
+    try:
+        return importlib.util.find_spec(name)
+    except ModuleNotFoundError as error:
+        if error.name and (name == error.name or name.startswith(error.name + '.')):
+            return None
+        raise
+
+def installed_missing_module(name):
+    return installed_find_spec(name) is None
+"""
+
+
+def _reference_probe_source() -> str:
+    areas = (
+        "REFERENCE_TRACING", "B_NATIVE_PREFLIGHT", "HISTORICAL_MASS_ANALYSIS", "HISTORICAL_FIELD_ANALYSIS",
+    )
+    sections = [
+        INSTALLED_PROBE.split(f"# {area}_INSTALLED_BEGIN\n", 1)[1].split(f"# {area}_INSTALLED_END", 1)[0]
+        for area in areas
+    ]
+    prelude = r"""import hashlib, json, math, os, pathlib, subprocess, sys, sysconfig, time
+from contextlib import contextmanager
+import numpy as np
+root = pathlib.Path.cwd()
+blocked = [pathlib.Path(value).resolve() for value in json.loads(sys.argv[1])]
+def deny_author(event, args):
+    if event == 'open' and args and isinstance(args[0], (str, bytes)):
+        path = pathlib.Path(os.fsdecode(args[0])).resolve()
+        if any(path.is_relative_to(item) for item in blocked):
+            raise AssertionError('installed action accessed an author tree: ' + str(path))
+sys.addaudithook(deny_author)
+@contextmanager
+def section_timing(section, case):
+    start = time.perf_counter_ns()
+    try:
+        yield
+    finally:
+        print('INSTALLED_SECTION_TIMING='+json.dumps(dict(section=section, case=case, elapsed_ns=time.perf_counter_ns()-start)), flush=True)
+"""
+    origins = r"""
+import msplatform.fields, msplatform.physics, msplatform.recipes, msplatform.results.particle_data
+import msplatform.storage, msplatform.tracing, msplatform.compute.reference_trace
+purelib = pathlib.Path(sysconfig.get_path('purelib')).resolve()
+for name in ('msplatform.fields', 'msplatform.physics', 'msplatform.recipes', 'msplatform.results.particle_data',
+             'msplatform.storage', 'msplatform.tracing', 'msplatform.compute.reference_trace', 'msplatform.compute.api'):
+    assert pathlib.Path(sys.modules[name].__file__).resolve().is_relative_to(purelib), name
+print('INSTALLED_REFERENCE_ORIGINS=PASS', flush=True)
+"""
+    return _INSTALLED_IMPORT_CHECKS + prelude + "".join(sections) + origins
+
+
+INSTALLED_PROBE = _INSTALLED_IMPORT_CHECKS + r'''
 import base64, copy, csv, hashlib, importlib, importlib.metadata, json, math, os, pathlib, shutil, subprocess, sys, sysconfig
 
 from contextlib import contextmanager
@@ -83,7 +139,8 @@ from msplatform.contracts.particle_state import write_component_particle_state_c
 from msplatform.assembly.electrode_binding import validate_electrode_bindings, ElectrodeKey
 from msplatform.contracts import machine_contracts
 from msplatform import execution
-from msplatform.backends.simion import rf_observations
+from msplatform.adapters.simion import rf_observations as rf_observation_adapter
+from msplatform.applications import rf_observations as rf_observation_application
 
 root = pathlib.Path.cwd()
 
@@ -437,13 +494,6 @@ with section_timing('b_native_preflight', sys.argv[2]):
     except ValueError as error: assert 'source bytes differ' in str(error)
     else: raise AssertionError('recorded source accepted tampered author bytes')
     print('INSTALLED_PUBLIC_RECORDED_BIRTH=PASS ids=1,2,3 origin_us=1.25 tamper_rejected=1 native=none', flush=True)
-    def installed_missing_module(name):
-        try:
-            return importlib.util.find_spec(name) is None
-        except ModuleNotFoundError as error:
-            if error.name and name.startswith(error.name + '.'):
-                return True
-            raise
     assert installed_missing_module('msplatform.workflows.single_reflection_flight')
     assert installed_missing_module('msplatform.applications.rf_recorded_comparison')
     assert installed_missing_module('msplatform.workflows.rf_interface_readiness')
@@ -638,8 +688,11 @@ with section_timing('rf_event_protocol', sys.argv[2]):
     rfe_files = [pathlib.Path(module.__file__).resolve() for module in rfe_modules]
     for name, path in zip(rfe_names, rfe_files, strict=True):
         assert path == rfe_purelib.joinpath(*name.split('.')).with_suffix('.py'), (name, path)
-    assert rf_observations.event_table is rfe_events
-    assert not hasattr(rf_observations, 'PARTICLE_STATE_COLUMNS')
+    assert rf_observation_application.event_table is rfe_events
+    assert rf_observation_application.project_exit_observation_plan is rf_observation_adapter.project_exit_observation_plan
+    assert not hasattr(rf_observation_application, 'PARTICLE_STATE_COLUMNS')
+    assert importlib.util.find_spec('msplatform.backends.simion.rf_observations') is None
+    assert importlib.util.find_spec('msplatform.backends.simion.rf_field_checkpoint') is None
     assert rfe_events.PARTICLE_STATE_COLUMNS[0] == 'particle_id'
     assert rfe_events.kinetic_energy_ev is rfe_physics.kinetic_energy_ev
     assert not hasattr(rfe_ion11, 'read_canonical_rf_source_expectations')
@@ -1460,7 +1513,6 @@ assert checkpoint_path.read_bytes() == checkpoint_original
 assert installed_missing_module('msplatform.workflows.single_reflection_flight.checkpoint_diagnostics')
 
 # Withdrawn local and cooled workflows have no installed executable modules.
-from importlib.util import find_spec as installed_find_spec
 for retired_module in (
     "msplatform.workflows.cooled_frontend",
     "msplatform.workflows.local_frontend",
@@ -1614,7 +1666,8 @@ for name, module in tuple(sys.modules.items()):
         assert origin.is_relative_to(pathlib.Path(sys.prefix).resolve()), (name, origin)
         assert origin.is_relative_to(pathlib.Path(sysconfig.get_path('purelib')).resolve()), (name, origin)
         origins[name] = str(origin)
-assert {'msplatform.workflows.connection_inputs', 'msplatform.backends.simion.rf_observations',
+assert {'msplatform.workflows.connection_inputs', 'msplatform.adapters.simion.rf_observations',
+        'msplatform.applications.rf_observations',
         'msplatform.particle_release.release', 'msplatform.assembly.resolve_assembly',
         'msplatform.analysis.peak_metrics', 'msplatform.contracts.machine_contracts',
         'msplatform.analysis.particle_census', 'msplatform.analysis.pulse_selection',
@@ -3429,7 +3482,7 @@ from msplatform.backends.simion.native_plans import plan_solve_fields as sfi_pla
 workflow_modes = []
 # Retired handoff producer is absent; public original-birth tracing is covered below.
 assert installed_missing_module('msplatform.workflows.multipole_ip.prepare')
-assert rf_observations.event_table.PARTICLE_STATE_COLUMNS[0] == 'particle_id'
+assert rf_observation_application.event_table.PARTICLE_STATE_COLUMNS[0] == 'particle_id'
 
 gas_reader_code = """
 import sys,json,pathlib,sysconfig
@@ -7088,14 +7141,20 @@ class InstalledScientificCoreTests(unittest.TestCase):
         return stdout
 
     def test_installed_sections_resolve_shared_imports(self) -> None:
-        """Catch shared names lost when an installed section moves or retires."""
-        result = subprocess.run(
-            [sys.executable, '-m', 'ruff', 'check', '--isolated', '--select', 'F821',
-             '--stdin-filename', 'installed_probe.py', '-'],
-            input=INSTALLED_PROBE, cwd=REPO_ROOT, capture_output=True, text=True,
-            encoding='utf-8', timeout=30, check=False,
-        )
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        """Check both complete and reference-only probe source without building a wheel."""
+        for name, content in (
+            ('installed_probe.py', INSTALLED_PROBE),
+            ('installed_reference_probe.py', _reference_probe_source()),
+        ):
+            with self.subTest(probe=name):
+                compile(content, name, 'exec')
+                result = subprocess.run(
+                    [sys.executable, '-m', 'ruff', 'check', '--isolated', '--select', 'F821',
+                     '--stdin-filename', name, '-'],
+                    input=content, cwd=REPO_ROOT, capture_output=True, text=True,
+                    encoding='utf-8', timeout=30, check=False,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_probe_author_guard_allows_hosted_stdlib_lazy_import_but_denies_checkout(self) -> None:
         import ast
@@ -8520,44 +8579,8 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
                 recipe_bytes = recipe_source.read_bytes()
                 self.assertEqual(hashlib.sha256(recipe_bytes).hexdigest(), source_inventory['research/reference_trace/inputs/uniform_e.toml'])
                 (root / 'installed_reference_uniform_e.toml').write_bytes(recipe_bytes)
-                section = INSTALLED_PROBE.split('# REFERENCE_TRACING_INSTALLED_BEGIN\n', 1)[1].split(
-                    '# REFERENCE_TRACING_INSTALLED_END', 1)[0]
-                section += INSTALLED_PROBE.split('# B_NATIVE_PREFLIGHT_INSTALLED_BEGIN\n', 1)[1].split(
-                    '# B_NATIVE_PREFLIGHT_INSTALLED_END', 1)[0]
-                section += INSTALLED_PROBE.split('# HISTORICAL_MASS_ANALYSIS_INSTALLED_BEGIN\n', 1)[1].split(
-                    '# HISTORICAL_MASS_ANALYSIS_INSTALLED_END', 1)[0]
-                section += INSTALLED_PROBE.split('# HISTORICAL_FIELD_ANALYSIS_INSTALLED_BEGIN\n', 1)[1].split(
-                    '# HISTORICAL_FIELD_ANALYSIS_INSTALLED_END', 1)[0]
-                prelude = r"""import hashlib, json, math, os, pathlib, subprocess, sys, sysconfig, time
-from contextlib import contextmanager
-import numpy as np
-root = pathlib.Path.cwd()
-blocked = [pathlib.Path(value).resolve() for value in json.loads(sys.argv[1])]
-def deny_author(event, args):
-    if event == 'open' and args and isinstance(args[0], (str, bytes)):
-        path = pathlib.Path(os.fsdecode(args[0])).resolve()
-        if any(path.is_relative_to(item) for item in blocked):
-            raise AssertionError('installed action accessed an author tree: ' + str(path))
-sys.addaudithook(deny_author)
-@contextmanager
-def section_timing(section, case):
-    start = time.perf_counter_ns()
-    try:
-        yield
-    finally:
-        print('INSTALLED_SECTION_TIMING='+json.dumps(dict(section=section, case=case, elapsed_ns=time.perf_counter_ns()-start)), flush=True)
-"""
-                origins = r"""
-import msplatform.fields, msplatform.physics, msplatform.recipes, msplatform.results.particle_data
-import msplatform.storage, msplatform.tracing, msplatform.compute.reference_trace
-purelib = pathlib.Path(sysconfig.get_path('purelib')).resolve()
-for name in ('msplatform.fields', 'msplatform.physics', 'msplatform.recipes', 'msplatform.results.particle_data',
-             'msplatform.storage', 'msplatform.tracing', 'msplatform.compute.reference_trace', 'msplatform.compute.api'):
-    assert pathlib.Path(sys.modules[name].__file__).resolve().is_relative_to(purelib), name
-print('INSTALLED_REFERENCE_ORIGINS=PASS', flush=True)
-"""
                 probe = root / 'installed_reference_probe.py'
-                probe.write_text(prelude + section + origins, encoding='utf-8')
+                probe.write_text(_reference_probe_source(), encoding='utf-8')
                 try:
                     source.rename(root / 'source-offline')
                     (root / 'sdist').rename(root / 'sdist-offline')

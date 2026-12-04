@@ -3714,7 +3714,7 @@
           "reason": "canonical_multipole_ip_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/rf_observations.py",
+          "regex": "^src/msplatform/(?:adapters/simion/rf_observations|applications/rf_observations|components/rf_multipole/interface_geometry)\\.py$",
           "reason": "canonical_rf_exit_observation_changed"
         },
         {
@@ -3742,7 +3742,7 @@
           "reason": "installed_rf_stationary_samples_changed"
         },
         {
-          "regex": "^src/msplatform/(?:applications/rf_field_checkpoint\\.py|adapters/simion/resources/rf_field_checkpoint_smoke\\.ps1)$",
+          "regex": "^src/msplatform/(?:(?:applications|adapters/simion)/rf_field_checkpoint\\.py|adapters/simion/resources/rf_field_checkpoint_smoke\\.ps1)$",
           "reason": "installed_rf_field_checkpoint_changed"
         },
         {
@@ -3775,6 +3775,19 @@
           "tests/components/rf_multipole_ion_optics/__init__.py"
         ],
         "dependencies": [
+          {
+            "matches": [{"regex": "^src/msplatform/(?:(?:applications|adapters/simion)/rf_field_checkpoint\\.py|adapters/simion/resources/simion_field_checkpoint_support\\.ps1)$", "reason": "rf_field_checkpoint_current_consumers"}],
+            "modules": [
+              "tests/components/rf_multipole_ion_optics/domain/test_simion_field_checkpoint.py",
+              "tests/components/rf_multipole_ion_optics/domain/test_simion_field_checkpoint_store.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"regex": "^src/msplatform/(?:applications|adapters/simion)/rf_observations\\.py$", "reason": "rf_exit_observation_current_consumers"}],
+            "modules": ["tests/components/rf_multipole_ion_optics/domain/test_component_port.py"],
+            "dependency_profile": "locked"
+          },
           {
             "matches": [
               {
@@ -3809,7 +3822,7 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:applications/rf_field_checkpoint\\.py|adapters/simion/resources/rf_field_checkpoint_smoke\\.ps1)$", "reason": "installed_rf_field_checkpoint_changed"}],
+            "matches": [{"regex": "^src/msplatform/(?:(?:applications|adapters/simion)/rf_field_checkpoint\\.py|adapters/simion/resources/rf_field_checkpoint_smoke\\.ps1)$", "reason": "installed_rf_field_checkpoint_changed"}],
             "modules": ["tests/components/rf_multipole_ion_optics/domain/test_simion_field_checkpoint_store.py"],
             "dependency_profile": "locked"
           },
@@ -4102,7 +4115,7 @@
           "reason": "canonical_multipole_ip_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/rf_observations.py",
+          "regex": "^src/msplatform/(?:adapters/simion/rf_observations|applications/rf_observations|components/rf_multipole/interface_geometry)\\.py$",
           "reason": "canonical_rf_exit_observation_changed"
         },
         {
@@ -6766,6 +6779,19 @@
         "scope": "tests/components/rf_multipole_ion_optics/",
         "preserve_command": true,
         "dependencies": [
+          {
+            "matches": [{"regex": "^src/msplatform/(?:(?:applications|adapters/simion)/rf_field_checkpoint\\.py|adapters/simion/resources/simion_field_checkpoint_support\\.ps1)$", "reason": "rf_field_checkpoint_current_consumers"}],
+            "modules": [
+              "tests/components/rf_multipole_ion_optics/domain/test_simion_field_checkpoint.py",
+              "tests/components/rf_multipole_ion_optics/domain/test_simion_field_checkpoint_store.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"regex": "^src/msplatform/(?:applications|adapters/simion)/rf_observations\\.py$", "reason": "rf_exit_observation_current_consumers"}],
+            "modules": ["tests/components/rf_multipole_ion_optics/domain/test_component_port.py"],
+            "dependency_profile": "locked"
+          },
           {
             "matches": [{"exact": "src/msplatform/inputs/rf_recorded_comparison.py", "reason": "rf_recorded_comparison_calculate_requests_changed"}],
             "modules": ["tests/components/rf_multipole_ion_optics/analysis/test_same_solver_numerical_convergence.py"],
