@@ -70,11 +70,11 @@ class ScalarWorkflowTests(unittest.TestCase):
             raise AssertionError(key)
         def opened(reference, *, expected_kind):
             return self.artifacts[reference["product_id"]]
-        def solution(obj):
+        def solution(obj, *, readback_validator):
             return self.solutions[next(name for name in ("background","on") if self.artifacts[name] is obj)]
         with patch("msplatform.workflows.scalar_tracing.open_artifact",side_effect=opened), \
              patch("msplatform.workflows.scalar_tracing._read",side_effect=read), \
-             patch("msplatform.adapters.comsol.assembly_field_export._validate_field_solution_source",side_effect=solution):
+             patch("msplatform.results.comsol_field_source.validate_field_solution_source",side_effect=solution):
             return compile_scalar_inputs(self.recipe)
 
     def test_explicit_authorities_and_full_world_grid(self):

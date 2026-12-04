@@ -9,12 +9,13 @@ from pathlib import Path
 from typing import Any
 from msplatform.adapters.simion.collision_pa import COLLISION_NOTREFINABLE_FLAG, collision_pa_header
 from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
-from msplatform.adapters.comsol.assembly_field_export import _check_report, _validate_field_solution_source
+from msplatform.adapters.comsol.assembly_field_export import _check_report
 from msplatform.adapters.comsol.assembly_field_solution import validate_solution_readback
 from msplatform.assembly.geometry_primitives import world_bounds
 from msplatform.components.shape_query import shape_relation
 from msplatform.io.manifest_records import record_path, require_completed_terminal_publication, validate_file_record, verify_record
 from msplatform.results.artifacts import OpenedArtifact, open_artifact
+from msplatform.results.comsol_field_source import validate_field_solution_source
 
 def _ideal_sheet_projection(projection: Mapping[str, Any], grid: Mapping[str, Any], *, allow_partial: bool = False) -> list[dict[str, Any]]:
     """Project canonical world-XY sheets to exact grid-node runs; never snap a plane."""
@@ -147,7 +148,7 @@ def _co_resident_sources(manifest_record, selected_id):
                 return record_path(record, base_dir=manifest.parent)
         if product['metadata'].get('scope') != 'co_resident_stationary_workpoint':
             raise ValueError('co-resident source scope differs')
-        _validate_field_solution_source(Source())
+        validate_field_solution_source(Source(), readback_validator=validate_solution_readback)
         if product['metadata'].get('co_resident_workpoint') != product_id:
             raise ValueError('co-resident product identity differs')
         if product['data']['model'] not in [*owner['inputs'].values(), *owner['outputs']]:

@@ -5,6 +5,8 @@ import unittest
 from pathlib import Path
 
 from msplatform.adapters.comsol import assembly_field_export as subject
+from msplatform.execution.owner import validate_writer_completion
+from msplatform.results import comsol_field_source
 
 HERE = Path(__file__).resolve().parent
 
@@ -156,7 +158,7 @@ class SourceProtectionTests(unittest.TestCase):
                 'file_roles':{str(model):'solver_native_binary',str(report):'required_evidence'}})
             origin=write(origin_dir/'run_manifest.json',{'role':'simulation_run_manifest','status':'failed',
                 'run_id':'failed-run','outputs':[completion_record]})
-            (root/'inputs').mkdir(); request_path=root/'inputs/execution_request.json';request=write(request_path,{'package':{'run_id':'recovery-run'},'payload':{'action':'recover_assembly_pulse_basis',
+            (root/'inputs').mkdir(); request_path=root/'inputs/execution_request.json';request=write(request_path,{'schema_version':1,'role':'run_artifact_workflow_request','prepared':{},'package':{'run_id':'recovery-run'},'payload':{'action':'recover_assembly_pulse_basis',
                 'identity_basis':'identity_captured_after_failed_python_validation','identity_captured_at_utc':'2026-11-27T00:00:00Z',
                 'failed_run_id':'failed-run'},'capacity':{'source_references':[{'manifest_record':origin}]}})
             cold=write(root/'reopen.json',{'operation':'reopen'})
@@ -175,8 +177,10 @@ class SourceProtectionTests(unittest.TestCase):
                 record=write(current,doc)
                 return SimpleNamespace(reference={'manifest':record,'product_id':'background'},manifest_location=current,
                     metadata=doc['products']['background']['metadata'],data_records={'model':model_record})
-            with patch.object(subject,'require_completed_terminal_publication'):
-                self.assertEqual(subject.resolve_model_source_manifests(source(base))[1],origin)
+            with patch.object(comsol_field_source,'require_completed_terminal_publication'):
+                with self.assertRaisesRegex(ValueError, 'writer completion validator'):
+                    comsol_field_source.resolve_model_source_manifests(source(base))
+                self.assertEqual(comsol_field_source.resolve_model_source_manifests(source(base), writer_validator=validate_writer_completion)[1],origin)
                 for kind in ('model','origin','ambiguous','scope','product'):
                     changed=copy.deepcopy(base)
                     if kind=='model': changed['inputs']['captured_model']['sha256']='0'*64
@@ -185,7 +189,7 @@ class SourceProtectionTests(unittest.TestCase):
                     elif kind=='scope': changed['products']['on']['metadata']['scope']='single_stationary_workpoint'
                     else: changed['products']['on']['data']['model']['bytes']+=1
                     with self.subTest(kind=kind),self.assertRaises((ValueError,AssertionError)):
-                        subject.resolve_model_source_manifests(source(changed))
+                        comsol_field_source.resolve_model_source_manifests(source(changed), writer_validator=validate_writer_completion)
 
     def test_actual_co_resident_basis_readonly_resolution(self):
         import json
@@ -199,7 +203,7 @@ class SourceProtectionTests(unittest.TestCase):
             product=document['products'][name]
             source=SimpleNamespace(reference={'manifest':file_record(path,'required_evidence'),'product_id':name},
                 manifest_location=path,metadata=product['metadata'],data_records=product['data'])
-            current,origin=subject.resolve_model_source_manifests(source)
+            current,origin=comsol_field_source.resolve_model_source_manifests(source, writer_validator=validate_writer_completion)
             self.assertEqual(current['sha256'], 'E2F7AC36D7854589C72C0C5DD375D8F90323154688709F447463194066030CB2')
             self.assertEqual(origin, document['inputs']['failed_manifest'])
 
@@ -264,12 +268,12 @@ class SourceProtectionTests(unittest.TestCase):
             for changed in ({'inputs':{'borrowed_solution':model_record},'outputs':[]},
                             {'inputs':{'borrowed_solution':dict(model_record,sha256='0'*64),'failed_manifest':origin},'outputs':[]}):
                 with self.subTest(changed=changed),self.assertRaises((ValueError,TypeError)):
-                    subject.resolve_model_source_manifests(source_for(changed))
+                    comsol_field_source.resolve_model_source_manifests(source_for(changed), writer_validator=validate_writer_completion)
             bad_origin=write(origin_path,{'role':'simulation_run_manifest','status':'failed','outputs':[]})
             with self.assertRaisesRegex(ValueError,'exact failed producer output'):
-                subject.resolve_model_source_manifests(source_for({'inputs':{'borrowed_solution':model_record,'failed_manifest':bad_origin},'outputs':[]}))
+                comsol_field_source.resolve_model_source_manifests(source_for({'inputs':{'borrowed_solution':model_record,'failed_manifest':bad_origin},'outputs':[]}), writer_validator=validate_writer_completion)
             tampered=source_for(borrowed_doc)
             origin_path.write_text('tampered')
-            with self.assertRaises(AssertionError):subject.resolve_model_source_manifests(tampered)
+            with self.assertRaises(AssertionError):comsol_field_source.resolve_model_source_manifests(tampered, writer_validator=validate_writer_completion)
 
 if __name__ == '__main__': unittest.main()

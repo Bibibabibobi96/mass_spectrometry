@@ -144,7 +144,8 @@ def _basis_references(binding):
 
 def _basis_original_owner_refs(source):
     """Protect only declared prepared owners and the captured-basis failed owner."""
-    from msplatform.adapters.comsol.assembly_field_export import resolve_model_source_manifests
+    from msplatform.execution.owner import validate_writer_completion
+    from msplatform.results.comsol_field_source import resolve_model_source_manifests
     from msplatform.io.manifest_records import (validate_file_record, verify_record,
                                                 require_completed_terminal_publication)
     import json
@@ -181,7 +182,7 @@ def _basis_original_owner_refs(source):
         raise ValueError('prepared owner product differs')
     if not captured:
         return [prepared]
-    current, failed = resolve_model_source_manifests(source)
+    current, failed = resolve_model_source_manifests(source, writer_validator=validate_writer_completion)
     if failed is None:
         raise ValueError('captured co-resident basis requires its failed original owner')
     recovered = json.loads(Path(current['path']).read_text(encoding='utf-8-sig'))

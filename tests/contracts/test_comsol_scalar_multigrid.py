@@ -98,7 +98,7 @@ class ScalarMultiGridTests(unittest.TestCase):
             yield f.source
         common=[patch('msplatform.execution.native_source_guard.guard_native_source',new=source_guard),
                 patch('msplatform.execution.owner.current_managed_native_store',return_value={'store':store})]
-        with common[0],common[1],patch.object(subject,'open_artifact',side_effect=[f.source,'one-product','two-product','three-product','four-product']),patch.object(subject,'read_stage_policy',return_value=(stage,{})),patch.object(subject,'resolve_model_source_manifests',return_value=({'path':'source'},None)),patch.object(subject,'run_managed_stage',return_value={'manifest':{}}) as owner:
+        with common[0],common[1],patch.object(subject,'open_artifact',side_effect=[f.source,'one-product','two-product','three-product','four-product']),patch.object(subject,'read_stage_policy',return_value=(stage,{})),patch.object(subject.comsol_field_source,'resolve_model_source_manifests',return_value=({'path':'source'},None)),patch.object(subject,'run_managed_stage',return_value={'manifest':{}}) as owner:
             actual=subject.export_world_scalar_grids({},grids=grids,context=f.context,artifact_store=store)
         self.assertEqual(actual,{'one':'one-product','two':'two-product','three':'three-product','four':'four-product'})
         self.assertEqual(owner.call_args.kwargs['expected_operation_ids'],('export_world_scalar',))

@@ -9,7 +9,9 @@ import unittest
 from unittest.mock import patch
 
 from msplatform.adapters.comsol.assembly_particle_tracing import _basis_mesh_limit, _comsol_version_label, _freeze_particle_epoch, _native_exact_count, _rows, _validate_failed_basis_evidence, _authored_detector_face, _declare_particle_outputs, prepare_assembly_pulse
-from msplatform.adapters.comsol.assembly_field_export import _validate_field_solution_source, validate_grid
+from msplatform.adapters.comsol.assembly_field_export import validate_grid
+from msplatform.adapters.comsol.assembly_field_solution import validate_solution_readback
+from msplatform.results.comsol_field_source import validate_field_solution_source
 from msplatform.adapters.comsol.particle_data import read_observations
 from msplatform.physics import CONSTANTS
 from tests.contracts.test_support.species import fixture_ion_species, fixture_ion_species_from_amu
@@ -118,7 +120,7 @@ class ComsolParticleTracingTests(unittest.TestCase):
                         'field_status': 'solved', 'native_reopen_verified': True,
                         'co_resident_workpoint': 'on', 'solution': on}
             source = SimpleNamespace(product_schema_version=1, metadata=metadata, data_path=lambda name: root / (name + '.json'))
-            self.assertEqual(_validate_field_solution_source(source), on)
+            self.assertEqual(validate_field_solution_source(source, readback_validator=validate_solution_readback), on)
             grid = {'frame_id': 'world', 'origin_mm': [0, 0, 0], 'pitch_mm': [1, 1, 1],
                     'dimensions': [3, 3, 3], 'block_points': 10,
                     'study_tag': 'std2', 'solution_tag': 'sol2', 'dataset_tag': 'on'}
@@ -138,7 +140,7 @@ class ComsolParticleTracingTests(unittest.TestCase):
                     changed['on_voltages_v'] = [101]
                 write(changed)
                 with self.subTest(mutation=mutation), self.assertRaises(ValueError):
-                    _validate_field_solution_source(source)
+                    validate_field_solution_source(source, readback_validator=validate_solution_readback)
 
     def test_prepare_preserves_background_and_rejects_mismatched_bases(self):
         assembly = SimpleNamespace(composition_plan={}, components_resolved={}, components_source={})

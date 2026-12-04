@@ -50,7 +50,9 @@ def compile_scalar_inputs(recipe: dict) -> dict:
     Reads published inputs; does not run a solver, create files or infer grids.
     A consuming owner must protect these source references before using them.
     """
-    from msplatform.adapters.comsol.assembly_field_export import validate_grid, _validate_field_solution_source
+    from msplatform.adapters.comsol.assembly_field_export import validate_grid
+    from msplatform.adapters.comsol.assembly_field_solution import validate_solution_readback
+    from msplatform.results.comsol_field_source import validate_field_solution_source
     from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
     from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
     from msplatform.adapters.simion.model_types import CompiledPreparedModel
@@ -75,7 +77,10 @@ def compile_scalar_inputs(recipe: dict) -> dict:
     if any(product.metadata.get("scope") != "co_resident_stationary_workpoint" or
            product.metadata.get("co_resident_workpoint") != name for product,name in ((background,"background"),(on,"on"))):
         raise ValueError("COMSOL requires the same co-resident OFF and ON basis")
-    solutions = {"off": _validate_field_solution_source(background), "on": _validate_field_solution_source(on)}
+    solutions = {
+        "off": validate_field_solution_source(background, readback_validator=validate_solution_readback),
+        "on": validate_field_solution_source(on, readback_validator=validate_solution_readback),
+    }
     prepared = open_artifact(_stored_reference(background, "prepared_manifest", "model"), expected_kind="prepared_model")
     if (prepared.metadata.get("backend") != "comsol" or prepared.metadata.get("scope") != "assembly_electrostatic_unsolved"
             or prepared.metadata.get("native_reopen_verified") is not True):
