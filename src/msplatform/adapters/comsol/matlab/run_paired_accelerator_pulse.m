@@ -1,4 +1,4 @@
-function facts = run_paired_accelerator_pulse(planPath,outputDir,SavedParticleModelPath)
+function facts = run_paired_accelerator_pulse(planPath,outputDir,SavedParticleModelPath,observationWirePath)
 %RUN_PAIRED_ACCELERATOR_PULSE Trace frozen OA states in an existing static field.
 % The managed owner verifies input records/asset protection before this call.
 % No geometry, mesh, ES solve, input-model write or additional OFF field.
@@ -12,7 +12,8 @@ function facts = run_paired_accelerator_pulse(planPath,outputDir,SavedParticleMo
 arguments
     planPath (1,:) char
     outputDir (1,:) char
-    SavedParticleModelPath (1,:) char = ''
+    SavedParticleModelPath (1,:) char
+    observationWirePath (1,:) char
 end
 plan=jsondecode(fileread(planPath));
 [static,release,releaseData]=validate_inputs(plan);
@@ -42,7 +43,7 @@ else
     solverFacts=verify_particle_study(model,plan);
     assert(~model.sol('sol_pulse').isEmpty(),'oatof:PairedPulseSolution','Saved particle solution is empty.');
 end
-facts=export_particles(model,plan,release,releaseData,outputDir,modelPath);
+facts=export_particles(model,plan,release,releaseData,observationWirePath,modelPath);
 facts.reused_particle_solution=~isempty(SavedParticleModelPath);
 facts.solver=solverFacts;
 facts.plan_path=planPath;
@@ -193,7 +194,7 @@ expressions=arrayfun(@(axis) sprintf('(%s)*withsol(''sol1'',es.E%c)',gate,axis),
     'xyz','UniformOutput',false);
 end
 
-function facts=export_particles(model,plan,release,expected,outputDir,modelPath)
+function facts=export_particles(model,plan,release,expected,observationWirePath,modelPath)
 % Explicit dimensionless expressions encode the output units without assuming
 % the units of mphparticle.p/v or silently transposing a squeezed array.
 expressions={'cpt.pidx','qx/1[mm]','qy/1[mm]','qz/1[mm]', ...
@@ -241,8 +242,7 @@ for k=1:count
     rows((k-1)*nt+(1:nt),:)=[repmat(release.particle_id(k),nt,1), ...
         values(:,k,1),times,state,all(isfinite(state),2),values(:,k,8),values(:,k,9)];
 end
-write_samples(fullfile(outputDir,'paired_pulse_particles.csv'),columns,rows);
-write_samples(fullfile(outputDir,'paired_pulse_initial.csv'),columns,rows(1:nt:end,:));
+write_samples(observationWirePath,columns,rows);
 facts=struct('schema_version',1,'role','paired_accelerator_pulse_native_facts', ...
     'model_path',modelPath,'particle_count',count,'observation_count',nt, ...
     'actual_observation_times_us',times.','native_particle_indices',nativeIds, ...

@@ -3,10 +3,12 @@ from __future__ import annotations
 
 from msplatform.adapters.simion.native_completion import retention_api as _manifest_retention_api
 
+import copy
 import csv
 import io
 import json
 import math
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -642,6 +644,77 @@ class PairedPulseRuntimeTests(unittest.TestCase):
             third_manifest.write_text(json.dumps(broken));shutil.copyfile(third_manifest,third_snapshot)
             with self.assertRaisesRegex(ValueError,"not manifest-bound"):
                 load_completed_pulse_stages(third,third_manifest,third_snapshot)
+
+    def test_current_typed_comsol_export_reopens_without_initial_duplicate(self):
+        from msplatform.adapters.comsol.paired_pulse import publish_comsol_observations
+        from msplatform.io.paired_pulse_comsol_table import COLUMNS, FILENAME
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            plan_path, _, _ = fixture(root)
+            plan = json.loads(plan_path.read_text())
+            model = self.saved_particle(root, plan_path)
+            (root/'logs').mkdir(exist_ok=True)
+            tasks = materialize_comsol_task(plan_path, root/'comsol', ROOT, saved_particle_model=model)
+            wire = Path(tasks['observation_wire'])
+            with wire.open('w', newline='', encoding='utf-8') as stream:
+                writer = csv.writer(stream)
+                writer.writerow(COLUMNS)
+                for idx,pid in enumerate(plan['selected_particle_ids'], 1):
+                    for time in plan['observation_times_us']:
+                        writer.writerow([pid,idx,time,0,0,0,1250,-500,2000,1,1,'NaN'])
+            facts_path = root/'comsol/paired_pulse_native_facts.json'
+            facts_path.write_text(json.dumps(dict(schema_version=1, role='paired_accelerator_pulse_native_facts',
+                plan_path=str(plan_path), model_path=str(model), initial_complete=True, particle_count=2,
+                observation_count=4, actual_observation_times_us=plan['observation_times_us'])), encoding='utf-8')
+            published = publish_comsol_observations(plan_path,wire,root/'comsol')
+            wire.unlink()  # The stopped-owner PowerShell operation removes this private wire.
+            self.assertEqual(Path(published['path']).name, FILENAME)
+            self.assertEqual(list((root/'comsol').glob('*.csv')), [])
+            manifest,snapshot = self.publish(root,plan_path)
+            restored = load_completed_pulse_stages(plan_path,manifest,snapshot)
+            self.assertEqual(restored['particle_exports']['format'], 'parquet')
+            self.assertEqual(restored['particle_exports']['particles']['sha256'], published['sha256'])
+            self.assertNotIn('initial', restored['particle_exports'])
+            from msplatform.applications.paired_accelerator_pulse import adopt_phase
+            for release in ('current', 'historical'):
+                consumer = root/release
+                (consumer/'inputs').mkdir(parents=True)
+                (consumer/'run_config.json').write_text('{"inputs":{}}',encoding='utf-8')
+                carried = copy.deepcopy(restored)
+                if release=='historical':
+                    historical = root/'historical-input'
+                    historical.mkdir()
+                    full, initial = historical/'full.csv', historical/'initial.csv'
+                    for file, times in ((full,plan['observation_times_us']), (initial,[plan['source_time_us']])):
+                        with file.open('w',newline='',encoding='utf-8') as stream:
+                            writer=csv.writer(stream);writer.writerow(COLUMNS)
+                            for idx,pid in enumerate(plan['selected_particle_ids'],1):
+                                for time in times: writer.writerow([pid,idx,time,0,0,0,1250,-500,2000,1,1,'NaN'])
+                    historical_facts=historical/'facts.json'
+                    document=json.loads(facts_path.read_text())
+                    del document['observation_table']
+                    document['schema_version']=1
+                    historical_facts.write_text(json.dumps(document),encoding='utf-8')
+                    carried['particle_exports']=dict(format='historical_csv', particles=file_record(full),
+                        initial=file_record(initial), native_facts=file_record(historical_facts), plan=file_record(plan_path))
+                    input_before={path:path.read_bytes() for path in (full,initial,historical_facts)}
+                (consumer/'inputs/completed_pulse_stages.json').write_text(json.dumps(carried),encoding='utf-8')
+                authority=dict(adopt=True,phase='comsol',run_directory=str(consumer))
+                with patch.dict(os.environ,{'MASS_SPECTROMETRY_PAIRED_PULSE_PHASE_SPEC': str(consumer/'spec.json')}), \
+                     patch('msplatform.execution.paired_pulse_worker.authenticate_phase',return_value=authority):
+                    self.assertFalse(adopt_phase(consumer,'comsol')['native_executed'])
+                copied=consumer/'comsol'/FILENAME
+                self.assertEqual(copied.read_bytes(), Path(published['path']).read_bytes())
+                self.assertEqual(list((consumer/'comsol').glob('*.csv')), [])
+                if release=='historical':
+                    self.assertEqual({p:p.read_bytes() for p in input_before}, input_before)
+            facts = json.loads(facts_path.read_text())
+            facts['observation_table']['sha256'] = '0'*64
+            facts_path.write_text(json.dumps(facts),encoding='utf-8')
+            manifest,snapshot = self.publish(root,plan_path)
+            with self.assertRaisesRegex(ValueError,'bytes differ from native facts'):
+                load_completed_pulse_stages(plan_path,manifest,snapshot)
 
     def test_completed_exports_allow_binary64_time_readback_and_reject_changed_times(self):
         with tempfile.TemporaryDirectory() as temp:

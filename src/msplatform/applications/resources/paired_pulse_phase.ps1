@@ -126,7 +126,7 @@ try{
       . (Join-Path $packageRoot 'adapters/comsol/launcher/run_paired_pulse.ps1')
       . Invoke-PairedPulseComsol
     }elseif($Phase-eq'comparison'){
-      $null=Invoke-PulsePython 'from msplatform.applications.paired_accelerator_pulse import compare_paired_accelerator_pulse;print(json.dumps(compare_paired_accelerator_pulse(*map(Path,sys.argv[1:]))))' @($planPath,(Join-Path $package.artifact_run_dir 'comsol/paired_pulse_particles.csv'),(Join-Path $package.result_dir 'simion_pulse_baseline.json'),(Join-Path $package.result_dir 'comparison'))
+      $null=Invoke-PulsePython 'from msplatform.applications.paired_accelerator_pulse import compare_paired_accelerator_pulse;print(json.dumps(compare_paired_accelerator_pulse(*map(Path,sys.argv[1:]))))' @($planPath,(Join-Path $package.artifact_run_dir 'comsol/paired_pulse_observations.parquet'),(Join-Path $package.result_dir 'simion_pulse_baseline.json'),(Join-Path $package.result_dir 'comparison'))
     }else{throw 'Unknown closed paired pulse phase.'}
   }
   Register-PulseInputs

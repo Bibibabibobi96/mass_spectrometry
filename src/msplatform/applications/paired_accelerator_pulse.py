@@ -65,13 +65,16 @@ def _comparison_csv_rows(path: Path, columns: tuple[str, ...]):
 
 
 def compare_paired_accelerator_pulse(plan_path: Path, comsol_csv: Path, simion_collection_path: Path,
-                                    output_dir: Path) -> dict[str, Any]:
+                                    output_dir: Path, *, historical_csv: bool = False) -> dict[str, Any]:
     """Read explicit recorded inputs and publish the paired diagnostic products."""
     from msplatform.analysis.paired_accelerator_pulse import COMSOL_COLUMNS, SOURCE_COLUMNS, compare_pulse_rows
     from msplatform.results.paired_pulse_differences import write_differences
     from msplatform.results.paired_pulse_observations import open_observation_report_batches
 
     plan = json.loads(plan_path.read_text(encoding="utf-8-sig"))
+
+    if type(plan.get('schema_version')) is not int or plan['schema_version'] != 2 or plan.get('role') != 'paired_accelerator_pulse_plan':
+        raise ValueError('paired pulse plan identity differs')
 
     def source_rows():
         yield from _comparison_csv_rows(record_path(plan["source_csv"], base_dir=plan_path.parent), SOURCE_COLUMNS)
@@ -83,9 +86,13 @@ def compare_paired_accelerator_pulse(plan_path: Path, comsol_csv: Path, simion_c
             for batch in batches:
                 yield from batch.to_pylist()
 
+    if historical_csv:
+        comsol_rows = _comparison_csv_rows(comsol_csv, COMSOL_COLUMNS)
+    else:
+        from msplatform.io.paired_pulse_comsol_table import comparison_rows
+        comsol_rows = comparison_rows(comsol_csv, plan, base_dir=plan_path.parent)
     with closing(simion_rows()) as observations:
-        report, differences = compare_pulse_rows(plan, source_rows(), _comparison_csv_rows(comsol_csv, COMSOL_COLUMNS),
-                                                 observations)
+        report, differences = compare_pulse_rows(plan, source_rows(), comsol_rows, observations)
     output_dir.mkdir(parents=True, exist_ok=True)
     report["differences_table"] = write_differences(output_dir / "paired_pulse_differences.parquet", differences)
     (output_dir / "paired_pulse_comparison.json").write_text(json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8")
@@ -194,9 +201,29 @@ def adopt_phase(run: Path, phase: str) -> dict:
         _copy(done['samples'],run/'results/simion_pulse_default_replay.parquet')
     elif phase=='comsol':
         done=stages['particle_exports']
-        for key,name in (('particles','paired_pulse_particles.csv'),('initial','paired_pulse_initial.csv'),
-                         ('native_facts','paired_pulse_native_facts.json')):
-            _copy(done[key],run/'comsol'/name)
+        from msplatform.io.paired_pulse_comsol_table import FILENAME, write_from_wire
+
+        target = run/'comsol'/FILENAME
+        target.parent.mkdir(exist_ok=True)
+        if done['format'] == 'parquet':
+            _copy(done['particles'], target)
+            _copy(done['native_facts'], run/'comsol/paired_pulse_native_facts.json')
+        elif done['format'] == 'historical_csv':
+            for name in ('particles', 'initial', 'native_facts', 'plan'):
+                verify_record('historical pulse '+name, done[name])
+            original = record_path(done['plan'])
+            original_plan = _read(original)
+            original_birth = original_plan['source_csv']
+            verify_record('historical pulse birth', original_birth, base_dir=original.parent)
+            bind([dict(original_birth, path=str(record_path(original_birth, base_dir=original.parent)))])
+            write_from_wire(record_path(done['particles']), target, original_plan,
+                base_dir=original.parent, historical_initial=record_path(done['initial']))
+            facts = _read(record_path(done['native_facts']))
+            facts.update(schema_version=2, observation_table=record_fingerprint(file_record(target)),
+                         historical_native_facts=record_fingerprint(done['native_facts']))
+            _write(run/'comsol/paired_pulse_native_facts.json', facts)
+        else:
+            raise ValueError('unknown completed COMSOL pulse observation representation')
     else:
         raise ValueError('only a genuine completed native phase can be adopted')
     _write(run/'run_config.json',config)

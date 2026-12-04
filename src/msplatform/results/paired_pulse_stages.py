@@ -163,14 +163,31 @@ def load_completed_pulse_stages(plan_path: Path,predecessor_manifest: Path,snaps
                 or not isinstance(actual_times,list) or len(actual_times)!=len(expected_times)
                 or any(not binary64_serialization_close(actual,expected) for actual,expected in zip(actual_times,expected_times,strict=True))):
             raise ValueError("declared completed particle export fact is invalid")
-        particles=bound(base/"comsol/paired_pulse_particles.csv")
-        initial=bound(base/"comsol/paired_pulse_initial.csv")
+        version = facts.get("schema_version")
+        if type(version) is int and version == 1:
+            exports = dict(format="historical_csv", particles=bound(base/"comsol/paired_pulse_particles.csv"),
+                           initial=bound(base/"comsol/paired_pulse_initial.csv"))
+        elif type(version) is int and version == 2:
+            from msplatform.io.paired_pulse_comsol_table import FILENAME, read_observations
+
+            particles = bound(base/"comsol"/FILENAME)
+            if record_fingerprint(particles) != facts.get("observation_table"):
+                raise ValueError("completed COMSOL pulse observation bytes differ from native facts")
+            export_base = record_path(export_plan_record).parent
+            birth_source = export_plan['source_csv']
+            actual_source = bound(record_path(birth_source, base_dir=export_base))
+            if record_fingerprint(actual_source) != record_fingerprint(birth_source):
+                raise ValueError("completed COMSOL pulse birth source identity differs")
+            read_observations(record_path(particles), export_plan, base_dir=export_base)
+            exports = dict(format="parquet", particles=particles, birth_source=actual_source)
+        else:
+            raise ValueError("completed COMSOL pulse observation schema is unknown")
         if original_source is None:
             raise ValueError("completed particle exports lack their original solution source")
         if Path(facts["model_path"]).resolve()!=record_path(original_source["model"]):
             raise ValueError("particle exports name a different actual model")
         elif _pulse_identity(export_plan)==_pulse_identity(current):
-            result["particle_exports"]=dict(particles=particles,initial=initial,native_facts=native_record,plan=export_plan_record)
+            result["particle_exports"]=dict(exports, native_facts=native_record, plan=export_plan_record)
     baseline_record=bound(base/"results/simion_pulse_baseline.json",optional=True)
     workbench_record=bound(base/"results/pulse_workbench.json",optional=True)
     dispatch_record=bound(base/"results/pulse.dispatch_plan.json",optional=True)

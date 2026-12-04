@@ -59,7 +59,48 @@ class PairedPulseComparisonTests(unittest.TestCase):
         samples = write_observations(root / "simion.parquet", [{key: str(row[key]) for key in SIMION_COLUMNS} for row in simion])
         receipt = root / "baseline.json"
         receipt.write_text(json.dumps(dict(schema_version=2, role="paired_accelerator_pulse_simion_collection", phase="baseline", native_complete=True, samples=samples)))
-        return compare_paired_accelerator_pulse(plan, root / "comsol.csv", receipt, root / "out")
+        return compare_paired_accelerator_pulse(plan, root / "comsol.csv", receipt, root / "out", historical_csv=True)
+
+    def test_typed_comsol_rows_preserve_initial_and_native_absence(self):
+        from msplatform.io.paired_pulse_comsol_table import (
+            FILENAME, comparison_rows, read_observations, write_from_wire)
+        from msplatform.io.paired_pulse_observation_table import write_observations
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            plan_path, plan, comsol, simion = self.fixture(root)
+            comsol[1].update(state_present=0, x_mm='NaN', native_particle_index='NaN', solver_raw_status='NaN')
+            wire = root / 'wire.csv'
+            self.write_csv(wire, COMSOL_COLUMNS, comsol)
+            target = root / FILENAME
+            write_from_wire(wire, target, plan, base_dir=root)
+            decoded = read_observations(target, plan, base_dir=root)
+            self.assertEqual([row['particle_id'] for row in decoded], [9]*4 + [2]*4)
+            self.assertFalse(decoded[1]['state_present'])
+            for key in ('x_mm', 'native_particle_index', 'solver_raw_status', 'solver_stop_time_us'):
+                self.assertTrue(math.isnan(decoded[1][key]))
+            self.assertEqual([row['state_present'] for row in comparison_rows(target, plan, base_dir=root)][:2], ['1', '0'])
+            samples = write_observations(root/'simion.parquet',
+                [{key: str(row[key]) for key in SIMION_COLUMNS} for row in simion])
+            receipt = root/'baseline.json'
+            receipt.write_text(json.dumps(dict(schema_version=2,role='paired_accelerator_pulse_simion_collection',
+                phase='baseline',native_complete=True,samples=samples)),encoding='utf-8')
+            legacy = compare_paired_accelerator_pulse(plan_path,wire,receipt,root/'legacy', historical_csv=True)
+            current = compare_paired_accelerator_pulse(plan_path,target,receipt,root/'current')
+            self.assertEqual({k:v for k,v in legacy.items() if k!='differences_table'},
+                             {k:v for k,v in current.items() if k!='differences_table'})
+            self.assertEqual((root/'legacy/paired_pulse_differences.parquet').read_bytes(),
+                             (root/'current/paired_pulse_differences.parquet').read_bytes())
+            initial = root/'historical_initial.csv'
+            self.write_csv(initial, COMSOL_COLUMNS, [comsol[0], comsol[4]])
+            write_from_wire(wire, root/'migrated.parquet', plan, base_dir=root, historical_initial=initial)
+            self.assertEqual(target.read_bytes(), (root/'migrated.parquet').read_bytes())
+            self.write_csv(initial, COMSOL_COLUMNS, [{**comsol[0], 'x_mm': 20}, comsol[4]])
+            with self.assertRaisesRegex(ValueError, 'initial table differs'):
+                write_from_wire(wire, root/'bad.parquet', plan, base_dir=root, historical_initial=initial)
+            self.assertFalse((root/'bad.parquet').exists())
+            with self.assertRaisesRegex(ValueError, 'schema/frame differs'):
+                read_observations(target, {**plan, 'frame_id':'alien'}, base_dir=root)
 
     def test_diagnostics_do_not_open_or_publish_files(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -269,7 +310,7 @@ class PairedPulseComparisonTests(unittest.TestCase):
                                    [dict(("x_m" if key == "x_mm" else key, value) for key, value in row.items()) for row in comsol])
                     self.write_csv(root / "simion.csv", SIMION_COLUMNS, simion)
                     with self.assertRaisesRegex(ValueError, "columns/units"):
-                        compare_paired_accelerator_pulse(plan, root / "comsol.csv", root / "simion.csv", root / "out")
+                        compare_paired_accelerator_pulse(plan, root / "comsol.csv", root / "simion.csv", root / "out", historical_csv=True)
                     continue
                 with self.assertRaises(ValueError):
                     self.compare(root, plan, comsol, simion)

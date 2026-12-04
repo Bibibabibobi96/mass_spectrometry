@@ -29,7 +29,19 @@ if($LASTEXITCODE-ne0){throw 'Native pulse leaf requires its exact active managed
           if($observed.host_release.error-or(-not$observed.host_release.inherited-and($null-eq$observed.host_release.result-or$observed.host_release.result.status-ne'released'-or$observed.host_release.result.token-ne$observed.host_release.token))){$writerUnknown=$true;$hostReleaseUnknown=$true}
         }catch{$writerUnknown=$true;if($comsolFailure){$comsolFailure.Exception.Data['completion_receipt_error']=$_}else{$comsolFailure=$_}}
       }
+      $nativeExit=$LASTEXITCODE
+      if(-not$writerUnknown-and$writersStopped){
+        try{
+          if(-not$comsolFailure-and$nativeExit-eq0){
+            $null=Invoke-PulsePython 'from msplatform.adapters.comsol.paired_pulse import publish_comsol_observations;print(json.dumps(publish_comsol_observations(*map(Path,sys.argv[1:]))))' @($planPath,$tasks.observation_wire,$tasks.output_dir)
+          }
+        }catch{if($comsolFailure){$comsolFailure.Exception.Data['comsol_closeout_error']=$_}else{$comsolFailure=$_}}
+        finally{
+          try{if(Test-Path -LiteralPath $tasks.observation_wire){Remove-Item -LiteralPath $tasks.observation_wire -ErrorAction Stop}}
+          catch{if($comsolFailure){$comsolFailure.Exception.Data['comsol_closeout_error']=$_}else{$comsolFailure=$_}}
+        }
+      }
       if($comsolFailure){throw $comsolFailure}
-      if($LASTEXITCODE-ne0){throw 'COMSOL particle execution/export failed; raw saved particle model and native facts are retained.'}
+      if($nativeExit-ne0){throw 'COMSOL particle execution/export failed; raw saved particle model and native facts are retained.'}
 
 }
