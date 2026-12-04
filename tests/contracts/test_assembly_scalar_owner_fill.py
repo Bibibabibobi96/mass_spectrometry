@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from tests.contracts.test_assembly_scalar_fill import fixture
+from msplatform.assembly.scalar_interiors import InvalidNodeClassifier
 from msplatform.adapters.comsol import assembly_field_export as subject
 from msplatform.adapters.simion.standalone_pa_composition import HEADER
 from msplatform.io.manifest_records import file_record, verify_record
@@ -44,12 +45,19 @@ class ScalarOwnerFillTests(unittest.TestCase):
         (self.root/'logs/export_world_scalar.bootstrap.log').write_text('STATUS=PASS',encoding='utf-8')
         row=dict(self.grid,status='success',scope='assembly_world_scalar_samples',field_qualification=False,compute_calls=0,filled_conductor_count=0,coordinate_mapping='world_identity',model_path=str(self.source.data_locations['model']),vacuum_domains=[1],fem_valid=int(sum(mask)),invalid_count=45-int(sum(mask)),solution_readback=self.solution,coordinate_witness={'status':'insufficient','index':0,'requested_mm':[],'actual_mm':[],'geometry_length_unit':'mm'})
         (self.root/'results/export_world_scalar.json').write_text(json.dumps(row),encoding='utf-8')
-    def action(self,enabled):
+    def action(self, enabled, classifier_factory=InvalidNodeClassifier):
         with patch.object(subject,'freeze_native_sources',return_value=(self.root/'native/launcher.ps1',[])),patch.object(subject,'declare_runtime_files'),patch.object(subject,'require_launcher_completion'):
-            return subject.execute_export(self.session,source=self.source,manifest_record={'path':'synthetic'},grid=self.grid,baseline={'vacuum_domains':[1]},solution_identity=self.solution,limits={},fill_conductor_interiors=enabled)
+            return subject.execute_export(self.session,source=self.source,manifest_record={'path':'synthetic'},grid=self.grid,baseline={'vacuum_domains':[1]},solution_identity=self.solution,limits={},fill_conductor_interiors=enabled,
+                classifier_factory=classifier_factory if enabled else None)
     def test_false_keeps_raw_export(self):
         product=self.action(False)['manifest_extra_fields']['products']['samples'];self.assertNotIn('conductor_support',product['data']);self.assertEqual(len(self.calls),1)
         self.assertEqual(Path(product['data']['field_v']['path']).name,'field_v.pa')
+    def test_fill_without_caller_classifier_refuses_before_solver(self):
+        with self.assertRaisesRegex(ValueError, 'classification factory selected by the caller'):
+            self.action(True, classifier_factory=None)
+        self.assertFalse(self.calls)
+        self.assertNotIn('scalar_support_original_0', self.inputs)
+
     def test_true_real_fill_and_finite_bits(self):
         product=self.action(True)['manifest_extra_fields']['products']['samples'];data=product['data'];self.assertEqual(len(self.calls),1)
         self.assertEqual(product['metadata']['conductor_support_policy'],'equipotential_dirichlet_solid_interiors_v2')
@@ -130,7 +138,7 @@ class ScalarOwnerFillTests(unittest.TestCase):
         matlab.write_bytes(b'inert MATLAB fixture')
         for enabled in (False,True):
             with self.subTest(enabled=enabled),patch.object(Path,'stat',stat),patch.object(subject,'open_artifact',side_effect=[self.source,'published']),patch('msplatform.execution.native_source_guard.guard_native_source',return_value=nullcontext(self.source)),patch('msplatform.execution.owner.standalone_native_store',return_value=nullcontext()),patch.object(subject,'validate_solution_readback'),patch.object(subject,'read_stage_policy',return_value=(stage,{})),patch.object(subject.comsol_field_source,'resolve_model_source_manifests',return_value=({'path':'source'},None)),patch.object(subject,'run_managed_stage',return_value={'manifest':{}}) as owner:
-                self.assertEqual(subject.export_world_scalar(None,grid=grid,context=self.context,fill_conductor_interiors=enabled,artifact_store=self.store),'published')
+                self.assertEqual(subject.export_world_scalar(None,grid=grid,context=self.context,fill_conductor_interiors=enabled,classifier_factory=InvalidNodeClassifier,artifact_store=self.store),'published')
                 self.assertIs(owner.call_args.kwargs['payload']['fill_conductor_interiors'],enabled)
                 self.assertIs(owner.call_args.kwargs['action'].keywords['fill_conductor_interiors'],enabled)
     def test_public_bad_group_refuses_before_owner(self):
@@ -145,7 +153,7 @@ class ScalarOwnerFillTests(unittest.TestCase):
               patch.object(subject,'validate_solution_readback'),
               patch.object(subject,'read_stage_policy',return_value=(stage,{})),
               patch.object(subject,'run_managed_stage') as owner):
-            with self.assertRaisesRegex(ValueError,'coverage'):subject.export_world_scalar(None,grid=grid,context=self.context,fill_conductor_interiors=True,artifact_store=self.store)
+            with self.assertRaisesRegex(ValueError,'coverage'):subject.export_world_scalar(None,grid=grid,context=self.context,fill_conductor_interiors=True,classifier_factory=InvalidNodeClassifier,artifact_store=self.store)
         owner.assert_not_called()
     def test_boolean_policy_is_exact(self):
         stage={'limits':{'transient_run_directory_bytes':1},'artifact_retention':{}}

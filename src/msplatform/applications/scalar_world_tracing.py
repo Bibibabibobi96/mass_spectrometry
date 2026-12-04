@@ -1,6 +1,8 @@
 """Execute explicitly bound COMSOL world samples through SIMION collision owners."""
 from __future__ import annotations
 
+from msplatform.assembly.scalar_interiors import InvalidNodeClassifier
+
 import base64
 import copy
 import hashlib
@@ -269,7 +271,7 @@ def run_scalar_stages(inputs: dict, instrument: Any, particles: Any, *, context:
             support_key = canonical_json_sha256({"stage":"comsol_world_scalar_support", "raw":_reference_identity(raw.reference),
                                                   "implementation":implementation["comsol"]})
             support, receipt = stage_cache("scalar_support_" + state + "_" + grid_name, support_key,
-                "scalar_field_samples", lambda raw=raw: invoke(lambda: comsol.derive_world_scalar_support(raw, context=context)))
+                "scalar_field_samples", lambda raw=raw: invoke(lambda: comsol.derive_world_scalar_support(raw, context=context, classifier_factory=InvalidNodeClassifier)))
             receipts["scalar_support_" + state + "_" + grid_name] = receipt
             derived[state][grid_name] = support
     selection = {"geometry_artifact": current["geometry"].reference,

@@ -1,3 +1,4 @@
+from msplatform.assembly.scalar_interiors import InvalidNodeClassifier
 """Managed model-to-sample witness; inert leaves only, no native qualification."""
 
 import copy
@@ -119,8 +120,8 @@ class GenericScalarTracingManagedTests(unittest.TestCase):
                 from msplatform.adapters.comsol.assembly_field_export import derive_world_scalar_support
                 base_samples={};window_samples={}
                 for name,row in owned_samples.items():
-                    base=derive_world_scalar_support(row['reference'],context=context, artifact_store=store)
-                    window=derive_world_scalar_support(row['reference'],context=context, artifact_store=store)
+                    base=derive_world_scalar_support(row['reference'],context=context,classifier_factory=InvalidNodeClassifier, artifact_store=store)
+                    window=derive_world_scalar_support(row['reference'],context=context,classifier_factory=InvalidNodeClassifier, artifact_store=store)
                     self.assertEqual(base.metadata['original_samples_reference'],row['reference'])
                     self.assertEqual(window.metadata['original_samples_reference'],row['reference'])
                     selected_refs.extend([base.reference,window.reference]);original_refs.append(row['reference'])

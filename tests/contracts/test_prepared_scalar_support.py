@@ -1,10 +1,12 @@
 import copy
+from functools import partial
 import struct
 import tempfile
 import unittest
 from pathlib import Path
 from msplatform.adapters.simion.scalar_fill import fill_invalid_scalar_pa
 from msplatform.adapters.simion.standalone_pa_composition import PaHeader
+from msplatform.assembly.scalar_interiors import InvalidNodeClassifier
 from tests.contracts.test_assembly_scalar_fill import fixture
 
 class PreparedSupportTests(unittest.TestCase):
@@ -16,16 +18,16 @@ class PreparedSupportTests(unittest.TestCase):
             hm=PaHeader(-2,1,1.,5,3,3,1<<28,1.,1.,1.)
             p.write_bytes(h.pack()+struct.pack('<45d',-0.,*([0.]*44)))
             mask.write_bytes(hm.pack()+struct.pack('<45d',1.,1.,*([0.]*43)))
-            a=fill_invalid_scalar_pa(p,mask,root/'a.pa',root/'am.pa',projection=projection,request=request,grid=grid,chunk_nodes=7,write_labels_path=labels)
+            a=fill_invalid_scalar_pa(p,mask,root/'a.pa',root/'am.pa',grid=grid, classifier_factory=partial(InvalidNodeClassifier, projection, request, grid),chunk_nodes=7,write_labels_path=labels)
             changed=copy.deepcopy(request);changed['group_voltages'][1]['voltage_v']=-77
-            b=fill_invalid_scalar_pa(p,mask,root/'b.pa',root/'bm.pa',projection=projection,request=changed,grid=grid,chunk_nodes=7,read_labels_path=labels)
+            b=fill_invalid_scalar_pa(p,mask,root/'b.pa',root/'bm.pa',grid=grid, classifier_factory=partial(InvalidNodeClassifier, projection, changed, grid),chunk_nodes=7,read_labels_path=labels)
             self.assertEqual(a['filled_conductor_count'],b['filled_conductor_count'])
             self.assertEqual((root/'b.pa').read_bytes()[56:72],p.read_bytes()[56:72])
             self.assertEqual(struct.unpack_from('<d',(root/'b.pa').read_bytes(),56+8*21)[0],-77)
             for number,text in enumerate(('index,group_ordinals_v2\n22,0\n21,0\n','index,group_ordinals_v2\n1,0\n','index,group_ordinals_v2\n22,999\n')):
                 bad=root/f'bad{number}.csv';bad.write_text(text,encoding='utf-8')
                 with self.assertRaises(ValueError):
-                    fill_invalid_scalar_pa(p,mask,root/f'bad{number}.pa',root/f'badmask{number}.pa',projection=projection,request=request,grid=grid,chunk_nodes=7,read_labels_path=bad)
+                    fill_invalid_scalar_pa(p,mask,root/f'bad{number}.pa',root/f'badmask{number}.pa',grid=grid, classifier_factory=partial(InvalidNodeClassifier, projection, request, grid),chunk_nodes=7,read_labels_path=bad)
 
     def test_overlap_labels_preserve_groups_and_recheck_workpoint(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -40,24 +42,20 @@ class PreparedSupportTests(unittest.TestCase):
             p=root/'v.pa';mask=root/'m.pa';labels=root/'labels.csv'
             p.write_bytes(h.pack()+struct.pack('<45d',*([0.]*45)))
             mask.write_bytes(hm.pack()+struct.pack('<45d',*([0.]*45)))
-            fill_invalid_scalar_pa(p,mask,root/'a.pa',root/'am.pa',projection=projection,request=request,
-                                   grid=grid,chunk_nodes=7,write_labels_path=labels)
+            fill_invalid_scalar_pa(p,mask,root/'a.pa',root/'am.pa',grid=grid, classifier_factory=partial(InvalidNodeClassifier, projection, request, grid),chunk_nodes=7,write_labels_path=labels)
             lines=labels.read_text(encoding='utf8').splitlines()
             self.assertEqual(lines[0],'index,group_ordinals_v2')
             self.assertTrue(any(';' in line for line in lines[1:]))
-            fill_invalid_scalar_pa(p,mask,root/'b.pa',root/'bm.pa',projection=projection,request=request,
-                                   grid=grid,chunk_nodes=7,read_labels_path=labels)
+            fill_invalid_scalar_pa(p,mask,root/'b.pa',root/'bm.pa',grid=grid, classifier_factory=partial(InvalidNodeClassifier, projection, request, grid),chunk_nodes=7,read_labels_path=labels)
             unequal=copy.deepcopy(request);unequal['group_voltages'][-1]['voltage_v']=-99
             with self.assertRaisesRegex(ValueError,'different voltages'):
-                fill_invalid_scalar_pa(p,mask,root/'c.pa',root/'cm.pa',projection=projection,request=unequal,
-                                       grid=grid,chunk_nodes=7,read_labels_path=labels)
+                fill_invalid_scalar_pa(p,mask,root/'c.pa',root/'cm.pa',grid=grid, classifier_factory=partial(InvalidNodeClassifier, projection, unequal, grid),chunk_nodes=7,read_labels_path=labels)
             index=next(i for i,line in enumerate(lines) if ';' in line)
             for case,altered in enumerate((lines[index].split(';')[0],lines[index]+';2')):
                 bad=list(lines);bad[index]=altered;path=root/f'tampered{case}.csv'
                 path.write_text('\n'.join(bad)+'\n',encoding='utf8')
                 with self.subTest(case=case),self.assertRaises(ValueError):
-                    fill_invalid_scalar_pa(p,mask,root/f'd{case}.pa',root/f'dm{case}.pa',projection=projection,
-                                           request=request,grid=grid,chunk_nodes=7,read_labels_path=path)
+                    fill_invalid_scalar_pa(p,mask,root/f'd{case}.pa',root/f'dm{case}.pa',grid=grid, classifier_factory=partial(InvalidNodeClassifier, projection, request, grid),chunk_nodes=7,read_labels_path=path)
 
 class PreparedSupportOwnerTests(unittest.TestCase):
     def test_owner_reuses_bound_support_and_refuses_changed_mask(self):
@@ -70,7 +68,7 @@ class PreparedSupportOwnerTests(unittest.TestCase):
         a=fixtures.ScalarOwnerFillTests('test_false_keeps_raw_export'); a.setUp(); self.addCleanup(a.doCleanups)
         def call(f, **kwargs):
             with patch.object(owner,'freeze_native_sources',return_value=(f.root/'native/launcher.ps1',[])),patch.object(owner,'declare_runtime_files'),patch.object(owner,'require_launcher_completion'):
-                return owner.execute_export(f.session,source=f.source,manifest_record={'path':'synthetic'},grid=f.grid,baseline={'vacuum_domains':[1]},solution_identity=f.solution,limits={},fill_conductor_interiors=True,**kwargs)
+                return owner.execute_export(f.session,source=f.source,manifest_record={'path':'synthetic'},grid=f.grid,baseline={'vacuum_domains':[1]},solution_identity=f.solution,limits={},fill_conductor_interiors=True,classifier_factory=InvalidNodeClassifier,**kwargs)
         first=call(a,publish_prepared_support=True)['manifest_extra_fields']['products']['samples']['data']
         manifest=a.root/'producer.json';manifest.write_text('{}',encoding='utf-8')
         source=SimpleNamespace(reference={'manifest':file_record(manifest,'required_evidence')},data_records=first,data_locations={k:Path(v['path']) for k,v in first.items()},data_path=lambda key:Path(first[key]['path']))
@@ -157,7 +155,7 @@ class OfflineScalarDerivationTests(unittest.TestCase):
         required=('grid','projection','request','geometry_validation','reopen_geometry','reopen_solution','report','field_solution_manifest')
         grid=json.loads(source.data_path('grid').read_text(encoding='utf-8'));projection=json.loads(source.data_path('projection').read_text(encoding='utf-8'));request=json.loads(source.data_path('request').read_text(encoding='utf-8'));report=json.loads(source.data_path('report').read_text(encoding='utf-8'))
         with patch.object(consumer.session,'run_process',side_effect=AssertionError('native forbidden')):
-            derived=owner._execute_scalar_derivation(consumer.session,source=source,raw_names=('field_v','field_valid'),required=required,grid=grid,projection=projection,request=request,report=report,support_source=None,publish_prepared_support=True)
+            derived=owner._execute_scalar_derivation(consumer.session,source=source,raw_names=('field_v','field_valid'),required=required,grid=grid,projection=projection,request=request,report=report,support_source=None,publish_prepared_support=True,classifier_factory=InvalidNodeClassifier)
         product=derived['manifest_extra_fields']['products']['samples'];self.assertEqual(product['metadata']['native_operations_requested'],0)
         self.assertEqual(product['metadata']['conductor_support_policy'],'equipotential_dirichlet_solid_interiors_v2')
         self.assertEqual(before,{k:source.data_path(k).read_bytes() for k in before})
@@ -169,7 +167,7 @@ class OfflineScalarDerivationTests(unittest.TestCase):
         records=dict(data);records['field_v']=replacement
         broken=SimpleNamespace(reference=source.reference,metadata=source.metadata,data_records=records,data_locations={k:Path(v['path']) for k,v in records.items()},data_path=lambda key:Path(records[key]['path']))
         with self.assertRaisesRegex(AssertionError,'changed'):
-            owner._execute_scalar_derivation(third.session,source=broken,raw_names=('field_v','field_valid'),required=required,grid=grid,projection=projection,request=request,report=report,support_source=None,publish_prepared_support=True)
+            owner._execute_scalar_derivation(third.session,source=broken,raw_names=('field_v','field_valid'),required=required,grid=grid,projection=projection,request=request,report=report,support_source=None,publish_prepared_support=True,classifier_factory=InvalidNodeClassifier)
         self.assertEqual(before,{k:source.data_path(k).read_bytes() for k in before})
 
     def test_historical_writer_pair_missing_and_tamper_refuse(self):
@@ -193,11 +191,11 @@ class OfflineScalarDerivationTests(unittest.TestCase):
                 for missing in ('writer','writer_manifest'):
                     saved=source.data_records.pop(missing)
                     with self.subTest(missing=missing),self.assertRaisesRegex(ValueError,'incomplete published writer provenance'):
-                        owner._derive_world_scalar_guarded(source,context=None,stage={},authority={},publish_prepared_support=False,prepared_support=None)
+                        owner._derive_world_scalar_guarded(source,context=None,stage={},authority={},publish_prepared_support=False,prepared_support=None,classifier_factory=InvalidNodeClassifier)
                     source.data_records[missing]=saved
                 Path(records['writer']['path']).write_bytes(b'change')
                 with self.assertRaisesRegex(AssertionError,'SHA-256 changed'):
-                    owner._derive_world_scalar_guarded(source,context=None,stage={},authority={},publish_prepared_support=False,prepared_support=None)
+                    owner._derive_world_scalar_guarded(source,context=None,stage={},authority={},publish_prepared_support=False,prepared_support=None,classifier_factory=InvalidNodeClassifier)
 
     def test_nested_solution_readback_required(self):
         from msplatform.adapters.comsol.assembly_field_export import _published_solution_readback
@@ -236,7 +234,7 @@ class OriginalSourceStatusTests(unittest.TestCase):
         failed=SimpleNamespace(producer={'status':'failed'})
         with patch.object(owner,'open_artifact',return_value=failed):
             with self.assertRaisesRegex(ValueError,'source samples producer must be successful'):
-                owner._derive_world_scalar_guarded(failed,context=None,stage={},authority={},publish_prepared_support=False,prepared_support=None)
+                owner._derive_world_scalar_guarded(failed,context=None,stage={},authority={},publish_prepared_support=False,prepared_support=None,classifier_factory=InvalidNodeClassifier)
             from contextlib import nullcontext
             from msplatform.storage import ArtifactStore
             with tempfile.TemporaryDirectory() as tmp:
@@ -247,5 +245,5 @@ class OriginalSourceStatusTests(unittest.TestCase):
                      patch.object(owner,'read_stage_policy',return_value=({'limits':{'transient_run_directory_bytes':1}},{})), \
                      patch('msplatform.execution.owner.standalone_native_store',return_value=nullcontext()):
                     with self.assertRaisesRegex(ValueError,'prepared support producer must be successful'):
-                        owner.export_world_scalar({},grid={},context=context,fill_conductor_interiors=True,
+                        owner.export_world_scalar({},grid={},context=context,fill_conductor_interiors=True,classifier_factory=InvalidNodeClassifier,
                             prepared_support={},artifact_store=store)

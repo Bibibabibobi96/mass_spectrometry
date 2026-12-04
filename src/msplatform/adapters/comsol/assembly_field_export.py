@@ -1,9 +1,10 @@
 """Export a saved Assembly stationary solution as masked world scalar samples."""
 from __future__ import annotations
 
+import inspect
 import json
 import math
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import datetime
 from functools import partial
 from pathlib import Path
@@ -71,11 +72,12 @@ def _classification_grid_identity(grid: Mapping[str, Any]) -> dict[str, Any]:
 
 def export_world_scalar(solution: Any, *, grid: Mapping[str, Any], context: Any,
                         fill_conductor_interiors: bool = False, publish_prepared_support: bool = False,
-                        prepared_support: Any = None, artifact_store=None) -> Any:
-    """Export a single verified saved workpoint on one explicit grid."""
+                        prepared_support: Any = None, artifact_store=None,
+                        classifier_factory: Callable[..., Any] | None = None) -> Any:
+    """Export one saved workpoint. Conductor fill requires the caller-selected classifier."""
     return _export_world_scalar(solution, grid=grid, context=context,
         fill_conductor_interiors=fill_conductor_interiors, publish_prepared_support=publish_prepared_support,
-        prepared_support=prepared_support, artifact_store=artifact_store)
+        prepared_support=prepared_support, artifact_store=artifact_store, classifier_factory=classifier_factory)
 
 
 def export_world_scalar_grids(solution: Any, *, grids: Mapping[str, Mapping[str, Any]],
@@ -95,7 +97,8 @@ def export_world_scalar_grids(solution: Any, *, grids: Mapping[str, Mapping[str,
 
 def _export_world_scalar(solution: Any, *, grid: Mapping[str, Any], context: Any, fill_conductor_interiors: bool = False,
                         publish_prepared_support: bool = False, prepared_support: Any = None,
-                        grids: Mapping[str, Any] | None = None, artifact_store=None) -> Any:
+                        grids: Mapping[str, Any] | None = None, artifact_store=None,
+                        classifier_factory: Callable[..., Any] | None = None) -> Any:
     """Protect the complete source closure for the managed export lifetime."""
     from contextlib import ExitStack, nullcontext
     from msplatform.execution.native_source_guard import guard_native_source
@@ -122,11 +125,13 @@ def _export_world_scalar(solution: Any, *, grid: Mapping[str, Any], context: Any
         with scope:
             return _export_world_scalar_guarded(source, grid=grid, context=context,
                 fill_conductor_interiors=fill_conductor_interiors,
-                publish_prepared_support=publish_prepared_support, prepared_support=support, grids=grids)
+                publish_prepared_support=publish_prepared_support, prepared_support=support, grids=grids,
+                classifier_factory=classifier_factory)
 
 
 def _export_world_scalar_guarded(solution: Any, *, grid: Mapping[str, Any], context: Any, fill_conductor_interiors: bool = False,
-                        publish_prepared_support: bool = False, prepared_support: Any = None, grids: Mapping[str, Any] | None = None) -> Any:
+                        publish_prepared_support: bool = False, prepared_support: Any = None, grids: Mapping[str, Any] | None = None,
+                        classifier_factory: Callable[..., Any] | None = None) -> Any:
     """Export one verified workpoint, optionally filling strict conductor interiors.
 
     ``publish_prepared_support`` publishes reusable interior labels; an explicit
@@ -160,9 +165,10 @@ def _export_world_scalar_guarded(solution: Any, *, grid: Mapping[str, Any], cont
     resolved_grids = ({name: validate_grid(value, projection, observed) for name, value in grids.items()}
                       if grids is not None else None)
     if fill_conductor_interiors:
-        from msplatform.assembly.scalar_interiors import InvalidNodeClassifier
+        if not callable(classifier_factory):
+            raise ValueError('conductor fill requires a classification factory selected by the caller')
         request = json.loads(source.data_path('request').read_text(encoding='utf-8-sig'))
-        InvalidNodeClassifier(projection, request, resolved)
+        classifier_factory(projection, request, resolved)
     geometry_validation = json.loads(source.data_path('geometry_validation').read_text(encoding='utf-8-sig'))
     position_sanity = geometry_validation.get('position_mm')
     if type(position_sanity) not in (int, float) or not math.isfinite(position_sanity) or position_sanity < 0:
@@ -201,7 +207,8 @@ def _export_world_scalar_guarded(solution: Any, *, grid: Mapping[str, Any], cont
         expected_operation_ids=('export_world_scalar',), operation_dependencies={},
         action=partial(execute_export, source=source, manifest_record=reference, grid=resolved,
                        baseline=baseline, solution_identity=dict(observed), limits=stage['limits'], origin_manifest=origin, fill_conductor_interiors=fill_conductor_interiors,
-                       publish_prepared_support=publish_prepared_support, support_source=support_source, support_original=support_original, grids=resolved_grids),
+                       publish_prepared_support=publish_prepared_support, support_source=support_source, support_original=support_original, grids=resolved_grids,
+                       classifier_factory=classifier_factory),
         action_record=file_record(Path(__file__).resolve(), 'required_evidence'), use_short_execution_path=True,
         completion_api=no_particle_batch_completion_api)
     if resolved_grids is not None:
@@ -215,7 +222,8 @@ def execute_export(session: Any, *, source: Any, manifest_record: Mapping[str, A
                    origin_manifest: Mapping[str, Any] | None = None,
                    fill_conductor_interiors: bool = False,
                    publish_prepared_support: bool = False, support_source: Any = None,
-                   support_original: Any = None, grids: Mapping[str, Any] | None = None) -> dict[str, Any]:
+                   support_original: Any = None, grids: Mapping[str, Any] | None = None,
+                   classifier_factory: Callable[..., Any] | None = None) -> dict[str, Any]:
     """Freeze small authorities and guard the borrowed saved model during export."""
     if session.expected_operation_ids != ('export_world_scalar',):
         raise ValueError('scalar export requires exactly one saved-solution operation')
@@ -249,11 +257,12 @@ def execute_export(session: Any, *, source: Any, manifest_record: Mapping[str, A
         frozen[name] = record
     support_code = []
     if fill_conductor_interiors:
-        from msplatform.assembly.scalar_interiors import InvalidNodeClassifier
+        if not callable(classifier_factory):
+            raise ValueError('conductor fill requires a classification factory selected by the caller')
         projection = json.loads(Path(frozen['projection']['path']).read_text(encoding='utf-8-sig'))
         request = json.loads(Path(frozen['request']['path']).read_text(encoding='utf-8-sig'))
-        InvalidNodeClassifier(projection, request, grid)
-        support_code = _freeze_support_sources(session)
+        classifier_factory(projection, request, grid)
+        support_code = _freeze_support_sources(session, classifier_factory)
     support_guards = []
     if support_original is not None:
         session.add_input('prepared_support_original_manifest', support_original.reference['manifest'])
@@ -396,7 +405,7 @@ def execute_export(session: Any, *, source: Any, manifest_record: Mapping[str, A
         request=request if fill_conductor_interiors else {}, frozen=frozen, grid_record=grid_record,
         manifest_record=manifest_record, row=row, support_code=support_code, support_guards=support_guards,
         support_source=support_source, fill_conductor_interiors=fill_conductor_interiors,
-        publish_prepared_support=publish_prepared_support, failure_report=report)
+        publish_prepared_support=publish_prepared_support, failure_report=report, classifier_factory=classifier_factory)
     records = dict(field_v=file_record(published_outputs[0], 'solver_native_binary'), field_valid=file_record(published_outputs[1], 'solver_native_binary'),
                    grid=grid_record, field_solution_manifest=manifest_record,
                    projection=frozen['projection'], request=frozen['request'], geometry_validation=frozen['geometry_validation'], reopen_geometry=frozen['reopen_geometry'],
@@ -430,10 +439,12 @@ def _published_solution_readback(reopen: Mapping[str, Any], grid: Mapping[str, A
 
 def derive_world_scalar_support(samples: Any, *, context: Any,
                                 publish_prepared_support: bool = False,
-                                prepared_support: Any = None, artifact_store=None) -> Any:
+                                prepared_support: Any = None, artifact_store=None,
+                        classifier_factory: Callable[..., Any] | None = None) -> Any:
     """Derive strict-interior fill from an existing published raw samples product.
 
-    No solver is started and no physical field or trajectory is qualified.
+    The caller selects the scientific classifier. No solver is started and no
+    physical field or trajectory is qualified.
     The original sampled files and report remain protected producer inputs.
     """
     if type(publish_prepared_support) is not bool:
@@ -466,10 +477,10 @@ def derive_world_scalar_support(samples: Any, *, context: Any,
                  if parent is None else nullcontext())
         with scope:
             return _derive_world_scalar_guarded(source, context=context, stage=stage, authority=authority,
-                publish_prepared_support=publish_prepared_support, prepared_support=support)
+                publish_prepared_support=publish_prepared_support, prepared_support=support, classifier_factory=classifier_factory)
 
 
-def _derive_world_scalar_guarded(source, *, context, stage, authority, publish_prepared_support, prepared_support):
+def _derive_world_scalar_guarded(source, *, context, stage, authority, publish_prepared_support, prepared_support, classifier_factory):
     if source.producer.get('status') != 'success':
         raise ValueError('source samples producer must be successful')
     from msplatform.results.scalar_sample_lineage import original_sample_source
@@ -504,8 +515,9 @@ def _derive_world_scalar_guarded(source, *, context, stage, authority, publish_p
     validated = validate_grid({key: grid[key] for key in keys}, projection, solution)
     if any(validated[key] != grid[key] for key in (*keys, 'point_count')):
         raise ValueError('published scalar grid is inconsistent')
-    from msplatform.assembly.scalar_interiors import InvalidNodeClassifier
-    InvalidNodeClassifier(projection, request, grid)
+    if not callable(classifier_factory):
+        raise ValueError('conductor fill requires a classification factory selected by the caller')
+    classifier_factory(projection, request, grid)
     report = json.loads(source.data_path('report').read_text(encoding='utf-8-sig'))
     def count(name):
         value = report.get(name)
@@ -542,7 +554,7 @@ def _derive_world_scalar_guarded(source, *, context, stage, authority, publish_p
         action=partial(_execute_scalar_derivation, source=source, raw_names=raw_names, required=required,
                        grid=grid, projection=projection, request=request, report=dict(report, invalid_count=invalid),
                        support_source=support_source, support_original=support_original, original=original,
-                       publish_prepared_support=publish_prepared_support),
+                       publish_prepared_support=publish_prepared_support, classifier_factory=classifier_factory),
         action_record=file_record(Path(__file__).resolve(), 'required_evidence'),
         completion_api=no_particle_batch_completion_api)
     return open_artifact({'manifest': result['manifest'], 'product_id': 'samples'}, expected_kind='scalar_field_samples')
@@ -551,7 +563,7 @@ def _derive_world_scalar_guarded(source, *, context, stage, authority, publish_p
 def _execute_scalar_derivation(session: Any, *, source: Any, raw_names: tuple[str, str], required: tuple[str, ...],
                                grid: Mapping[str, Any], projection: Mapping[str, Any], request: Mapping[str, Any],
                                report: Mapping[str, Any], support_source: Any, publish_prepared_support: bool,
-                               original: Any = None, support_original: Any = None):
+                               classifier_factory: Callable[..., Any], original: Any = None, support_original: Any = None):
     """Borrow verified source records; only newly derived files belong to this run."""
     if session.expected_operation_ids != ():
         raise ValueError('scalar derivation does not start native operations')
@@ -578,7 +590,7 @@ def _execute_scalar_derivation(session: Any, *, source: Any, raw_names: tuple[st
             record = dict(support_source.data_records[name], path=str(support_source.data_locations[name]))
             session.add_input('prepared_support_' + name, record)
             support_guards.append(record)
-    support_code = _freeze_support_sources(session)
+    support_code = _freeze_support_sources(session, classifier_factory)
     for record in (*guards, *support_guards): verify_record('scalar derivation source before fill', record)
     outputs = [Path(source.data_locations[name]) for name in raw_names]
     for path in outputs: _validate_scalar_pa(path, grid)
@@ -590,7 +602,8 @@ def _execute_scalar_derivation(session: Any, *, source: Any, raw_names: tuple[st
             frozen={'projection': records['projection'], 'request': records['request']}, grid_record=records['grid'],
             manifest_record=records['field_solution_manifest'], row=report, support_code=support_code,
             support_guards=support_guards, support_source=support_source, fill_conductor_interiors=True,
-            publish_prepared_support=publish_prepared_support, raw_mask_record=records[raw_names[1]], owned_raw=False)
+            publish_prepared_support=publish_prepared_support, raw_mask_record=records[raw_names[1]], owned_raw=False,
+            classifier_factory=classifier_factory)
     except BaseException as error:
         primary = error
         raise
@@ -624,7 +637,7 @@ def _postprocess_scalar(session: Any, *, outputs: list[Path], output_dir: Path, 
                         support_code: list, support_guards: list, support_source: Any,
                         fill_conductor_interiors: bool, publish_prepared_support: bool,
                         raw_mask_record: Mapping[str, Any] | None = None, owned_raw: bool = True,
-                        failure_report: Path | None = None):
+                        failure_report: Path | None = None, classifier_factory: Callable[..., Any] | None = None):
     """Fill strict interiors only when every participating group has the same voltage.
 
     Reused support binds the query and label versions and validates group sets
@@ -661,7 +674,8 @@ def _postprocess_scalar(session: Any, *, outputs: list[Path], output_dir: Path, 
             from msplatform.adapters.simion.scalar_fill import fill_invalid_scalar_pa
             primary = None
             try:
-                support = fill_invalid_scalar_pa(*outputs, *filled, projection=projection, request=request, grid=grid, chunk_nodes=grid['block_points'],
+                support = fill_invalid_scalar_pa(*outputs, *filled, grid=grid,
+                    classifier_factory=partial(classifier_factory, projection, request, grid), chunk_nodes=grid['block_points'],
                     write_labels_path=labels_path, read_labels_path=(support_source.data_path('prepared_support_labels') if support_source is not None else None))
             except BaseException as failure:
                 primary = failure
@@ -745,15 +759,17 @@ def _finalize_scalar_outputs(outputs: list[Path], grid: Mapping[str, Any], code:
             primary.add_note('scalar PA encoder source verification failed: '+repr(error))
 
 
-def _freeze_support_sources(session: Any) -> list[dict[str, Any]]:
+def _freeze_support_sources(session: Any, classifier_factory: Callable[..., Any]) -> list[dict[str, Any]]:
     """Record only the actual selected small Python support source files."""
-    from msplatform.assembly import scalar_interiors
     from msplatform.adapters.simion import scalar_fill
     from msplatform.components import shape_query
     from msplatform.contracts import rigid_transform
     from msplatform.adapters.simion import collision_pa
     from msplatform.adapters.simion import standalone_pa_composition
-    modules = (scalar_fill, scalar_interiors, shape_query, rigid_transform, standalone_pa_composition, collision_pa)
+    classifier_module = inspect.getmodule(classifier_factory)
+    if classifier_module is None:
+        raise ValueError('scalar support classifier module source is unavailable')
+    modules = (scalar_fill, classifier_module, shape_query, rigid_transform, standalone_pa_composition, collision_pa)
     records = []
     for index, module in enumerate(modules):
         name = module.__name__

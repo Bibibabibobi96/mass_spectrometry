@@ -10,6 +10,7 @@ import unittest
 from functools import partial
 from unittest.mock import patch
 from tests.contracts.test_support import ip_mr_sampled_field_fixture as fixture
+from msplatform.assembly.scalar_interiors import InvalidNodeClassifier
 from msplatform.applications.ip_mr_fields import execute_ip_mr_sampled_fields
 from msplatform.execution.owner import run_managed_stage
 from msplatform.execution.completion import no_particle_batch_completion_api
@@ -115,7 +116,7 @@ class SampledFieldExecutionTests(unittest.TestCase):
             selection=copy.deepcopy(selected['scalar_field_basis']);raw_ref=selection['samples']['carrier']
             raw=open_artifact(raw_ref,expected_kind='scalar_field_samples')
             preserved={name:raw.data_path(name).read_bytes() for name in ('field_v','field_valid','report')}
-            derived=derive_world_scalar_support(raw_ref,context=context,publish_prepared_support=True,artifact_store=store)
+            derived=derive_world_scalar_support(raw_ref,context=context,classifier_factory=InvalidNodeClassifier,publish_prepared_support=True,artifact_store=store)
             self.assertEqual(derived.metadata['original_samples_reference'],raw.reference)
             selection['samples']['carrier']=derived.reference
             derived_plan=prepare_ip_mr_field_inputs(selected['model_reference'],scalar_field_basis=selection,

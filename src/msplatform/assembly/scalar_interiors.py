@@ -87,6 +87,11 @@ class InvalidNodeClassifier:
         self._dimensions = tuple(dimensions); self._origin = tuple(origin); self._pitch = tuple(pitch)
         self._count = grid['point_count']; self.counts: Counter[str] = Counter()
 
+    @property
+    def group_keys(self) -> tuple[tuple[str, str], ...]:
+        """Return the stable scientific group order for prepared-support labels."""
+        return tuple(sorted(self._voltages))
+
     def classify(self, invalid_nodes: Iterable[Mapping[str, Any]]) -> Iterator[dict[str, Any]]:
         """Yield one ordered decision per input; uncertainty never emits a voltage."""
         previous = 0

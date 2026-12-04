@@ -1,10 +1,12 @@
 import copy
+from functools import partial
 from pathlib import Path
 import struct
 import tempfile
 import unittest
 from msplatform.adapters.simion.standalone_pa_composition import PaHeader
 from msplatform.adapters.simion.scalar_fill import fill_invalid_scalar_pa
+from msplatform.assembly.scalar_interiors import InvalidNodeClassifier
 from tests.contracts.test_assembly_scalar_fill import fixture
 
 class PaFillTests(unittest.TestCase):
@@ -19,7 +21,7 @@ class PaFillTests(unittest.TestCase):
     def write(self,path,header,values):
         path.write_bytes(header.pack()+b''.join(struct.pack('<d',v) for v in values))
     def run_fill(self):
-        return fill_invalid_scalar_pa(self.p,self.m,self.o,self.om,projection=self.projection,request=self.request,grid=self.grid,chunk_nodes=7)
+        return fill_invalid_scalar_pa(self.p,self.m,self.o,self.om,grid=self.grid, classifier_factory=partial(InvalidNodeClassifier, self.projection, self.request, self.grid),chunk_nodes=7)
     def test_interior_vacuum_and_valid_bit_preservation(self):
         before=self.p.read_bytes();r=self.run_fill();out=self.o.read_bytes();mask=self.om.read_bytes()
         self.assertEqual(out[:56],before[:56]);self.assertEqual(out[56:72],before[56:72])
@@ -112,7 +114,12 @@ class PaFillTests(unittest.TestCase):
         self.assertEqual(struct.unpack_from('<d',out,56+8*21)[0],-500.)
         self.assertEqual(result['filled_conductor_count'],1)
     def test_duplicate_outputs_and_filled_voltage_overflow(self):
-        with self.assertRaisesRegex(ValueError,'distinct'):fill_invalid_scalar_pa(self.p,self.m,self.o,self.o,projection=self.projection,request=self.request,grid=self.grid)
+        def unexpected_classifier():
+            self.fail('path admission must precede scientific classifier creation')
+        with self.assertRaisesRegex(ValueError,'distinct'):
+            fill_invalid_scalar_pa(self.p, self.m, self.o, self.o, grid=self.grid,
+                                   classifier_factory=unexpected_classifier)
+        self.assertFalse(self.o.exists())
         self.request['group_voltages'][1]['voltage_v']=1e308
         before=(self.p.read_bytes(),self.m.read_bytes())
         with self.assertRaisesRegex(ValueError,'overflows'):self.run_fill()

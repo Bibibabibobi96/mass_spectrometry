@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 from tests.contracts import test_execution_runtime as execution_fixture
 from tests.contracts.test_assembly_scalar_fill import fixture
+from msplatform.assembly.scalar_interiors import InvalidNodeClassifier
 from msplatform.adapters.comsol import assembly_field_export as subject, native_execution
 from msplatform.adapters.simion.standalone_pa_composition import HEADER
 from msplatform.execution.completion import no_particle_batch_completion_api
@@ -101,14 +102,14 @@ class ManagedScalarOwnerTests(unittest.TestCase):
                     return original_run(session,operation_id,**kwargs)
                 with patch.object(subject,'freeze_native_sources',side_effect=sources),patch.object(RunSession,'run_process',new=transport):
                     if case in ('true','false'):
-                        product=subject.export_world_scalar(source,grid=grid,context=context,fill_conductor_interiors=case=='true',artifact_store=store)
+                        product=subject.export_world_scalar(source,grid=grid,context=context,fill_conductor_interiors=case=='true',classifier_factory=InvalidNodeClassifier,artifact_store=store)
                         run_dir=product.manifest_location.parent;manifest=json.loads(product.manifest_location.read_text(encoding='utf-8-sig'));self.assertEqual(manifest['status'],'success')
                         self.assertEqual('conductor_support' in product.data_records,case=='true')
                         if case=='true':
                             self.assertEqual(struct.unpack_from('<d',product.data_path('field_v').read_bytes(),56+8*21)[0],-100.)
                             self.assertEqual(product.data_path('sampled_field_v').read_bytes()[HEADER.size:],sample.read_bytes()[HEADER.size:])
                     else:
-                        with self.assertRaises(Exception) as caught:subject.export_world_scalar(source,grid=grid,context=context,fill_conductor_interiors=True,artifact_store=store)
+                        with self.assertRaises(Exception) as caught:subject.export_world_scalar(source,grid=grid,context=context,fill_conductor_interiors=True,classifier_factory=InvalidNodeClassifier,artifact_store=store)
                         self.assertRegex(str(caught.exception),'(?i)(binary|immutable|denied|access|exit|changed|zero or one)')
                         manifests=list(store.root.glob('assets/native_stage/*/*/runs/*assembly-scalar*/run_manifest.json'));self.assertEqual(len(manifests),1)
                         run_dir=manifests[0].parent;manifest=json.loads(manifests[0].read_text(encoding='utf-8-sig'));self.assertEqual(manifest['status'],'failed');self.assertNotIn('samples',manifest.get('products',{}))

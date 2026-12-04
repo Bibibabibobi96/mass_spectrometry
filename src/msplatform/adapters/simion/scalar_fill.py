@@ -2,22 +2,31 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
-from msplatform.assembly.scalar_interiors import InvalidNodeClassifier
+
+class _Classifier(Protocol):
+    @property
+    def group_keys(self) -> tuple[tuple[str, str], ...]: ...
+
+    @property
+    def counts(self) -> Mapping[str, int]: ...
+
+    def classify(self, invalid_nodes: Iterable[Mapping[str, Any]]) -> Iterator[dict[str, Any]]: ...
 
 
 def fill_invalid_scalar_pa(potential_path: str | Path, mask_path: str | Path,
                            output_potential_path: str | Path, output_mask_path: str | Path,
-                           *, projection: Mapping[str, Any], request: Mapping[str, Any],
-                           grid: Mapping[str, Any], chunk_nodes: int = 65536,
+                           *, grid: Mapping[str, Any], classifier_factory: Callable[[], _Classifier],
+                           chunk_nodes: int = 65536,
                            write_labels_path: str | Path | None = None,
                            read_labels_path: str | Path | None = None) -> dict[str, Any]:
     """Fill strict conductor interiors into two new scalar PAs; caller guards inputs.
 
-    An overlap is fillable only when every participating group has the same voltage.
+    The caller binds the classifier to the verified grid and workpoint. A fresh
+    classifier keeps each fill or reuse count independent.
 
     Grid positions/pitches are in mm and group potentials in volts; chunk size is
     an engineering memory bound. Inputs are immutable verified samples.
@@ -54,8 +63,8 @@ def fill_invalid_scalar_pa(potential_path: str | Path, mask_path: str | Path,
         raise ValueError('input paths refer to the same file')
     if write_labels_path is not None and read_labels_path is not None:
         raise ValueError('cannot write and read labels together')
-    classifier = InvalidNodeClassifier(projection, request, grid)
-    group_keys = sorted(classifier._voltages)
+    classifier = classifier_factory()
+    group_keys = classifier.group_keys
     group_ordinals = {key: index for index, key in enumerate(group_keys)}
     hp, hm = [collision_pa_header(p) for p in paths[:2]]
     if any(h.mode != -2 or h.symmetry != 1 or h.raw_mirror != COLLISION_NOTREFINABLE_FLAG for h in (hp,hm)):

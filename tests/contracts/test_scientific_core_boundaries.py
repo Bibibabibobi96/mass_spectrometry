@@ -312,10 +312,7 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
                 "msplatform.execution.retention", "msplatform.execution.retention.classify_file",
                 "msplatform.execution.retention.file_record", "msplatform.execution.retention.verify_record"}:
             return None
-        if source_module == "msplatform.adapters.simion.scalar_fill" and (
-                target in {"msplatform.assembly.scalar_interiors",
-                           "msplatform.assembly.scalar_interiors.InvalidNodeClassifier"}
-                or ".".join(parts[:4]) == "msplatform.applications.static_field_binding"):
+        if source_module == "msplatform.adapters.simion.scalar_fill" and ".".join(parts[:4]) == "msplatform.applications.static_field_binding":
             return None
         if source_module.startswith("msplatform.adapters.comsol."):
             allowed = allowed | {"assembly", "execution", "physics", "results", "storage"}

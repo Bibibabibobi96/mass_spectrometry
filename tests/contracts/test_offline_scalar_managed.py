@@ -3,6 +3,7 @@ from pathlib import Path
 from dataclasses import replace
 from functools import partial
 from unittest.mock import patch
+from msplatform.assembly.scalar_interiors import InvalidNodeClassifier
 from msplatform.adapters.comsol import assembly_field_export as subject, native_execution
 from tests.contracts import test_comsol_world_scalar_managed as base
 from tests.contracts import test_execution_runtime as execution_fixture
@@ -79,13 +80,13 @@ class SupportOwner(unittest.TestCase):
     live_leases.append(True)
     return actual_postprocess(session,**kwargs)
    with patch.object(RunSession,'run_process',side_effect=AssertionError('native forbidden')),patch.object(subject,'_postprocess_scalar',side_effect=traced_postprocess):
-    first=subject.derive_world_scalar_support(raw1,context=offline,publish_prepared_support=True,artifact_store=offline_store)
-    chain=subject.derive_world_scalar_support(first,context=offline,artifact_store=offline_store)
+    first=subject.derive_world_scalar_support(raw1,context=offline,classifier_factory=InvalidNodeClassifier,publish_prepared_support=True,artifact_store=offline_store)
+    chain=subject.derive_world_scalar_support(first,context=offline,classifier_factory=InvalidNodeClassifier,artifact_store=offline_store)
     self.assertEqual(chain.metadata['original_samples_reference'],raw1.reference)
-    second=subject.derive_world_scalar_support(raw2,context=offline,prepared_support=first.reference,artifact_store=offline_store)
+    second=subject.derive_world_scalar_support(raw2,context=offline,classifier_factory=InvalidNodeClassifier,prepared_support=first.reference,artifact_store=offline_store)
     self.assertEqual(struct.unpack_from('<d',second.data_path('field_v').read_bytes(),56+8*21)[0],-77)
     with self.assertRaisesRegex(ValueError,'identity differs'):
-     subject.derive_world_scalar_support(raw3,context=offline,prepared_support=first.reference,artifact_store=offline_store)
+     subject.derive_world_scalar_support(raw3,context=offline,classifier_factory=InvalidNodeClassifier,prepared_support=first.reference,artifact_store=offline_store)
    for k,v in original.items():self.assertEqual(raw1.data_path(k).read_bytes(),v)
    manifests=list(store.root.glob('assets/native_stage/*/*/runs/*assembly-scalar*/run_manifest.json'));statuses=[json.loads(x.read_text(encoding='utf-8-sig'))['status'] for x in manifests];self.assertCountEqual(statuses,['success','success','success','success','success','success','failed'])
    for m in manifests:

@@ -3556,7 +3556,7 @@ scalar_mask.write_bytes(PaHeader(-2,1,1.,3,3,3,1<<28,*([scalar_pitch]*3)).pack()
 scalar_before=(scalar_input.read_bytes(),scalar_mask.read_bytes())
 with patch('subprocess.Popen',side_effect=AssertionError('scalar support launched a process')):
     scalar_report=installed_scalar_fill.fill_invalid_scalar_pa(scalar_input,scalar_mask,scalar_output,scalar_outmask,
-        projection=installed_comsol_projection,request=scalar_request,grid=scalar_grid,chunk_nodes=7)
+        grid=scalar_grid,classifier_factory=lambda: __import__("msplatform.assembly.scalar_interiors",fromlist=["InvalidNodeClassifier"]).InvalidNodeClassifier(installed_comsol_projection,scalar_request,scalar_grid),chunk_nodes=7)
 scalar_out=scalar_output.read_bytes(); scalar_mask_out=scalar_outmask.read_bytes()
 assert scalar_report['status']=='success' and scalar_report['qualification'] is False
 assert struct.unpack_from('<d',scalar_out,56+13*8)[0]==17. and struct.unpack_from('<d',scalar_mask_out,56+13*8)[0]==1.
@@ -4136,8 +4136,8 @@ with section_timing('offline_scalar_support',sys.argv[2]):
     offline_store=OfflineStore(pathlib.Path(entry['artifact_root']))
     try:
         with offline_patch.object(OfflineSession,'run_process',side_effect=AssertionError('native process forbidden')):
-            first=offline_export.derive_world_scalar_support(entry['raw_scalar_reference'],context=offline_context,publish_prepared_support=True,artifact_store=offline_store)
-            second=offline_export.derive_world_scalar_support(entry['raw_scalar_reference'],context=offline_context,prepared_support=first.reference,artifact_store=offline_store)
+            first=offline_export.derive_world_scalar_support(entry['raw_scalar_reference'],context=offline_context,classifier_factory=__import__('msplatform.assembly.scalar_interiors',fromlist=['InvalidNodeClassifier']).InvalidNodeClassifier,publish_prepared_support=True,artifact_store=offline_store)
+            second=offline_export.derive_world_scalar_support(entry['raw_scalar_reference'],context=offline_context,classifier_factory=__import__('msplatform.assembly.scalar_interiors',fromlist=['InvalidNodeClassifier']).InvalidNodeClassifier,prepared_support=first.reference,artifact_store=offline_store)
         first=offline_open(first.reference,expected_kind='scalar_field_samples')
         second=offline_open(second.reference,expected_kind='scalar_field_samples')
         assert first.data_path('prepared_support_labels').is_file()
