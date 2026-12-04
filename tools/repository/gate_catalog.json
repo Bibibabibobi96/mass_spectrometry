@@ -5148,7 +5148,7 @@
           "reason": "mr_workpoint_actual_consumers"
         },
         {
-          "regex": "^src/msplatform/(?:applications/mr_workpoint_(?:observation|recovery|trial)|components/multi_reflection_tof/workpoint_decisions|results/historical_joint_source)\\.py$",
+          "regex": "^src/msplatform/(?:applications/(?:mr_workpoint_(?:observation|recovery|trial)|historical_centroid_analysis)|components/multi_reflection_tof/workpoint_decisions|results/historical_joint_source)\\.py$",
           "reason": "mr_workpoint_actual_consumers"
         },
         {
@@ -5777,10 +5777,15 @@
               {
                 "exact": "src/msplatform/results/historical_joint_source.py",
                 "reason": "mr_exact_historical_results_reader_consumers"
+              },
+              {
+                "exact": "src/msplatform/applications/historical_centroid_analysis.py",
+                "reason": "mr_historical_centroid_projection_consumer"
               }
             ],
             "modules": [
-              "tests/components/multi_reflection_tof/analysis/test_recorded_joint_trial.py"
+              "tests/components/multi_reflection_tof/analysis/test_recorded_joint_trial.py",
+              "tests/components/multi_reflection_tof/analysis/test_historical_centroid_projection.py"
             ],
             "dependency_profile": "locked"
           },

@@ -704,7 +704,7 @@ z=0方法／设置／时钟拒绝及真实当前producer输出消费。仅证明
 
 现行观测、注册重分析的阶段投影、缓存保护身份与棱镜策略的 I/O 准入由
 `applications.mr_workpoint_observation` 拥有；checkpoint 与原生调用消费这一相同边界。
-冻结 `prepared_joint` 的精确 centroid 解码仅在 `results.historical_joint_source` 中只读提供，
+冻结 `prepared_joint` 的记录守卫由 `results.historical_joint_source` 提供，centroid 指标复核由 `applications.historical_centroid_analysis` 只读执行，
 现行阶段读取拒绝该身份，不能经历史 decoder 启动飞行或参与新工作点决策。
 工作点脚本直接调用该应用的具名路径动作（preclosure、缓存绑定、局部响应刷新、
 实测飞行决策与最终选择）；科学 checkpoint 重建由 `applications.mr_workpoint_recovery`

@@ -73,7 +73,7 @@ class HistoricalCentroidProjectionTests(unittest.TestCase):
                     with hold_historical_centroid_projection(*records[:3],writer_validator=policy):pass
 
     def test_readonly_analysis_never_uses_inert_metadata_as_actual_writer_proof(self):
-        from msplatform.results.historical_joint_source import analyze_historical_centroid_trial
+        from msplatform.applications.historical_centroid_analysis import analyze_historical_centroid_trial
         from msplatform.execution.owner import validate_writer_completion
         with tempfile.TemporaryDirectory() as directory:
             records=fixture(Path(directory)/'inert-history')
@@ -81,7 +81,7 @@ class HistoricalCentroidProjectionTests(unittest.TestCase):
                 with analyze_historical_centroid_trial(*records[:3], writer_validator=validate_writer_completion):pass
 
     def test_analysis_requires_explicit_writer_authority_before_reading(self):
-        from msplatform.results.historical_joint_source import analyze_historical_centroid_trial
+        from msplatform.applications.historical_centroid_analysis import analyze_historical_centroid_trial
         with tempfile.TemporaryDirectory() as directory:
             records=fixture(Path(directory)/'inert-history')
             original={p:p.read_bytes() for p in Path(directory).rglob('*') if p.is_file()}
@@ -93,6 +93,15 @@ class HistoricalCentroidProjectionTests(unittest.TestCase):
             policy.assert_called_once()
             self.assertTrue(policy.call_args.kwargs['require_process_identity'])
             self.assertEqual(original,{p:p.read_bytes() for p in original})
+
+    def test_history_reader_does_not_own_reanalysis_or_launch_a_controller(self):
+        from msplatform.applications import historical_centroid_analysis, mr_condition_execution
+        from msplatform.results import historical_joint_source
+
+        self.assertFalse(hasattr(historical_joint_source, "analyze_historical_centroid_trial"))
+        self.assertFalse(hasattr(historical_joint_source, "load_measured_centroid_closure_target"))
+        self.assertFalse(hasattr(historical_centroid_analysis, "main"))
+        self.assertFalse(hasattr(mr_condition_execution, "analyze_historical_centroid_trial"))
 
     def test_changed_projection_reference_cannot_be_substituted_or_trigger_pa_io(self):
         with tempfile.TemporaryDirectory() as directory:
