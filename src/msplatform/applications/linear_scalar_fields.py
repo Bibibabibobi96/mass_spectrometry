@@ -253,17 +253,16 @@ def admit_linear_samples(
         or geometry.frontend_geometry.get("source_snapshot") != snapshot
     ):
         raise ValueError("model and registered Assembly source differ")
-    compiler = (
-        _compile_static_world_published_model
-        if "producer_validated_members" in geometry.frontend_geometry
-        else compile_prepared_model
-    )
-    rebuilt = compiler(
-        geometry,
-        assembly.components_resolved,
-        drive=document["drive"],
-        physics=document["physics"],
-    )
+    workpoint = dict(drive=document["drive"], physics=document["physics"])
+    if "producer_validated_members" in geometry.frontend_geometry:
+        from msplatform.applications.simion_operations import admit_published_neutral_layout
+
+        rebuilt = _compile_static_world_published_model(
+            geometry, assembly.components_resolved, **workpoint,
+            canonical_neutral_layout=admit_published_neutral_layout(geometry),
+        )
+    else:
+        rebuilt = compile_prepared_model(geometry, assembly.components_resolved, **workpoint)
     if require_prepared_model(rebuilt) != document:
         raise ValueError("model drive differs from canonical Assembly")
     drive = document["drive"]

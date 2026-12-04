@@ -17,7 +17,7 @@ from msplatform import assembly, components
 
 
 class GenericScalarTests(unittest.TestCase):
-    def setUp(self):
+    def setUp(self, *, sealed=False):
         parent = toy_fixture.StaticWorldModelTests(methodName="runTest")
         parent.setUp()
         generic_other_provider.ensure_registered()
@@ -86,12 +86,19 @@ class GenericScalarTests(unittest.TestCase):
             void_witnesses=[[0, 0, 0]],
         )
         compiled = compile_geometry(self.assembly, numerics=numerics)
-        self.model = compile_prepared_model(
-            compiled,
-            self.assembly.components_resolved,
-            drive=self.drive,
-            physics=RF_PHYSICS,
-        )
+        if sealed:
+            from msplatform.adapters.simion.generic_geometry import seal_neutral_geometry_for_publication
+            from msplatform.adapters.simion.prepared_model import _compile_static_world_published_model
+            from msplatform.applications.simion_operations import admit_published_neutral_layout
+            compiled = seal_neutral_geometry_for_publication(compiled)
+            self.model = _compile_static_world_published_model(
+                compiled, self.assembly.components_resolved, drive=self.drive, physics=RF_PHYSICS,
+                canonical_neutral_layout=admit_published_neutral_layout(compiled),
+            )
+        else:
+            self.model = compile_prepared_model(
+                compiled, self.assembly.components_resolved, drive=self.drive, physics=RF_PHYSICS,
+            )
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.fixture = fixtures.CarrierRfPulseScalarAdmissionTests(methodName="runTest")
@@ -191,6 +198,23 @@ class GenericScalarTests(unittest.TestCase):
                 .read_text(encoding="utf8")
             )
             self.samples[name] = dict(reference=ref, request=request, weights=coeff)
+
+    def test_published_sealed_model_keeps_actual_linear_sample_admission(self):
+        sealed_case = GenericScalarTests()
+        self.addCleanup(sealed_case.doCleanups)
+        sealed_case.setUp(sealed=True)
+        self.assertIn("producer_validated_members", sealed_case.model.document["geometry"]["frontend_geometry"])
+        request = dict(geometry_artifact=sealed_case.geometry, model_reference=sealed_case.model_reference,
+                       assembly=sealed_case.assembly, operator=sealed_case.operator, samples=sealed_case.samples)
+        admitted = admit_linear_samples(**request)
+        self.assertEqual(admitted["model_identity_sha256"], sealed_case.model.document["model_identity_sha256"])
+        self.assertEqual(admitted["terms"]["terms"], ["carrier", "pulse", "rf_0"])
+        self.assertEqual(set(admitted["bases"]), {"one", "two"})
+        with self.assertRaisesRegex(ValueError, "model and registered Assembly source differ"):
+            other_composition = copy.deepcopy(sealed_case.assembly.composition_plan["composition"])
+            other_composition["assembly_definition_id"] = "other_toy_assembly"
+            other = assembly.assemble(other_composition, sealed_case.assembly.components)
+            admit_linear_samples(**dict(request, assembly=other))
 
     def test_published_products_span_and_refuse_missing(self):
         before = copy.deepcopy(self.samples)
