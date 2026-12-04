@@ -2205,6 +2205,15 @@ Invoke-GateCatalogCommand -Command $command -RepoRoot $PWD.Path -PythonExe __PYT
             self.assertTrue(expected <= set(selection["Modules"]))
             self.assertEqual(len(selection["Modules"]), len(set(selection["Modules"])))
 
+    def test_step_export_source_selects_current_outlet_and_installation(self) -> None:
+        source = "src/msplatform/compute/cad.py"
+        [selection] = self.selections(REPO_ROOT, [
+            dict(stage="machine_contracts", paths=[source]),
+        ])
+        self.assertIn("tests/contracts/test_single_step_outlet.py", selection["Modules"])
+        self.assertIn("tests/contracts/test_cad_geometry_only_dispatch.py", selection["Modules"])
+        self.assertIn("tests/contracts/test_installed_scientific_core.py", selection["Modules"])
+
     def test_support_file_matches_exact_path(self) -> None:
         script = (
             ". " + powershell_literal(REPO_ROOT / "tools/repository/gate_catalog_support.ps1") + "; "
