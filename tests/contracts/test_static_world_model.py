@@ -2,8 +2,8 @@
 import copy
 import unittest
 from msplatform import assembly, components
-from msplatform.adapters.simion.generic_geometry import compile_generic_collision_geometry
 from msplatform.adapters.simion.prepared_model import RF_PHYSICS
+from msplatform.applications.capability_planning import compile_admitted_simion_geometry
 from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from tests.contracts.test_support.registered_component import ensure_registered
 
@@ -16,7 +16,7 @@ class StaticWorldModelTests(unittest.TestCase):
         recipe=dict(schema_version=5,role='assembly_composition',assembly_definition_id='toy_integration',assembly_frame_id='world',position_tolerance_mm=1e-6,angular_tolerance_rad=1e-6,instances=[dict(instance_id='first',component_id='toy_registered',transform=pose(0)),dict(instance_id='second',component_id='toy_registered',transform=pose(10))],connections=[],containments=[])
         self.assembly=assembly.assemble(recipe,{'first':a,'second':b})
         self.numerics=dict(representation='neutral_world_collision',domain=dict(frame_id='world',minimum_mm=[-5,-5,-5],maximum_mm=[20,5,5]),pitch_mm=1,boundary='native_zero_neumann',metal_witnesses=[dict(instance_id='first',electrode_group_id='body',gu=[5,5,5]),dict(instance_id='second',electrode_group_id='body',gu=[15,5,5])],void_witnesses=[[0,0,0]])
-        self.compiled=compile_generic_collision_geometry(self.assembly,numerics=self.numerics)
+        self.compiled=compile_admitted_simion_geometry(self.assembly,numerics=self.numerics)
         self.drive=dict(groups={'first':{'body':dict(kind='static',voltage_v=1.25)},'second':{'body':dict(kind='static',voltage_v=0)}},clock=dict(clock_epoch_id='test',authority_sha256='0'*64,phase_reference_instrument_time_us=0))
 
     def test_shared_exterior_drives_real_world_geometry_without_solver_overrides(self):

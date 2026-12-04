@@ -7,7 +7,6 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
-from msplatform.components.geometry_members import assembly_geometry_members
 from msplatform.components.shape_query import query_members
 from msplatform.adapters.simion.assembly_geometry import _render_assembly_members_gem
 from .model_types import CompiledSimionGeometry
@@ -20,16 +19,6 @@ def validate_neutral_world_numerics(numerics: Mapping[str, Any]) -> None:
         raise ValueError('generic collision numerics require explicit world domain, pitch, boundary and vacuum witness')
     if numerics['boundary'] != 'native_zero_neumann':
         raise ValueError('generic collision electrode scan currently supports native_zero_neumann only')
-
-
-def compile_generic_collision_geometry(assembly: Any, *, numerics: Mapping[str, Any]) -> CompiledSimionGeometry:
-    """Compile one source-validated world grid; no native operation or field solve."""
-    validate_neutral_world_numerics(numerics)
-    snapshot = dict(composition_plan=copy.deepcopy(assembly.composition_plan),
-                    components_resolved=copy.deepcopy(assembly.components_resolved),
-                    components_source=copy.deepcopy(assembly.components_source))
-    members = assembly_geometry_members(snapshot)
-    return _compile_generic_from_members(snapshot, numerics=numerics, members=members)
 
 
 def _compile_generic_from_members(snapshot, *, numerics, members):
@@ -122,16 +111,6 @@ def validate_neutral_multi_domain_numerics(numerics: Mapping[str, Any]) -> None:
     entries = numerics['domains']
     if not isinstance(entries, list) or not entries:
         raise ValueError('at least one multi-domain collision declaration required')
-
-
-def compile_generic_multi_domain_geometry(assembly: Any, *, numerics: Mapping[str, Any]) -> CompiledSimionGeometry:
-    """Compile complete disjoint instance domains."""
-    validate_neutral_multi_domain_numerics(numerics)
-    snapshot = dict(composition_plan=copy.deepcopy(assembly.composition_plan),
-                    components_resolved=copy.deepcopy(assembly.components_resolved),
-                    components_source=copy.deepcopy(assembly.components_source))
-    members = assembly_geometry_members(snapshot)
-    return _compile_multi_from_members(snapshot, numerics=numerics, members=members)
 
 
 def _compile_multi_from_members(snapshot, *, numerics, members):

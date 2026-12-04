@@ -28,12 +28,6 @@ def compile_geometry(assembly: SplitGeometryFacts, *, numerics: Mapping[str, Any
 
 def compile_assembly_geometry(assembly: Any, *, numerics: Mapping[str, Any], split_facts: SplitGeometryFacts | None = None) -> CompiledSimionGeometry:
     """Compile native geometry specifications only; no source, writes, solve or Fly."""
-    if isinstance(numerics, Mapping) and numerics.get("representation") == "neutral_multi_domain_collision":
-        from msplatform.adapters.simion.generic_geometry import compile_generic_multi_domain_geometry
-        return compile_generic_multi_domain_geometry(assembly, numerics=numerics)
-    if isinstance(numerics, Mapping) and numerics.get("representation") == "neutral_world_collision":
-        from msplatform.adapters.simion.generic_geometry import compile_generic_collision_geometry
-        return compile_generic_collision_geometry(assembly, numerics=numerics)
     plan = assembly.composition_plan
     selected = plan["scope"]["instance_ids"]
     if not isinstance(split_facts, SplitGeometryFacts):

@@ -3,7 +3,7 @@ import copy
 import unittest
 from unittest.mock import patch
 
-from msplatform.adapters.simion import generic_geometry, prepared_model
+from msplatform.adapters.simion import assembly_geometry, prepared_model
 from msplatform.applications.capability_planning import compile_admitted_simion_geometry
 from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.applications.simion_operations import (
@@ -43,7 +43,7 @@ class NeutralPreparedAdmissionTests(unittest.TestCase):
                     return capabilities(dict(schema_version=1, operation='prepare_model',
                                              arguments=dict(args, **overrides)))
 
-                with patch.object(generic_geometry, 'assembly_geometry_members',
+                with patch.object(assembly_geometry, 'assembly_geometry_members',
                                   side_effect=AssertionError('raw adapter must not resolve an Assembly')):
                     public = capability()
                     self.assertEqual(public['contract_status'], 'accepted')

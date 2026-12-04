@@ -101,23 +101,28 @@ print(module.__file__)
         self.assertEqual(Path(result.stdout.strip()).resolve(), root / 'src/msplatform/adapters/simion/geometry_compiler.py')
 
     def test_real_neutral_authoring_projects_members_before_the_adapter(self):
-        from msplatform.adapters.simion import generic_geometry
-        from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
+        from dataclasses import asdict
+        from msplatform.adapters.simion import assembly_geometry, generic_geometry, geometry_compiler
+        from msplatform.io.file_identity import canonical_json_sha256
 
+        self.assertFalse(hasattr(generic_geometry, 'compile_generic_collision_geometry'))
+        self.assertFalse(hasattr(generic_geometry, 'compile_generic_multi_domain_geometry'))
+        self.assertFalse(hasattr(generic_geometry, 'assembly_geometry_members'))
         design, world, multi = current_neutral_numerics()
-        for name, numerics in (('world', world), ('multi', multi)):
+        # Complete geometry/GEM artifacts from the fixed pre-retirement dispatcher.
+        for name, numerics, expected in (
+            ('world', world, 'DC5A7D1434B75168E1089239233F838E34FB139A26901207758C3843A909516E'),
+            ('multi', multi, '62A079DF2E4DDE67C71080324107FD7C54E69A11CCCC0421E7862A9858B68CD3'),
+        ):
             with self.subTest(name=name):
-                baseline = compile_assembly_geometry(design, numerics=numerics)
+                with self.assertRaisesRegex(ValueError, 'requires explicit admitted physical facts'):
+                    geometry_compiler.compile_assembly_geometry(design, numerics=numerics)
                 frozen = copy.deepcopy((design.composition_plan, design.components_resolved,
                                         design.components_source, numerics))
-                with (patch.object(generic_geometry, 'assembly_geometry_members',
-                                   side_effect=AssertionError('adapter must not re-enter provider projection')),
-                      patch.object(generic_geometry, 'compile_generic_collision_geometry',
-                                   side_effect=AssertionError('world authoring must not enter replay')),
-                      patch.object(generic_geometry, 'compile_generic_multi_domain_geometry',
-                                   side_effect=AssertionError('multi authoring must not enter replay'))):
+                with patch.object(assembly_geometry, 'assembly_geometry_members',
+                                  side_effect=AssertionError('adapter must not re-enter provider projection')):
                     actual = compile_admitted_simion_geometry(design, numerics=numerics)
-                self.assertEqual(actual, baseline)
+                self.assertEqual(canonical_json_sha256(asdict(actual)), expected)
                 self.assertEqual((design.composition_plan, design.components_resolved,
                                   design.components_source, numerics), frozen)
                 if name == 'world':
@@ -129,7 +134,7 @@ print(module.__file__)
                 from msplatform.applications.simion_operations import _seal_neutral_geometry_for_publication
 
                 sealed = _seal_neutral_geometry_for_publication(actual)
-                with patch.object(generic_geometry, 'assembly_geometry_members',
+                with patch.object(assembly_geometry, 'assembly_geometry_members',
                                   side_effect=AssertionError('cold checking must not reopen providers')):
                     from msplatform.adapters.simion.geometry_plan import plan_geometry_build
                     from msplatform.adapters.simion.resources import STRUCTURAL_SEEDS
@@ -164,7 +169,7 @@ print(module.__file__)
                     self.assertEqual(capabilities(dict(query, arguments=injected))['contract_status'], 'rejected')
 
     def test_public_raw_build_capability_admits_members_before_technical_plan(self):
-        from msplatform.adapters.simion import generic_geometry, geometry_plan
+        from msplatform.adapters.simion import assembly_geometry, geometry_plan
         from msplatform.adapters.simion.resources import STRUCTURAL_SEEDS
         from msplatform.capabilities import capabilities
         from msplatform.components.geometry_members import assembly_geometry_members
@@ -191,7 +196,7 @@ print(module.__file__)
                     returned.append(result)
                     return result
 
-                with (patch.object(generic_geometry, 'assembly_geometry_members',
+                with (patch.object(assembly_geometry, 'assembly_geometry_members',
                                    side_effect=AssertionError('raw capability planner entered Assembly from adapter')),
                       patch.object(geometry_plan, 'plan_geometry_build', side_effect=observed),
                       patch('msplatform.execution.owner.run_managed_stage',
@@ -232,7 +237,7 @@ print(module.__file__)
         import tempfile
         from dataclasses import asdict
         from types import SimpleNamespace
-        from msplatform.adapters.simion import generic_geometry
+        from msplatform.adapters.simion import assembly_geometry
         from msplatform.applications.simion_operations import build_geometry
         from msplatform.components import geometry_members
 
@@ -253,7 +258,7 @@ print(module.__file__)
             ):
                 with self.subTest(role=numerics['representation']):
                     compiled = compile_admitted_simion_geometry(design, numerics=numerics)
-                    with (patch.object(generic_geometry, 'assembly_geometry_members', create=True,
+                    with (patch.object(assembly_geometry, 'assembly_geometry_members',
                                        side_effect=AssertionError('geometry adapter re-entered the Assembly owner')),
                           patch('msplatform.execution.owner.run_managed_stage',
                                 side_effect=RuntimeError('reached native owner; not executed')) as owner):

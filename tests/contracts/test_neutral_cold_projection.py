@@ -10,7 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from tests.contracts import test_static_world_model as fixture
-from msplatform.adapters.simion import generic_geometry
+from msplatform.adapters.simion import assembly_geometry, generic_geometry
 from msplatform.adapters.simion import prepared_model as model
 from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.applications.simion_operations import _seal_neutral_geometry_for_publication, admit_published_neutral_layout
@@ -194,7 +194,7 @@ print("COLD_MODEL="+json.dumps(m.document,sort_keys=True))
                     false_proof = publish_fixture(f'{slot}-wrong-proof', damaged)
                     self.assertEqual(open_artifact(legacy, expected_kind='geometry_artifact').reference, legacy)
                     store = object()
-                    with (patch.object(generic_geometry, 'assembly_geometry_members',
+                    with (patch.object(assembly_geometry, 'assembly_geometry_members',
                                        side_effect=AssertionError('native prepare re-entered unsealed adapter fallback')),
                           patch.object(operations, '_native_store_scope', return_value=nullcontext(store)) as scope,
                           patch('msplatform.execution.owner.run_managed_stage',
