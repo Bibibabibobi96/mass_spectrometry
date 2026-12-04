@@ -1142,7 +1142,14 @@ class SameSolverNumericalConvergenceTests(unittest.TestCase):
             store, context = self.make_store_comparison_fixture(root)
             run_id = "20261129_120000__analysis__python__rf-store-convergence"
             output = root / "convergence-result.json"
-            invocation = subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", "-m", "msplatform",
+            source_root = REPO_ROOT / "src"
+            cli = (
+                "import runpy, sys; from pathlib import Path; "
+                "root = Path(sys.argv.pop(1)).resolve(); sys.path.insert(0, str(root)); "
+                "import msplatform; assert Path(msplatform.__file__).resolve().is_relative_to(root); "
+                "runpy.run_module('msplatform', run_name='__main__', alter_sys=True)"
+            )
+            invocation = subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", "-c", cli, str(source_root),
                 "rf-numerical-convergence", "--solver", "simion", "--run-id", run_id,
                 "--baseline-manifest", str(_store_manifest(store, "baseline")),
                 "--refined-manifest", str(_store_manifest(store, "refined")),

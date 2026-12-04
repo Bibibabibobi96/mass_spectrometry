@@ -6,8 +6,10 @@ from functools import partial
 from importlib.resources import files
 import json
 from pathlib import Path
+from typing import Any
 
 from msplatform.components.rf_multipole.numerical_convergence import evaluate_numerical_convergence
+from msplatform.components.rf_multipole.particle_source_binding import resolve_binding
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.inputs import freeze_file, resolve_python_module_sources
 from msplatform.execution.native_source_guard import guard_store_manifests
@@ -21,12 +23,81 @@ from msplatform.results.rf_numerical_convergence import read_comparison_inputs
 from msplatform.results.rf_particle_event_census import write_particle_event_census
 
 
+def _config_input_path(config: dict[str, Any], name: str) -> Path:
+    value = Path(config["inputs"][name])
+    if value.is_absolute():
+        return value.resolve()
+    return (Path(config["project_root"]) / value).resolve()
+
+
+def _recompute_source_binding(
+    config: dict[str, Any],
+    expected_representation: str,
+    policy_path: Path,
+) -> dict[str, Any]:
+    required = {
+        "particle_table",
+        "consumed_particle_table",
+        "source_ion11",
+        "source_canonical10",
+        "particle_bundle_metadata",
+        "particle_source_family",
+        "particle_source_distribution",
+        "resolved_design",
+    }
+    if not required.issubset(config.get("inputs", {})):
+        raise ValueError("run config lacks paired particle source inputs")
+    consumed = _config_input_path(config, "particle_table")
+    if consumed != _config_input_path(config, "consumed_particle_table"):
+        raise ValueError("run config particle_table is not the consumed source")
+    binding = resolve_binding(
+        _config_input_path(config, "particle_bundle_metadata"),
+        _config_input_path(config, "particle_source_family"),
+        _config_input_path(config, "particle_source_distribution"),
+        _config_input_path(config, "resolved_design"),
+        str(config["operating_point"]),
+        int(config["particles"]),
+        expected_representation,
+        consumed,
+        policy_path=policy_path,
+    )
+    if binding["representation_equivalence"] != "PASS":
+        raise ValueError("paired particle representation equivalence failed")
+    provenance = config.get("provenance", {})
+    scalar_fields = (
+        "source_sample_family_sha256",
+        "source_family_sha256",
+        "distribution_sha256",
+        "latent_sha256",
+        "coordinate_mapping_version",
+        "operating_point_id",
+        "particle_count",
+        "representation",
+        "consumed_sha256",
+        "ion11_sha256",
+        "canonical10_sha256",
+        "representation_equivalence",
+    )
+    for field in scalar_fields:
+        if str(provenance.get(field)) != str(binding[field]):
+            raise ValueError(f"run provenance differs from recomputed {field}")
+    for field in (
+        "n1000_parent",
+        "ion11_n1000_parent",
+        "canonical10_n1000_parent",
+    ):
+        if provenance.get(field) != binding[field]:
+            raise ValueError(f"run provenance differs from recomputed {field}")
+    return binding
+
+
 def compare_recorded_runs(baseline_manifest: Path, refined_manifest: Path, contract: Path,
                           particle_count_policy: Path, *, comsol_numerics: Path | None = None,
                           simion_numerics: Path | None = None) -> dict:
     """Read exact records, then use the same scientific decision and independent census."""
     return evaluate_numerical_convergence(read_comparison_inputs(baseline_manifest,
-        refined_manifest, contract, particle_count_policy, comsol_numerics=comsol_numerics,
+        refined_manifest, contract, particle_count_policy, admit_source_binding=_recompute_source_binding,
+        comsol_numerics=comsol_numerics,
         simion_numerics=simion_numerics))
 
 

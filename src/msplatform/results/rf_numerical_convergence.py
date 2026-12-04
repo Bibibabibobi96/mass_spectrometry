@@ -7,11 +7,10 @@ import json
 import math
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Callable
 from msplatform.io.file_identity import file_sha256 as sha256
 from msplatform.io.manifest_records import validate_source_run_identity
 from msplatform.analysis.particle_state_comparison import load_event_table
-from msplatform.components.rf_multipole.particle_source_binding import resolve_binding
 
 
 def verify_record(name: str, record: dict[str, Any]) -> Path:
@@ -363,74 +362,6 @@ def numerical_pair(
     return baseline, refined
 
 
-def config_input_path(config: dict[str, Any], name: str) -> Path:
-    value = Path(config["inputs"][name])
-    if value.is_absolute():
-        return value.resolve()
-    return (Path(config["project_root"]) / value).resolve()
-
-
-def recompute_source_binding(
-    config: dict[str, Any],
-    expected_representation: str,
-    policy_path: Path,
-) -> dict[str, Any]:
-    required = {
-        "particle_table",
-        "consumed_particle_table",
-        "source_ion11",
-        "source_canonical10",
-        "particle_bundle_metadata",
-        "particle_source_family",
-        "particle_source_distribution",
-        "resolved_design",
-    }
-    if not required.issubset(config.get("inputs", {})):
-        raise ValueError("run config lacks paired particle source inputs")
-    consumed = config_input_path(config, "particle_table")
-    if consumed != config_input_path(config, "consumed_particle_table"):
-        raise ValueError("run config particle_table is not the consumed source")
-    binding = resolve_binding(
-        config_input_path(config, "particle_bundle_metadata"),
-        config_input_path(config, "particle_source_family"),
-        config_input_path(config, "particle_source_distribution"),
-        config_input_path(config, "resolved_design"),
-        str(config["operating_point"]),
-        int(config["particles"]),
-        expected_representation,
-        consumed,
-        policy_path=policy_path,
-    )
-    if binding["representation_equivalence"] != "PASS":
-        raise ValueError("paired particle representation equivalence failed")
-    provenance = config.get("provenance", {})
-    scalar_fields = (
-        "source_sample_family_sha256",
-        "source_family_sha256",
-        "distribution_sha256",
-        "latent_sha256",
-        "coordinate_mapping_version",
-        "operating_point_id",
-        "particle_count",
-        "representation",
-        "consumed_sha256",
-        "ion11_sha256",
-        "canonical10_sha256",
-        "representation_equivalence",
-    )
-    for field in scalar_fields:
-        if str(provenance.get(field)) != str(binding[field]):
-            raise ValueError(f"run provenance differs from recomputed {field}")
-    for field in (
-        "n1000_parent",
-        "ion11_n1000_parent",
-        "canonical10_n1000_parent",
-    ):
-        if provenance.get(field) != binding[field]:
-            raise ValueError(f"run provenance differs from recomputed {field}")
-    return binding
-
-
 def load_pa_core_inventory(manifest: dict[str, Any]) -> dict[str, dict[str, Any]]:
     inventory_path, _ = find_record(manifest.get("outputs", []), "SHA256SUMS.csv")
     with inventory_path.open(encoding="utf-8-sig", newline="") as handle:
@@ -462,7 +393,9 @@ def load_pa_core_inventory(manifest: dict[str, Any]) -> dict[str, dict[str, Any]
 
 
 def read_comparison_inputs(baseline_manifest: Path, refined_manifest: Path, contract: Path,
-                           particle_count_policy: Path, *, comsol_numerics: Path | None = None,
+                           particle_count_policy: Path, *,
+                           admit_source_binding: Callable[[dict[str, Any], str, Path], dict[str, Any]],
+                           comsol_numerics: Path | None = None,
                            simion_numerics: Path | None = None) -> dict:
     args = SimpleNamespace(baseline_manifest=baseline_manifest,refined_manifest=refined_manifest,
         contract=contract,particle_count_policy=particle_count_policy,
@@ -554,10 +487,10 @@ def read_comparison_inputs(baseline_manifest: Path, refined_manifest: Path, cont
         expected_representation = (
             "canonical10" if solver == "SIMION" else "ion11"
         )
-        baseline_binding = recompute_source_binding(
+        baseline_binding = admit_source_binding(
             baseline_config, expected_representation, args.particle_count_policy
         )
-        refined_binding = recompute_source_binding(
+        refined_binding = admit_source_binding(
             refined_config, expected_representation, args.particle_count_policy
         )
         if (
