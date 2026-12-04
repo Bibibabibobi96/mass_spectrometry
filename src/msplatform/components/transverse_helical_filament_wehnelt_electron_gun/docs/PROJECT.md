@@ -162,10 +162,8 @@ ArtifactStore，其run布局、来源保护、保留和恢复遵循[生命周期
 
 ## 构建准入与软件验证
 
-普通build-only编译结果固定baseline、numerical_modes、resolved_model及build-only mode，经
-`--compiled-inputs`交给真实公共CLI，不再选择当前默认或调用旧runner。适配器验证逐项文件身份并调用
-canonical resolver比较完整resolved；缺件、重复、路径漂移、字节篡改和过期输入均失败关闭。科学输入
-不包含checkout测试、仓库门禁工具或`pyproject.toml`。
+公共 build-only CLI 接受显式 baseline、numerical modes 和粒子数，在创建运行环境与 Store 前严格校验；
+组件 resolver 负责科学合同，模型通过受管 Store 发布。科学输入不包含仓库测试和门禁工具。
 
 实际native资源继续由`model_execution`的现有freezer从所选安装包取得，由run owner登记和保护。
 profile的`action=build`且科学结果未评价；`wehnelt_verify.ps1`继续独立验证软件。真实owner回归同时

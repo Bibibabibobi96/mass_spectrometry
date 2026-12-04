@@ -20,21 +20,21 @@ class RegistryProfileTests(unittest.TestCase):
         path = PROJECT_ROOT / "config/project.json"
         project = json.loads(path.read_text(encoding="utf-8"))
         validate_descriptor(project, path, REPO_ROOT)
-        execution = json.loads((PROJECT_ROOT / project["contracts"]["execution"]).read_text(encoding="utf-8"))
-        profile = execution["profiles"][0]
-        self.assertEqual(profile["mode"], "build_only_smoke")
-        self.assertEqual(profile["action"], "build")
-        self.assertNotIn("qualification_support", profile)
-        self.assertEqual([step["step_id"] for step in profile["steps"]], ["commercial_build_only"])
-        step = profile["steps"][0]
-        self.assertEqual(step["shell"], "python")
-        self.assertEqual(step["entrypoint"], "src/msplatform/cli.py")
-        self.assertIsNone(step["run_id_template"])
-        self.assertEqual(profile["supported_operating_points"][0]["mass"], {"value": ELECTRON_MASS_U, "unit": "Da"})
-        self.assertIn("does not run either solver", " ".join(profile["limitations"]))
+        self.assertIsNone(project["contracts"]["execution"])
+        self.assertFalse((PROJECT_ROOT / "config/execution_profiles.json").exists())
+        self.assertIn("wehnelt_thermal_electron_transport", [c["capability_id"] for c in project["capabilities"]])
         self.assertFalse((REPO_ROOT / "src/msplatform/workflows/resources/wehnelt_build_only.ps1").exists())
         self.assertFalse((REPO_ROOT / "src/msplatform/adapters/comsol/matlab/build_wehnelt_build_only_task.m").exists())
         self.assertFalse((REPO_ROOT / "src/msplatform/adapters/comsol/matlab/write_wehnelt_build_only_report.m").exists())
+
+    def test_retired_compiled_inputs_are_rejected(self) -> None:
+        from msplatform.cli import _build_parser
+        with self.assertRaises(SystemExit):
+            _build_parser().parse_args(["wehnelt-build-only", "--baseline", "baseline.json",
+                "--numerical-modes", "modes.json", "--particle-count", "1",
+                "--compiled-inputs", "old.json",
+                "--execution-environment", "env.json", "--environment-profile", "local",
+                "--workspace", "workspace", "--artifact-root", "store"])
 
     def test_registered_profile_compiles_to_public_store_entry(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -74,20 +74,11 @@ class RegistryProfileTests(unittest.TestCase):
                 "environment_profile": "local",
                 "artifact_root": str(artifact_root),
             }
-            incomplete = dict(bindings)
-            del incomplete["artifact_root"]
-            blocked = compile_execution(plan_path, registry, incomplete)
-            self.assertEqual(blocked["status"], "NEEDS_RUNTIME_INPUTS")
-            self.assertFalse(blocked["safe_to_execute"])
-            self.assertIn("artifact_root", " ".join(blocked["blockers"]))
             compiled = compile_execution(plan_path, registry, bindings)
-            self.assertEqual(compiled["status"], "EXECUTION_READY", compiled["blockers"])
-            command = compiled["commands"][0]
-            self.assertEqual(command["argv"][1:4], ["-m", "msplatform.cli", "wehnelt-build-only"])
-            self.assertEqual(Path(command["entrypoint"]), REPO_ROOT / "src/msplatform/cli.py")
-            self.assertIsNone(command["run_id"])
-            self.assertEqual(command["arguments"][command["arguments"].index("--artifact-root") + 1],
-                             str(artifact_root))
+            self.assertEqual(compiled["status"], "NEEDS_IMPLEMENTATION")
+            self.assertFalse(compiled["safe_to_execute"])
+            self.assertFalse(compiled.get("commands"))
+
 
 
 if __name__ == "__main__":

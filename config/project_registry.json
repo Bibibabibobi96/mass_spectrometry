@@ -32,7 +32,7 @@
     },
     {
       "descriptor": "src/msplatform/components/transverse_helical_filament_wehnelt_electron_gun/config/project.json",
-      "sha256": "56AB05DE4E9C1DCE9E50EEB2669E4ADD0D6B9E7AE974F131026C8F3191B25119"
+      "sha256": "CCA0F24160DF272EF364E797F3518AE0FAE5EE2246E613619FA8EBB5A3F580BA"
     }
   ],
   "projects": [
@@ -831,7 +831,7 @@
         "resolved": "config/resolved_model.json",
         "analysis": null,
         "interface": null,
-        "execution": "config/execution_profiles.json",
+        "execution": null,
         "design_variables": null,
         "optimization_envelope": null
       },

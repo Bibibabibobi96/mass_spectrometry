@@ -11,15 +11,14 @@
 | 构建、模型树与 GUI 验收 | [COMSOL 实施说明](docs/COMSOL.md) |
 | 物理输入与数值模式 | [baseline](config/baseline.json)、[numerical_modes](config/numerical_modes.json) |
 | 生成唯一 MATLAB 输入 | [resolve_contract.py](resolve_contract.py) → [resolved_model.json](config/resolved_model.json) |
-| 组件发现与可执行能力 | [project.json](config/project.json)、[execution_profiles.json](config/execution_profiles.json) |
+| 组件发现与可执行能力 | [project.json](config/project.json) |
 | 静态检查 | [wehnelt_verify.ps1](../../../../tools/repository/wehnelt_verify.ps1) |
 | 选型及旧谱系 | [历史索引](../../../../docs/history/projects/transverse_helical_filament_wehnelt_electron_gun/README.md) |
 
 ## 执行与产物
 
-注册 profile 直接调用现有公共 CLI：`python -m msplatform.cli wehnelt-build-only`。它消费编译后的
-`--compiled-inputs`，并要求显式 `--execution-environment`、`--environment-profile`、`--workspace` 和
-`--artifact-root`；实际编译命令由 `execution_profiles.json` 生成，不保留第二套 PowerShell owner。
+公共 CLI `python -m msplatform.cli wehnelt-build-only` 接受显式 `--baseline`、`--numerical-modes`、
+`--particle-count`，以及 `--execution-environment`、`--environment-profile`、`--workspace` 和 `--artifact-root`。
 CLI 加载真实 `ExecutionContext` 和 `ArtifactStore`，再调用公共 Python operation；run 身份由 Store
 后端生成，不能把规划 run ID 当作原生生产 run ID。
 

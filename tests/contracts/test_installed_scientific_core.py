@@ -1951,9 +1951,18 @@ for flag in ('budget', 'run-id', 'source-id', 'workspace', 'python', 'powershell
 rf_parsed = installed_cli._build_parser().parse_args(rf_parser_args)
 assert rf_parsed.command == 'rf-stationary' and rf_parsed.stationary_command == 'solve-comsol'
 wehnelt_parser_args = ['wehnelt-build-only']
-for flag in ('compiled-inputs', 'execution-environment', 'environment-profile', 'workspace', 'artifact-root'):
+for flag in ('baseline', 'numerical-modes', 'execution-environment', 'environment-profile', 'workspace', 'artifact-root'):
     wehnelt_parser_args.extend(['--'+flag, 'explicit-fixture'])
+wehnelt_parser_args.extend(['--particle-count', '1'])
 assert installed_cli._build_parser().parse_args(wehnelt_parser_args).command == 'wehnelt-build-only'
+try:
+    installed_cli._build_parser().parse_args(wehnelt_parser_args + ['--compiled-inputs', 'old.json'])
+except SystemExit as exc:
+    assert exc.code != 0
+else:
+    raise AssertionError('retired Wehnelt compiled input was accepted')
+import msplatform.compute.wehnelt_model as installed_wehnelt_compute
+assert not hasattr(installed_wehnelt_compute, 'load_compiled_wehnelt_inputs')
 # Gas preflight uses the same component inputs as the direct calculation; no solver runs here.
 from msplatform.capabilities import capabilities as installed_capabilities
 from msplatform.components import dual_cone_tandem_quadrupole as installed_cone

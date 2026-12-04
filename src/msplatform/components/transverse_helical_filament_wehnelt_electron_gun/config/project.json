@@ -32,7 +32,7 @@
     "resolved": "config/resolved_model.json",
     "analysis": null,
     "interface": null,
-    "execution": "config/execution_profiles.json",
+    "execution": null,
     "design_variables": null,
     "optimization_envelope": null
   },

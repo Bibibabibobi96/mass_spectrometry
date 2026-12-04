@@ -9,7 +9,6 @@ from unittest.mock import Mock, patch
 
 from msplatform import cli
 from msplatform.adapters.comsol import model_execution, wehnelt_model
-from tests.components.transverse_helical_filament_wehnelt_electron_gun.test_input_admission import write_compiled_inputs
 from tests.contracts.test_support.comsol_model import InertComsolSession
 
 PROJECT = Path(__file__).resolve().parents[2] / "src/msplatform/components/transverse_helical_filament_wehnelt_electron_gun"
@@ -63,7 +62,9 @@ class WehneltModelTests(unittest.TestCase):
     def test_registered_entry_loads_context_and_explicit_store(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            bundle = write_compiled_inputs(root)
+            baseline_path, modes_path = (root / "baseline.json", root / "numerical_modes.json")
+            for path, document in zip((baseline_path, modes_path), inputs(), strict=True):
+                path.write_text(json.dumps(document), encoding="utf-8")
             environment = root / "environment.json"
             workspace = root / "workspace"
             artifact_root = root / "store"
@@ -75,7 +76,8 @@ class WehneltModelTests(unittest.TestCase):
                     patch("builtins.print"):
                 status = cli.main([
                     "wehnelt-build-only",
-                    "--compiled-inputs", str(bundle),
+                    "--baseline", str(baseline_path), "--numerical-modes", str(modes_path),
+                    "--particle-count", "1",
                     "--execution-environment", str(environment),
                     "--environment-profile", "local",
                     "--workspace", str(workspace),
@@ -90,15 +92,19 @@ class WehneltModelTests(unittest.TestCase):
                 context=context, artifact_store=store_type.return_value,
             )
 
-    def test_registered_entry_rejects_stale_input_before_creating_store(self):
+    def test_registered_entry_rejects_invalid_input_before_creating_store(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            bundle = write_compiled_inputs(root, stale_resolved=True)
-            with patch("msplatform.storage.ArtifactStore") as store_type, \
+            baseline_path, modes_path = (root / "baseline.json", root / "numerical_modes.json")
+            baseline_path.write_text("{}", encoding="utf-8")
+            modes_path.write_text(json.dumps(inputs()[1]), encoding="utf-8")
+            with patch("msplatform.execution.context.load_environment", return_value=object()), \
+                    patch("msplatform.storage.ArtifactStore") as store_type, \
                     patch.object(wehnelt_model, "build_wehnelt_model") as operation:
                 with self.assertRaises(SystemExit) as caught:
                     cli.main([
-                        "wehnelt-build-only", "--compiled-inputs", str(bundle),
+                        "wehnelt-build-only", "--baseline", str(baseline_path), "--numerical-modes", str(modes_path),
+                        "--particle-count", "1",
                         "--execution-environment", str(root / "environment.json"),
                         "--environment-profile", "local", "--workspace", str(root / "workspace"),
                         "--artifact-root", str(root / "store"),

@@ -181,16 +181,16 @@ def _run_rf_stationary(args):
 
 
 def _run_wehnelt_build_only(args) -> int:
-    """Compose the registered Wehnelt inputs, deployment and explicit Store."""
+    """Submit author inputs directly to the Wehnelt model calculation."""
     from msplatform.compute.api import calculate
-    from msplatform.compute.wehnelt_model import BUILD_ONLY_MODE, WehneltBuildRequest, load_compiled_wehnelt_inputs
+    from msplatform.compute.wehnelt_model import WehneltBuildRequest
     from msplatform.execution.context import load_environment
     from msplatform.storage import ArtifactStore
 
-    baseline, modes, count = load_compiled_wehnelt_inputs(args.compiled_inputs.absolute())
+    request = WehneltBuildRequest.from_files(args.baseline, args.numerical_modes,
+                                             evidence_particle_count=args.particle_count)
     context = load_environment(args.execution_environment.absolute(), workspace=args.workspace.absolute(),
                                profile=args.environment_profile)
-    request = WehneltBuildRequest(baseline, modes, BUILD_ONLY_MODE, count)
     product = calculate(request, context=context, artifact_store=ArtifactStore(args.artifact_root.absolute()))
     print(json.dumps(product.reference, ensure_ascii=False, allow_nan=False, indent=2))
     return 0
@@ -1145,7 +1145,9 @@ def _build_parser() -> argparse.ArgumentParser:
     events.add_argument("--recorded-source-key", required=True, help="exact source member of the recorded manifest")
     events.add_argument("--output", type=Path, required=True)
     wehnelt = commands.add_parser("wehnelt-build-only", help="build and cold-reopen the unsolved Wehnelt model")
-    wehnelt.add_argument("--compiled-inputs", type=Path, required=True)
+    wehnelt.add_argument("--baseline", type=Path, required=True)
+    wehnelt.add_argument("--numerical-modes", type=Path, required=True)
+    wehnelt.add_argument("--particle-count", type=int, required=True)
     wehnelt.add_argument("--execution-environment", type=Path, required=True)
     wehnelt.add_argument("--environment-profile", required=True)
     wehnelt.add_argument("--workspace", type=Path, required=True)

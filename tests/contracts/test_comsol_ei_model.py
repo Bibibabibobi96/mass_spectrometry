@@ -22,7 +22,6 @@ from msplatform.execution.processes import ProcessExecutionError
 from msplatform.execution.resources import resource_path
 from msplatform.io.manifest_records import file_record
 from msplatform.results.artifacts import open_artifact
-from tests.components.transverse_helical_filament_wehnelt_electron_gun.test_input_admission import write_compiled_inputs
 from tests.contracts.test_support.comsol_model import InertComsolSession, inert_native
 from tests.contracts.test_comsol_wehnelt_model import inputs as wehnelt_inputs
 
@@ -162,7 +161,9 @@ class EiModelTests(unittest.TestCase):
                     if action_name == "build_wehnelt_model":
                         registration = root / "registration"
                         registration.mkdir()
-                        compiled_inputs = write_compiled_inputs(registration)
+                        baseline_path, modes_path = (registration / "baseline.json", registration / "numerical_modes.json")
+                        for path, document in zip((baseline_path, modes_path), documents, strict=True):
+                            path.write_text(json.dumps(document), encoding="utf-8")
                         deployment = root / "environment.json"
                         deployment.write_text(json.dumps(dict(
                             schema_version=1, role="execution_environment",
@@ -174,7 +175,8 @@ class EiModelTests(unittest.TestCase):
                             profiles={"local": {"stage_policy_path": str(policy)}},
                         )), encoding="utf-8")
                         registered_arguments = [
-                            "--compiled-inputs", str(compiled_inputs),
+                            "--baseline", str(baseline_path), "--numerical-modes", str(modes_path),
+                            "--particle-count", "1",
                             "--execution-environment", str(deployment),
                             "--environment-profile", "local",
                             "--workspace", str(context.workspace),
