@@ -67,7 +67,7 @@ class MultiIpScheduleTests(unittest.TestCase):
   with self.assertRaisesRegex(ValueError,'span'):compile_linear_terms(projection,document['drive'],dict(list(samples.items())[1:]))
 
   # Rename and declaration reorder preserve instance-scoped physical authority.
-  from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry as compile_geometry
+  from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_geometry
   rename={'ion_processor':'z_first','second_ip':'a_second'}
   new_recipe=copy.deepcopy(recipe);new_recipe['instances'].reverse()
   for row in new_recipe['instances']:row['instance_id']=rename[row['instance_id']]

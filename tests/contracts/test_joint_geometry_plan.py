@@ -1,7 +1,7 @@
 """Joint public geometry routing and source-free owner plans."""
 from __future__ import annotations
 
-from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
+from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_assembly_geometry
 from msplatform.applications.capability_planning import compile_admitted_simion_geometry
 
 import copy

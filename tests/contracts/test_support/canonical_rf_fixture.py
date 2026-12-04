@@ -23,7 +23,7 @@ def make_assembly(names=('first','second'), reverse=False):
 
 
 def compile_case(obj, members):
-    from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry as compile_geometry
+    from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_geometry
     from msplatform.components.shape_query import query_members
     origin=[-15,-15,-5];groups={}
     for member in members:

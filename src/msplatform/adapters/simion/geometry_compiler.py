@@ -36,17 +36,6 @@ def compile_assembly_geometry(assembly: Any, *, numerics: Mapping[str, Any], spl
         return compile_generic_collision_geometry(assembly, numerics=numerics)
     plan = assembly.composition_plan
     selected = plan["scope"]["instance_ids"]
-    if selected and all(plan["components"][name]["component_id"] == "rf_multipole_ion_optics" for name in selected):
-        from msplatform.adapters.simion.rf_compiler import compile_independent_multipoles
-        return compile_independent_multipoles(
-            dict(composition_plan=plan, components_resolved=assembly.components_resolved),
-            numerics=copy.deepcopy(dict(numerics)),
-        )
-    if selected and all(plan["components"][name]["component_id"] == "orthogonal_accelerator" for name in selected):
-        from msplatform.adapters.simion.oa_compiler import compile_independent_accelerators
-        return compile_independent_accelerators(
-            dict(composition_plan=plan, components_resolved={name:assembly.components_resolved[name] for name in selected}),
-            numerics=copy.deepcopy(dict(numerics)))
     if not isinstance(split_facts, SplitGeometryFacts):
         raise ValueError("split assembly compilation requires explicit admitted physical facts")
     facts = split_facts.document

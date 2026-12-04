@@ -40,6 +40,17 @@ def compile_admitted_simion_geometry(instrument, *, numerics, split_facts=None):
             {'rf_multipole_ion_optics', 'ion_processor', 'multi_reflection_tof'})):
         from msplatform.applications.mr_geometry_admission import compile_admitted_mr_geometry
         return compile_admitted_mr_geometry(instrument, numerics=copy.deepcopy(dict(numerics)))
+    if families in ({'orthogonal_accelerator'}, {'rf_multipole_ion_optics'}):
+        fresh = Assembly(plan, instrument.components)
+        if families == {'orthogonal_accelerator'}:
+            from msplatform.adapters.simion.oa_compiler import compile_independent_accelerators as independent
+            components = {name: fresh.components_resolved[name] for name in selected}
+        else:
+            from msplatform.adapters.simion.rf_compiler import compile_independent_multipoles as independent
+            components = fresh.components_resolved
+        canonical = fresh.composition_plan
+        return independent(dict(composition_plan=canonical, components_resolved=components),
+                           numerics=copy.deepcopy(dict(numerics)), canonical_plan=canonical)
     if len(selected) == 2 and families == {'rf_multipole_ion_optics', 'ion_processor'}:
         from msplatform.adapters.simion.ip_compiler import compile_ip_assembly_geometry as render
     elif len(selected) == 2 and families == {'rf_multipole_ion_optics', 'orthogonal_accelerator'}:
@@ -88,9 +99,9 @@ def select_native_capability_plan(operation: str, result: dict, *, compile_geome
         validator = partial(compile_geometry, compile_admitted_simion_geometry, split_geometry_facts_if_selected)
         scope = "native_geometry_specifications_not_built"
     elif operation == "prepare_model":
-        from msplatform.adapters.simion.prepared_model import compile_prepared_model
+        from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
         from msplatform.assembly.models.oa_tof.split_geometry import split_geometry_facts_if_selected
-        validator = partial(prepare_model, compile_prepared_model, split_geometry_facts_if_selected)
+        validator = partial(prepare_model, compile_admitted_prepared_model, split_geometry_facts_if_selected)
         scope = "pure_drive_physics_binding_not_native_preparation"
         result["execution_prerequisites"] = ["published_geometry", "verified_clock_records", "execution_owner_and_stage_policy", "explicit_SIMION"]
     elif operation == "solve_fields":

@@ -69,7 +69,7 @@ class GenericScalarTests(unittest.TestCase):
                 },
             },
         )
-        from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry as compile_geometry
+        from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_geometry
         from msplatform.adapters.simion.prepared_model import compile_prepared_model, RF_PHYSICS
 
         numerics = dict(

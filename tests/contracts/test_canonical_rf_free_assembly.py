@@ -1,7 +1,7 @@
 """Canonical complete two-RF Assembly pure software evidence."""
 import copy,unittest
 from msplatform import assembly
-from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry as compile_geometry
+from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_geometry
 from msplatform.assembly.geometry_primitives import world_bounds
 from tests.contracts.test_support.canonical_rf_fixture import make_assembly,compile_case
 

@@ -43,11 +43,14 @@ def _finite(value: Any, label: str) -> float:
     return float(value)
 
 
-def _authorities(compiled: CompiledSimionGeometry, components: Mapping[str, dict]) -> tuple:
+def _authorities(compiled: CompiledSimionGeometry, components: Mapping[str, dict], *, canonical_plan) -> tuple:
     if not isinstance(compiled, CompiledSimionGeometry):
         raise TypeError('prepared model requires compiled SIMION geometry')
     geometry = compiled.frontend_geometry
     plan = geometry['composition_plan']
+    if geometry.get('role') in {'simion_independent_oa_geometry', 'simion_independent_rf_geometry'}:
+        if not isinstance(canonical_plan, Mapping) or canonical_plan != plan:
+            raise ValueError('independent model requires its admitted canonical plan')
     if geometry.get('role') == 'simion_independent_oa_geometry':
         from msplatform.adapters.simion.oa_compiler import compile_independent_accelerators
         selected = plan['scope']['instance_ids']
@@ -58,7 +61,7 @@ def _authorities(compiled: CompiledSimionGeometry, components: Mapping[str, dict
                 component_domains={name: dict(cell_mm_xyz=domain['cell_mm_xyz'], pa_bounds_mm=domain['bounds_mm'],
                     **({key: domain[key] for key in ('symmetry', 'surface')} if 'symmetry' in domain else {}))
                     for name, domain in geometry['numerical_domains'].items()},
-                electrode_group_native_ids=geometry['electrode_bindings']))
+                electrode_group_native_ids=geometry['electrode_bindings']), canonical_plan=canonical_plan)
         if asdict(actual) != asdict(compiled):
             raise ValueError('independent OA geometry differs from its canonical providers')
         return selected
@@ -72,7 +75,7 @@ def _authorities(compiled: CompiledSimionGeometry, components: Mapping[str, dict
         actual = compile_independent_multipoles(dict(composition_plan=plan, components_resolved=snapshots),
             numerics=dict(component_domains={name: dict(cell_mm_xyz=domain['cell_mm_xyz'])
                 for name, domain in geometry['numerical_domains'].items()},
-                electrode_group_native_ids=geometry['electrode_bindings']))
+                electrode_group_native_ids=geometry['electrode_bindings']), canonical_plan=canonical_plan)
         if asdict(actual) != asdict(compiled):
             raise ValueError('independent RF geometry differs from its canonical providers')
         return selected
@@ -87,13 +90,13 @@ def _rf_groups(compiled, components_resolved, selected):
 
 
 def project_resolved_drive(compiled: CompiledSimionGeometry, components_resolved: Mapping[str, dict], *,
-                           clock: Mapping[str, Any], pulse: Mapping[str, Any] | None = None) -> dict:
+                           clock: Mapping[str, Any], pulse: Mapping[str, Any] | None = None, canonical_plan=None) -> dict:
     """Expand defaults from the same actual providers; timing/clock stay explicit.
 
     The returned author input is mutable. Changing it does not change geometry
     or any existing model. Compilation validates it and makes a fresh snapshot.
     """
-    multipoles = _authorities(compiled, components_resolved)
+    multipoles = _authorities(compiled, components_resolved, canonical_plan=canonical_plan)
     if compiled.frontend_geometry.get('role') == 'simion_independent_oa_geometry':
         raise ValueError('independent OA requires explicit caller-authored group drives; no voltage defaults exist')
     groups = _rf_groups(compiled, components_resolved, multipoles)
@@ -379,7 +382,7 @@ def _compile_split_model(compiled, components, *, drive, physics, split_facts):
     return CompiledPreparedModel(json.dumps(document, sort_keys=True, separators=(",", ":"), allow_nan=False))
 
 def compile_prepared_model(compiled: CompiledSimionGeometry, components_resolved: Mapping[str, dict], *,
-                           drive: Mapping[str, Any], physics: Mapping[str, Any], split_facts=None) -> CompiledPreparedModel:
+                           drive: Mapping[str, Any], physics: Mapping[str, Any], split_facts=None, canonical_plan=None) -> CompiledPreparedModel:
     """Return a complete physical-drive snapshot, not a solved/published artifact."""
     if compiled.frontend_geometry.get("role") == "simion_split_oa_tof_geometry":
         return _compile_split_model(compiled, components_resolved, drive=drive, physics=physics, split_facts=split_facts)
@@ -400,7 +403,7 @@ def compile_prepared_model(compiled: CompiledSimionGeometry, components_resolved
         return compile_oa_mr_model(compiled, components_resolved, drive=drive, physics=physics)
     if compiled.frontend_geometry.get('role') == 'simion_rf_ip_geometry':
         return _compile_rf_ip_model(compiled, components_resolved, drive=drive, physics=physics)
-    selected = _authorities(compiled, components_resolved)
+    selected = _authorities(compiled, components_resolved, canonical_plan=canonical_plan)
     independent_oa = compiled.frontend_geometry.get('role') == 'simion_independent_oa_geometry'
     if not isinstance(physics, Mapping) or dict(physics) != RF_PHYSICS:
         raise ValueError('independent component physics/boundary policy is unsupported')

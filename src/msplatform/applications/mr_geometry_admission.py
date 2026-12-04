@@ -126,7 +126,7 @@ def compile_admitted_mr_geometry(
             local_numerics["electrode_group_native_ids"] = {instance: copy.deepcopy(mappings[instance])}
         local_assets[instance] = render(
             {"composition_plan": local_plan, "components_resolved": {instance: components[instance]}},
-            numerics=local_numerics,
+            numerics=local_numerics, canonical_plan=local_plan,
         )
     member_rows = assembly_geometry_members(
         dict(composition_plan=plan, components_resolved=components, components_source=assembly.components_source)

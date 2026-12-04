@@ -2,7 +2,7 @@
 from __future__ import annotations
 from msplatform.applications.assembly_fields import admit_split_field_facts
 
-from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
+from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_assembly_geometry
 
 import copy
 import json

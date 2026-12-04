@@ -341,7 +341,9 @@ def prepare_model(geometry: OpenedArtifact | Mapping[str, Any], *, drive: Mappin
     import json
     from uuid import uuid4
     from msplatform.adapters.simion.model_types import CompiledSimionGeometry
-    from msplatform.adapters.simion.prepared_model import project_resolved_drive, compile_prepared_model
+    from msplatform.applications.prepared_model_admission import (
+        project_admitted_resolved_drive, compile_admitted_prepared_model,
+    )
     from msplatform.applications.simion_model_execution import execute_model
     from msplatform.adapters.simion.resources import structural_seed_path
     from msplatform.adapters.simion import native_completion
@@ -449,7 +451,7 @@ def prepare_model(geometry: OpenedArtifact | Mapping[str, Any], *, drive: Mappin
             groups = {name: scientific_multipole_drive(components[name], maps[name]) for name in selected}
         expanded = dict(groups=groups, clock=clock)
     else:
-        expanded = project_resolved_drive(compiled, components, clock=clock, pulse=drive["pulse"])
+        expanded = project_admitted_resolved_drive(compiled, components, clock=clock, pulse=drive["pulse"])
     if "groups" in drive:
         expanded["groups"] = copy.deepcopy(drive["groups"])
     if static_world:
@@ -464,7 +466,16 @@ def prepare_model(geometry: OpenedArtifact | Mapping[str, Any], *, drive: Mappin
         model = _compile_static_world_published_model(compiled, components, drive=expanded, physics=physics,
             canonical_neutral_layout=admit_published_neutral_layout(compiled))
     else:
-        model = compile_prepared_model(compiled, components, drive=expanded, physics=physics, split_facts=split_geometry_facts_if_selected(dict(composition_plan=compiled.frontend_geometry.get("composition_plan", {}), components_resolved=components)))
+        model = compile_admitted_prepared_model(compiled, components, drive=expanded, physics=physics, split_facts=split_geometry_facts_if_selected(dict(composition_plan=compiled.frontend_geometry.get("composition_plan", {}), components_resolved=components)))
+    model_admission_sources = []
+    if independent_oa or independent_rf:
+        package = Path(__file__).resolve().parents[1]
+        adapter = 'oa_compiler.py' if independent_oa else 'rf_compiler.py'
+        model_admission_sources = [file_record(path, 'required_evidence') for path in (
+            package/'applications/prepared_model_admission.py',
+            package/'adapters/simion/prepared_model.py',
+            package/'adapters/simion'/adapter,
+        )]
     model_provider_sources={}
     if compiled.frontend_geometry.get('role') == 'simion_neutral_multi_domain_collision_geometry':
         model_provider_sources={name:file_record(path,'required_evidence') for name,path in multi_domain_source_paths(compiled).items()}
@@ -480,7 +491,8 @@ def prepare_model(geometry: OpenedArtifact | Mapping[str, Any], *, drive: Mappin
             payload=dict(action="prepare_model", geometry=source.reference, model=model.document,
                          clock_authority=clock_reference, stage_policy=stage),
             committed_new_bytes=stage["limits"]["transient_run_directory_bytes"],
-            commitment_inputs=[policy_record, contract_record, epoch_record, *model_provider_sources.values()], retention=stage["artifact_retention"],
+            commitment_inputs=[policy_record, contract_record, epoch_record, *model_admission_sources,
+                *model_provider_sources.values()], retention=stage["artifact_retention"],
             expected_operation_ids=ids,
             operation_dependencies={name: [ids[index-1]] for index, name in enumerate(ids) if index},
             action=partial(execute_model, model=model, geometry_reference=source.reference, seed_record=seed,

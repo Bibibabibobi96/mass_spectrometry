@@ -14,7 +14,8 @@ from msplatform.contracts.particle_physics import AMU_KG,ELEMENTARY_CHARGE_C,kin
 from tests.contracts.test_simion_rf_prepared_model import rf_inputs
 from tests.contracts.test_component_particle_state import valid_row
 from tests.contracts.test_simion_prepared_model import LUA
-from msplatform.adapters.simion.prepared_model import compile_prepared_model,RF_PHYSICS
+from msplatform.adapters.simion.prepared_model import RF_PHYSICS
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
 from msplatform.adapters.simion.rf_tracing_program import render_rf_controls
 from msplatform.adapters.simion.tracing_workbench import plan_rf_tracing_workbench
@@ -25,7 +26,7 @@ from msplatform.io.manifest_records import file_record
 
 def rf_tracing_case():
     compiled,components,drive=rf_inputs()
-    model=compile_prepared_model(compiled,components,drive=drive,physics=RF_PHYSICS)
+    model=compile_admitted_prepared_model(compiled,components,drive=drive,physics=RF_PHYSICS)
     clock={key:drive['clock'][key] for key in ['clock_epoch_id','authority_sha256']}
     names=compiled.frontend_geometry['composition_plan']['scope']['instance_ids']
     rows=[];records={}

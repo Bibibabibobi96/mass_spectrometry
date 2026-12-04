@@ -15,7 +15,7 @@ from msplatform.adapters.comsol.assembly_electrostatic_model import validate_req
 from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.inputs.tracing_author import read_trace_author
 from msplatform.applications.scalar_world_tracing import compile_scalar_inputs
-from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
+from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_assembly_geometry
 from msplatform.adapters.simion.prepared_model import compile_prepared_model
 
 

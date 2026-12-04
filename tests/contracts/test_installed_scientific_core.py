@@ -3257,7 +3257,7 @@ from unittest.mock import patch
 from msplatform import assembly as assembly_api, components as component_api, examples as example_api
 from msplatform import particle_release as particle_release_api
 from msplatform.applications import simion_operations as simion_api
-from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
+from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_assembly_geometry
 from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
 from msplatform.applications.assembly_fields import admit_split_field_facts
 with patch('subprocess.Popen', side_effect=AssertionError('hidden native action')), \
@@ -3334,7 +3334,8 @@ with patch('subprocess.Popen', side_effect=AssertionError('hidden native action'
     else:
         raise AssertionError('COMSOL geometry accepted a clipped domain before native admission')
     from msplatform.adapters.simion.oa_compiler import _extent
-    from msplatform.adapters.simion.prepared_model import compile_prepared_model, RF_PHYSICS
+    from msplatform.adapters.simion.prepared_model import RF_PHYSICS, compile_prepared_model
+    from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model, project_admitted_resolved_drive
     oa_domains = {}
     for instance, design in oa_assembly.components_resolved.items():
         from msplatform.components.orthogonal_accelerator.geometry_members import iter_geometry_members
@@ -3342,12 +3343,13 @@ with patch('subprocess.Popen', side_effect=AssertionError('hidden native action'
         bounds = {axis+suffix:fn(b[i][j] for b in extents)+margin for i,axis in enumerate('xyz')
                   for suffix,j,fn,margin in [('_min',0,min,-1.),('_max',1,max,1.)]}
         oa_domains[instance] = dict(cell_mm_xyz=dict(x=.25,y=.25,z=.1),pa_bounds_mm=bounds)
-    oa_geometry = compile_assembly_geometry(oa_assembly, numerics=dict(component_domains=oa_domains))
+    from msplatform.applications.capability_planning import compile_admitted_simion_geometry
+    oa_geometry = compile_admitted_simion_geometry(oa_assembly, numerics=dict(component_domains=oa_domains))
     oa_drive = dict(clock=dict(clock_epoch_id='installed-OA-model',authority_sha256='A'*64,
         phase_reference_instrument_time_us=0.),groups={instance:{group:dict(kind='static',
         voltage_v=0. if group=='grounded_shield' else 1234.+index) for index,group in enumerate(mapping)}
         for instance,mapping in oa_geometry.frontend_geometry['electrode_bindings'].items()})
-    oa_model = compile_prepared_model(oa_geometry, oa_assembly.components_resolved, drive=oa_drive, physics=RF_PHYSICS)
+    oa_model = compile_admitted_prepared_model(oa_geometry, oa_assembly.components_resolved, drive=oa_drive, physics=RF_PHYSICS)
     assert oa_model.document['field_status']=='not_solved' and oa_model.document['source_status']=='not_requested'
     assert set(oa_model.document['drive']['groups'])=={'two','three'} and 'downstream_geometry' not in oa_model.document
     assert not oa_model.document['geometry']['downstream_specs']
@@ -3359,22 +3361,21 @@ with patch('subprocess.Popen', side_effect=AssertionError('hidden native action'
     assert oa_field_graph['expected_operation_ids']==['materialize_geometry','refine_two','refine_three','audit_fields']
     assert plan_fields_execution(oa_model,numerics=dict(refine_policy='vendor_default'),reuse_fields_reference={})['expected_operation_ids']==['audit_fields']
     oa_invalid=copy.deepcopy(oa_drive);oa_invalid['groups']['two'].pop('repeller')
-    try: compile_prepared_model(oa_geometry,oa_assembly.components_resolved,drive=oa_invalid,physics=RF_PHYSICS)
+    try: compile_admitted_prepared_model(oa_geometry,oa_assembly.components_resolved,drive=oa_invalid,physics=RF_PHYSICS)
     except ValueError: pass
     else: raise AssertionError('installed OA model accepted a missing actual group')
     rf_only = assembly_api.assemble(actual_assembly.composition_plan['composition'], actual_components,
         local_scope=dict(instance_ids=['multipole'], research_scope='installed independent RF only',
                          boundary_assumptions='explicit local scope; retain complete parent'))
-    rf_geometry = compile_assembly_geometry(rf_only, numerics=dict(component_domains={
+    rf_geometry = compile_admitted_simion_geometry(rf_only, numerics=dict(component_domains={
         'multipole':dict(cell_mm_xyz=dict(x=.2,y=.2,z=.1))}))
     assert rf_geometry.frontend_geometry['role'] == 'simion_independent_rf_geometry'
     assert set(rf_geometry.frontend_gems) == {'multipole'} and not rf_geometry.downstream_specs
-    from msplatform.adapters.simion.prepared_model import compile_prepared_model, project_resolved_drive, RF_PHYSICS
     rf_model_components = {name:rf_geometry.components_resolved[name] for name in rf_geometry.frontend_geometry['composition_plan']['scope']['instance_ids']}
-    rf_model_drive = project_resolved_drive(rf_geometry, rf_model_components,
+    rf_model_drive = project_admitted_resolved_drive(rf_geometry, rf_model_components,
         clock=dict(clock_epoch_id='installed-RF-model-fixture', authority_sha256='A'*64,
                    phase_reference_instrument_time_us=0.))
-    rf_model = compile_prepared_model(rf_geometry, rf_model_components, drive=rf_model_drive, physics=RF_PHYSICS)
+    rf_model = compile_admitted_prepared_model(rf_geometry, rf_model_components, drive=rf_model_drive, physics=RF_PHYSICS)
     assert 'pulse' not in rf_model.document['drive'] and 'downstream_geometry' not in rf_model.document
     assert rf_model.document['native_frame_id'] == rf_geometry.frontend_geometry['composition_plan']['assembly_frame_id']
     assert rf_model.document['field_status'] == 'not_solved' and rf_model.document['source_status'] == 'not_requested'

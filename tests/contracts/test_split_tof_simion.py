@@ -1,6 +1,6 @@
 from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
 from tests.contracts.test_support.split_rf_fixture import compiled_split_facts
-from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
+from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_assembly_geometry
 from msplatform.applications.assembly_fields import admit_split_field_facts
 import copy
 import tempfile

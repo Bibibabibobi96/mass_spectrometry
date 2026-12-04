@@ -15,7 +15,8 @@ from msplatform.adapters.simion.field_bank import field_bank
 from msplatform.results.field_bundle_records import require_frontend_field_members
 from msplatform.applications.field_admission import require_downstream_reuse
 from msplatform.adapters.simion.field_identity import working_point_member_id
-from msplatform.adapters.simion.prepared_model import compile_prepared_model, model_geometry, require_prepared_model
+from msplatform.adapters.simion.prepared_model import model_geometry, require_prepared_model
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.adapters.simion.model_execution import _clock_reference
 from msplatform.adapters.simion.native_plans import plan_solve_fields
 from msplatform.io.file_identity import canonical_json_sha256
@@ -59,7 +60,7 @@ def admit_simion_field_reference(inputs: Mapping[str, Any], *, reference: Mappin
     drive = field_reference_drive(inputs['drive'])
     drive.pop('clock_authority')
     drive['clock'].update(clock_epoch_id=clock_authority['clock_epoch_id'], authority_sha256=clock_authority['authority']['sha256'])
-    requested = compile_prepared_model(compiled, instrument.components_resolved, drive=drive, physics=inputs['physics'], split_facts=split_facts)
+    requested = compile_admitted_prepared_model(compiled, instrument.components_resolved, drive=drive, physics=inputs['physics'], split_facts=split_facts)
     expected = require_prepared_model(expected_model)
     if _json(expected) != _json(require_prepared_model(requested)):
         raise ValueError('expected model differs from the frozen trace composition, drive, geometry or physics')

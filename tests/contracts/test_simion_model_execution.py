@@ -12,7 +12,8 @@ import unittest
 from unittest.mock import patch
 
 from tests.contracts.test_simion_prepared_model import model_inputs, oa_model_inputs, LUA
-from msplatform.adapters.simion.prepared_model import compile_prepared_model, PHYSICS
+from msplatform.adapters.simion.prepared_model import PHYSICS
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.applications.simion_model_execution import execute_model, _protected_source
 from msplatform.adapters.simion.model_execution import _clock_reference
 from msplatform.adapters.simion.native_plans import plan_model_preparation
@@ -94,8 +95,8 @@ def _clock_authority_reference(root):
 def model_plan(root, *, independent_oa=False, independent_rf=False, rf_instance_id=None):
     if independent_rf:
         from tests.contracts.test_simion_geometry_compiler import independent_rf_inputs
-        from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry as compile_geometry
-        from msplatform.adapters.simion.prepared_model import project_resolved_drive
+        from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_geometry
+        from msplatform.applications.prepared_model_admission import project_admitted_resolved_drive
         assembly, numerics = independent_rf_inputs()
         if rf_instance_id is not None:
             from msplatform.assembly import assemble
@@ -106,7 +107,7 @@ def model_plan(root, *, independent_oa=False, independent_rf=False, rf_instance_
                                          'second': assembly.components['second']})
             numerics['component_domains'][rf_instance_id] = numerics['component_domains'].pop('first')
         compiled = compile_geometry(assembly, numerics=numerics)
-        drive = project_resolved_drive(compiled, assembly.components_resolved,
+        drive = project_admitted_resolved_drive(compiled, assembly.components_resolved,
             clock=dict(clock_epoch_id='model_fixture_epoch', authority_sha256='A'*64,
                        phase_reference_instrument_time_us=0.))
     else:
@@ -128,7 +129,7 @@ def model_plan(root, *, independent_oa=False, independent_rf=False, rf_instance_
     from msplatform.adapters.simion.prepared_model import RF_PHYSICS
     components = assembly.components_resolved if independent_component else assembly['components_resolved']
     from tests.contracts.test_support.split_rf_fixture import compiled_split_facts
-    model = compile_prepared_model(compiled, components, drive=drive, physics=RF_PHYSICS if independent_component else PHYSICS,
+    model = compile_admitted_prepared_model(compiled, components, drive=drive, physics=RF_PHYSICS if independent_component else PHYSICS,
         split_facts=None if independent_component else compiled_split_facts(compiled))
     assets = {}
     source = root/'source'

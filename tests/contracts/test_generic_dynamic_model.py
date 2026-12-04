@@ -12,7 +12,7 @@ from tests.contracts.test_support import (
     generic_other_provider,
 )
 from msplatform import assembly, components
-from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry as compile_geometry
+from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_geometry
 from msplatform.adapters.simion.prepared_model import (
     compile_prepared_model,
     render_model_configuration,

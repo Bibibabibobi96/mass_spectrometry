@@ -4,7 +4,7 @@ import unittest
 
 from msplatform import assembly, components, examples
 from msplatform.adapters.simion.assembly_geometry import _pieces
-from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry as compile_geometry
+from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_geometry
 from msplatform.applications.simion_operations import admit_published_neutral_layout
 from msplatform.components.geometry_members import assembly_geometry_members
 from msplatform.components.shape_query import query_members

@@ -40,7 +40,7 @@ class MultiIpPublicFieldTests(unittest.TestCase):
   large=case.compile_complete(assembly);g=large.frontend_geometry;offset=[9960,7745,9990]
   witnesses=[dict(instance_id=x['instance_id'],electrode_group_id=x['electrode_group_id'],gu=[n-d for n,d in zip(x['gu'],offset,strict=True)]) for x in g['metal_witnesses']]
   frame=assembly.composition_plan['assembly_frame_id'];num=dict(representation='neutral_world_collision',domain=dict(frame_id=frame,minimum_mm=[-4,-225.5,-1],maximum_mm=[24,-34,7]),pitch_mm=.1,boundary='native_zero_neumann',metal_witnesses=witnesses,void_witnesses=[[0,0,0],[40,1907,40]])
-  from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
+  from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_assembly_geometry
   compiled=compile_assembly_geometry(assembly,numerics=num);self.assertEqual(len(compiled.frontend_geometry['members']),30)
   snapshot=dict(composition_plan=assembly.composition_plan,components_resolved=assembly.components_resolved,components_source=assembly.components_source)
   projection=project_assembly_geometry(snapshot,outer_box_mm={'min':[-1000]*3,'max':[1000]*3});groups=[(r['instance_id'],r['electrode_group_id']) for r in projection['electrode_groups']]

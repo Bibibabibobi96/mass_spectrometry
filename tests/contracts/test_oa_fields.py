@@ -14,6 +14,7 @@ from msplatform.applications import field_admission as field_closure
 from msplatform.adapters.simion import rf_fields as family_plan
 from msplatform.adapters.simion import assembly_fields as field_execution
 from msplatform.applications import simion_model_execution as model_execution
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.io.manifest_records import file_record
 from msplatform.results.artifacts import open_artifact
 from tests.contracts.test_simion_rf_fields import InertFieldSession, execute, store_scope, publish_terminal_state
@@ -164,7 +165,7 @@ class OaFieldTests(unittest.TestCase):
             drive['clock']['clock_epoch_id']='different_explicit_clock'
             for rows in drive['groups'].values(): rows['repeller']['on_voltage_v']+=123.
             compiled=model_api.model_geometry(source.model)
-            changed=model_api.compile_prepared_model(compiled,document['components_resolved'],drive=drive,physics=model_api.RF_PHYSICS)
+            changed=compile_admitted_prepared_model(compiled,document['components_resolved'],drive=drive,physics=model_api.RF_PHYSICS)
             self.assertEqual(family_plan.rf_spatial_identity(changed,source.native_assets,**kwargs),original)
             varied=dict(kwargs,numerics=dict(refine_policy='explicit_convergence',convergence_v=dict(two=.001,three=.002)))
             self.assertNotEqual(family_plan.rf_spatial_identity(source.model,source.native_assets,**varied),original)

@@ -9,7 +9,8 @@ from msplatform.contracts.particle_physics import kinetic_energy_ev
 from msplatform.adapters.simion.rf_tracing_program import render_rf_controls
 from tests.contracts.test_simion_prepared_model import oa_model_inputs
 from tests.contracts.test_simion_rf_tracing import rf_tracing_case
-from msplatform.adapters.simion.prepared_model import compile_prepared_model, RF_PHYSICS
+from msplatform.adapters.simion.prepared_model import RF_PHYSICS
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.adapters.simion.tracing_execution import plan_tracing_execution
 import unittest
 
@@ -22,7 +23,7 @@ def oa_tracing_case(pulse_mode="timed"):
             for name,row in list(groups.items()):
                 if row['kind']=='pulse':groups[name]=dict(kind='static',voltage_v=row['off_voltage_v'])
     elif pulse_mode!='timed':drive['pulse']={'mode':pulse_mode}
-    model=compile_prepared_model(compiled,instrument.components_resolved,drive=drive,physics=RF_PHYSICS)
+    model=compile_admitted_prepared_model(compiled,instrument.components_resolved,drive=drive,physics=RF_PHYSICS)
     _,_,packet,clocks,propagation,numerics=rf_tracing_case()
     names=compiled.frontend_geometry['composition_plan']['scope']['instance_ids']
     packet=copy.deepcopy(packet)

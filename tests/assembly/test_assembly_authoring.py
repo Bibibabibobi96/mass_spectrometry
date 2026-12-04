@@ -1,6 +1,6 @@
 """Current Assembly composition authoring and a sealed historical geometry witness."""
 
-from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
+from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_assembly_geometry
 from contextlib import redirect_stderr, redirect_stdout
 import copy
 import hashlib

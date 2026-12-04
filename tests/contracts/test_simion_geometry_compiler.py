@@ -2,7 +2,7 @@
 from __future__ import annotations
 from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
 
-from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
+from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_assembly_geometry
 
 import copy
 import hashlib

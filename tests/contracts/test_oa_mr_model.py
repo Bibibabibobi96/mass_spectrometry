@@ -1,6 +1,6 @@
 """Complete source-free OA–MR model from real providers; no SIMION."""
 
-from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
+from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_assembly_geometry
 import copy
 import json
 import tempfile

@@ -16,8 +16,9 @@ import unittest
 from tests.contracts.test_simion_geometry_compiler import compiler_inputs
 from msplatform.adapters.simion.geometry_compiler import compile_geometry
 from msplatform.adapters.simion.prepared_model import (
-    PHYSICS, compile_prepared_model, project_resolved_drive, render_model_configuration, require_prepared_model,
+    PHYSICS, compile_prepared_model, render_model_configuration, require_prepared_model,
 )
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model, project_admitted_resolved_drive
 from msplatform.adapters.simion.native_plans import plan_solve_fields, plan_downstream_solve
 from msplatform.adapters.simion.resources import native_resource_path
 
@@ -38,7 +39,7 @@ def model_inputs(root):
 
 def oa_model_inputs():
     from tests.contracts.test_oa_geometry_compiler import oa_inputs
-    from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry as compile_independent_geometry
+    from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_independent_geometry
     assembly, numerics = oa_inputs()
     compiled = compile_independent_geometry(assembly, numerics=numerics)
     groups = {instance: {group: dict(kind='static', voltage_v=0. if group == 'grounded_shield' else 100.+index)
@@ -73,7 +74,7 @@ class PreparedModelTests(unittest.TestCase):
         from msplatform.adapters.simion.prepared_model import RF_PHYSICS
         assembly, _, compiled, drive = oa_model_inputs()
         before = copy.deepcopy(compiled)
-        model = compile_prepared_model(compiled, assembly.components_resolved, drive=drive, physics=RF_PHYSICS)
+        model = compile_admitted_prepared_model(compiled, assembly.components_resolved, drive=drive, physics=RF_PHYSICS)
         document = require_prepared_model(model)
         self.assertEqual(compiled, before)
         self.assertEqual(document['field_status'], 'not_solved')
@@ -87,7 +88,7 @@ class PreparedModelTests(unittest.TestCase):
             self.assertEqual(row['native_targets'], [dict(domain=row['instance_id'],
                 electrode_id=compiled.frontend_geometry['electrode_bindings'][row['instance_id']][row['electrode_group_id']])])
         with self.assertRaisesRegex(ValueError, 'explicit caller-authored'):
-            project_resolved_drive(compiled, assembly.components_resolved, clock=drive['clock'])
+            project_admitted_resolved_drive(compiled, assembly.components_resolved, clock=drive['clock'])
         with self.assertRaises(ValueError):
             plan_solve_fields(model, numerics={}, field_facts=admit_split_field_facts(model, rf_reference_voltage_v=({}).get("rf_reference_voltage_v")))
 
@@ -105,15 +106,15 @@ class PreparedModelTests(unittest.TestCase):
             elif mode == 'clock': invalid['clock']['authority_sha256'] = 'missing'
             else: del invalid['pulse']
             with self.subTest(mode=mode), self.assertRaises(ValueError):
-                compile_prepared_model(compiled, assembly.components_resolved, drive=invalid, physics=RF_PHYSICS)
+                compile_admitted_prepared_model(compiled, assembly.components_resolved, drive=invalid, physics=RF_PHYSICS)
         changed = copy.deepcopy(compiled)
         changed.frontend_gems[instance] += '\n# stale geometry'
         with self.assertRaisesRegex(ValueError, 'canonical providers'):
-            compile_prepared_model(changed, assembly.components_resolved, drive=drive, physics=RF_PHYSICS)
+            compile_admitted_prepared_model(changed, assembly.components_resolved, drive=drive, physics=RF_PHYSICS)
         static = copy.deepcopy(drive)
         del static['pulse']
         for rows in static['groups'].values(): rows['repeller'] = dict(kind='static', voltage_v=1234.)
-        self.assertNotIn('pulse', compile_prepared_model(compiled, assembly.components_resolved,
+        self.assertNotIn('pulse', compile_admitted_prepared_model(compiled, assembly.components_resolved,
             drive=static, physics=RF_PHYSICS).document['drive'])
 
     def test_real_public_example_keeps_backend_numerics_out_of_provider_model_inputs(self):

@@ -15,7 +15,7 @@ class MrLocalAssemblyTests(unittest.TestCase):
     def test_real_geometry_and_explicit_software_workpoint_compile(self):
         # Pure geometry/model only; the zero workpoint is a software test input,
         # not an instrument field, refinement, native run or precision claim.
-        from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry as compile_geometry
+        from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_geometry
         from msplatform.adapters.simion.prepared_model import RF_PHYSICS, compile_prepared_model, require_prepared_model
         author = json.loads((ROOT / 'tests/contracts/test_support/ip_mr_current_requests.json').read_text(encoding='utf-8'))
         providers = {key: resolve_component(value) for key, value in author['component_requests'].items()}

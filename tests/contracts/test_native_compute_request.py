@@ -37,7 +37,7 @@ class NativeComputeRequestTests(unittest.TestCase):
                          "applications/assembly_fields.py", "applications/rf_fields.py",
                          "applications/ip_mr_scalar_sources.py", "applications/model_execution.py",
                          "applications/field_admission.py", "applications/simion_operations.py",
-                         "applications/capability_planning.py",
+                         "applications/capability_planning.py", "applications/prepared_model_admission.py",
                          "applications/scalar_tracing_admission.py"):
             target = package / relative
             target.parent.mkdir(parents=True, exist_ok=True)

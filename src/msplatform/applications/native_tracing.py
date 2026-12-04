@@ -103,6 +103,8 @@ def _native_owner_sources(inputs, *, geometry_role=None):
         if geometry_role in {"simion_independent_rf_geometry", "simion_independent_oa_geometry",
                              "simion_rf_ip_geometry", "simion_neutral_world_collision_geometry"}:
             stages["field"].add("applications/rf_fields.py")
+    if geometry_role in {"simion_independent_oa_geometry", "simion_independent_rf_geometry"}:
+        stages["model"].add("applications/prepared_model_admission.py")
     if geometry_role in {"simion_ip_mr_complete_geometry", "simion_oa_mr_complete_geometry"}:
         stages["geometry"].add("applications/mr_geometry_admission.py")
     if geometry_role == "simion_ip_mr_complete_geometry":
@@ -485,7 +487,7 @@ def _admit_simion_field_reference(inputs, *, expected_model, field_numerics, art
 
 def compile_simion_model(inputs: dict):
     """Recompile a validated native input and frozen clock as its one SIMION model."""
-    from msplatform.adapters.simion.prepared_model import compile_prepared_model
+    from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
     inputs = validate_native(inputs)
     if inputs["particle_tracer"] != "simion":
         raise ValueError("SIMION model requires a resolved native SIMION inputs")
@@ -493,7 +495,7 @@ def compile_simion_model(inputs: dict):
     compiled, physics, split_facts = _compile_simion_geometry(instrument, inputs)
     from msplatform.contracts.pulse import field_reference_drive
     drive = field_reference_drive(drive_with_frozen_clock(inputs))
-    return compile_prepared_model(compiled, instrument.components_resolved, drive=drive, physics=physics, split_facts=split_facts)
+    return compile_admitted_prepared_model(compiled, instrument.components_resolved, drive=drive, physics=physics, split_facts=split_facts)
 
 
 def _compile_simion_geometry(instrument, inputs):

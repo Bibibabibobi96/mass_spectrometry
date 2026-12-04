@@ -21,6 +21,7 @@ from msplatform.applications import field_admission as rf_reader
 from msplatform.adapters.simion import assembly_fields as field_execution
 from msplatform.io.clock_authority import validate_clock_authority
 from msplatform.execution.terminal_publication import publish_terminal_state as _publish_terminal_state
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.io.manifest_records import file_record
 from msplatform.results.artifacts import open_artifact
 from msplatform.adapters.simion.lua_serialization import lua_value
@@ -58,7 +59,7 @@ def model_source(root):
     clock = clock_reference()
     validated = validate_clock_authority(Path(clock['contract']['path']), Path(clock['data_root']))
     drive['clock'].update(clock_epoch_id=validated['clock_epoch_id'], authority_sha256=validated['authority_sha256'])
-    model = model_api.compile_prepared_model(compiled, components, drive=drive, physics=model_api.RF_PHYSICS)
+    model = compile_admitted_prepared_model(compiled, components, drive=drive, physics=model_api.RF_PHYSICS)
     assets = assets_at(root, compiled)
     clock_dir = root/'clock'
     clock_dir.mkdir()
@@ -135,7 +136,7 @@ def execute(session,source,numerics,reuse=None):
 class RfFieldTests(unittest.TestCase):
     def test_plan_vendor_default_and_explicit_per_real_domain_are_source_free(self):
         compiled,components,drive=rf_inputs()
-        model=model_api.compile_prepared_model(compiled,components,drive=drive,physics=model_api.RF_PHYSICS)
+        model=compile_admitted_prepared_model(compiled,components,drive=drive,physics=model_api.RF_PHYSICS)
         for values in [dict(refine_policy='vendor_default'),dict(refine_policy='explicit_convergence',convergence_v=dict(first=.001,second=.002))]:
             before=copy.deepcopy(values)
             plan=field_execution.plan_fields_execution(model,numerics=values)
@@ -147,7 +148,7 @@ class RfFieldTests(unittest.TestCase):
             self.assertEqual(reused['operation_dependencies'],{'audit_fields':[]})
     def test_bad_numerics_do_not_silently_select_a_default(self):
         compiled,components,drive=rf_inputs()
-        model=model_api.compile_prepared_model(compiled,components,drive=drive,physics=model_api.RF_PHYSICS)
+        model=compile_admitted_prepared_model(compiled,components,drive=drive,physics=model_api.RF_PHYSICS)
         for values in [{},{'refine_policy':'auto'},{'refine_policy':'vendor_default','convergence_v':{}},
                 {'refine_policy':'explicit_convergence','convergence_v':{'first':1}},
                 *[{'refine_policy':'explicit_convergence','convergence_v':dict(first=value,second=1)} for value in [True,0,-1,float('nan'),float('inf')]]]:
@@ -243,7 +244,7 @@ class RfFieldTests(unittest.TestCase):
             compiled,components,drive=rf_inputs()
             for row in drive['groups']['first'].values():
                 if row['kind']=='rf':row['phase_rad']+=.3
-            changed=SimpleNamespace(model=model_api.compile_prepared_model(compiled,components,drive=drive,physics=model_api.RF_PHYSICS),native_assets=source.native_assets)
+            changed=SimpleNamespace(model=compile_admitted_prepared_model(compiled,components,drive=drive,physics=model_api.RF_PHYSICS),native_assets=source.native_assets)
             self.assertEqual(rf_plan.rf_spatial_identity(changed.model,changed.native_assets,**args),identity)
             varied=copy.deepcopy(args);varied['numerics']=dict(refine_policy='explicit_convergence',convergence_v=dict(first=.001,second=.001))
             self.assertNotEqual(rf_plan.rf_spatial_identity(source.model,source.native_assets,**varied),identity)
@@ -253,7 +254,7 @@ class RfFieldTests(unittest.TestCase):
     def test_capability_uses_same_field_plan_and_refuses_bad_policy(self):
         from msplatform.capabilities import capabilities
         compiled,components,drive=rf_inputs()
-        model=model_api.compile_prepared_model(compiled,components,drive=drive,physics=model_api.RF_PHYSICS)
+        model=compile_admitted_prepared_model(compiled,components,drive=drive,physics=model_api.RF_PHYSICS)
         arguments=dict(model=model,numerics=dict(refine_policy='vendor_default'))
         result=capabilities(dict(schema_version=1,operation='solve_fields',arguments=arguments))
         self.assertEqual(result['contract_status'],'accepted')

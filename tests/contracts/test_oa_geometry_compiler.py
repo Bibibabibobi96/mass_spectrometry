@@ -1,7 +1,7 @@
 """Standalone OA geometry compilation; no native solver is invoked."""
 from __future__ import annotations
 
-from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
+from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_assembly_geometry
 
 import copy
 import json
@@ -128,7 +128,7 @@ print('FROZEN_OA_ORIGINS=PASS')
         compiled = compile_assembly_geometry(local,numerics=dict(component_domains={'two':numerics['component_domains']['two']}))
         self.assertEqual(set(compiled.frontend_gems),{'two'})
         self.assertEqual(len(compiled.frontend_geometry['composition_plan']['composition']['instances']),2)
-        root = Path('C:/oa-plan')
+        root = Path(tempfile.gettempdir()).resolve()/'oa-plan'
         plan = plan_geometry_build(compiled,run_directory=root,seed_record=file_record(structural_seed_path(1),'required_evidence'),native_path_resource=root/'native_run_path.lua')
         self.assertEqual([op['operation_id'] for op in plan.operations],['geometry_two','build_geometry','verify_geometry'])
         spec = plan.materializations[str(root/'inputs/geometry_iob.lua')]
@@ -140,7 +140,7 @@ print('FROZEN_OA_ORIGINS=PASS')
     def test_multi_instance_native_pose_translates_local_pa_origin_once(self):
         instrument,numerics = oa_inputs()
         compiled = compile_assembly_geometry(instrument,numerics=numerics)
-        root = Path('C:/oa-plan')
+        root = Path(tempfile.gettempdir()).resolve()/'oa-plan'
         plan = plan_geometry_build(compiled,run_directory=root,seed_record=file_record(structural_seed_path(2),'required_evidence'),native_path_resource=root/'native_run_path.lua')
         spec = plan.materializations[str(root/'inputs/geometry_iob.lua')]
         # Original three-zone example: R=[0,-1,0;0,0,1;-1,0,0],

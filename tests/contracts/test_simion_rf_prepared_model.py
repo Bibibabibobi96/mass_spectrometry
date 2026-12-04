@@ -1,6 +1,6 @@
 """Independent RF unsolved-model contracts and explicitly inert owner transport."""
 
-from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
+from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_assembly_geometry
 import copy
 from dataclasses import asdict
 import sys
@@ -17,6 +17,7 @@ from tests.contracts.test_simion_geometry_compiler import independent_rf_inputs
 from tests.contracts import test_simion_model_execution as fixture
 from msplatform.applications import simion_operations as simion
 from msplatform.adapters.simion import prepared_model as model_api
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model, project_admitted_resolved_drive
 from msplatform.applications import simion_model_execution as model_execution
 from msplatform.adapters.simion.native_plans import plan_model_preparation
 from msplatform.adapters.simion.resources import native_resource_path, structural_seed_path
@@ -31,7 +32,7 @@ def rf_inputs():
     compiled = compile_assembly_geometry(assembly, numerics=numerics)
     components = {name: compiled.components_resolved[name] for name in compiled.frontend_geometry['composition_plan']['scope']['instance_ids']}
     clock = dict(clock_epoch_id='RF_fixture_epoch', authority_sha256='A'*64, phase_reference_instrument_time_us=0.)
-    drive = model_api.project_resolved_drive(compiled, components, clock=clock)
+    drive = project_admitted_resolved_drive(compiled, components, clock=clock)
     return compiled, components, drive
 
 
@@ -75,7 +76,7 @@ class RfPreparedModelTests(unittest.TestCase):
     def test_actual_groups_frame_and_domain_targets_have_no_fake_tof_or_pulse(self):
         compiled, components, drive = rf_inputs()
         before = copy.deepcopy((compiled,components,drive))
-        document = model_api.compile_prepared_model(compiled,components,drive=drive,physics=model_api.RF_PHYSICS).document
+        document = compile_admitted_prepared_model(compiled,components,drive=drive,physics=model_api.RF_PHYSICS).document
         self.assertEqual((compiled,components,drive),before)
         self.assertEqual(document['native_frame_id'],'rf_test_global')
         self.assertNotIn('pulse',document['drive'])
@@ -94,7 +95,7 @@ class RfPreparedModelTests(unittest.TestCase):
         numerics['electrode_group_native_ids']={name:{group:127-eid for group,eid in values.items()}
             for name,values in compiled.frontend_geometry['electrode_bindings'].items()}
         permuted=compile_assembly_geometry(assembly,numerics=numerics)
-        remapped=model_api.compile_prepared_model(permuted,components,drive=drive,physics=model_api.RF_PHYSICS).document
+        remapped=compile_admitted_prepared_model(permuted,components,drive=drive,physics=model_api.RF_PHYSICS).document
         for row in remapped['native_drive_rows']:
             self.assertEqual(row['native_targets'][0]['electrode_id'],numerics['electrode_group_native_ids'][row['instance_id']][row['electrode_group_id']])
         for mutation in ('pulse','missing_group','polarity','frequency','stale_geometry'):
@@ -110,31 +111,36 @@ class RfPreparedModelTests(unittest.TestCase):
                 row['frequency_hz']=0
             else: geometry.frontend_geometry['numerical_domains']['first']['instance_origin_mm']['x']+=1
             with self.subTest(mutation=mutation), self.assertRaises(ValueError):
-                model_api.compile_prepared_model(geometry,components,drive=current,physics=model_api.RF_PHYSICS)
+                compile_admitted_prepared_model(geometry,components,drive=current,physics=model_api.RF_PHYSICS)
 
     def test_one_geometry_admission_per_public_projection_and_compile(self):
         compiled, components, drive = rf_inputs()
         original = model_api._authorities
         with patch.object(model_api, '_authorities', wraps=original) as admission:
-            projected = model_api.project_resolved_drive(compiled, components, clock=drive['clock'])
+            projected = project_admitted_resolved_drive(compiled, components, clock=drive['clock'])
             self.assertEqual(admission.call_count, 1)
             self.assertEqual(projected, drive)
         with patch.object(model_api, '_authorities', wraps=original) as admission:
-            expected = model_api.compile_prepared_model(compiled, components, drive=drive, physics=model_api.RF_PHYSICS)
+            expected = compile_admitted_prepared_model(compiled, components, drive=drive, physics=model_api.RF_PHYSICS)
             self.assertEqual(admission.call_count, 1)
         self.assertEqual(expected.document['drive'], drive)
         with self.assertRaises(ValueError):
-            model_api.compile_prepared_model(compiled, components, drive={'clock': drive['clock']}, physics=model_api.RF_PHYSICS)
+            compile_admitted_prepared_model(compiled, components, drive={'clock': drive['clock']}, physics=model_api.RF_PHYSICS)
         shifted=copy.deepcopy(drive); shifted['clock']['phase_reference_instrument_time_us']=1.
         with self.assertRaises(ValueError):
-            model_api.compile_prepared_model(compiled, components, drive=shifted, physics=model_api.RF_PHYSICS)
-        for mutation in ('gem', 'plan', 'component'):
+            compile_admitted_prepared_model(compiled, components, drive=shifted, physics=model_api.RF_PHYSICS)
+        with self.assertRaisesRegex(ValueError, 'admitted canonical plan'):
+            model_api.compile_prepared_model(compiled, components, drive=drive, physics=model_api.RF_PHYSICS)
+        for mutation in ('gem', 'plan', 'component', 'wrong_provider'):
             geometry=copy.deepcopy(compiled); selected=copy.deepcopy(components)
             if mutation == 'gem': geometry.frontend_gems['first'] += '\n# tampered'
             elif mutation == 'plan': geometry.frontend_geometry['composition_plan']['scope']['instance_ids'] = []
-            else: selected['first']['geometry_mm']['numerical_domain']['radius_mm'] += 1.
+            elif mutation == 'component':
+                selected['first']['geometry_mm']['numerical_domain']['radius_mm'] += 1.
+            else:
+                geometry.frontend_geometry['role'] = 'simion_independent_oa_geometry'
             with self.subTest(mutation=mutation), self.assertRaises(ValueError):
-                model_api.compile_prepared_model(geometry, selected, drive=drive, physics=model_api.RF_PHYSICS)
+                compile_admitted_prepared_model(geometry, selected, drive=drive, physics=model_api.RF_PHYSICS)
 
     def test_capability_uses_the_actual_rf_compiler_and_never_claims_native(self):
         compiled,components,drive=rf_inputs()
@@ -149,7 +155,7 @@ class RfPreparedModelTests(unittest.TestCase):
 
     def test_plan_retains_both_native_companions_pose_and_only_three_operations(self):
         compiled,components,drive=rf_inputs()
-        model=model_api.compile_prepared_model(compiled,components,drive=drive,physics=model_api.RF_PHYSICS)
+        model=compile_admitted_prepared_model(compiled,components,drive=drive,physics=model_api.RF_PHYSICS)
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
             assets=assets_at(root/'source',compiled)
@@ -178,7 +184,7 @@ class RfPreparedModelTests(unittest.TestCase):
                 if row['kind']=='rf':
                     row.update(waveform='cosine',phase_rad=.37,rf_amplitude_v=17.,frequency_hz=1200000.,
                         common_mode_v=3.25,dc_v=row['polarity']*2.5)
-        model=model_api.compile_prepared_model(compiled,components,drive=drive,physics=model_api.RF_PHYSICS)
+        model=compile_admitted_prepared_model(compiled,components,drive=drive,physics=model_api.RF_PHYSICS)
         configuration=model_api.render_model_configuration(model)
         root=native_resource_path('model_drive.lua').parent
         script=("local config=(function() "+configuration+" end)(); local rf=dofile("+json.dumps(str(root/'rf_drive.lua'))+"); "
@@ -195,7 +201,7 @@ class RfPreparedModelTests(unittest.TestCase):
         reference=clock_reference()
         validated=validate_clock_authority(Path(reference['contract']['path']),Path(reference['data_root']))
         drive['clock'].update(clock_epoch_id=validated['clock_epoch_id'],authority_sha256=validated['authority_sha256'])
-        model=model_api.compile_prepared_model(compiled,components,drive=drive,physics=model_api.RF_PHYSICS)
+        model=compile_admitted_prepared_model(compiled,components,drive=drive,physics=model_api.RF_PHYSICS)
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
             assets=assets_at(root/'source',compiled)
@@ -224,7 +230,7 @@ class RfPreparedModelTests(unittest.TestCase):
         reference=clock_reference()
         validated=validate_clock_authority(Path(reference['contract']['path']),Path(reference['data_root']))
         drive['clock'].update(clock_epoch_id=validated['clock_epoch_id'],authority_sha256=validated['authority_sha256'])
-        model=model_api.compile_prepared_model(compiled,components,drive=drive,physics=model_api.RF_PHYSICS)
+        model=compile_admitted_prepared_model(compiled,components,drive=drive,physics=model_api.RF_PHYSICS)
         with tempfile.TemporaryDirectory() as directory:
             for missing in (False,True):
                 root=Path(directory)/str(missing)
@@ -300,8 +306,8 @@ class RfPreparedModelTests(unittest.TestCase):
         single=assembly_api.assemble(composition,{'first':instrument.components['first']})
         compiled=compile_assembly_geometry(single,numerics=dict(component_domains={'first':numerics['component_domains']['first']}))
         components={'first':compiled.components_resolved['first']}
-        drive=model_api.project_resolved_drive(compiled,components,clock=dict(clock_epoch_id='single_RF',authority_sha256='A'*64,phase_reference_instrument_time_us=0.))
-        document=model_api.compile_prepared_model(compiled,components,drive=drive,physics=model_api.RF_PHYSICS).document
+        drive=project_admitted_resolved_drive(compiled,components,clock=dict(clock_epoch_id='single_RF',authority_sha256='A'*64,phase_reference_instrument_time_us=0.))
+        document=compile_admitted_prepared_model(compiled,components,drive=drive,physics=model_api.RF_PHYSICS).document
         self.assertEqual(set(document['components_resolved']),{'first'})
         self.assertEqual(set(compiled.frontend_gems),{'first'})
         self.assertEqual(document['geometry']['frontend_geometry']['composition_plan']['connection_checks'],[])

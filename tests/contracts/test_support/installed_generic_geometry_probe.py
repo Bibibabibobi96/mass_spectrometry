@@ -157,7 +157,7 @@ print('INSTALLED_GENERIC_RF_PULSE_LUA=PASS slots=2 invalid_mask=refused fast_adj
 def run(root, lua_provider):
     from msplatform import assembly, components
     from msplatform.adapters import simion
-    from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
+    from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_assembly_geometry
     from msplatform.adapters.simion import generic_geometry
     import msplatform.capabilities as capability_module
     import msplatform.components.geometry_members as geometry_members_module
@@ -269,7 +269,7 @@ def run_neutral_ip(root, lua_provider):
     fixture = json.loads((Path(root) / 'installed_neutral_ip_fixture.json').read_text(encoding='utf8'))
     component = components.resolve_component(fixture['request'])
     product = assembly.assemble(fixture['composition'], {'ion_processor': component})
-    from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry as compile_geometry
+    from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_geometry
     compiled = compile_geometry(product, numerics=fixture['numerics'])
     electrodes = product.components_resolved['ion_processor']['projection']['electrodes']
     assert len(electrodes) == 15

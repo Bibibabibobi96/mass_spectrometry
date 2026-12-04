@@ -1,6 +1,6 @@
 """Real RF/OA/TOF split fixture from the canonical independent author document."""
 
-from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
+from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_assembly_geometry
 from msplatform import assembly, components, examples
 from msplatform.assembly.models.oa_tof.split_geometry import admit_split_geometry_facts
 from msplatform.adapters.simion.prepared_model import compile_prepared_model, PHYSICS
