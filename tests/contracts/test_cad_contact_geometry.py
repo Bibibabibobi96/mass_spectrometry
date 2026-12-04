@@ -103,6 +103,27 @@ class ContactGeometryTests(unittest.TestCase):
             with self.subTest(bad=bad),self.assertRaisesRegex(ValueError,'equal static'):
                 validate_contact_voltages(contacts,changed)
 
+    def test_exact_box_face_contact_accounts_for_both_subtractions(self):
+        proof = assembly_geometry._box_face_contact_proof
+        def box(x, z, dx=4, dz=2):
+            return dict(kind='box', center_mm=[x,0,z], size_mm=[dx,4,dz])
+        def cut(base, *tools):
+            return member(dict(kind='difference', base=base, tools=list(tools)))
+        first = cut(box(0,1), box(-1,0,dx=2))
+        self.assertTrue(proof(first, cut(box(0,-1), box(1.5,0,dx=1))))
+        self.assertFalse(proof(first, cut(box(0,-1), box(1,0,dx=2))))
+        self.assertFalse(proof(first, cut(box(0,-1.00000001), box(1,0,dx=1))))
+        self.assertFalse(proof(first, cut(box(0,-0.99999999), box(1,0,dx=1))))
+        # The authored binary64 faces are identical; 12-significant-digit GEM
+        # centers and widths place them on different exact planes.
+        from fractions import Fraction
+        high, low = map(float.fromhex, ('0x1.383280859f000p+0', '0x1.83280859b0000p-4'))
+        widths = (2.25, 2.0**-37)
+        self.assertEqual(Fraction(high)-Fraction(widths[0])/2,
+                         Fraction(low)+Fraction(widths[1])/2)
+        self.assertFalse(proof(member(box(0,high,dz=widths[0])), member(box(0,low,dz=widths[1]))))
+
+
     @unittest.skipUnless(importlib.util.find_spec('cadquery'), 'optional cad-step unavailable')
     def test_authored_and_sealed_world_and_multidomain_reject_contact_mismatch(self):
         from math import inf, nextafter
@@ -280,13 +301,11 @@ class ContactGeometryTests(unittest.TestCase):
 
     @unittest.skipUnless(importlib.util.find_spec('cadquery'), 'optional cad-step unavailable')
     def test_selected_canonical_mr_pair_relations(self):
-        import json
-        from pathlib import Path
         from msplatform.assembly.factory import assemble
         from msplatform.components.catalog import resolve_component
         from msplatform.components.geometry_members import assembly_geometry_members
-        root=Path(__file__).resolve().parents[2]
-        fixture=json.loads((root/'tests/contracts/test_support/ip_mr_current_requests.json').read_text(encoding='utf8'))
+        from tests.contracts.test_ip_mr_model import current_fixture
+        fixture=current_fixture()
         assembly=assemble(fixture['composition'],{k:resolve_component(v) for k,v in fixture['component_requests'].items()})
         snapshot=dict(composition_plan=assembly.composition_plan,components_resolved=assembly.components_resolved,
                       components_source=assembly.components_source)
@@ -305,7 +324,7 @@ class ContactGeometryTests(unittest.TestCase):
                 a,b=members[left],members[right]
                 for name,row in ((left,a),(right,b)):
                     if name not in original:original[name]=cad_geometry.placed_physical_solid(row)
-                proof=assembly_geometry._polygon_contact_proof(a,b)
+                proof=assembly_geometry._canonical_contact_proof(a,b)
                 expected='contact' if (left,right) in contacts else 'separated'
                 self.assertEqual(cad_geometry.classify_solid_pair(original[left],original[right],proven_contact=proof),expected)
                 if expected=='contact':self.assertTrue(proof)

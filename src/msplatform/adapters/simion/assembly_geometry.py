@@ -407,6 +407,65 @@ def _polygon_contact_proof(first, second):
     return False
 
 
+def _box_face_contact_proof(first, second):
+    """Prove a positive-area common boundary of two axis-aligned box differences."""
+    if first['transform'] != second['transform']:
+        return False
+    transform = RigidTransform.from_contract(first['transform'])
+    if any(sorted(abs(value) for value in row) != [0, 0, 1] for row in transform.rotation):
+        return False
+
+    def boxes(member, *, serialized):
+        shape = _gem_shape(member['shape'])
+        if shape['kind'] == 'difference':
+            parts = [shape['base'], *shape['tools']]
+        else:
+            parts = [shape]
+        if any(part.get('kind') != 'box' for part in parts):
+            return None
+        bounds = []
+        for part in parts:
+            if serialized:
+                primitive, _, _ = _world_primitive(part, transform, [])
+                low, high = _serialized_primitive_bounds(primitive, exact=True)
+                bounds.append(tuple(zip(low, high, strict=True)))
+            else:
+                center = _vector(part['center_mm'], 'box center')
+                size = _vector(part['size_mm'], 'box size')
+                bounds.append(tuple((Fraction(c)-Fraction(w)/2, Fraction(c)+Fraction(w)/2)
+                                    for c,w in zip(center, size, strict=True)))
+        return bounds
+
+    def exposed_plane(left, right):
+        if left is None or right is None:
+            return False
+        if any(lo >= hi for box in (*left, *right) for lo, hi in box):
+            return False
+        overlap = [(max(a, c), min(b, d)) for (a,b),(c,d) in zip(left[0], right[0], strict=True)]
+        fixed = [axis for axis,(lo,hi) in enumerate(overlap) if lo == hi]
+        if len(fixed) != 1 or any(lo > hi for lo,hi in overlap):
+            return False
+        normal = fixed[0]
+        plane = overlap[normal][0]
+        u,v = [axis for axis in range(3) if axis != normal]
+        tools = [box for box in (*left[1:], *right[1:]) if box[normal][0] <= plane <= box[normal][1]]
+        def partition(axis):
+            lo,hi = overlap[axis]
+            cuts = sorted({lo, hi, *(edge for box in tools for edge in box[axis] if lo < edge < hi)})
+            return [(a+b)/2 for a,b in zip(cuts, cuts[1:])]
+        # The cuts partition the face into exact cells.  One open cell outside
+        # every tool proves it survives the union of both cuts, without tolerance.
+        return any(not any(box[u][0] <= a <= box[u][1] and box[v][0] <= b <= box[v][1]
+                           for box in tools) for a in partition(u) for b in partition(v))
+
+    return all(exposed_plane(boxes(first, serialized=serialized), boxes(second, serialized=serialized))
+               for serialized in (False, True))
+
+
+def _canonical_contact_proof(first, second):
+    return _polygon_contact_proof(first, second) or _box_face_contact_proof(first, second)
+
+
 def render_assembly_gem(assembly: Mapping[str, Any], *, domain: Mapping[str, Any], pitch_mm: float,
                         boundary: str) -> dict[str, Any]:
     """Render the actual source-validated provider members."""
@@ -689,7 +748,7 @@ def _render_assembly_members_gem(assembly: Mapping[str, Any], members, *, domain
                 if previous!=key and (source_overlap or represented_overlap):
                     pair=(previous_index,member_index)
                     if pair not in pair_results:
-                        proven_contact = _polygon_contact_proof(members[previous_index],member)
+                        proven_contact = _canonical_contact_proof(members[previous_index],member)
                         from msplatform.adapters.cadquery.geometry import placed_physical_solid, classify_solid_pair
                         for index in pair:
                             if index not in solids: solids[index]=placed_physical_solid(members[index])
