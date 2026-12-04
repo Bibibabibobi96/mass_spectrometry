@@ -88,6 +88,43 @@ class SimionLayoutRegistrationTests(unittest.TestCase):
             self.assertIs(actual['payload']['physical_model'],False)
             self.assertEqual(actual['action_record']['path'],str(Path(app.__file__).resolve()))
 
+    def test_explicit_layout_entries_check_only_the_selected_executable(self):
+        from msplatform.compute.simion_layout_registration import SimionLayoutPlaceholderRequest, prepare_simion_layout_placeholders
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            requests = ((register_simion_layout, self.fixture(root)),
+                        (prepare_simion_layout_placeholders, SimionLayoutPlaceholderRequest(OA_LAYOUT_KIND)))
+            simion = root / 'simion.exe'
+            other = {'comsol': root / 'comsol.exe', 'solidworks': root / 'sldworks.exe'}
+            original_is_file = Path.is_file
+
+            def is_selected_or_source(path):
+                if path in other.values():
+                    raise AssertionError('SIMION layout probed an unselected vendor')
+                return original_is_file(path)
+
+            def invoke(entrypoint, request, tools):
+                return entrypoint(request, context=SimpleNamespace(tools=tools), artifact_store='store',
+                                  run_id='explicit', committed_new_bytes=1024)
+
+            policy = root / 'policy.json'
+            policy.write_text('{}', encoding='utf-8')
+            stage = {'artifact_retention': {}, 'limits': {}}
+            with patch.object(Path, 'is_file', is_selected_or_source), \
+                 patch.object(app, 'read_stage_policy', return_value=(stage, file_record(policy))), \
+                 patch.object(app, 'run_managed_stage', return_value={'status': 'owner_fixture'}) as owner:
+                for entrypoint, request in requests:
+                    for selection in (other, dict(other, simion=simion), dict(other, simion=root)):
+                        with self.subTest(entrypoint=entrypoint.__name__, tools=selection):
+                            with self.assertRaisesRegex(FileNotFoundError, 'SIMION executable is missing'):
+                                invoke(entrypoint, request, selection)
+                owner.assert_not_called()
+                simion.write_bytes(b'inert executable for selected-path admission')
+                for entrypoint, request in requests:
+                    self.assertEqual(invoke(entrypoint, request, dict(other, simion=simion))['status'], 'owner_fixture')
+                self.assertEqual(owner.call_count, 2)
+
     def test_actual_action_copies_exact_gui_bytes_and_cold_product_needs_no_original_source(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);request=self.fixture(root);sources=app.source_records(request)

@@ -9,6 +9,7 @@ from msplatform.adapters.simion.layout_registration import inspect_layout, build
 from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.contracts.simion_layout import OA_LAYOUT_KIND, RF_LAYOUT_KIND
 from msplatform.execution.completion import no_particle_batch_completion_api
+from msplatform.io.executable_files import missing_executable_files
 from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.owner import run_managed_stage
 from msplatform.execution.recorded_file_removal import write_json_atomic
@@ -88,7 +89,7 @@ def register_layout(request, *, context, artifact_store, run_id, committed_new_b
     """Keep source protection, capacity admission and terminal publication in the common owner."""
     sources = source_records(request)
     executable = context.tools.get('simion')
-    if executable is None or not executable.is_file():
+    if missing_executable_files({'simion': executable}):
         raise FileNotFoundError('SIMION executable is missing')
     name = 'inspect_simion_layout_template.lua' if request.layout_kind == RF_LAYOUT_KIND else 'verify_iob_runtime_contract.lua'
     inspector = file_record(native_resource_path(name),'required_evidence')
@@ -143,7 +144,7 @@ def prepare_placeholders(request, *, context, artifact_store, run_id, committed_
     if request.layout_kind != OA_LAYOUT_KIND:
         raise ValueError('placeholder preparation requires the explicit OA four-slot seed')
     executable=context.tools.get('simion')
-    if executable is None or not executable.is_file():
+    if missing_executable_files({'simion': executable}):
         raise FileNotFoundError('SIMION executable is missing')
     resources={name:file_record(native_resource_path(filename),'required_evidence') for name,filename in
         (('builder','build_oa_layout_placeholders.lua'),('gem','oa_layout_placeholder.gem'))}

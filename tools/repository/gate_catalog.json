@@ -1970,7 +1970,10 @@
           },
           {
             "matches": [{"regex": "^src/msplatform/(?:execution/context|io/executable_files)\\.py$", "reason": "selected_execution_tools_changed"}],
-            "modules": ["tests/contracts/test_host_context_transport.py"],
+            "modules": [
+              "tests/contracts/test_host_context_transport.py",
+              "tests/contracts/test_simion_layout_registration.py"
+            ],
             "dependency_profile": "locked"
           },
           {

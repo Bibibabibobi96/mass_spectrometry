@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from msplatform.contracts.machine_contracts import ContractError
+from msplatform.io.executable_files import missing_executable_files
 from msplatform.results import artifacts as artifact_reader
 
 if TYPE_CHECKING:
@@ -31,7 +32,7 @@ def _open_simion_model(model: OpenedArtifact | Mapping[str, Any], context: Execu
 
     source = load_field_model(model)
     exe = context.tools.get("simion")
-    if exe is None or not exe.is_file() or exe.name.lower() != "simion.exe":
+    if exe is None or exe.name.lower() != "simion.exe" or missing_executable_files({"simion": exe}):
         raise ContractError("SIMION viewing requires the explicit available SIMION executable")
     stage, authority = read_stage_policy(context, "open_model", required_roles=("solver_native_binary", "required_evidence"))
     runtime = stage.get("runtime", {})
@@ -113,8 +114,6 @@ def open_model(model: OpenedArtifact | Mapping[str, Any], *, application: str | 
         from msplatform.applications.model_execution import _inspection_input
         checks = copy.deepcopy(dict(checks)) if isinstance(checks, Mapping) else checks
         _inspection_input(source, checks)
-    from msplatform.io.executable_files import missing_executable_files
-
     exe = context.tools.get("solidworks")
     if exe is None or exe.name.lower() != "sldworks.exe" or missing_executable_files({"solidworks": exe}):
         raise ContractError("open_model requires the explicit available SolidWorks executable")
