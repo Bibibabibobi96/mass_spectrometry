@@ -378,6 +378,8 @@ def prepare_model(geometry: OpenedArtifact | Mapping[str, Any], *, drive: Mappin
         for name, row in compiled.frontend_geometry["composition_plan"]["components"].items()
         if name in compiled.frontend_geometry["composition_plan"]["scope"]["instance_ids"])
     static_world = compiled.frontend_geometry.get("role") in {"simion_neutral_world_collision_geometry", "simion_neutral_multi_domain_collision_geometry"}
+    if static_world and 'producer_validated_members' not in compiled.frontend_geometry:
+        raise ContractError('prepare_model requires the producer-validated member projection from build_geometry')
     independent_rf = compiled.frontend_geometry.get("role") == "simion_independent_rf_geometry"
     independent_oa = compiled.frontend_geometry.get("role") == "simion_independent_oa_geometry"
     split_oa_tof = compiled.frontend_geometry.get("role") == "simion_split_oa_tof_geometry"
@@ -450,7 +452,7 @@ def prepare_model(geometry: OpenedArtifact | Mapping[str, Any], *, drive: Mappin
         expanded = project_resolved_drive(compiled, components, clock=clock, pulse=drive["pulse"])
     if "groups" in drive:
         expanded["groups"] = copy.deepcopy(drive["groups"])
-    if static_world and 'producer_validated_members' in compiled.frontend_geometry:
+    if static_world:
         if (source.producer.get('status') != 'success' or source.producer.get('mode') != 'geometry_only'
                 or source.producer.get('project') != 'instrument_assembly'
                 or source.metadata.get('backend') != 'simion'

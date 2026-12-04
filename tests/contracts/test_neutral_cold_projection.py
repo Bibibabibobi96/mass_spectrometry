@@ -131,6 +131,100 @@ print("COLD_MODEL="+json.dumps(m.document,sort_keys=True))
                 with self.assertRaisesRegex(ValueError, 'canonical source'):
                     operations.build_geometry(damaged, context=context)
                 owner.assert_not_called()
+    def test_public_prepare_requires_producer_seal_for_current_neutral_roles(self):
+        from contextlib import nullcontext
+        from unittest.mock import patch
+        from msplatform.applications import simion_operations as operations
+        from msplatform.applications.capability_planning import compile_admitted_simion_geometry
+        from msplatform.execution.manifest_publication import build_run_manifest
+        from msplatform.io.manifest_records import file_record
+        from msplatform.results.artifacts import open_artifact
+        from tests.contracts.test_simion_geometry_admission import current_neutral_numerics
+
+        design, world, multi = current_neutral_numerics()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            limits = dict(wall_clock_seconds=120, transient_run_directory_bytes=1048576,
+                          process_tree_working_set_bytes=1048576, minimum_system_available_memory_bytes=1048576,
+                          compact_final_retained_bytes=1048576, automatic_retry_count=0)
+            policy = dict(schema_version=1, role='execution_stage_policy', stages={'prepare_model': dict(
+                limits=limits, artifact_retention={'policy_version': 1, 'class': 'solver_review', 'reason': 'inert test'})})
+            policy_path = root/'policy.json'
+            policy_path.write_text(json.dumps(policy), encoding='utf-8')
+            context = SimpleNamespace(tools={'simion':Path(sys.executable)}, stage_policy_path=policy_path,
+                                      environment=None, execution_root=root/'execution', workspace=root)
+
+            def publish_fixture(folder, geometry, *, mode='geometry_only'):
+                run = root/('20261204_120000__test__simion__geometry-'+folder)
+                run.mkdir()
+                config = run/'run_config.json'
+                config.write_text(json.dumps(dict(schema_version=1, run_id=run.name,
+                    project='instrument_assembly', mode=mode, inputs={})), encoding='utf-8')
+                payload = run/'compiled_geometry.json'
+                payload.write_text(json.dumps(asdict(geometry)), encoding='utf-8')
+                record = file_record(payload)
+                product = dict(schema_version=1, kind='geometry_artifact', status='complete',
+                    metadata=dict(backend='simion', geometry_materialized=True,
+                                  field_status='not_solved', source_status='not_requested'),
+                    data=dict(compiled_geometry=record))
+                manifest = build_run_manifest(config, 'success', output_paths=[payload],
+                                              extra_fields=dict(products=dict(geometry=product)))
+                manifest_path = run/'run_manifest.json'
+                manifest_path.write_text(json.dumps(manifest), encoding='utf-8')
+                return dict(manifest=file_record(manifest_path), product_id='geometry')
+
+            for slot, numerics in enumerate((world, multi)):
+                with self.subTest(role=numerics['representation']):
+                    raw = compile_admitted_simion_geometry(design, numerics=numerics)
+                    sealed = _seal_neutral_geometry_for_publication(raw)
+                    projected = raw.frontend_geometry.get('domains', {'world': raw.frontend_geometry})
+                    groups = {}
+                    for domain in projected.values():
+                        for row in domain['electrode_mapping']:
+                            groups.setdefault(row['instance_id'], {})[row['electrode_group_id']] = dict(
+                                kind='static', voltage_v=-2)
+                    drive = dict(groups=groups, clock=dict(phase_reference_instrument_time_us=0),
+                                 clock_authority=dict(example_resource='instrument_clock_authority_v1.json'))
+                    legacy = publish_fixture(f'{slot}-unsealed', raw)
+                    selected = publish_fixture(f'{slot}-sealed', sealed)
+                    false_owner = publish_fixture(f'{slot}-wrong-owner', sealed, mode='reference')
+                    damaged = copy.deepcopy(sealed)
+                    damaged.frontend_geometry['producer_validated_members']['members'].pop()
+                    false_proof = publish_fixture(f'{slot}-wrong-proof', damaged)
+                    self.assertEqual(open_artifact(legacy, expected_kind='geometry_artifact').reference, legacy)
+                    store = object()
+                    with (patch.object(generic_geometry, 'assembly_geometry_members',
+                                       side_effect=AssertionError('native prepare re-entered unsealed adapter fallback')),
+                          patch.object(operations, '_native_store_scope', return_value=nullcontext(store)) as scope,
+                          patch('msplatform.execution.owner.run_managed_stage',
+                                side_effect=RuntimeError('real prepare reached managed owner boundary')) as owner):
+                        with self.assertRaisesRegex(ValueError, 'producer-validated member projection'):
+                            operations.prepare_model(legacy, drive=drive, physics=model.RF_PHYSICS,
+                                                     context=context, artifact_store=store)
+                        with self.assertRaisesRegex(ValueError, 'successful published geometry owner'):
+                            operations.prepare_model(false_owner, drive=drive, physics=model.RF_PHYSICS,
+                                                     context=context, artifact_store=store)
+                        with self.assertRaises(ValueError):
+                            operations.prepare_model(false_proof, drive=drive, physics=model.RF_PHYSICS,
+                                                     context=context, artifact_store=store)
+                        scope.assert_not_called()
+                        owner.assert_not_called()
+                        with self.assertRaisesRegex(RuntimeError, 'reached managed owner boundary'):
+                            operations.prepare_model(selected, drive=drive, physics=model.RF_PHYSICS,
+                                                     context=context, artifact_store=store)
+                        protected = scope.call_args.kwargs
+                        self.assertEqual(protected['sources'][0][0].reference, selected)
+                        self.assertEqual(protected['sources'][0][1], 'geometry_artifact')
+                        self.assertEqual(len(protected['records']), 2)
+                        selected_call = owner.call_args.kwargs
+                        self.assertIs(selected_call['artifact_store'], store)
+                        self.assertEqual(selected_call['expected_operation_ids'],
+                                         ('materialize_geometry', 'build_model', 'verify_model'))
+                        self.assertEqual(selected_call['source_references'], [dict(manifest_record=selected['manifest'])])
+                        self.assertEqual(selected_call['payload']['model']['geometry']['frontend_geometry'],
+                                         sealed.frontend_geometry)
+                        self.assertEqual(len(selected_call['payload']['model']['native_drive_rows']), 16)
+
     @unittest.skipUnless(sys.platform == 'win32', 'Windows process owner required')
     def test_actual_public_geometry_and_cold_model_owner(self):
         import os

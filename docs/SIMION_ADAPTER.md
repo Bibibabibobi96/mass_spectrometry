@@ -128,8 +128,10 @@ New neutral-world geometry publication validates the registered providers and
 records their complete member projection. Cold model preparation verifies that
 published projection, GEM, layout, groups and witnesses without re-registering
 the provider factory. It does not accept a caller-supplied validation marker.
-Older published geometry without that projection still requires its provider;
-it is not silently converted or granted provider-free recovery.
+A published neutral geometry without that projection can be inspected as a
+historical record, but cannot start a new `prepare_model` operation. To prepare a
+new model, explicitly compile the current Assembly and select its geometry
+output from `build_geometry`; an old record is not silently rebuilt or sealed.
 For nonempty-file checks, native Lua consumers read one byte rather than seek to
 EOF. A read-only SIMION 2020 observation on the retained 3,172,638,272-byte MR
 raw PA returned `-1` from `seek('end')` while both first-byte reads succeeded;
