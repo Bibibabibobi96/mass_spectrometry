@@ -61,7 +61,9 @@ def _decode_time_series_source(
     if source.particle_ids.size != alive:
         raise ValueError("selected state count differs from the receipt census")
     return ConnectorResidualSource(
-        source,
+        source.particle_ids,
+        source.state,
+        source.instrument_time_us,
         file_record(state_path, "required_evidence"),
         file_record(receipt_path, "required_evidence"),
         mother_count,
@@ -147,7 +149,9 @@ def _decode_fixed_source(
     ):
         raise ValueError("fixed-pulse checkpoint differs from summary")
     return ConnectorResidualSource(
-        source,
+        source.particle_ids,
+        source.state,
+        source.instrument_time_us,
         file_record(state_path, "required_evidence"),
         file_record(run_manifest_path, "required_evidence"),
         mother_count,
@@ -340,7 +344,7 @@ def read_recorded_connector_source(source, arm):
         len(ids) != arm.mother_count
         or len(set(ids)) != len(ids)
         or min(ids, default=0) < 1
-        or not set(value.source.particle_ids) <= set(ids)
+        or not set(value.particle_ids) <= set(ids)
     ):
         raise ValueError("complete held mother cohort does not contain the observed pre-pulse source")
     connection = source.input("resolved_connection")

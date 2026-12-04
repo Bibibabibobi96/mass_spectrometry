@@ -2,15 +2,11 @@
 
 from __future__ import annotations
 from dataclasses import dataclass
-from typing import Any, Iterable, Mapping, TYPE_CHECKING
+from typing import Any, Mapping
 import hashlib
 import json
 import numpy as np
-from msplatform.components.single_reflection_oa_tof.source_cohorts import assign_detector_blind_cohorts
 from msplatform.io.file_identity import canonical_json_sha256
-
-if TYPE_CHECKING:
-    from msplatform.results.oa_pre_pulse_source import FrozenPrePulseSource
 
 _DEGREES = (1, 2, 3)
 _ROLES = ("development", "validation", "optimization", "locked_test")
@@ -20,7 +16,9 @@ TRIPLET_GAPS_MM = (0.0, 51.2, 102.4)
 
 @dataclass(frozen=True)
 class ConnectorResidualSource:
-    source: FrozenPrePulseSource
+    particle_ids: np.ndarray
+    state: np.ndarray
+    instrument_time_us: float
     state_record: Mapping
     evidence_record: Mapping
     mother_count: int
@@ -66,29 +64,11 @@ def _select_model(
     return selected, fits[selected], scores
 
 
-def _roles_by_id(
-    ids: Iterable[int],
-    *,
-    salt: str,
-    role_upper_bounds: tuple[tuple[str, float], ...],
-) -> dict[int, str]:
-    return {
-        item.particle_id: item.role
-        for item in assign_detector_blind_cohorts(
-            ids,
-            salt=salt,
-            role_upper_bounds=role_upper_bounds,
-        )
-    }
-
-
 def _arm_model(
-    source: FrozenPrePulseSource,
+    source: ConnectorResidualSource,
     *,
-    salt: str,
-    role_upper_bounds: tuple[tuple[str, float], ...] = DEFAULT_ROLE_UPPER_BOUNDS,
+    roles: Mapping[int, str],
 ) -> tuple[dict[int, str], int, tuple[np.ndarray, float, float], dict[str, float]]:
-    roles = _roles_by_id(source.particle_ids, salt=salt, role_upper_bounds=role_upper_bounds)
     z_mm = source.state[:, 2]
     vz_m_per_s = source.state[:, 5]
     masks = {
@@ -106,7 +86,7 @@ def _arm_model(
 
 
 def _locked_residuals(
-    source: FrozenPrePulseSource,
+    source: ConnectorResidualSource,
     roles: dict[int, str],
     fit: tuple[np.ndarray, float, float],
     ids: list[int],
@@ -136,6 +116,8 @@ def compare_connector_residuals(
     first: ConnectorResidualSource,
     second: ConnectorResidualSource,
     cohort_salt: str,
+    first_roles: Mapping[int, str],
+    second_roles: Mapping[int, str],
     bootstrap_replicates: int,
     bootstrap_seed: int,
     role_upper_bounds: tuple[tuple[str, float], ...] = DEFAULT_ROLE_UPPER_BOUNDS,
@@ -153,14 +135,12 @@ def compare_connector_residuals(
     ):
         raise ValueError("connector-gap arms do not share one screened particle-ID cohort")
     first_roles, first_degree, first_fit, first_scores = _arm_model(
-        first.source,
-        salt=cohort_salt,
-        role_upper_bounds=role_upper_bounds,
+        first,
+        roles=first_roles,
     )
     second_roles, second_degree, second_fit, second_scores = _arm_model(
-        second.source,
-        salt=cohort_salt,
-        role_upper_bounds=role_upper_bounds,
+        second,
+        roles=second_roles,
     )
     common_locked_ids = sorted(
         set(first_roles).intersection(second_roles)
@@ -169,8 +149,8 @@ def compare_connector_residuals(
     )
     if len(common_locked_ids) < 32:
         raise ValueError("fewer than 32 common locked-test IDs cannot support the diagnostic")
-    first_residual = _locked_residuals(first.source, first_roles, first_fit, common_locked_ids)
-    second_residual = _locked_residuals(second.source, second_roles, second_fit, common_locked_ids)
+    first_residual = _locked_residuals(first, first_roles, first_fit, common_locked_ids)
+    second_residual = _locked_residuals(second, second_roles, second_fit, common_locked_ids)
     squared_difference = second_residual * second_residual - first_residual * first_residual
     paired = _bootstrap_mean_difference(squared_difference, replicates=bootstrap_replicates, seed=bootstrap_seed)
     first_mse = float(np.mean(first_residual * first_residual))
@@ -196,13 +176,13 @@ def compare_connector_residuals(
             {
                 "state_table": dict(item.state_record),
                 "evidence_receipt": dict(item.evidence_record),
-                "checkpoint": {"kind": item.checkpoint_kind, "instrument_time_us": item.source.instrument_time_us},
+                "checkpoint": {"kind": item.checkpoint_kind, "instrument_time_us": item.instrument_time_us},
                 "census": {
                     "mother_count": item.mother_count,
                     "screened_count": item.screened_count,
                     "screened_particle_id_sha256": item.screened_id_sha256,
-                    "observed_pre_pulse_count": int(item.source.particle_ids.size),
-                    "unobserved_or_lost_count": item.mother_count - int(item.source.particle_ids.size),
+                    "observed_pre_pulse_count": int(item.particle_ids.size),
+                    "unobserved_or_lost_count": item.mother_count - int(item.particle_ids.size),
                 },
                 "selected_polynomial_degree": degree,
                 "validation_mse_m2_per_s2": scores,
@@ -245,8 +225,8 @@ def _arm_record(gap_mm: float, source: ConnectorResidualSource, identity: dict[s
         "census": {
             "mother_count": source.mother_count,
             "screened_count": source.screened_count,
-            "observed_pre_pulse_count": int(source.source.particle_ids.size),
-            "unobserved_or_lost_count": source.mother_count - int(source.source.particle_ids.size),
+            "observed_pre_pulse_count": int(source.particle_ids.size),
+            "unobserved_or_lost_count": source.mother_count - int(source.particle_ids.size),
         },
         "archived_identity_sha256": canonical_json_sha256(identity["identity"]),
         **({"mode_equivalence": mode_equivalence} if mode_equivalence is not None else {}),
@@ -258,6 +238,7 @@ def compare_connector_residual_triplet(
     *,
     required_checkpoint_kind,
     cohort_salt,
+    roles_by_gap,
     bootstrap_replicates,
     bootstrap_seed,
     role_upper_bounds=DEFAULT_ROLE_UPPER_BOUNDS,
@@ -284,6 +265,8 @@ def compare_connector_residual_triplet(
                     first=first[1],
                     second=second[1],
                     cohort_salt=cohort_salt,
+                    first_roles=roles_by_gap[first[0]],
+                    second_roles=roles_by_gap[second[0]],
                     bootstrap_replicates=bootstrap_replicates,
                     bootstrap_seed=bootstrap_seed,
                     role_upper_bounds=role_upper_bounds,

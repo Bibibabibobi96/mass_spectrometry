@@ -3,6 +3,7 @@
 from contextlib import ExitStack
 from pathlib import Path
 import shutil
+from msplatform.components.single_reflection_oa_tof.source_cohorts import assign_detector_blind_cohorts
 from msplatform.inputs.oa_connector_residual import OaConnectorResidualPairRequest, OaConnectorResidualTripletRequest
 from msplatform.analysis.oa_connector_residual import (
     compare_connector_residuals,
@@ -111,11 +112,15 @@ def _compare(request, *, artifact_store, budget_bytes):
                     raise
                 failures.append(f"arm{index + 1}: {error}")
         bounds = request.role_upper_bounds or DEFAULT_ROLE_UPPER_BOUNDS
+        roles_by_arm = [{item.particle_id: item.role for item in assign_detector_blind_cohorts(
+            source.particle_ids, salt=request.cohort_salt, role_upper_bounds=bounds
+        )} for _, source, _ in loaded]
         if triplet:
             report = compare_connector_residual_triplet(
                 loaded,
                 required_checkpoint_kind=request.required_checkpoint_kind,
                 cohort_salt=request.cohort_salt,
+                roles_by_gap={item[0]: roles for item, roles in zip(loaded, roles_by_arm, strict=True)},
                 bootstrap_replicates=request.bootstrap_replicates,
                 bootstrap_seed=request.bootstrap_seed,
                 role_upper_bounds=bounds,
@@ -128,6 +133,8 @@ def _compare(request, *, artifact_store, budget_bytes):
                 first=loaded[0][1],
                 second=loaded[1][1],
                 cohort_salt=request.cohort_salt,
+                first_roles=roles_by_arm[0],
+                second_roles=roles_by_arm[1],
                 bootstrap_replicates=request.bootstrap_replicates,
                 bootstrap_seed=request.bootstrap_seed,
                 role_upper_bounds=bounds,
