@@ -122,7 +122,7 @@ def _protect_model_geometry(session, geometry, *, required_paths=()):
     scope = current_managed_native_store()
     if scope is None:
         raise ValueError('model geometry requires the managed native Store scope')
-    from msplatform.adapters.simion.native_source_guard import guard_simion_native_source
+    from msplatform.applications.simion_source_admission import guard_simion_native_source
     guarded = scope['lifetime'].enter_context(guard_simion_native_source(geometry.reference,
         expected_kind='geometry_artifact', expected_artifact_root=session.context.workspace / 'artifacts',
         artifact_store=scope['store']))
@@ -372,7 +372,7 @@ def prepare_view(session: RunSession, *, model_reference: Mapping | OpenedArtifa
         raise ValueError('SIMION model view requires exactly materialize/build/verify/view operations')
     _require_materializer(materialize_geometry, materializer_record)
     from msplatform.execution.owner import current_managed_native_store
-    from msplatform.adapters.simion.native_source_guard import guard_simion_native_source
+    from msplatform.applications.simion_source_admission import guard_simion_native_source
     scope = current_managed_native_store()
     if scope is None:
         raise ValueError('SIMION model viewing requires its active Store owner')

@@ -5,16 +5,14 @@ from contextlib import contextmanager
 import json
 from pathlib import Path
 
-def _execution_guard():
-    from msplatform.execution.native_source_guard import guard_native_source
-    return guard_native_source
+from msplatform.execution import native_source_guard
 
 
 @contextmanager
 def guard_simion_native_source(reference, *, expected_kind: str, expected_artifact_root: Path,
                                artifact_store=None, asset_ids: set[str] | None = None):
     """Hold a SIMION product and validate any declared family producer closure."""
-    with _execution_guard()(reference, expected_kind=expected_kind,
+    with native_source_guard.guard_native_source(reference, expected_kind=expected_kind,
             expected_artifact_root=expected_artifact_root, artifact_store=artifact_store,
             asset_ids=asset_ids, _family_guard=_guard_simion_family) as artifact:
         yield artifact
@@ -28,7 +26,7 @@ def _guard_simion_family(*, reference, product, expected_kind: str, expected_art
     metadata = product.get('metadata', {})
     representation = metadata.get('field_representation')
     if representation == 'producer_owned_dual_cone_fractional_family':
-        with _execution_guard()(reference, expected_kind='field_bundle',
+        with native_source_guard.guard_native_source(reference, expected_kind='field_bundle',
                 expected_artifact_root=expected_artifact_root, artifact_store=store,
                 asset_ids=collected, _retain=False, _family_guard=_guard_simion_family) as family:
             for name, record in family.data_records.items():
@@ -37,7 +35,7 @@ def _guard_simion_family(*, reference, product, expected_kind: str, expected_art
             yield borrowed
         return
     if expected_kind == 'trajectory_result':
-        with _execution_guard()(reference, expected_kind='field_bundle',
+        with native_source_guard.guard_native_source(reference, expected_kind='field_bundle',
                 expected_artifact_root=expected_artifact_root, artifact_store=store,
                 asset_ids=collected, _retain=False, _family_guard=_guard_simion_family) as family:
             for name, record in family.data_records.items():
@@ -50,7 +48,7 @@ def _guard_simion_family(*, reference, product, expected_kind: str, expected_art
                 'producer_owned_rf_fractional_family', 'producer_owned_rf_ip_fractional_family',
                 'producer_owned_oa_fractional_family', 'producer_owned_oa_mirror_empty_surface_family'}):
         raise ValueError('RF family producer identity differs')
-    with _execution_guard()(reference, expected_kind='field_bundle',
+    with native_source_guard.guard_native_source(reference, expected_kind='field_bundle',
             expected_artifact_root=expected_artifact_root, artifact_store=store,
             asset_ids=collected, _retain=False, _family_guard=_guard_simion_family) as family:
         original_meta = family.metadata

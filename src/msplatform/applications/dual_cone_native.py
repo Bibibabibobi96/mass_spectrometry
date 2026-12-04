@@ -393,7 +393,7 @@ def _protect_product(session, product, *, required_paths=()):
     scope = current_managed_native_store()
     if scope is None:
         raise ValueError('model source protection requires the managed native Store scope')
-    from msplatform.adapters.simion.native_source_guard import guard_simion_native_source
+    from msplatform.applications.simion_source_admission import guard_simion_native_source
 
     guarded = scope["lifetime"].enter_context(guard_simion_native_source(product.reference,
         expected_kind=product.kind, expected_artifact_root=session.context.workspace / "artifacts",
@@ -438,7 +438,7 @@ def _run(context, action, ids, implementation, arguments, sources, kind, artifac
     from functools import partial
     from uuid import uuid4
     from msplatform.adapters.simion import native_completion
-    from msplatform.adapters.simion.native_source_guard import guard_simion_native_source
+    from msplatform.applications.simion_source_admission import guard_simion_native_source
     from msplatform.execution.owner import current_managed_native_store, run_managed_stage, standalone_native_store
     from msplatform.execution.stage_policy import read_stage_policy
     from msplatform.io.manifest_records import file_record

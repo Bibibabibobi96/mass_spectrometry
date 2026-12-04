@@ -21,7 +21,7 @@ from msplatform.adapters.simion.resources import native_resource_path, structura
 from msplatform.execution import owner
 from msplatform.execution.context import ExecutionContext
 from msplatform.io.manifest_records import freeze_file
-from msplatform.adapters.simion.native_source_guard import guard_simion_native_source
+from msplatform.applications.simion_source_admission import guard_simion_native_source
 from msplatform.execution.resources import resource_path
 from msplatform.execution.run_session import RunSession
 from msplatform.io.file_identity import file_sha256

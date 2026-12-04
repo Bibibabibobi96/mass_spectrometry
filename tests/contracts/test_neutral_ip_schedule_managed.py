@@ -177,7 +177,7 @@ class CanonicalNeutralScheduleManagedTests(unittest.TestCase):
     selected_paths={str(open_artifact(row['reference'],expected_kind='scalar_field_samples').data_path(key).resolve()) for row in samples.values() for key in ('field_v','field_valid','grid')}
     selected_paths.update(str(open_artifact(ref,expected_kind='scalar_field_samples').data_path(key).resolve()) for ref in window_samples.values() for key in ('field_v','field_valid','grid'))
     for guard in tracing_guards:self.assertTrue(selected_paths <= guard)
-    from msplatform.adapters.simion.native_source_guard import guard_simion_native_source
+    from msplatform.applications.simion_source_admission import guard_simion_native_source
     with guard_simion_native_source(field.reference, expected_kind='field_bundle',
                              expected_artifact_root=context.workspace/'artifacts', artifact_store=store) as held:
      self.assertEqual(held.reference,field.reference)

@@ -1,64 +1,23 @@
-"""Published finite-pulse source identities and bound reuse candidates; no native execution."""
+"""Read bound finite-pulse stage reuse evidence without native execution."""
 from __future__ import annotations
 import json
 from pathlib import Path
 from msplatform.io.manifest_records import file_record, record_path, verify_record, require_completed_terminal_publication
-from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.contracts.particle_state import binary64_serialization_close
+from msplatform.contracts.paired_pulse_identity import (
+    pulse_source_identity, record_fingerprint, read_current_simion_field_receipt,
+    simion_case_identity, simion_field_identity, simion_numerical_identity,
+)
 
 def _read(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
-def _fingerprint(record: dict) -> dict:
-    if (type(record.get("bytes")) is not int or record["bytes"]<0
-            or not isinstance(record.get("sha256"),str) or len(record["sha256"])!=64):
-        raise ValueError("frozen pulse record lacks complete byte identity")
-    return {key:record[key] for key in ("bytes","sha256")}
-
-
-def _source_identity(plan: dict) -> dict:
-    keys=("schema_version","role","particle_count","mass_amu","charge_state","source_time_us",
-          "pulse","observation_times_us","off_electrode_voltages_v","clock_epoch_id",
-          "instrument_epoch_us","frame_id","source_instance_id","original_mother_particle_ids",
-          "original_birth_times_us","uncontinued_mother_particle_ids","selected_particle_ids","selection_basis")
-    identity = {**{key:plan[key] for key in keys},"source_csv":_fingerprint(plan["source_csv"])}
-    if plan['schema_version'] == 2:
-        identity['trajectory'] = {key: _fingerprint(record) for key, record in plan['input_records'].items()
-                                  if key.startswith(('trajectory_', 'discovery_pilot_'))}
-    return identity
-
-
 def _pulse_identity(plan: dict) -> dict:
     """The saved CPT model depends on its own field and solver controls."""
-    return dict(source=_source_identity(plan),mass_kg=plan["mass_kg"],
-                model=_fingerprint(plan["model"]),numerics={key:plan["numerics"][key] for key in (
+    return dict(source=pulse_source_identity(plan),mass_kg=plan["mass_kg"],
+                model=record_fingerprint(plan["model"]),numerics={key:plan["numerics"][key] for key in (
                     "maximum_step_us","relative_tolerance","absolute_tolerance")})
-
-
-def _simion_numerics(plan: dict) -> dict:
-    return {key:plan["numerics"][key] for key in ("maximum_step_us","simion_trajectory_quality")}
-
-
-def _current_field(plan: dict) -> dict:
-    record=plan["input_records"].get("simion_field_source")
-    if record is None:
-        raise ValueError("current Store static field source required; historical cache publications are read-only")
-    verify_record("pulse current SIMION field receipt",record)
-    source=_read(Path(record["path"]))
-    if (source.get("status")!="success" or not isinstance(source.get("field_record"),dict)
-            or not isinstance(source.get("cache_verification_record"),dict) or not source.get("asset_id")):
-        raise ValueError("current Store static field receipt differs")
-    return source
-
-
-def _simion_field_identity(plan: dict) -> dict:
-    """Use the selected canonical member metadata, never a cache-directory lookup."""
-    return _fingerprint(_current_field(plan)["field_record"])
-
-
-def _case_identity(plan: dict) -> str:
-    return canonical_json_sha256(dict(physics=_source_identity(plan),simion_numerics=_simion_numerics(plan),simion_field=_simion_field_identity(plan)))
 
 
 def _validated_particle_source(source: dict) -> tuple[dict | None,dict | None]:
@@ -76,7 +35,7 @@ def _validated_particle_source(source: dict) -> tuple[dict | None,dict | None]:
     for key in ("producer_plan","solution","model"):
         declared=source[key]
         matches=[r for r in records if record_path(r,base_dir=manifest_path.parent)==record_path(declared)]
-        if not matches or any(_fingerprint(r)!=_fingerprint(declared) for r in matches):
+        if not matches or any(record_fingerprint(r)!=record_fingerprint(declared) for r in matches):
             raise ValueError("original particle source is not producer-bound")
     original=_read(record_path(source["producer_plan"]))
     solution=_read(record_path(source["solution"]))
@@ -96,7 +55,7 @@ def load_completed_pulse_stages(plan_path: Path,predecessor_manifest: Path,snaps
     """
     predecessor_manifest=predecessor_manifest.resolve()
     require_completed_terminal_publication(predecessor_manifest)
-    if _fingerprint(file_record(predecessor_manifest))!=_fingerprint(file_record(snapshot_manifest)):
+    if record_fingerprint(file_record(predecessor_manifest))!=record_fingerprint(file_record(snapshot_manifest)):
         raise ValueError("pulse parent manifest snapshot identity differs")
     manifest=_read(snapshot_manifest);base=predecessor_manifest.parent
     if manifest.get("role")!="simulation_run_manifest" or manifest.get("project")!="instrument_assembly" or manifest.get("mode")!="paired_accelerator_pulse" or manifest.get("status") not in ("success","failed","interrupted"):
@@ -108,7 +67,7 @@ def load_completed_pulse_stages(plan_path: Path,predecessor_manifest: Path,snaps
             if optional:
                 return None
             raise ValueError(f"pulse source record not manifest-bound: {path}")
-        if any(_fingerprint(r)!=_fingerprint(matches[0]) for r in matches):
+        if any(record_fingerprint(r)!=record_fingerprint(matches[0]) for r in matches):
             raise ValueError("pulse source record identities conflict")
         if verify and path not in verified:
             verify_record(path.name,matches[0],base_dir=base);verified.add(path)
@@ -119,11 +78,11 @@ def load_completed_pulse_stages(plan_path: Path,predecessor_manifest: Path,snaps
         if actual is None:
             candidates=[*manifest["outputs"],*(r for key,r in manifest["inputs"].items() if key.startswith("completed_parent_"))]
             matches={record_path(r,base_dir=base):r for r in candidates
-                     if r.get("exists") is True and _fingerprint(r)==_fingerprint(declared)}
+                     if r.get("exists") is True and record_fingerprint(r)==record_fingerprint(declared)}
             if len(matches)!=1:
                 raise ValueError("published pulse log identity must bind exactly one canonical output or borrowed log")
             actual=bound(next(iter(matches)))
-        if _fingerprint(actual)!=_fingerprint(declared):
+        if record_fingerprint(actual)!=record_fingerprint(declared):
             raise ValueError("published pulse log identity differs")
         return actual
     def reusable_observations(declared: dict, version: int) -> dict | None:
@@ -131,7 +90,7 @@ def load_completed_pulse_stages(plan_path: Path,predecessor_manifest: Path,snaps
 
         path = record_path(declared, base_dir=base)
         actual = bound(path)
-        if _fingerprint(actual) != _fingerprint(declared):
+        if record_fingerprint(actual) != record_fingerprint(declared):
             raise ValueError('published SIMION observation identity differs')
         if type(version) is int and version == 1 and path.suffix == '.csv':
             return None
@@ -162,7 +121,7 @@ def load_completed_pulse_stages(plan_path: Path,predecessor_manifest: Path,snaps
     current=_read(plan_path)
     for record in (previous["source_csv"],previous["static_plan"]):
         actual=bound(record_path(record,base_dir=base))
-        if _fingerprint(actual)!=_fingerprint(record):
+        if record_fingerprint(actual)!=record_fingerprint(record):
             raise ValueError("predecessor pulse source/static metadata identity differs")
     verify_record("current static plan",current["static_plan"])
     result=dict(particle_model=None,particle_solution_fact=None,particle_source=None,particle_exports=None,simion_baseline=None,simion_replay=None,
@@ -226,12 +185,12 @@ def load_completed_pulse_stages(plan_path: Path,predecessor_manifest: Path,snaps
                     if any(native.parse_fly_completed_line(line) is not None for line in stream):
                         raise ValueError("completed observed unit lacks fixed complete workbench; do not repeat it")
         return result
-    previous_field=_simion_field_identity(previous)
-    publication=_current_field(previous)
+    previous_field=simion_field_identity(previous)
+    publication=read_current_simion_field_receipt(previous)
     field=dict(publication["field_record"],cache_key=publication["cache_key"],asset_id=publication["asset_id"],
                cache_verification_record=publication["cache_verification_record"])
-    same_simion=(_source_identity(previous)==_source_identity(current) and _simion_numerics(previous)==_simion_numerics(current)
-                 and previous_field==_simion_field_identity(current))
+    same_simion=(pulse_source_identity(previous)==pulse_source_identity(current) and simion_numerical_identity(previous)==simion_numerical_identity(current)
+                 and previous_field==simion_field_identity(current))
     if workbench_record is None or dispatch_record is None:
         raise ValueError("published pulse units require their workbench and fixed dispatch")
     workbench=_read(record_path(workbench_record))
@@ -270,7 +229,7 @@ def load_completed_pulse_stages(plan_path: Path,predecessor_manifest: Path,snaps
         if (case["index"]!=batch["index"] or case["count"]!=batch["count"] or case["source_row_range"]!=[low,high]
                 or case["expected_particle_ids"]!=previous["selected_particle_ids"][low-1:high]):
             raise ValueError("predecessor batch changed its original source-row identity")
-    expected_identity=_case_identity(previous);complete_records=[]
+    expected_identity=simion_case_identity(previous);complete_records=[]
     for case in workbench["batches"]:
         if case["input_identity"]!=expected_identity:
             raise ValueError("predecessor pulse case input identity differs")
@@ -318,8 +277,8 @@ def load_completed_pulse_stages(plan_path: Path,predecessor_manifest: Path,snaps
         baseline=_read(record_path(baseline_record))
         if (baseline.get("role")!="paired_accelerator_pulse_simion_collection" or baseline.get("native_complete") is not True
                 or baseline.get("phase")!="baseline" or baseline.get("particle_ids")!=previous["selected_particle_ids"]
-                or baseline.get("physical_identity")!=_source_identity(previous) or baseline.get("simion_field_identity")!=previous_field
-                or baseline.get("simion_numerics")!=_simion_numerics(previous)):
+                or baseline.get("physical_identity")!=pulse_source_identity(previous) or baseline.get("simion_field_identity")!=previous_field
+                or baseline.get("simion_numerics")!=simion_numerical_identity(previous)):
             raise ValueError("declared complete SIMION baseline evidence is invalid")
         sample_record=reusable_observations(baseline['samples'], baseline.get('schema_version'))
         baseline_logs=[published_log(record) for record in baseline["logs"]]
@@ -330,8 +289,8 @@ def load_completed_pulse_stages(plan_path: Path,predecessor_manifest: Path,snaps
     if replay_record is not None:
         replay=_read(record_path(replay_record))
         if (baseline_record is None or replay.get("role")!="paired_accelerator_pulse_saved_default_comparison" or replay.get("passed") is not True
-                or replay.get("differences")!=[] or replay.get("physical_identity")!=_source_identity(previous)
-                or replay.get("simion_field_identity")!=previous_field or replay.get("simion_numerics")!=_simion_numerics(previous)):
+                or replay.get("differences")!=[] or replay.get("physical_identity")!=pulse_source_identity(previous)
+                or replay.get("simion_field_identity")!=previous_field or replay.get("simion_numerics")!=simion_numerical_identity(previous)):
             raise ValueError("published SIMION replay completion evidence is invalid")
         replay_samples=reusable_observations(replay['replay_samples'], replay.get('schema_version'))
         replay_logs=[published_log(record) for record in replay["logs"]]

@@ -4273,7 +4273,7 @@
           "reason": "scientific_csv_reader_changed"
         },
         {
-          "regex": "^src/msplatform/(?:analysis/paired_accelerator_pulse|adapters/comsol/prepulse_replay|results/paired_pulse_(?:differences|observations))\\.py$",
+          "regex": "^src/msplatform/(?:analysis/paired_accelerator_pulse|adapters/comsol/prepulse_replay|results/paired_pulse_(?:differences|observations)|contracts/paired_pulse_identity)\\.py$",
           "reason": "installed_paired_pulse_analysis_changed"
         },
         {
@@ -4317,7 +4317,7 @@
           "reason": "assembly_and_execution_tests_changed"
         },
         {
-          "exact": "src/msplatform/execution/native_source_guard.py",
+          "regex": "^src/msplatform/(?:execution/native_source_guard|applications/simion_source_admission)\\.py$",
           "reason": "stopped_store_evidence_changed"
         },
         {
@@ -4423,6 +4423,15 @@
           {
             "matches": [{"exact": "src/msplatform/execution/native_source_guard.py", "reason": "stopped_store_evidence_changed"}],
             "modules": ["tests/execution/test_stopped_store_evidence.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"exact": "src/msplatform/applications/simion_source_admission.py", "reason": "simion_source_admission_changed"}],
+            "modules": [
+              "tests/execution/test_rf_family_guard.py",
+              "tests/contracts/test_simion_field_action.py",
+              "tests/contracts/test_reflectron_compensation_analysis.py"
+            ],
             "dependency_profile": "locked"
           },
           {
@@ -4778,7 +4787,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:applications/paired_accelerator_pulse(?:_inputs)?|compute/paired_accelerator_pulse|execution/paired_pulse_worker|results/paired_pulse_stages|adapters/(?:comsol|simion)/paired_pulse)\\.py$",
+                "regex": "^src/msplatform/(?:applications/paired_accelerator_pulse(?:_inputs)?|compute/paired_accelerator_pulse|execution/paired_pulse_worker|results/paired_pulse_stages|contracts/paired_pulse_identity|adapters/(?:comsol|simion)/paired_pulse)\\.py$",
                 "reason": "paired_pulse_calculation_changed"
               },
               {

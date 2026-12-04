@@ -8,7 +8,7 @@ from functools import partial
 from pathlib import Path
 from uuid import uuid4
 from msplatform.adapters.simion import analytic_ground as _native
-from msplatform.adapters.simion.native_source_guard import guard_simion_native_source
+from msplatform.applications.simion_source_admission import guard_simion_native_source
 from msplatform.adapters.simion.model_types import CompiledPreparedModel
 from msplatform.adapters.simion.prepared_model import require_prepared_model
 from msplatform.adapters.simion.native_plans import plan_analytic_ground_carriers

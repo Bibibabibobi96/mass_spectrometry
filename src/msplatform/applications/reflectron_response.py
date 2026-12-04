@@ -140,7 +140,7 @@ def sample_response_axis(
     from functools import partial
     from uuid import uuid4
     from msplatform.execution.completion import no_particle_batch_completion_api
-    from msplatform.adapters.simion.native_source_guard import guard_simion_native_source
+    from msplatform.applications.simion_source_admission import guard_simion_native_source
     from msplatform.execution.owner import run_managed_stage, standalone_native_store
     from msplatform.io.file_identity import canonical_json_sha256
     from msplatform.execution.stage_policy import read_stage_policy

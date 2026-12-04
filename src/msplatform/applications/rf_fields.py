@@ -22,7 +22,7 @@ from msplatform.adapters.simion import field_binding, field_worker, rf_fields as
 from msplatform.adapters.simion.field_worker import run_rf_field_lua
 from msplatform.applications import field_admission
 from msplatform.results import field_solution_product
-from msplatform.adapters.simion.native_source_guard import _protect_field_source
+from msplatform.applications.simion_source_admission import _protect_field_source
 
 def execute_rf_fields(session, *, source, numerics, limits, materialize_geometry, materializer_record,
                       allow_asynchronous_io=None, reuse_fields_reference=None, surface_validator_record=None):

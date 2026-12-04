@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from msplatform.execution.manifest_publication import build_run_manifest
-from msplatform.adapters.simion.native_source_guard import guard_simion_native_source
+from msplatform.applications.simion_source_admission import guard_simion_native_source
 from msplatform.execution.native_source_guard import guard_native_source
 from msplatform.io.manifest_records import file_record
 from msplatform.results.artifacts import open_artifact
@@ -78,3 +78,80 @@ class RfFamilyGuardTests(unittest.TestCase):
             with self.assertRaises((OSError,ValueError)):
                 with guard_simion_native_source(selected,expected_kind='field_bundle',expected_artifact_root=root/'study'/'artifacts',artifact_store=store):
                     self.fail('damaged borrowed source accepted')
+
+
+class SimionSourceAdmissionTests(unittest.TestCase):
+    def _publish(self, store, run_id, metadata, *, producer_data=None, bad_receipt=False):
+        from msplatform.execution.terminal_publication import publish_terminal_state
+
+        with store.inplace_asset('native_stage', run_id, run_id=run_id) as (asset_id, asset, _, seal):
+            run = asset / 'runs' / run_id
+            run.mkdir(parents=True)
+            if producer_data is None:
+                receipt = [{'operation_id': 'refine_parent', 'observation': {
+                    'exit_confirmed': not bad_receipt, 'returncode': 0,
+                    'process_id': 11, 'process_started_at_utc_ticks': 22}}]
+                payloads = {'carrier': b'INERT FIELD', 'witness': b'INERT WITNESS',
+                            'field_native_receipts': json.dumps(receipt).encode()}
+                data = {}
+                for name, payload in payloads.items():
+                    path = run / (name + '.dat')
+                    path.write_bytes(payload)
+                    data[name] = file_record(path, 'required_evidence')
+                inputs, outputs = {}, list(data.values())
+            else:
+                data = producer_data
+                inputs, outputs = data, []
+            config = run / 'run_config.json'
+            config.write_text(json.dumps(dict(schema_version=1, run_id=run_id, project='fixture',
+                mode='software', inputs={})), encoding='utf8')
+            manifest = dict(schema_version=2, role='simulation_run_manifest', run_id=run_id,
+                project='fixture', mode='software', status='success', inputs=inputs, outputs=outputs,
+                run_config=file_record(config, 'required_evidence'), products={'fields': dict(
+                    schema_version=1, kind='field_bundle', status='complete', metadata=metadata, data=data)})
+            publish_terminal_state(run, {'status': 'success'}, manifest)
+            seal()
+        return {'manifest': file_record(run / 'run_manifest.json'), 'product_id': 'fields'}, asset_id, data
+
+    def _metadata(self):
+        return dict(backend='simion', field_status='available', spatial_identity={'fixture': 'same'},
+            field_representation='producer_owned_rf_fractional_family',
+            native_assets={'parent': {'carrier': 'carrier', 'family': ['carrier'], 'surface_witnesses': 'witness'}})
+
+    def test_exact_borrowed_store_assets_and_wrong_closure_rejected(self):
+        from msplatform.storage import ArtifactStore
+        from msplatform.io.manifest_records import record_path
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            store = ArtifactStore(root / 'store')
+            metadata = self._metadata()
+            producer, first, data = self._publish(store, '20261204_010210__test__python__family-source', metadata)
+            consumer, second, _ = self._publish(store, '20261204_010211__test__python__family-borrow',
+                dict(metadata, family_producer_reference=producer), producer_data=data)
+            admitted = set()
+            with guard_simion_native_source(consumer, expected_kind='field_bundle', expected_artifact_root=store.root,
+                                           artifact_store=store, asset_ids=admitted) as opened:
+                self.assertEqual(admitted, {first, second})
+                self.assertEqual(opened.data_path('carrier'), record_path(data['carrier']))
+                self.assertEqual(opened.data_path('carrier').read_bytes(), b'INERT FIELD')
+            bad, _, _ = self._publish(store, '20261204_010212__test__python__wrong-spatial-identity',
+                dict(metadata, spatial_identity={'fixture': 'wrong'}, family_producer_reference=producer), producer_data=data)
+            with self.assertRaisesRegex(ValueError, 'producer closure differs'):
+                with guard_simion_native_source(bad, expected_kind='field_bundle', expected_artifact_root=store.root,
+                                               artifact_store=store):
+                    self.fail('mismatched producer was admitted')
+
+    def test_unsuccessful_refine_proof_cannot_be_borrowed(self):
+        from msplatform.storage import ArtifactStore
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = ArtifactStore(Path(directory) / 'store')
+            metadata = self._metadata()
+            producer, _, data = self._publish(store, '20261204_010220__test__python__incomplete-refine', metadata, bad_receipt=True)
+            consumer, _, _ = self._publish(store, '20261204_010221__test__python__borrow-incomplete-refine',
+                dict(metadata, family_producer_reference=producer), producer_data=data)
+            with self.assertRaisesRegex(ValueError, 'lacks successful Refine receipts'):
+                with guard_simion_native_source(consumer, expected_kind='field_bundle', expected_artifact_root=store.root,
+                                               artifact_store=store):
+                    self.fail('unsuccessful Refine receipt was admitted')

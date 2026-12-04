@@ -28,7 +28,7 @@ def bind_rf_tracing_fields(session,*,source,model,document):
     else:
         selected,producer,assets=require_rf_reuse(source.reference,identity=source.metadata['spatial_identity'],geometry=geometry)
         borrowed=[record for row in assets.values() for record in [*row['family_records'],row['witness_record'], *([row['state_record']] if 'state_record' in row else [])]]
-    from msplatform.adapters.simion.native_source_guard import _protect_field_source
+    from msplatform.applications.simion_source_admission import _protect_field_source
     for artifact in [selected,producer]:
         _protect_field_source(session,artifact,required_paths=[row['path'] for row in borrowed])
     clocks=dict(contract=_artifact_record(source,'clock_authority'),authority=_artifact_record(source,'instrument_epoch'))

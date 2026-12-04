@@ -1703,6 +1703,26 @@ $result|ConvertTo-Json -Compress
                                  {"machine_contracts", "instrument_assembly"})
 
 
+    def test_shared_field_admission_routes_actual_consumers(self) -> None:
+        cases = {
+            "contracts/paired_pulse_identity.py": (
+                "tests.assembly.paired_accelerator.test_paired_accelerator_pulse_runtime",
+                "tests.assembly.paired_accelerator.test_paired_accelerator_owner_recovery",
+            ),
+            "applications/simion_source_admission.py": (
+                "tests.execution.test_rf_family_guard",
+                "tests.contracts.test_simion_field_action",
+            ),
+        }
+        for path, modules in cases.items():
+            with self.subTest(path=path):
+                request, _ = self.plan("-ChangedPath", f"src/msplatform/{path}")
+                assembly = next(row for row in request["stages"]
+                                if row["selected"] and row["name"] == "instrument_assembly")
+                selected = assembly["command"]["parameters"]["SelectedTestModules"]
+                for module in modules:
+                    self.assertEqual(selected.count(module), 1)
+
     def test_installed_bare_frontend_routes_all_actual_owners(self) -> None:
         for owner in ("geometry_compiler", "rf_oa_compiler"):
             path = f"src/msplatform/adapters/simion/{owner}.py"

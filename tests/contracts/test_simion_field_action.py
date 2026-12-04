@@ -29,7 +29,7 @@ from msplatform.execution.capacity_policy import load_capacity_policy as _capaci
 from msplatform.io.clock_authority import validate_clock_authority
 from msplatform.execution.context import ExecutionContext
 from msplatform.io.manifest_records import freeze_file
-from msplatform.adapters.simion.native_source_guard import guard_simion_native_source
+from msplatform.applications.simion_source_admission import guard_simion_native_source
 from msplatform.io.manifest_records import file_record
 from msplatform.execution.payload_inputs import materialize_payloads
 from msplatform.execution.resources import resource_path

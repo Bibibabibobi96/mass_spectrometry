@@ -113,7 +113,7 @@ def _resolve_neutral_sampled_inputs(model_reference: Mapping[str, Any], *, selec
 def protect_neutral_records(session, products, records):
     """Hold only records bound to the actual authenticated source products."""
     from msplatform.execution.owner import current_managed_native_store
-    from msplatform.adapters.simion.native_source_guard import guard_simion_native_source
+    from msplatform.applications.simion_source_admission import guard_simion_native_source
     from msplatform.io.file_identity import guarded_file_identity
     from msplatform.applications.simion_model_execution import _protected_source
 

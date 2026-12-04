@@ -130,7 +130,7 @@ def _scalar_binding_sources(binding):
 @contextmanager
 def _native_store_scope(context, artifact_store, *, task_key, budget, sources=(), records=(), recovery=None):
     from contextlib import ExitStack, nullcontext
-    from msplatform.adapters.simion.native_source_guard import guard_simion_native_source
+    from msplatform.applications.simion_source_admission import guard_simion_native_source
     from msplatform.results.simion_tracing_units import select_tracing_recovery_records
     from msplatform.execution.native_source_guard import guard_tracing_recovery
     from msplatform.execution.owner import current_managed_native_store, standalone_native_store
@@ -445,7 +445,7 @@ def solve_fields(model: OpenedArtifact | Mapping[str, Any], *, numerics: Mapping
             or reuse_fields is not None or scalar_field_basis is not None or reuse_collision_geometry is not None):
         raise ContractError('compensated basis requires an explicit reference, fit and regularization without other reuse')
     from contextlib import ExitStack
-    from msplatform.adapters.simion.native_source_guard import guard_simion_native_source
+    from msplatform.applications.simion_source_admission import guard_simion_native_source
     from msplatform.execution.owner import current_managed_native_store
     from msplatform.results.artifacts import OpenedArtifact
     parent = current_managed_native_store()
@@ -1046,7 +1046,7 @@ def trace_particles(fields: OpenedArtifact | Mapping[str, Any],
           scalar_field_basis: Mapping[str, Any] | None = None, artifact_store=None) -> OpenedArtifact:
     """Trace a complete source while protecting recovery and discovery inputs before parsing."""
     from contextlib import ExitStack
-    from msplatform.adapters.simion.native_source_guard import guard_simion_native_source
+    from msplatform.applications.simion_source_admission import guard_simion_native_source
     from msplatform.results.simion_tracing_units import select_tracing_recovery_records
     from msplatform.execution.native_source_guard import guard_tracing_recovery
     from msplatform.execution.owner import current_managed_native_store

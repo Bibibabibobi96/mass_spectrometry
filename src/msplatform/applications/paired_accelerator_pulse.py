@@ -13,11 +13,11 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from msplatform.adapters.simion.paired_pulse import _json_once
-from msplatform.adapters.simion.native_source_guard import guard_simion_native_source
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.native_artifact_controls import current_native_artifact_scope, protect_native_controls
 from msplatform.execution.native_source_guard import guard_store_manifests, store_manifest_asset
 from msplatform.applications.paired_accelerator_pulse_inputs import guard_current_static_field, prepare
+from msplatform.applications.simion_source_admission import guard_simion_native_source
 from msplatform.io.manifest_records import record_path
 from msplatform.io.strict_json import load_json_object
 from msplatform.io.manifest_records import freeze_file
@@ -28,8 +28,9 @@ from msplatform.io.file_identity import canonical_json_sha256, guarded_file_iden
 from msplatform.io.manifest_records import file_record, verify_record
 from msplatform.execution.recovery import WholeUnitReplayUnit, build_whole_unit_replay_plan
 from msplatform.execution.partitioning import batch_plan_from_dispatch
-from msplatform.results.paired_pulse_stages import (
-    _fingerprint, _source_identity, _simion_numerics, _current_field, _case_identity,
+from msplatform.contracts.paired_pulse_identity import (
+    pulse_source_identity, read_current_simion_field_receipt, record_fingerprint,
+    simion_case_identity, simion_numerical_identity,
 )
 
 MODE = "paired_accelerator_pulse"
@@ -490,7 +491,7 @@ def materialize_simion_batches(
     if type(plan.get('schema_version')) is not int or plan['schema_version'] != 2 or plan.get('role') != 'paired_accelerator_pulse_plan':
         raise ValueError("current paired accelerator pulse plan required")
     static = _read(Path(plan["static_plan"]["path"]))
-    field = _current_field(plan)
+    field = read_current_simion_field_receipt(plan)
     baseline = Path(field["field_record"]["path"]).resolve()
     if field_pa.resolve() != baseline:
         raise ValueError("SIMION pulse requires the selected original baseline ON PA")
@@ -524,12 +525,13 @@ def prepare_dispatch_request(run: Path,plan_path: Path,code_root: Path,field_pa:
     """Bind a request for the existing public scheduler/profile mechanism."""
     run,code_root=run.resolve(),code_root.resolve()
     plan=_read(plan_path);static=_read(Path(plan["static_plan"]["path"]))
-    publication=_current_field(plan)
+    publication=read_current_simion_field_receipt(plan)
     member=publication["field_record"]
     if field_pa.resolve()!=Path(member["path"]).resolve():
         raise ValueError("dispatch field differs from frozen original ON field")
-    code={name:_fingerprint(file_record(code_root/name)) for name in (
+    code={name:record_fingerprint(file_record(code_root/name)) for name in (
         "src/msplatform/applications/paired_accelerator_pulse.py",
+        "src/msplatform/contracts/paired_pulse_identity.py",
         "src/msplatform/adapters/simion/paired_pulse.py","src/msplatform/adapters/simion/particle_source_wire.py",
         "src/msplatform/adapters/simion/trajectory_quality.py",
         "src/msplatform/results/single_reflection_source.py",
@@ -540,7 +542,7 @@ def prepare_dispatch_request(run: Path,plan_path: Path,code_root: Path,field_pa:
                  frontend_cell_mm_xyz=static["native_geometry_compilation"]["grid"]["cell_mm_xyz"],
                  frontend_pa0_sha256=member["sha256"],workload_topology_id="paired_oa_one_ordinary_on_pa_v1",
                  field_loading_policy_id="readonly_on_pa_direct_off_zero_v1",
-                 case_input_sha256=canonical_json_sha256(dict(physics=_source_identity(plan),simion_numerics=_simion_numerics(plan),code=code)))
+                 case_input_sha256=canonical_json_sha256(dict(physics=pulse_source_identity(plan),simion_numerics=simion_numerical_identity(plan),code=code)))
     path=run/"inputs/pulse_dispatch_request.json";_json_once(path,request)
     return dict(dispatch_request_path=str(path),particle_count=plan["particle_count"],request=request)
 
@@ -553,7 +555,7 @@ def materialize_batches(run: Path,plan_path: Path,dispatch: dict, *,code_root: P
     if (batch_plan.get("role")!="simion_single_wave_particle_batch_plan" or batch_plan.get("particle_count")!=plan["particle_count"]
             or batch_plan.get("batch_count")!=len(batch_plan["batches"])):
         raise ValueError("public dispatch population differs from the frozen source")
-    identity=_case_identity(plan);cases=[];seen=[];missing=[]
+    identity=simion_case_identity(plan);cases=[];seen=[];missing=[]
     for index,batch in enumerate(batch_plan["batches"],1):
         low,high=batch["particle_id_min"],batch["particle_id_max"]
         if (any(type(v) is not int for v in (low,high,batch["count"],batch["index"])) or batch["index"]!=index

@@ -15,7 +15,7 @@ from msplatform.adapters.comsol.paired_static_execution import run_paired_static
 from msplatform.applications.paired_static_preparation import prepare
 from msplatform.adapters.comsol.paired_static_model import paired_comsol_inputs
 from msplatform.applications.paired_static_simion import run_paired_static_simion
-from msplatform.adapters.simion.native_source_guard import guard_simion_native_source
+from msplatform.applications.simion_source_admission import guard_simion_native_source
 from msplatform.adapters.simion.paired_static_sample_facts import read_sample_facts as read_simion_sample_facts
 from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.execution.completion import no_particle_batch_completion_api

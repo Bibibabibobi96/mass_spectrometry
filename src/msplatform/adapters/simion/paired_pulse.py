@@ -12,7 +12,9 @@ from msplatform.adapters.simion.native_completion import require_one_fly_complet
 from msplatform.contracts.particle_state import binary64_serialization_close
 from msplatform.adapters.simion.lua_serialization import lua_value
 from msplatform.adapters.simion.particle_source_wire import canonical_clock_lua, render_restart_fly2
-from msplatform.results.paired_pulse_stages import _fingerprint, _source_identity, _simion_numerics, _simion_field_identity
+from msplatform.contracts.paired_pulse_identity import (
+    pulse_source_identity, record_fingerprint, simion_field_identity, simion_numerical_identity,
+)
 from msplatform.results.paired_pulse_observations import write_observations, read_observations
 
 def _read(path: Path) -> dict:
@@ -188,14 +190,14 @@ def verify_case_records(case: dict,bound, *,verify: bool=True) -> list[dict]:
     controls=[]
     for declared in case["control_records"]:
         actual=bound(record_path(declared),verify=verify)
-        if _fingerprint(actual)!=_fingerprint(declared):
+        if record_fingerprint(actual)!=record_fingerprint(declared):
             raise ValueError("saved pulse controls differ from published identity")
         controls.append(actual)
     if Path(case["iob_path"]).resolve() not in {record_path(r) for r in controls}:
         raise ValueError("completed pulse batch lacks its bound saved IOB")
     declared=case["iob_reopen_record"]
     reopened=bound(record_path(declared),verify=verify)
-    if _fingerprint(reopened)!=_fingerprint(declared):
+    if record_fingerprint(reopened)!=record_fingerprint(declared):
         raise ValueError("saved pulse independent reopen fact identity differs")
     with record_path(reopened).open(encoding="utf-8-sig") as stream:
         facts=[line for line in stream if line.startswith("PAIRED_ACCELERATOR_PULSE_IOB_VERIFY=PASS")]
@@ -270,9 +272,9 @@ def collect_simion_batches(plan_path: Path,workbench_receipt_path: Path,run: Pat
     output.parent.mkdir(parents=True,exist_ok=True)
     samples=write_observations(output,all_rows)
     result=dict(schema_version=2,role="paired_accelerator_pulse_simion_collection",phase=phase,native_complete=True,
-        particle_count=len(seen),particle_ids=plan["selected_particle_ids"],physical_identity=_source_identity(plan),
-        simion_numerics=_simion_numerics(plan),
-        simion_field_identity=_simion_field_identity(plan),
+        particle_count=len(seen),particle_ids=plan["selected_particle_ids"],physical_identity=pulse_source_identity(plan),
+        simion_numerics=simion_numerical_identity(plan),
+        simion_field_identity=simion_field_identity(plan),
         unknown_stop_particle_ids=sorted(unknown),logs=logs,samples=samples,
         claim="native pulse callback/census only; no numerical-equivalence or collision-entity qualification")
     if phase=="baseline":
@@ -304,7 +306,7 @@ def collect_simion_batches(plan_path: Path,workbench_receipt_path: Path,run: Pat
         if not close:
             differences.append(dict(particle_id=pid,event_index=index,field=key,before=a,after=b))
     comparison=dict(schema_version=2,role="paired_accelerator_pulse_saved_default_comparison",passed=not differences,
-        physical_identity=_source_identity(plan),simion_numerics=result["simion_numerics"],simion_field_identity=result["simion_field_identity"],replay_samples=result["samples"],logs=logs,differences=differences,
+        physical_identity=pulse_source_identity(plan),simion_numerics=result["simion_numerics"],simion_field_identity=result["simion_field_identity"],replay_samples=result["samples"],logs=logs,differences=differences,
         numerical_allowance="existing32ULP binary64 serialization only",claim="deterministic saved-default parity only; no field equivalence")
     _json_once(run/"results/simion_pulse_replay_comparison.json",comparison)
     if differences:

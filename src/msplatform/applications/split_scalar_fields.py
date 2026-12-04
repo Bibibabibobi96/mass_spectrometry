@@ -189,7 +189,7 @@ def prepare_split_scalar_world(fields, *, scalar_field_basis, context, artifact_
     from datetime import datetime
     from functools import partial
     from uuid import uuid4
-    from msplatform.adapters.simion.native_source_guard import guard_simion_native_source
+    from msplatform.applications.simion_source_admission import guard_simion_native_source
     from msplatform.execution.owner import current_managed_native_store, run_managed_stage, standalone_native_store
     from msplatform.execution.stage_policy import read_stage_policy
     from msplatform.io.manifest_records import file_record

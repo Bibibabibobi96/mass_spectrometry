@@ -24,7 +24,12 @@ from msplatform.applications.paired_accelerator_pulse import (
 )
 from msplatform.adapters.comsol.paired_pulse import materialize_comsol_task
 
+from msplatform.contracts.paired_pulse_identity import (
+    pulse_source_identity, record_fingerprint, simion_case_identity,
+    simion_field_identity, simion_numerical_identity,
+)
 from msplatform.contracts.particle_physics import AMU_KG
+from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.execution.manifest_publication import build_run_manifest
 from msplatform.execution.retention import file_record
 from msplatform.execution.partitioning import plan_single_wave_batches
@@ -77,6 +82,39 @@ def fixture(root: Path) -> tuple[Path, Path, Path]:
 
 
 class PairedPulseRuntimeTests(unittest.TestCase):
+    def test_current_receipt_identity_is_shared_without_changing_pulse_evidence(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);plan_path,pa,_=fixture(root)
+            plan=json.loads(plan_path.read_bytes())
+            receipt_record=plan["input_records"]["simion_field_source"]
+            receipt=Path(receipt_record["path"])
+            source=pulse_source_identity(plan)
+            self.assertEqual(source["selected_particle_ids"],[41,7])
+            self.assertEqual(source["source_csv"],{key:plan["source_csv"][key] for key in ("bytes","sha256")})
+            self.assertEqual(set(source["trajectory"]),set(plan["input_records"])-{"simion_field_source"})
+            numerics=simion_numerical_identity(plan)
+            self.assertEqual(numerics,{"maximum_step_us":.1,"simion_trajectory_quality":19})
+            field=simion_field_identity(plan)
+            self.assertEqual(field,{key:file_record(pa)[key] for key in ("bytes","sha256")})
+            self.assertEqual(simion_case_identity(plan),canonical_json_sha256(
+                dict(physics=source,simion_numerics=numerics,simion_field=field)))
+
+            original=receipt.read_bytes()
+            changed=original.replace(b"inert-current-field",b"forged-field-source")
+            self.assertNotEqual(changed,original)
+            self.assertEqual(len(changed),len(original))
+            receipt.write_bytes(changed)
+            for reader in (simion_case_identity,
+                           lambda _:prepare_dispatch_request(root,plan_path,ROOT,pa)):
+                with self.assertRaisesRegex(AssertionError,"pulse current SIMION field receipt.*SHA-256"):
+                    reader(plan)
+            plan["input_records"].pop("simion_field_source")
+            with self.assertRaisesRegex(ValueError,"current Store static field source required"):
+                simion_case_identity(plan)
+            for invalid in (dict(bytes=True,sha256="0"*64),dict(bytes=1,sha256="0"*63)):
+                with self.assertRaisesRegex(ValueError,"lacks complete byte identity"):
+                    record_fingerprint(invalid)
+
     def test_provisional_observation_completion_reuses_first_and_replans_missing(self):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);plan,pa,seed=fixture(root)

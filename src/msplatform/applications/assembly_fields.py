@@ -78,7 +78,7 @@ def execute_fields(session, *, model_reference: Mapping, numerics: dict, limits:
                    compensated_basis: Mapping | None = None) -> dict[str, Any]:
     """Hold each actual source owner while the existing field action consumes it."""
     from contextlib import ExitStack
-    from msplatform.adapters.simion.native_source_guard import guard_simion_native_source
+    from msplatform.applications.simion_source_admission import guard_simion_native_source
     from msplatform.execution.owner import current_managed_native_store
     if not callable(materialize_geometry) or materializer_record is None:
         raise ValueError('field execution requires the unique admitted payload materializer')

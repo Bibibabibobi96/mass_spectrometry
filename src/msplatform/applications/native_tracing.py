@@ -289,7 +289,7 @@ def _preflight_sds(inputs, instrument, *, context, artifact_store):
     """Compile SDS authoring and admit the actual CFD source when a context is supplied."""
     from msplatform.applications.dual_cone_native import admit_sds_gas_field
     from msplatform.inputs.dual_cone_tracing import sds_environment_bytes
-    from msplatform.adapters.simion.native_source_guard import guard_simion_native_source
+    from msplatform.applications.simion_source_admission import guard_simion_native_source
 
     plan = compile_sds_inputs(inputs, instrument)
     closure = inputs["resource_snapshots"]["sds"]
@@ -507,7 +507,7 @@ def _guard_compensation_sources(inputs, *, stack, context, artifact_store, compe
         raise ValueError("compensation provenance requires an execution workspace and ArtifactStore for source validation")
     from msplatform.adapters.simion.model_types import CompiledPreparedModel
     from msplatform.applications.reflectron_response import fit_sampled_axis, plan_compensated_reflectron
-    from msplatform.adapters.simion.native_source_guard import guard_simion_native_source
+    from msplatform.applications.simion_source_admission import guard_simion_native_source
     provenance = json.loads(base64.b64decode(snapshot["bytes_base64"]))
     original = validate_native(provenance["original_request"])
     if original["input_id"] != provenance["original_input_id"]:
@@ -676,7 +676,7 @@ def preflight_native(inputs: dict, *, context=None, artifact_store=None) -> dict
         if 'reference' in inputs['field_source']:
             if context is None:
                 raise ValueError('explicit SIMION field reference requires an execution workspace for owner validation')
-            from msplatform.adapters.simion.native_source_guard import guard_simion_native_source
+            from msplatform.applications.simion_source_admission import guard_simion_native_source
             inputs, frozen = _validated_simion_field_reference(inputs)
             selected_field = stack.enter_context(guard_simion_native_source(frozen['reference'], expected_kind='field_bundle',
                                              expected_artifact_root=context.workspace/'artifacts', artifact_store=artifact_store))
@@ -787,7 +787,7 @@ def _native_owner_evidence(store, artifact):
 def _native_reference(store, stack, key, produce, *, kind, raw_root, claims, calls, account, detector_required=True):
     """Verify a tiny cached reference against its real owner before reuse."""
     cached = stack.enter_context(store.claim_key(key))
-    from msplatform.adapters.simion.native_source_guard import guard_simion_native_source
+    from msplatform.applications.simion_source_admission import guard_simion_native_source
     if cached is not None:
         asset_id, path = cached
         try:
@@ -911,7 +911,7 @@ from msplatform.execution.owner import store_growth_accountant as _growth_accoun
 def _execute_sds(store, inputs, context, run_id, work, reservation, source_revision, budget):
     """Publish one original-birth SDS run through the existing managed stage owners."""
     from msplatform.execution.native_artifact_controls import protect_native_controls
-    from msplatform.adapters.simion.native_source_guard import guard_simion_native_source
+    from msplatform.applications.simion_source_admission import guard_simion_native_source
     from msplatform.execution.native_worker_evidence import summarize_native_workers
 
     account = _growth_accountant(store, reservation, budget, work)
@@ -1045,7 +1045,7 @@ def _execute(store, inputs, context, run_id, work, reservation, source_revision,
         if recovery is not None:
             recovery_assets = set()
             from msplatform.execution.native_source_guard import guard_tracing_recovery
-            from msplatform.adapters.simion.native_source_guard import guard_simion_native_source
+            from msplatform.applications.simion_source_admission import guard_simion_native_source
             from msplatform.results.simion_tracing_units import select_tracing_recovery_records
             stack.enter_context(guard_tracing_recovery(store, recovery,
                 raw_root=context.workspace / "artifacts", asset_ids=recovery_assets,
@@ -1100,7 +1100,7 @@ def _execute(store, inputs, context, run_id, work, reservation, source_revision,
 
         field_implementation = _stage_implementation(implementation, "field")
         if not comsol and not assembly_pulse and 'reference' in inputs['field_source']:
-            from msplatform.adapters.simion.native_source_guard import guard_simion_native_source
+            from msplatform.applications.simion_source_admission import guard_simion_native_source
             inputs, frozen = _validated_simion_field_reference(inputs)
             field = stack.enter_context(guard_simion_native_source(frozen['reference'], expected_kind='field_bundle',
                                                            expected_artifact_root=context.workspace/'artifacts', artifact_store=store))

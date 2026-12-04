@@ -101,7 +101,7 @@ class ReflectronCompensationAnalysisTests(unittest.TestCase):
             def guard(_reference, **_kwargs):
                 yield selected[0]
             selected = [sample("WRONG")]
-            with patch("msplatform.adapters.simion.native_source_guard.guard_simion_native_source", guard), \
+            with patch("msplatform.applications.simion_source_admission.guard_simion_native_source", guard), \
                     patch("msplatform.applications.reflectron_response.fit_sampled_axis", return_value=fit):
                 with self.assertRaisesRegex(ValueError, "model differs"):
                     prepare_compensated_author(author, selected[0], instance_id="tof", request_name="verified.json",

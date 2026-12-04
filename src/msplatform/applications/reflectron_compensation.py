@@ -76,7 +76,7 @@ def prepare_compensated_author(author_path: str | Path, samples: Any, *, instanc
                                request_name: str, context: Any, artifact_store: Any) -> dict[str, Any]:
     """Bind an authenticated axis fit to a captured current request and new author."""
     from msplatform.applications.reflectron_response import fit_sampled_axis
-    from msplatform.adapters.simion.native_source_guard import guard_simion_native_source
+    from msplatform.applications.simion_source_admission import guard_simion_native_source
     from msplatform.results.artifacts import OpenedArtifact
     from msplatform.applications.native_tracing import compile_simion_model
     from msplatform.io.file_identity import canonical_json_sha256
