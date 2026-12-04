@@ -13,13 +13,38 @@ import unittest
 from unittest.mock import patch
 
 from msplatform.execution.manifest_publication import build_run_manifest
-from msplatform.adapters.simion.rf_field_checkpoint import read_checkpoint, write_checkpoint
+from msplatform.applications.rf_field_reuse import read_checkpoint, write_checkpoint
 
 REPO = Path(__file__).resolve().parents[4]
 NATIVE_SUCCESS = {"exit_confirmed": True, "returncode": 0, "process_id": 11, "process_started_at_utc_ticks": 123456}
 
 
 class FieldCheckpointTests(unittest.TestCase):
+    def test_adapter_has_no_owner_commands_or_reverse_dependencies(self):
+        from msplatform.adapters.simion import rf_field_checkpoint as technical
+        self.assertFalse(hasattr(technical, "read_checkpoint"))
+        self.assertFalse(hasattr(technical, "write_checkpoint"))
+        source = Path(technical.__file__).read_text(encoding="utf-8")
+        self.assertNotIn("msplatform.execution", source)
+        self.assertNotIn("msplatform.results", source)
+        run_current = (
+            'import runpy, sys; from pathlib import Path; '
+            'root = Path(sys.argv.pop(1)).resolve(); sys.path.insert(0, str(root)); '
+            'import msplatform; assert Path(msplatform.__file__).resolve().is_relative_to(root); '
+            'runpy.run_module(sys.argv.pop(1), run_name="__main__", alter_sys=True)'
+        )
+        command = [sys.executable, "-I", "-B", "-c", run_current, str(REPO / 'src')]
+        process = subprocess.run([*command,
+            "msplatform.adapters.simion.rf_field_checkpoint", "read", "--help"],
+            cwd=REPO, capture_output=True, text=True, timeout=20)
+        self.assertNotEqual(process.returncode, 0)
+        self.assertIn("application field reuse owner", process.stderr)
+        retired = subprocess.run([*command,
+            "msplatform.backends.simion.rf_field_checkpoint", "--help"],
+            cwd=REPO, capture_output=True, text=True, timeout=20)
+        self.assertNotEqual(retired.returncode, 0)
+        self.assertIn("No module named", retired.stderr)
+
     def run_powershell(self, script: str, root: Path) -> None:
         process = subprocess.run([shutil.which("pwsh"), "-NoProfile", "-Command", script], cwd=REPO,
             env={**os.environ, "RF_TEST_REPO": str(REPO), "RF_TEST_ROOT": str(root),

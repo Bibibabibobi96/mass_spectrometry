@@ -3751,7 +3751,7 @@
           "reason": "installed_rf_stationary_samples_changed"
         },
         {
-          "regex": "^src/msplatform/(?:(?:applications|adapters/simion)/rf_field_checkpoint\\.py|adapters/simion/resources/rf_field_checkpoint_smoke\\.ps1)$",
+          "regex": "^src/msplatform/(?:(?:applications/rf_field_(?:checkpoint|reuse)|adapters/simion/rf_field_checkpoint)\\.py|adapters/simion/resources/rf_field_checkpoint_smoke\\.ps1)$",
           "reason": "installed_rf_field_checkpoint_changed"
         },
         {
@@ -3785,10 +3785,11 @@
         ],
         "dependencies": [
           {
-            "matches": [{"regex": "^src/msplatform/(?:(?:applications|adapters/simion)/rf_field_checkpoint\\.py|adapters/simion/resources/simion_field_checkpoint_support\\.ps1)$", "reason": "rf_field_checkpoint_current_consumers"}],
+            "matches": [{"regex": "^src/msplatform/(?:(?:applications/rf_field_(?:checkpoint|reuse)|adapters/simion/rf_field_checkpoint)\\.py|adapters/simion/resources/simion_field_checkpoint_support\\.ps1)$", "reason": "rf_field_checkpoint_current_consumers"}],
             "modules": [
               "tests/components/rf_multipole_ion_optics/domain/test_simion_field_checkpoint.py",
-              "tests/components/rf_multipole_ion_optics/domain/test_simion_field_checkpoint_store.py"
+              "tests/components/rf_multipole_ion_optics/domain/test_simion_field_checkpoint_store.py",
+              "tests/components/rf_multipole_ion_optics/analysis/test_simion_prepared_field.py"
             ],
             "dependency_profile": "locked"
           },
@@ -3831,7 +3832,7 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:(?:applications|adapters/simion)/rf_field_checkpoint\\.py|adapters/simion/resources/rf_field_checkpoint_smoke\\.ps1)$", "reason": "installed_rf_field_checkpoint_changed"}],
+            "matches": [{"regex": "^src/msplatform/(?:(?:applications/rf_field_(?:checkpoint|reuse)|adapters/simion/rf_field_checkpoint)\\.py|adapters/simion/resources/rf_field_checkpoint_smoke\\.ps1)$", "reason": "installed_rf_field_checkpoint_changed"}],
             "modules": ["tests/components/rf_multipole_ion_optics/domain/test_simion_field_checkpoint_store.py"],
             "dependency_profile": "locked"
           },
@@ -6789,10 +6790,11 @@
         "preserve_command": true,
         "dependencies": [
           {
-            "matches": [{"regex": "^src/msplatform/(?:(?:applications|adapters/simion)/rf_field_checkpoint\\.py|adapters/simion/resources/simion_field_checkpoint_support\\.ps1)$", "reason": "rf_field_checkpoint_current_consumers"}],
+            "matches": [{"regex": "^src/msplatform/(?:(?:applications/rf_field_(?:checkpoint|reuse)|adapters/simion/rf_field_checkpoint)\\.py|adapters/simion/resources/simion_field_checkpoint_support\\.ps1)$", "reason": "rf_field_checkpoint_current_consumers"}],
             "modules": [
               "tests/components/rf_multipole_ion_optics/domain/test_simion_field_checkpoint.py",
-              "tests/components/rf_multipole_ion_optics/domain/test_simion_field_checkpoint_store.py"
+              "tests/components/rf_multipole_ion_optics/domain/test_simion_field_checkpoint_store.py",
+              "tests/components/rf_multipole_ion_optics/analysis/test_simion_prepared_field.py"
             ],
             "dependency_profile": "locked"
           },

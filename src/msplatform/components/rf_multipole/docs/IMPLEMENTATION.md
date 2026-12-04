@@ -280,7 +280,8 @@ SIMION杆电压只消费[公共RF驱动kernel](../../../../../docs/SIMION_BACKEN
 [`test_simion_rf_drive.lua`](../../../../../tests/components/rf_multipole_ion_optics/domain/test_simion_rf_drive.lua)，不加载Workbench/PA，不refine、不Fly。
 
 SIMION PA basis 的当前复用通过明确的已发布场 checkpoint 进行，
-由 [`rf_field_checkpoint.py`](../../../adapters/simion/rf_field_checkpoint.py) 与
+由[复用应用](../../../applications/rf_field_reuse.py)核验来源和封存记录，
+结合 [PA 技术检查](../../../adapters/simion/rf_field_checkpoint.py) 和
 [`simion_field_checkpoint_support.ps1`](../../../adapters/simion/resources/simion_field_checkpoint_support.ps1)
 核验完整字节库存、数值身份和实际输入；Store 负责发布与占用保护。
 缺失、改变或身份不符必须拒绝，不能隐式重新生成、覆盖或把旧缓存协议作为执行回退。

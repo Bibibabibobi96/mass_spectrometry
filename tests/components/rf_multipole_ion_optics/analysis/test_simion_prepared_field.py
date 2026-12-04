@@ -8,7 +8,7 @@ import sys
 import tempfile
 import unittest
 
-from msplatform.adapters.simion.rf_field_checkpoint import write_checkpoint
+from msplatform.applications.rf_field_reuse import write_checkpoint
 from tests.components.rf_multipole_ion_optics.domain import test_simion_field_checkpoint as fixtures
 
 REPO = fixtures.REPO

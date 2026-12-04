@@ -121,10 +121,13 @@ $summary=@{schema_version=1;role='rf_native_field_checkpoint_smoke';status='succ
         self.assertIn('policy["limits"]["transient_run_directory_bytes"]', source)
         self.assertIn("run_managed_stage", source)
         from importlib.util import find_spec
-        self.assertIsNone(find_spec("msplatform.workflows.rf_field_checkpoint_smoke"))
-        self.assertIsNone(find_spec("msplatform.backends.simion.rf_field_checkpoint"))
+        for name in ("msplatform.workflows.rf_field_checkpoint_smoke", "msplatform.backends.simion.rf_field_checkpoint"):
+            try:
+                self.assertIsNone(find_spec(name))
+            except ModuleNotFoundError as error:
+                self.assertTrue(error.name and (name == error.name or name.startswith(error.name + ".")), error)
         support = self.real_resource("rf_field_checkpoint_smoke.ps1").with_name("simion_field_checkpoint_support.ps1").read_text(encoding="utf-8")
-        self.assertEqual(support.count("-m msplatform.adapters.simion.rf_field_checkpoint "), 2)
+        self.assertEqual(support.count("-m msplatform.applications.rf_field_reuse "), 2)
         self.assertFalse(hasattr(checkpoint, "recover_checkpoint_finalization"))
         self.assertIn("claim_verified", source)
         self.assertIn("guarded_file_identity", source)

@@ -38,7 +38,7 @@ function Write-RfSimionFieldCheckpoint {
           [Parameter(Mandatory)][string]$Python,[Parameter(Mandatory)][string]$RepoRoot)
     $result=Invoke-RunToolRootContext -RepoRoot $RepoRoot -Operation {
         $OutputEncoding=[Text.UTF8Encoding]::new($false)
-        $output=(ConvertTo-Json -InputObject @($NativeOperations|ForEach-Object{$_}) -Depth 30 -Compress)|& $Python -m msplatform.adapters.simion.rf_field_checkpoint write --run $RunDirectory --identity $IdentityPath --iob $IobPath
+        $output=(ConvertTo-Json -InputObject @($NativeOperations|ForEach-Object{$_}) -Depth 30 -Compress)|& $Python -m msplatform.applications.rf_field_reuse write --run $RunDirectory --identity $IdentityPath --iob $IobPath
         if($LASTEXITCODE-ne0){throw 'RF field checkpoint native completion or inventory is invalid.'}
         ($output-join"`n")|ConvertFrom-Json -Depth 50
     }
@@ -61,7 +61,7 @@ function Read-RfSimionFieldCheckpoint {
           [Parameter(Mandatory)][string]$RepoRoot,[Parameter(Mandatory)][string]$TemplateIobPath,
           [Parameter(Mandatory)][string]$TemplateConPath)
     return Invoke-RunToolRootContext -RepoRoot $RepoRoot -Operation {
-        $output=& $Python -m msplatform.adapters.simion.rf_field_checkpoint read --run $SourceRunPath --identity $IdentityPath --program $ProgramSourcePath --template-iob $TemplateIobPath --template-con $TemplateConPath
+        $output=& $Python -m msplatform.applications.rf_field_reuse read --run $SourceRunPath --identity $IdentityPath --program $ProgramSourcePath --template-iob $TemplateIobPath --template-con $TemplateConPath
         if($LASTEXITCODE-ne0){throw 'RF field checkpoint source identity is invalid.'}
         ($output-join"`n")|ConvertFrom-Json -Depth 50
     }
