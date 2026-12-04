@@ -190,8 +190,9 @@ class FocusFlightCalculationTests(unittest.TestCase):
             self.assertEqual(args['expected_operation_ids'], ['action'])
             self.assertEqual(fly.call_args.kwargs['arguments']['FieldMode'], 'native')
             self.assertEqual(fly.call_args.kwargs['arguments']['RunId'], 'exact-label')
-            self.assertIn('adapters/simion/resources/component_focus_flight_action.ps1',
-                          str(args['action'].keywords['script']).replace('\\\\', '/'))
+            script_path = Path(args['action'].keywords['script']).resolve(strict=True)
+            self.assertEqual(script_path.parts[-4:],
+                ('adapters', 'simion', 'resources', 'component_focus_flight_action.ps1'))
             self.assertEqual([source_inputs[f'focus_runtime_source_pa{i}'] for i in range(len(members))], members)
             self.assertEqual(len(accounted), len(members))
             self.assertTrue(all(outputs[str(session.input_dir/'focus_flight_runtime'/Path(record['path']).name)]
@@ -242,7 +243,14 @@ class FocusFlightCalculationTests(unittest.TestCase):
         for name in ('component_focus_fast_adjust_action.ps1','component_focus_field_contrast_action.ps1'):
             self.assertFalse((ROOT/'src/msplatform/workflows/resources'/name).exists())
         import importlib.util
-        self.assertIsNone(importlib.util.find_spec('msplatform.workflows.oa_focus_component'))
+        retired_module = 'msplatform.workflows.oa_focus_component'
+        try:
+            retired_spec = importlib.util.find_spec(retired_module)
+        except ModuleNotFoundError as error:
+            if error.name not in {'msplatform', 'msplatform.workflows', retired_module}:
+                raise
+            retired_spec = None
+        self.assertIsNone(retired_spec)
 
 
 if __name__ == '__main__':
