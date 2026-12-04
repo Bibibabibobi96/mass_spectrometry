@@ -44,6 +44,13 @@ class PairedCurrentPreparedModelTests(unittest.TestCase):
             self.assertEqual(plan['static_on_electrode_voltages_v'],model['electrical_projection']['accelerator_on'])
             self.assertEqual(plan['native_geometry_compilation']['electrode_bindings'][oa],frontend['electrode_bindings'][oa])
             self.assertEqual(paired_comsol_inputs(plan)['role_voltages']['accelerator_repeller'],2140.)
+            for plan_version, assembly_version in ((2, 9), (3, 8), (3, 10)):
+                mixed = copy.deepcopy(plan)
+                mixed['schema_version'] = plan_version
+                mixed['composition_plan']['schema_version'] = assembly_version
+                with self.subTest(plan=plan_version, assembly=assembly_version):
+                    with self.assertRaisesRegex(ValueError, 'unsupported paired field plan and Assembly version'):
+                        paired_comsol_inputs(mixed)
             self.assertEqual(plan['numerical_domain']['comsol_outer_boundary'],'zero_charge')
             tampered=copy.deepcopy(model);tampered['drive']['groups'][oa]['repeller']['on_voltage_v']+=1
             model_path.write_text(json.dumps(tampered),encoding='utf8')

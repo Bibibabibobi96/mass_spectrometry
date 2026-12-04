@@ -31,8 +31,11 @@ def _role_voltages(plan: dict) -> dict:
     """Project a versioned OA-only frontend binding to ordered physical voltages."""
     try:
         composition = plan['composition_plan']['schema_version']
-        if type(composition) is not int or composition not in (3, 5, 7, 8):
-            raise ValueError('unsupported composition version')
+        generation = plan['schema_version']
+        assemblies_by_generation = {2: (3, 5, 7, 8), 3: (9,)}
+        if (type(generation) is not int or type(composition) is not int
+                or composition not in assemblies_by_generation.get(generation, ())):
+            raise ValueError('unsupported paired field plan and Assembly version combination')
         if plan['accelerator_variant'] != 'three_zone_square':
             raise ValueError('unsupported accelerator variant')
         bindings = plan['native_geometry_compilation']['electrode_bindings'][plan['oatof_instance_id']]

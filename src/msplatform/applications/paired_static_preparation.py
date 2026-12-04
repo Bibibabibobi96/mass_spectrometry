@@ -70,7 +70,7 @@ def _read(path: Path) -> dict[str, Any]:
 
 def prepare(request_path: Path, output_dir: Path, *, prepared_model_path: Path, prepared_model_reference: dict,
             source_base_dir: Path | None = None) -> dict[str, Any]:
-    """Write GEM, geometry, point and plan files from a verified schema-2 request."""
+    """Write GEM, geometry, point and plan files from the verified current request."""
     request = _read(request_path)
     required = {"schema_version", "role", "prepared_model", "accelerator_variant", "numerical_domain", "clearance_policy", "sample_points"}
     if set(request) != required or request["schema_version"] != 3 or request["role"] != _ROLE:

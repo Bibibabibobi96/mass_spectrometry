@@ -31,6 +31,8 @@ def _rf_convergence_witness_authority(relative):
     frozen = {
         'variants/quadrupole/config/resolved_design_official.json': 'rf_convergence_old_resolved_design_official.json',
         'config/modes/quadrupole_transport_interface_readiness.json': 'rf_convergence_old_interface_mode.json',
+        'variants/quadrupole/config/comsol_solver_numerics.json': 'rf_convergence_old_comsol_solver_numerics.json',
+        'variants/quadrupole/config/simion_solver_numerics.json': 'rf_convergence_old_simion_solver_numerics.json',
     }
     if relative in frozen:
         return REPO_ROOT / 'tests/components/rf_multipole_ion_optics/fixtures' / frozen[relative]
@@ -2902,7 +2904,10 @@ assert installed_missing_module('msplatform.workflows.paired_accelerator_static_
 assert installed_missing_module('msplatform.workflows.paired_accelerator_static_field.runtime')
 assert not (installed_purelib/'msplatform/workflows/resources/paired_accelerator_static_field.ps1').exists()
 paired = fixture['paired_static']
-assert prepare_paired_field(root/'paired-request.json', root/'paired-installed') == paired['expected_plan']
+assert prepare_paired_field(
+    root/'paired-request.json', root/'paired-installed',
+    prepared_model_path=root/paired['model_name'], prepared_model_reference=paired['reference'],
+) == paired['expected_plan']
 assert PairedStaticFieldRequest(root/'paired-request.json').comsol_source == 'fresh'
 paired_refusal = subprocess.run([sys.executable, '-I', '-m', 'msplatform', 'paired-static-field',
     str(root/'paired-request.json'), '--comsol-source', 'saved_samples', '--execution-environment', str(root/'absent-paired-env.json'),
@@ -6760,11 +6765,11 @@ def main():
     sys.meta_path.insert(0,PureOnly())
     fixture=json.loads(pathlib.Path(sys.argv[2]).read_text(encoding='utf-8'))
     names=('ideal_acceptance_design','ideal_acceptance_density','ideal_acceptance_linear_design','ideal_acceptance_experiment')
-    modules={name:importlib.import_module('msplatform.components.single_reflection_oa_tof.'+name) for name in names}
+    modules={name:importlib.import_module('msplatform.assembly.models.oa_tof.'+name) for name in names}
     purelib=pathlib.Path(sysconfig.get_path('purelib')).resolve();origins={}
     for name,module in modules.items():
         path=pathlib.Path(module.__file__).resolve()
-        assert path==purelib/'msplatform/components/single_reflection_oa_tof'/(name+'.py')
+        assert path==purelib/'msplatform/assembly/models/oa_tof'/(name+'.py')
         content=path.read_bytes()
         assert len(content)==fixture['sources'][name]['bytes']
         assert hashlib.sha256(content).hexdigest()==fixture['sources'][name]['sha256']
@@ -6908,7 +6913,7 @@ for tof_acceptance_name in ('ideal_acceptance_design','ideal_acceptance_density'
     tof_acceptance_selected.rename(tof_acceptance_held)
     try:
         tof_acceptance_missing=subprocess.run(tof_acceptance_args,cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30,check=False)
-        assert tof_acceptance_missing.returncode!=0 and 'ModuleNotFoundError' in tof_acceptance_missing.stderr and ('msplatform.components.single_reflection_oa_tof.'+tof_acceptance_name) in tof_acceptance_missing.stderr,tof_acceptance_missing.stderr
+        assert tof_acceptance_missing.returncode!=0 and 'ModuleNotFoundError' in tof_acceptance_missing.stderr and ('msplatform.assembly.models.oa_tof.'+tof_acceptance_name) in tof_acceptance_missing.stderr,tof_acceptance_missing.stderr
         missing_rejected.append('tof_acceptance_'+tof_acceptance_name)
     finally:tof_acceptance_held.rename(tof_acceptance_selected)
     assert tof_acceptance_selected.read_bytes()==tof_acceptance_original
@@ -7423,7 +7428,7 @@ class InstalledScientificCoreTests(unittest.TestCase):
         tof_acceptance_input['sources']={}
         for tof_acceptance_name in ('ideal_acceptance_design','ideal_acceptance_density',
                                     'ideal_acceptance_linear_design','ideal_acceptance_experiment'):
-            tof_acceptance_source=REPO_ROOT/'src/msplatform/components/single_reflection_oa_tof'/(tof_acceptance_name+'.py')
+            tof_acceptance_source=REPO_ROOT/'src/msplatform/assembly/models/oa_tof'/(tof_acceptance_name+'.py')
             tof_acceptance_body=tof_acceptance_source.read_bytes()
             tof_acceptance_input['sources'][tof_acceptance_name]=dict(bytes=len(tof_acceptance_body),sha256=hashlib.sha256(tof_acceptance_body).hexdigest())
         return tof_acceptance_input
@@ -9213,9 +9218,11 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
                                 for name in ('resolved_model', 'source_spec', 'release_csv')}
             from tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_paired_accelerator_static_field_prepare import PairedAcceleratorStaticFieldPrepareTests
             from msplatform.applications.paired_static_preparation import prepare as prepare_paired_field
-            paired_request = PairedAcceleratorStaticFieldPrepareTests()._request(root)
+            paired_request, paired_model, paired_reference = PairedAcceleratorStaticFieldPrepareTests()._request(root)
             (root/'paired-request.json').write_text(json.dumps(paired_request), encoding='utf-8')
-            paired = dict(expected_plan=prepare_paired_field(root/'paired-request.json', root/'paired-installed'))
+            paired = dict(model_name=paired_model.name, reference=paired_reference,
+                expected_plan=prepare_paired_field(root/'paired-request.json', root/'paired-installed',
+                    prepared_model_path=paired_model, prepared_model_reference=paired_reference))
             # Construct real synthetic cases before author trees are taken offline.
             from tests.components.rf_multipole_ion_optics.analysis.test_same_solver_numerical_convergence import (
                 SameSolverNumericalConvergenceTests, PORTABLE_INPUT_ROLES, PORTABLE_SIMION_OUTPUT_ROLES,
@@ -9484,7 +9491,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
                 case = observation_case.case
                 observation_fixture = dict(model=case.model.document, packet=case.packet, policy=case.policy,
                     numerics=case.numerics, observations=observation_case.observations,
-                    field_numerics=case.case.field_numerics)
+                    field_numerics=case.case['numerics']['fields'])
                 observation_fixture_path = root / 'installed_observation_fixture.json'
                 with observation_fixture_path.open('x', encoding='utf-8', newline='\n') as stream:
                     json.dump(observation_fixture, stream, ensure_ascii=False, allow_nan=False, sort_keys=True)

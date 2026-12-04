@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from msplatform.compute.api import calculate
+from msplatform.storage import ArtifactStore
 from msplatform.compute.paired_static_field import PairedStaticFieldRequest
 from tests.components.single_reflection_oa_tof_mass_analyzer.analysis import test_paired_accelerator_static_field_prepare as preparation
 
@@ -18,47 +19,51 @@ class PairedStaticWorkflowAdmissionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             fixture = preparation.PairedAcceleratorStaticFieldPrepareTests()
-            request = fixture._request(root)
+            store = ArtifactStore(root / "store")
+            request, model_path, reference = fixture._store_request(root, store)
             path = fixture._write_request(root, request)
             policy = root / 'policy.json'
             policy.write_text('{}', encoding='utf8')
             stage = {'artifact_retention': {}, 'limits': {}}
             def owner(context, **kwargs):
-                self.assertEqual(kwargs['artifact_store'], 'store')
-                self.assertEqual(len(kwargs['commitment_inputs']), 8)
+                self.assertIs(kwargs['artifact_store'], store)
+                self.assertEqual(len(kwargs['commitment_inputs']), 7)
                 decoders = kwargs['action'].keywords['sample_fact_decoders']
                 self.assertEqual(set(decoders), {'comsol', 'simion'})
                 for record in decoders.values():
                     self.assertIn(record, kwargs['commitment_inputs'])
                 self.assertEqual(kwargs['expected_operation_ids'], ['paired_simion', 'paired_comsol', 'paired_analysis'])
-                return {'status': 'owner_fixture'}
-            with patch(_OPERATION + 'read_stage_policy', return_value=(stage, {'path': str(policy)})), \
+                return {'status': 'success', 'fixture': 'mock_owner'}
+            with patch(_OPERATION + 'current_managed_native_store', return_value={'store': store}), \
+                 patch(_OPERATION + 'read_stage_policy', return_value=(stage, {'path': str(policy)})), \
                  patch(_OPERATION + 'run_managed_stage', side_effect=owner):
-                result = calculate(PairedStaticFieldRequest(path), context=None, artifact_store='store', run_id='paired-fixture', committed_new_bytes=1024)
-                self.assertEqual(result['status'], 'owner_fixture')
-                Path(request['source_records']['frontend_geometry']['path']).write_text('{}', encoding='utf8')
-                with self.assertRaises(AssertionError):
-                    calculate(PairedStaticFieldRequest(path), context=None, artifact_store='store', run_id='paired-tampered', committed_new_bytes=1024)
+                result = calculate(PairedStaticFieldRequest(path), context=None, artifact_store=store, run_id='paired-fixture', committed_new_bytes=1024)
+                self.assertEqual(result['fixture'], 'mock_owner')
+                model_path.write_text('{}', encoding='utf8')
+                with self.assertRaises((AssertionError, ValueError)):
+                    calculate(PairedStaticFieldRequest(path), context=None, artifact_store=store, run_id='paired-tampered', committed_new_bytes=1024)
 
     def test_rejects_unpublished_and_failed_parent(self):
+        from msplatform.io.manifest_records import file_record
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             fixture = preparation.PairedAcceleratorStaticFieldPrepareTests()
-            request = fixture._request(root)
+            store = ArtifactStore(root / "store")
+            request, _, reference = fixture._store_request(root, store, producer_status="failed")
             path = fixture._write_request(root, request)
-            parent = Path(request['source_records']['parent_manifest']['path'])
-            document = json.loads(parent.read_text(encoding='utf8'))
-            document['status'] = 'failed'
-            parent.write_text(json.dumps(document), encoding='utf8')
-            from msplatform.io.manifest_records import file_record
-            request['source_records']['parent_manifest'] = file_record(parent, 'required_evidence')
-            path.write_text(json.dumps(request), encoding='utf8')
             with patch(_OPERATION + 'read_stage_policy', return_value=({'artifact_retention': {}, 'limits': {}}, {})), \
                  patch(_OPERATION + 'run_managed_stage') as owner:
-                with self.assertRaisesRegex(ValueError, 'successfully published'):
-                    calculate(PairedStaticFieldRequest(path), context=None, artifact_store='store', run_id='paired-failed', committed_new_bytes=1024)
+                with self.assertRaisesRegex(ValueError, 'requires the current SIMION Assembly model'):
+                    calculate(PairedStaticFieldRequest(path), context=None, artifact_store=store,
+                              run_id='paired-failed', committed_new_bytes=1024)
+                outside = root / 'run_manifest.json'
+                outside.write_bytes(Path(reference['manifest']['path']).read_bytes())
+                request['prepared_model']['manifest'] = file_record(outside, 'required_evidence')
+                fixture._write_request(root, request)
+                with self.assertRaisesRegex(ValueError, 'must belong to this ArtifactStore'):
+                    calculate(PairedStaticFieldRequest(path), context=None, artifact_store=store,
+                              run_id='paired-unpublished', committed_new_bytes=1024)
                 owner.assert_not_called()
-
 
     def test_typed_source_choice_has_no_implicit_fallback_or_execution_identity(self):
         import dataclasses
@@ -82,7 +87,8 @@ class PairedStaticWorkflowAdmissionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             fixture = preparation.PairedAcceleratorStaticFieldPrepareTests()
-            document = fixture._request(root)
+            store = ArtifactStore(root / "store")
+            document, _, _ = fixture._store_request(root, store)
             path = fixture._write_request(root, document)
             for mode, guard in (('saved_samples', 'guard_paired_saved_samples'),
                                 ('saved_model', 'guard_paired_saved_model'),
@@ -93,7 +99,7 @@ class PairedStaticWorkflowAdmissionTests(unittest.TestCase):
                      patch(_OPERATION + 'run_managed_stage') as owner:
                     with self.assertRaisesRegex(ValueError, 'selected source invalid'):
                         calculate(PairedStaticFieldRequest(path, mode, root / 'missing-manifest.json'),
-                                  context=None, artifact_store='store', run_id='no-fallback', committed_new_bytes=1024)
+                                  context=None, artifact_store=store, run_id='no-fallback', committed_new_bytes=1024)
                     admitted.assert_called_once()
                     owner.assert_not_called()
 
@@ -115,7 +121,8 @@ class PairedStaticWorkflowAdmissionTests(unittest.TestCase):
             root = Path(directory)
             author = root / 'author'; author.mkdir()
             fixture = preparation.PairedAcceleratorStaticFieldPrepareTests()
-            request = fixture._request(author)
+            store = ArtifactStore(root / "store")
+            request, model_path, reference = fixture._store_request(author, store)
             request_path = fixture._write_request(author, request)
             run = root / 'run'; run.mkdir()
             class Session:
@@ -171,11 +178,17 @@ class PairedStaticWorkflowAdmissionTests(unittest.TestCase):
                 return dict(sample_record=file_record(samples,'required_evidence'),facts_record=file_record(facts,'required_evidence'),
                             cache_disposition='fixture',native_count=0)
             caller = file_record(Path(paired_static_field.__file__), 'required_evidence')
-            records = {name:file_record(Path(record['path']),'required_evidence') for name,record in request['source_records'].items()}
+            model_record = file_record(model_path, 'required_evidence')
+            native_scope = patch.object(workflow, 'current_managed_native_store',
+                return_value={'required_source_assets': set()})
+            native_scope.start()
+            self.addCleanup(native_scope.stop)
+            model_kwargs = dict(prepared_model_record=model_record, prepared_model_reference=reference,
+                source_asset='inert-model-source')
             with patch.object(workflow,'run_paired_static_simion',side_effect=simion), \
                  patch('msplatform.adapters.comsol.paired_static_execution.require_launcher_completion'):
                 result = workflow._action(session,caller_record=caller,request_record=file_record(request_path,'required_evidence'),
-                    source_records=records,source_base=author,limits={},sample_fact_decoders=decoders)
+                    **model_kwargs,source_base=author,limits={},sample_fact_decoders=decoders)
             self.assertEqual(result['status'],'success')
             self.assertEqual(result['summary']['qualification'],'descriptive_only_no_equivalence_tolerance')
             self.assertEqual(session.assert_comsol,'paired_comsol')
@@ -205,7 +218,7 @@ class PairedStaticWorkflowAdmissionTests(unittest.TestCase):
             with patch.object(workflow,'run_paired_static_simion',side_effect=simion):
                 with self.assertRaises(StopAtNative):
                     workflow._action(other,caller_record=caller,request_record=file_record(request_path,'required_evidence'),
-                        source_records=records,source_base=author,limits={},sample_fact_decoders=decoders,saved_model=saved)
+                        **model_kwargs,source_base=author,limits={},sample_fact_decoders=decoders,saved_model=saved)
             self.assertIn(str(prior_model),(second/'inputs/paired_comsol_task.m').read_text(encoding='utf8'))
             self.assertIn(saved['model'],other.native[1]['immutable_input_records'])
             self.assertFalse((second/'comsol/paired_accelerator_static.mph').exists())
@@ -225,7 +238,7 @@ class PairedStaticWorkflowAdmissionTests(unittest.TestCase):
             prior_model.unlink()
             with patch.object(workflow,'run_paired_static_simion',side_effect=simion):
                 reused=workflow._action(SamplesSession(),caller_record=caller,request_record=file_record(request_path,'required_evidence'),
-                    source_records=records,source_base=author,limits={},sample_fact_decoders=decoders,saved_samples=prior_samples)
+                    **model_kwargs,source_base=author,limits={},sample_fact_decoders=decoders,saved_samples=prior_samples)
             self.assertEqual(reused['summary']['comsol_native_count'],0)
             self.assertEqual(reused['summary']['comsol_source'],'completed_samples')
             fourth=root/'run_failure';fourth.mkdir()
@@ -241,6 +254,6 @@ class PairedStaticWorkflowAdmissionTests(unittest.TestCase):
             with patch.object(workflow,'run_paired_static_simion',side_effect=simion):
                 with self.assertRaisesRegex(RuntimeError,'simulated native failure') as failure:
                     workflow._action(FailureSession(),caller_record=caller,request_record=file_record(request_path,'required_evidence'),
-                        source_records=records,source_base=author,limits={},sample_fact_decoders=decoders)
+                        **model_kwargs,source_base=author,limits={},sample_fact_decoders=decoders)
             self.assertEqual({path.name for path in failure.exception.failure_output_paths},
                              {'paired_accelerator_static.mph','comsol_field_solution.json'})

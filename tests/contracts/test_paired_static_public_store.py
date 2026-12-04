@@ -38,7 +38,8 @@ class PairedStaticPublicStoreTests(unittest.TestCase):
     def test_managed_store_with_inert_simion_and_stub_comsol(self):
         with tempfile.TemporaryDirectory(prefix='paired-public-') as directory:
             root=Path(directory); author=root/'author';author.mkdir()
-            fixture=preparation.PairedAcceleratorStaticFieldPrepareTests();request=fixture._request(author)
+            store=ArtifactStore(root/'store')
+            fixture=preparation.PairedAcceleratorStaticFieldPrepareTests();request, model_path, reference = fixture._store_request(author, store)
             request_path=fixture._write_request(author,request)
             stage=root/'stage.json';limits=dict(wall_clock_seconds=120,transient_run_directory_bytes=32*1024*1024,
                 process_tree_working_set_bytes=2*1024**3,minimum_system_available_memory_bytes=1,
@@ -52,7 +53,7 @@ class PairedStaticPublicStoreTests(unittest.TestCase):
                 powershell_executable=Path(shutil.which('pwsh')),tools={'simion':Path(sys.executable),
                 'comsol_launcher':Path(sys.executable),'matlab_root':root},host_state_path=root/'host.sqlite3',
                 policy_path=resource_path('host_resource_policy.json'),stage_policy_path=stage)
-            store=ArtifactStore(root/'store');actual=RunSession.run_process;model_source=[]
+            actual=RunSession.run_process;model_source=[]
             def transport(session,operation_id,**kwargs):
                 if operation_id=='paired_simion':
                     kwargs['arguments']=['-I','-B',str(simion),kwargs['arguments'][-1]]
@@ -80,16 +81,18 @@ class PairedStaticPublicStoreTests(unittest.TestCase):
 
     def test_completed_samples_enter_store_without_comsol_process(self):
         import csv
+        from tests.contracts.test_simion_rf_fields import publish_terminal_state
         from msplatform.applications.paired_static_preparation import prepare
         from msplatform.io.manifest_records import file_record
         with tempfile.TemporaryDirectory(prefix='paired-samples-store-') as directory:
             root=Path(directory);author=root/'author';author.mkdir()
-            fixture=preparation.PairedAcceleratorStaticFieldPrepareTests();request=fixture._request(author)
-            request_path=fixture._write_request(author,request)
             store=ArtifactStore(root/'store')
-            with store.inplace_asset('native_stage','published-sample-fixture') as (asset,asset_path,_claim,seal):
-                run=asset_path/'runs'/'source';(run/'inputs/bvp').mkdir(parents=True);(run/'comsol').mkdir()
-                plan=prepare(request_path,run/'inputs/bvp')
+            fixture=preparation.PairedAcceleratorStaticFieldPrepareTests();request, model_path, reference = fixture._store_request(author, store)
+            request_path=fixture._write_request(author,request)
+            source_run_id='20261204_010001__test__python__paired-sample-source'
+            with store.inplace_asset('native_stage','published-sample-fixture',run_id=source_run_id) as (asset,asset_path,_claim,seal):
+                run=asset_path/'runs'/source_run_id;(run/'inputs/bvp').mkdir(parents=True);(run/'comsol').mkdir()
+                plan=prepare(request_path,run/'inputs/bvp', prepared_model_path=model_path, prepared_model_reference=reference)
                 plan_path=run/'inputs/bvp/paired_accelerator_static_field_plan.json'
                 points=list(csv.DictReader(Path(plan['sample_points']['path']).read_text(encoding='utf8').splitlines()))
                 samples=run/'comsol/comsol_field_samples.csv'
@@ -99,15 +102,18 @@ class PairedStaticPublicStoreTests(unittest.TestCase):
                     for row in points:writer.writerow(dict(row,Ex_V_per_m=1,Ey_V_per_m=2,Ez_V_per_m=3))
                 facts=run/'comsol/comsol_field_native_facts.json'
                 model=run/'comsol/paired_accelerator_static.mph';model.write_text('INERT NOT COMSOL',encoding='utf8')
-                facts.write_text(json.dumps(dict(backend='COMSOL',coordinate_unit='mm',field_unit=['V/m']*3,
+                facts.write_text(json.dumps(dict(schema_version=2,role='paired_accelerator_field_sample_facts',
+                    field_sampler='comsol',coordinate_unit='mm',field_unit=['V/m']*3,
                     point_count=len(points),plan_path=str(plan_path),sample_path=str(samples),model_path=str(model))),encoding='utf8')
                 completion=run/'results/execution_completion.json';completion.parent.mkdir()
-                completion.write_text(json.dumps(dict(run_id='source',package={'execution_alias':None})),encoding='utf8')
+                completion.write_text(json.dumps(dict(schema_version=2,role='managed_stage_completion',
+                    run_id=run.name,runtime={})),encoding='utf8')
                 manifest=run/'run_manifest.json'
-                manifest.write_text(json.dumps(dict(role='simulation_run_manifest',status='success',project='instrument_assembly',
-                    mode='paired_accelerator_static_field',run_id='source',inputs={'plan':file_record(plan_path,'required_evidence')},
-                    outputs=[file_record(samples,'required_evidence'),file_record(facts,'required_evidence'),file_record(model,'required_evidence'),
-                             file_record(completion,'required_evidence')])),encoding='utf8');seal()
+                publish_terminal_state(run, {'status':'success'}, dict(schema_version=2,role='simulation_run_manifest',
+                    status='success',project='instrument_assembly',mode='paired_accelerator_static_field',
+                    run_id=run.name,inputs={'plan':file_record(plan_path,'required_evidence')},
+                    outputs=[file_record(p,'required_evidence') for p in (samples,facts,model,completion)]))
+                seal()
             stage=root/'stage.json';limits=dict(wall_clock_seconds=120,transient_run_directory_bytes=32*1024*1024,
                 process_tree_working_set_bytes=2*1024**3,minimum_system_available_memory_bytes=1,
                 compact_final_retained_bytes=32*1024*1024,automatic_retry_count=0)
@@ -180,7 +186,8 @@ class PairedPreparedRecoveryTests(unittest.TestCase):
         from msplatform.adapters.comsol.paired_static_model_source import guard_paired_failed_prepared_model
         with tempfile.TemporaryDirectory(prefix='paired-prepared-') as directory:
             root=Path(directory);author=root/'author';author.mkdir()
-            fixture=preparation.PairedAcceleratorStaticFieldPrepareTests();request=fixture._request(author)
+            store=ArtifactStore(root/'store')
+            fixture=preparation.PairedAcceleratorStaticFieldPrepareTests();request, model_path, reference = fixture._store_request(author, store)
             request_path=fixture._write_request(author,request)
             stage=root/'stage.json';limits=dict(wall_clock_seconds=120,transient_run_directory_bytes=32*1024*1024,
                 process_tree_working_set_bytes=2*1024**3,minimum_system_available_memory_bytes=1,
@@ -195,7 +202,7 @@ class PairedPreparedRecoveryTests(unittest.TestCase):
                 powershell_executable=Path(shutil.which('pwsh')),tools={'simion':Path(sys.executable),
                 'comsol_launcher':Path(sys.executable),'matlab_root':root},host_state_path=root/'host.sqlite3',
                 policy_path=resource_path('host_resource_policy.json'),stage_policy_path=stage)
-            store=ArtifactStore(root/'store');actual=RunSession.run_process;source=[]
+            actual=RunSession.run_process;source=[]
             def transport(session,operation_id,**kwargs):
                 if operation_id=='paired_simion':kwargs['arguments']=['-I','-B',str(simion),kwargs['arguments'][-1]]
                 elif operation_id=='paired_comsol':

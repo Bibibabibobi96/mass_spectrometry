@@ -129,6 +129,32 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest().upper()
 
 
+def compile_comsol_fixture_numerics(official: Path, frozen: Path, *, steps: int) -> dict:
+    """Use the actual current numerics compiler without starting COMSOL."""
+    profile, authorization = {
+        80: ("baseline", ""),
+        160: ("time_refined_160", "same_solver_numerical_convergence"),
+    }[steps]
+    environment = dict(os.environ, RF_NUMERICS_COMPILER=str(
+        REPO_ROOT / "src/msplatform/applications/resources/rf_comsol_numerics.ps1"),
+        RF_NUMERICS_OFFICIAL=str(official), RF_NUMERICS_FROZEN=str(frozen),
+        RF_NUMERICS_PROFILE=profile, RF_NUMERICS_AUTHORIZATION=authorization)
+    result = subprocess.run(
+        ["pwsh", "-NoProfile", "-NonInteractive", "-Command",
+         "$ErrorActionPreference='Stop'; . $env:RF_NUMERICS_COMPILER; "
+         "(Compile-RfComsolSolverNumerics -OfficialContractPath $env:RF_NUMERICS_OFFICIAL "
+         "-RequestedContractPath $env:RF_NUMERICS_FROZEN -ProfileId $env:RF_NUMERICS_PROFILE "
+         "-ExperimentAuthorizationId $env:RF_NUMERICS_AUTHORIZATION).compiled | "
+         "ConvertTo-Json -Depth 20 -Compress"],
+        cwd=frozen.parent, env=environment, capture_output=True, text=True, encoding="utf-8",
+        timeout=30, check=True,
+    )
+    compiled = json.loads(result.stdout)
+    if compiled["trajectory"]["rf_steps_per_period"] != steps:
+        raise ValueError("Compiled fixture RF profile does not match the requested step count")
+    return compiled
+
+
 def record(path: Path) -> dict[str, object]:
     return {
         "path": str(path.resolve()),
@@ -552,7 +578,7 @@ class SameSolverNumericalConvergenceTests(unittest.TestCase):
         bundle_root: Path,
         tof_scale: float = 1.0,
         mesh_elements: int = 1000,
-        other_numerical: int = 10,
+        other_numerical: int | None = None,
         pa_hash_suffix: str = "A",
         provenance_drift: str | None = None,
         particle_count: int | None = None,
@@ -629,20 +655,26 @@ class SameSolverNumericalConvergenceTests(unittest.TestCase):
             "frozen_python_package_support": record(frozen_support),
             "frozen_python_code_001": record(frozen_code),
         }
+        numerics_name = "comsol_solver_numerics" if solver == "COMSOL" else "simion_solver_numerics"
+        official_numerics = PROJECT_ROOT / "variants" / "quadrupole" / "config" / (numerics_name + ".json")
+        frozen_numerics = run / "input" / official_numerics.name
+        shutil.copyfile(official_numerics, frozen_numerics)
+        compiled = None
+        selection = {}
+        authority = {}
         if solver == "COMSOL":
+            compiled = compile_comsol_fixture_numerics(official_numerics, frozen_numerics, steps=steps)
+            selection = compiled["selection"]
+            authority = compiled["authority"]
             inputs["scientific_mode"] = record(
                 PROJECT_ROOT / "config" / "modes" / "quadrupole_transport_interface_readiness.json"
             )
-            inputs["comsol_solver_numerics"] = record(
-                PROJECT_ROOT / "variants" / "quadrupole" / "config" / "comsol_solver_numerics.json"
-            )
+            inputs["comsol_solver_numerics"] = record(frozen_numerics)
         if solver == "SIMION":
             inputs["mode"] = record(
                 PROJECT_ROOT / "config" / "modes" / "quadrupole_transport_interface_readiness.json"
             )
-            inputs["numerical_contract"] = record(
-                PROJECT_ROOT / "variants" / "quadrupole" / "config" / "simion_solver_numerics.json"
-            )
+            inputs["numerical_contract"] = record(frozen_numerics)
             inventory = simion / "SHA256SUMS.csv"
             pa0 = simion / "quad_monolithic.pa0"
             pa1 = simion / "quad_monolithic.pa1"
@@ -674,22 +706,16 @@ class SameSolverNumericalConvergenceTests(unittest.TestCase):
             if solver == "SIMION"
             else "comsol_rf_steps_per_period"
         )
-        comsol_logical_sha = (
-            json.loads(
-                (
-                    PROJECT_ROOT / "variants" / "quadrupole" / "config" / "comsol_solver_numerics.json"
-                ).read_text(encoding="utf-8")
-            )["logical_sha256"]
-            if solver == "COMSOL"
-            else None
-        )
-        profile_id = (
-            numerics_profile_override
-            or ("baseline" if steps == 80 else "time_refined_160")
-        )
-        experiment_id = (
-            "" if steps == 80 else "same_solver_numerical_convergence"
-        )
+        # Deliberate negative-fixture overrides are applied only after compiling a real profile.
+        if compiled is not None:
+            config_numerical = compiled["mesh"]["global_auto_level"]
+            maximum_time_us = compiled["trajectory"]["maximum_time_us"]
+        else:
+            simion_numerics = json.loads(frozen_numerics.read_bytes())
+            config_numerical = simion_numerics["trajectory_quality"]
+            maximum_time_us = simion_numerics["maximum_time_us"]
+        if other_numerical is not None:
+            config_numerical = other_numerical
         config = {
             "schema_version": 1,
             "role": f"rf_quadrupole_{solver.lower()}_run_config",
@@ -706,56 +732,18 @@ class SameSolverNumericalConvergenceTests(unittest.TestCase):
             varied: steps,
             "trajectory_quality"
             if solver == "SIMION"
-            else "comsol_mesh_auto_level": other_numerical,
+            else "comsol_mesh_auto_level": config_numerical,
             "operating_point": "official_100amu_2eV",
             "source_axial_offset_mm": 0,
             "rf_peak_v": 139.81792,
             "frequency_hz": 1100000,
             "particles": count,
-            "solver_numerics_contract_id": (
-                "rf_quadrupole.comsol_solver_numerics.v1"
-                if solver == "COMSOL"
-                else None
-            ),
-            "solver_numerics_contract_logical_sha256": comsol_logical_sha,
-            "solver_numerics_profile_id": (
-                profile_id
-                if solver == "COMSOL"
-                else None
-            ),
-            "numerical_experiment_id": (
-                experiment_id if solver == "COMSOL" else None
-            ),
-            "compiled_solver_numerics": (
-                {
-                    "schema_version": 1,
-                    "role": "rf_quadrupole_compiled_comsol_solver_numerics",
-                    "authority": {
-                        "contract_id": "rf_quadrupole.comsol_solver_numerics.v1",
-                        "logical_sha256": comsol_logical_sha,
-                    },
-                    "selection": {
-                        "profile_id": profile_id,
-                        "usage": (
-                            "production"
-                            if steps == 80
-                            else "registered_experiment"
-                        ),
-                        "numerical_experiment_id": experiment_id,
-                    },
-                    "mesh": {
-                        "global_auto_level": other_numerical,
-                        "working_region_hmax_override_enabled": False,
-                    },
-                    "trajectory": {
-                        "rf_steps_per_period": steps,
-                        "maximum_time_us": 80.0,
-                    },
-                }
-                if solver == "COMSOL"
-                else None
-            ),
-            "maximum_time_us": 80.0,
+            "solver_numerics_contract_id": authority.get("contract_id"),
+            "solver_numerics_contract_logical_sha256": authority.get("logical_sha256"),
+            "solver_numerics_profile_id": numerics_profile_override or selection.get("profile_id"),
+            "numerical_experiment_id": selection.get("numerical_experiment_id"),
+            "compiled_solver_numerics": compiled,
+            "maximum_time_us": maximum_time_us,
             "output_policy": {
                 "save_model": True,
                 "write_detailed_outputs": True,
@@ -817,14 +805,10 @@ class SameSolverNumericalConvergenceTests(unittest.TestCase):
         }
         if solver == "SIMION":
             config["provenance"]["rf_steps_per_period"] = steps
-            config["provenance"]["rf_steps_override"] = steps != 40
-            config["provenance"]["solver_numerics_contract_sha256"] = sha256(
-                PROJECT_ROOT / "variants" / "quadrupole" / "config" / "simion_solver_numerics.json"
-            )
+            config["provenance"]["rf_steps_override"] = steps != simion_numerics["baseline_rf_steps_per_period"]
+            config["provenance"]["solver_numerics_contract_sha256"] = inputs["numerical_contract"]["sha256"]
         else:
-            config["provenance"]["solver_numerics_sha256"] = sha256(
-                PROJECT_ROOT / "variants" / "quadrupole" / "config" / "comsol_solver_numerics.json"
-            )
+            config["provenance"]["solver_numerics_sha256"] = inputs["comsol_solver_numerics"]["sha256"]
             if compiled_authority_override is not None:
                 config["compiled_solver_numerics"]["authority"][
                     "logical_sha256"
@@ -864,7 +848,7 @@ class SameSolverNumericalConvergenceTests(unittest.TestCase):
         refined_tof_scale: float = 1.0,
         refined_bundle: Path | None = None,
         refined_mesh_elements: int = 1000,
-        refined_other_numerical: int = 10,
+        refined_other_numerical: int | None = None,
         refined_pa_hash_suffix: str = "A",
         refined_provenance_drift: str | None = None,
         particle_count: int | None = None,

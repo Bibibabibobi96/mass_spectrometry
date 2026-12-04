@@ -28,7 +28,7 @@ class IpCompilerTests(unittest.TestCase):
         recipe["containments"] = []
         rf_row, ip_row = recipe["instances"]
         rf_row["transform"]["translation_mm"] = [-rf.assembly_interface["ports"]["mechanical_exit"]["center_mm"][2], 0, 0]
-        ip_row.update(instance_id="ion_processor", project_id="ion_processor")
+        ip_row.update(instance_id="ion_processor", component_id=ip.assembly_interface["component_id"])
         ip_row["transform"]["from_frame_id"] = ip.assembly_interface["local_frame_id"]
         recipe["connections"] = [dict(connection_id="mp_ip", upstream=dict(instance_id="multipole", port_id="mechanical_exit"), downstream=dict(instance_id="ion_processor", port_id="guide_inlet"), gap_mm=0., coupling_mode="monolithic_joint_solve")]
         self.assembly = assemble(recipe, {"multipole": rf, "ion_processor": ip})

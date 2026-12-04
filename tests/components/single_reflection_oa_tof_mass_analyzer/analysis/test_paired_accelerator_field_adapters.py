@@ -23,13 +23,13 @@ class PairedFieldAdapterTests(unittest.TestCase):
         from msplatform.applications.paired_static_preparation import prepare
         fixture = PairedAcceleratorStaticFieldPrepareTests()
         with tempfile.TemporaryDirectory() as directory:
-            root=Path(directory); request=fixture._request(root)
-            plan=prepare(fixture._write_request(root,request),root/'output')
+            root=Path(directory); request, model_path, reference = fixture._request(root)
+            plan=prepare(fixture._write_request(root,request),root/'output', prepared_model_path=model_path, prepared_model_reference=reference)
             source=COMSOL.read_text(encoding='utf-8-sig')
             matches=re.findall(r'(?m)^instances=scope\.([A-Za-z_][A-Za-z_0-9]*)\.instances;',source)
             self.assertEqual(matches,['composition'])
             scope=plan['composition_plan']
-            self.assertIn(scope['schema_version'],(7,8))
+            self.assertEqual(scope['schema_version'],9)
             self.assertNotIn('recipe',scope)
             instances=scope[matches[0]]['instances']
             selected=[row for row in instances if row['instance_id']==plan['oatof_instance_id']]
@@ -104,7 +104,7 @@ assert(result==2)
     def test_comsol_uses_provider_solids_and_real_mechanical_port(self):
         text=COMSOL.read_text(encoding='utf-8')
         for required in ('scope.components.(id).ports.side_entry',
-                         "strcmp(plan.coordinate_frame,'oatof_global')", 'numel(selected)==1',
+                         "strcmp(plan.coordinate_frame,scope.components.(id).local_frame_id)", 'numel(selected)==1',
                          'oatof_build_accelerator_geometry(geom,numel(g.ring_z_mm),opening,g)',
                          'build_accelerator_grids(geom,sheets)',
                          "roles={'grid1','intermediate2','grid2'}",'g.shield_inner_width_mm'):
@@ -150,7 +150,7 @@ assert(result==2)
 
     def test_local_mesh_uses_actual_boundary_union_and_checks_native_configuration(self):
         text = COMSOL.read_text(encoding='utf-8')
-        for expected in ("plan.schema_version==2", "s.geom('geom1',2); s.set(electrodes)",
+        for expected in ("plan.schema_version==3", "s.geom('geom1',2); s.set(electrodes)",
                          "'geom1',2,'sel_electrode_mesh'", "localSize.set('hgradactive','on')",
                          "localSize.selection.entities(2)", "mesh.feature('ftet1').selection.entities(3)",
                          "model.param.evaluate(char(localSize.getString('hmax')),'mm')",

@@ -15,8 +15,8 @@ class PairedStaticPhysicalTests(unittest.TestCase):
                      'accelerator_exit_grid': 5, 'accelerator_ring_0001': 6, 'accelerator_ring_0002': 7}
         legacy = {'grounded_shield_id': 1, 'accelerator_repeller_id': 2, 'accelerator_grid1_id': 3,
                   'accelerator_intermediate2_id': 4, 'accelerator_grid2_id': 5, 'accelerator_ring_ids': [6, 7]}
-        def plan(version, binding):
-            return {'composition_plan': {'schema_version': version}, 'accelerator_variant': 'three_zone_square',
+        def plan(version, binding, generation=2):
+            return {'schema_version': generation, 'composition_plan': {'schema_version': version}, 'accelerator_variant': 'three_zone_square',
                     'oatof_instance_id': 'oa', 'native_geometry_compilation': {'electrode_bindings': {'oa': binding}},
                     'static_on_electrode_voltages_v': dict(zip(map(str, range(1, 8)), [0, 10, 8, 4, 0, 7, 6])),
                     'accelerator_electrical': {'operating_voltages_v': dict(shield=0, repeller=10, grid1=8,
@@ -26,12 +26,22 @@ class PairedStaticPhysicalTests(unittest.TestCase):
         expected = paired_accelerator_model._role_voltages(modern)
         self.assertEqual(paired_accelerator_model._role_voltages(old), expected)
         for version in (7, 8):
-            with self.subTest(current_plan=version):
+            with self.subTest(historical_plan=version):
                 current = plan(version, canonical)
                 self.assertEqual(paired_accelerator_model._role_voltages(current), expected)
                 current['native_geometry_compilation']['electrode_bindings']['oa'] = legacy
                 with self.assertRaises(ValueError):
                     paired_accelerator_model._role_voltages(current)
+        local = {'grounded_shield': 1, 'repeller': 2, 'intermediate_grid_1': 3,
+                 'intermediate_grid_2': 4, 'exit_grid': 5, 'ring_0001': 6, 'ring_0002': 7}
+        self.assertEqual(paired_accelerator_model._role_voltages(plan(9, local, 3)), expected)
+        for wrong in (plan(9, local), plan(8, canonical, 3), plan(3, legacy, 3)):
+            with self.subTest(wrong_generation=wrong['schema_version'],
+                              wrong_composition=wrong['composition_plan']), self.assertRaisesRegex(ValueError, 'version combination'):
+                paired_accelerator_model._role_voltages(wrong)
+        for wrong in (canonical, legacy):
+            with self.subTest(wrong_binding=wrong), self.assertRaises(ValueError):
+                paired_accelerator_model._role_voltages(plan(9, wrong, 3))
         mutations = [lambda p: p['native_geometry_compilation']['electrode_bindings']['oa'].pop('grounded_shield_id'),
                      lambda p: p['native_geometry_compilation']['electrode_bindings']['oa'].update(common_ground=1),
                      lambda p: p['native_geometry_compilation']['electrode_bindings']['oa'].update(accelerator_ring_ids=[7, 6]),
@@ -80,7 +90,7 @@ class PairedStaticPhysicalTests(unittest.TestCase):
         from tests.components.single_reflection_oa_tof_mass_analyzer.analysis import test_paired_accelerator_static_field_prepare as fixtures
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);fixture=fixtures.PairedAcceleratorStaticFieldPrepareTests()
-            request=fixture._request(root);plan=prepare(fixture._write_request(root,request),root/'prepared')
+            request, model_path, reference = fixture._request(root);plan=prepare(fixture._write_request(root,request),root/'prepared', prepared_model_path=model_path, prepared_model_reference=reference)
             original=paired_accelerator_model.paired_comsol_inputs(plan)
             raster=copy.deepcopy(plan)
             raster['numerical_domain']['cell_mm_xyz']['x']/=2
