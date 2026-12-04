@@ -81,7 +81,7 @@ class PublicSdsStoreTests(unittest.TestCase):
             loaded=read_trace_author(author);calls=[]
             from contextlib import ExitStack
             from types import SimpleNamespace
-            from msplatform.adapters.simion.dual_cone_stage_operations import _protect_product
+            from msplatform.applications.dual_cone_native import _protect_product
             from msplatform.execution.owner import managed_native_store
             from msplatform.results.artifacts import open_artifact
             from msplatform.storage import ArtifactStore

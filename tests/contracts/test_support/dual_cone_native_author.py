@@ -44,10 +44,10 @@ def write_dual_cone_author_fixture(root: Path) -> Path:
     science = read("ion_transport_science.json")
     inputs = dict(schema_version=4, label="dual_cone_inert_native_fixture",
         component_requests={"dual_cone": dict(provider_id="dual_cone_tandem_quadrupole", design=read("baseline.json"))},
-        composition=dict(schema_version=4, role="assembly_composition", integration_id="instrument_assembly",
+        composition=dict(schema_version=5, role="assembly_composition", assembly_definition_id="instrument_assembly",
             assembly_frame_id=frame,
             position_tolerance_mm=1e-8, angular_tolerance_rad=1e-10,
-            instances=[dict(instance_id="dual_cone", project_id="dual_cone_tandem_quadrupole",
+            instances=[dict(instance_id="dual_cone", component_id="dual_cone_tandem_quadrupole",
                 transform=dict(schema_version=1, role="rigid_transform", from_frame_id=frame, to_frame_id=frame,
                     rotation=[[1,0,0],[0,1,0],[0,0,1]], translation_mm=[0,0,0]))], connections=[], containments=[]),
         drive=dict(clock=dict(phase_reference_instrument_time_us=0.),

@@ -103,8 +103,11 @@ class SdsOptionsTests(unittest.TestCase):
                     'read-current-product')
             call = owner.call_args.kwargs
             self.assertIs(call['artifact_store'], store)
-            self.assertEqual(call['action_record'], file_record(Path(execute_geometry.__code__.co_filename), 'required_evidence'))
-            self.assertIn(file_record(Path(dual_cone_native.__file__).resolve(), 'required_evidence'), call['commitment_inputs'])
+            application = file_record(Path(dual_cone_native.__file__).resolve(), 'required_evidence')
+            implementation = file_record(Path(execute_geometry.__code__.co_filename).resolve(), 'required_evidence')
+            self.assertEqual(call['action_record'], application)
+            self.assertIn(application, call['commitment_inputs'])
+            self.assertIn(implementation, call['commitment_inputs'])
 
     def test_direct_stage_protects_admission_owner_through_native_action(self):
         import tempfile

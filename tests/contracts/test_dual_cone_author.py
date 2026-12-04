@@ -150,7 +150,13 @@ class DualConeAuthorTests(unittest.TestCase):
             self.assertEqual(resolved["gas_data"]["status"], "pending_guarded_cfd_admission")
             self.assertEqual(resolved["recording"]["mode"], "actual_callback_samples")
             self.assertEqual(resolved["composition"]["role"], "assembly_composition")
-            self.assertEqual(resolved["composition"]["schema_version"], 4)
+            self.assertEqual(resolved["composition"]["schema_version"], 5)
+            self.assertEqual(resolved["composition"]["assembly_definition_id"], "instrument_assembly")
+            instance, = resolved["composition"]["instances"]
+            self.assertEqual((instance["instance_id"], instance["component_id"]),
+                             ("dual_cone", "dual_cone_tandem_quadrupole"))
+            self.assertEqual(instance["transform"]["translation_mm"], [0, 0, 0])
+            self.assertEqual(instance["transform"]["rotation"], [[1, 0, 0], [0, 1, 0], [0, 0, 1]])
             self.assertNotIn("recipe", resolved)
             self.assertNotIn("recipe_id", resolved)
             wrong_identity = copy.deepcopy(resolved)
