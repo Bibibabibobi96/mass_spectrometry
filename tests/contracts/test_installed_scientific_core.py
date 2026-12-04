@@ -3244,7 +3244,8 @@ with patch('subprocess.Popen', side_effect=AssertionError('hidden native action'
     study = example_api.load_example_document('rf_split_oatof_native_small_v1')
     release = particle_release_api.sample_release(study['release'])
     assert len(release.rows) == 3 and isinstance(release, particle_release_api.ReleaseRealization)
-    assert study['release']['mother_particle_count'] == 100
+    assert study['release']['release_spec']['mother_particle_count'] == 100
+    assert [row['particle_id'] for row in release.rows] == [1000003, 1000020, 1000037]
     assert installed_find_spec('msplatform.api') is None
     actual_components = {name:component_api.resolve_component(request) for name,request in study['component_requests'].items()}
     actual_assembly = assembly_api.assemble(study['composition'], actual_components)
