@@ -301,6 +301,21 @@ class RecordedJointDiagnosticsTests(unittest.TestCase):
         with self.assertRaises((ValueError, AssertionError)):
             verify_joint_asset_records(metadata_after)
 
+    def test_explicit_nested_export_cannot_write_into_standalone_joint_publication(self) -> None:
+        from msplatform.results.export import export_csv
+
+        outside = Path(self.enterContext(TemporaryDirectory(prefix="mr_joint_nested_export_")))
+        publication = outside / "diagnostics"
+        analyze_recorded_joint_flight(self.preparation, self.log, publication)
+        nested_receipt = publication / "population" / "analysis_receipt.json"
+        forbidden = publication / "not_a_default_output.csv"
+        with self.assertRaisesRegex(ValueError, "outside published directories"):
+            export_csv("mr-recorded-joint-diagnostics", nested_receipt, forbidden, table="particle_census")
+        self.assertFalse(forbidden.exists())
+        explicit = outside / "explicit_population.csv"
+        export_csv("mr-recorded-joint-diagnostics", nested_receipt, explicit, table="particle_census")
+        self.assertTrue(explicit.is_file())
+
     def test_full_pipeline_preserves_mother_raw_branches_losses_and_figures(self) -> None:
         before = self.log.read_bytes()
         result = analyze_recorded_joint_flight(self.preparation, self.log, self.output)

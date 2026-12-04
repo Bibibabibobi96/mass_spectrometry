@@ -282,8 +282,12 @@ def export_csv(kind: str, reference: Path | Mapping, output: Path, *,
     record["path"] = str(selected)
     publication = _publication_directory(selected)
     output = Path(output)
-    target = _export_destination(output, publication)
     with ExitStack() as held:
+        if kind == "mr-recorded-joint-diagnostics" and publication == selected.parent:
+            from msplatform.results.mr_joint_output import guard_joint_publication
+
+            publication = held.enter_context(guard_joint_publication(selected))
+        target = _export_destination(output, publication)
         regular_store = _claim_publication(held, selected, publication, artifact_root)
         with (guarded_input_records((record,), output_paths=(target,)),
               _open_export_batches(kind, record, table, publication) as (schema, batches)):

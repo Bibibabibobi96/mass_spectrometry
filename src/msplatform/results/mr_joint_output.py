@@ -136,6 +136,34 @@ def write_joint_diagnostic_table(output: Path, table_name: str, rows, *, frame_i
 
 
 @contextmanager
+def guard_joint_publication(reference: Path):
+    """Protect the whole joint publication when a sidecar is one of its recorded outputs."""
+    directory = reference.parent
+    parent_receipt = directory.parent / "diagnostics_receipt.json"
+    if not parent_receipt.is_file():
+        yield directory
+        return
+    owner = file_record(parent_receipt)
+    with guarded_input_records((owner,)):
+        document = load_json_object(parent_receipt)
+        if (document.get("role") == "mrtof_recorded_joint_diagnostics"
+                and type(document.get("schema_version")) is int and document["schema_version"] in (2, 3)
+                and document.get("status") == "complete_recorded_diagnostics"):
+            records = document.get("outputs")
+            if not isinstance(records, list):
+                raise ValueError("MR recorded joint output inventory is not a list")
+            claims = [entry for entry in records if isinstance(entry, dict)
+                      and entry.get("path") == str(reference)]
+            if len(claims) > 1:
+                raise ValueError("MR recorded joint output identity is ambiguous")
+            if claims:
+                with guarded_input_records(claims):
+                    yield parent_receipt.parent
+                return
+        yield directory
+
+
+@contextmanager
 def open_joint_diagnostic_table(report_record, table_name: str, *, batch_size: int = 4096):
     """Read one guarded typed table from the diagnostic receipt or its owning sidecar."""
     if type(batch_size) is not int or batch_size <= 0:
