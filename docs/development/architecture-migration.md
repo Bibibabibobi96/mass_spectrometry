@@ -11,6 +11,7 @@
 - 远端 Changed `47230803556` 已通过文档检查，仍失败于 RF 来源与架构清单及 MR 棱镜准入，Repository 被跳过。[RF 定向修复](https://github.com/Bibibabibobi96/mass_spectrometry/commit/64e7018188c20d0e9b8612d38fc6e01e0c5e6629)核对 8 份原 witness 来源，保留原始 SHA 和科学断言；架构清单按实际 Python 和跨语言消费者选测。独立定向 2 项通过，原始和便携记录的两求解器实际 manifest 哈希均对账；双发行仍待。MR 棱镜与 OA–MR 冻结导入另随装配合同核对。原日志及补丁证据为本机 `github-changed-47230803556-failed.log`、`rf-changed-70d316-evidence/`。[远端 Changed](https://github.com/Bibibabibobi96/mass_spectrometry/actions/runs/47230803556)
 - [双锥数值网格阶段](https://github.com/Bibibabibobi96/mass_spectrometry/commit/0d3621484b293180f70bb6c4ea9cdbe01faf999c)将 PA 网格与坐标平移归入 SIMION adapter，旧 compiler 调用同一实现并计入构建来源 SHA。6 项软件用例及 1 项选测回归通过，默认和非默认外域的 GEM 逐字节一致。新叶单路径 Changed 计划选到实际双锥消费者。SDS 应用和现有生产 backend 的其余退役仍待集成。本机证据 `dual-cone-grid-leaf-evidence.json`。
 - [MR 棱镜准入定向修复](https://github.com/Bibibabibobi96/mass_spectrometry/commit/9649ac6fe5fdb7a8fd611c08d58cfefb9f38194f)复用已有 v2 夹具，原失败方法与六类负例通过。Changed PlanOnly 明确选择装配合同及仪器装配。本机原始记录 `prism-admission-70d316-targeted-v4.log`。OA–MR 冻结导入仍需现行装配和轨迹合同。
+- 远端 Changed `47233143609` 越过 RF 历史来源对账，首次已安装 `msplatform --help` 在重定向 CP1252 控制台因五处损坏标签失败。[CLI 标签修复](https://github.com/Bibibabobi96/mass_spectrometry/commit/d359908e6942dd6ea5991e6c5a99d354a0805dd5)复现原 UnicodeEncodeError 后，用普通 wheel 安装，在源码树外以 CP1252 启动 CLI，根帮助及五个命令帮助均退出 0。该证据只覆盖帮助命令，完整双发行仍待。见本机 `cli-help-cp1252-wheel-bea4aef0b/`。[远端 Changed](https://github.com/Bibibabibobi96/mass_spectrometry/actions/runs/47233143609)
 - 后续范围保持 M06–M08、完整 2D/3D、高级 AMR、自洽求解及新调度平台留待单独授权。普通推送只到任务跟踪分支，历史和研究产物保留。
 
 ### D0–D6 状态
