@@ -695,8 +695,12 @@ with section_timing('b_native_preflight', sys.argv[2]):
         raise AssertionError('legacy composite author remains registered')
     assert not pathlib.Path(installed_examples.__file__).with_name('rf_oatof_functional_v1.json').exists()
     assert installed_find_spec('msplatform.backends.simion.mass_spectrum') is None
-    for installed_name in ('msplatform.applications.native_tracing','msplatform.particle_release.authoring','msplatform.results.model','msplatform.results.particle_data','msplatform.applications.simion_operations'):
+    for installed_name in ('msplatform.applications.native_tracing','msplatform.particle_release.authoring','msplatform.results.model','msplatform.results.particle_data'):
         assert pathlib.Path(sys.modules[installed_name].__file__).resolve().is_relative_to(installed_purelib), installed_name
+    # Validation does not dispatch a native operation; the dedicated field probe below
+    # exercises simion_operations. Here verify its installed origin without preloading it.
+    simion_operations_spec = installed_find_spec('msplatform.applications.simion_operations')
+    assert simion_operations_spec is not None and pathlib.Path(simion_operations_spec.origin).resolve().is_relative_to(installed_purelib)
     from msplatform.results import single_reflection_continuation as installed_continuation
     import inspect as installed_inspect
     assert pathlib.Path(installed_inspect.getfile(installed_continuation)).resolve().is_relative_to(installed_purelib)
