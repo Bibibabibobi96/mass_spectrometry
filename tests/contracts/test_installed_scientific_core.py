@@ -2345,8 +2345,9 @@ with guard_cone_gas(gm_gas_reference,expected_kind='gas_field',expected_artifact
         source_registration=source_registration.to_contract())
 assert 'gem' not in dual_source_receipt['inputs']
 assert not list(dual_source_only.rglob('*.gem')) and not list(dual_source_only.rglob('*.pa*'))
-dual_source_rows=cone_preparation.read_sds_source_states(dual_source_only/sds_source_author)
-assert len(dual_source_rows)==100 and [int(row['particle_id']) for row in dual_source_rows]==list(range(1,101))
+dual_source_rows, dual_source_identity = cone_preparation.read_sds_source_states(dual_source_only/sds_source_author)
+assert dual_source_identity['particle_count'] == len(dual_source_rows) == 100
+assert [row['particle_id'] for row in dual_source_rows] == list(range(1, 101))
 for name in ('model_drive.lua','pulse_timing_hook.lua','voltage_waveforms.lua'):
     record=dual_source_receipt['inputs']['model_resource_'+name]
     assert pathlib.Path(record['source_path']).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')))
@@ -2354,7 +2355,7 @@ for name in ('model_drive.lua','pulse_timing_hook.lua','voltage_waveforms.lua'):
 assert (dual_source_only/'solver/simion/model_drive_configuration.lua').is_file()
 assert 'model_configuration=' in (dual_source_only/'solver/simion/run_config.lua').read_text()
 assert (placed_source_only/sds_source_author).read_bytes()==(dual_source_only/sds_source_author).read_bytes()
-assert cone_preparation.read_sds_source_states(placed_source_only/sds_source_author)==dual_source_rows
+assert cone_preparation.read_sds_source_states(placed_source_only/sds_source_author) == (dual_source_rows, dual_source_identity)
 assert not any((directory/obsolete_sds_source).exists() for directory in (dual_source_only,placed_source_only))
 assert json.loads((placed_source_only/'input/placement.json').read_text())==placed_transform.to_contract()
 assert json.loads((placed_source_only/'input/source_to_device.json').read_text())==registration.to_contract()
