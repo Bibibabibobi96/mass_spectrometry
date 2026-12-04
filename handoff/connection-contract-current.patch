@@ -1,0 +1,624 @@
+diff --git a/docs/CONNECTIONS.md b/docs/CONNECTIONS.md
+index b093752..f025f79 100644
+--- a/docs/CONNECTIONS.md
++++ b/docs/CONNECTIONS.md
+@@ -85,7 +85,7 @@ port 是项目物理合同的发布视图。每个当前端口通过 `authority.
+ 解析和执行复核时任何来源过期、pointer缺失或绑定值漂移都会失败关闭。
+ 
+ 零长度直连允许空场责任段；正长度连接必须由无重叠、无空洞的连续segments覆盖。`field_overlap`
+-必须包含integration拥有的场区。所有数值均在profile读取前由JSON Schema限制，旋转正交性、法向
++必须包含 assembly 拥有的场区。所有数值均在profile读取前由JSON Schema限制，旋转正交性、法向
+ 相对关系和覆盖连续性由解析器进行语义校验。
+ 
+ ## Installed explicit file inputs
+diff --git a/src/msplatform/assembly/connection.py b/src/msplatform/assembly/connection.py
+index a954ab3..c4908b4 100644
+--- a/src/msplatform/assembly/connection.py
++++ b/src/msplatform/assembly/connection.py
+@@ -46,15 +46,15 @@ def _validate_field_ownership(
+     if abs(cursor - length_mm) > tolerance_mm:
+         raise ContractError("field responsibility does not cover connector length")
+     if mode in {"field_overlap", "monolithic_joint_solve"} and not any(
+-        segment["owner"] == "integration" for segment in segments
++        segment["owner"] == "assembly" for segment in segments
+     ):
+-        raise ContractError(f"{mode} requires integration-owned field region")
++        raise ContractError(f"{mode} requires assembly-owned field region")
+ 
+ def resolve_port_connection(profile,upstream_port,downstream_port,*,source_records):
+     """Apply the original pair physical constraints to explicitly captured current sources."""
+-    validate_schema(profile,'connection_profile_v2.schema.json')
+-    validate_schema(upstream_port,'component_port_v3.schema.json')
+-    validate_schema(downstream_port,'component_port_v3.schema.json')
++    validate_schema(profile,'connection_profile_v3.schema.json')
++    validate_schema(upstream_port,'component_port_v4.schema.json')
++    validate_schema(downstream_port,'component_port_v4.schema.json')
+     upstream_ref = profile["upstream"]
+     downstream_ref = profile["downstream"]
+     for port, reference, direction, label in (
+@@ -64,7 +64,7 @@ def resolve_port_connection(profile,upstream_port,downstream_port,*,source_recor
+         if port["direction"] != direction:
+             raise ContractError(f"{label} port direction must be {direction}")
+         if (
+-            port["project_id"] != reference["project_id"]
++            port["component_id"] != reference["component_id"]
+             or port["port_id"] != reference["port_id"]
+         ):
+             raise ContractError(f"{label} port identity differs from explicit selection")
+@@ -167,23 +167,23 @@ def resolve_port_connection(profile,upstream_port,downstream_port,*,source_recor
+     if segments:
+         if (
+             upstream_port["field_boundary"]["field_reaches_surface"]
+-            and segments[0]["owner"] not in {"upstream", "integration"}
++            and segments[0]["owner"] not in {"upstream", "assembly"}
+         ):
+             raise ContractError("upstream field responsibility is missing at its port")
+         if (
+             downstream_port["field_boundary"]["field_reaches_surface"]
+-            and segments[-1]["owner"] not in {"downstream", "integration"}
++            and segments[-1]["owner"] not in {"downstream", "assembly"}
+         ):
+             raise ContractError("downstream field responsibility is missing at its port")
+ 
+     resolved = {
+-        "schema_version": 2,
++        "schema_version": 3,
+         "role": "validated_port_connection",
+-        "integration_id": profile["integration_id"],
++        "assembly_definition_id": profile["assembly_definition_id"],
+         "selection": {
+-            "upstream_project_id": upstream_ref["project_id"],
++            "upstream_component_id": upstream_ref["component_id"],
+             "upstream_port_id": upstream_ref["port_id"],
+-            "downstream_project_id": downstream_ref["project_id"],
++            "downstream_component_id": downstream_ref["component_id"],
+             "downstream_port_id": downstream_ref["port_id"],
+             "connection_profile_id": profile["connection_profile_id"],
+         },
+diff --git a/src/msplatform/contracts/schemas/component_port_v3.schema.json b/src/msplatform/contracts/schemas/component_port_v4.schema.json
+similarity index 98%
+rename from src/msplatform/contracts/schemas/component_port_v3.schema.json
+rename to src/msplatform/contracts/schemas/component_port_v4.schema.json
+index 638b8b7..3c2c4cb 100644
+--- a/src/msplatform/contracts/schemas/component_port_v3.schema.json
++++ b/src/msplatform/contracts/schemas/component_port_v4.schema.json
+@@ -1,13 +1,13 @@
+ {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+-  "$id": "https://mass-spectrometry.local/schemas/component_port_v3.schema.json",
++  "$id": "https://mass-spectrometry.local/schemas/component_port_v4.schema.json",
+   "title": "Current explicit mating port with raw source identity",
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+     "schema_version",
+     "role",
+-    "project_id",
++    "component_id",
+     "port_id",
+     "direction",
+     "profile_scope",
+@@ -21,12 +21,12 @@
+   "properties": {
+     "schema_version": {
+       "type": "integer",
+-      "const": 3
++      "const": 4
+     },
+     "role": {
+       "const": "component_port"
+     },
+-    "project_id": {
++    "component_id": {
+       "$ref": "#/$defs/identifier"
+     },
+     "port_id": {
+diff --git a/src/msplatform/contracts/schemas/connection_profile_registry_v2.schema.json b/src/msplatform/contracts/schemas/connection_profile_registry_v3.schema.json
+similarity index 75%
+rename from src/msplatform/contracts/schemas/connection_profile_registry_v2.schema.json
+rename to src/msplatform/contracts/schemas/connection_profile_registry_v3.schema.json
+index eb70111..ff783f2 100644
+--- a/src/msplatform/contracts/schemas/connection_profile_registry_v2.schema.json
++++ b/src/msplatform/contracts/schemas/connection_profile_registry_v3.schema.json
+@@ -1,24 +1,24 @@
+ {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+-  "$id": "https://mass-spectrometry.local/schemas/connection_profile_registry_v2.schema.json",
+-  "title": "Connection profile registry for one integration family",
++  "$id": "https://mass-spectrometry.local/schemas/connection_profile_registry_v3.schema.json",
++  "title": "Connection profile registry for one assembly definition",
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+     "schema_version",
+     "role",
+-    "integration_id",
++    "assembly_definition_id",
+     "profiles"
+   ],
+   "properties": {
+     "schema_version": {
+       "type": "integer",
+-      "const": 2
++      "const": 3
+     },
+     "role": {
+       "const": "connection_profile_registry"
+     },
+-    "integration_id": {
++    "assembly_definition_id": {
+       "type": "string",
+       "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$"
+     },
+@@ -26,7 +26,7 @@
+       "type": "array",
+       "minItems": 1,
+       "items": {
+-        "$ref": "https://mass-spectrometry.local/schemas/connection_profile_v2.schema.json"
++        "$ref": "https://mass-spectrometry.local/schemas/connection_profile_v3.schema.json"
+       }
+     }
+   }
+diff --git a/src/msplatform/contracts/schemas/connection_profile_v2.schema.json b/src/msplatform/contracts/schemas/connection_profile_v3.schema.json
+similarity index 97%
+rename from src/msplatform/contracts/schemas/connection_profile_v2.schema.json
+rename to src/msplatform/contracts/schemas/connection_profile_v3.schema.json
+index 6e430eb..e1dd915 100644
+--- a/src/msplatform/contracts/schemas/connection_profile_v2.schema.json
++++ b/src/msplatform/contracts/schemas/connection_profile_v3.schema.json
+@@ -1,12 +1,12 @@
+ {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+-  "$id": "https://mass-spectrometry.local/schemas/connection_profile_v2.schema.json",
++  "$id": "https://mass-spectrometry.local/schemas/connection_profile_v3.schema.json",
+   "title": "Current explicit pair physical profile",
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+     "schema_version",
+-    "integration_id",
++    "assembly_definition_id",
+     "connection_profile_id",
+     "upstream",
+     "downstream",
+@@ -22,9 +22,9 @@
+   "properties": {
+     "schema_version": {
+       "type": "integer",
+-      "const": 2
++      "const": 3
+     },
+-    "integration_id": {
++    "assembly_definition_id": {
+       "$ref": "#/$defs/identifier"
+     },
+     "connection_profile_id": {
+@@ -241,7 +241,7 @@
+             "enum": [
+               "upstream",
+               "downstream",
+-              "integration",
++              "assembly",
+               "field_free"
+             ]
+           }
+@@ -293,11 +293,11 @@
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+-        "project_id",
++        "component_id",
+         "port_id"
+       ],
+       "properties": {
+-        "project_id": {
++        "component_id": {
+           "$ref": "#/$defs/identifier"
+         },
+         "port_id": {
+@@ -337,12 +337,12 @@
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+-        "project_id",
++        "component_id",
+         "port_id",
+         "port_contract"
+       ],
+       "properties": {
+-        "project_id": {
++        "component_id": {
+           "$ref": "#/$defs/identifier"
+         },
+         "port_id": {
+diff --git a/src/msplatform/contracts/schemas/port_connection_validation.schema.json b/src/msplatform/contracts/schemas/port_connection_validation.schema.json
+index e765892..4d0e7d9 100644
+--- a/src/msplatform/contracts/schemas/port_connection_validation.schema.json
++++ b/src/msplatform/contracts/schemas/port_connection_validation.schema.json
+@@ -7,7 +7,7 @@
+   "required": [
+     "schema_version",
+     "role",
+-    "integration_id",
++    "assembly_definition_id",
+     "selection",
+     "sources",
+     "coupling_mode",
+@@ -24,32 +24,32 @@
+   "properties": {
+     "schema_version": {
+       "type": "integer",
+-      "const": 2
++      "const": 3
+     },
+     "role": {
+       "const": "validated_port_connection"
+     },
+-    "integration_id": {
++    "assembly_definition_id": {
+       "$ref": "#/$defs/identifier"
+     },
+     "selection": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+-        "upstream_project_id",
++        "upstream_component_id",
+         "upstream_port_id",
+-        "downstream_project_id",
++        "downstream_component_id",
+         "downstream_port_id",
+         "connection_profile_id"
+       ],
+       "properties": {
+-        "upstream_project_id": {
++        "upstream_component_id": {
+           "$ref": "#/$defs/identifier"
+         },
+         "upstream_port_id": {
+           "$ref": "#/$defs/identifier"
+         },
+-        "downstream_project_id": {
++        "downstream_component_id": {
+           "$ref": "#/$defs/identifier"
+         },
+         "downstream_port_id": {
+@@ -264,7 +264,7 @@
+       }
+     },
+     "connector": {
+-      "$ref": "https://mass-spectrometry.local/schemas/connection_profile.schema.json#/properties/connector"
++      "$ref": "https://mass-spectrometry.local/schemas/connection_profile_v3.schema.json#/properties/connector"
+     },
+     "port_geometry": {
+       "type": "object",
+@@ -379,10 +379,10 @@
+       ]
+     },
+     "clock_alignment": {
+-      "$ref": "https://mass-spectrometry.local/schemas/connection_profile.schema.json#/properties/clock_alignment"
++      "$ref": "https://mass-spectrometry.local/schemas/connection_profile_v3.schema.json#/properties/clock_alignment"
+     },
+     "field_ownership_segments": {
+-      "$ref": "https://mass-spectrometry.local/schemas/connection_profile.schema.json#/properties/field_ownership_segments"
++      "$ref": "https://mass-spectrometry.local/schemas/connection_profile_v3.schema.json#/properties/field_ownership_segments"
+     },
+     "compatibility": {
+       "type": "object",
+@@ -450,13 +450,13 @@
+       ],
+       "properties": {
+         "coordinate_frame": {
+-          "$ref": "https://mass-spectrometry.local/schemas/component_port_v3.schema.json#/properties/coordinate_frame"
++          "$ref": "https://mass-spectrometry.local/schemas/component_port_v4.schema.json#/properties/coordinate_frame"
+         },
+         "mating_surface": {
+-          "$ref": "https://mass-spectrometry.local/schemas/component_port_v3.schema.json#/properties/mating_surface"
++          "$ref": "https://mass-spectrometry.local/schemas/component_port_v4.schema.json#/properties/mating_surface"
+         },
+         "clock": {
+-          "$ref": "https://mass-spectrometry.local/schemas/component_port_v3.schema.json#/properties/clock"
++          "$ref": "https://mass-spectrometry.local/schemas/component_port_v4.schema.json#/properties/clock"
+         }
+       }
+     }
+diff --git a/src/msplatform/inputs/connection.py b/src/msplatform/inputs/connection.py
+index f1afcb9..145d6a9 100644
+--- a/src/msplatform/inputs/connection.py
++++ b/src/msplatform/inputs/connection.py
+@@ -23,19 +23,19 @@ def _pointer_value(document: Any, pointer: str) -> Any:
+     return value
+ 
+ def load_connection_profile_registry(path: str | Path) -> dict[str, Any]:
+-    """Load and schema-validate one integration family's profile registry."""
++    """Load and schema-validate one assembly definition's profile registry."""
+     registry = parse_json_object(Path(path).read_bytes(),source=str(path))
+-    if type(registry.get('schema_version')) is not int or registry['schema_version']!=2:
+-        raise ContractError('current pair profile registry requires version 2')
+-    validate_schema(registry, "connection_profile_registry_v2.schema.json")
+-    integration_id = registry["integration_id"]
++    if type(registry.get('schema_version')) is not int or registry['schema_version']!=3:
++        raise ContractError('current pair profile registry requires version 3')
++    validate_schema(registry, "connection_profile_registry_v3.schema.json")
++    assembly_definition_id = registry["assembly_definition_id"]
+     seen: set[str] = set()
+     for profile in registry["profiles"]:
+-        if type(profile.get("schema_version")) is not int or profile["schema_version"]!=2:
+-            raise ContractError("current pair profile requires version 2")
+-        if profile["integration_id"] != integration_id:
++        if type(profile.get("schema_version")) is not int or profile["schema_version"]!=3:
++            raise ContractError("current pair profile requires version 3")
++        if profile["assembly_definition_id"] != assembly_definition_id:
+             raise ContractError(
+-                f"profile {profile['connection_profile_id']}: integration_id differs from registry"
++                f"profile {profile['connection_profile_id']}: assembly_definition_id differs from registry"
+             )
+         profile_id = profile["connection_profile_id"]
+         if profile_id in seen:
+@@ -57,17 +57,17 @@ def _hold_record(stack,record,*,source_root,artifact_root,label):
+ 
+ @contextmanager
+ def capture_port_connection(registry,profile_id,source_root,*,artifact_root=None,registry_path=None):
+-    if type(registry.get('schema_version')) is not int or registry['schema_version']!=2:
+-        raise ContractError('current pair profile registry requires version 2')
+-    validate_schema(registry,'connection_profile_registry_v2.schema.json')
++    if type(registry.get('schema_version')) is not int or registry['schema_version']!=3:
++        raise ContractError('current pair profile registry requires version 3')
++    validate_schema(registry,'connection_profile_registry_v3.schema.json')
+     matches=[p for p in registry['profiles'] if p['connection_profile_id']==profile_id]
+     if len(matches)!=1:
+         raise ContractError('connection_profile_id must resolve exactly once: '+profile_id)
+     profile=copy.deepcopy(matches[0])
+-    if type(profile.get('schema_version')) is not int or profile['schema_version']!=2:
+-        raise ContractError('current pair profile requires version 2')
+-    if profile['integration_id']!=registry['integration_id']:
+-        raise ContractError('connection profile integration_id differs from registry')
++    if type(profile.get('schema_version')) is not int or profile['schema_version']!=3:
++        raise ContractError('current pair profile requires version 3')
++    if profile['assembly_definition_id']!=registry['assembly_definition_id']:
++        raise ContractError('connection profile assembly_definition_id differs from registry')
+     if 'port_contract' not in profile['upstream']:
+         raise ContractError('upstream port binding is unresolved: '+profile['upstream']['port_binding'])
+     with ExitStack() as stack:
+@@ -82,9 +82,9 @@ def capture_port_connection(registry,profile_id,source_root,*,artifact_root=None
+         for label in ('upstream','downstream'):
+             path,record=_hold_record(stack,profile[label]['port_contract'],source_root=source_root,artifact_root=artifact_root,label=label+' port')
+             port=parse_json_object(path.read_bytes(),source=str(path))
+-            if type(port.get('schema_version')) is not int or port['schema_version']!=3:
+-                raise ContractError('current component port requires version 3')
+-            validate_schema(port,'component_port_v3.schema.json')
++            if type(port.get('schema_version')) is not int or port['schema_version']!=4:
++                raise ContractError('current component port requires version 4')
++            validate_schema(port,'component_port_v4.schema.json')
+             authority_path,authority=_hold_record(stack,port['authority']['source'],source_root=source_root,artifact_root=artifact_root,label=label+' authority')
+             if authority_path==path:
+                 raise ContractError('component port cannot cite itself as physical authority')
+diff --git a/src/msplatform/results/connection.py b/src/msplatform/results/connection.py
+index 907e874..69c59f0 100644
+--- a/src/msplatform/results/connection.py
++++ b/src/msplatform/results/connection.py
+@@ -7,8 +7,8 @@ from msplatform.io.strict_json import parse_json_object
+ 
+ 
+ def read_port_connection_validation(report):
+-    if type(report.get('schema_version')) is not int or report['schema_version']!=2:
+-        raise ContractError('current port connection validation requires version 2')
++    if type(report.get('schema_version')) is not int or report['schema_version']!=3:
++        raise ContractError('current port connection validation requires version 3')
+     validate_schema(report,'port_connection_validation.schema.json')
+     return copy.deepcopy(report)
+ 
+diff --git a/tests/assembly/test_resolve_connection.py b/tests/assembly/test_resolve_connection.py
+index 4381848..c71333d 100644
+--- a/tests/assembly/test_resolve_connection.py
++++ b/tests/assembly/test_resolve_connection.py
+@@ -166,16 +166,16 @@ class ResolveConnectionTests(unittest.TestCase):
+                 self.downstream_source_relative, self.downstream_source_path
+             )
+             self.profile = {
+-                "schema_version": 2,
+-                "integration_id": "upstream_to_downstream",
++                "schema_version": 3,
++                "assembly_definition_id": "upstream_to_downstream",
+                 "connection_profile_id": "grounded_tube",
+                 "upstream": {
+-                    "project_id": "upstream",
++                    "component_id": "upstream",
+                     "port_id": "exit",
+                     "port_contract": self.upstream_relative,
+                 },
+                 "downstream": {
+-                    "project_id": "downstream",
++                    "component_id": "downstream",
+                     "port_id": "entry",
+                     "port_contract": self.downstream_relative,
+                 },
+@@ -207,7 +207,7 @@ class ResolveConnectionTests(unittest.TestCase):
+                 "potential_alignment": {"mode": "continuous", "tolerance_V": 1e-9},
+                 "clock_alignment": {"mode": "same_origin", "offset_s": 0.0},
+                 "field_ownership_segments": [
+-                    {"start_mm": 0.0, "end_mm": 1.0, "owner": "integration"}
++                    {"start_mm": 0.0, "end_mm": 1.0, "owner": "assembly"}
+                 ],
+             }
+             self.registry_path = self.repo_root / "profiles.json"
+@@ -218,16 +218,16 @@ class ResolveConnectionTests(unittest.TestCase):
+ 
+     @staticmethod
+     def _port(
+-            project_id: str,
++            component_id: str,
+             port_id: str,
+             direction: str,
+             center: list[float],
+             normal: list[float],
+         ) -> dict:
+             return {
+-                "schema_version": 3,
++                "schema_version": 4,
+                 "role": "component_port",
+-                "project_id": project_id,
++                "component_id": component_id,
+                 "port_id": port_id,
+                 "direction": direction,
+                 "profile_scope": {
+@@ -240,7 +240,7 @@ class ResolveConnectionTests(unittest.TestCase):
+                     "schema_version": 1,
+                 },
+                 "coordinate_frame": {
+-                    "frame_id": f"{project_id}_frame",
++                    "frame_id": f"{component_id}_frame",
+                     "length_unit": "mm",
+                     "handedness": "right_handed",
+                 },
+@@ -278,9 +278,9 @@ class ResolveConnectionTests(unittest.TestCase):
+             self.assertEqual(
+                 resolved["selection"],
+                 {
+-                    "upstream_project_id": "upstream",
++                    "upstream_component_id": "upstream",
+                     "upstream_port_id": "exit",
+-                    "downstream_project_id": "downstream",
++                    "downstream_component_id": "downstream",
+                     "downstream_port_id": "entry",
+                     "connection_profile_id": "grounded_tube",
+                 },
+@@ -325,12 +325,12 @@ class ResolveConnectionTests(unittest.TestCase):
+             template["upstream"].pop("port_contract")
+             template["upstream"]["port_binding"] = "source_run_resolved_design"
+             registry = {
+-                "schema_version": 2,
++                "schema_version": 3,
+                 "role": "connection_profile_registry",
+-                "integration_id": "upstream_to_downstream",
++                "assembly_definition_id": "upstream_to_downstream",
+                 "profiles": [template],
+             }
+-            validate_schema(template, "connection_profile_v2.schema.json")
++            validate_schema(template, "connection_profile_v3.schema.json")
+             with self.assertRaisesRegex(ContractError, "port binding is unresolved"):
+                 validate_port_pair(
+                     registry, "grounded_tube", source_root=self.repo_root, artifact_root=self.workspace_root / "artifacts/projects"
+@@ -351,7 +351,7 @@ class ResolveConnectionTests(unittest.TestCase):
+                 "source_run_resolved_design"
+             )
+             with self.assertRaises(ContractError):
+-                validate_schema(invalid_upstream, "connection_profile_v2.schema.json")
++                validate_schema(invalid_upstream, "connection_profile_v3.schema.json")
+ 
+             invalid_downstream = json.loads(json.dumps(self.profile))
+             invalid_downstream["downstream"].pop("port_contract")
+@@ -359,7 +359,7 @@ class ResolveConnectionTests(unittest.TestCase):
+                 "source_run_resolved_design"
+             )
+             with self.assertRaises(ContractError):
+-                validate_schema(invalid_downstream, "connection_profile_v2.schema.json")
++                validate_schema(invalid_downstream, "connection_profile_v3.schema.json")
+ 
+     def test_rejects_stale_authority_and_binding_value_drift(self) -> None:
+             self.upstream["authority"]["source"]["sha256"] = "A" * 64
+@@ -493,14 +493,14 @@ class ResolveConnectionTests(unittest.TestCase):
+             ]
+             self.profile["coupling_mode"] = "field_overlap"
+             self._write_inputs()
+-            with self.assertRaisesRegex(ContractError, "integration-owned"):
++            with self.assertRaisesRegex(ContractError, "assembly-owned"):
+                 self._resolve()
+ 
+     def test_rejects_field_responsibility_missing_at_active_port(self) -> None:
+             # A joint-field plan still requires the correct owner at each active port.
+             self.profile['field_ownership_segments'] = [
+                 dict(start_mm=0., end_mm=.25, owner='field_free'),
+-                dict(start_mm=.25, end_mm=.75, owner='integration'),
++                dict(start_mm=.25, end_mm=.75, owner='assembly'),
+                 dict(start_mm=.75, end_mm=1., owner='field_free')]
+             self.upstream["field_boundary"]["field_reaches_surface"] = True
+             self._write_inputs()
+@@ -531,8 +531,8 @@ class ResolveConnectionTests(unittest.TestCase):
+         self._write_json(self.upstream_path,self.upstream);self._write_json(self.downstream_path,self.downstream)
+         self.profile['upstream']['port_contract']=file_record(self.upstream_path,recorded_path=Path(self.upstream_relative))
+         self.profile['downstream']['port_contract']=file_record(self.downstream_path,recorded_path=Path(self.downstream_relative))
+-        self._write_json(self.registry_path,dict(schema_version=2,role='connection_profile_registry',
+-            integration_id='upstream_to_downstream',profiles=[self.profile]))
++        self._write_json(self.registry_path,dict(schema_version=3,role='connection_profile_registry',
++            assembly_definition_id='upstream_to_downstream',profiles=[self.profile]))
+ 
+     def _resolve(self):
+         return validate_port_pair(load_connection_profile_registry(self.registry_path),'grounded_tube',self.repo_root,
+@@ -545,8 +545,8 @@ class ResolveConnectionTests(unittest.TestCase):
+         port=copy.deepcopy(self.upstream);port['authority']=self._authority(str(source),source)
+         port_path=base/'exit.json';self._write_json(port_path,port)
+         profile=copy.deepcopy(self.profile);profile['upstream']['port_contract']=file_record(port_path)
+-        registry=base/'profiles.json';self._write_json(registry,dict(schema_version=2,role='connection_profile_registry',
+-            integration_id='upstream_to_downstream',profiles=[profile]))
++        registry=base/'profiles.json';self._write_json(registry,dict(schema_version=3,role='connection_profile_registry',
++            assembly_definition_id='upstream_to_downstream',profiles=[profile]))
+         return registry
+ 
+     def test_explicit_artifact_base_keeps_raw_records_and_never_guesses_a_sibling(self):
+@@ -610,7 +610,7 @@ class ResolveConnectionTests(unittest.TestCase):
+         write_port_connection_validation(self.registry_path,'grounded_tube',report,self.repo_root)
+         verify_port_connection_file(report,source_root=self.repo_root)
+         value=json.loads(report.read_bytes())
+-        self.assertEqual((value['schema_version'],value['role']),(2,'validated_port_connection'))
++        self.assertEqual((value['schema_version'],value['role']),(3,'validated_port_connection'))
+         self.assertNotIn('execution_steps',value);self.assertNotIn('composition',value)
+         self.assertFalse((self.repo_root/'composition_plan.json').exists())
+         value['effective_clear_radius_mm']=1.9;self._write_json(report,value)
+@@ -637,6 +637,43 @@ class ResolveConnectionTests(unittest.TestCase):
+         actual=subprocess.run(command+arguments,cwd=self.workspace_root,env=environment,capture_output=True,text=True,timeout=30)
+         self.assertNotEqual(actual.returncode,0);self.assertEqual(report.read_bytes(),original)
+ 
++    def test_current_connection_rejects_retired_id_and_owner_fields(self):
++        registry = load_connection_profile_registry(self.registry_path)
++        variants = []
++        old_version = copy.deepcopy(registry); old_version['schema_version'] = 2
++        variants.append(old_version)
++        old_registry = copy.deepcopy(registry)
++        old_registry['integration_id'] = old_registry.pop('assembly_definition_id')
++        variants.append(old_registry)
++        old_profile = copy.deepcopy(registry)
++        profile = old_profile['profiles'][0]
++        profile['integration_id'] = profile.pop('assembly_definition_id')
++        variants.append(old_profile)
++        old_endpoint = copy.deepcopy(registry)
++        endpoint = old_endpoint['profiles'][0]['upstream']
++        endpoint['project_id'] = endpoint.pop('component_id')
++        variants.append(old_endpoint)
++        old_owner = copy.deepcopy(registry)
++        old_owner['profiles'][0]['field_ownership_segments'][0]['owner'] = 'integration'
++        variants.append(old_owner)
++        for variant in variants:
++            with self.subTest(variant=variant), self.assertRaises(ContractError):
++                validate_port_pair(variant, 'grounded_tube', self.repo_root)
++        old_port = copy.deepcopy(self.upstream)
++        old_port['schema_version'] = 3
++        old_port['project_id'] = old_port.pop('component_id')
++        with self.assertRaises(ContractError):
++            validate_schema(old_port, 'component_port_v4.schema.json')
++        report = self._resolve()
++        self.assertEqual(report['assembly_definition_id'], 'upstream_to_downstream')
++        self.assertEqual(report['field_ownership_segments'][0]['owner'], 'assembly')
++        self.assertNotIn('integration_id', report)
++        self.assertNotIn('upstream_project_id', report['selection'])
++        legacy_report = copy.deepcopy(report)
++        legacy_report['schema_version'] = 2
++        with self.assertRaises(ContractError):
++            read_port_connection_validation(legacy_report)
++
+     def test_retired_current_authors_and_old_executable_do_not_reenter(self):
+         value=load_connection_profile_registry(self.registry_path);value['schema_version']=1
+         with patch('msplatform.applications.connection.resolve_port_connection') as untouched,self.assertRaises(ContractError):
+diff --git a/tools/repository/gate_catalog.json b/tools/repository/gate_catalog.json
+index e13f2f4..88bb09d 100644
+--- a/tools/repository/gate_catalog.json
++++ b/tools/repository/gate_catalog.json
+@@ -4336,7 +4336,7 @@
+           "reason": "installed_connection_source_or_verification_changed"
+         },
+         {
+-          "regex": "^src/msplatform/contracts/schemas/(?:assembly_composition_(?:authoring|v3|v4)|composition_plan_v[78]|component_port_v3|connection_profile_v2|connection_profile_registry_v2|port_connection_validation)\\.schema\\.json$",
++          "regex": "^src/msplatform/contracts/schemas/(?:assembly_composition_(?:authoring|v3|v4)|composition_plan_v[78]|component_port_v4|connection_profile_v3|connection_profile_registry_v3|port_connection_validation)\\.schema\\.json$",
+           "reason": "current_assembly_and_connection_contract_changed"
+         },
+         {
