@@ -6,7 +6,6 @@ import math
 from collections.abc import Mapping
 from typing import Any
 
-from msplatform.assembly.resolve_assembly import compile_assembly_layout
 from msplatform.components.rf_multipole.electrode_topology import build_electrode_topology
 from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.adapters.simion.model_types import CompiledSimionGeometry
@@ -16,14 +15,13 @@ from msplatform.adapters.simion.rf_geometry import render_standalone_physical_ge
 from .physical_samples import standalone_rf_samples
 
 
-def compile_independent_multipoles(assembly: Mapping[str, Any], *,
-                                   numerics: Mapping[str, Any]) -> CompiledSimionGeometry:
-    """Compile independent RF PA specifications without TOF, source, writes or native actions."""
+def compile_independent_multipoles(assembly: Mapping[str, Any], *, numerics: Mapping[str, Any],
+                                   canonical_plan: Mapping[str, Any]) -> CompiledSimionGeometry:
+    """Render independent RF PA specifications after upstream canonical parent admission."""
     if not isinstance(assembly, Mapping) or set(assembly) != {"composition_plan", "components_resolved"}:
         raise ValueError("independent RF compilation requires the complete Assembly snapshot")
     plan = copy.deepcopy(assembly["composition_plan"])
-    canonical = compile_assembly_layout(plan["composition"], plan["components"], local_scope=plan.get("local_scope"))
-    if plan != canonical:
+    if not isinstance(canonical_plan, Mapping) or plan != canonical_plan:
         raise ValueError("independent RF composition plan differs from its canonical parent")
     selected = plan["scope"]["instance_ids"]
     if not selected or any(plan["components"][name]["component_id"] != "rf_multipole_ion_optics" for name in selected):

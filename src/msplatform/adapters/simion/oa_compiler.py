@@ -5,8 +5,8 @@ import copy
 from collections.abc import Mapping
 from itertools import product
 import math
+from typing import Any
 
-from msplatform.assembly.resolve_assembly import compile_assembly_layout
 from msplatform.components.orthogonal_accelerator.geometry_members import iter_geometry_members, is_x_symmetric
 from msplatform.components.shape_query import oa_witness_contains as _inside, oa_witness_extent as _extent
 from msplatform.components.orthogonal_accelerator.two_zone_geometry import ShieldedRectangularEnclosure
@@ -161,10 +161,11 @@ def render_accelerator_body(
     return body
 
 
-def compile_independent_accelerators(assembly, *, numerics):
-    """Compile selected OA instances with explicit grids/bounds and no source/TOF."""
+def compile_independent_accelerators(assembly: Mapping[str, Any], *, numerics: Mapping[str, Any],
+                                     canonical_plan: Mapping[str, Any]) -> CompiledSimionGeometry:
+    """Render selected OA grids after upstream canonical parent admission."""
     plan = copy.deepcopy(assembly['composition_plan'])
-    if plan != compile_assembly_layout(plan['composition'],plan['components'],local_scope=plan.get('local_scope')):
+    if not isinstance(canonical_plan, Mapping) or plan != canonical_plan:
         raise ValueError('independent OA plan differs from its canonical mechanical parent')
     selected = plan['scope']['instance_ids']
     components = assembly['components_resolved']

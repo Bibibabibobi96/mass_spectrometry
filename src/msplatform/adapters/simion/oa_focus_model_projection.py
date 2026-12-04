@@ -1,13 +1,9 @@
-"""Compile an already selected OA assembly/drive into its native model projection."""
+"""Project the existing OA focus grid into native numerical coordinates."""
 from __future__ import annotations
 
 import hashlib
 
-from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
-from msplatform.adapters.simion.prepared_model import compile_prepared_model
-
-
-def compile_focus_geometry(instrument,plan):
+def project_focus_grid(plan):
     domain=plan['numerical_domain'];exit_local=domain['local_exit_z_mm']
     grid=dict(schema_version=1,role='oa_focus_native_grid_authority',surface='none',
         mirror_axes=list(domain['mirror_axes']),physical_span_mm=list(domain['span_mm']),
@@ -20,9 +16,4 @@ def compile_focus_geometry(instrument,plan):
         pa_bounds_mm={axis+suffix:origin[index]+(span[index] if suffix=='_max' else 0.)
             for index,axis in enumerate('xyz') for suffix in ('_min','_max')},symmetry='mirror_x',surface='none')
     numerics=dict(component_domains={'oa':grid['component_domain']})
-    compiled=compile_assembly_geometry(instrument,numerics=numerics)
-    return compiled,grid,numerics
-
-
-def compile_focus_model(compiled,components_resolved,*,drive,physics):
-    return compile_prepared_model(compiled,components_resolved,drive=drive,physics=physics)
+    return grid,numerics

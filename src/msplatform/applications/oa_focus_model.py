@@ -11,7 +11,7 @@ from msplatform.components.orthogonal_accelerator.focus_design import (
     design_focus,validate_focus_request,validate_focus_release,FocusDesignError,
 )
 from msplatform.adapters.simion.oa_focus_plan import compile_focus_plan
-from msplatform.adapters.simion.oa_focus_model_projection import compile_focus_geometry,compile_focus_model
+from msplatform.adapters.simion.oa_focus_model_projection import project_focus_grid
 from msplatform.adapters.simion.prepared_model import RF_PHYSICS
 from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.inputs.oa_focus import capture_focus_author,capture_focus_design_inputs,capture_focus_campaign
@@ -47,7 +47,10 @@ def build_focus_model(campaign: Mapping[str,Any], *, component_contract: Mapping
             rotation=[[1.,0.,0.],[0.,1.,0.],[0.,0.,1.]],
             translation_mm=[0.,float(campaign['operating_point']['instance_center_y_mm']),0.]))],connections=[],containments=[])
     instrument=assembly.assemble(composition,{'oa':part})
-    compiled,grid,numerics=compile_focus_geometry(instrument,plan)
+    from msplatform.applications.capability_planning import compile_admitted_simion_geometry
+
+    grid,numerics=project_focus_grid(plan)
+    compiled=compile_admitted_simion_geometry(instrument,numerics=numerics)
     groups=compiled.frontend_geometry['electrode_bindings']['oa']
     ordered=['grounded_shield','repeller','intermediate_grid_1','exit_grid',
              *(f'ring_{index:04d}' for index in range(1,plan['layout']['ring_count']+1))]
@@ -56,7 +59,9 @@ def build_focus_model(campaign: Mapping[str,Any], *, component_contract: Mapping
         raise ValueError('focus electrode roles or voltage count differ')
     drive=dict(groups={'oa':{name:dict(kind='static',voltage_v=voltage)
                              for name,voltage in zip(ordered,voltages,strict=True)}},clock=dict(clock))
-    model=compile_focus_model(compiled,instrument.components_resolved,drive=drive,physics=RF_PHYSICS)
+    from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
+
+    model=compile_admitted_prepared_model(compiled,instrument.components_resolved,drive=drive,physics=RF_PHYSICS)
     observations=dict(schema_version=1,role='oa_focus_plane_authority',frame_id=frame,component_id='oa',
         exit_z_mm=0.,focus_z_mm=float(offset),direction='negative_z',campaign=record,
         campaign_content_sha256=canonical_json_sha256(campaign),
