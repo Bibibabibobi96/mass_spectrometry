@@ -8,9 +8,8 @@ import sys
 import sysconfig
 import tempfile
 import unittest
-from msplatform.compute.gas_flow import compiled_gas_flow_paths
+from msplatform.compute.gas_flow import GasFlowRequest, calculate_gas_flow
 from msplatform.components.dual_cone_tandem_quadrupole.gas_flow_request import resolve_gas_flow_request
-from msplatform.io.manifest_records import file_record
 from tests.components.dual_cone_tandem_quadrupole.test_gas_flow_contract import _write_fixture
 
 PROJECT = Path(__file__).resolve().parents[3] / "src/msplatform/components/dual_cone_tandem_quadrupole"
@@ -109,82 +108,25 @@ print('FROSNAPSHOT')
             self.assertNotEqual(missing.returncode, 0)
             self.assertIn("gas_field", missing.stderr)
 
-    def test_current_compiler_baseline_pair_and_missing_old_bundle(self):
-        from tools.repository.compile_execution_plan import compile_execution
-        from msplatform.contracts.machine_contracts import sha256
+    def test_explicit_scientific_paths_validate_and_reject_stale_or_missing(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            paths = [root / name for name in NAMES]
+            for path, name in zip(paths, NAMES, strict=True):
+                path.write_bytes((PROJECT / "config" / name).read_bytes())
+            resolved = resolve_gas_flow_request(*paths)
+            self.assertEqual(len(resolved["inputs"]), 8)
+            paths[1].write_bytes(paths[1].read_bytes() + b" ")
+            with self.assertRaisesRegex(ValueError, "resolved geometry is stale"):
+                resolve_gas_flow_request(*paths)
+            paths[1].unlink()
+            with self.assertRaises((ValueError, OSError)):
+                resolve_gas_flow_request(*paths)
 
-        registry_path = REPO / "config/project_registry.json"
-        for scenario in ("compiled_pair", "missing_baseline", "stale_resolved"):
-            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as temporary:
-                root = Path(temporary)
-                request_path = root / "request.json"
-                request_path.write_text("{}", encoding="utf-8")
-                deployment = root / "machine.json"
-                deployment.write_text("{}", encoding="utf-8")
-                plan = dict(
-                    schema_version=2, role="solver_neutral_design_plan",
-                    request_status="approved",
-                    project_id=PROJECT.name,
-                    capability_id="axisymmetric_gas_flow_field_generation",
-                    mode="axisymmetric_gas_flow_screening",
-                    run_id="20260720_130000__analysis__repo__design-request",
-                    operating_points=[],
-                    objectives=[],
-                    design_variables=[],
-                    constraints=[],
-                    required_outputs=[],
-                    provenance=dict(
-                        request=dict(path=str(request_path), sha256=sha256(request_path)),
-                        project_registry=dict(sha256=sha256(registry_path)),
-                    ),
-                )
-                plan_path = root / "plan.json"
-                plan_path.write_text(json.dumps(plan), encoding="utf-8")
-                compiled = compile_execution(
-                    plan_path,
-                    registry_path,
-                    bindings=dict(
-                        deployment_path=str(deployment),
-                        workspace=str(root / "new workspace"),
-                        engineering_profile="local",
-                    ),
-                    purpose="field_generation",
-                )
-                self.assertEqual(compiled["status"], "EXECUTION_READY", compiled.get("blockers"))
-                expected = {"geometry_baseline", "resolved_geometry", "gas_flow_science", "comsol_solver_numerics", "gas_environment"}
-                self.assertEqual({row["name"] for row in compiled["resolved_inputs"]}, expected)
-                private = root / "compiled"
-                records = []
-                for row in compiled["resolved_inputs"]:
-                    target = private / row["relative_path"]
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    target.write_text(row["content"], encoding="utf-8", newline="")
-                    records.append(dict(row, path=str(target)))
-                if scenario == "missing_baseline":
-                    records = [row for row in records if row["name"] != "geometry_baseline"]
-                if scenario == "stale_resolved":
-                    target = private / "config/resolved_geometry.json"
-                    target.write_bytes(target.read_bytes() + b" ")
-                bundle = root / "compiled_inputs.json"
-                bundle.write_text(
-                    json.dumps(
-                        dict(
-                            role="compiled_execution_inputs", project_id=PROJECT.name, root=str(private), files=records
-                        )
-                    ),
-                    encoding="utf-8",
-                )
-                if scenario == "compiled_pair":
-                    paths = compiled_gas_flow_paths(bundle)
-                    resolved = resolve_gas_flow_request(*paths)
-                    self.assertEqual(len(resolved["inputs"]), 8)
-                    by_name = {record["name"]: record for record in records}
-                    for path, name in zip(paths, ("geometry_baseline", "resolved_geometry", "gas_flow_science", "comsol_solver_numerics", "gas_environment"), strict=True):
-                        self.assertEqual(file_record(path)["sha256"], by_name[name]["sha256"])
-                    self.assertFalse((root / "new workspace").exists())
-                elif scenario == "missing_baseline":
-                    with self.assertRaisesRegex(ValueError, "geometry_baseline"):
-                        compiled_gas_flow_paths(bundle)
-                else:
-                    with self.assertRaisesRegex(AssertionError, "changed"):
-                        compiled_gas_flow_paths(bundle)
+    def test_compute_forwards_exact_explicit_paths(self):
+        from unittest.mock import patch
+        paths = tuple(Path("fixture") / name for name in NAMES)
+        context, store, product = object(), object(), object()
+        with patch("msplatform.applications.comsol_gas_flow.solve_axisymmetric_gas_flow", return_value=product) as solve:
+            self.assertIs(calculate_gas_flow(GasFlowRequest(*paths), context=context, artifact_store=store), product)
+        solve.assert_called_once_with(*paths, context=context, resume=None, run_id=None, artifact_store=store)

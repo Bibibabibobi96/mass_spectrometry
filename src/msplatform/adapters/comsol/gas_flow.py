@@ -7,7 +7,6 @@ import base64
 import hashlib
 from pathlib import Path
 from typing import Any, Mapping
-from msplatform.components.dual_cone_tandem_quadrupole.gas_field_validation import validate_gas_field
 from msplatform.execution.inputs import freeze_file
 from msplatform.execution.owner import validate_writer_completion
 from msplatform.io.manifest_records import file_record, require_completed_terminal_publication, verify_record
@@ -138,41 +137,8 @@ def _execute(session, *, request, limits, parent):
             encoding="utf-8-sig"
         ):
             raise ValueError("Gas-flow task or launcher did not complete")
-        validation = validate_gas_field(
-            csv_path,
-            metadata_path,
-            Path(inputs["science"]["path"]),
-            Path(inputs["numerics"]["path"]),
-            Path(inputs["geometry"]["path"]),
-        )
-        data = dict(
-            inputs,
-            field_csv=file_record(csv_path, "required_evidence"),
-            field_metadata=file_record(metadata_path, "required_evidence"),
-        )
-        metadata = dict(
-            backend="comsol",
-            model_id=request["model_id"],
-            claim_scope=request["claim_scope"],
-            field_type="axisymmetric_gas",
-            source_status="not_requested",
-            scientific_qualification="not_granted",
-            validation=validation,
-            resumed=parent is not None,
-        )
-        outputs = [csv_path, metadata_path, report] + ([] if parent is not None else [model])
-        return dict(
-            status="success",
-            summary=metadata,
-            output_paths=list(map(str, outputs)),
-            required_output_paths=list(map(str, outputs)),
-            retention_preserve_paths=[],
-            manifest_extra_fields=dict(
-                products=dict(
-                    gas_field=dict(schema_version=1, kind="gas_field", status="complete", metadata=metadata, data=data)
-                )
-            ),
-        )
+        return dict(inputs=inputs, model=model, field_csv=csv_path,
+                    field_metadata=metadata_path, report=report)
     except BaseException as failure:
         try:
             if parent is None and model.is_file():

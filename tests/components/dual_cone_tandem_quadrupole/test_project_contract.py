@@ -56,46 +56,15 @@ if($null-ne$observation.usage){throw 'Unbudgeted observation created usage outpu
             self.assertIn("FROZEN_BUDGET_OBSERVATION=PASS", result.stdout)
             self.assertTrue(records)
 
-    def test_descriptor_and_execution_profiles_are_valid(self) -> None:
-        descriptor_path = PROJECT_ROOT / "config/project.json"
-        descriptor = json.loads(descriptor_path.read_text(encoding="utf-8"))
+    def test_capability_remains_available_without_the_retired_execution_profile(self) -> None:
+        descriptor = json.loads((PROJECT_ROOT / "config/project.json").read_text(encoding="utf-8"))
         validate_schema(descriptor, "project.schema.json")
-        profiles = json.loads((PROJECT_ROOT / "config/execution_profiles.json").read_text(encoding="utf-8"))
-        validate_schema(profiles, "execution_profiles.schema.json")
-        self.assertEqual(
-            {profile["mode"] for profile in profiles["profiles"]},
-            {
-                "axisymmetric_gas_flow_screening",
-            },
-        )
-        self.assertTrue(
-            all(
-                profile["action"] == "run" and "qualification_support" not in profile
-                for profile in profiles["profiles"]
-            )
-        )
-        run_steps = [step for profile in profiles["profiles"] for step in profile["steps"] if step["kind"] == "run"]
-        self.assertEqual(len(run_steps), 1)
-        self.assertTrue(all("-RunId" in step["arguments"] for step in run_steps))
-        self.assertTrue(all("-ArtifactRoot" in step["arguments"] for step in run_steps))
-        self.assertIn("artifact_root", profiles["profiles"][0]["required_bindings"])
-        comsol_runner = (REPO_ROOT / "src/msplatform/workflows/resources/dual_cone_axisymmetric_gas_flow.ps1").read_text(
-            encoding="utf-8"
-        )
-        for token in (
-            "-m msplatform gas-flow",
-            "--compiled-inputs $ResolvedInputsPath",
-            "--deployment $DeploymentPath",
-            "--workspace $Workspace",
-            "--artifact-root $ArtifactRoot",
-            "--engineering-profile $EngineeringProfile",
-            "--run-id $RunId",
-        ):
-            self.assertIn(token, comsol_runner)
-        self.assertNotIn("New-RunPackage", comsol_runner)
-        self.assertNotIn("Enter-HostResourceStage", comsol_runner)
-        self.assertNotIn(".venv", comsol_runner)
-        self.assertNotIn("DUAL_CONE_PROJECT_ROOT", comsol_runner)
+        authority, = [item for item in descriptor["capabilities"]
+                       if item["capability_id"] == "axisymmetric_gas_flow_field_generation"]
+        self.assertIn("axisymmetric_gas_flow_screening", authority["modes"])
+        self.assertIsNone(descriptor["contracts"]["execution"])
+        self.assertFalse((PROJECT_ROOT / "config/execution_profiles.json").exists())
+        self.assertFalse((REPO_ROOT / "src/msplatform/workflows/resources/dual_cone_axisymmetric_gas_flow.ps1").exists())
 
     def test_comsol_capacity_session_uses_public_owner(self) -> None:
         from unittest.mock import patch

@@ -17,7 +17,7 @@
     "resolved": "config/resolved_geometry.json",
     "analysis": null,
     "interface": "config/gas_field_interface.json",
-    "execution": "config/execution_profiles.json",
+    "execution": null,
     "design_variables": null,
     "optimization_envelope": null
   },

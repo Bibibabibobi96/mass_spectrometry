@@ -40,7 +40,6 @@ and the existing Assembly/STEP exporter; see [CAD usage and profile limits](docs
 | SIMION 离子输运物理 | [`config/ion_transport_science.json`](config/ion_transport_science.json) |
 | N=100 圆柱离子释放 | [`config/cylindrical_particle_source.json`](config/cylindrical_particle_source.json)，由 `msplatform.particle_release` 物化和签收 |
 | SIMION 数值 | [`config/simion_solver_numerics.json`](config/simion_solver_numerics.json) |
-| 已注册 COMSOL 计划级执行能力 | [`config/execution_profiles.json`](config/execution_profiles.json) |
 
 ## 工作流入口
 

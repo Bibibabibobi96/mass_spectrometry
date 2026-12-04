@@ -53,12 +53,11 @@ zero automatic retries and a retention class allowing `solver_native_binary`. Ma
 repository-local Python is searched. Initial native budgets need an explicit assessment; software fixtures
 are not resource measurements.
 
-Run `python -I -m msplatform gas-flow --help` for the installed CLI's scientific and deployment arguments. The registered research profile still transports `RunId` and its five
-frozen scientific definitions. It now requires `deployment_path`, `workspace` and `engineering_profile`
-bindings through the existing execution compiler. Its PowerShell file only invokes the installed CLI;
-it no longer creates another run owner, capacity session or launcher. The API requires an explicit
-`ArtifactStore` or an existing managed parent Store scope; the CLI requires an explicit `--artifact-root` for that
-same boundary. Resume guards the selected model and writer evidence before standalone admission.
+Run `python -I -m msplatform gas-flow --help` from the installed environment. Supply
+`--baseline`, `--geometry`, `--science`, `--numerics`, and `--environment` as explicit files.
+Deployment uses `--deployment`, `--workspace` and `--engineering-profile`. Pass `--artifact-root`
+to select the Store for both gas publication and downstream collision calculations.
+Resume verifies the selected model and writer evidence before standalone admission.
 
 The normal owner freezes selected MATLAB/launcher/execution sources and input bytes, records the actual
 native exit/release facts, and validates the exported field before publishing a `gas_field` product.

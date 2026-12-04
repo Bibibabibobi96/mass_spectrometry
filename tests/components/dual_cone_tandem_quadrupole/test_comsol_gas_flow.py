@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from msplatform.adapters.comsol import gas_flow
+from msplatform.applications import comsol_gas_flow as gas_application
 from msplatform.io.manifest_records import file_record
 from tests.contracts.test_support.comsol_model import InertComsolSession
 from tests.components.dual_cone_tandem_quadrupole.test_gas_flow_contract import (
@@ -79,7 +80,7 @@ class GasFlowTests(unittest.TestCase):
                 )
 
             session.run_process = inert
-            result = gas_flow._execute(session, request=request, limits={"explicit": True}, parent=None)
+            result = gas_application._execute(session, request=request, limits={"explicit": True}, parent=None)
             self.assertEqual(len(calls), 1)
             self.assertEqual(calls[0][0], "solve_gas_flow")
             args = calls[0][1]["arguments"]
@@ -100,6 +101,22 @@ class GasFlowTests(unittest.TestCase):
             self.assertIn(str(session.run_dir / "comsol" / request["artifact_names"]["model"]), result["output_paths"])
             self.assertEqual(product["metadata"]["source_status"], "not_requested")
             self.assertEqual(product["metadata"]["scientific_qualification"], "not_granted")
+            model = session.run_dir / "comsol" / request["artifact_names"]["model"]
+            original = {path: path.read_bytes() for path in (session.run_dir / "comsol").iterdir() if path.is_file()}
+            observed = dict(inputs={name: row for name, row in product["data"].items()
+                                   if name not in {"field_csv", "field_metadata"}}, model=model,
+                field_csv=Path(product["data"]["field_csv"]["path"]),
+                field_metadata=Path(product["data"]["field_metadata"]["path"]),
+                report=session.run_dir / "comsol/comsol_run_report.txt")
+            with patch.object(gas_flow, "_execute", return_value=observed), \
+                 patch.object(gas_application, "validate_gas_field", side_effect=[ValueError("scientific refusal"), ValueError("scientific refusal")]):
+                with self.assertRaisesRegex(ValueError, "scientific refusal") as rejected:
+                    gas_application._execute(session, request=request, limits={}, parent=None)
+                self.assertEqual(rejected.exception.failure_output_paths, [model])
+                with self.assertRaisesRegex(ValueError, "scientific refusal") as resumed:
+                    gas_application._execute(session, request=request, limits={}, parent={"model": file_record(model)})
+                self.assertFalse(hasattr(resumed.exception, "failure_output_paths"))
+            self.assertEqual({path: path.read_bytes() for path in original}, original)
 
     def test_environment_change_after_request_preserves_captured_author(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -365,49 +382,37 @@ class GasFlowCapabilityTests(unittest.TestCase):
         rejected = capabilities(dict(schema_version=1, operation="solve_axisymmetric_gas_flow", arguments=arguments))
         self.assertEqual(rejected["contract_status"], "rejected")
 
-    def test_root_cli_uses_explicit_or_compiled_paths_and_selected_store(self):
+    def test_root_cli_uses_explicit_paths_and_selected_store(self):
         from msplatform import cli
         from types import SimpleNamespace
 
-        for compiled in (False, True):
-            with self.subTest(compiled=compiled), tempfile.TemporaryDirectory() as directory:
-                root = Path(directory)
-                frozen = root / 'selected inputs'
-                frozen.mkdir()
-                paths = []
-                records = []
-                names = ('geometry_baseline', 'resolved_geometry', 'gas_flow_science',
-                         'comsol_solver_numerics', 'gas_environment')
-                for name, original in zip(names, input_paths(), strict=True):
-                    target = frozen / original.name
-                    target.write_bytes(original.read_bytes())
-                    paths.append(target)
-                    records.append(dict(file_record(target), name=name, relative_path=target.name))
-                captured = {}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            frozen = root / 'selected inputs'
+            frozen.mkdir()
+            paths = []
+            for original in input_paths():
+                target = frozen / original.name
+                target.write_bytes(original.read_bytes())
+                paths.append(target)
+            captured = {}
 
-                def publish(*args, **kwargs):
-                    captured.update(paths=args, **kwargs)
-                    return SimpleNamespace(reference={})
+            def publish(*args, **kwargs):
+                captured.update(paths=args, **kwargs)
+                return SimpleNamespace(reference={})
 
-                arguments = ['gas-flow']
-                if compiled:
-                    bundle = root / 'compiled inputs.json'
-                    bundle.write_text(json.dumps(dict(role='compiled_execution_inputs',
-                        project_id=gas_flow.PROJECT, root=str(frozen), files=records)), encoding='utf8')
-                    arguments += ['--compiled-inputs', str(bundle)]
-                else:
-                    arguments += [item for name, path in zip(
-                        ('baseline', 'geometry', 'science', 'numerics', 'environment'), paths, strict=True)
-                        for item in ('--' + name, str(path))]
-                arguments += ['--deployment', str(root / 'machine.json'), '--workspace', str(root / 'study'),
-                              '--artifact-root', str(root / 'selected-store'),
-                              '--engineering-profile', 'local']
-                with patch('msplatform.execution.context.load_environment', return_value=SimpleNamespace()), \
+            arguments = ['gas-flow'] + [item for name, path in zip(
+                ('baseline', 'geometry', 'science', 'numerics', 'environment'), paths, strict=True)
+                for item in ('--' + name, str(path))]
+            arguments += ['--deployment', str(root / 'machine.json'), '--workspace', str(root / 'study'),
+                          '--artifact-root', str(root / 'selected-store'),
+                          '--engineering-profile', 'local']
+            with patch('msplatform.execution.context.load_environment', return_value=SimpleNamespace()), \
                  patch('msplatform.applications.comsol_gas_flow.solve_axisymmetric_gas_flow', side_effect=publish), \
-                     patch('builtins.print'):
-                    self.assertEqual(cli.main(arguments), 0)
-                self.assertEqual(captured['paths'], tuple(paths))
-                self.assertEqual(captured['artifact_store'].root, (root / 'selected-store').resolve())
+                 patch('builtins.print'):
+                self.assertEqual(cli.main(arguments), 0)
+            self.assertEqual(captured['paths'], tuple(paths))
+            self.assertEqual(captured['artifact_store'].root, (root / 'selected-store').resolve())
         from msplatform.adapters import comsol
 
         self.assertFalse(hasattr(gas_flow, 'solve_axisymmetric_gas_flow'))

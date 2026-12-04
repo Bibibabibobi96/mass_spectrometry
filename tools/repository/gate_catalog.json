@@ -1483,7 +1483,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:adapters/comsol/gas_flow|compute/gas_flow|components/dual_cone_tandem_quadrupole/gas_flow_request|workflows/resources/dual_cone_axisymmetric_gas_flow)\\.(?:py|ps1)$",
+                "regex": "^src/msplatform/(?:adapters/comsol/gas_flow|compute/gas_flow|components/dual_cone_tandem_quadrupole/gas_flow_request)\\.(?:py|ps1)$",
                 "reason": "dual_cone_gas_calculation_changed"
               },
               {
@@ -7674,7 +7674,7 @@
           "reason": "dual_cone_gas_sampling_changed"
         },
         {
-          "regex": "^src/msplatform/(?:adapters/comsol/gas_flow|compute/gas_flow|components/dual_cone_tandem_quadrupole/gas_flow_request|workflows/resources/dual_cone_axisymmetric_gas_flow)\\.(?:py|ps1)$",
+          "regex": "^src/msplatform/(?:adapters/comsol/gas_flow|compute/gas_flow|components/dual_cone_tandem_quadrupole/gas_flow_request)\\.(?:py|ps1)$",
           "reason": "dual_cone_gas_calculation_changed"
         },
         {

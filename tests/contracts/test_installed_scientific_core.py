@@ -1993,9 +1993,27 @@ assert wehnelt_preflight['validator'] == ('msplatform.components.transverse_heli
 assert not hasattr(wehnelt_adapter, 'load_compiled_wehnelt_inputs')
 assert not hasattr(wehnelt_adapter, 'resolve_wehnelt_build_request')
 assert not hasattr(gas_adapter, 'main') and not hasattr(gas_adapter, 'compiled_gas_flow_paths')
-gas_parser_args = ['gas-flow','--compiled-inputs','manifest.json','--deployment','deployment.json',
-                   '--workspace','study','--engineering-profile','local']
-assert installed_cli._build_parser().parse_args(gas_parser_args).command == 'gas-flow'
+gas_parser_args = ['gas-flow', *[argument for key in gas_keys
+                               for argument in ('--'+key.removesuffix('_path'), str(gas_args[key]))],
+                   '--deployment','deployment.json','--workspace','study',
+                   '--artifact-root',str(root/'gas-parser-store'),'--engineering-profile','local']
+gas_parser = installed_cli._build_parser()
+gas_parsed = gas_parser.parse_args(gas_parser_args)
+assert gas_parsed.command == 'gas-flow' and gas_parsed.artifact_root == root/'gas-parser-store'
+from contextlib import redirect_stderr
+from io import StringIO
+with redirect_stderr(StringIO()) as retired_gas_error:
+    try:
+        gas_parser.parse_args([*gas_parser_args, '--compiled-inputs', 'manifest.json'])
+    except SystemExit as error:
+        assert error.code == 2 and 'unrecognized arguments: --compiled-inputs' in retired_gas_error.getvalue()
+    else:
+        raise AssertionError('retired gas compilation input was accepted')
+import msplatform.compute.gas_flow as installed_gas_compute
+assert not hasattr(installed_gas_compute, 'compiled_gas_flow_paths')
+assert not (gas_configs / 'execution_profiles.json').exists()
+gas_package = pathlib.Path(installed_cli.__file__).resolve().parent
+assert not (gas_package / 'workflows/resources/dual_cone_axisymmetric_gas_flow.ps1').exists()
 # Retired cross-component standalone injection is absent from both installed interfaces.
 for ip_retired in ('ip_handoff','ip_exit'):
     assert importlib.util.find_spec('msplatform.backends.simion.' + ip_retired) is None

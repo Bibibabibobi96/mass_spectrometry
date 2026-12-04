@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from msplatform.adapters.comsol import gas_flow as native
 from msplatform.components.dual_cone_tandem_quadrupole import gas_flow_request
+from msplatform.components.dual_cone_tandem_quadrupole.gas_field_validation import validate_gas_field
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.owner import run_managed_stage
@@ -17,6 +18,57 @@ from msplatform.execution.stage_policy import read_stage_policy
 from msplatform.io.manifest_records import file_record
 from msplatform.results.artifacts import OpenedArtifact
 from msplatform.results.gas_field import read_gas_field
+
+
+def _execute(session, *, request, limits, parent):
+    """Admit the completed native field and publish its existing scientific product."""
+    observed = native._execute(session, request=request, limits=limits, parent=parent)
+    inputs = observed["inputs"]
+    model, csv_path = observed["model"], observed["field_csv"]
+    metadata_path, report = observed["field_metadata"], observed["report"]
+    try:
+        validation = validate_gas_field(
+            csv_path,
+            metadata_path,
+            Path(inputs["science"]["path"]),
+            Path(inputs["numerics"]["path"]),
+            Path(inputs["geometry"]["path"]),
+        )
+        data = dict(
+            inputs,
+            field_csv=file_record(csv_path, "required_evidence"),
+            field_metadata=file_record(metadata_path, "required_evidence"),
+        )
+        metadata = dict(
+            backend="comsol",
+            model_id=request["model_id"],
+            claim_scope=request["claim_scope"],
+            field_type="axisymmetric_gas",
+            source_status="not_requested",
+            scientific_qualification="not_granted",
+            validation=validation,
+            resumed=parent is not None,
+        )
+        outputs = [csv_path, metadata_path, report] + ([] if parent is not None else [model])
+        return dict(
+            status="success",
+            summary=metadata,
+            output_paths=list(map(str, outputs)),
+            required_output_paths=list(map(str, outputs)),
+            retention_preserve_paths=[],
+            manifest_extra_fields=dict(
+                products=dict(
+                    gas_field=dict(schema_version=1, kind="gas_field", status="complete", metadata=metadata, data=data)
+                )
+            ),
+        )
+    except BaseException as failure:
+        try:
+            if parent is None and model.is_file():
+                failure.failure_output_paths = [model]
+        except BaseException as secondary:
+            failure.add_note(f"Gas model recovery identity preservation failed: {secondary!r}")
+        raise
 
 
 def solve_axisymmetric_gas_flow(
@@ -97,7 +149,7 @@ def solve_axisymmetric_gas_flow(
                     action="solve_gas_flow", request=request, resume=None if parent is None else parent, stage_policy=stage
                 ),
                 committed_new_bytes=stage["limits"]["transient_run_directory_bytes"],
-                commitment_inputs=[authority, application_source],
+                commitment_inputs=[authority, application_source, implementation_source],
                 source_references=(
                     ()
                     if parent is None
@@ -106,8 +158,8 @@ def solve_axisymmetric_gas_flow(
                 retention=stage["artifact_retention"],
                 expected_operation_ids=("solve_gas_flow",),
                 operation_dependencies={},
-                action=partial(native._execute, request=request, limits=stage["limits"], parent=parent),
-                action_record=implementation_source,
+                action=partial(_execute, request=request, limits=stage["limits"], parent=parent),
+                action_record=application_source,
                 use_short_execution_path=True,
                 completion_api=no_particle_batch_completion_api,
                 artifact_store=store,

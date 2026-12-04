@@ -97,7 +97,7 @@ class GasFlowTests(unittest.TestCase):
                 )
 
             session.run_process = inert
-            result = gas_flow._execute(session, request=request, limits={"explicit": True}, parent=None)
+            result = gas_application._execute(session, request=request, limits={"explicit": True}, parent=None)
             self.assertEqual(len(calls), 1)
             self.assertEqual(calls[0][0], "solve_gas_flow")
             args = calls[0][1]["arguments"]

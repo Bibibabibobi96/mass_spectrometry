@@ -498,7 +498,7 @@ continuation 解或裸 CSV 都不是可执行证据入口。
 
 ## 普通执行计划
 
-`axisymmetric_gas_flow_screening_static`保留既有profile身份，普通计划不再先运行整套`static_gate`；独立软件验证、原COMSOL气流／资源／输出准入及Prototype边界保持。
+旧 `axisymmetric_gas_flow_screening_static` profile 只用于追溯历史。当前气流由 [公开命令](COMSOL.md)提交显式科学输入。
 公共profile删除未消费的虚假binding，固定`geometry_baseline`、`resolved_geometry`、`gas_flow_science`和`comsol_solver_numerics`四项。编译结果保存同一小JSON定义，经`ResolvedInputsPath`显式交安装操作校验和冻结；缺baseline的旧bundle要求重新编译，不用当前默认补造旧resolved来源。
 安装操作调用同一规范geometry解析器，对显式baseline/resolved进行原逐字节新鲜度检查；输入／派生物失配在商业调用前失败。隔离回归核对本次规范包来源，不借作者checkout补缺。气流成功不代表离子传输或新资格。
 
@@ -506,7 +506,7 @@ continuation 解或裸 CSV 都不是可执行证据入口。
 
 ## 机器能力与解析输入
 
-gas-flow profile 的 baseline 与 resolved geometry 传入原 runner；prepare 冻结原 resolver 和输入并核对新鲜度，失配在下游原生调用前失败。
+气流命令读取显式 baseline 与解析几何。应用冻结本次科学输入并核对新鲜度，失配在原生调用前拒绝。
 能力查询与执行编译见[公共合同](../../../../../tools/repository/README.md#执行dry-run)；READY 仅描述声明条件。
 
 ### Gas-field data contract ownership
