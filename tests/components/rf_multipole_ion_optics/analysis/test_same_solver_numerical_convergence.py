@@ -15,7 +15,8 @@ from unittest.mock import patch
 
 from msplatform.storage import ArtifactStore
 from msplatform.applications import rf_numerical_convergence as convergence
-from msplatform.applications.rf_response_comparison import run_response_comparison
+from msplatform.compute.api import calculate
+from msplatform.inputs.rf_recorded_comparison import RFMassResponseComparisonRequest, RFNumericalConvergenceRequest
 from msplatform.execution.context import load_environment
 from msplatform.execution.owner import recover_store_stage
 from tests.components.rf_multipole_ion_optics.analysis.test_comsol_analysis_recovery import (
@@ -99,6 +100,17 @@ STATE_FIELDS = [
     "velocity_y_m_s",
     "rf_phase_rad",
 ]
+
+
+def _checkout_cli():
+    source_root = REPO_ROOT / "src"
+    entry = (
+        "import runpy, sys; from pathlib import Path; "
+        "root = Path(sys.argv.pop(1)).resolve(); sys.path.insert(0, str(root)); "
+        "import msplatform; assert Path(msplatform.__file__).resolve().is_relative_to(root); "
+        "runpy.run_module('msplatform', run_name='__main__', alter_sys=True)"
+    )
+    return [sys.executable, "-I", "-B", "-X", "utf8", "-c", entry, str(source_root)]
 
 
 def _store_manifest(store: ArtifactStore, run_id: str | None) -> Path | None:
@@ -1125,9 +1137,9 @@ class SameSolverNumericalConvergenceTests(unittest.TestCase):
         return store, context
 
     def run_store_comparison(self, store, context, run_id: str, *, refined: str = "refined"):
-        return convergence.run_numerical_convergence("simion", _store_manifest(store, "baseline"),
-            _store_manifest(store, refined) or store.root/"missing/run_manifest.json",
-            run_id=run_id, context=context, artifact_store=store)
+        request = RFNumericalConvergenceRequest("simion", _store_manifest(store, "baseline"),
+            _store_manifest(store, refined) or store.root/"missing/run_manifest.json")
+        return calculate(request, run_id=run_id, context=context, artifact_store=store)
 
 
     def store_run(self, store: ArtifactStore, run_id: str):
@@ -1142,14 +1154,7 @@ class SameSolverNumericalConvergenceTests(unittest.TestCase):
             store, context = self.make_store_comparison_fixture(root)
             run_id = "20261129_120000__analysis__python__rf-store-convergence"
             output = root / "convergence-result.json"
-            source_root = REPO_ROOT / "src"
-            cli = (
-                "import runpy, sys; from pathlib import Path; "
-                "root = Path(sys.argv.pop(1)).resolve(); sys.path.insert(0, str(root)); "
-                "import msplatform; assert Path(msplatform.__file__).resolve().is_relative_to(root); "
-                "runpy.run_module('msplatform', run_name='__main__', alter_sys=True)"
-            )
-            invocation = subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", "-c", cli, str(source_root),
+            invocation = subprocess.run([*_checkout_cli(),
                 "rf-numerical-convergence", "--solver", "simion", "--run-id", run_id,
                 "--baseline-manifest", str(_store_manifest(store, "baseline")),
                 "--refined-manifest", str(_store_manifest(store, "refined")),
@@ -1760,7 +1765,7 @@ class MassResponseStoreWorkerTests(unittest.TestCase):
             store, context = self.make_fixture(root, typed_solvers=frozenset({"COMSOL", "SIMION"}))
             run_id = "20261129_140000__analysis__python__rf-store-response"
             output = root / "response-result.json"
-            invocation = subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", "-m", "msplatform",
+            invocation = subprocess.run([*_checkout_cli(),
                 "rf-response-comparison", "--run-id", run_id,
                 "--comsol-manifest", str(_store_manifest(store, "comsol")),
                 "--simion-manifest", str(_store_manifest(store, "simion")),
@@ -1787,7 +1792,7 @@ class MassResponseStoreWorkerTests(unittest.TestCase):
             self.assertTrue((report_path.parent / RESPONSE_FILENAME).is_file())
             self.assertFalse(any(report_path.parent.glob("*.csv")))
             exported = root / "response.csv"
-            export = subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", "-m", "msplatform", "results", "export-csv",
+            export = subprocess.run([*_checkout_cli(), "results", "export-csv",
                 "--kind", "rf-mass-response", "--reference", str(report_path), "--output", str(exported),
                 "--artifact-root", str(store.root)], cwd=root, capture_output=True, text=True, encoding="utf-8",
                 timeout=60, check=False)
@@ -1811,8 +1816,9 @@ class MassResponseStoreWorkerTests(unittest.TestCase):
             store, context = self.make_fixture(root)
             run_id = "20261129_140001__analysis__python__rf-store-response-mismatch"
             with self.assertRaisesRegex(ValueError, "source baseline identities differ"):
-                run_response_comparison(_store_manifest(store, "comsol"), _store_manifest(store, "simion_mismatch"),
-                    _store_manifest(store, "l1"), run_id=run_id, context=context, artifact_store=store)
+                request = RFMassResponseComparisonRequest(_store_manifest(store, "comsol"),
+                    _store_manifest(store, "simion_mismatch"), _store_manifest(store, "l1"))
+                calculate(request, run_id=run_id, context=context, artifact_store=store)
             self.assertIsNone(_store_manifest(store, run_id))
 
 

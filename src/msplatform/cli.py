@@ -552,13 +552,14 @@ def _run_rf_recorded_comparison(args) -> int:
 
 
 def _rf_analysis_actions():
-    from msplatform.applications.rf_numerical_convergence import run_numerical_convergence
-    from msplatform.applications.rf_response_comparison import run_response_comparison
+    from msplatform.inputs.rf_recorded_comparison import (
+        RFMassResponseComparisonRequest, RFNumericalConvergenceRequest,
+    )
     from msplatform.applications import rf_transport_analysis as analysis
 
     return {
-        "rf-numerical-convergence": (run_numerical_convergence, ("baseline-manifest", "refined-manifest")),
-        "rf-response-comparison": (run_response_comparison, ("comsol-manifest", "simion-manifest", "l1-manifest")),
+        "rf-numerical-convergence": (RFNumericalConvergenceRequest, ("baseline-manifest", "refined-manifest")),
+        "rf-response-comparison": (RFMassResponseComparisonRequest, ("comsol-manifest", "simion-manifest", "l1-manifest")),
         "rf-cross-solver": (analysis.compare_rf_cross_solver, ("comsol-manifest", "simion-manifest")),
         "rf-reanalyze-finite": (analysis.reanalyze_finite_transport, ("parent-manifest", "budget")),
         "rf-reanalyze-interface": (analysis.reanalyze_interface_transport, ("parent-manifest", "limits")),
@@ -601,7 +602,12 @@ def _run_rf_analysis(args) -> int:
             if isinstance(path, Path) and path.name == "run_manifest.json" and output.is_relative_to(path.resolve().parent):
                 raise ValueError(f"RF analysis output is inside a recorded source run: {path.parent}")
     context, store = _rf_cli_context(args)
-    result = function(**inputs, context=context, artifact_store=store, run_id=args.run_id)
+    if args.command in {"rf-numerical-convergence", "rf-response-comparison"}:
+        from msplatform.compute.api import calculate
+
+        result = calculate(function(**inputs), context=context, artifact_store=store, run_id=args.run_id)
+    else:
+        result = function(**inputs, context=context, artifact_store=store, run_id=args.run_id)
     if args.output is not None:
         write_json_atomic(args.output, result)
     return _report_native_stage_result(result)

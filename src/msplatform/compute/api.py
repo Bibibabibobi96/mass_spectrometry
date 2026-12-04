@@ -22,7 +22,9 @@ if TYPE_CHECKING:
     from msplatform.inputs.rf_analytic_transport import RFIdealTransportRequest, RFRoundRodTransportRequest
     from msplatform.inputs.rf_round_rod_field import RoundRodFieldRequest
     from msplatform.inputs.rf_interface_assessment import RFInterfaceAssessmentRequest
-    from msplatform.inputs.rf_recorded_comparison import RFRecordedComparisonRequest
+    from msplatform.inputs.rf_recorded_comparison import (
+        RFMassResponseComparisonRequest, RFNumericalConvergenceRequest, RFRecordedComparisonRequest,
+    )
     from msplatform.inputs.rf_transport import FiniteRFTransportRequest, RFInterfaceTransportRequest, RFMassFilterRequest
     from msplatform.inputs.ip_extraction_response import IonProcessorExtractionResponseRequest
     from msplatform.inputs.ip_prism_aperture import RecordedPrismApertureRequest
@@ -77,7 +79,7 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
                        | OaSavedTransverseFieldRequest | IonProcessorNativeRequest | IonProcessorRecordedAnalysisRequest
                        | IonProcessorWholeUnitReplayRequest | OaTruncationRequest
                        | IonProcessorGuiPrepareRequest | IonProcessorGuiFinalizeRequest
-                       | RFPhaseDiagnosticsRequest | RFRecordedComparisonRequest | RFInterfaceAssessmentRequest | OaLongitudinalClosureRequest
+                       | RFPhaseDiagnosticsRequest | RFRecordedComparisonRequest | RFNumericalConvergenceRequest | RFMassResponseComparisonRequest | RFInterfaceAssessmentRequest | OaLongitudinalClosureRequest
                        | FiniteRFTransportRequest | RFInterfaceTransportRequest | RFMassFilterRequest
                        | IdealRFMassFilterAnalysisRequest | IdealRFMassFilterRequest
                        | RFIdealTransportRequest | RFRoundRodTransportRequest | RoundRodFieldRequest
@@ -132,7 +134,19 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
         return register_simion_layout(request, **execution_options)
     if isinstance(request, SimionLayoutPlaceholderRequest):
         return prepare_simion_layout_placeholders(request, **execution_options)
-    from msplatform.inputs.rf_recorded_comparison import RFRecordedComparisonRequest
+    from msplatform.inputs.rf_recorded_comparison import (
+        RFMassResponseComparisonRequest, RFNumericalConvergenceRequest, RFRecordedComparisonRequest,
+    )
+    if isinstance(request, RFNumericalConvergenceRequest):
+        from msplatform.applications.rf_numerical_convergence import run_numerical_convergence
+
+        return run_numerical_convergence(request.solver, request.baseline_manifest,
+                                         request.refined_manifest, **execution_options)
+    if isinstance(request, RFMassResponseComparisonRequest):
+        from msplatform.applications.rf_response_comparison import run_response_comparison
+
+        return run_response_comparison(request.comsol_manifest, request.simion_manifest,
+                                       request.l1_manifest, **execution_options)
     if isinstance(request, RFRecordedComparisonRequest):
         from msplatform.applications.rf_comparison_admission import execute_recorded_comparison
         return execute_recorded_comparison(request, **execution_options)

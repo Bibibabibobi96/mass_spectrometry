@@ -6758,6 +6758,11 @@
         "scope": "tests/components/rf_multipole_ion_optics/",
         "preserve_command": true,
         "dependencies": [
+          {
+            "matches": [{"exact": "src/msplatform/inputs/rf_recorded_comparison.py", "reason": "rf_recorded_comparison_calculate_requests_changed"}],
+            "modules": ["tests/components/rf_multipole_ion_optics/analysis/test_same_solver_numerical_convergence.py"],
+            "dependency_profile": "locked"
+          },
           {"matches": [{"regex": "^src/msplatform/(?:applications/rf_transport\\.py|inputs/rf_transport\\.py|compute/rf_transport\\.py|execution/resources/rf_store_worker\\.ps1|applications/resources/rf_(?:interface|mass_filter)_(?:simion|comsol)_stage\\.ps1|adapters/(?:comsol/launcher/run_finite_3d_transport|simion/resources/run_simion_finite_3d_transport)\\.ps1)$", "reason": "rf_transport_current_worker_changed"}], "modules": ["tests/components/rf_multipole_ion_optics/analysis/test_comsol_finite_request.py", "tests/components/rf_multipole_ion_optics/analysis/test_dual_backend_finite_workers.py", "tests/components/rf_multipole_ion_optics/analysis/test_installed_worker_resources.py", "tests/components/rf_multipole_ion_optics/analysis/test_rf_store_worker_lifecycle.py"], "dependency_profile": "locked"},
           {
             "matches": [

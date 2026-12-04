@@ -51,3 +51,21 @@ class RFRecordedComparisonRequest:
         ):
             raise ValueError("recorded RF output_label must be a safe filename label")
         object.__setattr__(self, "sources", tuple(records))
+
+
+@dataclass(frozen=True)
+class RFNumericalConvergenceRequest:
+    """Compare two published runs of the selected solver."""
+
+    solver: str
+    baseline_manifest: Path
+    refined_manifest: Path
+
+
+@dataclass(frozen=True)
+class RFMassResponseComparisonRequest:
+    """Compare the published COMSOL, SIMION and L1 mass responses."""
+
+    comsol_manifest: Path
+    simion_manifest: Path
+    l1_manifest: Path
