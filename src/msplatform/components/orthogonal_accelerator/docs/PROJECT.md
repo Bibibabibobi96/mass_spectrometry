@@ -31,7 +31,7 @@ execution or new scientific qualification follows.
 ## 旧项目退役边界
 
 生产实现、科研配置、当前文档、理论和SIMION资源已分别收口到本组件、
-`msplatform.workflows.oa_focus_*`及`msplatform.backends`；测试位于
+`msplatform.applications` 的 OA 聚焦入口及 `msplatform.adapters` 的原生资源；测试位于
 `tests/components/orthogonal_accelerator/`。旧`projects/orthogonal_accelerator/`无活动文件，
 也没有兼容导入或路径桥。真实科学workflow及既有artifact身份未合并或改写。
 
@@ -72,7 +72,7 @@ The former unreachable projection mesh fallback has been removed. Explicit
 plan; other finite positive meshes remain subject to the existing grid/enclosure
 checks, including exact mirrored half-span alignment.
 
-The existing leaf Python freezer now lives once in `src/msplatform/backends/simion/resources/focus_python.ps1` and
+The existing leaf Python freezer now lives once in `src/msplatform/adapters/simion/resources/focus_python.ps1` and
 serves flight and PA-plan preparation with explicit input-name lists. The PA planner
 runs through that frozen `-I` execution boundary; cache/native lifecycle remains
 with its existing runner. This migration and software regression do not establish
@@ -81,7 +81,7 @@ consumer migration remain open.
 
 
 Current API2/API3 implementation declarations now name the installed
-`src/msplatform/backends/simion/accelerator_renderer.py` directly. The provider reader
+`src/msplatform/adapters/simion/accelerator_renderer.py` directly. The provider reader
 resolves that explicit package namespace from the source root while preserving
 project-relative declarations in historical frozen contracts. Scientific roles,
 variants, geometry requests and old frozen bytes are unchanged; no deleted
@@ -199,7 +199,7 @@ regression is separate from native occupancy and field qualification.
 
 ### 组件工作流与验收
 
-`msplatform.backends.simion.oa_focus_source` 直接调用 `msplatform.particle_release` 的释放校验、
+OA 聚焦源准备直接调用 `msplatform.particle_release` 的释放校验、
 `msplatform.contracts.particle_physics` 的动能函数及 `msplatform.io.file_identity` 的文件身份函数；
 相邻测试核对实际函数来源。组件聚焦CSV writer现直接冻结安装SIMION backend的`scientific_event_csv.lua`；
 列顺序、精度和原文件身份保持，不再读取旧common/simion副本。跨 RF、OA、布局适配和 MR 的 78 项行为测试通过（7.326 秒），
@@ -384,7 +384,7 @@ this does not establish native geometry, field, CAD export or flight qualificati
 
 ### 可安装COMSOL原生资源切片
 
-方形加速器的实体与零厚栅COMSOL helper已迁入`msplatform.backends.comsol/matlab/`，由oa-TOF静态场、
+方形加速器的实体与零厚栅COMSOL helper已迁入`msplatform/adapters/comsol/matlab/`，由oa-TOF静态场、
 候选和Formal几何入口共同消费；旧项目副本已退役。迁移保持原几何构造与调用参数，不授予新的原生场、
 保存重开、GUI/CAD或独立器件资格。
 
@@ -399,7 +399,7 @@ this does not establish native geometry, field, CAD export or flight qualificati
 ### Installed standalone raw geometry slice
 
 The existing two-zone CSG and rectangular primitives, and the bare three-zone adapter,
-now reside in `msplatform.backends.simion`. Repository callers load their existing named
+now reside in `msplatform.adapters.simion`. Repository callers load their existing named
 physical profile explicitly; installed callers consume their already resolved mechanical
 snapshot. The independent compiler does not infer a TOF, source, drive or voltage.
 Each selected instance supplies explicit full PA bounds and anisotropic grid pitch.
@@ -518,9 +518,9 @@ inert observed-process evidence must not be described as commercial solver accep
 
 ### Installed legacy closed-focus source projection
 
-`python -m msplatform.backends.simion.oa_focus_source` consumes explicit release receipt,
-campaign, provider PA plan and optional resolved projection, and writes the selected FLY2,
-source-state Lua and receipt paths. The original project source body is retired. This is
+The current `msplatform oa-focus-flight` entry consumes an explicit request and a
+prepared response bank. It invokes the installed SIMION source serializer for
+FLY2/source-state Lua inside the managed run; there is no standalone serializer CLI. This is
 the legacy contiguous-ID, x-mirrored closed-focus PA-frame adapter with exit-z translation;
 it does not replace the general canonical source/handoff API or resample particles.
 Units, first-gap enclosure, energies, birth times and source/output byte identities remain
@@ -530,8 +530,8 @@ executes this canonical implementation; the remaining focus analysis still has i
 explicit frozen project/profile closure.
 
 Closed-focus workflow compilation, PA-cache transactions, field contrast and execution
-binding now live in `msplatform.workflows.oa_focus_*`; native Lua/GEM/PowerShell resources
-live in the installed SIMION backend. The former `projects/orthogonal_accelerator/` tree
+binding live in the OA focus applications; native Lua/GEM/PowerShell resources
+live in `msplatform/adapters/simion/resources`. The former `projects/orthogonal_accelerator/` tree
 contains no active files or compatibility bridge. Candidate, Formal, radial, compensation
 and five-species consumers retain their separate scientific workflows. This source/resource
 retirement does not add native Refine/Fly, GUI/CAD or scientific qualification.
@@ -539,8 +539,9 @@ retirement does not add native Refine/Fly, GUI/CAD or scientific qualification.
 
 ### OA to MR runtime receipt ownership
 
-The component-focus workflow invokes `msplatform.workflows.oa_focus_mr_runtime_receipt`
-for its existing manifest-bound, read-only PA metadata projection. A new receipt requires the
+The current `msplatform oa-focus-mr-handoff` command publishes a manifest-bound
+handoff through `msplatform.applications.oa_focus_handoff`. The following session
+boundaries describe the older PA-metadata receipt, not a separate callable entry. A new receipt requires the
 owner's active `store_native_stage_capacity` session, exactly matching Store `paths.artifact_root`,
 and matching run/project/mode/manifest identity. It no longer accepts legacy
 `capacity_ledger_lifecycle.enabled=true` or writes an `enabled=false` identity marker.
@@ -549,11 +550,11 @@ original meaning. This contract change alone grants no native Fly or system qual
 
 ### Recorded-analysis workflow boundary correction
 
-The sole recorded analyzer is `msplatform.workflows.oa_focus_analysis`, beside its
-existing bounded-adjustment workflow. Its full module bytes, formulas, protocol2
-result, explicit profile, mother cohort and instrument clock remain unchanged;
-current Python/CLI/frozen consumers and API2/API3 declarations use that owner.
-Historical frozen declarations and authority bytes are unchanged.
+For a sealed native trace, use `msplatform oa-focus-analyze-trace`; the application
+owner is `msplatform.applications.oa_focus_results`. For one adjustment step from
+recorded trials, use `msplatform oa-focus-adjustment-step`. Historical frozen
+API2/API3 declarations and authority bytes remain historical; do not rerun their
+retired module paths.
 
 On isolated4576 plus this correction, six original OA modules passed50 parents,
 three MR energy-consumer parents passed, and the public Changed routing parent passed.

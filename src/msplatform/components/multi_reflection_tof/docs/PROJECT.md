@@ -2,7 +2,7 @@
 
 2026-12-01：历史prepared-run的聚合完成证据读取不再调用 `git show` 或接受 `trusted_repo_root`。仅接受manifest绑定且当前字节经校验的已审阅固定版本；未知／篡改版本保守重算。28项续跑测试通过，含禁止Git调用断言，未启动商业native。
 
-2026-12-01：MR原生日志／声明CSV读取归 `backends.simion.mr_observations`，CLI归 `backends.simion.mr_event_analysis`；纯事件校验、统计和轨迹表示比较仍归analysis。分析函数由workflow／CLI显式注入 `event_reader`，结构化比较缺reader明确失败；无旧函数转发。75项真实事件、合并、恢复和分析测试通过，未改变科学字段或启动商业native。
+2026-12-01 迁移记录：当时将 MR 原生日志／声明 CSV 读取与纯事件校验、统计、轨迹表示比较分离；结构化比较缺显式 `event_reader` 时失败。当前原生读取代码在 `msplatform.adapters.simion.mr_observations`，公开命令为 `msplatform mr-recorded-event-report`。75项真实事件、合并、恢复和分析测试通过，未改变科学字段或启动商业native。
 
 新组件 run 通过公共 `Resolve-RunArtifactRoot` 写入 `artifacts/components/multi_reflection_tof/`；Assembly 子 run 使用 `owner_kind=assembly` 写入 `artifacts/assemblies/instrument_assembly/`。平台 cache 与调度状态使用公共 platform 路径。历史 manifest、run 链接和资产路径保持只读，不作迁移或回退。
 
@@ -62,7 +62,7 @@ This ownership repair starts no native solver and grants no new field, flight, G
 
 The native candidate condition and chain now forward the same verified workspace, artifact root and Python to every child that requires them. The condition reads new OA provider manifests and runtime receipts through their explicit Store result receipt, never by guessing the retired `projects` root; explicitly reused historical manifests retain their original identity, and condition context cannot override orchestrator arguments. The chain supplies its frozen composition plan and optional local scope to screening and workpoint children, and selects the provider's explicit COMSOL roots or native `HostContextJson` according to the frozen field request. Real PowerShell fixtures cover the actual child calls, OA component-only publication, required-parameter rejection and tampered native-context refusal before flight. Scientific inputs, thresholds and numerical parameters are unchanged; these software fixtures do not launch SIMION/COMSOL or grant native, GUI or scientific qualification.
 
-Native condition and campaign registration now enter `msplatform.workflows.mr_native_condition`. `ArtifactStore`, `standalone_native_store` and `run_managed_stage` own the parent reservation, native stage, terminal publication and public recovery; the PowerShell actions no longer call `New-RunPackage`, old capacity sessions or private manifest/failure writers. The registered `ArtifactRoot` selects the Store. Safe-exit now uses the condition's existing OA–MR broker and canonical `run_oa_mr`, consumes the returned Store `manifest.path`/`run_directory`, and no longer invokes `oa_mr.ps1` directly or reconstructs an Assembly path. New prism coverage/continuation executes in that same condition scope: the condition action pauses after safe-exit, the two scientific actions publish their own native stages under the existing parent, and the condition resumes with their exact Store manifests. Their former independent PowerShell entrypoints are retired. All scientific children use the active Store; a context carrying retired `legacy_artifact_root` is rejected before registration. Campaign recovery reads the saved condition result and manifest-bound workpoint handoff, then follows the explicit workpoint manifest and iteration lineage without reconstructing component or Assembly run paths. Campaign conditions return manifest-bound result receipts, retain their existing identities and stop new dispatch at the first failed condition. The candidate chain now also runs as a nested native stage: the condition freezes a candidate handoff after the workpoint, invokes the candidate scientific action with explicit source-run terminal/OS guards, and finalizes its condition summary from the candidate Store manifest. Historical flights lacking the standard source-z output are analyzed inside that candidate stage under their original logical child IDs; the independent source-z runner is retired. Workpoint iteration is also a nested scientific action: its serial OA–MR JSON requests execute through direct `run_oa_mr` calls in the parent Python Store context, and candidate TE1 reclosures use the same explicit workpoint-manifest handoff. Fixed-grid audits, all three candidate bunch-source publications, native corridor bunch screening, and both COMSOL/SIMION field providers now publish their own native stages through that same broker, retaining source guards, independent host leases and original scientific inputs. Screening cohorts recursively use the nested OA–MR broker; screening and field consumers use the returned Store run directory and manifest rather than reconstructing legacy paths. Provider stages retain `solver_review` or request-declared retention and their compiled byte commitments, while field actions seal all PA/window payloads in the Store manifest. The outer reservation still uses the stage-policy default unless the existing condition context explicitly declares a larger integer `native_store_budget_bytes` for the total nested workload; a smaller or non-integer value is rejected before Store registration. No standalone OA–MR subprocess parent, nested standalone provider parent or cross-process parent attachment is used. The workpoint's staged-compose retirement consumer is now read-only: existing retirement receipts are verified, while live payloads remain with their current owner and no deleted wrapper, apply, lease rotation or `finalize-ready` mutation is performed. Solver-independent Store/process fixtures cover prism, workpoint, OA–MR broker, fixed-grid/source leaves, screening/cohort recursion, provider retention/budgets, exact payload manifests, candidate success, child failure and idempotent reopen without commercial native execution; real MR fields, Fly, GUI and scientific qualification remain unexecuted.
+Native condition registration enters `msplatform.applications.mr_condition_execution.run_condition`; the public ordered-condition entry is `msplatform mr-condition-grid`. `ArtifactStore`, `standalone_native_store` and `run_managed_stage` own the parent reservation, native stage, terminal publication and public recovery; the PowerShell actions no longer call `New-RunPackage`, old capacity sessions or private manifest/failure writers. The registered `ArtifactRoot` selects the Store. Safe-exit now uses the condition's existing OA–MR broker and canonical `run_oa_mr`, consumes the returned Store `manifest.path`/`run_directory`, and no longer invokes `oa_mr.ps1` directly or reconstructs an Assembly path. New prism coverage/continuation executes in that same condition scope: the condition action pauses after safe-exit, the two scientific actions publish their own native stages under the existing parent, and the condition resumes with their exact Store manifests. Their former independent PowerShell entrypoints are retired. All scientific children use the active Store; a context carrying retired `legacy_artifact_root` is rejected before registration. Campaign recovery reads the saved condition result and manifest-bound workpoint handoff, then follows the explicit workpoint manifest and iteration lineage without reconstructing component or Assembly run paths. Campaign conditions return manifest-bound result receipts, retain their existing identities and stop new dispatch at the first failed condition. The candidate chain now also runs as a nested native stage: the condition freezes a candidate handoff after the workpoint, invokes the candidate scientific action with explicit source-run terminal/OS guards, and finalizes its condition summary from the candidate Store manifest. Historical flights lacking the standard source-z output are analyzed inside that candidate stage under their original logical child IDs; the independent source-z runner is retired. Workpoint iteration is also a nested scientific action: its serial OA–MR JSON requests execute through direct `run_oa_mr` calls in the parent Python Store context, and candidate TE1 reclosures use the same explicit workpoint-manifest handoff. Fixed-grid audits, all three candidate bunch-source publications, native corridor bunch screening, and both COMSOL/SIMION field providers now publish their own native stages through that same broker, retaining source guards, independent host leases and original scientific inputs. Screening cohorts recursively use the nested OA–MR broker; screening and field consumers use the returned Store run directory and manifest rather than reconstructing legacy paths. Provider stages retain `solver_review` or request-declared retention and their compiled byte commitments, while field actions seal all PA/window payloads in the Store manifest. The outer reservation still uses the stage-policy default unless the existing condition context explicitly declares a larger integer `native_store_budget_bytes` for the total nested workload; a smaller or non-integer value is rejected before Store registration. No standalone OA–MR subprocess parent, nested standalone provider parent or cross-process parent attachment is used. The workpoint's staged-compose retirement consumer is now read-only: existing retirement receipts are verified, while live payloads remain with their current owner and no deleted wrapper, apply, lease rotation or `finalize-ready` mutation is performed. Solver-independent Store/process fixtures cover prism, workpoint, OA–MR broker, fixed-grid/source leaves, screening/cohort recursion, provider retention/budgets, exact payload manifests, candidate success, child failure and idempotent reopen without commercial native execution; real MR fields, Fly, GUI and scientific qualification remain unexecuted.
 
 OA–MR resource-profile discovery now enumerates only native runs registered in the current explicit `ArtifactStore`. The Store owner passes its root directly to the scientific controller, and OA–MR requests no longer transport a separate legacy discovery root. The existing verified-run reader remains the sole profile validator: foreign-store paths, mismatched run identities, missing manifests and modified profiles yield no observation. Scientific inputs, profile contents, fixed partitions and recovery behavior are unchanged; this is solver-independent Store/dispatch wiring, not native execution or scientific qualification.
 
@@ -120,11 +120,10 @@ no native solver was started.
 
 ## Installed native static-field provider
 
-`msplatform.backends.simion.native_static_field_provider` and `native_corridor_plan`
-now own native request compilation, GEM/binding metadata and grid planning for the
-existing PowerShell execution owner. The project launcher and downstream workpoint
-caller consume that installed implementation; the former analysis copies are
-retired. Scientific geometry, voltage authorities, level reuse and no-Fly scope are
+`msplatform.applications.mr_native_field` compiles the native field request, while
+`msplatform.adapters.simion.native_corridor_plan` supplies SIMION geometry and grid planning.
+`msplatform.applications.mr_field_execution` selects the installed provider action;
+the former analysis copies are retired. Scientific geometry, voltage authorities, level reuse and no-Fly scope are
 unchanged. This ownership migration does not launch SIMION or grant a new field,
 trajectory or scientific qualification. Its PowerShell execution owner now loads
 host admission, budgeted processes and lifecycle support directly from the installed
@@ -178,17 +177,17 @@ explicit historical frozen-input manifests remain read-only. New corridor/provid
 native workers no longer write or transport `capacity_ledger_lifecycle`.
 
 The native corridor runtime, Fast Adjust family builder and assembler now live only in
-`msplatform/backends/simion/resources`. OA–MR and prepared-joint load that installed
-owner directly; MR supplies its research parameters and geometry, while guards,
+`msplatform/adapters/simion/resources`. The current OA–MR continuous stage loads
+that installed owner; MR supplies its research parameters and geometry, while guards,
 continuation admission and native family construction retain their existing behavior.
 Dependency declarations use the scientific-core provider instead of the retired common
 or MR project paths. Focused frozen-consumer tests cover this migration; complete
 integration, ordinary-install and applicable native acceptance remain separately bounded.
-OA–MR resolves `mrtof_candidate.lua`, `mirror_cycle_counter.lua`,
-`run_iob_flight.lua`, `build_native_corridor_iob.lua` and
-`candidate_voltage_map.lua` from that installed backend. Its default scientific
-contract is packaged with the canonical MR component. Native-system bundle
-operations and source-z/timing diagnostics belong to `msplatform.workflows.oa_mr`;
+OA–MR resolves `mr_transport.lua`, `mirror_cycle_counter.lua`, `run_iob_flight.lua`
+and `build_native_corridor_iob.lua` from the installed adapter. Its default
+scientific contract is packaged with the canonical MR component. The native-system
+operation is owned by `msplatform.applications.oa_mr`; sealed timing diagnostics use
+`msplatform oa-mr-timing`.
 fixed-mirror/Stripe evidence readers and mirror Candidate receipts belong to the
 canonical MR component. The detached-provider fixture consumes these same frozen
 installed owners rather than project production paths. Scientific bytes, thresholds,
@@ -243,10 +242,10 @@ the retired `host_resource_python` helpers; host lease, scheduler and policy sta
 explicit. The downstream/prism selection passed 126 parents with 319 successes
 and one existing skip in 250.111 seconds. Segmented research remains bounded and
 is not relabeled as continuous original-birth production.
-Historical joint responsibilities now have installed owners: native bunch serialization and event
-reading are in `msplatform.backends.simion.mr_bunch_source`; mixed IP assembly and connection checks are in
-`msplatform.assembly`; MR event analysis is in `msplatform.analysis`; recorded-flight Store publication is in
-`msplatform.workflows.historical_joint_analysis`; source-control and plain-Lua process boundaries are in
+Historical joint responsibilities now have installed owners: bunch-source preparation is in
+`msplatform.applications.mr_bunch_source`, wire-event reading in `msplatform.adapters.simion.mr_observations`,
+mixed IP assembly and connection checks in `msplatform.assembly`, and MR event analysis in `msplatform.analysis`.
+Recorded-flight Store publication is in `msplatform.applications.joint_analysis`; source-control and plain-Lua process boundaries are in
 `msplatform.execution`. The former `msplatform.workflows.prepared_joint` container is removed. Architecture
 and targeted consumer checks have passed; the complete integration suite passed 585 tests with four
 existing external-asset skips. Ordinary wheel and sdist-rebuilt outside-checkout acceptance passed in
@@ -389,7 +388,7 @@ MR owns its physical geometry, electrode authority and scientific constraints.
 The installed `msplatform.components.multi_reflection_tof` holds the
 domain contracts and response authority. SIMION GEM emission, collision-overlay
 geometry, native grid validation and ordinary-PA byte forecasts belong solely to
-`msplatform.backends.simion.mr_geometry`; their former component implementations
+`msplatform.adapters.simion.mr_geometry`; their former component implementations
 are retired without aliases. Candidate permissions, binding/manifest checks and
 historical retention readers remain in the existing COMSOL backend boundary.
 The neutral physical resolver consumes explicit OA authority in the MR component;
@@ -404,7 +403,7 @@ This ownership move does not qualify finite fields, native transport or full MR.
 The segmented prism runners record the complete prism/phase triad in their audited
 source inputs. Their existing live-code execution mode remains unchanged; those
 audit copies do not constitute execution from a frozen source tree.
-The scalar field consumer Lua belongs to `msplatform.backends.simion.resources`.
+The scalar field consumer Lua belongs to `msplatform/adapters/simion/resources`.
 Its default closure now accepts the selected instance and world position and returns
 three PA voltage gradients; the actual MR Program assigns those reserved values.
 World E is rotated into PA axes before multiplication by local pitch and scale.
@@ -741,7 +740,7 @@ started／实测结果，并在必要模型改写后才计算其实际 SHA。每
 inactive S2 的冻结身份校验仍由 PowerShell 执行；这不更改历史恢复输入的表示规则。
 
 Candidate chain 的源直径焦点预算、受控对 fallback 配方、焦点收敛／严格最佳候选选择、
-z=0 诊断分类与最终资格优先级由 `msplatform.workflows.oa_mr.source_z_energy_timing_diagnostic` 提供。
+此段保留原 Candidate chain 的决策边界；现行封存 run 的源 z–能量–时间诊断走 `msplatform oa-mr-timing`，不把诊断当最终资格。
 centre 残差容差判定复用工作点控制模块，已发布 collection receipt 的接受判定归原束团 gate；
 PowerShell 继续核验实际身份并保留读取、执行和保存顺序，最佳候选携带其原场与工作点引用。
 反馈经现有分析入口按完整决策包传输，不建立常驻解释器或新的科学 mode；z=0 仍只作诊断。
@@ -757,11 +756,11 @@ campaign 在原顺序读取各条件及诊断后，以一次请求投影完整�
 
 ## 活动原生场与消费合同
 
-跨项目飞行从 `msplatform.workflows.oa_mr.store_workflow` 进入，显式消费 ExecutionContext 与 ArtifactStore；
+跨组件联合连续飞行从 `msplatform oa-mr-continuous` 进入（由 `msplatform.applications.oa_mr` 托管），显式消费 ExecutionContext 与 ArtifactStore；
 科学编排和内部原生 controller 保持本工作流独立组合，不改用通用 tracing。MR专属staged工作点及候选控制仍从[操作说明](SIMION.md)选择。
 场由现有native static provider与`static_field_binding.py`提供，不能另建手工闭合器。
 `static_field_binding.py`是 native／scalar 固定 field-family metadata 投影的唯一 owner；
-`downstream_fixed_grid_workpoint.py`只叠加 canonical centre source 与完整布局的科学语义。
+MR 固定网格工作点另有中心源与完整布局要求；不要在字段投影层重复实现这些科学规则。
 响应 metadata 不再反向导入工作点模块，也不读取 PA 全文；此次调整不代表整个 provider
 依赖图已完成清理。
 运行必须冻结对应实际资产；源码接入和纯回归不授予新原生、GUI或Formal资格。
@@ -994,7 +993,7 @@ global particle IDs and native emission order.
 
 IP/prism preparation keeps the structural IOB under the canonical installed
 SIMION resource owner and copies its required PA placeholder from the explicit
-installed fixture at `src/msplatform/backends/simion/resources/iob_seed_placeholder_01.pa0`.
+installed fixture at `src/msplatform/adapters/simion/resources/iob_seed_placeholder_01.pa0`.
 It no longer assumes that this PA is adjacent to the relocated IOB. The original
 `inputs/workbench_seed.iob` and `inputs/iob_seed_placeholder_01.pa0` locations and
 input records remain unchanged; no PA fixture is added to the package or cache.
@@ -1123,7 +1122,7 @@ resolver and curve helpers. Geometry construction requires the selected complete
 physical profile and profile ID; it does not search the OA project or import a SIMION layout.
 The research input reader selects an explicit component-contract file and records its bytes.
 Native MR construction separately calls the existing OA layout validator through
-`msplatform.backends.simion.mr_geometry.resolve_mr_geometry`, retaining PA span, pitch, margin
+`msplatform.adapters.simion.mr_geometry.resolve_mr_geometry`, retaining PA span, pitch, margin
 and mirrored-grid alignment checks before generating output. Resolved MR geometry now uses
 schema 2 and a physical OA view; its fingerprint intentionally differs from the former
 PA-translated layout snapshot.
@@ -1172,8 +1171,8 @@ refusal. Original failure evidence remains separate from successor acceptance.
 The ideal planar five-electrode mirror kernel and its fixed-geometry voltage
 solve are owned by `msplatform.components.multi_reflection_tof.mirror_l0`.
 The explicit global search, deterministic restart list and process-pool family
-selection are owned by `msplatform.workflows.mr_design`. Research inputs and
-contract selection remain explicit in the hardware-candidate author entry.
+selection are owned by `msplatform.applications.mr_mirror_search`. Research inputs and
+contract selection remain explicit.
 The original first-upward turning-point rule, terminal-image convention,
 three local period slopes, bounds, seeds and selection status are preserved.
 L1 screening and native finite-thickness/slotted-field qualification remain
@@ -1196,7 +1195,7 @@ The sole Stripe L0 mathematics is now the installed MR component
 `msplatform.components.multi_reflection_tof.dual_stripe_l0`.
 Its pure response analyzer resolves the same explicit contract and OA physical
 requirements/profile once. Native operating-seed consumers call
-`msplatform.workflows.mr_design.analyze_native_dual_stripe_l0`, retaining the
+`msplatform.applications.mr_native_dual_stripe.analyze_native_dual_stripe_l0`, retaining the
 original bias/energy → native OA envelope → physical widths → mapping order.
 The backend import is lazy; ideal quadrature, spatial-return roots and narrow
 verified converging-target analysis do not acquire native authority requirements.
@@ -1239,7 +1238,7 @@ remains in its existing research entry; this slice does not establish full prepa
 installation, native field or flight qualification.
 
 The SIMION collision-occupancy header and coverage checks are owned by
-`msplatform.backends.simion.collision_overlay`. The native static-field provider
+`msplatform.adapters.simion.static_field_codec`. The native static-field provider
 and installed COMSOL asset verifier consume that implementation; the verifier
 no longer imports a nonexistent COMSOL-local provider. Mode -1/-2, planar
 symmetry, bit-28 and coverage rules retain their existing meanings. Synthetic
@@ -1333,7 +1332,7 @@ Existing schema-1 field geometry was used with the retained plan-3 path, which d
 not establish its equivalence to a new plan-5 source. Use plan 3 for that historical
 interpretation, or select a field with a compatible complete plan-5 authority.
 
-The complete-cohort collection gate is implemented by `msplatform.workflows.oa_mr.collection_gate`.
+The complete-cohort collection gate is implemented by `msplatform.components.multi_reflection_tof.collection_gate`.
 The OA–MR executor verifies the frozen helper and package before invoking that module in isolation;
 missing or changed frozen code cannot fall back to the author checkout. The migrated scientific body
 and cohort/flight evidence are unchanged, and the old project implementation has been removed.
