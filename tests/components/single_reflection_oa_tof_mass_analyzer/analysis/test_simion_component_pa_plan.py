@@ -10,9 +10,8 @@ from unittest.mock import patch
 from msplatform.io.file_identity import file_sha256
 
 from msplatform.adapters.simion.tof_geometry import derive_simion_geometry, resolve_physical_geometry
-from msplatform.execution.oa_pa_commitment import sum_component_commitments
 from msplatform.adapters.simion.oa_component_pa import (
-    compile_component_pa_plan,
+    _sum_component_commitments, compile_component_pa_plan,
 )
 
 
@@ -112,12 +111,12 @@ class ComponentPaPlanTests(unittest.TestCase):
         plan = self.plan()
         extra_runtime = plan["evidence_allowance_bytes"] + sum(
             item["bytes"]["private_runtime"] for item in plan["components"])
-        self.assertEqual(sum_component_commitments([plan, plan]),
+        self.assertEqual(_sum_component_commitments([plan, plan]),
                          plan["committed_new_bytes"] + extra_runtime)
         changed = deepcopy(plan)
         changed["components"][0]["bytes"]["native_staging"] = -1
         with self.assertRaisesRegex(ValueError, "invalid bytes"):
-            sum_component_commitments([changed])
+            _sum_component_commitments([changed])
 
     def test_dimensions_come_from_the_existing_provider_projection(self):
         plan = self.plan()

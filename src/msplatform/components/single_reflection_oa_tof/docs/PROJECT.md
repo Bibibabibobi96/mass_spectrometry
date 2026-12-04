@@ -206,7 +206,7 @@ Candidate PA construction now publishes cacheable component families and detache
 The SIMION build resource and radial comparison use
 `msplatform.adapters.simion.oa_component_pa.compile_component_pa_plan` to
 project the installed geometry into four component PA requests. The execution
-budget in `execution.oa_pa_commitment` counts shared publication once and every
+budget in the same SIMION plan owner counts shared publication once and every
 private runtime separately. The plan preserves native builders, grid phase,
 surface modes, response IDs and cache keys.
 

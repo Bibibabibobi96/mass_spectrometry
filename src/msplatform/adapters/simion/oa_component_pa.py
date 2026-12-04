@@ -10,13 +10,32 @@ from __future__ import annotations
 from copy import deepcopy
 import math
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterable, Mapping
 
 from msplatform.io.file_identity import file_sha256
-from msplatform.execution.oa_pa_commitment import ROLE, sum_component_commitments
 from msplatform.adapters.simion.pa_identity import canonical_pa_family_cache_key
 from msplatform.adapters.simion.tof_geometry import derive_simion_instances, resolve_physical_geometry
 
+
+_PLAN_ROLE = "oatof_simion_component_pa_plan"
+
+
+def _sum_component_commitments(plans: Iterable[Mapping[str, Any]]) -> int:
+    """Reserve shared cached construction once, every private runtime separately."""
+    total, seen = 0, set()
+    for plan in plans:
+        if plan.get("role") != _PLAN_ROLE or plan.get("schema_version") != 1:
+            raise ValueError("component capacity plan role differs")
+        total += int(plan["evidence_allowance_bytes"])
+        for item in plan["components"]:
+            sizes = item["bytes"]
+            if any(type(value) is not int or value < 0 for value in sizes.values()):
+                raise ValueError("component capacity plan contains invalid bytes")
+            total += sizes["private_runtime"]
+            if item["cacheable"] and item["cache_key"] not in seen:
+                total += sizes["native_staging"] + sizes["publication_and_parity"]
+                seen.add(item["cache_key"])
+    return total
 
 COMPONENTS = {
     "accelerator": (
@@ -149,7 +168,7 @@ def compile_component_pa_plan(
             "grid": {"dimensions": dimensions, "cell_mm": cells, "symmetry_type": symmetry},
             "bytes": {"native_staging": native, "publication_and_parity": publication, "private_runtime": runtime},
         })
-    plan = {"schema_version": 1, "role": ROLE, "components": records,
+    plan = {"schema_version": 1, "role": _PLAN_ROLE, "components": records,
             "evidence_allowance_bytes": 64 * 1024**2}
-    plan["committed_new_bytes"] = sum_component_commitments([plan])
+    plan["committed_new_bytes"] = _sum_component_commitments([plan])
     return plan

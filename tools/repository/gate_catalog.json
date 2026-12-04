@@ -6288,6 +6288,7 @@
       "repository_gate_group": "regression",
       "project_id": "single_reflection_oa_tof_mass_analyzer",
       "matches": [
+        {"exact": "src/msplatform/adapters/simion/oa_component_pa.py", "reason": "oa_tof_simion_component_pa_plan_changed"},
         {"exact": "src/msplatform/results/pa_producer_handoffs.py", "reason": "pa_producer_result_reader_changed"},
         {
           "regex": "^src/msplatform/(?:applications/oa_field_diagnostics|results/oa_field_diagnostic_tables)\\.py$",
@@ -6845,6 +6846,11 @@
             "modules": [
               "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_paired_accelerator_field_adapters.py"
             ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"exact": "src/msplatform/adapters/simion/oa_component_pa.py", "reason": "oa_tof_simion_component_pa_plan_changed"}],
+            "modules": ["tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_simion_component_pa_plan.py"],
             "dependency_profile": "locked"
           },
           {
