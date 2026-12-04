@@ -631,9 +631,9 @@ P1/P2、目标 $K$、源和探测器都冻结后，只沿该镜自身 Jacobian �
 
 ## Canonical implementation boundary
 
-The executable L0 formulas and bounded fixed-geometry voltage solve live in
-`msplatform.components.multi_reflection_tof.mirror_l0`; explicit
-global/restart searches live in `msplatform.workflows.mr_design`. Both consume
-caller-selected physical and numerical inputs. The analytic model retains its
+The executable L0 formulas, bounded fixed-geometry voltage solve, and
+global search science live in `msplatform.components.multi_reflection_tof.mirror_l0`.
+Parallel restart selection and coordination use `msplatform.applications.mr_mirror_search`.
+Both consume caller-selected physical and numerical inputs. The analytic model retains its
 ideal planar, no-slot/no-finite-thickness scope; it is not the native 3-D field
 model. The separate L1/prism/stripe scientific closures remain distinct.

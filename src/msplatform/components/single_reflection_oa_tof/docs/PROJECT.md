@@ -1327,13 +1327,11 @@ SHA、身份、资格和声明边界；迁移后按根README独立裁剪的可�
 profile 分别声明 purpose/action/tools；本次 release 物种由项目 binding 解析，Formal 入口保留其局部资格含义。
 能力查询见[公共合同](../../../../../tools/repository/README.md#能力查询与输入诊断)。查询只描述声明条件。
 
-## 显式研究请求的位置
+## 历史研究请求与现行入口
 
-原 `workflows.experiment_campaign.run_campaign --campaign <JSON路径>` 接受外部只读研究数据。
-可用 `python -m msplatform.workflows.oa_tof_design.run_campaign --campaign <JSON路径> --status` 查询。
-所有 authority 仍严格相对于本项目，保留其原 SHA、预注册和科学域校验；外部请求不能提供执行代码。
-prepare 一次读取并保留本次请求字节，执行在新 managed campaign run 冻结该字节，不受随后改源影响。
-读取位置不改变既有输出根、运行身份、商业授权或资格要求。
+旧 campaign 控制器已退役，不再提供创建、执行或查询新 run 的命令。审阅封存研究时，
+从原 run 清单定位冻结请求、输入和终态，不重新授权或按今日默认值补齐。
+新研究见[活动入口](../README.md#活动入口)，按所需能力提交独立请求。
 
 ## 历史结构比较与理想源比较的复用证据
 
@@ -1407,11 +1405,17 @@ JSON/Lua；相关安装和软件夹具曾通过。旧公共响应适配曾完成
 
 旧理想比较的reference-only恢复仅写入公共路径上下文选定的`projects/<本项目>`受管目录；`MASS_SPECTROMETRY_ARTIFACT_ROOT`可选择非默认短根。每个新run冻结本次实际paths，运行内不重读环境默认。此新legacy分支不把任意Python API输出目录自动当容量owner；未受管目标在租约/CSV读取前明确拒绝，普通非legacy API行为不变。跨根来源仍要求公共SourceReferences已有充分冻结capacity-owner证据；无该证据的旧源不按目录猜根。
 
-## 局部理想场诊断与重分析
+## 局部理想场诊断与重分析（历史记录）
 
-`simion/workbench/run_ideal_field_diagnostic.ps1`现只运输显式Store、HostContext和预算。正常运行由`msplatform.workflows.ideal_field_diagnostic`经ArtifactStore管理，只准备一次实际消费的隔离SIMION runtime，并通过`verify_geometry_contract.ps1 -PreparedRuntime`核对该runtime的IOB、Program、几何、优先级与场。四种.NET随机母群、六个原生开关组合、24次SIMION argv、detector census、粒子CSV和Gaussian proxy定义保持；`formal_revalidation_pending`仍在物化前拒绝。局部runtime核对不授予Formal资格。完整CAD、COMSOL与历史Formal资格仍由`workflows/formal_reference/verify_geometry_contract.ps1`默认显式入口验证。
+下列是旧运行的取证范围，不是现行执行或重分析命令。
 
-重分析使用原入口的`-AnalyzeOnly -SourceRunPath <成功封存诊断run> -StoreRoot <Store> -ReserveBytes <预算>`，由`msplatform.workflows.historical_field_diagnostic.analyze_recorded_ideal_field_matrix`发布新Store run。它在历史只读guard内按父manifest核对并冻结实际24份日志、4份ION及父控制，继承父N和seed，只做日志分析；不生成ION、不准入SIMION、不物化PA，也不要求当前Formal、CAD、MPH或SIMION安装存在。缺日志或源身份不匹配明确失败。两条路径都不重新授予Formal资格；分析沿既有出生相对时钟、母群和Gaussian proxy定义。
+当时的诊断使用一套隔离 SIMION 运行时，固定四种 .NET 随机母群、六组原生开关，
+共 24 次模拟。原 IOB、Program、几何、优先级、场、探测统计和 Gaussian proxy 的
+含义按原清单读取；这些记录不授予当下的模型、CAD 或求解器资格。
+
+原重分析引用同一次已封存运行的 24 份日志、4 份 ION 与控制记录，保留出生相对时钟、
+母群和 Gaussian proxy 定义，不生成新粒子、不物化 PA、不启动模拟。历史证据缺件或
+身份不匹配时不能重建结果。现行分析能力见[分析接口](ANALYSIS.md)。
 
 `mass_spectrum_candidate`仅把原纯几何新鲜度移到正常新run的实际prepare：原Formal可读guard先执行，pending仍拒绝；guard允许后冻结原纯resolver及实际输入并检查同snapshot的resolved。Resume／ReanalyzeOnly继续消费该run记录的冻结输入，不重新绑定今天baseline。未调用sync、跨求解器资格、GUI或CAD，也未解锁Formal；本次软件回归不能替代该入口缺少的科学验收。其新run仍沿公共workspace resolver和原NewRunPackage传递同一PathContext，科学结果合并进原包配置；本条不适用于已迁入Store的理想场矩阵。
 
