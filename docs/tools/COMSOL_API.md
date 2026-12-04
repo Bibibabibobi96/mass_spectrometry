@@ -274,7 +274,7 @@ ef.selection.set(vacuumDomains);
 [Particle Counter](https://doc.comsol.com/6.4/doc/com.comsol.help.particle/particle_ug_modeling.05.20.html)
 的 `<tag>.rL` 是选中区域的后处理入选逻辑，不是通用的最后停止边界编号。官方允许后加变量并调用
 `model.sol('sol1').updateSolution()`，但不重算成功不保证某个采样／读取路径的计数正确；实测范围查
-[共享证据索引](../COMSOL_BACKEND.md#关键能力的证据索引)。
+[共享证据索引](../COMSOL_VALIDATION.md#关键能力的证据索引)。
 
 ## Study、Solver与初值复用
 
@@ -523,7 +523,7 @@ pd = mphparticle(model, 'dataset', 'pdset1');
 
 ### 关键能力的证据索引
 
-关键调用的实测矩阵集中在[共享测试的证据索引](../COMSOL_BACKEND.md#关键能力的证据索引)：
+关键调用的实测矩阵集中在[共享测试的证据索引](../COMSOL_VALIDATION.md#关键能力的证据索引)：
 分别列出官方接口语义、真实 Study/Solver 执行、保存重开、GUI Compute 与项目验收的已知范围。
 共享测试目录中的源码覆盖不等于已运行结果；接口事实不自动授予仪器收敛或性能资格。
 
