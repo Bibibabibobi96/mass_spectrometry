@@ -1494,7 +1494,7 @@ with section_timing('tof_mass_spectrum', sys.argv[2]):
     import io as tms_io
     import platform as tms_platform
     import pandas as tms_pd
-    from msplatform.compute import mass_spectrum as tms_fit
+    from msplatform.applications import mass_spectrum as tms_fit
     from msplatform.analysis.spectra.calibration import fit_calibration as tms_calibrate
     from msplatform.results import historical_mass_spectrum as tms_owner
     from msplatform.results import mass_spectrum as tms_products
@@ -1503,6 +1503,7 @@ with section_timing('tof_mass_spectrum', sys.argv[2]):
     tms_names = ('msplatform.results.historical_mass_spectrum', 'msplatform.results.single_reflection_particle_table', 'msplatform.applications.mass_spectrum')
     assert installed_find_spec('msplatform.workflows.single_reflection_mass_spectrum') is None
     assert installed_find_spec('msplatform.analysis.mass_spectrum') is None
+    assert installed_find_spec('msplatform.compute.mass_spectrum') is None
     tms_modules = (tms_owner, tms_reader, tms_fit)
     tms_files = tuple(pathlib.Path(module.__file__).resolve() for module in tms_modules)
     for name, path in zip(tms_names, tms_files, strict=True):
@@ -2954,7 +2955,10 @@ with section_timing('independent_oa_two_zone_entrypoints', sys.argv[2]):
 
 with section_timing('current_layout_and_migrated_entries', sys.argv[2]):
     from msplatform.results import simion_layout_registration as layout_results
-    from msplatform.compute import ion_processor as ip_compute, mr_analysis, oa_mr, oa_mr_timing, oa_radial, rf_transport
+    from msplatform.compute import ion_processor as ip_compute, mr_analysis, oa_mr_timing, rf_transport
+    from msplatform.applications import oa_mr, oa_radial
+    assert installed_missing_module('msplatform.compute.oa_mr')
+    assert installed_missing_module('msplatform.compute.oa_radial')
     for installed_module in (layout_results, ip_compute, mr_analysis, oa_mr, oa_mr_timing, oa_radial, rf_transport):
         assert pathlib.Path(installed_module.__file__).resolve().is_relative_to(installed_purelib)
     for kind, layout_reference in fixture['current_layouts'].items():
