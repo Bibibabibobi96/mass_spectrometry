@@ -90,9 +90,10 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
         self.assertEqual(request,original)
         self.assertEqual(geo['domain_order'],['left','right'])
         self.assertEqual(set(compiled.frontend_gems),{'left','right'})
-        from msplatform.adapters.simion.prepared_model import compile_prepared_model, RF_PHYSICS
+        from msplatform.adapters.simion.prepared_model import RF_PHYSICS
+        from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
         drive=dict(groups={name:{group:dict(kind='static',voltage_v=float(i)) for group in geo['domains'][name]['electrode_groups']} for i,name in enumerate(geo['domain_order'])},clock=dict(clock_epoch_id='test',authority_sha256='0'*64,phase_reference_instrument_time_us=0))
-        model=compile_prepared_model(compiled,source.components_resolved,drive=drive,physics=RF_PHYSICS)
+        model=compile_admitted_prepared_model(compiled,source.components_resolved,drive=drive,physics=RF_PHYSICS)
         for row in model.document['native_drive_rows']:
             self.assertEqual(row['native_targets'][0]['domain'], 'domain_01' if row['instance_id']=='left' else 'domain_02')
         self.assertEqual(len(model.document['native_drive_rows']),16)
@@ -189,7 +190,8 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
     def test_one_group_spans_two_complete_member_domains(self):
         from msplatform.components.registry import ProviderDescriptor, register_provider
         from tests.contracts.test_support import registered_component as toy
-        from msplatform.adapters.simion.prepared_model import compile_prepared_model, RF_PHYSICS
+        from msplatform.adapters.simion.prepared_model import RF_PHYSICS
+        from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
         def resolve(source,profile):
             resolved,interface=toy.resolve(source,profile);interface['project_id']='toy_split_member';return resolved,interface
         def validate(source,resolved,interface):
@@ -206,7 +208,7 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
         compiled=compile_geometry(design,numerics=request)
         self.assertEqual([compiled.frontend_geometry['domains'][name]['electrode_groups'] for name in ('alpha','beta')],[['body'],['body']])
         drive=dict(groups={'component':{'body':dict(kind='static',voltage_v=0.)}},clock=dict(clock_epoch_id='test',authority_sha256='0'*64,phase_reference_instrument_time_us=0))
-        model=compile_prepared_model(compiled,design.components_resolved,drive=drive,physics=RF_PHYSICS)
+        model=compile_admitted_prepared_model(compiled,design.components_resolved,drive=drive,physics=RF_PHYSICS)
         self.assertEqual(model.document['native_drive_rows'][0]['native_targets'],[dict(domain='domain_01',electrode_id=1),dict(domain='domain_02',electrode_id=1)])
         reversed_request=copy.deepcopy(request);reversed_request['domains'].reverse()
         self.assertEqual(compiled,compile_geometry(design,numerics=reversed_request))
@@ -258,12 +260,13 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
 
     def test_generated_program_preserves_three_slots_and_sample_grid(self):
         from tests.contracts.test_simion_rf_tracing import plan_case
-        from msplatform.adapters.simion.prepared_model import compile_prepared_model, RF_PHYSICS
+        from msplatform.adapters.simion.prepared_model import RF_PHYSICS
+        from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
         from msplatform.adapters.simion.rf_tracing_program import render_rf_controls
         from msplatform.adapters.simion.resources import native_resource_path
         source=product();compiled=compile_geometry(source,numerics=declaration(source));geo=compiled.frontend_geometry
         drive=dict(groups={name:{group:dict(kind='static',voltage_v=0.) for group in geo['domains'][name]['electrode_groups']} for name in geo['domain_order']},clock=dict(clock_epoch_id='test',authority_sha256='0'*64,phase_reference_instrument_time_us=0))
-        model=compile_prepared_model(compiled,source.components_resolved,drive=drive,physics=RF_PHYSICS)
+        model=compile_admitted_prepared_model(compiled,source.components_resolved,drive=drive,physics=RF_PHYSICS)
         _,_,_,plan=plan_case();plan['flight']['tracing_kind']='neutral_sampled'
         grid=dict(frame_id='world',origin_mm=[-30,-30,-10],dimensions=[261,61,101],pitch_mm=[1,1,1]);records={'field_v':{'path':'field.pa'},'field_valid':{'path':'mask.pa'}}
         basis=dict(role='generic_linear_scalar_admission',model_identity_sha256=model.document['model_identity_sha256'],grid=grid,bases={'one':dict(grid=grid,records=records,ideal_sheet_projection=[])},weights={'one':[]})

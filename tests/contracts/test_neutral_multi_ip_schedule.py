@@ -6,7 +6,8 @@ from pathlib import Path
 from tests.contracts import test_neutral_ip_primitives as fixture
 from msplatform.assembly.factory import assemble
 from msplatform.components.catalog import resolve_component
-from msplatform.adapters.simion.prepared_model import RF_PHYSICS, compile_prepared_model, require_prepared_model
+from msplatform.adapters.simion.prepared_model import RF_PHYSICS, require_prepared_model
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.applications.linear_scalar_fields import compile_linear_terms
 from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
@@ -31,7 +32,7 @@ class MultiIpScheduleTests(unittest.TestCase):
    drives[instance]={e['name']:{'kind':'ip_schedule','schedule_index':e['electrode_id']} for e in electrodes}
    schedules[instance]={'baseline':assembly.components_source[instance]['baseline'],'native_operating_point':point,'clock':clock}
   drive={'groups':drives,'clock':dict(clock,phase_reference_instrument_time_us=0.),'ip_schedules':schedules}
-  model=compile_prepared_model(geometry,assembly.components_resolved,drive=drive,physics=RF_PHYSICS);document=require_prepared_model(model)
+  model=compile_admitted_prepared_model(geometry,assembly.components_resolved,drive=drive,physics=RF_PHYSICS);document=require_prepared_model(model)
   self.assertEqual(len(document['native_drive_rows']),30);self.assertEqual(set(document['drive']['ip_schedules']),set(drives))
   from msplatform.applications.ip_hs1_admission import prepare_neutral_ip_hs1
   from msplatform.contracts.gas import BoxDomain
@@ -56,7 +57,7 @@ class MultiIpScheduleTests(unittest.TestCase):
    if mutation=='extra':bad['ip_schedules']['missing']=bad['ip_schedules']['second_ip']
    if mutation=='clock':bad['ip_schedules']['second_ip']['clock']['authority_sha256']='0'*64
    if mutation=='mixed':bad['ip_schedule']=bad['ip_schedules']['ion_processor']
-   with self.subTest(mutation=mutation),self.assertRaises((ValueError,KeyError)):compile_prepared_model(geometry,assembly.components_resolved,drive=bad,physics=RF_PHYSICS)
+   with self.subTest(mutation=mutation),self.assertRaises((ValueError,KeyError)):compile_admitted_prepared_model(geometry,assembly.components_resolved,drive=bad,physics=RF_PHYSICS)
   snapshot={'composition_plan':assembly.composition_plan,'components_resolved':assembly.components_resolved,'components_source':assembly.components_source}
   projection=project_assembly_geometry(snapshot,outer_box_mm={'min':[-1000]*3,'max':[1000]*3});groups=[(x['instance_id'],x['electrode_group_id']) for x in projection['electrode_groups']]
   operator={'relative_permittivity':1.,'exterior':{'kind':'potential','voltage_v':0.},'mesh':{'global_automatic_level':5,'electrode_hmax_mm':4.},'study':{'kind':'stationary'}};samples={}
@@ -76,7 +77,7 @@ class MultiIpScheduleTests(unittest.TestCase):
   for row in numerics['metal_witnesses']:row['instance_id']=rename[row['instance_id']]
   renamed_geometry=compile_geometry(renamed,numerics=numerics)
   renamed_drive=copy.deepcopy(drive);renamed_drive['groups']={rename[k]:v for k,v in drive['groups'].items()};renamed_drive['ip_schedules']={rename[k]:v for k,v in drive['ip_schedules'].items()}
-  renamed_model=compile_prepared_model(renamed_geometry,renamed.components_resolved,drive=renamed_drive,physics=RF_PHYSICS)
+  renamed_model=compile_admitted_prepared_model(renamed_geometry,renamed.components_resolved,drive=renamed_drive,physics=RF_PHYSICS)
   for old,new in rename.items():self.assertEqual(document['drive']['ip_schedules'][old],renamed_model.document['drive']['ip_schedules'][new])
   self.assertEqual(len(renamed_geometry.frontend_geometry['members']),30)
 

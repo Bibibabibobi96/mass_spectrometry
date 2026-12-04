@@ -1,5 +1,7 @@
-"""Admit independent OA/RF model geometry before native re-rendering."""
+"""Admit independent or raw neutral model geometry before native re-rendering."""
 from __future__ import annotations
+
+import copy
 
 from msplatform.adapters.simion.model_types import CompiledSimionGeometry
 from msplatform.adapters.simion.prepared_model import compile_prepared_model, project_resolved_drive
@@ -29,7 +31,18 @@ def _independent_canonical_plan(compiled):
 
 
 def compile_admitted_prepared_model(compiled, components_resolved, *, drive, physics, split_facts=None):
-    """Compile the same model with exactly one independent source-plan admission."""
+    """Compile the same model with its application-owned mechanical admission."""
+    if isinstance(compiled, CompiledSimionGeometry) and compiled.frontend_geometry.get('role') in {
+            'simion_neutral_world_collision_geometry', 'simion_neutral_multi_domain_collision_geometry'}:
+        from msplatform.components.geometry_members import assembly_geometry_members
+
+        geometry = compiled.frontend_geometry
+        if 'producer_validated_members' in geometry:
+            raise ValueError('published neutral model requires its producer admission')
+        snapshot = copy.deepcopy(geometry['source_snapshot'])
+        members = assembly_geometry_members(snapshot)
+        return compile_prepared_model(compiled, components_resolved, drive=drive, physics=physics,
+            split_facts=split_facts, canonical_plan=snapshot['composition_plan'], admitted_neutral_members=members)
     return compile_prepared_model(compiled, components_resolved, drive=drive, physics=physics,
                                   split_facts=split_facts, canonical_plan=_independent_canonical_plan(compiled))
 

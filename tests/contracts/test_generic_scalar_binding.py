@@ -70,7 +70,8 @@ class GenericScalarTests(unittest.TestCase):
             },
         )
         from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_geometry
-        from msplatform.adapters.simion.prepared_model import compile_prepared_model, RF_PHYSICS
+        from msplatform.adapters.simion.prepared_model import RF_PHYSICS
+        from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 
         numerics = dict(
             representation="neutral_world_collision",
@@ -97,7 +98,7 @@ class GenericScalarTests(unittest.TestCase):
                 canonical_neutral_layout=admit_published_neutral_layout(compiled),
             )
         else:
-            self.model = compile_prepared_model(
+            self.model = compile_admitted_prepared_model(
                 compiled, self.assembly.components_resolved, drive=self.drive, physics=RF_PHYSICS,
             )
         self.temp = tempfile.TemporaryDirectory()

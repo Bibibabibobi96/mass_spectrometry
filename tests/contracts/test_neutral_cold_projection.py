@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from tests.contracts import test_static_world_model as fixture
 from msplatform.adapters.simion import generic_geometry
 from msplatform.adapters.simion import prepared_model as model
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.applications.simion_operations import _seal_neutral_geometry_for_publication, admit_published_neutral_layout
 
 
@@ -101,7 +102,7 @@ print("COLD_MODEL="+json.dumps(m.document,sort_keys=True))
             self.assertIn('COLD_PROJECTION=PASS', result.stdout)
             actual = json.loads(next(line.removeprefix('COLD_MODEL=') for line in result.stdout.splitlines()
                                      if line.startswith('COLD_MODEL=')))
-            expected = model.compile_prepared_model(self.compiled, self.case.assembly.components_resolved,
+            expected = compile_admitted_prepared_model(self.compiled, self.case.assembly.components_resolved,
                                                    drive=self.case.drive, physics=model.RF_PHYSICS).document
             self.assertEqual(actual['drive'], expected['drive'])
             self.assertEqual(actual['native_drive_rows'], expected['native_drive_rows'])
@@ -271,7 +272,7 @@ s=importlib.util.spec_from_file_location("cold_fixture",sys.argv[4]);m=importlib
             cold = json.loads(next(line.removeprefix('PUBLIC_COLD_MODEL_JSON=') for line in result.stdout.splitlines()
                                    if line.startswith('PUBLIC_COLD_MODEL_JSON=')))
             provider_drive = dict(groups=copy.deepcopy(self.case.drive['groups']), clock=copy.deepcopy(cold['drive']['clock']))
-            provider = model.compile_prepared_model(self.compiled, self.case.assembly.components_resolved,
+            provider = compile_admitted_prepared_model(self.compiled, self.case.assembly.components_resolved,
                                                      drive=provider_drive, physics=model.RF_PHYSICS).document
             self.assertEqual(cold['drive'], provider['drive'])
             self.assertEqual(cold['native_drive_rows'], provider['native_drive_rows'])

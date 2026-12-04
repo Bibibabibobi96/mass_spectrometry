@@ -3,7 +3,8 @@ import copy
 import unittest
 from msplatform import assembly, components
 from msplatform.adapters.simion.generic_geometry import compile_generic_collision_geometry
-from msplatform.adapters.simion.prepared_model import compile_prepared_model, RF_PHYSICS
+from msplatform.adapters.simion.prepared_model import RF_PHYSICS
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from tests.contracts.test_support.registered_component import ensure_registered
 
 class StaticWorldModelTests(unittest.TestCase):
@@ -38,7 +39,7 @@ class StaticWorldModelTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'owns its exterior'):
             _compile_simion_geometry(self.assembly, dict(inputs, numerics={'geometry': self.numerics}))
     def test_voltage_mapping_and_refusals(self):
-        def compile_(drive=None,physics=RF_PHYSICS,compiled=None):return compile_prepared_model(compiled or self.compiled,self.assembly.components_resolved,drive=drive or self.drive,physics=physics).document
+        def compile_(drive=None,physics=RF_PHYSICS,compiled=None):return compile_admitted_prepared_model(compiled or self.compiled,self.assembly.components_resolved,drive=drive or self.drive,physics=physics).document
         shifted=copy.deepcopy(self.drive);shifted['clock']['phase_reference_instrument_time_us']=12.5
         self.assertEqual(compile_(shifted)['drive']['clock']['phase_reference_instrument_time_us'],12.5)
         from msplatform.adapters.simion.prepared_model import _validate_timing
@@ -61,7 +62,7 @@ class StaticWorldModelTests(unittest.TestCase):
 
     def test_static_field_graph_is_explicit(self):
         from msplatform.adapters.simion.assembly_fields import plan_fields_execution
-        model=compile_prepared_model(self.compiled,self.assembly.components_resolved,drive=self.drive,physics=RF_PHYSICS)
+        model=compile_admitted_prepared_model(self.compiled,self.assembly.components_resolved,drive=self.drive,physics=RF_PHYSICS)
         graph=plan_fields_execution(model,numerics=dict(refine_policy='explicit_convergence',convergence_v={'world':1e-5}))
         self.assertEqual(graph['expected_operation_ids'],['materialize_geometry','refine_world','audit_family','export_operating','audit_fields'])
         self.assertEqual(graph['operation_dependencies'],{'refine_world':['materialize_geometry'],
@@ -82,7 +83,7 @@ class StaticWorldModelTests(unittest.TestCase):
         from unittest.mock import patch
         from msplatform.applications.tracing_field_binding import bind_rf_tracing_fields
         from msplatform.io.file_identity import canonical_json_sha256
-        model=compile_prepared_model(self.compiled,self.assembly.components_resolved,drive=self.drive,physics=RF_PHYSICS)
+        model=compile_admitted_prepared_model(self.compiled,self.assembly.components_resolved,drive=self.drive,physics=RF_PHYSICS)
         vector=sorted((dict(electrode_id=row['native_targets'][0]['electrode_id'],voltage_v=row['voltage_v']) for row in model.document['native_drive_rows']),key=lambda row:row['electrode_id'])
         identity=dict(schema_version=1,role='simion_static_world_operating_identity',spatial_operator={'fixture':'bound'},voltages=vector)
         identity['identity_sha256']=canonical_json_sha256(identity)
@@ -104,7 +105,7 @@ class StaticWorldModelTests(unittest.TestCase):
         from pathlib import Path
         from msplatform.adapters.simion.native_plans import plan_model_preparation
         from msplatform.adapters.simion.resources import STRUCTURAL_SEEDS
-        model=compile_prepared_model(self.compiled,self.assembly.components_resolved,drive=self.drive,physics=RF_PHYSICS)
+        model=compile_admitted_prepared_model(self.compiled,self.assembly.components_resolved,drive=self.drive,physics=RF_PHYSICS)
         base=Path.cwd()/'world-plan-only'
         seed=dict(path=str(base/'seed.iob'),bytes=STRUCTURAL_SEEDS[1][0],sha256=STRUCTURAL_SEEDS[1][1])
         def rec(name):return dict(path=str(base/name),bytes=1,sha256='a'*64)
@@ -117,9 +118,10 @@ class StaticWorldModelTests(unittest.TestCase):
 
     def test_neutral_geometry_and_model_plan_propagate_surface_state(self):
         from pathlib import Path
-        from msplatform.adapters.simion.geometry_plan import plan_geometry_build, plan_model_preparation
+        from msplatform.adapters.simion.geometry_plan import plan_geometry_build
+        from msplatform.adapters.simion.native_plans import plan_model_preparation
         from msplatform.adapters.simion.resources import STRUCTURAL_SEEDS
-        model=compile_prepared_model(self.compiled,self.assembly.components_resolved,drive=self.drive,physics=RF_PHYSICS)
+        model=compile_admitted_prepared_model(self.compiled,self.assembly.components_resolved,drive=self.drive,physics=RF_PHYSICS)
         root=Path.cwd()/'neutral-state-plan'
         seed=dict(path=str(root/'seed.iob'),bytes=STRUCTURAL_SEEDS[1][0],sha256=STRUCTURAL_SEEDS[1][1])
         geometry=plan_geometry_build(self.compiled,run_directory=root,seed_record=seed,native_path_resource=root/'path.lua')
@@ -174,7 +176,7 @@ class StaticWorldModelTests(unittest.TestCase):
         from msplatform.adapters.simion.rf_tracing_program import render_rf_controls
         _,rf_model,packet,clocks,policy,numerics=rf_tracing_case()
         drive=copy.deepcopy(self.drive);drive['clock']=rf_model.document['drive']['clock'];drive['clock']['phase_reference_instrument_time_us']=12.5
-        model=compile_prepared_model(self.compiled,self.assembly.components_resolved,drive=drive,physics=RF_PHYSICS)
+        model=compile_admitted_prepared_model(self.compiled,self.assembly.components_resolved,drive=drive,physics=RF_PHYSICS)
         for row in packet['rows']:row['frame_id']='toy_local'
         for row in packet['mother']['records'].values():row['frame_id']='toy_local'
         numerics.pop('rf_steps_per_period')

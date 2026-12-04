@@ -82,7 +82,8 @@ class CurrentAssemblyGeometryTests(unittest.TestCase):
 
     def test_three_rf_generic_geometry_and_distinct_physical_drives(self):
         from msplatform.components.rf_multipole.drive import scientific_multipole_drive
-        from msplatform.adapters.simion.prepared_model import compile_prepared_model, RF_PHYSICS
+        from msplatform.adapters.simion.prepared_model import RF_PHYSICS
+        from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
         product, members, numerics = current_rf_chain()
         original = copy.deepcopy((product, numerics))
         with patch('subprocess.Popen', side_effect=AssertionError('native')), \
@@ -96,7 +97,7 @@ class CurrentAssemblyGeometryTests(unittest.TestCase):
         groups = {name: scientific_multipole_drive(source) for name, source in product.components_resolved.items()}
         drive = dict(groups=groups, clock=dict(clock_epoch_id='geometry_test', authority_sha256='0'*64,
                                              phase_reference_instrument_time_us=0.))
-        model = compile_prepared_model(compiled, product.components_resolved, drive=drive, physics=RF_PHYSICS)
+        model = compile_admitted_prepared_model(compiled, product.components_resolved, drive=drive, physics=RF_PHYSICS)
         self.assertEqual(len(model.document['native_drive_rows']), 24)
         for index, name in enumerate(('q_z', 'q_a', 'q_m')):
             self.assertEqual({row['frequency_hz'] for row in groups[name].values()}, {1000000. + index*100000.})

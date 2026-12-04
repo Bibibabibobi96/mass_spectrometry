@@ -13,8 +13,8 @@ from tests.contracts.test_support import (
 )
 from msplatform import assembly, components
 from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_geometry
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.adapters.simion.prepared_model import (
-    compile_prepared_model,
     render_model_configuration,
     RF_PHYSICS,
 )
@@ -102,7 +102,7 @@ class DynamicWorldTests(unittest.TestCase):
             },
         )
         return (
-            compile_prepared_model(
+            compile_admitted_prepared_model(
                 geometry, obj.components_resolved, drive=drive, physics=RF_PHYSICS
             ),
             geometry,
@@ -170,7 +170,7 @@ class DynamicWorldTests(unittest.TestCase):
             else:
                 bad["groups"]["first"]["body"]["kind"] = "unknown"
             with self.subTest(mutate=mutate), self.assertRaises(ValueError):
-                compile_prepared_model(
+                compile_admitted_prepared_model(
                     geometry, obj.components_resolved, drive=bad, physics=RF_PHYSICS
                 )
         from msplatform.adapters.simion.assembly_fields import plan_fields_execution

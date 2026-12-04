@@ -192,20 +192,30 @@ def _compile_rf_ip_model(compiled: CompiledSimionGeometry, components: Mapping[s
     document['model_identity_sha256'] = canonical_json_sha256(document).lower()
     return CompiledPreparedModel(json.dumps(document, sort_keys=True, separators=(',', ':'), allow_nan=False))
 
-def _compile_static_world_model(compiled, components, *, drive, physics):
-    """Bind a complete static voltage workpoint to revalidated world geometry."""
-    from types import SimpleNamespace
-    from msplatform.adapters.simion.generic_geometry import compile_generic_collision_geometry
+def _compile_static_raw_model(compiled, components, *, drive, physics, canonical_plan, admitted_neutral_members):
+    """Bind a workpoint to the exact upstream-admitted raw neutral geometry."""
+    from msplatform.adapters.simion import generic_geometry
+
     geometry = compiled.frontend_geometry
+    if 'producer_validated_members' in geometry:
+        raise ValueError('published neutral model requires its producer admission')
     snapshot = geometry['source_snapshot']
-    if components != snapshot['components_resolved']:
+    multi = geometry['role'] == 'simion_neutral_multi_domain_collision_geometry'
+    if not multi and components != snapshot['components_resolved']:
         raise ValueError('static world model providers differ from the source snapshot')
-    rebuilt = compile_generic_collision_geometry(SimpleNamespace(**copy.deepcopy(snapshot)), numerics=dict(
-        representation='neutral_world_collision', domain=geometry['domain'], pitch_mm=geometry['pitch_mm'],
-        boundary=geometry['boundary'], metal_witnesses=geometry['metal_witnesses'],
-        void_witnesses=geometry['void_witnesses']))
-    if rebuilt != compiled:
-        raise ValueError('static world geometry differs from its canonical source snapshot')
+    if (not isinstance(canonical_plan, Mapping) or canonical_plan != snapshot['composition_plan']
+            or not isinstance(admitted_neutral_members, tuple) or not admitted_neutral_members):
+        raise ValueError('raw neutral model requires admitted canonical plan and members')
+    if multi:
+        render = generic_geometry._compile_multi_from_members
+        numerics = generic_geometry._multi_numerics(geometry)
+        message = 'multi-domain geometry differs from canonical source'
+    else:
+        render = generic_geometry._compile_generic_from_members
+        numerics = generic_geometry._neutral_numerics(geometry)
+        message = 'static world geometry differs from its canonical source snapshot'
+    if render(copy.deepcopy(snapshot), numerics=numerics, members=admitted_neutral_members) != compiled:
+        raise ValueError(message)
     return _finish_static_world_model(compiled, components, drive=drive, physics=physics)
 
 
@@ -382,19 +392,15 @@ def _compile_split_model(compiled, components, *, drive, physics, split_facts):
     return CompiledPreparedModel(json.dumps(document, sort_keys=True, separators=(",", ":"), allow_nan=False))
 
 def compile_prepared_model(compiled: CompiledSimionGeometry, components_resolved: Mapping[str, dict], *,
-                           drive: Mapping[str, Any], physics: Mapping[str, Any], split_facts=None, canonical_plan=None) -> CompiledPreparedModel:
+                           drive: Mapping[str, Any], physics: Mapping[str, Any], split_facts=None,
+                           canonical_plan=None, admitted_neutral_members=None) -> CompiledPreparedModel:
     """Return a complete physical-drive snapshot, not a solved/published artifact."""
     if compiled.frontend_geometry.get("role") == "simion_split_oa_tof_geometry":
         return _compile_split_model(compiled, components_resolved, drive=drive, physics=physics, split_facts=split_facts)
-    if compiled.frontend_geometry.get('role') == 'simion_neutral_multi_domain_collision_geometry':
-        from msplatform.adapters.simion.generic_geometry import compile_generic_multi_domain_geometry, _multi_numerics
-        from types import SimpleNamespace
-        snapshot=compiled.frontend_geometry['source_snapshot']
-        if compile_generic_multi_domain_geometry(SimpleNamespace(**copy.deepcopy(snapshot)),numerics=_multi_numerics(compiled.frontend_geometry)) != compiled:
-            raise ValueError('multi-domain geometry differs from canonical source')
-        return _finish_static_world_model(compiled,components_resolved,drive=drive,physics=physics)
-    if compiled.frontend_geometry.get('role') == 'simion_neutral_world_collision_geometry':
-        return _compile_static_world_model(compiled, components_resolved, drive=drive, physics=physics)
+    if compiled.frontend_geometry.get('role') in {'simion_neutral_world_collision_geometry',
+                                                 'simion_neutral_multi_domain_collision_geometry'}:
+        return _compile_static_raw_model(compiled, components_resolved, drive=drive, physics=physics,
+            canonical_plan=canonical_plan, admitted_neutral_members=admitted_neutral_members)
     if compiled.frontend_geometry.get('role') == 'simion_ip_mr_complete_geometry':
         from .ip_prepared_model import compile_ip_mr_model
         return compile_ip_mr_model(compiled, components_resolved, drive=drive, physics=physics)

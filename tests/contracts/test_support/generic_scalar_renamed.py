@@ -79,7 +79,8 @@ class GenericScalarTests(unittest.TestCase):
             },
         )
         from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_geometry
-        from msplatform.adapters.simion.prepared_model import compile_prepared_model, RF_PHYSICS
+        from msplatform.adapters.simion.prepared_model import RF_PHYSICS
+        from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 
         numerics = dict(
             representation="neutral_world_collision",
@@ -98,7 +99,7 @@ class GenericScalarTests(unittest.TestCase):
             numerics["domain"]["maximum_mm"][2] = 10
             numerics["metal_witnesses"][1]["gu"] = [5, 5, 10]
         compiled = compile_geometry(self.assembly, numerics=numerics)
-        self.model = compile_prepared_model(
+        self.model = compile_admitted_prepared_model(
             compiled,
             self.assembly.components_resolved,
             drive=self.drive,

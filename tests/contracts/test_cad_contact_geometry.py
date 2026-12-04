@@ -128,6 +128,7 @@ class ContactGeometryTests(unittest.TestCase):
     def test_authored_and_sealed_world_and_multidomain_reject_contact_mismatch(self):
         from math import inf, nextafter
         from msplatform.adapters.simion import prepared_model as model
+        from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
         from msplatform.applications.capability_planning import compile_admitted_simion_geometry
         from msplatform.applications.simion_operations import _seal_neutral_geometry_for_publication, admit_published_neutral_layout
 
@@ -142,7 +143,7 @@ class ContactGeometryTests(unittest.TestCase):
             sealed = _seal_neutral_geometry_for_publication(compiled)
             canonical = admit_published_neutral_layout(sealed)
             for form, build in (
-                ('authored', lambda voltage: model.compile_prepared_model(compiled, components, drive=voltage,
+                ('authored', lambda voltage: compile_admitted_prepared_model(compiled, components, drive=voltage,
                                                                           physics=model.RF_PHYSICS)),
                 ('published', lambda voltage: model._compile_static_world_published_model(
                     sealed, components, drive=voltage, physics=model.RF_PHYSICS,

@@ -7,7 +7,8 @@ from pathlib import Path
 
 from tests.contracts import test_neutral_ip_primitives as fixture
 from tests.components.ion_processor.test_functional import HS1_SOURCE_FIXTURE
-from msplatform.adapters.simion.prepared_model import RF_PHYSICS, compile_prepared_model
+from msplatform.adapters.simion.prepared_model import RF_PHYSICS
+from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
 from msplatform.applications.ip_hs1_admission import prepare_neutral_ip_hs1
 from msplatform.contracts.gas import BoxDomain
 from tests.contracts.test_support.ip_hs1_author import environment_record
@@ -28,10 +29,10 @@ class NeutralCanonicalHs1Tests(unittest.TestCase):
         point=json.loads((SOURCE/'src/msplatform/components/ion_processor/config/native_operating_point.json').read_text(encoding='utf8'))
         electrodes=assembly.components_resolved['ion_processor']['projection']['electrodes']
         drive={'clock':dict(epoch,phase_reference_instrument_time_us=0.),'ip_schedule':{'baseline':assembly.components_source['ion_processor']['baseline'],'native_operating_point':point,'clock':epoch},'groups':{'ion_processor':{e['name']:{'kind':'ip_schedule','schedule_index':e['electrode_id']} for e in electrodes}}}
-        model=compile_prepared_model(geometry,assembly.components_resolved,drive=drive,physics=RF_PHYSICS)
+        model=compile_admitted_prepared_model(geometry,assembly.components_resolved,drive=drive,physics=RF_PHYSICS)
         keyed_drive=copy.deepcopy(drive)
         keyed_drive['ip_schedules']={'ion_processor':keyed_drive.pop('ip_schedule')}
-        keyed_model=compile_prepared_model(geometry,assembly.components_resolved,drive=keyed_drive,physics=RF_PHYSICS)
+        keyed_model=compile_admitted_prepared_model(geometry,assembly.components_resolved,drive=keyed_drive,physics=RF_PHYSICS)
         domain=geometry.frontend_geometry['domain']
         grid={'frame_id':domain['frame_id'],'origin_mm':domain['minimum_mm'],'pitch_mm':[b-a for a,b in zip(domain['minimum_mm'],domain['maximum_mm'],strict=True)],'dimensions':[2,2,2]}
         with tempfile.TemporaryDirectory() as directory:

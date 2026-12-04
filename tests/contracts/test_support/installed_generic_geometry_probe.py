@@ -12,7 +12,7 @@ def run_dynamic(root, product, compiled, packet, clocks, propagation, lua_provid
     import sysconfig
     from msplatform.adapters.comsol import assembly_geometry, assembly_electrostatic_model
     from msplatform.adapters.simion import resources
-    from msplatform.applications import linear_scalar_fields
+    from msplatform.applications import linear_scalar_fields, prepared_model_admission
     from msplatform.adapters.simion import (prepared_model as model, rf_tracing_program, tracing_execution)
     from msplatform.applications import neutral_sampled_fields as neutral_sampled_field
     from msplatform.adapters.simion import tracing_units
@@ -27,7 +27,7 @@ def run_dynamic(root, product, compiled, packet, clocks, propagation, lua_provid
     lua = Path(lua_provider['path']).resolve(strict=True)
 
     purelib = Path(sysconfig.get_paths()['purelib']).resolve()
-    for module in (assembly_geometry, assembly_electrostatic_model, model, linear_scalar_fields,
+    for module in (assembly_geometry, assembly_electrostatic_model, model, linear_scalar_fields, prepared_model_admission,
                    neutral_sampled_field, rf_tracing_program, tracing_execution, tracing_units, tracing_recovery, unit_records,
                    tracing_collection, resources):
         assert Path(module.__file__).resolve().is_relative_to(purelib), module.__file__
@@ -46,7 +46,7 @@ def run_dynamic(root, product, compiled, packet, clocks, propagation, lua_provid
             'first': {'body': dict(kind='rf', waveform='sine', frequency_hz=1e6, phase_rad=0.0,
                 rf_amplitude_v=3.0, polarity=1, common_mode_v=2.0, dc_v=0.0)},
             'second': {'body': dict(kind='pulse', off_voltage_v=-2.0, on_voltage_v=5.0)}})
-    dynamic = model.compile_prepared_model(compiled, product.components_resolved, drive=drive, physics=model.RF_PHYSICS)
+    dynamic = prepared_model_admission.compile_admitted_prepared_model(compiled, product.components_resolved, drive=drive, physics=model.RF_PHYSICS)
     document = model.require_prepared_model(dynamic)
     vectors = {'one': {'first': 1.0, 'second': 0.0}, 'two': {'first': 0.0, 'second': 1.0}}
     samples = {}
@@ -200,11 +200,12 @@ def run(root, lua_provider):
     from msplatform import examples, particle_release
     from msplatform.adapters.simion import rf_tracing_program
     from msplatform.adapters.simion import prepared_model as model, tracing_execution
+    from msplatform.applications import prepared_model_admission
     from msplatform.adapters.simion import assembly_fields as field_execution
     from msplatform.adapters.simion.resources import native_resource_path
     from msplatform.io.manifest_records import file_record
     from importlib.resources import files
-    for selected_module in (model,field_execution,tracing_execution,rf_tracing_program,examples,particle_release):
+    for selected_module in (model,prepared_model_admission,field_execution,tracing_execution,rf_tracing_program,examples,particle_release):
         assert Path(selected_module.__file__).resolve().is_relative_to(purelib), selected_module.__file__
     for name in ('model_drive.lua','rf_drive.lua','rf_tracing.lua','export_detached_standalone_pa.lua','audit_static_operating_pa.lua'):
         assert native_resource_path(name).resolve().is_relative_to(purelib), name
@@ -217,7 +218,7 @@ def run(root, lua_provider):
     clock=dict(packet['clock'],phase_reference_instrument_time_us=0.)
     drive=dict(clock=clock,groups={'first':{'body':dict(kind='static',voltage_v=1.25)},
                                   'second':{'body':dict(kind='static',voltage_v=0.)}})
-    prepared=model.compile_prepared_model(compiled,product.components_resolved,drive=drive,physics=model.RF_PHYSICS)
+    prepared=prepared_model_admission.compile_admitted_prepared_model(compiled,product.components_resolved,drive=drive,physics=model.RF_PHYSICS)
     doc=model.require_prepared_model(prepared)
     assert doc['field_status']=='not_solved' and doc['drive']==drive
     mapped={(row['instance_id'],row['electrode_group_id']):row['native_targets'][0]['electrode_id'] for row in doc['native_drive_rows']}
@@ -258,13 +259,13 @@ def run_neutral_ip(root, lua_provider):
     from msplatform.adapters.simion import resources
     from msplatform.adapters.simion import prepared_model as model
     from msplatform.adapters.simion import rf_tracing_program
-    from msplatform.applications import linear_scalar_fields
+    from msplatform.applications import linear_scalar_fields, prepared_model_admission
 
     from msplatform.io.manifest_records import verify_record
 
     purelib = Path(sysconfig.get_paths()['purelib']).resolve()
     for module in (assembly, components, assembly_geometry, assembly_electrostatic_model, model,
-                   linear_scalar_fields, rf_tracing_program, resources):
+                   linear_scalar_fields, prepared_model_admission, rf_tracing_program, resources):
         assert Path(module.__file__).resolve().is_relative_to(purelib), module.__file__
     fixture = json.loads((Path(root) / 'installed_neutral_ip_fixture.json').read_text(encoding='utf8'))
     component = components.resolve_component(fixture['request'])
@@ -278,7 +279,7 @@ def run_neutral_ip(root, lua_provider):
         ip_schedule=dict(baseline=product.components_source['ion_processor']['baseline'],
                          native_operating_point=fixture['operating_point'], clock=clock),
         groups={'ion_processor': {e['name']: dict(kind='ip_schedule', schedule_index=e['electrode_id']) for e in electrodes}})
-    prepared = model.compile_prepared_model(compiled, product.components_resolved, drive=drive, physics=model.RF_PHYSICS)
+    prepared = prepared_model_admission.compile_admitted_prepared_model(compiled, product.components_resolved, drive=drive, physics=model.RF_PHYSICS)
     document = model.require_prepared_model(prepared)
     snapshot = dict(composition_plan=product.composition_plan, components_resolved=product.components_resolved,
                     components_source=product.components_source)

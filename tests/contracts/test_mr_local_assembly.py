@@ -16,7 +16,8 @@ class MrLocalAssemblyTests(unittest.TestCase):
         # Pure geometry/model only; the zero workpoint is a software test input,
         # not an instrument field, refinement, native run or precision claim.
         from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_geometry
-        from msplatform.adapters.simion.prepared_model import RF_PHYSICS, compile_prepared_model, require_prepared_model
+        from msplatform.adapters.simion.prepared_model import RF_PHYSICS, require_prepared_model
+        from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
         author = json.loads((ROOT / 'tests/contracts/test_support/ip_mr_current_requests.json').read_text(encoding='utf-8'))
         providers = {key: resolve_component(value) for key, value in author['component_requests'].items()}
         assembly = assemble(author['composition'], providers, local_scope=dict(instance_ids=['mrtof'],
@@ -35,7 +36,7 @@ class MrLocalAssemblyTests(unittest.TestCase):
         groups = {'mrtof': {name: dict(kind='static', voltage_v=0.) for name in fixture['points_mm']}}
         clock = json.loads((ROOT / 'src/msplatform/examples/oa_split_tof_native_small_v1.json').read_text(encoding='utf-8'))['release']['clock']
         clock['phase_reference_instrument_time_us'] = 0.
-        model = compile_prepared_model(geometry, assembly.components_resolved,
+        model = compile_admitted_prepared_model(geometry, assembly.components_resolved,
                                        drive=dict(groups=groups, clock=clock), physics=RF_PHYSICS)
         document = require_prepared_model(model)
         self.assertEqual(document['field_status'], 'not_solved')

@@ -233,7 +233,6 @@ def admit_linear_samples(
     from msplatform.adapters.simion.prepared_model import (
         require_prepared_model,
         model_geometry,
-        compile_prepared_model,
         _compile_static_world_published_model,
     )
     from msplatform.applications.field_admission import load_field_model
@@ -262,7 +261,9 @@ def admit_linear_samples(
             canonical_neutral_layout=admit_published_neutral_layout(geometry),
         )
     else:
-        rebuilt = compile_prepared_model(geometry, assembly.components_resolved, **workpoint)
+        from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
+
+        rebuilt = compile_admitted_prepared_model(geometry, assembly.components_resolved, **workpoint)
     if require_prepared_model(rebuilt) != document:
         raise ValueError("model drive differs from canonical Assembly")
     drive = document["drive"]
