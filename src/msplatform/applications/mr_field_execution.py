@@ -25,7 +25,7 @@ def run_provider(context: ExecutionContext, *, artifact_store: ArtifactStore,
         raise ValueError('MR scientific children require the active condition Store scope')
     if kind == 'field_comsol':
         from msplatform.applications import mr_corridor_field as provider
-        resource = 'adapters/comsol/launcher/run_corridor_field_provider.ps1'
+        resource = 'applications/resources/run_corridor_field_provider.ps1'
         mode, software = 'same_mesh_ps_field_provider', ['COMSOL=6.4', 'MATLAB=R2025b', 'Python 3.11']
         required = {'WorkspaceRoot', 'ArtifactRoot'}
     elif kind == 'field_simion':
