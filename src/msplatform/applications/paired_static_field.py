@@ -14,6 +14,7 @@ from msplatform.adapters.comsol.paired_static_model_source import (
 from msplatform.adapters.comsol.paired_static_execution import run_paired_static_comsol
 from msplatform.applications.paired_static_preparation import prepare
 from msplatform.adapters.comsol.paired_static_model import paired_comsol_inputs
+from msplatform.adapters.comsol.tool_paths import comsol_tool_paths
 from msplatform.applications.paired_static_simion import run_paired_static_simion
 from msplatform.applications.simion_source_admission import guard_simion_native_source
 from msplatform.adapters.simion.paired_static_sample_facts import read_sample_facts as read_simion_sample_facts
@@ -23,6 +24,7 @@ from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.native_source_guard import store_manifest_asset
 from msplatform.execution.owner import current_managed_native_store, run_managed_stage, standalone_native_store
 from msplatform.execution.stage_policy import read_stage_policy
+from msplatform.io.executable_files import missing_executable_files
 from msplatform.io.file_identity import guarded_file_identity
 from msplatform.io.strict_json import load_json_object
 from msplatform.io.manifest_records import file_record, record_path, validate_file_record, verify_record
@@ -83,6 +85,12 @@ def execute_paired_static_field(bvp_request_path, source_kind, source_manifest, 
             saved_samples = guards.enter_context(guard_paired_saved_samples(artifact_store, source_manifest))
             commitments.extend(saved_samples[name] for name in ('manifest', 'plan', 'samples', 'facts'))
         native_operations = ['paired_simion'] if saved_samples else ['paired_simion', 'paired_comsol']
+        selected_paths = {'simion': context.tools.get('simion')}
+        if 'paired_comsol' in native_operations:
+            selected_paths.update(comsol_tool_paths(context.tools))
+        missing = missing_executable_files(selected_paths)
+        if missing:
+            raise ValueError('paired static execution requires explicit tool: ' + ', '.join(missing))
         scope = current_managed_native_store()
         standalone = scope is None
         if standalone:

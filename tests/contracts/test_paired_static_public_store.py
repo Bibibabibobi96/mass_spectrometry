@@ -49,6 +49,8 @@ class PairedStaticPublicStoreTests(unittest.TestCase):
                 **{'class':'solver_review'},reason='inert paired public fixture'))})),encoding='utf8')
             simion=root/'simion_stub.py';simion.write_text(INERT,encoding='utf8')
             comsol=root/'comsol_stub.py';comsol.write_text(COMSOL_STUB,encoding='utf8')
+            (root/'bin').mkdir()
+            (root/'bin'/'matlab.exe').touch()
             context=ExecutionContext(workspace=root/'study',python_executable=Path(sys.executable),
                 powershell_executable=Path(shutil.which('pwsh')),tools={'simion':Path(sys.executable),
                 'comsol_launcher':Path(sys.executable),'matlab_root':root},host_state_path=root/'host.sqlite3',
@@ -198,6 +200,8 @@ class PairedPreparedRecoveryTests(unittest.TestCase):
             simion=root/'simion_stub.py';simion.write_text(INERT,encoding='utf8')
             failure=root/'failure_stub.py';failure.write_text(PREPARED_FAILURE,encoding='utf8')
             reopen=root/'reopen_stub.py';reopen.write_text(PREPARED_REOPEN,encoding='utf8')
+            (root/'bin').mkdir()
+            (root/'bin'/'matlab.exe').touch()
             context=ExecutionContext(workspace=root/'study',python_executable=Path(sys.executable),
                 powershell_executable=Path(shutil.which('pwsh')),tools={'simion':Path(sys.executable),
                 'comsol_launcher':Path(sys.executable),'matlab_root':root},host_state_path=root/'host.sqlite3',

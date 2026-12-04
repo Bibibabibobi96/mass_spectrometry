@@ -2,6 +2,8 @@
 import json
 from pathlib import Path
 import tempfile
+from contextlib import nullcontext
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -25,6 +27,13 @@ class PairedStaticWorkflowAdmissionTests(unittest.TestCase):
             policy = root / 'policy.json'
             policy.write_text('{}', encoding='utf8')
             stage = {'artifact_retention': {}, 'limits': {}}
+            simion = root / 'simion.exe'
+            launcher = root / 'comsol-launcher.ps1'
+            matlab = root / 'matlab' / 'bin' / 'matlab.exe'
+            matlab.parent.mkdir(parents=True)
+            simion.touch()
+            launcher.touch()
+            context = SimpleNamespace(tools={'simion': simion, 'comsol_launcher': launcher, 'matlab_root': matlab.parent.parent})
             def owner(context, **kwargs):
                 self.assertIs(kwargs['artifact_store'], store)
                 self.assertEqual(len(kwargs['commitment_inputs']), 7)
@@ -37,11 +46,43 @@ class PairedStaticWorkflowAdmissionTests(unittest.TestCase):
             with patch(_OPERATION + 'current_managed_native_store', return_value={'store': store}), \
                  patch(_OPERATION + 'read_stage_policy', return_value=(stage, {'path': str(policy)})), \
                  patch(_OPERATION + 'run_managed_stage', side_effect=owner):
-                result = calculate(PairedStaticFieldRequest(path), context=None, artifact_store=store, run_id='paired-fixture', committed_new_bytes=1024)
+                with self.assertRaisesRegex(ValueError, 'requires explicit tool: matlab$'):
+                    calculate(PairedStaticFieldRequest(path), context=context, artifact_store=store,
+                              run_id='paired-unavailable', committed_new_bytes=1024)
+                matlab.touch()
+                result = calculate(PairedStaticFieldRequest(path), context=context, artifact_store=store, run_id='paired-fixture', committed_new_bytes=1024)
                 self.assertEqual(result['fixture'], 'mock_owner')
                 model_path.write_text('{}', encoding='utf8')
                 with self.assertRaises((AssertionError, ValueError)):
-                    calculate(PairedStaticFieldRequest(path), context=None, artifact_store=store, run_id='paired-tampered', committed_new_bytes=1024)
+                    calculate(PairedStaticFieldRequest(path), context=context, artifact_store=store, run_id='paired-tampered', committed_new_bytes=1024)
+
+    def test_selected_saved_samples_never_probe_comsol_tools(self):
+        class SimionOnly(dict):
+            def get(self, key, *default):
+                if key != 'simion':
+                    raise AssertionError(f'not a selected executable: {key}')
+                return super().get(key, *default)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fixture = preparation.PairedAcceleratorStaticFieldPrepareTests()
+            store = ArtifactStore(root / 'store')
+            document, _, _ = fixture._store_request(root, store)
+            path = fixture._write_request(root, document)
+            simion = root / 'simion.exe'
+            simion.touch()
+            context = SimpleNamespace(tools=SimionOnly(simion=simion))
+            request = PairedStaticFieldRequest(path, 'saved_samples', root / 'recorded.json')
+            saved = dict.fromkeys(('manifest', 'plan', 'samples', 'facts'), {})
+            with patch(_OPERATION + 'read_stage_policy', return_value=({'artifact_retention': {}, 'limits': {}}, {})), \
+                 patch(_OPERATION + 'current_managed_native_store', return_value={'store': store}), \
+                 patch(_OPERATION + 'guard_paired_saved_samples', return_value=nullcontext(saved)) as source, \
+                 patch(_OPERATION + 'run_managed_stage', return_value={'status': 'success'}) as owner:
+                result = calculate(request, context=context, artifact_store=store,
+                                   run_id='paired-saved', committed_new_bytes=1024)
+                self.assertEqual(result['status'], 'success')
+                source.assert_called_once()
+                self.assertEqual(owner.call_args.kwargs['expected_operation_ids'], ['paired_simion', 'paired_analysis'])
 
     def test_rejects_unpublished_and_failed_parent(self):
         from msplatform.io.manifest_records import file_record

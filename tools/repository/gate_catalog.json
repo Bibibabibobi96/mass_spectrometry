@@ -2030,6 +2030,19 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [{"regex": "^src/msplatform/(?:applications/oa_saved_transverse_field|adapters/comsol/(?:tool_paths|oa_transverse_sampling)|io/executable_files)\\.py$", "reason": "oa_transverse_sampling_tools_changed"}],
+            "modules": [
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_saved_transverse_sampling.py",
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_accelerator_transverse_field_uniformity.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"regex": "^src/msplatform/(?:io/executable_files|adapters/comsol/tool_paths)\\.py$", "reason": "paired_static_selected_field_tools_changed"}],
+            "modules": ["tests/contracts/test_paired_static_workflow.py"],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [{"regex": "^src/msplatform/(?:io/executable_files|adapters/comsol/tool_paths)\\.py$", "reason": "comsol_selected_livelink_field_tools_changed"}],
             "modules": [
               "tests/contracts/test_assembly_scalar_owner_fill.py",
