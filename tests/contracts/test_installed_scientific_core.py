@@ -2314,7 +2314,11 @@ uniform_cli=subprocess.run(sds_cli+['sds-prepare-uniform',*sds_common_args,*unif
     '--output-dir',str(uniform_cli_output)],cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30,check=False)
 assert uniform_cli.returncode==0,uniform_cli.stdout+uniform_cli.stderr
 assert json.loads(uniform_cli.stdout)['physical_model']==uniform_receipt['physical_model']
-assert (uniform_output/'input/cylindrical_particle_source.csv').read_bytes()==(uniform_cli_output/'input/cylindrical_particle_source.csv').read_bytes()
+sds_source_author = 'input/cylindrical_particle_source.json'
+obsolete_sds_source = 'input/cylindrical_particle_source.csv'
+assert (uniform_output/sds_source_author).read_bytes()==(uniform_cli_output/sds_source_author).read_bytes()
+assert cone_preparation.read_sds_source_states(uniform_output/sds_source_author)==cone_preparation.read_sds_source_states(uniform_cli_output/sds_source_author)
+assert not any((directory/obsolete_sds_source).exists() for directory in (uniform_output,uniform_cli_output))
 
 from msplatform.results.gas_field import read_gas_field as read_cone_gas
 from msplatform.applications.dual_cone_native import admit_sds_gas_field as admit_cone_gas
@@ -2341,9 +2345,7 @@ with guard_cone_gas(gm_gas_reference,expected_kind='gas_field',expected_artifact
         source_registration=source_registration.to_contract())
 assert 'gem' not in dual_source_receipt['inputs']
 assert not list(dual_source_only.rglob('*.gem')) and not list(dual_source_only.rglob('*.pa*'))
-import csv as dual_source_csv_reader
-with (dual_source_only/'input/cylindrical_particle_source.csv').open(newline='') as stream:
-    dual_source_rows=list(dual_source_csv_reader.DictReader(stream))
+dual_source_rows=cone_preparation.read_sds_source_states(dual_source_only/sds_source_author)
 assert len(dual_source_rows)==100 and [int(row['particle_id']) for row in dual_source_rows]==list(range(1,101))
 for name in ('model_drive.lua','pulse_timing_hook.lua','voltage_waveforms.lua'):
     record=dual_source_receipt['inputs']['model_resource_'+name]
@@ -2351,7 +2353,9 @@ for name in ('model_drive.lua','pulse_timing_hook.lua','voltage_waveforms.lua'):
     assert pathlib.Path(record['frozen_path']).read_bytes()==pathlib.Path(record['source_path']).read_bytes()
 assert (dual_source_only/'solver/simion/model_drive_configuration.lua').is_file()
 assert 'model_configuration=' in (dual_source_only/'solver/simion/run_config.lua').read_text()
-assert (placed_source_only/'input/cylindrical_particle_source.csv').read_bytes()==(dual_source_only/'input/cylindrical_particle_source.csv').read_bytes()
+assert (placed_source_only/sds_source_author).read_bytes()==(dual_source_only/sds_source_author).read_bytes()
+assert cone_preparation.read_sds_source_states(placed_source_only/sds_source_author)==dual_source_rows
+assert not any((directory/obsolete_sds_source).exists() for directory in (dual_source_only,placed_source_only))
 assert json.loads((placed_source_only/'input/placement.json').read_text())==placed_transform.to_contract()
 assert json.loads((placed_source_only/'input/source_to_device.json').read_text())==registration.to_contract()
 assert 'device_placement=' in (placed_source_only/'solver/simion/run_config.lua').read_text()
@@ -4332,9 +4336,12 @@ for case in fixture['recorded_joint_diagnostics']:
     assert result['birth_clock_projection']['projected_particle_ids']==[7]
     assert result['qualification']=='descriptive_diagnostics_only_no_whole_beam_acceptance_or_performance_pass'
     assert len(list(output.glob('*.png')))==4 and len(list(output.glob('*.svg')))==4
-    with (output/'loss_acceptance.csv').open(newline='') as stream: rows=list(csv.DictReader(stream))
-    assert {int(row['particle_id']) for row in rows}=={1,7,9}
-    assert next(row for row in rows if row['particle_id']=='9')['source_position_x_mm']==''
+    from msplatform.results.mr_joint_output import open_joint_diagnostic_table
+    with open_joint_diagnostic_table(file_record(output/'diagnostics_receipt.json','required_evidence'), 'loss_acceptance') as (schema,batches):
+        rows=[row for batch in batches for row in batch.to_pylist()]
+    assert {row['particle_id'] for row in rows}=={1,7,9}
+    assert next(row for row in rows if row['particle_id']==9)['source_position_x_mm'] is None
+    assert not (output/'loss_acceptance.csv').exists()
     assert all(hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()==digest for path,digest in case['input_sha256'].items())
     binding=pathlib.Path(case['binding']); backup=binding.with_suffix('.absent')
     binding.rename(backup)
