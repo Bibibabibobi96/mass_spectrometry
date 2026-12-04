@@ -8,6 +8,25 @@ ROOT=Path(__file__).resolve().parents[2]
 
 class ScientificEventIoTests(unittest.TestCase):
 
+    def test_mr_csv_particle_id_remains_exact_before_typed_publication(self):
+        from msplatform.adapters.simion.mr_observations import read_scientific_events
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            log = root / "active.log"
+            log.write_text("status,Fly completed. 1 splats\n", encoding="utf-8")
+            events = root / "events.csv"
+            for token in ("9007199254740993", "9.007199254740993e15"):
+                events.write_text(f"kind,ion,n,t_us,z_mm\nturn,{token},1,1.25,2.5\n", encoding="utf-8")
+                rows, completions, _ = read_scientific_events(log, scientific_event_output={"events_path": str(events)})
+                self.assertEqual(rows[0]["ion"], 9007199254740993)
+                self.assertIs(type(rows[0]["ion"]), int)
+                self.assertEqual(completions[0].splats, 1)
+            for token in ("9007199254740993.1", "9223372036854775808", "NaN"):
+                events.write_text(f"kind,ion,n,t_us,z_mm\nturn,{token},1,1.25,2.5\n", encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "invalid_particle_id_or_time"):
+                    read_scientific_events(log, scientific_event_output={"events_path": str(events)})
+
     def test_stream_header_and_malformed_rows(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'events.csv'

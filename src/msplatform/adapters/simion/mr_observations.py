@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import csv
+from decimal import Decimal, InvalidOperation
 import re
 from pathlib import Path
 from typing import Any
@@ -48,6 +49,17 @@ def read_scientific_events(log_path: Path, *, scientific_event_output: dict[str,
             event = {}
             for key, value in row.items():
                 if value == "":
+                    continue
+                if key == "ion":
+                    # Decode the wire identity before any binary64 conversion.
+                    try:
+                        particle_id = Decimal(value)
+                        if (not particle_id.is_finite() or not 1 <= particle_id <= 2**63 - 1
+                                or particle_id != particle_id.to_integral_value()):
+                            raise ValueError
+                    except (InvalidOperation, ValueError) as error:
+                        raise ValueError(f"invalid_particle_id_or_time at CSV row {number}") from error
+                    event[key] = int(particle_id)
                     continue
                 try:
                     event[key] = float(value) if key != "kind" else value
