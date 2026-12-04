@@ -45,3 +45,9 @@ failure handling and stage/output criteria remain in the COMSOL implementation g
 `7c272feb442945b2a415e1673a760e66ae098243`。
 
 [历史索引](../../../../docs/history/projects/transverse_helical_filament_wehnelt_electron_gun/README.md)集中列出已冻结实验、迁移和旧方案；需要追溯证据时按需进入。
+
+### STEP 几何
+
+组件 STEP 通过平台公共 CAD 导出生成一个文件，包含灯丝、Wehnelt 杯和阳极盘三个具名独立实体；不包含真空计算域。装配导出使用 Assembly 位姿，不重复变换。
+
+原 baseline 定义轴心、半径、线径、螺距、圈数和右旋；`config/filament_solid_v1.json` 补足 CAD 几何的 +z 起始方向、沿轴/径向的圆形截面，以及使用首末截面的平面端盖。这是明确的仓库几何，不宣称与历史 COMSOL 的未记录起相位和端区几何一致。日常 STEP 不调用 COMSOL 或 SolidWorks。

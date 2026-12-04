@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "role": "wehnelt_filament_solid_geometry",
+  "frame_id": "wehnelt_electron_gun_component",
+  "start_radial_direction": [0, 0, 1],
+  "section_plane": "axial_radial",
+  "end_faces": "planar_section"
+}

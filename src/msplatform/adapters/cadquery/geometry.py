@@ -17,6 +17,26 @@ def _shape(cq, spec):
         result=_shape(cq,spec['base'])
         for tool in spec['tools']: result=result.cut(_shape(cq,tool))
         return result
+    if kind=='helical_circular_section':
+        _validate_shape(spec)
+        start,axis,radial0=(cq.Vector(*spec[key]) for key in
+                           ('start_axis_center_mm','axis','start_radial_direction'))
+        tangent0=axis.cross(radial0)
+        handedness=1 if spec['handedness']=='right_handed' else -1
+        sections=math.ceil(96*spec['turns'])
+        wires=[]
+        for i in range(sections+1):
+            turns=spec['turns']*i/sections
+            theta=handedness*math.tau*turns
+            radial=radial0*math.cos(theta)+tangent0*math.sin(theta)
+            normal=tangent0*math.cos(theta)-radial0*math.sin(theta)
+            center=start+axis*(spec['axial_pitch_mm']*turns)+radial*spec['major_radius_mm']
+            wires.append(cq.Workplane(cq.Plane(origin=center,xDir=axis,normal=normal))
+                         .circle(spec['wire_radius_mm']).val())
+        solid=cq.Solid.makeLoft(wires)
+        if not solid.isValid() or len(solid.Solids())!=1 or solid.Volume()<=0:
+            raise ValueError('helical geometry did not produce one valid closed solid')
+        return solid
     if kind=='revolved_profile':
         _validate_shape(spec)
         # CadQuery workplane-local x/y are radial r / axial z on the XZ plane.

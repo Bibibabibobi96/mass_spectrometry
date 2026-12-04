@@ -27,30 +27,7 @@ def assembly_geometry_members(assembly: Mapping[str, Any]) -> tuple[dict, ...]:
     for instance in selected:
         interface = plan['components'][instance]
         resolved = components[instance]
-        descriptor = project_descriptor(interface['project_id'])
-        _from_provider(descriptor.provider_id, resolved, interface, source_design=sources[instance])
-        member_source = copy.deepcopy(resolved)
-        member_interface = copy.deepcopy(interface)
-        members = tuple(descriptor.members(member_source, member_interface))
-        if member_source != resolved or member_interface != interface:
-            raise ValueError('provider member projection mutated its source')
-        transform = RigidTransform.from_contract(poses[instance])
-        if transform.from_frame_id != interface['local_frame_id']:
-            raise ValueError('CAD source frame differs from interface')
-        identities = set()
-        for member in members:
-            if member['member_id'] in identities:
-                raise ValueError('duplicate physical member identity')
-            identities.add(member['member_id'])
-            if member['local_frame_id'] != transform.from_frame_id:
-                raise ValueError('member frame differs from its actual pose')
-            if member['representation_role'] not in {'physical_solid', 'ideal_surface'}:
-                raise ValueError('unknown physical representation')
-            for ref in member['source_refs']:
-                value = resolved
-                for token in ref.split('/')[1:]:
-                    value = value[int(token)] if isinstance(value, (list, tuple)) else value[token]
-            result.append(dict(copy.deepcopy(member), instance_id=instance, transform=copy.deepcopy(poses[instance])))
+        result.extend(_provider_members(instance, interface, resolved, sources[instance], poses[instance]))
     for instance in selected:
         descriptor = project_descriptor(plan['components'][instance]['project_id'])
         if descriptor.validate_connections is not None:
@@ -59,3 +36,45 @@ def assembly_geometry_members(assembly: Mapping[str, Any]) -> tuple[dict, ...]:
             if arguments != (plan, components, sources, poses):
                 raise ValueError('provider connection validation mutated its source')
     return tuple(result)
+
+
+def _provider_members(instance, interface, resolved, source, pose):
+    result = []
+    descriptor = project_descriptor(interface['project_id'])
+    _from_provider(descriptor.provider_id, resolved, interface, source_design=source)
+    member_source = copy.deepcopy(resolved)
+    member_interface = copy.deepcopy(interface)
+    members = tuple(descriptor.members(member_source, member_interface))
+    if member_source != resolved or member_interface != interface:
+        raise ValueError('provider member projection mutated its source')
+    transform = RigidTransform.from_contract(pose)
+    if transform.from_frame_id != interface['local_frame_id']:
+        raise ValueError('CAD source frame differs from interface')
+    identities = set()
+    for member in members:
+        if member['member_id'] in identities:
+            raise ValueError('duplicate physical member identity')
+        identities.add(member['member_id'])
+        if member['local_frame_id'] != transform.from_frame_id:
+            raise ValueError('member frame differs from its actual pose')
+        if member['representation_role'] not in {'physical_solid', 'ideal_surface'}:
+            raise ValueError('unknown physical representation')
+        for ref in member['source_refs']:
+            value = resolved
+            for token in ref.split('/')[1:]:
+                value = value[int(token)] if isinstance(value, (list, tuple)) else value[token]
+        result.append(dict(copy.deepcopy(member), instance_id=instance, transform=copy.deepcopy(pose)))
+    return result
+
+
+def component_geometry_members(component):
+    """Project a validated Component in its original local frame."""
+    from msplatform.components.model import ResolvedComponent
+    if not isinstance(component, ResolvedComponent):
+        raise ValueError("resolved Component required")
+    interface = component.assembly_interface
+    instance = interface["project_id"]
+    if project_descriptor(instance).provider_id != component.provider_id:
+        raise ValueError("Component provider differs from its project")
+    pose = RigidTransform.identity(interface["local_frame_id"]).to_contract()
+    return _provider_members(instance, interface, component.resolved_design, component.source_design, pose)

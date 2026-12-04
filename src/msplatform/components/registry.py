@@ -74,11 +74,24 @@ def _cone() -> ProviderDescriptor:
     return DESCRIPTOR
 
 
+def _ei() -> ProviderDescriptor:
+    from msplatform.components.apertured_tube_electron_impact_ion_source.registration import DESCRIPTOR
+    return DESCRIPTOR
+
+
+def _wehnelt() -> ProviderDescriptor:
+    from msplatform.components.transverse_helical_filament_wehnelt_electron_gun.registration import DESCRIPTOR
+    return DESCRIPTOR
+
+
 # Only the selected provider is imported. External registrations do not change this table.
 _BUILTINS = MappingProxyType({
     'rf_multipole': ('rf_multipole_ion_optics', _rf),
     'orthogonal_accelerator': ('orthogonal_accelerator', _oa),
     'single_reflection_tof': ('single_reflection_tof', _downstream_tof),
+    'apertured_tube_electron_impact_ion_source': ('apertured_tube_electron_impact_ion_source', _ei),
+    'transverse_helical_filament_wehnelt_electron_gun': (
+        'transverse_helical_filament_wehnelt_electron_gun', _wehnelt),
     'ion_processor': ('ion_processor', _ip),
     'multi_reflection_tof': ('multi_reflection_tof', _mr),
     'dual_cone_tandem_quadrupole': ('dual_cone_tandem_quadrupole', _cone),

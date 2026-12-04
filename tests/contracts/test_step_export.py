@@ -193,7 +193,7 @@ import cadquery as cq
 from cadquery.occ_impl.importers.assembly import importStep
 model=cq.Assembly()
 importStep(model,sys.argv[1])
-rows=[dict(name=child.name,solids=len(child.obj.Solids()),valid=child.obj.isValid()) for child in model.children]
+rows=[dict(name=child.name,solids=len(child.obj.Solids()),valid=child.obj.isValid()) for node in model.children for child in node.children]
 compound=model.toCompound()
 print(json.dumps(dict(root=model.name,members=rows,volume_mm3=compound.Volume(),solid_count=len(compound.Solids())),ensure_ascii=True))
 """

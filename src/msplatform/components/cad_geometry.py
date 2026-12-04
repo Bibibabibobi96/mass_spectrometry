@@ -16,6 +16,22 @@ def _validate_shape(spec, *, surface=False):
         _validate_shape(spec['base'],surface=surface)
         if not spec['tools']: raise ValueError('empty Boolean tool list')
         for tool in spec['tools']: _validate_shape(tool,surface=surface)
+    elif kind=='helical_circular_section':
+        required={'kind','start_axis_center_mm','axis','start_radial_direction','handedness',
+                  'major_radius_mm','wire_radius_mm','axial_pitch_mm','turns','section_plane','end_faces'}
+        if (set(spec)!=required or spec['section_plane']!='axial_radial' or spec['end_faces']!='planar_section'
+                or spec['handedness'] not in {'left_handed','right_handed'} or surface):
+            raise ValueError('invalid helical solid authority')
+        center,axis,radial=(spec[key] for key in ('start_axis_center_mm','axis','start_radial_direction'))
+        if any(not isinstance(vec,(list,tuple)) or len(vec)!=3 for vec in (center,axis,radial)):
+            raise ValueError('helical solid requires explicit three-dimensional frame')
+        major,minor,pitch,turns=(spec[key] for key in ('major_radius_mm','wire_radius_mm','axial_pitch_mm','turns'))
+        _finite([*center,*axis,*radial,major,minor,pitch,turns])
+        if (any(not math.isclose(math.hypot(*vec),1., rel_tol=0.,abs_tol=1e-12) for vec in (axis,radial))
+                or abs(sum(a*b for a,b in zip(axis,radial,strict=True)))>1e-12):
+            raise ValueError('helical axis and start radial direction must be orthonormal')
+        if not (0<minor<major and pitch>2*minor and 0<turns<=32):
+            raise ValueError('helical solid requires positive radii, separated turns and bounded sweep')
     elif kind=='revolved_profile':
         points=spec.get('points_zr_mm',())
         if len(points)<3 or any(len(point)!=2 for point in points): raise ValueError('revolved profile requires z/r pairs')

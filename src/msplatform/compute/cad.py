@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from msplatform.assembly.model import Assembly
+from msplatform.components.model import ResolvedComponent
 from msplatform.contracts.machine_contracts import ContractError
 from msplatform.results import artifacts as artifact_reader
 
@@ -20,7 +21,7 @@ if TYPE_CHECKING:
 class CadExportRequest:
     """Select existing resolved geometry and the explicit STEP options."""
 
-    assembly: Assembly
+    assembly: Assembly | ResolvedComponent
     format: str
     options: Mapping[str, Any]
 
@@ -42,9 +43,12 @@ def inspect_cad(request: CadInspectionRequest) -> dict[str, Any]:
     source = result if isinstance(result, OpenedArtifact) else artifact_reader.open_artifact(result, expected_kind="cad_geometry")
     if source.kind != "cad_geometry" or not isinstance(checks, Mapping) or set(checks) != {"schema_version", "kind", "probes"}:
         raise ContractError("STEP inspection requires explicit current checks and cad_geometry")
-    if type(checks['schema_version']) is not int or checks['schema_version'] != 1 or checks['kind'] != 'physical_solids_step_v1' or not isinstance(checks['probes'],(list,tuple)):
+    if type(checks['schema_version']) is not int or checks['schema_version'] != 1 or checks['kind'] not in {'physical_solids_step_v1', 'exchange_geometry_step_v1'} or not isinstance(checks['probes'],(list,tuple)):
         raise ContractError("unsupported STEP inspection checks")
     report = json.loads(source.data_path('report').read_text(encoding='utf-8-sig'))
+    representation = report['projection'].get('representation')
+    if checks['kind'] != f'{representation}_step_v1':
+        raise ContractError('STEP checks do not match the published representation')
     for key, report_key in (('step','step_record'),('assembly_snapshot','snapshot_record'),('export_options','options_record')):
         source.data_path(key)
         actual, declared = source.data_records[key], report[report_key]
@@ -60,28 +64,41 @@ def inspect_cad(request: CadInspectionRequest) -> dict[str, Any]:
     return inspection
 
 
-def _validate_step_export_options(assembly: Assembly, format: str, options: Mapping[str, Any]) -> str:
+def _validate_step_export_options(target: Assembly | ResolvedComponent, format: str,
+                                  options: Mapping[str, Any]) -> dict:
     """One pure option boundary shared by STEP planning and actual export."""
-    from msplatform.adapters.cadquery.step import step_export_filename
-    if not isinstance(assembly, Assembly) or format != "step":
-        raise ContractError("export_cad requires a complete Assembly and the supported step format")
-    if not isinstance(options, Mapping) or options.get('representation') != 'physical_solids':
-        raise ContractError("STEP options require physical_solids and explicit write_pcurves/precision_mode")
+    from msplatform.adapters.cadquery.step import STEP_REPRESENTATIONS, step_export_filename
+    if not isinstance(target, (Assembly, ResolvedComponent)) or format != "step":
+        raise ContractError("export_cad requires a resolved Component or Assembly and the supported step format")
+    if not isinstance(options, Mapping) or not isinstance(options.get('representation'), str) or options['representation'] not in STEP_REPRESENTATIONS:
+        raise ContractError("STEP options require a supported representation and explicit write_pcurves/precision_mode")
+    options = dict(options)
+    if isinstance(target, ResolvedComponent):
+        options.setdefault('name', target.provider_id)
     try:
-        return step_export_filename({key: value for key, value in options.items() if key != 'representation'})
+        step_export_filename({key: value for key, value in options.items() if key != 'representation'})
+        return options
     except ValueError as error:
         raise ContractError(str(error)) from error
 
 
-def plan_step_export(assembly: Assembly, *, format: str, options: Mapping[str, Any]) -> dict[str, Any]:
+def plan_step_export(assembly: Assembly | ResolvedComponent, *, format: str, options: Mapping[str, Any]) -> dict[str, Any]:
     """Validate complete STEP projection before admission without CAD or I/O."""
     from msplatform.adapters.cadquery.step import resolve_step_projection
-    _validate_step_export_options(assembly, format, options)
-    snapshot = dict(composition_plan=assembly.composition_plan, components_resolved=assembly.components_resolved,
-                    components_source=assembly.components_source)
+    options = _validate_step_export_options(assembly, format, options)
+    if isinstance(assembly, ResolvedComponent):
+        interface = assembly.assembly_interface
+        instance = interface['project_id']
+        snapshot = dict(cad_target='component', provider_id=assembly.provider_id,
+            composition_plan=dict(components={instance: interface}, scope=dict(instance_ids=[instance])),
+            components_resolved={instance: assembly.resolved_design},
+            components_source={instance: assembly.source_design})
+    else:
+        snapshot = dict(composition_plan=assembly.composition_plan, components_resolved=assembly.components_resolved,
+                        components_source=assembly.components_source)
     projection = resolve_step_projection(snapshot, representation=options['representation'],
         options={key: value for key, value in options.items() if key != 'representation'})
-    return dict(snapshot=snapshot, **projection)
+    return dict(snapshot=snapshot, options=options, **projection)
 
 
 def run_cad_export(request: CadExportRequest, *, context: ExecutionContext,
@@ -106,6 +123,7 @@ def run_cad_export(request: CadExportRequest, *, context: ExecutionContext,
     if isinstance(options, Mapping):
         options = copy.deepcopy(dict(options))
     projection = plan_step_export(request.assembly, format=request.format, options=options)
+    options = projection['options']
     filename, snapshot = projection['filename'], projection['snapshot']
     stage, authority = read_stage_policy(context, "export_cad", required_roles=("solver_native_binary",))
     if stage.get("runtime"):

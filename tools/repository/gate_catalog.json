@@ -2181,6 +2181,10 @@
               {
                 "exact": "src/msplatform/components/orthogonal_accelerator/two_zone_geometry.py",
                 "reason": "oa_roundtrip_geometry_consumer_changed"
+              },
+              {
+                "regex": "^src/msplatform/components/(?:apertured_tube_electron_impact_ion_source/registration\\.py|transverse_helical_filament_wehnelt_electron_gun/(?:registration\\.py|geometry_profiles\\.py|config/filament_solid_v1\\.json))$",
+                "reason": "cad_component_geometry_authority_changed"
               }
             ],
             "modules": [
@@ -2191,7 +2195,11 @@
               "tests/contracts/test_mr_step_projection.py",
               "tests/contracts/test_step_probe_culling.py",
               "tests/contracts/test_step_probe_culling_kernel.py",
-              "tests/contracts/test_cad_execution.py"
+              "tests/contracts/test_cad_execution.py",
+              "tests/contracts/test_cad_step_exchange_geometry.py",
+              "tests/contracts/test_ei_public_step_geometry.py",
+              "tests/contracts/test_mr_step_only.py",
+              "tests/contracts/test_wehnelt_cad_profiles.py"
             ],
             "dependency_profile": "locked"
           },
