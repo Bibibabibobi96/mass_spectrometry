@@ -75,6 +75,10 @@ def _native_owner_sources(inputs, *, geometry_role=None):
         if inputs["gas_environment"]["status"] == "hs1":
             stages["trace"].add("applications/ip_hs1_admission.py")
     if inputs["gas_environment"]["status"] != "sds" and inputs["particle_tracer"] == "simion":
+        if inputs["field_source"]["kind"] == "simion_native" and not _simion_assembly_pulse_selected(inputs):
+            # The raw geometry producer is selected by the application. Later
+            # stages bind its result through the existing upstream stage keys.
+            stages["geometry"].add("applications/capability_planning.py")
         stages["model"].add("applications/simion_model_execution.py")
         stages["trace"].update({"applications/simion_tracing_execution.py", "applications/simion_model_execution.py"})
         for paths in stages.values():

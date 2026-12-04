@@ -23,7 +23,7 @@ class NativeComputeRequestTests(unittest.TestCase):
         return {"gas_environment": {"status": "sds" if sds else "vacuum"},
                 "field_source": {"kind": "comsol_native" if comsol else "simion_native"},
                 "particle_tracer": "simion" if not comsol or scalar else "comsol",
-                "resolved_release": {}, "model_input_sources": {}, "physics": {}}
+                "resolved_release": {}, "model_input_sources": {}, "physics": {}, "numerics": {}}
 
     def _copy_owner_sources(self, package):
         for relative in ("inputs/native_trace_request.py", "inputs/native_trace_contract.py",
@@ -37,6 +37,7 @@ class NativeComputeRequestTests(unittest.TestCase):
                          "applications/assembly_fields.py", "applications/rf_fields.py",
                          "applications/ip_mr_scalar_sources.py", "applications/model_execution.py",
                          "applications/field_admission.py", "applications/simion_operations.py",
+                         "applications/capability_planning.py",
                          "applications/scalar_tracing_admission.py"):
             target = package / relative
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -94,6 +95,28 @@ class NativeComputeRequestTests(unittest.TestCase):
                 selected.unlink()
                 with self.assertRaises(FileNotFoundError):
                     implementation()
+
+    def test_geometry_admission_mutation_changes_only_its_selected_direct_stage(self):
+        with tempfile.TemporaryDirectory() as directory:
+            package = Path(directory) / "msplatform"
+            self._copy_owner_sources(package)
+            with patch.object(native_tracing, "__file__", str(package / "applications/native_tracing.py")):
+                direct = self._owner_recipe()
+                pulse = dict(direct, numerics={"geometry": {"representation": "assembly_background"}})
+                sds, scalar = self._owner_recipe(sds=True), self._owner_recipe(comsol=True, scalar=True)
+                def project(recipe):
+                    owner_sources = native_tracing._native_owner_sources(recipe)
+                    return {stage: canonical_json_sha256(native_tracing._stage_implementation(
+                        {"owner_sources": owner_sources}, stage)) for stage in owner_sources}
+
+                before = [project(recipe) for recipe in (direct, pulse, sds, scalar)]
+                planner = package / "applications/capability_planning.py"
+                planner.write_bytes(planner.read_bytes() + b"\n# changed geometry admission\n")
+                after = [project(recipe) for recipe in (direct, pulse, sds, scalar)]
+                self.assertEqual(before[1:], after[1:])
+                self.assertNotEqual(before[0]["geometry"], after[0]["geometry"])
+                self.assertEqual({key: value for key, value in before[0].items() if key != "geometry"},
+                                 {key: value for key, value in after[0].items() if key != "geometry"})
 
     def test_sds_source_and_native_path_mutations_are_bound_without_rf_owner(self):
         with tempfile.TemporaryDirectory() as directory:
