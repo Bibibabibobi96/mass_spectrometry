@@ -4,36 +4,11 @@
 
 ## 当前批次 D 检查点
 
-- 任务分支 `task/architecture-migration-20261202`。本检查点的气流归属见 [`edd3aa5a`](https://github.com/Bibibabibobi96/mass_spectrometry/commit/edd3aa5af793b624bb357f057448bcc4144372dd)。规范表代码见 [`a71808e36`](https://github.com/Bibibabibobi96/mass_spectrometry/commit/a71808e36b3d8fdf107eaf5fdfe4710d5aeb990e)。RF 代码见 [`8dcd2ba4`](https://github.com/Bibibabibobi96/mass_spectrometry/commit/8dcd2ba40027e4940e9c352fa0487367459ec9a7)。STEP 退役代码见 [`a2c86ff79`](https://github.com/Bibibabibobi96/mass_spectrometry/commit/a2c86ff796a73135d07071f0b15e257091660c1d)。D0–D6 及 DA01–DA24 状态见下表。
-- D0 对照 [`d904f3a5`][d-base]，Kimi 交接 [`9a61e17d`][d-handoff]。完整 D-r4 的 D0–D6 和 DA01–DA24 继续执行。
-- **尚无 D 最终验收候选。Repository 尚未放行。** 已知缺口关闭后，固定干净 SHA，先完成两种普通发行离仓、实际调用链、必要原生证据和逐项对账，再由 Dot 独立审核。仅获准的同一 SHA 可运行 Repository，改代码后须重新送审。
-- 当前阻塞是 MR/OA 等生产链职责与跨语言分派、最终规范载荷清单、真实连续 Fly、商业 OA 求解，以及同 SHA 的双发行、CAD 重开和最终门禁。初次定向分层检查 431 条诊断，早期复筛 401 条，去重后 196 个源码行／导入／执行点或 184 对源码与 owner。早一轮工作区重跑记录 391 条。最新轻量源码复扫仍失败，363 条不同诊断、83 份文件、8.275 s，明细见本机 `d-current-retirement-boundary-2265d1ef3.json`。跟踪中的追踪输入在隔离树已验证 reference 真实计算与 Store，以及 OA schema 4 作者与六面零法向边界。独立 RF、OA–TOF 和 RF+OA 的原生几何纯投影有定向证据。OA–TOF 加／不加 RF 的物理事实和 GEM 前后哈希一致。中立几何在 CAD 与 COMSOL 的 45 个成员一致。原生准备模型、场选择、受管 geometry build 与两路发行仍未闭合。继续逐项核实际依赖。明细见 `retirement-layer-recheck-adb926d52.{json,log}`，包含本机代码输入哈希。
-- 远端 Changed `47230803556` 已通过文档检查，仍失败于 RF 来源与架构清单及 MR 棱镜准入，Repository 被跳过。[RF 定向修复](https://github.com/Bibibabibobi96/mass_spectrometry/commit/64e7018188c20d0e9b8612d38fc6e01e0c5e6629)核对 8 份原 witness 来源，保留原始 SHA 和科学断言；架构清单按实际 Python 和跨语言消费者选测。独立定向 2 项通过，原始和便携记录的两求解器实际 manifest 哈希均对账；双发行仍待。MR 棱镜与 OA–MR 冻结导入另随装配合同核对。原日志及补丁证据为本机 `github-changed-47230803556-failed.log`、`rf-changed-70d316-evidence/`。[远端 Changed](https://github.com/Bibibabibobi96/mass_spectrometry/actions/runs/47230803556)
-- [双锥数值网格阶段](https://github.com/Bibibabibobi96/mass_spectrometry/commit/0d3621484b293180f70bb6c4ea9cdbe01faf999c)将 PA 网格与坐标平移归入 SIMION adapter，旧 compiler 调用同一实现并计入构建来源 SHA。6 项软件用例及 1 项选测回归通过，默认和非默认外域的 GEM 逐字节一致。新叶单路径 Changed 计划选到实际双锥消费者。SDS 应用和现有生产 backend 的其余退役仍待集成。本机证据 `dual-cone-grid-leaf-evidence.json`。
-- [MR 棱镜准入定向修复](https://github.com/Bibibabibobi96/mass_spectrometry/commit/9649ac6fe5fdb7a8fd611c08d58cfefb9f38194f)复用已有 v2 夹具，原失败方法与六类负例通过。Changed PlanOnly 明确选择装配合同及仪器装配。本机原始记录 `prism-admission-70d316-targeted-v4.log`。OA–MR 冻结导入仍需现行装配和轨迹合同。
-- 远端 Changed `47233143609` 越过 RF 历史来源对账，首次已安装 `msplatform --help` 在重定向 CP1252 控制台因五处损坏标签失败。[CLI 标签修复](https://github.com/Bibibabobi96/mass_spectrometry/commit/d359908e6942dd6ea5991e6c5a99d354a0805dd5)复现原 UnicodeEncodeError 后，用普通 wheel 安装，在源码树外以 CP1252 启动 CLI，根帮助及五个命令帮助均退出 0。该证据只覆盖帮助命令，完整双发行仍待。见本机 `cli-help-cp1252-wheel-bea4aef0b/`。[远端 Changed](https://github.com/Bibibabibobi96/mass_spectrometry/actions/runs/47233143609)
-- [COMSOL 气流恢复准入](https://github.com/Bibibabibobi96/mass_spectrometry/commit/cb1f8b7c3151093da699d3ad3c24d5fc235c73de)以共有完成校验认证 `solve_gas_flow` 的实际退出及租约释放，并要求原已发布模型成员。恢复合同的两版 wire 共 20 个子例通过，此外部件原用例及软件替身下的实际 Store 出版与失败接续通过。Changed 单文件计划命中两处真实合同测试。未启动 COMSOL/MATLAB。见本机 `gas-resume-cloud-integration-12fcab9d4.log`、`gas-resume-public-owner-12fcab9d4.log`、`gas-resume-leaf-changed-plan.json`。
-- [参考研究输入迁移](https://github.com/Bibibabibobi96/mass_spectrometry/commit/7b0ebb0a30fb4afe82052b906487cd4df62acc2e)将四份 TOML 逐字节迁至 `research/reference_trace/inputs`，同步研究请求、安装源清单和 Changed。源码树外的 `run-batch` 对两组研究各跑两点，终点时钟、位置和速度均通过解析匀加速及探测面交点对账。源清单验证新文件存在及旧路径缺席。原混合解析器的 native 消费者和普通双发行仍待。见本机 `reference-inputs-d3c251-evidence/`。
-- [中立多边形谓词](https://github.com/Bibibabibobi96/mass_spectrometry/commit/be46d6bde100e98e7f21a6514675fff0e43547d6)由 `contracts.polygon_geometry` 唯一提供，MR 事件分析、网格编译与部件形状查询均使用同一数值实现。三函数 AST 相同，定向 6 项通过，覆盖边缘／孔、真实分析／编译和旧导入拒绝。冻结源码清单随 owner 变化，几何公差保持。见本机 `polygon-geometry-8e923b348-evidence.json`。
-- 后续范围保持 M06–M08、完整 2D/3D、高级 AMR、自洽求解及新调度平台留待单独授权。普通推送只到任务跟踪分支，历史和研究产物保留。
-
-- [封存 COMSOL 场来源核验](https://github.com/Bibibabibobi96/mass_spectrometry/commit/2beea22706ea1d5cb9d4cd2dca63973680e85a0d)迁至 `results.comsol_field_source`。普通场导出、标量采样、分区工作台和标量追踪使用同一只读实现。61 个不同用例最终通过，0 跳过，共 66 次调用。首轮五个标量追踪夹具未接收新参数，修正后通过。包括实际封存回执与篡改拒绝；未启动 COMSOL。见本机 `C:/Users/Liao/msd6/comsol-source-reader-stage-{tests,fixture-retry}.log` 和单文件 Changed 计划。DA08、DA14 仍为部分核验。
-- [Wehnelt 显式构建入口](https://github.com/Bibibabibobi96/mass_spectrometry/commit/e0df203815b687d75fd90db540dc76994b0789e0)保留具名能力和未求解三阶段模型，经 `wehnelt-build-only --baseline ... --numerical-modes ... --particle-count ...` 接到同一 Store。旧执行 profile 已删除，旧 `--compiled-inputs` 拒绝，EI 技术实现与配置保持原状。11 个合同用例通过，受管惰性子进程与旧参数负例复验通过。双发行与商业复验待做。单文件计划见本机 `C:/Users/Liao/msd6/wehnelt-explicit-plan.json`。DA07、DA19 仍为部分核验。
-- 公共 CAD 按需从仓库几何权威生成单一 STEP，部件用本地坐标，整机用实际位姿，保留内部层级。正常导出无需商业工具、原生模型或模拟产物。独立检出 `a457e3b255db37ca35fc7921b8870b22765e2231` 的 MR 工程冷读为 45 个实体、8 张薄面、40 条样条，见本机 `C:/Users/Liao/msd6/cad-mr-engineering-a457e3b/{inspect,exact}.log`。该工程冷读是隔离历史见证，现行公共 STEP 使用仓库解析几何。已保存 OA MPH 的专用几何未证明同源替换。先前商业冷开保留为原诊断版本证据。
-
-- 当前发行基底的 OA 质量扫描示例修正了外部示例名，并同步引用它的 TOML 字节哈希。装配身份和原 3＋2 粒子保持。普通 wheel 在源码树外公开读取全部 5 个具名示例，随后解析作者 TOML 并核对粒子 ID 1–5。严格身份错配仍拒绝。源树外安装证据见本机 `C:/Users/Liao/msd6/d-mass-scan-wheel-9dffe01/offcheckout.log`，主工作区 v4 质量扫描两项定向通过。最终双发行仍待。
-
-- [IP–Prism 距离场](https://github.com/Bibibabibobi96/mass_spectrometry/commit/016cb1c519a01170d2cfb8c5dfdf45bef2e73d8e)由应用提供已解析的几何切片，绘图冷进程无组件依赖。三类图像与旧图 RGBA 字节一致，8 个软件用例通过。 [记录焦点图](https://github.com/Bibibabibobi96/mass_spectrometry/commit/934a3f5d9f9aede15c59e57bde5d645d24ec68c9)交由应用调用同一 `export_figures`，保留图名、两格式、缺值和失败关闭行为。隔离验证共 10 个不同用例最终通过，0 跳过，含真实 CLI/Store 冷读和失败记录只读。两条 Changed 单文件计划命中实际测试。见本机 `C:/Users/Liao/msd6/ip-distance-field-isolated-{cold-,}a7a479d.log` 和 `ip-focus-export-isolated-{store-retry-,}016cb1c.log`。
-
+- 任务分支 `task/architecture-migration-20261202`。固定阶段记录 [`37eb82a83`](https://github.com/Bibibabibobi96/mass_spectrometry/blob/37eb82a83bd00d3ac40b4044cc029a731906851e/docs/development/architecture-migration.md)。D0 对照 [`d904f3a5`][d-base]。Kimi 交接 [`9a61e17d`][d-handoff]。D0–D6 和 DA01–DA24 见下表。
+- **尚无 D 最终验收候选。Repository 尚未放行。** 先关闭旧生产依赖及规范载荷缺口，再固定同一 SHA，核双发行、真实入口与原生证据，由 Dot 独立审核。收到同 SHA 的放行后运行 Repository。
+- 本机工作区的 Python 分层快照以 `34938e9c1` 为基底，241 条不同诊断涉及 54 个文件，11.740 s。分类及具体调用见本机 `C:/Users/Liao/msd6/d-current-retirement-boundary-34938e9c1.json`。它先于后续改动，仅覆盖这一次静态检查。
 - [唯一 STEP 出口](https://github.com/Bibibabibobi96/mass_spectrometry/commit/a2c86ff796a73135d07071f0b15e257091660c1d)使用仓库解析几何、Component 本地坐标和 Assembly 实际位姿。OA 已存 MPH 与 MR 商业写出入口、worker 和供应商保存胶水退出，旧交付按原记录读取。隔离源码定向 75 项通过，0 跳过，57.312 s。固定普通 wheel 在源码树外各发布并冷读一个 EI、RF＋OA＋TOF STEP，2／77 个具名成员，整机含 5 张理想薄面。8 个退出模块、5 项退出资源和 2 个旧 CLI 实测缺席。参考追踪禁用 CAD 执行、内核和查看器后与解析解对账通过。初次诊断额外封锁公共 CAD 请求类型，确认分派仍导入纯 Python 请求类型，原日志保留。未启动商业工具；最终同版双发行与符合 D 原判据的商业冷读仍待验。见 本机 `C:/Users/Liao/msd6/d-cad-retire-wheel-a2c86ff79/`、`cad-retirement-fixed-stage-tests.log`。
-
-- RF L1 四个科学函数归 RF Component，AST 与原实现逐个相同。旧 analysis 模块已删除。主工作区 8 个定向测试通过，0 跳过，含真实受管软件 N100 三阶段与数值逐值核对。隔离发布基底上 6 个方法及离仓预检通过；另一个测试的旧目录缺席断言在修改前后均失败，保留原断言与结果。见本机 `C:/Users/Liao/msd6/rf-l1-scientific-owner/`、`rf-l1-scientific-owner-isolated-ee5.log` 和 `rf-l1-baseline-retirement-assertion.log`。DA08、DA19 仍部分核验。
-
-- [RF 事件](https://github.com/Bibibabibobi96/mass_spectrometry/commit/f1d5c4e5220818f257872d8fe26c1b06f2ae6f8c)经应用调用同一 Component 协议，结果层只解码合同。[RF 数值对照](https://github.com/Bibibabibobi96/mass_spectrometry/commit/8dcd2ba40027e4940e9c352fa0487367459ec9a7)在应用核配对来源身份，结果层读取并核对记录。固定隔离检出最终 12 个不同方法通过，0 跳过，共 13 次执行。首轮有一次装载语法错误，另一次 Store 子进程误从在途树导入，固定来源后通过。四个 Changed 单路径选中实际 RF 用例。较早已发布结构检查仍记录事件应用的三条 SIMION ION11 读入诊断，本机现行规则的定向检查通过，待最终候选复核。见本机 `C:/Users/Liao/msd6/rf-event-owner-fixed-tests.log`、`rf-numerical-convergence-owner-{fixed,store-retry}.log` 和 `rf-current-readers-selected.log`。
-
-- [OA 和 MR 规范表](https://github.com/Bibibabibobi96/mass_spectrometry/commit/a71808e36b3d8fdf107eaf5fdfe4710d5aeb990e)在隔离检出最终 11 个不同方法通过，0 跳过，共 18 次执行。MR 归档缺少普通 FileRecord 的存在标志，定向纠正后冷读通过。OA 工作树原受管比较失败续跑重用同字节，斜率三个 N100 工况通过。冻结旧 CSV 历史读入仍核原科学身份，原物理常数不同时拒绝复用。双发行最终候选待验。
-
-- [气流应用归属](https://github.com/Bibibabibobi96/mass_spectrometry/commit/edd3aa5af793b624bb357f057448bcc4144372dd)的固定隔离检出 8 个正反例通过，0 跳过，3.563 s。本机另用同一应用和技术执行的真实软件替身证明已存失败 MPH 重导出，49.675 s。原恢复读取和 native 执行函数 AST 保持，业务边界不授予商业求解资格。证据见 `C:/Users/Liao/msd6/comsol-gas-owner-evidence.json`。
+- 早期阶段修复、原失败、单项复验与本机日志索引可在[固定阶段记录](https://github.com/Bibibabibobi96/mass_spectrometry/blob/37eb82a83bd00d3ac40b4044cc029a731906851e/docs/development/architecture-migration.md)追溯。当前待验事项集中在下表。M06–M08、完整 2D/3D、高级 AMR、自洽求解及新调度平台留待单独授权。
 
 ### D0–D6 状态
 
@@ -181,18 +156,15 @@ B 在 C 包独立验收为带整改项接收。原宽 Changed、深路径失败�
 [c-delivery]: https://github.com/Bibibabibobi96/mass_spectrometry/blob/d904f3a56fcc0191838a639eab54d9f9cfc80026/docs/development/architecture-migration.md#L838
 [d-base]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/d904f3a56fcc0191838a639eab54d9f9cfc80026
 [d-handoff]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/9a61e17dfbdd7c35e419331fa7b2fca4fa2259b1
-[d-checked]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/542266c8be904591cc7ef4cbc642beb370961748
 [d-code]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/e35a8d0412ed6e8e3c1363ea8c05c3e503070119
 [d-ip-prism-leaf]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/fba9f4f19cc1b658721e2c75a943a29be086dea6
 [d-ip-prism-mesh]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/ed8b6708f06aeecd3ab8f2b39c5a0600361dc54f
 [d-ip-prism-recorded]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/d84371fa2f5ebbc3fa031d45be2166e34d88b172
 [d-oa-two-zone-table]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/a3a5b031c807617906a93f8f0b22bddafa0c512c
 [d-mr-shared-focus]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/80f198ed87da828d9de57b82ebe866ee4b857a46
-[d-shared-manifest]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/5dab301fb0d39d1f611949a978d9f5140a446be0
 [d-oa-saved-identity]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/17798652441e34831752077ff9235986332e6372
 [d-capability-gaps]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/0da9fe03b40f14c934b291c86b678191fa832459
 [d-ip-section]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/2d5411e4b60682351fb9700c92446a582a3f4d8c
-[d-ip-prism-admission]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/95a081a7b2e279ecf0ec673c27b0e0c5d866fb2b
 [d-ip-prism-replay-reader]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/33c402a489a860582440a1c44665e7af99bf9c0f
 [d-stage-policy-json]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/189b3db0e2e2d043622d8a6fa8fa7e28ce852b43
 [d-oa-ideal-tables]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/f4971235aff53b74f04860b2628f0811185e935e
@@ -201,40 +173,21 @@ B 在 C 包独立验收为带整改项接收。原宽 Changed、深路径失败�
 [d-oa-nonlinear-admission]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/de28e6d47bfc2d9b061d62d1c76c8941eb58a786
 [d-rf-canonical-response]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/3933b99abf41d6845ac6320edb70b8229957fe4e
 [d-oa-physical-control]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/24691f33fadb71e17146b70bd99abbb75c915c07
-[d-ip-recorded]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/1886351a7b7fbd60befaf19728b66082028eca0e
 [d-simion-priority]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/d4a5b2bf321b517d67edd9164f271a43c579ed6e
 [d-simion-probe]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/65bec170df1d57f124a7b78029e791157ad0ef98
 [d-simion-window]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/85ae8c021d6f8dedebe32ffc57d496303375dd0d
 [d-detail]: https://github.com/Bibibabibobi96/mass_spectrometry/blob/e6b5fe21d1bfcd38dec5fa2fdfb6abeb13829ccd/docs/development/architecture-migration.md
-[d-rf]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/cd08be9efa3cb25d7535e8f422d3648b33dc1f68
 [d-truncation]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/bae0bce301bd9c8a2026270dcb2bdbafe09b046e
 [d-oa-truncation-store]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/9a377f09d9df6083e809db888d59f8ce1c2c302c
-[d-csv]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/c77adb49f2b8e9a78d17252368f799f370bc50bc
 [d-store]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/d58baffcfc330f3a68d1f12033cb2dbd721fdd42
 [d-trace]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/e246375cf0eee9118099e351386045c7d87d9afe
 [d-oa-ideal]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/6c1816bdd731b6dced6c9749f0952614618522a8
 [d-json]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/a4912e273714b7857295ab7ef25fbca6dfe2e5ab
-[d-oa-results]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/187204085d1eb26cdb2fd24cbc3754988c11cc04
 [d-gas-store]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/e0d7d78297146fcf3f6828918d076089cdebd4ca
-[d-ip-geometry]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/84f6b244c669597610646e073e0ebd13f502277d
 [d-rf-mesh]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/85d8257d81ab7226455bd38744d1754ca482189c
-[d-mr-sampled-axis]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/597aa5bf6126fd6bac18b307cf00e7d374808f20
-[d-mr-sampled-l1]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/e2d92170272f03fc14489ca6ea7856e46b89e202
 [d-mr-control-transport]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/57c49047b6326ced5415bf974268c7da3c6a799a
 [d-rf-gui-seed]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/57913fab8d46c00bd7da5794699b965a4c1c7d37
-[d-oa-connector-residual]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/c20b55db499ec78d3284f20fcf663ac1a51df077
-[d-oa-sensitivity]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/4900afeefb280e1b3d6ccab81e7a26bc008b770e
-[d-oa-saved-transverse]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/ce0860b1d858d2f0264b53b1e709b7bb0dc47792
-[d-ip-post-extraction]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/032c58b02acfbfa293e2acd3e4297378eaadf159
-[d-comsol-frozen-bootstrap]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/ebbe19c9780773dd999486b45a40bc9f39da8146
-[d-comsol-zero-charge]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/11a1d31602c900322c72f2817c4f8df559ae8389
-[d-comsol-bootstrap-path]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/681a517f542bd478b16c6d43315c1ecc24e88de0
-[d-oa-recorded-point]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/34bb5d1d237461469a05444dde2b367aebf9f494
-[d-doc-authority]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/bad9fb7841b57e093d0ca05d9fecd32f9a61f249
-[d-tools]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/e6b5fe21d1bfcd38dec5fa2fdfb6abeb13829ccd
 [d-ip-field-samples]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/b8fcb99c31ff60ba153f29c272b8a923676b0f89
-[d-paired-test-owner]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/4d46a02922e7691d192cb0284c57503a6d561246
-[d-owned-stage-recovery]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/fdc8665434198679040fe1484d9f3bc9b9d888a7
 [d-ip-force-tables]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/80c4186c92e59604341da59b75c56e7e8aff6ed8
 [d-test-roots]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/677393093bfa37df14748bca05655588ce27820d
 [d-recorded-analysis]: https://github.com/Bibibabibobi96/mass_spectrometry/commit/8da0c1f8d2e0277b61bc999045e58f0569cfd6df
