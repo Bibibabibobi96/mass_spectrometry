@@ -56,6 +56,8 @@ def admit_simion_field_reference(inputs: Mapping[str, Any], *, reference: Mappin
     instrument = assembly.assemble(inputs['composition'], providers, local_scope=inputs.get('local_scope'))
     split_facts = split_geometry_facts_if_selected(instrument)
     compiled = compile_admitted_simion_geometry(instrument, numerics=inputs['numerics']['geometry'], split_facts=split_facts)
+    if compiled.frontend_geometry.get('role') == 'simion_neutral_multi_domain_collision_geometry':
+        raise ValueError('explicit neutral multi-domain FieldBundle selection is not supported')
     from msplatform.contracts.pulse import field_reference_drive
     drive = field_reference_drive(inputs['drive'])
     drive.pop('clock_authority')
@@ -69,11 +71,38 @@ def admit_simion_field_reference(inputs: Mapping[str, Any], *, reference: Mappin
         raise ValueError('explicit native field reference requires supported split or IP-MR geometry')
     actual = CompiledPreparedModel(selected.data_path('compiled_model').read_text(encoding='utf-8-sig'))
     document = require_prepared_model(actual)
-    if (_json(document) != _json(expected) or meta.get('model_identity_sha256') != expected['model_identity_sha256']
-            or meta.get('clock') != expected['drive']['clock']):
-        raise ValueError('field model, physical inputs, drive or clock differs from the requested model')
+    if (meta.get('model_identity_sha256') != document['model_identity_sha256']
+            or meta.get('clock') != document['drive']['clock']):
+        raise ValueError('field producer metadata differs from its compiled model or clock')
     if not isinstance(field_numerics, Mapping) or _json(field_numerics) != _json(inputs['numerics']['fields']):
         raise ValueError('field numerics argument differs from the frozen trace input')
+    if geometry_role == 'simion_neutral_world_collision_geometry':
+        if (field_numerics != {'mode': 'frozen_sampled_field'}
+                or meta.get('field_representation') != 'neutral_sampled_basis_with_collision_geometry'):
+            raise ValueError('neutral world requires its explicit frozen sampled field')
+        if selected.producer.get('status') != 'success':
+            raise ValueError('neutral world requires a successful published FieldBundle')
+        from msplatform.applications.neutral_sampled_fields import admit_neutral_sampled_tracing_fields
+        admitted = admit_neutral_sampled_tracing_fields(selected)
+        if _json(require_prepared_model(admitted['model'])) != _json(document):
+            raise ValueError('neutral field model differs from its admitted producer lineage')
+
+        # The request is intentionally raw. Independently project it with the
+        # same member authority as the publisher, never with the field's proof.
+        from msplatform.applications.simion_operations import (
+            _seal_neutral_geometry_for_publication, admit_published_neutral_layout,
+        )
+        from msplatform.adapters.simion.prepared_model import _compile_static_world_published_model
+        projected = _seal_neutral_geometry_for_publication(compiled)
+        current = _compile_static_world_published_model(
+            projected, instrument.components_resolved, drive=drive, physics=inputs['physics'],
+            canonical_neutral_layout=admit_published_neutral_layout(projected),
+        )
+        if _json(require_prepared_model(current)) != _json(document):
+            raise ValueError('neutral field model, drive or producer member projection differs from the current request')
+        return selected
+    if _json(document) != _json(expected):
+        raise ValueError('field model, physical inputs, drive or clock differs from the requested model')
     if geometry_role == 'simion_rf_ip_geometry':
         from msplatform.adapters.simion.rf_fields import plan_rf_fields
         from msplatform.applications.field_admission import require_rf_reuse
@@ -94,15 +123,6 @@ def admit_simion_field_reference(inputs: Mapping[str, Any], *, reference: Mappin
         if _json(declared) != _json(field_numerics):
             raise ValueError('RF-IP field numerics differ from the frozen trace input')
         require_rf_reuse(selected.reference, identity=spatial, geometry=geometry)
-        return selected
-    if geometry_role == 'simion_neutral_world_collision_geometry':
-        if (field_numerics != {'mode': 'frozen_sampled_field'}
-                or meta.get('field_representation') != 'neutral_sampled_basis_with_collision_geometry'):
-            raise ValueError('neutral world requires its explicit frozen sampled field')
-        from msplatform.applications.neutral_sampled_fields import admit_neutral_sampled_tracing_fields
-        admitted = admit_neutral_sampled_tracing_fields(selected.reference)
-        if _json(require_prepared_model(admitted['model'])) != _json(expected):
-            raise ValueError('admitted neutral field model differs from the frozen trace input')
         return selected
     if geometry_role == 'simion_ip_mr_complete_geometry':
         if field_numerics != {'mode': 'frozen_sampled_field'}:
