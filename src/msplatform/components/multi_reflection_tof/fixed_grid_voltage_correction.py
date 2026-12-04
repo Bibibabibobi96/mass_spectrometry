@@ -21,8 +21,8 @@ import numpy as np
 from scipy.optimize import brentq, least_squares, root as scipy_root
 
 from msplatform.io.file_identity import file_sha256
-from msplatform.results.mirror_field_response_samples import read_mirror_field_response_samples
-from msplatform.results.mirror_axis_response_samples import read_mirror_axis_response_samples
+from msplatform.io.mirror_field_response_samples import read_mirror_field_response_samples
+from msplatform.io.mirror_axis_response_samples import read_mirror_axis_response_samples
 from msplatform.components.multi_reflection_tof.mirror_sampled_l1 import (
     CombinedField,
     ResponseBasis,

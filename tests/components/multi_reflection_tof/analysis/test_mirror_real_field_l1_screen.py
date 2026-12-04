@@ -18,7 +18,7 @@ from msplatform.components.multi_reflection_tof.mirror_sampled_l1 import (
     l1_probe_at_energy,
 )
 
-from msplatform.results.mirror_field_response_samples import (
+from msplatform.io.mirror_field_response_samples import (
     MirrorResponseSamplesError, read_mirror_field_response_samples,
 )
 

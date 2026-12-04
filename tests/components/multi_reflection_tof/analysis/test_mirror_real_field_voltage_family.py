@@ -55,7 +55,7 @@ class MirrorRealFieldVoltageFamilyTest(unittest.TestCase):
         import csv
         import tempfile
         from pathlib import Path
-        from msplatform.results.mirror_axis_response_samples import read_mirror_axis_response_samples
+        from msplatform.io.mirror_axis_response_samples import read_mirror_axis_response_samples
         from msplatform.components.multi_reflection_tof.mirror_sampled_axis import GROUPS
         with tempfile.TemporaryDirectory() as directory:
             path=Path(directory)/'axis.csv'
@@ -81,7 +81,7 @@ class MirrorRealFieldVoltageFamilyTest(unittest.TestCase):
     def test_csv_refuses_missing_columns_nonfinite_and_nonincreasing_cells(self):
         import tempfile
         from pathlib import Path
-        from msplatform.results.mirror_axis_response_samples import read_mirror_axis_response_samples
+        from msplatform.io.mirror_axis_response_samples import read_mirror_axis_response_samples
         from msplatform.components.multi_reflection_tof.mirror_sampled_axis import GROUPS
         columns=['z_mm',*[name for group in GROUPS for name in (group+'_potential_v',group+'_ez_v_per_mm')]]
         with tempfile.TemporaryDirectory() as directory:

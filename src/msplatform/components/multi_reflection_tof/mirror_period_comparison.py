@@ -156,7 +156,7 @@ def build_real_field_probe_contract(
         reduced_period_from_basis,
     )
 
-    from msplatform.results.mirror_axis_response_samples import read_mirror_axis_response_samples
+    from msplatform.io.mirror_axis_response_samples import read_mirror_axis_response_samples
 
     refinement_root = refinement_run_dir.resolve()
     refinement_manifest = _object(

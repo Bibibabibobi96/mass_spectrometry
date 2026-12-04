@@ -2051,6 +2051,16 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [{"regex": "^src/msplatform/(?:io/mirror_(?:axis|field)_response_samples|results/mirror_(?:axis|field)_response_samples|components/multi_reflection_tof/(?:fixed_grid_voltage_correction|mirror_period_comparison))\\.py$", "reason": "mirror_response_codecs_changed"}],
+            "modules": [
+              "tests/components/multi_reflection_tof/analysis/test_mirror_real_field_l1_screen.py",
+              "tests/components/multi_reflection_tof/analysis/test_mirror_real_field_voltage_family.py",
+              "tests/components/multi_reflection_tof/analysis/test_mirror_fixed_grid_voltage_correction.py",
+              "tests/components/multi_reflection_tof/analysis/test_mirror_real_field_period.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [{"regex": "^src/msplatform/(?:io/executable_files|adapters/comsol/tool_paths)\\.py$", "reason": "comsol_selected_livelink_field_tools_changed"}],
             "modules": [
               "tests/contracts/test_assembly_scalar_owner_fill.py",
