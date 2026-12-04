@@ -10,7 +10,7 @@ from msplatform.assembly.model import Assembly
 from msplatform.components.catalog import _from_provider
 from msplatform.components.registry import project_descriptor
 from msplatform.io.manifest_records import verify_record, record_path
-from .field_closure import load_field_model, data_record
+from .field_closure import load_field_model
 from .generic_scalar_binding import admit_linear_samples
 from .ip_mr_collision_lineage import plan_neutral_collision_conversions
 from .scalar_sample_binding import _small_product, _read
@@ -40,7 +40,7 @@ def _resolve_neutral_sampled_inputs(model_reference: Mapping[str, Any], *, selec
     if payload['payload'].get('action')!='prepare_model':
         raise ValueError('prepared model source request differs')
     geometry_ref=payload['payload']['geometry']
-    original=geometry_ref['manifest'];frozen=data_record(owner,'source_manifest')
+    original=geometry_ref['manifest'];frozen=owner.data_record('source_manifest')
     if any(str(original[k]).upper()!=str(frozen[k]).upper() for k in ('bytes','sha256')):
         raise ValueError('prepared model source geometry differs')
     if output_directory is None:
@@ -80,7 +80,7 @@ def _resolve_neutral_sampled_inputs(model_reference: Mapping[str, Any], *, selec
     projection_record=projection_product['data']['projection']
     guards=[dict(request,path=str(request_path)),binding['geometry_execution_request'],dict(projection_record,path=str(record_path(projection_record,base_dir=projection_path.parent))),plan['compiled_geometry_record'],plan['geometry_completion_record']]
 
-    prepared={key:data_record(owner,key) for key in ('compiled_model','clock_authority','instrument_epoch')}
+    prepared={key:owner.data_record(key) for key in ('compiled_model','clock_authority','instrument_epoch')}
     guards.extend(prepared.values())
     for task in plan['tasks']:guards.extend(task['source_records'].values())
     for row in binding['bases'].values():

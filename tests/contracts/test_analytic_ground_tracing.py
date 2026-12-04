@@ -4,7 +4,7 @@ import json
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from msplatform.backends.simion.tracing_program import (
     DOWNSTREAM_STATIC_ASSET_REPRESENTATION,
@@ -76,7 +76,7 @@ class AnalyticGroundTracingTests(unittest.TestCase):
     def test_original_borrowed_field_identity_is_required(self):
         from msplatform.backends.simion.grounded_runtime import verified_ground_origin
         shared = dict(model_identity_sha256='m', downstream_identity={'operator':'x'}, clock={'epoch':'e'})
-        original = SimpleNamespace(metadata=dict(shared),data_records={'frontend':{}})
+        original = SimpleNamespace(metadata=dict(shared), data_records={'frontend':{}}, data_record=Mock())
         meta = dict(shared,ground_representation='analytic_zero_on_native_geometry',
                     ground_source_reference={'manifest':{},'product_id':'fields'},
                     native_assets={'flight_tube':{'carrier':'tube','family':['tube_surface']},
@@ -99,11 +99,12 @@ class AnalyticGroundTracingTests(unittest.TestCase):
                 data_records={'frontend':{},'tube':{},'tube_surface':{},'det':{},'det_surface':{}})
             value = {'path':'C:/shared.pa','bytes':3,'sha256':'A'*64}
             with patch('msplatform.backends.simion.grounded_runtime._admit',return_value=(original,None,None)):
-                with patch('msplatform.backends.simion.grounded_runtime.data_record',return_value=value):
-                    self.assertIs(verified_ground_origin(derived),original)
-                with patch('msplatform.backends.simion.grounded_runtime.data_record',side_effect=[value,dict(value,sha256='B'*64)]):
-                    with self.assertRaisesRegex(ValueError,'borrowed record differs'):
-                        verified_ground_origin(derived)
+                derived.data_record = Mock(return_value=value)
+                original.data_record.return_value = value
+                self.assertIs(verified_ground_origin(derived), original)
+                original.data_record.return_value = dict(value, sha256='B'*64)
+                with self.assertRaisesRegex(ValueError, 'borrowed record differs'):
+                    verified_ground_origin(derived)
 
 
 

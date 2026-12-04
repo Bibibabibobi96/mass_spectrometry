@@ -108,6 +108,15 @@ class OpenedArtifact:
     def data_records(self) -> dict[str, dict[str, Any]]:
         return copy.deepcopy(self._records)
 
+    def data_record(self, name: str) -> dict[str, Any]:
+        """Copy one member record with its verified-at-open location.
+
+        Use data_path to recheck the selected bytes before reading them again.
+        """
+        record = copy.deepcopy(self._records[name])
+        record["path"] = str(self._paths[name])
+        return record
+
     @property
     def data_locations(self) -> dict[str, Path]:
         """Return the locations verified when this product was opened.

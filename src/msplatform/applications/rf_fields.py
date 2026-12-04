@@ -9,7 +9,6 @@ from typing import Mapping
 from msplatform.io.manifest_records import freeze_file
 from msplatform.io.file_identity import file_sha256, guarded_file_identity
 from msplatform.io.manifest_records import file_record
-from msplatform.backends.simion.field_closure import data_record
 from msplatform.backends.simion.model import model_geometry, require_prepared_model
 from msplatform.adapters.simion.model_execution import _clock_reference, _require_materializer
 from msplatform.adapters.simion.resources import native_resource_path
@@ -191,7 +190,7 @@ def execute_rf_fields(session, *, source, numerics, limits, materialize_geometry
         raise ValueError('RF cold field readback report differs from the actual domain scope')
     records['field_audit'] = file_record(session.canonical_path(audit_path), 'required_evidence')
     if producer is not None:
-        records['field_native_receipts'] = data_record(producer, 'field_native_receipts')
+        records['field_native_receipts'] = producer.data_record('field_native_receipts')
     metadata = dict(backend='simion', field_status='available', source_status='not_requested',
         field_representation=_field_contract(geometry)[0], spatial_identity=identity, native_assets=native_assets,
         model_identity_sha256=document['model_identity_sha256'], clock=document['drive']['clock'],
@@ -432,7 +431,7 @@ def _execute_static_world_fields_inner(session, *, source, numerics, limits, mat
     records['field_audit'] = file_record(session.canonical_path(audit_path), 'required_evidence')
     for record in validator_guards: verify_record('static surface validator after field action', record)
     if producer is not None:
-        records['field_native_receipts'] = data_record(producer, 'field_native_receipts')
+        records['field_native_receipts'] = producer.data_record('field_native_receipts')
     else:
         small('field_native_receipts', session.input_dir/'field_native_receipts.json',
               value=[row for row in session.operations if row['operation_id'] in

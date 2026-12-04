@@ -22,12 +22,6 @@ class FieldModelSource:
     clock_authority_reference: dict
 
 
-def data_record(artifact: OpenedArtifact, key: str) -> dict:
-    """Project an already verified product location without hashing large bytes again."""
-    record = artifact.data_records[key]
-    return dict(record, path=str(artifact.data_locations[key]))
-
-
 def load_field_model(reference: Mapping | OpenedArtifact, *, field_representation: str | None = None) -> FieldModelSource:
     """Require an actual PreparedModel, original clock pair and full raw/surface closure."""
     source = reference if isinstance(reference, OpenedArtifact) else open_artifact(reference, expected_kind='prepared_model')
@@ -51,7 +45,7 @@ def load_field_model(reference: Mapping | OpenedArtifact, *, field_representatio
         raise ValueError('sampled assembly field representation requires complete IP–MR geometry')
     if role == 'simion_ip_mr_complete_geometry' and not sampled:
         raise ValueError('IP–MR field solve requires an implemented common-field binding')
-    clock = dict(contract=data_record(source, 'clock_authority'), authority=data_record(source, 'instrument_epoch'))
+    clock = dict(contract=source.data_record('clock_authority'), authority=source.data_record('instrument_epoch'))
     clock['data_root'] = str(Path(clock['contract']['path']).parent)
     _clock_reference(document, clock)
     geometry = model_geometry(model).frontend_geometry
@@ -75,12 +69,12 @@ def load_field_model(reference: Mapping | OpenedArtifact, *, field_representatio
         if set(keys) != fields or any(key in consumed for key in keys.values()):
             raise ValueError('prepared model native closure is incomplete or ambiguous')
         consumed.update(keys.values())
-        assets[domain] = dict(raw_record=data_record(source, keys['raw_geometry']),
-            surface_records=[data_record(source, keys['fractional_surface'])] if 'fractional_surface' in keys else [])
+        assets[domain] = dict(raw_record=source.data_record(keys['raw_geometry']),
+            surface_records=[source.data_record(keys['fractional_surface'])] if 'fractional_surface' in keys else [])
         if independent_component:
-            assets[domain]['witness_record'] = data_record(source, keys['surface_witnesses'])
+            assets[domain]['witness_record'] = source.data_record(keys['surface_witnesses'])
         if 'surface_state' in keys:
-            assets[domain]['state_record'] = data_record(source, keys['surface_state'])
+            assets[domain]['state_record'] = source.data_record(keys['surface_state'])
     return FieldModelSource(source, model, assets, clock)
 
 
@@ -119,8 +113,8 @@ def require_downstream_reuse(reference: Mapping, expected_identity: Mapping) -> 
     for role, keys in bindings.items():
         if set(keys) != {'carrier','family'} or not isinstance(keys['family'], list):
             raise ValueError('published downstream asset binding differs')
-        carrier = data_record(source, keys['carrier'])
-        family = [data_record(source, key) for key in keys['family']]
+        carrier = source.data_record(keys['carrier'])
+        family = [source.data_record(key) for key in keys['family']]
         if role == 'reflectron':
             if family or not carrier['path'].lower().endswith('.pa'):
                 raise ValueError('reflectron reuse requires only a detached operating PA')
@@ -186,7 +180,7 @@ def load_reflectron_response_records(reference: Mapping | OpenedArtifact, *,
         if path.name.lower() != 'reflectron_response_'+str(expected_id)+'.pa' or path in paths:
             raise ValueError('reflectron response filename or location is duplicated or inconsistent')
         paths.add(path)
-        records.append(dict(data_record(source, key), response_id=expected_id))
+        records.append(dict(source.data_record(key), response_id=expected_id))
     return records
 
 
@@ -203,8 +197,8 @@ def _family_assets(artifact, geometry) -> dict:
         if set(keys) != ({'carrier', 'family', 'surface_witnesses', 'surface_state'} if mirror else {'carrier', 'family', 'surface_witnesses'}) or not isinstance(keys['family'], list):
             raise ValueError('RF field family binding is incomplete')
         labels = _domain_labels(geometry, name)
-        family = [data_record(artifact, key) for key in keys['family']]
-        carrier = data_record(artifact, keys['carrier'])
+        family = [artifact.data_record(key) for key in keys['family']]
+        carrier = artifact.data_record(keys['carrier'])
         paths = [Path(row['path']) for row in family]
         if (len(paths) != len(set(paths)) or used.intersection(paths) or carrier not in family
                 or Path(carrier['path']).suffix.lower() != '.pa0'):
@@ -215,9 +209,9 @@ def _family_assets(artifact, geometry) -> dict:
         if {str(path) for path in paths} != expected:
             raise ValueError('RF family lacks its exact same-producer fractional closure')
         assets[name] = dict(carrier_record=carrier, family_records=family,
-                            witness_record=data_record(artifact, keys['surface_witnesses']))
+                            witness_record=artifact.data_record(keys['surface_witnesses']))
         if mirror:
-            state = data_record(artifact, keys['surface_state'])
+            state = artifact.data_record(keys['surface_state'])
             grid = _field_domains(geometry)[name]
             native_grid = dict(grid['dimensions'], **{'d'+axis+'_mm': grid['cell_mm_xyz'][axis] for axis in 'xyz'})
             if _static_surface_mode(state, None, native_grid) != 'empty':
@@ -289,10 +283,10 @@ def require_static_world_reuse(reference: Mapping, *, identity: Mapping,
         if (not isinstance(keys, Mapping) or not {'operating', 'surface_witnesses'} <= set(keys)
                 or set(keys) - {'operating', 'surface', 'surface_witnesses', 'surface_state'}):
             raise ValueError('static standalone asset binding is incomplete')
-        operating = data_record(artifact, keys['operating'])
-        surface = data_record(artifact, keys['surface']) if 'surface' in keys else None
-        state = data_record(artifact, keys['surface_state']) if 'surface_state' in keys else None
-        witness = data_record(artifact, keys['surface_witnesses'])
+        operating = artifact.data_record(keys['operating'])
+        surface = artifact.data_record(keys['surface']) if 'surface' in keys else None
+        state = artifact.data_record(keys['surface_state']) if 'surface_state' in keys else None
+        witness = artifact.data_record(keys['surface_witnesses'])
         path = Path(operating['path'])
         if path.suffix.lower() != '.pa' or (surface is not None and Path(surface['path']) != path.with_suffix('.pa-surf')):
             raise ValueError('static standalone operating PA or surface path differs')

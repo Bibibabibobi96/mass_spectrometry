@@ -16,7 +16,7 @@ from unittest.mock import patch
 from tests.contracts.test_simion_model_execution import model_plan, _InertModelSession, _inert_small_materialization
 from msplatform.applications.simion import _gui_inputs
 from msplatform.applications.simion_model_execution import execute_simion_open_model
-from msplatform.backends.simion.field_closure import load_field_model, data_record
+from msplatform.backends.simion.field_closure import load_field_model
 from msplatform.backends.simion.model_view_preparation import prepare_view
 from msplatform.backends.simion.native_plans import plan_solve_fields
 from msplatform.execution import owner
@@ -99,7 +99,7 @@ class SimionModelOpenTests(unittest.TestCase):
             selected = load_field_model(opened)
             self.assertIs(selected.artifact, opened)
             for key in opened.data_records:
-                self.assertTrue(Path(data_record(opened, key)['path']).is_relative_to(moved))
+                self.assertTrue(Path(opened.data_record(key)['path']).is_relative_to(moved))
             # Field planning remains the unique scientific projection. Use the
             # existing fixture's actual numerical input, not a display voltage.
             from tests.contracts.test_simion_prepared_model import model_inputs

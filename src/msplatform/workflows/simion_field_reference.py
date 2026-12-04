@@ -7,7 +7,7 @@ from typing import Any
 
 from msplatform.adapters.simion.model_types import CompiledPreparedModel
 from msplatform.backends.simion.field_bank import field_bank
-from msplatform.backends.simion.field_closure import data_record, require_downstream_reuse
+from msplatform.backends.simion.field_closure import require_downstream_reuse
 from msplatform.backends.simion.field_identity import working_point_member_id
 from msplatform.backends.simion.model import compile_prepared_model, model_geometry, require_prepared_model
 from msplatform.adapters.simion.model_execution import _clock_reference
@@ -135,7 +135,7 @@ def admit_simion_field_reference(study: Mapping[str, Any], *, reference: Mapping
             if key in consumed:
                 raise ValueError('field members cannot reuse one payload identity')
             consumed.add(key)
-            data_record(selected, key)
+            selected.data_record(key)
             stem = 'frontend' if domain == 'parent' else 'frontend_entrance_refinement'
             if selected.data_path(key).name != stem + '.' + member + '.pa':
                 raise ValueError('field member filename differs from the native bank contract')
@@ -156,7 +156,7 @@ def admit_simion_field_reference(study: Mapping[str, Any], *, reference: Mapping
     workbench = selected.data_path('workbench')
     if selected.data_path('zero_particle_format_control').resolve() != workbench.with_suffix('.fly2').resolve():
         raise ValueError('field workbench zero-particle control differs')
-    clocks = dict(contract=data_record(selected,'clock_authority'), authority=data_record(selected,'instrument_epoch'),
+    clocks = dict(contract=selected.data_record('clock_authority'), authority=selected.data_record('instrument_epoch'),
                   data_root=str(selected.data_path('clock_authority').parent))
     _clock_reference(expected, clocks)
     return selected

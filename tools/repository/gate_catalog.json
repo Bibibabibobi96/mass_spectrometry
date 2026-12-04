@@ -1874,6 +1874,17 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [{"exact": "src/msplatform/results/artifacts.py", "reason": "opened_field_member_record_changed"}],
+            "modules": [
+              "tests/contracts/test_simion_model_open.py",
+              "tests/contracts/test_simion_field_action.py",
+              "tests/contracts/test_simion_rf_fields.py",
+              "tests/contracts/test_static_operating_identity.py",
+              "tests/contracts/test_analytic_ground_tracing.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [{"regex": "^src/msplatform/results/(?:artifacts|trajectory_product)\\.py$", "reason": "trajectory_product_role_changed"}],
             "modules": [
               "tests/contracts/test_artifact_reader.py",

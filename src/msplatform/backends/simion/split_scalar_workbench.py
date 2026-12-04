@@ -94,7 +94,7 @@ def _admit_world(fields, selection):
     """Recheck the real field owner, model, scalar sources and carrier records."""
     import json
     from msplatform.results.artifacts import open_artifact
-    from .field_closure import data_record, require_downstream_reuse
+    from .field_closure import require_downstream_reuse
     from .grounded_runtime import verified_ground_origin
     from .split_scalar_binding import resolve_split_scalar_basis
     source = open_artifact(fields, expected_kind="field_bundle")
@@ -115,7 +115,7 @@ def _admit_world(fields, selection):
     if set(members) != {"parent"} or "carrier_off" not in members["parent"]:
         raise ValueError("split world requires the original single parent carrier")
     carriers = {role: downstream[role]["carrier_record"] for role in ("flight_tube", "reflectron", "detector")}
-    carriers["accelerator"] = data_record(source, members["parent"]["carrier_off"]["data_key"])
+    carriers["accelerator"] = source.data_record(members["parent"]["carrier_off"]["data_key"])
     design = json.loads(source.data_path("field_design").read_text(encoding="utf-8-sig"))
     bank = json.loads(source.data_path("field_bank").read_text(encoding="utf-8-sig"))
     from .field_bank import field_bank
@@ -300,7 +300,6 @@ def execute_split_scalar_world(session, *, fields_reference, scalar_field_basis,
     from msplatform.execution.resources import resource_path
     from msplatform.io.manifest_records import file_record
     from msplatform.results.artifacts import open_artifact
-    from .field_closure import data_record
     from msplatform.adapters.simion.model_execution import _protected_source
     from msplatform.adapters.simion.native_io import apply_native_io_mode
     from .native_plans import plan_split_scalar_world_build
@@ -392,7 +391,7 @@ def execute_split_scalar_world(session, *, fields_reference, scalar_field_basis,
             actual = session.canonical_path(output)
             record = file_record(actual, "required_evidence" if actual.suffix == ".fly2" else "solver_native_binary")
             immutable[str(actual)] = record
-    records = {name: data_record(source, name) for name in source.data_records}
+    records = {name: source.data_record(name) for name in source.data_records}
     background = session.canonical_path(root / "simion/world/background.pa")
     iob = session.canonical_path(root / "simion/world/world.iob")
     records["background"] = file_record(background, "solver_native_binary")

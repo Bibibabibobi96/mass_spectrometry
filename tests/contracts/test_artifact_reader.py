@@ -70,6 +70,13 @@ class ArtifactReaderTests(unittest.TestCase):
         locations['observations'] = self.root/'injected'
         locations.clear()
         self.assertEqual(result.data_locations, {'observations':moved/self.data.name})
+        bound_record = result.data_record('observations')
+        self.assertEqual(bound_record, dict(result.data_records['observations'],
+                                            path=str(moved/self.data.name)))
+        bound_record['sha256'] = 'injected'
+        with self.assertRaises(KeyError):
+            result.data_record('missing')
+        self.assertEqual(result.data_record('observations')['sha256'], file_sha256(moved/self.data.name))
         (moved/self.data.name).write_bytes(b'changed after opening')
         # A location is a verified-at-open snapshot, never a later integrity proof.
         self.assertEqual(result.data_locations['observations'], moved/self.data.name)

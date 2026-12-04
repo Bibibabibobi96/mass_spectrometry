@@ -82,10 +82,12 @@ class StaticOperatingReuseTests(unittest.TestCase):
                     if key == 'field_audit':
                         return cold_audit
                     raise AssertionError(key)
+
+                def data_record(self, key):
+                    return records[key]
             artifact = Artifact()
             geometry = {'role': 'simion_neutral_world_collision_geometry'}
-            with patch.object(field_reader, 'open_artifact', return_value=artifact), \
-                    patch.object(field_reader, 'data_record', side_effect=lambda _a, key: records[key]):
+            with patch.object(field_reader, 'open_artifact', return_value=artifact):
                 _, producer, assets = field_reader.require_static_world_reuse({}, identity=identity, geometry=geometry)
                 self.assertIs(producer, artifact)
                 self.assertEqual(set(assets['world']), {'carrier_record', 'surface_record', 'witness_record'})
@@ -285,7 +287,7 @@ class StaticOperatingGuardRegressionTests(unittest.TestCase):
                 witness.write_bytes(b'mutated!')  # same length; exercises the recorded SHA
             with patch.object(field_app, '_require_materializer'), \
                  patch.object(field_app, 'plan_rf_fields', return_value=graph), \
-                 patch.object(field_app, '_protected_source'), \
+                 patch.object(field_app, '_protect_field_source', new=lambda *_args, **_kwargs: None), \
                  patch.object(field_app, 'require_prepared_model', return_value={}), \
                  patch.object(field_app, 'model_geometry', return_value=SimpleNamespace(frontend_geometry=dict(role='simion_neutral_world_collision_geometry',dimensions=[3,3,3],pitch_mm=1))), \
                  patch.object(field_app, 'static_world_voltage_vector', return_value=[]), \

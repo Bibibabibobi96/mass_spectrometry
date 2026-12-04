@@ -10,7 +10,7 @@ from typing import Any, Mapping
 from msplatform.assembly.model import Assembly
 from msplatform.components.catalog import _from_provider
 from msplatform.io.manifest_records import record_path, verify_record
-from msplatform.backends.simion.field_closure import load_field_model, data_record
+from msplatform.backends.simion.field_closure import load_field_model
 from msplatform.backends.simion.ip_mr_scalar_binding import resolve_ip_mr_scalar_basis
 from msplatform.backends.simion.scalar_sample_binding import _small_product, _read
 from msplatform.backends.simion.ip_mr_collision_lineage import plan_collision_conversions
@@ -34,7 +34,7 @@ def prepare_ip_mr_field_inputs(model_reference: Mapping[str, Any], *, scalar_fie
     if request['payload'].get('action')!='prepare_model':
         raise ValueError('prepared model source request differs')
     geometry_reference=request['payload']['geometry']
-    original=geometry_reference['manifest'];frozen=data_record(source.artifact,'source_manifest')
+    original=geometry_reference['manifest'];frozen=source.artifact.data_record('source_manifest')
     if any(str(original[k]).upper()!=str(frozen[k]).upper() for k in ('bytes','sha256')):
         raise ValueError('prepared model geometry source manifest differs')
     plan=plan_collision_conversions(source.model,geometry_reference,output_directory=output_directory)
@@ -71,7 +71,7 @@ def prepare_ip_mr_field_inputs(model_reference: Mapping[str, Any], *, scalar_fie
     if binding['rf'] is None:
         raise ValueError('selected sampled-field action requires the RF component')
     references=[source.artifact.reference['manifest'],geometry_reference['manifest'],binding['geometry_reference']['manifest']]
-    prepared_records={key:data_record(source.artifact,key) for key in
+    prepared_records={key:source.artifact.data_record(key) for key in
                       ('compiled_model','clock_authority','instrument_epoch','source_manifest')}
     guards=[model_request,*plan['immutable_input_records'],*prepared_records.values()]
     for task in plan['tasks']: guards.extend(task['source_records'].values())

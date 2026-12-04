@@ -15,7 +15,7 @@ from msplatform.execution.stage_policy import read_stage_policy
 from msplatform.io.manifest_records import file_record, verify_record
 from msplatform.results.artifacts import OpenedArtifact, open_artifact
 from msplatform.adapters.simion.model_types import CompiledPreparedModel
-from .field_closure import data_record, require_downstream_reuse
+from .field_closure import require_downstream_reuse
 from .model import require_prepared_model
 from .native_plans import plan_analytic_ground_carriers
 from msplatform.adapters.simion.resources import native_resource_path
@@ -45,7 +45,7 @@ def _admit(reference):
     # solver path qualify. A changed implementation requires fresh review.
     builders = meta['downstream_identity']['builder_identities']
     for name, reviewed_hash in _REVIEWED_BUILDERS.items():
-        frozen = data_record(source, 'resource_'+name)
+        frozen = source.data_record('resource_'+name)
         current = file_record(native_resource_path(name), 'required_evidence')
         if (frozen['sha256'].upper() != reviewed_hash or current['sha256'].upper() != reviewed_hash
                 or builders[name].upper() != reviewed_hash):
@@ -90,7 +90,7 @@ def verified_ground_origin(source):
             continue
         if key not in origin.data_records:
             raise ValueError('analytic ground has an unbound borrowed record')
-        a, b = data_record(source, key), data_record(origin, key)
+        a, b = source.data_record(key), origin.data_record(key)
         if any(a[k] != b[k] for k in ('path','bytes','sha256')):
             raise ValueError('analytic ground borrowed record differs from source')
     return origin

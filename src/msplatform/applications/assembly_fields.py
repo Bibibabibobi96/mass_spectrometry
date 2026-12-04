@@ -20,7 +20,7 @@ from msplatform.execution.resources import resource_path
 from msplatform.io.file_identity import file_sha256
 from msplatform.io.manifest_records import file_record
 from msplatform.backends.simion.field_bank import field_bank
-from msplatform.backends.simion.field_closure import (load_field_model, data_record, downstream_identity,
+from msplatform.backends.simion.field_closure import (load_field_model, downstream_identity,
     require_downstream_reuse, load_reflectron_response_records)
 from msplatform.adapters.simion.downstream_fields_worker import DOWNSTREAM_RESOURCES, run_downstream
 from msplatform.backends.simion.model import model_geometry, require_prepared_model
@@ -194,7 +194,7 @@ def _execute_fields(session, *, model_reference: Mapping, numerics: dict, limits
         records['reuse_field_manifest'] = small('reuse_field_manifest', session.input_dir/'reuse_field_manifest.json',
             source_path=reuse_source.reference['manifest']['path'])
         records['reuse_downstream_audit'] = small('reuse_downstream_audit', session.input_dir/'reuse_downstream_audit.json',
-            source_path=data_record(reuse_source, 'downstream_audit')['path'])
+            source_path=reuse_source.data_record('downstream_audit')['path'])
         reused_assets = {}
         for row in asset_plan:
             role = row['role']
@@ -281,7 +281,7 @@ def _execute_fields(session, *, model_reference: Mapping, numerics: dict, limits
         records['member_receipt_'+str(index)] = file_record(session.canonical_path(session.result_dir/('frontend_'+domain+'_'+member_id+'.json')), 'required_evidence')
     records['field_bank'] = small('field_bank', session.input_dir/'field_bank.json',
         value=field_bank(field_design, [row['domain_id'] for row in field_design['domains']]))
-    seed = data_record(source.artifact, 'structural_seed')
+    seed = source.artifact.data_record('structural_seed')
     compiled = model_geometry(model, downstream_drive=True)
     plan = plan_field_workbench(compiled, field_design=field_design, components_resolved=document['components_resolved'],
         carriers=carriers, response_fields=responses, run_directory=session.run_dir, seed_record=seed,
