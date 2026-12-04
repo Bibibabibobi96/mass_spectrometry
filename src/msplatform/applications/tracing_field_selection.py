@@ -3,7 +3,7 @@ from __future__ import annotations
 from msplatform.applications.assembly_fields import admit_split_field_facts
 from msplatform.assembly.models.oa_tof.split_geometry import split_geometry_facts_if_selected
 
-from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
+from msplatform.applications.capability_planning import compile_admitted_simion_geometry
 
 import json
 from collections.abc import Mapping
@@ -54,7 +54,7 @@ def admit_simion_field_reference(inputs: Mapping[str, Any], *, reference: Mappin
     providers = {name: components.resolve_component(request) for name, request in inputs['component_requests'].items()}
     instrument = assembly.assemble(inputs['composition'], providers, local_scope=inputs.get('local_scope'))
     split_facts = split_geometry_facts_if_selected(instrument)
-    compiled = compile_assembly_geometry(instrument, numerics=inputs['numerics']['geometry'], split_facts=split_facts)
+    compiled = compile_admitted_simion_geometry(instrument, numerics=inputs['numerics']['geometry'], split_facts=split_facts)
     from msplatform.contracts.pulse import field_reference_drive
     drive = field_reference_drive(inputs['drive'])
     drive.pop('clock_authority')

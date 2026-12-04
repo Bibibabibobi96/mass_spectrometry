@@ -3,6 +3,18 @@
 from functools import partial
 
 
+def compile_admitted_simion_geometry(instrument, *, numerics, split_facts=None):
+    """Admit the current Assembly before its solver-specific geometry translation."""
+    from msplatform.assembly.model import Assembly, require_current_composition
+    from msplatform.contracts.machine_contracts import ContractError
+    from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
+
+    if not isinstance(instrument, Assembly):
+        raise ContractError("SIMION geometry compilation requires an explicitly assembled design")
+    require_current_composition({'composition_plan': instrument.composition_plan})
+    return compile_assembly_geometry(instrument, numerics=numerics, split_facts=split_facts)
+
+
 def _field_planners():
     from msplatform.applications.assembly_fields import admit_split_field_facts
     from msplatform.adapters.simion.assembly_fields import plan_fields_execution
@@ -15,9 +27,8 @@ def select_native_capability_plan(operation: str, result: dict, *, compile_geome
         from msplatform.assembly import assemble
         validator, scope = assemble, "complete_parent_mechanical_layout"
     elif operation == "compile_geometry":
-        from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
         from msplatform.assembly.models.oa_tof.split_geometry import split_geometry_facts_if_selected
-        validator = partial(compile_geometry, compile_assembly_geometry, split_geometry_facts_if_selected)
+        validator = partial(compile_geometry, compile_admitted_simion_geometry, split_geometry_facts_if_selected)
         scope = "native_geometry_specifications_not_built"
     elif operation == "prepare_model":
         from msplatform.adapters.simion.prepared_model import compile_prepared_model

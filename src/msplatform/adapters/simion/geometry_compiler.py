@@ -5,8 +5,6 @@ import copy
 from dataclasses import replace
 from typing import Any, Mapping
 
-from msplatform.assembly.model import Assembly, require_current_composition
-from msplatform.contracts.machine_contracts import ContractError
 
 from .model_types import CompiledSimionGeometry
 from msplatform.contracts.split_geometry import SplitGeometryFacts
@@ -28,11 +26,8 @@ def compile_geometry(assembly: SplitGeometryFacts, *, numerics: Mapping[str, Any
 
 
 
-def compile_assembly_geometry(assembly: Assembly, *, numerics: Mapping[str, Any], split_facts: SplitGeometryFacts | None = None) -> CompiledSimionGeometry:
+def compile_assembly_geometry(assembly: Any, *, numerics: Mapping[str, Any], split_facts: SplitGeometryFacts | None = None) -> CompiledSimionGeometry:
     """Compile native geometry specifications only; no source, writes, solve or Fly."""
-    if not isinstance(assembly, Assembly):
-        raise ContractError("SIMION geometry compilation requires an explicitly assembled design")
-    require_current_composition({'composition_plan': assembly.composition_plan})
     if isinstance(numerics, Mapping) and numerics.get("representation") == "neutral_multi_domain_collision":
         from msplatform.adapters.simion.generic_geometry import compile_generic_multi_domain_geometry
         return compile_generic_multi_domain_geometry(assembly, numerics=numerics)

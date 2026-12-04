@@ -7,7 +7,7 @@ from __future__ import annotations
 from msplatform.applications.assembly_fields import admit_split_field_facts
 from msplatform.assembly.models.oa_tof.split_geometry import split_geometry_facts_if_selected
 
-from msplatform.adapters.simion.geometry_compiler import compile_assembly_geometry
+from msplatform.applications.capability_planning import compile_admitted_simion_geometry
 
 import base64
 import copy
@@ -496,7 +496,7 @@ def _compile_simion_geometry(instrument, inputs):
     physics = inputs['physics']
     if 'field_domain' not in physics:
         split_facts = split_geometry_facts_if_selected(instrument)
-        return compile_assembly_geometry(instrument, numerics=geometry, split_facts=split_facts), physics, split_facts
+        return compile_admitted_simion_geometry(instrument, numerics=geometry, split_facts=split_facts), physics, split_facts
 
     from msplatform.assembly.electrostatic_domain import ElectrostaticDomain
 
@@ -510,7 +510,7 @@ def _compile_simion_geometry(instrument, inputs):
     native_boundary = 'native_zero_neumann'
     native_geometry = dict(geometry, domain=dict(frame_id=domain.frame_id, minimum_mm=list(domain.minimum_mm),
         maximum_mm=list(domain.maximum_mm)), boundary=native_boundary)
-    compiled = compile_assembly_geometry(instrument, numerics=native_geometry)
+    compiled = compile_admitted_simion_geometry(instrument, numerics=native_geometry)
     return compiled, dict(field_model=physics['field_model'], boundary_policy=native_boundary), None
 
 

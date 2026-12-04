@@ -1042,7 +1042,8 @@ class PlatformApiTests(unittest.TestCase):
         with self.assertRaisesRegex(ContractError, "unsupported component provider"):
             component_api.resolve_component({"provider_id": "unknown", "design": {}})
         with self.assertRaisesRegex(ContractError, "explicitly assembled design"):
-            compile_assembly_geometry(None, numerics={})
+            from msplatform.applications.capability_planning import compile_admitted_simion_geometry
+            compile_admitted_simion_geometry(None, numerics={})
 
     def test_mating_independent_rotated_nonzero_gap_oracle(self):
         upstream = dict(frame_id="world", center_mm=[0., 0., 10.], outward_normal=[0., 0., 1.],
