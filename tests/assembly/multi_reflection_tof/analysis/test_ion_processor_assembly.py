@@ -142,7 +142,6 @@ class AssemblyTests(unittest.TestCase):
 
     def test_materializable_new_fields_and_fine_collision(self):
             from msplatform.applications import mr_native_field as provider
-            from msplatform.adapters.simion import mr_static_field as native
             import shutil
 
             request = self.materializable_request()
@@ -173,7 +172,7 @@ class AssemblyTests(unittest.TestCase):
                 self.assertNotIn("ip_source_binding_path", json.loads((run / "inputs" / (label + "_plan.json")).read_text()))
             self.assertTrue((run / "simion/ip_collision/ip_collision.gem").is_file())
             self.assertTrue((run / "simion/detector/detector.gem").is_file())
-            binding = native.binding_spec(plan, run)
+            binding = provider.field_binding_spec(plan, run)
             self.assertEqual(
                 [i["role"] for i in binding["instances"]],
                 ["global_fallback", "native_corridor", "ion_processor_collision", "detector"],

@@ -31,12 +31,22 @@ from msplatform.components.multi_reflection_tof.native_field_science import (
 from msplatform.components.multi_reflection_tof.native_field_science import compile_response_coefficients
 from msplatform.adapters.simion import mr_static_field as _native
 from msplatform.adapters.simion import gem_primitives, native_corridor_plan as _grid_validator
+from msplatform.adapters.simion.native_system_geometry import build_static_c0_gem
 from msplatform.applications.mr_field_authority import derive_reference_field_authority
 from msplatform.adapters.simion.mr_geometry import resolve_mr_geometry as resolve_geometry
 from msplatform.inputs.mr_physical_model import read_current_physical_model
 from msplatform.contracts.native_grid import _grid_shape, validate_generation_grid_pitch
 
 ROLE = "mrtof_native_static_field_provider_request"
+
+def _static_field_gem(geometry: dict, authority: dict, grid: dict, *, boundary_mode: str):
+    """Select the native geometry renderer for the already admitted field authority."""
+    provider = authority.get("assembly", {}).get("accelerator_provider")
+    if provider == _assembly.IP_PROVIDER:
+        return _native.render_ip_static_field(geometry, authority, grid, provider_identity=provider,
+                                             boundary_mode=boundary_mode)
+    return build_static_c0_gem(geometry, authority, grid, boundary_mode=boundary_mode)
+
 
 def _resolve_new_geometry(path: Path, source: dict[str, Any], numerical_contract: dict[str, Any]) -> dict[str, Any]:
     """Replace only analyzer mirror solids; retain the frozen component assembly."""
@@ -131,7 +141,7 @@ def _compile_ip_fine_extension(request: dict[str, Any]) -> dict[str, Any]:
         + (fine_grid["dimensions"][a]-1)*fine_grid["pitch_mm"][a] for a in range(3)],
         dimensions=fine_grid["dimensions"], active_box_mm=active)
     _assembly._native_active_box(active, fine_grid)
-    fine["gem"], fine["geometry_report"] = _native.static_field_gem(plan["resolved_geometry"], plan["candidate_authority"],
+    fine["gem"], fine["geometry_report"] = _static_field_gem(plan["resolved_geometry"], plan["candidate_authority"],
         fine, boundary_mode="x_mirror_five_faces")
     pa_bytes = ordinary_pa_file_bytes(fine["dimensions"], fine["pitch_mm"])
     surface_allowance = math.ceil(fine_source["records"]["surface"]["bytes"]
@@ -412,7 +422,7 @@ def _compile_refinement_plan(request, source, authority, geometry, geometry_path
             if parent_label is None or parent_label == label:
                 raise ValueError("source window boundary parent is not a declared distinct level")
         mode = "grounded_enclosure" if label == "parent" else "x_mirror_five_faces"
-        gem, report = _native.static_field_gem(geometry, authority, grid, boundary_mode=mode)
+        gem, report = _static_field_gem(geometry, authority, grid, boundary_mode=mode)
         if original.get("resource_limits", {}).get("automatic_retry_count") != 0:
             raise ValueError("native provider requires no automatic retry")
         pa_bytes = math.prod(grid["dimensions"]) * 8 + 56
@@ -793,6 +803,8 @@ def prepare_run(plan: dict[str, Any], run_directory: Path) -> dict[str, Any]:
         return _native.prepare_replacement_run(plan, run_directory)
     if plan.get("operation") == "crop_view":
         return _native.prepare_consumer_view(plan, run_directory)
+    source_binding_path = (str((inputs / "source_binding.json").resolve())
+                           if _assembly.ip_provider_metadata(plan) else None)
     basis = plan.get("response_basis")
     if basis is not None:
         if (
@@ -820,8 +832,8 @@ def prepare_run(plan: dict[str, Any], run_directory: Path) -> dict[str, Any]:
     if plan.get("operation") == "compose":
         if not native_refine_identity_matches(plan, numerics):
             raise ValueError("composition stopping differs from frozen operator")
-        return _native.prepare_composition(plan, run_directory)
-    layout = (_assembly.ip_source_layout(_admission.load_binding(inputs / "source_binding.json")) if _assembly.ip_provider_metadata(plan) else
+        return _native.prepare_composition(plan, run_directory, source_binding_path=source_binding_path)
+    layout = (_assembly.ip_source_layout(_admission.load_binding(Path(source_binding_path))) if source_binding_path is not None else
               numerical_contract["simion"]["numerical_profiles"]["native_static_field"].get("target_layout"))
     if (
         layout != plan.get("target_layout")
@@ -854,7 +866,7 @@ def prepare_run(plan: dict[str, Any], run_directory: Path) -> dict[str, Any]:
         or any(not native_refine_identity_matches(level, numerics) for level in plan["levels"].values())
     ):
         raise ValueError("compiled native stopping differs from its frozen numerical contract")
-    return _native.emit_refinement_inputs(plan, run_directory, local_domain_source=
+    return _native.emit_refinement_inputs(plan, run_directory, source_binding_path=source_binding_path, local_domain_source=
         _admission.load_binding(inputs / "source_binding.json") if plan.get("local_domain_update") else None)
 
 
@@ -1223,6 +1235,18 @@ def compose_run(plan, run_directory):
     _native.compose_run(plan, run_directory)
 
 
+def field_binding_spec(plan: dict[str, Any], run_directory: Path) -> dict[str, Any]:
+    """Project admitted Assembly identity and occupancy order before SIMION lowering."""
+    identity = _assembly.ip_provider_metadata(plan)
+    occupancy = (
+        ("native_corridor", "collision"),
+        ("ion_processor_collision", "ip_collision"),
+        ("detector", "detector"),
+    ) if identity and "collision_build" in plan else ()
+    return _native.binding_spec(plan, run_directory, identity_metadata=identity,
+                                replacement_occupancy=occupancy)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--request", type=Path)
@@ -1248,7 +1272,7 @@ def main() -> None:
             _native.write_json(args.run_directory / "results/pa_payload_validation.json",
                                _native.validate_refined_field_payloads(plan, args.run_directory))
         path = args.run_directory / "results" / ("response_basis.json" if plan.get("response_basis") is not None else "field_binding.json")
-        _native.write_json(path, _native.binding_spec(plan, args.run_directory))
+        _native.write_json(path, field_binding_spec(plan, args.run_directory))
         print(str(path.resolve()))
 
 

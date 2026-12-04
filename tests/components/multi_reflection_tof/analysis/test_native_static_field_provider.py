@@ -252,7 +252,7 @@ try {
         pa.write_bytes(header.pack()+b"\0"*(header.node_count*8))
         Path(str(pa)+"-surf").write_bytes(b"fractional")
         path = run / "results/field_binding.json"
-        native.write_json(path, native.binding_spec(plan, run))
+        native.write_json(path, p.field_binding_spec(plan, run))
         def seal():
             native.write_json(run/"run_manifest.json", dict(status="success", outputs=[
                 record(item) for item in run.rglob("*") if item.is_file() and item.name != "run_manifest.json"]))
@@ -358,7 +358,7 @@ try {
                                   ("verify_record", lambda *_a, **_k: None),
                                   ("derive_reference_field_authority", lambda *_: (self.authority, {})),
                                   ("build_static_c0_gem", lambda *_a, **_k: ("pa_define{}\n", {}))):
-            owner = {"load_binding": admission, "_record": lineage, "verify_record": records, "derive_reference_field_authority": p, "build_static_c0_gem": native}[name]
+            owner = {"load_binding": admission, "_record": lineage, "verify_record": records, "derive_reference_field_authority": p, "build_static_c0_gem": p}[name]
             mock = patch.object(owner, name, side_effect=replacement)
             mock.start()
             self.provider_mocks.append(mock)
@@ -436,7 +436,7 @@ try {
         original_central = self.source["refinement_windows"][2]
         mirror_plan = native.read(run / "inputs/window_0_plan.json")
         self.assertEqual(mirror_plan["parent_pa"], original_central["sources"]["scalar_pa"])
-        binding = native.binding_spec(plan, run)
+        binding = p.field_binding_spec(plan, run)
         self.assertEqual(binding["parent"]["pa_path"], self.source["sources"]["scalar_pa"])
         self.assertEqual(binding["refinement_windows"][2]["pa_path"], original_central["sources"]["scalar_pa"])
         self.assertEqual(binding["refinement_windows"][0]["parent_manifest"], original_central["manifest"])
@@ -491,7 +491,7 @@ try {
         for label in ("parent", "window_2"):
             self.assertEqual(plan["levels"][label]["committed_new_bytes"], 0)
         self.assertEqual(self.source, original)
-        binding = native.binding_spec(plan, self.root / "extended")
+        binding = p.field_binding_spec(plan, self.root / "extended")
         self.assertEqual(binding["instances"][1:], self.source["instances"][1:])
 
     def test_mirror_y_extension_rejects_other_axes_shrink_unaligned_and_outside_donor(self):
@@ -585,7 +585,7 @@ try {
             native.write_json(run / "inputs" / (name + ".json"), self.contract)
         p.prepare_run(plan, run)
         self.assertEqual(native.read(run / "inputs/resolved_geometry.json"), updated)
-        binding = native.binding_spec(plan, run)
+        binding = p.field_binding_spec(plan, run)
         self.assertEqual(binding["instances"][0]["pa_path"], binding["parent"]["pa_path"])
         self.assertEqual(binding["instances"][2:], old["instances"][2:])
         self.assertEqual(binding["instances"][1]["pa_path"], str((run / "simion/collision/collision.pa").resolve()))
@@ -838,7 +838,7 @@ try {
             actual = native.read(run / "inputs" / (label + "_plan.json"))
             self.assertEqual(actual["numerical_contract_path"], str((run / "inputs/numerical_contract.json").resolve()))
             self.assertEqual(actual["convergence_v"], 1e-5)
-        binding = native.binding_spec(plan, run)
+        binding = p.field_binding_spec(plan, run)
         self.assertEqual(window_plan["parent_manifest"], binding["parent"]["manifest"])
         self.assertEqual(window_plan["parent_pa"], binding["parent"]["pa_path"])
         self.assertEqual(binding["instances"][1:], self.source["instances"][1:])
@@ -908,7 +908,7 @@ try {
         (run / "inputs").mkdir(parents=True)
         native.write_json(run / "inputs/numerical_contract.json", self.contract)
         p.prepare_run(plan, run)
-        binding = native.binding_spec(plan, run)
+        binding = p.field_binding_spec(plan, run)
         self.assertEqual([w["name"] for w in binding["refinement_windows"]], ["mirror_0", "mirror_1", "covered"])
         for label in plan["execution_order"]:
             actual = native.read(run / "inputs" / (label + "_plan.json"))
@@ -976,7 +976,7 @@ try {
               patch.object(lineage, "_record", side_effect=_record),
               patch.object(records, "verify_record", side_effect=verify_record),
               patch.object(p, "derive_reference_field_authority", side_effect=derive_reference_field_authority),
-              patch.object(native, "build_static_c0_gem", side_effect=build_static_c0_gem)):
+              patch.object(p, "build_static_c0_gem", side_effect=build_static_c0_gem)):
             source = load_binding(binding_path)
             values = source["authority"]["analyzer_electrode_voltages_v"]
             request = dict(self.request, source_binding_path=str(binding_path),
@@ -991,7 +991,7 @@ try {
             (run / "inputs").mkdir(parents=True)
             native.write_json(run / "inputs/numerical_contract.json", native.read(contract_path))
             p.prepare_run(plan, run)
-            binding = native.binding_spec(plan, run)
+            binding = p.field_binding_spec(plan, run)
             self.assertEqual([w["name"] for w in binding["refinement_windows"]],
                              [w["name"] for w in source["refinement_windows"]])
             self.assertEqual(binding["instances"][1:], plan["collision_instances"][1:])
@@ -1051,7 +1051,7 @@ try {
                 p.prepare_run(plan, run)
                 self.assertEqual(native.read(run / "inputs/source_authority.json"), self.authority)
                 self.assertEqual(native.read(run / "inputs/frozen_input.json"), actual)
-                descriptor = native.binding_spec(plan, run)
+                descriptor = p.field_binding_spec(plan, run)
                 self.assertEqual(descriptor["role"], "mrtof_native_static_field_response_basis")
                 descriptor_path = run / "response_basis.json"
                 native.write_json(descriptor_path, descriptor)
@@ -1094,7 +1094,7 @@ try {
         native.write_json(run/"inputs/numerical_contract.json", self.contract)
         (run/"inputs/te1_reference.json").write_bytes(reference.read_bytes())
         p.prepare_run(plan, run)
-        descriptor = native.binding_spec(plan, run)
+        descriptor = p.field_binding_spec(plan, run)
         self.assertEqual(descriptor["direction_reference_path"], str((run/"inputs/te1_reference.json").resolve()))
         self.assertEqual(self.source, before)
         self.assertFalse(list(run.rglob("*.pa")))
@@ -1240,9 +1240,9 @@ class IonProcessorResponseProviderTest(unittest.TestCase):
         grid = dict(box_mm=[0,-2,-2,2,2,6], pitch_mm=[1,1,1], dimensions=[3,5,9])
         for axis, physical_id in (("p1",16),("p2",17)):
             with self.subTest(axis=axis), patch(
-                "msplatform.adapters.simion.ip_geometry._analyzer_geometry_lines",
+                "msplatform.adapters.simion.mr_static_field._analyzer_geometry_lines",
                 return_value=[f"e({i}) {{ box3d(0,0,0,1,1,1) }}" for i in (16,17)]):
-                gem, _ = native.static_field_gem(geometry, _pure_axis_authority(source, axis), grid,
+                gem, _ = p._static_field_gem(geometry, _pure_axis_authority(source, axis), grid,
                                        boundary_mode="x_mirror_five_faces")
                 self.assertEqual(gem.count("namespace=ion_processor id="),15)
                 self.assertEqual(gem.count("notin_inside"),15)
@@ -1254,10 +1254,12 @@ class IonProcessorResponseProviderTest(unittest.TestCase):
         import shutil
         import struct
         from tests.components.multi_reflection_tof.analysis.test_static_field_binding import IonProcessorNativeBindingTest
-        geometry_lines = patch("msplatform.adapters.simion.ip_geometry._analyzer_geometry_lines",
-                               return_value=["e(16) { box3d(0,0,0,1,1,1) }", "e(17) { box3d(1,1,1,2,2,2) }"])
-        geometry_lines.start()
-        self.addCleanup(geometry_lines.stop)
+        from msplatform.adapters.simion import mr_geometry
+        lines = ["e(16) { box3d(0,0,0,1,1,1) }", "e(17) { box3d(1,1,1,2,2,2) }"]
+        for owner in (native, mr_geometry):
+            geometry_lines = patch.object(owner, "_analyzer_geometry_lines", return_value=lines)
+            geometry_lines.start()
+            self.addCleanup(geometry_lines.stop)
         helper = IonProcessorNativeBindingTest()
         descriptor, path, owner = helper.fixture(root, detector_box=[-1, -1, -1, 1, 1, 1])
         contract = root / "contract.json"
@@ -1309,7 +1311,7 @@ class IonProcessorResponseProviderTest(unittest.TestCase):
         return p.prepare_run(plan, root)
 
     def publish(self, helper, root, plan):
-        descriptor = native.binding_spec(plan, root)
+        descriptor = p.field_binding_spec(plan, root)
         path = root / "results" / ("response_basis.json" if plan.get("response_basis") else "field_binding.json")
         native.write_json(path, descriptor)
         helper.seal(root, root / "run_manifest.json")
@@ -1639,7 +1641,7 @@ class RefinedPayloadPublicationTest(unittest.TestCase):
             p.main()
 
     def test_binding_publication_records_complete_new_refine_validation(self):
-        with patch.object(native, "binding_spec", return_value={"role": "fixture_binding"}):
+        with patch.object(p, "field_binding_spec", return_value={"role": "fixture_binding"}):
             self.invoke_binding()
         receipt = json.loads((self.root / "results/pa_payload_validation.json").read_text())
         self.assertEqual(set(receipt["levels"]), {"parent", "window_0"})
@@ -1650,7 +1652,7 @@ class RefinedPayloadPublicationTest(unittest.TestCase):
         for value in (float('nan'), float('inf'), -float('inf'), -101., 301.):
             with self.subTest(value=value):
                 self.payload_path("window_0").write_bytes(self.header.pack() + struct.pack('<8d', *([0.]*7 + [value])))
-                with patch.object(native, "binding_spec", side_effect=AssertionError('invalid PA reached publication')):
+                with patch.object(p, "field_binding_spec", side_effect=AssertionError('invalid PA reached publication')):
                     with self.assertRaisesRegex(ValueError, 'payload validation failed'):
                         self.invoke_binding()
                 self.assertFalse((self.root / "results/field_binding.json").exists())
@@ -1666,7 +1668,7 @@ class RefinedPayloadPublicationTest(unittest.TestCase):
     def test_composition_publication_does_not_rescan_validated_output(self):
         self.plan["operation"] = "compose"
         with patch.object(native, "validate_refined_field_payloads", side_effect=AssertionError('duplicate composition scan')):
-            with patch.object(native, "binding_spec", return_value={"role": "fixture_binding"}):
+            with patch.object(p, "field_binding_spec", return_value={"role": "fixture_binding"}):
                 self.invoke_binding()
         self.assertFalse((self.root / "results/pa_payload_validation.json").exists())
         self.assertTrue((self.root / "results/field_binding.json").is_file())

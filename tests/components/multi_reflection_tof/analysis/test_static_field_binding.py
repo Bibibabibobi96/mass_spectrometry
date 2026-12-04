@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from msplatform.adapters.simion import mr_static_field as native_provider
+from msplatform.applications.mr_native_field import field_binding_spec
 from msplatform.components.multi_reflection_tof import native_field_science as native_science
 
 from msplatform.results import static_field_lineage as field_lineage
@@ -287,7 +287,7 @@ class NativeAxisMaterializationTest(unittest.TestCase):
                     Path(spec['consumer_view_receipt_path']).write_text(json.dumps(dict(status='PASS',
                         full_dimensions=[header.nx, header.ny, header.nz],
                         consumer_dimensions=[5, header.ny, header.nz], refine_after_crop=False)))
-                descriptor = native_provider.binding_spec(plan, run)
+                descriptor = field_binding_spec(plan, run)
                 self.assertEqual(descriptor['instances'], raw['instances'])
                 output = run/'results'/('response_basis.json' if plan['response_basis'] else 'field_binding.json')
                 output.write_text(json.dumps(descriptor))
@@ -408,7 +408,7 @@ class NativeAxisMaterializationTest(unittest.TestCase):
         (run/"inputs/numerical_contract.json").write_bytes(self.contract_path.read_bytes())
         provider.prepare_run(plan, run)
         provider.compose_run(plan, run)
-        descriptor = native_provider.binding_spec(plan, run)
+        descriptor = field_binding_spec(plan, run)
         path = run/"results/field_binding.json"; path.write_text(json.dumps(descriptor))
         records = [dict(path=str(p.resolve()), bytes=p.stat().st_size,
                    sha256=hashlib.sha256(p.read_bytes()).hexdigest()) for p in run.rglob('*') if p.is_file()]
@@ -447,7 +447,7 @@ class NativeAxisMaterializationTest(unittest.TestCase):
                 target = run/"simion"/f"window_{index}"/"c0_local.pa"
                 target.write_bytes(Path(old["refinement_windows"][index]["pa_path"]).read_bytes())
                 Path(str(target)+"-surf").write_bytes(Path(old["refinement_windows"][index]["surface_path"]).read_bytes())
-            descriptor = native_provider.binding_spec(plan, run)
+            descriptor = field_binding_spec(plan, run)
             path = run/"results/response_basis.json"
             path.write_text(json.dumps(descriptor))
             records = [dict(path=str(p.resolve()), bytes=p.stat().st_size,

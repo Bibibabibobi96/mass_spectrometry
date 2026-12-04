@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import Any
 
 from msplatform.io.file_identity import file_sha256
-from msplatform.assembly.models import mr_static_field as _assembly
 from msplatform.adapters.simion import static_field_codec as _codec
 from msplatform.adapters.simion.refine_numerics import (
     resolve_native_refine_numerics, native_refine_options, native_refine_identity_matches,
@@ -22,7 +21,6 @@ from msplatform.components.multi_reflection_tof.native_field_science import (
 )
 
 from msplatform.adapters.simion.standalone_pa_composition import HEADER, PaHeader
-from msplatform.adapters.simion.native_system_geometry import build_static_c0_gem
 from msplatform.adapters.simion.mr_geometry import _analyzer_geometry_lines
 from msplatform.contracts.native_grid import _grid_shape, validate_generation_grid_pitch
 
@@ -37,9 +35,7 @@ def write_json(path: Path, value: Any) -> None:
     path.write_text(json.dumps(value, indent=2, allow_nan=False) + "\n", encoding="utf-8")
 
 
-def static_field_gem(geometry: dict, authority: dict, grid: dict, *, boundary_mode: str):
-    if authority.get("assembly", {}).get("accelerator_provider") != _assembly.IP_PROVIDER:
-        return build_static_c0_gem(geometry, authority, grid, boundary_mode=boundary_mode)
+def render_ip_static_field(geometry: dict, authority: dict, grid: dict, *, provider_identity: str, boundary_mode: str):
     from msplatform.adapters.simion.ip_geometry import render_assembled_ip_gem as _gem
     rows = authority["component_voltages_v"]
     ip = [row["voltage_v"] for row in rows if row["component_namespace"] == "ion_processor"]
@@ -49,7 +45,7 @@ def static_field_gem(geometry: dict, authority: dict, grid: dict, *, boundary_mo
     return (_gem(geometry, geometry["ion_processor_electrodes"], ip,
                  authority["analyzer_electrode_voltages_v"], detector[0], dict(grid, boundary_mode=boundary_mode),
                  analyzer_geometry_lines=_analyzer_geometry_lines(geometry)),
-            dict(accelerator_provider=_assembly.IP_PROVIDER, boundary_mode=boundary_mode))
+            dict(accelerator_provider=provider_identity, boundary_mode=boundary_mode))
 
 
 def collision_rebuild_plan(source: dict[str, Any], geometry: dict[str, Any]) -> dict[str, Any]:
@@ -180,7 +176,7 @@ def prepare_consumer_view(plan, run_directory):
     return plan
 
 
-def emit_refinement_inputs(plan, run_directory, *, local_domain_source):
+def emit_refinement_inputs(plan, run_directory, *, local_domain_source, source_binding_path: str | None):
     """Revalidate local native lineage and emit GEM/plan files without a solver."""
     inputs = run_directory / "inputs"
     write_json(inputs / "frozen_input.json", plan["candidate_authority"])
@@ -224,8 +220,8 @@ def emit_refinement_inputs(plan, run_directory, *, local_domain_source):
         target.mkdir(parents=True, exist_ok=True)
         level = copy.deepcopy(plan["levels"][label])
         level["numerical_contract_path"] = str((inputs / "numerical_contract.json").resolve())
-        if _assembly.ip_provider_metadata(plan):
-            level["ip_source_binding_path"] = str((inputs / "source_binding.json").resolve())
+        if source_binding_path is not None:
+            level["ip_source_binding_path"] = source_binding_path
         if plan.get("local_domain_update"):
             level["local_domain_update_path"] = str((inputs / "ip_fine_domain_update.json").resolve())
         if plan.get("response_level_reuse"):
@@ -310,7 +306,7 @@ def prepare_replacement_run(plan: dict[str, Any], run_directory: Path) -> dict[s
     return plan
 
 
-def prepare_composition(plan: dict[str, Any], run_directory: Path) -> dict[str, Any]:
+def prepare_composition(plan: dict[str, Any], run_directory: Path, *, source_binding_path: str | None) -> dict[str, Any]:
     """Freeze target metadata only; source solve ancestry is retained separately."""
     inputs = run_directory / "inputs"
     write_json(inputs / "frozen_input.json", plan["candidate_authority"])
@@ -332,7 +328,7 @@ def prepare_composition(plan: dict[str, Any], run_directory: Path) -> dict[str, 
         value = copy.deepcopy(plan["levels"][label])
         value.update(
             numerical_contract_path=str((inputs / "numerical_contract.json").resolve()),
-            **({"ip_source_binding_path": str((inputs / "source_binding.json").resolve())} if _assembly.ip_provider_metadata(plan) else {}),
+            **({"ip_source_binding_path": source_binding_path} if source_binding_path is not None else {}),
             frozen_input=str((inputs / "frozen_input.json").resolve()),
             resolved_geometry=str((inputs / "resolved_geometry.json").resolve()),
         )
@@ -397,7 +393,8 @@ def validate_refined_field_payloads(plan: dict[str, Any], run_directory: Path) -
                 scope="new_ordinary_scalar_field_levels_only", levels=validated, reused_levels=reused)
 
 
-def binding_spec(plan: dict[str, Any], run_directory: Path) -> dict[str, Any]:
+def binding_spec(plan: dict[str, Any], run_directory: Path, *, identity_metadata: dict[str, Any],
+                 replacement_occupancy: tuple[tuple[str, str], ...] = ()) -> dict[str, Any]:
     """Describe new fields; a geometry rebuild also replaces analyzer collision occupancy."""
     manifest = str((run_directory / "run_manifest.json").resolve())
     if plan.get("operation") == "collision_overlay":
@@ -445,7 +442,7 @@ def binding_spec(plan: dict[str, Any], run_directory: Path) -> dict[str, Any]:
             parent_manifest=parent_source["manifest"] if parent_source else manifest,
         )
         windows.append(window)
-    if plan.get("accelerator_provider") == _assembly.IP_PROVIDER and "collision_build" in plan:
+    if replacement_occupancy:
         instances = [
             {
                 "role": "global_fallback",
@@ -454,11 +451,7 @@ def binding_spec(plan: dict[str, Any], run_directory: Path) -> dict[str, Any]:
                 "origin_mm": parent["grid"]["origin_mm"],
             }
         ]
-        for role, name in (
-            ("native_corridor", "collision"),
-            ("ion_processor_collision", "ip_collision"),
-            ("detector", "detector"),
-        ):
+        for role, name in replacement_occupancy:
             instances.append(
                 {
                     "role": role,
@@ -470,9 +463,7 @@ def binding_spec(plan: dict[str, Any], run_directory: Path) -> dict[str, Any]:
         return {
             "schema_version": 1,
             "role": "mrtof_native_static_field_binding",
-            "accelerator_provider": plan["accelerator_provider"],
-            "assembly_scope": plan["assembly_scope"],
-            "replacement_assembly": plan["replacement_assembly"],
+            **identity_metadata,
             "parent": parent,
             "refinement_windows": windows,
             "instances": instances,
@@ -499,7 +490,7 @@ def binding_spec(plan: dict[str, Any], run_directory: Path) -> dict[str, Any]:
     result = {
         "schema_version": 1,
         "role": "mrtof_native_static_field_binding",
-        **_assembly.ip_provider_metadata(plan),
+        **identity_metadata,
         "parent": parent,
         "refinement_windows": windows,
         "instances": instances,

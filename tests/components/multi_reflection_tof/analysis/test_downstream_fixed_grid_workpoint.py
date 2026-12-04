@@ -121,8 +121,8 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
             run = root/'view'; (run/'inputs').mkdir(parents=True); (run/'results').mkdir()
             (run/'inputs/numerical_contract.json').write_text(json.dumps(contract))
             provider.prepare_run(plan, run)
-            from msplatform.adapters.simion.mr_static_field import binding_spec
-            cropped = binding_spec(plan, run)
+            from msplatform.applications.mr_native_field import field_binding_spec
+            cropped = field_binding_spec(plan, run)
             thin = copy.deepcopy(full); thin['consumer_view'] = view
             for level, spec, label in zip([thin, *thin['refinement_windows']],
                     [cropped['parent'], *cropped['refinement_windows']], ['parent', *plan['window_labels']], strict=True):
