@@ -18,7 +18,7 @@ from msplatform.adapters.comsol.native_execution import (
 )
 from msplatform.contracts.machine_contracts import ContractError
 from msplatform.execution.completion import no_particle_batch_completion_api
-from msplatform.execution.inputs import freeze_file
+from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.owner import run_managed_stage, validate_writer_completion
 from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.execution.stage_policy import read_stage_policy

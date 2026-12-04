@@ -90,7 +90,8 @@ if __name__ == "__main__":
 
 class FrozenIdealTransportBoundaryTests(unittest.TestCase):
     def test_frozen_full_source_has_canonical_origin_and_missing_module_rejects(self):
-        from msplatform.execution.inputs import enumerate_python_sources, freeze_file
+        from msplatform.execution.inputs import enumerate_python_sources
+        from msplatform.io.manifest_records import freeze_file
         from msplatform.components.rf_multipole.family_contract import l1_l2_transport_contract_from_resolved_design
         from msplatform.inputs.rf_design import resolve_design_profile
         repo=Path(__file__).resolve().parents[4]

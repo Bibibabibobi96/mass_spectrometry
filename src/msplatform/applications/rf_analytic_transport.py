@@ -13,7 +13,8 @@ from msplatform.components.rf_multipole import family_contract, ideal_transport
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.artifact_naming import validate_run_id
 from msplatform.execution.context import ExecutionContext
-from msplatform.execution.inputs import freeze_file, resolve_python_module_sources
+from msplatform.execution.inputs import resolve_python_module_sources
+from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.native_source_guard import guard_store_manifests
 from msplatform.execution.owner import current_managed_native_store, run_managed_stage, standalone_native_store
 from msplatform.execution.recorded_file_removal import write_json_atomic

@@ -317,7 +317,7 @@ class GasPreparationTests(unittest.TestCase):
                 content = target.read_bytes()
                 target.write_bytes(bytes([content[0] ^ 1]) + content[1:])
 
-            with mock.patch("msplatform.execution.inputs.shutil.copyfile", side_effect=corrupt_copy):
+            with mock.patch("msplatform.io.manifest_records.shutil.copyfile", side_effect=corrupt_copy):
                 with self.assertRaisesRegex(AssertionError, "frozen input SHA-256 changed"):
                     prepare(root / "changed_copy", mode="c0_gem_smoke")
             self.assertFalse((root / "changed_copy/preparation_receipt.json").exists())
@@ -331,7 +331,7 @@ class GasPreparationTests(unittest.TestCase):
                     ignore=lambda folder, names: [name for name in names
                         if name == "__pycache__" or ((Path(folder)/name).is_file()
                             and Path(name).suffix not in {".py", ".json", ".lua"})])
-            from msplatform.execution.inputs import freeze_file
+            from msplatform.io.manifest_records import freeze_file
             from tests.contracts.test_support.source_copy import copy_scientific_core
 
             copy_scientific_core(repo, snapshot)

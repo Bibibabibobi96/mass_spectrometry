@@ -246,7 +246,7 @@ def materialize_focus_runtime(session, *, asset_id: str, plan: dict, resources: 
     This is the original mirrored/surface-none identity, not a generic OA
     FieldBundle. The enclosing Store scope remains the only lifecycle owner.
     """
-    from msplatform.execution.inputs import freeze_file
+    from msplatform.io.manifest_records import freeze_file
     scope,controls=current_managed_native_store(),current_native_artifact_scope()
     if scope is None or controls is None or scope['store'] is not controls['store']:
         raise ValueError('focus runtime requires its managed Store parent')

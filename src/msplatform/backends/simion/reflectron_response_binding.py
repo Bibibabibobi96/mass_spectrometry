@@ -194,7 +194,7 @@ def _sample_axis_action(session: Any, *, field_reference: Mapping[str, Any], exp
                         expected_downstream_identity: Mapping[str, Any], expected_grid: Mapping[str, Any],
                         expected_frame_id: str, regularization: float, maximum_x_mm: float,
                         limits: Mapping[str, Any]) -> dict[str, Any]:
-    from msplatform.execution.inputs import freeze_file
+    from msplatform.io.manifest_records import freeze_file
     from msplatform.io.manifest_records import file_record
     from msplatform.adapters.simion.native_io import apply_native_io_mode
     from msplatform.adapters.simion.resources import native_resource_path

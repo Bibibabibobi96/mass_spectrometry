@@ -14,7 +14,7 @@ from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import m
 
 class NeutralStoreSourceGuardTests(unittest.TestCase):
     def test_frozen_clock_retains_declared_relative_authority(self):
-        from msplatform.execution.inputs import freeze_file
+        from msplatform.io.manifest_records import freeze_file
         from msplatform.io.clock_authority import validate_clock_authority
         from msplatform import examples
         source = Path(examples.__file__).parent

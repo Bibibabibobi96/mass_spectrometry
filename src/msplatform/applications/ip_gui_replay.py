@@ -7,7 +7,7 @@ from importlib.resources import files
 from typing import Mapping, Sequence
 from msplatform.results.ip_frozen_runtime import read_frozen_runtime_profile
 from msplatform.execution.context import ExecutionContext
-from msplatform.execution.inputs import freeze_file
+from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.owner import run_managed_stage, standalone_native_store
 from msplatform.execution.native_source_guard import guard_store_manifests
 from msplatform.execution.recorded_file_removal import write_json_atomic

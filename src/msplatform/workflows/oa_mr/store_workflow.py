@@ -11,7 +11,7 @@ from typing import Any, Mapping, Sequence
 
 from msplatform.contracts.trajectory_recording import resolve_trajectory_recording
 from msplatform.execution.context import ExecutionContext
-from msplatform.execution.inputs import freeze_file
+from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.owner import (
     current_managed_native_store,
     recover_store_stage,

@@ -375,7 +375,7 @@ def _prepare_execution_inputs(session, *, request, selected_plan=None, model_pro
     import inspect
     import json
     from pathlib import Path
-    from msplatform.execution.inputs import freeze_file
+    from msplatform.io.manifest_records import freeze_file
     from msplatform.execution.resources import resource_path
     from msplatform.io.manifest_records import file_record
     from msplatform.results.gas_field import read_gas_field
@@ -639,7 +639,7 @@ def build_transport_tracing_model(
 ):
     """Save/reopen only a source-bearing model over already audited owned fields."""
     from pathlib import Path
-    from msplatform.execution.inputs import freeze_file
+    from msplatform.io.manifest_records import freeze_file
     from msplatform.io.manifest_records import file_record
     from msplatform.adapters.simion.resources import structural_seed_path
 

@@ -2,7 +2,7 @@
 from __future__ import annotations
 import json
 from pathlib import Path
-from msplatform.execution.inputs import freeze_file
+from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.resources import RESOURCE_NAMES, resource_path
 from msplatform.io.manifest_records import file_record
 from msplatform.adapters.comsol.resources import LAUNCHER_RESOURCES, native_resource_path

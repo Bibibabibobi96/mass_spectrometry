@@ -3,7 +3,7 @@
 from pathlib import Path
 import json
 
-from msplatform.execution.inputs import freeze_file
+from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.payload_inputs import materialize_payloads
 from msplatform.execution.resources import resource_path
 from msplatform.io.manifest_records import file_record, verify_record

@@ -12,7 +12,7 @@ from msplatform.adapters.comsol.native_execution import freeze_native_sources
 from msplatform.adapters.comsol.oa_transverse_sampling import sample_saved_field, sampling_points, EXPORTER
 from msplatform.adapters.comsol.oa_two_zone_model import validate_sealed_saved_context
 from msplatform.execution.completion import no_particle_batch_completion_api
-from msplatform.execution.inputs import freeze_file
+from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.native_source_guard import guard_native_source
 from msplatform.execution.owner import current_managed_native_store, run_managed_stage, standalone_native_store
 from msplatform.execution.stage_policy import read_stage_policy

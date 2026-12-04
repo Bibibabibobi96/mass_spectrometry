@@ -18,7 +18,7 @@ from msplatform.results import ip_prism_recorded_aperture as records
 from msplatform.io.strict_json import load_json_object
 from msplatform.execution.recorded_file_removal import write_json_atomic
 
-from msplatform.execution.inputs import freeze_file
+from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.retention import file_record
 from msplatform.io.manifest_records import record_path
 from msplatform.execution.retention import verify_record

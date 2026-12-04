@@ -7,6 +7,8 @@ import hashlib
 import re
 import json
 import os
+import shutil
+import stat
 from pathlib import Path
 from typing import Any
 from msplatform.io.file_identity import file_sha256, guarded_file_identity
@@ -102,6 +104,32 @@ def verify_record(
         raise AssertionError(f"manifest {name} byte count changed: {path}")
     if actual["sha256"] != str(record.get("sha256", "")).upper():
         raise AssertionError(f"manifest {name} SHA-256 changed: {path}")
+
+
+def freeze_file(source: Path, destination: Path, *, retention_classifier: Any = None,
+                retention_role: str | None = None, overwrite_existing: bool = False) -> dict[str, Any]:
+    """Copy exact input bytes to a caller-selected, previously absent path.
+
+    The caller creates the parent. Explicit overwrite is for the caller's owned
+    staging destination; the default still refuses any existing destination.
+    This is the existing small-input primitive;
+    solver-native payloads use their dedicated owner mechanisms.
+    """
+    if type(overwrite_existing) is not bool:
+        raise ValueError("overwrite_existing requires an explicit boolean")
+    if destination.exists() and not overwrite_existing:
+        raise FileExistsError(destination)
+    if overwrite_existing and not source.is_file():
+        raise FileNotFoundError(source)
+    before = file_record(source.resolve(), retention_role=retention_role, retention_classifier=retention_classifier)
+    if overwrite_existing and destination.exists():
+        destination.chmod(destination.stat().st_mode | stat.S_IWRITE)
+    shutil.copyfile(source, destination)
+    if overwrite_existing:
+        shutil.copystat(source, destination)
+    verify_record("frozen input", {**before, "path": str(destination)},
+                  retention_classifier=retention_classifier)
+    return {**before, "path": str(destination.resolve()), "source_path": str(source.resolve())}
 
 
 TERMINAL_JOURNAL_NAME = ".run_terminal_publication.json"

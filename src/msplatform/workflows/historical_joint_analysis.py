@@ -312,7 +312,7 @@ def analyze_recorded_joint_flight(preparation_receipt: Path, merged_log: Path, o
 
 from contextlib import ExitStack, contextmanager
 from msplatform.contracts.trajectory_recording import resolve_trajectory_recording
-from msplatform.execution.inputs import freeze_file
+from msplatform.io.manifest_records import freeze_file
 from msplatform.results.historical_joint_source import guard_historical_measured_flight, guard_historical_joint_component
 from msplatform.io.file_identity import guarded_file_identity
 from msplatform.io.manifest_records import validate_file_record

@@ -27,7 +27,7 @@ from msplatform.results.artifacts import open_artifact
 from msplatform.execution.capacity_policy import load_capacity_policy as _capacity_policy
 from msplatform.io.clock_authority import validate_clock_authority
 from msplatform.execution.context import ExecutionContext
-from msplatform.execution.inputs import freeze_file
+from msplatform.io.manifest_records import freeze_file
 from msplatform.backends.simion.native_source_guard import guard_simion_native_source
 from msplatform.io.manifest_records import file_record
 from msplatform.execution.payload_inputs import materialize_payloads

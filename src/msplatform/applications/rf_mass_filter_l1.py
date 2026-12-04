@@ -209,7 +209,7 @@ def _invoke_frozen_stage(session: RunSession, request_path: Path, stage: str, gu
 
 
 def _run_action(session: RunSession, *, requested: dict, original_records: dict, stage: dict) -> dict:
-    from msplatform.execution.inputs import freeze_file
+    from msplatform.io.manifest_records import freeze_file
     from msplatform.execution.recorded_file_removal import write_json_atomic
     from msplatform.io.manifest_records import file_record, verify_record
     stage_name = 'input_freezing'
@@ -485,7 +485,7 @@ def _guard_analysis_parent(store, manifest_path):
 
 def _analysis_action(session: RunSession, *, parent: dict, stage: dict) -> dict:
     """Copy sufficient sealed parent data and invoke only the existing analyzer."""
-    from msplatform.execution.inputs import freeze_file
+    from msplatform.io.manifest_records import freeze_file
     from msplatform.execution.recorded_file_removal import write_json_atomic
     from msplatform.io.manifest_records import verify_record
 

@@ -296,7 +296,7 @@ def prepare_split_scalar_world(fields, *, scalar_field_basis, context, artifact_
 def execute_split_scalar_world(session, *, fields_reference, scalar_field_basis, limits, allow_asynchronous_io=None):
     """Build and cold-reopen one owner-managed background plus collision IOB."""
     import json
-    from msplatform.execution.inputs import freeze_file
+    from msplatform.io.manifest_records import freeze_file
     from msplatform.execution.resources import resource_path
     from msplatform.io.manifest_records import file_record
     from msplatform.results.artifacts import open_artifact

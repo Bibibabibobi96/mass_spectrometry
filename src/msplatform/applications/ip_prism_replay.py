@@ -17,7 +17,7 @@ import math
 import shutil
 from msplatform.contracts.particle_count_policy import load_particle_count_policy
 from msplatform.execution import simion_dispatch as resource_scheduler
-from msplatform.execution.inputs import freeze_file
+from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.owner import standalone_native_store, run_managed_stage
 from msplatform.execution.retention import file_record, classify_file
 from msplatform.execution.recorded_file_removal import write_json_atomic as write_json

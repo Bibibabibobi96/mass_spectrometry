@@ -8,7 +8,8 @@ import numpy as np
 from msplatform.inputs.oa_three_zone_oracle import OaThreeZoneOracleRequest, load_oracle_input
 from msplatform.assembly.models.oa_tof.three_zone_oracle import validate_three_zone_oracle
 from msplatform.io.manifest_records import file_record, guarded_input_records
-from msplatform.execution.inputs import freeze_file, resolve_python_module_sources
+from msplatform.execution.inputs import resolve_python_module_sources
+from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.recorded_file_removal import write_json_atomic
 
 

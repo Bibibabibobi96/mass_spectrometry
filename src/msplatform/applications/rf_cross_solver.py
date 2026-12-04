@@ -18,7 +18,8 @@ from msplatform.components.rf_multipole.transport_comparison import (
     evaluate_cross_solver, no_collision_identity, paired_binding_evidence, resolved_drive,
 )
 from msplatform.execution.completion import no_particle_batch_completion_api
-from msplatform.execution.inputs import freeze_file, resolve_python_module_sources
+from msplatform.execution.inputs import resolve_python_module_sources
+from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.manifest_verification import verify_run_manifest
 from msplatform.execution.native_source_guard import guard_store_manifests
 from msplatform.execution.owner import current_managed_native_store, run_managed_stage, validate_recorded_writer_completions

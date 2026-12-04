@@ -142,7 +142,7 @@ def execute_stationary(session: RunSession, *, source: OpenedArtifact, manifest_
     from msplatform.adapters.comsol.native_execution import (
         declare_runtime_files, freeze_native_sources, matlab_text, require_launcher_completion,
     )
-    from msplatform.execution.inputs import freeze_file
+    from msplatform.io.manifest_records import freeze_file
     from msplatform.execution.recorded_file_removal import write_json_atomic
     from msplatform.io.manifest_records import file_record, verify_record
 
@@ -496,7 +496,7 @@ def _recover_stationary_guarded(failed_manifest, *, selected_output, context, st
 def _execute_recovery(session, *, source, failed_manifest, selected_output, numeric_record, names, projection, limits, reuse=False, new_request_record=None, compute_report_record=None, upstream_record=None):
     import json
     from msplatform.adapters.comsol.native_execution import declare_runtime_files, freeze_native_sources, matlab_text, require_launcher_completion
-    from msplatform.execution.inputs import freeze_file
+    from msplatform.io.manifest_records import freeze_file
     from msplatform.io.manifest_records import file_record, verify_record, record_path
     launcher, sources = freeze_native_sources(session, ('comsolstartup.m', 'solve_assembly_stationary.m', 'read_assembly_stationary_solution.m', 'verify_assembly_electrostatic_bindings.m', 'read_comsol_mesh_size_controls.m', *(('assembly_mesh_identity.m',) if reuse else ())))
     session.add_input('failed_manifest', failed_manifest)

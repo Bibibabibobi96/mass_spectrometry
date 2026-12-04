@@ -157,7 +157,7 @@ def _bind_retained_field_inputs(session, data):
 def execute_grounded_runtime_fields(session, *, fields_reference, limits, allow_asynchronous_io=None):
     """Regenerate private geometry and cold-reopen analytically zero carriers."""
     from msplatform.execution.resources import resource_path
-    from msplatform.execution.inputs import freeze_file
+    from msplatform.io.manifest_records import freeze_file
     from msplatform.adapters.simion.native_io import apply_native_io_mode
     source, model, _ = _admit(fields_reference)
     root = session.run_dir

@@ -1165,7 +1165,7 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
         scalar_field_basis=None,expected_scalar_basis=None,ip_mr_admission=None,neutral_admission=None,focus_testplane_record=None):
     """The same unit runner and result publisher for verified TOF/RF source bindings."""
     import json
-    from msplatform.execution.inputs import freeze_file
+    from msplatform.io.manifest_records import freeze_file
     from msplatform.io.manifest_records import file_record
     from msplatform.execution.resources import resource_path
     from msplatform.adapters.simion.model_execution import _protected_source, _clock_reference

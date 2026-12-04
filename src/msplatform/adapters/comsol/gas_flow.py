@@ -7,7 +7,7 @@ import base64
 import hashlib
 from pathlib import Path
 from typing import Any, Mapping
-from msplatform.execution.inputs import freeze_file
+from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.owner import validate_writer_completion
 from msplatform.io.manifest_records import file_record, require_completed_terminal_publication, verify_record
 from .native_execution import (

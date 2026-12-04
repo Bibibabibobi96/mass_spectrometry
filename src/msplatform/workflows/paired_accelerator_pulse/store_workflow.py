@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from msplatform.execution.context import ExecutionContext
-from msplatform.execution.inputs import freeze_file
+from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.owner import recover_store_stage, run_managed_stage, standalone_native_store
 from msplatform.execution.retention import classify_file
 from msplatform.execution.run_session import RunSession

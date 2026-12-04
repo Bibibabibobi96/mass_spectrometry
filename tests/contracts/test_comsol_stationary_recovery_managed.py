@@ -12,7 +12,7 @@ from unittest.mock import patch
 from tests.contracts import test_execution_runtime as execution_fixture
 from msplatform.adapters.comsol import assembly_field_solution, native_execution
 from msplatform.execution.completion import no_particle_batch_completion_api
-from msplatform.execution.inputs import freeze_file
+from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.owner import run_managed_stage, standalone_native_store
 from msplatform.execution.processes import ProcessExecutionError
 from msplatform.execution.run_session import RunSession

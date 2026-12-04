@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 import copy
 
-from msplatform.execution.inputs import freeze_file
+from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.retention import file_record
 from msplatform.assembly.accelerator_interface import CONFIG, ION_PROCESSOR, load_selection
 from msplatform.results.mr_reference import verified_reference

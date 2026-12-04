@@ -11,7 +11,8 @@ from typing import Any
 from msplatform.components.rf_multipole.numerical_convergence import evaluate_numerical_convergence
 from msplatform.components.rf_multipole.particle_source_binding import resolve_binding
 from msplatform.execution.completion import no_particle_batch_completion_api
-from msplatform.execution.inputs import freeze_file, resolve_python_module_sources
+from msplatform.execution.inputs import resolve_python_module_sources
+from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.native_source_guard import guard_store_manifests
 from msplatform.execution.owner import current_managed_native_store, run_managed_stage
 from msplatform.execution.portable_run_inputs import copy_portable_run_inputs

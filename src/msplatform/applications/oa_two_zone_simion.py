@@ -18,7 +18,8 @@ from msplatform.execution.pa_producer_handoffs import freeze_pa_producer_handoff
 from msplatform.adapters.simion.detector_census import analyze_simion_log
 from msplatform.components.single_reflection_oa_tof.functional_acceptance import assess_functional_transport
 from msplatform.components.single_reflection_oa_tof.particle_source import validate_particle_source
-from msplatform.execution.inputs import enumerate_python_sources, freeze_file, freeze_python_package
+from msplatform.execution.inputs import enumerate_python_sources, freeze_python_package
+from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.completion import append_native_stage_completion, no_particle_batch_completion_api
 from msplatform.execution.stage_policy import read_stage_policy
 from msplatform.execution.owner import run_managed_stage, validate_writer_completion

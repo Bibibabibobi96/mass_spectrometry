@@ -397,7 +397,8 @@ class ThreeZoneIdealTheoryTests(unittest.TestCase):
 
     def test_frozen_total_time_and_root_modules_require_their_actual_sources(self) -> None:
         from dataclasses import asdict
-        from msplatform.execution.inputs import enumerate_python_sources, freeze_file
+        from msplatform.execution.inputs import enumerate_python_sources
+        from msplatform.io.manifest_records import freeze_file
         from msplatform.execution.retention import classify_file
         repository = Path(__file__).resolve().parents[4]
         with tempfile.TemporaryDirectory() as directory:

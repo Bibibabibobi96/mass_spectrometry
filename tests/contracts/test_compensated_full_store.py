@@ -19,7 +19,7 @@ from msplatform.backends.simion.model import model_geometry
 from msplatform.adapters.simion.resources import native_resource_path, structural_seed_path
 from msplatform.execution import owner
 from msplatform.execution.context import ExecutionContext
-from msplatform.execution.inputs import freeze_file
+from msplatform.io.manifest_records import freeze_file
 from msplatform.backends.simion.native_source_guard import guard_simion_native_source
 from msplatform.execution.resources import resource_path
 from msplatform.execution.run_session import RunSession

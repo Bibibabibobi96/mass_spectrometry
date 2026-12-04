@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from msplatform.execution.retention import classify_file
-from msplatform.execution.inputs import freeze_file
+from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.retention import verify_record
 from msplatform.execution.retention import file_record
 from msplatform.adapters.simion.resources import structural_seed_path

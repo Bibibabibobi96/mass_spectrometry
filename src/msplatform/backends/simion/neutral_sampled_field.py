@@ -177,7 +177,7 @@ def neutral_source_paths(model_value: Any) -> dict[str, Path]:
 def execute_neutral_sampled_fields(session: RunSession, *, model_reference: Mapping[str, Any], selection: Mapping[str, Any], limits: Mapping[str, Any], allow_asynchronous_io: bool | None = None) -> dict[str, Any]:
     """Use the existing owner to build and reopen world collision and background arrays."""
     import json
-    from msplatform.execution.inputs import freeze_file
+    from msplatform.io.manifest_records import freeze_file
     from msplatform.execution.resources import resource_path
     from msplatform.execution.run_paths import project_run_path
     from msplatform.io.manifest_records import file_record
@@ -293,7 +293,7 @@ def _execute_neutral_multi(session, *, plan, owned, project, run, frozen):
     from msplatform.adapters.simion.resources import structural_seed_path
     from .ip_mr_collision_lineage import collision_conversion_result
     from .model import require_prepared_model
-    from msplatform.execution.inputs import freeze_file
+    from msplatform.io.manifest_records import freeze_file
     from msplatform.io.manifest_records import file_record,verify_record
     geometry=plan['model'].document['geometry']['frontend_geometry'];tasks=plan['geometry_plan']['tasks'];sample_grid=neutral_multi_background_grid(plan['model'],plan['binding'])
     dims=sample_grid['dimensions'];pitch=sample_grid['pitch_mm'];origin=sample_grid['origin_mm']

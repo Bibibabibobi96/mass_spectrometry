@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Mapping
 
-from msplatform.execution.inputs import freeze_file
+from msplatform.io.manifest_records import freeze_file
 from msplatform.io.file_identity import file_sha256, guarded_file_identity
 from msplatform.io.manifest_records import file_record
 from msplatform.backends.simion.field_closure import data_record

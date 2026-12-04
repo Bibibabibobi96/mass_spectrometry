@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 from typing import Any, Mapping, Sequence
 
-from msplatform.execution.inputs import freeze_file
+from msplatform.io.manifest_records import freeze_file
 from msplatform.io.manifest_records import file_record
 from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.execution.resources import resource_path

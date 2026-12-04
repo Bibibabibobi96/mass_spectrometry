@@ -9,7 +9,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from msplatform.execution.inputs import enumerate_python_sources, freeze_file, python_import_roots
+from msplatform.execution.inputs import enumerate_python_sources, python_import_roots
+from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.retention import file_record
 
 
@@ -95,11 +96,14 @@ class FrozenInputTests(unittest.TestCase):
                 result = original_copy(incoming, outgoing)
                 incoming.write_bytes(b'second = 3\n')
                 return result
-            with patch('msplatform.execution.inputs.shutil.copyfile', side_effect=change_after_copy):
+            with patch('msplatform.io.manifest_records.shutil.copyfile', side_effect=change_after_copy):
                 with self.assertRaisesRegex(AssertionError, 'SHA-256 changed'):
                     freeze_python_package(source, root / 'changed', relative_paths=['second.py'])
 
     def test_freezes_original_bytes_and_returns_destination_identity(self) -> None:
+        from msplatform.execution import inputs as execution_inputs
+
+        self.assertFalse(hasattr(execution_inputs, "freeze_file"))
         with tempfile.TemporaryDirectory() as directory:
             source, target = (Path(directory)/name for name in ("source.json", "copy.json"))
             source.write_bytes(b'{"line":"raw"}\r\n')
@@ -128,13 +132,13 @@ class FrozenInputTests(unittest.TestCase):
                 incoming.write_bytes(b"modified")
                 outgoing.write_bytes(incoming.read_bytes())
 
-            with patch("msplatform.execution.inputs.shutil.copyfile", side_effect=changing_copy):
+            with patch("msplatform.io.manifest_records.shutil.copyfile", side_effect=changing_copy):
                 with self.assertRaisesRegex(AssertionError, "frozen input SHA-256 changed"):
                     freeze_file(source, target)
 
 
     def test_large_input_requires_explicit_classifier_at_both_identity_boundaries(self):
-        from msplatform.execution.inputs import freeze_file as installed_freeze_file
+        from msplatform.io.manifest_records import freeze_file as installed_freeze_file
         with tempfile.TemporaryDirectory() as directory:
             source, target = (Path(directory)/name for name in ("inert.bin", "copy.bin"))
             source.write_bytes(b"INERT_NOT_NATIVE!" * (1024 * 1024))
@@ -144,7 +148,7 @@ class FrozenInputTests(unittest.TestCase):
                 self.assertFalse(target.exists())
             if os.name == "nt":
                 classifier = lambda path, **kwargs: "required_evidence"
-                with patch("msplatform.execution.inputs.file_record", wraps=__import__(
+                with patch("msplatform.io.manifest_records.file_record", wraps=__import__(
                         "msplatform.io.manifest_records", fromlist=["file_record"]).file_record) as recorded:
                     frozen = freeze_file(source, target, retention_classifier=classifier)
                 self.assertIs(recorded.call_args.kwargs["retention_classifier"], classifier)
@@ -155,7 +159,7 @@ class FrozenInputTests(unittest.TestCase):
                 target.unlink()
                 def corrupt_copy(incoming, outgoing):
                     outgoing.write_bytes(b"X" + incoming.read_bytes()[1:])
-                with patch("msplatform.execution.inputs.shutil.copyfile", side_effect=corrupt_copy):
+                with patch("msplatform.io.manifest_records.shutil.copyfile", side_effect=corrupt_copy):
                     with self.assertRaisesRegex(AssertionError, "SHA-256 changed"):
                         freeze_file(source, target, retention_classifier=classifier)
                 role_target = source.with_name("role-copy.bin")

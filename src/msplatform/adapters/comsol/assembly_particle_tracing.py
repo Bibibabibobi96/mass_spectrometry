@@ -500,7 +500,7 @@ def _comsol_batch_completion_api():
 
 def _freeze_particle_epoch(session: Any, original: Mapping[str, Any]) -> dict:
     """Bind and copy the small source epoch to stable native-owner storage."""
-    from msplatform.execution.inputs import freeze_file
+    from msplatform.io.manifest_records import freeze_file
     from msplatform.io.manifest_records import file_record, verify_record
     source = dict(original, retention_role='required_evidence')
     verify_record('particle epoch source', source)

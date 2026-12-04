@@ -14,7 +14,7 @@ from msplatform.results.ip_continuation import (
     require_bound_input as _bound_input, read_ip_json_object as _read,
 )
 from msplatform.execution.context import ExecutionContext
-from msplatform.execution.inputs import freeze_file
+from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.native_source_guard import guard_store_manifests, store_manifest_asset
 from msplatform.execution.owner import run_managed_stage, current_managed_native_store
 from msplatform.execution.retention import classify_file

@@ -9,7 +9,7 @@ from msplatform.adapters.simion.layout_registration import inspect_layout, build
 from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.contracts.simion_layout import OA_LAYOUT_KIND, RF_LAYOUT_KIND
 from msplatform.execution.completion import no_particle_batch_completion_api
-from msplatform.execution.inputs import freeze_file
+from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.owner import run_managed_stage
 from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.execution.stage_policy import read_stage_policy

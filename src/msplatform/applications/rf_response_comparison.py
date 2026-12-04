@@ -10,7 +10,8 @@ from pathlib import Path
 from msplatform.components.rf_multipole.mass_response_comparison import evaluate_response_comparison
 from msplatform.execution.artifact_naming import validate_run_id
 from msplatform.execution.completion import no_particle_batch_completion_api
-from msplatform.execution.inputs import freeze_file, resolve_python_module_sources
+from msplatform.execution.inputs import resolve_python_module_sources
+from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.native_source_guard import guard_store_manifests
 from msplatform.execution.owner import current_managed_native_store, run_managed_stage
 from msplatform.execution.portable_run_inputs import copy_portable_run_inputs

@@ -154,7 +154,7 @@ def validate_stopped_cold_launcher(path: Path, run_id: str) -> None:
 
 
 def _extract_action(session, *, model, saved_context, geometry, analysis_contract, manifest_record, source_root, source_status, label, limits):
-    from msplatform.execution.inputs import freeze_file
+    from msplatform.io.manifest_records import freeze_file
     launcher, frozen = freeze_native_sources(session, RESOURCES)
     model_record = dict(model, retention_role="solver_native_binary")
     session.add_input("source_model", model_record)

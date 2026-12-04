@@ -13,7 +13,8 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from msplatform.execution.retention import classify_file
-from msplatform.execution.inputs import enumerate_python_sources, freeze_file
+from msplatform.execution.inputs import enumerate_python_sources
+from msplatform.io.manifest_records import freeze_file
 from msplatform.adapters.simion.workbench_seed import freeze_workbench_seed
 from msplatform.adapters.simion.ip_evaluation import native_preparation_resources, render_prepared_configuration
 from msplatform.inputs.ip_native_inputs import validate_native_config

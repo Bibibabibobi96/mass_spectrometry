@@ -11,7 +11,7 @@ from typing import Any
 from msplatform.execution.artifact_retention import validate_retention
 from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.execution.terminal_publication import publish_terminal_state
-from msplatform.execution.inputs import freeze_file
+from msplatform.io.manifest_records import freeze_file
 
 from msplatform.adapters.comsol.resources import native_resource_path, native_resource_text
 from msplatform.execution.retention import build_run_manifest

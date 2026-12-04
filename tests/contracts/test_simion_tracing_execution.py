@@ -240,7 +240,7 @@ class TracingExecutionPlanTests(unittest.TestCase):
                 frame_id=self.case.release['release_spec']['frame_id'], source_component_id='multipole',
                 species_id='declared', species_kind='ion', relative_weights={11: .5, 1009: 2., 2001: 3.},
                 instrument_origin_us=12.5, expected_particle_ids=ids)
-            from msplatform.execution.inputs import freeze_file
+            from msplatform.io.manifest_records import freeze_file
             manifest_path = producer/'run_manifest.json'
             manifest_bytes = manifest_path.read_bytes()
             changing = Session(root/'changing')
@@ -250,7 +250,7 @@ class TracingExecutionPlanTests(unittest.TestCase):
                 return freeze_file(source_path, destination, **kwargs)
             try:
                 with patch('msplatform.adapters.simion.model_execution._protected_source'),\
-                     patch('msplatform.execution.inputs.freeze_file', side_effect=mutate_at_copy),\
+                     patch('msplatform.io.manifest_records.freeze_file', side_effect=mutate_at_copy),\
                      self.assertRaisesRegex(ValueError, 'frozen birth authority manifest differs'):
                     execute_tracing(changing, fields_reference=artifact, particles=packet, propagation=self.policy,
                         observations=self.observations, numerics=self.numerics, limits={},

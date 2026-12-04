@@ -58,7 +58,7 @@ class IobPlacementTests(unittest.TestCase):
         import os
         import tempfile
         from msplatform.adapters.simion import ip_mr_field_transport, iob_placement
-        from msplatform.execution.inputs import freeze_file
+        from msplatform.io.manifest_records import freeze_file
         from msplatform.io.manifest_records import file_record, verify_record
         from msplatform.io.file_identity import guarded_file_identity
         paths=ip_mr_field_transport.collision_preparation_source_paths()

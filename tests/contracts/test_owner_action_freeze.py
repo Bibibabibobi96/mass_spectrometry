@@ -54,8 +54,8 @@ class OwnerActionFreezeTests(unittest.TestCase):
         outcome = owner.run_managed_stage(self.context, **args)
         run = Path(outcome['run_directory'])
         request = json.loads((run / 'inputs/execution_request.json').read_text(encoding='utf-8'))
-        frozen = request['prepared']['entrypoint']
-        self.assertEqual(request['prepared']['source_entrypoint'], args['action_record'])
+        frozen = request['action']['entrypoint']
+        self.assertEqual(request['action']['source_entrypoint'], args['action_record'])
         self.assertEqual(Path(frozen['path']), run / 'inputs/owner/action.py')
         self.assertEqual(Path(frozen['path']).read_bytes(), source.read_bytes())
         manifest = json.loads((run / 'run_manifest.json').read_text(encoding='utf-8'))
@@ -134,10 +134,11 @@ class OwnerActionFreezeTests(unittest.TestCase):
         config = self.root / 'legacy_config.json'
         request_path = self.root / 'legacy_request.json'
         config.write_text('{}', encoding='utf-8')
-        request_path.write_text('{}', encoding='utf-8')
+        request = {'schema_version': 1, 'role': 'run_artifact_workflow_request',
+                   'package': {}, 'prepared': {'entrypoint': record}, 'capacity': {'commitment_inputs': []}}
+        request_path.write_text(json.dumps(request), encoding='utf-8')
         completion = {'execution_request': file_record(request_path, 'required_evidence'),
                       'run_config': file_record(config, 'required_evidence')}
-        request = {'prepared': {'entrypoint': record}, 'capacity': {'commitment_inputs': []}}
         entry.write_text('changed', encoding='utf-8')
         with patch.object(owner, '_writer_completion'):
             with self.assertRaisesRegex(AssertionError, 'owner authority 0'):
@@ -147,7 +148,7 @@ class OwnerActionFreezeTests(unittest.TestCase):
         from msplatform.execution.completion import no_particle_batch_completion_api
         _, module, args = self.prepared()
         args['completion_api'] = no_particle_batch_completion_api
-        with patch('msplatform.execution.inputs.freeze_file', side_effect=OSError('ACTION_COPY_FAILURE')):
+        with patch('msplatform.io.manifest_records.freeze_file', side_effect=OSError('ACTION_COPY_FAILURE')):
             with self.assertRaisesRegex(OSError, 'ACTION_COPY_FAILURE'):
                 owner.run_managed_stage(self.context, **args)
         self.assertEqual(module.calls, [])
@@ -157,7 +158,7 @@ class OwnerActionFreezeTests(unittest.TestCase):
         manifest = json.loads(Path(result['manifest']['path']).read_text(encoding='utf-8'))
         request = json.loads((Path(result['run_directory']) / 'inputs/execution_request.json').read_text(encoding='utf-8'))
         self.assertEqual(manifest['inputs']['owner_authority_0'], args['action_record'])
-        self.assertEqual(request['prepared']['entrypoint'], args['action_record'])
+        self.assertEqual(request['action']['entrypoint'], args['action_record'])
 
     def test_request_update_failure_preserves_original_and_releases(self):
         from msplatform.execution.completion import no_particle_batch_completion_api
@@ -165,7 +166,7 @@ class OwnerActionFreezeTests(unittest.TestCase):
         args['completion_api'] = no_particle_batch_completion_api
         write = owner.write_json_atomic
         def fail_update(path, value):
-            if isinstance(value, dict) and 'source_entrypoint' in value.get('prepared', {}):
+            if isinstance(value, dict) and 'source_entrypoint' in value.get('action', {}):
                 raise OSError('ACTION_REQUEST_UPDATE_FAILURE')
             return write(path, value)
         with patch.object(owner, 'write_json_atomic', side_effect=fail_update):
@@ -185,7 +186,7 @@ class OwnerActionFreezeTests(unittest.TestCase):
         write = owner.write_json_atomic
         def fail_after_update(path, value):
             result = write(path, value)
-            if isinstance(value, dict) and 'source_entrypoint' in value.get('prepared', {}):
+            if isinstance(value, dict) and 'source_entrypoint' in value.get('action', {}):
                 raise OSError('AFTER_REQUEST_REPLACE')
             return result
         with patch.object(owner, 'write_json_atomic', side_effect=fail_after_update):
@@ -198,8 +199,8 @@ class OwnerActionFreezeTests(unittest.TestCase):
         run = Path(result['run_directory'])
         request = json.loads((run / 'inputs/execution_request.json').read_text(encoding='utf-8'))
         manifest = json.loads(Path(result['manifest']['path']).read_text(encoding='utf-8'))
-        self.assertEqual(manifest['inputs']['owner_authority_0'], request['prepared']['entrypoint'])
-        self.assertEqual(Path(request['prepared']['entrypoint']['path']), run / 'inputs/owner/action.py')
+        self.assertEqual(manifest['inputs']['owner_authority_0'], request['action']['entrypoint'])
+        self.assertEqual(Path(request['action']['entrypoint']['path']), run / 'inputs/owner/action.py')
 
     def test_callable_mismatch_remains_refused(self):
         _, module, args = self.prepared()

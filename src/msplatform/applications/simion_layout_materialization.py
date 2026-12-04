@@ -5,7 +5,7 @@ import argparse
 import json
 from pathlib import Path
 
-from msplatform.execution.inputs import freeze_file
+from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.native_source_guard import guard_native_source
 from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.io.file_identity import guarded_file_identity

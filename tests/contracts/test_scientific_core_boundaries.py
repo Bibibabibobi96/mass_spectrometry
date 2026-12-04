@@ -177,7 +177,6 @@ IP_MR_FIELD_TRANSPORT_EDGES = {
     "backends.simion.model": {"model_geometry"},
     "adapters.simion.iob_placement": {"rigid_iob_placement"},
     "backends.simion.source": {"lua_value"},
-    "execution.inputs": {"freeze_file"},
     "execution.resources": {"resource_path"},
     "execution.run_paths": {"project_run_path"},
 }
@@ -424,7 +423,6 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
                 "msplatform.components.multi_reflection_tof.candidate_voltage"}:
             return None
         if source_module == "msplatform.adapters.simion.workbench_seed" and target in {
-                "msplatform.execution.inputs", "msplatform.execution.inputs.freeze_file",
                 "msplatform.execution.retention", "msplatform.execution.retention.classify_file",
                 "msplatform.execution.retention.file_record", "msplatform.execution.retention.verify_record"}:
             return None

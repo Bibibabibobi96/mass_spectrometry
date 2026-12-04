@@ -807,7 +807,7 @@ print(json.dumps(dict(alpha=rows[0].interpolation_alpha, lower=rows[0].lower_anc
         detached = Path(self.temporary.name)/"detached"
         for name in ("inputs","simion","results"):(detached/name).mkdir(parents=True)
         functional.write_json(detached/"run_config.json", {"schema_version":1})
-        from msplatform.execution.inputs import freeze_file
+        from msplatform.io.manifest_records import freeze_file
         freeze_file(PROJECT/"config/runtime_profiles.json",detached/"inputs/runtime_profiles.json")
         code = """from pathlib import Path
 import sys
@@ -959,7 +959,7 @@ Invoke-RunToolRootContext -RepoRoot $Closure -Operation {
         code = ("from msplatform.contracts import particle_count_policy as p; "
                 "print(p.POLICY_PATH.resolve()); "
                 "assert p.validate_standard_particle_count(100) == 100; "
-                "from msplatform.execution.inputs import freeze_file; "
+                "from msplatform.io.manifest_records import freeze_file; "
                 "from pathlib import Path; "
                 "assert Path(p.__file__).resolve().is_relative_to(Path('inputs/code/src').resolve()); "
                 "frozen = freeze_file(p.POLICY_PATH, Path('isolated_policy.json')); "

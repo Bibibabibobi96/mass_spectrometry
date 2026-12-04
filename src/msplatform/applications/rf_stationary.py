@@ -15,7 +15,7 @@ from msplatform.adapters.comsol import rf_stationary_field as _comsol_native
 from msplatform.adapters.simion import rf_stationary_samples as _simion_native
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.context import ExecutionContext
-from msplatform.execution.inputs import freeze_file
+from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.owner import run_managed_stage
 from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.io.manifest_records import (

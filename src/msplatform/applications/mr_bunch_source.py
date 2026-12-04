@@ -135,7 +135,7 @@ def freeze_bunch_pulse_schedule_from_files(
 def run_worker_package(package_path: Path) -> dict[str, Any]:
     """Use only the current private managed package and its already frozen sources."""
     from contextlib import ExitStack
-    from msplatform.execution.inputs import freeze_file
+    from msplatform.io.manifest_records import freeze_file
     from msplatform.execution.recorded_file_removal import write_json_atomic
     from msplatform.io.strict_json import load_json_object
     from msplatform.io.manifest_records import file_record, guarded_input_records

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.adapters.simion.lua_serialization import lua_value
-from msplatform.execution.inputs import freeze_file
+from msplatform.io.manifest_records import freeze_file
 from msplatform.io.manifest_records import file_record
 
 

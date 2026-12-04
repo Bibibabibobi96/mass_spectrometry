@@ -18,7 +18,7 @@ from msplatform.backends.simion.paired_static_store import run_paired_static_sim
 from msplatform.adapters.simion.paired_static_sample_facts import read_sample_facts as read_simion_sample_facts
 from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.execution.completion import no_particle_batch_completion_api
-from msplatform.execution.inputs import freeze_file
+from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.owner import current_managed_native_store, recover_managed_native_store_stage, run_managed_stage
 from msplatform.execution.native_artifact_controls import current_native_artifact_scope, protect_native_controls
 from msplatform.execution.stage_policy import read_stage_policy

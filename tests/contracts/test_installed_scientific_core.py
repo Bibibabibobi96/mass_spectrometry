@@ -5160,7 +5160,8 @@ if os.name=='nt':
     frozen_code.mkdir()
     # Real installed canonical core, selected/frozen by existing public primitives.
     # Keep src/msplatform inventory topology and its automatic required-origin guard.
-    from msplatform.execution.inputs import enumerate_python_sources, freeze_file
+    from msplatform.execution.inputs import enumerate_python_sources
+    from msplatform.io.manifest_records import freeze_file
     frozen_purelib=pathlib.Path(sysconfig.get_path('purelib')).resolve()
     frozen_sources=enumerate_python_sources(frozen_purelib,package_roots=['msplatform'],
         resource_suffixes=['.json','.ps1','.lua','.gem','.m','.iob','.pa0','.pa'])

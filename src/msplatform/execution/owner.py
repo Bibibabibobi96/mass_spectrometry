@@ -814,7 +814,7 @@ def run_managed_stage(context: ExecutionContext, *, descriptor: Mapping[str, Any
         write_json_atomic(run_root / "run_manifest.json", checkpoint)
         _result(session, status="pending", stage="prepared", resume_action="inspect_writer_completion")
         try:
-            from msplatform.execution.inputs import freeze_file
+            from msplatform.io.manifest_records import freeze_file
             source_action_path = Path(action_record["path"]).resolve()
             frozen_action = session.declare_file(run_root / "inputs" / "owner" / ("action" + source_action_path.suffix), "required_evidence")
             frozen_action.parent.mkdir(parents=True, exist_ok=True)

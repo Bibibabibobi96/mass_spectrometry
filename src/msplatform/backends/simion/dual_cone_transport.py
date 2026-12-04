@@ -13,7 +13,7 @@ from importlib.resources import files
 from typing import Any
 
 from msplatform.io.file_identity import file_sha256
-from msplatform.execution.inputs import freeze_file
+from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.retention import verify_record
 from msplatform.io.manifest_records import validate_file_record, record_path
 from msplatform.contracts.particle_physics import REFERENCE_DATASET_SHA256, kinetic_energy_ev

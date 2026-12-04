@@ -162,7 +162,7 @@ def _run_action(context: ExecutionContext, *, artifact_store: ArtifactStore, act
 
 
 def _freeze(session, name: str, source: Path) -> Path:
-    from msplatform.execution.inputs import freeze_file
+    from msplatform.io.manifest_records import freeze_file
     target = session.declare_file(session.input_dir/name, 'required_evidence')
     record = freeze_file(source, target, retention_role='required_evidence')
     session.add_input(name.removesuffix('.json'), record)

@@ -534,7 +534,7 @@ write_json_atomic(run/'run_config.json',config)
 
     def test_handoff_freeze_rejects_source_change_between_precheck_and_copy(self):
         from unittest import mock
-        from msplatform.execution.inputs import freeze_file
+        from msplatform.io.manifest_records import freeze_file
         fixture, artifacts, first, successor, stopped, producer_run_config = self._store_handoff_fixture()
         predecessor = producer_run_config.parent
         owner_result = fixture.root / "owner_result.json"
@@ -549,7 +549,7 @@ write_json_atomic(run/'run_config.json',config)
             if source == owner_result:
                 source.write_bytes(original + b"\n")
             return freeze_file(source, destination)
-        with mock.patch("msplatform.execution.inputs.freeze_file", side_effect=copy_after_source_changed):
+        with mock.patch("msplatform.io.manifest_records.freeze_file", side_effect=copy_after_source_changed):
             with self.assertRaisesRegex(ValueError, "differs from its planned byte identity"):
                 freeze_pa_producer_handoffs(successor.parent, plan,
                     expected_cache_keys={first.cache_key}, store_capacity=session, select_transaction=select_pa_producer_transaction)

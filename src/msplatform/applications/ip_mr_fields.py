@@ -157,7 +157,7 @@ def execute_ip_mr_sampled_fields(session, *, model_reference: Mapping[str, Any],
     All three kinds of PA remain explicit: sampled scalar fields, physical collision
     arrays, and the electrode-free numerical background. This action does not fly.
     """
-    from msplatform.execution.inputs import freeze_file
+    from msplatform.io.manifest_records import freeze_file
     from msplatform.io.manifest_records import file_record
     from msplatform.backends.simion.model import require_prepared_model
 
@@ -339,7 +339,7 @@ def prepare_reused_ip_mr_collisions(model_reference, *, scalar_field_basis, prio
 def execute_reused_ip_mr_collisions(session, *, model_reference, scalar_field_basis, priority_evidence, reuse_reference):
     """Publish an independently admitted basis using protected original collisions."""
     from msplatform.adapters.simion.model_execution import _protected_source
-    from msplatform.execution.inputs import freeze_file
+    from msplatform.io.manifest_records import freeze_file
     from msplatform.io.manifest_records import file_record
     plan=prepare_reused_ip_mr_collisions(model_reference,scalar_field_basis=scalar_field_basis,
         priority_evidence=priority_evidence,reuse_reference=reuse_reference,

@@ -37,7 +37,8 @@ PYTHON = Path(sys.executable).resolve()
 
 from msplatform.execution.artifact_naming import validate_run_id
 from msplatform.io.file_identity import canonical_json_sha256
-from msplatform.execution.inputs import freeze_file, python_import_roots
+from msplatform.execution.inputs import python_import_roots
+from msplatform.io.manifest_records import freeze_file
 from msplatform.contracts.machine_contracts import load_json, sha256
 from msplatform.contracts.particle_count_policy import validate_standard_particle_count
 from msplatform.execution.recorded_file_removal import write_json_atomic

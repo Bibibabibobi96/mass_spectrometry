@@ -118,7 +118,7 @@ def execute_open_model(session: RunSession, *, model_reference: Mapping[str, Any
         com_class=settings['com_class'], lifecycle=settings['lifecycle'],
         ready_path=str(paths['ready']), receipt_path=str(paths['receipt']))
     if inspection is not None:
-        from msplatform.execution.inputs import freeze_file
+        from msplatform.io.manifest_records import freeze_file
         report, source_report = inspection
         report_path = root/'inputs/view/cad_export_report.json'
         session.declare_file(report_path, 'required_evidence')

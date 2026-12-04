@@ -6,37 +6,9 @@ import ast
 from pathlib import Path
 import os
 import re
-import shutil
-import stat
 from typing import Any
 
-from msplatform.io.manifest_records import file_record, verify_record
-
-
-def freeze_file(source: Path, destination: Path, *, retention_classifier: Any = None,
-                retention_role: str | None = None, overwrite_existing: bool = False) -> dict[str, Any]:
-    """Copy exact input bytes to a caller-selected, previously absent path.
-
-    The caller creates the parent. Explicit overwrite is for the caller's owned
-    staging destination; the default still refuses any existing destination.
-    This is the existing small-input primitive;
-    solver-native payloads use their dedicated owner mechanisms.
-    """
-    if type(overwrite_existing) is not bool:
-        raise ValueError("overwrite_existing requires an explicit boolean")
-    if destination.exists() and not overwrite_existing:
-        raise FileExistsError(destination)
-    if overwrite_existing and not source.is_file():
-        raise FileNotFoundError(source)
-    before = file_record(source.resolve(), retention_role=retention_role, retention_classifier=retention_classifier)
-    if overwrite_existing and destination.exists():
-        destination.chmod(destination.stat().st_mode | stat.S_IWRITE)
-    shutil.copyfile(source, destination)
-    if overwrite_existing:
-        shutil.copystat(source, destination)
-    verify_record("frozen input", {**before, "path": str(destination)},
-                  retention_classifier=retention_classifier)
-    return {**before, "path": str(destination.resolve()), "source_path": str(source.resolve())}
+from msplatform.io.manifest_records import verify_record
 
 
 def freeze_python_package(source_root: Path, code_root: Path, *,
@@ -50,6 +22,8 @@ def freeze_python_package(source_root: Path, code_root: Path, *,
     Explicit package sources are required evidence, including at the existing
     large-file read boundary; this is not native-payload classification.
     """
+    from msplatform.io.manifest_records import freeze_file
+
     source_root = Path(os.path.abspath(source_root))
     code_root = Path(os.path.abspath(code_root))
     if isinstance(relative_paths, (str, bytes)) or not isinstance(relative_paths, Sequence):

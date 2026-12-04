@@ -17,7 +17,7 @@ def analyze_timestep_convergence(run_dirs: list[Path]) -> dict[str, Any]:
 def run_worker_package(package_path: Path) -> dict[str, Any]:
     """Consume only a private current package and write its existing named result."""
     from contextlib import ExitStack
-    from msplatform.execution.inputs import freeze_file
+    from msplatform.io.manifest_records import freeze_file
     from msplatform.execution.recorded_file_removal import write_json_atomic
     from msplatform.io.strict_json import load_json_object
     from msplatform.io.manifest_records import file_record, guarded_input_records

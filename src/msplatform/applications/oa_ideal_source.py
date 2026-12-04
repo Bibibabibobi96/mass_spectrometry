@@ -250,7 +250,7 @@ def _run_action(session: Any, *, requested: dict[str, Path], original: dict[str,
                 max_workers: int | None, stage: dict, policy_record: dict,
                 legacy_protection: dict | None) -> dict:
     """Freeze once, observe one scientific family, and return to the sole publisher."""
-    from msplatform.execution.inputs import freeze_file
+    from msplatform.io.manifest_records import freeze_file
     from msplatform.execution.recorded_file_removal import write_json_atomic
     frozen = {}
     try:

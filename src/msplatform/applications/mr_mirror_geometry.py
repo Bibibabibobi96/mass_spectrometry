@@ -102,7 +102,7 @@ def run_worker_package(package_path: Path) -> dict[str, object]:
     from contextlib import ExitStack
     from importlib.resources import files
     from msplatform.components.multi_reflection_tof.mirror_family_selection import select_mapping_family
-    from msplatform.execution.inputs import freeze_file
+    from msplatform.io.manifest_records import freeze_file
     from msplatform.execution.recorded_file_removal import write_json_atomic
     from msplatform.io.file_identity import guarded_file_identity
     from msplatform.io.strict_json import load_json_object

@@ -15,7 +15,7 @@ from msplatform.adapters.simion import field_worker
 from msplatform.adapters.simion.field_worker import run_member, _run_rebias_operations, run_field_workbench_operations
 from msplatform.adapters.simion.model_execution import _clock_reference
 from msplatform.adapters.simion.resources import native_resource_path
-from msplatform.execution.inputs import freeze_file
+from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.resources import resource_path
 from msplatform.io.file_identity import file_sha256
 from msplatform.io.manifest_records import file_record

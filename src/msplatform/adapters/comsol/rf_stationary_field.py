@@ -15,7 +15,7 @@ from msplatform.io.manifest_records import file_record
 
 
 def _owned_file(session: Any, name: str, source: Path, relative: str) -> tuple[Path, dict[str, Any]]:
-    from msplatform.execution.inputs import freeze_file
+    from msplatform.io.manifest_records import freeze_file
     target = session.declare_file(session.input_dir / relative, "required_evidence")
     target.parent.mkdir(parents=True, exist_ok=True)
     freeze_file(source, target)

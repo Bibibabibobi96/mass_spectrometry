@@ -6,7 +6,8 @@ from importlib.resources import files
 from pathlib import Path
 import re
 
-from msplatform.execution.inputs import freeze_file, resolve_python_module_sources
+from msplatform.execution.inputs import resolve_python_module_sources
+from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.io.manifest_records import file_record, guarded_input_records
 from msplatform.io.strict_json import load_json_object

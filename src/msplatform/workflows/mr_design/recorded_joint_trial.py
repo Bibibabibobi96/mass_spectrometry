@@ -19,7 +19,7 @@ from msplatform.components.multi_reflection_tof.prism_handoff import (
 )
 from msplatform.contracts.particle_physics import kinetic_energy_ev
 from msplatform.contracts.particle_state import load_component_particle_state_csv
-from msplatform.execution.inputs import freeze_file
+from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.manifest_verification import verify_run_manifest
 from msplatform.execution.retention import file_record, verify_record
 from msplatform.io.manifest_records import record_path

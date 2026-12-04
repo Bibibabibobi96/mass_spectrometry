@@ -11,7 +11,7 @@ from msplatform.adapters.comsol import assembly_field_export as subject
 from msplatform.adapters.simion.standalone_pa_composition import HEADER, PaHeader
 from msplatform.execution.owner import run_managed_stage
 from msplatform.execution.run_session import RunSession
-from msplatform.execution.inputs import freeze_file
+from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.processes import ProcessExecutionError
 from msplatform.io.manifest_records import file_record

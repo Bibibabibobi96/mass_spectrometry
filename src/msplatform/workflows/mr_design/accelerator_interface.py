@@ -21,7 +21,7 @@ from msplatform.assembly.accelerator_interface import (
 )
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.context import ExecutionContext
-from msplatform.execution.inputs import freeze_file
+from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.native_source_guard import guard_historical_run
 from msplatform.execution.owner import run_managed_stage, standalone_native_store
 from msplatform.execution.retention import verify_record

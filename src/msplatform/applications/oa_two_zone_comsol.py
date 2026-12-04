@@ -11,7 +11,8 @@ from uuid import uuid4
 
 from msplatform.components.single_reflection_oa_tof.particle_source import validate_particle_source
 from msplatform.execution.completion import no_particle_batch_completion_api, require_stopped_comsol_writer
-from msplatform.execution.inputs import enumerate_python_sources, freeze_file, freeze_python_package
+from msplatform.execution.inputs import enumerate_python_sources, freeze_python_package
+from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.owner import run_managed_stage
 from msplatform.execution.stage_policy import read_stage_policy
 from msplatform.io.file_identity import guarded_file_identity

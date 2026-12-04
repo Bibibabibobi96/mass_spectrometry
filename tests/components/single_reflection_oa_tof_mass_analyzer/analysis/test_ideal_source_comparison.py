@@ -86,7 +86,6 @@ class IdealSourceComparisonTests(unittest.TestCase):
         np.testing.assert_array_equal(wide.residual_m_per_s, 2*large.residual_m_per_s)
 
     def test_managed_slope_role_consumes_explicit_external_scalar_receipt_and_full_cohort(self):
-        import csv
         with retained_workspace() as root:
             input_root = copy_input_root(PROJECT_ROOT, root / "explicit author inputs")
             context = make_context(root / "study")
@@ -434,7 +433,7 @@ class IdealSourceComparisonTests(unittest.TestCase):
         self.assertFalse(replay._legacy_scientific_binding("ideal_source_experiment", "F" * 64, current))
 
     def test_frozen_package_matches_the_already_bound_scientific_source(self):
-        from msplatform.execution.inputs import freeze_file
+        from msplatform.io.manifest_records import freeze_file
         from msplatform.execution.resources import resource_path
         for mutate in (False, True, "missing_executor"):
             with self.subTest(mutate=mutate), tempfile.TemporaryDirectory() as directory:
@@ -777,7 +776,7 @@ $r | ConvertTo-Json -Depth 20 -Compress
             self.assertFalse(load_capacity_protection_leases(artifact_root.parents[1])["protected_paths"])
 
     def test_resume_retains_numeric_cases_after_plot_or_report_change_but_rejects_numeric_change(self):
-        from msplatform.execution.inputs import freeze_file
+        from msplatform.io.manifest_records import freeze_file
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             paths = {name: root/(name+'.py') for name in
@@ -850,7 +849,7 @@ $r | ConvertTo-Json -Depth 20 -Compress
 
 
     def test_execute_uses_frozen_settings_after_active_drift_and_rejects_invalid_frozen_settings(self):
-        from msplatform.execution.inputs import freeze_file
+        from msplatform.io.manifest_records import freeze_file
         from msplatform.io.manifest_records import file_record
         for scenario in ('active_drift', 'invalid_frozen', 'frozen_tamper'):
             invalid_frozen = scenario == 'invalid_frozen'

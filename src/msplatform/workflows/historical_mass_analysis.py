@@ -28,7 +28,8 @@ def _completion_api():
 def _freeze_code(session: RunSession, task_script: Path | None, resolved: Path) -> tuple[dict[str, Any], Path | None, Path]:
     """Freeze installed origins and the selected backend retrace task."""
     from importlib.resources import files
-    from msplatform.execution.inputs import enumerate_python_sources, freeze_file, freeze_python_package
+    from msplatform.execution.inputs import enumerate_python_sources, freeze_python_package
+    from msplatform.io.manifest_records import freeze_file
 
     provider = Path(str(files("msplatform"))).resolve()
     source_root = provider.parent
@@ -81,7 +82,7 @@ def _frozen_guards(package: Mapping[str, Any]) -> list[dict[str, Any]]:
 
 def _analysis_action(session: RunSession, *, selection: dict[str, Any],
                      stage: dict[str, Any]) -> dict[str, Any]:
-    from msplatform.execution.inputs import freeze_file
+    from msplatform.io.manifest_records import freeze_file
     mode = session.declare_file(session.input_dir / "mass_spectrum.json", "required_evidence")
     geometry = session.declare_file(session.input_dir / "resolved_geometry.json", "required_evidence")
     try:

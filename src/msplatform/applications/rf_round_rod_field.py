@@ -13,7 +13,8 @@ from msplatform.adapters.comsol.rf_round_rod_field import solve_screen
 from msplatform.analysis.analyze_round_rod_screen import analyze
 from msplatform.applications.rf_analytic_transport import _selection
 from msplatform.execution.completion import no_particle_batch_completion_api
-from msplatform.execution.inputs import freeze_file, resolve_python_module_sources
+from msplatform.execution.inputs import resolve_python_module_sources
+from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.owner import run_managed_stage
 from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.execution.stage_policy import read_stage_policy

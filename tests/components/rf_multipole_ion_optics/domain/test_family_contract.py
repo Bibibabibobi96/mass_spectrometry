@@ -216,7 +216,8 @@ if __name__ == "__main__":
 
 class InstalledFamilyResourceBoundaryTests(unittest.TestCase):
     def test_cold_selected_family_resource_and_historical_path_are_fail_closed(self):
-        from msplatform.execution.inputs import enumerate_python_sources, freeze_file
+        from msplatform.execution.inputs import enumerate_python_sources
+        from msplatform.io.manifest_records import freeze_file
         relative="src/msplatform/components/rf_multipole/family_contract.json"
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary);snapshot=root/'code'

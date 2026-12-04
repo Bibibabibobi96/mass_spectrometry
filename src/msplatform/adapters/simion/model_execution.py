@@ -16,7 +16,7 @@ from typing import Any, Callable, Mapping
 from msplatform.results.artifacts import open_artifact
 from msplatform.contracts.clock import ClockIdentity, require_same_clock
 from msplatform.io.clock_authority import validate_clock_authority
-from msplatform.execution.inputs import freeze_file
+from msplatform.io.manifest_records import freeze_file
 from msplatform.io.manifest_records import file_record, verify_record
 from msplatform.execution.resources import resource_path
 from msplatform.execution.run_session import RunSession

@@ -3,7 +3,8 @@ import unittest
 import json
 import subprocess
 import sys
-from msplatform.execution.inputs import enumerate_python_sources, freeze_file
+from msplatform.execution.inputs import enumerate_python_sources
+from msplatform.io.manifest_records import freeze_file
 from pathlib import Path
 
 from msplatform.analysis.rf_transport_metrics import evaluate

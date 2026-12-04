@@ -1893,6 +1893,11 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [{"exact": "src/msplatform/io/manifest_records.py", "reason": "verified_file_freeze_consumers"}],
+            "modules": ["tests/contracts/test_frozen_inputs.py", "tests/contracts/test_owner_action_freeze.py", "tests/contracts/test_simion_tracing_execution.py"],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [{"exact": "src/msplatform/inputs/native_trace_assets.py", "reason": "native_manifest_freeze_consumers"},
                         {"exact": "src/msplatform/inputs/dual_cone_tracing.py", "reason": "sds_complete_cohort_admission"}],
             "modules": [
