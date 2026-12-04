@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from msplatform.execution.artifact_naming import validate_run_id
+from msplatform.contracts.artifact_naming import validate_run_id
 from msplatform.contracts.machine_contracts import load_json, sha256, validate_schema
 from msplatform.applications.oa_design import compile_approved_design
 

@@ -11,7 +11,7 @@ import stat
 from msplatform.applications.pa_family_store import hold_store_pa_family_generation
 from msplatform.adapters.simion.standalone_pa_response_set import validate_standalone_pa_response_set
 from msplatform.execution import powershell_action
-from msplatform.execution.artifact_naming import validate_run_id
+from msplatform.contracts.artifact_naming import validate_run_id
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.owner import current_managed_native_store, run_managed_stage, standalone_native_store
 from msplatform.execution.stage_policy import read_stage_policy

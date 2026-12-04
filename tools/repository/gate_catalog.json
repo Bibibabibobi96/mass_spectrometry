@@ -2059,6 +2059,15 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [{"regex": "^src/msplatform/(?:(?:contracts|execution)/artifact_naming|results/oa_midgrid_selection)\\.py$", "reason": "artifact_naming_contract_consumers_changed"}],
+            "modules": [
+              "tests/contracts/test_artifact_naming.py",
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_midgrid_comparison.py",
+              "tests/components/multi_reflection_tof/analysis/test_fixed_grid_mirror_stripe_handoff.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [{"regex": "^src/msplatform/(?:io/mirror_(?:axis|field)_response_samples|results/mirror_(?:axis|field)_response_samples|components/multi_reflection_tof/(?:fixed_grid_voltage_correction|mirror_period_comparison))\\.py$", "reason": "mirror_response_codecs_changed"}],
             "modules": [
               "tests/components/multi_reflection_tof/analysis/test_mirror_real_field_l1_screen.py",

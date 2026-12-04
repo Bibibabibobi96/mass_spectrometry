@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterator
 
-from msplatform.execution.artifact_naming import validate_archive_id
+from msplatform.contracts.artifact_naming import validate_archive_id
 
 from msplatform.io.file_identity import file_sha256
 

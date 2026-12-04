@@ -17,7 +17,7 @@ from msplatform.components.single_reflection_oa_tof.design_compilation import co
 from msplatform.components.single_reflection_oa_tof.particle_source import validate_particle_source
 from msplatform.particle_release.dotnet_gaussian_box_ion11 import write_particle_source
 from msplatform.inputs.design_request import validate_request
-from msplatform.execution.artifact_naming import validate_run_id
+from msplatform.contracts.artifact_naming import validate_run_id
 from msplatform.execution.resources.workspace_paths import resolve_run_artifact_root,resolve_workspace_paths
 from msplatform.io.manifest_records import file_record
 from msplatform.contracts.machine_contracts import load_json,sha256,validate_schema

@@ -82,12 +82,13 @@ ConvertTo-Json -InputObject @($paths) -Compress
             "src/msplatform/contracts/__init__.py",
             "src/msplatform/contracts/machine_contracts.py",
             "src/msplatform/execution/recorded_file_removal.py", "src/msplatform/execution/file_lock.py",
-            "src/msplatform/execution/terminal_publication.py", "src/msplatform/execution/artifact_naming.py",
+            "src/msplatform/execution/terminal_publication.py", "src/msplatform/contracts/artifact_naming.py",
             "src/msplatform/execution/resources/__init__.py",
             "src/msplatform/execution/resources/artifact_retention.json",
         }
         self.assertTrue(required <= set(selected), sorted(required - set(selected)))
         self.assertEqual(len(selected), len(set(selected)))
+        self.assertNotIn("src/msplatform/execution/artifact_naming.py", selected)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for relative in selected:
@@ -97,7 +98,9 @@ ConvertTo-Json -InputObject @($paths) -Compress
                     shutil.copy2(REPOSITORY / relative, target)
             code = """import pathlib,sys
 sys.path.insert(0,sys.argv[1])
+from msplatform.contracts.artifact_naming import validate_run_id
 from msplatform.execution.retention import verify_record, POLICY_PATH
+assert validate_run_id("20261204_120000__analysis__python__oa-midgrid__detail__r01")["retry"] == "01"
 assert POLICY_PATH.is_relative_to(pathlib.Path(sys.argv[1]))
 for name,module in tuple(sys.modules.items()):
     if name=='msplatform' or name.startswith('msplatform.'):

@@ -8,7 +8,7 @@ from typing import Any
 
 
 from msplatform.contracts.machine_contracts import load_json
-from msplatform.execution.artifact_naming import validate_run_id
+from msplatform.contracts.artifact_naming import validate_run_id
 from msplatform.execution.retention import file_record, verify_record, classify_file
 from msplatform.io.file_identity import file_sha256
 

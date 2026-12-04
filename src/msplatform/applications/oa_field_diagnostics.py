@@ -14,7 +14,7 @@ from msplatform.adapters.simion.detector_census import read_detector_census
 from msplatform.applications.pa_family_store import validate_ready_pa_publication
 from msplatform.analysis.detector_census import analyze_detector_census
 from msplatform.contracts.field_intervention import IDEAL_MATRIX_CASES as CASES, IDEAL_MATRIX_DISTRIBUTIONS as DISTRIBUTIONS
-from msplatform.execution.artifact_naming import validate_run_id
+from msplatform.contracts.artifact_naming import validate_run_id
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.native_source_guard import guard_native_source
 from msplatform.execution.owner import run_managed_stage, standalone_native_store

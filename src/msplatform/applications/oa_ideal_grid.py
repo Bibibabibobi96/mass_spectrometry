@@ -8,7 +8,7 @@ import shutil
 
 from msplatform.adapters.simion import oa_ideal_grid as native
 from msplatform.applications.pa_family_store import validate_ready_pa_publication
-from msplatform.execution.artifact_naming import validate_run_id
+from msplatform.contracts.artifact_naming import validate_run_id
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.native_source_guard import guard_native_source, store_manifest_asset

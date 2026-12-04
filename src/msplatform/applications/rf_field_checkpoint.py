@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from msplatform.adapters.simion.resources import native_resource_path
-from msplatform.execution.artifact_naming import validate_run_id
+from msplatform.contracts.artifact_naming import validate_run_id
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.owner import (

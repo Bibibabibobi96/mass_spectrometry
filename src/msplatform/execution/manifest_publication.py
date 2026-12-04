@@ -9,7 +9,7 @@ import platform
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
-from msplatform.execution.artifact_naming import validate_run_id
+from msplatform.contracts.artifact_naming import validate_run_id
 from msplatform.execution.context import python_runtime_version
 from msplatform.io.manifest_records import file_record, _json_bytes
 from msplatform.execution.file_lock import process_file_lock

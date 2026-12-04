@@ -124,7 +124,7 @@ try {
 
   & {
     $ordinaryRoot=Join-Path $testRoot 'ordinary_workspace'
-    $poisonPaths=@('src/msplatform/execution/artifact_naming.py','src/msplatform/backends/comsol/static_field_binding.py')
+    $poisonPaths=@('src/msplatform/contracts/artifact_naming.py','src/msplatform/applications/static_field_binding.py')
     foreach($relative in $poisonPaths){
       $path=Join-Path $ordinaryRoot $relative
       New-Item -ItemType Directory -Path (Split-Path -Parent $path) -Force|Out-Null
@@ -132,7 +132,7 @@ try {
     }
     $ordinaryBootstrap=Get-RunPythonBootstrap -RepoRoot $ordinaryRoot
     Assert-Equal $ordinaryBootstrap '' 'Ordinary workspace must not inject source roots into isolated Python.'
-    $origins=@(& $python -I -B -c ($ordinaryBootstrap+'from pathlib import Path;from msplatform.execution import artifact_naming;from msplatform.backends.comsol import static_field_binding;print(Path(artifact_naming.__file__).resolve());print(Path(static_field_binding.__file__).resolve())'))
+    $origins=@(& $python -I -B -c ($ordinaryBootstrap+'from pathlib import Path;from msplatform.contracts import artifact_naming;from msplatform.applications import static_field_binding;print(Path(artifact_naming.__file__).resolve());print(Path(static_field_binding.__file__).resolve())'))
     if($LASTEXITCODE-ne0){throw "Installed MR naming/binding probe failed: $($origins-join'`n')"}
     Assert-Equal $origins.Count 2 'MR naming/binding probe must import both real installed modules.'
     foreach($origin in $origins){
@@ -141,7 +141,7 @@ try {
       }
     }
     $frozenRoot=Join-Path $testRoot 'verified_frozen_code'
-    $frozenFiles=@('src/msplatform/__init__.py','src/msplatform/execution/__init__.py','src/msplatform/execution/artifact_naming.py')
+    $frozenFiles=@('src/msplatform/__init__.py','src/msplatform/contracts/__init__.py','src/msplatform/contracts/artifact_naming.py')
     foreach($relative in $frozenFiles){
       $path=Join-Path $frozenRoot $relative
       New-Item -ItemType Directory -Path (Split-Path -Parent $path) -Force|Out-Null
@@ -154,7 +154,7 @@ try {
     })
     $frozenEvidence=[pscustomobject]@{code_root=$frozenRoot;package_roots=@((Join-Path $frozenRoot 'src'),$frozenRoot);files=$inventory}
     $frozenBootstrap=Get-RunPythonBootstrap -RepoRoot $frozenRoot -FrozenPythonPackage $frozenEvidence
-    $frozenOutput=@(& $python -I -B -c ($frozenBootstrap+'import runpy;runpy.run_module("msplatform.execution.artifact_naming",run_name="__main__")'))
+    $frozenOutput=@(& $python -I -B -c ($frozenBootstrap+'import runpy;runpy.run_module("msplatform.contracts.artifact_naming",run_name="__main__")'))
     if($LASTEXITCODE-ne0-or$frozenOutput-notcontains'VERIFIED_FROZEN_BOOTSTRAP=PASS'){
       throw "Verified frozen package did not supply its explicit module: $($frozenOutput-join'`n')"
     }

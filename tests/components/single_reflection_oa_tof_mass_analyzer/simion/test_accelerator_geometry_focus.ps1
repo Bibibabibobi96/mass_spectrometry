@@ -18,7 +18,7 @@ $formalDir = Join-Path $artifactRoot 'formal\simion'
 if ([string]::IsNullOrWhiteSpace($RunId)) {
   $RunId = (Get-Date -Format 'yyyyMMdd_HHmmss') + '__test__simion__accelerator-geometry__strict-focus'
 }
-& $PythonExe -m msplatform.execution.artifact_naming run $RunId
+& $PythonExe -m msplatform.contracts.artifact_naming run $RunId
 if ($LASTEXITCODE -ne 0) { throw "Invalid run_id: $RunId" }
 $runDir = Join-Path $artifactRoot "runs\$RunId"
 $scratchDir = Join-Path $runDir 'runtime'

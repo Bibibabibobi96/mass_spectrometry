@@ -121,7 +121,7 @@ def read_midgrid_comparison(directory: Path, *, expected_run_id: str) -> dict[st
 
 def read_historical_campaign_receipt(run_id: str, *, artifact_root: Path) -> dict[str, Any]:
     """Read only the exact frozen historical campaign run family; never execute it."""
-    from msplatform.execution.artifact_naming import validate_run_id
+    from msplatform.contracts.artifact_naming import validate_run_id
     validate_run_id(run_id)
     root = artifact_root.resolve() / "runs" / run_id
     summary = load_json(root / "summary.json")

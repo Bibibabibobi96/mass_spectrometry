@@ -26,7 +26,7 @@ if (-not $ArtifactRoot) { throw 'Explicit ArtifactRoot or MASS_SPECTROMETRY_ARTI
 $ArtifactRoot = [IO.Path]::GetFullPath($ArtifactRoot)
 $formalDir = Join-Path $artifactRoot 'formal\simion'
 if (-not $RunId) { $RunId = (Get-Date -Format 'yyyyMMdd_HHmmss') + '__test__simion__accelerator-grid-phase' }
-& $pythonExe -m msplatform.execution.artifact_naming run $RunId
+& $pythonExe -m msplatform.contracts.artifact_naming run $RunId
 if ($LASTEXITCODE -ne 0) { throw "Invalid run_id: $RunId" }
 $runDir = Join-Path $artifactRoot "runs\$RunId"
 $modelScratch = Join-Path $runDir 'runtime'

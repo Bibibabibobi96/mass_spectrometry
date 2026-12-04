@@ -160,7 +160,7 @@ if($ProducerHandoffPath){
   $handoffCode=@'
 import json,sys
 from pathlib import Path
-from msplatform.execution.artifact_naming import validate_run_id
+from msplatform.contracts.artifact_naming import validate_run_id
 from msplatform.execution.retention import verify_record
 from msplatform.results.pa_producer_handoffs import load_pa_producer_handoffs
 path,run,plan,store_session=map(Path,sys.argv[1:])
@@ -637,7 +637,7 @@ Copy-Item -LiteralPath $contractPath -Destination (Join-Path $outputFull 'resolv
 $resolvedLua = Join-Path $textDir 'oatof_resolved.lua'
 Copy-Item -LiteralPath $resolvedLua -Destination (Join-Path $outputFull 'oatof_resolved.lua')
 
-& $python -m msplatform.execution.artifact_naming run $RunId
+& $python -m msplatform.contracts.artifact_naming run $RunId
 if ($LASTEXITCODE -ne 0) { throw "Invalid run_id: $RunId" }
 
 $template = [IO.Path]::GetFullPath($TemplateIob)

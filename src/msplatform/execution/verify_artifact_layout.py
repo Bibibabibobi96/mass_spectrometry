@@ -16,7 +16,7 @@ from msplatform.execution.artifact_cache_contract import (
     INTEGRATION_CACHE_ROLES,
 )
 
-from msplatform.execution.artifact_naming import (
+from msplatform.contracts.artifact_naming import (
     validate_archive_id,
     validate_formal_asset_name,
     validate_run_id,

@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 from typing import Any, Mapping, TypeAlias
 
-from msplatform.execution.artifact_naming import validate_run_id
+from msplatform.contracts.artifact_naming import validate_run_id
 from msplatform.execution.artifact_retention import validate_retention
 from msplatform.io.file_identity import FileIdentityGuard, file_sha256
 from msplatform.io.manifest_records import require_completed_terminal_publication

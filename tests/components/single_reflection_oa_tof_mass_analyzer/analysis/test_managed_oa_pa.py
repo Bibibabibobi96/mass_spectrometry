@@ -153,7 +153,7 @@ class ManagedOaPaTests(unittest.TestCase):
         self.assertEqual(manifest.read_bytes(), original_manifest)
 
     def test_stopped_current_handoff_freezes_exact_owner_and_rejects_tamper(self):
-        from msplatform.execution.artifact_naming import validate_run_id
+        from msplatform.contracts.artifact_naming import validate_run_id
         from msplatform.execution.retention import verify_record
         from msplatform.results.pa_producer_handoffs import load_pa_producer_handoffs
         root, _, args, transaction, key, result, _ = self._stopped_current_builder()

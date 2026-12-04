@@ -11,7 +11,7 @@ from typing import Any, Mapping
 from msplatform.analysis.analyze_round_rod_screen import analyze
 from msplatform.components.rf_multipole import family_contract, ideal_transport
 from msplatform.execution.completion import no_particle_batch_completion_api
-from msplatform.execution.artifact_naming import validate_run_id
+from msplatform.contracts.artifact_naming import validate_run_id
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.inputs import resolve_python_module_sources
 from msplatform.io.manifest_records import freeze_file

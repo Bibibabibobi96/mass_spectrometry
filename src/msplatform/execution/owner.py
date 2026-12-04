@@ -18,7 +18,7 @@ from typing import Any, Callable, Mapping, Sequence
 
 from msplatform.contracts.stage_wire import request_stage_action, completion_runtime, stage_wire_version
 from msplatform.execution import artifact_retention as retention_policy
-from msplatform.execution.artifact_naming import validate_run_id
+from msplatform.contracts.artifact_naming import validate_run_id
 from msplatform.execution.capacity_policy import capture_capacity_policy
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.manifest_publication import build_run_manifest

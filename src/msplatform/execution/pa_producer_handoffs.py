@@ -94,7 +94,7 @@ def guard_pa_stopped_source(store, manifest_record: dict, snapshot_record: dict,
 def freeze_pa_producer_handoffs(run_root: Path, handoff_plan: dict, *, expected_cache_keys: set[str],
                                 store_capacity: dict, select_transaction) -> dict:
     """Freeze explicit transaction/result pairs; retain raw Result provenance."""
-    from msplatform.execution.artifact_naming import validate_run_id
+    from msplatform.contracts.artifact_naming import validate_run_id
     from msplatform.io.manifest_records import freeze_file
     from msplatform.execution.recorded_file_removal import write_json_atomic
     from msplatform.execution.retention import verify_record
@@ -185,7 +185,7 @@ def freeze_pa_producer_handoffs(run_root: Path, handoff_plan: dict, *, expected_
 
 
 def _freeze_stopped_handoffs(run_root, plan, *, expected_cache_keys, store_capacity, select_transaction):
-    from msplatform.execution.artifact_naming import validate_run_id
+    from msplatform.contracts.artifact_naming import validate_run_id
     from msplatform.io.manifest_records import freeze_file
     from msplatform.execution.recorded_file_removal import write_json_atomic
     from msplatform.execution.retention import file_record, verify_record

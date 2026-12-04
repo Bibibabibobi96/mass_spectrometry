@@ -21,7 +21,7 @@ from collections.abc import Mapping
 
 PYTHON = Path(sys.executable).resolve()
 
-from msplatform.execution.artifact_naming import validate_run_id
+from msplatform.contracts.artifact_naming import validate_run_id
 from msplatform.contracts.machine_contracts import load_json, sha256
 from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.execution.retention import verify_record

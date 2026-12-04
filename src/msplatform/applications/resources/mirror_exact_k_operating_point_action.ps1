@@ -88,7 +88,7 @@ try {
     'src\msplatform\execution\recorded_file_removal.py',
     'src\msplatform\execution\file_lock.py',
     'src\msplatform\execution\terminal_publication.py',
-    'src\msplatform\execution\artifact_naming.py',
+    'src\msplatform\contracts\artifact_naming.py',
     'src\msplatform\execution\resources\__init__.py',
     'src\msplatform\execution\resources\artifact_retention.json',
     'src\msplatform\execution\resources\host_execution_lease.ps1',
@@ -120,7 +120,6 @@ try {
     'src\msplatform\adapters\simion\two_zone_electrodes.py',
     'src\msplatform\adapters\simion\rectangular_accelerator.py',
     'src\msplatform\adapters\simion\bare_three_zone_electrodes.py',
-    'src\msplatform\components\multi_reflection_tof\physical_model.py',
     'src\msplatform\applications\resources\mirror_exact_k_operating_point_action.ps1'
   )
   $configuration = Get-Content -LiteralPath $runConfig -Raw -Encoding UTF8 | ConvertFrom-Json -AsHashtable
