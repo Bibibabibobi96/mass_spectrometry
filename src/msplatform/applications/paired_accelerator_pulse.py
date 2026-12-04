@@ -1,7 +1,7 @@
 """Store-managed paired OA finite-pulse preparation, native execution and comparison."""
 from __future__ import annotations
 
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from functools import partial
 from importlib.resources import files
 import argparse
@@ -51,6 +51,45 @@ def _read(path: Path) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise ValueError(f"Paired pulse record must be a JSON object: {path}")
     return value
+
+
+def _comparison_csv_rows(path: Path, columns: tuple[str, ...]):
+    with path.open(encoding="utf-8-sig", newline="") as handle:
+        reader = csv.DictReader(handle)
+        if tuple(reader.fieldnames or ()) != columns:
+            raise ValueError(f"CSV columns/units differ from the paired pulse contract: {path}")
+        rows = list(reader)
+    if any(None in row or any(value is None for value in row.values()) for row in rows):
+        raise ValueError(f"CSV row width differs: {path}")
+    yield from rows
+
+
+def compare_paired_accelerator_pulse(plan_path: Path, comsol_csv: Path, simion_collection_path: Path,
+                                    output_dir: Path) -> dict[str, Any]:
+    """Read explicit recorded inputs and publish the paired diagnostic products."""
+    from msplatform.analysis.paired_accelerator_pulse import COMSOL_COLUMNS, SOURCE_COLUMNS, compare_pulse_rows
+    from msplatform.results.paired_pulse_differences import write_differences
+    from msplatform.results.paired_pulse_observations import open_observation_report_batches
+
+    plan = json.loads(plan_path.read_text(encoding="utf-8-sig"))
+
+    def source_rows():
+        yield from _comparison_csv_rows(record_path(plan["source_csv"], base_dir=plan_path.parent), SOURCE_COLUMNS)
+
+    def simion_rows():
+        record = file_record(simion_collection_path, "required_evidence")
+        with open_observation_report_batches(record, batch_size=4096,
+                expected_role="paired_accelerator_pulse_simion_collection") as (_, batches):
+            for batch in batches:
+                yield from batch.to_pylist()
+
+    with closing(simion_rows()) as observations:
+        report, differences = compare_pulse_rows(plan, source_rows(), _comparison_csv_rows(comsol_csv, COMSOL_COLUMNS),
+                                                 observations)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    report["differences_table"] = write_differences(output_dir / "paired_pulse_differences.parquet", differences)
+    (output_dir / "paired_pulse_comparison.json").write_text(json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    return report
 
 
 def _resource_records():

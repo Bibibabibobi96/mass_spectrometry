@@ -1,40 +1,21 @@
 """Diagnose paired OA pulse trajectories in mm, m/s and absolute instrument us.
 
-Consumes the COMSOL exchange records and the published SIMION observation table.
+Consumes admitted source, COMSOL and SIMION rows without opening or publishing artifacts.
 Missing later states and missed observation times remain explicit diagnostics.
 """
 from __future__ import annotations
 
-import csv
 from collections.abc import Iterable
-import json
 import math
-from pathlib import Path
 from typing import Any
 
-from msplatform.io.manifest_records import file_record, record_path
 from msplatform.contracts.particle_state import binary64_serialization_close
-from msplatform.results.paired_pulse_differences import write_differences
-from msplatform.results.paired_pulse_observations import open_observation_report_batches
 
 
 FIELDS = ("x_mm", "y_mm", "z_mm", "vx_m_per_s", "vy_m_per_s", "vz_m_per_s")
 SOURCE_COLUMNS = ("particle_id", "mass_amu", "charge_state", *FIELDS, "kinetic_energy_eV")
 COMSOL_COLUMNS = ("particle_id", "native_particle_index", "instrument_time_us", *FIELDS,
                   "state_present", "solver_raw_status", "solver_stop_time_us")
-SIMION_COLUMNS = ("particle_id", "native_particle_index", "event", "instrument_time_us", "requested_time_us",
-                  *FIELDS, "state_present", "solver_raw_status", "original_birth_time_us", "terminal_reason")
-
-
-def _rows(path: Path, columns: tuple[str, ...]) -> list[dict[str, str]]:
-    with path.open(encoding="utf-8-sig", newline="") as handle:
-        reader = csv.DictReader(handle)
-        if tuple(reader.fieldnames or ()) != columns:
-            raise ValueError(f"CSV columns/units differ from the paired pulse contract: {path}")
-        rows = list(reader)
-    if any(None in row or any(value is None for value in row.values()) for row in rows):
-        raise ValueError(f"CSV row width differs: {path}")
-    return rows
 
 
 def _finite(value: Any, label: str) -> float:
@@ -122,22 +103,22 @@ def _availability(row: dict[str, str] | None, time: float) -> str:
     return "available"
 
 
-def compare_paired_accelerator_pulse(plan_path: Path, comsol_csv: Path, simion_collection_path: Path,
-                                   output_dir: Path) -> dict[str, Any]:
-    """Write a full outer-paired diagnostic report and typed differences table.
+def compare_pulse_rows(plan: dict, source_rows: Iterable[dict[str, str]],
+                       comsol_rows: Iterable[dict[str, Any]], simion_rows: Iterable[dict[str, Any]],
+                       ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Derive the full outer-paired diagnostic report and difference rows.
 
     Original IDs, source 6D and clock must agree or ValueError is raised. Later
     missing/nonfinite states and missed times are diagnostics, never interpolated.
-    Input identity guards belong to the execution owner; payloads are read once.
+    The caller owns input identity and publishes the report and typed table.
     """
-    plan = json.loads(plan_path.read_text(encoding="utf-8-sig"))
     if type(plan.get("schema_version")) is not int or plan["schema_version"] != 2 or plan["role"] != "paired_accelerator_pulse_plan":
         raise ValueError("paired pulse plan identity differs")
     times = [_finite(value, "declared time") for value in plan["observation_times_us"]]
     if (not times or times[0] != plan["source_time_us"]
             or any(right <= left for left, right in zip(times, times[1:]))):
         raise ValueError("declared times must start at the original source and strictly increase")
-    source_rows = _rows(record_path(plan["source_csv"], base_dir=plan_path.parent), SOURCE_COLUMNS)
+    source_rows = list(source_rows)
     source = {_particle_id(row["particle_id"]): row for row in source_rows}
     if (not source or len(source) != len(source_rows) or set(source) != set(plan["selected_particle_ids"])
             or len(source) != plan["particle_count"]):
@@ -147,11 +128,8 @@ def compare_paired_accelerator_pulse(plan_path: Path, comsol_csv: Path, simion_c
             raise ValueError("source species differs from plan")
         for field in FIELDS:
             _finite(row[field], f"source {field}")
-    comsol = _observations(_rows(comsol_csv, COMSOL_COLUMNS), source, plan, simion=False)
-    simion_record = file_record(simion_collection_path, "required_evidence")
-    with open_observation_report_batches(simion_record, batch_size=4096,
-            expected_role='paired_accelerator_pulse_simion_collection') as (_, batches):
-        simion = _observations((row for batch in batches for row in batch.to_pylist()), source, plan, simion=True)
+    comsol = _observations(comsol_rows, source, plan, simion=False)
+    simion = _observations(simion_rows, source, plan, simion=True)
     differences = []
     values = {field: [] for field in FIELDS}
     availability = {backend: {state: 0 for state in
@@ -188,9 +166,6 @@ def compare_paired_accelerator_pulse(plan_path: Path, comsol_csv: Path, simion_c
                           max_abs=max(map(abs, deltas)) if deltas else None,
                           rms=math.hypot(*deltas) / math.sqrt(len(deltas)) if deltas else None)
                for field, deltas in values.items()}
-    output_dir.mkdir(parents=True, exist_ok=True)
-    diff_path = output_dir / "paired_pulse_differences.parquet"
-    table_record = write_differences(diff_path, differences)
     report = dict(schema_version=2, role="paired_accelerator_pulse_comparison", status="comparison_complete",
                   qualification="diagnostic_only", units=dict(position="mm", velocity="m/s", time="us"),
                   delta_definition="simion_minus_comsol", particle_count=len(source),
@@ -201,7 +176,5 @@ def compare_paired_accelerator_pulse(plan_path: Path, comsol_csv: Path, simion_c
                   selected_particle_ids=plan["selected_particle_ids"],
                   original_birth_times_us=plan["original_birth_times_us"],
                   uncontinued_mother_particle_ids=plan["uncontinued_mother_particle_ids"],
-                  stop_reason="unknown; state_present is finite-state availability, not survival",
-                  differences_table=table_record)
-    (output_dir / "paired_pulse_comparison.json").write_text(json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8")
-    return report
+                  stop_reason="unknown; state_present is finite-state availability, not survival")
+    return report, differences

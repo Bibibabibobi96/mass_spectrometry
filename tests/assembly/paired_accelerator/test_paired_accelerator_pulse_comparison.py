@@ -12,9 +12,12 @@ import unittest
 from unittest.mock import patch
 
 from msplatform.analysis.paired_accelerator_pulse import (
-    COMSOL_COLUMNS, FIELDS, SIMION_COLUMNS, SOURCE_COLUMNS, compare_paired_accelerator_pulse,
+    COMSOL_COLUMNS, FIELDS, SOURCE_COLUMNS, compare_pulse_rows,
 )
+from msplatform.applications.paired_accelerator_pulse import compare_paired_accelerator_pulse
 from msplatform.io.paired_pulse_observation_table import COLUMNS
+
+SIMION_COLUMNS = COLUMNS
 
 
 class PairedPulseComparisonTests(unittest.TestCase):
@@ -57,6 +60,29 @@ class PairedPulseComparisonTests(unittest.TestCase):
         receipt = root / "baseline.json"
         receipt.write_text(json.dumps(dict(schema_version=2, role="paired_accelerator_pulse_simion_collection", phase="baseline", native_complete=True, samples=samples)))
         return compare_paired_accelerator_pulse(plan, root / "comsol.csv", receipt, root / "out")
+
+    def test_diagnostics_do_not_open_or_publish_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            _, plan, comsol, simion = self.fixture(root)
+            with (root / 'source.csv').open(encoding='utf-8', newline='') as stream:
+                source = list(csv.DictReader(stream))
+            rows = lambda entries: ({key: str(value) for key, value in row.items()} for row in entries)
+            with patch.object(Path, 'open', side_effect=AssertionError('analysis cannot open a file')):
+                report, differences = compare_pulse_rows(plan, iter(source), rows(comsol), rows(simion))
+            self.assertEqual(report['expected_observation_pairs'], 8)
+            self.assertEqual(len(differences), 48)
+            self.assertNotIn('differences_table', report)
+            self.assertEqual(report['fields']['x_mm']['rms'], 0.)
+
+    def test_file_boundary_rejects_invalid_plan_before_receipt_or_csv(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            plan = root/'wrong-plan.json'
+            plan.write_text(json.dumps({'schema_version': 1}), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'paired pulse plan identity differs'):
+                compare_paired_accelerator_pulse(plan, root/'missing-comsol.csv', root/'missing-simion.json', root/'out')
+            self.assertFalse((root/'out').exists())
 
     def test_public_csv_export_reads_the_only_scientific_table_and_does_not_replace_files(self):
         import pyarrow.parquet as pq

@@ -12,7 +12,8 @@ from msplatform.io.paired_pulse_observation_table import (
     COLUMNS, open_observation_batches, read_observations, write_observations,
 )
 from tests.assembly.paired_accelerator import test_paired_accelerator_pulse_comparison as comparison_tests
-from msplatform.analysis.paired_accelerator_pulse import compare_paired_accelerator_pulse, COMSOL_COLUMNS
+from msplatform.analysis.paired_accelerator_pulse import COMSOL_COLUMNS
+from msplatform.applications.paired_accelerator_pulse import compare_paired_accelerator_pulse
 
 class PairedPulseObservationTests(unittest.TestCase):
     def test_report_reader_does_not_offer_a_second_table_codec(self):

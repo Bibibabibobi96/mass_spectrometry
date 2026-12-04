@@ -3601,7 +3601,7 @@ from msplatform.io.manifest_records import file_record
 from msplatform.execution.terminal_publication import publish_terminal_state
 
 # Explicit inert records exercise installed paired analysis and current Cartesian preparation.
-from msplatform.analysis.paired_accelerator_pulse import compare_paired_accelerator_pulse
+from msplatform.applications.paired_accelerator_pulse import compare_paired_accelerator_pulse
 from msplatform.adapters.comsol import prepulse_replay
 from msplatform.applications.paired_accelerator_pulse_inputs import select_current_prepulse_states
 from msplatform.results.artifacts import open_artifact
@@ -3629,7 +3629,9 @@ export_csv('paired-pulse-differences', comparison_dir/'paired_pulse_comparison.j
 assert (paired_output/'differences.csv').read_text(encoding='utf-8') == paired_fixture['expected_differences']
 assert {k:v for k,v in comparison_report.items() if k!='differences_table'} == {k:v for k,v in paired_fixture['expected_comparison'].items() if k!='differences_table'}
 assert comparison_report['qualification'] == 'diagnostic_only'
-for module_name in ('msplatform.analysis.paired_accelerator_pulse','msplatform.adapters.comsol.prepulse_replay'):
+assert not hasattr(sys.modules['msplatform.analysis.paired_accelerator_pulse'], 'compare_paired_accelerator_pulse')
+for module_name in ('msplatform.applications.paired_accelerator_pulse',
+                    'msplatform.analysis.paired_accelerator_pulse','msplatform.adapters.comsol.prepulse_replay'):
     assert pathlib.Path(sys.modules[module_name].__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')).resolve())
 import subprocess
 cli_bootstrap = """
