@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Mapping
-from msplatform.fields.laplace_identity import laplace_member_identity
 from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.adapters.simion.model_types import CompiledPreparedModel
 from msplatform.adapters.simion.prepared_model import model_geometry
@@ -42,12 +41,20 @@ def _member_projection(identity: dict, member: dict, *, member_id: str) -> dict:
 
 
 def _domain_inputs(design: dict, domain: dict, point: dict) -> dict:
-    return laplace_member_identity(dimensions=domain['dimensions'], bounds_mm=domain['bounds_mm'],
-        gem_sha256=domain['gem_sha256'], cell_mm_xyz=domain['cell_mm_xyz'],
-        instance_origin_mm=domain['instance_origin_mm'], surface=design['surface'],
-        boundary_policy=domain['boundary_policy'], point=point,
-        refine_convergence_v=domain['refine_convergence_v'][point['kind']],
-        rf_reference_voltage_v=design.get('rf_reference_voltage_v'))
+    """Bind one linear SIMION PA solve, without source or member label."""
+    kind = point['kind']
+    identity = dict(
+        geometry=dict(dimensions=domain['dimensions'], bounds_mm=domain['bounds_mm']),
+        gem=domain['gem_sha256'],
+        working_points=[dict(kind=kind, electrode_voltages_v=point['electrode_voltages_v'],
+                             refine_convergence_v=domain['refine_convergence_v'][kind])],
+        mesh=domain['cell_mm_xyz'], grid_phase=domain['instance_origin_mm'], surface=design['surface'],
+        # Keep native zero-normal and grounded zero-potential operators distinct.
+        boundary_policy=domain['boundary_policy'],
+    )
+    if kind == 'rf_reference':
+        identity['rf_reference_voltage_v'] = design.get('rf_reference_voltage_v')
+    return identity
 
 
 def _parent_boundary(parent_origin: dict, parent: dict) -> dict:

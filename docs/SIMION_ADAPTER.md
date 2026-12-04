@@ -611,7 +611,7 @@ The installed `msplatform.adapters.simion.workbench_seed.freeze_workbench_seed` 
 one-instance IOB and explicitly supplied placeholder. The default IOB comes from the installed
 structural seed owner; callers may explicitly select a frozen IOB. Reuse verifies the existing
 pair. This does not replace a scientific PA family; the caller retains placeholder authority.
-Independent Laplace member identity belongs to `msplatform.backends.simion.field_identity`.
+Independent Laplace member identity belongs to `msplatform.adapters.simion.field_identity`.
 Field-planning consumers retain their actual operator and boundary-condition checks;
 PA-family transactions use the installed SIMION cache owner.
 

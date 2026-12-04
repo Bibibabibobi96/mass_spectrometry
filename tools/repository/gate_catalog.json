@@ -1928,6 +1928,7 @@
             "modules": [
               "tests/contracts/test_simion_field_bank.py",
               "tests/contracts/test_simion_field_reference.py",
+              "tests/contracts/test_split_frontend_field_design.py",
               "tests/contracts/test_simion_tracing_execution.py",
               "tests/contracts/test_discovery_tracing.py",
               "tests/contracts/test_split_tof_tracing.py",
@@ -2578,7 +2579,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:(?:applications|adapters/simion)/(?:assembly_fields|rf_fields)|applications/field_admission|adapters/simion/(?:field_binding|field_identity|field_audit)|results/field_solution_product|backends/simion/operations)\\.py$",
+                "regex": "^src/msplatform/(?:(?:applications|adapters/simion)/(?:assembly_fields|rf_fields)|applications/field_admission|adapters/simion/(?:field_binding|field_identity|field_audit)|results/field_solution_product|applications/simion_operations)\\.py$",
                 "reason": "independent_oa_field_stage_changed"
               },
               {

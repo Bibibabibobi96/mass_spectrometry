@@ -28,7 +28,6 @@ from msplatform.adapters.simion.downstream_fields_worker import DOWNSTREAM_RESOU
 from msplatform.adapters.simion.prepared_model import model_geometry, require_prepared_model
 from msplatform.adapters.simion.native_plans import _plan_downstream_solve_with_assets, plan_field_workbench
 from msplatform.applications import field_admission
-from msplatform.fields import laplace_identity
 from msplatform.results import field_solution_product
 
 
@@ -39,7 +38,6 @@ _FIELD_IMPLEMENTATION = {
     'simion_field_binding_implementation': field_binding,
     'field_solution_reader_implementation': field_solution_product,
     'simion_field_identity_implementation': field_identity,
-    'laplace_identity_implementation': laplace_identity,
     'simion_field_audit_implementation': field_audit,
     'simion_field_validation_implementation': field_validation,
 }

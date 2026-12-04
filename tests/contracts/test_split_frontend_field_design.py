@@ -13,6 +13,36 @@ from msplatform.adapters.simion.native_plans import plan_solve_fields
 from msplatform.adapters.simion.field_identity import frontend_field_identity
 
 
+class FrontendMemberCacheIdentityTests(unittest.TestCase):
+    def test_zero_normal_and_zero_potential_keep_their_distinct_cache_keys(self):
+        from msplatform.adapters.simion.pa_identity import canonical_pa_family_cache_key
+
+        domain = dict(domain_id='parent', dimensions=dict(nx=9, ny=7, nz=5),
+                      bounds_mm=dict(x_min=-1., x_max=1.), gem_sha256='A'*64,
+                      cell_mm_xyz=dict(x=.25, y=.5, z=1.), instance_origin_mm=dict(x=-1., y=0., z=2.),
+                      refine_convergence_v=dict(carrier_off=1e-5, rf_reference=1e-6))
+        design = dict(surface='fractional', rf_reference_voltage_v=10000., domains=[domain], working_points=[
+            dict(kind='carrier_off', electrode_voltages_v={'1': 0.}),
+            dict(kind='rf_reference', working_point_id='rf_a', electrode_voltages_v={'1': 10000.}),
+        ])
+        expected = {
+            ('native_zero_neumann', 'carrier_off'): '9860FF93D5DCDF43B5C9912CDA2938B0F74A6009B513986CA431764D2E04AB1F',
+            ('native_zero_neumann', 'rf_a'): '58037871C42357B4AAB2560A26AB9C3AF95F001A1431A619EFDA87C19EAF50B9',
+            ('zero_dirichlet', 'carrier_off'): 'D3683D9B3396DEFC7558B22C2D2B0098F42FEC5FD20208094DA66C3D45E1A786',
+            ('zero_dirichlet', 'rf_a'): 'E8E70780198C976422D0802455D3CAFD0528CA34F96F4DF555AB5A8B6F7534F7',
+        }
+        for (boundary, member), digest in expected.items():
+            with self.subTest(boundary=boundary, member=member):
+                # Test the identity projection, not admission of a grounded split model.
+                domain['boundary_policy'] = boundary
+                identity = frontend_field_identity(design, 'parent', member_id=member)
+                self.assertEqual(identity['boundary_policy'], boundary)
+                self.assertEqual('rf_reference_voltage_v' in identity, member == 'rf_a')
+                key = canonical_pa_family_cache_key(dict(identity, simion_identity=dict(release='fixture'),
+                    builder_identity=dict(operating_builder='B'*64, exporter='C'*64)))
+                self.assertEqual(key, digest)
+
+
 class SplitFrontendFieldDesignTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
