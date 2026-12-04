@@ -2364,8 +2364,11 @@ mr_authority_path = pathlib.Path(installed_mr_authority.__file__).resolve()
 assert mr_authority_path == pathlib.Path(sysconfig.get_path('purelib')).resolve()/'msplatform/applications/mr_field_authority.py'
 assert installed_find_spec('msplatform.backends.comsol.candidate_authority') is None
 assert callable(installed_mr_authority.derive_reference_field_authority)
-from msplatform.adapters.comsol import corridor_field
-assert callable(corridor_field.compile_request)
+from msplatform.applications import mr_corridor_field as corridor_owner
+from msplatform.adapters.comsol import corridor_field as corridor_technical
+corridor_owner_path = pathlib.Path(corridor_owner.__file__).resolve()
+assert corridor_owner_path == pathlib.Path(sysconfig.get_path('purelib')).resolve()/'msplatform/applications/mr_corridor_field.py'
+assert callable(corridor_owner.compile_request) and not hasattr(corridor_technical, 'compile_request')
 from msplatform.adapters.comsol import rf_stationary_field
 assert callable(rf_stationary_field.run_field_operations)
 from msplatform.applications import rf_stationary
@@ -2653,8 +2656,9 @@ for asm_version, asm_solver_key in ((1, 'backend'), (2, 'field_solver')):
     assert asm_field_product.field_solution_solver(asm_opened) == 'comsol'
     assert asm_field_manifest.read_bytes() == asm_field_original
     asm_mixed = {**asm_metadata, 'backend': 'comsol', 'field_solver': 'comsol'}
+    from msplatform.contracts.field_solution import validate_field_solution_metadata
     try:
-        asm_field_product.validate_field_solution_metadata(asm_version, asm_mixed)
+        validate_field_solution_metadata(asm_version, asm_mixed)
     except ValueError:
         pass
     else:
@@ -2827,7 +2831,8 @@ ip_design = ip_design_owner.select_physical_design(ip['baseline'], selection_gri
                                                           auxiliary_segments=ip_choice['native_aux_segments'])
 ip_tampered = copy.deepcopy(ip_design)
 ip_tampered['projection']['electrodes'][4]['cutouts'][0]['min_mm'][1] += .01
-try: ip_geometry_owner.represent_selected_ip_design(ip_tampered, baseline=ip['baseline'], grid_mm=.2)
+from msplatform.components.ion_processor.native_geometry import represent_selected_ip_design
+try: represent_selected_ip_design(ip_tampered, baseline=ip['baseline'], grid_mm=.2)
 except ValueError as error: assert str(error) == 'selected IP physical design differs from its declared source'
 else: raise AssertionError('tampered IP physical selection was accepted')
 print('INSTALLED_IP_SELECTED_PHYSICAL_DESIGN=PASS')
@@ -4974,6 +4979,7 @@ print('INSTALLED_MR_INTERFACE=PASS cases=16')
 
 # MR_BACKEND_GEOMETRY_INSTALLED_BEGIN
 from msplatform.adapters.simion import mr_geometry as mr_gem_owner
+from msplatform.contracts.native_grid import validate_generation_grid_pitch
 assert pathlib.Path(mr_gem_owner.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')).resolve())
 assert installed_find_spec('msplatform.components.multi_reflection_tof.analyzer_candidate_geometry') is None
 mr_gem_fixture = fixture['mr_backend_geometry']
@@ -4984,7 +4990,7 @@ for mr_gem_case in mr_gem_fixture['cases']:
     assert len(mr_gem_bytes) == mr_gem_case['expected_gem_bytes'], mr_gem_case['case']
     assert hashlib.sha256(mr_gem_bytes).hexdigest() == mr_gem_case['expected_gem_sha256'], mr_gem_case['case']
     assert mr_gem_case['geometry'] == mr_geometry_before
-assert mr_gem_owner.validate_generation_grid_pitch(mr_gem_fixture['numerical_contract'], [.01,.02,.03]) == .01
+assert validate_generation_grid_pitch(mr_gem_fixture['numerical_contract'], [.01,.02,.03]) == .01
 assert mr_gem_owner.ordinary_pa_file_bytes([65,65,9], [1,1,1]) == 304232
 assert mr_gem_owner.ordinary_pa_file_bytes([65,65,9], [1,1,.5]) == 304256
 mr_gem_module = pathlib.Path(mr_gem_owner.__file__)
