@@ -13,38 +13,19 @@ from msplatform.contracts.source_phase_space import finite_source_value as _fini
 from msplatform.components.multi_reflection_tof.operating_authority import vector as _vector
 from msplatform.components.multi_reflection_tof.prism_handoff import (
     ProjectPhaseSpaceState,
+    prism_handoff_event_prefix,
     observation_from_simion_events,
     prism_handoff_residuals,
 )
 
 import msplatform.assembly.models.oa_mr_flight as _model
 
-def _prism_handoff_event_prefix(events: list[dict[str, Any]], *, clean_phase: bool = False) -> list[dict[str, Any]]:
-    """Keep the completed particle-1 injection segment, not downstream losses."""
-    turns = [
-        index for index, event in enumerate(events)
-        if event.get("kind") == "pre_origin_positive_mirror_turn" and event.get("ion") == 1
-    ]
-    if len(turns) != 1:
-        raise ModelContractError("P1/P2 hand-off requires one first positive-mirror turn")
-    if clean_phase:
-        planes = [index for index, event in enumerate(events)
-                  if event.get("ion") == 1 and event.get("kind") == "central_plane_directional"
-                  and event.get("n") == 1 and event.get("direction_z") == -1]
-        if len(planes) != 1 or planes[0] <= turns[0] or float(events[planes[0]]["t_us"]) <= float(events[turns[0]]["t_us"]):
-            raise ModelContractError("clean P handoff requires one ordered first central n1 -z event")
-        return events[:planes[0]+1]
-    return events[:turns[0] + 1]
-
-
-
-
 def _converging_prism_energy_observation(events: list[dict[str, Any]], trial: dict[str, Any], *, clean_action) -> dict[str, Any]:
     """Measure reference slow energy at the first clean z=0 plane, not at a mirror turn."""
     target = trial.get("prism_handoff_target")
     if target is None:
         return {}
-    prefix = _prism_handoff_event_prefix(events, clean_phase=True)
+    prefix = prism_handoff_event_prefix(events, clean_phase=True)
     event = prefix[-1]
     state = {"position_mm": [_finite(event.get(key), "clean position") for key in ("x_mm", "y_mm", "z_mm")],
              "velocity_mm_per_us": [_finite(event.get(key), "clean velocity") for key in ("vx_mm_us", "vy_mm_us", "vz_mm_us")],
@@ -81,7 +62,7 @@ def _measured_converging_prism_energy_observation(events: list[dict[str, Any]], 
         return {}
     if trial.get("source_projection") != "measured_exit_centroid" or trial["stripe_biases_v"][1] != 0:
         raise ModelContractError("Measured clean action requires explicit centroid identity and grounded S2")
-    prefix=_prism_handoff_event_prefix(events,clean_phase=True)
+    prefix=prism_handoff_event_prefix(events,clean_phase=True)
     event=prefix[-1]
     state=dict(position_mm=[_finite(event.get(f"{a}_mm"),"measured clean position") for a in "xyz"],
                velocity_mm_per_us=[_finite(event.get(f"v{a}_mm_us"),"measured clean velocity") for a in "xyz"],
@@ -107,7 +88,7 @@ def _bunch_center_prism_handoff_validation(
         return {"status": "not_available__legacy_source_receipt"}
     try:
         observation = observation_from_simion_events(
-            _prism_handoff_event_prefix(events, clean_phase=trial.get("prism_handoff_target") is not None), source, ion_number=1,
+            prism_handoff_event_prefix(events, clean_phase=trial.get("prism_handoff_target") is not None), source, ion_number=1,
         )
         residuals = dict(prism_handoff_residuals(
             observation,

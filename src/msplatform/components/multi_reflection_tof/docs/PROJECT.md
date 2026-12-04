@@ -51,7 +51,7 @@ Current MR corridor and field-lineage records no longer use total Candidate/Form
 Terminal execution, binding validity, retirement preconditions and downstream references remain independent checks;
 old manifests are not rewritten.
 
-`analysis.recorded_joint_trial` compares recorded trajectory representations. `analysis.mr_centroid_probe`
+`analysis.recorded_joint_trial` compares recorded trajectory representations. `components.multi_reflection_tof.centroid_probe`
 retains the single-particle handoff residual, energy and angle calculations. Existing centroid projections remain
 available through the manifest-bound historical reader. A new reconstruction requires the original producer,
 input bindings and stopped-writer evidence.

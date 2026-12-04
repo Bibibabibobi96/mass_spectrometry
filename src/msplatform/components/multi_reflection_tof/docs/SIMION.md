@@ -498,7 +498,7 @@ run与artifact路径取自本次上下文，handoff复制后重绑冻结副本�
 包括旧 `PreparedJointWorkbenchRunPath`、响应／目标／重锚及整批续跑参数。新飞行只通过公共 `msplatform run`
 和 `workflows.tracing` 消费显式原出生 Recipe；不得将旧实测出口状态重建为新源。
 
-`msplatform.analysis.recorded_joint_trial` 比较已记录的轨迹表示。`msplatform.analysis.mr_centroid_probe` 保留
+`msplatform.analysis.recorded_joint_trial` 比较已记录的轨迹表示。`msplatform.components.multi_reflection_tof.centroid_probe` 保留
 单粒子交接残差、动能与角度计算；现有历史读取器按源清单重读已封存的投影。重新诊断需要可核对的原生产者、
 输入绑定和停写证据。
 这些操作不创建新的原生飞行owner，不授予旧场或轨迹新的资格。当前 `publish_joint_analysis` 从封存记录建立 Store 分析run，

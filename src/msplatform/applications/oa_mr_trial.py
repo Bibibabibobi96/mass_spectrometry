@@ -66,11 +66,12 @@ from msplatform.components.multi_reflection_tof.operating_authority import (
 from msplatform.analysis.mr_event_analysis import summarize_events
 from msplatform.components.multi_reflection_tof.prism_handoff import (
     observation_from_simion_events,
+    prism_handoff_event_prefix,
     prism_handoff_residuals,
 )
 
 import msplatform.assembly.models.oa_mr_flight as _model
-import msplatform.analysis.oa_mr_trial as _analysis
+import msplatform.assembly.models.oa_mr_observations as _analysis
 import msplatform.adapters.simion.oa_mr_trial as _wire
 
 def _load(path: Path) -> dict[str, Any]:
@@ -1567,7 +1568,7 @@ def analyze_trial(*, log_path: Path, trial_receipt_path: Path, output_path: Path
     # to the only active extraction contract: an unchanged-voltage return.
     result["extraction_diagnostic"] = static_return
     try:
-        handoff_events = _analysis._prism_handoff_event_prefix(events)
+        handoff_events = prism_handoff_event_prefix(events)
         observation = observation_from_simion_events(handoff_events, source)
         residuals = prism_handoff_residuals(
             observation,

@@ -2,7 +2,7 @@
 import copy
 import unittest
 
-from msplatform.analysis.mr_centroid_probe import centroid_event_rows, centroid_probe_handoff
+from msplatform.components.multi_reflection_tof.centroid_probe import centroid_event_rows, centroid_probe_handoff
 from msplatform.components.multi_reflection_tof.prism_handoff import ProjectPhaseSpaceState
 from tests.components.multi_reflection_tof.analysis.test_two_prism_handoff import _events
 

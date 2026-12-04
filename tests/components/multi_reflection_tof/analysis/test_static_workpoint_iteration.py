@@ -17,7 +17,7 @@ from msplatform.applications.static_field_binding import native_workpoint_field_
 from msplatform.components.multi_reflection_tof.workpoint_math import workpoint_transport_invariants
 from msplatform.applications.mr_workpoint_observation import assert_trial_matches_jacobian
 from msplatform.contracts.machine_contracts import ModelContractError
-from msplatform.analysis.oa_mr_trial import _project_selected_center_observation
+from msplatform.assembly.models.oa_mr_observations import _project_selected_center_observation
 from msplatform.applications.oa_mr_trial import analyze_trial
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -428,7 +428,7 @@ Add-Content $env:MRTOF_FIXTURE_ORDER 'trial'
 from pathlib import Path
 from unittest.mock import patch
 from msplatform.components.multi_reflection_tof.voltage_authority import resolve_voltage_authority
-code, request_json = sys.argv[1:]
+code, *forwarded = sys.argv[1:]
 def compile_fixture(request):
     Path(__file__).with_name('checked_request.json').write_text(json.dumps(request))
     if request['fixture_preflight_failure']:
@@ -444,7 +444,7 @@ def derive_fixture(request, source):
     return compile_fixture(request)['candidate_authority'], {}
 with patch('msplatform.applications.static_field_binding.load_binding',load_fixture), \
      patch('msplatform.applications.mr_field_authority.derive_reference_field_authority',derive_fixture):
-    sys.argv = ['authority',request_json]
+    sys.argv = ['authority', *forwarded]
     exec(code)
 """, encoding="utf-8")
             fixture.write_text("""param($Source,$Root,$Mode,$PrismOnly,$ProviderFailure,$Mirror,$Same,$MirrorChanged,$PreflightFailure,$PythonExe,$Completed)
@@ -481,7 +481,8 @@ function Invoke-FixturePython {
         @{binding=$(if($Completed-eq'match'){'completed-binding.json'}else{$null})}|ConvertTo-Json -Compress
         return
     }
-    & $PythonExe (Join-Path $Root 'authority_fixture.py') $supplied[3] $supplied[4]
+    $forwarded=@($supplied | Select-Object -Skip 4)
+    & $PythonExe (Join-Path $Root 'authority_fixture.py') $supplied[3] @forwarded
 }
 $staticFieldMode=$Mode -eq 'static';$python='Invoke-FixturePython';$repoRoot='unused'
 $workspaceRoot=$Root;$artifactWorkspaceRoot=$Root

@@ -2,9 +2,9 @@
 
 import math
 
-from msplatform.analysis.oa_mr_trial import _prism_handoff_event_prefix
 from msplatform.components.multi_reflection_tof.prism_handoff import (
     observation_from_simion_events,
+    prism_handoff_event_prefix,
     prism_handoff_residuals,
 )
 from msplatform.contracts.particle_physics import kinetic_energy_ev
@@ -38,7 +38,7 @@ def centroid_probe_handoff(events, source, *, target_positive_mirror_turn_y_mm,
     """
     stage = {'status': 'incomplete', 'particle_id': 1}
     try:
-        measured = observation_from_simion_events(_prism_handoff_event_prefix(events), source, ion_number=1)
+        measured = observation_from_simion_events(prism_handoff_event_prefix(events), source, ion_number=1)
         residuals = dict(prism_handoff_residuals(measured,
             target_positive_mirror_turn_y_mm=target_positive_mirror_turn_y_mm,
             target_tangent_ratio_vy_over_vz=target_low_field_tangent_ratio_vy_over_vz))

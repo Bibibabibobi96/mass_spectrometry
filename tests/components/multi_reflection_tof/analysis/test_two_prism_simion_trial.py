@@ -1,7 +1,7 @@
 from __future__ import annotations
 from msplatform.components.multi_reflection_tof.dual_stripe_l0 import CONVERGING_PRISM_ENERGY_RESIDUAL, clean_phase_effective_slow_action
 from msplatform.components.multi_reflection_tof.prism_handoff import ProjectPhaseSpaceState
-import msplatform.analysis.oa_mr_trial as _oa_owner_analysis_oa_mr_trial
+import msplatform.assembly.models.oa_mr_observations as _oa_owner_analysis_oa_mr_trial
 import msplatform.assembly.models.oa_mr_flight as _oa_owner_assembly_models_oa_mr_flight
 import msplatform.applications.oa_mr_trial as _oa_owner_applications_oa_mr_trial
 from tests.components.multi_reflection_tof.test_support.mr_geometry_inputs import geometry_authority
@@ -48,7 +48,7 @@ from msplatform.analysis.mr_observations import parse_events
 from msplatform.assembly.models.oa_mr_flight import _accelerator_energy_binding, _accelerator_ring_voltages, _apply_trajectory_step_scale, _mirror_regions, _seed_theory_provenance, _single_center_source_state, _p2_handoff_targets, _provider_exit_energy_contract
 from msplatform.applications.oa_mr_trial import _accelerator_geometric_exit_reference, _accelerator_safe_exit_observation, _load_frozen_accelerator_pulse_schedule, _resolve_trial_geometry, _schema5_native_source_state, _source_transverse_reference, analyze_trial
 from msplatform.applications.oa_mr_trial import _accelerator_geometric_exit_validation
-from msplatform.analysis.oa_mr_trial import _bunch_center_workpoint_validation, _bunch_center_stripe_stage_validation, _first_slow_turn_signature, _bunch_center_prism_handoff_validation, _static_return_diagnostic, _termination_diagnostic
+from msplatform.assembly.models.oa_mr_observations import _bunch_center_workpoint_validation, _bunch_center_stripe_stage_validation, _first_slow_turn_signature, _bunch_center_prism_handoff_validation, _static_return_diagnostic, _termination_diagnostic
 from msplatform.adapters.simion.oa_mr_trial import _single_center_source_fly2
 from msplatform.components.multi_reflection_tof.stripe_shape_selection import (
     native_stripe_geometry_projection_sha256,
@@ -471,7 +471,7 @@ class TwoPrismSimionTrialTest(unittest.TestCase):
                          "msplatform.components.multi_reflection_tof.dual_stripe_l0")
         self.assertFalse(hasattr(_oa_owner_analysis_oa_mr_trial, "clean_phase_effective_slow_action"))
         with self.assertRaises(ImportError):
-            exec("from msplatform.analysis.oa_mr_trial import clean_phase_effective_slow_action")
+            exec("from msplatform.assembly.models.oa_mr_observations import clean_phase_effective_slow_action")
 
     def test_shared_clean_action_keeps_nonzero_x_and_is_not_physical_potential(self):
         from tests.components.multi_reflection_tof.analysis.test_dual_stripe_l0_math import converging_prism_fixture
@@ -798,7 +798,7 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
         self.assertIs(_accelerator_geometric_exit_validation,
                       two_prism_simion_trial._accelerator_geometric_exit_validation)
         with self.assertRaises(ImportError):
-            exec("from msplatform.analysis.oa_mr_trial import _accelerator_geometric_exit_validation")
+            exec("from msplatform.assembly.models.oa_mr_observations import _accelerator_geometric_exit_validation")
 
     def test_geometric_exit_validation_uses_all_declared_particles(self) -> None:
         mass = 524.0

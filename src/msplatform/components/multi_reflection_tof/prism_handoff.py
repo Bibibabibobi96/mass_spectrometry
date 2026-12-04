@@ -17,6 +17,23 @@ from typing import Any, Sequence
 from msplatform.contracts.machine_contracts import ModelContractError
 
 
+def prism_handoff_event_prefix(events: list[dict[str, Any]], *, clean_phase: bool = False) -> list[dict[str, Any]]:
+    """Keep the completed particle-1 injection segment, not downstream losses."""
+    turns = [
+        index for index, event in enumerate(events)
+        if event.get("kind") == "pre_origin_positive_mirror_turn" and event.get("ion") == 1
+    ]
+    if len(turns) != 1:
+        raise ModelContractError("P1/P2 hand-off requires one first positive-mirror turn")
+    if clean_phase:
+        planes = [index for index, event in enumerate(events)
+                  if event.get("ion") == 1 and event.get("kind") == "central_plane_directional"
+                  and event.get("n") == 1 and event.get("direction_z") == -1]
+        if len(planes) != 1 or planes[0] <= turns[0] or float(events[planes[0]]["t_us"]) <= float(events[turns[0]]["t_us"]):
+            raise ModelContractError("clean P handoff requires one ordered first central n1 -z event")
+        return events[:planes[0]+1]
+    return events[:turns[0] + 1]
+
 def audit_two_prism_voltage_definition(contract: dict[str, Any]) -> dict[str, Any]:
     """Classify whether the two pre-Stripe prism voltages are structurally defined.
 

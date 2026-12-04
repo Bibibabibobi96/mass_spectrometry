@@ -2068,6 +2068,15 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [{"regex": "^src/msplatform/(?:assembly/models/oa_mr_observations|components/multi_reflection_tof/(?:centroid_probe|prism_handoff)|analysis/(?:oa_mr_trial|mr_centroid_probe))\\.py$", "reason": "oa_mr_observation_owners_changed"}],
+            "modules": [
+              "tests/components/multi_reflection_tof/analysis/test_mr_centroid_probe.py",
+              "tests/components/multi_reflection_tof/analysis/test_static_workpoint_iteration.py",
+              "tests/components/multi_reflection_tof/analysis/test_two_prism_simion_trial.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [{"regex": "^src/msplatform/(?:io/mirror_(?:axis|field)_response_samples|results/mirror_(?:axis|field)_response_samples|components/multi_reflection_tof/(?:fixed_grid_voltage_correction|mirror_period_comparison))\\.py$", "reason": "mirror_response_codecs_changed"}],
             "modules": [
               "tests/components/multi_reflection_tof/analysis/test_mirror_real_field_l1_screen.py",

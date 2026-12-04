@@ -342,7 +342,7 @@ def _derive_saved_slow_signature(trial: dict[str, Any], manifest_path: Path) -> 
         raise ModelContractError("trial binds duplicate centre flight logs")
     if logs and record_path(logs[0], base_dir=manifest_path.parent).exists():
         from msplatform.analysis.mr_observations import parse_events
-        from msplatform.analysis.oa_mr_trial import _first_slow_turn_signature
+        from msplatform.assembly.models.oa_mr_observations import _first_slow_turn_signature
         verify_record("first slow-turn source log", logs[0], base_dir=manifest_path.parent)
         events = parse_events(record_path(logs[0], base_dir=manifest_path.parent).read_text(encoding="utf-8"))
         origins = [event for event in events if event["kind"] == "drift_phase_origin" and event["ion"] == 1]

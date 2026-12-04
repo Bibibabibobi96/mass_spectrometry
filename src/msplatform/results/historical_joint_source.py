@@ -636,7 +636,7 @@ def analyze_historical_centroid_trial(
         materialization.update({key:copy.deepcopy(target[key]) for key in (
             "prism_handoff_target","target_positive_mirror_turn_y_mm","target_low_field_tangent_ratio_vy_over_vz","target_slow_turn_y_mm")})
         from msplatform.components.multi_reflection_tof.prism_handoff import ProjectPhaseSpaceState
-        from msplatform.analysis.oa_mr_trial import _bunch_center_prism_handoff_validation, _bunch_center_stripe_stage_validation, _bunch_center_workpoint_validation, _termination_diagnostic, _static_return_diagnostic
+        from msplatform.assembly.models.oa_mr_observations import _bunch_center_prism_handoff_validation, _bunch_center_stripe_stage_validation, _bunch_center_workpoint_validation, _termination_diagnostic, _static_return_diagnostic
         from msplatform.analysis.mr_event_analysis import summarize_events
         materialization.update(particle_mass_th=source["mass_amu"],charge_state=source["charge_state"],
                                target_drift_period_ratio=target["target_k"])
