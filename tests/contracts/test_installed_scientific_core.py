@@ -2967,10 +2967,28 @@ assert installed_missing_module('msplatform.workflows.paired_accelerator_static_
 assert installed_missing_module('msplatform.workflows.paired_accelerator_static_field.runtime')
 assert not (installed_purelib/'msplatform/workflows/resources/paired_accelerator_static_field.ps1').exists()
 paired = fixture['paired_static']
-assert prepare_paired_field(
-    root/'paired-request.json', root/'paired-installed',
-    prepared_model_path=root/paired['model_name'], prepared_model_reference=paired['reference'],
-) == paired['expected_plan']
+from tempfile import TemporaryDirectory
+with TemporaryDirectory(prefix='paired-installed-', dir=root) as isolated:
+    installed_output = pathlib.Path(isolated)
+    expected_plan = json.loads(json.dumps(paired['expected_plan']))
+    authored_output = pathlib.Path(expected_plan['sample_points']['path']).parent
+    assert installed_output != authored_output
+    installed_plan = prepare_paired_field(
+        root/'paired-request.json', installed_output,
+        prepared_model_path=root/paired['model_name'], prepared_model_reference=paired['reference'],
+    )
+    # Only the three output paths differ; retain equality for all reported sizes,
+    # hashes, geometry, source authority, voltages, sample schema and counts.
+    records = (expected_plan['sample_points'],
+               expected_plan['native_geometry_compilation']['gem_record'],
+               expected_plan['native_geometry_compilation']['geometry_record'])
+    for record in records:
+        original = pathlib.Path(record['path'])
+        assert original.parent == authored_output
+        target = installed_output/original.name
+        assert target.read_bytes() == original.read_bytes(), original.name
+        record['path'] = str(target.resolve())
+    assert installed_plan == expected_plan
 assert PairedStaticFieldRequest(root/'paired-request.json').comsol_source == 'fresh'
 paired_refusal = subprocess.run([sys.executable, '-I', '-m', 'msplatform', 'paired-static-field',
     str(root/'paired-request.json'), '--comsol-source', 'saved_samples', '--execution-environment', str(root/'absent-paired-env.json'),
@@ -9308,7 +9326,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
             paired_request, paired_model, paired_reference = PairedAcceleratorStaticFieldPrepareTests()._request(root)
             (root/'paired-request.json').write_text(json.dumps(paired_request), encoding='utf-8')
             paired = dict(model_name=paired_model.name, reference=paired_reference,
-                expected_plan=prepare_paired_field(root/'paired-request.json', root/'paired-installed',
+                expected_plan=prepare_paired_field(root/'paired-request.json', root/'paired-expected',
                     prepared_model_path=paired_model, prepared_model_reference=paired_reference))
             # Construct real synthetic cases before author trees are taken offline.
             from tests.components.rf_multipole_ion_optics.analysis.test_same_solver_numerical_convergence import (
