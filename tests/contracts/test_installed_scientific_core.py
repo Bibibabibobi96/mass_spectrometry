@@ -9043,6 +9043,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
         return rebuilt_wheel
 
     def paired_pulse_analysis_probe_fixture(self, root: Path) -> dict:
+        from msplatform.io.paired_pulse_comsol_table import FILENAME, write_from_wire
         from msplatform.results.export import export_csv
         from tests.assembly.paired_accelerator.test_paired_accelerator_pulse_comparison import PairedPulseComparisonTests
         from tests.contracts.test_paired_current_pulse_observation import CurrentPairedPulseObservationTests
@@ -9053,11 +9054,15 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
         witness.setUp()
         trajectory = witness.opened().reference
         comparison = PairedPulseComparisonTests()
-        plan, _, comsol, simion = comparison.fixture(source)
+        plan, plan_document, comsol, simion = comparison.fixture(source)
+        # Keep the original CSV comparison as the oracle; the installed path
+        # must consume the current typed product, not opt into historical CSV.
         comparison.compare(source, plan, comsol, simion)
+        typed = source / FILENAME
+        write_from_wire(source / 'comsol.csv', typed, plan_document, base_dir=source)
         export_csv('paired-pulse-differences', source/'out/paired_pulse_comparison.json', source/'expected-differences.csv')
         return dict(trajectory=trajectory, static_plan=witness.plan, capture_time_us=witness.time,
-            plan=str(plan), comsol=str(source/'comsol.csv'), simion=str(source/'baseline.json'),
+            plan=str(plan), comsol=str(typed), simion=str(source/'baseline.json'),
             expected_differences=(source/'expected-differences.csv').read_text(encoding='utf-8'),
             expected_comparison=json.loads((source/'out/paired_pulse_comparison.json').read_text(encoding='utf-8')))
 
