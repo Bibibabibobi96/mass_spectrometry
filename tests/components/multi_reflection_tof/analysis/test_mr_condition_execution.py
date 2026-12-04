@@ -83,7 +83,7 @@ class MrConditionExecutionTests(unittest.TestCase):
         from msplatform.execution import powershell_action
         from msplatform.io.manifest_records import file_record
         for kind, provider, mode, name, software in (
-            ("field_comsol", mr_corridor_field, "same_mesh_ps_field_provider", "adapters/comsol/launcher/run_corridor_field_provider.ps1", ["COMSOL=6.4", "MATLAB=R2025b", "Python 3.11"]),
+            ("field_comsol", mr_corridor_field, "same_mesh_ps_field_provider", "applications/resources/run_corridor_field_provider.ps1", ["COMSOL=6.4", "MATLAB=R2025b", "Python 3.11"]),
             ("field_simion", mr_native_field, "native_static_field_provider", "adapters/simion/resources/run_native_static_field_provider.ps1", ["SIMION 2020", "Python 3.11"]),
         ):
             with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:
@@ -153,7 +153,7 @@ class MrConditionExecutionTests(unittest.TestCase):
     def test_missing_field_owned_action_keeps_startup_failure_without_old_fallback(self):
         from msplatform.applications import mr_field_execution as owner
         for kind, name in (
-            ("field_comsol", "adapters/comsol/launcher/run_corridor_field_provider.ps1"),
+            ("field_comsol", "applications/resources/run_corridor_field_provider.ps1"),
             ("field_simion", "adapters/simion/resources/run_native_static_field_provider.ps1"),
         ):
             with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:

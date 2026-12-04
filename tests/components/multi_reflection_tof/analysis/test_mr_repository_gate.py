@@ -58,7 +58,7 @@ class MrRepositoryGateTests(unittest.TestCase):
                 path.write_text("# Inert syntax fixture, never executed.\n")
         native = self.root / "src/msplatform/adapters/simion/resources"
         native.mkdir(parents=True, exist_ok=True)
-        comsol = self.root / "src/msplatform/adapters/comsol/launcher/run_corridor_field_provider.ps1"
+        comsol = self.root / "src/msplatform/applications/resources/run_corridor_field_provider.ps1"
         comsol.parent.mkdir(parents=True, exist_ok=True)
         comsol.write_text("# Inert syntax fixture, never executed.\n")
         self.test_root = self.root / "tests/components/multi_reflection_tof"

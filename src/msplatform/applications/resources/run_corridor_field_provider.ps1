@@ -50,7 +50,7 @@ if($Child){
 if($env:MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN){throw 'Field provider must run outside a held SIMION/host lease; release the caller stage first.'}
 if(-not(Test-Path -LiteralPath $preparedConfig)){
     if(-not $RequestPath){throw 'New preparation requires RequestPath.'}
-    & $python -I -B -m msplatform.applications.mr_corridor_field --request $RequestPath --run-directory $RunDirectory --repository-root $repo --runner-path (Join-Path $packageRoot 'adapters/comsol/launcher/run_corridor_field_provider.ps1')
+    & $python -I -B -m msplatform.applications.mr_corridor_field --request $RequestPath --run-directory $RunDirectory --repository-root $repo --runner-path (Join-Path $packageRoot 'applications/resources/run_corridor_field_provider.ps1')
     if($LASTEXITCODE -ne 0){throw 'Corridor field preparation failed.'}
 }elseif($RequestPath){throw 'Prepared input is frozen; omit RequestPath when approving that run.'}
 if(-not $Approved){return}

@@ -92,7 +92,7 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
                 if authority.is_file():
                     (target / relative).parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(authority, target / relative)
-        corridor_provider = self.root / "src/msplatform/adapters/comsol/launcher/run_corridor_field_provider.ps1"
+        corridor_provider = self.root / "src/msplatform/applications/resources/run_corridor_field_provider.ps1"
         corridor_provider.parent.mkdir(parents=True, exist_ok=True)
         corridor_provider.write_text("# inert parser fixture\n", encoding="utf-8")
         (self.root/"lua_probe.ps1").write_text("exit 0\n", encoding="utf-8")
@@ -299,7 +299,7 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
             "src/msplatform/adapters/simion/resources/two_zone_accelerator.gem",
             "src/msplatform/adapters/simion/resources/component_focus.lua",
             "src/msplatform/adapters/simion/resources/build_component_focus_iob.lua",
-            "src/msplatform/adapters/comsol/launcher/run_corridor_field_provider.ps1",
+            "src/msplatform/applications/resources/run_corridor_field_provider.ps1",
         ]
         for relative in resources:
             source, target = REPO / relative, self.root / relative

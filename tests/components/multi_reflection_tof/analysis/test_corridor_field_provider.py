@@ -39,7 +39,9 @@ class CandidateAuthorityTest(unittest.TestCase):
 
     def test_runner_uses_explicit_installed_execution_context(self) -> None:
         repo = Path(__file__).resolve().parents[4]
-        runner = (repo / "src/msplatform/adapters/comsol/launcher/run_corridor_field_provider.ps1").read_text(encoding="utf-8-sig")
+        runner = (repo / "src/msplatform/applications/resources/run_corridor_field_provider.ps1").read_text(encoding="utf-8-sig")
+        self.assertFalse((repo / "src/msplatform/adapters/comsol/launcher/run_corridor_field_provider.ps1").exists())
+        self.assertIn("adapters/comsol/launcher/run_comsol_r2025b.ps1", runner)
         for parameter in ("WorkspaceRoot", "ArtifactRoot", "PythonExe", "PackagePath"):
             self.assertIn(f"[Parameter(Mandatory=$true)][string]${parameter}", runner)
         self.assertIn("& $python -I -B -m msplatform.applications.mr_corridor_field", runner)
@@ -295,7 +297,7 @@ class SourceMeshAndExportPlanTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "comsol_allocator"):
             self.compile_fixture(launcher_options={"comsol_allocator": "unknown"})
         repo = Path(__file__).resolve().parents[4]
-        runner = (repo / "src/msplatform/adapters/comsol/launcher/run_corridor_field_provider.ps1").read_text(encoding="utf-8-sig")
+        runner = (repo / "src/msplatform/applications/resources/run_corridor_field_provider.ps1").read_text(encoding="utf-8-sig")
         self.assertIn("$launcherOptions.Allocator=[string]$plan.comsol_allocator", runner)
         self.assertIn("@launcherOptions", runner)
 
@@ -352,7 +354,7 @@ class SourceMeshAndExportPlanTest(unittest.TestCase):
 
     def test_warning_memory_is_not_solver_admission_override(self):
         repo = Path(__file__).resolve().parents[4]
-        runner = (repo / "src/msplatform/adapters/comsol/launcher/run_corridor_field_provider.ps1").read_text(encoding="utf-8-sig")
+        runner = (repo / "src/msplatform/applications/resources/run_corridor_field_provider.ps1").read_text(encoding="utf-8-sig")
         self.assertIn("Get-HostResourceBudget -Role COMSOL -Stage solver",runner)
         self.assertNotIn("$budget.memory_bytes=",runner)
         self.assertIn("$peak -gt $plan.solve_memory_bytes",runner)
@@ -494,7 +496,7 @@ class SealedSourceCompileTest(unittest.TestCase):
                 request,
                 run,
                 repository_root=repo,
-                runner_path=repo / "src/msplatform/adapters/comsol/launcher/run_corridor_field_provider.ps1",
+                runner_path=repo / "src/msplatform/applications/resources/run_corridor_field_provider.ps1",
             )
             self.assertEqual(prepared["status"],"prepared_not_executed")
             inputs = run / "inputs"
@@ -627,7 +629,7 @@ class RefinementWindowProviderTest(unittest.TestCase):
             request_path,
             run,
             repository_root=repo,
-            runner_path=repo / "src/msplatform/adapters/comsol/launcher/run_corridor_field_provider.ps1",
+            runner_path=repo / "src/msplatform/applications/resources/run_corridor_field_provider.ps1",
         )
         plan = json.loads((run / "inputs/plan.json").read_text())
         self.write(run / "inputs/provider_usage.json", dict(outcome="success", test_fixture=True))
@@ -640,7 +642,7 @@ class RefinementWindowProviderTest(unittest.TestCase):
 
     def test_prepare_rejects_injected_derived_voltage_authority(self):
         repo = Path(__file__).resolve().parents[4]
-        runner = repo / "src/msplatform/adapters/comsol/launcher/run_corridor_field_provider.ps1"
+        runner = repo / "src/msplatform/applications/resources/run_corridor_field_provider.ps1"
         request_path = self.root / "provider-request.json"
         run = self.runs / "20261007_001121__test__python__inadmissible-provider"
         for key in ("candidate_authority", "voltage_authority"):
@@ -669,7 +671,7 @@ class RefinementWindowProviderTest(unittest.TestCase):
         self.assertNotIn("candidate_authority", projected)
         authority = projected["voltage_authority"]
         prepare(request_path, run, repository_root=repo,
-            runner_path=repo / "src/msplatform/adapters/comsol/launcher/run_corridor_field_provider.ps1")
+            runner_path=repo / "src/msplatform/applications/resources/run_corridor_field_provider.ps1")
         persisted = json.loads((run / "inputs/plan.json").read_text(encoding="utf-8"))
         self.assertNotIn("candidate_authority", persisted)
         self.assertNotIn("voltage_authority", persisted)
@@ -795,7 +797,7 @@ class RefinementWindowProviderTest(unittest.TestCase):
 
     def test_parent_exit_waits_for_healthy_provider_before_finalization(self):
         repo = Path(__file__).resolve().parents[4]
-        runner = (repo / "src/msplatform/adapters/comsol/launcher/run_corridor_field_provider.ps1").read_text(encoding="utf-8-sig")
+        runner = (repo / "src/msplatform/applications/resources/run_corridor_field_provider.ps1").read_text(encoding="utf-8-sig")
         finalizer = runner.split("}finally{", 1)[1]
         self.assertIn("awaiting natural completion", finalizer)
         self.assertIn("$process.WaitForExit()", finalizer)
@@ -859,7 +861,7 @@ class RefinementWindowProviderTest(unittest.TestCase):
 
     def test_warning_artifact_observation_includes_nested_window_payload(self):
         repo = Path(__file__).resolve().parents[4]
-        runner = (repo / "src/msplatform/adapters/comsol/launcher/run_corridor_field_provider.ps1").read_text(encoding="utf-8-sig")
+        runner = (repo / "src/msplatform/applications/resources/run_corridor_field_provider.ps1").read_text(encoding="utf-8-sig")
         self.assertIn("Get-ChildItem -LiteralPath $RunDirectory -File -Recurse", runner)
 
     def test_explicit_completed_provider_match_and_voltage_nonmatch_without_hash(self):
