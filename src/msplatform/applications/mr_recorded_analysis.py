@@ -295,9 +295,26 @@ def main(argv=None) -> int:
     parser.add_argument("--log", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--analysis-contract", type=Path)
+    parser.add_argument("--historical-log-read-only", action="store_true",
+                        help="Analyze a historical inline event and trajectory log without a merge receipt")
     args = parser.parse_args(argv)
+    merge_receipt = args.preparation.parent / "batch_log_merge_receipt.json"
+    if args.historical_log_read_only:
+        # Structured current outputs require their merge receipt; the historical
+        # format carries both recorded events and trajectories in the log itself.
+        found = set()
+        with args.log.open(encoding="utf-8-sig") as stream:
+            for line in stream:
+                for marker in ("MRTOF_EVENT ", "MRTOF_TRAJECTORY "):
+                    if line.startswith(marker):
+                        found.add(marker)
+                if len(found) == 2:
+                    break
+        if len(found) != 2:
+            raise ValueError("Historical read-only analysis requires inline event and trajectory records")
+        merge_receipt = None
     analyze_recorded_joint_flight(args.preparation, args.log, args.output,
-        merge_receipt=args.preparation.parent / "batch_log_merge_receipt.json", analysis_contract=args.analysis_contract)
+        merge_receipt=merge_receipt, analysis_contract=args.analysis_contract)
     print("RECORDED_JOINT_ANALYSIS=PASS")
     return 0
 

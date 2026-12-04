@@ -570,7 +570,7 @@ class RecordedJointDiagnosticsTests(unittest.TestCase):
         retired = subprocess.run([sys.executable, "-B", "-m", "msplatform.workflows.historical_joint_analysis", "--help"],
             cwd=self.root, env=env, capture_output=True, text=True, timeout=30)
         self.assertNotEqual(retired.returncode, 0)
-        self.assertIn("No module named msplatform.workflows.historical_joint_analysis", retired.stderr)
+        self.assertIn("ModuleNotFoundError: No module named 'msplatform.workflows'", retired.stderr)
         output = self.root / "old_cli_output"
         old_shape = subprocess.run([sys.executable, "-B", "-m", "msplatform.applications.mr_recorded_analysis",
             "analyze-joint", "--preparation", str(self.preparation), "--log", str(self.log), "--output", str(output)],
@@ -597,6 +597,43 @@ class RecordedJointDiagnosticsTests(unittest.TestCase):
             self.assertEqual(main(), 0)
         analyze.assert_called_once_with(self.preparation, self.log, output,
             merge_receipt=self.preparation.parent / "batch_log_merge_receipt.json", analysis_contract=override)
+
+    def test_cli_requires_explicit_historical_inline_log(self) -> None:
+        self._prepare_sealed_native_binding()
+        self._prepare_completed_source_batches()
+        output = self.root / "historical_cli_output"
+        args = ["--preparation", str(self.preparation), "--log", str(self.log), "--output", str(output)]
+        with self.assertRaises(FileNotFoundError):
+            main(args)
+        self.assertFalse(output.exists())
+        self.assertEqual(main([*args, "--historical-log-read-only"]), 0)
+        self.assertTrue((output / "diagnostics_receipt.json").is_file())
+        structured_log = self.root / "structured.log"
+        structured_log.write_text("status,Fly completed. 2 splats\n", encoding="utf-8")
+        rejected = self.root / "structured_without_receipt"
+        with self.assertRaisesRegex(ValueError, "inline event and trajectory"):
+            main(["--preparation", str(self.preparation), "--log", str(structured_log),
+                  "--output", str(rejected), "--historical-log-read-only"])
+        self.assertFalse(rejected.exists())
+
+    def test_cli_structured_batches_require_real_merge_receipt(self) -> None:
+        from msplatform.applications.mr_batch_events import merge_declared_batches
+        self._prepare_sealed_native_binding()
+        pairs = self._prepare_completed_source_batches(structured=True)
+        receipts = [json.loads(receipt.read_text(encoding="utf-8")) for _, receipt in pairs]
+        receipt = self.preparation.parent / "batch_log_merge_receipt.json"
+        merge_declared_batches(batches=[(log, 0, 1) for log, _ in pairs],
+            declarations=[row["scientific_event_output"] for row in receipts],
+            particle_count=2, particle_id_min=1, output_path=self.log, receipt_path=receipt,
+            batch_original_ids=[row["original_particle_ids"] for row in receipts])
+        receipt.unlink()
+        rejected = self.root / "structured_missing_receipt"
+        args = ["--preparation", str(self.preparation), "--log", str(self.log), "--output", str(rejected)]
+        with self.assertRaises(FileNotFoundError):
+            main(args)
+        with self.assertRaisesRegex(ValueError, "inline event and trajectory"):
+            main([*args, "--historical-log-read-only"])
+        self.assertFalse(rejected.exists())
 
     def test_default_pipeline_transports_declared_peak_contract(self) -> None:
         from msplatform.analysis.peak_metrics import AnalysisSettings
