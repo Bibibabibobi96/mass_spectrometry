@@ -2,6 +2,8 @@
 from contextlib import redirect_stderr
 import importlib.util
 import io
+import json
+from pathlib import Path
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -35,3 +37,19 @@ class SingleStepOutletTests(TestCase):
         self.assertTrue(callable(mr_cad_delivery.read_legacy_step_delivery))
         self.assertFalse(hasattr(mr_cad_delivery, "publish_validated_step_delivery"))
         self.assertFalse(hasattr(mr_cad_delivery, "publish_validated_delivery"))
+
+
+    def test_scientific_admission_does_not_require_engineering_cad(self):
+        root = Path(__file__).resolve().parents[2]
+        for relative in (
+            'tools/repository/verify_toolchain.ps1',
+            'src/msplatform/workflows/resources/verify_geometry_contract.ps1',
+        ):
+            with self.subTest(relative=relative):
+                text = (root / relative).read_text(encoding='utf-8').lower()
+                self.assertNotIn('solidworks', text)
+                self.assertNotIn('.step', text)
+        for project in ('multi_reflection_tof', 'single_reflection_oa_tof'):
+            path = root / 'src/msplatform/components' / project / 'config/project.json'
+            tools = json.loads(path.read_text(encoding='utf-8'))['toolchains']
+            self.assertNotIn('solidworks', tools)
