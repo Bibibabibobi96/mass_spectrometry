@@ -30,7 +30,7 @@ import msplatform.analysis.particle_census as census_implementation
 import msplatform.results.particle_data as data_implementation
 
 if TYPE_CHECKING:
-    from msplatform.recipes import SimulationRecipe
+    from msplatform.inputs.tracing_author import TraceAuthorSnapshot
 
 
 @dataclass(frozen=True, init=False)
@@ -66,7 +66,7 @@ class ReferenceTraceRequest:
         return copy.deepcopy(self._input_provenance)
 
     @classmethod
-    def from_author(cls, author: SimulationRecipe, *, field_reference: ReferenceFieldReference | None = None,
+    def from_author(cls, author: TraceAuthorSnapshot, *, field_reference: ReferenceFieldReference | None = None,
                     input_provenance: Mapping | None = None) -> ReferenceTraceRequest:
         """Use the same frozen inputs and single external read as the TOML author."""
         request = cls(author.to_dict(), field_reference=field_reference, input_provenance=input_provenance)

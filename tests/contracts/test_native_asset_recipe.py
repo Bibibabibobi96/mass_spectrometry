@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from msplatform.recipes import load_recipe, validate_recipe
+from msplatform.inputs.tracing_author import read_trace_author, validate_trace_input
 from tests.contracts.test_native_assets import collision_manifest, manifest
 
 
@@ -78,31 +78,31 @@ observation_times_us = [0.0, 80.0, 100.0]
                 reads.append(path)
             return original(path)
         with patch.object(Path, 'read_bytes', observed):
-            loaded = load_recipe(author).to_dict()
+            loaded = read_trace_author(author).to_dict()
         self.assertCountEqual(reads, list(expected))
         self.assertEqual(len(reads), 2)
         for path in expected:
             path.write_text('{}', encoding='utf-8')
         with patch.object(Path, 'read_bytes', side_effect=AssertionError('external reread')):
-            self.assertEqual(validate_recipe(loaded), loaded)
+            self.assertEqual(validate_trace_input(loaded), loaded)
         self.assertEqual(loaded['field_source']['sampling']['windows'], [])
 
     def test_identity_is_content_bound_not_path_or_label(self):
-        first = load_recipe(self.author(self.root/'first')).to_dict()
-        moved = load_recipe(self.author(self.root/'moved', label='another label')).to_dict()
+        first = read_trace_author(self.author(self.root/'first')).to_dict()
+        moved = read_trace_author(self.author(self.root/'moved', label='another label')).to_dict()
         self.assertEqual(first['recipe_id'], moved['recipe_id'])
-        different_grid = load_recipe(self.author(self.root/'grid', pitch='1.25')).to_dict()
+        different_grid = read_trace_author(self.author(self.root/'grid', pitch='1.25')).to_dict()
         self.assertNotEqual(first['recipe_id'], different_grid['recipe_id'])
         altered = copy.deepcopy(collision_manifest())
         altered['run_id'] = 'different_owner_identity'
-        different_collision = load_recipe(self.author(self.root/'collision', collision=json.dumps(altered).encode())).to_dict()
+        different_collision = read_trace_author(self.author(self.root/'collision', collision=json.dumps(altered).encode())).to_dict()
         self.assertNotEqual(first['recipe_id'], different_collision['recipe_id'])
 
     def test_invalid_field_strategy_combinations_are_rejected(self):
         for index, changes in enumerate(({'field_kind': 'simion_native'}, {'strategy': 'joint_solve'},
                                          {'tracer': 'comsol'})):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
-                load_recipe(self.author(self.root/str(index), **changes))
+                read_trace_author(self.author(self.root/str(index), **changes))
 
 
 if __name__ == '__main__':

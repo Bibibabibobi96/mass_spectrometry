@@ -192,7 +192,7 @@ The same published software fixture used 336 hash calls instead of 430, with
 tamper, source-protection and unqualified-relocation refusals retained. These
 fixture counts do not predict production throughput or the Repository budget.
 
-Continuous original-birth RF–IP and RF–IP–MR tracing uses the public SimulationRecipe and explicit field reference with one frozen gas environment. Prior continuous consumer fixture results remain historical software evidence; they do not establish native qualification.
+Continuous original-birth RF–IP and RF–IP–MR tracing uses the public 追踪作者快照 and explicit field reference with one frozen gas environment. Prior continuous consumer fixture results remain historical software evidence; they do not establish native qualification.
 
 For unmirrored 3D scalar arrays, the runtime first requires the query inside the
 closed stored box, then checks the stored part of the conservative derivative

@@ -16,7 +16,7 @@ from msplatform.backends.simion.model import compile_prepared_model, model_geome
 from msplatform.backends.simion.native_plans import plan_solve_fields
 from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.io.manifest_records import file_record
-from msplatform.recipes import load_recipe
+from msplatform.inputs.tracing_author import read_trace_author
 from msplatform.workflows.native_tracing import _admit_simion_field_reference as admit_simion_field_reference
 
 
@@ -29,7 +29,7 @@ def fixture(root, mutation=None):
     study_bytes=(EXAMPLES/(stem+'.json')).read_bytes()
     (root/(stem+'.json')).write_bytes(study_bytes)
     original=(EXAMPLES/(stem+'.toml')).read_text(encoding='utf8')
-    raw_recipe=load_recipe(EXAMPLES/(stem+'.toml')).to_dict()
+    raw_recipe=read_trace_author(EXAMPLES/(stem+'.toml')).to_dict()
     study=raw_recipe['study']['document']
     parts={name:components.resolve_component(req) for name,req in study['component_requests'].items()}
     instrument=assembly.assemble(study['recipe'],parts)
@@ -93,7 +93,7 @@ def fixture(root, mutation=None):
     digest=hashlib.sha256(path.read_bytes()).hexdigest()
     author=original.replace('kind = "simion_native"','kind = "simion_native"\n[field_source.reference]\npath = "field/run_manifest.json"\nsha256 = "'+digest+'"\nproduct_id = "fields"')
     recipe_path=root/'recipe.toml';recipe_path.write_text(author,encoding='utf8')
-    return load_recipe(recipe_path).to_dict(),model,field_numerics,records,path
+    return read_trace_author(recipe_path).to_dict(),model,field_numerics,records,path
 
 
 class SimionFieldReferenceTests(unittest.TestCase):
@@ -186,7 +186,7 @@ class SimionFieldReferenceTests(unittest.TestCase):
             shutil.copyfile(manifest,alternate/'run_manifest.json')
             author=(root/'recipe.toml').read_text(encoding='utf8').replace('field/run_manifest.json','other/run_manifest.json')
             (root/'other.toml').write_text(author,encoding='utf8')
-            other=load_recipe(root/'other.toml').to_dict()
+            other=read_trace_author(root/'other.toml').to_dict()
             self.assertEqual(recipe['recipe_id'],other['recipe_id'])
             self.assertNotEqual(recipe['field_source']['reference']['reference']['manifest']['path'],
                                 other['field_source']['reference']['reference']['manifest']['path'])

@@ -306,15 +306,18 @@ print('FROZEN_SRC_CORE=PASS')
             code = '''
 from pathlib import Path
 from msplatform.workflows.mr_design import accelerator_interface as prepare
-from msplatform.recipes import native as native_recipe
-from msplatform.workflows.ion_processor import functional
-from msplatform.workflows.ion_processor import preparation
-import tempfile
+from msplatform.inputs import native_trace_contract, tracing_author
+from msplatform.applications import ion_processor, ip_native_preparation
+from msplatform.inputs import ip_native_inputs
 root = Path.cwd().resolve()
-for module in (prepare, functional, native_recipe, preparation):
+for module in (prepare, ion_processor, ip_native_preparation, ip_native_inputs, native_trace_contract, tracing_author):
     Path(module.__file__).resolve().relative_to(root)
-assert callable(preparation.validate_configs)
-assert callable(native_recipe.resolve_native)
+assert callable(ion_processor.evaluate_ion_processor)
+assert callable(ip_native_preparation.prepare)
+assert callable(ip_native_inputs.validate_native_config)
+assert not (root / 'src/msplatform/workflows/ion_processor/functional.py').exists()
+assert callable(native_trace_contract.resolve_native)
+assert callable(tracing_author.read_trace_author)
 assert not (root / 'src/msplatform/workflows/multipole_ip/prepare.py').exists()
 '''
             result = subprocess.run([sys.executable, "-B", "-s", "-c", code], cwd=snapshot,

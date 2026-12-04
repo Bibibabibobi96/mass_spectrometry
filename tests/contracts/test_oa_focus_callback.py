@@ -19,11 +19,11 @@ class FocusCallbackTests(unittest.TestCase):
         from msplatform.backends.simion.tracing_execution import plan_tracing_execution
         from msplatform.io.manifest_records import file_record
         from msplatform.particle_release.authoring import sample_release
-        from msplatform.recipes import load_recipe
+        from msplatform.inputs.tracing_author import read_trace_author
         from tests.contracts.test_support.oa_focus_study import make_focus_recipe
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory); author,_,projection=make_focus_recipe(root)
-            packet=sample_release(load_recipe(author).to_dict()['study']['document']['release']).to_dict()
+            packet=sample_release(read_trace_author(author).to_dict()['study']['document']['release']).to_dict()
             model=projection['model']; clock=model.document['drive']['clock']
             clocks={key:dict(path=str(root/(key+'.json')),exists=True,bytes=1,
                 sha256=clock['authority_sha256'] if key=='instrument_epoch' else 'A'*64) for key in ('clock_authority','instrument_epoch')}
@@ -60,7 +60,7 @@ class FocusCallbackTests(unittest.TestCase):
         from msplatform.backends.simion.tracing_execution import plan_tracing_execution
         from msplatform.io.manifest_records import file_record
         from msplatform.particle_release.authoring import sample_release
-        from msplatform.recipes import load_recipe
+        from msplatform.inputs.tracing_author import read_trace_author
         from msplatform.workflows.oa_focus_model_projection import project_focus_model
         from tests.contracts.test_support.oa_focus_study import make_signed_focus_recipe
         with tempfile.TemporaryDirectory() as directory:
@@ -69,7 +69,7 @@ class FocusCallbackTests(unittest.TestCase):
             old=base['observations']
             projection=project_focus_model(root/'focus_campaign.json',geometry_profile=old['geometry_profile'],
                 mesh_mm_per_gu=old['mesh_mm_per_gu'],clock=old['clock'])
-            release=load_recipe(author).to_dict()['study']['document']['release']
+            release=read_trace_author(author).to_dict()['study']['document']['release']
             packet=sample_release(release).to_dict()
             clock=projection['model'].document['drive']['clock']
             clocks={key:dict(path=str(root/(key+'.json')),exists=True,bytes=1,
@@ -91,11 +91,11 @@ class FocusCallbackTests(unittest.TestCase):
         from msplatform.execution.resources import resource_path
         from msplatform.io.manifest_records import file_record
         from msplatform.particle_release.authoring import sample_release
-        from msplatform.recipes import load_recipe
+        from msplatform.inputs.tracing_author import read_trace_author
         from tests.contracts.test_support.oa_focus_study import make_focus_recipe
         with tempfile.TemporaryDirectory() as directory:
             author, _, projection = make_focus_recipe(Path(directory))
-            release = load_recipe(author).to_dict()['study']['document']['release']
+            release = read_trace_author(author).to_dict()['study']['document']['release']
             packet = sample_release(release).to_dict()
             clock = projection['model'].document['drive']['clock']
             clocks = {key:dict(path=str(resource_path('native_run_path.lua')),exists=True,bytes=1,

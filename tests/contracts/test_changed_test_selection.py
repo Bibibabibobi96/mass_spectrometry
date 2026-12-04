@@ -843,7 +843,7 @@ foreach($scope in @('Owner','Repository')){
         paths = ["src/msplatform/storage/store.py", "src/msplatform/execution/owner.py",
                  "src/msplatform/execution/run_session.py", "src/msplatform/execution/processes.py",
                  "src/msplatform/execution/native_source_guard.py", "src/msplatform/cli.py",
-                 "src/msplatform/workflows/tracing.py", "src/msplatform/recipes/__init__.py",
+                 "src/msplatform/workflows/tracing.py", "src/msplatform/inputs/tracing_author.py",
                  "src/msplatform/analysis/peak_metrics.py"]
         selected = self.selections(REPO_ROOT, [dict(stage="machine_contracts", paths=[path])
                                                for path in paths])
@@ -852,7 +852,7 @@ foreach($scope in @('Owner','Repository')){
                 self.assertTrue(store_tests <= set(row["Modules"]))
                 self.assertEqual(len(row["Modules"]), len(set(row["Modules"])))
         public_tests = {"tests/contracts/test_cli_validation.py",
-                        "tests/contracts/test_public_recipe_entry.py"}
+                        "tests/contracts/test_trace_author_entry.py"}
         for row in selected[5:8]:
             self.assertTrue(public_tests <= set(row["Modules"]))
         self.assertFalse((store_tests | public_tests) & set(selected[-1]["Modules"]))

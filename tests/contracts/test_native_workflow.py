@@ -11,7 +11,7 @@ from unittest.mock import patch
 from types import SimpleNamespace
 
 from msplatform.cli import main
-from msplatform.recipes import load_recipe
+from msplatform.inputs.tracing_author import read_trace_author
 from msplatform.workflows.native_tracing import preflight_native
 from msplatform.workflows.native_tracing import _native_reference
 from msplatform.workflows.tracing import run_recipe
@@ -40,7 +40,7 @@ class NativeWorkflowTests(unittest.TestCase):
                   'particle_tracer': 'simion', 'field_assembly_strategy': 'sampled_joint_field',
                   'study': {'document': document}, 'gas_environment': {'status': 'vacuum'},
                   'recording': {'plane_observations': []}, 'resource_snapshots': {}}
-        with patch('msplatform.workflows.native_tracing.validate_recipe', return_value=recipe):
+        with patch('msplatform.workflows.native_tracing.validate_trace_input', return_value=recipe):
             with self.assertRaisesRegex(ValueError, 'sampled SIMION field'):
                 preflight_native(recipe)
 
@@ -158,7 +158,7 @@ class NativeWorkflowTests(unittest.TestCase):
             author = (EXAMPLES / (name + '.toml')).read_text(encoding='utf8')
             author = re.sub(r'(?m)^sha256 = "[a-fA-F0-9]{64}"', 'sha256 = "' + hashlib.sha256(data).hexdigest() + '"', author, count=1)
             path = root / (name + '.toml'); path.write_text(author, encoding='utf8')
-            recipe = load_recipe(path).to_dict()
+            recipe = read_trace_author(path).to_dict()
             model = compile_simion_model(recipe)
             self.assertEqual(recipe['study']['document']['drive']['pulse']['mode'], 'discover')
             self.assertEqual(model.document['drive']['pulse'], {'mode': 'timed', 'time_us': 10.0, 'width_us': 7.0})
@@ -167,7 +167,7 @@ class NativeWorkflowTests(unittest.TestCase):
             data = json.dumps(study).encode(); (root / (name + '.json')).write_bytes(data)
             path.write_text(re.sub(r'(?m)^sha256 = "[a-fA-F0-9]{64}"', 'sha256 = "' + hashlib.sha256(data).hexdigest() + '"', author, count=1), encoding='utf8')
             with self.assertRaisesRegex(ValueError, 'candidate times'):
-                load_recipe(path)
+                read_trace_author(path)
 
     def test_author_field_intervention_reaches_public_planner(self):
         from msplatform.workflows.native_tracing import _assembly, _flight_request, _realizations
@@ -179,14 +179,14 @@ class NativeWorkflowTests(unittest.TestCase):
             text = text.replace("[gas_environment]", "field_intervention = {id = \"drift\", selector = \"ideal:drift.ez\"}\n\n[gas_environment]")
             author = root / (name + ".toml")
             author.write_text(text, encoding="utf8")
-            recipe = load_recipe(author).to_dict()
+            recipe = read_trace_author(author).to_dict()
             self.assertTrue(preflight_native(recipe)["implemented"])
             particles = _realizations(recipe["study"]["document"]["release"])[0]
             _, observations = _flight_request(recipe, _assembly(recipe), particles)
             self.assertEqual(observations["field_intervention"], {"id": "drift", "selector": "ideal:drift.ez"})
             author.write_text(text.replace("drift.ez", "drift.ex"), encoding="utf8")
             with self.assertRaisesRegex(ValueError, "Ez only"):
-                load_recipe(author)
+                read_trace_author(author)
             import tomllib
             from msplatform.inputs.native_trace_contract import _options
             scalar = tomllib.loads(text)
@@ -214,10 +214,10 @@ class NativeWorkflowTests(unittest.TestCase):
                 author = root / (name + ".toml")
                 author.write_text(re.sub(r'sha256 = "[a-fA-F0-9]{64}"', 'sha256 = "' + hashlib.sha256(data).hexdigest() + '"', source), encoding="utf-8")
                 return author
-            self.assertTrue(preflight_native(load_recipe(write()).to_dict())["implemented"])
+            self.assertTrue(preflight_native(read_trace_author(write()).to_dict())["implemented"])
             study["numerics"]["tracing"]["simion"]["rf_steps_per_period"] = 32
             with self.assertRaisesRegex(ValueError, "tracing numerics"):
-                preflight_native(load_recipe(write()).to_dict())
+                preflight_native(read_trace_author(write()).to_dict())
 
     def test_public_validate_compiles_both_real_split_examples_without_native_claim(self):
         for name in ("oa_split_tof", "rf_split_oatof"):
@@ -257,7 +257,7 @@ class NativeWorkflowTests(unittest.TestCase):
                     "msplatform.workflows.native_tracing.run_native_trace", side_effect=execute):
                 self.assertEqual(run_recipe(author, artifact_root=root / "store")["run_id"], "inert_dispatch_test")
             self.assertEqual(reads, [old])
-            self.assertNotEqual(load_recipe(author).source_bytes, old)
+            self.assertNotEqual(read_trace_author(author).source_bytes, old)
 
     def test_unsupported_backend_combination_and_missing_context_fail_before_owner(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -268,7 +268,7 @@ class NativeWorkflowTests(unittest.TestCase):
             source = (EXAMPLES / (name + ".toml")).read_text(encoding="utf-8")
             author.write_text(source.replace("simion_native", "comsol_native"), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "not yet implemented"):
-                preflight_native(load_recipe(author).to_dict())
+                preflight_native(read_trace_author(author).to_dict())
             author.write_text(source, encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "ExecutionContext"):
                 run_recipe(author, artifact_root=root / "store")

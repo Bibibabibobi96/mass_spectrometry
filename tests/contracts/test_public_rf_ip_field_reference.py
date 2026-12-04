@@ -9,14 +9,14 @@ import unittest
 from msplatform.adapters.simion.rf_fields import _domain_labels, plan_rf_fields, rf_spatial_identity
 from msplatform.backends.simion.field_closure import require_rf_reuse
 from msplatform.io.manifest_records import file_record
-from msplatform.recipes import load_recipe
+from msplatform.inputs.tracing_author import read_trace_author
 from msplatform.workflows.native_tracing import compile_simion_model
 from tests.contracts.test_support.rf_ip_native_recipe import write_rf_ip_recipe_fixture
 
 
 def original_field_fixture(root: Path):
     """Construct explicit owner-bound family and software-only process receipts."""
-    author=write_rf_ip_recipe_fixture(root/'author');recipe=load_recipe(author).to_dict()
+    author=write_rf_ip_recipe_fixture(root/'author');recipe=read_trace_author(author).to_dict()
     model=compile_simion_model(recipe);document=model.document;geometry=document['geometry']['frontend_geometry']
     numerics=recipe['study']['document']['numerics']['fields']
     plan_rf_fields(model,numerics=numerics)
@@ -57,7 +57,7 @@ class PublicRfIpFieldReferenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);reference,identity,geometry,model,numerics=original_field_fixture(root)
             from msplatform.workflows.simion_field_reference import admit_simion_field_reference
-            recipe=load_recipe(root/'author/author.toml').to_dict()
+            recipe=read_trace_author(root/'author/author.toml').to_dict()
             clock=json.loads((Path(__file__).resolve().parents[2]/'src/msplatform/examples/instrument_clock_authority_v1.json').read_text(encoding='utf8'))
             admitted=admit_simion_field_reference(recipe['study']['document'],reference=reference,
                 clock_authority=clock,expected_model=model,field_numerics=numerics)
@@ -95,7 +95,7 @@ class PublicRfIpFieldReferenceTests(unittest.TestCase):
         for mutation in ('clock','spatial_hash','domains','bindings','borrowed','numerics'):
             with self.subTest(mutation=mutation), tempfile.TemporaryDirectory() as directory:
                 root=Path(directory);reference,_,_,model,numerics=original_field_fixture(root)
-                recipe=load_recipe(root/'author/author.toml').to_dict()
+                recipe=read_trace_author(root/'author/author.toml').to_dict()
                 clock=json.loads((Path(__file__).resolve().parents[2]/'src/msplatform/examples/instrument_clock_authority_v1.json').read_text(encoding='utf8'))
                 manifest=Path(reference['manifest']['path']);document=json.loads(manifest.read_text(encoding='utf8'))
                 metadata=document['products']['fields']['metadata'];spatial=metadata['spatial_identity']

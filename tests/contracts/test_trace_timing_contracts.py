@@ -72,7 +72,7 @@ class TraceTimingContractsTests(unittest.TestCase):
 
 class AssemblyIdentityContractsTests(unittest.TestCase):
     def test_exact_order_repeats_and_rejected_sequences(self):
-        import msplatform.recipes as recipes
+        import msplatform.inputs.tracing_author as recipes
         from msplatform.assembly.identity import assembly_name
         self.assertEqual(assembly_name(['rf','oa','rf']),'rf__oa__rf')
         self.assertNotEqual(assembly_name(['rf','oa']),assembly_name(['oa','rf']))

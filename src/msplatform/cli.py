@@ -1379,9 +1379,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 from msplatform.execution.context import load_environment
                 context = load_environment(args.execution_environment, workspace=args.workspace, profile=args.profile)
         if args.command == "validate":
-            from msplatform.recipes import load_recipe
+            from msplatform.inputs.tracing_author import read_trace_author
             from msplatform.tracing import preflight
-            output = load_recipe(args.recipe).to_dict()
+            output = read_trace_author(args.recipe).to_dict()
             if output["schema_version"] == 2:
                 from msplatform.workflows.native_tracing import preflight_native
                 from msplatform.storage import ArtifactStore

@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from msplatform.physics import CONSTANTS, ELECTRON_CONSTANTS
-from msplatform.recipes import load_recipe
+from msplatform.inputs.tracing_author import read_trace_author
 from msplatform.results.particle_data import read_particle_data
 from msplatform.storage import ArtifactStore
 from msplatform.workflows.tracing import run_recipe
@@ -55,7 +55,7 @@ weight = {weight}
             root = Path(tmp)
             recipe = root / "three.toml"
             recipe.write_text(text, encoding="utf-8")
-            resolved = load_recipe(recipe).to_dict()
+            resolved = read_trace_author(recipe).to_dict()
             output = run_recipe(recipe, artifact_root=root / "store")
             data = read_particle_data(ArtifactStore(root / "store").inspect_run(output["run_id"]))
             self.assertEqual(data["metadata"]["species"], resolved["species"])

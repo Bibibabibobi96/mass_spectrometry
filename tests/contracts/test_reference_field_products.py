@@ -11,7 +11,7 @@ from msplatform.compute.reference_trace import (
     ReferenceFieldRequest, ReferenceFieldReference, ReferenceTraceRequest,
     prepare_reference_field, run_reference_trace,
 )
-from msplatform.recipes import load_recipe
+from msplatform.inputs.tracing_author import read_trace_author
 from msplatform.storage import ArtifactStore
 from msplatform.tracing import preflight
 
@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class ReferenceFieldProductTests(unittest.TestCase):
     def setUp(self):
-        self.document = load_recipe(ROOT / 'research/reference_trace/inputs/uniform_e.toml').to_dict()
+        self.document = read_trace_author(ROOT / 'research/reference_trace/inputs/uniform_e.toml').to_dict()
 
     def test_upstream_survives_downstream_failure_and_retry_with_same_identity(self):
         with tempfile.TemporaryDirectory() as directory:

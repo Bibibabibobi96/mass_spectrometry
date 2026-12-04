@@ -114,7 +114,7 @@ entries selected Python only through their explicit argument or
 `SIMULATION_PYTHON_EXE`; those historical checks did not establish native flight.
 The RF–IP segmented producer and its dedicated entries have since been retired.
 Current RF–IP execution starts from original births through the public
-SimulationRecipe and tracing owner, not through a successor PowerShell alias.
+trace author snapshot and tracing owner, not through a successor PowerShell alias.
 
 The accelerator-interface preparation and IP–MR materialization implementations now
 belong to `msplatform.workflows.accelerator_interface`; the integration tree
@@ -648,7 +648,7 @@ providers in one grounded parent; its supported poses are signed axis permutatio
 and finite member witnesses do not prove global collision freedom or field coupling.
 RF–OA remains geometry-only and OA–MR fields/track remain unsupported.
 Continuous original-birth RF–IP and RF–IP–MR tracing uses the public
-SimulationRecipe, explicit complete field reference and one typed gas environment.
+trace author snapshot, explicit complete field reference and one typed gas environment.
 The [public tracing contract](TRACING.md) preserves particle identity, birth and
 instrument clock without cross-component re-release; selected field and native
 capability checks remain fail-closed. The former `multipole_ip` package, its
@@ -1698,11 +1698,11 @@ installation and native coupled-field/continuous-flight acceptance remain OPEN.
 
 ## OA／IP接口准备与绑定
 
-当前 [MR接口准备工作流](../src/msplatform/workflows/mr_design/accelerator_interface.py)通过公共 `ExecutionContext`／`ArtifactStore` 调用 [Assembly提供者选择](../src/msplatform/assembly/accelerator_interface.py)，仅根据已封存MR参考发布OA或IP接口需求提案，保留能量每电荷（V）、焦点位置（mm）、坐标系和参考manifest身份；它不生成出口接力、新源、场或飞行。实际几何与连续追踪由作者显式构造 Assembly 与原始出生 SimulationRecipe，场数据和工程条件仍须明确提供。旧私有 PowerShell package／capacity／finalization owner 已退役；历史联合记录只由公共历史分析入口只读收尾，不把恢复当作新飞行。
+当前 [MR接口准备工作流](../src/msplatform/workflows/mr_design/accelerator_interface.py)通过公共 `ExecutionContext`／`ArtifactStore` 调用 [Assembly提供者选择](../src/msplatform/assembly/accelerator_interface.py)，仅根据已封存MR参考发布OA或IP接口需求提案，保留能量每电荷（V）、焦点位置（mm）、坐标系和参考manifest身份；它不生成出口接力、新源、场或飞行。实际几何与连续追踪由作者显式构造 Assembly 与原始出生 追踪作者快照，场数据和工程条件仍须明确提供。旧私有 PowerShell package／capacity／finalization owner 已退役；历史联合记录只由公共历史分析入口只读收尾，不把恢复当作新飞行。
 
 此前 Changed 验证23项PASS是旧接口的软件历史证据，不构成当前组件或原生资格。
 
-历史 MP→IP 分段接力及其恢复参数已退役；相关旧manifest仍可按原身份只读。当前跨组件追踪通过公共 SimulationRecipe 从显式原始出生母群连续执行，不将旧出口状态重标为新源。
+历史 MP→IP 分段接力及其恢复参数已退役；相关旧manifest仍可按原身份只读。当前跨组件追踪通过公共 追踪作者快照 从显式原始出生母群连续执行，不将旧出口状态重标为新源。
 
 完整MP／IP／MR父plan可派生IP／MR局部范围；同一完整IP接口同时发布guide_inlet与extraction_exit。
 MR-local几何、原IP→MR直接位姿和唯一clock保持，不按锚点反算放置。真实115429准备已完成81粒子源的
@@ -2584,7 +2584,7 @@ RF的9³、N1 fresh＋reuse原生机制验收（66.228秒）只见[RF项目记�
 
 ## 真实多极杆→IP状态交接
 
-旧 MP→IP 出口接力 producer、请求 schema 和 PowerShell 入口已退役。既有迁移测试和已发布记录是历史证据；当前公共 SimulationRecipe 以明确原始出生源、统一 clock 与 GasEnvironment 运行连续装配，不从终态重建源。历史记录保持原身份，不赋予新的原生或科学资格。
+旧 MP→IP 出口接力 producer、请求 schema 和 PowerShell 入口已退役。既有迁移测试和已发布记录是历史证据；当前公共 追踪作者快照 以明确原始出生源、统一 clock 与 GasEnvironment 运行连续装配，不从终态重建源。历史记录保持原身份，不赋予新的原生或科学资格。
 
 100 Da原工况213053：100终态完整，74进入HP、0捕获、0提取，接受检查未通过，无出口群所以未执行MR。
 不能把`solver_stop`或径向边界直接命名为实物撞壁，具体机制与联合边缘场仍未获物理资格。

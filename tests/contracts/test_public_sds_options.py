@@ -33,13 +33,13 @@ class SdsOptionsTests(unittest.TestCase):
     def test_materializes_only_verified_frozen_inputs(self):
         import tempfile
         from pathlib import Path
-        from msplatform.recipes import load_recipe
+        from msplatform.inputs.tracing_author import read_trace_author
         from msplatform.workflows.native_tracing import _materialize_sds_inputs
         from tests.contracts.test_support.dual_cone_native_recipe import write_dual_cone_recipe_fixture
 
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            recipe = load_recipe(write_dual_cone_recipe_fixture(root / "author")).to_dict()
+            recipe = read_trace_author(write_dual_cone_recipe_fixture(root / "author")).to_dict()
             result = _materialize_sds_inputs(recipe, root / "frozen")
             self.assertEqual(set(result["identities"]), {path.name for path in result["sds_dir"].iterdir()})
             self.assertTrue(result["source_path"].is_file())
@@ -54,13 +54,13 @@ class SdsOptionsTests(unittest.TestCase):
     def test_sds_planning_requires_explicit_source_frame_registration(self):
         import tempfile
         from pathlib import Path
-        from msplatform.recipes import load_recipe
+        from msplatform.inputs.tracing_author import read_trace_author
         from msplatform.workflows.native_tracing import _assembly
         from msplatform.workflows.native_tracing import compile_sds_inputs
         from tests.contracts.test_support.dual_cone_native_recipe import write_dual_cone_recipe_fixture
 
         with tempfile.TemporaryDirectory() as temporary:
-            recipe = load_recipe(write_dual_cone_recipe_fixture(Path(temporary))).to_dict()
+            recipe = read_trace_author(write_dual_cone_recipe_fixture(Path(temporary))).to_dict()
             instrument = _assembly(recipe)
             recipe["study"]["document"]["model_input_sources"].pop("source_to_device", None)
             with self.assertRaisesRegex(ValueError, "source.*transform"):
@@ -79,13 +79,13 @@ class SdsOptionsTests(unittest.TestCase):
         from pathlib import Path
         from types import SimpleNamespace
         from unittest.mock import patch
-        from msplatform.recipes import load_recipe
+        from msplatform.inputs.tracing_author import read_trace_author
         from msplatform.workflows.native_tracing import _assembly, _materialize_sds_inputs, _run_sds_stages
         from tests.contracts.test_support.dual_cone_native_recipe import write_dual_cone_recipe_fixture
 
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            recipe = load_recipe(write_dual_cone_recipe_fixture(root / "author")).to_dict()
+            recipe = read_trace_author(write_dual_cone_recipe_fixture(root / "author")).to_dict()
             recipe["study"]["document"]["model_input_sources"]["source_to_device"] = {
                 "schema_version": 1, "role": "rigid_transform", "from_frame_id": "multipole_cartesian_z_axis_v1",
                 "to_frame_id": "dual_cone_interface_local", "rotation": [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
@@ -132,7 +132,7 @@ class SdsOptionsTests(unittest.TestCase):
         from unittest.mock import patch
         import numpy as np
         from msplatform.physics import CONSTANTS as PHYSICAL
-        from msplatform.recipes import load_recipe
+        from msplatform.inputs.tracing_author import read_trace_author
         from msplatform.results.model import TraceResult
         from msplatform.results.detector_observation import detector_observation
         from msplatform.results.particle_data import write_particle_data
@@ -144,7 +144,7 @@ class SdsOptionsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             author = write_dual_cone_recipe_fixture(root / "author")
-            recipe = load_recipe(author).to_dict()
+            recipe = read_trace_author(author).to_dict()
             recipe["study"]["document"]["model_input_sources"]["source_to_device"] = {
                 "schema_version": 1, "role": "rigid_transform", "from_frame_id": "multipole_cartesian_z_axis_v1",
                 "to_frame_id": "dual_cone_interface_local", "rotation": [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
@@ -194,12 +194,12 @@ class SdsOptionsTests(unittest.TestCase):
     def test_sds_compilation_preflight_does_not_claim_unread_cfd(self):
         import tempfile
         from pathlib import Path
-        from msplatform.recipes import load_recipe
+        from msplatform.inputs.tracing_author import read_trace_author
         from msplatform.workflows.native_tracing import _assembly, _preflight_sds
         from tests.contracts.test_support.dual_cone_native_recipe import write_dual_cone_recipe_fixture
 
         with tempfile.TemporaryDirectory() as temporary:
-            recipe = load_recipe(write_dual_cone_recipe_fixture(Path(temporary))).to_dict()
+            recipe = read_trace_author(write_dual_cone_recipe_fixture(Path(temporary))).to_dict()
             report = _preflight_sds(recipe, _assembly(recipe), context=None, artifact_store=None)
             self.assertEqual(report["gas_source_admission"], "not_checked_without_context")
             self.assertFalse(report["native_verified"])
@@ -209,18 +209,18 @@ class SdsOptionsTests(unittest.TestCase):
     def test_sds_identity_ignores_only_request_location(self):
         import tempfile
         from pathlib import Path
-        from msplatform.recipes import load_recipe
+        from msplatform.inputs.tracing_author import read_trace_author
         from tests.contracts.test_support.dual_cone_native_recipe import write_dual_cone_recipe_fixture
 
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             author = write_dual_cone_recipe_fixture(root)
-            original = load_recipe(author).to_dict()
+            original = read_trace_author(author).to_dict()
             (root / "renamed.json").write_bytes((root / "sds_request.json").read_bytes())
             other = root / "other.toml"
             other.write_text(author.read_text(encoding="utf-8").replace('path = "sds_request.json"',
                              'path = "renamed.json"'), encoding="utf-8")
-            self.assertEqual(load_recipe(other).to_dict()["recipe_id"], original["recipe_id"])
+            self.assertEqual(read_trace_author(other).to_dict()["recipe_id"], original["recipe_id"])
 
 
 if __name__ == "__main__":

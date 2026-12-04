@@ -12,7 +12,7 @@ import numpy as np
 from msplatform.backends.simion.tracing_execution import _birth_states
 from msplatform.contracts.particle_physics import AMU_KG, ELEMENTARY_CHARGE_C
 from msplatform.particle_release.authoring import sample_release
-from msplatform.recipes import load_recipe
+from msplatform.inputs.tracing_author import read_trace_author
 from msplatform.results.detector_observation import detector_observation
 from msplatform.results.model import TraceResult
 from msplatform.results.particle_data import write_particle_data
@@ -38,7 +38,7 @@ def source(store, root, *, alter_birth=False, alter_packet=False, all_hits=False
         study_bytes=(json.dumps(study,indent=2)+'\n').encode();study_path.write_bytes(study_bytes)
         author.write_text(re.sub(r'(\[study\]\npath = "study.json"\nsha256 = ")[^"]+',
             lambda match:match.group(1)+hashlib.sha256(study_bytes).hexdigest(),author.read_text(encoding='utf8')),encoding='utf8')
-    recipe=load_recipe(author).to_dict()
+    recipe=read_trace_author(author).to_dict()
     packet=sample_release(recipe['study']['document']['release']).to_dict()
     model=projection['model'].document
     geometry=dict(model['geometry']['frontend_geometry'],native_frame_id=model['native_frame_id'])

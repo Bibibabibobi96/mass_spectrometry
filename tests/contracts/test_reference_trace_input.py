@@ -9,7 +9,7 @@ from msplatform.contracts.particle_physics import AMU_KG, ELEMENTARY_CHARGE_C, B
 from msplatform.physics import CONSTANTS, GasEnvironment
 from msplatform.assembly.identity import assembly_name
 from msplatform.inputs.reference_trace_contract import validate_reference
-from msplatform.recipes import load_recipe
+from msplatform.inputs.tracing_author import read_trace_author
 from msplatform.tracing import trace_particles
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -29,7 +29,7 @@ class ReferenceTraceInputTests(unittest.TestCase):
             with self.subTest(name=name):
                 path=SOURCE.parent/(name+'.toml')
                 self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest().upper(),author_sha)
-                inputs=load_recipe(path).to_dict()
+                inputs=read_trace_author(path).to_dict()
                 self.assertEqual(inputs['input_id'],digest)
                 self.assertEqual(canonical_json_sha256({k:v for k,v in inputs.items() if k not in {'label','input_id'}}),digest)
                 self.assertNotIn('recipe_id',inputs)
@@ -37,7 +37,7 @@ class ReferenceTraceInputTests(unittest.TestCase):
     def test_legacy_normalized_identity_is_not_an_active_input_alias(self):
         from msplatform.compute.reference_trace import ReferenceTraceRequest
         from msplatform.tracing import preflight
-        original=load_recipe(SOURCE).to_dict()
+        original=read_trace_author(SOURCE).to_dict()
         for mode in ('old_only','double','pipeline'):
             value=copy.deepcopy(original)
             if mode=='old_only':value['recipe_id']=value.pop('input_id')
@@ -49,7 +49,7 @@ class ReferenceTraceInputTests(unittest.TestCase):
 
     def test_declared_input_identity_refuses_stale_science_without_requiring_an_id(self):
         from msplatform.compute.reference_trace import ReferenceTraceRequest
-        original=load_recipe(SOURCE).to_dict()
+        original=read_trace_author(SOURCE).to_dict()
         stale=copy.deepcopy(original)
         stale['field_source']['electric_field_v_m'][0]*=2
         with self.assertRaisesRegex(ValueError,'identity differs'):
@@ -82,7 +82,7 @@ class ReferenceTraceInputTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "recipe.toml"
             path.write_text(text, encoding="utf-8")
-            return load_recipe(path).to_dict()
+            return read_trace_author(path).to_dict()
 
     def test_units_and_label_are_canonical(self):
         text = SOURCE.read_text(encoding="utf-8")
@@ -129,7 +129,7 @@ class ReferenceTraceInputTests(unittest.TestCase):
                 self.load_text(change)
 
     def test_resolved_input_cannot_bypass_validation(self):
-        original = load_recipe(SOURCE).to_dict()
+        original = read_trace_author(SOURCE).to_dict()
         for mutate in ('charge', 'identity', 'unsupported', 'lineage'):
             value = copy.deepcopy(original)
             if mutate == 'charge':
@@ -147,7 +147,7 @@ class ReferenceTraceInputTests(unittest.TestCase):
     def test_all_reference_author_inputs_load(self):
         for name in ('no_field', 'uniform_e', 'uniform_b', 'crossed_e_b'):
             with self.subTest(name=name):
-                self.assertEqual(load_recipe(ROOT / 'research/reference_trace/inputs' / (name + '.toml')).to_dict()['gas_environment']['status'], 'vacuum')
+                self.assertEqual(read_trace_author(ROOT / 'research/reference_trace/inputs' / (name + '.toml')).to_dict()['gas_environment']['status'], 'vacuum')
 
 
 if __name__ == '__main__':

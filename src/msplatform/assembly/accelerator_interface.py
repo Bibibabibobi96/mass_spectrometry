@@ -55,7 +55,7 @@ def build_interface_proposal(*, frozen: Mapping[str, Mapping[str, Any]],
         "next_action": "author_original_birth_simulation_recipe",
         "limitations": [
             "Reference energy is an MR matching demand; component poses come only from the explicit frozen assembly recipe.",
-            "The demand is a proposal; author physical geometry, drive and original births explicitly in the public Assembly and SimulationRecipe.",
+            "The demand is a proposal; author physical geometry, drive and original births explicitly in the public Assembly and TraceAuthorSnapshot.",
             "No component source, field, flight or time-focus qualification is produced.",
         ],
     }

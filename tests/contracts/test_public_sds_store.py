@@ -19,7 +19,7 @@ class PublicSdsStoreTests(unittest.TestCase):
         from msplatform.components.dual_cone_tandem_quadrupole.gas_flow_request import resolve_gas_flow_request
         from msplatform.execution.capacity_ledger import initialize_capacity_ledger
         from tests.test_support.historical_capacity_witness import record_historical_object
-        from msplatform.recipes import load_recipe
+        from msplatform.inputs.tracing_author import read_trace_author
         from msplatform.compute.api import calculate
         from msplatform.inputs.native_trace_request import NativeTraceRequest
         from tests.components.dual_cone_tandem_quadrupole.test_gas_flow_contract import _write_fixture
@@ -77,7 +77,7 @@ class PublicSdsStoreTests(unittest.TestCase):
             request_bytes=json.dumps(sds_request).encode();request_path.write_bytes(request_bytes)
             text=author.read_text(); old=text.split('sha256 = "')[-1].split('"')[0]
             author.write_text(text.replace(old,hashlib.sha256(request_bytes).hexdigest().upper()),encoding='utf8')
-            loaded=load_recipe(author);calls=[]
+            loaded=read_trace_author(author);calls=[]
             from contextlib import ExitStack
             from types import SimpleNamespace
             from msplatform.backends.simion.dual_cone_stage_execution import _protect_product

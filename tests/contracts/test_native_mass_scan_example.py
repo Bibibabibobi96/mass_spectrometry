@@ -5,7 +5,7 @@ import tomllib
 import unittest
 
 from msplatform.examples import load_example
-from msplatform.recipes import load_recipe
+from msplatform.inputs.tracing_author import read_trace_author
 from msplatform.particle_release.authoring import prepare_mass_scan
 from msplatform.workflows.native_tracing import preflight_native
 
@@ -49,7 +49,7 @@ class NativeMassScanExampleTests(unittest.TestCase):
         self.assertEqual(first_toml,scan_toml)
 
     def test_public_preflight_and_complete_original_population(self):
-        loaded=load_recipe(EXAMPLES/'oa_split_tof_mass_scan_small_v1.toml').to_dict()
+        loaded=read_trace_author(EXAMPLES/'oa_split_tof_mass_scan_small_v1.toml').to_dict()
         report=preflight_native(loaded)
         self.assertTrue(report['implemented'])
         self.assertFalse(report['native_verified'])

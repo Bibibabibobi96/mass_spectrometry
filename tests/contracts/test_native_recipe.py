@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from msplatform.recipes import load_recipe, validate_recipe
+from msplatform.inputs.tracing_author import read_trace_author, validate_trace_input
 from msplatform.inputs.native_trace_contract import _sequence
 from msplatform.physics import CONSTANTS
 
@@ -32,16 +32,16 @@ class NativeRecipeTests(unittest.TestCase):
                 text = path.read_text().replace('particle_tracer = "simion"', 'particle_tracer = "comsol"')
                 path.write_text(text.replace('simion_native', 'comsol_native').replace('native_domain_composition', 'joint_solve'))
                 return path
-            self.assertEqual(load_recipe(write(document)).to_dict()['particle_tracer'], 'comsol')
+            self.assertEqual(read_trace_author(write(document)).to_dict()['particle_tracer'], 'comsol')
             for key in ('comsol', 'birth_validation'):
                 broken = copy.deepcopy(document)
                 del broken['numerics']['tracing'][key]
                 with self.subTest(key=key), self.assertRaises(ValueError):
-                    load_recipe(write(broken))
+                    read_trace_author(write(broken))
             broken = copy.deepcopy(document)
             broken['numerics']['tracing']['comsol']['relative_tolerance'] = 1.0
             with self.assertRaisesRegex(ValueError, 'less than one'):
-                load_recipe(write(broken))
+                read_trace_author(write(broken))
 
     def write_recipe(self, root, *, study_bytes=None, label='native study', fields=''):
         study = root / 'study.json'
@@ -90,7 +90,7 @@ observation_times_us = [1.0, 2.0, 3.0]
                     study_reads.append(value)
                 return value
             with patch.object(Path, 'read_bytes', count_read):
-                loaded = load_recipe(recipe)
+                loaded = read_trace_author(recipe)
             self.assertEqual(study_reads, [source])
             result = loaded.to_dict()
             self.assertEqual(loaded.source_bytes, recipe.read_bytes())
@@ -100,7 +100,7 @@ observation_times_us = [1.0, 2.0, 3.0]
             self.assertEqual(result['assembly']['composition_plan']['role'], 'integration_composition_plan_do_not_edit')
             self.assertEqual(set(result['resource_snapshots']), {'instrument_clock_authority_v1.json', 'instrument_epoch_v1.json'})
             (root / 'study.json').write_text('{}', encoding='utf-8')
-            self.assertEqual(validate_recipe(result), result)
+            self.assertEqual(validate_trace_input(result), result)
             for item in ('study', 'resource', 'assembly'):
                 changed = copy.deepcopy(result)
                 if item == 'study':
@@ -110,15 +110,15 @@ observation_times_us = [1.0, 2.0, 3.0]
                 else:
                     changed['assembly']['assembly_id'] = 'wrong'
                 with self.subTest(item=item), self.assertRaises(ValueError):
-                    validate_recipe(changed)
+                    validate_trace_input(changed)
 
     def test_identity_excludes_label_and_source_path(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            first = load_recipe(self.write_recipe(root)).to_dict()
+            first = read_trace_author(self.write_recipe(root)).to_dict()
             second_dir = root / 'other'
             second_dir.mkdir()
-            second = load_recipe(self.write_recipe(second_dir, label='another display')).to_dict()
+            second = read_trace_author(self.write_recipe(second_dir, label='another display')).to_dict()
             self.assertEqual(first['recipe_id'], second['recipe_id'])
             self.assertEqual(first['assembly']['assembly_id'], second['assembly']['assembly_id'])
             self.assertEqual(first['assembly']['name'], second['assembly']['name'])
@@ -129,18 +129,18 @@ observation_times_us = [1.0, 2.0, 3.0]
             path = self.write_recipe(root)
             (root / 'study.json').write_text('{}', encoding='utf-8')
             with self.assertRaisesRegex(ValueError, 'SHA-256 mismatch'):
-                load_recipe(path)
+                read_trace_author(path)
             for key in ('drive', 'physics', 'release', 'numerics', 'component_requests', 'recipe', 'cad_export', 'model_input_sources'):
                 source = json.loads(STUDY.read_text(encoding='utf-8'))
                 del source[key]
                 with self.subTest(key=key), self.assertRaises(ValueError):
-                    load_recipe(self.write_recipe(root, study_bytes=json.dumps(source).encode()))
+                    read_trace_author(self.write_recipe(root, study_bytes=json.dumps(source).encode()))
             with self.assertRaises(ValueError):
-                load_recipe(self.write_recipe(root, fields='transport_mode = "segmented"'))
+                read_trace_author(self.write_recipe(root, fields='transport_mode = "segmented"'))
             path = self.write_recipe(root)
             path.write_text(path.read_text().replace('external_given_field', 'self_consistent'), encoding='utf-8')
             with self.assertRaises(ValueError):
-                load_recipe(path)
+                read_trace_author(path)
 
     def test_missing_tracing_controls_and_observation_times_are_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -162,12 +162,12 @@ observation_times_us = [1.0, 2.0, 3.0]
                 variants.append(broken)
             for broken in variants:
                 with self.subTest(broken=broken['numerics']), self.assertRaises(ValueError):
-                    load_recipe(self.write_recipe(root, study_bytes=json.dumps(broken).encode()))
+                    read_trace_author(self.write_recipe(root, study_bytes=json.dumps(broken).encode()))
             path = self.write_recipe(root)
             path.write_text(path.read_text().replace('observation_times_us = [1.0, 2.0, 3.0]',
                                                      'observation_times_us = [2.0, 1.0]'), encoding='utf-8')
             with self.assertRaises(ValueError):
-                load_recipe(path)
+                read_trace_author(path)
 
     def test_containment_is_directed_and_does_not_create_a_mechanical_connection(self):
         instances = [{'instance_id': 'oa'}, {'instance_id': 'tof'}]

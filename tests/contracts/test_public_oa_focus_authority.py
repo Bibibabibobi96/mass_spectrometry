@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 from msplatform.io.file_identity import canonical_json_sha256
-from msplatform.recipes import load_recipe
+from msplatform.inputs.tracing_author import read_trace_author
 from msplatform.workflows.native_tracing import _guarded_focus_authority, compile_simion_model
 from msplatform.inputs.native_trace_contract import _study
 from tests.contracts.test_support.oa_focus_study import make_focus_recipe
@@ -19,7 +19,7 @@ class PublicOaFocusAuthorityTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             author, original_study, _ = make_focus_recipe(root)
-            recipe = load_recipe(author).to_dict()
+            recipe = read_trace_author(author).to_dict()
             duplicate = copy.deepcopy(original_study)
             duplicate["release"] = copy.deepcopy(recipe["study"]["document"]["release"])
             with self.assertRaisesRegex(ValueError, "sole birth request"):

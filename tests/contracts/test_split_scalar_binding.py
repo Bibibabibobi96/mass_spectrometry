@@ -14,7 +14,7 @@ from msplatform.backends.simion.split_scalar_binding import _workpoints, resolve
 from msplatform.backends.simion.scalar_sample_binding import _co_resident_sources
 from msplatform.execution.terminal_publication import publish_terminal_state
 from msplatform.io.manifest_records import file_record
-from msplatform.recipes import load_recipe
+from msplatform.inputs.tracing_author import read_trace_author
 from msplatform.results.artifacts import open_artifact
 from tests.contracts import test_carrier_rf_pulse_scalar_binding as fixtures
 
@@ -26,7 +26,7 @@ class SplitScalarBindingTests(unittest.TestCase):
         self.helper = fixtures.CarrierRfPulseScalarAdmissionTests()
         self.helper.root = Path(self.tmp.name)
         root = Path(__file__).resolve().parents[2] / "src/msplatform/examples"
-        result = load_recipe(root / "oa_split_tof_native_small_v1.toml").to_dict()
+        result = read_trace_author(root / "oa_split_tof_native_small_v1.toml").to_dict()
         study = result["study"]["document"]
         parts = {k: components.resolve_component(v) for k, v in study["component_requests"].items()}
         instrument = assembly.assemble(study["recipe"], parts)

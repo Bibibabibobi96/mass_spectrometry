@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from msplatform.recipes import load_recipe
+from msplatform.inputs.tracing_author import read_trace_author
 from msplatform.io.manifest_records import file_record
 from msplatform.compute.api import calculate
 from msplatform.inputs.native_trace_request import NativeTraceRequest
@@ -36,7 +36,7 @@ class PublicRfIpStoreTests(unittest.TestCase):
             policy=root/'stages.json';policy.write_text(json.dumps(dict(schema_version=1,role='execution_stage_policy',stages=stages)))
             context=replace(context,capacity_policy_path=capacity,stage_policy_path=policy,tools={'simion':binary})
             artifact_root=context.workspace/'artifacts';artifact_root.mkdir(parents=True);initialize_capacity_ledger(artifact_root,objects=[])
-            loaded=load_recipe(write_rf_ip_recipe_fixture(root/'author'));calls=[];fail_unit=[False];group_sizes=[]
+            loaded=read_trace_author(write_rf_ip_recipe_fixture(root/'author'));calls=[];fail_unit=[False];group_sizes=[]
             from msplatform.execution import run_session
             actual_process=run_session.run_observed_process
             def observed(_context,**kw):
@@ -146,13 +146,13 @@ class PublicRfIpStoreTests(unittest.TestCase):
                 reference_toml=(f'[field_source.reference]\npath = "{relative}"\n'
                     f'sha256 = "{field_reference["manifest"]["sha256"]}"\nproduct_id = "fields"\n')
                 external=author.with_name('reference.toml');external.write_text(author.read_text().replace('[recording]',reference_toml+'[recording]'),encoding='utf8')
-                selected_recipe=load_recipe(external).to_dict()
+                selected_recipe=read_trace_author(external).to_dict()
                 report=preflight_native(selected_recipe,context=context,artifact_store=store)
                 self.assertTrue(report['implemented'])
                 forged=copy.deepcopy(selected_recipe);forged['field_source']['reference']['snapshot']['sha256']='0'*64
                 with self.assertRaises(ValueError):preflight_native(forged,context=context,artifact_store=store)
                 before_reference=len(calls)
-                selected_run=calculate(NativeTraceRequest.from_author(load_recipe(external)),context=context,artifact_root=root/'store',reserve_bytes=256*1024**2)
+                selected_run=calculate(NativeTraceRequest.from_author(read_trace_author(external)),context=context,artifact_root=root/'store',reserve_bytes=256*1024**2)
                 self.assertEqual(selected_run['run_state']['execution_status'],'succeeded')
                 self.assertFalse(any('refine_rf_field_family.lua' in ' '.join(call) or 'build_frontend_geometry.lua' in ' '.join(call)
                                      for call in calls[before_reference:]))

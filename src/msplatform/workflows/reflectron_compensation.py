@@ -9,7 +9,7 @@ import tomllib
 from typing import Any, Mapping
 
 from msplatform.analysis.reflectron_compensation import compile_compensated_study
-from msplatform.recipes import load_recipe
+from msplatform.inputs.tracing_author import read_trace_author
 
 
 def write_compensated_author(recipe_path: str | Path, *, instance_id: str, fit: Mapping[str, Any],
@@ -26,7 +26,7 @@ def write_compensated_author(recipe_path: str | Path, *, instance_id: str, fit: 
     for name, suffix in ((recipe_name, '.toml'), (study_name, '.json')):
         if not isinstance(name, str) or Path(name).name != name or not name.endswith(suffix):
             raise ValueError('output names must be simple filenames with the declared suffix')
-    loaded = load_recipe(source)
+    loaded = read_trace_author(source)
     resolved = loaded.to_dict()
     if resolved['schema_version'] != 2 or resolved['particle_tracer'] != 'simion':
         raise ValueError('compensation author requires a native SIMION recipe')
@@ -87,7 +87,7 @@ def write_compensated_author(recipe_path: str | Path, *, instance_id: str, fit: 
         stream.write(payload)
     with recipe_target.open('xb') as stream:
         stream.write(author_bytes)
-    verified = load_recipe(recipe_target).to_dict()
+    verified = read_trace_author(recipe_target).to_dict()
     if verified['study']['document'] != document:
         raise ValueError('new author did not resolve to its compiled Study')
     result = {'recipe_path': str(recipe_target), 'study_path': str(study_target),
@@ -184,7 +184,7 @@ def prepare_compensated_author(recipe_path: str | Path, samples: Any, *, instanc
         raise ValueError('an authenticated axis sample product is required')
     if artifact_store is None:
         raise ValueError('the source ArtifactStore must be explicit')
-    original = load_recipe(recipe_path).to_dict()
+    original = read_trace_author(recipe_path).to_dict()
     model = compile_simion_model(original)
     expected_id = model.document['model_identity_sha256']
     with guard_simion_native_source(samples.reference, expected_kind='axis_response_samples',
@@ -203,7 +203,7 @@ def prepare_compensated_author(recipe_path: str | Path, samples: Any, *, instanc
             resulting_drive_sha256=canonical_json_sha256(expected_study['drive']))
         created = write_compensated_author(recipe_path, instance_id=instance_id, fit=fit,
             recipe_name=recipe_name, study_name=study_name, provenance=provenance, include_ideal=True)
-        actual_study = load_recipe(created['recipe_path']).to_dict()['study']['document']
+        actual_study = read_trace_author(created['recipe_path']).to_dict()['study']['document']
         actual_study['model_input_sources'].pop('compensation_provenance')
         if actual_study != expected_study:
             raise ValueError('author inputs changed during compensation compilation')

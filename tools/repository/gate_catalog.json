@@ -1229,16 +1229,19 @@
               },
               {
                 "exact": "src/msplatform/workflows/tracing.py",
-                "reason": "public_recipe_dispatch_changed"
+                "reason": "public_trace_dispatch_changed"
               },
               {
-                "exact": "src/msplatform/recipes/__init__.py",
-                "reason": "public_recipe_loading_changed"
+                "exact": "src/msplatform/inputs/tracing_author.py",
+                "reason": "trace_author_snapshot_changed"
               }
             ],
             "modules": [
               "tests/contracts/test_cli_validation.py",
-              "tests/contracts/test_public_recipe_entry.py"
+              "tests/contracts/test_trace_author_entry.py",
+              "tests/contracts/test_compute_sampling.py",
+              "tests/contracts/test_native_compute_request.py",
+              "tests/contracts/test_installed_scientific_core.py"
             ],
             "dependency_profile": "locked"
           },

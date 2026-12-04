@@ -7,7 +7,7 @@ import re
 import tempfile
 import unittest
 
-from msplatform.recipes import load_recipe
+from msplatform.inputs.tracing_author import read_trace_author
 from msplatform.workflows.native_tracing import preflight_native
 
 
@@ -31,7 +31,7 @@ class SplitDetectorBudgetTests(unittest.TestCase):
                 prior=actual.replace(current_release,prior_release).replace(b',\n        "species_kind": "ion"',b'')
                 prior=prior.replace(b'"max_mib": 128.0',b'"max_mib": 64.0')
                 self.assertEqual(hashlib.sha256(prior).hexdigest(),old_hash)
-                recipe=load_recipe(EXAMPLES/(stem+'.toml')).to_dict()
+                recipe=read_trace_author(EXAMPLES/(stem+'.toml')).to_dict()
                 self.assertEqual(recipe['study']['snapshot']['sha256'].lower(),hashlib.sha256(actual).hexdigest())
                 self.assertEqual(recipe['study']['document']['numerics']['geometry']['geometry_build']['detector']['max_mib'],128.)
 
@@ -52,10 +52,10 @@ class SplitDetectorBudgetTests(unittest.TestCase):
                     author.write_text(re.sub(r'sha256 = "[a-fA-F0-9]{64}"',
                         'sha256 = "'+hashlib.sha256(body).hexdigest()+'"',raw),encoding='utf8')
                     if accepted:
-                        self.assertTrue(preflight_native(load_recipe(author).to_dict())['implemented'])
+                        self.assertTrue(preflight_native(read_trace_author(author).to_dict())['implemented'])
                     else:
                         with self.assertRaisesRegex(ValueError,'estimated detector PA set'):
-                            preflight_native(load_recipe(author).to_dict())
+                            preflight_native(read_trace_author(author).to_dict())
 
 
 if __name__ == '__main__': unittest.main()

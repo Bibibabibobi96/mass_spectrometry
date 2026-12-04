@@ -95,10 +95,10 @@ def section_timing(section, case):
         print('INSTALLED_SECTION_TIMING='+json.dumps(dict(section=section, case=case, elapsed_ns=time.perf_counter_ns()-start)), flush=True)
 """
     origins = r"""
-import msplatform.fields, msplatform.physics, msplatform.recipes, msplatform.results.particle_data
+import msplatform.fields, msplatform.physics, msplatform.inputs.tracing_author, msplatform.results.particle_data
 import msplatform.storage, msplatform.tracing, msplatform.compute.reference_trace
 purelib = pathlib.Path(sysconfig.get_path('purelib')).resolve()
-for name in ('msplatform.fields', 'msplatform.physics', 'msplatform.recipes', 'msplatform.results.particle_data',
+for name in ('msplatform.fields', 'msplatform.physics', 'msplatform.inputs.tracing_author', 'msplatform.results.particle_data',
              'msplatform.storage', 'msplatform.tracing', 'msplatform.compute.reference_trace', 'msplatform.compute.api'):
     assert pathlib.Path(sys.modules[name].__file__).resolve().is_relative_to(purelib), name
 print('INSTALLED_REFERENCE_ORIGINS=PASS', flush=True)
@@ -195,7 +195,8 @@ sys.meta_path.insert(0, RejectRepositoryImports())
 # REFERENCE_TRACING_INSTALLED_BEGIN
 with section_timing('reference_tracing', sys.argv[2]):
     from msplatform.compute.api import ReferenceTraceRequest, calculate
-    from msplatform.recipes import load_recipe as reference_load
+    from msplatform.inputs.tracing_author import read_trace_author as reference_load
+    assert installed_missing_module('msplatform.recipes')
     assert installed_missing_module('msplatform.recipes.reference')
     assert installed_missing_module('msplatform.recipes.native_assets')
     assert installed_missing_module('msplatform.recipes.dual_cone')
@@ -319,7 +320,7 @@ with section_timing('b_native_preflight', sys.argv[2]):
     from msplatform import assembly as installed_assembly, components as installed_components, examples as installed_examples
     from msplatform.backends import simion as installed_simion
     from msplatform.contracts.machine_contracts import ContractError as InstalledContractError
-    from msplatform.recipes import load_recipe as installed_load_recipe
+    from msplatform.inputs.tracing_author import read_trace_author as installed_load_recipe
     from msplatform.particle_release.authoring import prepare_mass_scan as installed_prepare_mass_scan
     from msplatform.workflows.native_tracing import preflight_native as installed_preflight
     from msplatform.inputs.native_trace_request import NativeTraceRequest as InstalledNativeTraceRequest
@@ -2807,7 +2808,7 @@ with patch('subprocess.Popen', side_effect=AssertionError('hidden native action'
     actual_components = {name:component_api.resolve_component(request) for name,request in study.component_requests.items()}
     actual_assembly = assembly_api.assemble(study.recipe, actual_components)
     # Read the same independent components through the installed author entry.
-    from msplatform.recipes import load_recipe as installed_load_recipe
+    from msplatform.inputs.tracing_author import read_trace_author as installed_load_recipe
     split_path = pathlib.Path(example_api.__file__).with_name('rf_split_oatof_native_small_v1.toml')
     split_recipe = installed_load_recipe(split_path).to_dict()
     split_study = split_recipe['study']['document']
@@ -3493,7 +3494,7 @@ print('INSTALLED_RF_FINITE_EXTRACTION=PASS')
 # RF_FINITE_EXTRACTION_INSTALLED_END
 
 # Exercise current public native Recipes and their direct backend owners.
-from msplatform.recipes import load_recipe as sfi_load_recipe
+from msplatform.inputs.tracing_author import read_trace_author as sfi_load_recipe
 from msplatform.workflows.native_tracing import (_realizations as sfi_realizations,
     preflight_native as sfi_preflight, compile_simion_model as sfi_compile_model)
 from msplatform.backends.simion.model import model_geometry as sfi_model_geometry
@@ -5044,7 +5045,7 @@ workflow_schema.rename(hidden_workflow_schema)
 try:
     import subprocess
     failed = subprocess.run([sys.executable,'-I','-c',
-        "import sys;from msplatform.recipes import load_recipe;load_recipe(sys.argv[1])",
+        "import sys;from msplatform.inputs.tracing_author import read_trace_author;read_trace_author(sys.argv[1])",
         fixture['single_reflection_workflow'][0]['author']], cwd=root,capture_output=True,timeout=30)
     failed_output = (failed.stdout+failed.stderr).decode('utf-8',errors='backslashreplace')
     assert failed.returncode != 0 and workflow_schema.name in failed_output, failed_output
@@ -7579,7 +7580,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
         import re
         from msplatform.particle_release import sample_release
         from msplatform.particle_release.cylinder import CANONICAL_COLUMNS
-        from msplatform.recipes import load_recipe
+        from msplatform.inputs.tracing_author import read_trace_author
         from msplatform.workflows.native_tracing import _realizations, compile_simion_model
         from msplatform.backends.simion.model import model_geometry
 
@@ -7611,7 +7612,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
                 'sha256 = "'+hashlib.sha256(content).hexdigest()+'"',author_text,count=1)
             author = case_root/(name+'.toml')
             author.write_text(author_text,encoding='utf-8')
-            recipe = load_recipe(author).to_dict()
+            recipe = read_trace_author(author).to_dict()
             frozen = case_root/'frozen'
             frozen.mkdir()
             for resource,snapshot in recipe['resource_snapshots'].items():

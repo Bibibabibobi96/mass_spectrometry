@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from msplatform.physics import CONSTANTS, ELECTRON_CONSTANTS
 from msplatform.particle_release import sample_release
-from msplatform.recipes import load_recipe
+from msplatform.inputs.tracing_author import read_trace_author
 from msplatform.inputs.native_trace_contract import _study, native_species_registry
 from msplatform.results.particle_data import read_particle_data, write_particle_data
 from msplatform.tracing import trace_particles
@@ -34,7 +34,7 @@ class NativeSpeciesTests(unittest.TestCase):
                 plan_tracing_execution(None, particles=packet, clock_records={}, propagation={}, observations={}, numerics={})
 
     def test_synthetic_native_v2_data_retains_species_and_rejects_mass_mismatch(self):
-        recipe = load_recipe(Path("research/reference_trace/inputs/uniform_e.toml")).to_dict()
+        recipe = read_trace_author(Path("research/reference_trace/inputs/uniform_e.toml")).to_dict()
         result = trace_particles(recipe)
         result.initial_states[0]["lineage_status"] = "primary_birth"
         metadata = {"schema_version": 2, "initial_state_basis": "native_birth_verified",

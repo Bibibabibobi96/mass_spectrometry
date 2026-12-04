@@ -322,7 +322,7 @@ def make_fixture(root: Path, *, refinement_windows: bool = False):
     from tests.contracts import test_simion_tracing_execution as tracing_test
     from msplatform.execution.owner import run_managed_stage
     from msplatform.io.manifest_records import file_record
-    from msplatform.recipes import load_recipe
+    from msplatform.inputs.tracing_author import read_trace_author
     from msplatform.workflows.native_tracing import preflight_native
 
     root = Path(root).resolve()
@@ -332,7 +332,7 @@ def make_fixture(root: Path, *, refinement_windows: bool = False):
     scalar = registered_scalar_fixture(context, budget, retention)
     try:
         author = Path(str(files("msplatform.examples").joinpath("rf_split_oatof_native_small_v1.toml")))
-        recipe = load_recipe(author)
+        recipe = read_trace_author(author)
 
         def preflight_action(session):
             report = preflight_native(recipe.to_dict())

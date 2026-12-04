@@ -3,7 +3,7 @@ from pathlib import Path
 from hashlib import sha256
 import tomllib
 
-from msplatform.recipes import load_recipe
+from msplatform.inputs.tracing_author import read_trace_author
 from .reference_trace import ReferenceTraceRequest
 from .sampling import expand_parameters
 
@@ -22,7 +22,7 @@ def load_reference_requests(path: str | Path) -> tuple[ReferenceTraceRequest, ..
     parameters = author['parameters']
     if not isinstance(parameters, dict) or 'mode' not in parameters or set(parameters) - {'mode', 'axes', 'pairs'}:
         raise ValueError("parameters require mode and explicit axes or pairs")
-    base_author = load_recipe(path.parent / author['base'])
+    base_author = read_trace_author(path.parent / author['base'])
     base = base_author.to_dict()
     if base['schema_version'] != 3:
         raise ValueError('reference batch requires a reference tracing author')

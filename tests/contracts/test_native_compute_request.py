@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from msplatform.compute.api import calculate
-from msplatform.recipes import load_recipe
+from msplatform.inputs.tracing_author import read_trace_author
 from msplatform.storage import ArtifactStore
 from msplatform.io.file_identity import file_sha256
 from msplatform.inputs.native_trace_request import NativeTraceRequest
@@ -24,7 +24,7 @@ class NativeComputeRequestTests(unittest.TestCase):
         from msplatform.workflows import native_tracing as execution
         self.assertIs(execution.native_trace_request.NativeTraceRequest, CurrentRequest)
         self.assertIsNone(importlib.util.find_spec('msplatform.compute.native_trace'))
-        self.assertIsNone(importlib.util.find_spec('msplatform.recipes.native'))
+        self.assertIsNone(importlib.util.find_spec('msplatform.recipes'))
 
     def test_native_identity_binds_backend_and_relocated_adapter_sources(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -57,7 +57,7 @@ class NativeComputeRequestTests(unittest.TestCase):
                 name = 'oa_split_tof_native_small_v1.' + suffix
                 (root / name).write_bytes((ROOT / 'src/msplatform/examples' / name).read_bytes())
             author_path = root / 'oa_split_tof_native_small_v1.toml'
-            author = load_recipe(author_path)
+            author = read_trace_author(author_path)
             captured = author.source_bytes
             document = author.to_dict()
             direct = NativeTraceRequest(document)
@@ -91,14 +91,14 @@ class NativeComputeRequestTests(unittest.TestCase):
             self.assertTrue(all(store.run_status(run_id)['execution_status'] == 'failed' for _, run_id in calls))
 
     def test_snapshot_tampering_and_untyped_calls_fail_before_execution(self):
-        author = load_recipe(ROOT / 'src/msplatform/examples/oa_split_tof_native_small_v1.toml')
+        author = read_trace_author(ROOT / 'src/msplatform/examples/oa_split_tof_native_small_v1.toml')
         document = author.to_dict()
         snapshot = next(iter(document['resource_snapshots'].values()))
         snapshot['sha256'] = '0' * 64
         with self.assertRaises(ValueError):
             NativeTraceRequest(document)
         self.assertFalse(hasattr(native_tracing, 'NativeTraceRequest'))
-        with self.assertRaisesRegex(TypeError, 'unsupported calculation request: SimulationRecipe'):
+        with self.assertRaisesRegex(TypeError, 'unsupported calculation request: TraceAuthorSnapshot'):
             calculate(author, context=None, artifact_root='unused')
         request = NativeTraceRequest.from_author(author)
         exposed = request.to_dict()

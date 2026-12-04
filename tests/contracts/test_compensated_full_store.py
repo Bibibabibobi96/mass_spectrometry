@@ -31,7 +31,7 @@ from msplatform.results.detector_observation import detector_observation
 from msplatform.results.particle_data import write_particle_data
 from msplatform.workflows.tracing import run_recipe
 from msplatform.storage import ArtifactStore
-from msplatform.recipes import load_recipe
+from msplatform.inputs.tracing_author import read_trace_author
 from msplatform.workflows.native_tracing import compile_simion_model
 from msplatform.backends.simion.reflectron_response_binding import compile_response_fit
 from msplatform.workflows.reflectron_compensation import prepare_compensated_author
@@ -48,7 +48,7 @@ class CompensatedFullStoreTests(unittest.TestCase):
             for name in ('rf_split_oatof_native_small_v1.toml','rf_split_oatof_native_small_v1.json'):
                 (root/name).write_bytes((examples/name).read_bytes())
             author = root/'rf_split_oatof_native_small_v1.toml'
-            original_recipe = load_recipe(author).to_dict()
+            original_recipe = read_trace_author(author).to_dict()
             model = compile_simion_model(original_recipe)
             numerics = original_recipe['study']['document']['numerics']['fields']
             clock_path = examples/'instrument_clock_authority_v1.json'; clock_root = examples
@@ -184,7 +184,7 @@ class CompensatedFullStoreTests(unittest.TestCase):
             axis=open_artifact({'manifest':axis_run['manifest'],'product_id':'axis'},expected_kind='axis_response_samples')
             authored=prepare_compensated_author(author,axis,instance_id='tof',recipe_name='fitted.toml',
                                                  study_name='fitted.json',context=context,artifact_store=store)
-            fitted_recipe=load_recipe(authored['recipe_path']).to_dict()
+            fitted_recipe=read_trace_author(authored['recipe_path']).to_dict()
             from msplatform.workflows.native_tracing import preflight_native
             preflight=preflight_native(fitted_recipe,context=context,artifact_store=store)
             self.assertTrue(preflight['implemented'])

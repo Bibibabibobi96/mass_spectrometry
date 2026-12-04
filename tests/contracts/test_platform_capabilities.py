@@ -368,9 +368,9 @@ class ComponentCapabilityViewTests(unittest.TestCase):
             self.assertEqual(result["native_qualification"], "not_granted")
 
     def test_reference_field_tracer_particle_combination_uses_real_preflight(self):
-        from msplatform.recipes import load_recipe
+        from msplatform.inputs.tracing_author import read_trace_author
         source = Path(__file__).resolve().parents[2] / "research/reference_trace/inputs/uniform_e.toml"
-        resolved = load_recipe(source).to_dict()
+        resolved = read_trace_author(source).to_dict()
         accepted = self.query("trace_reference", dict(recipe=resolved))
         self.assertEqual(accepted["contract_status"], "accepted", accepted)
         self.assertEqual(accepted["component_views"][0]["component_id"], "reference_cell")

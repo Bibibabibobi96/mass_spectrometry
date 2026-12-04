@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Callable
 
-from msplatform.recipes import load_recipe
+from msplatform.inputs.tracing_author import read_trace_author
 
 
 def run_recipe(recipe_path: str | Path, *, artifact_root: str | Path,
@@ -15,7 +15,7 @@ def run_recipe(recipe_path: str | Path, *, artifact_root: str | Path,
                tracing_execution: dict[str, Any] | None = None) -> dict[str, Any]:
     """Snapshot one author, then execute the selected validated recipe exactly once."""
     from msplatform.compute.api import ReferenceTraceRequest, calculate
-    loaded = load_recipe(recipe_path)
+    loaded = read_trace_author(recipe_path)
     schema = loaded.to_dict()["schema_version"]
     if schema == 3:
         if tracing_execution is not None:

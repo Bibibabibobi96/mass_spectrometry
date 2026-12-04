@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from msplatform.recipes import load_recipe
+from msplatform.inputs.tracing_author import read_trace_author
 from msplatform.workflows.native_tracing import _assembly, _flight_request, _realizations, preflight_native
 from tests.contracts.test_support.rf_ip_native_recipe import write_rf_ip_recipe_fixture
 
@@ -11,7 +11,7 @@ from tests.contracts.test_support.rf_ip_native_recipe import write_rf_ip_recipe_
 class PublicRfIpTests(unittest.TestCase):
     def test_original_birth_contract_and_scientific_preflight(self):
         with tempfile.TemporaryDirectory() as temporary:
-            recipe = load_recipe(write_rf_ip_recipe_fixture(Path(temporary))).to_dict()
+            recipe = read_trace_author(write_rf_ip_recipe_fixture(Path(temporary))).to_dict()
             instrument = _assembly(recipe)
             particles = _realizations(recipe["study"]["document"]["release"])[0]
             propagation, observations = _flight_request(recipe, instrument, particles)

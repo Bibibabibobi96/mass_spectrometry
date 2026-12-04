@@ -140,13 +140,13 @@ class DualConeRecipeTests(unittest.TestCase):
                 validate_sds_resources(forged, request_record["sha256"])
 
     def test_public_sds_author_rejects_prefix_but_generic_release_keeps_it(self):
-        from msplatform.recipes import load_recipe
+        from msplatform.inputs.tracing_author import read_trace_author
         from msplatform.particle_release.release import validate_release_spec, generate_release_states
         from msplatform.backends.simion.dual_cone_transport_execution import plan_transport_operations
         from tests.contracts.test_support.dual_cone_transport import request
         from tests.contracts.test_support.dual_cone_native_recipe import write_dual_cone_recipe_fixture
         import importlib.util
-        self.assertIsNone(importlib.util.find_spec("msplatform.recipes.dual_cone"))
+        self.assertIsNone(importlib.util.find_spec("msplatform.recipes"))
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             author = write_dual_cone_recipe_fixture(root)
@@ -169,23 +169,23 @@ class DualConeRecipeTests(unittest.TestCase):
             author.write_text(text, encoding="utf-8")
             before = {p: p.read_bytes() for p in root.iterdir() if p.is_file()}
             with self.assertRaisesRegex(ValueError, "complete declared mother"):
-                load_recipe(author)
+                read_trace_author(author)
             self.assertEqual({p: p.read_bytes() for p in before}, before)
 
     def test_public_recipe_load_and_frozen_validation(self):
-        from msplatform.recipes import load_recipe, validate_recipe
+        from msplatform.inputs.tracing_author import read_trace_author, validate_trace_input
         from tests.contracts.test_support.dual_cone_native_recipe import write_dual_cone_recipe_fixture
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             author = write_dual_cone_recipe_fixture(root)
-            resolved = load_recipe(author).to_dict()
+            resolved = read_trace_author(author).to_dict()
             self.assertEqual(resolved["gas_data"]["status"], "pending_guarded_cfd_admission")
             self.assertEqual(resolved["recording"]["mode"], "actual_callback_samples")
             (root / "environment.json").write_bytes(b"changed after capture")
-            self.assertEqual(validate_recipe(resolved)["recipe_id"], resolved["recipe_id"])
+            self.assertEqual(validate_trace_input(resolved)["recipe_id"], resolved["recipe_id"])
             with self.assertRaisesRegex(ValueError, "declared identity"):
-                load_recipe(author)
+                read_trace_author(author)
 
 
 if __name__ == "__main__":

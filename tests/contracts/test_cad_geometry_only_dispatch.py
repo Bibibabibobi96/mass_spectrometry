@@ -18,7 +18,7 @@ class Guard(importlib.abc.MetaPathFinder):
     def find_spec(self, name, path=None, target=None):
         forbidden = (
             'msplatform.research', 'msplatform.presets', 'msplatform.examples',
-            'msplatform.recipes', 'msplatform.workflows',
+            'msplatform.inputs.tracing_author', 'msplatform.workflows',
             'msplatform.adapters.comsol', 'msplatform.adapters.simion',
             'msplatform.adapters.solidworks',
         )

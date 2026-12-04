@@ -10,7 +10,7 @@ from msplatform.components.single_reflection_oa_tof.accelerator_geometry import 
 )
 from msplatform.particle_release.release import generate_release_states, materialize_release, validate_materialized_release
 from msplatform.contracts.particle_physics import kinetic_energy_ev
-from msplatform.recipes import load_recipe, validate_recipe
+from msplatform.inputs.tracing_author import read_trace_author, validate_trace_input
 from msplatform.backends.simion.compiler import compile_geometry
 from msplatform.backends.simion.model import compile_prepared_model
 from msplatform.adapters.simion.assembly_fields import plan_fields_execution
@@ -20,8 +20,8 @@ from msplatform.particle_release.dotnet_gaussian_box_ion11 import generate_parti
 class SplitNativeExampleTests(unittest.TestCase):
     def test_rf_split_study_compiles_with_frozen_physics_and_birth_prefix(self):
         root = Path(__file__).resolve().parents[2] / "src/msplatform/examples"
-        loaded = load_recipe(root / "rf_split_oatof_native_small_v1.toml").to_dict()
-        self.assertEqual(validate_recipe(loaded), loaded)
+        loaded = read_trace_author(root / "rf_split_oatof_native_small_v1.toml").to_dict()
+        self.assertEqual(validate_trace_input(loaded), loaded)
         study = loaded["study"]["document"]
         original = examples.load_example("rf_split_oatof_native_small_v1")
         from tests.contracts.test_support.legacy_plan5_geometry import load_legacy_oatof_resolved
@@ -45,7 +45,7 @@ class SplitNativeExampleTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[2] / "src/msplatform/examples"
         for name in ("rf_split_oatof_native_small_v1", "oa_split_tof_native_small_v1"):
             with self.subTest(example=name):
-                result = load_recipe(root / (name + ".toml")).to_dict()
+                result = read_trace_author(root / (name + ".toml")).to_dict()
                 study, assembly = result["study"]["document"], result["assembly"]
                 compiled = compile_geometry({"composition_plan": assembly["composition_plan"],
                     "components_resolved": assembly["components_resolved"]}, numerics=study["numerics"]["geometry"])

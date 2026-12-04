@@ -50,6 +50,6 @@ class TracingExecutionControlsTests(unittest.TestCase):
         class Reference:
             def to_dict(self):
                 return {"schema_version": 3}
-        with patch("msplatform.workflows.tracing.load_recipe", return_value=Reference()):
+        with patch("msplatform.workflows.tracing.read_trace_author", return_value=Reference()):
             with self.assertRaisesRegex(ValueError, "native SIMION"):
                 run_recipe("unused", artifact_root="unused", tracing_execution={"unit_size": 2})

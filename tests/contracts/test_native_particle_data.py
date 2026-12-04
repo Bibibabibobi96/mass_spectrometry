@@ -9,7 +9,7 @@ import unittest
 import h5py
 import pyarrow.parquet as pq
 
-from msplatform.recipes import load_recipe
+from msplatform.inputs.tracing_author import read_trace_author
 from msplatform.results.model import TraceResult
 from msplatform.results.particle_data import read_particle_data, write_particle_data
 from msplatform.tracing import TraceResult as PublicTraceResult, trace_particles
@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class NativeParticleDataTests(unittest.TestCase):
     def result(self):
-        recipe = load_recipe(ROOT / "research/reference_trace/inputs/uniform_e.toml").to_dict()
+        recipe = read_trace_author(ROOT / "research/reference_trace/inputs/uniform_e.toml").to_dict()
         result = trace_particles(recipe)
         result.initial_states[0]["lineage_status"] = "primary_birth"
         metadata = dict(schema_version=2, initial_state_basis="native_birth_verified",

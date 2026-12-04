@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 from msplatform.compute.api import ReferenceTraceRequest, calculate
-from msplatform.recipes import load_recipe
+from msplatform.inputs.tracing_author import read_trace_author
 from msplatform.results.particle_data import read_particle_data, summarize_particle_data, write_particle_data
 from msplatform.storage import ArtifactStore
 from msplatform.tracing import trace_particles
@@ -25,7 +25,7 @@ SOURCE = ROOT / "research/reference_trace/inputs/uniform_e.toml"
 
 class ReferenceWorkflowTests(unittest.TestCase):
     def test_old_normalized_store_evidence_is_cold_read_only(self):
-        inputs=load_recipe(SOURCE).to_dict()
+        inputs=read_trace_author(SOURCE).to_dict()
         legacy=copy.deepcopy(inputs);legacy['recipe_id']=legacy.pop('input_id')
         self.assertEqual(legacy['recipe_id'],'4F140E74A208AEF0AE379FD6D3D123BC3E1FC7C1A0243E17F04885EC14C4A565')
         with tempfile.TemporaryDirectory() as directory:
@@ -50,7 +50,7 @@ class ReferenceWorkflowTests(unittest.TestCase):
                 inspect_results(run,artifact_root=directory)
 
     def test_direct_reference_request_freezes_inputs_without_an_author_or_assembly(self):
-        declarations = load_recipe(SOURCE).to_dict()
+        declarations = read_trace_author(SOURCE).to_dict()
         for key in ("assembly", "label", "input_id"):
             del declarations[key]
         request = ReferenceTraceRequest(declarations)
@@ -99,7 +99,7 @@ class ReferenceWorkflowTests(unittest.TestCase):
                 self.assertEqual((work / "author.toml").read_bytes(), snapshot)
                 self.assertEqual(run["provenance"]["author_sha256"], hashlib.sha256(snapshot).hexdigest().upper())
                 resolved = json.loads((work / "resolved.json").read_text(encoding="utf-8"))
-                self.assertEqual(resolved, load_recipe(work / "author.toml").to_dict())
+                self.assertEqual(resolved, read_trace_author(work / "author.toml").to_dict())
                 self.assertEqual(resolved["field_source"]["electric_field_v_m"][0], field)
                 data = read_particle_data(work)
                 initial, event = data["initial_states"][0], data["events"][0]
@@ -194,8 +194,8 @@ class ReferenceWorkflowTests(unittest.TestCase):
             root = Path(directory) / "store"
             store = ArtifactStore(root)
             run, work = store.begin_run()
-            result = trace_particles(load_recipe(SOURCE).to_dict())
-            recipe = load_recipe(SOURCE).to_dict()
+            result = trace_particles(read_trace_author(SOURCE).to_dict())
+            recipe = read_trace_author(SOURCE).to_dict()
             write_particle_data(work, result, metadata={"schema_version": 3, "frame_id": recipe["frame_id"], "clock": recipe["clock"], "species": recipe["species"]})
             execution_path = work / "execution.json"
             old_execution = json.loads(execution_path.read_text(encoding="utf-8"))
@@ -215,7 +215,7 @@ class ReferenceWorkflowTests(unittest.TestCase):
             self.assertEqual(json.loads((Path(reread["run_path"]) / "summary.json").read_text()), stored)
 
     def test_unknown_result_fields_and_modified_evidence_fail_closed(self):
-        recipe = load_recipe(SOURCE).to_dict()
+        recipe = read_trace_author(SOURCE).to_dict()
         result = trace_particles(recipe)
         result.terminal_states[0]["unrecognized_critical_fact"] = "must not disappear"
         with tempfile.TemporaryDirectory() as directory:

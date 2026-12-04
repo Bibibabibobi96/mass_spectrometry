@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from msplatform.recipes import load_recipe
+from msplatform.inputs.tracing_author import read_trace_author
 from msplatform.workflows.tracing import run_recipe
 from tests.contracts.test_support.oa_focus_study import make_focus_recipe
 
@@ -66,4 +66,4 @@ class PublicOaFocusStoreTests(unittest.TestCase):
             report=publish_focus_analysis(store=store,source_run_id=result['run_id'],budget_bytes=64*1024**2,
                 exit_surface_id='oa_focus_exit',focus_surface_id='oa_focus_plane')
             self.assertIsNotNone(report)
-            self.assertEqual(load_recipe(author).to_dict()['study']['document']['release']['release_spec']['particle_count'],3)
+            self.assertEqual(read_trace_author(author).to_dict()['study']['document']['release']['release_spec']['particle_count'],3)

@@ -14,7 +14,7 @@ from msplatform.contracts.gas_species import NITROGEN
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.owner import run_managed_stage
 from msplatform.io.manifest_records import file_record
-from msplatform.recipes import load_recipe
+from msplatform.inputs.tracing_author import read_trace_author
 from msplatform.workflows.native_tracing import preflight_native
 from tests.contracts.test_support import ip_mr_sampled_field_fixture as fixture
 from tests.components.ion_processor.test_functional import HS1_SOURCE_FIXTURE
@@ -134,7 +134,7 @@ path = "hs1.json"
 sha256 = "{hashlib.sha256(hbytes).hexdigest()}"
 '''
             (root/'recipe.toml').write_text(toml,encoding='utf8')
-            recipe=load_recipe(root/'recipe.toml').to_dict()
+            recipe=read_trace_author(root/'recipe.toml').to_dict()
             result=preflight_native(recipe,context=selected['context'],artifact_store=selected['artifact_store'])
             self.assertTrue(result['implemented']);self.assertFalse(result['native_verified'])
 

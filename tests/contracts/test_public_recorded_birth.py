@@ -10,7 +10,7 @@ import unittest
 
 from msplatform.particle_release import sample_release
 from msplatform.particle_release.cylinder import CANONICAL_COLUMNS
-from msplatform.recipes import load_recipe
+from msplatform.inputs.tracing_author import read_trace_author
 from msplatform.workflows.native_tracing import _realizations, preflight_native
 
 EXAMPLES = Path(__file__).resolve().parents[2] / 'src/msplatform/examples'
@@ -53,7 +53,7 @@ class PublicRecordedBirthTests(unittest.TestCase):
             author=root/'recipe.toml';text=author.read_text(encoding='utf8')
             text=re.sub(r'(?m)^sha256 = "[a-fA-F0-9]{64}"', 'sha256 = "'+hashlib.sha256(content).hexdigest()+'"',text,count=1)
             author.write_text(text,encoding='utf8')
-            loaded=load_recipe(author);recipe=loaded.to_dict()
+            loaded=read_trace_author(author);recipe=loaded.to_dict()
             frozen=root/'inputs';frozen.mkdir();(frozen/'recorded_birth.csv').write_bytes(data)
             packet=_realizations(study['release'],resource_root=frozen)[0]
             initial=[];terminal=[]
@@ -132,7 +132,7 @@ class PublicRecordedBirthTests(unittest.TestCase):
             self.assertEqual(collection['summary']['cases'][0]['summary'], collection['summary']['cases'][1]['summary'])
             with self.assertRaisesRegex(ValueError, 'unique'):
                 author.write_text(text.replace('id="drift"', 'id="base"'), encoding='utf8')
-                load_recipe(author)
+                read_trace_author(author)
             from msplatform.applications.tracing import inspect_results
             index = Path(collection['run_path']) / 'collection.json'
             changed = json.loads(index.read_text(encoding='utf8'))
@@ -263,7 +263,7 @@ class PublicRecordedBirthTests(unittest.TestCase):
             import re
             text=re.sub(r'(?m)^sha256 = "[a-fA-F0-9]{64}"', 'sha256 = "'+hashlib.sha256(content).hexdigest()+'"', text, count=1)
             author=root/(name+'.toml');author.write_text(text,encoding='utf8')
-            recipe=load_recipe(author).to_dict()
+            recipe=read_trace_author(author).to_dict()
             self.assertTrue(preflight_native(recipe)['implemented'])
             self.assertFalse(preflight_native(recipe)['native_verified'])
             frozen=root/'frozen';frozen.mkdir();(frozen/'recorded_birth.csv').write_bytes(base64.b64decode(recipe['resource_snapshots']['recorded_birth.csv']['bytes_base64']))
@@ -278,7 +278,7 @@ class PublicRecordedBirthTests(unittest.TestCase):
             csv_path.write_bytes(payload+b'tamper')
             self.assertTrue(preflight_native(recipe)['implemented'])
             with self.assertRaisesRegex(ValueError,'source bytes differ'):
-                load_recipe(author)
+                read_trace_author(author)
             forged=copy.deepcopy(recipe);forged['resource_snapshots']['recorded_birth.csv']['bytes_base64']=base64.b64encode(b'bad').decode()
             with self.assertRaises(ValueError): preflight_native(forged)
 

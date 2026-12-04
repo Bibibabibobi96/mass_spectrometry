@@ -92,10 +92,10 @@ class ComsolResourceOwnershipTests(unittest.TestCase):
 
 class ComsolAssemblyGeometryExecutionTests(unittest.TestCase):
     def test_public_stage_freezes_complete_projection_and_uses_existing_owner(self):
-        from msplatform.recipes import load_recipe
+        from msplatform.inputs.tracing_author import read_trace_author
 
         example = Path(__file__).resolve().parents[2] / 'src/msplatform/examples/rf_split_oatof_native_small_v1.toml'
-        study = load_recipe(example).to_dict()['study']['document']
+        study = read_trace_author(example).to_dict()['study']['document']
         parts = {key: components.resolve_component(value) for key, value in study['component_requests'].items()}
         instrument = assembly.assemble(study['recipe'], parts)
         before = copy.deepcopy(instrument.composition_plan)

@@ -46,14 +46,14 @@ class ReflectronCompensationAnalysisTests(unittest.TestCase):
                 compile_compensated_study(study, instance_id="tof", fit=broken)
 
     def test_public_compensation_author_resolves_real_study_and_preserves_cohort(self):
-        from msplatform.recipes import load_recipe
+        from msplatform.inputs.tracing_author import read_trace_author
         from msplatform.workflows.reflectron_compensation import write_compensated_author
         examples = Path(__file__).resolve().parents[2] / "src/msplatform/examples"
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for name in ("oa_split_tof_native_small_v1.toml", "oa_split_tof_native_small_v1.json"):
                 (root / name).write_bytes((examples / name).read_bytes())
-            original = load_recipe(root / "oa_split_tof_native_small_v1.toml").to_dict()
+            original = read_trace_author(root / "oa_split_tof_native_small_v1.toml").to_dict()
             document = original["study"]["document"]
             groups = document["drive"]["groups"]["tof"]
             fit = {"role": "oatof_reflectron_monotone_axis_field_voltage_fit", "status": "success",
@@ -67,7 +67,7 @@ class ReflectronCompensationAnalysisTests(unittest.TestCase):
                 fit[f"stage{stage}_ring_voltages_V"] = [values[0] + 1, *values[1:]]
             result = write_compensated_author(root / "oa_split_tof_native_small_v1.toml", instance_id="tof", fit=fit,
                                               recipe_name="compensated.toml", study_name="compensated.json")
-            new = load_recipe(result["recipe_path"]).to_dict()
+            new = read_trace_author(result["recipe_path"]).to_dict()
             self.assertNotEqual(new["recipe_id"], original["recipe_id"])
             self.assertEqual(new["study"]["document"]["release"], document["release"])
             self.assertEqual(new["study"]["document"]["drive"]["clock"], document["drive"]["clock"])
@@ -102,15 +102,15 @@ class ReflectronCompensationAnalysisTests(unittest.TestCase):
                 evidence = json.loads(Path(verified["fit_provenance_path"]).read_text(encoding="utf-8"))
                 self.assertEqual(evidence["original_model_identity_sha256"], model_id)
                 self.assertEqual(evidence["axis_samples_reference"], reference)
-                cases = load_recipe(verified["recipe_path"]).to_dict()["recording"]["field_interventions"]
+                cases = read_trace_author(verified["recipe_path"]).to_dict()["recording"]["field_interventions"]
                 self.assertEqual(cases, [{"id":"compensated","selector":"real"},
                                          {"id":"ideal_reflectron","selector":"ideal:reflectron.full"}])
-                resolved_verified = load_recipe(verified["recipe_path"]).to_dict()
+                resolved_verified = read_trace_author(verified["recipe_path"]).to_dict()
                 self.assertIn("compensation_provenance.json", resolved_verified["resource_snapshots"])
                 provenance_path = Path(verified["fit_provenance_path"])
                 provenance_path.write_text("tampered", encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, "provenance differs"):
-                    load_recipe(verified["recipe_path"])
+                    read_trace_author(verified["recipe_path"])
 
     def test_recorded_comparison_requires_complete_observation_and_same_births(self):
         from msplatform.workflows.reflectron_compensation import compare_compensated_runs

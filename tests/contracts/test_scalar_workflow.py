@@ -11,7 +11,7 @@ from unittest.mock import patch
 from msplatform import assembly, components
 from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
 from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
-from msplatform.recipes import load_recipe
+from msplatform.inputs.tracing_author import read_trace_author
 from msplatform.workflows.scalar_tracing import compile_scalar_inputs
 from tests.contracts import test_split_scalar_binding as split_fixture
 
@@ -23,8 +23,8 @@ class ScalarWorkflowTests(unittest.TestCase):
         self.addCleanup(base.doCleanups)
         self.helper, self.model = base.helper, base.model
         examples = Path(__file__).resolve().parents[2] / "src/msplatform/examples"
-        self.recipe = load_recipe(examples / "oa_split_tof_comsol_small_v1.toml").to_dict()
-        simion = load_recipe(examples / "oa_split_tof_native_small_v1.toml").to_dict()
+        self.recipe = read_trace_author(examples / "oa_split_tof_comsol_small_v1.toml").to_dict()
+        simion = read_trace_author(examples / "oa_split_tof_native_small_v1.toml").to_dict()
         self.recipe["particle_tracer"] = "simion"
         self.recipe["field_assembly_strategy"] = "sampled_joint_field"
         self.recipe["study"]["document"]["numerics"]["tracing"] = simion["study"]["document"]["numerics"]["tracing"]

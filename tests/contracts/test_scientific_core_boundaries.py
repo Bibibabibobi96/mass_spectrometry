@@ -30,13 +30,12 @@ DOMAIN_IMPORTS = {
     **{name: SCIENTIFIC_DOMAINS for name in SCIENTIFIC_DOMAINS},
     "gas": {"gas", "contracts", "io"},
     "physics": {"physics", "contracts"},
-    "recipes": {"recipes", "inputs", "physics", "io", "assembly", "components", "contracts", "particle_release"},
     "fields": {"fields"},
     # Explicit Species validation is a neutral contract consumed by the SI
     # tracer; execution and workflow dependencies remain forbidden here.
     "tracing": {"tracing", "fields", "physics", "contracts", "analysis", "results"},
     "storage": {"storage"},
-    "cli": {"cli", "compute", "inputs", "recipes", "tracing", "workflows", "backends", "results", "storage", "execution", "io"},
+    "cli": {"cli", "compute", "inputs", "tracing", "workflows", "backends", "results", "storage", "execution", "io"},
     "__main__": {"cli"},
     "analysis": SCIENTIFIC_DOMAINS | {"gas"},
     "assembly": SCIENTIFIC_DOMAINS | {"components"},
@@ -53,7 +52,7 @@ DOMAIN_IMPORTS = {
     "inputs": SCIENTIFIC_DOMAINS | {"inputs", "components"},
     "capabilities": SCIENTIFIC_DOMAINS | {"capabilities", "components", "backends", "execution", "examples", "applications"},
     "compute": {"compute", "analysis", "applications", "components", "contracts", "fields", "inputs",
-                "io", "recipes", "results", "storage", "tracing", "visualization"},
+                "io", "results", "storage", "tracing", "visualization"},
     "visualization": {"analysis", "visualization"},
 }
 HOST_MODULES = {"ctypes", "winreg", "subprocess", "multiprocessing"}
@@ -526,13 +525,13 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
             return None
         if source_module in STORE_WORKFLOW_COORDINATORS:
             allowed = allowed | {"storage"}
-        # This public study author/result coordinator consumes the recipe and
+        # The author/result coordinator consumes frozen trace inputs and
         # Store APIs. Its numerical implementation remains in pure analysis.
         if source_module == "msplatform.workflows.reflectron_compensation":
-            allowed = allowed | {"recipes", "storage"}
+            allowed = allowed | {"inputs", "storage"}
         if source_module in {"msplatform.workflows.tracing", "msplatform.workflows.native_tracing",
                              "msplatform.workflows.comsol_tracing", "msplatform.workflows.scalar_tracing"}:
-            allowed = allowed | {"physics", "recipes", "fields", "tracing", "storage"}
+            allowed = allowed | {"physics", "fields", "tracing", "storage"}
         if len(parts) > 1 and parts[1] not in allowed:
             return f"{source_domain} imports a reverse dependency: {target}"
         return None
@@ -728,7 +727,7 @@ class ScientificCoreBoundaryTests(unittest.TestCase):
             ("msplatform.tracing", "from msplatform.physics import GasEnvironment"),
             ("msplatform.results.particle_data", "from msplatform.analysis.particle_census import partition_cohort"),
             ("msplatform.compute.reference_trace", "from msplatform.storage import ArtifactStore"),
-            ("msplatform.workflows.reflectron_compensation", "from msplatform.recipes import load_recipe"),
+            ("msplatform.workflows.reflectron_compensation", "from msplatform.inputs.tracing_author import read_trace_author"),
             ("msplatform.workflows.reflectron_compensation", "from msplatform.storage import ArtifactStore"),
             ("msplatform.storage.store", "import os; windows = os.name == 'nt'"),
             ("msplatform.storage.store", "from msplatform.execution.file_lock import process_file_lock"),
@@ -749,7 +748,8 @@ class ScientificCoreBoundaryTests(unittest.TestCase):
             ("msplatform.results.particle_data", "from msplatform.storage import ArtifactStore"),
             ("msplatform.workflows.unrelated", "from msplatform.storage import ArtifactStore"),
             ("msplatform.analysis.reflectron_compensation", "from msplatform.storage import ArtifactStore"),
-            ("msplatform.analysis.reflectron_compensation", "from msplatform.recipes import load_recipe"),
+            ("msplatform.analysis.reflectron_compensation", "from msplatform.inputs.tracing_author import read_trace_author"),
+            ("msplatform.cli", "from msplatform.recipes import load_recipe"),
             ("msplatform.storage.other", "import os; windows = os.name == 'nt'"),
             ("msplatform.storage.other", "from msplatform.execution.file_lock import process_file_lock"),
             ("msplatform.storage.store", "from msplatform.execution import recovery"),

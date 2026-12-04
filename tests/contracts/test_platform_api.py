@@ -83,9 +83,9 @@ def compile_example():
 def split_example():
     """Real plan6 RF/OA/TOF model inputs for current public owner tests."""
     from types import SimpleNamespace
-    from msplatform.recipes import load_recipe
+    from msplatform.inputs.tracing_author import read_trace_author
     path = Path(__file__).resolve().parents[2] / "src/msplatform/examples/rf_split_oatof_native_small_v1.toml"
-    study = load_recipe(path).to_dict()["study"]["document"]
+    study = read_trace_author(path).to_dict()["study"]["document"]
     parts = {name: component_api.resolve_component(value) for name, value in study["component_requests"].items()}
     design = assembly_api.assemble(study["recipe"], parts)
     compiled = simion_api.compile_geometry(design, numerics=study["numerics"]["geometry"])
@@ -104,11 +104,11 @@ class PlatformApiTests(unittest.TestCase):
         from msplatform.particle_release.authoring import load_recorded_release
         from msplatform.particle_release.cylinder import CANONICAL_COLUMNS
         from msplatform.backends.simion.tracing_execution import plan_tracing_execution
-        from msplatform.recipes import load_recipe
+        from msplatform.inputs.tracing_author import read_trace_author
         from msplatform.workflows.native_tracing import compile_simion_model
 
         recipe_path = Path(__file__).resolve().parents[2] / 'src/msplatform/examples/rf_split_oatof_native_small_v1.toml'
-        recipe = load_recipe(recipe_path).to_dict()
+        recipe = read_trace_author(recipe_path).to_dict()
         request = recipe['study']['document']['release']
         generated = particle_release_api.sample_release(request).to_dict()['realization']['generator_rows']
         for row, particle_id in zip(generated, request['particle_ids'], strict=True):

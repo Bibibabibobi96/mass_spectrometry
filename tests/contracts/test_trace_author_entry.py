@@ -7,25 +7,37 @@ import tempfile
 import unittest
 
 from msplatform.components import PROVIDER_DEPENDENCIES
-from msplatform.recipes import load_recipe, validate_recipe
+from msplatform.inputs.tracing_author import read_trace_author, validate_trace_input
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
-class PublicRecipeEntryTests(unittest.TestCase):
+class TraceAuthorEntryTests(unittest.TestCase):
     def test_both_current_author_schemas_and_reject_old_schema(self):
         for path, schema in ((ROOT / 'research/reference_trace/inputs/uniform_e.toml', 3),
                              (ROOT / 'src/msplatform/examples/oa_split_tof_native_small_v1.toml', 2)):
-            recipe = load_recipe(path)
+            recipe = read_trace_author(path)
             self.assertEqual(recipe.to_dict()['schema_version'], schema)
-            self.assertEqual(validate_recipe(recipe.to_dict()), recipe.to_dict())
+            self.assertEqual(validate_trace_input(recipe.to_dict()), recipe.to_dict())
         with tempfile.TemporaryDirectory() as tmp:
             old = Path(tmp) / 'old.toml'
             old.write_text('schema_version = 1\n', encoding='utf-8')
-            with self.assertRaisesRegex(ValueError, 'unsupported current recipe'):
-                load_recipe(old)
-        with self.assertRaisesRegex(ValueError, 'unsupported current recipe'):
-            validate_recipe({'schema_version': 1})
+            with self.assertRaisesRegex(ValueError, 'unsupported trace input'):
+                read_trace_author(old)
+        with self.assertRaisesRegex(ValueError, 'unsupported trace input'):
+            validate_trace_input({'schema_version': 1})
+
+    def test_retired_author_package_has_no_alias_or_executable_entry(self):
+        import runpy
+        from msplatform.inputs import tracing_author
+        self.assertIsNone(importlib.util.find_spec("msplatform.recipes"))
+        for name in ("SimulationRecipe", "load_recipe", "validate_recipe"):
+            self.assertFalse(hasattr(tracing_author, name))
+        for name in ("msplatform.recipes", "msplatform.recipes.native", "msplatform.recipes.reference"):
+            with self.subTest(name=name), self.assertRaises(ImportError):
+                runpy.run_module(name, run_name="__main__")
+        with self.assertRaises(ValueError):
+            validate_trace_input({"schema_version": 4})
 
     def test_components_have_one_active_namespace_and_packaged_resources(self):
         registry = json.loads((ROOT / 'config/project_registry.json').read_text(encoding='utf-8'))
@@ -64,10 +76,10 @@ class PublicRecipeEntryTests(unittest.TestCase):
 
     def test_reference_implementation_does_not_export_generic_entry_points(self):
         reference = importlib.import_module('msplatform.inputs.reference_trace_contract')
-        self.assertIsNone(importlib.util.find_spec('msplatform.recipes.reference'))
+        self.assertIsNone(importlib.util.find_spec('msplatform.recipes'))
         computation = importlib.import_module('msplatform.compute.reference_trace')
         self.assertIsNone(importlib.util.find_spec('msplatform.workflows.reference_tracing'))
-        for name in ('SimulationRecipe', 'load_recipe', 'validate_recipe'):
+        for name in ('TraceAuthorSnapshot', 'read_trace_author', 'validate_trace_input'):
             self.assertFalse(hasattr(reference, name), name)
-        for name in ('run_recipe', 'inspect_results', 'validate_recipe'):
+        for name in ('run_recipe', 'inspect_results', 'validate_trace_input'):
             self.assertFalse(hasattr(computation, name), name)
