@@ -822,15 +822,18 @@ foreach($scope in @('Owner','Repository')){
             self.assertEqual(len(selected), len(cases))
             return selected
 
-    def test_reference_chain_sources_and_recipe_select_contracts(self) -> None:
-        paths = ["research/reference_trace/inputs/uniform_e.toml", "src/msplatform/contracts/particle_physics.py",
+    def test_reference_chain_and_research_requests_select_contracts(self) -> None:
+        paths = ["research/reference_trace/inputs/uniform_e.toml",
+                 "research/reference_field_response/requests.toml",
+                 "research/reference_injection_velocity/requests.toml",
+                 "src/msplatform/contracts/particle_physics.py",
                  "src/msplatform/inputs/reference_trace_contract.py", "src/msplatform/fields/__init__.py",
                  "src/msplatform/tracing/__init__.py", "src/msplatform/storage/store.py",
                  "src/msplatform/results/particle_data.py", "src/msplatform/results/model.py",
                  "src/msplatform/applications/tracing.py", "src/msplatform/compute/reference_trace.py",
                  "src/msplatform/cli.py", "src/msplatform/__main__.py"]
         expected = {f"tests/contracts/test_{name}.py" for name in
-                    ("reference_recipe", "reference_tracing", "artifact_store", "reference_workflow")}
+                    ("reference_trace_input", "reference_tracing", "artifact_store", "reference_trace_execution")}
         cases = [dict(stage="machine_contracts", paths=[path]) for path in paths]
         for path, result in zip(paths, self.selections(REPO_ROOT, cases, owner_filter=True), strict=True):
             with self.subTest(path=path):
@@ -859,8 +862,9 @@ foreach($scope in @('Owner','Repository')){
 
     def test_sampled_ip_mr_field_changes_select_actual_consumers(self) -> None:
         paths = [
-            "src/msplatform/backends/simion/" + name + ".py"
-            for name in ("ip_mr_collision_lineage", "ip_mr_collision_priority", "operations")
+            "src/msplatform/applications/ip_mr_collision.py",
+            "src/msplatform/assembly/ip_mr_collision_priority.py",
+            "src/msplatform/applications/simion_operations.py",
         ] + ["src/msplatform/adapters/simion/resources.py", "src/msplatform/adapters/simion/ip_mr_field_transport.py",
              "src/msplatform/applications/ip_mr_fields.py", "src/msplatform/applications/ip_mr_scalar_sources.py",
              "src/msplatform/applications/field_admission.py", "src/msplatform/adapters/simion/field_binding.py",
@@ -932,8 +936,7 @@ foreach($scope in @('Owner','Repository')){
 
     def test_unmapped_simion_source_preserves_native_exclusions(self) -> None:
         paths = ["src/msplatform/execution/recovery.py",
-                 "src/msplatform/adapters/simion/gem_primitives.py",
-                 "src/msplatform/adapters/simion/aperture.py"]
+                 "src/msplatform/adapters/simion/gem_primitives.py"]
         cases = [dict(stage="simion_backend", paths=[path]) for path in paths]
         excluded = "tests/simion/test_dirichlet_patch_basis.py"
         expected = {path.relative_to(REPO_ROOT).as_posix()
@@ -953,6 +956,37 @@ foreach($scope in @('Owner','Repository')){
         self.assertEqual(stage["command"]["arguments"][:2], ["-m", "tools.repository.gate_unittest"])
         self.assertCountEqual(stage["command"]["arguments"][2:], expected)
         self.assertEqual(stage["resource_role"], "GATE")
+
+    def test_current_native_owners_select_specific_consumers_without_blanket_adapter_scope(self) -> None:
+        cases = [
+            ("machine_contracts", "src/msplatform/adapters/simion/oa_compiler.py",
+             "tests/contracts/test_oa_geometry_compiler.py"),
+            ("machine_contracts", "src/msplatform/adapters/simion/rf_compiler.py",
+             "tests/contracts/test_simion_rf_prepared_model.py"),
+            ("multi_reflection_tof_static", "src/msplatform/applications/mr_native_field.py",
+             MR + "/analysis/test_native_static_field_provider_runner.py"),
+            ("multi_reflection_tof_static", "src/msplatform/adapters/simion/mr_static_field.py",
+             MR + "/analysis/test_static_field_binding.py"),
+            ("simion_backend", "src/msplatform/applications/pa_family_store.py",
+             "tests/simion/test_pa_family_cache.py"),
+            ("rf_multipole_domain_tests", "src/msplatform/adapters/simion/aperture.py",
+             RF + "/domain/test_grounded_shield.py"),
+            ("machine_contracts", "research/reference_field_response/requests.toml",
+             "tests/contracts/test_compute_sampling.py"),
+            ("machine_contracts", "research/reference_injection_velocity/requests.toml",
+             "tests/contracts/test_compute_sampling.py"),
+        ]
+        inputs = [dict(stage=stage, paths=[path]) for stage, path, _ in cases]
+        inputs.append(dict(stage="multi_reflection_tof_static",
+                           paths=["src/msplatform/adapters/simion/oa_compiler.py"]))
+        actual = self.selections(REPO_ROOT, inputs, owner_filter=True)
+        for (stage, path, module), row in zip(cases, actual[:-1], strict=True):
+            with self.subTest(stage=stage, path=path):
+                self.assertTrue((REPO_ROOT / path).is_file())
+                self.assertIn(module, row["Modules"])
+                self.assertEqual(row["Reason"], "declared_owner_module_dependencies")
+                self.assertNotIn("tests/simion/test_dirichlet_patch_basis.py", row["Modules"])
+        self.assertIsNone(actual[-1])
 
     def test_existing_modules_and_support_have_explicit_selection(self) -> None:
         cases = []
@@ -1125,7 +1159,6 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
                     self.assertEqual(len(modules), len(set(modules)))
 
     def test_installed_operating_pa_cache_and_composer_select_actual_consumers(self) -> None:
-        cache = 'src/msplatform/backends/simion/operating_pa_cache.py'
         identity = 'src/msplatform/adapters/simion/pa_identity.py'
         composer = 'src/msplatform/adapters/simion/resources/compose_standalone_pa.lua'
         common = 'tests/simion/'
@@ -1135,11 +1168,8 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
         mr = [MR + '/analysis/test_static_field_binding.py']
         local = ['tests/execution/test_dependencies.py']
         cases = [
-            dict(stage='simion_backend', paths=[cache], modules=[common + 'test_operating_pa_cache.py']),
             dict(stage='simion_backend', paths=[identity], modules=[common + 'test_operating_pa_cache.py']),
             dict(stage='simion_backend', paths=[composer], modules=common_composer),
-            dict(stage='simion_backend', paths=[cache, composer], modules=common_composer),
-            dict(stage='multi_reflection_tof_static', paths=[cache], modules=mr),
             dict(stage='multi_reflection_tof_static', paths=[identity], modules=mr),
             dict(stage='multi_reflection_tof_static', paths=[composer], modules=mr),
             dict(stage='instrument_assembly', paths=[composer], modules=local),
@@ -2863,7 +2893,7 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
             "test_mr_transport_physics")]
         paths = ["src/msplatform/results/mr_reference.py",
                  "src/msplatform/applications/mr_interface_proposal.py",
-                 "src/msplatform/backends/simion/mr_field_audit.py",
+                 "src/msplatform/applications/mr_field_audit_preparation.py",
                  "src/msplatform/analysis/mr_field_audit.py"]
         for path, selected in zip(paths, self.selections(REPO_ROOT,
                 [dict(stage="multi_reflection_tof_static", paths=[path]) for path in paths]), strict=True):
@@ -2888,8 +2918,8 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
             'tests/contracts/test_neutral_multi_ip_managed.py',
         }
         paths = [
-            'src/msplatform/backends/simion/assembly_geometry.py',
-            'src/msplatform/backends/simion/generic_scalar_binding.py',
+            'src/msplatform/adapters/simion/assembly_geometry.py',
+            'src/msplatform/applications/linear_scalar_fields.py',
             'src/msplatform/adapters/simion/model_execution.py',
             'src/msplatform/adapters/simion/native_plans.py',
             'src/msplatform/adapters/simion/resources/build_model_iob.lua',
@@ -2912,9 +2942,9 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
         paths = ['src/msplatform/components/cad_geometry.py',
                  'src/msplatform/adapters/cadquery/step.py',
                  'src/msplatform/adapters/cadquery/geometry.py',
-                 'src/msplatform/backends/simion/assembly_geometry.py',
-                 'src/msplatform/backends/simion/generic_scalar_binding.py',
-                 'src/msplatform/backends/simion/model.py',
+                 'src/msplatform/adapters/simion/assembly_geometry.py',
+                 'src/msplatform/applications/linear_scalar_fields.py',
+                 'src/msplatform/adapters/simion/prepared_model.py',
                  'src/msplatform/applications/neutral_sampled_fields.py',
                  'src/msplatform/analysis/peak_metrics.py']
         selected = self.selections(REPO_ROOT, [dict(stage='machine_contracts', paths=[path]) for path in paths])
@@ -3088,7 +3118,7 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
         self.assertIn("tests/contracts/test_gas.py", selected[8]["Modules"])
         self.assertNotIn("tests/contracts/test_joint_geometry_plan.py", selected[8]["Modules"])
         extra_cases = [
-            dict(stage=common, paths=["src/msplatform/backends/simion/model.py"]),
+            dict(stage=common, paths=["src/msplatform/adapters/simion/prepared_model.py"]),
             dict(stage=common, paths=["src/msplatform/adapters/simion/rf_fields.py"]),
             dict(stage=common, paths=["src/msplatform/adapters/simion/resources/model_drive.lua"]),
             dict(stage=common, paths=["tests/assembly/rf_ip/test_ip_compiler.py"]),
