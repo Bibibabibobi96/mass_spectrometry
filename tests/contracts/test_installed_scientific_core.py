@@ -54,6 +54,7 @@ def retained_installed_workspace():
 RETIRED_PACKAGE_PATHS = (
     'msplatform/adapters/comsol/matlab/interface_readiness/run_nocollision_candidate.m',
     'msplatform/components/multi_reflection_tof/candidate_voltage.py',
+    'msplatform/adapters/simion/native_source_guard.py',
     'msplatform/backends/',
     'msplatform/recipes/',
     'msplatform/workflows/',
@@ -3764,6 +3765,8 @@ assert not hasattr(installed_historical_state_selection, 'prepare_handoff_states
 assert not hasattr(installed_historical_state_selection, 'HandoffResult')
 assert 'source_reference' not in installed_signature(simion_api.trace_particles).parameters
 assert installed_find_spec('msplatform.assembly.ip_mr_handoff') is None
+assert installed_find_spec('msplatform.adapters.simion.native_source_guard') is None
+assert installed_find_spec('msplatform.applications.simion_source_admission') is not None
 clock = ClockIdentity(comparison['authority']['clock_epoch_id'],comparison['authority']['authority']['sha256'])
 provenance = copy.deepcopy(comparison['historical_provenance'])
 mother_records = comparison_mother_records(comparison['mother_records'])

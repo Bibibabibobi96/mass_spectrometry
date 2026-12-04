@@ -249,7 +249,7 @@ IP距离研究同时绑定并核对源驱动及波形身份。run、worker及保
 
 [`applications.pa_family_store`](../src/msplatform/applications/pa_family_store.py)提供完整静电 PA family 的内容寻址复用。调用方必须给出完整的
 数值身份与精确文件清单。family可以只有一份工作PA，沿同一事务、owner和generation协议发布；
-带有 `family_producer_reference` 的 SIMION 产品经 `adapters.simion.native_source_guard.guard_simion_native_source`
+带有 `family_producer_reference` 的 SIMION 产品经 `applications.simion_source_admission.guard_simion_native_source`
 持有原生产者并校验 family 成员、surface witness 和 Refine 收据。`execution.native_source_guard.guard_native_source`
 负责通用来源保护，family 的记录格式与身份核对由 [`adapters.simion.pa_family_records`](../src/msplatform/adapters/simion/pa_family_records.py) 提供。
 ### Store PA family schema 3
