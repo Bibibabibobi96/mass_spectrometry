@@ -674,6 +674,7 @@
       "dependency_profile": "locked",
       "repository_gate_group": "regression",
       "matches": [
+        {"regex": "^src/msplatform/execution/(?:native_source_guard|file_lock)\\.py$", "reason": "sealed_store_reader_lock_changed"},
         {"exact": "src/msplatform/applications/operations.py", "reason": "explicit_model_viewer_selection_changed"},
         {"regex": "^src/msplatform/(?:execution/context|io/executable_files)\\.py$", "reason": "selected_execution_tools_changed"},
         {"regex": "^src/msplatform/applications/oa_focus_controller(?:_worker)?\\.py$", "reason": "oa_focus_controller_owner_changed"},
@@ -1069,6 +1070,15 @@
           "tests/contracts/"
         ],
         "dependencies": [
+          {
+            "matches": [{"regex": "^src/msplatform/execution/(?:native_source_guard|file_lock)\\.py$", "reason": "sealed_store_reader_lock_changed"}],
+            "modules": [
+              "tests/contracts/test_execution_runtime.py",
+              "tests/contracts/test_public_gas_flow_store.py",
+              "tests/execution/test_rf_family_guard.py"
+            ],
+            "dependency_profile": "locked"
+          },
           {
             "matches": [{"regex": "^src/msplatform/applications/oa_focus_controller(?:_worker)?\\.py$", "reason": "oa_focus_controller_owner_changed"}],
             "modules": [

@@ -484,7 +484,15 @@ def guard_native_source(reference: Mapping[str, Any], *, expected_kind: str,
                 raise ValueError("native Store source identity differs")
             if collected is not None:
                 collected.add(identity)
-            stack.enter_context(shared_process_file_lock(resolved.parent / TERMINAL_LOCK_NAME))
+            # Ready Store assets can already be sealed without a publisher lock.
+            # A reader must not add files to that inventory. Preserve the shared
+            # publisher lock when present, and always hold the verified manifest.
+            publication_lock = resolved.parent / TERMINAL_LOCK_NAME
+            if publication_lock.is_file():
+                stack.enter_context(shared_process_file_lock(publication_lock, create=False))
+            manifest_identity = (manifest_record["bytes"], str(manifest_record["sha256"]).upper())
+            stack.enter_context(guarded_file_identity(resolved, expected_bytes=manifest_identity[0],
+                                                       expected_sha256=manifest_identity[1]))
             manifest = json.loads(resolved.read_text(encoding="utf-8-sig"))
             product = manifest.get("products", {}).get(reference["product_id"], {})
             origin_reference = product.get("metadata", {}).get("ground_source_reference")
@@ -605,10 +613,9 @@ def guard_native_source(reference: Mapping[str, Any], *, expected_kind: str,
                 raise ValueError('recovered field does not use the selected failed output')
             config_record = validate_file_record(manifest["run_config"], "native source run config")
             config_path = record_path(config_record, base_dir=resolved.parent)
-            files = [(resolved, validate_file_record(reference["manifest"], "native source manifest")),
-                     (config_path, config_record)]
+            files = [(config_path, config_record)]
             files.extend((artifact.data_locations[name], record) for name, record in artifact.data_records.items())
-            guarded = {}
+            guarded = {resolved: manifest_identity}
             for path, record in files:
                 actual = Path(path).resolve(strict=True)
                 identity_record = (record["bytes"], str(record["sha256"]).upper())

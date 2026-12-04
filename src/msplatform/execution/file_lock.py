@@ -27,18 +27,20 @@ def release_exclusive_byte_lock(stream) -> None:
 
 
 @contextmanager
-def shared_process_file_lock(path: Path, *, timeout_seconds: float = 30.0):
+def shared_process_file_lock(path: Path, *, timeout_seconds: float = 30.0, create: bool = True):
     """Share the original terminal-consumption byte; exclude its publisher.
 
     Windows uses the existing LockFileEx protocol: FAIL_IMMEDIATELY without
     EXCLUSIVE_LOCK, offset zero, length one, including an empty lock file.
     A shared reader must never initialize the byte while another reader owns it.
+    For a sealed payload, use create=False to open only an existing lock.
     """
     if timeout_seconds < 0:
         raise ValueError("process lock timeout must be nonnegative")
     path = path.absolute()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    stream = path.open("a+b")
+    if create:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    stream = path.open("a+b" if create else "rb")
     deadline = time.monotonic() + timeout_seconds
     primary = None
     try:

@@ -94,4 +94,64 @@ class PublicGasFlowStoreTests(unittest.TestCase):
         self.assertEqual(source.read_bytes(),payload)
 
 
+    def test_sds_api_and_cli_read_ready_asset_without_changing_its_sealed_payload(self):
+        from msplatform.inputs.sds_collision_source import SDSCollisionSourceRequest
+        from tests.contracts.test_support.dual_cone_current_gas import current_gas_fixture
+        from tests.contracts.test_support.dual_cone_transport import CONFIG, write_published_gas_fixture
+
+        for has_sealed_lock in (False, True):
+            with self.subTest(has_sealed_lock=has_sealed_lock):
+                root = self.root / str(has_sealed_lock)
+                root.mkdir()
+                store = ArtifactStore(root / "store")
+                # The InstalledCore producer uses current_gas_fixture. Preserve
+                # that real lock-free fixture for assets sealed before the fix.
+                if not has_sealed_lock:
+                    fixture = current_gas_fixture(store, cover_transport_domain=True)
+                else:
+                    with store.inplace_asset("native_stage", "inert-cfd-locked", run_id="inert-cfd-locked") as (_, asset, _, seal):
+                        run = asset / "runs" / "inert-cfd-locked"
+                        fixture = write_published_gas_fixture(run, cover_transport_domain=True)
+                        (run / ".run_terminal_publication.lock").touch()
+                        seal()
+                reference = fixture["reference"]
+                run = Path(reference["manifest"]["path"]).parent
+
+                def snapshot():
+                    return {path.relative_to(run).as_posix(): path.read_bytes()
+                            for path in run.rglob("*") if path.is_file()}
+
+                sealed = snapshot()
+                self.assertEqual(".run_terminal_publication.lock" in sealed, has_sealed_lock)
+                ref = root / "reference.json"
+                ref.write_text(json.dumps(reference), encoding="utf-8")
+                interface = CONFIG / "gas_field_interface.json"
+                out = root / "runtime"
+                out.mkdir()
+                request = SDSCollisionSourceRequest(ref, interface, out)
+                source_args = ["--source-reference", str(ref), "--interface", str(interface),
+                               "--output-dir", str(out), "--artifact-root", str(store.root)]
+                with patch("msplatform.execution.run_session.RunSession.run_process",
+                           side_effect=AssertionError("SDS projection started a native process")):
+                    first = calculate(request, artifact_store=store)
+                    self.assertEqual(snapshot(), sealed)
+                    second = calculate(request, artifact_store=ArtifactStore(store.root))
+                    self.assertEqual(first, second)
+                    self.assertEqual(snapshot(), sealed)
+                    with redirect_stdout(io.StringIO()) as stdout:
+                        self.assertEqual(cli.main(["sds-collision-source", *source_args]), 0)
+                    self.assertEqual(json.loads(stdout.getvalue()), dict(first, manifest=str(first["manifest"])))
+                    self.assertEqual(snapshot(), sealed)
+                    self.assertEqual(json.loads((out / "gas_field_manifest.json").read_text(encoding="utf-8"))
+                                     ["source"]["producer_reference"], reference)
+
+                    csv = fixture["csv_path"]
+                    original = csv.read_bytes()
+                    csv.write_bytes(bytes([original[0] ^ 1]) + original[1:])
+                    with self.assertRaisesRegex(ValueError, "published asset is incomplete or modified"):
+                        calculate(request, artifact_store=ArtifactStore(store.root))
+                    csv.write_bytes(original)
+                    self.assertEqual(snapshot(), sealed)
+
+
 if __name__=='__main__':unittest.main()

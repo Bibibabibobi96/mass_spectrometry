@@ -392,8 +392,12 @@ class ObservedExecutionTests(unittest.TestCase):
             root = Path(directory)
             lock = root / ".run_terminal_publication.lock"
             repository = Path(__file__).resolve().parents[2]
+            with self.assertRaises(FileNotFoundError):
+                with shared_process_file_lock(lock, timeout_seconds=0, create=False):
+                    self.fail("A reader created a missing terminal lock")
+            self.assertFalse(lock.exists())
             with shared_process_file_lock(lock, timeout_seconds=0):
-                with shared_process_file_lock(lock, timeout_seconds=0):
+                with shared_process_file_lock(lock, timeout_seconds=0, create=False):
                     with self.assertRaises(TimeoutError):
                         with process_file_lock(lock, timeout_seconds=0):
                             self.fail("Publisher entered a live shared terminal guard")
