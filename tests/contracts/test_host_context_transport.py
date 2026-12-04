@@ -9,13 +9,30 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
-from msplatform.execution.context import ExecutionContext
+from msplatform.execution.context import ExecutionContext, missing_executable_files
 from msplatform.execution.run_session import RunSession
 
 
 REPO = Path(__file__).resolve().parents[2]
 PWSH = shutil.which("pwsh")
+
+
+class SelectedExecutableTests(unittest.TestCase):
+    def test_existing_directory_missing_file_and_absent_role_are_not_executable_files(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            configured = root / "configured.exe"
+            configured.touch()
+            self.assertEqual(missing_executable_files({
+                "selected": configured, "directory": root, "unset": None,
+                "missing": root / "missing.exe",
+            }), ("directory", "unset", "missing"))
+
+    def test_no_selected_executables_do_not_probe_host(self):
+        with patch.object(Path, "is_file", side_effect=AssertionError("unexpected tool probe")):
+            self.assertEqual(missing_executable_files({}), ())
 
 
 @unittest.skipUnless(PWSH, "PowerShell 7 is required for actual -File transport")
