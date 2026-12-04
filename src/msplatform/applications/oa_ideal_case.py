@@ -1,6 +1,5 @@
-"""One ideal-source numerical case and its sole complete-cohort CSV emission."""
+"""One ideal-source numerical case and its sole complete-cohort typed emission."""
 from __future__ import annotations
-import csv
 from pathlib import Path
 from itertools import product
 from typing import Any
@@ -9,6 +8,7 @@ from msplatform.analysis.peak_metrics import AnalysisSettings
 from msplatform.inputs.oa_ideal_source_experiment import validate_experiment
 from msplatform.contracts.machine_contracts import load_json
 from msplatform.io.file_identity import file_sha256
+from msplatform.results.oa_ideal_source import write_ideal_table
 from msplatform.assembly.models.oa_tof.ideal_source_comparison import NumericalSourceSpec, build_numerical_source, propagate_ideal_source
 
 
@@ -40,16 +40,13 @@ def _run_case(case: dict[str, Any], config: dict[str, Any], points: dict[str, An
                                     full_width_mm=case["full_width_mm"], residual_sigma_m_per_s=case["residual_sigma_m_per_s"])
     names = ("three_zone_uncorrelated_setting", "three_zone_matched") if case["stage"] == "residual_scan" else ("two_zone_matched", "three_zone_matched")
     outputs = {name: propagate_ideal_source(source, points[name], settings=settings) for name in names}
-    csv_path = result_dir / f"{case['case_id']}__particles.csv"
-    with csv_path.open("w", newline="", encoding="utf-8") as stream:
-        writer = csv.writer(stream)
-        writer.writerow(["particle_id", "source_x_mm", "source_velocity_m_per_s", *[f"{name}__{field}" for name in names for field in ("classification", "tof_us")]])
-        for index, particle_id in enumerate(source.particle_id):
-            values = [int(particle_id), float(source.source_x_mm[index]), float(source.velocity_z_m_per_s[index])]
-            for name in names:
-                output = outputs[name]
-                values.extend([str(output.classification[index]), float(output.tof_us[index]) if np.isfinite(output.tof_us[index]) else ""])
-            writer.writerow(values)
+    parquet_path = result_dir / f"{case['case_id']}__particles.parquet"
+    table_name = "paired-residual" if case["stage"] == "residual_scan" else "paired-width"
+    rows = ((int(particle_id), float(source.source_x_mm[index]), float(source.velocity_z_m_per_s[index]),
+             *(value for name in names for value in (str(outputs[name].classification[index]),
+                float(outputs[name].tof_us[index]) if np.isfinite(outputs[name].tof_us[index]) else None)))
+            for index, particle_id in enumerate(source.particle_id))
+    write_ideal_table(parquet_path, table_name, rows)
     arms = {}
     for name, result in outputs.items():
         if result.summary["status"] == "PEAK_METRICS_FAILED":
@@ -64,4 +61,4 @@ def _run_case(case: dict[str, Any], config: dict[str, Any], points: dict[str, An
     return {"case": case, "arms": arms, "resolution_gain_percent": gain,
             "comparison_eligible": eligible,
             "reason": "full mother cohort retained" if eligible else "loss, unsupported event topology, or undefined peak; not a fair full-cohort gain claim",
-            "particles": {"path": csv_path.name, "bytes": csv_path.stat().st_size, "sha256": file_sha256(csv_path)}}
+            "particles": {"path": parquet_path.name, "bytes": parquet_path.stat().st_size, "sha256": file_sha256(parquet_path), "format": table_name, "rows": len(source.particle_id)}}

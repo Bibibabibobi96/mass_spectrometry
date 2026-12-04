@@ -1124,6 +1124,11 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [{"regex": "^src/msplatform/(?:applications/oa_ideal_(?:case|slope)|results/(?:export|oa_ideal_source))\\.py$", "reason": "oa_ideal_case_csv_outlet_changed"}],
+            "modules": ["tests/contracts/test_oa_ideal_case_export.py"],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [
               {
                 "regex": "^src/msplatform/(?:analysis/(?:mass_spectrum|spectra/(?:__init__|calibration|widths|mass_spectrum))|compute/mass_spectrum|visualization/(?:__init__|mass_spectrum)|results/(?:historical_)?mass_spectrum|execution/historical_mass_spectrum_worker|workflows/historical_mass_analysis|contracts/particle_identity)\\.py$",
@@ -5115,6 +5120,14 @@
           {
             "matches": [{"exact": "src/msplatform/results/ip_prism_records.py", "reason": "mr_ip_prism_recorded_source_reader_changed"}],
             "modules": ["tests/components/multi_reflection_tof/analysis/test_ip_prism_local_diagnostics.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"exact": "src/msplatform/results/mr_peak_output.py", "reason": "mr_detector_peak_typed_output_changed"}],
+            "modules": [
+              "tests/components/multi_reflection_tof/analysis/test_measured_component_analysis.py",
+              "tests/components/multi_reflection_tof/analysis/test_recorded_joint_diagnostics.py"
+            ],
             "dependency_profile": "locked"
           },
           {

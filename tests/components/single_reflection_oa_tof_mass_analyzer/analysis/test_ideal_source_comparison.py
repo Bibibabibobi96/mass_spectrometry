@@ -117,12 +117,13 @@ class IdealSourceComparisonTests(unittest.TestCase):
             self.assertEqual([row["source_slope_m_per_s_per_mm"] for row in summary["groups"]],
                              config["source_slopes_m_per_s_per_mm"])
             self.assertTrue(all(row["completed_replicates"] == 1 for row in summary["groups"]))
-            csv_paths = list((result / "results").glob("*__particles.csv"))
-            self.assertEqual(len(csv_paths), 3)
-            for path in csv_paths:
-                with path.open(encoding="utf-8", newline="") as stream:
-                    rows = list(csv.DictReader(stream))
-                self.assertEqual([int(row["particle_id"]) for row in rows], list(range(1, 101)))
+            import pyarrow.parquet as pq
+            table_paths = list((result / "results").glob("*__particles.parquet"))
+            self.assertEqual(len(table_paths), 3)
+            for path in table_paths:
+                rows = pq.read_table(path).to_pylist()
+                self.assertEqual([row["particle_id"] for row in rows], list(range(1, 101)))
+            self.assertFalse(list((result / "results").glob("*__particles.csv")))
             run_config = json.loads((result / "run_config.json").read_text(encoding="utf-8"))
             self.assertEqual(run_config["input_sha256"]["historical_slope_receipt"], file_sha256(receipt))
             completion = json.loads((result / "results/execution_completion.json").read_text(encoding="utf-8"))
@@ -266,6 +267,18 @@ class IdealSourceComparisonTests(unittest.TestCase):
         settings = worker._settings(Path(frozen["analysis_contract"]))
         for case in cases:
             document = worker._run_case(case, config, points, settings, parent / "results")
+            # This synthetic fixture explicitly reconstructs the legacy wire for
+            # testing its read-only decoder; no historical producer is executed.
+            import csv
+            import pyarrow.parquet as pq
+            table_path = parent / "results" / document["particles"]["path"]
+            table = pq.read_table(table_path)
+            csv_path = table_path.with_suffix(".csv")
+            with csv_path.open("w", encoding="utf-8", newline="") as stream:
+                writer = csv.writer(stream); writer.writerow(table.column_names)
+                writer.writerows([[row[name] for name in table.column_names] for row in table.to_pylist()])
+            table_path.unlink()
+            document["particles"] = {"path": csv_path.name, "bytes": csv_path.stat().st_size, "sha256": file_sha256(csv_path)}
             document["identity"] = identity
             document["record_sha256"] = replay._digest(document)
             (parent / "results" / (case["case_id"] + ".json")).write_text(json.dumps(document), encoding="utf-8")
@@ -517,7 +530,7 @@ class IdealSourceComparisonTests(unittest.TestCase):
             self.assertIn("msplatform/assembly/models/oa_tof/accelerator_reflectron.py", selected)
             self.assertIn("msplatform/components/single_reflection_tof/reflectron_theory.py", selected)
             self.assertNotIn("msplatform/components/single_reflection_oa_tof/oatof_oaaccelerator_coupling.py", selected)
-            self.assertNotIn("msplatform/adapters/simion/ip_geometry.py", selected)
+            self.assertNotIn("msplatform/backends/simion/ip_geometry.py", selected)
             executor = Path(selected[resource]["path"])
             driver = root / "probe.ps1"
             driver.write_text("""param($Executor,$Package,$Python,$Forbidden)

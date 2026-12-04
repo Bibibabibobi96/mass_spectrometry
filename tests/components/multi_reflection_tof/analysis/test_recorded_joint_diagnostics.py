@@ -421,7 +421,8 @@ class RecordedJointDiagnosticsTests(unittest.TestCase):
         self.assertEqual(result["detector_peak"]["status"], "unavailable_fewer_than_three_hits")
         self.assertEqual(result["detector_peak"]["common_time_reference"]["resolved_pulse_start_us"], 7500)
         self.assertTrue((self.output / "population/detector_peak.png").is_file())
-        self.assertTrue((self.output / "population/detector_peak_samples.csv").is_file())
+        self.assertTrue((self.output / "population/detector_peak_samples.parquet").is_file())
+        self.assertFalse((self.output / "population/detector_peak_samples.csv").exists())
 
     def _prepare_completed_source_batches(self, *, structured=False):
         epoch = self.prepared["solver_epoch_instrument_time_us"]

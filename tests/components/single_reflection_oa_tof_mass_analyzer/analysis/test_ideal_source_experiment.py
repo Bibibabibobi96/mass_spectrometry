@@ -167,7 +167,7 @@ class IdealExperimentTests(unittest.TestCase):
             root = Path(directory)
             (root / "results").mkdir()
             for case in build_case_plan(self.config, 7):
-                for suffix in (".json", "__particles.csv"):
+                for suffix in (".json", "__particles.parquet"):
                     (root / "results" / (case["case_id"] + suffix)).touch()
             request = root / "scientific_request.json"
             outputs = [str(path.relative_to(root)) for path in (root / "results").iterdir()]
@@ -275,7 +275,7 @@ class IdealExperimentTests(unittest.TestCase):
                 self.assertIn("ArithmeticError: injected exact-model failure",
                               load_json(failed / "summary.json")["failure_reason"])
                 self.assertEqual(marker.read_text(encoding="utf-8"), "case2 explicit once-only fixture failure")
-                first_csv = (failed / "results/residual_scan__0001__particles.csv").read_bytes()
+                first_table = (failed / "results/residual_scan__0001__particles.parquet").read_bytes()
                 resumed_result = runner.execute(config_path, input_root=input_root, context=context, seed=9,
                     run_id="20260827_010001__test__python__ideal-source-resume", resume_from=failed,
                     artifact_store=store)
@@ -287,7 +287,7 @@ class IdealExperimentTests(unittest.TestCase):
                 self.assertEqual(summary["completed_cases"], 4)
                 self.assertEqual(summary["reused_cases"], 1)
                 self.assertEqual(len(summary["stages"]), 2)
-                self.assertEqual((resumed / "results/residual_scan__0001__particles.csv").read_bytes(), first_csv)
+                self.assertEqual((resumed / "results/residual_scan__0001__particles.parquet").read_bytes(), first_table)
                 self.assertEqual(load_json(resumed / "run_manifest.json")["schema_version"], 2)
                 frozen = load_json(resumed / "run_config.json")
                 self.assertIn("entrypoint", frozen["input_sha256"])

@@ -26,6 +26,8 @@ CSV 使用 UTF-8，保持表列顺序，缺失值写为空单元格。只有全�
 | `--kind` | `--reference` |
 |---|---|
 | `oa-truncation` | `truncation_summary.json` |
+| `oa-ideal-case-particles` | 每个研究工况的 `<case-id>.json`，导出完整母群和两臂观测 |
+| `mr-detector-peak` | `detector_peak.metadata.json`，用 `--table samples` 或 `--table spectrum` 选择表 |
 | `ip-prism-field-theory` | `metadata.json`，并用 `--table` 指定表名 |
 | `ip-field-samples` | 装配坐标下场采样的 `field_diagnostics.json` |
 | `ip-force-budget` | 提取力预算的 `budget.json`，用 `--table` 选 `particles`、`electrodes`、`spatial`、`steps`、`losses` 或 `variance_terms` |

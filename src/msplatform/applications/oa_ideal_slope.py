@@ -8,7 +8,6 @@ voltages are always derived, never independently tuned.
 
 from __future__ import annotations
 
-import csv
 import math
 import time
 import traceback
@@ -22,6 +21,7 @@ if TYPE_CHECKING:
 import numpy as np
 
 from msplatform.io.file_identity import file_sha256
+from msplatform.results.oa_ideal_source import write_ideal_table
 from msplatform.analysis.peak_metrics import AnalysisSettings
 from msplatform.contracts.machine_contracts import load_json
 from msplatform.contracts.particle_count import validate_positive_particle_count
@@ -142,17 +142,13 @@ def _record_case(config: dict[str, Any], slope: float, seed: int, result_dir: Pa
         seed=seed, full_width_mm=config["full_width_mm"], residual_sigma_m_per_s=config["residual_sigma_m_per_s"])
     points = _arms(config, slope)
     outputs = {name: propagate_ideal_source(source, point, settings=settings) for name, point in points.items()}
-    csv_path = result_dir / f"slope_{slope:g}__seed{seed}__particles.csv"
-    with csv_path.open("w", newline="", encoding="utf-8") as stream:
-        writer = csv.writer(stream)
-        writer.writerow(["particle_id", "source_x_mm", "source_velocity_m_per_s", "source_residual_m_per_s", *[
-            f"{name}__{field}" for name in outputs for field in ("classification", "tof_us")]])
-        for index, particle_id in enumerate(source.particle_id):
-            row = [int(particle_id), float(source.source_x_mm[index]), float(source.velocity_z_m_per_s[index]),
-                   float(source.residual_m_per_s[index])]
-            for result in outputs.values():
-                row.extend([str(result.classification[index]), float(result.tof_us[index]) if np.isfinite(result.tof_us[index]) else ""])
-            writer.writerow(row)
+    parquet_path = result_dir / f"slope_{slope:g}__seed{seed}__particles.parquet"
+    rows = ((int(particle_id), float(source.source_x_mm[index]), float(source.velocity_z_m_per_s[index]),
+             float(source.residual_m_per_s[index]),
+             *(value for result in outputs.values() for value in (str(result.classification[index]),
+                float(result.tof_us[index]) if np.isfinite(result.tof_us[index]) else None)))
+            for index, particle_id in enumerate(source.particle_id))
+    write_ideal_table(parquet_path, "paired-slope", rows)
     arms: dict[str, Any] = {}
     for name, result in outputs.items():
         metrics = result.summary.get("peak_metrics") or {}
@@ -164,7 +160,7 @@ def _record_case(config: dict[str, Any], slope: float, seed: int, result_dir: Pa
     gain = 100.0 * (matched["resolution"] / zero["resolution"] - 1.0)
     return {"source_slope_m_per_s_per_mm": slope, "seed": seed, "arms": arms,
             "resolution_gain_percent": gain, "working_points": {name: point.to_dict() for name, point in points.items()},
-            "particles": {"path": csv_path.name, "bytes": csv_path.stat().st_size, "sha256": file_sha256(csv_path)}}
+            "particles": {"path": parquet_path.name, "bytes": parquet_path.stat().st_size, "sha256": file_sha256(parquet_path), "format": "paired-slope", "rows": len(source.particle_id)}}
 
 
 def _run_slope_cases(config: dict[str, Any], *, seed: int, run_dir: Path,

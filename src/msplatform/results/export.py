@@ -13,8 +13,8 @@ from msplatform.io.manifest_records import file_record, guarded_input_records, v
 
 
 CSV_KINDS = ("oa-saved-axis-field", "oa-axis-field", "oa-trajectory-samples", "oa-source-bins", "oa-truncation", "oa-two-zone-particles", "ip-prism-field-theory", "ip-prism-transport-snapshots", "ip-prism-focus", "ip-prism-aperture", "ip-prism-distance-observations", "ip-geometry-comparison", "ip-extraction-response", "ip-post-extraction",
-             "oa-transverse-field-curve", "ip-diagnostics", "rf-mass-response", "rf-event-census", "rf-analytic-events", "rf-stationary-samples", "oa-ideal-acceptance", "ip-field-samples", "ip-force-budget")
-_NAMED_TABLES = frozenset({"ip-prism-field-theory", "ip-prism-transport-snapshots", "ip-prism-focus", "ip-prism-aperture", "ip-prism-distance-observations", "ip-geometry-comparison", "ip-extraction-response", "ip-post-extraction", "ip-diagnostics", "oa-ideal-acceptance", "ip-force-budget"})
+             "oa-transverse-field-curve", "ip-diagnostics", "rf-mass-response", "rf-event-census", "rf-analytic-events", "rf-stationary-samples", "mr-detector-peak", "oa-ideal-case-particles", "oa-ideal-acceptance", "ip-field-samples", "ip-force-budget")
+_NAMED_TABLES = frozenset({"ip-prism-field-theory", "ip-prism-transport-snapshots", "ip-prism-focus", "ip-prism-aperture", "ip-prism-distance-observations", "ip-geometry-comparison", "ip-extraction-response", "ip-post-extraction", "ip-diagnostics", "mr-detector-peak", "oa-ideal-acceptance", "ip-force-budget"})
 _BATCH_SIZE = 4096
 
 
@@ -137,6 +137,16 @@ def _open_export_batches(kind: str, record: dict, table_name: str | None):
         from msplatform.results.ip_force_budget import open_force_budget_table
 
         with open_force_budget_table(record, table_name, batch_size=_BATCH_SIZE) as source:
+            yield source
+    elif kind == "mr-detector-peak":
+        from msplatform.results.mr_peak_output import open_detector_peak_table
+
+        with open_detector_peak_table(record, table_name, batch_size=_BATCH_SIZE) as source:
+            yield source
+    elif kind == "oa-ideal-case-particles":
+        from msplatform.results.oa_ideal_source import open_ideal_case_table
+
+        with open_ideal_case_table(record, batch_size=_BATCH_SIZE) as source:
             yield source
     elif kind == "oa-ideal-acceptance":
         from msplatform.results.oa_ideal_source import open_ideal_table

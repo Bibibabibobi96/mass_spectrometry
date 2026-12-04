@@ -538,7 +538,7 @@ IP实测源保持逐ID六维状态和仪器绝对时钟。分析由`measured_com
 它包含源的`clock_epoch_id`、原生`native_timing.json`的标准文件记录`timing`和`field="pulse_start_us"`。
 准备与实飞入口校验该记录的字节、SHA、epoch及脉冲先于全部交接时刻；所有检测命中减去同一个脉冲时刻，
 不逐离子减交接时刻，也不把捕获／冷却等待计入TOF分子。默认诊断在`results/diagnostics/population/`
-输出`detector_peak_samples.csv`、可计算时的`detector_peak_spectrum.csv`、英文PNG／SVG与metadata。
+输出 `detector_peak_samples.parquet`、可计算时的 `detector_peak_spectrum.parquet`、英文 PNG／SVG 和 metadata。需要 CSV 时使用 `msplatform results export-csv --kind mr-detector-peak`，以 `detector_peak.metadata.json` 为输入，选择 `samples` 或 `spectrum`。
 R仅表示检测幸存子群的时间等效值，和母群／交接群透过率同时报告；少于三命中或零方差时明确不可计算。
 
 官方接口依据（Pulsar Physics，SIMION在线说明／2020附带Lua，2026-10-16查阅）：

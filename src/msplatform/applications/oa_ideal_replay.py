@@ -113,6 +113,28 @@ def _legacy_scientific_binding(name: str, original_sha: str, current_sha: str) -
 def _ast_identity(node: ast.AST) -> str:
     return hashlib.sha256(ast.dump(node, include_attributes=False).encode()).hexdigest()
 
+def _ideal_case_scientific_projection(node: ast.FunctionDef, *, current: bool) -> ast.FunctionDef:
+    """Exclude only the exact, fixed serialization block and its result record."""
+    projected = copy.deepcopy(node)
+    if current:
+        writer = ast.Module(body=projected.body[3:7], type_ignores=[])
+        if _ast_identity(writer) != "841a7ffcfa7ea2d4f98024d39ca6558f4d3222e350973e7a13b7f4097f571faf":
+            raise ValueError("current ideal particle serialization differs; scientific projection refused")
+        del projected.body[3:7]
+    else:
+        if len(projected.body) < 11 or not isinstance(projected.body[4], ast.With):
+            raise ValueError("legacy ideal particle serialization differs")
+        del projected.body[3:5]
+    result = projected.body[-1]
+    if not isinstance(result, ast.Return) or not isinstance(result.value, ast.Dict):
+        raise ValueError("ideal case result shape differs")
+    pairs = list(zip(result.value.keys, result.value.values, strict=True))
+    matching = [i for i, (key, _) in enumerate(pairs) if isinstance(key, ast.Constant) and key.value == "particles"]
+    if len(matching) != 1: raise ValueError("ideal case particle record differs")
+    index = matching[0]
+    del result.value.keys[index]; del result.value.values[index]
+    return projected
+
 def _verify_legacy_source(source: str) -> None:
     """Check the complete finite thirteen-function producer without importing it."""
     tree = ast.parse(source)
@@ -211,9 +233,11 @@ def _legacy_ideal_projection(previous: Path, identities: dict[str, str], seed: i
     new_functions = {node.name: node for node in ast.parse(numerical).body if isinstance(node, ast.FunctionDef)}
     working_points = ast.parse(Path(ideal_source_working_points.__file__).read_text(encoding="utf-8"))
     new_functions.update({node.name: node for node in working_points.body if isinstance(node, ast.FunctionDef)})
-    for name in ("_working_points", "_run_case"):
-        if _ast_identity(old_functions[name]) != _ast_identity(new_functions[name]):
-            raise ValueError(f"legacy scientific producer differs: {name}; recompute affected cases")
+    if _ast_identity(old_functions["_working_points"]) != _ast_identity(new_functions["_working_points"]):
+        raise ValueError("legacy scientific producer differs: _working_points; recompute affected cases")
+    if _ast_identity(_ideal_case_scientific_projection(old_functions["_run_case"], current=False)) != _ast_identity(
+            _ideal_case_scientific_projection(new_functions["_run_case"], current=True)):
+        raise ValueError("legacy scientific producer differs: _run_case; recompute affected cases")
     settings = copy.deepcopy(new_functions["_settings"])
     settings.args.args = []
     settings.body[0] = ast.parse('kde = load_json(PROJECT_ROOT / "config/analysis_contract.json")["kde"]').body[0]

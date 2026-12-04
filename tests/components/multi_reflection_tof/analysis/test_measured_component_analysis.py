@@ -19,7 +19,7 @@ def _prepare_detector_peak(contract, base, receipt, states, detectors):
     return prepare_detector_peak(contract, pulse, receipt, states, detectors)
 
 from msplatform.workflows.historical_joint_analysis import analyze_measured_component
-from msplatform.results.mr_peak_output import write_detector_peak
+from msplatform.results.mr_peak_output import write_detector_peak, open_detector_peak_table
 from tests.contracts.test_support.historical_measured_fixture import captured_measured_fixture
 
 
@@ -75,16 +75,86 @@ class MeasuredComponentAnalysisTests(unittest.TestCase):
         self.assertIs(type(states[1]["mass_amu"]), float)
         self.assertIs(type(states[1]["charge_state"]), int)
 
+    def test_typed_peak_empty_and_guarded_source_hash_schema_and_timing(self):
+        import pyarrow.parquet as pq
+        self.output.mkdir()
+        origin=self.root/'peak-origin.json';origin.write_text('{"source":"original"}',encoding='utf-8')
+        peak=dict(status='unavailable_fewer_than_three_hits',detected_particle_ids=[],
+                  common_time_reference=dict(resolved_pulse_start_us=10.))
+        producer = self.root / "producer.py"
+        producer.write_text("# recorded implementation", encoding="utf-8")
+        metadata=dict(counts=dict(detected=0,mother_source=3,downstream_released=2),
+                      inputs=dict(source=file_record(origin)), producer=file_record(producer))
+        write_detector_peak(self.output,peak,None,{}, {},metadata)
+        producer.unlink()
+        reference=file_record(self.output/'detector_peak.metadata.json')
+        with open_detector_peak_table(reference,'samples',batch_size=1) as (schema,batches):
+            self.assertEqual(schema.names,['particle_id','detector_instrument_time_us','common_pulse_time_us','tof_from_common_pulse_us','handoff_instrument_time_us'])
+            self.assertEqual(sum(batch.num_rows for batch in batches),0)
+        for name in ('spectrum','unknown'):
+            with self.assertRaises(ValueError):
+                with open_detector_peak_table(reference,name):pass
+        report_path=self.output/'detector_peak.metadata.json';report_bytes=report_path.read_bytes()
+        for change in ('missing_samples','evaluated_without_spectrum'):
+            changed=json.loads(report_bytes)
+            if change=='missing_samples':changed['tables']['samples']=None
+            else:changed['peak_analysis']['status']='evaluated'
+            report_path.write_text(json.dumps(changed),encoding='utf-8')
+            with self.subTest(change=change),self.assertRaises(ValueError):
+                with open_detector_peak_table(file_record(report_path),'samples'):pass
+        report_path.write_bytes(report_bytes)
+        before=origin.read_bytes();origin.write_bytes(before+b' ')
+        with self.assertRaises((ValueError,AssertionError)):
+            with open_detector_peak_table(reference,'samples'):pass
+        origin.write_bytes(before)
+        report_path=self.output/'detector_peak.metadata.json';report=json.loads(report_path.read_bytes())
+        table_path=self.output/'detector_peak_samples.parquet';original=table_path.read_bytes();table_path.write_bytes(original+b' ')
+        with self.assertRaises((ValueError,AssertionError)):
+            with open_detector_peak_table(reference,'samples'):pass
+        table_path.write_bytes(original)
+        table=pq.read_table(table_path);pq.write_table(table.replace_schema_metadata({b'wrong':b'units'}),table_path)
+        report['tables']['samples'].update(file_record(table_path,recorded_path=Path(table_path.name)))
+        report_path.write_text(json.dumps(report),encoding='utf-8')
+        with self.assertRaisesRegex(ValueError,'schema'):
+            with open_detector_peak_table(file_record(report_path),'samples'):pass
+        self.assertEqual(origin.read_bytes(),before)
+
+
+    def test_rehashed_detector_sample_timing_is_rejected(self):
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+        self.output.mkdir()
+        peak=dict(status='unavailable_fewer_than_three_hits',detected_particle_ids=[4],
+                  common_time_reference=dict(resolved_pulse_start_us=10.))
+        write_detector_peak(self.output,peak,None,{4:dict(instrument_time_us=10.2)}, {4:dict(t_us=11.)},
+                            dict(counts=dict(detected=1,mother_source=3,downstream_released=2)))
+        metadata=self.output/'detector_peak.metadata.json'
+        with open_detector_peak_table(file_record(metadata),'samples',batch_size=1) as (_,batches):
+            self.assertEqual(next(batches).to_pylist()[0]['particle_id'],4)
+        path=self.output/'detector_peak_samples.parquet';table=pq.read_table(path)
+        index=table.schema.get_field_index('tof_from_common_pulse_us')
+        table=table.set_column(index,table.schema.field(index),pa.array([2.],type=pa.float64()))
+        pq.write_table(table,path)
+        report=json.loads(metadata.read_bytes());report['tables']['samples'].update(file_record(path,recorded_path=Path(path.name)))
+        metadata.write_text(json.dumps(report),encoding='utf-8')
+        with self.assertRaisesRegex(ValueError,'timing'):
+            with open_detector_peak_table(file_record(metadata),'samples'):pass
+
+
     def test_declared_peak_auto_exports_with_two_hits_unavailable(self) -> None:
         report = analyze_measured_component(self.log, self.source / "source_receipt.json", self.output,
                                             peak_analysis_contract=self._peak_contract())
         peak = report["detector_peak"]
         self.assertEqual(peak["status"], "unavailable_fewer_than_three_hits")
         self.assertIsNone(peak["time_equivalent_resolution"])
-        for name in ("detector_peak_samples.csv", "detector_peak.png", "detector_peak.svg", "detector_peak.metadata.json"):
+        for name in ("detector_peak_samples.parquet", "detector_peak.png", "detector_peak.svg", "detector_peak.metadata.json"):
             self.assertTrue((self.output / name).is_file())
-        with (self.output / "detector_peak_samples.csv").open(newline="") as handle:
-            rows = list(csv.DictReader(handle))
+        with open_detector_peak_table(file_record(self.output / "detector_peak.metadata.json"), "samples", batch_size=1) as (_, batches):
+            rows = [row for batch in batches for row in batch.to_pylist()]
+        self.assertFalse((self.output / "detector_peak_samples.csv").exists())
+        with self.assertRaisesRegex(ValueError, "unavailable"):
+            with open_detector_peak_table(file_record(self.output / "detector_peak.metadata.json"), "spectrum"):
+                pass
         self.assertAlmostEqual(float(rows[1]["tof_from_common_pulse_us"])-float(rows[0]["tof_from_common_pulse_us"]), .06)
 
     def test_common_peak_algorithm_and_time_translation_preserve_exit_spread(self) -> None:
@@ -105,8 +175,34 @@ class MeasuredComponentAnalysisTests(unittest.TestCase):
         self.output.mkdir()
         write_detector_peak(self.output, peak, spectra, states, detectors,
                             dict(counts=dict(detected=5, mother_source=8, downstream_released=6)))
-        with (self.output / "detector_peak_spectrum.csv").open(newline="") as handle:
-            self.assertEqual(len(list(csv.DictReader(handle))), 4001)
+        with open_detector_peak_table(file_record(self.output / "detector_peak.metadata.json"), "spectrum", batch_size=1000) as (schema, batches):
+            batches = list(batches)
+            rows = [row for batch in batches for row in batch.to_pylist()]
+        self.assertGreater(len(batches), 1)
+        self.assertEqual(len(rows), 4001)
+        self.assertEqual(schema.names, ["tof_from_common_pulse_us", "probability_density_per_us", "peak_normalized_density"])
+        for row, t, density, normalized in zip(rows, spectra["time_grid_us"], spectra["time_density"], spectra["time_density_normalized"], strict=True):
+            self.assertEqual(tuple(row.values()), (t, density, normalized))
+        self.assertFalse((self.output / "detector_peak_spectrum.csv").exists())
+        from msplatform.results.export import export_csv
+
+        destination = self.root / "explicit_spectrum.csv"
+        report = self.output / "detector_peak.metadata.json"
+        files_before = {path: path.read_bytes() for path in self.output.iterdir()}
+        with patch("msplatform.results.export._BATCH_SIZE", 1000):
+            export_csv("mr-detector-peak", file_record(report), destination, table="spectrum")
+        with destination.open(encoding="utf-8", newline="") as stream:
+            exported_rows = list(csv.DictReader(stream))
+        self.assertEqual(len(exported_rows), len(rows))
+        for exported, canonical in zip(exported_rows, rows, strict=True):
+            self.assertEqual(tuple(exported), tuple(canonical))
+            self.assertEqual([float(value) for value in exported.values()], list(canonical.values()))
+        with self.assertRaises(FileExistsError):
+            export_csv("mr-detector-peak", report, destination, table="spectrum")
+        with self.assertRaisesRegex(ValueError, "outside"):
+            export_csv("mr-detector-peak", report, self.output / "inside.csv", table="spectrum")
+        self.assertEqual(files_before, {path: path.read_bytes() for path in self.output.iterdir()})
+
         metadata = json.loads((self.output / "detector_peak.metadata.json").read_text())
         self.assertEqual(metadata["peak_analysis"]["detected_particle_ids"], [1, 2, 3, 4, 5])
         self.assertTrue((self.output / "detector_peak.png").read_bytes().startswith(b"\x89PNG"))
