@@ -23,6 +23,8 @@
 
 - 当前发行基底的 OA 质量扫描示例修正了外部示例名，并同步引用它的 TOML 字节哈希。装配身份和原 3＋2 粒子保持。普通 wheel 在源码树外公开读取全部 5 个具名示例，随后解析作者 TOML 并核对粒子 ID 1–5。严格身份错配仍拒绝。源树外安装证据见本机 `C:/Users/Liao/msd6/d-mass-scan-wheel-9dffe01/offcheckout.log`，主工作区 v4 质量扫描两项定向通过。最终双发行仍待。
 
+- [IP–Prism 距离场](https://github.com/Bibibabibobi96/mass_spectrometry/commit/016cb1c519a01170d2cfb8c5dfdf45bef2e73d8e)由应用提供已解析的几何切片，绘图冷进程无组件依赖。三类图像与旧图 RGBA 字节一致，8 个软件用例通过。 [记录焦点图](https://github.com/Bibibabibobi96/mass_spectrometry/commit/934a3f5d9f9aede15c59e57bde5d645d24ec68c9)交由应用调用同一 `export_figures`，保留图名、两格式、缺值和失败关闭行为。隔离验证共 10 个不同用例最终通过，0 跳过，含真实 CLI/Store 冷读和失败记录只读。两条 Changed 单文件计划命中实际测试。见本机 `C:/Users/Liao/msd6/ip-distance-field-isolated-{cold-,}a7a479d.log` 和 `ip-focus-export-isolated-{store-retry-,}016cb1c.log`。
+
 ### D0–D6 状态
 
 | 阶段 | 当前状态 | 下一验收动作 |
