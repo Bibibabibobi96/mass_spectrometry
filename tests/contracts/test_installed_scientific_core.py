@@ -327,7 +327,7 @@ with section_timing('b_native_preflight', sys.argv[2]):
     installed_package = installed_files('msplatform.examples')
     installed_purelib = pathlib.Path(sysconfig.get_path('purelib')).resolve()
     for module_name, symbols in {
-        'msplatform.workflows.historical_oa_focus_receipt': ('read_historical_oa_mr_receipt',),
+        'msplatform.applications.historical_oa_focus_receipt': ('read_historical_oa_mr_receipt',),
         'msplatform.workflows.oa_focus_store_analysis': ('publish_focus_analysis', 'recover_focus_analysis_publication', 'guard_focus_analysis'),
         'msplatform.workflows.historical_comsol_detector': ('publish_historical_comsol_report', 'publish_failed_historical_comsol_report', 'publish_failed_extracted_comsol_report', 'publish_extracted_comsol_report'),
         'msplatform.adapters.comsol.historical_detector_extraction': ('extract_historical_detector',),
@@ -354,6 +354,7 @@ with section_timing('b_native_preflight', sys.argv[2]):
         module = importlib.import_module(module_name)
         assert pathlib.Path(module.__file__).resolve().is_relative_to(installed_purelib)
         assert all(callable(getattr(module, symbol)) for symbol in symbols)
+    assert installed_find_spec('msplatform.workflows.historical_oa_focus_receipt') is None
     for retired_native_stage in ('collision_hs1', 'field_worker', 'geometry_execution', 'model_execution',
                                  'rf_batch_completion', 'runtime_materialization', 'pa_identity', 'scalar_pa_payload',
                                  'standalone_pa_response_set', 'standalone_pa_family_cli', 'artifacts'):
