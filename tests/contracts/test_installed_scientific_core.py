@@ -2917,7 +2917,8 @@ assert math.isclose(timing['primary_quench_us'], 7500.)
 assert math.isclose(timing['pulse_start_us'], 7500.135135135135)
 assert native_resource_path('native_drive.lua').read_bytes() == ip['native_drive'].encode('utf-8')
 for name, count, digest in (
-    ('export_paired_accelerator_field.lua', 3746, 'ccf136da2821ec93c1cbcb6335863da1494e041b36860b3011a12cbc30919c29'),
+    # The paired sampler writes the v2 facts wire, but uses the same PA field query.
+    ('export_paired_accelerator_field.lua', 3814, 'e67771c6ff7bc4f35d3228e4daa3ff1578b8a5dff113053122c2185b21e9df66'),
     ('paired_accelerator_pulse.lua', 5516, '007c7847319ced4ebdaf99f0309e819d06c62a96607a1ed1808ce2352029aaf9'),
     ('scientific_event_csv.lua', 1688, '0f74fcbec8cf1a9035dfdd57c43bef85bf4af2a76a65c2813e8f2f02b3cf71c4'),
     ('voltage_waveforms.lua', 1052, '09290616fab0677bdea12d194ae49e4dbe9e2e5f6a2199d7c811b67046965b2d'),
@@ -2929,10 +2930,21 @@ for name, count, digest in (
     ('build_iob.lua', 1260, 'ea609486410f5d8a388cc51a9df193625b8f00356b8a78ce354c222d9eff35d6'),
     ('build_dirichlet_patch_operating_pa.lua', 5359, 'ae69a4ebb153f21652d69a712cab9fe9a19fa4b70c03dfb343f8d169231ea7dd'),
     ('export_standalone_pa.lua', 2592, '2152afe2af738c9cf715518847617ce858fdaef2c874aa29f44fb1f5db93924b'),
-    ('export_detached_standalone_pa.lua', 5048, 'a6722d9c0e39ba10f3666eeed3111c8ad5ae07f73c1ddce6405a7ab94a287309'),
+    # The exact current exporter adds a separate collision-only carrier; regular copy mode is unchanged.
+    ('export_detached_standalone_pa.lua', 9729, '2709c6507d2f7794c603630d2df21474d988d1fe5721ca32fa265ac750e735ae'),
 ):
     payload = native_resource_path(name).read_bytes()
-    assert len(payload) == count and hashlib.sha256(payload).hexdigest() == digest
+    actual = (len(payload), hashlib.sha256(payload).hexdigest())
+    assert actual == (count, digest), (name, actual, (count, digest))
+    if name == 'export_paired_accelerator_field.lua':
+        v2_header = br'schema_version=2\nrole=paired_accelerator_field_sample_facts\nfield_sampler=simion\n'
+        legacy_header = br'backend=SIMION\n'
+        assert payload.count(v2_header) == 1 and legacy_header not in payload
+        unchanged_except_header = payload.replace(v2_header, legacy_header, 1)
+        assert len(unchanged_except_header) == 3746
+        assert hashlib.sha256(unchanged_except_header).hexdigest() == 'ccf136da2821ec93c1cbcb6335863da1494e041b36860b3011a12cbc30919c29'
+    if name == 'export_detached_standalone_pa.lua':
+        assert b'--collision-carrier' in payload and b'COLLISION_CARRIER_CLEARED_NODES=' in payload
 from msplatform.components.ion_processor.guide_interface import export_guide_contract
 from msplatform.contracts.rigid_transform import RigidTransform
 guide = export_guide_contract(dict(ip['model'], native_projection=projection), ip['identities'])
