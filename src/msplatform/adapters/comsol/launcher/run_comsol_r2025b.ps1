@@ -36,7 +36,8 @@ param(
     [pscustomobject]$Limits = $null,
     [string]$RunDir = '',
     [string]$UsagePath = '',
-    [string]$CompletionPath = ''
+    [string]$CompletionPath = '',
+    [switch]$UseManagedJob
 )
 
 Set-StrictMode -Version Latest
@@ -59,6 +60,10 @@ if (-not (Test-Path -LiteralPath $WorkingDirectory -PathType Container)) {
 $executionResources = Join-Path $PSScriptRoot '../../../execution/resources'
 . (Join-Path $executionResources 'host_execution_lease.ps1') -HostContext $hostContext
 . (Join-Path $executionResources 'resource_process_support.ps1')
+if($UseManagedJob){
+    if($StartupAttempts-ne1-or-not$CompletionPath){throw 'Job execution requires one declared attempt and completion receipt.'}
+    . (Join-Path $executionResources 'windows_job_support.ps1')
+}
 foreach ($stageName in $ResourceBudgets.Keys) {
     if ($stageName -notin @('prepare', 'solver', 'postprocess')) {
         throw "Unknown COMSOL resource stage: $stageName"
@@ -159,6 +164,10 @@ function Stop-ComsolAttemptServers {
 
 function Start-ComsolLauncherProcess {
     param([string]$FilePath, [string[]]$Arguments)
+    if($UseManagedJob){
+        return Start-RepositoryJobProcess -FilePath $FilePath -Arguments $Arguments `
+            -WorkingDirectory $WorkingDirectory -Lease $resourceLease -RunDirectory $RunDir
+    }
     $startInfo = [Diagnostics.ProcessStartInfo]::new()
     $startInfo.FileName = $FilePath
     $startInfo.WorkingDirectory = $WorkingDirectory
@@ -274,14 +283,21 @@ try {
                 $observed = @{physical_danger=$true}
             }
             if ($observed.physical_danger) {
-                Stop-ManagedSolverProcesses -ProcessIds $attemptObservation.tracked_ids `
-                    -ExpectedStartedAtUtcTicks $attemptObservation.tracked_ticks
+                if($UseManagedJob){
+                    $launcherProcess.Kill($true)
+                    $launcherProcess.WaitForExit()
+                }else{
+                    Stop-ManagedSolverProcesses -ProcessIds $attemptObservation.tracked_ids `
+                        -ExpectedStartedAtUtcTicks $attemptObservation.tracked_ticks
+                }
                 throw 'COMSOL_PHYSICAL_MEMORY_DANGER: owned attempt stopped; Compute is not retried.'
             }
         }
         try {
         try {
-            Register-HostResourceProcess -Lease $resourceLease -ProcessId $launcherProcess.Id | Out-Null
+            if(-not$UseManagedJob){
+                Register-HostResourceProcess -Lease $resourceLease -ProcessId $launcherProcess.Id | Out-Null
+            }
         } catch {
             # Do not leave an unregistered solver running if ownership publication fails.
             if (-not $launcherProcess.HasExited) {
@@ -451,11 +467,20 @@ throw "LiveLink task did not create its report after $StartupAttempts clean star
         $hostRelease.error = $_.Exception.Message
         $closeoutFailure = $_
     }
+    $jobProof=$null
+    if($UseManagedJob){
+        try{
+            Write-RepositoryJobCompletion -HostRelease $hostRelease
+            $jobProof=(Get-Content -LiteralPath (Join-Path $script:RepositoryJobState.directory 'stopped.json') -Raw|ConvertFrom-Json -AsHashtable).job
+        }
+        catch{if($null-eq$closeoutFailure){$closeoutFailure=$_}}
+    }
     if ($completionFile) {
         $temporaryCompletion = $completionFile + '.' + [guid]::NewGuid().ToString('N') + '.tmp'
         try {
             $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($completionFile))
             $receipt = @{schema_version=1;role='comsol_launcher_completion';run_id=$RunId;operations=@($launcherCompletions.ToArray());host_release=$hostRelease;runtime_storage=$runtimeStorage}
+            if($null-ne$jobProof){$receipt.job=$jobProof}
             [IO.File]::WriteAllText($temporaryCompletion, ($receipt | ConvertTo-Json -Depth 30), [Text.UTF8Encoding]::new($false))
             [IO.File]::Move($temporaryCompletion, $completionFile)
         } catch {

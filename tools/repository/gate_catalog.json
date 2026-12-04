@@ -3109,6 +3109,17 @@
           },
           {
             "matches": [
+              {"regex": "^src/msplatform/(?:execution/(?:windows_job(?:_worker)?\\.py|resources/(?:windows_job_support|rf_job_owner)\\.ps1)|adapters/comsol/launcher/(?:rf_mass_filter_scan|run_comsol_r2025b)\\.ps1)$", "reason": "windows_job_owner_changed"}
+            ],
+            "modules": [
+              "tests/execution/test_windows_job.py",
+              "tests/execution/test_windows_job_wire.py",
+              "tests/execution/test_windows_job_mass.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
               {
                 "exact": "tests/contracts/test_support/ip_mr_sampled_field_fixture.py",
                 "reason": "sampled_ip_mr_installed_fixture_changed"

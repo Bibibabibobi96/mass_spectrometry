@@ -1,5 +1,14 @@
 # RF多极杆离子光学项目状态
 
+RF mass COMSOL 的原生创建点显式采用公共 Windows Job 绑定：创建即纳管，真实 Host／Store
+登记与 PID／出生 ACK 后恢复，组完全退出及同一 Host 释放后才允许精确停写回执重放。
+这一软件接线保留原科学输入、预算、数值参数和日志，不接 finite 或改变 CSV 生产行为。
+缺少完整收据的父控制器故障继续保留未确认保护；当前仅有惰性 Windows 验证，未运行商业软件。
+机制与外部服务限制见[公共 COMSOL 实现](../../../../../docs/COMSOL_BACKEND.md#windows-job-停写边界)。
+Windows 惰性定向为 Job／Store 合同 7、真实 Host／Store wire 6、旧绑定回归 3 和 mass 消费者合同 1，
+共 17 项通过、0 skip。覆盖先退根／晚写后代、未创建、拒绝 ACK、执行中／已停但缺完整收据、
+重放幂等及原回执兼容；不将测试进程的受控清理算作生产停写或商业验收。
+
 有限输运和已记录比较的退出观测由 `applications.rf_exit_diagnostic` 发布。结果保存选中事件、母群与源 SHA，
 共享坐标和直方图边界沿原计算。显式无出口时只写 not_applicable 回执，原记录保持可复查。
 

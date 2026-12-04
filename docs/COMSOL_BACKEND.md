@@ -267,6 +267,26 @@ avoids copying a large raw field and does not make capacity protection transitiv
 for unrelated product types. Failed derivations preserve owned partial evidence;
 they never adopt or retire borrowed inputs.
 
+## Windows Job 停写边界
+
+显式选择 RF mass COMSOL 时，公共执行层用 `windows_job` 在 `CreateProcessW` 的
+`JOB_LIST` 属性中绑定 Job，并挂起主线程。实际内层 solver Host owner 取得自己的阶段租约后，
+Store 绑定 token、PID 与出生身份；匹配 ACK 后才恢复线程。Job 不继承、不允许 breakaway，
+真实 Job 活动数归零和原 root 退出才能产生原生停写事实。可选实现只在选中此动作时加载，
+普通编译、分析和无商业工具的安装不导入 Win32 Job 模块。
+
+`native_job_requirements` 将本次 nonce 与 Store binding 固定；恢复必须同时核对同一 Job 证明、
+worker 身份和原 Host 释放收据。未创建、已挂起未执行且清空、执行后清空分别记录；已启动但
+无完整收据时保留 active binding、claim 和容量预留，不能凭 Job 名称消失或外层退出回收。
+不可变输入的 OS guard 独立持有至原 Job worker 的内核清空事实，不能由 Store 行存在代替。
+外层 broker 不取得轻租约，内层沿原 prepare／solver／postprocess 转换，避免阻挡自己的 heavy 准入。
+
+这是基于 Microsoft [扩展创建属性](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-updateprocthreadattribute)
+和 [Job API](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects) 的项目实现。
+适用范围为普通 `CreateProcess` 后代；外部服务和 `Win32_Process.Create` 不自动成为成员，
+不能据此宣称已验证商业 COMSOL 的全部委派行为。当前只接 RF mass 的唯一 launcher 创建点；
+finite 和其他调用保持各自现状。惰性 Windows 证据不授予商业求解、物理或 Formal 资格。
+
 ## 正式启动入口
 
 `../../src/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1`是共享LiveLink任务入口；允许的软件版本和调用命令只以仓库根

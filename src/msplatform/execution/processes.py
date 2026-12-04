@@ -215,6 +215,24 @@ def _invoke_process_owner(context, request, resource_name, interpret):
     return receipt
 
 
+def run_job_bound_worker(context: ExecutionContext, *, executable: Path, arguments: Sequence[str],
+        working_directory: Path, run_directory: Path, stdout_path: Path, stderr_path: Path,
+        environment: Mapping[str, str], run_id: str,
+        immutable_input_records: Sequence[Mapping[str, Any]] = ()) -> dict[str, Any]:
+    """Broker a selected inner Job/grant without holding an outer light lease."""
+    from msplatform.execution.native_artifact_controls import current_native_artifact_scope
+    scope = current_native_artifact_scope()
+    if scope is None:
+        raise ValueError('Job worker requires its protected native Store scope')
+    request = _prepare_process_request(context, executable=executable, arguments=arguments,
+        working_directory=working_directory, run_directory=run_directory, stdout_path=stdout_path,
+        stderr_path=stderr_path, usage_path=run_directory/'logs/job_owner.usage.json',
+        role='COMSOL',stage='solver',run_id=run_id,limits=None,environment=environment,
+        immutable_input_records=immutable_input_records)
+    request.update(native_artifact_operation_id='comsol-mass-launcher',containment='windows_job_v1')
+    return _invoke_native_artifact_owner(context,request,scope,_interpret_process_result,'rf_job_owner.ps1')
+
+
 def _read_native_control_json(path):
     """Read an atomically published control record through transient Windows replace locks."""
     for attempt in range(100):
@@ -235,6 +253,8 @@ def _invoke_native_artifact_owner(context, request, scope, interpret, resource_n
     nonce = uuid4().hex
     prefix = work / ("native-control-" + nonce)
     paths = {name: str(prefix.with_suffix("." + name + ".json")) for name in ("host", "ack", "worker", "worker-ack", "receipt")}
+    if request.get('containment') == 'windows_job_v1':
+        paths['job_owner'] = str(prefix.with_suffix('.job-owner.json'))
     def publish(name, data):
         path = Path(paths[name])
         temporary = path.with_suffix(path.suffix + ".tmp")
@@ -279,6 +299,8 @@ def _invoke_native_artifact_owner(context, request, scope, interpret, resource_n
                 owner = acquired_host_owner(context.host_state_path, host["token"])
                 common = dict(host_state_path=context.host_state_path, host_token=host["token"], host_owner=owner,
                               claim_ids=scope["claim_ids"], reservation_ids=scope["reservation_ids"])
+                if request.get('containment') == 'windows_job_v1':
+                    common['job_requirement'] = dict(schema_version=1,kind='windows_job_v1',nonce=nonce)
                 if group:
                     binding_id = scope["store"].bind_native_group_controls(scope["run_id"],
                         operation_ids=tuple(row["operation_id"] for row in request["specifications"]), **common)
@@ -310,8 +332,13 @@ def _invoke_native_artifact_owner(context, request, scope, interpret, resource_n
                         raise ValueError("native registration status differs")
                 worker_recorded = True
                 if updated:
-                    publish("worker-ack", {"nonce": nonce, "binding_id": binding_id, "attempts": [dict(operation_id=name, attempt=attempt, process_id=pid, started_at_utc_ticks=birth)
-                                 for name, attempt, pid, birth in sorted(group_recorded)]})
+                    acknowledgement = {"nonce": nonce, "binding_id": binding_id, "attempts": [dict(operation_id=name, attempt=attempt, process_id=pid, started_at_utc_ticks=birth)
+                                 for name, attempt, pid, birth in sorted(group_recorded)]}
+                    if request.get('containment') == 'windows_job_v1':
+                        acknowledgement.update(process_id=worker['process_id'],
+                            started_at_utc_ticks=worker['started_at_utc_ticks'],
+                            job_started_at_utc_ticks=worker['job_started_at_utc_ticks'])
+                    publish('worker-ack',acknowledgement)
             time.sleep(0.02)
     except BaseException as error:
         failure = error

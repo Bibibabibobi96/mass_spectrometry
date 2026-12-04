@@ -22,7 +22,7 @@ function Invoke-RfMassFilterComsolScan {
     $NativeAttempted.Value=$true
     & (Join-Path $PackageRoot 'adapters/comsol/launcher/run_comsol_r2025b.ps1') @comsolLauncherParameters `
       -TaskScript $TaskScript -ReportPath $ReportPath -RunId $RunId -RunDir $RunDir -CompletionPath $CompletionPath `
-      -StartupAttempts 1 -StartupReportTimeoutSeconds 1200
+      -StartupAttempts 1 -StartupReportTimeoutSeconds 1200 -UseManagedJob
     if($LASTEXITCODE-ne 0){throw 'COMSOL RF+DC mass-filter scan failed.'}
   } finally { Restore-RunEnvironment -Names @('RFQUAD_SCAN_CONFIG','COMSOL_BOOTSTRAP_REPORT') -Snapshot $environment }
 }

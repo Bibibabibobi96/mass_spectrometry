@@ -43,6 +43,18 @@ function Get-MassFilterComsolWriterCompletion {
   $receipt=Get-Content -LiteralPath $launcherCompletion -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
   if($receipt.role-cne'comsol_launcher_completion'-or$receipt.run_id-cne$RunId){throw 'COMSOL mass-filter launcher identity differs.'}
   if($null-ne$receipt.host_release.error){throw "COMSOL mass-filter host release failed: $($receipt.host_release.error)"}
+  if($receipt.ContainsKey('job')-and$receipt.job.state-ceq'not_created'){
+    . (Join-Path $packageRoot 'execution/resources/windows_job_support.ps1')
+    $native=$env:MASS_SPECTROMETRY_NATIVE_JOB_CONTROL|ConvertFrom-Json -AsHashtable
+    $binding=Get-Content -LiteralPath $native.ack -Raw|ConvertFrom-Json -AsHashtable
+    if(@($receipt.operations).Count-ne0-or
+       -not(Test-RepositoryJobStopProof -Job $receipt.job -Native $native -Binding $binding)-or
+       $receipt.host_release.inherited-or$receipt.host_release.result.status-cne'released'-or
+       $receipt.host_release.result.token-cne$receipt.host_release.token){throw 'COMSOL mass-filter not-created proof differs.'}
+    # No started operation exists. The exact Job/Host release remains in the
+    # launcher and native Store receipts; do not invent an operation to use it.
+    return @{operations=@();resource_releases=@()}
+  }
   $releases=[Collections.Generic.List[object]]::new()
   Add-RfStoreResourceRelease -ResourceReleases $releases -ReleaseId 'comsol' -Receipt @{host_release=$receipt.host_release}
   $operations=@($receipt.operations|ForEach-Object{

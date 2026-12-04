@@ -117,7 +117,7 @@ def _read_worker_completion(session: RunSession, receipt: Path, run_id: str) -> 
 
 
 def _execute_worker(session: RunSession, *, script: Path, arguments: Sequence[str], run_id: str,
-                    input_paths: Sequence[Path]) -> dict[str, Any]:
+                    input_paths: Sequence[Path], use_job: bool = False) -> dict[str, Any]:
     package = dict(artifact_run_dir=str(session.artifact_run_dir), run_dir=str(session.run_dir),
         run_directory=str(session.run_dir), input_dir=str(session.input_dir), result_dir=str(session.result_dir),
         log_dir=str(session.log_dir), run_config=str(session.run_config),
@@ -146,19 +146,33 @@ def _execute_worker(session: RunSession, *, script: Path, arguments: Sequence[st
                 sources.enter_context(guarded_file_identity(Path(record["path"]),
                     expected_bytes=record["bytes"], expected_sha256=record["sha256"]))
             with tempfile.TemporaryDirectory(prefix="rf-store-worker-") as directory:
-                completed_process, _ = run_observed_process([str(session.context.powershell_executable),
+                stdout_path = (session.declare_file(session.log_dir/'job_worker.stdout.log','required_evidence')
+                               if use_job else Path(directory)/'stdout.log')
+                stderr_path = (session.declare_file(session.log_dir/'job_worker.stderr.log','required_evidence')
+                               if use_job else Path(directory)/'stderr.log')
+                command = [str(session.context.powershell_executable),
                     "-NoProfile", "-NonInteractive", "-File", str(script), *arguments,
-                    "-StoreWorkerRequest", str(request)], cwd=session.run_dir,
-                    stdout=Path(directory) / "stdout.log", stderr=Path(directory) / "stderr.log",
-                    environment_overrides=session.environment)
-                stdout = (Path(directory) / "stdout.log").read_text(encoding="utf-8", errors="replace")
-                stderr = (Path(directory) / "stderr.log").read_text(encoding="utf-8", errors="replace")
+                    "-StoreWorkerRequest", str(request)]
+                if use_job:
+                    from msplatform.execution.processes import run_job_bound_worker
+                    run_job_bound_worker(session.context,executable=session.context.powershell_executable,
+                        arguments=command[1:],working_directory=session.run_dir,run_directory=session.artifact_run_dir,
+                        stdout_path=stdout_path,stderr_path=stderr_path,
+                        environment=session.environment,run_id=run_id,immutable_input_records=records)
+                    returncode=0
+                else:
+                    completed_process, _ = run_observed_process(command, cwd=session.run_dir,
+                        stdout=stdout_path, stderr=stderr_path,
+                        environment_overrides=session.environment)
+                    returncode=completed_process.returncode
+                stdout = stdout_path.read_text(encoding="utf-8", errors="replace")
+                stderr = stderr_path.read_text(encoding="utf-8", errors="replace")
             if stdout:
                 sys.stdout.write(stdout)
             if stderr:
                 sys.stderr.write(stderr)
-            if completed_process.returncode:
-                raise RuntimeError(f"RF worker failed with exit {completed_process.returncode}")
+            if returncode:
+                raise RuntimeError(f"RF worker failed with exit {returncode}")
     except RuntimeError as error:
         failure = error
     try:

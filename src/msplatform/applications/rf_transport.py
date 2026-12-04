@@ -41,7 +41,9 @@ _NATIVE_WORKERS = {
         'mode': 'mass_filter_reference', 'role': 'SIMION', 'stage': 'prepare',
         'software': ['SIMION 2020', 'Python 3.11']},
     'mass-filter-comsol': {'script': 'applications/resources/rf_mass_filter_comsol_stage.ps1',
-        'dependencies': ('applications/resources/rf_comsol_numerics.ps1', 'adapters/comsol/launcher/rf_mass_filter_scan.ps1'),
+        'dependencies': ('applications/resources/rf_comsol_numerics.ps1', 'adapters/comsol/launcher/rf_mass_filter_scan.ps1',
+            'adapters/comsol/launcher/run_comsol_r2025b.ps1','execution/resources/windows_job_support.ps1',
+            'execution/windows_job.py','execution/windows_job_worker.py','execution/resources/rf_job_owner.ps1'),
         'mode': 'mass_filter_reference', 'role': 'COMSOL', 'stage': 'solver',
         'software': ['COMSOL 6.4', 'MATLAB R2025b', 'Python 3.11']},
 }
@@ -326,7 +328,8 @@ def _run_native(workflow: str, arguments: Sequence[str], *, context: ExecutionCo
         run_id=run_id, payload=dict(capability=selected["mode"], solver=selected["role"].lower(), arguments=list(arguments)),
         committed_new_bytes=limits["transient_run_directory_bytes"], commitment_inputs=commitments,
         retention=retention, expected_operation_ids=(), operation_dependencies={},
-        action=partial(_execute_worker, script=script, arguments=arguments, run_id=run_id, input_paths=paths),
+        action=partial(_execute_worker, script=script, arguments=arguments, run_id=run_id, input_paths=paths,
+            use_job=workflow == 'mass-filter-comsol'),
         action_record=file_record(Path(_execute_worker.__code__.co_filename).resolve(), "required_evidence"),
         expected_relative_paths=("inputs/store_worker_request.json", "results/store_worker_completion.json"),
         use_short_execution_path=True, completion_api=no_particle_batch_completion_api)
