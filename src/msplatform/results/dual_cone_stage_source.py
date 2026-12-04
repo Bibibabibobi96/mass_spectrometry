@@ -194,7 +194,10 @@ def require_trajectory_product(reference: Mapping | OpenedArtifact) -> OpenedArt
         raise ValueError("trajectory product does not belong to dual-cone SIMION transport")
     for name in ("metrics", "preparation_receipt"):
         product.data_path(name)
-    if "particle_data_execution_json" in product.data_records:
+    records = product.data_records
+    if "source_release_receipt" in records:
+        product.data_path("source_release_receipt")
+    if "particle_data_execution_json" in records:
         from msplatform.results.particle_data import read_particle_data
 
         directory = product.data_path("particle_data_execution_json").parent
@@ -205,6 +208,7 @@ def require_trajectory_product(reference: Mapping | OpenedArtifact) -> OpenedArt
         read_particle_data(directory)
     else:
         # Read explicitly supplied old retained results; never synthesize the CSV.
-        for name in ("final_state", "source_csv"):
-            product.data_path(name)
+        product.data_path("final_state")
+        if "source_release_receipt" not in records:
+            product.data_path("source_csv")
     return product

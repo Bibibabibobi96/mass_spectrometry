@@ -219,9 +219,13 @@ def _collect_transport_result(
     if canonical_result is not None:
         for name in canonical_names:
             session.declare_file(session.result_dir / "particle_data" / name, "required_evidence")
-    import csv
-    with (prepared / "input/cylindrical_particle_source.csv").open(encoding="utf-8", newline="") as stream:
-        source_particle_ids = [int(row["particle_id"]) for row in csv.DictReader(stream)]
+    from msplatform.applications.sds_preparation import read_sds_source_states
+
+    source_rows, source_receipt = read_sds_source_states(prepared / "input/cylindrical_particle_source.json")
+    recorded_release = json.loads((prepared / "input/cylindrical_particle_source_receipt.json").read_text(encoding="utf-8"))
+    if source_receipt != recorded_release:
+        raise ValueError("prepared source release differs from the frozen author")
+    source_particle_ids = [row["particle_id"] for row in source_rows]
     metrics, _transmitted = analyze_transport_flight(
         session,
         workbench=iob,
@@ -244,9 +248,7 @@ def _collect_transport_result(
     data = dict(
         metrics=file_record(session.canonical_path(metrics_path), "required_evidence"),
         preparation_receipt=records["preparation_receipt"],
-        source_csv=file_record(
-            session.canonical_path(prepared / "input/cylindrical_particle_source.csv"), "required_evidence"
-        ),
+        source_release_receipt=records["prepared_cylindrical_particle_source_receipt"],
     )
     if canonical_result is not None:
         from msplatform.contracts.rigid_transform import RigidTransform
@@ -254,8 +256,8 @@ def _collect_transport_result(
         from msplatform.execution.executable_identity import windows_binary_version
         from msplatform.results.particle_data import read_particle_data, write_particle_data
 
-        with (prepared / "input/cylindrical_particle_source.csv").open(encoding="utf-8", newline="") as stream:
-            source_rows = list(csv.DictReader(stream))
+        import csv
+
         if "source_world" not in plan:
             raise ValueError("canonical result requires resolved source placement")
         world = RigidTransform.from_contract(plan["source_world"])
@@ -912,7 +914,6 @@ def _prepare_execution_inputs(session, *, request, selected_plan, model_projecti
         "physics_nitrogen.json", "physics_sds_model.json", "physics_reference.json", "physics_nitrogen_transport_300k.json",
         "ion_transport_science_resolved.json",
         "cylindrical_particle_source.json",
-        "cylindrical_particle_source.csv",
         "cylindrical_particle_source_receipt.json",
         "placement.json", "source_to_device.json",
     )

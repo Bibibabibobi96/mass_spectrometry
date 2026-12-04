@@ -118,7 +118,9 @@ class PublicSdsStoreTests(unittest.TestCase):
                 elif 'fly' in args:
                     from msplatform.applications.native_tracing import compile_sds_inputs, _assembly
                     plan=compile_sds_inputs(loaded.to_dict(),_assembly(loaded.to_dict()))
-                    with (run/'transport/input/cylindrical_particle_source.csv').open(newline='') as stream:source_rows=list(csv.DictReader(stream))
+                    from msplatform.particle_release.release import generate_release_states
+                    source_rows=generate_release_states(json.loads(
+                        (run/'transport/input/cylindrical_particle_source.json').read_text(encoding='utf-8')))
                     world,_=source_placement(plan['source'],device_placement(plan['resolved'],plan['numerics'],plan['placement']),source_to_device=plan['source_to_device'])
                     projected=transform_source_rows(source_rows,world);output=run/'transport/results';lines=[]; samples=[];finals=[]
                     for index,item in enumerate(projected,1):
@@ -151,7 +153,7 @@ class PublicSdsStoreTests(unittest.TestCase):
             self.assertEqual(result['run_state']['publication_status'],'ready')
             self.assertEqual(set(result['provenance']['stages']),{'geometry','model','fields','trace'})
             self.assertEqual(result['summary']['data_integrity']['detector_observation']['status'],'not_requested')
-            for name in ('trajectory_samples.csv', 'particle_final_state.csv'):
+            for name in ('cylindrical_particle_source.csv', 'trajectory_samples.csv', 'particle_final_state.csv'):
                 self.assertFalse(list((root/'store').rglob(name)), name)
             self.assertEqual(len(calls),first_calls)
             self.assertTrue(all(stage['reused'] for stage in repeated['provenance']['stages'].values()))

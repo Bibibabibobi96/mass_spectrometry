@@ -1,14 +1,13 @@
 """Prepare declared SDS physical controls, without a solver or execution owner."""
 from __future__ import annotations
 from contextlib import ExitStack, contextmanager
-import csv
 import hashlib
 from importlib.resources import files
 from typing import Any
 from msplatform.io.manifest_records import freeze_file
-from msplatform.io.file_identity import file_sha256
+from msplatform.io.file_identity import canonical_json_sha256, file_sha256
 from msplatform.contracts.particle_physics import REFERENCE_DATASET_SHA256, kinetic_energy_ev
-from msplatform.particle_release.release import materialize_release_from_file
+from msplatform.particle_release.release import generate_release_states
 from msplatform.particle_release.source_rows import transform_source_rows
 from msplatform.adapters.simion.particle_source_wire import render_standard_beams, render_source_states
 from msplatform.adapters.simion import dual_cone_geometry, dual_cone_grid
@@ -147,6 +146,27 @@ def prepare_uniform_inputs(request: SDSUniformInputPreparationRequest, *, artifa
                                             physical_model="prescribed_uniform_rear_sds",
                                             uniform_spec_path=paths["uniform_spec_path"])
 
+def read_sds_source_states(source_spec_path: Path) -> tuple[list[dict], dict]:
+    """Derive exact author-frame states and receipt from the frozen release."""
+    spec = _load(source_spec_path, "repository_particle_release")
+    rows = generate_release_states(spec)
+    ordered_ids = [row["particle_id"] for row in rows]
+    return rows, {
+        "schema_version": 1,
+        "role": "sds_source_release_receipt",
+        "status": "generated",
+        "frame_id": spec["frame_id"],
+        "particle_count": len(rows),
+        "mother_particle_count": spec["mother_particle_count"],
+        "release_spec": spec,
+        "release_spec_sha256": canonical_json_sha256(spec),
+        "state_identity": {
+            "ordered_particle_ids_sha256": canonical_json_sha256(ordered_ids),
+            "canonical_states_sha256": canonical_json_sha256(rows),
+        },
+    }
+
+
 def _materialize_gas_source(
     *,
     frozen: Path,
@@ -179,14 +199,12 @@ def _materialize_gas_source(
         if z_max >= float(first_cone["aperture_reference_z_mm"]):
             raise ValueError("cylindrical source must remain upstream of the first cone inside the PA")
 
-    source_csv = frozen / "cylindrical_particle_source.csv"
     source_receipt = frozen / "cylindrical_particle_source_receipt.json"
-    receipt = materialize_release_from_file(source_spec_path, source_csv, source_receipt)
+    source_rows, receipt = read_sds_source_states(source_spec_path)
+    source_receipt.write_text(json.dumps(receipt, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     offset_x, offset_y, offset_z = device_to_workbench_offsets(numerics)
     beams: list[dict[str, Any]] = []
     states: list[dict[str, Any]] = []
-    with source_csv.open(encoding="utf-8", newline="") as stream:
-        source_rows = list(csv.DictReader(stream))
     projected = transform_source_rows(source_rows, world) if registration is not None else None
     local_rows = transform_source_rows(source_rows, registration) if registration is not None else None
     from msplatform.adapters.simion.dual_cone_geometry import compile_geometry_grid
@@ -243,7 +261,7 @@ def _materialize_gas_source(
     states_path = solver / "gas_source_states.lua"
     fly2.write_text(render_standard_beams(beams), encoding="utf-8")
     states_path.write_text(render_source_states(states), encoding="utf-8")
-    return fly2, states_path, receipt
+    return fly2, states_path, receipt, [row["particle_id"] for row in source_rows]
 
 def _materialize_preparation(
     *, output_dir,
@@ -424,21 +442,18 @@ def _materialize_preparation(
             name: freeze_file(validated_sds_root / name, solver / "collision_sds" / name) for name in SDS_FILES
         }
         inputs["gas_field_manifest_identity"] = manifest
-        source_fly2, source_states, source_receipt = _materialize_gas_source(
+        frozen_source_spec = frozen / "cylindrical_particle_source.json"
+        inputs["cylindrical_particle_source_spec"] = freeze_file(source_spec_path, frozen_source_spec)
+        source_fly2, source_states, source_receipt, source_particle_ids = _materialize_gas_source(
             frozen=frozen,
             solver=solver,
             resolved=resolved,
             gas_science=gas_science,
             numerics=numerics,
-            source_spec_path=source_spec_path,
+            source_spec_path=frozen_source_spec,
             source_world=source_world, source_registration=source_registration,
         )
         inputs["gas_flow_science"] = freeze_file(gas_science_path, frozen / "gas_flow_science.json")
-        inputs["cylindrical_particle_source_spec"] = freeze_file(source_spec_path, frozen / "cylindrical_particle_source.json")
-        inputs["cylindrical_particle_source_csv"] = {
-            "path": str((frozen / "cylindrical_particle_source.csv").resolve()),
-            "sha256": file_sha256(frozen / "cylindrical_particle_source.csv"),
-        }
         inputs["cylindrical_particle_source_receipt"] = {
             "path": str((frozen / "cylindrical_particle_source_receipt.json").resolve()),
             "sha256": file_sha256(frozen / "cylindrical_particle_source_receipt.json"),
@@ -447,10 +462,8 @@ def _materialize_preparation(
         inputs["particle_fly2"] = {"path": str(source_fly2), "sha256": file_sha256(source_fly2)}
         inputs["source_states"] = {"path": str(source_states), "sha256": file_sha256(source_states)}
 
-    source_particle_ids = [1]
-    if mode == "gas_assisted_transport":
-        with (frozen / "cylindrical_particle_source.csv").open(encoding="utf-8", newline="") as stream:
-            source_particle_ids = [int(row["particle_id"]) for row in csv.DictReader(stream)]
+    if mode != "gas_assisted_transport":
+        source_particle_ids = [1]
 
     run_config = solver / "run_config.lua"
     run_config.write_text(

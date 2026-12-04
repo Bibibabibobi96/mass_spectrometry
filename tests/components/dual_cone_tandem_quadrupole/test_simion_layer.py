@@ -110,10 +110,9 @@ class SavedFlySourcePreparationTests(unittest.TestCase):
                 self.assertNotIn("pa_cache_identity", receipt["inputs"])
                 self.assertEqual(list((root / "prepared").rglob("*.gem")), [])
                 self.assertEqual(list((root / "prepared").rglob("*.pa*")), [])
-                source_csv = root / "prepared/input/cylindrical_particle_source.csv"
-                with source_csv.open(newline="") as stream:
-                    rows = list(csv.DictReader(stream))
-                self.assertEqual(len(rows), load(values["source_spec_path"])["mother_particle_count"])
+                source_identity = receipt["inputs"]["cylindrical_particle_source_receipt"]["identity"]
+                self.assertEqual(source_identity["particle_count"], load(values["source_spec_path"])["mother_particle_count"])
+                self.assertFalse(list((root / "prepared").rglob("cylindrical_particle_source.csv")))
                 for name, record in receipt["inputs"]["simion_official_collision_sds"].items():
                     self.assertEqual(Path(record["frozen_path"]).read_bytes(), (sds / name).read_bytes())
                 science["electric_field"]["stage_1"]["rf_amplitude_v_zero_to_peak_per_group"] += 1
@@ -616,7 +615,9 @@ print('DETACHED_DUAL_CONE_PREPARE=PASS MODES=2')
                 self.assertEqual(set(record), {"source_path", "frozen_path", "sha256", "bytes"})
                 self.assertEqual(file_sha256(Path(record["frozen_path"])), record["sha256"])
             source_receipt = receipt["inputs"]["cylindrical_particle_source_receipt"]["identity"]
-            self.assertEqual(source_receipt["role"], "repository_particle_release")
+            self.assertEqual(source_receipt["role"], "sds_source_release_receipt")
+            self.assertEqual(source_receipt["status"], "generated")
+            self.assertNotIn("state_table", source_receipt)
             self.assertEqual(source_receipt["release_spec"]["geometry"]["shape"], "cylinder")
             self.assertEqual(source_receipt["particle_count"], 100)
             fly2 = Path(receipt["inputs"]["particle_fly2"]["path"])

@@ -359,7 +359,6 @@ print('DUAL_CONE_OUTSIDE_INSTANCE_CENSUS=PASS')
                 self.assertEqual([int(row["splat"]) for row in rows], [0, 3] if mode == "gas_assisted_transport" else [0])
 
     def test_actual_source_birth_and_workbench_projection_keep_complete_mother(self):
-        import csv
         from tests.contracts.test_support.dual_cone_transport import request, CONFIG
         from msplatform.applications.sds_preparation import _materialize_gas_source
 
@@ -374,7 +373,7 @@ print('DUAL_CONE_OUTSIDE_INSTANCE_CENSUS=PASS')
             frozen.mkdir()
             solver = root / "solver"
             solver.mkdir()
-            fly2, states, _ = _materialize_gas_source(
+            fly2, states, _, _ = _materialize_gas_source(
                 frozen=frozen,
                 solver=solver,
                 resolved=values["resolved"],
@@ -382,8 +381,10 @@ print('DUAL_CONE_OUTSIDE_INSTANCE_CENSUS=PASS')
                 numerics=values["numerics"],
                 source_spec_path=path,
             )
-            with (frozen / "cylindrical_particle_source.csv").open(newline="") as stream:
-                rows = list(csv.DictReader(stream))
+            from msplatform.particle_release.release import generate_release_states
+
+            rows = generate_release_states(json.loads(path.read_text(encoding="utf-8")))
+            self.assertFalse((frozen / "cylindrical_particle_source.csv").exists())
             self.assertEqual(len(rows), 100)
             self.assertEqual([int(row["particle_id"]) for row in rows], list(range(1, 101)))
             expected = []

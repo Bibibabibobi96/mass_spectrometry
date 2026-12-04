@@ -54,10 +54,9 @@ class DualConeParticleDataTests(unittest.TestCase):
             prepared = root / "prepared"
             (prepared / "input").mkdir(parents=True)
             (prepared / "results").mkdir()
-            with (prepared / "input/cylindrical_particle_source.csv").open("w", newline="", encoding="utf-8") as stream:
-                writer = csv.DictWriter(stream, fieldnames=list(row))
-                writer.writeheader()
-                writer.writerow(row)
+            source_receipt = dict(role="sds_source_release_receipt", particle_count=1)
+            receipt_path = prepared / "input/cylindrical_particle_source_receipt.json"
+            receipt_path.write_text(json.dumps(source_receipt), encoding="utf-8")
             class Session:
                 result_dir = root / "result"
                 context = type("Context", (), {"tools": {"simion": root / "inert-simion.exe"}})()
@@ -68,7 +67,8 @@ class DualConeParticleDataTests(unittest.TestCase):
                     return Path(path)
             session = Session()
             from msplatform.io.manifest_records import file_record
-            source_records = {"preparation_receipt": {}}
+            source_records = {"preparation_receipt": {},
+                              "prepared_cylindrical_particle_source_receipt": file_record(receipt_path, "required_evidence")}
             for name, value in (("placement", world.to_contract()), ("source_to_device", registration)):
                 path = prepared / "input" / (name + ".json")
                 path.write_text(json.dumps(value), encoding="utf-8")
@@ -85,6 +85,7 @@ class DualConeParticleDataTests(unittest.TestCase):
                         writer.writerows(rows)
                 return {"terminal_evidence": facts}, []
             with patch("msplatform.applications.dual_cone_native.analyze_transport_flight", inert_track), \
+                    patch("msplatform.applications.sds_preparation.read_sds_source_states", return_value=([row], source_receipt)), \
                     patch("msplatform.execution.executable_identity.windows_binary_version", return_value="inert"):
                 result = _collect_transport_result(session, prepared=prepared, records=source_records,
                     plan={"source_count": 1, "placement": world.to_contract(), "source_to_device": registration,

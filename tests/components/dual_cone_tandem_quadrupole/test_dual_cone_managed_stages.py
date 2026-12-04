@@ -446,7 +446,7 @@ class ManagedIndependentStagesTests(unittest.TestCase):
             self.assertEqual(changed_trajectory.metadata["execution_count"], 100)
             self.assertEqual(changed_trajectory.metadata["mother_count"], 100)
             self.assertNotEqual(
-                trajectory.data_path("source_csv").read_bytes(), changed_trajectory.data_path("source_csv").read_bytes()
+                trajectory.data_path("source_release_receipt").read_bytes(), changed_trajectory.data_path("source_release_receipt").read_bytes()
             )
             configuration = changed_trajectory.manifest_location.parent / "transport/solver/simion/run_config.lua"
             self.assertIn("trajectory_sample_interval_us=2", configuration.read_text())

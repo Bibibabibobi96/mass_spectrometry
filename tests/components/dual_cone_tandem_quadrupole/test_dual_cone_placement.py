@@ -185,16 +185,18 @@ print('INSTALLS='..installs..' SEEDS='..#seeds)
                     extra.update(source_world=world,source_registration=local)
                 frozen,solver = root/name/'input',root/name/'solver'
                 frozen.mkdir(parents=True);solver.mkdir()
-                _,states,_ = _materialize_gas_source(frozen=frozen,solver=solver,resolved=values['resolved'],
+                _,states,_,_ = _materialize_gas_source(frozen=frozen,solver=solver,resolved=values['resolved'],
                     numerics=values['numerics'],gas_science=json.loads((CONFIG/'gas_flow_science.json').read_text()),
                     source_spec_path=release,**extra)
                 runs.append((frozen,states))
-            self.assertEqual((runs[0][0]/'cylindrical_particle_source.csv').read_bytes(),
-                             (runs[1][0]/'cylindrical_particle_source.csv').read_bytes())
-            with (runs[1][0]/'cylindrical_particle_source.csv').open(newline='') as stream:
-                rows = list(csv.DictReader(stream))
+            from msplatform.particle_release.release import generate_release_states
+
+            self.assertEqual((runs[0][0]/'cylindrical_particle_source_receipt.json').read_bytes(),
+                             (runs[1][0]/'cylindrical_particle_source_receipt.json').read_bytes())
+            self.assertFalse(list(root.rglob('cylindrical_particle_source.csv')))
+            rows = generate_release_states(json.loads(release.read_text(encoding='utf-8')))
             self.assertEqual(len(rows),100)
-            self.assertEqual({row['charge_state'] for row in rows}, {'-1'})
+            self.assertEqual({row['charge_state'] for row in rows}, {-1})
             self.assertEqual((runs[1][1].parent/'gas_source.fly2').read_text().count('charge = -1,'),100)
             assertions = ['local states=dofile('+json.dumps(str(runs[1][1]))+')','local count=0;for _ in pairs(states)do count=count+1 end;assert(count==100)']
             for row in rows:
