@@ -189,7 +189,7 @@ $package=@{artifact_run_dir=$env:RF_TEST_PARENT;run_dir=$env:RF_TEST_PARENT;run_
  native_path_preparation=@{calls=0;elapsed_seconds=0.0;transport_bytes=0L}}
 $continuation=$null;$fieldContext=$null;$hostExecutionLease=$null;$hostExecutionOutcome='failed';$writerCompletionUnknown=$false
 $hostReleaseState=@{released=$false;completion=$null};$nativePreparation=[Collections.Generic.List[object]]::new();$deferFinalization=$false
-$resultDir=Join-Path $env:RF_TEST_PARENT 'results';$logDir=Join-Path $env:RF_TEST_PARENT 'logs';$candidateDir=Join-Path $env:RF_TEST_PARENT 'simion'
+$resultDir=Join-Path $env:RF_TEST_PARENT 'results';$logDir=Join-Path $env:RF_TEST_PARENT 'logs';$RunDirectory=Join-Path $env:RF_TEST_PARENT 'simion'
 $ResultPath=Join-Path $env:RF_TEST_PARENT 'results/native-result.json'
 $package.result_dir=$resultDir
 $storeRequest=@{run_id=$RunId;result_path=$ResultPath;package=$package}
