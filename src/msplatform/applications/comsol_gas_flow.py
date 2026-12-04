@@ -9,12 +9,14 @@ from typing import Any, Mapping
 from uuid import uuid4
 
 from msplatform.adapters.comsol import gas_flow as native
+from msplatform.adapters.comsol.tool_paths import comsol_tool_paths
 from msplatform.components.dual_cone_tandem_quadrupole import gas_flow_request
 from msplatform.components.dual_cone_tandem_quadrupole.gas_field_validation import validate_gas_field
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.owner import run_managed_stage
 from msplatform.execution.stage_policy import read_stage_policy
+from msplatform.io.executable_files import missing_executable_files
 from msplatform.io.manifest_records import file_record
 from msplatform.results.artifacts import OpenedArtifact
 from msplatform.results.gas_field import read_gas_field
@@ -90,10 +92,9 @@ def solve_axisymmetric_gas_flow(
     it does not invent a missing solver checkpoint.
     """
     request = gas_flow_request.resolve_gas_flow_request(baseline_path, geometry_path, science_path, numerics_path, environment_path)
-    for name in ("comsol_launcher", "matlab_root"):
-        path = context.tools.get(name)
-        if path is None or not (path.is_dir() if name == "matlab_root" else path.is_file()):
-            raise ValueError("Gas flow requires explicit available tool: " + name)
+    missing = missing_executable_files(comsol_tool_paths(context.tools))
+    if missing:
+        raise ValueError("Gas flow requires explicit available tool: " + ", ".join(missing))
     parent = native.read_gas_model(resume, request["inputs"]) if resume is not None else None
     stage, authority = read_stage_policy(context, "solve_gas_flow", required_roles=("solver_native_binary",))
     if stage.get("runtime", {}):

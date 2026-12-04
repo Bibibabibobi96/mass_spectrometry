@@ -346,6 +346,31 @@ class GasFlowCapabilityTests(unittest.TestCase):
 
 
 class GasFlowOwnerTests(unittest.TestCase):
+    def test_selects_livelink_and_rejects_empty_matlab_root_before_run_policy(self):
+        import sys
+        from types import SimpleNamespace
+        from msplatform.applications.comsol_gas_flow import solve_axisymmetric_gas_flow
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            other = root / "not-selected" / "simion.exe"
+            context = SimpleNamespace(tools={
+                "comsol_launcher": Path(sys.executable), "matlab_root": root, "simion": other,
+            })
+            is_file = Path.is_file
+
+            def check(path, *args, **kwargs):
+                if path == other:
+                    raise AssertionError("gas flow checked an unselected solver")
+                return is_file(path, *args, **kwargs)
+
+            with patch.object(Path, "is_file", check), \
+                 patch("msplatform.applications.comsol_gas_flow.read_stage_policy",
+                       side_effect=AssertionError("missing tool reached runtime policy")), \
+                 self.assertRaisesRegex(ValueError, "requires explicit available tool: matlab$"):
+                solve_axisymmetric_gas_flow(*input_paths(), context=context)
+
+
     @patch.dict(os.environ, {"MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN": ""})
     def test_public_operation_publishes_gas_data_and_failed_export_model_through_real_owner(self):
         import os
@@ -369,6 +394,9 @@ class GasFlowOwnerTests(unittest.TestCase):
                 helper = runtime.NormalOwnerTests()
                 capacity_policy = root / "fixture-capacity-policy.json"
                 capacity_policy.write_text(json.dumps(helper._policy()), encoding="utf-8")
+                matlab = root / "bin" / "matlab.exe"
+                matlab.parent.mkdir()
+                matlab.write_bytes(b"fixture path only; not executed")
                 context = replace(
                     helper._context(root), capacity_policy_path=capacity_policy,
                     tools=dict(comsol_launcher=Path(sys.executable), matlab_root=root)
