@@ -99,21 +99,29 @@ class TwoPrismSimionTrialTest(unittest.TestCase):
             contract["simion"]["native_corridor"]["response_voltage_groups"] = author_groups
         mirrors, endpoints = [0., -5900., -2500., 4100., 6000.], [100., 80., 0.]
         values = [v * scale for v in mirrors * 2 + [-27., -27., 0., 0., 0., 190., -186., 0., 0., 0.]]
-        oa = {"grounded_enclosure": {"component_electrode_id": 1, "local_pa_electrode_id": 1},
-              "repeller": {"component_electrode_id": 2, "local_pa_electrode_id": 2},
-              "grid_supports": [{"component_electrode_id": i, "local_pa_electrode_id": i} for i in (3, 4)],
-              "rings": []}
-        binding = dict(mode=mode, authority=dict(analyzer_electrode_voltages_v=values,
-                       assembly={"accelerator_resolved_electrodes": oa},
-                       component_voltages_v=[dict(component_namespace="accelerator", component_electrode_id=i,
-                                                  voltage_v=v) for i, v in enumerate([0., *endpoints], 1)]),
+        binding = dict(mode=mode, authority=dict(analyzer_electrode_voltages_v=values),
                        sources={}, records={}, grid={}, geometry={}, instances=[{"origin_mm": [-9., -8., -7.]}, {"pa_path": "collision.pa"},
                        {"origin_mm": [0., 0., 0.]}, {"origin_mm": [11., 12., 13.]}], refinement_windows=[], accelerator_front_z_mm=0.,
                        manifest="native_manifest.json", native_solver_numerics={})
+        if mode is not None and selected_static is None:
+            # Use actual OA support solids for the independent placement guard;
+            # the voltage and returned IOB origins below remain inert test inputs.
+            from msplatform.adapters.simion.two_zone_electrodes import resolve_closed_two_zone_electrodes
+            authority = geometry_authority(contract)
+            requirements = authority["accelerator_requirements"]
+            electrodes = resolve_closed_two_zone_electrodes(requirements,
+                geometry_profile_id=authority["geometry_profile_id"],
+                geometry_profile=authority["geometry_profile"]).to_dict()
+            offset = electrodes["local_to_pa_translation_mm"]
+            binding["authority"]["assembly"] = {
+                "accelerator_resolved_electrodes": electrodes,
+                "accelerator_iob_origin_mm": [-offset[0], -offset[1], -offset[2] - requirements["local_pa"]["exit_z_mm"]],
+            }
         if selected_static is not None:
             binding["authority"]["assembly"] = copy.deepcopy(selected_static["assembly"])
             binding["geometry"] = copy.deepcopy(selected_static["geometry"])
             binding["instances"][2]["origin_mm"] = list(selected_static["origin"])
+        if mode is not None:
             # Use the selected OA producer's real component-to-local electrode map.
             selected_oa = binding["authority"]["assembly"]["accelerator_resolved_electrodes"]
             selected_electrodes = [selected_oa["grounded_enclosure"], selected_oa["repeller"],
@@ -138,7 +146,7 @@ class TwoPrismSimionTrialTest(unittest.TestCase):
                            "composition": {}, "campaign": {}}.items():
             paths[name] = root / f"{name}.json"
             paths[name].write_text(json.dumps(data), encoding="utf-8")
-        if selected_static is not None:
+        if mode is not None:
             receipt = json.loads(paths["accelerator"].read_text(encoding="utf-8"))
             receipt["mrtof_projection"]["ring_voltages_v"] = ring_voltages
             receipt["mrtof_projection"]["geometry"]["ring_count"] = len(ring_voltages)
@@ -172,14 +180,21 @@ class TwoPrismSimionTrialTest(unittest.TestCase):
                             patch('msplatform.applications.oa_mr_trial._resolve_trial_geometry', return_value=resolved))
         origin_context = (nullcontext() if parent_plan is not None else
                           patch(module + ".resolve_accelerator_iob_origin", return_value=[0., 0., 0.]))
-        pose_context = (nullcontext() if parent_plan is not None else
-                        patch(module + ".resolve_oa_mr_direct_pose", return_value={"exit_project_mm": (0., 0., 0.)}))
+        if parent_plan is None:
+            from tests.components.multi_reflection_tof.analysis.test_mr_provider_trial_transport import _plans
+            _, resolved_plan, _ = _plans()
+            mr_id = next(name for name, interface in resolved_plan["components"].items()
+                         if interface["component_id"] == "multi_reflection_tof")
+            fixture_pose = {"exit_project_mm": (0., 0., 0.), "resolved_plan": resolved_plan, "mr_instance_id": mr_id}
+            pose_context = patch(module + ".resolve_oa_mr_direct_pose", return_value=fixture_pose)
+        else:
+            pose_context = nullcontext()
         with patch(module + "._fixed_mirror_stripe_source_state", return_value=(seed, 5., 4372., mirrors, None)), \
              patch('msplatform.assembly.models.oa_mr_flight._p2_handoff_targets', return_value=(0., .1, .001)), \
              patch('msplatform.assembly.models.oa_mr_flight._accelerator_energy_binding', return_value=dict(applied_net_gain_parameter_v=4372.,
                    target_axial_energy_per_charge_v=4372., finite_3d_gain_correction_v=0.)), \
              patch('msplatform.assembly.models.oa_mr_flight._provider_exit_energy_contract', return_value={"targets_per_charge_v": {"Ey": 5.0}}), \
-             (nullcontext() if selected_static is not None else patch('msplatform.assembly.models.oa_mr_flight._accelerator_ring_voltages', return_value=[])), \
+             (nullcontext() if mode is not None else patch('msplatform.assembly.models.oa_mr_flight._accelerator_ring_voltages', return_value=[])), \
              patch(module + ".load_binding", return_value=binding) as loader, \
              geometry_context as geometry_resolver, origin_context as oa_resolver, pose_context, \
              patch(module + ".resolve_converging_prism_target", return_value={} if mode else None), \
@@ -204,7 +219,7 @@ class TwoPrismSimionTrialTest(unittest.TestCase):
             if parent_plan is None:
                 self.assertEqual(oa_resolver.call_count, 2 if mode is None and trajectory_anchor is not None else 1)
                 self.assertEqual(exit_reference.call_args.kwargs["validated_provider_origin"], [0., 0., 0.])
-                self.assertEqual(exit_reference.call_args.kwargs["direct_pose"], {"exit_project_mm": (0., 0., 0.)})
+                self.assertIs(exit_reference.call_args.kwargs["direct_pose"], fixture_pose)
                 self.assertEqual(geometry_resolver.call_count, 2 if mode is None and trajectory_anchor is not None else 1)
                 self.assertEqual(geometry_resolver.call_args_list[0].args[2], contract)
                 if mode is None and trajectory_anchor is not None:
@@ -280,7 +295,8 @@ class TwoPrismSimionTrialTest(unittest.TestCase):
     def test_whole_parent_motion_preserves_materialized_local_controls(self):
         from tests.components.multi_reflection_tof.analysis.test_mr_transport_physics import reframe_oa_mr_plan
         project = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"
-        parent = json.loads((project.parents[3] / "tests/assembly/fixtures/oa_mr_gap30_current_plan.json").read_text())
+        from tests.components.multi_reflection_tof.analysis.test_mr_provider_trial_transport import _plans
+        _, parent, _ = _plans()
         original = json.dumps(parent, sort_keys=True)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -394,7 +410,7 @@ class TwoPrismSimionTrialTest(unittest.TestCase):
                   "inherited_dual_stripe_topology_contract": contract, "accelerator_to_mr": transform.to_contract()}
         projected = resolve_component(source, geometry_profile_id=profile_id)
         components = copy.deepcopy(plan["components"])
-        mr = next(key for key, value in components.items() if value["project_id"] == "multi_reflection_tof")
+        mr = next(key for key, value in components.items() if value["component_id"] == "multi_reflection_tof")
         components[mr] = projected["assembly_interface"]
         plan = compile_assembly_layout(plan["composition"], components)
         project = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"
@@ -898,7 +914,12 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
         project = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"
         actual_provider = derive_focus_pa(project.parent / "orthogonal_accelerator/config/two_zone_component_focus_campaign.json", geometry_profile=load_geometry_profile(json.loads((project.parent / "orthogonal_accelerator/config/two_zone_component_focus_campaign.json").read_text(encoding="utf-8"))["geometry_profile_id"]), mesh_mm_per_gu=[0.25, 0.25, 0.1])
         actual_contract = read_current_physical_model(project.parents[3] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json").document
-        parent = json.loads((project.parents[3] / "tests/assembly/fixtures/oa_mr_gap30_current_plan.json").read_text())
+        from tests.components.multi_reflection_tof.analysis.test_mr_provider_trial_transport import _plans
+        _, parent, _ = _plans()
+        authority = geometry_authority(actual_contract)
+        mr_source_design = {"contract": actual_contract,
+                            "accelerator_requirements": authority["accelerator_requirements"],
+                            "geometry_profile": authority["geometry_profile"]}
         original_states = copy.deepcopy(selection)
         for plan in (parent, reframe_oa_mr_plan(parent, ((1, 0, 0), (0, 1, 0), (0, 0, 1))),
                      reframe_oa_mr_plan(parent, ((0, -1, 0), (1, 0, 0), (0, 0, 1)))):
@@ -908,7 +929,8 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
                 contract=actual_contract, provider_plan=actual_provider, resolved_campaign=campaign,
                 bunch_source=None, bunch_selection=selection, mass_th=524., charge_state=1,
                 slow_energy_per_charge_v=5.3, source_origin_project_mm=(0., -55., 32.),
-                composition_plan=plan, local_scope=None, direct_pose=direct, accelerator_geometry_authority=geometry_authority(Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json"))
+                composition_plan=plan, local_scope=None, direct_pose=direct, accelerator_geometry_authority=authority,
+                mr_source_design=mr_source_design)
             self.assertEqual(json.dumps(actual, sort_keys=True), json.dumps(result, sort_keys=True))
             self.assertEqual(selection, original_states)
             self.assertEqual(json.dumps(plan, sort_keys=True), before)
