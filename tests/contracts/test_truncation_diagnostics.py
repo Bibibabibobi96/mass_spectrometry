@@ -272,6 +272,31 @@ class TruncationProductReaderTests(unittest.TestCase):
             self.assertFalse(pending.exists())
             self.assertEqual(before, {path.name: path.read_bytes() for path in publication.iterdir()})
 
+    def test_export_preserves_a_target_created_at_the_publication_boundary(self):
+        from msplatform.results import export
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            publication = root / "publication"
+            publication.mkdir()
+            _, _, summary = self.fixture(publication)
+            original = {path.name: path.read_bytes() for path in publication.iterdir()}
+            output = root / "report.csv"
+            actual_publish = export.publish_new_file
+
+            def concurrent_writer(temporary, target):
+                self.assertEqual(target, output)
+                self.assertTrue(temporary.is_file())
+                target.write_bytes(b"another writer's result")
+                actual_publish(temporary, target)
+
+            with patch.object(export, "publish_new_file", side_effect=concurrent_writer):
+                with self.assertRaises(FileExistsError):
+                    export_csv("oa-truncation", summary, output)
+            self.assertEqual(output.read_bytes(), b"another writer's result")
+            self.assertFalse(list(root.glob(".msplatform-csv-*")))
+            self.assertEqual(original, {path.name: path.read_bytes() for path in publication.iterdir()})
+
     def test_export_refuses_directory_alias_and_another_store(self):
         from msplatform.storage import ArtifactStore
 

@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import tempfile
 
+from msplatform.io.file_identity import publish_new_file
 from msplatform.io.manifest_records import file_record, guarded_input_records, validate_file_record
 
 
@@ -243,8 +244,5 @@ def export_csv(kind: str, reference: Path | Mapping, output: Path, *,
         result.pop("retention_role")
         if _export_destination(output, publication) != target:
             raise ValueError("CSV export destination changed")
-        if os.name == "nt":
-            os.rename(temporary, target)
-        else:
-            os.link(temporary, target)
+        publish_new_file(temporary, target)
         return result

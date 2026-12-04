@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 from typing import Any, Iterable, Iterator
 
-from msplatform.io.file_identity import file_sha256
+from msplatform.io.file_identity import file_sha256, publish_new_file
 
 
 def write_json_atomic(path: Path, value: dict[str, Any], *, allow_nan: bool = True, replace: bool = True) -> None:
@@ -24,7 +24,7 @@ def write_json_atomic(path: Path, value: dict[str, Any], *, allow_nan: bool = Tr
             stream.flush()
             os.fsync(stream.fileno())
         if not replace:
-            os.link(temporary, path)
+            publish_new_file(temporary, path)
             return
         # Windows sharing/lock conflicts and access denial can be short-lived
         # during concurrent readers or filesystem filtering.  This bounded

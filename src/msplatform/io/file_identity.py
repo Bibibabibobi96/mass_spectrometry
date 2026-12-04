@@ -239,6 +239,17 @@ def file_sha256_unbuffered(path: FilePath) -> str:
                 raise ctypes.WinError(ctypes.get_last_error())
 
 
+def publish_new_file(temporary: FilePath, target: FilePath) -> None:
+    """Publish a complete file on the same volume without replacing any destination.
+
+    Callers own the temporary file and clean it up if it remains after the call.
+    """
+    if os.name == "nt":
+        os.rename(temporary, target)
+    else:
+        os.link(temporary, target)
+
+
 def files_have_same_identity(left: FilePath, right: FilePath) -> bool:
     """Compare two artifact files by byte length and SHA-256 content identity."""
     left_path = Path(left)
