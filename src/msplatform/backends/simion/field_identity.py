@@ -1,15 +1,7 @@
 """The sole physical Laplace-member identity projection, without cache I/O."""
 from __future__ import annotations
 from pathlib import Path
-
-def working_point_member_id(point: dict) -> str:
-    """Stable PA member name: labels identify repeated RF responses only."""
-    kind = point.get('kind')
-    member = point.get('working_point_id') or kind
-    if not isinstance(member, str) or not member or (member != kind and kind != 'rf_reference'):
-        raise ValueError('working point member identity is invalid')
-    return member
-
+from msplatform.adapters.simion import field_identity as _field_identity
 
 def _require_sha256(value: object, label: str) -> str:
     if not isinstance(value, str) or len(value) != 64 or any(ch not in '0123456789abcdefABCDEF' for ch in value):
@@ -77,7 +69,7 @@ def _parent_boundary(parent_origin: dict, parent: dict) -> dict:
 
 def frontend_field_identity(design: dict, domain_id: str, *, member_id: str, parent_fields: dict | None = None) -> dict:
     domains = {row['domain_id']: row for row in design['domains']}
-    point = next(point for point in design['working_points'] if working_point_member_id(point) == member_id)
+    point = next(point for point in design['working_points'] if _field_identity.working_point_member_id(point) == member_id)
     identity = _domain_inputs(design, domains[domain_id], point)
     if domain_id == 'entrance_refinement':
         identity['boundary_policy'] = _parent_boundary(domains['parent']['instance_origin_mm'], parent_fields[member_id])

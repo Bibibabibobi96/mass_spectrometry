@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 import unittest
 
-from msplatform.backends.simion.field_identity import working_point_member_id
+from msplatform.adapters.simion.field_identity import working_point_member_id
 from msplatform.backends.simion.native_plans import (
     operating_member_identity, plan_operating_member,
 )

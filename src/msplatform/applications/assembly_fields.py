@@ -19,7 +19,7 @@ from msplatform.io.manifest_records import freeze_file
 from msplatform.execution.resources import resource_path
 from msplatform.io.file_identity import file_sha256
 from msplatform.io.manifest_records import file_record
-from msplatform.backends.simion.field_bank import field_bank
+from msplatform.adapters.simion.field_bank import field_bank
 from msplatform.backends.simion.field_closure import (load_field_model, downstream_identity,
     require_downstream_reuse, load_reflectron_response_records)
 from msplatform.adapters.simion.downstream_fields_worker import DOWNSTREAM_RESOURCES, run_downstream

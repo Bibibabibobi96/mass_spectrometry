@@ -1,6 +1,7 @@
 """Build the continuous SIMION Program from frozen oaTOF and multipole contracts."""
 
 from __future__ import annotations
+from msplatform.adapters.simion import field_bank as _field_bank
 from msplatform.adapters.simion import trajectory_quality
 
 import json
@@ -430,13 +431,6 @@ end
     return program+'\nfunction segment.terminate_run() single_flight_field_observer.summary() end\n'
 
 
-STANDALONE_DYNAMIC_FIELD_BANK_ROLE = (
-    "rf_oatof_simion_standalone_dynamic_field_bank"
-)
-STANDALONE_DYNAMIC_FIELD_BANK_SCHEMA_VERSION = 2
-STANDALONE_DYNAMIC_FIELD_RUNTIME_REPRESENTATION = (
-    "standalone_operating_pa_explicit_dynamic_v1"
-)
 DOWNSTREAM_STATIC_ASSET_ROLE = "single_reflection_downstream_static_assets"
 DOWNSTREAM_STATIC_ASSET_REPRESENTATION = "run_private_native_surface_and_standalone_static_v1"
 _DOWNSTREAM_STATIC_ROLES = {
@@ -469,10 +463,10 @@ def _resolve_standalone_dynamic_field_bank(
         "runtime_representation",
         "dynamic_roles",
     } or (
-        contract.get("schema_version") != STANDALONE_DYNAMIC_FIELD_BANK_SCHEMA_VERSION
-        or contract.get("role") != STANDALONE_DYNAMIC_FIELD_BANK_ROLE
+        contract.get("schema_version") != _field_bank.STANDALONE_DYNAMIC_FIELD_BANK_SCHEMA_VERSION
+        or contract.get("role") != _field_bank.STANDALONE_DYNAMIC_FIELD_BANK_ROLE
         or contract.get("runtime_representation")
-        != STANDALONE_DYNAMIC_FIELD_RUNTIME_REPRESENTATION
+        != _field_bank.STANDALONE_DYNAMIC_FIELD_RUNTIME_REPRESENTATION
     ):
         raise ValueError("standalone dynamic field bank identity differs")
     rows = contract.get("dynamic_roles")
@@ -1293,7 +1287,7 @@ def discovery_pilot_pulse(discovery, reference_pulse):
 
 
 def _bound_tracing_model(prepared_model, multipoles, oatof, geometry, design, flight, pulse_discovery=None,
-                          field_manifest_identity=None, field_product_id=None):
+                          field_manifest_identity=None, field_product_id=None, discovery_resolver=None):
     """Verify the sole model compiler's complete geometry/mapping/drive snapshot."""
     import hashlib
     from .model import require_prepared_model, model_geometry, compile_prepared_model
@@ -1334,10 +1328,11 @@ def _bound_tracing_model(prepared_model, multipoles, oatof, geometry, design, fl
     elif pulse_discovery.get('phase') == 'discovery':
         expected_pulse = discovery_pilot_pulse(pulse_discovery, reference_pulse)
     else:
-        from .tracing_execution import resolve_discovery_selection
         if field_manifest_identity is None:
             raise ValueError('selected discovery requires the actual field manifest identity')
-        expected_pulse = resolve_discovery_selection(pulse_discovery, prepared_model,
+        if not callable(discovery_resolver):
+            raise ValueError('selected discovery requires its explicit application admission callback')
+        expected_pulse = discovery_resolver(pulse_discovery, prepared_model,
             field_manifest_record=field_manifest_identity, field_product_id=field_product_id)['effective_pulse']
     if dict(flight['pulse']) != expected_pulse:
         raise ValueError('tracing pulse differs from bound model drive')
@@ -1403,6 +1398,7 @@ def build_successor_program(
     pulse_discovery: Mapping[str, Any] | None = None,
     field_manifest_identity: Mapping[str, Any] | None = None,
     field_product_id: str | None = None,
+    discovery_resolver=None,
 ) -> str:
     """Assemble native full-flight callbacks from frozen source and field contracts."""
     from msplatform.backends.simion.frontend import frontend_electrode_maps
@@ -1428,7 +1424,7 @@ def build_successor_program(
     if pulse_discovery is not None and (prepared_model is None or frontend_geometry.get('role') != 'simion_split_oa_tof_geometry'):
         raise ValueError('pulse discovery requires its bound split field model')
     model_document = (_bound_tracing_model(prepared_model,multipoles_by_instance,oatof,frontend_geometry,native_design,flight,
-                                           pulse_discovery,field_manifest_identity,field_product_id)
+                                           pulse_discovery,field_manifest_identity,field_product_id,discovery_resolver)
                       if prepared_model is not None else None)
     frontend, native_analyzer_config = _native_field_analyzer_config(multipoles_by_instance, native_design, frontend_geometry, oatof,
                                                                   model_document=model_document)
@@ -1628,7 +1624,7 @@ def build_successor_program(
                   or frontend_geometry.get('role') == 'simion_split_oa_tof_geometry' else multipole_rod_pieces)
         build_metadata["physical_rod_piece_count"] = sum(len(pieces(provider)) for provider in multipoles_by_instance.values())
         build_metadata["rf_instance_order"] = rf_instances
-        build_metadata["runtime_representation"] = STANDALONE_DYNAMIC_FIELD_RUNTIME_REPRESENTATION
+        build_metadata["runtime_representation"] = _field_bank.STANDALONE_DYNAMIC_FIELD_RUNTIME_REPRESENTATION
         build_metadata["standalone_dynamic_field_roles"] = [
             str(item["role"]) for item in standalone_dynamic_specs
         ]

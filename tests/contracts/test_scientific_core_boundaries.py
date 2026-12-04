@@ -119,7 +119,7 @@ SIMION_FIELD_APPLICATION_EDGES = {
     "adapters.simion.downstream_fields_worker": {"DOWNSTREAM_RESOURCES", "run_downstream"},
     "adapters.simion.field_worker": {"__file__", "_run_rebias_operations", "run_field_workbench_operations", "run_member"},
     "adapters.simion.model_execution": {"_clock_reference"},
-    "backends.simion.field_bank": {"field_bank"},
+    "adapters.simion.field_bank": {"field_bank"},
     "backends.simion.field_closure": {"downstream_identity", "load_field_model",
                                      "load_reflectron_response_records", "require_downstream_reuse"},
     "backends.simion.model": {"model_geometry", "require_prepared_model"},

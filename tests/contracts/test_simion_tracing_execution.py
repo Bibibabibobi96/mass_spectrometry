@@ -17,8 +17,8 @@ def tracing_action_fixture(self, root):
     from pathlib import Path
     from types import SimpleNamespace
     from importlib.resources import files
-    from msplatform.backends.simion.field_bank import field_bank
-    from msplatform.backends.simion.field_identity import working_point_member_id
+    from msplatform.adapters.simion.field_bank import field_bank
+    from msplatform.adapters.simion.field_identity import working_point_member_id
     from msplatform.backends.simion.native_plans import plan_solve_fields
     from msplatform.results.artifacts import OpenedArtifact
     from msplatform.io.manifest_records import file_record,verify_record
@@ -429,8 +429,8 @@ class TracingExecutionPlanTests(unittest.TestCase):
         from pathlib import Path
         import tempfile
         from msplatform.backends.simion.native_plans import plan_solve_fields
-        from msplatform.backends.simion.field_bank import field_bank
-        from msplatform.backends.simion.field_identity import working_point_member_id
+        from msplatform.adapters.simion.field_bank import field_bank
+        from msplatform.adapters.simion.field_identity import working_point_member_id
         from msplatform.adapters.simion.resources import native_resource_path
         from msplatform.execution.resources import resource_path
         from msplatform.backends.simion.tracing_execution import _render_tracing_controls
@@ -728,8 +728,8 @@ class PublicObservationTests(unittest.TestCase):
         import tempfile
         from msplatform.backends.simion.tracing_execution import _render_tracing_controls
         from msplatform.backends.simion.native_plans import plan_solve_fields
-        from msplatform.backends.simion.field_bank import field_bank
-        from msplatform.backends.simion.field_identity import working_point_member_id
+        from msplatform.adapters.simion.field_bank import field_bank
+        from msplatform.adapters.simion.field_identity import working_point_member_id
         from msplatform.adapters.simion.resources import native_resource_path
         from msplatform.backends.simion.tracing_units import slice_tracing_plan
         from msplatform.execution.resources import resource_path
@@ -771,8 +771,8 @@ class PublicObservationTests(unittest.TestCase):
         import tempfile
         from msplatform.backends.simion.tracing_execution import _render_tracing_controls
         from msplatform.backends.simion.native_plans import plan_solve_fields
-        from msplatform.backends.simion.field_bank import field_bank
-        from msplatform.backends.simion.field_identity import working_point_member_id
+        from msplatform.adapters.simion.field_bank import field_bank
+        from msplatform.adapters.simion.field_identity import working_point_member_id
         from msplatform.adapters.simion.resources import native_resource_path
         from msplatform.backends.simion.tracing_units import slice_tracing_plan
         from msplatform.execution.resources import resource_path

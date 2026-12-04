@@ -10,7 +10,8 @@ from typing import Any, Mapping
 
 from msplatform.adapters.simion import model_types
 from .fields import prepare_field_design
-from .field_identity import frontend_field_identity, working_point_member_id, _require_sha256, render_audit_spec
+from .field_identity import frontend_field_identity, _require_sha256, render_audit_spec
+from msplatform.adapters.simion.field_identity import working_point_member_id
 from msplatform.adapters.simion.resources import native_resource_path, STRUCTURAL_SEEDS
 from msplatform.adapters.simion.lua_serialization import lua_value
 from msplatform.adapters.simion.particle_source_wire import render_restart_fly2

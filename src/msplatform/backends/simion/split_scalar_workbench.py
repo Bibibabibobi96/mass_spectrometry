@@ -118,7 +118,7 @@ def _admit_world(fields, selection):
     carriers["accelerator"] = source.data_record(members["parent"]["carrier_off"]["data_key"])
     design = json.loads(source.data_path("field_design").read_text(encoding="utf-8-sig"))
     bank = json.loads(source.data_path("field_bank").read_text(encoding="utf-8-sig"))
-    from .field_bank import field_bank
+    from msplatform.adapters.simion.field_bank import field_bank
     if bank != field_bank(design, [row["domain_id"] for row in design["domains"]]):
         raise ValueError("collision source field bank differs from its design")
     return source, model, binding, carriers

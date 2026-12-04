@@ -112,6 +112,20 @@ class SplitTofTracingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             _bound_tracing_model(model, {}, doc['components_resolved']['tof'], geometry, design,
                 pilot, dict(discovery, phase='selected'))
+        selected = dict(discovery, phase='selected')
+        identity = {'path': 'bound_manifest', 'bytes': 1, 'sha256': 'A'*64}
+        with self.assertRaisesRegex(ValueError, 'explicit application admission callback'):
+            _bound_tracing_model(model, {}, doc['components_resolved']['tof'], geometry, design,
+                flight, selected, identity, 'field')
+        from unittest.mock import Mock
+        resolver = Mock(return_value={'effective_pulse': reference})
+        self.assertEqual(_bound_tracing_model(model, {}, doc['components_resolved']['tof'],
+            geometry, design, flight, selected, identity, 'field', resolver), doc)
+        resolver.assert_called_once_with(selected, model, field_manifest_record=identity, field_product_id='field')
+        resolver.return_value = {'effective_pulse': {'mode': 'held_off'}}
+        with self.assertRaisesRegex(ValueError, 'tracing pulse differs'):
+            _bound_tracing_model(model, {}, doc['components_resolved']['tof'], geometry, design,
+                flight, selected, identity, 'field', resolver)
         wrong = dict(discovery, author=dict(discovery['author'], width_us=reference['width_us'] + 1.))
         with self.assertRaises(ValueError):
             _bound_tracing_model(model, {}, doc['components_resolved']['tof'], geometry, design, pilot, wrong)
@@ -120,8 +134,8 @@ class SplitTofTracingTests(unittest.TestCase):
         self.assertEqual(config['geometry']['detector_z_mm'], geometry['detector_active_face']['native']['center_mm'][2])
 
         # Render the real compiled model with synthetic owned records; no Fly.
-        from msplatform.backends.simion.field_bank import field_bank
-        from msplatform.backends.simion.field_identity import working_point_member_id
+        from msplatform.adapters.simion.field_bank import field_bank
+        from msplatform.adapters.simion.field_identity import working_point_member_id
         from msplatform.adapters.simion.resources import native_resource_path
         from msplatform.execution.resources import resource_path
         from msplatform.backends.simion.tracing_execution import _render_tracing_controls

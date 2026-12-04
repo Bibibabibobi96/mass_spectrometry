@@ -1538,6 +1538,16 @@ for retired_module in (
 from msplatform.backends.simion import tracing_program as installed_tracing_program
 assert not hasattr(installed_tracing_program, "build_local_frontend_program")
 assert callable(installed_tracing_program._resolve_standalone_dynamic_field_bank)
+assert not hasattr(installed_tracing_program, 'STANDALONE_DYNAMIC_FIELD_BANK_ROLE')
+assert installed_missing_module('msplatform.backends.simion.field_bank')
+from msplatform.adapters.simion import field_bank as installed_field_bank
+assert pathlib.Path(installed_field_bank.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')))
+assert installed_field_bank.field_bank({'working_points': [{'kind': 'off'}]}, ['parent']) == {
+    'schema_version': 2, 'role': 'rf_oatof_simion_standalone_dynamic_field_bank',
+    'runtime_representation': 'standalone_operating_pa_explicit_dynamic_v1',
+    'dynamic_roles': [{'role': 'coarse_frontend', 'instance_index': 1,
+                       'carrier_pa_basename': 'frontend.carrier_off.pa'}],
+}
 from msplatform.adapters.simion.resources import NATIVE_RESOURCES as installed_native_resources
 assert importlib.util.find_spec('msplatform.backends.simion.resources') is None
 simion_pure = pathlib.Path(sysconfig.get_path('purelib')).resolve()

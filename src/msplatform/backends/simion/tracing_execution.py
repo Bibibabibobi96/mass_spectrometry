@@ -686,8 +686,8 @@ def _render_tracing_controls(model, plan: dict, *, field_design: dict, stored_ba
     if plan['flight'].get('tracing_kind') in {'independent_rf','independent_oa','rf_ip','static_world'}:
         from .rf_tracing_program import render_rf_controls
         return render_rf_controls(model,plan,assets=frontend_records,native_sources=native_sources)
-    from .field_bank import field_bank
-    from .field_identity import working_point_member_id
+    from msplatform.adapters.simion.field_bank import field_bank
+    from msplatform.adapters.simion.field_identity import working_point_member_id
     from .frontend import native_frontend_instances, split_frontend_instances
     from .tracing_program import build_successor_program, DOWNSTREAM_STATIC_ASSET_ROLE, DOWNSTREAM_STATIC_ASSET_REPRESENTATION
 
@@ -788,6 +788,7 @@ def _render_tracing_controls(model, plan: dict, *, field_design: dict, stored_ba
         pulse_discovery=plan['observations'].get('pulse_discovery'),
         field_manifest_identity=plan.get('field_manifest_identity'),
         field_product_id=plan.get('discovery_field_product_id'),
+        discovery_resolver=resolve_discovery_selection,
         **({'field_observation':selected_observation} if selected_observation is not None else {}),
         **({'scalar_field_basis':scalar} if scalar is not None else {}),**native_sources)
     return dict(program=program,build_metadata=metadata,carriers=carriers,response_fields=responses,
@@ -1018,7 +1019,7 @@ def execute_tracing(session, *, fields_reference, particles, propagation, observ
     from msplatform.results.artifacts import OpenedArtifact,open_artifact
     from msplatform.adapters.simion.model_types import CompiledPreparedModel
     from .field_closure import require_downstream_reuse
-    from .field_identity import working_point_member_id
+    from msplatform.adapters.simion.field_identity import working_point_member_id
     from msplatform.adapters.simion.model_execution import _protected_source, _clock_reference
 
     if 'immutable_input_records' not in inspect.signature(session.run_process).parameters:

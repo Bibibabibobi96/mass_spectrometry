@@ -18,10 +18,10 @@ from msplatform.execution.resources import resource_path
 from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.backends.simion.tracing_program import (
     build_successor_program, _upstream_rod_drive, validate_native_flight,
-    STANDALONE_DYNAMIC_FIELD_BANK_ROLE, STANDALONE_DYNAMIC_FIELD_RUNTIME_REPRESENTATION,
-    STANDALONE_DYNAMIC_FIELD_BANK_SCHEMA_VERSION,
     DOWNSTREAM_STATIC_ASSET_ROLE, DOWNSTREAM_STATIC_ASSET_REPRESENTATION,
 )
+from msplatform.adapters.simion.field_bank import (STANDALONE_DYNAMIC_FIELD_BANK_ROLE,
+    STANDALONE_DYNAMIC_FIELD_RUNTIME_REPRESENTATION, STANDALONE_DYNAMIC_FIELD_BANK_SCHEMA_VERSION)
 from msplatform.adapters.simion.lua_serialization import lua_value as _lua_value
 from msplatform.adapters.simion.tof_geometry import derive_simion_geometry
 from msplatform.backends.simion.frontend import native_frontend_instances

@@ -1,4 +1,4 @@
-"""Read frozen field controls and declared observation context for SFI phases."""
+"""Read frozen field controls and declared observation context for native propagation."""
 from __future__ import annotations
 import json
 import re
@@ -8,9 +8,11 @@ from functools import partial
 from msplatform.io.manifest_records import record_path,verify_record as _verify_record
 from msplatform.execution.retention import classify_file
 from msplatform.backends.simion.pa_family_cache import canonical_pa_family_cache_key,validate_pa_family_cache_generation
-from msplatform.backends.simion.field_identity import frontend_field_identity,working_point_member_id,_member_projection
-from msplatform.backends.simion.tracing_program import (validate_native_field_observation,
- STANDALONE_DYNAMIC_FIELD_BANK_SCHEMA_VERSION,STANDALONE_DYNAMIC_FIELD_BANK_ROLE,STANDALONE_DYNAMIC_FIELD_RUNTIME_REPRESENTATION)
+from msplatform.backends.simion.field_identity import frontend_field_identity,_member_projection
+from msplatform.adapters.simion.field_identity import working_point_member_id
+from msplatform.backends.simion.tracing_program import validate_native_field_observation
+from msplatform.adapters.simion.field_bank import (STANDALONE_DYNAMIC_FIELD_BANK_SCHEMA_VERSION,
+ STANDALONE_DYNAMIC_FIELD_BANK_ROLE, STANDALONE_DYNAMIC_FIELD_RUNTIME_REPRESENTATION)
 from msplatform.backends.simion.frontend import native_frontend_instances
 verify_record=partial(_verify_record,retention_classifier=classify_file)
 def _read(path: Path) -> dict:

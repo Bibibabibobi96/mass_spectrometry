@@ -9,7 +9,7 @@ class SplitScalarWorldTests(SplitScalarBindingTests):
     def _owner_field_fixture(self):
         """Build tiny sealed test-only producers; no bytes are native solver evidence."""
         import json
-        from msplatform.backends.simion.field_bank import field_bank
+        from msplatform.adapters.simion.field_bank import field_bank
         from msplatform.adapters.simion.resources import native_resource_path
         from msplatform.execution.terminal_publication import publish_terminal_state
         from msplatform.io.manifest_records import file_record
