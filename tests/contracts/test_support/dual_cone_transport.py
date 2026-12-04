@@ -76,10 +76,16 @@ def write_published_gas_fixture(root, *, cover_transport_domain=False, mass_bala
             writer.writerows(rows)
         metadata["field_csv_sha256"] = hashlib.sha256(csv_path.read_bytes()).hexdigest()
         metadata_path.write_text(json.dumps(metadata), encoding="utf-8")
+    from msplatform.contracts.gas_field import read_gas_field_data, write_gas_grid
+
+    grid_path = csv_path.with_name("gas_field_rz.h5")
+    grid = read_gas_field_data(csv_path, metadata_path, science,
+        Path(inputs["numerics"]["path"]), Path(inputs["geometry"]["path"]))
+    write_gas_grid(grid_path, grid)
     records = dict(inputs)
     records["science"] = file_record(science, "required_evidence")
     records["science_author"] = inputs["science"]
-    records["field_csv"] = file_record(csv_path, "required_evidence")
+    records["field_grid"] = file_record(grid_path, "required_evidence")
     records["field_metadata"] = file_record(metadata_path, "required_evidence")
     inputs["science_resolved"] = records["science"]
     identity = dict(project="dual_cone_tandem_quadrupole", run_id=root.name, mode="axisymmetric_gas_flow_screening")
@@ -93,7 +99,7 @@ def write_published_gas_fixture(root, *, cover_transport_domain=False, mass_bala
     manifest.write_text(json.dumps(dict(
         schema_version=2, role="simulation_run_manifest", status="success", **identity,
         run_config=file_record(run_config, "required_evidence"),
-        inputs=inputs, outputs=[records["field_csv"], records["field_metadata"]],
+        inputs=inputs, outputs=[records["field_grid"], records["field_metadata"]],
         products={"gas_field": dict(schema_version=1, kind="gas_field", status="complete",
             metadata={"backend": "comsol", "claim_scope": "inert_fixture_not_native"}, data=records)},
     )), encoding="utf-8")

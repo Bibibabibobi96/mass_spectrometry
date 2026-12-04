@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 from typing import Any
 from dataclasses import dataclass
-from msplatform.contracts.gas_field import GasFieldData, read_gas_field_data
+from msplatform.contracts.gas_field import GasFieldData, read_gas_field_data, read_gas_grid
 from .artifacts import ArtifactResolver, OpenedArtifact, open_artifact
 
 
@@ -28,7 +28,8 @@ def read_gas_field(reference: Mapping[str, Any], *, resolver: ArtifactResolver |
     location = _verified_path(manifest_record, label="manifest", base=None, resolver=resolver)
     require_completed_terminal_publication(location)
     manifest = json.loads(location.read_text(encoding="utf-8-sig"))
-    if "products" in manifest:
+    historical = "products" not in manifest
+    if not historical:
         artifact = open_artifact(reference, expected_kind="gas_field", resolver=resolver)
     else:
         if (
@@ -79,7 +80,13 @@ def read_gas_field(reference: Mapping[str, Any], *, resolver: ArtifactResolver |
             manifest_location=location,
         )
     paths = artifact.data_locations
-    data = read_gas_field_data(
-        paths["field_csv"], paths["field_metadata"], paths["science"], paths["numerics"], paths["geometry"]
-    )
+    if historical:
+        data = read_gas_field_data(
+            paths["field_csv"], paths["field_metadata"], paths["science"], paths["numerics"], paths["geometry"]
+        )
+    else:
+        if "field_grid" not in paths or "field_csv" in paths:
+            raise ValueError("current gas_field requires only the canonical field_grid member")
+        data = read_gas_grid(*(artifact.data_path(name) for name in
+            ("field_grid", "field_metadata", "science", "numerics", "geometry")))
     return OpenedGasField(artifact=artifact, data=data)

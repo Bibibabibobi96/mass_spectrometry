@@ -37,7 +37,7 @@ def validate_runtime_manifest(path: Path, interface: dict[str, Any]) -> tuple[di
     if source_kind not in interface["runtime_artifact_contract"]["allowed_source_kinds"]:
         raise ValueError("gas-field source kind is not governed")
     if source_kind == "validated_comsol_axisymmetric_rz":
-        expected_source_keys = {"kind", "producer_reference", "field_csv", "metadata", "source_contract_sha256", "source_contract_records"}
+        expected_source_keys = {"kind", "producer_reference", "field_grid", "metadata", "source_contract_sha256", "source_contract_records"}
         if set(source_record) != expected_source_keys:
             raise ValueError("COMSOL gas-field source record differs")
         reference = source_record["producer_reference"]
@@ -56,13 +56,13 @@ def validate_runtime_manifest(path: Path, interface: dict[str, Any]) -> tuple[di
                 raise ValueError("COMSOL gas source differs from explicit producer")
             if "products" not in producer and reference["product_id"] != "gas_field":
                 raise ValueError("COMSOL gas source differs from explicit producer")
-            for key, role in (("field_csv", "field_csv"), ("metadata", "field_metadata")):
+            for key, role in (("field_grid", "field_grid"), ("metadata", "field_metadata")):
                 if product is not None:
                     if product.get("kind") != "gas_field" or product.get("data", {}).get(role) != source_record[key]:
                         raise ValueError("COMSOL gas source differs from explicit producer")
                 elif source_record[key] not in producer.get("outputs", []):
                     raise ValueError("COMSOL gas source differs from explicit producer")
-        for role in ("field_csv", "metadata"):
+        for role in ("field_grid", "metadata"):
             source_file = validate_file_record(source_record[role], "gas " + role)
             if source_base is None and not Path(source_file["path"]).is_absolute():
                 raise ValueError("direct gas source records require explicit absolute locations")
@@ -173,7 +173,7 @@ def guard_runtime_manifest(path: Path, interface: dict[str, Any]):
             if reference is not None:
                 hold(reference['manifest'], 'runtime producer manifest')
                 base = Path(reference['manifest']['path']).parent
-            for name in ('field_csv', 'metadata'):
+            for name in ('field_grid', 'metadata'):
                 hold(source[name], name, base_dir=base)
             for name, record in source['source_contract_records'].items():
                 hold(record, name, base_dir=base)

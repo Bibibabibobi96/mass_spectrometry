@@ -134,8 +134,10 @@ def _check_gas_manifest(document: dict) -> None:
     if not isinstance(inputs, dict) or not isinstance(outputs, list):
         raise ValueError("gas_field manifest requires owner records")
     records = [*inputs.values(), *outputs]
+    if "field_csv" in product["data"]:
+        raise ValueError("SDS requires only the canonical field_grid authority")
     for name in ("science", "science_author", "numerics", "geometry", "environment", "species_data",
-                 "constants_data", "transport_data", "field_csv", "field_metadata"):
+                 "constants_data", "transport_data", "field_grid", "field_metadata"):
         if not isinstance(product["data"].get(name), dict) or product["data"][name] not in records:
             raise ValueError("gas_field record is absent or not owner-bound: " + name)
 

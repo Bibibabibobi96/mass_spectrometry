@@ -26,7 +26,7 @@ def write_dual_cone_author_fixture(root: Path) -> Path:
     environment = write("environment.json", (CONFIG / "gas_environment.json").read_bytes())
     sources = {name: write(name, ("inert fixture " + name).encode()) for name in SDS_FILES}
     names = ("science", "science_author", "numerics", "geometry", "environment", "species_data",
-             "constants_data", "transport_data", "field_csv", "field_metadata")
+             "constants_data", "transport_data", "field_grid", "field_metadata")
     records = {name: {"path": "inert_" + name} for name in names}
     manifest = dict(schema_version=2, role="simulation_run_manifest", status="success", inputs=records, outputs=[],
         products={"gas_field": dict(schema_version=1, kind="gas_field", status="complete",

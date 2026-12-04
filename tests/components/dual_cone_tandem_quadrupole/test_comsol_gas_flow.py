@@ -104,12 +104,12 @@ class GasFlowTests(unittest.TestCase):
             model = session.run_dir / "comsol" / request["artifact_names"]["model"]
             original = {path: path.read_bytes() for path in (session.run_dir / "comsol").iterdir() if path.is_file()}
             observed = dict(inputs={name: row for name, row in product["data"].items()
-                                   if name not in {"field_csv", "field_metadata"}}, model=model,
-                field_csv=Path(product["data"]["field_csv"]["path"]),
+                                   if name not in {"field_grid", "field_metadata"}}, model=model,
+                field_csv=session.run_dir / "comsol" / request["artifact_names"]["field_csv"],
                 field_metadata=Path(product["data"]["field_metadata"]["path"]),
                 report=session.run_dir / "comsol/comsol_run_report.txt")
             with patch.object(gas_flow, "_execute", return_value=observed), \
-                 patch.object(gas_application, "validate_gas_field", side_effect=[ValueError("scientific refusal"), ValueError("scientific refusal")]):
+                 patch.object(gas_application, "read_gas_field_data", side_effect=[ValueError("scientific refusal"), ValueError("scientific refusal")]):
                 with self.assertRaisesRegex(ValueError, "scientific refusal") as rejected:
                     gas_application._execute(session, request=request, limits={}, parent=None)
                 self.assertEqual(rejected.exception.failure_output_paths, [model])

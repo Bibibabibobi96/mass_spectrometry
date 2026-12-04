@@ -113,7 +113,7 @@ class DualConeAuthorTests(unittest.TestCase):
             env = record("environment.json", b"environment")
             sources = {name: record(name, name.encode()) for name in SDS_FILES}
             names = ("science", "science_author", "numerics", "geometry", "environment", "species_data",
-                     "constants_data", "transport_data", "field_csv", "field_metadata")
+                     "constants_data", "transport_data", "field_grid", "field_metadata")
             records = {name: {"path": name} for name in names}
             manifest = {"schema_version": 2, "role": "simulation_run_manifest", "status": "success",
                         "inputs": records, "outputs": [], "products": {"gas_field": {

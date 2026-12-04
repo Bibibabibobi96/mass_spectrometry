@@ -254,9 +254,12 @@ class PublishedGasPreparationTests(unittest.TestCase):
                 science=root / "science_resolved.json",
                 numerics=config / "comsol_solver_numerics.json",
                 geometry=config / "resolved_geometry.json",
-                field_csv=csv_path,
+                field_grid=csv_path.with_suffix(".h5"),
                 field_metadata=metadata_path,
             )
+            from msplatform.contracts.gas_field import read_gas_field_data, write_gas_grid
+            write_gas_grid(paths["field_grid"], read_gas_field_data(csv_path, metadata_path,
+                paths["science"], paths["numerics"], paths["geometry"]))
             records = dict(source_request["inputs"])
             records.update({name: file_record(path, "required_evidence") for name, path in paths.items()})
             records["science_author"] = source_request["inputs"]["science"]
@@ -269,7 +272,7 @@ class PublishedGasPreparationTests(unittest.TestCase):
                 mode="axisymmetric_gas_flow_screening",
                 status="success",
                 inputs=inputs,
-                outputs=[records["field_csv"], records["field_metadata"]],
+                outputs=[records["field_grid"], records["field_metadata"]],
                 products=dict(
                     gas_field=dict(
                         schema_version=1,
@@ -336,8 +339,11 @@ class PublishedGasPreparationTests(unittest.TestCase):
             interface["runtime_artifact_contract"]["domain"] = dict(
                 minimum_z_mm=0., maximum_z_mm=9., minimum_radius_mm=0., maximum_radius_mm=9.)
             data = read_gas_field_data(csv_path, metadata_path, science_path, NUMERICS_PATH, GEOMETRY_PATH)
+            from msplatform.contracts.gas_field import write_gas_grid
+            grid_path = csv_path.with_suffix(".h5")
+            write_gas_grid(grid_path, data)
             records = {name: file_record(path, "required_evidence") for name, path in dict(
-                field_csv=csv_path, field_metadata=metadata_path, science=science_path,
+                field_grid=grid_path, field_metadata=metadata_path, science=science_path,
                 numerics=NUMERICS_PATH, geometry=GEOMETRY_PATH).items()}
             field, metadata = prepare_cfd_gas_field(data, interface=interface, source_records=records)
             runtime, manifest_path = root / "direct.lua", root / "direct.json"
@@ -367,7 +373,7 @@ class PublishedGasPreparationTests(unittest.TestCase):
             bound_path = root / "bound.json"
             bound_path.write_text(json.dumps(bound), encoding="utf8")
             self.assertEqual(validate_runtime_manifest(bound_path, interface)[1], runtime.resolve())
-            producer["products"]["gas_field"]["data"]["field_csv"] = records["field_metadata"]
+            producer["products"]["gas_field"]["data"]["field_grid"] = records["field_metadata"]
             producer_path.write_text(json.dumps(producer), encoding="utf8")
             bound["source"]["producer_reference"]["manifest"] = file_record(producer_path, "required_evidence")
             bound_path.write_text(json.dumps(bound), encoding="utf8")

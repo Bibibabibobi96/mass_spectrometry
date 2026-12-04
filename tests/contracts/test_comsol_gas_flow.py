@@ -220,6 +220,81 @@ class GasModelResumeTests(unittest.TestCase):
 
 
 class GasFieldReaderTests(unittest.TestCase):
+    def test_inert_native_output_to_store_and_sds_without_csv_authority(self):
+        from types import SimpleNamespace
+        from msplatform.adapters.simion.gas_runtime import materialize_gas_runtime
+        from msplatform.adapters.simion.sds_runtime_source import validate_runtime_manifest
+        from msplatform.components.dual_cone_tandem_quadrupole.gas_field import prepare_cfd_gas_field
+        from msplatform.results.gas_field import read_gas_field
+        from msplatform.storage import ArtifactStore
+        from tests.contracts.test_support.dual_cone_transport import CONFIG, write_published_gas_fixture
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            store = ArtifactStore(root / "store")
+            with store.inplace_asset("native_stage", "inert-grid", run_id="inert-grid") as (_, asset, _, seal):
+                run = asset / "runs" / "inert-grid"
+                fixture = write_published_gas_fixture(run, cover_transport_domain=True)
+                location = Path(fixture["reference"]["manifest"]["path"])
+                frozen = json.loads(location.read_text(encoding="utf-8"))
+                product = read_gas_field(fixture["reference"]).artifact
+                grid = product.data_path("field_grid")
+                grid.unlink()  # Dispose only the synthetic fixture's prebuilt typed output.
+                report, model = run / "test-report.txt", run / "test-model.mph"
+                report.write_text("inert", encoding="utf-8")
+                model.write_bytes(b"INERT MODEL")
+                inputs = {name: record for name, record in product.data_records.items()
+                          if name not in {"field_grid", "field_metadata"}}
+                observed = dict(inputs=inputs, model=model, field_csv=fixture["csv_path"],
+                                field_metadata=product.data_path("field_metadata"), report=report)
+                fake_session = SimpleNamespace(declare_file=lambda path, role: path)
+                request = dict(model_id="inert", claim_scope="inert-software")
+                with patch.object(gas_flow, "_execute", return_value=observed):
+                    published = gas_application._execute(fake_session, request=request, limits={}, parent=None)
+                frozen.update(published["manifest_extra_fields"])
+                frozen["outputs"] = [file_record(Path(name), "required_evidence") for name in published["output_paths"]]
+                location.write_text(json.dumps(frozen), encoding="utf-8")
+                seal()
+            ref = {"manifest": file_record(location, "required_evidence"), "product_id": "gas_field"}
+            opened = read_gas_field(ref)
+            self.assertNotIn("field_csv", opened.artifact.data_records)
+            self.assertFalse(list(run.rglob("*.csv")))
+            self.assertEqual(opened.data.row_count, 100)
+            interface = json.loads((CONFIG / "gas_field_interface.json").read_text(encoding="utf-8"))
+            field, metadata = prepare_cfd_gas_field(
+                opened.data, interface=interface, source_records=opened.artifact.data_records, producer_reference=ref)
+            runtime, manifest = root / "gas.lua", root / "gas.json"
+            materialize_gas_runtime(field, runtime, manifest, manifest_metadata=metadata)
+            runtime_data, selected = validate_runtime_manifest(manifest, interface)
+            self.assertEqual(selected, runtime)
+            self.assertEqual(runtime_data["source"]["field_grid"], opened.artifact.data_records["field_grid"])
+
+    def test_current_grid_rejects_missing_tampered_or_csv_authority(self):
+        from msplatform.results.gas_field import read_gas_field
+        from tests.contracts.test_support.dual_cone_transport import write_published_gas_fixture
+
+        for scenario in ("missing", "tampered", "old_csv_role"):
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as directory:
+                fixture = write_published_gas_fixture(Path(directory) / "run")
+                ref = fixture["reference"]
+                grid = read_gas_field(ref).artifact.data_path("field_grid")
+                if scenario == "missing":
+                    grid.unlink()
+                elif scenario == "tampered":
+                    grid.write_bytes(grid.read_bytes() + b"tampered")
+                else:
+                    path = Path(ref["manifest"]["path"])
+                    manifest = json.loads(path.read_text(encoding="utf-8"))
+                    data = manifest["products"]["gas_field"]["data"]
+                    data.pop("field_grid")
+                    old = file_record(fixture["csv_path"], "required_evidence")
+                    data["field_csv"] = old
+                    manifest["outputs"].append(old)
+                    path.write_text(json.dumps(manifest), encoding="utf-8")
+                    ref = dict(ref, manifest=file_record(path, "required_evidence"))
+                with self.assertRaisesRegex((ValueError, AssertionError), "field_grid"):
+                    read_gas_field(ref)
+
     def test_readable_published_data_does_not_grant_project_quality(self):
         from msplatform.results.gas_field import read_gas_field
         from msplatform.components.dual_cone_tandem_quadrupole.gas_field_validation import (
@@ -529,6 +604,12 @@ class GasFlowOwnerTests(unittest.TestCase):
                     else:
                         product = gas_application.solve_axisymmetric_gas_flow(*paths, context=context, artifact_store=store)
                         self.assertEqual(product.kind, "gas_field")
+                        self.assertEqual(product.data_path("field_grid").suffix, ".h5")
+                        self.assertNotIn("field_csv", product.data_records)
+                        self.assertFalse(list(product.manifest_location.parent.rglob("*.csv")))
+                        from msplatform.results.gas_field import read_gas_field
+                        opened = read_gas_field(product.reference)
+                        self.assertEqual(opened.data.row_count, 100)
                         self.assertNotIn("model", product.data_locations)
                         self.assertEqual(product.metadata["scientific_qualification"], "not_granted")
                         if author_change:

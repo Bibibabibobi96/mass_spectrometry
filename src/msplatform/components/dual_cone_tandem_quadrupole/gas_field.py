@@ -122,7 +122,7 @@ def prepare_cfd_gas_field(
     field = prepare_gas_field(spec, data=grid)
     source = dict(kind="validated_comsol_axisymmetric_rz",
         producer_reference=None if producer_reference is None else copy.deepcopy(dict(producer_reference)),
-        field_csv=copy.deepcopy(dict(source_records["field_csv"])),
+        field_grid=copy.deepcopy(dict(source_records["field_grid"])),
         metadata=copy.deepcopy(dict(source_records["field_metadata"])),
         source_contract_records={name: copy.deepcopy(dict(source_records[name])) for name in ("science", "numerics", "geometry")},
         source_contract_sha256=documents["metadata"]["source_contract_sha256"])

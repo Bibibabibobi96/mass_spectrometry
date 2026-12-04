@@ -91,11 +91,11 @@ recompute. Original model bytes remain protected and are never saved by this pat
 成功运行应产生：
 
 - `comsol/axisymmetric_gas_flow.mph`
-- `comsol/gas_field_rz.csv`
+- `comsol/gas_field_rz.h5`（正式网格：轴、流体掩码和原有科学字段；MATLAB CSV 只是临时交换文件）
 - `comsol/gas_field_metadata.json`
 - `comsol_run_report.txt`
 
-CSV 必须按 `z` 主序、`r` 次序排列，列顺序严格为：
+MATLAB 临时交换 CSV 必须按 `z` 主序、`r` 次序排列，列顺序严格为：
 
 ```text
 z_index,r_index,z_mm,r_mm,p_pa,temperature_k,u_z_m_per_s,u_r_m_per_s,rho_kg_per_m3,mach,knudsen_aperture,fluid_mask
@@ -103,7 +103,7 @@ z_index,r_index,z_mm,r_mm,p_pa,temperature_k,u_z_m_per_s,u_r_m_per_s,rho_kg_per_
 
 规则矩形网格中流体域外的物理量全部为 `NaN` 且 `fluid_mask=0`。元数据记录 CSV 与三个源合同的 SHA-256、网格轴、坐标系、请求出口压力、进出口质量流量、质量守恒误差、最大马赫数和最大孔径 Knudsen 数。SIMION运行插值遵循`gas_field_interface.json`：普通单元双线性插值，切割单元仅对有效流体角点权重归一化；无有效支撑与越出治理域均不作域外外推；实际终止与错误行为见 [SIMION 气体场接口](SIMION.md#气体场接口)。轴对称映射采用`r=sqrt(x^2+y^2)`。COMSOL 二维轴对称分量固定为径向 `u`、周向 `v`、轴向 `w`；`u_z_m_per_s` 与质量流量使用 `w`，`u_r_m_per_s` 使用 `u`。
 
-运行后必须执行独立验证：
+发布前由受管入口验证临时 CSV、逐值对照 HDF5 冷读，再移除临时 CSV。已发布的正式气场由 `msplatform.results.gas_field.read_gas_field` 冷读，不依赖 MATLAB。原生交换诊断（仅限明确保留的 CSV 或历史数据）：
 
 ```powershell
 python -m msplatform.components.dual_cone_tandem_quadrupole.gas_field_validation `

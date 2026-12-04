@@ -357,12 +357,16 @@ class IndependentStageTests(unittest.TestCase):
             science.write_text(json.dumps(source_request["projected_science"], ensure_ascii=False, indent=2, allow_nan=False)+"\n", encoding="utf-8", newline="\n")
             csv_path, metadata = _write_fixture(gas, science_path=science,
                 numerics_path=CONFIG/"comsol_solver_numerics.json", geometry_path=CONFIG/"resolved_geometry.json")
+            from msplatform.contracts.gas_field import read_gas_field_data, write_gas_grid
+            grid_path = csv_path.with_suffix(".h5")
+            write_gas_grid(grid_path, read_gas_field_data(csv_path, metadata, science,
+                CONFIG / "comsol_solver_numerics.json", CONFIG / "resolved_geometry.json"))
             inputs = dict(source_request["inputs"])
             records = dict(science=file_record(science, "required_evidence"),
                 science_author=inputs["science"], numerics=inputs["numerics"], geometry=inputs["geometry"],
                 environment=inputs["environment"], species_data=inputs["species_data"],
                 constants_data=inputs["constants_data"], transport_data=inputs["transport_data"],
-                field_csv=file_record(csv_path, "required_evidence"), field_metadata=file_record(metadata, "required_evidence"))
+                field_grid=file_record(grid_path, "required_evidence"), field_metadata=file_record(metadata, "required_evidence"))
             inputs["science_resolved"] = records["science"]
             manifest = gas / "run_manifest.json"
             manifest.write_text(
@@ -376,7 +380,7 @@ class IndependentStageTests(unittest.TestCase):
                         run_id="inert",
                         inputs=inputs,
                         outputs=[
-                            file_record(csv_path, "required_evidence"),
+                            file_record(grid_path, "required_evidence"),
                             file_record(metadata, "required_evidence"),
                         ],
                         products={"gas_field": dict(schema_version=1,kind="gas_field",status="complete",

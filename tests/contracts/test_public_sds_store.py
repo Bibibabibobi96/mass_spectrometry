@@ -59,15 +59,19 @@ class PublicSdsStoreTests(unittest.TestCase):
                 target=source/('input_'+name+Path(record['path']).suffix)
                 target.write_bytes(Path(record['path']).read_bytes())
                 inputs[name]=file_record(target)
+            from msplatform.contracts.gas_field import read_gas_field_data, write_gas_grid
+            grid_path = csv_path.with_suffix(".h5")
+            write_gas_grid(grid_path, read_gas_field_data(csv_path, metadata, science,
+                CONFIG/"comsol_solver_numerics.json", CONFIG/"resolved_geometry.json"))
             records=dict(science=file_record(science),science_author=inputs['science'],
                 numerics=inputs['numerics'],geometry=inputs['geometry'],environment=inputs['environment'],
                 species_data=inputs['species_data'],constants_data=inputs['constants_data'],transport_data=inputs['transport_data'],
-                field_csv=file_record(csv_path),field_metadata=file_record(metadata))
+                field_grid=file_record(grid_path),field_metadata=file_record(metadata))
             inputs['science_resolved']=records['science']
             identity=dict(project='dual_cone_tandem_quadrupole',run_id=source.name,mode='axisymmetric_gas_flow_screening')
             config=source/'run_config.json';config.write_text(json.dumps(identity))
             manifest=source/'run_manifest.json';manifest.write_text(json.dumps(dict(schema_version=2,role='simulation_run_manifest',
-                status='success',run_config=file_record(config),inputs=inputs,outputs=[records['field_csv'],records['field_metadata']],
+                status='success',run_config=file_record(config),inputs=inputs,outputs=[records['field_grid'],records['field_metadata']],
                 products={'gas_field':dict(schema_version=1,kind='gas_field',status='complete',metadata={'backend':'comsol',
                     'claim_scope':'inert_test_not_native'},data=records)},**identity)))
             record_historical_object(artifact_root,path=source,object_class='light_evidence',bytes_count=sum(p.stat().st_size for p in source.iterdir()),status='ready',owner='inert-gas')

@@ -11,7 +11,8 @@ from uuid import uuid4
 from msplatform.adapters.comsol import gas_flow as native
 from msplatform.adapters.comsol.tool_paths import comsol_tool_paths
 from msplatform.components.dual_cone_tandem_quadrupole import gas_flow_request
-from msplatform.components.dual_cone_tandem_quadrupole.gas_field_validation import validate_gas_field
+from msplatform.components.dual_cone_tandem_quadrupole.gas_field_validation import validate_gas_field_data
+from msplatform.contracts.gas_field import read_gas_field_data, read_gas_grid, write_gas_grid
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.owner import run_managed_stage
@@ -23,24 +24,29 @@ from msplatform.results.gas_field import read_gas_field
 
 
 def _execute(session, *, request, limits, parent):
-    """Admit the completed native field and publish its existing scientific product."""
+    """Validate native exchange and publish one canonical gas grid."""
     observed = native._execute(session, request=request, limits=limits, parent=parent)
     inputs = observed["inputs"]
     model, csv_path = observed["model"], observed["field_csv"]
     metadata_path, report = observed["field_metadata"], observed["report"]
     try:
-        validation = validate_gas_field(
-            csv_path,
-            metadata_path,
-            Path(inputs["science"]["path"]),
-            Path(inputs["numerics"]["path"]),
-            Path(inputs["geometry"]["path"]),
-        )
+        sources = [Path(inputs[name]["path"]) for name in ("science", "numerics", "geometry")]
+        native_grid = read_gas_field_data(csv_path, metadata_path, *sources)
+        validation = validate_gas_field_data(native_grid)
+        grid_path = session.declare_file(csv_path.with_name("gas_field_rz.h5"), "required_evidence")
+        write_gas_grid(grid_path, native_grid)
+        retained_grid = read_gas_grid(grid_path, metadata_path, *sources)
+        if (native_grid.fluid_mask != retained_grid.fluid_mask
+                or any(column.tobytes() != retained_grid.columns[name].tobytes()
+                       for name, column in native_grid.columns.items())):
+            raise ValueError("canonical gas grid differs from native readback")
         data = dict(
             inputs,
-            field_csv=file_record(csv_path, "required_evidence"),
+            field_grid=file_record(grid_path, "required_evidence"),
             field_metadata=file_record(metadata_path, "required_evidence"),
         )
+        # The native writer has stopped. Do not publish its exchange file.
+        csv_path.unlink()
         metadata = dict(
             backend="comsol",
             model_id=request["model_id"],
@@ -51,7 +57,7 @@ def _execute(session, *, request, limits, parent):
             validation=validation,
             resumed=parent is not None,
         )
-        outputs = [csv_path, metadata_path, report] + ([] if parent is not None else [model])
+        outputs = [grid_path, metadata_path, report] + ([] if parent is not None else [model])
         return dict(
             status="success",
             summary=metadata,
