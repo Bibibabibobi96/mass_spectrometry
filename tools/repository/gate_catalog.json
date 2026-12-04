@@ -4391,7 +4391,7 @@
           "reason": "scientific_csv_reader_changed"
         },
         {
-          "regex": "^src/msplatform/(?:analysis/paired_accelerator_pulse|adapters/comsol/prepulse_replay|results/paired_pulse_(?:differences|observations)|contracts/paired_pulse_identity|io/paired_pulse_observation_table)\\.py$",
+          "regex": "^src/msplatform/(?:analysis/paired_accelerator_pulse|components/orthogonal_accelerator/finite_pulse|results/paired_pulse_(?:differences|observations)|contracts/paired_pulse_identity|io/paired_pulse_(?:observation|source)_table)\\.py$",
           "reason": "installed_paired_pulse_analysis_changed"
         },
         {
@@ -4905,7 +4905,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:applications/paired_accelerator_pulse(?:_inputs)?|compute/paired_accelerator_pulse|execution/paired_pulse_worker|results/paired_pulse_stages|contracts/paired_pulse_identity|adapters/(?:comsol|simion)/paired_pulse)\\.py$",
+                "regex": "^src/msplatform/(?:applications/paired_accelerator_pulse(?:_inputs)?|compute/paired_accelerator_pulse|execution/paired_pulse_worker|results/paired_pulse_stages|contracts/paired_pulse_identity|components/orthogonal_accelerator/finite_pulse|io/paired_pulse_source_table|adapters/(?:comsol|simion)/paired_pulse)\\.py$",
                 "reason": "paired_pulse_calculation_changed"
               },
               {
@@ -4920,6 +4920,9 @@
               "tests/assembly/paired_accelerator/test_paired_accelerator_pulse_runtime.py",
               "tests/assembly/paired_accelerator/test_paired_accelerator_pulse_execute.py",
               "tests/assembly/paired_accelerator/test_paired_pulse_composition.py",
+              "tests/assembly/paired_accelerator/test_paired_pulse_current_static_source.py",
+              "tests/assembly/paired_accelerator/test_paired_pulse_source_table.py",
+              "tests/assembly/paired_accelerator/test_paired_accelerator_pulse_comparison.py",
               "tests/execution/test_dependencies.py"
             ],
             "dependency_profile": "locked"
@@ -4937,7 +4940,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:results/paired_pulse_observations|io/paired_pulse_observation_table|adapters/simion/paired_pulse)\\.py$",
+                "regex": "^src/msplatform/(?:results/paired_pulse_observations|io/paired_pulse_(?:observation|comsol)_table|adapters/simion/paired_pulse)\\.py$",
                 "reason": "paired_pulse_observation_product_changed"
               }
             ],

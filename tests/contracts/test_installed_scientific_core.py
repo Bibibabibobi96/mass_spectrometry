@@ -2541,7 +2541,7 @@ for owner_name in (
     'assembly_field_export', 'assembly_particle_tracing', 'particle_data',
     'detector_facts', 'ip_prism', 'gas_flow',
     'historical_detector_extraction', 'paired_static_model', 'paired_static_model_source', 'paired_static_sample_facts',
-    'prepulse_replay', 'rf_stationary_field', 'corridor_field',
+    'rf_stationary_field', 'corridor_field',
 ):
     assert installed_find_spec('msplatform.backends.comsol.' + owner_name) is None
     owner_spec = installed_find_spec('msplatform.adapters.comsol.' + owner_name)
@@ -3630,7 +3630,9 @@ from msplatform.execution.terminal_publication import publish_terminal_state
 
 # Explicit inert records exercise installed paired analysis and current Cartesian preparation.
 from msplatform.applications.paired_accelerator_pulse import compare_paired_accelerator_pulse
-from msplatform.adapters.comsol import prepulse_replay
+from msplatform.components.orthogonal_accelerator.finite_pulse import admitted_pulse_source_rows
+from msplatform.adapters.comsol.paired_pulse import materialize_comsol_task
+from msplatform.io.paired_pulse_source_table import read_source_table
 from msplatform.applications.paired_accelerator_pulse_inputs import select_current_prepulse_states
 from msplatform.results.artifacts import open_artifact
 paired_fixture = fixture['paired_pulse_analysis']
@@ -3639,15 +3641,47 @@ paired_output.mkdir()
 source = open_artifact(paired_fixture['trajectory'], expected_kind='trajectory_result')
 selection = select_current_prepulse_states(source, static_plan=paired_fixture['static_plan'],
     capture_time_us=paired_fixture['capture_time_us'])
-replay_metadata = prepulse_replay.write_pulse_cartesian_release(selection, frame_id=paired_fixture['static_plan']['coordinate_frame'],
-    release_output_path=paired_output/'release.csv', metadata_output_path=paired_output/'metadata.json')
-assert replay_metadata['selected_particle_ids'] == [7, 99, 123]
-import csv
-with (paired_output/'release.csv').open(newline='',encoding='utf-8') as stream:
-    paired_rows = list(csv.DictReader(stream))
-assert [int(row['particle_id']) for row in paired_rows] == [7, 99, 123]
+admitted = admitted_pulse_source_rows(selection)
+paired_rows = admitted['rows']
+assert [row['particle_id'] for row in paired_rows] == [7, 99, 123]
 assert all([float(row[key]) for key in ('x_mm','y_mm','z_mm','vx_m_per_s','vy_m_per_s','vz_m_per_s')]
            == [1., -2., -18., 1000., -2000., 3000.] for row in paired_rows)
+# The driver uses the public prepare owner; the installed reader and materializer
+# consume its frozen typed authority without generating or running native physics.
+prepared_plan = json.loads(pathlib.Path(paired_fixture['prepared_plan']).read_text(encoding='utf-8'))
+assert prepared_plan['schema_version'] == 3 and 'source_csv' not in prepared_plan
+prepared_rows = read_source_table(prepared_plan['source_table'], frame_id=prepared_plan['frame_id'],
+    clock_epoch_id=prepared_plan['clock_epoch_id'], source_time_us=prepared_plan['source_time_us'],
+    expected_particle_ids=prepared_plan['selected_particle_ids'], base_dir=pathlib.Path(paired_fixture['prepared_plan']).parent)
+assert [row['particle_id'] for row in prepared_rows] == [41, 7]
+assert all([row[key] for key in ('x_mm','y_mm','z_mm','vx_m_per_s','vy_m_per_s','vz_m_per_s')]
+           == [1., -2., -18., 1000., -2000., 3000.] for row in prepared_rows)
+prepared_before = hashlib.sha256(pathlib.Path(prepared_plan['source_table']['path']).read_bytes()).hexdigest()
+# Freeze the explicitly selected installed MATLAB task and its two direct
+# helper resources; this is a software closure check, not a MATLAB run.
+from msplatform.io.manifest_records import freeze_file
+native_code = paired_output/'native_code'
+native_matlab = native_code/'src/msplatform/adapters/comsol/matlab'
+native_matlab.mkdir(parents=True)
+paired_native_resources = ('run_paired_accelerator_pulse.m', 'oatof_read_cartesian_release.m',
+                           'oatof_cpt_solver_policy.m')
+for name in paired_native_resources:
+    installed_native = native_resource_path(name).resolve()
+    assert installed_native.is_relative_to(pathlib.Path(sysconfig.get_path('purelib')).resolve())
+    frozen_native = native_matlab/name
+    freeze_file(installed_native, frozen_native, retention_classifier=lambda _path, **_options: 'required_evidence')
+    assert frozen_native.read_bytes() == installed_native.read_bytes()
+task = materialize_comsol_task(pathlib.Path(paired_fixture['prepared_plan']), paired_output/'native', native_code)
+task_source = pathlib.Path(task['matlab']).read_text(encoding='utf-8')
+assert task_source.startswith("addpath('" + native_matlab.as_posix().replace("'", "''") + "');\n")
+assert 'run_paired_accelerator_pulse(' in task_source
+import csv
+with pathlib.Path(task['source_wire']).open(newline='',encoding='utf-8') as stream:
+    private_wire = list(csv.DictReader(stream))
+assert [int(row['particle_id']) for row in private_wire] == [41, 7]
+for expected, actual in zip(prepared_rows, private_wire, strict=True):
+    assert all((int(actual[key]) if type(value) is int else float(actual[key])) == value for key,value in expected.items())
+assert hashlib.sha256(pathlib.Path(prepared_plan['source_table']['path']).read_bytes()).hexdigest() == prepared_before
 comparison_report = compare_paired_accelerator_pulse(pathlib.Path(paired_fixture['plan']),
     pathlib.Path(paired_fixture['comsol']), pathlib.Path(paired_fixture['simion']), paired_output/'comparison')
 from msplatform.results.export import export_csv
@@ -3659,31 +3693,14 @@ assert {k:v for k,v in comparison_report.items() if k!='differences_table'} == {
 assert comparison_report['qualification'] == 'diagnostic_only'
 assert not hasattr(sys.modules['msplatform.analysis.paired_accelerator_pulse'], 'compare_paired_accelerator_pulse')
 for module_name in ('msplatform.applications.paired_accelerator_pulse',
-                    'msplatform.analysis.paired_accelerator_pulse','msplatform.adapters.comsol.prepulse_replay'):
+                    'msplatform.analysis.paired_accelerator_pulse',
+                    'msplatform.components.orthogonal_accelerator.finite_pulse',
+                    'msplatform.adapters.comsol.paired_pulse', 'msplatform.io.paired_pulse_source_table'):
     assert pathlib.Path(sys.modules[module_name].__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')).resolve())
-import subprocess
-cli_bootstrap = """
-import importlib.abc,json,pathlib,os,sys,runpy,sysconfig
-blocked=[pathlib.Path(p).resolve() for p in json.loads(sys.argv.pop(1))]
-def deny_author(event,args):
-    if event=='open' and args and isinstance(args[0],(str,bytes)):
-        candidate=pathlib.Path(os.fsdecode(args[0])).resolve()
-        assert not any(candidate.is_relative_to(p) for p in blocked),'author source read: '+str(candidate)
-sys.addaudithook(deny_author)
-class RejectRepository(importlib.abc.MetaPathFinder):
-    def find_spec(self,name,path=None,target=None):
-        assert name.split('.')[0] not in {'common','projects','integrations'},name
-sys.meta_path.insert(0,RejectRepository())
-import msplatform.adapters.comsol.prepulse_replay as replay
-assert pathlib.Path(replay.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')).resolve())
-sys.argv=['msplatform.adapters.comsol.prepulse_replay',*sys.argv[1:]]
-runpy.run_module(sys.argv[0],run_name='__main__')
-"""
-cli_result = subprocess.run([sys.executable,'-I','-c',cli_bootstrap,json.dumps([str(p) for p in blocked_source_roots]),'--help'],
+assert installed_missing_module('msplatform.adapters.comsol.prepulse_replay')
+retired_prepulse = subprocess.run([sys.executable,'-I','-m','msplatform.adapters.comsol.prepulse_replay','--help'],
     cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30)
-assert cli_result.returncode != 0,cli_result.stdout+cli_result.stderr
-assert 'historical pre-pulse export command is retired' in cli_result.stderr
-assert not hasattr(prepulse_replay, 'build_comsol_prepulse_replay')
+assert retired_prepulse.returncode != 0 and 'No module named msplatform.adapters.comsol.prepulse_replay' in retired_prepulse.stderr
 
 # A declared software data fixture checks installed reading, not native science.
 read_root = root/('published_contract_fixture_' + sys.argv[2])
@@ -9057,6 +9074,14 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
         trajectory = witness.opened().reference
         comparison = PairedPulseComparisonTests()
         plan, plan_document, comsol, simion = comparison.fixture(source)
+        from tests.assembly.paired_accelerator.test_paired_accelerator_pulse_preparation import PairedPulsePreparationTests
+        preparation = PairedPulsePreparationTests()
+        self.addCleanup(preparation.doCleanups)
+        prepared_root = source / 'public-preparation'
+        prepared_root.mkdir()
+        _, author, _, _ = preparation.fixture(prepared_root, particle_ids=[41, 7])
+        preparation.run_prepare(prepared_root, author, prepared_root / 'out')
+        prepared_plan = prepared_root / 'out/paired_accelerator_pulse_plan.json'
         # Keep the original CSV comparison as the oracle; the installed path
         # must consume the current typed product, not opt into historical CSV.
         comparison.compare(source, plan, comsol, simion)
@@ -9064,7 +9089,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
         write_from_wire(source / 'comsol.csv', typed, plan_document, base_dir=source)
         export_csv('paired-pulse-differences', source/'out/paired_pulse_comparison.json', source/'expected-differences.csv')
         return dict(trajectory=trajectory, static_plan=witness.plan, capture_time_us=witness.time,
-            plan=str(plan), comsol=str(typed), simion=str(source/'baseline.json'),
+            prepared_plan=str(prepared_plan), plan=str(plan), comsol=str(typed), simion=str(source/'baseline.json'),
             expected_differences=(source/'expected-differences.csv').read_text(encoding='utf-8'),
             expected_comparison=json.loads((source/'out/paired_pulse_comparison.json').read_text(encoding='utf-8')))
 
