@@ -31,7 +31,7 @@ from msplatform.workflows.mr_design.mirror_exact_k_operating_point import (
 )
 from msplatform.components.multi_reflection_tof.mirror_l0 import axial_potential_v
 from msplatform.components.multi_reflection_tof.mirror_l0 import MirrorL0Design
-from msplatform.workflows.mr_design.prism_mirror_transport import (
+from msplatform.components.multi_reflection_tof.segmented_transport import (
     TransportNumerics,
 )
 from msplatform.components.multi_reflection_tof.candidate_contract import (

@@ -156,7 +156,7 @@ try {
     'src\msplatform\contracts\drift_phase_contract.py',
     'src\msplatform\components\multi_reflection_tof\prism_workpoint_math.py',
     'src\msplatform\components\multi_reflection_tof\prism_handoff.py',
-    'src\msplatform\workflows\mr_design\prism_mirror_transport.py',
+    'src\msplatform\components\multi_reflection_tof\segmented_transport.py',
     'src\msplatform\workflows\mr_design\mirror_exact_k_operating_point.py',
     'src\msplatform\components\multi_reflection_tof\fixed_mirror_stripe_operating_point.py',
     'src\msplatform\components\multi_reflection_tof\fixed_grid_mirror_stripe_handoff.py',

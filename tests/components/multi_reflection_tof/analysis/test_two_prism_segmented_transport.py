@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from msplatform.components.multi_reflection_tof.mirror_l0 import MirrorL0Design
-from msplatform.workflows.mr_design.prism_mirror_transport import (
+from msplatform.components.multi_reflection_tof.segmented_transport import (
     PhaseState2D,
     TransportEvent,
     TransportError,

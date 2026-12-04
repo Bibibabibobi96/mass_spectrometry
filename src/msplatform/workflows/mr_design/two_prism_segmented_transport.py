@@ -18,7 +18,7 @@ from msplatform.components.multi_reflection_tof.mirror_l0 import (
     axial_potential_gradient_v_per_mm,
     axial_potential_v,
 )
-from msplatform.workflows.mr_design.prism_mirror_transport import (
+from msplatform.components.multi_reflection_tof.segmented_transport import (
     InterfaceBoundary,
     PhaseState2D,
     PotentialRegion,

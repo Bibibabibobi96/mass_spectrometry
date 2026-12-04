@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from msplatform.workflows.mr_design.prism_mirror_transport import (
+from msplatform.components.multi_reflection_tof.segmented_transport import (
     TransportNumerics,
 )
 from msplatform.components.multi_reflection_tof.candidate_contract import (

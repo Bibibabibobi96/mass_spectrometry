@@ -17,7 +17,7 @@ import numpy as np
 from msplatform.components.multi_reflection_tof.constraint_classification import ConstraintClassification, classify_constraint_system
 
 from msplatform.components.multi_reflection_tof.mirror_l0 import MirrorL0Design
-from msplatform.workflows.mr_design.prism_mirror_transport import (
+from msplatform.components.multi_reflection_tof.segmented_transport import (
     TransportNumerics,
 )
 from msplatform.components.multi_reflection_tof.candidate_contract import (

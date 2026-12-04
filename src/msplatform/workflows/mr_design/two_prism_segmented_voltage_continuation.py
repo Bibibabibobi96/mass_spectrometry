@@ -1047,7 +1047,7 @@ def main() -> None:
     from msplatform.workflows.mr_design.accelerator_exit_transport_source import (
         materialize_accelerator_exit_transport_source,
     )
-    from msplatform.workflows.mr_design.prism_mirror_transport import (
+    from msplatform.components.multi_reflection_tof.segmented_transport import (
         TransportNumerics,
     )
     from msplatform.components.multi_reflection_tof.prism_workpoint_math import (
