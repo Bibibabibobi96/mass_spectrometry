@@ -1,5 +1,7 @@
 # 横置螺旋灯丝Wehnelt电子枪当前状态
 
+组件 provider 负责声明灯丝和电极几何。形状校验由公共 STEP 规划入口统一执行，provider 不再额外调用同一私有校验。独立组件和装配的 STEP 冷读及不正交灯丝拒绝已做软件复验，商业模型资格仍按各自记录核对。
+
 ## C 生命周期切片：build-only 注册链接管 Store（2026-11-28）
 
 `wehnelt_build_only_smoke`现由注册profile直接编译为`python -m msplatform.cli wehnelt-build-only`。

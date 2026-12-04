@@ -22,12 +22,10 @@ def resolve(design, profile):
                            frame_id=filament['frame_id'], start_radial_direction=completion.get('start_radial_direction'),
                            section_plane='axial_radial', end_faces='planar_section')):
         raise ContractError('unsupported Wehnelt filament solid authority')
-    from msplatform.components.cad_geometry import _validate_shape
     shape = dict(kind='helical_circular_section',
                  **{k:v for k,v in filament.items() if k != 'frame_id'},
                  start_radial_direction=completion['start_radial_direction'],
                  section_plane=completion['section_plane'], end_faces=completion['end_faces'])
-    _validate_shape(shape)
     resolved = dict(schema_version=1, shapes=dict(cathode=shape, **axisymmetric))
     z = derive_geometry(design)['anode_top_z_mm']
     details = design['geometry_mm']
