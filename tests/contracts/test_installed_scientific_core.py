@@ -3554,6 +3554,7 @@ scalar_values=[0.]*27; scalar_values[0]=-0.; scalar_masks=[1.]*27; scalar_masks[
 scalar_input.write_bytes(PaHeader(-2,1,200.,3,3,3,1<<28,*([scalar_pitch]*3)).pack()+struct.pack('<27d',*scalar_values))
 scalar_mask.write_bytes(PaHeader(-2,1,1.,3,3,3,1<<28,*([scalar_pitch]*3)).pack()+struct.pack('<27d',*scalar_masks))
 scalar_before=(scalar_input.read_bytes(),scalar_mask.read_bytes())
+scalar_before_sha256=tuple(hashlib.sha256(value).hexdigest() for value in scalar_before)
 with patch('subprocess.Popen',side_effect=AssertionError('scalar support launched a process')):
     scalar_report=installed_scalar_fill.fill_invalid_scalar_pa(scalar_input,scalar_mask,scalar_output,scalar_outmask,
         grid=scalar_grid,classifier_factory=lambda: __import__("msplatform.assembly.scalar_interiors",fromlist=["InvalidNodeClassifier"]).InvalidNodeClassifier(installed_comsol_projection,scalar_request,scalar_grid),chunk_nodes=7)
@@ -3563,7 +3564,7 @@ assert struct.unpack_from('<d',scalar_out,56+13*8)[0]==17. and struct.unpack_fro
 assert struct.unpack_from('<d',scalar_mask_out,56+16*8)[0]==0.
 assert scalar_out[56:72]==scalar_before[0][56:72] and scalar_out[56:64]==struct.pack('<d',-0.)
 assert (scalar_input.read_bytes(),scalar_mask.read_bytes())==scalar_before
-scalar_missing_child=r"""import importlib.abc,json,os,pathlib,sys
+scalar_missing_child=r"""import importlib.abc,json,os,pathlib,sys,sysconfig
 blocked=[pathlib.Path(value).resolve() for value in json.loads(sys.argv[1])]
 def deny(event,args):
  if event=='open' and args and isinstance(args[0],(str,bytes)):
@@ -3574,23 +3575,41 @@ class Deny(importlib.abc.MetaPathFinder):
  def find_spec(self,fullname,path=None,target=None):
   if fullname.split('.')[0] in {'common','projects','integrations'}: raise AssertionError('author import '+fullname)
 sys.meta_path.insert(0,Deny())
-importlib.import_module("msplatform.adapters.simion.scalar_fill")
+module=importlib.import_module('msplatform.adapters.simion.scalar_fill')
+assert pathlib.Path(module.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')).resolve())
+if sys.argv[2]=='missing_classifier':
+ print('SCALAR_ADAPTER_IMPORTED=PASS',flush=True)
+ args=json.loads(sys.argv[3])
+ module.fill_invalid_scalar_pa(*map(pathlib.Path,args['paths']),grid=args['grid'],
+  classifier_factory=lambda: importlib.import_module('msplatform.assembly.scalar_interiors').InvalidNodeClassifier(
+   {},{},args['grid']),chunk_nodes=7)
+ raise AssertionError('missing classifier accepted')
 """
-for member_path, missing_module in (
-        (scalar_fill_path, 'msplatform.adapters.simion.scalar_fill'),
-        (scalar_interiors_path, 'msplatform.assembly.scalar_interiors')):
+missing_scalar_output = scalar_dir/'missing-filled.pa'
+missing_scalar_mask = scalar_dir/'missing-filled-mask.pa'
+scalar_child_args = dict(paths=[str(scalar_input),str(scalar_mask),str(missing_scalar_output),str(missing_scalar_mask)],
+    grid=scalar_grid)
+for member_path, missing_module, mode in (
+        (scalar_fill_path, 'msplatform.adapters.simion.scalar_fill', 'missing_adapter'),
+        (scalar_interiors_path, 'msplatform.assembly.scalar_interiors', 'missing_classifier')):
     member_bytes=member_path.read_bytes()
+    member_sha256=hashlib.sha256(member_bytes).hexdigest()
     member_held=member_path.with_suffix('.scalar-held')
     assert not member_held.exists()
     member_path.rename(member_held)
     try:
         missing=subprocess.run([sys.executable,'-I','-B','-X','utf8','-c',scalar_missing_child,
-            json.dumps([str(p) for p in blocked_source_roots])],cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30,check=False)
-        assert missing.returncode!=0 and not missing.stdout,missing.stderr
+            json.dumps([str(p) for p in blocked_source_roots]),mode,json.dumps(scalar_child_args)],
+            cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30,check=False)
+        assert missing.returncode!=0,missing.stderr
+        assert missing.stdout == ('SCALAR_ADAPTER_IMPORTED=PASS\n' if mode=='missing_classifier' else ''),missing.stdout
         assert missing.stderr.splitlines()[-1:]==[f"ModuleNotFoundError: No module named '{missing_module}'"],missing.stderr
+        assert not missing_scalar_output.exists() and not missing_scalar_mask.exists()
     finally:
         member_held.rename(member_path)
-    assert member_path.read_bytes()==member_bytes
+    assert member_path.read_bytes()==member_bytes and hashlib.sha256(member_path.read_bytes()).hexdigest()==member_sha256
+    assert (scalar_input.read_bytes(),scalar_mask.read_bytes())==scalar_before
+    assert tuple(hashlib.sha256(path.read_bytes()).hexdigest() for path in (scalar_input,scalar_mask))==scalar_before_sha256
 
 assert {name:len(actual_components[name].assembly_interface['component_electrodes'])
         for name in ('oa','tof')} == {'oa':25,'tof':18}
