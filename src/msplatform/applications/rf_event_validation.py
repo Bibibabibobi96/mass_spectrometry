@@ -9,8 +9,18 @@ import argparse
 import json
 from pathlib import Path
 
-from msplatform.components.rf_multipole.event_table import read_canonical_rf_source_expectations
-from msplatform.results.rf_event_validation import read_rf_event_contract, validate_rf_event_report
+from msplatform.components.rf_multipole.event_table import read_canonical_rf_source_expectations, validate_rf_event_table
+from msplatform.results.rf_event_validation import RFEventContract, read_rf_event_contract
+
+def validate_rf_event_report(state_path: Path, sources: dict[int,dict[str,float]],
+        frequency_hz: float, phase_rad: float, *, solver: str,
+        contract: RFEventContract) -> dict:
+    """Read and validate the event table with the one canonical RF definition."""
+    report=validate_rf_event_table(state_path,sources,frequency_hz,phase_rad,
+        contract.rod_exit_mm,contract.handoff_mm,contract.columns,contract.enums)
+    report['solver']=solver
+    return report
+
 
 def _require_distinct_output(output: Path|None, inputs: tuple[Path|None,...]) -> None:
     """A validation report cannot replace its recorded source, table or contract."""

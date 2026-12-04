@@ -87,9 +87,12 @@ class OriginalRFEventWitnessTests(unittest.TestCase):
                     self.assertEqual(last, record["stderr_last_line"])
             self.assertEqual({p.name: p.read_bytes() for p in root.iterdir()}, before)
 
-    def test_cold_result_owner_keeps_contract_precedence_and_exact_component_validation(self):
+    def test_cold_reader_and_application_keep_contract_precedence_and_exact_component_validation(self):
         from msplatform.results import rf_event_validation as result
-        self.assertIs(result.validate_rf_event_table,event_table.validate_rf_event_table)
+        from msplatform.applications import rf_event_validation as application
+        self.assertIs(application.validate_rf_event_table,event_table.validate_rf_event_table)
+        self.assertFalse(hasattr(result,"validate_rf_event_table"))
+        self.assertFalse(hasattr(result,"validate_rf_event_report"))
         capture=json.loads(FIXTURE.read_text(encoding='utf-8'))
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary)
@@ -100,7 +103,7 @@ class OriginalRFEventWitnessTests(unittest.TestCase):
             before={path:path.read_bytes() for path in root.iterdir()}
             contract=result.read_rf_event_contract(contract_path,999.,999.)
             expected=event_table.read_canonical_rf_source_expectations(root/'source.csv')
-            report=result.validate_rf_event_report(root/'state_planes.csv',expected,1.1e6,0.,solver='fixture',contract=contract)
+            report=application.validate_rf_event_report(root/'state_planes.csv',expected,1.1e6,0.,solver='fixture',contract=contract)
             witness=next(row for row in capture['records'] if row['case']=='event_valid_planes')['value']
             self.assertEqual(report,{**witness,'solver':'fixture'})
             self.assertEqual({path:path.read_bytes() for path in before},before)
