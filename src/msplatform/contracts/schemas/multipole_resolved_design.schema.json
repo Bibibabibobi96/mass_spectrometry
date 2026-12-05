@@ -61,13 +61,13 @@
           ],
           "properties": {
             "design_variables_sha256": {
-              "$ref": "#/$defs/sha256"
+              "$ref": "rf_multipole_resolved_definitions.schema.json#/$defs/sha256"
             },
             "optimization_envelope_sha256": {
-              "$ref": "#/$defs/sha256"
+              "$ref": "rf_multipole_resolved_definitions.schema.json#/$defs/sha256"
             },
             "design_request_file_sha256": {
-              "$ref": "#/$defs/sha256"
+              "$ref": "rf_multipole_resolved_definitions.schema.json#/$defs/sha256"
             }
           }
         }
@@ -86,7 +86,7 @@
           "minLength": 1
         },
         "sha256": {
-          "$ref": "#/$defs/sha256"
+          "$ref": "rf_multipole_resolved_definitions.schema.json#/$defs/sha256"
         }
       }
     },
@@ -110,7 +110,7 @@
             "minLength": 1
           },
           "sha256": {
-            "$ref": "#/$defs/sha256"
+            "$ref": "rf_multipole_resolved_definitions.schema.json#/$defs/sha256"
           }
         }
       }
@@ -233,7 +233,7 @@
           "exclusiveMinimum": 0
         },
         "enclosure": {
-          "$ref": "#/$defs/enclosure"
+          "$ref": "rf_multipole_resolved_definitions.schema.json#/$defs/enclosure"
         },
         "rod_array": {
           "type": "object",
@@ -262,19 +262,19 @@
               "type": "array",
               "minItems": 4,
               "items": {
-                "$ref": "#/$defs/rod"
+                "$ref": "rf_multipole_resolved_definitions.schema.json#/$defs/rod"
               }
             }
           }
         },
         "numerical_domain": {
-          "$ref": "multipole_design_request.schema.json#/$defs/numerical_domain"
+          "$ref": "rf_multipole_request_definitions.schema.json#/$defs/numerical_domain"
         },
         "observations": {
-          "$ref": "multipole_design_request.schema.json#/$defs/observations"
+          "$ref": "rf_multipole_request_definitions.schema.json#/$defs/observations"
         },
         "enclosure_layout": {
-          "$ref": "#/$defs/enclosure_layout"
+          "$ref": "rf_multipole_resolved_definitions.schema.json#/$defs/enclosure_layout"
         }
       },
       "allOf": [
@@ -316,15 +316,15 @@
       ],
       "properties": {
         "entrance": {
-          "$ref": "#/$defs/resolved_entrance_interface"
+          "$ref": "rf_multipole_resolved_definitions.schema.json#/$defs/resolved_entrance_interface"
         },
         "exit": {
-          "$ref": "#/$defs/resolved_exit_interface"
+          "$ref": "rf_multipole_resolved_definitions.schema.json#/$defs/resolved_exit_interface"
         }
       }
     },
     "drive": {
-      "$ref": "#/$defs/drive"
+      "$ref": "rf_multipole_resolved_definitions.schema.json#/$defs/drive"
     },
     "axial_drive": {
       "description": "Electrical axial-drive topology. This is independent of segmentation.strategy, which describes physical rod continuity or segmentation.",
@@ -360,7 +360,7 @@
       }
     },
     "static_electrodes_V": {
-      "$ref": "#/$defs/static_electrodes"
+      "$ref": "rf_multipole_resolved_definitions.schema.json#/$defs/static_electrodes"
     },
     "particle_source": {
       "type": "object",
@@ -517,266 +517,7 @@
       }
     },
     "resolved_sha256": {
-      "$ref": "#/$defs/sha256"
-    }
-  },
-  "$defs": {
-    "sha256": {
-      "type": "string",
-      "pattern": "^[A-F0-9]{64}$"
-    },
-    "rod": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "rod_id",
-        "electrode_group",
-        "angle_rad",
-        "center_x_mm",
-        "center_y_mm",
-        "radius_mm",
-        "z_min_mm",
-        "z_max_mm"
-      ],
-      "properties": {
-        "rod_id": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "electrode_group": {
-          "enum": [
-            1,
-            2
-          ]
-        },
-        "angle_rad": {
-          "type": "number"
-        },
-        "center_x_mm": {
-          "type": "number"
-        },
-        "center_y_mm": {
-          "type": "number"
-        },
-        "radius_mm": {
-          "type": "number",
-          "exclusiveMinimum": 0
-        },
-        "z_min_mm": {
-          "type": "number"
-        },
-        "z_max_mm": {
-          "type": "number"
-        }
-      }
-    },
-    "resolved_entrance_interface": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "aperture_radius_mm",
-        "aperture_plate_upstream_face_z_mm",
-        "aperture_plate_downstream_face_z_mm",
-        "connector_length_mm",
-        "connector_upstream_face_z_mm",
-        "connector_downstream_face_z_mm",
-        "release_plane_z_mm",
-        "connector_shape"
-      ],
-      "properties": {
-        "aperture_radius_mm": {
-          "type": "number",
-          "exclusiveMinimum": 0
-        },
-        "aperture_plate_upstream_face_z_mm": {
-          "type": "number"
-        },
-        "aperture_plate_downstream_face_z_mm": {
-          "type": "number"
-        },
-        "connector_length_mm": {
-          "type": "number",
-          "minimum": 0
-        },
-        "connector_upstream_face_z_mm": {
-          "type": "number"
-        },
-        "connector_downstream_face_z_mm": {
-          "type": "number"
-        },
-        "release_plane_z_mm": {
-          "type": "number"
-        },
-        "connector_shape": {
-          "enum": [
-            "cylindrical_bore",
-            "rectangular_bore"
-          ]
-        }
-      }
-    },
-    "resolved_exit_interface": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "aperture_radius_mm",
-        "aperture_plate_upstream_face_z_mm",
-        "aperture_plate_downstream_face_z_mm",
-        "aperture_crossing_plane_z_mm",
-        "connector_length_mm",
-        "connector_upstream_face_z_mm",
-        "connector_downstream_face_z_mm",
-        "handoff_plane_z_mm",
-        "census_plane_z_mm",
-        "connector_shape"
-      ],
-      "properties": {
-        "aperture_radius_mm": {
-          "type": "number",
-          "exclusiveMinimum": 0
-        },
-        "aperture_plate_upstream_face_z_mm": {
-          "type": "number"
-        },
-        "aperture_plate_downstream_face_z_mm": {
-          "type": "number"
-        },
-        "aperture_crossing_plane_z_mm": {
-          "type": "number"
-        },
-        "connector_length_mm": {
-          "type": "number",
-          "minimum": 0
-        },
-        "connector_upstream_face_z_mm": {
-          "type": "number"
-        },
-        "connector_downstream_face_z_mm": {
-          "type": "number"
-        },
-        "handoff_plane_z_mm": {
-          "type": "number"
-        },
-        "census_plane_z_mm": {
-          "type": "number"
-        },
-        "connector_shape": {
-          "enum": [
-            "cylindrical_bore",
-            "rectangular_bore"
-          ]
-        }
-      }
-    },
-    "enclosure": {
-      "$ref": "multipole_design_request.schema.json#/$defs/enclosure"
-    },
-    "drive": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "waveform",
-        "rf_amplitude_V_zero_to_peak_per_group",
-        "dc_amplitude_V_per_group",
-        "common_mode_offset_V",
-        "frequency_Hz",
-        "phase_rad"
-      ],
-      "properties": {
-        "waveform": {
-          "enum": [
-            "sine",
-            "cosine"
-          ]
-        },
-        "rf_amplitude_V_zero_to_peak_per_group": {
-          "type": "number",
-          "exclusiveMinimum": 0
-        },
-        "dc_amplitude_V_per_group": {
-          "type": "number"
-        },
-        "common_mode_offset_V": {
-          "type": "number"
-        },
-        "frequency_Hz": {
-          "type": "number",
-          "exclusiveMinimum": 0
-        },
-        "phase_rad": {
-          "type": "number"
-        }
-      }
-    },
-    "static_electrodes": {
-      "$ref": "multipole_design_request.schema.json#/$defs/static_electrodes"
-    },
-    "ring_body": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "role",
-        "inner_radius_mm",
-        "outer_radius_mm",
-        "z_min_mm",
-        "z_max_mm"
-      ],
-      "properties": {
-        "role": {
-          "enum": [
-            "shell",
-            "entrance_endcap",
-            "exit_endcap"
-          ]
-        },
-        "inner_radius_mm": {
-          "type": "number",
-          "exclusiveMinimum": 0
-        },
-        "outer_radius_mm": {
-          "type": "number",
-          "exclusiveMinimum": 0
-        },
-        "z_min_mm": {
-          "type": "number"
-        },
-        "z_max_mm": {
-          "type": "number"
-        }
-      }
-    },
-    "enclosure_layout": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "bodies",
-        "ports"
-      ],
-      "properties": {
-        "bodies": {
-          "type": "array",
-          "maxItems": 3,
-          "items": {
-            "$ref": "#/$defs/ring_body"
-          }
-        },
-        "ports": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "mechanical_entrance",
-            "mechanical_exit"
-          ],
-          "properties": {
-            "mechanical_entrance": {
-              "$ref": "component_geometry_interface.schema.json#/properties/ports/additionalProperties"
-            },
-            "mechanical_exit": {
-              "$ref": "component_geometry_interface.schema.json#/properties/ports/additionalProperties"
-            }
-          }
-        }
-      }
+      "$ref": "rf_multipole_resolved_definitions.schema.json#/$defs/sha256"
     }
   },
   "allOf": [
