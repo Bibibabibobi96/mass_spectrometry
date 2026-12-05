@@ -1,0 +1,279 @@
+diff --git a/src/msplatform/adapters/simion/oa_focus_flight.py b/src/msplatform/adapters/simion/oa_focus_flight.py
+index d9b8327..64868f8 100644
+--- a/src/msplatform/adapters/simion/oa_focus_flight.py
++++ b/src/msplatform/adapters/simion/oa_focus_flight.py
+@@ -4,16 +4,11 @@ from __future__ import annotations
+ from pathlib import Path
+ from typing import Any, Mapping
+ 
+-from msplatform.adapters.simion.resources import native_resource_path
+ from msplatform.io.manifest_records import freeze_file
+ from msplatform.execution.recorded_file_removal import write_json_atomic
+ from msplatform.io.manifest_records import file_record
+ 
+ 
+-def native_resource() -> Path:
+-    return native_resource_path('component_focus_flight_action.ps1').resolve(strict=True)
+-
+-
+ def fly(session, *, script: Path, arguments: Mapping[str, Any],
+                        limits: Mapping[str, Any], source_records: list[dict], role: str, launcher_record: dict) -> None:
+     frozen = freeze_file(script, session.input_dir/'component_focus_flight_action.ps1', retention_role='required_evidence')
+diff --git a/src/msplatform/adapters/simion/resources.py b/src/msplatform/adapters/simion/resources.py
+index d41e50e..b280a13 100644
+--- a/src/msplatform/adapters/simion/resources.py
++++ b/src/msplatform/adapters/simion/resources.py
+@@ -40,7 +40,7 @@ NATIVE_RESOURCES = frozenset({
+     "inspect_simion_layout_template.lua", "multipole_layout_placeholder.gem", "quad_include.gem", "quad_monolithic.gem",
+     "verify_iob_runtime_contract.lua", "verify_iob_runtime_contract.ps1", "verify_oatof_runtime.lua",
+     "verify_oa_diagnostic_runtime.ps1", "build_oa_layout_placeholders.lua", "oa_layout_placeholder.gem",
+-    "ip_native_process_support.ps1", "component_focus_flight_action.ps1",
++    "ip_native_process_support.ps1",
+     "verify_native_corridor_family.lua", "verify_native_corridor_response_bank.lua", "verify_coarse_basis_bank.lua",
+     "verify_native_analyzer_coarse_raw.lua", "run_ip_prism_local_case.lua", "ip_prism_local.lua",
+     "build_component_focus_pa.lua", "verify_component_focus_pa.lua",
+diff --git a/src/msplatform/applications/oa_focus_flight.py b/src/msplatform/applications/oa_focus_flight.py
+index be43609..c44428d 100644
+--- a/src/msplatform/applications/oa_focus_flight.py
++++ b/src/msplatform/applications/oa_focus_flight.py
+@@ -13,9 +13,10 @@ from dataclasses import replace
+ import math
+ import time
+ import json
++from importlib.resources import files
+ from pathlib import Path
+ 
+-from msplatform.adapters.simion.oa_focus_flight import fly, native_resource
++from msplatform.adapters.simion.oa_focus_flight import fly
+ from msplatform.applications.oa_focus_model import prepare_focus_plan
+ from msplatform.particle_release.release import validate_release_spec
+ from msplatform.adapters.simion.native_completion import retention_api
+@@ -186,12 +187,14 @@ def fly_focus(request, *, context, artifact_store, run_id):
+             generation_sha256=result['generation_sha256'], electrode_count=plan['electrode_count']))
+         if controller != Path(runtime_records[0]['path']):
+             raise ValueError('Focus flight controller differs from its sealed runtime')
+-        script = native_resource()
++        script = Path(str(files('msplatform.applications').joinpath(
++            'resources/component_focus_flight_action.ps1'))).resolve(strict=True)
+         launcher_record = file_record(script, 'required_evidence')
+         _hold(stack, launcher_record)
+         from msplatform.adapters.simion import oa_focus_flight as native_flight
+         implementation_records = [file_record(path, 'required_evidence') for path in
+-            (Path(__file__).resolve(), Path(native_flight.__file__).resolve())]
++            (Path(__file__).resolve(), Path(native_flight.__file__).resolve(),
++             script.with_name('focus_python.ps1').resolve(strict=True))]
+         for record in implementation_records:
+             _hold(stack, record)
+         arguments = dict(RunId=run_id, PABuildRunPath=parent.parent,
+diff --git a/src/msplatform/adapters/simion/resources/component_focus_flight_action.ps1 b/src/msplatform/applications/resources/component_focus_flight_action.ps1
+similarity index 98%
+rename from src/msplatform/adapters/simion/resources/component_focus_flight_action.ps1
+rename to src/msplatform/applications/resources/component_focus_flight_action.ps1
+index ebf140a..4482ac2 100644
+--- a/src/msplatform/adapters/simion/resources/component_focus_flight_action.ps1
++++ b/src/msplatform/applications/resources/component_focus_flight_action.ps1
+@@ -6,7 +6,7 @@ $workspaceRoot=(Resolve-Path -LiteralPath $WorkspaceRoot).Path;$artifactRoot=$Ex
+ $python=if($PythonExe){[IO.Path]::GetFullPath($PythonExe)}elseif($env:SIMULATION_PYTHON_EXE){[IO.Path]::GetFullPath($env:SIMULATION_PYTHON_EXE)}else{throw 'Explicit PythonExe or SIMULATION_PYTHON_EXE is required'}
+ $packageRootText=& $python -I -B -c 'from pathlib import Path;import msplatform;print(Path(msplatform.__file__).resolve().parent)'
+ if($LASTEXITCODE-ne0){throw 'Installed msplatform package is unavailable.'};$packageRoot=(Resolve-Path -LiteralPath $packageRootText).Path
+-$entryPackageRoot=Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
++$entryPackageRoot=Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+ if(-not[string]::Equals($packageRoot,[IO.Path]::GetFullPath($entryPackageRoot),[StringComparison]::OrdinalIgnoreCase)){throw 'Selected Python msplatform package differs from the entry package.'}
+ $repoRoot=Split-Path -Parent $packageRoot
+ $executionResources=Join-Path $packageRoot 'execution/resources';$simionResources=Join-Path $packageRoot 'adapters/simion/resources'
+@@ -15,7 +15,7 @@ $pathContext=Resolve-WorkspacePaths -SourceRoot $workspaceRoot -ArtifactRoot $ar
+ $hostContext=@{workspace=$workspaceRoot;python_executable=$python;host_state_path=[string]$pathContext.host_resource_state_path;policy_path=(Join-Path $executionResources 'host_resource_policy.json')};. (Join-Path $executionResources 'host_execution_lease.ps1') -HostContext $hostContext
+ if(-not$SimionExe){$SimionExe=Join-Path $env:ProgramFiles 'SIMION-2020\simion.exe'};if(-not(Test-Path $SimionExe)){throw 'SIMION executable is missing'}
+ 
+-. (Join-Path $simionResources 'focus_python.ps1')
++. (Join-Path $PSScriptRoot 'focus_python.ps1')
+ $family=(Resolve-Path $PABuildRunPath).Path;$paManifest=Get-Content -LiteralPath (Join-Path $family 'run_manifest.json') -Raw -Encoding UTF8|ConvertFrom-Json;$paStatus=[string]$paManifest.status;if($paStatus-notin@('success','checkpoint')){throw 'Provider focus-PA manifest is neither reusable success nor retained runtime checkpoint'};& $python -I -B -c 'from msplatform.execution.manifest_verification import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)' (Join-Path $family 'run_manifest.json') --require-status $paStatus --require-project orthogonal_accelerator --require-mode component_focus_pa_build;if($LASTEXITCODE-ne0){throw 'Provider focus-PA manifest verification failed'}
+ $result=Get-Content -Raw (Join-Path $family 'results\component_focus_pa_result.json')|ConvertFrom-Json;$disposition=if($null-ne$result.PSObject.Properties['disposition']){[string]$result.disposition}else{''};$published=(@('published','hit')-contains$disposition)-or($result.status-eq'published'-and$result.action_required-eq'complete');if(-not$published){throw 'Focus PA is not a published cache generation'}
+  $plan=Join-Path $family 'results\component_focus_pa_plan.json';if(-not(Test-Path $plan)){throw 'Provider focus PA plan is missing'};$planDocument=Get-Content -Raw $plan|ConvertFrom-Json -Depth 30;$electrodeCount=[int]$planDocument.electrode_count;$generation=(Resolve-Path $result.generation_directory).Path;$manifestPath=if(Test-Path -LiteralPath (Join-Path $generation 'cache_manifest.json')){Join-Path $generation 'cache_manifest.json'}else{Join-Path $generation 'focus_manifest.json'};$manifest=Get-Content -Raw $manifestPath|ConvertFrom-Json;$expectedNames=@('orthogonal_accelerator_focus.pa#')+@(0..$electrodeCount|ForEach-Object{"orthogonal_accelerator_focus.pa$_"})+@(1..$electrodeCount|ForEach-Object{"orthogonal_accelerator_focus.response$_.pa"})+@('orthogonal_accelerator_focus.standalone_responses.json');$expectedNames=@($expectedNames|Sort-Object);if((@($manifest.files|ForEach-Object{$_.name})-join ',')-ne($expectedNames-join ',')){throw 'Published provider cache inventory lacks its exact standalone response bank'};$controller=(Resolve-Path -LiteralPath $RuntimeControllerPath).Path;if([IO.Path]::GetFullPath($controller).StartsWith([IO.Path]::GetFullPath($generation)+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'Flight refuses a controller inside the published cache generation'};$runtimeDirectory=Split-Path -Parent $controller;$runtimeNames=@(Get-ChildItem -LiteralPath $runtimeDirectory -File|ForEach-Object{$_.Name}|Sort-Object);$expectedRuntimeNames=@(0..$electrodeCount|ForEach-Object{"orthogonal_accelerator_focus.pa$_"});if(($runtimeNames-join ',')-ne(($expectedRuntimeNames|Sort-Object)-join ',')){throw 'Private runtime family inventory differs from the provider electrode namespace'}
+diff --git a/src/msplatform/adapters/simion/resources/focus_python.ps1 b/src/msplatform/applications/resources/focus_python.ps1
+similarity index 98%
+rename from src/msplatform/adapters/simion/resources/focus_python.ps1
+rename to src/msplatform/applications/resources/focus_python.ps1
+index e11dfeb..9e75893 100644
+--- a/src/msplatform/adapters/simion/resources/focus_python.ps1
++++ b/src/msplatform/applications/resources/focus_python.ps1
+@@ -76,7 +76,7 @@ print(json.dumps(paths))
+   $files+='src/msplatform/components/orthogonal_accelerator/component_contract.json'
+   $files+='src/msplatform/execution/resources/artifact_retention.json'
+   $files+='src/msplatform/execution/resources/artifact_capacity_policy.json'
+-  $files+='src/msplatform/adapters/simion/resources/focus_python.ps1'
++  $files+='src/msplatform/applications/resources/focus_python.ps1'
+   foreach($relative in @($files|Sort-Object)){
+     $destination=Join-Path $code $relative
+     Copy-VerifiedRunInput (Join-Path $PackageRoot $relative.Substring('src/msplatform/'.Length)) $destination|Out-Null
+diff --git a/src/msplatform/components/orthogonal_accelerator/component_contract.json b/src/msplatform/components/orthogonal_accelerator/component_contract.json
+index 0163fdf..9bdada3 100644
+--- a/src/msplatform/components/orthogonal_accelerator/component_contract.json
++++ b/src/msplatform/components/orthogonal_accelerator/component_contract.json
+@@ -115,9 +115,9 @@
+     "src/msplatform/applications/oa_focus_controller_worker.py",
+     "src/msplatform/adapters/simion/oa_focus_identity.py",
+     "src/msplatform/adapters/simion/oa_focus_runtime.py",
+-    "src/msplatform/adapters/simion/resources/component_focus_flight_action.ps1",
++    "src/msplatform/applications/resources/component_focus_flight_action.ps1",
+     "src/msplatform/components/orthogonal_accelerator/config/component_focus_store_policy.json",
+-    "src/msplatform/adapters/simion/resources/focus_python.ps1",
++    "src/msplatform/applications/resources/focus_python.ps1",
+     "src/msplatform/assembly/models/oa_mr.py"
+   ]
+ }
+diff --git a/src/msplatform/components/orthogonal_accelerator/component_contract_v3.json b/src/msplatform/components/orthogonal_accelerator/component_contract_v3.json
+index 5500b71..790aee0 100644
+--- a/src/msplatform/components/orthogonal_accelerator/component_contract_v3.json
++++ b/src/msplatform/components/orthogonal_accelerator/component_contract_v3.json
+@@ -115,9 +115,9 @@
+     "src/msplatform/applications/oa_focus_controller_worker.py",
+     "src/msplatform/adapters/simion/oa_focus_identity.py",
+     "src/msplatform/adapters/simion/oa_focus_runtime.py",
+-    "src/msplatform/adapters/simion/resources/component_focus_flight_action.ps1",
++    "src/msplatform/applications/resources/component_focus_flight_action.ps1",
+     "src/msplatform/components/orthogonal_accelerator/config/component_focus_store_policy.json",
+-    "src/msplatform/adapters/simion/resources/focus_python.ps1",
++    "src/msplatform/applications/resources/focus_python.ps1",
+     "src/msplatform/assembly/models/oa_mr.py"
+   ]
+ }
+diff --git a/src/msplatform/components/orthogonal_accelerator/docs/PROJECT.md b/src/msplatform/components/orthogonal_accelerator/docs/PROJECT.md
+index c42f962..7ad2147 100644
+--- a/src/msplatform/components/orthogonal_accelerator/docs/PROJECT.md
++++ b/src/msplatform/components/orthogonal_accelerator/docs/PROJECT.md
+@@ -72,7 +72,7 @@ The former unreachable projection mesh fallback has been removed. Explicit
+ plan; other finite positive meshes remain subject to the existing grid/enclosure
+ checks, including exact mirrored half-span alignment.
+ 
+-The existing leaf Python freezer now lives once in `src/msplatform/adapters/simion/resources/focus_python.ps1` and
++The existing leaf Python freezer now lives once in `src/msplatform/applications/resources/focus_python.ps1` and
+ serves flight and PA-plan preparation with explicit input-name lists. The PA planner
+ runs through that frozen `-I` execution boundary; cache/native lifecycle remains
+ with its existing runner. This migration and software regression do not establish
+diff --git a/tests/components/orthogonal_accelerator/analysis/test_component_focus_analysis.py b/tests/components/orthogonal_accelerator/analysis/test_component_focus_analysis.py
+index 0fccf64..51d4427 100644
+--- a/tests/components/orthogonal_accelerator/analysis/test_component_focus_analysis.py
++++ b/tests/components/orthogonal_accelerator/analysis/test_component_focus_analysis.py
+@@ -285,7 +285,7 @@ $repoRoot=REPO
+ $simionResources=Join-Path $repoRoot 'src/msplatform/adapters/simion/resources'
+ $solver=DESTINATION
+ . (Join-Path $repoRoot 'src/msplatform/execution/resources/run_artifact_support.ps1')
+-$source=Join-Path $repoRoot 'src/msplatform/adapters/simion/resources/component_focus_flight_action.ps1'
++$source=Join-Path $repoRoot 'src/msplatform/applications/resources/component_focus_flight_action.ps1'
+ $tokens=$null;$errors=$null
+ $tree=[System.Management.Automation.Language.Parser]::ParseFile($source,[ref]$tokens,[ref]$errors)
+ if($errors.Count){throw 'Runner parse failed'}
+@@ -336,7 +336,7 @@ Invoke-Expression $copies[0].Extent.Text | Out-Null
+         harness = self.root / "summary_and_analysis.ps1"
+         harness.write_text(r"""param($Repo,$Root,$Python,$Events,$Receipt,$Campaign)
+ $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
+-$source=Join-Path $Repo 'src/msplatform/adapters/simion/resources/component_focus_flight_action.ps1'
++$source=Join-Path $Repo 'src/msplatform/applications/resources/component_focus_flight_action.ps1'
+ $ast=[Management.Automation.Language.Parser]::ParseFile($source,[ref]$null,[ref]$null)
+ $tables=@($ast.FindAll({param($n)$n-is[Management.Automation.Language.HashtableAst]-and
+  @($n.KeyValuePairs|Where-Object{$_.Item1-is[Management.Automation.Language.StringConstantExpressionAst]-and$_.Item1.Value-eq'pa_build_run_manifest_sha256'}).Count},$true))
+diff --git a/tests/components/orthogonal_accelerator/analysis/test_component_focus_frozen_python.py b/tests/components/orthogonal_accelerator/analysis/test_component_focus_frozen_python.py
+index fd5b0d6..337131d 100644
+--- a/tests/components/orthogonal_accelerator/analysis/test_component_focus_frozen_python.py
++++ b/tests/components/orthogonal_accelerator/analysis/test_component_focus_frozen_python.py
+@@ -18,7 +18,7 @@ from msplatform.applications.oa_focus_results import analyze
+ from msplatform.execution.manifest_publication import build_run_manifest
+ 
+ REPO = Path(__file__).resolve().parents[4]
+-ENTRY = REPO / "src/msplatform/adapters/simion/resources/component_focus_flight_action.ps1"
++ENTRY = REPO / "src/msplatform/applications/resources/component_focus_flight_action.ps1"
+ 
+ SCRIPT = r'''param($Repo,$Entry,$Root,$Python,$Data,$Mode)
+ $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
+@@ -178,9 +178,9 @@ class FocusFrozenPythonTests(unittest.TestCase):
+             self.assertNotIn("capacity_ledger_lifecycle", config)
+             code = (run / "inputs/code").resolve()
+             copied = list(code.rglob("*.py")) + list(code.rglob("*.json"))
+-            helper = code / "src/msplatform/adapters/simion/resources/focus_python.ps1"
++            helper = code / "src/msplatform/applications/resources/focus_python.ps1"
+             copied.append(helper)
+-            self.assertEqual(helper.read_bytes(), (REPO / "src/msplatform/adapters/simion/resources/focus_python.ps1").read_bytes())
++            self.assertEqual(helper.read_bytes(), (REPO / "src/msplatform/applications/resources/focus_python.ps1").read_bytes())
+             recorded = {Path(value) for key, value in config["inputs"].items() if key.startswith("python_code__")}
+             self.assertEqual(set(copied), recorded)
+             manifest = build_run_manifest(run / "run_config.json", "success",
+diff --git a/tests/components/orthogonal_accelerator/analysis/test_component_focus_simion_source.py b/tests/components/orthogonal_accelerator/analysis/test_component_focus_simion_source.py
+index 46d321d..5264321 100644
+--- a/tests/components/orthogonal_accelerator/analysis/test_component_focus_simion_source.py
++++ b/tests/components/orthogonal_accelerator/analysis/test_component_focus_simion_source.py
+@@ -12,8 +12,8 @@ def write_provider_plan(root: Path, local_exit_z_mm: float = 6.0) -> Path:
+ 
+ class SimionSourceTests(unittest.TestCase):
+  def test_complete_projection_preserves_release_units_ids_and_bound_identities(self):
+-  self.assertIsNone(importlib.util.find_spec('msplatform.backends.simion.oa_focus_source'))
+-  self.assertIsNone(importlib.util.find_spec('msplatform.workflows.oa_focus_analysis'))
++  self.assertIsNone(importlib.util.find_spec('msplatform.backends'))
++  self.assertIsNone(importlib.util.find_spec('msplatform.workflows'))
+   self.assertEqual(materialize.__module__, 'msplatform.applications.oa_focus_flight')
+   self.assertFalse((Path(__file__).resolve().parents[4] / 'projects/orthogonal_accelerator').exists())
+   self.assertEqual(materialize.__globals__['validate_materialized_release'].__module__, 'msplatform.particle_release.release')
+@@ -101,7 +101,7 @@ class SimionSourceTests(unittest.TestCase):
+    harness=root/'capture_source.ps1'
+    harness.write_text(r"""param($Repo,$Root,$Python)
+ $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
+-$source=Join-Path $Repo 'src/msplatform/adapters/simion/resources/component_focus_flight_action.ps1'
++$source=Join-Path $Repo 'src/msplatform/applications/resources/component_focus_flight_action.ps1'
+ $ast=[Management.Automation.Language.Parser]::ParseFile($source,[ref]$null,[ref]$null)
+ $calls=@($ast.FindAll({param($n)$n-is[Management.Automation.Language.CommandAst]-and$n.GetCommandName()-eq'Invoke-FocusFrozenPython'-and
+  @($n.CommandElements|Where-Object{$_-is[Management.Automation.Language.StringConstantExpressionAst]-and$_.Value-eq'msplatform.applications.oa_focus_flight'}).Count},$true))
+@@ -127,7 +127,7 @@ Invoke-Expression $calls[0].Extent.Text
+    self.assertEqual(json.loads((root/'projection_receipt.json').read_text())['particle_count'],100)
+    self.assertEqual(fly.read_text(encoding='ascii').count('standard_beam {'),100)
+    self.assertEqual(source_states.read_text(encoding='ascii').count(']={t='),100)
+-  runner=(project_root.parents[3]/'src/msplatform/adapters/simion/resources'/'component_focus_flight_action.ps1').read_text(encoding='utf-8')
++  runner=(project_root.parents[3]/'src/msplatform/applications/resources'/'component_focus_flight_action.ps1').read_text(encoding='utf-8')
+   builder=(project_root.parents[3]/'src/msplatform/adapters/simion/resources'/'build_component_focus_iob.lua').read_text(encoding='utf-8')
+   self.assertIn("component_focus_input.fly2",runner)
+   self.assertIn("fly --trajectory-quality $($c.numerics.trajectory_quality) --particles $fly --programs 1 --retain-trajectories 0 $iob",runner)
+diff --git a/tests/components/orthogonal_accelerator/analysis/test_focus_flight_calculation.py b/tests/components/orthogonal_accelerator/analysis/test_focus_flight_calculation.py
+index 627a2f4..5ee4b8f 100644
+--- a/tests/components/orthogonal_accelerator/analysis/test_focus_flight_calculation.py
++++ b/tests/components/orthogonal_accelerator/analysis/test_focus_flight_calculation.py
+@@ -192,7 +192,7 @@ class FocusFlightCalculationTests(unittest.TestCase):
+             self.assertEqual(fly.call_args.kwargs['arguments']['RunId'], 'exact-label')
+             script_path = Path(args['action'].keywords['script']).resolve(strict=True)
+             self.assertEqual(script_path.parts[-4:],
+-                ('adapters', 'simion', 'resources', 'component_focus_flight_action.ps1'))
++                ('applications', 'resources', 'component_focus_flight_action.ps1'))
+             self.assertEqual([source_inputs[f'focus_runtime_source_pa{i}'] for i in range(len(members))], members)
+             self.assertEqual(len(accounted), len(members))
+             self.assertTrue(all(outputs[str(session.input_dir/'focus_flight_runtime'/Path(record['path']).name)]
+@@ -218,7 +218,7 @@ class FocusFlightCalculationTests(unittest.TestCase):
+         session.declare_file = lambda path, role: path
+         calls = []
+         session.run_process = lambda *args, **kwargs: calls.append((args, kwargs))
+-        script = adapter.native_resource()
++        script = ROOT/'src/msplatform/applications/resources/component_focus_flight_action.ps1'
+         record = file_record(script, 'required_evidence')
+         adapter.fly(session, script=script, arguments=dict(RunId='exact', FieldMode='zone1_ideal'),
+             limits={'wall_clock_seconds':10}, source_records=[], role='SIMION', launcher_record=record)
+diff --git a/tools/repository/gate_catalog.json b/tools/repository/gate_catalog.json
+index b0cce5c..088199c 100644
+--- a/tools/repository/gate_catalog.json
++++ b/tools/repository/gate_catalog.json
+@@ -674,6 +674,7 @@
+         {"exact": "src/msplatform/applications/operations.py", "reason": "explicit_model_viewer_selection_changed"},
+         {"regex": "^src/msplatform/(?:execution/context|io/executable_files)\\.py$", "reason": "selected_execution_tools_changed"},
+         {"regex": "^src/msplatform/applications/oa_focus_controller(?:_worker)?\\.py$", "reason": "oa_focus_controller_owner_changed"},
++        {"regex": "^src/msplatform/applications/resources/(?:component_focus_flight_action|focus_python)\\.ps1$", "reason": "oa_focus_frozen_stage_changed"},
+         {"exact": "src/msplatform/adapters/comsol/gas_flow.py", "reason": "comsol_gas_model_evidence_reader_changed"},
+         {
+           "prefix": "research/reference_trace/inputs/",
+@@ -3262,6 +3263,11 @@
+             "modules": ["tests/contracts/test_oa_focus_store_analysis.py", "tests/contracts/test_public_oa_focus_store.py", "tests/contracts/test_installed_scientific_core.py"],
+             "dependency_profile": "locked"
+           },
++          {
++            "matches": [{"regex": "^src/msplatform/applications/resources/(?:component_focus_flight_action|focus_python)\\.ps1$", "reason": "oa_focus_frozen_stage_changed"}],
++            "modules": ["tests/components/orthogonal_accelerator/analysis/test_component_focus_frozen_python.py", "tests/components/orthogonal_accelerator/analysis/test_focus_flight_calculation.py", "tests/contracts/test_public_oa_focus_store.py"],
++            "dependency_profile": "locked"
++          },
+           {
+             "matches": [{"regex": "^src/msplatform/(?:(?:compute|applications)/oa_two_zone_(?:comsol|simion)|results/oa_two_zone_products|adapters/simion/oa_two_zone_evaluation)\\.py$", "reason": "independent_oa_two_zone_calculation_changed"}],
+             "modules": [
