@@ -1,0 +1,164 @@
+diff --git a/docs/TRACING.md b/docs/TRACING.md
+index aac315f..19e8ee4 100644
+--- a/docs/TRACING.md
++++ b/docs/TRACING.md
+@@ -101,6 +101,8 @@ native_verified=false不代表原生求解已验证。实际逐组合证据查[
+ 当前 SIMION 和 COMSOL 原生追踪预检拒绝 electron；正、负 ion 的真空预检并不赋予碰撞模型或仪器性能资格。
+ 
+ 软件路径包括SIMION→SIMION、COMSOL→COMSOL，以及显式COMSOL OFF/ON资产采样到SIMION。
++COMSOL OFF/ON 转 SIMION 的分体追踪仅支持所选 TOF 的一个实际探测面。未声明时按粒子批建立默认观测；
++显式声明时保留观测标识和记录上限，不支持的面在读取场资产或调用求解器前拒绝。
+ 桥接必须声明原SIMION source-free FieldBundle作为碰撞载体及world/windows采样，
+ 当前要求原生资产位于同一个显式workspace owner root、OA与assembly坐标为identity pose，不推断或伪造缺失场。
+ COMSOL有限外箱电位与SIMION Neumann不是同一边值问题，不能以同几何直接宣称结果精度等价。
+diff --git a/src/msplatform/applications/scalar_world_tracing.py b/src/msplatform/applications/scalar_world_tracing.py
+index 688cd4d..7459b55 100644
+--- a/src/msplatform/applications/scalar_world_tracing.py
++++ b/src/msplatform/applications/scalar_world_tracing.py
+@@ -47,6 +47,29 @@ def _stored_reference(artifact, key, product_id):
+     return {"manifest": record, "product_id": product_id}
+ 
+ 
++def _scalar_detector_observation(recording: Mapping, instrument: Any) -> dict:
++    """Resolve the sole supported plane without silently replacing authored input."""
++    active = instrument.composition_plan["scope"]["instance_ids"]
++    detectors = [name for name in active if instrument.components[name].provider_id == "single_reflection_tof"]
++    if len(detectors) != 1:
++        raise ValueError("scalar bridge requires exactly one selected TOF detector")
++    face = {"schema_version": 2, "source_instance_id": detectors[0], "surface_id": "detector_active_face"}
++    if "plane_observations" not in recording:
++        return dict(face, observation_id="detector")
++    selected = recording["plane_observations"]
++    if not isinstance(selected, list) or len(selected) != 1 or not isinstance(selected[0], Mapping):
++        raise ValueError("scalar bridge requires exactly one observation of its actual detector active face")
++    plane = selected[0]
++    if (set(plane) != set(face) | {"observation_id", "max_records"}
++            or any(plane[key] != value for key, value in face.items())
++            or type(plane["schema_version"]) is not int
++            or not isinstance(plane["observation_id"], str)
++            or re.fullmatch(r"[A-Za-z][A-Za-z0-9_.:-]*", plane["observation_id"]) is None
++            or type(plane["max_records"]) is not int or plane["max_records"] <= 0):
++        raise ValueError("scalar bridge requires exactly one observation of its actual detector active face")
++    return copy.deepcopy(dict(plane))
++
++
+ def compile_scalar_inputs(inputs: dict) -> dict:
+     """Check explicit scientific, sampled-grid and collision-source authorities.
+ 
+@@ -74,6 +97,9 @@ def compile_scalar_inputs(inputs: dict) -> dict:
+     collision_ref = _reference(source["collision_reference"], "SIMION collision field")
+     if background_ref["product_id"] != "background":
+         raise ValueError("COMSOL reference must select its actual background workpoint")
++    parts = {name: components.resolve_component(request) for name, request in inputs["component_requests"].items()}
++    instrument = assembly.assemble(inputs["composition"], parts)
++    detector = _scalar_detector_observation(inputs["recording"], instrument)
+     background = open_artifact(background_ref, expected_kind="field_solution")
+     on_ref = {"manifest": copy.deepcopy(background_ref["manifest"]), "product_id": "on"}
+     on = open_artifact(on_ref, expected_kind="field_solution")
+@@ -90,8 +116,6 @@ def compile_scalar_inputs(inputs: dict) -> dict:
+     if (geometry.metadata.get("backend") != "comsol" or geometry.metadata.get("scope") != "geometry_only"
+             or geometry.metadata.get("native_reopen_verified") is not True):
+         raise ValueError("COMSOL geometry provenance differs")
+-    parts = {name: components.resolve_component(request) for name, request in inputs["component_requests"].items()}
+-    instrument = assembly.assemble(inputs["composition"], parts)
+     snapshot = {"composition_plan": instrument.composition_plan, "components_resolved": instrument.components_resolved,
+                 "components_source": instrument.components_source}
+     geometry_settings = inputs["numerics"]["geometry"]
+@@ -179,7 +203,8 @@ def compile_scalar_inputs(inputs: dict) -> dict:
+                                      checked["maximum_mm"] != projection["outer_box_mm"]["max"]):
+                 raise ValueError("scalar world grid must cover exactly the complete COMSOL outer box")
+     preflight_scalar_representation(projection, grids["world"], windows, allow_partial_sheets=True)
+-    return dict(instrument=instrument, background=background, on=on, prepared=prepared, geometry=geometry, collision=collision,
++    return dict(instrument=instrument, detector=detector, background=background, on=on, prepared=prepared,
++                geometry=geometry, collision=collision,
+                 solutions=solutions, grids=grids, windows=windows, projection=projection,
+                 collision_model_identity=doc["model_identity_sha256"])
+ 
+@@ -239,7 +264,8 @@ def run_scalar_stages(inputs: dict, instrument: Any, particles: Any, *, context:
+     # Recheck after the existing owner has acquired its source claims. No
+     # scientific value is substituted from the cache or execution context.
+     current = compile_scalar_inputs(inputs)
+-    if (current["projection"] != admission["projection"] or current["collision_model_identity"] != admission["collision_model_identity"]
++    if (current["projection"] != admission["projection"] or current["detector"] != admission["detector"]
++            or current["collision_model_identity"] != admission["collision_model_identity"]
+             or any(current[name].reference != admission[name].reference for name in ("background", "on", "prepared", "geometry", "collision"))):
+         raise ValueError("scalar authorities changed during source admission")
+     tagged = {}
+@@ -289,10 +315,10 @@ def run_scalar_stages(inputs: dict, instrument: Any, particles: Any, *, context:
+             or world.metadata.get("field_source") != "comsol_off_on_scalar_samples"
+             or world.metadata.get("collision_source_reference") != current["collision"].reference):
+         raise ValueError("published scalar world differs from its explicit collision source")
+-    tof = next(name for name, component in instrument.components.items() if component.provider_id == "single_reflection_tof")
+-    observations = {"plane_observations":[{"schema_version":2, "observation_id":"detector", "source_instance_id":tof,
+-        "surface_id":"detector_active_face", "max_records":len(rows)}],
+-        "observation_times_us":copy.deepcopy(inputs["recording"]["observation_times_us"])}
++    detector = dict(current["detector"])
++    detector.setdefault("max_records", len(rows))
++    observations = {"plane_observations": [detector],
++                    "observation_times_us": copy.deepcopy(inputs["recording"]["observation_times_us"])}
+     if "field_intervention" in inputs["recording"]:
+         observations["field_intervention"] = copy.deepcopy(inputs["recording"]["field_intervention"])
+     propagation = {"schema_version":1, "scope":"continuous_assembly", "stop":None, "consumed_plane_events":[],
+diff --git a/tests/contracts/test_scalar_workflow.py b/tests/contracts/test_scalar_workflow.py
+index 772aa5a..b9f434e 100644
+--- a/tests/contracts/test_scalar_workflow.py
++++ b/tests/contracts/test_scalar_workflow.py
+@@ -108,6 +108,28 @@ class ScalarWorkflowTests(unittest.TestCase):
+         with self.assertRaisesRegex(ValueError,"workpoint"):
+             self.compile()
+ 
++    def test_scalar_detector_authority_is_preserved_and_unsupported_planes_fail_before_artifact_access(self):
++        default = self.compile()["detector"]
++        self.assertEqual(default["observation_id"], "detector")
++        self.assertNotIn("max_records", default)
++        explicit = dict(default, observation_id="Detector.manual-1", max_records=27)
++        self.recipe["recording"]["plane_observations"] = [explicit]
++        self.assertEqual(self.compile()["detector"], explicit)
++
++        rf_plane = dict(schema_version=1, observation_id="rf_exit", source_instance_id="rf",
++                        port_id="mechanical_exit", max_records=10)
++        for selection in ([], [explicit, rf_plane], [rf_plane],
++                          [dict(explicit, surface_id="not_the_detector")],
++                          [dict(explicit, source_instance_id="rf")],
++                          [dict(explicit, observation_id="bad id")],
++                          [dict(explicit, max_records=False)]):
++            self.recipe["recording"]["plane_observations"] = selection
++            with self.subTest(selection=selection), patch(
++                    "msplatform.applications.scalar_world_tracing.open_artifact") as opened:
++                with self.assertRaisesRegex(ValueError, "exactly one observation"):
++                    compile_scalar_inputs(self.recipe)
++                opened.assert_not_called()
++
+     def test_inert_owner_runs_existing_exports_and_keeps_field_cache_independent_of_species(self):
+         from msplatform.applications.scalar_world_tracing import run_scalar_stages
+         from msplatform.adapters.comsol import assembly_field_export
+@@ -126,7 +148,9 @@ class ScalarWorkflowTests(unittest.TestCase):
+                 product.reference["manifest"] = copy.deepcopy(products["world"].reference["manifest"])
+             exported_objects.extend(products.values())
+             return products
+-        def derive(raw, *, context):
++        def derive(raw, *, context, classifier_factory):
++            from msplatform.assembly.scalar_interiors import InvalidNodeClassifier
++            self.assertIs(classifier_factory, InvalidNodeClassifier)
+             calls.append(("support",raw.reference["product_id"]))
+             return artifact("support-"+raw.reference["manifest"]["sha256"][:8]+raw.reference["product_id"])
+         def world(field, *, scalar_field_basis, context):
+@@ -171,6 +195,18 @@ class ScalarWorkflowTests(unittest.TestCase):
+         self.assertEqual(calls[0][2]["world"]["solution_tag"],"sol1")
+         self.assertEqual(calls[2][2]["world"]["solution_tag"],"sol2")
+         self.assertEqual(calls[-1][2]["propagation"]["scope"],"continuous_assembly")
++        default = calls[-1][2]["observations"]["plane_observations"][0]
++        self.assertEqual(default["observation_id"], "detector")
++        self.assertEqual(default["max_records"], len(calls[-1][1]))
++        explicit = dict(default, observation_id="Custom.Detector", max_records=17)
++        self.recipe["recording"]["plane_observations"] = [explicit]
++        admitted["detector"] = self.compile()["detector"]
++        calls.clear(); captured.clear(); exported_objects.clear()
++        run("species-b")
++        self.assertEqual(calls[-1][2]["observations"]["plane_observations"], [explicit])
++        self.assertNotEqual(second["scalar_trace"], dict(captured)["scalar_trace"])
++        self.assertEqual(second["scalar_world"], dict(captured)["scalar_world"])
++
+         self.assertEqual(calls[-1][2]["scalar_field_basis"],calls[-2][2])
+         self.assertEqual(set(calls[-2][2]["samples"]),{"off","on"})
+         self.assertEqual(calls[-2][2]["geometry_artifact"],admitted["geometry"].reference)
