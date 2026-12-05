@@ -42,8 +42,8 @@ Mass Spectrometer Design and Simulation Platform
 两项普通研究使用同一个 `calculate_many` 与 `msplatform run-batch`，详见
 [电场响应](research/reference_field_response/README.md)和[注入速度与飞行时长](research/reference_injection_velocity/README.md)。
 
-模拟入口分为[分段接续模拟](docs/ASSEMBLY.md#分段接续模拟)和
-[联合连续模拟](docs/ASSEMBLY.md#联合连续模拟)。选择表、完整命令及实际场范围只在组装入口维护。
+新整机模拟使用[联合连续模拟](docs/ASSEMBLY.md#联合连续模拟)：粒子从原始出生事件连续传播，
+不在组件边界重新释放。独立粒子批及失败恢复不构成另一种模拟方式。
 
 | 要解决的问题 | 入口 |
 |---|---|
