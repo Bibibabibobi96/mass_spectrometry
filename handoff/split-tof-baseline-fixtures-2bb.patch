@@ -1,0 +1,79 @@
+diff --git a/tests/contracts/test_legacy_composite_retirement.py b/tests/contracts/test_legacy_composite_retirement.py
+index a562461..dab51ab 100644
+--- a/tests/contracts/test_legacy_composite_retirement.py
++++ b/tests/contracts/test_legacy_composite_retirement.py
+@@ -92,7 +92,15 @@ class LegacyCompositeRetirementTests(unittest.TestCase):
+         import importlib.util
+         for name in ("msplatform.backends.simion.mass_spectrum",
+                      "msplatform.workflows.single_reflection_mass_spectrum_study"):
+-            self.assertIsNone(importlib.util.find_spec(name))
++            with self.subTest(module=name):
++                try:
++                    spec = importlib.util.find_spec(name)
++                except ModuleNotFoundError as error:
++                    # An absent ancestor also proves the retired path is not importable.
++                    # Do not mistake unrelated import failures for successful retirement.
++                    self.assertTrue(error.name and name.startswith(error.name + "."))
++                else:
++                    self.assertIsNone(spec)
+ 
+ 
+ if __name__ == '__main__': unittest.main()
+diff --git a/tests/contracts/test_split_tof_simion.py b/tests/contracts/test_split_tof_simion.py
+index bf194da..a5c4b4c 100644
+--- a/tests/contracts/test_split_tof_simion.py
++++ b/tests/contracts/test_split_tof_simion.py
+@@ -15,12 +15,14 @@ from tests.contracts.test_support.legacy_plan5_geometry import load_legacy_geome
+ 
+ class SplitTofSimionTests(unittest.TestCase):
+     def test_split_selector_keeps_independent_instances_and_rejects_legacy(self):
+-        plan = {"schema_version": 8, "scope": {"instance_ids": ["rf", "oa", "tof"]},
+-                "components": {"rf": {"project_id": "rf_multipole_ion_optics"},
+-                               "oa": {"project_id": "orthogonal_accelerator"},
+-                               "tof": {"project_id": "single_reflection_tof"}}}
++        plan = {"schema_version": 9, "scope": {"instance_ids": ["rf", "oa", "tof"]},
++                "components": {"rf": {"component_id": "rf_multipole_ion_optics"},
++                               "oa": {"component_id": "orthogonal_accelerator"},
++                               "tof": {"component_id": "single_reflection_tof"}}}
+         self.assertEqual(split_frontend_instances(plan), (("rf",), "oa", "tof"))
+-        plan["components"]["tof"]["project_id"] = "single_reflection_oa_tof_mass_analyzer"
++        with self.assertRaisesRegex(ValueError, "requires composition plan9"):
++            split_frontend_instances(dict(plan, schema_version=8))
++        plan["components"]["tof"]["component_id"] = "single_reflection_oa_tof_mass_analyzer"
+         with self.assertRaisesRegex(ValueError, "unsupported split native component"):
+             split_frontend_instances(plan)
+ 
+@@ -58,18 +60,7 @@ class SplitTofSimionTests(unittest.TestCase):
+             case = examples.load_example_document('oa_split_tof_native_small_v1')
+             oa = components.resolve_component(case['component_requests']['oa'])
+             tof = components.resolve_component(case['component_requests']['tof'])
+-            def pose(frame):
+-                return {"schema_version": 1, "role": "rigid_transform", "from_frame_id": frame,
+-                        "to_frame_id": "oatof_global", "rotation": [[1,0,0],[0,1,0],[0,0,1]], "translation_mm": [0,0,0]}
+-            recipe = {"schema_version": 4, "role": "assembly_composition", "integration_id": "instrument_assembly",
+-                      "assembly_frame_id": "oatof_global",
+-                      "position_tolerance_mm": 1e-8, "angular_tolerance_rad": 1e-10,
+-                      "instances": [{"instance_id": name, "project_id": component.assembly_interface["project_id"],
+-                                     "transform": pose(component.assembly_interface["local_frame_id"])}
+-                                    for name, component in (("oa", oa), ("tof", tof))],
+-                      "connections": [], "containments": [{"relation_id": "oa_inside_tof", "container_instance_id": "tof",
+-                          "contained_instance_id": "oa", "domain_id": "flight_tube_cavity", "coupling_mode": "monolithic_joint_solve"}]}
+-            instrument = api.assemble(recipe, {"oa": oa, "tof": tof})
++            instrument = api.assemble(case["composition"], {"oa": oa, "tof": tof})
+             inputs = {"composition_plan": instrument.composition_plan,
+                       "components_resolved": {"oa": oa.resolved_design, "tof": tof.resolved_design}}
+             # Original frozen coordinates differ at the upper face by one ULP.
+@@ -111,12 +102,7 @@ class SplitTofSimionTests(unittest.TestCase):
+                                 for row in model.document["native_drive_rows"]))
+             study = examples.load_example_document("rf_split_oatof_native_small_v1")
+             rf = components.resolve_component(study['component_requests']["multipole"])
+-            original_recipe = copy.deepcopy(study["composition"])
+-            original_recipe["schema_version"] = 4
+-            original_recipe["instances"][1:] = recipe["instances"]
+-            original_recipe["connections"][0]["downstream"]["instance_id"] = "oa"
+-            original_recipe["containments"] = recipe["containments"]
+-            triple = api.assemble(original_recipe, {"multipole": rf, "oa": oa, "tof": tof})
++            triple = api.assemble(study["composition"], {"multipole": rf, "oa": oa, "tof": tof})
+             triple_inputs = {"composition_plan": triple.composition_plan, "components_resolved":
+                              {"multipole": rf.resolved_design, "oa": oa.resolved_design, "tof": tof.resolved_design}}
+             numerics["frontend_domains"]["parent"]["pa_bounds_mm"]["x_min"] = -200.
