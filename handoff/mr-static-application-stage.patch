@@ -1,0 +1,177 @@
+diff --git a/src/msplatform/applications/mr_field_execution.py b/src/msplatform/applications/mr_field_execution.py
+index 91292bd..7c0852b 100644
+--- a/src/msplatform/applications/mr_field_execution.py
++++ b/src/msplatform/applications/mr_field_execution.py
+@@ -30,7 +30,7 @@ def run_provider(context: ExecutionContext, *, artifact_store: ArtifactStore,
+         required = {'WorkspaceRoot', 'ArtifactRoot'}
+     elif kind == 'field_simion':
+         from msplatform.applications import mr_native_field as provider
+-        resource = 'adapters/simion/resources/run_native_static_field_provider.ps1'
++        resource = 'applications/resources/run_native_static_field_provider.ps1'
+         mode, software = 'native_static_field_provider', ['SIMION 2020', 'Python 3.11']
+         required = {'HostContextJson'}
+     else:
+diff --git a/src/msplatform/adapters/simion/resources/run_native_static_field_provider.ps1 b/src/msplatform/applications/resources/run_native_static_field_provider.ps1
+similarity index 99%
+rename from src/msplatform/adapters/simion/resources/run_native_static_field_provider.ps1
+rename to src/msplatform/applications/resources/run_native_static_field_provider.ps1
+index 927121d..23dddae 100644
+--- a/src/msplatform/adapters/simion/resources/run_native_static_field_provider.ps1
++++ b/src/msplatform/applications/resources/run_native_static_field_provider.ps1
+@@ -19,6 +19,7 @@ $packageRootText=& $python -I -B -c 'from pathlib import Path;import msplatform;
+ if($LASTEXITCODE-ne0){throw 'Installed msplatform package is unavailable.'}
+ $packageRoot=(Resolve-Path -LiteralPath $packageRootText).Path
+ $executionResources=Join-Path $packageRoot 'execution/resources'
++$simionResources=Join-Path $packageRoot 'adapters/simion/resources'
+ . (Join-Path $executionResources 'require_powershell7.ps1')
+ . (Join-Path $executionResources 'run_artifact_support.ps1')
+ . (Join-Path $executionResources 'host_execution_lease.ps1') -HostContext $hostContext
+@@ -68,7 +69,7 @@ try{
+             else{foreach($file in Get-ChildItem -LiteralPath $path -File -Recurse){$sourceGuards.Add([IO.File]::Open($file.FullName,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read))}}
+         }else{$sourceGuards.Add([IO.File]::Open((Resolve-Path -LiteralPath $path).Path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read))}
+     }
+-    $copies=[ordered]@{request=$RequestPath;launcher=$PSCommandPath;compiler=(Join-Path $packageRoot 'applications/mr_native_field.py');native_field_adapter=(Join-Path $packageRoot 'adapters/simion/mr_static_field.py');native_field_science=(Join-Path $packageRoot 'components/multi_reflection_tof/native_field_science.py');static_field_codec=(Join-Path $packageRoot 'adapters/simion/static_field_codec.py');geometry_emitter=(Join-Path $packageRoot 'adapters/simion/native_system_geometry.py');analyzer_shapes=(Join-Path $packageRoot 'adapters/simion/mr_geometry.py');reference_field_authority=(Join-Path $packageRoot 'applications/mr_field_authority.py');reference_field_records=(Join-Path $packageRoot 'results/mr_reference.py');recorded_model_admission=(Join-Path $packageRoot 'applications/mr_physical_model.py');recorded_model_records=(Join-Path $packageRoot 'results/mr_physical_model.py');physical_model=(Join-Path $packageRoot 'components/multi_reflection_tof/physical_model.py');physical_model_input=(Join-Path $packageRoot 'inputs/mr_physical_model.py');candidate_voltage=(Join-Path $packageRoot 'components/multi_reflection_tof/voltage_authority.py');sealed_records=(Join-Path $packageRoot 'io/manifest_records.py');mr_static_field_policy=(Join-Path $packageRoot 'assembly/models/mr_static_field.py');refine_numerics=(Join-Path $packageRoot 'adapters/simion/refine_numerics.py');comsol_static_field_source=(Join-Path $packageRoot 'adapters/comsol/static_field_source.py');scalar_binding_transport=(Join-Path $packageRoot 'adapters/simion/scalar_binding_transport.py');lua_serialization=(Join-Path $packageRoot 'adapters/simion/lua_serialization.py');pa_identity=(Join-Path $packageRoot 'adapters/simion/pa_identity.py');binding_loader=(Join-Path $packageRoot 'applications/static_field_binding.py');sealed_lineage=(Join-Path $packageRoot 'results/static_field_lineage.py');scalar_adapter=(Join-Path $packageRoot 'adapters/simion/resources/scalar_field_adapter.lua');builder=(Join-Path $PSScriptRoot 'build_dirichlet_patch_basis.lua');executor=(Join-Path $executionResources 'resource_process_support.ps1')}
++    $copies=[ordered]@{request=$RequestPath;launcher=$PSCommandPath;compiler=(Join-Path $packageRoot 'applications/mr_native_field.py');native_field_adapter=(Join-Path $packageRoot 'adapters/simion/mr_static_field.py');native_field_science=(Join-Path $packageRoot 'components/multi_reflection_tof/native_field_science.py');static_field_codec=(Join-Path $packageRoot 'adapters/simion/static_field_codec.py');geometry_emitter=(Join-Path $packageRoot 'adapters/simion/native_system_geometry.py');analyzer_shapes=(Join-Path $packageRoot 'adapters/simion/mr_geometry.py');reference_field_authority=(Join-Path $packageRoot 'applications/mr_field_authority.py');reference_field_records=(Join-Path $packageRoot 'results/mr_reference.py');recorded_model_admission=(Join-Path $packageRoot 'applications/mr_physical_model.py');recorded_model_records=(Join-Path $packageRoot 'results/mr_physical_model.py');physical_model=(Join-Path $packageRoot 'components/multi_reflection_tof/physical_model.py');physical_model_input=(Join-Path $packageRoot 'inputs/mr_physical_model.py');candidate_voltage=(Join-Path $packageRoot 'components/multi_reflection_tof/voltage_authority.py');sealed_records=(Join-Path $packageRoot 'io/manifest_records.py');mr_static_field_policy=(Join-Path $packageRoot 'assembly/models/mr_static_field.py');refine_numerics=(Join-Path $packageRoot 'adapters/simion/refine_numerics.py');comsol_static_field_source=(Join-Path $packageRoot 'adapters/comsol/static_field_source.py');scalar_binding_transport=(Join-Path $packageRoot 'adapters/simion/scalar_binding_transport.py');lua_serialization=(Join-Path $packageRoot 'adapters/simion/lua_serialization.py');pa_identity=(Join-Path $packageRoot 'adapters/simion/pa_identity.py');binding_loader=(Join-Path $packageRoot 'applications/static_field_binding.py');sealed_lineage=(Join-Path $packageRoot 'results/static_field_lineage.py');scalar_adapter=(Join-Path $packageRoot 'adapters/simion/resources/scalar_field_adapter.lua');builder=(Join-Path $simionResources 'build_dirichlet_patch_basis.lua');executor=(Join-Path $executionResources 'resource_process_support.ps1')}
+     foreach($key in $plan.inputs.Keys){$copies[$key]=$plan.inputs[$key]}
+     if($plan.ContainsKey('collision_build')){
+         $copies.geometry_resolver=Join-Path $packageRoot 'components/multi_reflection_tof/resolved_geometry.py'
+@@ -81,7 +82,7 @@ try{
+         $copies.oa_electrode_topology=Join-Path $packageRoot 'components/orthogonal_accelerator/electrode_topology.py'
+         $copies.oa_sectioned_geometry=Join-Path $packageRoot 'components/orthogonal_accelerator/sectioned_geometry.py'
+     }
+-    $copies.crop_adapter=Join-Path $PSScriptRoot 'crop_native_static_field.lua'
++    $copies.crop_adapter=Join-Path $simionResources 'crop_native_static_field.lua'
+     $copies.oa_native_electrodes=Join-Path $packageRoot 'adapters/simion/two_zone_electrodes.py'
+     $copies.oa_gem_encoder=Join-Path $packageRoot 'adapters/simion/rectangular_accelerator.py'
+     $copies.native_grid_plan=Join-Path $packageRoot 'adapters/simion/native_corridor_plan.py'
+diff --git a/src/msplatform/components/multi_reflection_tof/docs/SIMION.md b/src/msplatform/components/multi_reflection_tof/docs/SIMION.md
+index 354daf2..6c2edc8 100644
+--- a/src/msplatform/components/multi_reflection_tof/docs/SIMION.md
++++ b/src/msplatform/components/multi_reflection_tof/docs/SIMION.md
+@@ -262,7 +262,7 @@ IP完整五层普通场、已物化场及纯响应的历史证明可以递归经
+ ### 局部数值域、碰撞与消费表示
+ 
+ 以下是MR原生场提供者的请求合同，入口为
+-[run_native_static_field_provider.ps1](../../../../../src/msplatform/adapters/simion/resources/run_native_static_field_provider.ps1)；
++[run_native_static_field_provider.ps1](../../../../../src/msplatform/applications/resources/run_native_static_field_provider.ps1)；
+ 该入口须用`-PythonExe <Python 3.11路径>`或`SIMULATION_PYTHON_EXE`显式消费调用者解释器。
+ 未Approved调用只编译并核验请求，不创建run或PA；正式Approved运行必须消费父Store提供的`PackagePath`，
+ 运行目录、保留策略、容量账和终态manifest均由该父作用域所有。accelerator_interface联合构场传递本次已解析解释器；
+diff --git a/tests/components/multi_reflection_tof/analysis/test_mr_condition_execution.py b/tests/components/multi_reflection_tof/analysis/test_mr_condition_execution.py
+index 830ab72..f3e0f04 100644
+--- a/tests/components/multi_reflection_tof/analysis/test_mr_condition_execution.py
++++ b/tests/components/multi_reflection_tof/analysis/test_mr_condition_execution.py
+@@ -84,7 +84,7 @@ class MrConditionExecutionTests(unittest.TestCase):
+         from msplatform.io.manifest_records import file_record
+         for kind, provider, mode, name, software in (
+             ("field_comsol", mr_corridor_field, "same_mesh_ps_field_provider", "applications/resources/run_corridor_field_provider.ps1", ["COMSOL=6.4", "MATLAB=R2025b", "Python 3.11"]),
+-            ("field_simion", mr_native_field, "native_static_field_provider", "adapters/simion/resources/run_native_static_field_provider.ps1", ["SIMION 2020", "Python 3.11"]),
++            ("field_simion", mr_native_field, "native_static_field_provider", "applications/resources/run_native_static_field_provider.ps1", ["SIMION 2020", "Python 3.11"]),
+         ):
+             with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:
+                 request = Path(directory) / "request.json"
+@@ -154,7 +154,7 @@ class MrConditionExecutionTests(unittest.TestCase):
+         from msplatform.applications import mr_field_execution as owner
+         for kind, name in (
+             ("field_comsol", "applications/resources/run_corridor_field_provider.ps1"),
+-            ("field_simion", "adapters/simion/resources/run_native_static_field_provider.ps1"),
++            ("field_simion", "applications/resources/run_native_static_field_provider.ps1"),
+         ):
+             with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:
+                 root = Path(directory)
+diff --git a/tests/components/multi_reflection_tof/analysis/test_native_static_field_provider.py b/tests/components/multi_reflection_tof/analysis/test_native_static_field_provider.py
+index 55877d8..cce5c42 100644
+--- a/tests/components/multi_reflection_tof/analysis/test_native_static_field_provider.py
++++ b/tests/components/multi_reflection_tof/analysis/test_native_static_field_provider.py
+@@ -89,7 +89,7 @@ class NativeStaticProviderTest(unittest.TestCase):
+         with patch.object(admission, "load_binding", wraps=load_binding), patch.object(Path, "open", no_payload_open):
+             actual_inputs = p.native_input_binding(plan, run)
+         self.assertEqual(len(actual_inputs["instances"]), 3)
+-        runner = Path(__file__).resolve().parents[4] / "src/msplatform/adapters/simion/resources/run_native_static_field_provider.ps1"
++        runner = Path(__file__).resolve().parents[4] / "src/msplatform/applications/resources/run_native_static_field_provider.ps1"
+         text = runner.read_text()
+         start = text.index("    $nativeInputs=& {")
+         block = text[start:text.index("    foreach($name in @('frozen_input','resolved_geometry'))", start)]
+@@ -1687,7 +1687,7 @@ class NativeProviderCloseoutTest(unittest.TestCase):
+         if powershell is None:
+             self.skipTest("PowerShell 7 required")
+         repo = Path(__file__).resolve().parents[4]
+-        runner = repo / "src/msplatform/adapters/simion/resources/run_native_static_field_provider.ps1"
++        runner = repo / "src/msplatform/applications/resources/run_native_static_field_provider.ps1"
+         with tempfile.TemporaryDirectory() as temporary:
+             root = Path(temporary)
+             script = root / "closeout.ps1"
+@@ -1820,7 +1820,7 @@ $data=@{};if($null-ne$caught){foreach($key in $caught.Exception.Data.Keys){$data
+                         self.assertNotIn(operation, result["events"])
+ 
+     def test_closeout_leaves_terminal_publication_and_capacity_to_parent_store(self) -> None:
+-        runner = Path(__file__).resolve().parents[4] / "src/msplatform/adapters/simion/resources/run_native_static_field_provider.ps1"
++        runner = Path(__file__).resolve().parents[4] / "src/msplatform/applications/resources/run_native_static_field_provider.ps1"
+         source = runner.read_text(encoding="utf-8-sig")
+         closeout = source.split("}finally{", 1)[1]
+         self.assertIn("Write-RunJson -Path $pkg.summary", closeout)
+diff --git a/tests/components/multi_reflection_tof/analysis/test_native_static_field_provider_runner.py b/tests/components/multi_reflection_tof/analysis/test_native_static_field_provider_runner.py
+index 75c3d7d..6197bef 100644
+--- a/tests/components/multi_reflection_tof/analysis/test_native_static_field_provider_runner.py
++++ b/tests/components/multi_reflection_tof/analysis/test_native_static_field_provider_runner.py
+@@ -12,7 +12,7 @@ import unittest
+ 
+ REPO_ROOT = Path(__file__).resolve().parents[4]
+ SIMION_ROOT = REPO_ROOT / 'src/msplatform/adapters/simion/resources'
+-RUNNER = SIMION_ROOT / 'run_native_static_field_provider.ps1'
++RUNNER = REPO_ROOT / 'src/msplatform/applications/resources/run_native_static_field_provider.ps1'
+ CROP = SIMION_ROOT / 'crop_native_static_field.lua'
+ PWSH = shutil.which('pwsh') or 'C:/Program Files/PowerShell/7/pwsh.exe'
+ LUA = Path(shutil.which("lua") or shutil.which("lua5.1") or (Path(os.environ.get('ProgramFiles', 'C:/Program Files')) / 'SIMION-2020/lua.exe'))
+diff --git a/tests/components/multi_reflection_tof/analysis/test_static_field_binding.py b/tests/components/multi_reflection_tof/analysis/test_static_field_binding.py
+index 474e4c3..d869e79 100644
+--- a/tests/components/multi_reflection_tof/analysis/test_static_field_binding.py
++++ b/tests/components/multi_reflection_tof/analysis/test_static_field_binding.py
+@@ -50,7 +50,7 @@ class ScalarAdapterResourceTest(unittest.TestCase):
+         for name in ('compile_sampling_request', 'compile_composition_plan', '_compile_composition_plan'):
+             self.assertFalse(hasattr(reader, name))
+             self.assertEqual(getattr(transport, name).__module__, 'msplatform.adapters.simion.scalar_binding_transport')
+-        launcher = files('msplatform.adapters.simion').joinpath('resources/run_native_static_field_provider.ps1').read_text(encoding='utf-8-sig')
++        launcher = files('msplatform.applications').joinpath('resources/run_native_static_field_provider.ps1').read_text(encoding='utf-8-sig')
+         self.assertIn("scalar_binding_transport=(Join-Path $packageRoot 'adapters/simion/scalar_binding_transport.py')", launcher)
+         for name in ("pa_identity", "lua_serialization"):
+             self.assertIn(f"{name}=(Join-Path $packageRoot 'adapters/simion/{name}.py')", launcher)
+diff --git a/tests/contracts/test_changed_test_selection.py b/tests/contracts/test_changed_test_selection.py
+index 95b685e..640d90c 100644
+--- a/tests/contracts/test_changed_test_selection.py
++++ b/tests/contracts/test_changed_test_selection.py
+@@ -2861,7 +2861,7 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
+         adapter = "src/msplatform/adapters/simion/resources/scalar_field_adapter.lua"
+         lookup = "src/msplatform/adapters/simion/resources.py"
+         prepared = "src/msplatform/analysis/recorded_joint_trial.py"
+-        provider = "src/msplatform/adapters/simion/resources/run_native_static_field_provider.ps1"
++        provider = "src/msplatform/applications/resources/run_native_static_field_provider.ps1"
+         consumers = [MR + "/analysis/" + name + ".py" for name in (
+             "test_static_field_binding", "test_native_memory_consumer_crop",
+             "test_recorded_joint_trial", "test_native_static_field_provider_runner")]
+diff --git a/tests/contracts/test_simion_refine_policy.py b/tests/contracts/test_simion_refine_policy.py
+index 29023b0..c947829 100644
+--- a/tests/contracts/test_simion_refine_policy.py
++++ b/tests/contracts/test_simion_refine_policy.py
+@@ -23,7 +23,7 @@ class SimionRefinePolicyTests(unittest.TestCase):
+         for name in ('resolve_native_refine_numerics', 'native_refine_options', 'native_refine_identity_matches'):
+             self.assertFalse(hasattr(static_field_binding, name))
+             self.assertEqual(getattr(subject, name).__module__, 'msplatform.adapters.simion.refine_numerics')
+-        launcher = files('msplatform.adapters.simion').joinpath('resources/run_native_static_field_provider.ps1').read_text(encoding='utf-8-sig')
++        launcher = files('msplatform.applications').joinpath('resources/run_native_static_field_provider.ps1').read_text(encoding='utf-8-sig')
+         self.assertIn("refine_numerics=(Join-Path $packageRoot 'adapters/simion/refine_numerics.py')", launcher)
+         with patch.object(Path, 'read_text', side_effect=AssertionError('admitted numerics read a source')), \
+              patch('subprocess.Popen', side_effect=AssertionError('admitted numerics launched process')):
+diff --git a/tools/repository/gate_catalog.json b/tools/repository/gate_catalog.json
+index a142e68..fc8e3f0 100644
+--- a/tools/repository/gate_catalog.json
++++ b/tools/repository/gate_catalog.json
+@@ -6137,7 +6137,7 @@
+           {
+             "matches": [
+               {
+-                "exact": "src/msplatform/adapters/simion/resources/run_native_static_field_provider.ps1",
++                "exact": "src/msplatform/applications/resources/run_native_static_field_provider.ps1",
+                 "reason": "native_scalar_provider_freezer_changed"
+               }
+             ],
