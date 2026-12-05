@@ -14,6 +14,8 @@ from pathlib import Path
 from typing import Any
 
 from msplatform.contracts.particle_physics import kinetic_energy_ev
+from msplatform.io.manifest_records import record_path, verify_record
+from msplatform.particle_release.rf_transport_source import read_bound_rf_transport_source
 COMSOL_PRIMARY_STATE_FILE = "particle_state__primary.csv"
 SUPPORTED_SOLVERS = ("COMSOL", "SIMION")
 CELL_AXES = ("x", "y", "z")
@@ -140,10 +142,9 @@ def primary_state_filename(manifest: dict[str, Any], solver: str) -> str:
     return f"particle_states__{primary_case_id(manifest)}.csv"
 
 
-def mean_source_energy_from_particle_input(path: Path) -> float:
-    """Calculate the normalization energy from the frozen solver-neutral source."""
-    with path.open(encoding="utf-8-sig", newline="") as handle:
-        rows = list(csv.DictReader(handle))
+def mean_source_energy_from_particle_input(path: Path, metadata: dict[str, Any]) -> float:
+    """Calculate the normalization energy from the actual authenticated release."""
+    rows = read_bound_rf_transport_source(path, metadata)
     if not rows:
         raise ValueError("particle source input is empty")
     particle_ids = [int(row["particle_id"]) for row in rows]
@@ -159,6 +160,22 @@ def mean_source_energy_from_particle_input(path: Path) -> float:
         for row in rows
     ]
     return sum(energies) / len(energies)
+
+
+def mean_source_energy_from_manifest(manifest: dict[str, Any], *, base_dir: Path) -> float:
+    references = manifest.get("inputs", {})
+    source = references.get("particle_source")
+    metadata_record = references.get("particle_source_metadata")
+    if not isinstance(source, dict) or not isinstance(metadata_record, dict):
+        raise ValueError("manifest lacks RF normalization source identity")
+    verify_record("RF normalization source metadata", metadata_record, base_dir=base_dir)
+    metadata = load_json(record_path(metadata_record, base_dir=base_dir))
+    source_path = record_path(source, base_dir=base_dir)
+    if (str(source.get("sha256", "")).upper() != str(metadata.get("source_sha256", "")).upper()
+            or not source_path.is_file() or source_path.stat().st_size != source.get("bytes")):
+        raise ValueError("RF normalization source manifest and metadata differ")
+    # The release reader checks the actual bytes against the agreed digest.
+    return mean_source_energy_from_particle_input(source_path, metadata)
 
 
 def _finite_row_value(row: dict[str, Any], field: str) -> float:
@@ -303,10 +320,7 @@ def run_data(manifest_path: Path) -> dict[str, Any]:
     if aperture_radius <= 0 or projection_distance < 0:
         raise ValueError("exit aperture or handoff-to-census distance is invalid")
     rf_period_us = 1e6 / float(resolved["drive"]["frequency_Hz"])
-    particle_source_path = Path(manifest["inputs"]["particle_source"]["path"])
-    if not particle_source_path.is_file():
-        raise ValueError("manifest particle_source input does not exist")
-    mean_source_energy = mean_source_energy_from_particle_input(particle_source_path)
+    mean_source_energy = mean_source_energy_from_manifest(manifest, base_dir=manifest_path.parent)
     rms_radius = derived_observables["rms_radius"]
     rms_divergence = derived_observables["rms_divergence"]
     mean_tof = derived_observables["mean_tof"]

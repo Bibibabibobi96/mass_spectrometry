@@ -486,7 +486,8 @@ class ChangedGateContractTests(unittest.TestCase):
 
     def test_installed_rf_transport_metrics_selects_original_domain_owner(self):
         for path in ("src/msplatform/components/rf_multipole/transport_metrics.py",
-                     "src/msplatform/results/rf_transport.py", "src/msplatform/compute/rf_transport_metrics.py"):
+                     "src/msplatform/results/rf_transport.py", "src/msplatform/particle_release/rf_transport_source.py",
+                     "src/msplatform/compute/rf_transport_metrics.py"):
             with self.subTest(path=path):
                 self.assertIn("rf_multipole_domain_tests", self.routed_stages(path))
 

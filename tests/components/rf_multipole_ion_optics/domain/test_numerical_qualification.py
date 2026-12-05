@@ -12,6 +12,7 @@ from pathlib import Path
 from msplatform.analysis.numerical_observables import (
     handoff_observables,
     mean_source_energy_from_particle_input,
+    mean_source_energy_from_manifest,
     primary_state_filename,
 )
 from msplatform.components.rf_multipole.numerical_qualification import (
@@ -350,9 +351,38 @@ class NumericalQualificationTests(unittest.TestCase):
                         "vz_m_s": 1900,
                     }
                 )
-            first = mean_source_energy_from_particle_input(source)
-            second = mean_source_energy_from_particle_input(source)
-            self.assertEqual(first, second)
+            from msplatform.io.file_identity import file_sha256
+            from msplatform.particle_release.state_table import RELEASE_STATE_TABLE_FORMAT, write_release_state_table
+
+            recorded = {"schema_version": 1, "role": "multipole_canonical_particle_source_metadata",
+                        "source_sha256": file_sha256(source)}
+            stored = source.with_suffix(".parquet")
+            typed = dict(particle_id=1, birth_time_s=0.0, x_mm=0.0, y_mm=0.0, z_mm=0.0,
+                         vx_m_s=100.0, vy_m_s=-50.0, vz_m_s=1900.0, mass_amu=100.0, charge_state=1)
+            identity = write_release_state_table(stored, [typed])["sha256"]
+            current = dict(recorded, source_sha256=identity, source_storage_format=RELEASE_STATE_TABLE_FORMAT)
+            self.assertEqual(mean_source_energy_from_particle_input(source, recorded),
+                             mean_source_energy_from_particle_input(stored, current))
+            with self.assertRaisesRegex(ValueError, "differs from the preflight identity"):
+                mean_source_energy_from_particle_input(stored, recorded)
+            with self.assertRaisesRegex(ValueError, "require.*parquet"):
+                mean_source_energy_from_particle_input(source, dict(current, source_sha256=file_sha256(source)))
+            from msplatform.io.manifest_records import file_record
+
+            metadata_path = source.with_suffix(".json")
+            metadata_path.write_text(json.dumps(current), encoding="utf-8")
+            refs = {"particle_source": file_record(stored), "particle_source_metadata": file_record(metadata_path)}
+            for record in refs.values():
+                record["path"] = Path(record["path"]).name
+            manifest = {"inputs": refs}
+            self.assertEqual(mean_source_energy_from_manifest(manifest, base_dir=source.parent),
+                             mean_source_energy_from_particle_input(stored, current))
+            refs["particle_source"]["sha256"] = "0" * 64
+            with self.assertRaisesRegex(ValueError, "manifest and metadata differ"):
+                mean_source_energy_from_manifest(manifest, base_dir=source.parent)
+            metadata_path.write_text("{}", encoding="utf-8")
+            with self.assertRaisesRegex(AssertionError, "source metadata byte count changed"):
+                mean_source_energy_from_manifest(manifest, base_dir=source.parent)
 
     def test_method_only_contract_cannot_qualify(self) -> None:
         with self.assertRaisesRegex(ValueError, "method-only contract"):
