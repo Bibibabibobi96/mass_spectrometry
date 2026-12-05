@@ -32,4 +32,4 @@ class RetiredComsolExecutionTests(unittest.TestCase):
                 _historical_comsol_completion(completion, run_id='old-run')
 
     def test_old_execution_module_is_absent(self):
-        self.assertIsNone(importlib.util.find_spec('msplatform.backends.comsol.oatof_retrace'))
+        self.assertIsNone(importlib.util.find_spec('msplatform.backends'))

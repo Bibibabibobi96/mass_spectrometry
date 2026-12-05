@@ -78,7 +78,7 @@ class TraceAuthorEntryTests(unittest.TestCase):
         reference = importlib.import_module('msplatform.inputs.reference_trace_contract')
         self.assertIsNone(importlib.util.find_spec('msplatform.recipes'))
         computation = importlib.import_module('msplatform.compute.reference_trace')
-        self.assertIsNone(importlib.util.find_spec('msplatform.workflows.reference_tracing'))
+        self.assertIsNone(importlib.util.find_spec('msplatform.workflows'))
         for name in ('TraceAuthorSnapshot', 'read_trace_author', 'validate_trace_input'):
             self.assertFalse(hasattr(reference, name), name)
         for name in ('run_recipe', 'inspect_results', 'validate_trace_input'):

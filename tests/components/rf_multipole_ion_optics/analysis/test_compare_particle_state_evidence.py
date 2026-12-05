@@ -379,7 +379,7 @@ class SplitParticleStateComparisonTests(unittest.TestCase):
             self.assertEqual(arguments["action"].keywords["source_assets"], ("explicit-source-a", "explicit-source-b"))
             self.assertEqual(arguments["descriptor"]["software"], ["Python 3.11"])
             self.assertEqual(arguments["expected_operation_ids"], ())
-        self.assertIsNone(find_spec("msplatform.workflows.rf_transport_comparison"))
+        self.assertIsNone(find_spec("msplatform.workflows"))
         for name in ("compare_cross_solver.ps1", "cross_solver_analysis_lifecycle.ps1", "particle_table_identity.ps1"):
             self.assertFalse((REPO_ROOT/"src/msplatform/workflows/resources"/name).exists())
 

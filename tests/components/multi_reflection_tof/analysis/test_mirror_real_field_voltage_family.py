@@ -93,7 +93,7 @@ class MirrorRealFieldVoltageFamilyTest(unittest.TestCase):
 
     def test_retired_leaf_is_not_an_import_alias(self):
         import importlib.util
-        self.assertIsNone(importlib.util.find_spec('msplatform.workflows.mr_design.mirror_real_field_voltage_family'))
+        self.assertIsNone(importlib.util.find_spec('msplatform.workflows'))
 
 
 if __name__ == "__main__":

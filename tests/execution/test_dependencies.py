@@ -715,8 +715,7 @@ from msplatform.applications import native_tracing
 root=Path.cwd()
 assert all(Path(module.__file__).resolve().is_relative_to(root) for module in (
     field_worker,native_plans,tracing_collection,tracing_execution,native_tracing))
-assert importlib.util.find_spec('msplatform.workflows.single_reflection_flight') is None
-assert importlib.util.find_spec('msplatform.workflows.local_frontend') is None
+assert importlib.util.find_spec('msplatform.workflows') is None
 print(json.dumps(dict(status='FROZEN_CURRENT_BACKENDS_PASS',native_executed=False)))
 """
             planned = subprocess.run([sys.executable, "-B", "-s", "-c", statement],

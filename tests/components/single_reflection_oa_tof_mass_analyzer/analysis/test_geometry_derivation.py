@@ -38,7 +38,7 @@ class GeometryDerivationTests(unittest.TestCase):
             verify_geometry_derivation(changed)
 
     def test_retired_grade_package_is_absent(self):
-        self.assertIsNone(importlib.util.find_spec("msplatform.workflows.oa_formal"))
+        self.assertIsNone(importlib.util.find_spec("msplatform.workflows"))
 
 
 if __name__ == "__main__":

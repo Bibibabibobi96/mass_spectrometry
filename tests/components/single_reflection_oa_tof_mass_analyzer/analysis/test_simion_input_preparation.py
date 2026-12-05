@@ -48,7 +48,7 @@ class SimionInputPreparationTests(unittest.TestCase):
                 self.assertFalse(output.exists())
 
     def test_retired_candidate_preparer_has_no_module_or_cli(self):
-        self.assertIsNone(importlib.util.find_spec("msplatform.workflows.oa_candidate.prepare_candidate_consumers"))
+        self.assertIsNone(importlib.util.find_spec("msplatform.workflows"))
 
 
 if __name__ == "__main__":

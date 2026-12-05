@@ -125,7 +125,7 @@ def source(store, root, *, alter_birth=False, alter_packet=False, all_hits=False
 
 class FocusStoreAnalysisTests(unittest.TestCase):
     def test_retired_sequencing_and_recovery_entry_is_absent(self):
-        self.assertIsNone(importlib.util.find_spec('msplatform.workflows.oa_focus_store_analysis'))
+        self.assertIsNone(importlib.util.find_spec('msplatform.workflows'))
 
     def test_sealed_versions_and_digests_are_read_only(self):
         with tempfile.TemporaryDirectory() as directory:

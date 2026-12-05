@@ -168,7 +168,7 @@ Write-Output 'CONTINUATION_FIXTURE=PASS'
 
     def test_bank_payload_is_exactly_raw_native_and_detached_response_set(self) -> None:
         from importlib.util import find_spec
-        self.assertIsNone(find_spec('msplatform.backends.simion.native_corridor_response_bank'))
+        self.assertIsNone(find_spec('msplatform.backends'))
         names = response_bank_filenames()
         self.assertEqual(len(names), 18)
         self.assertEqual(names[0], RAW_NAME)
@@ -442,7 +442,7 @@ function Write-RunJson {param($Path,$Depth,$Value) $Value|ConvertTo-Json -Depth 
     def test_coarse_identity_worker_outside_checkout_rejects_archive_foreign_and_alias(self):
         from importlib.util import find_spec
         from msplatform.contracts.mr_corridor_freeze import RECIPE_NAME,FROZEN_NAMES
-        self.assertIsNone(find_spec('msplatform.backends.simion.native_corridor_coarse_basis_bank'))
+        self.assertIsNone(find_spec('msplatform.backends'))
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
             frozen,manifest,builder,executable,recipe,records = coarse_identity_inputs_at(root)

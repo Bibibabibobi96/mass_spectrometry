@@ -145,9 +145,8 @@ assert Path(app.__file__).is_relative_to(package)
 with patch.object(app,'_run',side_effect=lambda **kw: kw['selection']):
     result=app.run_ideal_transport(design_profile_id='hexapole_no_acceleration_full_length',context=None,run_id='unused',committed_new_bytes=0)
 assert result['resolved_design']['identity']['radial_order_n']==3
-for name in ('rf_ideal_transport','rf_round_rod_transport','rf_transport_artifacts'):
-    import importlib.util
-    assert importlib.util.find_spec('msplatform.workflows.'+name) is None
+import importlib.util
+assert importlib.util.find_spec('msplatform.workflows') is None
 '''
             result = subprocess.run([sys.executable, '-I', '-B', '-c', child, str(package), str(repo / 'src')],
                                     cwd=root, capture_output=True, text=True, timeout=30)

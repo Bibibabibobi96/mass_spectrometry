@@ -30,7 +30,7 @@ class TerminalEvidenceTests(unittest.TestCase):
     def test_current_technical_and_fact_owners_retire_old_module(self):
         import importlib.util
         from msplatform.adapters.simion.terminal_recording import append_terminal_recorder
-        self.assertIsNone(importlib.util.find_spec('msplatform.backends.simion.terminal_evidence'))
+        self.assertIsNone(importlib.util.find_spec('msplatform.backends'))
         self.assertEqual(append_terminal_recorder.__module__, 'msplatform.adapters.simion.terminal_recording')
         self.assertEqual(reconcile_terminal_evidence.__module__, 'msplatform.results.terminal_facts')
 

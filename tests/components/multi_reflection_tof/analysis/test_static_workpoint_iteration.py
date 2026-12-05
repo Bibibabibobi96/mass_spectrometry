@@ -48,7 +48,7 @@ class NativeStaticIdentityTest(unittest.TestCase):
 
     def test_retired_workpoint_import_is_absent(self):
         import importlib.util
-        self.assertIsNone(importlib.util.find_spec('msplatform.workflows.mr_design.fixed_grid_workpoint'))
+        self.assertIsNone(importlib.util.find_spec('msplatform.workflows'))
 
     def test_changed_ps_voltages_preserve_scientific_problem_not_payload_paths(self):
         binding, trial = self.fixture()

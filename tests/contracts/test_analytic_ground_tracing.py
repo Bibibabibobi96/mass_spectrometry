@@ -47,7 +47,7 @@ class AnalyticGroundTracingTests(unittest.TestCase):
 
     def test_retired_grounded_runtime_has_no_live_entry(self):
         from importlib.util import find_spec
-        self.assertIsNone(find_spec('msplatform.backends.simion.grounded_runtime'))
+        self.assertIsNone(find_spec('msplatform.backends'))
 
     def test_only_exact_frozen_and_installed_reviewed_builders_are_admitted(self):
         from msplatform.adapters.simion import analytic_ground as transport

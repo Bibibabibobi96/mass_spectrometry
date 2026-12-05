@@ -81,8 +81,7 @@ class PublishedTrajectoryAnalysisTests(unittest.TestCase):
     def test_real_request_cold_admission_is_shared_and_execution_options_are_rejected(self):
         import importlib.util
         from msplatform.results import simion_trajectory
-        self.assertIsNone(importlib.util.find_spec('msplatform.backends.simion.trajectory_analysis'))
-        self.assertIsNone(importlib.util.find_spec('msplatform.backends.simion.trajectory_comparison'))
+        self.assertIsNone(importlib.util.find_spec('msplatform.backends'))
         source = self.opened()
         original = simion_trajectory._read
         with patch.object(simion_trajectory, '_read', wraps=original) as reads:

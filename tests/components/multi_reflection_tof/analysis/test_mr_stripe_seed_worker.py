@@ -77,7 +77,7 @@ class StripeWorkerTests(unittest.TestCase):
                 read_seed_authority_records(manifest)
 
     def test_old_executable_module_is_absent(self):
-        self.assertIsNone(importlib.util.find_spec("msplatform.workflows.mr_design.dual_stripe_operating_seed"))
+        self.assertIsNone(importlib.util.find_spec("msplatform.workflows"))
 
 if __name__ == "__main__":
     unittest.main()

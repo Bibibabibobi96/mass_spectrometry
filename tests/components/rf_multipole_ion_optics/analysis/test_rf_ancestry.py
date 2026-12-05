@@ -111,7 +111,7 @@ class RfAncestryTests(unittest.TestCase):
         except ModuleNotFoundError:
             old_spec = None
         self.assertIsNone(old_spec)
-        self.assertIsNone(importlib.util.find_spec('msplatform.workflows.rf_batch_continuation'))
+        self.assertIsNone(importlib.util.find_spec('msplatform.workflows'))
 
 
 if __name__ == '__main__':

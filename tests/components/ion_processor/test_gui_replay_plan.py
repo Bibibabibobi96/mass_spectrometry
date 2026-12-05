@@ -364,7 +364,7 @@ class GuiReplayPlanTests(unittest.TestCase):
     def test_retired_gui_backend_is_absent_and_legacy_receipts_make_no_new_claim(self) -> None:
         import importlib.util
         from msplatform.applications.ip_gui_replay import _verify_active_gui_receipts
-        self.assertIsNone(importlib.util.find_spec("msplatform.backends.simion.ip_gui_replay"))
+        self.assertIsNone(importlib.util.find_spec("msplatform.backends"))
         # An exact old policy is read-only evidence, never upgraded by new receipts.
         with patch("msplatform.applications.ip_gui_replay.read_gui_receipt_rows") as read:
             self.assertEqual(_verify_active_gui_receipts(self.run, {"numerics": {}}),

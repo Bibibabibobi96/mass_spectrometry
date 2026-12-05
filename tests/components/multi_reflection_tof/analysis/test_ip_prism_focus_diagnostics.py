@@ -199,7 +199,7 @@ class FocusDiagnosticsTests(unittest.TestCase):
 
     def test_retired_focus_import_has_no_execution_alias(self):
         import importlib.util
-        self.assertIsNone(importlib.util.find_spec("msplatform.workflows.mr_design.ip_prism_focus_diagnostics"))
+        self.assertIsNone(importlib.util.find_spec("msplatform.workflows"))
 
     def test_numerical_comparison_rows_preserve_frozen_vectors_order_and_missing_ids(self) -> None:
         first = dict(case=dict(case_id="coarse", pitch_mm=[.1, .2, .1], maximum_step_us=.001),

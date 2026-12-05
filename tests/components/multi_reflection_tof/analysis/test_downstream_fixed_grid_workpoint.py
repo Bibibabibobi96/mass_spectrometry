@@ -33,7 +33,7 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
     def test_workpoint_field_admission_has_one_current_owner(self):
         from msplatform.applications import static_field_binding as current
         import importlib.util
-        self.assertIsNone(importlib.util.find_spec('msplatform.workflows.mr_design.fixed_grid_workpoint'))
+        self.assertIsNone(importlib.util.find_spec('msplatform.workflows'))
         for name in ("workpoint_field_problem", "read_sealed_native_trial_binding", "original_native_consumer_layout",
                      "native_workpoint_field_problem", "assert_native_provider_storage_resume"):
             self.assertEqual(getattr(current, name).__module__, current.__name__)

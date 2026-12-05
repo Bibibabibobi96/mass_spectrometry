@@ -75,7 +75,7 @@ class MeasuredCentroidTargetTests(unittest.TestCase):
 
     def test_old_author_module_is_absent_and_v2_is_not_guessed_as_historical_v1(self):
         import importlib.util
-        self.assertIsNone(importlib.util.find_spec('msplatform.workflows.mr_design.measured_component_source'))
+        self.assertIsNone(importlib.util.find_spec('msplatform.workflows'))
         evidence=self.evidence();evidence['audit_request']['schema_version']=2
         with self.assertRaises(ValueError):analyze_recorded_centroid_partition(**evidence)
 

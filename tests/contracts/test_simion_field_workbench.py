@@ -98,9 +98,8 @@ class FieldWorkbenchTests(unittest.TestCase):
             self.assertEqual(function.__module__,'msplatform.adapters.simion.field_validation')
             definitions=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name==name]
             self.assertEqual(len(definitions),1)
-        self.assertIsNone(importlib.util.find_spec('msplatform.workflows.single_reflection_flight'))
-        for name in ('field_closure', 'field_identity', 'field_audit', 'field_validation'):
-            self.assertIsNone(importlib.util.find_spec('msplatform.backends.simion.' + name))
+        self.assertIsNone(importlib.util.find_spec('msplatform.workflows'))
+        self.assertIsNone(importlib.util.find_spec('msplatform.backends'))
         from msplatform.assembly.models.oa_tof.split_fields import require_grounded_exit_tables
         self.assertEqual(require_grounded_exit_tables.__module__, 'msplatform.assembly.models.oa_tof.split_fields')
 

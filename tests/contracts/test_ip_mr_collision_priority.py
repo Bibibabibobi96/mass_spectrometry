@@ -17,8 +17,7 @@ class CollisionPriorityTests(unittest.TestCase):
 
     def test_retired_collision_owners_have_no_live_entry(self):
         from importlib.util import find_spec
-        for name in ('ip_mr_collision_priority','ip_mr_collision_lineage'):
-            self.assertIsNone(find_spec('msplatform.backends.simion.'+name))
+        self.assertIsNone(find_spec('msplatform.backends'))
 
     def make_args(self,root):
         proof=fixture._priority_records(root,self.assembly,self.geometry)

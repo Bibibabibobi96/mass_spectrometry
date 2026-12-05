@@ -136,7 +136,7 @@ class TracingCollectionTests(unittest.TestCase):
         self.assertIs(census, collection)
         from importlib.util import find_spec
         from msplatform.results import flight_census
-        self.assertIsNone(find_spec('msplatform.backends.simion.tracing_collection'))
+        self.assertIsNone(find_spec('msplatform.backends'))
         self.assertFalse(hasattr(collection, 'canonical_census'))
         self.assertEqual(flight_census.canonical_census.__module__, 'msplatform.results.flight_census')
         import importlib

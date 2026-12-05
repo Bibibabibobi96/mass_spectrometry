@@ -199,7 +199,7 @@ class IndependentStageTests(unittest.TestCase):
             projection.plan_model_stage(geometry(), electric_field=electric,
                 clock=dict(CLOCK, phase_reference_instrument_time_us=1.), physics=RF_PHYSICS)
         import importlib.util
-        self.assertIsNone(importlib.util.find_spec('msplatform.backends.simion.dual_cone_stages'))
+        self.assertIsNone(importlib.util.find_spec('msplatform.backends'))
 
     def test_geometry_and_model_need_no_gas_sds_source_or_trajectory(self):
         values = request()

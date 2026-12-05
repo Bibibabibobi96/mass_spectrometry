@@ -154,7 +154,7 @@ class CurrentSDSPreparationTests(unittest.TestCase):
     def test_retired_executable_and_ps_are_absent(self):
         import importlib.util
         from tests.contracts.test_support.dual_cone_transport import ROOT
-        self.assertIsNone(importlib.util.find_spec("msplatform.backends.simion.dual_cone_transport"))
+        self.assertIsNone(importlib.util.find_spec("msplatform.backends"))
         self.assertFalse((ROOT / "src/msplatform/workflows/resources/dual_cone_prepare.ps1").exists())
 
     def test_explicit_requests_refuse_old_mode_raw_selector_and_unconsumed_registration(self):

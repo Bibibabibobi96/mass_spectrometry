@@ -848,7 +848,7 @@ class MRTransportPhysicsTests(unittest.TestCase):
         from msplatform.components.multi_reflection_tof import mirror_l1
         from msplatform.components.multi_reflection_tof import mirror_exact_k as exact_k
         from msplatform.components.multi_reflection_tof import mirror_family_selection as hardware
-        self.assertIsNone(importlib.util.find_spec("msplatform.workflows.mr_design.mirror_l1"))
+        self.assertIsNone(importlib.util.find_spec("msplatform.workflows"))
         self.assertIs(exact_k.map_at_energy, mirror_l1.map_at_energy)
         self.assertIs(exact_k.refine_l0_gamma_intersection, mirror_l1.refine_l0_gamma_intersection)
         self.assertIs(hardware.continue_fixed_e_l0_family_to_gamma, mirror_l1.continue_fixed_e_l0_family_to_gamma)

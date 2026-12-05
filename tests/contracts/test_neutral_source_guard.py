@@ -15,8 +15,7 @@ from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import m
 class NeutralStoreSourceGuardTests(unittest.TestCase):
     def test_retired_neutral_owner_has_no_live_entry(self):
         from importlib.util import find_spec
-        self.assertIsNone(find_spec('msplatform.backends.simion.neutral_sampled_field'))
-        self.assertIsNone(find_spec('msplatform.backends.simion.rf_tracing_execution'))
+        self.assertIsNone(find_spec('msplatform.backends'))
 
     def test_native_worker_requires_explicit_neutral_admission(self):
         from msplatform.applications.tracing_field_binding import bind_neutral_tracing_fields

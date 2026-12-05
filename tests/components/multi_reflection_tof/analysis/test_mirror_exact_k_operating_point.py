@@ -148,7 +148,7 @@ print('MR_STRIPE_SCIENCE_COLD_IMPORT=PASS')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn('MR_STRIPE_SCIENCE_COLD_IMPORT=PASS', result.stdout)
         import importlib.util
-        self.assertIsNone(importlib.util.find_spec('msplatform.backends.simion.native_stripe_shape_adapter'))
+        self.assertIsNone(importlib.util.find_spec('msplatform.backends'))
 
     def test_native_shape_authority_comes_from_manufactured_geometry(self) -> None:
         root = self.shape.shape_root

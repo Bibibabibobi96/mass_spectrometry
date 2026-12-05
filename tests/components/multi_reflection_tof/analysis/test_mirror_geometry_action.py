@@ -81,8 +81,7 @@ class MirrorGeometryActionTests(unittest.TestCase):
                 search.assert_not_called()
 
     def test_old_executable_modules_are_absent(self):
-        for name in ("mirror_l0_hardware_candidate", "mirror_l0_l1_hardware_candidate", "mirror_l0_l1_run_summary"):
-            self.assertIsNone(importlib.util.find_spec("msplatform.workflows.mr_design." + name))
+        self.assertIsNone(importlib.util.find_spec("msplatform.workflows"))
 
 
 if __name__ == "__main__":

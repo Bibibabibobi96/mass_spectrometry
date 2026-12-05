@@ -415,7 +415,7 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
                 calculate(replace(request, overrides=[{"variable": "absent", "unit": "mm", "value": 1}]))
         self.assertEqual((baseline, catalog, mode, numerics), original)
         import importlib.util
-        self.assertIsNone(importlib.util.find_spec("msplatform.workflows.oa_candidate.compile_candidate_design"))
+        self.assertIsNone(importlib.util.find_spec("msplatform.workflows"))
 
     def test_explicit_solver_mesh_and_time_numbers_reject_before_native(self):
         with tempfile.TemporaryDirectory() as directory:

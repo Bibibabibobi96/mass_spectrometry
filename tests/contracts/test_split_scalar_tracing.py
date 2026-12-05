@@ -20,8 +20,7 @@ class SplitScalarTracingTests(unittest.TestCase):
     def test_retired_scalar_modules_have_no_live_entry(self):
         from importlib.util import find_spec
         from msplatform.adapters.simion import tracing_execution
-        for name in ('split_scalar_binding', 'split_scalar_workbench'):
-            self.assertIsNone(find_spec('msplatform.backends.simion.' + name))
+        self.assertIsNone(find_spec('msplatform.backends'))
         self.assertFalse(hasattr(tracing_execution, '_resolve_scalar_basis'))
 
     def test_admission_fails_closed_without_real_world_background(self):

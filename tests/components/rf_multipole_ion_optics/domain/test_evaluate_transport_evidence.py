@@ -32,7 +32,7 @@ class TransportEvidenceTest(unittest.TestCase):
 
     def test_actual_cli_success_and_scientific_failure_preserve_decision(self):
         self.assertIs(application.evaluate, evaluate)
-        self.assertIsNone(importlib.util.find_spec('msplatform.workflows.rf_transport_evidence'))
+        self.assertIsNone(importlib.util.find_spec('msplatform.workflows'))
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             metrics, evidence, paths, arguments = self.cli_fixture(root)

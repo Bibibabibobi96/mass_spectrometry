@@ -19,7 +19,7 @@ class HistoricalComponentExitTests(unittest.TestCase):
         from msplatform.analysis import recorded_joint_trial
         self.assertFalse(hasattr(recorded_joint_trial, 'prepare_trial'))
         self.assertFalse(hasattr(recorded_joint_trial, 'materialize_batch'))
-        self.assertIsNone(importlib.util.find_spec('msplatform.workflows.prepared_joint'))
+        self.assertIsNone(importlib.util.find_spec('msplatform.workflows'))
 
     def test_frozen_history_preserves_cohort_and_rejects_tamper(self):
         witness = Path(__file__).resolve().parents[1]/'components/multi_reflection_tof/fixtures/mr_measured_source_old_witness.json'

@@ -86,8 +86,7 @@ class FocusNativeWorkerTests(unittest.TestCase):
         self.assertIsNone(importlib.util.find_spec("msplatform.adapters.simion.oa_focus_controller"))
 
     def test_retired_backend_worker_and_identity_are_absent(self):
-        self.assertIsNone(importlib.util.find_spec('msplatform.backends.simion.oa_focus_controller_store'))
-        self.assertIsNone(importlib.util.find_spec('msplatform.backends.simion.oa_focus_identity'))
+        self.assertIsNone(importlib.util.find_spec('msplatform.backends'))
 
 
 if __name__=='__main__':unittest.main()

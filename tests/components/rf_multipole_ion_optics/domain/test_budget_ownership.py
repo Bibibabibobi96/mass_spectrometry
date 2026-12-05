@@ -63,7 +63,7 @@ class BudgetOwnershipTests(unittest.TestCase):
         self.assertIs(application._load,rf_runtime._load)
         self.assertIs(application._particle_count,rf_runtime._particle_count)
         self.assertEqual(contract.validate_analysis_budget.__module__,'msplatform.inputs.rf_budget')
-        self.assertIsNone(importlib.util.find_spec('msplatform.workflows.rf_resource_budget'))
+        self.assertIsNone(importlib.util.find_spec('msplatform.workflows'))
 
     def test_actual_cli_preserves_receipt_and_source_bytes(self):
         with tempfile.TemporaryDirectory() as temporary:

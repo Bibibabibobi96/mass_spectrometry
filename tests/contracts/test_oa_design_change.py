@@ -92,4 +92,4 @@ class OaDesignChangeTests(unittest.TestCase):
             with self.assertRaises(FileNotFoundError):select_oa_design_sources(root/'missing')
             file=root/'file.json';file.write_text('{}',encoding='utf8')
             with self.assertRaisesRegex(ValueError,'not a directory'):select_oa_design_sources(file)
-            self.assertIsNone(importlib.util.find_spec('msplatform.workflows.oa_tof_design.science_paths'))
+            self.assertIsNone(importlib.util.find_spec('msplatform.workflows'))

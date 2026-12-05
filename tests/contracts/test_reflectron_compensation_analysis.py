@@ -24,8 +24,7 @@ class ReflectronCompensationAnalysisTests(unittest.TestCase):
             self.assertTrue(retired.startswith(error.name + '.'))
         else:
             self.assertIsNone(spec)
-        self.assertIsNone(importlib.util.find_spec('msplatform.backends.simion.optimize_reflectron_ring_voltages'))
-        self.assertIsNone(importlib.util.find_spec('msplatform.backends.simion.reflectron_response_binding'))
+        self.assertIsNone(importlib.util.find_spec('msplatform.backends'))
 
     def test_compensated_drive_changes_only_verified_ring_drives(self):
         study = {"drive": {"groups": {"tof": {
@@ -187,7 +186,7 @@ class ReflectronCompensationAnalysisTests(unittest.TestCase):
     def test_compensation_author_has_no_aggregate_runner_or_recovery_alias(self):
         import importlib.util
         from msplatform.applications import reflectron_compensation as application
-        self.assertIsNone(importlib.util.find_spec("msplatform.workflows.reflectron_compensation"))
+        self.assertIsNone(importlib.util.find_spec("msplatform.workflows"))
         self.assertFalse(hasattr(application, "run_compensation_study"))
         self.assertFalse(hasattr(application, "recover_compensation_stage"))
         from msplatform.analysis import reflectron_compensation as science
