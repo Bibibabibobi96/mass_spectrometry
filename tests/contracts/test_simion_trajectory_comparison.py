@@ -121,7 +121,6 @@ class PublishedTrajectoryComparisonTests(unittest.TestCase):
                         provenance["target_frame_id"]="other_world"
                     elif case == "lineage":
                         for row in provenance["mother_records"]:row["generation"]=1
-                        collection["original_mother"]["mother_records"]=copy.deepcopy(provenance["mother_records"])
                 right = self.opened(self.fixtures[1],field=field,changes=change)
                 with self.assertRaises(ValueError):
                     calculate(TrajectoryComparisonRequest(left, right, selection=self.selection, method=self.method))

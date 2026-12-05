@@ -234,7 +234,6 @@ class PairedPulsePreparationTests(unittest.TestCase):
                     if mode=='clock':witness.collection['clock_epoch_id']='other'
                     elif mode=='charge':
                         for row in witness.f.states+witness.provenance['mother_records']:row['charge_state']=0
-                        witness.collection['original_mother']['mother_records']=copy.deepcopy(witness.provenance['mother_records'])
                     elif mode=='energy':witness.collection['native_shared_states'][0]['kinetic_energy_eV']+=10.
                     else:witness.collection['native_shared_states'][0]['z_mm']=witness.plan['accelerator_geometry']['grid1_z_mm']+1.
                     source=witness.opened();off=witness.time+witness.model['drive']['pulse']['width_us']

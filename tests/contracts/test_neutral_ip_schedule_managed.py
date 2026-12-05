@@ -145,7 +145,9 @@ class CanonicalNeutralScheduleManagedTests(unittest.TestCase):
      self.assertEqual(len(tracing_guards),6)
      hs1_collection=json.loads(hs1_trajectory.data_path('collection').read_text(encoding='utf8'))
      self.assertEqual([r['particle_id'] for r in hs1_collection['native_terminals']],[7,91])
-     self.assertEqual(len(hs1_collection['original_mother']['mother_records']),2)
+     provenance=json.loads(hs1_trajectory.data_path('source_provenance').read_text(encoding='utf-8'))
+     self.assertNotIn('original_mother', hs1_collection)
+     self.assertEqual(len(provenance['mother_records']),2)
      from msplatform.io.manifest_records import record_path
      from msplatform.adapters.simion.resources import native_resource_path
      manifest_path=Path(hs1_trajectory.reference['manifest']['path'])
@@ -171,7 +173,9 @@ class CanonicalNeutralScheduleManagedTests(unittest.TestCase):
       with self.assertRaises(ProcessExecutionError):operations.trace_particles(field,packet,propagation=propagation,observations={'plane_observations':[]},numerics=numerics,context=context)
       failed_scope['reported_status']='failed'
     collection=json.loads(trajectory.data_path('collection').read_text(encoding='utf8'))
-    self.assertEqual([r['particle_id'] for r in collection['native_terminals']],[7,91]);self.assertEqual(len(collection['original_mother']['mother_records']),2)
+    provenance=json.loads(trajectory.data_path('source_provenance').read_text(encoding='utf-8'))
+    self.assertNotIn('original_mother', collection)
+    self.assertEqual([r['particle_id'] for r in collection['native_terminals']],[7,91]);self.assertEqual(len(provenance['mother_records']),2)
     self.assertEqual(calls[-2:],['build_tracing_iob','verify_tracing_iob'])
     self.assertEqual(len(tracing_guards),8)
     selected_paths={str(open_artifact(row['reference'],expected_kind='scalar_field_samples').data_path(key).resolve()) for row in samples.values() for key in ('field_v','field_valid','grid')}

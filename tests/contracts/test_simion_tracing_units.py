@@ -429,7 +429,9 @@ class TracingUnitOwnerTests(unittest.TestCase):
                 collection=json.loads((child/'results/collection.json').read_text())
                 self.assertEqual(collection['native_calls'],6)
                 self.assertEqual(len(collection['native_terminals']),100)
-                self.assertEqual(collection['original_mother']['mother_particle_ids'],case.case.release['particle_ids'])
+                provenance=json.loads((child/'inputs/source_provenance.json').read_text(encoding='utf-8'))
+                self.assertNotIn('original_mother', collection)
+                self.assertEqual(provenance['mother_particle_ids'],case.case.release['particle_ids'])
                 version_calls_before_reuse=version_lookup.call_count
                 all_reused=run('all-reused',file_record(child/'run_manifest.json','required_evidence'))
                 self.assertEqual(version_lookup.call_count,version_calls_before_reuse)
@@ -439,9 +441,9 @@ class TracingUnitOwnerTests(unittest.TestCase):
                 self.assertEqual(recovered_meta['backend_version_evidence'],'producer_verified')
                 self.assertEqual(len([x for rid,x in calls if rid.endswith('all-reused')]),0)
                 self.assertEqual(json.loads((Path(all_reused['run_directory'])/'results/collection.json').read_text())['native_calls'],0)
-                self.assertEqual([row['particle_weight'] for row in collection['original_mother']['mother_records']],
+                self.assertEqual([row['particle_weight'] for row in provenance['mother_records']],
                     [1.+i/100 for i in range(100)])
-                self.assertEqual([row['particle_birth_time_us'] for row in collection['original_mother']['mother_records']],
+                self.assertEqual([row['particle_birth_time_us'] for row in provenance['mother_records']],
                     [row['particle_birth_time_us'] for row in case.packet['rows']])
                 # Fail after a zero-native reused calculation: its immutable
                 # replay plan must remain bound by this FAILED direct parent.
@@ -464,7 +466,7 @@ class TracingUnitOwnerTests(unittest.TestCase):
                     fresh_calls=12,resumed_calls=6,all_reuse_calls=0,refine_calls=0,
                     resumed_actual_operations=completion['writer_completion']['operations'],
                     resumed_release_count=len(completion['writer_completion']['resource_releases']),
-                    clock=collection['original_mother']['clock_authority_sha256']),sort_keys=True))
+                    clock=provenance['clock_authority_sha256']),sort_keys=True))
             for name,raw in originals.items():self.assertEqual(resource_path(name).read_bytes(),raw)
 
 

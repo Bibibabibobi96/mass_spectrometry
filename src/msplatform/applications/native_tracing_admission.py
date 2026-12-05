@@ -67,11 +67,13 @@ def resolve_discovery_selection(discovery, model, *, field_manifest_record=None,
         raise ValueError('discovery pilot requires a SIMION tracing product')
     def read(key):
         return json.loads(pilot.data_path(key).read_text(encoding='utf-8-sig'))
+    from msplatform.results.simion_trajectory import require_current_simion_collection
     collection, observations, source = read('collection'), read('observations'), read('source_provenance')
+    require_current_simion_collection(collection)
     pilot_model = CompiledPreparedModel(pilot.data_path('compiled_model').read_text(encoding='utf-8-sig'))
     if require_prepared_model(pilot_model) != document:
         raise ValueError('discovery pilot model differs from the selected field model')
-    if (collection.get('role') != 'simion_tracing_collection' or collection.get('native_complete') is not True
+    if (collection.get('native_complete') is not True
             or collection.get('observation_complete') is False or collection.get('pulse_discovery') != pilot_author
             or observations.get('pulse_discovery') != pilot_author
             or observations.get('observation_times_us') != author['candidate_times_us']

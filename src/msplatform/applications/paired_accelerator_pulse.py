@@ -67,7 +67,7 @@ def _comparison_csv_rows(path: Path, columns: tuple[str, ...]):
 def compare_paired_accelerator_pulse(plan_path: Path, comsol_csv: Path, simion_collection_path: Path,
                                     output_dir: Path, *, historical_csv: bool = False) -> dict[str, Any]:
     """Read explicit recorded inputs and publish the paired diagnostic products."""
-    from msplatform.analysis.paired_accelerator_pulse import COMSOL_COLUMNS, SOURCE_COLUMNS, compare_pulse_rows
+    from msplatform.analysis.paired_accelerator_pulse import COMSOL_COLUMNS, compare_pulse_rows
     from msplatform.results.paired_pulse_differences import write_differences
     from msplatform.results.paired_pulse_observations import open_observation_report_batches
 
@@ -519,7 +519,9 @@ def _read_pulse_source(plan: dict) -> tuple[dict, dict]:
                 'trajectory_instrument_epoch', 'trajectory_observations'):
         verify_record(key, records[key])
     verify_record('pulse Cartesian source', plan['source_table'])
+    from msplatform.results.simion_trajectory import require_current_simion_collection
     collection = load_json_object(Path(records['trajectory_collection']['path']))
+    require_current_simion_collection(collection)
     selected_ids = plan['selected_particle_ids']
     observed = [row for row in collection['native_shared_states'] if row['candidate_time_us'] == plan['source_time_us']]
     recorded = {row['particle_id']: row for row in observed}

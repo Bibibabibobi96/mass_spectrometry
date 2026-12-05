@@ -42,10 +42,8 @@ class PublishedTrajectoryAnalysisTests(unittest.TestCase):
             mother_fates=evidence['mother_fates'], clock_epoch_id=self.clock.clock_epoch_id,
             clock_authority_sha256=self.clock.authority_sha256, clock_records=self.clock_records,
             target_frame_id='source', state_time_semantics='per_particle_arrival_instrument_time_without_original_birth_reset')
-        self.collection = dict(schema_version=1, role="simion_tracing_collection", native_complete=True,
+        self.collection = dict(schema_version=2, role="simion_tracing_collection", native_complete=True,
             native_calls=3, clock_epoch_id="epoch", model_identity_sha256="B" * 64,
-            original_mother={key: copy.deepcopy(self.provenance[key]) for key in
-                ("mother_particle_ids", "mother_records", "mother_fates", "clock_authority_sha256", "clock_records")},
             census={"terminal_taxonomy": {"classification_is_mutually_exclusive_and_exhaustive": True,
                 "particle_outcomes": [dict(particle_id=pid, category="detector_crossing") for pid in (7, 99, 123)]}},
             canonical_events=[dict(particle_id=pid, event="detector_crossing", instrument_time_us=t)
@@ -168,7 +166,6 @@ class PublishedTrajectoryAnalysisTests(unittest.TestCase):
         self.provenance.update(particle_count=0, execution_particle_ids=[], target_frame_id=None)
         self.collection.update(native_complete=None, native_calls=0, execution_status="not_requested_zero_handoff",
                                canonical_events=[])
-        self.collection["original_mother"] = {key: copy.deepcopy(self.provenance[key]) for key in self.collection["original_mother"]}
         self.selection["particle_ids"] = []
         result = calculate(TrajectoryAnalysisRequest(self.opened(), selection=self.selection, method=self.method))
         self.assertEqual(result["status"], "insufficient_observations")
@@ -186,17 +183,38 @@ class PublishedTrajectoryAnalysisTests(unittest.TestCase):
         self.assertEqual(result["missing_observation_particle_ids"], [7, 99, 123])
 
     def test_bad_mother_clock_and_unknown_versions_fail_closed(self):
-        for case in ("mother", "clock", "version"):
+        for case in ("mother", "clock", "version", "old_collection", "duplicated_mother"):
             with self.subTest(case=case):
                 collection = copy.deepcopy(self.collection)
                 selection = copy.deepcopy(self.selection)
                 method = copy.deepcopy(self.method)
-                if case == "mother": self.collection["original_mother"]["mother_records"].pop()
+                provenance = copy.deepcopy(self.provenance)
+                if case == "mother": self.provenance["mother_records"].pop()
                 elif case == "clock": method["time_reference"]["authority_sha256"] = "C" * 64
+                elif case == "old_collection": self.collection["schema_version"] = 1
+                elif case == "duplicated_mother": self.collection["original_mother"] = self.provenance["mother_records"]
                 else: selection["schema_version"] = 2
-                with self.assertRaises(ValueError):
-                    calculate(TrajectoryAnalysisRequest(self.opened(), selection=selection, method=method))
-                self.collection = collection
+                try:
+                    with self.assertRaises(ValueError):
+                        calculate(TrajectoryAnalysisRequest(self.opened(), selection=selection, method=method))
+                finally:
+                    self.collection = collection
+                    self.provenance = provenance
+
+    def test_resealed_collection_cannot_point_to_another_source_provenance(self):
+        source = self.opened()
+        self.collection["source_provenance_record"] = dict(source.data_records["source_provenance"], sha256="F" * 64)
+        self.write("collection.json", self.collection)
+        data = dict(source.data_records, collection=file_record(self.root / "collection.json"))
+        manifest = json.loads(Path(source.reference["manifest"]["path"]).read_text())
+        manifest["outputs"] = list(data.values())
+        manifest["products"]["trajectory"]["data"] = data
+        run = self.root / "rebound"
+        run.mkdir()
+        publish_terminal_state(run, {"status": "failed"}, manifest)
+        reference = dict(manifest=file_record(run / "run_manifest.json"), product_id="trajectory")
+        with self.assertRaisesRegex(ValueError, "source provenance content identity differs"):
+            calculate(TrajectoryAnalysisRequest(reference, selection=self.selection, method=self.method))
 
     def test_opened_member_tampering_is_reverified_not_silently_reanalysed(self):
         source = self.opened()

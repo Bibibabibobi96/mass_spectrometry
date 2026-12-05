@@ -516,6 +516,7 @@ class TracingExecutionPlanTests(unittest.TestCase):
         from msplatform.execution.context import ExecutionContext
         from msplatform.execution.resources import resource_path
         from msplatform.execution.run_paths import create_execution_alias,remove_execution_alias
+        from msplatform.applications.field_admission import require_downstream_reuse
         from msplatform.applications.simion_tracing_execution import execute_tracing
         if os.name!='nt' or not shutil.which('pwsh'):
             self.skipTest('public Windows execution alias requires PowerShell')
@@ -553,14 +554,20 @@ class TracingExecutionPlanTests(unittest.TestCase):
                     try:
                         with patch('msplatform.applications.simion_model_execution._protected_source'):
                             arguments=dict(fields_reference=artifact,particles=self.packet,propagation=self.policy,
-                                observations=self.observations,numerics=self.numerics,limits={},allow_asynchronous_io=False)
+                                observations=self.observations,numerics=self.numerics,limits={},allow_asynchronous_io=False,
+                                downstream_reuse_validator=require_downstream_reuse)
                             if fault:
                                 with self.assertRaisesRegex(ValueError,'completion'):execute_tracing(session,tracing_identity=tracing_applicability,recovery_preparer=prepare_tracing_recovery_for_session,**arguments)
                                 self.assertFalse((canonical/'results/collection.json').exists())
                             else:
                                 result=execute_tracing(session,tracing_identity=tracing_applicability,recovery_preparer=prepare_tracing_recovery_for_session,**arguments)
-                                collection=json.loads(Path(result['manifest_extra_fields']['products']['trajectory']['data']['collection']['path']).read_text())
-                                self.assertEqual(len(collection['original_mother']['mother_records']),100)
+                                data=result['manifest_extra_fields']['products']['trajectory']['data']
+                                collection=json.loads(Path(data['collection']['path']).read_text())
+                                provenance=json.loads(Path(data['source_provenance']['path']).read_text())
+                                self.assertEqual(collection['schema_version'], 2)
+                                self.assertNotIn('original_mother', collection)
+                                self.assertEqual(collection['source_provenance_record'], data['source_provenance'])
+                                self.assertEqual(len(provenance['mother_records']), 100)
                                 self.assertTrue(collection['native_complete'])
                                 mode=collection['fly_io_mode_override']
                                 self.assertIs(mode['requested'],False)
@@ -630,11 +637,14 @@ class TracingExecutionPlanTests(unittest.TestCase):
             index=json.loads((session.log_dir/'tracing_units.json').read_text(encoding='utf-8'))
             self.assertEqual((index['schema_version'], index['role']), (2, 'simion_tracing_units'))
             collection=json.loads(Path(product['data']['collection']['path']).read_text())
-            self.assertEqual(collection['role'], 'simion_tracing_collection')
+            self.assertEqual((collection['role'], collection['schema_version']), ('simion_tracing_collection', 2))
+            self.assertNotIn('original_mother', collection)
+            self.assertEqual(collection['source_provenance_record'], product['data']['source_provenance'])
             self.assertEqual(collection['execution_profile'], 'explicit_one_complete_cohort_unit_v1')
             self.assertTrue(collection['native_complete'])
             self.assertEqual(len(collection['native_terminals']),100)
-            self.assertEqual(collection['original_mother']['mother_particle_ids'],self.case['release']['particle_ids'])
+            provenance=json.loads(Path(product['data']['source_provenance']['path']).read_text())
+            self.assertEqual(provenance['mother_particle_ids'],self.case['release']['particle_ids'])
             self.assertEqual(collection['native_calls'],3)
             self.assertTrue(all(row['kwargs']['role']=='SIMION' for row in session.calls))
             empty={'role':'retired_state_handoff','rows':[]}

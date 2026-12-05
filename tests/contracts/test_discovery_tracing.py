@@ -38,7 +38,7 @@ class DiscoverySelectionTests(unittest.TestCase):
             mother_fates=[], clock_authority_sha256=doc['drive']['clock']['authority_sha256'])
         with TemporaryDirectory() as directory:
             root = Path(directory)
-            def publish(name, *, missing=False, incomplete=False):
+            def publish(name, *, missing=False, incomplete=False, version=2):
                 run = root/name; run.mkdir()
                 records = {}
                 def put(key, value):
@@ -50,7 +50,7 @@ class DiscoverySelectionTests(unittest.TestCase):
                 rows = [dict(particle_id=1, candidate_time_us=t, instrument_time_us=t,
                     **{a+'_mm': bounds[a]['center_mm'] for a in 'xyz'},
                     vx_mm_per_us=0., vy_mm_per_us=0., vz_mm_per_us=1.) for t in times]
-                put('collection', dict(role='simion_tracing_collection', native_complete=not incomplete,
+                put('collection', dict(schema_version=version, role='simion_tracing_collection', native_complete=not incomplete,
                     pulse_discovery=phase, effective_flight={'pulse': {'mode': 'held_off'}},
                     clock_epoch_id=doc['drive']['clock']['clock_epoch_id'],
                     model_identity_sha256=doc['model_identity_sha256'],
@@ -89,6 +89,10 @@ class DiscoverySelectionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 resolve_discovery_selection(dict(selected, pilot=incomplete), model,
                     field_manifest_record=field, field_product_id='field', provenance=source)
+            obsolete, _ = publish('obsolete', version=1)
+            with self.assertRaisesRegex(ValueError, 'current published tracing collection required'):
+                resolve_discovery_selection(dict(selected, pilot=obsolete), model,
+                    field_manifest_record=field, field_product_id='field', provenance=source)
             (run/'collection.json').write_text('{}', encoding='utf-8')
             with self.assertRaises((AssertionError, ValueError)):
                 resolve_discovery_selection(selected, model, field_manifest_record=field, field_product_id='field', provenance=source)
@@ -108,7 +112,7 @@ class DiscoverySelectionTests(unittest.TestCase):
         identity = dict(bytes=7, sha256='c' * 64)
         with TemporaryDirectory() as directory:
             root = Path(directory)
-            collection = dict(role='simion_tracing_collection', native_complete=True,
+            collection = dict(schema_version=2, role='simion_tracing_collection', native_complete=True,
                 pulse_discovery=pilot_author, effective_flight={'pulse': {'mode': 'held_off'}},
                 clock_epoch_id='epoch', model_identity_sha256='a' * 64,
                 field_reference={'manifest': identity, 'product_id': 'field'},

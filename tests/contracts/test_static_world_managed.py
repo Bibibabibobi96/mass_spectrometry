@@ -20,7 +20,6 @@ from msplatform.adapters.simion.prepared_model import RF_PHYSICS
 from tests.contracts.test_support.generic_scalar_owner_harness import published_neutral_geometry_plan
 from msplatform.execution.processes import ProcessExecutionError
 from msplatform.execution.run_session import RunSession
-from msplatform.io.manifest_records import file_record
 from msplatform.results.artifacts import open_artifact
 
 @contextmanager
@@ -192,7 +191,9 @@ class StaticWorldManagedTests(unittest.TestCase):
                 reopened=open_artifact(trajectory.reference,expected_kind='trajectory_result')
                 collection=json.loads(reopened.data_path('collection').read_text(encoding='utf-8'))
                 self.assertEqual([row['particle_id'] for row in collection['native_terminals']],[7,91])
-                self.assertEqual(collection['original_mother']['mother_records'],list(packet['mother']['records'].values()))
+                provenance=json.loads(reopened.data_path('source_provenance').read_text(encoding='utf-8'))
+                self.assertNotIn('original_mother', collection)
+                self.assertEqual(provenance['mother_records'],list(packet['mother']['records'].values()))
                 program=(trajectory.manifest_location.parent/'simion/tracing/instrument.lua').read_text(encoding='utf-8')
                 self.assertIn('local rf_static_operating=true',program)
                 self.assertIn('if not rf_static_operating then\nfunction segment.fast_adjust()',program)

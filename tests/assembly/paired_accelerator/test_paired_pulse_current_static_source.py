@@ -77,7 +77,6 @@ class PairedPulseCurrentStaticTests(unittest.TestCase):
             # Rebuild the complete inert producer witness before publishing it.
             if sorted(particle_ids) != [7, 41]:
                 raise ValueError('fixture supports the explicit sparse cohort 7/41')
-            import copy
             mapping = {7: 7, 99: 41}
             def remap(rows):
                 selected = {mapping[row['particle_id']]: dict(row, particle_id=mapping[row['particle_id']])
@@ -90,8 +89,6 @@ class PairedPulseCurrentStaticTests(unittest.TestCase):
                                       mother_particle_ids=list(particle_ids))
             for key in ('native_terminals', 'native_shared_states'):
                 witness.collection[key] = remap(witness.collection[key])
-            witness.collection['original_mother'] = {key: copy.deepcopy(witness.provenance[key]) for key in
-                ('mother_particle_ids','mother_records','mother_fates','clock_authority_sha256','clock_records')}
         trajectory=witness.publish_in_store(store)
         static=root/'static';(static/'comsol').mkdir(parents=True);(static/'results').mkdir()
         reference={'manifest':{'path':'inert-test-manifest','bytes':1,'sha256':'0'*64},'product_id':'model'}

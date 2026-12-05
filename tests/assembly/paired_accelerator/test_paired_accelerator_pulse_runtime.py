@@ -50,7 +50,7 @@ def fixture(root: Path) -> tuple[Path, Path, Path]:
         return file_record(path)
     rows=[dict(particle_id=pid,x_mm=0.,y_mm=0.,z_mm=0.,vx_mm_per_us=1.25,vy_mm_per_us=-.5,
                vz_mm_per_us=2.,kinetic_energy_eV=1.,candidate_time_us=10.,instrument_time_us=10.) for pid in (41,7)]
-    collection=write('collection.json', dict(native_shared_states=rows,
+    collection=write('collection.json', dict(schema_version=2, role='simion_tracing_collection', native_shared_states=rows,
         discovery_resolution=dict(decision=dict(selection=dict(selected=dict(eligible_ids=[41,7]))))))
     provenance=write('source_provenance.json', dict(mother_particle_ids=[7,41],
         mother_records=[dict(particle_id=7,particle_birth_time_us=.007),dict(particle_id=41,particle_birth_time_us=.041)]))
@@ -85,6 +85,23 @@ def fixture(root: Path) -> tuple[Path, Path, Path]:
 
 
 class PairedPulseRuntimeTests(unittest.TestCase):
+    def test_prepared_pulse_requires_current_sealed_trajectory_collection(self):
+        from msplatform.applications.paired_accelerator_pulse import _read_pulse_source
+
+        with tempfile.TemporaryDirectory() as directory:
+            plan_path, _, _ = fixture(Path(directory))
+            plan = json.loads(plan_path.read_text(encoding="utf-8"))
+            _, states = _read_pulse_source(plan)
+            self.assertEqual(list(states), plan["selected_particle_ids"])
+            records = plan["input_records"]
+            path = Path(records["trajectory_collection"]["path"])
+            collection = json.loads(path.read_text(encoding="utf-8"))
+            collection["schema_version"] = 1
+            path.write_text(json.dumps(collection), encoding="utf-8")
+            records["trajectory_collection"] = file_record(path)
+            with self.assertRaisesRegex(ValueError, "current published tracing collection required"):
+                _read_pulse_source(plan)
+
     def test_current_receipt_identity_is_shared_without_changing_pulse_evidence(self):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);plan_path,pa,_=fixture(root)

@@ -1153,7 +1153,7 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
         from msplatform.io.manifest_records import verify_record
         for record in neutral_code_guards:
             verify_record('neutral tracing source before publication', record)
-    collection.update(schema_version=1,role='simion_tracing_collection',clock_epoch_id=document['drive']['clock']['clock_epoch_id'],
+    collection.update(clock_epoch_id=document['drive']['clock']['clock_epoch_id'],
         field_reference=source.reference,model_identity_sha256=document['model_identity_sha256'],
         source_provenance_record=records['source_provenance'],propagation=plan['propagation'],
         execution_profile=plan['execution_profile'],native_calls=native_calls if plan['rows'] else 0,
@@ -1191,8 +1191,10 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
         with terminal_rec.open('x',encoding='utf-8',newline='\n') as stream:
             stream.write(render_terminal_6d_rec(collection['terminal_evidence']))
         records['terminal_6d_rec'] = file_record(session.canonical_path(terminal_rec),'required_evidence')
+    from msplatform.results.simion_trajectory import canonical_simion_collection
+    publication = canonical_simion_collection(collection, plan['source_provenance'])
     with output.open('x',encoding='utf-8',newline='\n') as stream:
-        stream.write(json.dumps(collection,ensure_ascii=False,allow_nan=False,indent=2)+'\n')
+        stream.write(json.dumps(publication,ensure_ascii=False,allow_nan=False,indent=2)+'\n')
     records['collection'] = file_record(session.canonical_path(output),'required_evidence')
     # PA/IOB execution dependencies are deliberately not mandatory analysis data.
     data = {key:record for key,record in records.items() if not key.startswith('tracing_workbench') and not key.startswith('resource_')}

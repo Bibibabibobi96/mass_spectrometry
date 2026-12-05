@@ -3855,8 +3855,8 @@ data['field_reference'] = comparison_write('field_reference.json',field_referenc
 collection = comparison['collection']
 collection['source_provenance_record'] = data['source_provenance']
 collection['field_reference'] = field_reference
-collection['original_mother'] = {key:copy.deepcopy(provenance[key]) for key in
-    ('mother_particle_ids','mother_records','mother_fates','clock_authority_sha256','clock_records')}
+collection.pop('original_mother',None)  # Only the sealed author provenance carries the mother in current results.
+collection['schema_version'] = 2
 for event in collection['canonical_events']: event.update(x_mm=1.,y_mm=2.,z_mm=3.)
 data['collection'] = comparison_write('collection.json',collection)
 comparison_manifest = dict(schema_version=2,role='simulation_run_manifest',status='failed',inputs={},

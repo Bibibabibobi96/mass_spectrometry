@@ -95,7 +95,9 @@ def exercise_published_ip_mr_tracing(test, fields, context, tmp, store):
     collection=json.loads(result.data_path('collection').read_text(encoding='utf8'))
     test.assertEqual(collection['census']['execution_particle_ids'],collection['census']['mother_particle_ids'])
     test.assertEqual(len(collection['native_terminals']),len(packet['rows']))
-    test.assertEqual(len(collection['original_mother']['mother_records']),len(packet['rows']))
+    provenance=json.loads(result.data_path('source_provenance').read_text(encoding='utf-8'))
+    test.assertNotIn('original_mother', collection)
+    test.assertEqual(len(provenance['mother_records']),len(packet['rows']))
     test.assertEqual(collection['mr_observations']['status'],'not_recorded')
     test.assertTrue(all(row['category']=='unknown_native_terminal' for row in collection['census']['terminal_taxonomy']['particle_outcomes']))
 

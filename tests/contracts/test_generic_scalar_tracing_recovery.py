@@ -212,7 +212,9 @@ class NeutralSampledRecoveryTests(unittest.TestCase):
                 self.assertEqual(len(calls), prior)
             collection = json.loads(result.data_path('collection').read_text(encoding='utf8'))
             self.assertEqual([row['particle_id'] for row in collection['native_terminals']], [7,91])
-            self.assertEqual(collection['original_mother']['mother_records'], list(packet['mother']['records'].values()))
+            provenance=json.loads(result.data_path('source_provenance').read_text(encoding='utf-8'))
+            self.assertNotIn('original_mother', collection)
+            self.assertEqual(provenance['mother_records'], list(packet['mother']['records'].values()))
             self.assertEqual(collection['clock_epoch_id'], packet['clock']['clock_epoch_id'])
             self.assertTrue(checks and all(value == len(refs) for value in checks))
         with store._db() as db:

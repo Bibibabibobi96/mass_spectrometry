@@ -1,6 +1,6 @@
 """Admit published SIMION collection data without resolving a native backend.
 
-This adapter preserves the deployed collection-v1 and source provenance contracts;
+This adapter verifies the canonical collection and its single source provenance;
 missing observations/classifications remain unavailable. It never opens PA data,
 starts a solver, changes producer state or reconstructs a mother from survivors.
 """
@@ -15,6 +15,27 @@ from msplatform.contracts.particle_source_provenance import execution_particle_i
 from msplatform.results.artifacts import OpenedArtifact
 from msplatform.io.clock_authority import validate_clock_authority
 from msplatform.io.manifest_records import validate_file_record
+
+COLLECTION_VERSION = 2
+_MOTHER_KEYS = ("mother_particle_ids", "mother_records", "mother_fates", "clock_authority_sha256", "clock_records")
+
+
+def canonical_simion_collection(collection, provenance):
+    """Keep provenance authoritative; check raw native facts before dropping their duplicate."""
+    if collection.get("original_mother") != {key: provenance[key] for key in _MOTHER_KEYS}:
+        raise ValueError("collected mother/clock differs from resolved source provenance")
+    payload = {key: value for key, value in collection.items() if key != "original_mother"}
+    payload.update(schema_version=COLLECTION_VERSION, role="simion_tracing_collection")
+    return payload
+
+
+def require_current_simion_collection(collection):
+    """Require the current single-authority format; never infer or repair v1."""
+    if (not isinstance(collection, dict) or type(collection.get("schema_version")) is not int
+            or collection["schema_version"] != COLLECTION_VERSION
+            or collection.get("role") != "simion_tracing_collection" or "original_mother" in collection):
+        raise ValueError("current published tracing collection required")
+
 
 def _read(source, key):
     return json.loads(source.data_path(key).read_text(encoding="utf-8-sig"))
@@ -95,7 +116,9 @@ def load_simion_trajectory(source: OpenedArtifact) -> dict:
     """Reuse the unique data/source/mother/clock validation for read-only consumers."""
     if not isinstance(source, OpenedArtifact) or source.kind != "trajectory_result":
         raise ValueError("analysis requires an opened trajectory_result")
-    collection, provenance = _read(source, "collection"), _read(source, "source_provenance")
+    collection = _read(source, "collection")
+    require_current_simion_collection(collection)
+    provenance = _read(source, "source_provenance")
     states = _read(source, "canonical_source_states")
     bound = collection["source_provenance_record"]
     actual = source.data_records["source_provenance"]
@@ -103,18 +126,14 @@ def load_simion_trajectory(source: OpenedArtifact) -> dict:
         raise ValueError("collection source provenance content identity differs")
     if collection["model_identity_sha256"] != source.metadata["model_identity_sha256"]:
         raise ValueError("collection model identity differs from published metadata")
-    if (type(collection.get("schema_version")) is not int or collection["schema_version"] != 1
-            or collection.get("role") != "simion_tracing_collection" or provenance.get("schema_version") != 2):
-        raise ValueError("current published tracing/source versions required")
+    if provenance.get("schema_version") != 2:
+        raise ValueError("current published source provenance required")
     if states:
         validate_component_particle_state_rows(states)
     executed = execution_particle_ids(provenance, len(states))
     if [row["particle_id"] for row in states] != executed:
         raise ValueError("published actual source rows differ from declared execution IDs")
-    original = collection["original_mother"]
-    for key in ("mother_particle_ids", "mother_records", "mother_fates", "clock_authority_sha256", "clock_records"):
-        if original[key] != provenance[key]:
-            raise ValueError("collection original mother/clock differs from source provenance")
+    original = {key: provenance[key] for key in _MOTHER_KEYS}
     records = original["mother_records"]
     mother = original["mother_particle_ids"]
     mother_contract = ParticleMother({row["particle_id"]: row for row in records}, original["mother_fates"])

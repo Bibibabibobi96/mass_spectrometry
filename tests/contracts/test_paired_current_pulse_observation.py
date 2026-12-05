@@ -36,7 +36,6 @@ class CurrentPairedPulseObservationTests(unittest.TestCase):
             row.update(frame_id=self.frame,clock_epoch_id=clock['clock_epoch_id'],particle_weight=1.,instrument_time_us=5.,lineage_age_us=0.,particle_age_us=0.,last_component_elapsed_time_us=0.)
         self.collection=fixture.collection
         self.collection.update(clock_epoch_id=clock['clock_epoch_id'],model_identity_sha256=self.model['model_identity_sha256'],
-            original_mother={key:copy.deepcopy(self.provenance[key]) for key in ('mother_particle_ids','mother_records','mother_fates','clock_authority_sha256','clock_records')},
             native_terminals=[dict(particle_id=pid,instrument_time_us=self.time+1) for pid in (7,99,123)],
             native_shared_states=[dict(particle_id=pid,candidate_time_us=self.time,instrument_time_us=self.time,instance=1,
                 x_mm=1.,y_mm=-2.,z_mm=-18.,vx_mm_per_us=1.,vy_mm_per_us=-2.,vz_mm_per_us=3.,kinetic_energy_eV=7.254988756876354)
@@ -128,7 +127,6 @@ class CurrentPairedPulseObservationTests(unittest.TestCase):
         old_collection=copy.deepcopy(self.collection)
         self.f.states[0]['particle_weight']=2.
         self.provenance['mother_records'][0]['particle_weight']=2.
-        self.collection['original_mother']['mother_records'][0]['particle_weight']=2.
         with self.assertRaisesRegex(ValueError,'unit-weight'):
             select_current_prepulse_states(self.opened(),static_plan=self.plan,capture_time_us=self.time)
         self.f.states=old_states;self.provenance=old_provenance;self.collection=old_collection
