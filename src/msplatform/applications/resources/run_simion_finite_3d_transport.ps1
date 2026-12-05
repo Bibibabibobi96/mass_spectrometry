@@ -308,7 +308,6 @@ try{
   $executionCapacityPaths=@($inventory|ForEach-Object{'inputs/code/'+$_.path})
   $workflowRequestPath=$workerPackage.request_path
   $manifestRepoRoot=$codeRoot
-  . (Join-Path $codeRoot 'src\msplatform\adapters\simion\resources\simion_layout_template_support.ps1')
   . (Join-Path $codeRoot 'src/msplatform/adapters/simion/resources/simion_execution.ps1')
   . (Join-Path $codeRoot 'src/msplatform/adapters/simion/resources/simion_field_checkpoint_support.ps1')
   . (Join-Path $codeRoot 'src/msplatform/applications/resources/rf_simion_run_inputs.ps1')

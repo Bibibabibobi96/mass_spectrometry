@@ -13,7 +13,7 @@ REGISTER = REPO / "src/msplatform/applications/simion_layout_registration.py"
 INSPECTOR = REPO / "src/msplatform/adapters/simion/resources/inspect_simion_layout_template.lua"
 RUNNER = REPO / "src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1"
 RUNTIME_BUILDER = REPO / "src/msplatform/adapters/simion/resources/build_simion_runtime_iob.lua"
-TEMPLATE_SUPPORT = REPO / "src/msplatform/adapters/simion/resources/simion_layout_template_support.ps1"
+TEMPLATE_SUPPORT = REPO / "src/msplatform/applications/resources/rf_simion_run_inputs.ps1"
 
 
 class SimionLayoutTemplateContractTests(unittest.TestCase):
@@ -84,6 +84,7 @@ class SimionLayoutTemplateContractTests(unittest.TestCase):
             REPO / "src/msplatform/applications/resources/rf_mass_filter_simion_stage.ps1",
         )
         support = TEMPLATE_SUPPORT.read_text(encoding="utf-8-sig")
+        self.assertFalse((REPO / "src/msplatform/adapters/simion/resources/simion_layout_template_support.ps1").exists())
         for token in (
             "msplatform.applications.simion_layout_materialization",
             "registration_run_manifest.json",
@@ -97,7 +98,7 @@ class SimionLayoutTemplateContractTests(unittest.TestCase):
             with self.subTest(runner=runner):
                 source = runner.read_text(encoding="utf-8-sig")
                 self.assertIn(
-                    "simion_layout_template_support.ps1", source
+                    "rf_simion_run_inputs.ps1", source
                 )
                 self.assertIn("Copy-RegisteredMultipoleSimionLayout", source)
                 self.assertIn("LayoutTemplateReferencePath", source)

@@ -1229,12 +1229,12 @@ exit 0
     def test_tool_paths_are_numerical_runtime_parameters(self) -> None:
         source = RUNNER.read_text(encoding="utf-8").replace("\\", "/")
         template_support = (
-            REPO_ROOT / "src/msplatform/adapters/simion/resources/simion_layout_template_support.ps1"
+            REPO_ROOT / "src/msplatform/applications/resources/rf_simion_run_inputs.ps1"
         ).read_text(encoding="utf-8")
         self.assertIn("[string]$SimionExe", source)
         self.assertNotIn("[string]$TemplateIob", source)
         self.assertIn(
-            "src/msplatform/adapters/simion/resources/simion_layout_template_support.ps1", source
+            "src/msplatform/applications/resources/rf_simion_run_inputs.ps1", source
         )
         self.assertIn("Copy-RegisteredMultipoleSimionLayout", source)
         self.assertIn("msplatform.applications.simion_layout_materialization", template_support)

@@ -133,10 +133,13 @@ if(-not$oldRejected){throw 'Retired directory parameter unexpectedly accepted'}
             required=['src/msplatform/applications/resources/rf_mass_filter_simion_stage.ps1',
                 'src/msplatform/adapters/simion/resources/simion_execution.ps1',
                 'src/msplatform/adapters/simion/resources/simion_field_checkpoint_support.ps1',
-                'src/msplatform/adapters/simion/resources/simion_layout_template_support.ps1',
+                'src/msplatform/applications/resources/rf_simion_run_inputs.ps1',
                 'src/msplatform/adapters/simion/resources/rf_run_config.ps1']
             for relative in required:
                 code+="$null=Get-FrozenPythonPackageFile -Package $frozenAnalysisPackage -RelativePath "+literal(relative)+'\n'
+            code+="$obsolete='src/msplatform/adapters/simion/resources/simion_layout_template_support.ps1';"\
+                "if(@($frozenAnalysisPackage.files | Where-Object { $_.relative_path.Replace('\\','/') -ceq $obsolete }).Count -ne 0)"\
+                "{throw 'retired adapter layout resource unexpectedly frozen'}\n"
             code+="$p=Get-FrozenPythonPackageFile -Package $frozenAnalysisPackage -RelativePath 'src/msplatform/adapters/simion/resources/simion_execution.ps1';[IO.File]::AppendAllText($p,'tamper');$blocked=$false;try{Assert-FrozenPythonPackage -Package $frozenAnalysisPackage}catch{$blocked=$true};if(-not$blocked){throw 'tampered engine package accepted'};Write-Output 'CURRENT_SIMION_PACKAGE=PASS'\n"
             script=root/'probe.ps1';script.write_text(code,encoding='utf-8')
             result=subprocess.run(['pwsh','-NoProfile','-NonInteractive','-File',str(script)],cwd=root,

@@ -42,7 +42,6 @@ $ResultPath=[string]$storeRequest.result_path
 $entryScriptHash=Get-RunFileSha256 -Path $PSCommandPath
 . (Join-Path $packageRoot 'execution/resources/frozen_python_package.ps1')
 . (Join-Path $packageRoot 'applications/resources/rf_design_publication.ps1')
-. (Join-Path $packageRoot 'adapters/simion/resources/simion_layout_template_support.ps1')
 . (Join-Path $packageRoot 'applications/resources/rf_simion_run_inputs.ps1')
 . (Join-Path $packageRoot 'adapters/simion/resources/simion_execution.ps1')
 . (Join-Path $packageRoot 'adapters/simion/resources/simion_field_checkpoint_support.ps1')
@@ -122,7 +121,6 @@ try {
         'src/msplatform/applications/resources/rf_mass_filter_simion_stage.ps1',
         'src/msplatform/adapters/simion/resources/simion_execution.ps1',
         'src/msplatform/adapters/simion/resources/simion_field_checkpoint_support.ps1',
-        'src/msplatform/adapters/simion/resources/simion_layout_template_support.ps1',
         'src/msplatform/applications/resources/rf_simion_run_inputs.ps1',
         'src/msplatform/adapters/simion/resources/rf_run_config.ps1',
             'src/msplatform/components/rf_multipole/family_contract.json',

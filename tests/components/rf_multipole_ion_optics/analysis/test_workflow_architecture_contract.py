@@ -75,6 +75,9 @@ DEDICATED_SIMION_PROFILE_IDS = {
     "quadrupole_mass_filter_simion_functional_reference",
 }
 CONFIG_CORE_FUNCTIONS = {
+    "Copy-RegisteredMultipoleSimionLayout",
+    "Write-RfSimionFieldCheckpoint",
+    "Read-RfSimionFieldCheckpoint",
     "Write-RfSimionPreparedFlyIdentity",
     "Get-VerifiedRfSimionWaveform",
     "Get-VerifiedRfSimionResolvedSha256",
@@ -493,7 +496,6 @@ Get-Content $specification.stdout|Write-Output
             self.assertIn("if((Get-RunFileSha256 -Path $workerSource)-cne$entryScriptHash)", source)
             for support_path in (
                 "run_artifact_support.ps1",
-                "simion_layout_template_support.ps1",
                 "rf_simion_run_inputs.ps1",
                 "simion_execution.ps1",
             ):

@@ -43,7 +43,6 @@ $artifactRoot=[string]$package.path_context.artifact_root
 $ResultPath=[string]$storeRequest.result_path
 . (Join-Path $packageRoot 'execution/resources/run_artifact_support.ps1')
 $entryScriptHash=Get-RunFileSha256 -Path $PSCommandPath
-. (Join-Path $packageRoot 'adapters/simion/resources/simion_layout_template_support.ps1')
 . (Join-Path $packageRoot 'applications/resources/rf_simion_run_inputs.ps1')
 . (Join-Path $packageRoot 'adapters/simion/resources/simion_execution.ps1')
 . (Join-Path $packageRoot 'adapters/simion/resources/simion_field_checkpoint_support.ps1')
