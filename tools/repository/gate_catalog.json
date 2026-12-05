@@ -3960,6 +3960,7 @@
       "dependency_profile": "locked",
       "repository_gate_group": "regression",
       "matches": [
+        {"exact": "src/msplatform/applications/resources/run_finite_3d_transport.ps1", "reason": "rf_finite_comsol_application_stage_changed"},
         {"regex": "^src/msplatform/(?:applications|adapters/simion)/rf_stationary_samples\\.py$", "reason": "rf_stationary_sample_owners_changed"},
         {"regex": "^src/msplatform/(?:applications|adapters/simion)/rf_observations\\.py$", "reason": "rf_exit_observation_owners_changed"},
         {"regex": "^src/msplatform/adapters/simion/(?:rf_source_projection|rf_ion11_source|rf_batch_completion)\\.py$", "reason": "rf_batch_source_and_completion_changed"},
@@ -4134,6 +4135,7 @@
           "tests/components/rf_multipole_ion_optics/__init__.py"
         ],
         "dependencies": [
+          {"matches": [{"exact": "src/msplatform/applications/resources/run_finite_3d_transport.ps1", "reason": "rf_finite_comsol_application_stage_changed"}], "modules": ["tests/components/rf_multipole_ion_optics/domain/test_comsol_source_domain.py", "tests/components/rf_multipole_ion_optics/domain/test_runtime_profile.py"], "dependency_profile": "locked"},
           {
             "matches": [
               {
@@ -7318,6 +7320,7 @@
         "rf_multipole_generated_publications"
       ],
       "matches": [
+        {"exact": "src/msplatform/applications/resources/run_finite_3d_transport.ps1", "reason": "rf_finite_comsol_application_stage_changed"},
         {"regex": "^src/msplatform/(?:(?:applications/(?:rf_comparison_admission|rf_series_comparison|rf_source_comparison)|inputs/rf_recorded_comparison|results/(?:rf_comparison_sources|rf_source_comparison)|analysis/particles/(?:rf_transport_comparison|rf_source_comparison))\\.py)$", "reason": "rf_recorded_comparison_actual_consumer_changed"},
         {"regex": "^src/msplatform/(?:applications/(?:rf_transport(?:_analysis)?\\.py|resources/rf_interface_(?:comsol|simion)_stage\\.ps1)|adapters/comsol/launcher/rf_interface_task\\.ps1|applications/resources/run_simion_finite_3d_transport\\.ps1)$", "reason": "rf_interface_current_stage_workers_changed"},
         {"regex": "^src/msplatform/(?:(?:applications|compute|inputs)/rf_mass_filter_l1|components/rf_multipole/mass_filter_l1|applications/_rf_mass_filter_l1_worker|execution/native_source_guard)\\.py$", "reason": "rf_l1_checkpoint_consumer_changed"},
@@ -7601,6 +7604,7 @@
         "scope": "tests/components/rf_multipole_ion_optics/",
         "preserve_command": true,
         "dependencies": [
+          {"matches": [{"exact": "src/msplatform/applications/resources/run_finite_3d_transport.ps1", "reason": "rf_finite_comsol_application_stage_changed"}], "modules": ["tests/components/rf_multipole_ion_optics/analysis/test_comsol_analysis_recovery.py", "tests/components/rf_multipole_ion_optics/analysis/test_comsol_finite_request.py"], "dependency_profile": "locked"},
           {
             "matches": [{"regex": "^src/msplatform/(?:(?:applications/rf_field_(?:checkpoint|reuse)|adapters/simion/rf_field_checkpoint)\\.py|adapters/simion/resources/simion_field_checkpoint_support\\.ps1)$", "reason": "rf_field_checkpoint_current_consumers"}],
             "modules": [
