@@ -1,0 +1,231 @@
+diff --git a/src/msplatform/adapters/simion/resources/simion_layout_template_support.ps1 b/src/msplatform/adapters/simion/resources/simion_layout_template_support.ps1
+deleted file mode 100644
+index 7e154fd..0000000
+--- a/src/msplatform/adapters/simion/resources/simion_layout_template_support.ps1
++++ /dev/null
+@@ -1,31 +0,0 @@
+-Set-StrictMode -Version Latest
+-$ErrorActionPreference = 'Stop'
+-
+-function Copy-RegisteredMultipoleSimionLayout {
+-    <# Materialize only the explicitly selected current Store registration product. #>
+-    [CmdletBinding()]
+-    param(
+-        [Parameter(Mandatory)][string]$Python,
+-        [Parameter(Mandatory)][string]$ReferencePath,
+-        [Parameter(Mandatory)][string]$StoreRoot,
+-        [Parameter(Mandatory)][string]$TemplateDirectory
+-    )
+-    $templateDir = [IO.Path]::GetFullPath($TemplateDirectory)
+-    & $Python -I -B -m msplatform.applications.simion_layout_materialization `
+-        --reference ([IO.Path]::GetFullPath($ReferencePath)) `
+-        --store-root ([IO.Path]::GetFullPath($StoreRoot)) --destination $templateDir
+-    if ($LASTEXITCODE -ne 0) {
+-        throw 'Current registered SIMION layout materialization failed.'
+-    }
+-    $resolutionPath = Join-Path $templateDir 'resolution.json'
+-    $profile = Get-Content -LiteralPath $resolutionPath -Raw -Encoding UTF8 | ConvertFrom-Json
+-    return [ordered]@{
+-        resolution = $resolutionPath
+-        profile = $profile
+-        reference = Join-Path $templateDir 'layout_reference.json'
+-        registration_manifest = Join-Path $templateDir 'registration_run_manifest.json'
+-        iob = Join-Path $templateDir 'quad_monolithic.iob'
+-        con = Join-Path $templateDir 'quad_monolithic.con'
+-        placeholder_pa0 = Join-Path $templateDir 'quad_monolithic.pa0'
+-    }
+-}
+diff --git a/src/msplatform/applications/resources/rf_field_checkpoint_smoke.ps1 b/src/msplatform/applications/resources/rf_field_checkpoint_smoke.ps1
+index 401342b..daea460 100644
+--- a/src/msplatform/applications/resources/rf_field_checkpoint_smoke.ps1
++++ b/src/msplatform/applications/resources/rf_field_checkpoint_smoke.ps1
+@@ -14,7 +14,6 @@ $Evidence=[string]$request.evidence
+ . (Join-Path $request.resource_root 'simion_field_checkpoint_support.ps1')
+ . (Join-Path $PSScriptRoot 'rf_simion_run_inputs.ps1')
+ . (Join-Path $request.resource_root 'simion_execution.ps1')
+-. (Join-Path $request.resource_root 'simion_layout_template_support.ps1')
+ $run=[string]$request.run_directory
+ $working=[string]$request.working_directory
+ $solver=Join-Path $run 'simion';$nativeSolver=Join-Path $working 'simion';$inputDir=Join-Path $run 'inputs'
+diff --git a/src/msplatform/applications/resources/rf_interface_simion_stage.ps1 b/src/msplatform/applications/resources/rf_interface_simion_stage.ps1
+index e971680..2b02af3 100644
+--- a/src/msplatform/applications/resources/rf_interface_simion_stage.ps1
++++ b/src/msplatform/applications/resources/rf_interface_simion_stage.ps1
+@@ -43,7 +43,6 @@ $artifactRoot=[string]$package.path_context.artifact_root
+ $ResultPath=[string]$storeRequest.result_path
+ . (Join-Path $packageRoot 'execution/resources/run_artifact_support.ps1')
+ $entryScriptHash=Get-RunFileSha256 -Path $PSCommandPath
+-. (Join-Path $packageRoot 'adapters/simion/resources/simion_layout_template_support.ps1')
+ . (Join-Path $packageRoot 'applications/resources/rf_simion_run_inputs.ps1')
+ . (Join-Path $packageRoot 'adapters/simion/resources/simion_execution.ps1')
+ . (Join-Path $packageRoot 'adapters/simion/resources/simion_field_checkpoint_support.ps1')
+diff --git a/src/msplatform/applications/resources/rf_mass_filter_simion_stage.ps1 b/src/msplatform/applications/resources/rf_mass_filter_simion_stage.ps1
+index 0d74ba8..17c1894 100644
+--- a/src/msplatform/applications/resources/rf_mass_filter_simion_stage.ps1
++++ b/src/msplatform/applications/resources/rf_mass_filter_simion_stage.ps1
+@@ -42,7 +42,6 @@ $ResultPath=[string]$storeRequest.result_path
+ $entryScriptHash=Get-RunFileSha256 -Path $PSCommandPath
+ . (Join-Path $packageRoot 'execution/resources/frozen_python_package.ps1')
+ . (Join-Path $packageRoot 'applications/resources/rf_design_publication.ps1')
+-. (Join-Path $packageRoot 'adapters/simion/resources/simion_layout_template_support.ps1')
+ . (Join-Path $packageRoot 'applications/resources/rf_simion_run_inputs.ps1')
+ . (Join-Path $packageRoot 'adapters/simion/resources/simion_execution.ps1')
+ . (Join-Path $packageRoot 'adapters/simion/resources/simion_field_checkpoint_support.ps1')
+@@ -122,7 +121,6 @@ try {
+         'src/msplatform/applications/resources/rf_mass_filter_simion_stage.ps1',
+         'src/msplatform/adapters/simion/resources/simion_execution.ps1',
+         'src/msplatform/adapters/simion/resources/simion_field_checkpoint_support.ps1',
+-        'src/msplatform/adapters/simion/resources/simion_layout_template_support.ps1',
+         'src/msplatform/applications/resources/rf_simion_run_inputs.ps1',
+         'src/msplatform/adapters/simion/resources/rf_run_config.ps1',
+             'src/msplatform/components/rf_multipole/family_contract.json',
+diff --git a/src/msplatform/applications/resources/rf_simion_run_inputs.ps1 b/src/msplatform/applications/resources/rf_simion_run_inputs.ps1
+index e8a4994..c096c6d 100644
+--- a/src/msplatform/applications/resources/rf_simion_run_inputs.ps1
++++ b/src/msplatform/applications/resources/rf_simion_run_inputs.ps1
+@@ -3,6 +3,35 @@ $ErrorActionPreference = 'Stop'
+ 
+ . (Join-Path $PSScriptRoot '../../adapters/simion/resources/rf_run_config.ps1')
+ 
++function Copy-RegisteredMultipoleSimionLayout {
++    <# Materialize only the explicitly selected current Store registration product. #>
++    [CmdletBinding()]
++    param(
++        [Parameter(Mandatory)][string]$Python,
++        [Parameter(Mandatory)][string]$ReferencePath,
++        [Parameter(Mandatory)][string]$StoreRoot,
++        [Parameter(Mandatory)][string]$TemplateDirectory
++    )
++    $templateDir = [IO.Path]::GetFullPath($TemplateDirectory)
++    & $Python -I -B -m msplatform.applications.simion_layout_materialization `
++        --reference ([IO.Path]::GetFullPath($ReferencePath)) `
++        --store-root ([IO.Path]::GetFullPath($StoreRoot)) --destination $templateDir
++    if ($LASTEXITCODE -ne 0) {
++        throw 'Current registered SIMION layout materialization failed.'
++    }
++    $resolutionPath = Join-Path $templateDir 'resolution.json'
++    $profile = Get-Content -LiteralPath $resolutionPath -Raw -Encoding UTF8 | ConvertFrom-Json
++    return [ordered]@{
++        resolution = $resolutionPath
++        profile = $profile
++        reference = Join-Path $templateDir 'layout_reference.json'
++        registration_manifest = Join-Path $templateDir 'registration_run_manifest.json'
++        iob = Join-Path $templateDir 'quad_monolithic.iob'
++        con = Join-Path $templateDir 'quad_monolithic.con'
++        placeholder_pa0 = Join-Path $templateDir 'quad_monolithic.pa0'
++    }
++}
++
+ function Get-VerifiedRfSimionWaveform {
+     [CmdletBinding()]
+     param(
+diff --git a/src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1 b/src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1
+index de745dc..433e514 100644
+--- a/src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1
++++ b/src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1
+@@ -308,7 +308,6 @@ try{
+   $executionCapacityPaths=@($inventory|ForEach-Object{'inputs/code/'+$_.path})
+   $workflowRequestPath=$workerPackage.request_path
+   $manifestRepoRoot=$codeRoot
+-  . (Join-Path $codeRoot 'src\msplatform\adapters\simion\resources\simion_layout_template_support.ps1')
+   . (Join-Path $codeRoot 'src/msplatform/adapters/simion/resources/simion_execution.ps1')
+   . (Join-Path $codeRoot 'src/msplatform/adapters/simion/resources/simion_field_checkpoint_support.ps1')
+   . (Join-Path $codeRoot 'src/msplatform/applications/resources/rf_simion_run_inputs.ps1')
+diff --git a/src/msplatform/applications/rf_transport.py b/src/msplatform/applications/rf_transport.py
+index b50c728..08c4a84 100644
+--- a/src/msplatform/applications/rf_transport.py
++++ b/src/msplatform/applications/rf_transport.py
+@@ -38,8 +38,7 @@ _NATIVE_WORKERS = {
+     'mass-filter-simion': {'script': 'applications/resources/rf_mass_filter_simion_stage.ps1',
+         'dependencies': ('applications/resources/rf_simion_run_inputs.ps1', 'adapters/simion/resources/rf_run_config.ps1',
+             'adapters/simion/resources/simion_execution.ps1',
+-            'adapters/simion/resources/simion_field_checkpoint_support.ps1',
+-            'adapters/simion/resources/simion_layout_template_support.ps1'),
++            'adapters/simion/resources/simion_field_checkpoint_support.ps1'),
+         'mode': 'mass_filter_reference', 'role': 'SIMION', 'stage': 'prepare',
+         'software': ['SIMION 2020', 'Python 3.11']},
+     'mass-filter-comsol': {'script': 'applications/resources/rf_mass_filter_comsol_stage.ps1',
+diff --git a/tests/components/rf_multipole_ion_optics/analysis/test_rf_mass_filter_simion_worker.py b/tests/components/rf_multipole_ion_optics/analysis/test_rf_mass_filter_simion_worker.py
+index 8bc323e..ba9bc1f 100644
+--- a/tests/components/rf_multipole_ion_optics/analysis/test_rf_mass_filter_simion_worker.py
++++ b/tests/components/rf_multipole_ion_optics/analysis/test_rf_mass_filter_simion_worker.py
+@@ -133,7 +133,7 @@ if(-not$oldRejected){throw 'Retired directory parameter unexpectedly accepted'}
+             required=['src/msplatform/applications/resources/rf_mass_filter_simion_stage.ps1',
+                 'src/msplatform/adapters/simion/resources/simion_execution.ps1',
+                 'src/msplatform/adapters/simion/resources/simion_field_checkpoint_support.ps1',
+-                'src/msplatform/adapters/simion/resources/simion_layout_template_support.ps1',
++                'src/msplatform/applications/resources/rf_simion_run_inputs.ps1',
+                 'src/msplatform/adapters/simion/resources/rf_run_config.ps1']
+             for relative in required:
+                 code+="$null=Get-FrozenPythonPackageFile -Package $frozenAnalysisPackage -RelativePath "+literal(relative)+'\n'
+diff --git a/tests/components/rf_multipole_ion_optics/analysis/test_workflow_architecture_contract.py b/tests/components/rf_multipole_ion_optics/analysis/test_workflow_architecture_contract.py
+index b09723a..2cbf647 100644
+--- a/tests/components/rf_multipole_ion_optics/analysis/test_workflow_architecture_contract.py
++++ b/tests/components/rf_multipole_ion_optics/analysis/test_workflow_architecture_contract.py
+@@ -75,6 +75,9 @@ DEDICATED_SIMION_PROFILE_IDS = {
+     "quadrupole_mass_filter_simion_functional_reference",
+ }
+ CONFIG_CORE_FUNCTIONS = {
++    "Copy-RegisteredMultipoleSimionLayout",
++    "Write-RfSimionFieldCheckpoint",
++    "Read-RfSimionFieldCheckpoint",
+     "Write-RfSimionPreparedFlyIdentity",
+     "Get-VerifiedRfSimionWaveform",
+     "Get-VerifiedRfSimionResolvedSha256",
+@@ -493,7 +496,6 @@ Get-Content $specification.stdout|Write-Output
+             self.assertIn("if((Get-RunFileSha256 -Path $workerSource)-cne$entryScriptHash)", source)
+             for support_path in (
+                 "run_artifact_support.ps1",
+-                "simion_layout_template_support.ps1",
+                 "rf_simion_run_inputs.ps1",
+                 "simion_execution.ps1",
+             ):
+diff --git a/tests/components/rf_multipole_ion_optics/domain/test_simion_layout_template_contract.py b/tests/components/rf_multipole_ion_optics/domain/test_simion_layout_template_contract.py
+index 9e6e183..0f50fdd 100644
+--- a/tests/components/rf_multipole_ion_optics/domain/test_simion_layout_template_contract.py
++++ b/tests/components/rf_multipole_ion_optics/domain/test_simion_layout_template_contract.py
+@@ -13,7 +13,7 @@ REGISTER = REPO / "src/msplatform/applications/simion_layout_registration.py"
+ INSPECTOR = REPO / "src/msplatform/adapters/simion/resources/inspect_simion_layout_template.lua"
+ RUNNER = REPO / "src/msplatform/applications/resources/run_simion_finite_3d_transport.ps1"
+ RUNTIME_BUILDER = REPO / "src/msplatform/adapters/simion/resources/build_simion_runtime_iob.lua"
+-TEMPLATE_SUPPORT = REPO / "src/msplatform/adapters/simion/resources/simion_layout_template_support.ps1"
++TEMPLATE_SUPPORT = REPO / "src/msplatform/applications/resources/rf_simion_run_inputs.ps1"
+ 
+ 
+ class SimionLayoutTemplateContractTests(unittest.TestCase):
+@@ -84,6 +84,7 @@ class SimionLayoutTemplateContractTests(unittest.TestCase):
+             REPO / "src/msplatform/applications/resources/rf_mass_filter_simion_stage.ps1",
+         )
+         support = TEMPLATE_SUPPORT.read_text(encoding="utf-8-sig")
++        self.assertFalse((REPO / "src/msplatform/adapters/simion/resources/simion_layout_template_support.ps1").exists())
+         for token in (
+             "msplatform.applications.simion_layout_materialization",
+             "registration_run_manifest.json",
+@@ -97,7 +98,7 @@ class SimionLayoutTemplateContractTests(unittest.TestCase):
+             with self.subTest(runner=runner):
+                 source = runner.read_text(encoding="utf-8-sig")
+                 self.assertIn(
+-                    "simion_layout_template_support.ps1", source
++                    "rf_simion_run_inputs.ps1", source
+                 )
+                 self.assertIn("Copy-RegisteredMultipoleSimionLayout", source)
+                 self.assertIn("LayoutTemplateReferencePath", source)
+diff --git a/tests/components/rf_multipole_ion_optics/domain/test_simion_runner_contract.py b/tests/components/rf_multipole_ion_optics/domain/test_simion_runner_contract.py
+index 1326501..855a9a8 100644
+--- a/tests/components/rf_multipole_ion_optics/domain/test_simion_runner_contract.py
++++ b/tests/components/rf_multipole_ion_optics/domain/test_simion_runner_contract.py
+@@ -1229,12 +1229,12 @@ exit 0
+     def test_tool_paths_are_numerical_runtime_parameters(self) -> None:
+         source = RUNNER.read_text(encoding="utf-8").replace("\\", "/")
+         template_support = (
+-            REPO_ROOT / "src/msplatform/adapters/simion/resources/simion_layout_template_support.ps1"
++            REPO_ROOT / "src/msplatform/applications/resources/rf_simion_run_inputs.ps1"
+         ).read_text(encoding="utf-8")
+         self.assertIn("[string]$SimionExe", source)
+         self.assertNotIn("[string]$TemplateIob", source)
+         self.assertIn(
+-            "src/msplatform/adapters/simion/resources/simion_layout_template_support.ps1", source
++            "src/msplatform/applications/resources/rf_simion_run_inputs.ps1", source
+         )
+         self.assertIn("Copy-RegisteredMultipoleSimionLayout", source)
+         self.assertIn("msplatform.applications.simion_layout_materialization", template_support)
