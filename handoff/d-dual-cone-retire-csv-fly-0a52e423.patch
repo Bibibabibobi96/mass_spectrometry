@@ -1,0 +1,504 @@
+diff --git a/src/msplatform/adapters/simion/dual_cone_stage_operations.py b/src/msplatform/adapters/simion/dual_cone_stage_operations.py
+index cbfbb1e9..3a56c96a 100644
+--- a/src/msplatform/adapters/simion/dual_cone_stage_operations.py
++++ b/src/msplatform/adapters/simion/dual_cone_stage_operations.py
+@@ -424,15 +424,14 @@ def execute_saved_fly(session, *, fields, producer, plan, request, model, admitt
+     epoch = json.loads(clocks["instrument_epoch"].read_text(encoding="utf-8-sig"))["instrument_time_us"]
+     if type(epoch) not in (int, float) or epoch != 0:
+         raise ValueError("dual-cone saved-field tracing requires a zero instrument epoch")
+-    if request.get("canonical_result") is not None:
+-        if not isinstance(request["canonical_result"], dict) or set(request["canonical_result"]) != {"species", "frame_id", "clock"}:
+-            raise ValueError("canonical result requires explicit species, frame and clock")
+-        expected_clock = {"basis": "experiment_relative", "unit": "s",
+-            **{key: model["clock"][key] for key in ("clock_epoch_id", "authority_sha256")}}
+-        if request["canonical_result"].get("clock") != expected_clock:
+-            raise ValueError("canonical result clock differs from the saved model clock")
+-        if "expected_gas_environment" not in request or "sds_source_identities" not in plan:
+-            raise ValueError("canonical SDS results require the admitted gas and SDS source closure")
++    if not isinstance(request.get("canonical_result"), dict) or set(request["canonical_result"]) != {"species", "frame_id", "clock"}:
++        raise ValueError("canonical result requires explicit species, frame and clock")
++    expected_clock = {"basis": "experiment_relative", "unit": "s",
++        **{key: model["clock"][key] for key in ("clock_epoch_id", "authority_sha256")}}
++    if request["canonical_result"].get("clock") != expected_clock:
++        raise ValueError("canonical result clock differs from the saved model clock")
++    if "expected_gas_environment" not in request or "sds_source_identities" not in plan:
++        raise ValueError("canonical SDS results require the admitted gas and SDS source closure")
+     from msplatform.adapters.simion.dual_cone_transport_operations import (
+         build_transport_tracing_model,
+     )
+@@ -500,7 +499,7 @@ def execute_saved_fly(session, *, fields, producer, plan, request, model, admitt
+         audit=audit,
+         limits=limits,
+         allow_asynchronous_io=allow_asynchronous_io,
+-        canonical_result=request.get("canonical_result"),
++        canonical_result=request["canonical_result"],
+     )
+     metadata = result["summary"]
+     metadata.update(
+diff --git a/src/msplatform/applications/dual_cone_native.py b/src/msplatform/applications/dual_cone_native.py
+index 9654d150..37c5bc60 100644
+--- a/src/msplatform/applications/dual_cone_native.py
++++ b/src/msplatform/applications/dual_cone_native.py
+@@ -207,18 +207,19 @@ def adapt_dual_cone_results(source_rows, final_rows, sample_rows, evidence, *, s
+ 
+ def _collect_transport_result(
+     session, *, prepared, records, plan, values, iob, native_guards, solver, audit, limits, allow_asynchronous_io=None,
+-    canonical_result=None,
++    canonical_result,
+ ):
+     """Read complete final states and publish their small existing analysis closure."""
+     import json
+     from msplatform.io.manifest_records import file_record
+ 
++    if not isinstance(canonical_result, dict) or set(canonical_result) != {"species", "frame_id", "clock"}:
++        raise ValueError("dual-cone publication requires explicit species, frame and clock")
+     final_state = session.declare_file(prepared / "results/particle_final_state.csv", "required_evidence")
+     trajectory_samples = session.declare_file(prepared / "results/trajectory_samples.csv", "dense_trajectory")
+     canonical_names = ("initial_states.parquet", "terminal_states.parquet", "events.parquet", "trajectories.h5", "execution.json")
+-    if canonical_result is not None:
+-        for name in canonical_names:
+-            session.declare_file(session.result_dir / "particle_data" / name, "required_evidence")
++    for name in canonical_names:
++        session.declare_file(session.result_dir / "particle_data" / name, "required_evidence")
+     from msplatform.applications.sds_preparation import read_sds_source_states
+ 
+     source_rows, source_receipt = read_sds_source_states(prepared / "input/cylindrical_particle_source.json")
+@@ -250,45 +251,42 @@ def _collect_transport_result(
+         preparation_receipt=records["preparation_receipt"],
+         source_release_receipt=records["prepared_cylindrical_particle_source_receipt"],
+     )
+-    if canonical_result is not None:
+-        from msplatform.contracts.rigid_transform import RigidTransform
+-        from msplatform.particle_release.source_rows import transform_source_rows
+-        from msplatform.execution.executable_identity import windows_binary_version
+-        from msplatform.results.particle_data import read_particle_data, write_particle_data
+-
+-        import csv
+-
+-        if "source_world" not in plan:
+-            raise ValueError("canonical result requires resolved source placement")
+-        world = RigidTransform.from_contract(plan["source_world"])
+-        if canonical_result["frame_id"] != world.to_frame_id:
+-            raise ValueError("canonical result frame differs from actual source placement")
+-        projected = transform_source_rows(source_rows, world)
+-        for source, projected_row in zip(source_rows, projected, strict=True):
+-            for axis in "xyz":
+-                source[axis + "_mm"] = projected_row["position_" + axis + "_mm"]
+-                source["v" + axis + "_mm_per_us"] = float(projected_row["velocity_" + axis + "_m_s"]) / 1000
+-        with final_state.open(encoding="utf-8-sig", newline="") as stream:
+-            finals = list(csv.DictReader(stream))
+-        with trajectory_samples.open(encoding="utf-8-sig", newline="") as stream:
+-            samples = list(csv.DictReader(stream))
+-        result_si = adapt_dual_cone_results(source_rows, finals, samples, metrics["terminal_evidence"],
+-            species=canonical_result["species"], backend_version=windows_binary_version(session.context.tools["simion"]))
+-        particle_directory = session.result_dir / "particle_data"
+-        particle_directory.mkdir(parents=True, exist_ok=True)
+-        write_particle_data(particle_directory, result_si, metadata=dict(schema_version=2,
+-            initial_state_basis="native_birth_verified", frame_id=canonical_result["frame_id"],
+-            clock=canonical_result["clock"], species=[canonical_result["species"]]))
+-        read_particle_data(particle_directory)
+-        data.update({"particle_data_" + name.replace(".", "_"):
+-                     file_record(session.canonical_path(particle_directory / name), "required_evidence")
+-                     for name in canonical_names})
+-        # The stopped native writer's CSV exchange is not a published result.
+-        # Keep it available until reconciliation and typed readback both succeed.
+-        final_state.unlink()
+-        trajectory_samples.unlink()
+-    else:
+-        data["final_state"] = file_record(session.canonical_path(final_state), "required_evidence")
++    from msplatform.contracts.rigid_transform import RigidTransform
++    from msplatform.particle_release.source_rows import transform_source_rows
++    from msplatform.execution.executable_identity import windows_binary_version
++    from msplatform.results.particle_data import read_particle_data, write_particle_data
++
++    import csv
++
++    if "source_world" not in plan:
++        raise ValueError("canonical result requires resolved source placement")
++    world = RigidTransform.from_contract(plan["source_world"])
++    if canonical_result["frame_id"] != world.to_frame_id:
++        raise ValueError("canonical result frame differs from actual source placement")
++    projected = transform_source_rows(source_rows, world)
++    for source, projected_row in zip(source_rows, projected, strict=True):
++        for axis in "xyz":
++            source[axis + "_mm"] = projected_row["position_" + axis + "_mm"]
++            source["v" + axis + "_mm_per_us"] = float(projected_row["velocity_" + axis + "_m_s"]) / 1000
++    with final_state.open(encoding="utf-8-sig", newline="") as stream:
++        finals = list(csv.DictReader(stream))
++    with trajectory_samples.open(encoding="utf-8-sig", newline="") as stream:
++        samples = list(csv.DictReader(stream))
++    result_si = adapt_dual_cone_results(source_rows, finals, samples, metrics["terminal_evidence"],
++        species=canonical_result["species"], backend_version=windows_binary_version(session.context.tools["simion"]))
++    particle_directory = session.result_dir / "particle_data"
++    particle_directory.mkdir(parents=True, exist_ok=True)
++    write_particle_data(particle_directory, result_si, metadata=dict(schema_version=2,
++        initial_state_basis="native_birth_verified", frame_id=canonical_result["frame_id"],
++        clock=canonical_result["clock"], species=[canonical_result["species"]]))
++    read_particle_data(particle_directory)
++    data.update({"particle_data_" + name.replace(".", "_"):
++                 file_record(session.canonical_path(particle_directory / name), "required_evidence")
++                 for name in canonical_names})
++    # The stopped native writer's CSV exchange is not a published result.
++    # Keep it available until reconciliation and typed readback both succeed.
++    final_state.unlink()
++    trajectory_samples.unlink()
+     if "placement" in plan:
+         data["placement"] = records["prepared_placement"]
+     if "source_to_device" in plan:
+@@ -307,11 +305,7 @@ def _collect_transport_result(
+     )
+     if "terminal_evidence" in plan:
+         metadata["terminal_evidence"] = plan["terminal_evidence"]
+-    required_outputs = [metrics_path]
+-    if canonical_result is not None:
+-        required_outputs.extend(session.result_dir / "particle_data" / name for name in canonical_names)
+-    else:
+-        required_outputs.append(final_state)
++    required_outputs = [metrics_path, *(session.result_dir / "particle_data" / name for name in canonical_names)]
+     outputs = [session.canonical_path(path) for path in (*required_outputs, audit)]
+     outputs.extend(session.canonical_path(path) for path in prepared.rglob("*") if path.is_file())
+     outputs = list(dict.fromkeys(outputs))
+@@ -645,7 +639,7 @@ def solve_fields(model_reference, *, numerics, context, reuse_fields_reference=N
+ 
+ 
+ 
+-def trace_from_saved_fields(
++def _trace_from_saved_fields(
+     fields_reference,
+     *,
+     gas_field_reference,
+@@ -657,10 +651,10 @@ def trace_from_saved_fields(
+     context,
+     placement=None,
+     source_to_device=None,
+-    canonical_result=None,
+-    expected_gas_environment=None,
+-    expected_sds_records=None,
+-    frozen_environment_bytes=None,
++    canonical_result,
++    expected_gas_environment,
++    expected_sds_records,
++    frozen_environment_bytes,
+     artifact_store=None,
+ ):
+     """Prepare the selected source/gas and Fly original published fields directly."""
+@@ -679,14 +673,13 @@ def trace_from_saved_fields(
+     if selected_geometry != model["geometry"]:
+         raise ValueError("tracing numerics redefine the selected saved geometry")
+     sds = {name: file_record(Path(collision_sds_dir) / name, "required_evidence") for name in SDS_FILES}
+-    if canonical_result is not None:
+-        if (expected_gas_environment is None or not isinstance(frozen_environment_bytes, bytes)
+-                or not isinstance(expected_sds_records, Mapping) or set(expected_sds_records) != set(SDS_FILES)):
+-            raise ValueError("canonical SDS tracing requires frozen gas and five SDS sources")
+-        for name in SDS_FILES:
+-            actual, expected = sds[name], expected_sds_records[name]
+-            if actual["bytes"] != expected["bytes"] or actual["sha256"].upper() != expected["sha256"].upper():
+-                raise ValueError("SDS file differs from the frozen recipe: " + name)
++    if (expected_gas_environment is None or not isinstance(frozen_environment_bytes, bytes)
++            or not isinstance(expected_sds_records, Mapping) or set(expected_sds_records) != set(SDS_FILES)):
++        raise ValueError("canonical SDS tracing requires frozen gas and five SDS sources")
++    for name in SDS_FILES:
++        actual, expected = sds[name], expected_sds_records[name]
++        if actual["bytes"] != expected["bytes"] or actual["sha256"].upper() != expected["sha256"].upper():
++            raise ValueError("SDS file differs from the frozen recipe: " + name)
+     plan = plan_saved_field_fly(
+         fields_reference=fields,
+         gas_field_reference=gas_field_reference,
+@@ -701,11 +694,9 @@ def trace_from_saved_fields(
+     validate_gas_field_data(opened_gas.data)
+     gas = opened_gas.artifact
+     interface = json.loads(Path(interface_path).read_text(encoding="utf-8-sig"))
+-    admission_bytes = (frozen_environment_bytes if canonical_result is not None
+-                       else gas.data_path("environment").read_bytes())
+     admitted_gas, gas_field, gas_metadata, actual = admit_sds_gas_field(gas_field_reference,
+-        environment_bytes=admission_bytes, resolved=model["geometry"]["resolved"], interface=interface)
+-    if canonical_result is not None and actual.to_dict() != expected_gas_environment:
++        environment_bytes=frozen_environment_bytes, resolved=model["geometry"]["resolved"], interface=interface)
++    if actual.to_dict() != expected_gas_environment:
+         raise ValueError("published CFD field differs from admitted GasEnvironment")
+     gas = admitted_gas.artifact
+     from msplatform.assembly import dual_cone_source_placement
+@@ -719,8 +710,8 @@ def trace_from_saved_fields(
+         collision_science=collision_science,
+         interface_path=Path(interface_path),
+         collision_sds_dir=Path(collision_sds_dir),
+-        **({"canonical_result": canonical_result, "expected_gas_environment": expected_gas_environment}
+-           if canonical_result is not None else {}),
++        canonical_result=canonical_result,
++        expected_gas_environment=expected_gas_environment,
+         **({"placement": plan["placement"]} if "placement" in plan else {}),
+         **({"source_to_device": plan["source_to_device"]} if "source_to_device" in plan else {}),
+     )
+diff --git a/src/msplatform/applications/native_tracing.py b/src/msplatform/applications/native_tracing.py
+index 5581c41d..e660cc9a 100644
+--- a/src/msplatform/applications/native_tracing.py
++++ b/src/msplatform/applications/native_tracing.py
+@@ -376,7 +376,7 @@ def _run_sds_stages(inputs, instrument, frozen_sds, gas, *, store, stack, contex
+                 "species": inputs["species"], "clock": inputs["resolved_release"]["clock"]}
+     clock = {"basis": "experiment_relative", "unit": "s", **inputs["resolved_release"]["clock"]}
+     trajectory, _ = stage("trace", identity,
+-        lambda: dual_cone_native.trace_from_saved_fields(field, gas_field_reference=gas.reference,
++        lambda: dual_cone_native._trace_from_saved_fields(field, gas_field_reference=gas.reference,
+             source_spec_path=frozen_sds["source_path"], numerics_path=frozen_sds["numerics_path"],
+             collision_science=plan["collision_science"], interface_path=frozen_sds["interface_path"],
+             collision_sds_dir=frozen_sds["sds_dir"], context=context, placement=plan["placement"],
+diff --git a/src/msplatform/components/dual_cone_tandem_quadrupole/docs/PROJECT.md b/src/msplatform/components/dual_cone_tandem_quadrupole/docs/PROJECT.md
+index 4d4ac46d..6a3fb816 100644
+--- a/src/msplatform/components/dual_cone_tandem_quadrupole/docs/PROJECT.md
++++ b/src/msplatform/components/dual_cone_tandem_quadrupole/docs/PROJECT.md
+@@ -283,7 +283,8 @@ See [CAD usage](CAD.md) for the profile and normal installed entrypoints.
+ ### Independent managed stages and saved-field consumption
+ 
+ `msplatform.applications.dual_cone_native` exposes `build_geometry`, `prepare_model`,
+-`solve_fields` and `trace_from_saved_fields`. Each calls the existing managed owner and
++and `solve_fields`. Tracing is requested through `msplatform run` with the explicit SDS
++inputs; its internal saved-field stage uses the same managed owner. Each operation calls the existing managed owner and
+ RunSession with its actual operation graph; no second result/lease/cache owner is
+ introduced. Geometry and model require zero gas, SDS or sampled-source inputs.
+ They save/reopen the canonical source-free IOB with an empty native particle-format
+@@ -306,7 +307,7 @@ PreparedModel; `solve_fields(..., reuse_fields_reference=...)` explicitly valida
+ and audits a compatible original basis without copying its PA family or Refine.
+ The new published field reference keeps the new model and the original producer.
+ 
+-Saved-field `trace_from_saved_fields` protects both selected and original producer manifests
++The saved-field tracing stage protects both selected and original producer manifests
+ and consumes all eleven original family/witness records directly. Its graph is
+ only IOB build, closed reopen and Fly. Gas/SDS/source preparation has no GEM output,
+ geometry build or Refine dependency. The Program consumes the selected model's
+diff --git a/src/msplatform/components/dual_cone_tandem_quadrupole/docs/SIMION.md b/src/msplatform/components/dual_cone_tandem_quadrupole/docs/SIMION.md
+index 04f3a1cb..52d7c475 100644
+--- a/src/msplatform/components/dual_cone_tandem_quadrupole/docs/SIMION.md
++++ b/src/msplatform/components/dual_cone_tandem_quadrupole/docs/SIMION.md
+@@ -11,7 +11,7 @@
+ 
+ 当前数值合同和 GEM 使用 fractional 表面增强，`.pa-surf` 与原始场族保护继续保持。
+ `msplatform run` 读取显式原生追踪输入，调用 `applications.dual_cone_native` 的
+-`build_geometry`、`prepare_model`、`solve_fields` 和 `trace_from_saved_fields`。
++`build_geometry`、`prepare_model`、`solve_fields` 和内部的已存场追踪阶段。追踪只通过 `msplatform run` 发起。
+ 各阶段绑定实际场族、表面输入和相同释放源，经现有 Store 保持引用与恢复证据。
+ 
+ 软件实现与成功原生验收分开：当前 fresh 的首次原生尝试停在 raw checker，修正后的一次停在 IOB
+diff --git a/tests/components/dual_cone_tandem_quadrupole/test_dual_cone_managed_stages.py b/tests/components/dual_cone_tandem_quadrupole/test_dual_cone_managed_stages.py
+index 2d73dc8f..06fa2bea 100644
+--- a/tests/components/dual_cone_tandem_quadrupole/test_dual_cone_managed_stages.py
++++ b/tests/components/dual_cone_tandem_quadrupole/test_dual_cone_managed_stages.py
+@@ -2,6 +2,7 @@
+ 
+ import json
+ import os
++import re
+ from pathlib import Path
+ import tempfile
+ import unittest
+@@ -155,10 +156,11 @@ class ManagedIndependentStagesTests(unittest.TestCase):
+         self._exercise_independent_stages(placed=True)
+ 
+ 
++    @patch("msplatform.execution.executable_identity.windows_binary_version", new=lambda _: "inert")
+     @patch.dict(os.environ, {"MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN": ""})
+     def _exercise_independent_stages(self, *, placed=False):
+         from tests.contracts.test_execution_runtime import NormalOwnerTests
+-        from msplatform.applications.dual_cone_native import build_geometry, prepare_model, solve_fields, trace_from_saved_fields
++        from msplatform.applications.dual_cone_native import build_geometry, prepare_model, solve_fields, _trace_from_saved_fields, admit_sds_gas_field
+         from msplatform.execution.capacity_ledger import initialize_capacity_ledger
+         from msplatform.execution.capacity_protection import load_capacity_protection_leases
+ 
+@@ -261,14 +263,31 @@ class ManagedIndependentStagesTests(unittest.TestCase):
+                     stdout += "DUAL_CONE_TRACING_IOB=PASS\nDUAL_CONE_TRACING_IOB_REOPEN=PASS\n"
+                 elif "fly" in args:
+                     from tests.simion.test_analyze_terminal_plane import HEADER
+-                    from tests.contracts.test_support.dual_cone_transport import terminal_log
++                    from tests.contracts.test_terminal_evidence import row, wire
+ 
+                     result = run / "transport/results"
+-                    (result / "particle_final_state.csv").write_text(
+-                        HEADER + "".join(f"{i},10,25.5,25.5,121.75,0,0,1,0\n" for i in range(1, 101))
+-                    )
+-                    (result / "trajectory_samples.csv").write_text("INERT_TRAJECTORY_NOT_NATIVE")
+-                    stdout += "\n".join(terminal_log(range(1, 101), kwargs["run_id"] + ":dual-cone")) + "\nstatus,Fly completed. 100 splats, 0.1 seconds\n"
++                    source = (run / "transport/solver/simion/gas_source_states.lua").read_text()
++                    finals, samples, wire_rows = [], [], []
++                    axes = ("x_mm", "y_mm", "z_mm", "vx_mm_per_us", "vy_mm_per_us", "vz_mm_per_us")
++                    for ion, (pid, fields) in enumerate(re.findall(r"^  \[(\d+)\]=\{([^}]*)\},$", source, re.M), 1):
++                        native = {k: float(v) for k, v in (pair.split("=") for pair in fields.split(","))}
++                        birth = native["t"]
++                        initial = {axis: native[key] for axis, key in zip(axes, ("x", "y", "z", "vx", "vy", "vz"), strict=True)}
++                        terminal = dict(zip(axes, (25.5, 25.5, 121.75, 0., 0., 1.), strict=True))
++                        common = dict(particle_id=int(pid), ion=ion, native_run=kwargs["run_id"] + ":dual-cone",
++                                      raw_birth_us=birth, source_origin_us=birth, raw_step_us=None)
++                        for event, time, coords in (("initialize", birth, initial), ("terminate", birth + 10., terminal)):
++                            wire_rows.append(wire(row(event, 1 if event == "initialize" else 2, **common, **coords,
++                                raw_tof_us=time, pipeline_clock_us=time, instrument_time_us=time)))
++                            csv_row = pid + "," + ",".join(format(value, ".9g") for value in (time, *coords.values())) + "\n"
++                            samples.append(csv_row)
++                            if event == "terminate":
++                                finals.append(csv_row.rstrip("\n") + ",1,0\n")
++                    self.assertEqual(len(finals), 100)
++                    (result / "particle_final_state.csv").write_text(HEADER + "".join(finals), encoding="utf-8")
++                    (result / "trajectory_samples.csv").write_text(
++                        "ion_number,time_us," + ",".join(axes) + "\n" + "".join(samples), encoding="utf-8")
++                    stdout += "\n".join(wire_rows) + "\nstatus,Fly completed. 100 splats, 0.1 seconds\n"
+                     actual = {Path(row["path"]) for row in kwargs["immutable_input_records"]}
+                     self.assertTrue(original_family_paths.issubset(actual))
+                     self.assertFalse(any(path.is_relative_to(run) for path in original_family_paths))
+@@ -297,7 +316,7 @@ class ManagedIndependentStagesTests(unittest.TestCase):
+             values = request()
+             from tests.components.dual_cone_tandem_quadrupole.test_dual_cone_placement import pose, registration
+             placement = pose(values).to_contract() if placed else None
+-            source_registration = registration(values).to_contract() if placed else None
++            source_registration = registration(values).to_contract()
+             numerics = {key: value for key, value in values["numerics"].items() if key != "trajectory"}
+             clockroot = root / "clock"
+             clockroot.mkdir()
+@@ -371,6 +390,24 @@ class ManagedIndependentStagesTests(unittest.TestCase):
+             sds.mkdir()
+             for name in ("collision_sds.lua", "mbmr.dat", "textfilelib.lua", "arraylib.lua", "m_defs.dat"):
+                 (sds / name).write_text("INERT_SDS_NOT_VENDOR")
++            from msplatform.adapters.simion.dual_cone_geometry import device_placement
++            from msplatform.contracts.particle_physics import CONSTANTS
++            from msplatform.results.gas_field import read_gas_field
++            interface = ROOT / "src/msplatform/components/dual_cone_tandem_quadrupole/config/gas_field_interface.json"
++            environment = read_gas_field(gas_reference).artifact.data_path("environment").read_bytes()
++            _, _, _, conditions = admit_sds_gas_field(gas_reference, environment_bytes=environment,
++                resolved=values["resolved"], interface=json.loads(interface.read_text()))
++            mass = values["source_spec"]["species"]["mass_amu"]
++            charge = values["source_spec"]["species"]["charge_state"]
++            output_contract = dict(
++                canonical_result=dict(species=dict(species_id="ion", species_kind="ion", charge_state=charge,
++                    mass_kg=mass * CONSTANTS["atomic_mass_constant_kg"], charge_c=charge * CONSTANTS["elementary_charge_c"]),
++                    frame_id=device_placement(values["resolved"], numerics, tracing_placement).to_frame_id,
++                    clock={"basis": "experiment_relative", "unit": "s",
++                           **{key: CLOCK[key] for key in ("clock_epoch_id", "authority_sha256")}}),
++                expected_gas_environment=conditions.to_dict(), frozen_environment_bytes=environment,
++                expected_sds_records={path.name: file_record(path, "required_evidence") for path in sds.iterdir()},
++            )
+             original_family_paths = {
+                 fields.data_path(name)
+                 for name in [
+@@ -383,7 +420,7 @@ class ManagedIndependentStagesTests(unittest.TestCase):
+             }
+             original_records = {path: file_record(path, "required_evidence") for path in original_family_paths}
+             with patch("msplatform.execution.run_session.run_observed_process", side_effect=observed):
+-                trajectory = trace_from_saved_fields(
++                trajectory = _trace_from_saved_fields(
+                     reused,
+                     gas_field_reference=gas_reference,
+                     source_spec_path=ROOT
+@@ -395,6 +432,7 @@ class ManagedIndependentStagesTests(unittest.TestCase):
+                     collision_science=values["science"]["gas"],
+                     collision_sds_dir=sds,
+                     source_to_device=source_registration,
++                    **output_contract,
+                     context=context,
+                     artifact_store=store,
+                 )
+@@ -402,6 +440,9 @@ class ManagedIndependentStagesTests(unittest.TestCase):
+             self.assertEqual(sum("refine_rf_field_family.lua" in " ".join(args) for args in calls), 1)
+             self.assertEqual(trajectory.metadata["refine_calls"], 0)
+             self.assertEqual(trajectory.metadata["execution_count"], 100)
++            self.assertIn("particle_data_terminal_states_parquet", trajectory.data_records)
++            self.assertNotIn("final_state", trajectory.data_records)
++            self.assertFalse(list((trajectory.manifest_location.parent / "transport").rglob("*.csv")))
+             if placed:
+                 self.assertEqual(geometry.metadata["placement"], placement)
+                 self.assertEqual(trajectory.metadata["frame_id"], tracing_placement["to_frame_id"])
+@@ -428,7 +469,7 @@ class ManagedIndependentStagesTests(unittest.TestCase):
+             numerics_path = root / "changed_numerics.json"
+             numerics_path.write_text(json.dumps(changed_numerics))
+             with patch("msplatform.execution.run_session.run_observed_process", side_effect=observed):
+-                changed_trajectory = trace_from_saved_fields(
++                changed_trajectory = _trace_from_saved_fields(
+                     reused,
+                     gas_field_reference=gas_reference,
+                     source_spec_path=source_path,
+@@ -438,6 +479,7 @@ class ManagedIndependentStagesTests(unittest.TestCase):
+                     collision_science=values["science"]["gas"],
+                     collision_sds_dir=sds,
+                     source_to_device=source_registration,
++                    **output_contract,
+                     context=context,
+                     artifact_store=store,
+                 )
+@@ -474,7 +516,7 @@ class ManagedIndependentStagesTests(unittest.TestCase):
+         return fixture["reference"]
+ 
+     def test_public_saved_fly_rejects_missing_unknown_and_tampered_sources_before_owner(self):
+-        from msplatform.applications.dual_cone_native import trace_from_saved_fields
++        from msplatform.applications.dual_cone_native import _trace_from_saved_fields
+         from tests.components.dual_cone_tandem_quadrupole.test_dual_cone_stages import fields_fixture
+ 
+         for scenario in ("missing", "unknown_writer", "tampered"):
+@@ -490,9 +532,11 @@ class ManagedIndependentStagesTests(unittest.TestCase):
+                 with patch("msplatform.execution.owner.run_managed_stage") as owner:
+                     expected_error = AssertionError if scenario == "tampered" else ValueError
+                     with self.assertRaises(expected_error):
+-                        trace_from_saved_fields(
++                        _trace_from_saved_fields(
+                             reference,
+                             gas_field_reference=None,
++                            canonical_result={}, expected_gas_environment={},
++                            expected_sds_records={}, frozen_environment_bytes=b"",
+                             source_spec_path=root / "absent-source.json",
+                             numerics_path=root / "absent-numerics.json",
+                             collision_science={},
+diff --git a/tests/contracts/test_dual_cone_particle_data.py b/tests/contracts/test_dual_cone_particle_data.py
+index ba4ed616..8bb8c4cd 100644
+--- a/tests/contracts/test_dual_cone_particle_data.py
++++ b/tests/contracts/test_dual_cone_particle_data.py
+@@ -135,6 +135,20 @@ class DualConeParticleDataTests(unittest.TestCase):
+             self.assertEqual(cold["trajectories"]["particle_id"].tolist(), [7, 7])
+             self.assertEqual(cold["trajectories"]["time_s"].tolist(), [birth_us * 1e-6, terminal_us * 1e-6])
+ 
++    def test_saved_field_stage_cannot_publish_legacy_csv_without_typed_contract(self):
++        from msplatform.adapters.simion.dual_cone_stage_operations import execute_saved_fly
++        from msplatform.applications import dual_cone_native
++
++        self.assertFalse(hasattr(dual_cone_native, "trace_from_saved_fields"))
++        with tempfile.TemporaryDirectory() as directory:
++            epoch = Path(directory) / "epoch.json"
++            epoch.write_text('{"instrument_time_us": 0}')
++            with self.assertRaisesRegex(ValueError, "canonical result requires explicit species, frame and clock"):
++                execute_saved_fly(None, fields=None, producer=None, plan={}, request={}, model=None,
++                    admitted_gas=None, gas_field=None, gas_metadata=None, prepare_inputs=None,
++                    prepare_seed=None, clocks={"instrument_epoch": epoch}, family_records=(),
++                    collect_result=None, limits={}, allow_asynchronous_io=False)
++
+     def test_callback_si_coldread_and_missing_or_forged_rejection(self):
+         species = validate_species(dict(species_id="ion", species_kind="ion", mass_kg=500 * CONSTANTS["atomic_mass_constant_kg"],
+                        charge_state=1, charge_c=CONSTANTS["elementary_charge_c"]))
+diff --git a/tests/contracts/test_installed_scientific_core.py b/tests/contracts/test_installed_scientific_core.py
+index 6ff0b262..41368e9e 100644
+--- a/tests/contracts/test_installed_scientific_core.py
++++ b/tests/contracts/test_installed_scientific_core.py
+@@ -2267,7 +2267,8 @@ from msplatform.applications import dual_cone_native as dual_managed_api
+ from msplatform.adapters.simion import dual_cone_stage_operations as dual_managed_execution
+ for module in (dual_managed_api,dual_managed_execution):
+     assert pathlib.Path(module.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')))
+-for name in ('build_geometry','prepare_model','solve_fields','trace_from_saved_fields'):
++assert not hasattr(dual_managed_api, 'trace_from_saved_fields')
++for name in ('build_geometry','prepare_model','solve_fields','_trace_from_saved_fields'):
+     assert callable(getattr(dual_managed_api,name))
+ for old_cone_module in (
+     'msplatform.workflows.dual_cone_stages', 'msplatform.workflows.dual_cone_transport',
+diff --git a/tests/contracts/test_public_sds_options.py b/tests/contracts/test_public_sds_options.py
+index c01037ac..5a774aeb 100644
+--- a/tests/contracts/test_public_sds_options.py
++++ b/tests/contracts/test_public_sds_options.py
+@@ -52,7 +52,7 @@ class SdsOptionsTests(unittest.TestCase):
+         from msplatform.inputs.tracing_author import read_trace_author
+         from msplatform.io.file_identity import file_sha256
+         from tests.contracts.test_support.dual_cone_native_author import write_dual_cone_author_fixture
+-        for name in ('build_geometry', 'prepare_model', 'solve_fields', 'trace_from_saved_fields'):
++        for name in ('build_geometry', 'prepare_model', 'solve_fields', '_trace_from_saved_fields'):
+             self.assertEqual(getattr(dual_cone_native, name).__module__, dual_cone_native.__name__)
+         with self.assertRaises(ModuleNotFoundError):
+             importlib.import_module('msplatform.workflows.dual_cone_stages')
+@@ -289,7 +289,7 @@ class SdsOptionsTests(unittest.TestCase):
+                     patch("msplatform.applications.dual_cone_native.build_geometry", return_value=values[0]), \
+                     patch("msplatform.applications.dual_cone_native.prepare_model", return_value=values[1]), \
+                     patch("msplatform.applications.dual_cone_native.solve_fields", return_value=values[2]), \
+-                    patch("msplatform.applications.dual_cone_native.trace_from_saved_fields", return_value=values[3]) as track:
++                    patch("msplatform.applications.dual_cone_native._trace_from_saved_fields", return_value=values[3]) as track:
+                 result, receipts = _run_sds_stages(recipe, _assembly(recipe), inputs, gas, store=None, stack=None,
+                     context=context, claims=[], calls=[], account=lambda _: None, invoke=lambda action: action(),
+                     implementation={"scope": "inert fixture"}, clock_authority_reference={})
