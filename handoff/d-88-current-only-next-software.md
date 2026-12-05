@@ -1,0 +1,8 @@
+# 后排独立增量，正式基线 88f9ee806
+
+- 03fc9089c33c11e97e3d4143ab952af442c22154:handoff/d-ip-current-only-runtime-profile-88f9.patch (SHA c5548fc0f637c3f6e8778941b75d5802ecd8d434f313432deadaa8a100de0a8c). IP 续跑和 GUI 只认已绑定当前 profile；旧名、换名及混合拒绝，现行 whole-unit 仍复用，6 pure PASS。Windows/pwsh 下验证原测试 `test_frozen_current_partial_and_zero_native_complete_reuse` 和 `test_store_prepare_finalize_and_idempotent_recovery_preserve_sources`。不改原 ZIP 格式。
+- 0a9922820f2265891b9ed76b86d64e780de626b2:handoff/d-mr-trajectory-no-legacy-csv-88.patch (SHA ff6f8f902ff2462d6b38abae430f62fb71397ffd147235f2fe2361cbefd61304). 旧无回执 extract-trajectory 拒绝，不生成表或收据；现役显式回执能冷读实际 typed table，不写第二份 CSV，历史有绑定输入仍只读。11 pass/4 环境 skip 包括现有 OA–MR typed 管道：在 Windows 执行 `tests.components.multi_reflection_tof.analysis.test_trajectory_recording` 与 `tests.assembly.oa_mr_execute.test_completed_batch_events`。
+- 70ee812225fdd6288100b89fa82be4599061ac18:handoff/d-checkpoint-evolution-table-parquet-cdf-strict.patch (SHA 375deb76311bdc30761e1620fff5f34391584d8fcaf9f796efb274cc8f808434) replaces earlier d080118 **only if not already applied**. Strict whitespace: no extra blank EOF, no behavior change. Equivalent tests already passed.
+- 3504ce34f9f2f1a4f0e128c6dbde519118e55f6a:handoff/d-program-archive-boundary-88.patch is proof-only: current split prepared accepts; retired aggregate fixture rejects. Do not treat this as fixing the remaining historical transport test family or prioritize over in-flight native cases.
+
+Cloud strict apply after 88f9 and previously queued software covered all these paths. Keep worktree clean; no Repository, no merge of this handoff branch.
