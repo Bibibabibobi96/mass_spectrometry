@@ -1,4 +1,5 @@
 """Real MR provider and local Assembly scope; no native field is assumed."""
+from tests.contracts.test_support.ip_mr_requests import current_fixture
 import json
 from pathlib import Path
 import unittest
@@ -11,6 +12,7 @@ from msplatform.particle_release.authoring import ReleaseRealization
 ROOT = Path(__file__).resolve().parents[2]
 
 
+
 class MrLocalAssemblyTests(unittest.TestCase):
     def test_real_geometry_and_explicit_software_workpoint_compile(self):
         # Pure geometry/model only; the zero workpoint is a software test input,
@@ -18,7 +20,7 @@ class MrLocalAssemblyTests(unittest.TestCase):
         from msplatform.applications.capability_planning import compile_admitted_simion_geometry as compile_geometry
         from msplatform.adapters.simion.prepared_model import RF_PHYSICS, require_prepared_model
         from msplatform.applications.prepared_model_admission import compile_admitted_prepared_model
-        author = json.loads((ROOT / 'tests/contracts/test_support/ip_mr_current_requests.json').read_text(encoding='utf-8'))
+        author = current_fixture()
         providers = {key: resolve_component(value) for key, value in author['component_requests'].items()}
         assembly = assemble(author['composition'], providers, local_scope=dict(instance_ids=['mrtof'],
             research_scope='software witness discovery', boundary_assumptions='explicit sampled field'))
@@ -44,7 +46,7 @@ class MrLocalAssemblyTests(unittest.TestCase):
         self.assertEqual(len(document['native_drive_rows']), 22)
 
     def test_selected_mr_keeps_real_geometry_and_declared_boundary(self):
-        fixture = json.loads((ROOT / 'tests/contracts/test_support/ip_mr_current_requests.json').read_text(encoding='utf-8'))
+        fixture = current_fixture()
         providers = {key: resolve_component(value) for key, value in fixture['component_requests'].items()}
         assembly = assemble(fixture['composition'], providers, local_scope=dict(instance_ids=['mrtof'],
             research_scope='local MR original-birth field study',

@@ -9,6 +9,7 @@ def level(tag):
                 grid={'origin_mm':[-2.,-2.,-2.], 'pitch_mm':[1.,1.,1.], 'dimensions':[7,7,7]}, records={})
 
 
+
 class ScalarWindowTests(unittest.TestCase):
     def test_seventeen_levels_preserve_order_and_source(self):
         keys=['carrier',*['ip_'+str(n) for n in range(1,16)],'rf_reference']
@@ -57,26 +58,14 @@ class ScalarWindowTests(unittest.TestCase):
             return case.fixture.publish(name,'scalar_field_samples',data,item.metadata,
                 linked={'field_solution_manifest':item.data_records['field_solution_manifest'],
                         'field_solution_model':manifest['inputs']['field_solution_model']})
-        from importlib.resources import files
         from tests.contracts import test_ip_mr_model as model_fixture
-        from msplatform.assembly.factory import assemble
         from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
         from msplatform.applications.ip_mr_scalar_sources import project_ip_mr_scalar_basis
         from msplatform.adapters.simion.prepared_model import RF_IP_PHYSICS, compile_prepared_model
-        from msplatform.components.catalog import resolve_component
         from pathlib import Path
         model_fixture.RfIpMrModelTests.setUpClass()
-        fixture=json.loads((model_fixture.ROOT/'tests/contracts/test_support/ip_mr_current_requests.json').read_text(encoding='utf8'))
-        example=json.loads(files('msplatform').joinpath('examples/rf_split_oatof_native_small_v1.json').read_text(encoding='utf8'))
-        parts={name:resolve_component(value) for name,value in fixture['component_requests'].items()}
-        rf=resolve_component(example['component_requests']['multipole']);parts['multipole']=rf
-        recipe=copy.deepcopy(fixture['composition'])
-        recipe['instances'].insert(0,dict(instance_id='multipole',project_id='rf_multipole_ion_optics',transform=dict(
-            schema_version=1,role='rigid_transform',from_frame_id=rf.assembly_interface['local_frame_id'],
-            to_frame_id=recipe['assembly_frame_id'],rotation=[[0,-1,0],[0,0,1],[-1,0,0]],translation_mm=[0,-305.6,3])))
-        recipe['connections'].insert(0,dict(connection_id='rf_to_ip',upstream=dict(instance_id='multipole',port_id='mechanical_exit'),
-            downstream=dict(instance_id='ion_processor',port_id='guide_inlet'),gap_mm=1.,coupling_mode='monolithic_joint_solve'))
-        assembly=assemble(recipe,parts);compiled=model_fixture.RfIpMrModelTests.compiled
+        assembly = model_fixture.RfIpMrModelTests.assembly
+        compiled = model_fixture.RfIpMrModelTests.compiled
         model=compile_prepared_model(compiled,compiled.components_resolved,drive=model_fixture.RfIpMrModelTests.drive,physics=RF_IP_PHYSICS)
         case.fixture.snapshot=dict(composition_plan=assembly.composition_plan,components_resolved=assembly.components_resolved,components_source=assembly.components_source)
         case.fixture.projection=project_assembly_geometry(case.fixture.snapshot,outer_box_mm={'min':[-10000]*3,'max':[10000]*3})

@@ -1,4 +1,5 @@
 """Public native preparation contracts; no solver execution is claimed here."""
+from tests.contracts.test_support.ip_mr_requests import current_fixture
 from contextlib import redirect_stdout, ExitStack, contextmanager
 import copy
 import io
@@ -21,18 +22,19 @@ ROOT = Path(__file__).resolve().parents[2]
 EXAMPLES = ROOT / "src/msplatform/examples"
 
 
+
 class NativeExecutionTests(unittest.TestCase):
     def test_scoped_mr_assembly_preserves_parent_boundary(self):
         from msplatform.inputs.native_trace_contract import _assembly as compile_identity
         from msplatform.applications.native_tracing import _assembly as assemble_trace
-        source = json.loads((ROOT / 'tests/contracts/test_support/ip_mr_current_requests.json').read_text(encoding='utf8'))
+        source = current_fixture()
         inputs = {'component_requests': source['component_requests'], 'composition': source['composition'],
                   'local_scope': {'instance_ids': ['mrtof'], 'research_scope': 'local original-birth trace',
                                   'boundary_assumptions': 'explicit independent source and sampled field'}}
         frozen = compile_identity(inputs)
         actual = assemble_trace(inputs)
         self.assertEqual(frozen['composition_plan'], actual.composition_plan)
-        self.assertEqual(actual.composition_plan['schema_version'], 7)
+        self.assertEqual(actual.composition_plan['schema_version'], 9)
         self.assertNotIn('recipe', actual.composition_plan)
         self.assertNotIn('recipe_id', actual.composition_plan)
         self.assertEqual(actual.composition_plan['composition'], source['composition'])

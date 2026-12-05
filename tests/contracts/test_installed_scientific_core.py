@@ -9522,7 +9522,8 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
             neutral_ip_fixture.CanonicalIpNeutralTests.setUpClass()
             ip_case=neutral_ip_fixture.CanonicalIpNeutralTests(methodName='runTest')
             ip_geometry=ip_case.compile_complete(ip_case.assembly).frontend_geometry
-            ip_requests=json.loads((source/'tests/contracts/test_support/ip_mr_current_requests.json').read_text(encoding='utf8'))
+            from tests.contracts.test_support.ip_mr_requests import authored_requests
+            ip_requests = authored_requests(source)
             ip_recipe=ip_case.assembly.composition_plan['composition']
             ip_numerics={k:copy.deepcopy(ip_geometry[k]) for k in ('domain','pitch_mm','boundary','metal_witnesses','void_witnesses')}
             ip_numerics['representation']='neutral_world_collision'

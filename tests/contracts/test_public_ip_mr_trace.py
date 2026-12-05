@@ -1,4 +1,5 @@
 """Public IP-MR recipe preflight using real compiled and owner-bound inert fixtures."""
+from tests.contracts.test_support.ip_mr_requests import current_fixture
 from functools import partial
 import copy
 import hashlib
@@ -22,12 +23,13 @@ from tests.components.ion_processor.test_functional import HS1_SOURCE_FIXTURE
 ROOT=Path(__file__).resolve().parents[2]
 
 
+
 class PublicIpMrTraceTests(unittest.TestCase):
     def test_recipe_uses_the_selected_ip_gas_environment_authority(self):
         from msplatform.inputs.native_trace_contract import _resolved_hs1_gas, _snapshot
         from msplatform.contracts.gas_species import HS1_EXAMPLE_ASSUMPTION
         _,_,model=fixture._fixture_geometry()
-        author=json.loads((ROOT/'tests/contracts/test_support/ip_mr_current_requests.json').read_bytes())
+        author=current_fixture()
         study={'component_requests':author['component_requests'],'drive':copy.deepcopy(model.document['drive'])}
         study['drive']['ip_schedule'].pop('native_timing')
         box={'minimum_mm':[0,-10,-10],'maximum_mm':[211,10,10],
@@ -80,18 +82,14 @@ class PublicIpMrTraceTests(unittest.TestCase):
             assembly,compiled,model=fixture._fixture_geometry()
             template=json.loads((ROOT/'src/msplatform/examples/oa_split_tof_native_small_v1.json').read_bytes())
             rf=json.loads((ROOT/'src/msplatform/examples/rf_split_oatof_native_small_v1.json').read_bytes())
-            author=json.loads((ROOT/'tests/contracts/test_support/ip_mr_current_requests.json').read_bytes())
+            author=current_fixture()
             components=copy.deepcopy(author['component_requests']);components['multipole']=rf['component_requests']['multipole']
-            domains={'ip':fixture._domain([[-.1,190.6],[-3.6,3.6],[-3.6,3.6]],[.1]*3),
-                'analyzer':fixture._domain([[-63,63],[-142.5,458.5],[-325.5,325.5]],[.5]*3),
-                'detector':fixture._domain([[-26,25.5],[-87.5,-36.5],[94.5,97.5]],[.5]*3),
-                'multipole':{'cell_mm_xyz':dict.fromkeys('xyz',.1)}}
             template.update(component_requests=components,composition=assembly.composition_plan['composition'],
                 physics=model.document['physics'],release=rf['release'])
             template['drive']=copy.deepcopy(model.document['drive'])
             template['drive']['ip_schedule'].pop('native_timing')
             template['drive']['clock_authority']={'example_resource':'instrument_clock_authority_v1.json'}
-            template['numerics']={'geometry':{'domains':domains},'fields':{'mode':'frozen_sampled_field'},
+            template['numerics']={'geometry':fixture.fixture_geometry_numerics(assembly),'fields':{'mode':'frozen_sampled_field'},
                 'tracing':{'end_policy':{'maximum_particle_age_us':200.},
                     'simion':{'maximum_step_us':.001,'trajectory_quality':17,'rf_steps_per_period':80,'grouped':0}}}
             def write_record(name,data):
@@ -117,6 +115,15 @@ class PublicIpMrTraceTests(unittest.TestCase):
             recipe=read_trace_author(author_path).to_dict()
             result=preflight_native(recipe,context=selected['context'],artifact_store=selected['artifact_store'])
             self.assertTrue(result['implemented']);self.assertFalse(result['native_verified'])
+
+            # A different valid domain cannot borrow the published field.
+            mismatched = copy.deepcopy(template)
+            ip = mismatched['numerics']['geometry']['domains']['ip']
+            ip['pa_bounds_mm']['x_min'] -= ip['cell_mm_xyz']['x']
+            author_path.write_text(json.dumps(mismatched), encoding='utf8')
+            wrong_recipe = read_trace_author(author_path).to_dict()
+            with self.assertRaisesRegex(ValueError, 'field model, physical inputs, drive or clock differs'):
+                preflight_native(wrong_recipe, context=selected['context'], artifact_store=selected['artifact_store'])
 
 
 if __name__=='__main__': unittest.main()

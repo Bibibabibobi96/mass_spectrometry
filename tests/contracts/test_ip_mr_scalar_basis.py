@@ -3,29 +3,23 @@ import copy
 import hashlib
 import json
 import unittest
-from importlib.resources import files
 
 from tests.contracts import test_ip_mr_model as fixtures
-from msplatform.assembly.model import Assembly
 from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.applications.ip_mr_scalar_sources import project_ip_mr_scalar_basis
 from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.adapters.simion.model_types import CompiledPreparedModel
 from msplatform.adapters.simion.prepared_model import RF_IP_PHYSICS, compile_prepared_model, require_prepared_model
-from msplatform.components.catalog import resolve_component
+
 
 class IpMrScalarBasisTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         fixtures.RfIpMrModelTests.setUpClass()
-        fixture=json.loads((fixtures.ROOT/'tests/contracts/test_support/ip_mr_current_requests.json').read_text(encoding='utf8'))
-        parts={name:resolve_component(request) for name,request in fixture['component_requests'].items()}
-        rf_request=json.loads(files('msplatform').joinpath('examples/rf_split_oatof_native_small_v1.json').read_text(encoding='utf8'))['component_requests']['multipole']
         cls.cases=[]
-        for cls_model, with_rf in ((fixtures.IpMrModelTests,False),(fixtures.RfIpMrModelTests,True)):
-            selected=dict(parts)
-            if with_rf: selected['multipole']=resolve_component(rf_request)
-            geometry=cls_model.compiled;assembly=Assembly(geometry.frontend_geometry['composition_plan'],selected)
+        for cls_model in (fixtures.IpMrModelTests, fixtures.RfIpMrModelTests):
+            geometry = cls_model.compiled
+            assembly = cls_model.assembly
             model=compile_prepared_model(geometry,geometry.components_resolved,drive=cls_model.drive,physics=RF_IP_PHYSICS)
             snapshot=dict(composition_plan=assembly.composition_plan,components_resolved=assembly.components_resolved,
                           components_source=assembly.components_source)

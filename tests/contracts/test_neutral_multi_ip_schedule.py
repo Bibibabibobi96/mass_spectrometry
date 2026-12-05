@@ -1,4 +1,5 @@
 """Two canonical independent IP schedules in one neutral model; no native solve."""
+from tests.contracts.test_support.ip_mr_requests import authored_requests
 import copy
 import json
 import unittest
@@ -14,10 +15,11 @@ from msplatform.adapters.comsol.assembly_electrostatic_model import validate_req
 from msplatform.io.file_identity import file_sha256
 
 ROOT=Path(fixture.__file__).resolve().parents[2]
+
 class MultiIpScheduleTests(unittest.TestCase):
  def test_real_two_ips_and_span(self):
   fixture.CanonicalIpNeutralTests.setUpClass();case=fixture.CanonicalIpNeutralTests(methodName='runTest')
-  raw=json.loads((ROOT/'tests/contracts/test_support/ip_mr_current_requests.json').read_text(encoding='utf8'))
+  raw=authored_requests()
   other=copy.deepcopy(raw['component_requests']['ion_processor'])
   for key in other['design']['baseline']['schedule']:other['design']['baseline']['schedule'][key]+=10
   component=resolve_component(other)

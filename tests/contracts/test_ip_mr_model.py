@@ -9,35 +9,9 @@ from msplatform.applications.mr_geometry_admission import compile_admitted_mr_ge
 from msplatform.adapters.simion.prepared_model import RF_IP_PHYSICS, compile_prepared_model, model_geometry, require_prepared_model
 from msplatform.components.catalog import resolve_component
 from msplatform.io.file_identity import file_sha256
+from tests.contracts.test_support.ip_mr_requests import current_fixture
 
 ROOT=Path(__file__).resolve().parents[2]
-
-
-def current_fixture():
-    """Software-only current physical authors, placed by their declared mating faces."""
-    from msplatform.assembly.port_mating import mate_ports
-    fixture=json.loads((ROOT/'tests/contracts/test_support/ip_mr_current_requests.json').read_text(encoding='utf8'))
-    composition = fixture['composition']
-    composition['schema_version'] = 5
-    composition['assembly_definition_id'] = composition.pop('integration_id')
-    composition['containments'] = []
-    for instance in composition['instances']:
-        instance['component_id'] = instance.pop('project_id')
-    design=fixture['component_requests']['mrtof']['design']
-    design['contract']=json.loads((ROOT/'src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json').read_text(encoding='utf8'))
-    focus=design['contract']['accelerator']['focus_y_anchor']['project_y_mm']
-    design['accelerator_requirements']['placement']['focus_y_mm']=focus
-    design['accelerator_to_mr']['translation_mm'][1]=focus
-    parts={name:resolve_component(value) for name,value in fixture['component_requests'].items()}
-    ip=parts['ion_processor'].assembly_interface; mr=parts['mrtof'].assembly_interface
-    def port(interface, name):
-        return dict(interface['ports'][name], frame_id=interface['local_frame_id'])
-    edge=fixture['composition']['connections'][0]
-    pose=fixture['composition']['instances'][0]['transform']
-    fixture['composition']['instances'][0]['transform']=mate_ports(
-        port(mr,'accelerator_entry'),port(ip,'extraction_exit'),rotation=pose['rotation'],
-        gap_mm=edge['gap_mm']).to_contract()
-    return fixture
 
 
 def domain(lo, hi, pitch):
@@ -51,6 +25,7 @@ class IpMrModelTests(unittest.TestCase):
         fixture=current_fixture()
         parts={name:resolve_component(value) for name,value in fixture['component_requests'].items()}
         assembly=assemble(fixture['composition'],parts)
+        cls.assembly = assembly
         cls.compiled=compile_admitted_mr_geometry(assembly,numerics={'domains':{
             'ip':domain(-10.,220.,.1),'analyzer':domain(-1000.,1000.,.1),'detector':domain(-1000.,1000.,.1)}})
         identity=dict(clock_epoch_id='instrument_clock_epoch_v1',authority_sha256=file_sha256(ROOT/'src/msplatform/examples/instrument_epoch_v1.json'))
@@ -174,6 +149,7 @@ class RfIpMrModelTests(unittest.TestCase):
         recipe['connections'].insert(0,dict(connection_id='rf_to_ip',upstream=dict(instance_id='multipole',port_id='mechanical_exit'),
             downstream=dict(instance_id='ion_processor',port_id='guide_inlet'),gap_mm=1.,coupling_mode='monolithic_joint_solve'))
         assembly=assemble(recipe,components)
+        cls.assembly = assembly
         cls.compiled=compile_admitted_mr_geometry(assembly,numerics={'domains':{
             'ip':domain(-10.,220.,.1),'analyzer':domain(-1000.,1000.,.1),'detector':domain(-1000.,1000.,.1),
             'multipole':{'cell_mm_xyz':dict.fromkeys('xyz',.1)}}})

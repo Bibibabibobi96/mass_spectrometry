@@ -1,4 +1,5 @@
 """Callback-neutral scalar composition with actual IP voltage-law resources."""
+from tests.contracts.test_support.ip_mr_requests import authored_requests
 import json
 import subprocess
 import tempfile
@@ -14,6 +15,7 @@ from msplatform.components.ion_processor.timing import derive_native_timing
 ROOT=Path(__file__).resolve().parents[2]
 
 @unittest.skipUnless(LUA.is_file(),'plain Lua unavailable; no native fallback')
+
 class IpMrScalarRuntimeTests(unittest.TestCase):
     def test_resource_missing_refuses_without_fallback(self):
         self.assertTrue(native_resource_path('ip_mr_scalar_field.lua').is_file())
@@ -81,7 +83,7 @@ local noid=binding('legacy');noid.mask_identity=nil;adapter(noid);assert(masks==
         self.assertEqual(result.returncode,0,result.stdout+result.stderr)
 
     def test_actual_model_drive_edges_and_all_supports(self):
-        fixture=json.loads((ROOT/'tests/contracts/test_support/ip_mr_current_requests.json').read_text(encoding='utf8'))
+        fixture=authored_requests()
         baseline=fixture['component_requests']['ion_processor']['design']['baseline']
         point=json.loads((ROOT/'src/msplatform/components/ion_processor/config/native_operating_point.json').read_text(encoding='utf8'))
         schedule=dict(baseline=baseline,native_operating_point=point,native_timing=derive_native_timing(baseline),

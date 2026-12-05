@@ -134,6 +134,27 @@ def _domain(bounds, pitch):
                 pa_bounds_mm={a+s:bounds[i][j] for i,a in enumerate('xyz') for j,s in enumerate(('_min','_max'))})
 
 
+def fixture_geometry_numerics(assembly):
+    """Use one authored numerical domain for this fixture's publisher and tracer."""
+    from msplatform.components.shape_query import shape_bounds
+    from msplatform.components.multi_reflection_tof.geometry_members import analyzer_solid_sections,solid_bounds
+    def containing_domain(boxes,pitch):
+        import math
+        # Keep an interior vacuum node plus the PA boundary outside current solids.
+        bounds=[[math.floor(min(lo[i] for lo,hi in boxes)/pitch)*pitch-2*pitch,
+                 math.ceil(max(hi[i] for lo,hi in boxes)/pitch)*pitch+2*pitch] for i in range(3)]
+        return _domain(bounds,[pitch]*3)
+    ip_design=assembly.components_resolved['ion_processor']
+    ip_boxes=[shape_bounds(shape) for row in ip_design['projection']['electrodes'] for shape in row['solids']]
+    mr_design=assembly.components_resolved['mrtof']
+    analyzer_boxes=[(row['bounds_mm'][:3],row['bounds_mm'][3:]) for row in analyzer_solid_sections(mr_design)]
+    detector_box=solid_bounds(mr_design['detector'])
+    return {'domains': {'ip':containing_domain(ip_boxes,.1),
+        'analyzer':containing_domain(analyzer_boxes,.5),
+        'detector':containing_domain([(detector_box[:3],detector_box[3:])],.5),
+        'multipole':{'cell_mm_xyz':dict.fromkeys('xyz',.1)}}}
+
+
 def _fixture_geometry():
     from importlib.resources import files
     from msplatform.adapters.simion.prepared_model import scientific_multipole_drive
@@ -157,24 +178,7 @@ def _fixture_geometry():
     recipe['connections'].insert(0,dict(connection_id='rf_to_ip',upstream=dict(instance_id='multipole',port_id='mechanical_exit'),
         downstream=dict(instance_id='ion_processor',port_id='guide_inlet'),gap_mm=1.,coupling_mode='monolithic_joint_solve'))
     assembly=assemble(recipe,components)
-    from msplatform.components.shape_query import shape_bounds
-    from msplatform.components.multi_reflection_tof.geometry_members import analyzer_solid_sections,solid_bounds
-    def containing_domain(boxes,pitch):
-        import math
-        # Keep an interior vacuum node plus the PA boundary outside current solids.
-        bounds=[[math.floor(min(lo[i] for lo,hi in boxes)/pitch)*pitch-2*pitch,
-                 math.ceil(max(hi[i] for lo,hi in boxes)/pitch)*pitch+2*pitch] for i in range(3)]
-        return _domain(bounds,[pitch]*3)
-    ip_design=assembly.components_resolved['ion_processor']
-    ip_boxes=[shape_bounds(shape) for row in ip_design['projection']['electrodes'] for shape in row['solids']]
-    mr_design=assembly.components_resolved['mrtof']
-    analyzer_boxes=[(row['bounds_mm'][:3],row['bounds_mm'][3:]) for row in analyzer_solid_sections(mr_design)]
-    detector_box=solid_bounds(mr_design['detector'])
-    domains={'ip':containing_domain(ip_boxes,.1),
-        'analyzer':containing_domain(analyzer_boxes,.5),
-        'detector':containing_domain([(detector_box[:3],detector_box[3:])],.5),
-        'multipole':{'cell_mm_xyz':dict.fromkeys('xyz',.1)}}
-    compiled=compile_admitted_mr_geometry(assembly,numerics={'domains':domains})
+    compiled=compile_admitted_mr_geometry(assembly,numerics=fixture_geometry_numerics(assembly))
     from msplatform.io.file_identity import file_sha256
     identity=dict(clock_epoch_id='instrument_clock_epoch_v1',authority_sha256=file_sha256(mf.ROOT/'src/msplatform/examples/instrument_epoch_v1.json'))
     point=json.loads((mf.ROOT/'src/msplatform/components/ion_processor/config/native_operating_point.json').read_text(encoding='utf8'))

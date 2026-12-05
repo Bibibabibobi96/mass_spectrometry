@@ -2926,6 +2926,7 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
             'src/msplatform/adapters/simion/resources/native_drive.lua',
             'src/msplatform/components/ion_processor/timing.py',
             'tests/contracts/test_support/ip_mr_current_requests.json',
+            'tests/contracts/test_support/ip_mr_requests.py',
             'tests/contracts/test_support/generic_scalar_owner_harness.py',
             'tests/contracts/test_neutral_ip_schedule_managed.py',
         ]

@@ -127,10 +127,9 @@ class IpMrHs1BindingTests(unittest.TestCase):
     def test_historical_author_is_unchanged_and_not_an_executable_component(self):
         from msplatform.components.catalog import resolve_component
         from msplatform.contracts.machine_contracts import ModelContractError
-        path = Path(__file__).parent / 'test_support/ip_mr_current_requests.json'
-        original = path.read_bytes()
-        historical = json.loads(original)
-        self.assertEqual(historical['component_requests']['mrtof']['design']['contract']['schema_version'], 1)
+        from tests.contracts.test_support.ip_mr_requests import historical_mr_request
+        historical = historical_mr_request()
+        self.assertEqual(historical['design']['contract']['schema_version'], 1)
         with self.assertRaisesRegex(ModelContractError, 'current MR physical model requires schema 2'):
-            resolve_component(historical['component_requests']['mrtof'])
-        self.assertEqual(path.read_bytes(), original)
+            resolve_component(historical)
+        self.assertEqual(historical_mr_request(), historical)

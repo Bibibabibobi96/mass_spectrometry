@@ -2991,7 +2991,7 @@
                 "reason": "neutral_ip_canonical_geometry_schedule_changed"
               },
               {
-                "regex": "^tests/contracts/(?:test_neutral_(?:ip_(?:primitives|schedule|schedule_span|schedule_managed)|multi_ip_(?:schedule|managed)|hs1_(?:canonical|domain)|mr_primitives)\\.py|test_support/(?:ip_mr_current_requests\\.json|generic_scalar_owner_harness\\.py))$",
+                "regex": "^tests/contracts/(?:test_neutral_(?:ip_(?:primitives|schedule|schedule_span|schedule_managed)|multi_ip_(?:schedule|managed)|hs1_(?:canonical|domain)|mr_primitives)\\.py|test_support/(?:ip_mr_(?:current_requests\\.json|requests\\.py)|generic_scalar_owner_harness\\.py))$",
                 "reason": "neutral_ip_fixture_or_consumer_changed"
               }
             ],
@@ -3011,6 +3011,32 @@
           {
             "matches": [
               {
+                "regex": "^tests/contracts/test_support/ip_mr_(?:current_requests\\.json|requests\\.py)$",
+                "reason": "ip_mr_single_current_author_changed"
+              },
+              {
+                "exact": "src/msplatform/components/multi_reflection_tof/config/mr_physical_model_v2.json",
+                "reason": "ip_mr_packaged_mr_physical_authority_changed"
+              }
+            ],
+            "modules": [
+              "tests/contracts/test_ip_mr_model.py",
+              "tests/contracts/test_ip_mr_fixture_mask.py",
+              "tests/contracts/test_ip_mr_hs1_binding.py",
+              "tests/contracts/test_ip_mr_scalar_basis.py",
+              "tests/contracts/test_ip_mr_scalar_binding.py",
+              "tests/contracts/test_ip_mr_scalar_runtime.py",
+              "tests/contracts/test_ip_mr_scalar_windows.py",
+              "tests/contracts/test_mr_local_assembly.py",
+              "tests/contracts/test_native_execution.py",
+              "tests/contracts/test_public_ip_mr_trace.py",
+              "tests/contracts/test_installed_scientific_core.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {
                 "regex": "^src/msplatform/adapters/simion/(?:assembly_geometry|mr_geometry)\\.py$",
                 "reason": "neutral_mr_primitive_emitter_changed"
               },
@@ -3019,7 +3045,7 @@
                 "reason": "neutral_mr_physical_source_changed"
               },
               {
-                "regex": "^tests/contracts/(?:test_neutral_mr_primitives\\.py|test_support/ip_mr_current_requests\\.json)$",
+                "regex": "^tests/contracts/(?:test_neutral_mr_primitives\\.py|test_support/ip_mr_(?:current_requests\\.json|requests\\.py))$",
                 "reason": "neutral_mr_primitive_fixture_changed"
               }
             ],

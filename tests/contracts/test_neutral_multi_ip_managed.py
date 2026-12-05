@@ -1,4 +1,5 @@
 """Two complete canonical IPs through public model/field owners; inert leaves only."""
+from tests.contracts.test_support.ip_mr_requests import authored_requests
 import copy
 import json
 import os
@@ -26,11 +27,12 @@ from msplatform.results.artifacts import open_artifact
 
 ROOT=Path(__file__).resolve().parents[2]
 @unittest.skipUnless(os.name=='nt','Windows owner required')
+
 class MultiIpPublicFieldTests(unittest.TestCase):
  @patch.dict(os.environ,{'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN':''})
  def test_two_ip_public_model_and_field_admission(self):
   ip_fixture.CanonicalIpNeutralTests.setUpClass();case=ip_fixture.CanonicalIpNeutralTests(methodName='runTest')
-  raw=json.loads((ROOT/'tests/contracts/test_support/ip_mr_current_requests.json').read_text(encoding='utf8'))
+  raw=authored_requests()
   other=copy.deepcopy(raw['component_requests']['ion_processor'])
   for key in other['design']['baseline']['schedule']:other['design']['baseline']['schedule'][key]+=10
   component=resolve_component(other);recipe=copy.deepcopy(case.assembly.composition_plan['composition'])

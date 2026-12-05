@@ -8,22 +8,20 @@ from tests.contracts.test_support import ip_mr_sampled_field_fixture as fixture
 
 class SampledFixtureMaskTests(unittest.TestCase):
     def test_current_synthetic_geometry_is_new_and_keeps_frozen_v1_rejected(self):
-        import json
         from msplatform.components.catalog import resolve_component
-        old_path=fixture.mf.ROOT/'tests/contracts/test_support/ip_mr_current_requests.json'
-        original=old_path.read_bytes()
-        old=json.loads(original)
-        with self.assertRaises(ValueError):
-            resolve_component(old['component_requests']['mrtof'])
+        from tests.contracts.test_support.ip_mr_requests import historical_mr_request
+        old = historical_mr_request()
+        with self.assertRaisesRegex(ValueError, 'current MR physical model requires schema 2'):
+            resolve_component(old)
         assembly,compiled,model=fixture._fixture_geometry()
         self.assertEqual(assembly.composition_plan['schema_version'],9)
         self.assertEqual(assembly.composition_plan['composition']['schema_version'],5)
         current=assembly.components_source['mrtof']['contract']
         self.assertEqual(current['schema_version'],2)
-        self.assertNotEqual(current,old['component_requests']['mrtof']['design']['contract'])
+        self.assertNotEqual(current,old['design']['contract'])
         self.assertEqual(model.document['source_status'],'not_requested')
         self.assertEqual(model.document['field_status'],'not_solved')
-        self.assertEqual(old_path.read_bytes(),original)
+        self.assertEqual(historical_mr_request(), old)
 
     def test_mask_matches_report_and_potential_is_unchanged(self):
         class Case:

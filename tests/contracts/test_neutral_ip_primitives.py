@@ -1,3 +1,4 @@
+from tests.contracts.test_support.ip_mr_requests import authored_requests
 import copy,json,unittest
 import importlib.util
 from pathlib import Path
@@ -12,16 +13,15 @@ from msplatform.applications.capability_planning import compile_admitted_simion_
 
 REPO=Path(__file__).resolve().parents[2]
 
+
 class CanonicalIpNeutralTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        fixture=json.loads((REPO/'tests/contracts/test_support/ip_mr_current_requests.json').read_text(encoding='utf8'))
+        fixture=authored_requests()
         cls.component=resolve_component(fixture['component_requests']['ion_processor'])
         # Keep the recorded single-IP pose; only author the current layout wire.
         recipe=copy.deepcopy(fixture['composition'])
-        recipe.update(schema_version=5, assembly_definition_id=recipe.pop('integration_id'), containments=[])
         ip_instance=recipe['instances'][0]
-        ip_instance['component_id']=ip_instance.pop('project_id')
         recipe.update(instances=[ip_instance], connections=[])
         cls.assembly=assemble(recipe,{'ion_processor':cls.component})
         cls.snapshot=dict(composition_plan=cls.assembly.composition_plan,components_resolved=cls.assembly.components_resolved,components_source=cls.assembly.components_source)
