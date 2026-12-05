@@ -9,7 +9,7 @@ from typing import Any
 
 from msplatform.adapters.simion.model_types import CompiledPreparedModel
 from msplatform.io.file_identity import canonical_json_sha256
-from msplatform.assembly.resolve_assembly import validate_composition_plan_contract
+from msplatform.contracts.machine_contracts import validate_composition_plan_contract
 from msplatform.components.rf_multipole.drive import validate_multipole_groups
 from msplatform.adapters.simion.model_types import CompiledSimionGeometry
 from .prepared_model import (RF_IP_PHYSICS, _exact, _validate_timing,

@@ -122,6 +122,8 @@ def tracing_applicability(plan):
 
 def inspect_tracing_recovery(plan, recovery_reference):
     """Read only a directly bound terminal manifest; never search ancestors."""
+    from msplatform.applications.simion_tracing_execution import collect_tracing_logs
+
     verify_record('tracing predecessor manifest',recovery_reference)
     manifest_path = Path(recovery_reference['path']).resolve()
     if manifest_path.name != 'run_manifest.json':
@@ -153,7 +155,7 @@ def inspect_tracing_recovery(plan, recovery_reference):
             record = row[name]; target = Path(record['path']).resolve()
             if hashes.get(target) != record['sha256'].upper():
                 raise ValueError('completed tracing unit record is not direct-parent manifest-bound')
-        _validate_completed_unit(row,plan,unit)
+        _validate_completed_unit(row,plan,unit,collect=collect_tracing_logs)
         reused.append(unit['key'])
     return dict(reused_unit_keys=reused,index=index,index_path=str(path),manifest=manifest,
                 predecessor_run_dir=str(manifest_path.parent))

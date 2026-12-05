@@ -5,7 +5,7 @@ import json
 from collections.abc import Mapping
 
 from msplatform.assembly.model import Assembly
-from msplatform.assembly.resolve_assembly import validate_composition_plan_contract
+from msplatform.contracts.machine_contracts import validate_composition_plan_contract
 from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.io.manifest_records import record_path, require_completed_terminal_publication, verify_record
 from msplatform.results.artifacts import OpenedArtifact

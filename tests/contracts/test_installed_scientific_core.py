@@ -3565,7 +3565,7 @@ assert {name:len(actual_components[name].assembly_interface['component_electrode
         for name in ('oa','tof')} == {'oa':25,'tof':18}
 assert len(actual_geometry.downstream_specs) == 3 and all(actual_geometry.frontend_gems.values())
 # Explicit inert RF wire fixture exercises the installed parser, not SIMION.
-from msplatform.adapters.simion.rf_tracing_collection import collect_rf_tracing_logs
+from msplatform.applications.simion_tracing_execution import collect_rf_tracing_logs
 wire_source=rf_tracing_plan['rows'][0]
 rf_control=render_rf_controls(rf_model,rf_tracing_plan,assets={},native_sources={})
 wire_birth=dict(event='source_release',reason='none',particle_id=wire_source['particle_id'],ion=1,
@@ -4194,7 +4194,7 @@ with temporarily_hide_selected(producer_path, producer_backup):
 
 # Read an exact historical native-log fixture through the installed collector.
 collection_case = fixture['single_reflection_historical_collection']
-from msplatform.adapters.simion.tracing_collection import collect_tracing_logs
+from msplatform.applications.simion_tracing_execution import collect_tracing_logs
 collection_source_rows = {int(pid):row for pid,row in collection_case['source_rows'].items()}
 actual_collection = collect_tracing_logs([pathlib.Path(collection_case['log'])],
     source_rows=collection_source_rows, source_provenance=collection_case['source_provenance'],
@@ -8130,7 +8130,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
 
     def single_reflection_historical_collection_probe_fixture(self) -> dict:
         from tests.contracts.test_simion_tracing_execution import TracingExecutionPlanTests
-        from msplatform.adapters.simion.tracing_collection import collect_tracing_logs
+        from msplatform.applications.simion_tracing_execution import collect_tracing_logs
 
         case = TracingExecutionPlanTests(methodName='runTest')
         case.setUp()

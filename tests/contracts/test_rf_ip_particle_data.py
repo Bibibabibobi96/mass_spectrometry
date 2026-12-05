@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from msplatform.adapters.simion.terminal_recording import append_terminal_recorder
-from msplatform.adapters.simion.tracing_collection import collect_tracing_logs
+from msplatform.applications.simion_tracing_execution import collect_tracing_logs
 from msplatform.applications.simion_tracing_execution import _publish_split_particle_data
 from msplatform.io.manifest_records import file_record
 from msplatform.results.particle_data import read_particle_data
@@ -85,7 +85,7 @@ print('status,Fly completed. 1 splats')
             unit_spec=dict(source_row_range=[1,1],expected_particle_ids=[7])
             plan_for_unit=dict(rows=[source,dict(source,particle_id=8)],native_source_rows=[{},{}],
                 source_provenance=whole,flight=flight,propagation={'consumed_plane_events':[]})
-            checked=_validate_completed_unit(unit_row,plan_for_unit,unit_spec)
+            checked=_validate_completed_unit(unit_row,plan_for_unit,unit_spec,collect=collect_tracing_logs)
             self.assertFalse(checked['native_complete'])
             self.assertEqual(checked['census']['mother_particle_ids'],[7,8])
             with self.assertRaisesRegex(ValueError,'original birth cohort'):

@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from msplatform.adapters.simion.rf_tracing_collection import collect_rf_tracing_logs
+from msplatform.applications.simion_tracing_execution import collect_rf_tracing_logs
 
 
 class NeutralEvidenceTests(unittest.TestCase):
@@ -105,7 +105,7 @@ print('status,Fly completed. 1 splats')
                     self.assertEqual(result['tracing_kind'], 'assembly_pulse')
                     self.assertEqual(result['census']['role'], 'assembly_full_mother_census')
                     self.assertEqual(result['propagation_scope'], 'original_birth_to_native_terminal')
-                    from msplatform.adapters.simion.tracing_collection import collect_tracing_logs
+                    from msplatform.applications.simion_tracing_execution import collect_tracing_logs
                     bound_batch = copy.deepcopy(batch)
                     bound_batch['build_metadata']['terminal_evidence'] = dict(schema_version=1, native_run='assembly-unit')
                     bound_arguments = dict(args, batches=[bound_batch])

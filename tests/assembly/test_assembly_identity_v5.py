@@ -2,7 +2,8 @@
 import copy
 import unittest
 from msplatform.assembly.resolve_assembly import (_layout_facts, compile_assembly_layout,
-    read_historical_assembly_plan, validate_composition_plan_contract)
+    read_historical_assembly_plan)
+from msplatform.contracts.machine_contracts import validate_composition_plan_contract
 from msplatform.contracts.machine_contracts import ContractError
 from tests.assembly.test_resolve_assembly import direct_fixture
 

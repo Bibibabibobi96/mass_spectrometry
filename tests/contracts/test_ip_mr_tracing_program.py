@@ -258,7 +258,7 @@ end
             self.assertIn('IP_MR_PROGRAM_INERT_LUA=PASS',run.stdout)
             # Actual generated IP–MR Program, committed samples and original mother census.
             import json
-            from msplatform.adapters.simion.tracing_collection import collect_tracing_logs
+            from msplatform.applications.simion_tracing_execution import collect_tracing_logs
             plan2=copy.deepcopy(plan)
             plan2['flight']['observation_times_us']=[4.25]
             source=[]

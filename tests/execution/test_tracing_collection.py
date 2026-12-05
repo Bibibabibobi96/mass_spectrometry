@@ -8,6 +8,7 @@ import tempfile
 import unittest
 
 from msplatform.adapters.simion import tracing_collection as collection
+from msplatform.applications import simion_tracing_execution
 from msplatform.contracts.particle_state import binary64_serialization_close
 
 
@@ -31,7 +32,7 @@ class TracingCollectionTests(unittest.TestCase):
         flight = {"pulse": {"mode": "held_off"}}
         if observation_times:
             flight["observation_times_us"] = list(observation_times)
-        return collection.collect_tracing_logs([self.log], source_rows=self.source,
+        return simion_tracing_execution.collect_tracing_logs([self.log], source_rows=self.source,
             source_provenance=provenance or {}, flight=flight, batches=[self.batch])
 
     def shared_line(self, *, ion=1, particle_id=41, target=7.5, actual=None):
@@ -40,6 +41,20 @@ class TracingCollectionTests(unittest.TestCase):
             f"ion={ion} particle_id={particle_id} instance=3 candidate_time_us={target:.17g} "
             f"instrument_time_us={actual:.17g} x_mm=2 y_mm=3 z_mm=4 "
             "vx_mm_per_us=1 vy_mm_per_us=2 vz_mm_per_us=3 kinetic_energy_eV=4")
+
+    def test_declared_cut_refuses_non_birth_provenance(self):
+        definition = dict(schema_version=1, observation_id='cut', source_instance_id='first',
+                          port_id='mechanical_exit', max_records=10)
+        policy = dict(schema_version=1, scope='segmented_upstream', observation_id='cut',
+                      direction='outward', occurrence=1)
+        self.batch['build_metadata']['plane_observations'] = [definition]
+        result = self.collect(provenance=dict(target_frame_id='world'))
+        self.assertEqual(result['plane_observations']['rows'], [])
+        self.assertEqual(result['plane_observations']['definitions'], [definition])
+        self.assertTrue(result['native_complete'])
+        self.batch['build_metadata']['propagation_stop'] = policy
+        with self.assertRaisesRegex(ValueError, 'cut stop requires a modern source_birth'):
+            self.collect(provenance=dict(schema_version=2, state_kind='not_a_birth'))
 
     def test_direct_sparse_state_collection_preserves_raw_velocity_and_full_mother(self):
         provenance = dict(schema_version=2, mother_particle_ids=[41, 99],
@@ -138,6 +153,8 @@ class TracingCollectionTests(unittest.TestCase):
         from msplatform.results import flight_census
         self.assertIsNone(find_spec('msplatform.backends'))
         self.assertFalse(hasattr(collection, 'canonical_census'))
+        self.assertFalse(hasattr(collection, 'collect_tracing_logs'))
+        self.assertIs(simion_tracing_execution.collect_tracing_logs.__globals__, vars(simion_tracing_execution))
         self.assertEqual(flight_census.canonical_census.__module__, 'msplatform.results.flight_census')
         import importlib
         with self.assertRaises(ModuleNotFoundError):
@@ -155,7 +172,7 @@ class TracingCollectionTests(unittest.TestCase):
             self.assertEqual(module.__name__, canonical_name)
             self.assertEqual(Path(module.__file__).resolve(), expected)
             self.assertEqual(Path(module.__spec__.origin).resolve(), expected)
-            self.assertIs(module.collect_tracing_logs.__globals__, vars(module))
+            self.assertIs(module.read_single_flight_tracing_facts.__globals__, vars(module))
 
         assert_canonical_origin(collection)
         with tempfile.TemporaryDirectory() as directory:

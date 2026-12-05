@@ -949,7 +949,7 @@ class PlatformApiTests(unittest.TestCase):
             particle_release_api.sample_release(invalid)
 
     def test_real_example_full_geometry_without_source_or_side_effects(self):
-        from msplatform.assembly.resolve_assembly import validate_composition_plan_contract
+        from msplatform.contracts.machine_contracts import validate_composition_plan_contract
 
         with patch("subprocess.Popen", side_effect=AssertionError("native launch")),\
              patch.object(Path, "mkdir", side_effect=AssertionError("workspace creation")),\

@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 from msplatform.contracts.rigid_transform import RigidTransform, relative_transform
-from msplatform.assembly.resolve_assembly import validate_composition_plan_contract
+from msplatform.contracts.machine_contracts import validate_composition_plan_contract
 
 
 def validate_component_exit_binding(component: dict[str, Any]) -> tuple[str, str]:

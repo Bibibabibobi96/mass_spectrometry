@@ -21,6 +21,130 @@ from msplatform.adapters.simion.tracing_execution import (
     _collect_unit_field_observation,
 )
 
+def collect_rf_tracing_logs(log_paths, *, source_rows, source_provenance, flight, batches, cohort_scope='complete'):
+    """Compose the RF-family census from the adapter's verified protocol facts."""
+    from msplatform.adapters.simion.rf_tracing_collection import read_rf_tracing_facts
+
+    facts = read_rf_tracing_facts(log_paths, source_rows=source_rows, source_provenance=source_provenance,
+                                 flight=flight, batches=batches, cohort_scope=cohort_scope)
+    return _finish_rf_tracing_collection(source_provenance, flight, cohort_scope, **facts)
+
+
+def _finish_rf_tracing_collection(source_provenance, flight, cohort_scope, *,
+                                  ordered, births, terminals, focus_stops, cuts, ends, deadlines,
+                                  strict_birth_and_observations, contacts, observation, dynamics, events, shared,
+                                  assembly_raw, assembly_metadata, logs, incomplete, diagnostic_shared,
+                                  diagnostic_planes, ip_mr, policy):
+    from msplatform.adapters.simion.rf_tracing_collection import _collect_assembly_observations
+    from msplatform.results.terminal_facts import classify_tracing_terminals
+
+    outcomes = classify_tracing_terminals(ordered, births=births, terminals=terminals,
+        focus_stops=focus_stops, cuts=cuts, ends=ends, deadlines=deadlines,
+        strict_birth_and_observations=strict_birth_and_observations, contacts=contacts,
+        observation=observation)
+    result=dict(native_complete=True,native_dynamics=dynamics,canonical_events=events,native_terminals=[terminals[pid] for pid in ordered],
+        native_shared_states=shared,native_pulse_states=[],
+        census=dict(role='rf_full_mother_census',execution_particle_ids=ordered,mother_particle_ids=copy.deepcopy(source_provenance['mother_particle_ids']),
+            terminal_taxonomy=dict(role='rf_raw_terminal_taxonomy',particle_outcomes=outcomes,
+                classification_is_mutually_exclusive_and_exhaustive=True),unknown_is_loss=False),
+        original_mother={key:copy.deepcopy(source_provenance[key]) for key in
+            ('mother_particle_ids','mother_records','mother_fates','clock_authority_sha256','clock_records')})
+    if strict_birth_and_observations and cohort_scope=='partition':
+        result['native_complete']=False
+        result['evidence_scope']='ordinal_partition_of_original_mother'
+    if flight.get('tracing_kind')=='independent_oa':
+        result.update(component_kind='orthogonal_accelerator',native_state_wire_format='legacy_shared_RF_NATIVE_STATE_V1',native_pulse_state_recording='not_requested')
+        result['census']['role']='oa_full_mother_census'
+        result['census']['terminal_taxonomy']['role']='oa_raw_terminal_taxonomy'
+    if flight.get('tracing_kind')=='rf_ip':
+        result.update(tracing_kind='rf_ip',native_state_wire_format='legacy_shared_RF_NATIVE_STATE_V1')
+        result['census']['role']='rf_ip_full_mother_census'
+        result['census']['terminal_taxonomy']['role']='rf_ip_raw_terminal_taxonomy'
+    if flight.get('tracing_kind')=='assembly_pulse':
+        result.update(tracing_kind='assembly_pulse',native_state_wire_format='legacy_shared_RF_NATIVE_STATE_V1',
+                      propagation_scope='original_birth_to_native_terminal')
+        result['assembly_observations'] = _collect_assembly_observations(assembly_raw, assembly_metadata, births, terminals)
+        result['assembly_observations']['raw_logs'] = [str(path) for path in logs]
+        result['census']['role']='assembly_full_mother_census'
+        result['census']['terminal_taxonomy']['role']='assembly_raw_terminal_taxonomy'
+    if strict_birth_and_observations:
+        result.update(observation_complete=not incomplete and (observation is None or observation['status']=='complete'),observation_incomplete=incomplete,uncommitted_observations=dict(shared=diagnostic_shared,planes=diagnostic_planes))
+    if ip_mr:
+        result.update(tracing_kind='ip_mr',native_state_wire_format='legacy_shared_RF_NATIVE_STATE_V1',
+                      propagation_scope='original_birth_to_native_terminal',
+                      mr_observations=dict(status='not_recorded',events=[]))
+        result['census']['role']='ip_mr_full_mother_census'
+        result['census']['terminal_taxonomy']['role']='ip_mr_raw_terminal_taxonomy'
+        for row in result['census']['terminal_taxonomy']['particle_outcomes']:
+            row['terminal_splat']=None
+            row['terminal_splat_availability']='not_read'
+            row['native_preaction_contact']=contacts.get(row['particle_id'])
+    if observation is not None:result['plane_observations']=observation
+    if policy is not None:result.update(propagation_stop=policy,propagation_scope='segmented_upstream',observation_complete=observation['status']=='complete')
+    return result
+
+
+def collect_tracing_observations(log_paths, *, source_rows, source_provenance, flight, batches, cohort_scope='complete'):
+    """Verify one native log family and materialize its complete observation census."""
+    if flight.get('tracing_kind') in {'independent_rf','independent_oa','rf_ip','ip_mr','static_world','neutral_sampled','assembly_pulse'}:
+        return collect_rf_tracing_logs(log_paths, source_rows=source_rows, source_provenance=source_provenance,
+                                       flight=flight, batches=batches, cohort_scope=cohort_scope)
+    from msplatform.adapters.simion.tracing_collection import read_single_flight_tracing_facts
+
+    facts = read_single_flight_tracing_facts(log_paths, source_rows=source_rows,
+        source_provenance=source_provenance, flight=flight, batches=batches)
+    return _finish_single_flight_collection(source_rows, source_provenance, flight, **facts)
+
+
+def _finish_single_flight_collection(source, provenance, flight, *, evidence, stop_policy, terminals,
+                                     locations, log, cut_observation_windows, pulse_states, shared_states,
+                                     observation_incomplete, uncommitted, plane_observation):
+    import math
+    from msplatform.results.flight_census import canonical_census, _validate_states
+
+    census = canonical_census(evidence, list(source), pulse_time_us=flight['pulse'].get('time_us'))
+    if stop_policy is not None:
+        census['analysis_scope'] = 'segmented_upstream_complete_mother_and_declared_cut'
+        census['terminal_taxonomy']['role'] = 'segmented_upstream_terminal_taxonomy'
+    rows = evidence['rows']
+    _validate_states(rows, source, terminals, locations, log,
+                     cut_observation_windows=cut_observation_windows)
+    _validate_states(pulse_states, source, terminals, locations, log)
+    _validate_states(shared_states, source, terminals, locations, log)
+    if any(not math.isfinite(value) for row in census['terminal_taxonomy']['particle_outcomes']
+           for value in row.values() if isinstance(value, (int, float))):
+        raise ValueError('nonfinite terminal classification')
+    for row in census['terminal_taxonomy']['particle_outcomes']:
+        if row['instance_id'] != terminals[row['particle_id']]['instance']:
+            raise ValueError(f"particle {row['particle_id']}: terminal classification/native instance differ")
+    result = dict(census=census, canonical_events=rows, native_pulse_states=pulse_states,
+                  native_shared_states=shared_states, native_terminals=[terminals[pid] for pid in source],
+                  native_complete=True)
+    if observation_incomplete:
+        result['observation_complete']=False
+        result['observation_incomplete']=observation_incomplete
+        result['uncommitted_observations']=uncommitted
+    if plane_observation is not None:
+        result['plane_observations'] = plane_observation
+    if stop_policy is not None:
+        result.update(propagation_stop=stop_policy, propagation_scope='segmented_upstream',
+                      handoff_stop_basis='interpolated crossing separate from actual accepted endpoint',
+                      observation_complete=plane_observation['status']=='complete')
+    if provenance.get('schema_version') == 2:
+        result['original_mother'] = {key: provenance[key] for key in
+            ('mother_particle_ids', 'mother_records', 'mother_fates', 'clock_authority_sha256', 'clock_records')}
+    return result
+
+
+def collect_tracing_logs(log_paths, *, source_rows: dict, source_provenance: dict,
+                          flight: dict, batches, cohort_scope='complete') -> dict:
+    """Collect scientific observations and independent raw terminal evidence."""
+    result = collect_tracing_observations(log_paths, source_rows=source_rows,
+        source_provenance=source_provenance, flight=flight, batches=batches,cohort_scope=cohort_scope)
+    from msplatform.adapters.simion.terminal_recording import attach_terminal_evidence
+    return attach_terminal_evidence(result, log_paths, batches)
+
+
 def _artifact_record(source, key):
     """Use the reader's verified location, not a guessed author/generation path."""
     return dict(source.data_records[key],path=str(source.data_path(key)))
@@ -47,7 +171,6 @@ def _execute_tracing_units(session, *, applicability_sha256, model, plan, design
     from msplatform.io.manifest_records import file_record,verify_record
     from msplatform.execution.recorded_file_removal import write_json_atomic
     from msplatform.execution.simion_dispatch import plan_simion_dispatch,prepare_fixed_partition_dispatch
-    from msplatform.adapters.simion.tracing_collection import collect_tracing_logs
     from msplatform.adapters.simion.tracing_units import slice_tracing_plan,_validate_completed_unit
 
     from msplatform.applications.simion_operations import admit_published_neutral_layout
@@ -175,7 +298,7 @@ def _execute_tracing_units(session, *, applicability_sha256, model, plan, design
                     for record in control_records.values():verify_record('unchanged flown tracing control',record)
                     row['stdout_record'] = file_record(Path(row['stdout_record']['path']),'required_evidence')
                     row['process_record'] = file_record(process_path,'required_evidence')
-                    _validate_completed_unit(row,plan,unit)
+                    _validate_completed_unit(row,plan,unit,collect=collect_tracing_logs)
                     row['complete'] = True
                     records[stdout_key] = row['stdout_record']
                 except BaseException as secondary:
@@ -401,7 +524,6 @@ def execute_assembly_pulse(session, *, plan, compiled, geometry, workpoints, dri
     import csv
     from msplatform.adapters.simion.resources import native_resource_path
     from msplatform.adapters.simion.rf_tracing_program import render_assembly_pulse_controls
-    from msplatform.adapters.simion.tracing_collection import collect_tracing_logs
     from msplatform.adapters.simion.tracing_workbench import (
         plan_assembly_pulse_collision_carriers, plan_assembly_pulse_tracing_workbench,
     )

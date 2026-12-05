@@ -483,8 +483,8 @@ from msplatform.contracts.particle_state import binary64_serialization_close
 _close = binary64_serialization_close
 
 
-def _collect_tracing_logs(log_paths, *, source_rows: dict, source_provenance: dict,
-                           flight: dict, batches: Sequence[dict], cohort_scope='complete') -> dict:
+def read_single_flight_tracing_facts(log_paths, *, source_rows: dict, source_provenance: dict, flight: dict,
+                                     batches: Sequence[dict]) -> dict:
     """Collect verified native logs without a checkout, payload or solver.
 
     The caller binds log/control/source records and native natural-exit facts.
@@ -494,10 +494,6 @@ def _collect_tracing_logs(log_paths, *, source_rows: dict, source_provenance: di
     This parser preserves the existing single-species and nonempty-flight scope.
     It does not locate exact physical crossings or grant numerical qualification.
     """
-    if flight.get('tracing_kind') in {'independent_rf','independent_oa','rf_ip','ip_mr','static_world','neutral_sampled','assembly_pulse'}:
-        from msplatform.adapters.simion.rf_tracing_collection import collect_rf_tracing_logs
-        return collect_rf_tracing_logs(log_paths,source_rows=source_rows,source_provenance=source_provenance,flight=flight,batches=batches,cohort_scope=cohort_scope)
-    from msplatform.results.flight_census import canonical_census as _canonical_census, _validate_states
     source, provenance, cases = source_rows, source_provenance, list(batches)
     if not cases or len(log_paths) != len(cases):
         raise ValueError('tracing logs and batch declarations differ')
@@ -661,44 +657,7 @@ def _collect_tracing_logs(log_paths, *, source_rows: dict, source_provenance: di
             legacy_cut=(stop is not None and not stop['projected_cut'] and row is stop['projection_event'])
             if row['step_end_instrument_time_us'] > terminal and not legacy_cut:
                 raise ValueError('ordinary plane bracket exceeds native terminal')
-    census = _canonical_census(evidence, list(source), pulse_time_us=flight['pulse'].get('time_us'))
-    if stop_policy is not None:
-        census['analysis_scope'] = 'segmented_upstream_complete_mother_and_declared_cut'
-        census['terminal_taxonomy']['role'] = 'segmented_upstream_terminal_taxonomy'
-    rows = evidence['rows']
-    _validate_states(rows, source, terminals, locations, log,
-                     cut_observation_windows=cut_observation_windows)
-    _validate_states(pulse_states, source, terminals, locations, log)
-    _validate_states(shared_states, source, terminals, locations, log)
-    if any(not math.isfinite(value) for row in census['terminal_taxonomy']['particle_outcomes']
-           for value in row.values() if isinstance(value, (int, float))):
-        raise ValueError('nonfinite terminal classification')
-    for row in census['terminal_taxonomy']['particle_outcomes']:
-        if row['instance_id'] != terminals[row['particle_id']]['instance']:
-            raise ValueError(f"particle {row['particle_id']}: terminal classification/native instance differ")
-    result = dict(census=census, canonical_events=rows, native_pulse_states=pulse_states,
-                  native_shared_states=shared_states, native_terminals=[terminals[pid] for pid in source],
-                  native_complete=True)
-    if observation_incomplete:
-        result['observation_complete']=False
-        result['observation_incomplete']=observation_incomplete
-        result['uncommitted_observations']=uncommitted
-    if plane_observation is not None:
-        result['plane_observations'] = plane_observation
-    if stop_policy is not None:
-        result.update(propagation_stop=stop_policy, propagation_scope='segmented_upstream',
-                      handoff_stop_basis='interpolated crossing separate from actual accepted endpoint',
-                      observation_complete=plane_observation['status']=='complete')
-    if provenance.get('schema_version') == 2:
-        result['original_mother'] = {key: provenance[key] for key in
-            ('mother_particle_ids', 'mother_records', 'mother_fates', 'clock_authority_sha256', 'clock_records')}
-    return result
-
-
-def collect_tracing_logs(log_paths, *, source_rows: dict, source_provenance: dict,
-                          flight: dict, batches: Sequence[dict], cohort_scope='complete') -> dict:
-    """Collect scientific observations and independent raw terminal evidence."""
-    result = _collect_tracing_logs(log_paths, source_rows=source_rows,
-        source_provenance=source_provenance, flight=flight, batches=batches,cohort_scope=cohort_scope)
-    from msplatform.adapters.simion.terminal_recording import attach_terminal_evidence
-    return attach_terminal_evidence(result, log_paths, batches)
+    return dict(evidence=evidence, stop_policy=stop_policy, terminals=terminals,
+                locations=locations, log=log, cut_observation_windows=cut_observation_windows,
+                pulse_states=pulse_states, shared_states=shared_states, observation_incomplete=observation_incomplete,
+                uncommitted=uncommitted, plane_observation=plane_observation)

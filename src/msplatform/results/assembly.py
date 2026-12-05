@@ -1,6 +1,7 @@
 """Validate current embedded assembly facts without reopening author paths."""
 import copy
-from msplatform.assembly.resolve_assembly import compile_assembly_layout,validate_composition_plan_contract
+from msplatform.assembly.resolve_assembly import compile_assembly_layout
+from msplatform.contracts.machine_contracts import validate_composition_plan_contract
 from msplatform.contracts.machine_contracts import ContractError
 
 

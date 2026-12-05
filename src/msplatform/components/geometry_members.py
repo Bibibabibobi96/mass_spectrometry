@@ -5,7 +5,8 @@ import copy
 from collections.abc import Mapping
 from typing import Any
 
-from msplatform.assembly.resolve_assembly import compile_assembly_layout, validate_composition_plan_contract
+from msplatform.assembly.resolve_assembly import compile_assembly_layout
+from msplatform.contracts.machine_contracts import validate_composition_plan_contract
 from msplatform.components.catalog import _from_provider
 from msplatform.components.registry import component_descriptor, provider_descriptor
 from msplatform.contracts.rigid_transform import RigidTransform

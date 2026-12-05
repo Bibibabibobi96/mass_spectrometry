@@ -69,8 +69,7 @@ def require_tracing_executable_identity(plan, recovery, executable):
     return selected
 
 
-def _validate_completed_unit(row, plan, unit):
-    from msplatform.adapters.simion.tracing_collection import collect_tracing_logs
+def _validate_completed_unit(row, plan, unit, *, collect):
     from msplatform.adapters.simion.native_completion import require_one_fly_completion
     for key in ('stdout_record','process_record'):
         verify_record('completed tracing unit '+key,row[key])
@@ -93,7 +92,7 @@ def _validate_completed_unit(row, plan, unit):
     strict = (plan['flight'].get('tracing_kind') in {'ip_mr','neutral_sampled'}
               or plan['flight'].get('oa_focus_runtime') is not None
               or (plan['flight'].get('tracing_kind') == 'rf_ip' and plan['flight'].get('original_birth_si') is True))
-    return collect_tracing_logs([stdout],source_rows={item['particle_id']:item for item in subset['rows']},
+    return collect([stdout],source_rows={item['particle_id']:item for item in subset['rows']},
         source_provenance=plan['source_provenance'],flight=plan['flight'],batches=[batch],
         cohort_scope='partition' if strict else 'complete')
 

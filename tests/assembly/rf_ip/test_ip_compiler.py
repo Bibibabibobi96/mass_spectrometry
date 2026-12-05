@@ -197,7 +197,8 @@ class IpCompilerTests(unittest.TestCase):
                 with self.assertRaises(ValueError): assemble(recipe, components)
 
     def test_current_plan_refuses_disconnected_authoring_with_stale_connection_checks(self):
-        from msplatform.assembly.resolve_assembly import compile_assembly_layout, validate_composition_plan_contract
+        from msplatform.assembly.resolve_assembly import compile_assembly_layout
+        from msplatform.contracts.machine_contracts import validate_composition_plan_contract
         recipe = self.assembly.composition_plan["composition"]
         interfaces = {name: obj.assembly_interface for name, obj in self.assembly.components.items()}
         plan = compile_assembly_layout(recipe, interfaces)

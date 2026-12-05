@@ -95,3 +95,13 @@ def validate_schema(instance: Any, schema_name: str | Path) -> None:
         location = ".".join(str(item) for item in error.absolute_path) or "<root>"
         messages.append(f"{location}: {error.message}")
     raise ContractError("; ".join(messages))
+
+
+def validate_composition_plan_contract(plan: dict) -> None:
+    """Admit only the current explicitly versioned composition plan."""
+    if not isinstance(plan, dict) or type(plan.get("schema_version")) is not int:
+        raise ContractError("composition plan requires an explicit integer schema version")
+    version = plan["schema_version"]
+    if version != 9:
+        raise ContractError("current composition plan requires version 9")
+    validate_schema(plan, f"composition_plan_v{version}.schema.json")

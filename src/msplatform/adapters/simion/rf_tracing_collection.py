@@ -1,6 +1,5 @@
 """Collect shared independent RF/OA native states without TOF reflectron taxonomy."""
 from __future__ import annotations
-import copy
 import json
 import math
 from pathlib import Path
@@ -117,7 +116,7 @@ def _collect_assembly_observations(raw, metadata, births, terminals):
                 order=order, raw_logs=list(dict.fromkeys(str(item[3]) for item in raw)))
 
 
-def collect_rf_tracing_logs(log_paths,*,source_rows,source_provenance,flight,batches,cohort_scope='complete'):
+def read_rf_tracing_facts(log_paths,*,source_rows,source_provenance,flight,batches,cohort_scope='complete'):
     from msplatform.adapters.simion.tracing_observations import read_plane_observations,read_cut_stop_events
     if len(log_paths)!=len(batches) or not batches:raise ValueError('RF log/unit binding differs')
     ordered=list(source_rows);seen=[];births={};terminals={};shared=[];events=[];ends={};contacts={};incomplete={};counts=[];logs=[];deadlines={};dynamics=[];focus_stops={}
@@ -324,48 +323,10 @@ def collect_rf_tracing_logs(log_paths,*,source_rows,source_provenance,flight,bat
                 if (row['step_start_instrument_time_us']<births[pid]['instrument_time_us'] or
                         (row['step_end_instrument_time_us']>terminals[pid]['instrument_time_us'] and not reconciled)):
                     raise ValueError('IP–MR plane observation exceeds native lifetime')
-    from msplatform.results.terminal_facts import classify_tracing_terminals
-    outcomes = classify_tracing_terminals(ordered, births=births, terminals=terminals,
-        focus_stops=focus_stops, cuts=cuts, ends=ends, deadlines=deadlines,
-        strict_birth_and_observations=strict_birth_and_observations, contacts=contacts,
-        observation=observation)
-    result=dict(native_complete=True,native_dynamics=dynamics,canonical_events=events,native_terminals=[terminals[pid] for pid in ordered],
-        native_shared_states=shared,native_pulse_states=[],
-        census=dict(role='rf_full_mother_census',execution_particle_ids=ordered,mother_particle_ids=copy.deepcopy(source_provenance['mother_particle_ids']),
-            terminal_taxonomy=dict(role='rf_raw_terminal_taxonomy',particle_outcomes=outcomes,
-                classification_is_mutually_exclusive_and_exhaustive=True),unknown_is_loss=False),
-        original_mother={key:copy.deepcopy(source_provenance[key]) for key in
-            ('mother_particle_ids','mother_records','mother_fates','clock_authority_sha256','clock_records')})
-    if strict_birth_and_observations and cohort_scope=='partition':
-        result['native_complete']=False
-        result['evidence_scope']='ordinal_partition_of_original_mother'
-    if flight.get('tracing_kind')=='independent_oa':
-        result.update(component_kind='orthogonal_accelerator',native_state_wire_format='legacy_shared_RF_NATIVE_STATE_V1',native_pulse_state_recording='not_requested')
-        result['census']['role']='oa_full_mother_census'
-        result['census']['terminal_taxonomy']['role']='oa_raw_terminal_taxonomy'
-    if flight.get('tracing_kind')=='rf_ip':
-        result.update(tracing_kind='rf_ip',native_state_wire_format='legacy_shared_RF_NATIVE_STATE_V1')
-        result['census']['role']='rf_ip_full_mother_census'
-        result['census']['terminal_taxonomy']['role']='rf_ip_raw_terminal_taxonomy'
-    if flight.get('tracing_kind')=='assembly_pulse':
-        result.update(tracing_kind='assembly_pulse',native_state_wire_format='legacy_shared_RF_NATIVE_STATE_V1',
-                      propagation_scope='original_birth_to_native_terminal')
-        result['assembly_observations'] = _collect_assembly_observations(assembly_raw, assembly_metadata, births, terminals)
-        result['assembly_observations']['raw_logs'] = [str(path) for path in logs]
-        result['census']['role']='assembly_full_mother_census'
-        result['census']['terminal_taxonomy']['role']='assembly_raw_terminal_taxonomy'
-    if strict_birth_and_observations:
-        result.update(observation_complete=not incomplete and (observation is None or observation['status']=='complete'),observation_incomplete=incomplete,uncommitted_observations=dict(shared=diagnostic_shared,planes=diagnostic_planes))
-    if ip_mr:
-        result.update(tracing_kind='ip_mr',native_state_wire_format='legacy_shared_RF_NATIVE_STATE_V1',
-                      propagation_scope='original_birth_to_native_terminal',
-                      mr_observations=dict(status='not_recorded',events=[]))
-        result['census']['role']='ip_mr_full_mother_census'
-        result['census']['terminal_taxonomy']['role']='ip_mr_raw_terminal_taxonomy'
-        for row in result['census']['terminal_taxonomy']['particle_outcomes']:
-            row['terminal_splat']=None
-            row['terminal_splat_availability']='not_read'
-            row['native_preaction_contact']=contacts.get(row['particle_id'])
-    if observation is not None:result['plane_observations']=observation
-    if policy is not None:result.update(propagation_stop=policy,propagation_scope='segmented_upstream',observation_complete=observation['status']=='complete')
-    return result
+    return dict(ordered=ordered, births=births, terminals=terminals,
+                focus_stops=focus_stops, cuts=cuts, ends=ends,
+                deadlines=deadlines, strict_birth_and_observations=strict_birth_and_observations, contacts=contacts,
+                observation=observation, dynamics=dynamics, events=events,
+                shared=shared, assembly_raw=assembly_raw, assembly_metadata=assembly_metadata,
+                logs=logs, incomplete=incomplete, diagnostic_shared=(diagnostic_shared if strict_birth_and_observations else None),
+                diagnostic_planes=(diagnostic_planes if strict_birth_and_observations else None), ip_mr=ip_mr, policy=policy)

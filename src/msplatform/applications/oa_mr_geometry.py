@@ -1,7 +1,7 @@
 """Project admitted OA/MR assembly interfaces into the selected native PA origin."""
 from __future__ import annotations
 from msplatform.assembly.models.oa_mr import resolve_oa_mr_direct_pose
-from msplatform.assembly.resolve_assembly import validate_composition_plan_contract
+from msplatform.contracts.machine_contracts import validate_composition_plan_contract
 from msplatform.adapters.simion.mr_geometry import resolve_mr_geometry as resolve_geometry
 from msplatform.adapters.simion.two_zone_electrodes import resolve_closed_two_zone_electrodes
 from msplatform.components.orthogonal_accelerator.assembly_interface import resolve_assembly_interface as resolve_oa_assembly_interface

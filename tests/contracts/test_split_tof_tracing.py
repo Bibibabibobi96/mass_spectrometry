@@ -6,7 +6,7 @@ import subprocess
 import unittest
 from unittest.mock import patch
 
-from msplatform.adapters.simion.tracing_collection import _collect_tracing_logs
+from msplatform.applications.simion_tracing_execution import collect_tracing_observations
 from msplatform.adapters.simion.tracing_observations import read_plane_observations
 from msplatform.adapters.simion.tracing_program import _instrument_plane_observations
 from msplatform.adapters.simion.tracing_execution import _split_tracing_contract
@@ -333,7 +333,7 @@ cross(.5,1);cross(2,4)
                              'status,Fly completed. 2 splats, 0.1 seconds\n', encoding='utf8')
             second.write_text(native_particle(1, 103) +
                               'status,Fly completed. 1 splats, 0.1 seconds\n', encoding='utf8')
-            result = _collect_tracing_logs([first, second], source_rows=rows, source_provenance={},
+            result = collect_tracing_observations([first, second], source_rows=rows, source_provenance={},
                 flight=dict(tracing_kind='split_oa_tof', detector_instance=9, pulse=dict(mode='held_off')),
                 batches=batches)
             self.assertTrue(result['native_complete'])
@@ -341,7 +341,7 @@ cross(.5,1);cross(2,4)
             self.assertEqual(result['census']['terminal_taxonomy']['category_counts'], {'timeout_splat': 3})
             second.write_text('status,Fly completed. 1 splats, 0.1 seconds\n', encoding='utf8')
             with self.assertRaises(ValueError):
-                _collect_tracing_logs([first, second], source_rows=rows, source_provenance={},
+                collect_tracing_observations([first, second], source_rows=rows, source_provenance={},
                     flight=dict(tracing_kind='split_oa_tof', detector_instance=9, pulse=dict(mode='held_off')),
                     batches=batches)
 

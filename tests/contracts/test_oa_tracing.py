@@ -129,7 +129,7 @@ class OaTracingTests(unittest.TestCase):
         with self.assertRaises(ValueError):oa_plan(particles=packet)
 
     def test_actual_oa_program_plane_recrossing_and_cut_preserve_accepted_endpoints(self):
-        from msplatform.adapters.simion.rf_tracing_collection import collect_rf_tracing_logs
+        from msplatform.applications.simion_tracing_execution import collect_rf_tracing_logs
         compiled,model,packet,clocks,propagation,numerics=oa_tracing_case()
         component=compiled.frontend_geometry['composition_plan']['components']['two']
         port=component['ports']['axial_exit']
@@ -186,7 +186,7 @@ class OaTracingTests(unittest.TestCase):
                     self.assertFalse(collected['census']['unknown_is_loss'])
 
     def test_actual_oa_collector_preserves_unknown_deadline_and_original_mother(self):
-        from msplatform.adapters.simion.rf_tracing_collection import collect_rf_tracing_logs
+        from msplatform.applications.simion_tracing_execution import collect_rf_tracing_logs
         _,model,_,plan=oa_plan()
         controls=render_rf_controls(model,plan,assets={},native_sources={})
         lines=['RF_DYNAMICS_V1: {"grouped":1,"repulsion":"none","relativity":0,"segment_global":1}']

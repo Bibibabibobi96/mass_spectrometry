@@ -158,7 +158,7 @@ print('ACTUAL_PROGRAM_PLACED_GAS=PASS')
         from types import SimpleNamespace
         from unittest.mock import patch
         from msplatform.adapters.simion.terminal_recording import append_terminal_recorder
-        from msplatform.adapters.simion.tracing_collection import collect_tracing_logs
+        from msplatform.applications.simion_tracing_execution import collect_tracing_logs
         from msplatform.applications.simion_tracing_execution import _publish_split_particle_data
         from msplatform.results.particle_data import read_particle_data
         controls=render_rf_controls(model,plan,assets={},native_sources={})
@@ -199,7 +199,7 @@ print('ACTUAL_PROGRAM_PLACED_GAS=PASS')
 
     def _g13_rendered_samples(self, root, model, packet, clocks, propagation, numerics, request, base_plan, stub, re):
         from msplatform.adapters.simion.tracing_units import partition_tracing_units, slice_tracing_plan
-        from msplatform.adapters.simion.rf_tracing_collection import collect_rf_tracing_logs
+        from msplatform.applications.simion_tracing_execution import collect_rf_tracing_logs
         unit_plan=copy.deepcopy(base_plan);unit_plan.update(partition_tracing_units(unit_plan,unit_size=1))
         reversed_units=[slice_tracing_plan(unit_plan,unit) for unit in reversed(unit_plan['units'])]
         self.assertEqual([[row['particle_id'] for row in part['rows']] for part in reversed_units],[[91],[7]])

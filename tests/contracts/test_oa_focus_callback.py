@@ -271,7 +271,7 @@ obs.initialize();obs.tstep_adjust();assert(ion_time_step>0 and ion_time_step<10)
             self.assertEqual(result.stdout.count('PLANE_OBSERVATION_V1:'), 2)
             log = Path(directory) / 'inert-stdout.log'
             log.write_text(result.stdout+'status,Fly completed. 1 splats\n', encoding='utf8')
-            from msplatform.adapters.simion.rf_tracing_collection import collect_rf_tracing_logs
+            from msplatform.applications.simion_tracing_execution import collect_rf_tracing_logs
             collected = collect_rf_tracing_logs([log], source_rows={state['particle_id']:state},
                 source_provenance=plan['source_provenance'], flight=plan['flight'], batches=[dict(
                     source_row_range=[1,1], expected_particle_ids=[state['particle_id']], build_metadata=controls['build_metadata'])])

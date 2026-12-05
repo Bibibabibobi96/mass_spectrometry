@@ -250,7 +250,7 @@ class StaticWorldModelTests(unittest.TestCase):
             path.write_text(coverage,encoding='utf-8');child=subprocess.run([str(lua),str(path)],cwd=directory,capture_output=True,text=True,timeout=30)
             self.assertEqual(child.returncode,0,child.stderr);self.assertIn('COVERAGE_PASS',child.stdout)
         import json
-        from msplatform.adapters.simion.tracing_collection import collect_tracing_logs
+        from msplatform.applications.simion_tracing_execution import collect_tracing_logs
         lines=['RF_DYNAMICS_V1: {"grouped":1,"repulsion":"none","relativity":0,"segment_global":1}']
         for ion,state in enumerate(plan['rows'],1):
             row=dict(event='source_release',reason='none',particle_id=state['particle_id'],ion=ion,instrument_time_us=state['instrument_time_us'],mass_amu=state['mass_amu'],charge_state=state['charge_state'],instance=1)

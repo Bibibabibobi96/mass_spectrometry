@@ -121,7 +121,7 @@ class MRProviderTrialTransportTests(unittest.TestCase):
         self.assertEqual(__import__('hashlib').sha256(witness_path.read_bytes()).hexdigest(),
                          '2eb1532b9dd0c4f9454c9754b9477eb014e4201e347e7dc13c459b17d089902c')
         from msplatform.contracts.machine_contracts import ContractError
-        from msplatform.assembly.resolve_assembly import validate_composition_plan_contract
+        from msplatform.contracts.machine_contracts import validate_composition_plan_contract
         with self.assertRaises(ContractError):
             validate_composition_plan_contract(legacy)
         # Only the current plan and its byte-preserving JSON readback execute.

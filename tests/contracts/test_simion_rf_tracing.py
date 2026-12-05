@@ -97,7 +97,7 @@ class RfTracingTests(unittest.TestCase):
 
     @unittest.skipUnless(LUA.is_file(),'plain Lua interpreter unavailable')
     def test_callback_permissions_and_outside_instance_terminal_keep_full_mother(self):
-        from msplatform.adapters.simion.rf_tracing_collection import collect_rf_tracing_logs
+        from msplatform.applications.simion_tracing_execution import collect_rf_tracing_logs
         _,model,_,plan=plan_case()
         controls=render_rf_controls(model,plan,assets={},native_sources={})
         stub='''local current='load'
@@ -397,7 +397,7 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
             self.assertNotIn('refine',str([op['arguments'] for op in projected.operations]).lower())
     @unittest.skipUnless(LUA.is_file(),'plain Lua interpreter unavailable')
     def test_rf_program_plane_recrossing_cap_and_cut_keep_accepted_endpoint(self):
-        from msplatform.adapters.simion.rf_tracing_collection import collect_rf_tracing_logs
+        from msplatform.applications.simion_tracing_execution import collect_rf_tracing_logs
         compiled,model,packet,clocks,propagation,numerics=rf_tracing_case()
         component=compiled.frontend_geometry['composition_plan']['components']['first']
         port=component['ports']['mechanical_exit']
@@ -475,7 +475,7 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
         self.assertLessEqual(step,.01)
 
     def test_collector_preserves_unknown_and_deadline_endpoints_without_calling_tof_taxonomy(self):
-        from msplatform.adapters.simion.rf_tracing_collection import collect_rf_tracing_logs
+        from msplatform.applications.simion_tracing_execution import collect_rf_tracing_logs
         _,model,_,plan=plan_case()
         controls=render_rf_controls(model,plan,assets={},native_sources={})
         lines=['RF_DYNAMICS_V1: {"grouped":1,"repulsion":"none","relativity":0,"segment_global":1}']

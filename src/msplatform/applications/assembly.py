@@ -1,6 +1,7 @@
 """Compile and verify explicit current assembly files through the sole physical compiler."""
 from pathlib import Path
-from msplatform.assembly.resolve_assembly import compile_assembly_layout,validate_composition_plan_contract
+from msplatform.assembly.resolve_assembly import compile_assembly_layout
+from msplatform.contracts.machine_contracts import validate_composition_plan_contract
 from msplatform.contracts.machine_contracts import ContractError
 from msplatform.inputs.assembly import capture_assembly_sources,capture_recorded_assembly_sources
 from msplatform.io.file_identity import guarded_file_identity

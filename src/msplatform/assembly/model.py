@@ -9,7 +9,8 @@ from typing import Any
 from msplatform.contracts.machine_contracts import ContractError
 from msplatform.components.model import ResolvedComponent
 from msplatform.components.catalog import _from_provider
-from .resolve_assembly import compile_assembly_layout, validate_composition_plan_contract
+from .resolve_assembly import compile_assembly_layout
+from msplatform.contracts.machine_contracts import validate_composition_plan_contract
 
 
 @dataclass(frozen=True, init=False)
