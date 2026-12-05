@@ -1,0 +1,45 @@
+diff --git a/tests/assembly/single_reflection/test_single_reflection_geometry.py b/tests/assembly/single_reflection/test_single_reflection_geometry.py
+index fbf23b4311fff88cdd7e038bf9fd30961a8155a5..51a4202544a1a743c0baa964cadef1c04a57a5d5 100644
+--- a/tests/assembly/single_reflection/test_single_reflection_geometry.py
++++ b/tests/assembly/single_reflection/test_single_reflection_geometry.py
+@@ -35,17 +35,21 @@
+         source['design']['drive'].update(dc_amplitude_V_per_group=float(index + 1),
+             frequency_Hz=1000000. + index * 100000., phase_rad=.1 * (index + 1))
+         parts[name] = components.resolve_component(source)
+-        rows.append(dict(instance_id=name, project_id='rf_multipole_ion_optics', transform=dict(
++        rows.append(dict(instance_id=name, component_id='rf_multipole_ion_optics', transform=dict(
+             schema_version=1, role='rigid_transform',
+             from_frame_id=parts[name].assembly_interface['local_frame_id'], to_frame_id='world',
+             rotation=[[1,0,0],[0,1,0],[0,0,1]], translation_mm=[0.,0.,80.6 * index])))
+-    recipe = dict(schema_version=3, role='assembly_composition', integration_id='geometry_kernel_test', assembly_frame_id='world', position_tolerance_mm=1e-6,
++    composition = dict(schema_version=5, role='assembly_composition', assembly_definition_id='instrument_assembly',
++        assembly_frame_id='world', position_tolerance_mm=1e-6,
+         angular_tolerance_rad=1e-6, instances=list(reversed(rows)) if reverse else rows,
+         connections=[dict(connection_id='join_' + str(i),
+             upstream=dict(instance_id=names[i], port_id='mechanical_exit'),
+             downstream=dict(instance_id=names[i+1], port_id='mechanical_entrance'), gap_mm=1.,
+-            coupling_mode='monolithic_joint_solve') for i in range(len(names)-1)])
+-    product = assembly.assemble(recipe, parts)
++            coupling_mode='monolithic_joint_solve') for i in range(len(names)-1)],
++        containments=[])
++    product = assembly.assemble(composition, parts)
++    if product.composition_plan['schema_version'] != 9:
++        raise AssertionError('authoring must produce the current v9 composition plan')
+     snapshot = dict(composition_plan=product.composition_plan,
+                     components_resolved=product.components_resolved, components_source=product.components_source)
+     members = assembly_geometry_members(snapshot)
+@@ -134,10 +138,10 @@
+ 
+     def test_current_generic_conductor_overlap_is_refused(self):
+         product, _, numerics = current_rf_chain()
+-        recipe = product.composition_plan['composition']
+-        recipe['connections'] = []
+-        recipe['instances'][1]['transform']['translation_mm'] = [0.,0.,0.]
+-        overlap = assembly.assemble(recipe, product.components)
++        composition = product.composition_plan['composition']
++        composition['connections'] = []
++        composition['instances'][1]['transform']['translation_mm'] = [0.,0.,0.]
++        overlap = assembly.assemble(composition, product.components)
+         message = 'independent conductor solids overlap' if importlib.util.find_spec('cadquery') else 'optional cad-step'
+         with self.assertRaisesRegex((ValueError, RuntimeError), message):
+             compile_assembly_geometry(overlap, numerics=numerics)
