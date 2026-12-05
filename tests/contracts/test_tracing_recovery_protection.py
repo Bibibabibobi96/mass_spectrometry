@@ -45,10 +45,18 @@ class TracingRecoveryBoundaryTests(unittest.TestCase):
 
 @unittest.skipUnless(os.name == "nt", "Windows file identity guard is required")
 class TracingRecoveryProtectionTests(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory(prefix="tracing-host-")))
+        self.ledger = root / "private-host.sqlite3"
+        self.enterContext(patch.dict(os.environ, {
+            "MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH": str(self.ledger),
+            "MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN": "",
+            "MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID": "",
+            "MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE": "",
+        }))
+
     def test_failed_and_interrupted_units_are_held_and_revalidated(self):
-        ledger = Path("C:/Users/Liao/mass_spectrometry/artifacts/platform/host_resources.sqlite3")
-        if not ledger.is_file():
-            self.skipTest("shared host ledger is unavailable")
+        ledger = self.ledger
         from tests.contracts import test_simion_tracing_execution as fixture
         case = fixture.TracingExecutionPlanTests()
         case.setUp()
@@ -75,9 +83,7 @@ class TracingRecoveryProtectionTests(unittest.TestCase):
                             pass
 
     def test_shared_input_output_identity_is_consistent_and_existing(self):
-        ledger = Path("C:/Users/Liao/mass_spectrometry/artifacts/platform/host_resources.sqlite3")
-        if not ledger.is_file():
-            self.skipTest("shared host ledger is unavailable")
+        ledger = self.ledger
         from tests.contracts import test_simion_tracing_execution as fixture
         from tests.contracts.test_support import tracing_recovery_store_fixture as store_fixture
         case = fixture.TracingExecutionPlanTests()

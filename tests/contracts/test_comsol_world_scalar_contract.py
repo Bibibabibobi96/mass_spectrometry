@@ -195,9 +195,15 @@ class SourceProtectionTests(unittest.TestCase):
         import json
         from types import SimpleNamespace
         from msplatform.io.manifest_records import file_record
-        path=Path(r'C:\Users\Liao\mass_spectrometry\artifacts\batch_b_comsol_split_small_20261127\artifacts\assemblies\instrument_assembly\runs\20261127_023910__analysis__comsol__basis-recovery-e7a42a44d31e\run_manifest.json')
-        if not path.is_file():
-            self.skipTest('local managed basis is not present')
+        import os
+        manifest = os.environ.get('MASS_SPECTROMETRY_RECOVERED_BASIS_MANIFEST')
+        required = os.environ.get('MASS_SPECTROMETRY_REQUIRE_RECOVERED_BASIS') == '1'
+        if not manifest:
+            if required:
+                self.fail('required recovered basis manifest is not configured')
+            self.skipTest('NOT_EXECUTED: recovered basis manifest is not configured')
+        path = Path(manifest)
+        self.assertTrue(path.is_file(), 'configured recovered basis manifest is missing')
         document=json.loads(path.read_text(encoding='utf8'))
         for name in ('background','on'):
             product=document['products'][name]

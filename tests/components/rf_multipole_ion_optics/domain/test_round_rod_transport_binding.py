@@ -240,7 +240,7 @@ class CurrentRoundRodScreenTests(unittest.TestCase):
         contract=json.loads((PROJECT/'variants/hexapole/config/round_rod_field_screen.json').read_text(encoding='utf-8'))
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary);workspace=root/'workspace';workspace.mkdir()
-            host=Path('C:/Users/Liao/mass_spectrometry/artifacts/platform/host_resources.sqlite3')
+            host=root/'private-host.sqlite3'
             policy=root/'stage.json'
             limits={'wall_clock_seconds':120,'transient_run_directory_bytes':20000000,'process_tree_working_set_bytes':2000000000,'minimum_system_available_memory_bytes':1,'compact_final_retained_bytes':10000000,'automatic_retry_count':0}
             retention={'policy_version':1,'class':'solver_review','reason':'software fixture'}
@@ -273,7 +273,10 @@ with open(out,'w',newline='',encoding='utf-8') as f:
             argv=['rf-round-rod-field','--design-profile-id','hexapole_no_acceleration_full_length',
                   '--field-screen',str(author),'--host-context',str(host_context),'--artifact-root',str(root/'store'),
                   '--run-id','20261203_120001__test__python__round-rod-field']
-            with patch.dict(os.environ,{'MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH':str(host)}), patch.object(app,'solve_screen',side_effect=inert),redirect_stdout(capture):
+            with patch.dict(os.environ,{'MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH':str(host),
+                    'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN':'',
+                    'MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID':'',
+                    'MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE':''}), patch.object(app,'solve_screen',side_effect=inert),redirect_stdout(capture):
                 self.assertEqual(main(argv),0)
             result=json.loads(capture.getvalue())
             self.assertEqual(result['status'],'success')
