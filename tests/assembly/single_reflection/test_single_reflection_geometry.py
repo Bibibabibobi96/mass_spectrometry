@@ -20,6 +20,7 @@ from msplatform import assembly, components, examples
 from msplatform.adapters.simion.gem_domain import _numerical_box, render_frontend_domain
 from msplatform.components.geometry_members import assembly_geometry_members
 from msplatform.components.shape_query import query_members
+from msplatform.contracts.machine_contracts import ContractError
 from msplatform.contracts.rigid_transform import RigidTransform, FramedPosition
 from tests.assembly.single_reflection.test_support.legacy_fields import load_field_case
 from tests.assembly.single_reflection.test_support.legacy_transport import load_transport_case
@@ -83,6 +84,23 @@ class CurrentAssemblyGeometryTests(unittest.TestCase):
         import importlib
         with self.assertRaises(ModuleNotFoundError):
             importlib.import_module('msplatform.backends.simion.geometry')
+
+    def test_current_assembly_rejects_retired_author_documents(self):
+        _, product = current_split()
+        recorded = load_transport_case('program_octupole')['geometry']['composition_plan']['recipe']
+        self.assertEqual(recorded['schema_version'], 1)
+        self.assertEqual(recorded['role'], 'assembly_recipe')
+        with self.assertRaisesRegex(ContractError, 'is not valid under any of the given schemas'):
+            assembly.assemble(recorded, product.components)
+
+        rf_product, _, _ = current_rf_chain()
+        former = copy.deepcopy(rf_product.composition_plan['composition'])
+        former.update(schema_version=3, integration_id=former.pop('assembly_definition_id'))
+        former.pop('containments')
+        for instance in former['instances']:
+            instance['project_id'] = instance.pop('component_id')
+        with self.assertRaisesRegex(ContractError, 'is not valid under any of the given schemas'):
+            assembly.assemble(former, rf_product.components)
 
     def test_three_rf_generic_geometry_and_distinct_physical_drives(self):
         from msplatform.components.rf_multipole.drive import scientific_multipole_drive
