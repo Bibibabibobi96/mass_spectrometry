@@ -153,6 +153,7 @@ class FocusFlightCalculationTests(unittest.TestCase):
         action_root = self.root/'foreign cwd'/'private stage'
         outputs, source_inputs, accounted = {}, {}, []
         session = SimpleNamespace(input_dir=action_root/'inputs', artifact_run_dir=action_root,
+            result_dir=action_root/'results', log_dir=action_root/'logs',
             add_input=source_inputs.__setitem__, canonical_path=Path,
             declare_file=lambda path, role: outputs.setdefault(str(path), role) and path,
             _account_store_growth=lambda primary: accounted.append(primary))
@@ -168,9 +169,17 @@ class FocusFlightCalculationTests(unittest.TestCase):
             runtime.write_bytes(b'VENDOR_WRITE')
             self.assertEqual(controller.read_bytes(), b'INERT_NOT_NATIVE')
             self.assertFalse(any(str(runtime.parent) in record['path'] for record in source_records))
+            wire = arguments['EventsWire']
+            self.addCleanup(wire.parent.rmdir)
+            self.assertFalse(wire.is_relative_to(action_root))
+            self.assertFalse(wire.exists())
             summary = write(action_root/'summary.json', dict(status='candidate_complete'))
+            observations = write(session.result_dir/'focus_observations.parquet', dict(inert=True))
+            receipt = write(session.log_dir/'focus_fly_process.json', dict(inert=True))
+            stderr = write(session.log_dir/'focus.stderr.log', dict(inert=True))
             write(action_root/'results/action_publication.json',
-                  dict(role='oa_focus_action_publication', outputs=[str(summary)]))
+                  dict(role='oa_focus_action_publication', outputs=list(map(str,
+                        (summary, observations, receipt, stderr)))))
 
         def submit_action(_context, **kwargs):
             return kwargs['action'](session)

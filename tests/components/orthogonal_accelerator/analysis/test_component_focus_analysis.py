@@ -346,7 +346,7 @@ $analysisCalls=@($ast.FindAll({param($n)$n-is[Management.Automation.Language.Com
  @($n.CommandElements|Where-Object{$_-is[Management.Automation.Language.StringConstantExpressionAst]-and$_.Value-eq'msplatform.applications.oa_focus_results'}).Count},$true))
 if($analysisCalls.Count-ne1){throw 'Expected one actual frozen analysis call'}
 $family=Join-Path $Root 'parent';$generation=Join-Path $Root 'generation';$controller=Join-Path $Root 'private controller.pa0'
-$summary=Join-Path $Root 'summary.json';$analysis=Join-Path $Root 'analysis.json'
+$summary=Join-Path $Root 'summary.json';$analysis=Join-Path $Root 'analysis.json';$observationTable=Join-Path $Root 'focus_observations.parquet'
 $releaseReceipt=$Receipt;$runCampaign=$Campaign
 $focusPython=@{code_root=(Join-Path $Root 'frozen code');origins_path=(Join-Path $Root 'origins.json')}
 $analysisResult=@{status='candidate_incomplete'};$result=@{cache_key='fixture-key';generation_sha256='fixture-generation'}
@@ -380,7 +380,8 @@ finally {$guard.Dispose()}
         self.assertEqual(summary["status"], "candidate_incomplete")
         arguments = observed["analysis"]["arguments"]
         self.assertEqual(arguments, ["--component-contract", str(self.root / "frozen code/src/msplatform/components/orthogonal_accelerator/component_contract.json"), "--events", str(events), "--release-receipt", str(self.receipt),
-                                    "--campaign", str(self.campaign), "--output", str(self.root / "analysis.json")])
+                                    "--campaign", str(self.campaign), "--output", str(self.root / "analysis.json"),
+                                    "--observations", str(self.root / "focus_observations.parquet")])
         self.assertEqual(observed["analysis"]["code_root"], str(self.root / "frozen code"))
         self.assertEqual(observed["analysis"]["python"], sys.executable)
         frozen_contract = self.root / "frozen code/src/msplatform/components/orthogonal_accelerator/component_contract.json"

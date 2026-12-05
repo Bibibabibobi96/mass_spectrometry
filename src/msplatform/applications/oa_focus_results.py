@@ -16,11 +16,11 @@ from msplatform.components.orthogonal_accelerator.focus_result import analyze_fo
 from msplatform.components.orthogonal_accelerator.focus_campaign import ComponentFocusError,_finite,validate_campaign,geometry_profile_identity
 from msplatform.particle_release.release import validate_materialized_release
 from msplatform.io.file_identity import file_sha256
-from msplatform.adapters.simion.oa_focus_events import _events
+from msplatform.adapters.simion.oa_focus_events import _events, read_observation_wire
 from msplatform.execution.owner import store_growth_accountant
 from msplatform.io.file_identity import guarded_file_identity
 from msplatform.results.particle_data import read_particle_data
-from msplatform.results.oa_focus import guard_focus_analysis,read_focus_source_projection
+from msplatform.results.oa_focus import guard_focus_analysis, read_focus_source_projection, write_focus_observations
 
 # These immutable native source members precede all versioned cold interpretation.
 _NAMES = ('resolved.json','oa_focus_campaign.json','oa_focus_component_contract.json',
@@ -199,21 +199,33 @@ def _source_rows(receipt_path: Path, campaign: dict[str, Any]) -> tuple[dict[int
     return result, receipt
 
 
-def analyze(event_csv_path,release_receipt_path,campaign_path,*,geometry_profile):
-    """Read exact native observations and admitted original source, then apply component science."""
+def analyze(event_csv_path,release_receipt_path,campaign_path,*,geometry_profile, observations_path=None):
+    """Interpret the native observation wire, optionally sealing the admitted typed product."""
     campaign=_load_campaign(campaign_path,geometry_profile=geometry_profile)
     sources,release=_source_rows(release_receipt_path,campaign)
-    events=_events(event_csv_path)
-    return analyze_recorded_focus_events(events,sources,campaign,
-        mother_particle_count=release['mother_particle_count'],geometry_profile=geometry_profile,
-        identity=dict(geometry_profile_sha256=geometry_profile_identity(geometry_profile),
-            campaign_sha256=file_sha256(campaign_path).lower(),release_receipt_sha256=file_sha256(release_receipt_path).lower(),
-            release_state_table_sha256=release['state_table']['sha256'],event_csv_sha256=file_sha256(event_csv_path).lower()))
+    identity=dict(geometry_profile_sha256=geometry_profile_identity(geometry_profile),
+        campaign_sha256=file_sha256(campaign_path).lower(),release_receipt_sha256=file_sha256(release_receipt_path).lower(),
+        release_state_table_sha256=release['state_table']['sha256'])
+    def observed_result(events, wire_sha256):
+        return analyze_recorded_focus_events(events,sources,campaign,
+            mother_particle_count=release['mother_particle_count'],geometry_profile=geometry_profile,
+            identity=dict(identity,event_csv_sha256=wire_sha256))
+    if observations_path is None:
+        return observed_result(_events(event_csv_path), file_sha256(event_csv_path).lower())
+    with guarded_file_identity(event_csv_path) as wire:
+        wire_record=dict(path=str(Path(event_csv_path).resolve(strict=True)),
+                         bytes=wire.bytes_count, sha256=wire.sha256)
+        events, ordered=read_observation_wire(event_csv_path, expected_record=wire_record)
+        result=observed_result(events, wire.sha256.lower())
+        result["observation_product"]=write_focus_observations(observations_path, ordered,
+            wire_sha256=wire.sha256.lower(), wire_bytes=wire.bytes_count)
+        return result
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--events", required=True, type=Path)
+    parser.add_argument("--observations", type=Path)
     parser.add_argument("--release-receipt", required=True, type=Path)
     parser.add_argument("--campaign", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
@@ -222,7 +234,8 @@ def main() -> int:
     try:
         campaign = json.loads(args.campaign.read_text(encoding="utf-8"))
         profile = json.loads(args.component_contract.read_text(encoding="utf-8"))["geometry_profiles"][campaign["geometry_profile_id"]]
-        result = analyze(args.events, args.release_receipt, args.campaign, geometry_profile=profile)
+        result = analyze(args.events, args.release_receipt, args.campaign, geometry_profile=profile,
+                         observations_path=args.observations)
     except (OSError, ValueError, KeyError, TypeError) as error:
         print(f"ACCELERATOR_COMPONENT_FOCUS_ANALYSIS=FAIL ERROR={error}")
         return 1

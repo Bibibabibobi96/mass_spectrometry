@@ -6,7 +6,40 @@ import json
 import base64
 import copy
 import hashlib
-from msplatform.io.file_identity import guarded_file_identity
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+from msplatform.io.file_identity import guarded_file_identity, publish_new_file
+from msplatform.io.manifest_records import file_record
+
+
+def write_focus_observations(path, rows, *, wire_sha256, wire_bytes):
+    """Seal the actually observed records without inventing terminal state or trajectories."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    path = Path(path)
+    if path.suffix != '.parquet' or not rows:
+        raise ValueError('focus observations require a nonempty Parquet table')
+    schema = pa.schema([pa.field('event_kind', pa.string(), nullable=False),
+        pa.field('particle_id', pa.int64(), nullable=False),
+        pa.field('code', pa.float64()), pa.field('t_us', pa.float64(), nullable=False),
+        *(pa.field(f'{axis}_mm', pa.float64(), nullable=False) for axis in 'xyz'),
+        *(pa.field(f'v{axis}_mm_us', pa.float64()) for axis in 'xyz')],
+        metadata={b'msplatform': json.dumps(dict(
+            schema_version=1, role='oa_focus_observations', position_unit='mm',
+            velocity_unit='mm/us', time_unit='us', time_semantics='instrument_clock',
+            z_origin='local_exit', native_wire=dict(bytes=wire_bytes, sha256=wire_sha256)),
+            sort_keys=True).encode('utf-8')})
+    table = pa.Table.from_pylist(rows, schema=schema)
+    with NamedTemporaryFile(dir=path.parent, prefix='.focus-observations-', suffix='.partial', delete=False) as stream:
+        pending = Path(stream.name)
+    try:
+        pq.write_table(table, pending)
+        publish_new_file(pending, path)
+    finally:
+        pending.unlink(missing_ok=True)
+    return dict(file_record(path, 'required_evidence', recorded_path=Path(path.name)), rows=table.num_rows)
 
 
 @contextmanager

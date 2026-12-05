@@ -15,6 +15,7 @@ import time
 import json
 from importlib.resources import files
 from pathlib import Path
+from tempfile import mkdtemp
 
 from msplatform.adapters.simion.oa_focus_flight import fly
 from msplatform.applications.oa_focus_model import prepare_focus_plan
@@ -149,7 +150,12 @@ def _execute(session, *, arguments, limits, records, script, launcher_record, im
     records = [*records, *frozen_code]
     try:
         controller = _copy_focus_flight_runtime(session, runtime_records, limits=limits)
-        arguments = dict(arguments, RuntimeControllerPath=controller)
+        private_wire_dir = Path(mkdtemp(prefix='oa-focus-native-wire-')).resolve()
+        if private_wire_dir.is_relative_to(session.artifact_run_dir.resolve()):
+            private_wire_dir.rmdir()
+            raise ValueError('Focus native wire directory must be outside the published run')
+        arguments = dict(arguments, RuntimeControllerPath=controller,
+                         EventsWire=private_wire_dir/'events.csv')
         fly(session, script=script, arguments=arguments, limits=limits,
             source_records=records, role='SIMION', launcher_record=launcher_record)
         publication_path = session.artifact_run_dir/'results/action_publication.json'
@@ -157,15 +163,24 @@ def _execute(session, *, arguments, limits, records, script, launcher_record, im
         if publication.get('role') != 'oa_focus_action_publication' or not isinstance(publication.get('outputs'), list):
             raise ValueError('focus action did not publish its explicit output list')
         outputs = [session.canonical_path(path) for path in publication['outputs']]+[publication_path]
+        required = {session.canonical_path(path) for path in (session.result_dir/'focus_observations.parquet',
+                    session.log_dir/'focus_fly_process.json', session.log_dir/'focus.stderr.log')}
+        if not required <= set(outputs) or any(
+                path.name == 'component_focus.events.csv' for path in outputs):
+            raise ValueError('Focus action must publish typed observations and actual Fly stop evidence')
         _declare(session, outputs)
         return dict(status='success', summary=_read(session.artifact_run_dir/'summary.json'),
             output_paths=outputs, required_output_paths=outputs, retention_preserve_paths=[], manifest_extra_fields={})
     except BaseException as failure:
-        outputs = [session.artifact_run_dir/'summary.json']
+        summary_path = session.artifact_run_dir/'summary.json'
+        outputs = [summary_path] if summary_path.is_file() else []
         for name in ('results', 'simion'):
             root = session.artifact_run_dir/name
             if root.is_dir():
-                outputs.extend(p for p in root.rglob('*') if p.is_file() and p.name != 'execution_completion.json')
+                outputs.extend(p for p in root.rglob('*') if p.is_file() and
+                    p.name not in {'execution_completion.json', 'component_focus.events.csv'})
+        outputs.extend(path for path in (session.log_dir/'focus.log', session.log_dir/'focus.stderr.log',
+                                        session.log_dir/'focus_fly_process.json') if path.is_file())
         outputs = list(dict.fromkeys(outputs))
         _declare(session, outputs)
         failure.failure_output_paths = outputs
@@ -194,7 +209,9 @@ def fly_focus(request, *, context, artifact_store, run_id):
         from msplatform.adapters.simion import oa_focus_flight as native_flight
         implementation_records = [file_record(path, 'required_evidence') for path in
             (Path(__file__).resolve(), Path(native_flight.__file__).resolve(),
-             script.with_name('focus_python.ps1').resolve(strict=True))]
+             script.with_name('focus_python.ps1').resolve(strict=True),
+             Path(str(files('msplatform.execution').joinpath(
+                 'resources/resource_process_support.ps1'))).resolve(strict=True))]
         for record in implementation_records:
             _hold(stack, record)
         arguments = dict(RunId=run_id, PABuildRunPath=parent.parent,

@@ -73,11 +73,13 @@ function segment.initialize_run()
  previous_state={};terminal_written={};focus_written={};exit_written={}
  exit_plane=TestPlane(0,0,point.local_exit_z_mm,0,0,-1,function() end)
  focus_plane=TestPlane(0,0,point.focus_plane_local_z_mm,0,0,-1,function() end)
- event_file=CSV.open('component_focus.events.csv',{'kind','ion','code','t_us','x_mm','y_mm','z_mm','vx_mm_us','vy_mm_us','vz_mm_us'},12)
+ local wire=os.getenv('MSPLATFORM_OA_FOCUS_EVENTS_WIRE')
+ assert(wire and wire~='','OA focus private event wire is required')
+ event_file=CSV.open(wire,{'kind','ion','code','t_us','x_mm','y_mm','z_mm','vx_mm_us','vy_mm_us','vz_mm_us'},12)
  event_file:flush()
  local pa=simion.wb.instances[1].pa;pa:fast_adjust(point.voltages)
  sim_trajectory_quality=point.trajectory_quality
- print('ACCELERATOR_COMPONENT_FOCUS status=prototype runtime_fast_adjust=true pa_save=false event_csv=component_focus.events.csv')
+ print('ACCELERATOR_COMPONENT_FOCUS status=prototype runtime_fast_adjust=true pa_save=false private_event_wire=true')
 end
 function segment.efield_adjust()
  local z=ion_pz_mm

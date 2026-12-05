@@ -3285,13 +3285,16 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:applications/(?:oa_focus_results|oa_focus_adjustment|oa_focus_flight)|adapters/simion/oa_focus_(?:source|events)|results/oa_focus|compute/oa_focus|components/orthogonal_accelerator/focus_(?:source|result|voltage_adjustment))\\.py$", "reason": "explicit_oa_focus_analysis_changed"}],
-            "modules": ["tests/contracts/test_oa_focus_store_analysis.py", "tests/contracts/test_public_oa_focus_store.py", "tests/contracts/test_installed_scientific_core.py"],
+            "matches": [{"regex": "^src/msplatform/(?:applications/(?:oa_focus_results|oa_focus_adjustment|oa_focus_flight)|adapters/simion/oa_focus_(?:source|events|flight)|results/oa_focus|compute/oa_focus|components/orthogonal_accelerator/focus_(?:source|result|voltage_adjustment))\\.py$", "reason": "explicit_oa_focus_analysis_changed"}],
+            "modules": ["tests/contracts/test_oa_focus_store_analysis.py", "tests/contracts/test_public_oa_focus_store.py", "tests/contracts/test_installed_scientific_core.py",
+              "tests/components/orthogonal_accelerator/analysis/test_component_focus_observations.py"],
             "dependency_profile": "locked"
           },
           {
             "matches": [{"regex": "^src/msplatform/applications/resources/(?:component_focus_flight_action|focus_python)\\.ps1$", "reason": "oa_focus_frozen_stage_changed"}],
-            "modules": ["tests/components/orthogonal_accelerator/analysis/test_component_focus_frozen_python.py", "tests/components/orthogonal_accelerator/analysis/test_focus_flight_calculation.py", "tests/contracts/test_public_oa_focus_store.py"],
+            "modules": ["tests/components/orthogonal_accelerator/analysis/test_component_focus_frozen_python.py", "tests/components/orthogonal_accelerator/analysis/test_focus_flight_calculation.py", "tests/contracts/test_public_oa_focus_store.py",
+              "tests/components/orthogonal_accelerator/analysis/test_component_focus_fly_stop.py",
+              "tests/components/orthogonal_accelerator/analysis/test_component_focus_observations.py"],
             "dependency_profile": "locked"
           },
           {

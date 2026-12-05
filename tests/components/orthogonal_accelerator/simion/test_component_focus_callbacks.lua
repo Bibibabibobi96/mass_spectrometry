@@ -2,7 +2,8 @@
 -- Inert PA/stream adapters isolate callback behavior; no native Fly is claimed.
 local program=assert(arg[1],'production component_focus.lua is required')
 local library=assert(arg[2],'installed official testplanelib.lua is required')
-local real_loadfile,real_open=loadfile,io.open
+local real_loadfile,real_open,real_getenv=loadfile,io.open,os.getenv
+local private_wire='private fixture/component_focus.events.csv'
 local writer_source=program:gsub("component_focus%.lua$","scientific_event_csv.lua")
 assert(writer_source~=program,"production Program must be the canonical component_focus.lua")
 local rows
@@ -19,8 +20,12 @@ local function setup()
   end
   return real_loadfile(path)
  end
+ os.getenv=function(key)
+  if key=='MSPLATFORM_OA_FOCUS_EVENTS_WIRE' then return private_wire end
+  return real_getenv(key)
+ end
  io.open=function(path,mode)
-  assert(path=='component_focus.events.csv' and mode=='w')
+  assert(path==private_wire and mode=='w')
   return {write=function(self,text) rows[#rows+1]=text;return self end,flush=function() return true end,close=function() return true end}
  end
  simion={workbench_program=function() end,import=function(name)
@@ -72,5 +77,5 @@ ion_number=2;state(2,0.2,-1);segment.other_actions()
 ion_number=1;state(1.2,-0.1,-1);segment.other_actions()
 ion_number=2;ion_splat=0;state(2.4,-0.2,-1);segment.other_actions()
 assert(#events('focus')==2 and #events('source')==2,'interleaved particle identity')
-loadfile=real_loadfile;io.open=real_open
+loadfile=real_loadfile;io.open=real_open;os.getenv=real_getenv
 print('ACCELERATOR_COMPONENT_FOCUS_CALLBACKS=PASS cases=6 native_solver=false')

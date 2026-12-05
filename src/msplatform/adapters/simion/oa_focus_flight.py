@@ -31,6 +31,6 @@ def fly(session, *, script: Path, arguments: Mapping[str, Any],
         values = value if isinstance(value, (list, tuple)) else (value,)
         argv.extend(str(item) for item in values)
     session.run_process('action', executable=session.context.powershell_executable, arguments=argv,
-        role=role, stage='oa_focus_'+role.lower(), limits=limits,
+        role=role, stage='flight', limits=limits,
         immutable_input_records=[file_record(script, 'required_evidence'),
             file_record(transport, 'required_evidence'), frozen, *source_records])
