@@ -293,3 +293,29 @@ function Write-RfSimionPreparedFlyIdentity {
     }
     Write-RunJson -Path $Path -Value @{schema_version=1;role='multipole_simion_fly_physics';source_modules=$source;cases=@{$CaseName=$physical}} -Depth 20
 }
+
+function Write-RfSimionFieldCheckpoint {
+    param([Parameter(Mandatory)][string]$RunDirectory,[Parameter(Mandatory)][string]$IdentityPath,
+          [Parameter(Mandatory)][string]$IobPath,[Parameter(Mandatory)]$NativeOperations,
+          [Parameter(Mandatory)][string]$Python,[Parameter(Mandatory)][string]$RepoRoot)
+    $result=Invoke-RunToolRootContext -RepoRoot $RepoRoot -Operation {
+        $OutputEncoding=[Text.UTF8Encoding]::new($false)
+        $output=(ConvertTo-Json -InputObject @($NativeOperations|ForEach-Object{$_}) -Depth 30 -Compress)|& $Python -m msplatform.applications.rf_field_reuse write --run $RunDirectory --identity $IdentityPath --iob $IobPath
+        if($LASTEXITCODE-ne0){throw 'RF field checkpoint native completion or inventory is invalid.'}
+        ($output-join"`n")|ConvertFrom-Json -Depth 50
+    }
+    Seal-RfSimionCheckpointMembers -Checkpoint $result
+    return $result
+}
+
+function Read-RfSimionFieldCheckpoint {
+    param([Parameter(Mandatory)][string]$SourceRunPath,[Parameter(Mandatory)][string]$IdentityPath,
+          [Parameter(Mandatory)][string]$ProgramSourcePath,[Parameter(Mandatory)][string]$Python,
+          [Parameter(Mandatory)][string]$RepoRoot,[Parameter(Mandatory)][string]$TemplateIobPath,
+          [Parameter(Mandatory)][string]$TemplateConPath)
+    return Invoke-RunToolRootContext -RepoRoot $RepoRoot -Operation {
+        $output=& $Python -m msplatform.applications.rf_field_reuse read --run $SourceRunPath --identity $IdentityPath --program $ProgramSourcePath --template-iob $TemplateIobPath --template-con $TemplateConPath
+        if($LASTEXITCODE-ne0){throw 'RF field checkpoint source identity is invalid.'}
+        ($output-join"`n")|ConvertFrom-Json -Depth 50
+    }
+}

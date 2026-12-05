@@ -147,6 +147,7 @@ if($config.inputs.simion_field_producer_manifest-cne'producer-manifest'){throw '
             self.run_powershell(r'''
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 . (Join-Path $env:RF_TEST_REPO 'src/msplatform/adapters/simion/resources/simion_field_checkpoint_support.ps1')
+. (Join-Path $env:RF_TEST_REPO 'src/msplatform/applications/resources/rf_simion_run_inputs.ps1')
 $run=Join-Path $env:RF_TEST_ROOT '20261030_000000__sim__simion__field-producer'
 $native=[Collections.Generic.List[object]]::new()
 $native.Add(@{operation_id='refine';observation=@{exit_confirmed=$true;returncode=0;process_id=11;process_started_at_utc_ticks=123456}})

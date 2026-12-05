@@ -110,6 +110,7 @@ $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 . (Join-Path $env:RF_TEST_REPO 'src/msplatform/adapters/simion/resources/simion_execution.ps1')
 . (Join-Path $env:RF_TEST_REPO 'src/msplatform/execution/resources/rf_store_worker.ps1')
 . (Join-Path $env:RF_TEST_REPO 'src/msplatform/adapters/simion/resources/simion_field_checkpoint_support.ps1')
+. (Join-Path $env:RF_TEST_REPO 'src/msplatform/applications/resources/rf_simion_run_inputs.ps1')
 function Initialize-RfSimionPaBasis {throw 'valid predecessor field must not be refined'}
 $script:layouts=0
 function Initialize-RfSimionPreparedBatch {param($SimionExe,$RunDirectory,$IobPath,$Fly2Path,$IobBuilderScript,$ProgramSourcePath,$RunConfigLua,$InspectScript,$IobReport,$LogDir,$RfDriveKernelPath,$NativeOperations,$ControllerPath)

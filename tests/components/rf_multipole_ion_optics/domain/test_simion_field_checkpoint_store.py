@@ -97,11 +97,8 @@ $summary=@{schema_version=1;role='rf_native_field_checkpoint_smoke';status='succ
     def tearDown(self):
         self.temporary.cleanup()
 
-    def select_worker(self, name):
-        return self.worker if name == "rf_field_checkpoint_smoke.ps1" else self.real_resource(name)
-
     def run_smoke(self, stem="contract"):
-        with patch.object(checkpoint, "native_resource_path", side_effect=self.select_worker):
+        with patch.object(checkpoint, "_checkpoint_worker_path", return_value=self.worker):
             return checkpoint.run_field_checkpoint_diagnostic(self.context, artifact_store=self.store,
                 producer_run_id=_run_id("20261129_160000", stem + "-producer"),
                 consumer_run_id=_run_id("20261129_160001", stem + "-consumer"),
@@ -109,7 +106,7 @@ $summary=@{schema_version=1;role='rf_native_field_checkpoint_smoke';status='succ
 
     def test_store_only_contract_and_explicit_native_opt_in(self):
         source = (REPO / "src/msplatform/applications/rf_field_checkpoint.py").read_text(encoding="utf-8")
-        worker = self.real_resource("rf_field_checkpoint_smoke.ps1").read_text(encoding="utf-8")
+        worker = checkpoint._checkpoint_worker_path().read_text(encoding="utf-8")
         runtime_builder = self.real_resource("build_simion_runtime_iob.lua").read_text(encoding="utf-8")
         self.assertIn("pa_load_path = arg[5] or pa_path", runtime_builder)
         self.assertIn("instance.pa.path=pa_path", runtime_builder)
@@ -126,8 +123,11 @@ $summary=@{schema_version=1;role='rf_native_field_checkpoint_smoke';status='succ
                 self.assertIsNone(find_spec(name))
             except ModuleNotFoundError as error:
                 self.assertTrue(error.name and (name == error.name or name.startswith(error.name + ".")), error)
-        support = self.real_resource("rf_field_checkpoint_smoke.ps1").with_name("simion_field_checkpoint_support.ps1").read_text(encoding="utf-8")
-        self.assertEqual(support.count("-m msplatform.applications.rf_field_reuse "), 2)
+        adapter = self.real_resource("build_simion_runtime_iob.lua").with_name("simion_field_checkpoint_support.ps1").read_text(encoding="utf-8")
+        app = checkpoint._checkpoint_worker_path().with_name("rf_simion_run_inputs.ps1").read_text(encoding="utf-8")
+        self.assertNotIn("msplatform.applications", adapter)
+        self.assertEqual(app.count("-m msplatform.applications.rf_field_reuse "), 2)
+        self.assertIn("Seal-RfSimionCheckpointMembers", adapter)
         self.assertFalse(hasattr(checkpoint, "recover_checkpoint_finalization"))
         self.assertIn("claim_verified", source)
         self.assertIn("guarded_file_identity", source)
@@ -191,7 +191,7 @@ $summary=@{schema_version=1;role='rf_native_field_checkpoint_smoke';status='succ
                 def observe(session, operation, **kwargs):
                     observed.append(operation)
                     return original_process(session, operation, **kwargs)
-                with patch.object(checkpoint, "native_resource_path", side_effect=self.select_worker), \
+                with patch.object(checkpoint, "_checkpoint_worker_path", return_value=self.worker), \
                         patch.object(RunSession, "run_process", observe), self.assertRaises(Exception):
                     checkpoint.run_field_checkpoint_diagnostic(self.context, artifact_store=self.store,
                         producer_run_id=_run_id("20261129_160100", damage + "-producer"),
@@ -214,7 +214,7 @@ $summary=@{schema_version=1;role='rf_native_field_checkpoint_smoke';status='succ
             if Path(source).is_relative_to(self.store.root / "work") and Path(destination).is_relative_to(self.store.root / "runs"):
                 raise OSError("RF_CHECKPOINT_STORE_SEAL_SENTINEL")
             return original_replace(source, destination)
-        with patch.object(checkpoint, "native_resource_path", side_effect=self.select_worker), \
+        with patch.object(checkpoint, "_checkpoint_worker_path", return_value=self.worker), \
                 patch.object(RunSession, "run_process", observe), \
                 patch("msplatform.storage.store.os.replace", side_effect=interrupted), \
                 self.assertRaisesRegex(OSError, "RF_CHECKPOINT_STORE_SEAL_SENTINEL"):

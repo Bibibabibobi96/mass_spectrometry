@@ -133,6 +133,10 @@ def _run_stage(context: ExecutionContext, *, artifact_store: ArtifactStore, run_
 
 
 
+def _checkpoint_worker_path() -> Path:
+    return Path(__file__).with_name("resources").joinpath("rf_field_checkpoint_smoke.ps1").resolve(strict=True)
+
+
 def run_field_checkpoint_diagnostic(context: ExecutionContext, *, artifact_store: ArtifactStore,
                          producer_run_id: str, consumer_run_id: str, simion_executable: Path,
                          evidence: Path, layout_reference_path: Path,
@@ -157,7 +161,7 @@ def run_field_checkpoint_diagnostic(context: ExecutionContext, *, artifact_store
         evidence = evidence.resolve()
         evidence.mkdir(parents=True, exist_ok=True)
         policy, policy_record = read_stage_policy(context, POLICY_ACTION, required_roles=("required_evidence",))
-        worker = native_resource_path("rf_field_checkpoint_smoke.ps1").resolve(strict=True)
+        worker = _checkpoint_worker_path()
         parent_bytes = None
         if producer_manifest is None:
             producer = _run_stage(context, artifact_store=artifact_store, run_id=producer_run_id,

@@ -12,6 +12,7 @@ $Python=[string]$request.python
 $SimionExe=[string]$request.simion_executable
 $Evidence=[string]$request.evidence
 . (Join-Path $request.resource_root 'simion_field_checkpoint_support.ps1')
+. (Join-Path $PSScriptRoot 'rf_simion_run_inputs.ps1')
 . (Join-Path $request.resource_root 'simion_execution.ps1')
 . (Join-Path $request.resource_root 'simion_layout_template_support.ps1')
 $run=[string]$request.run_directory

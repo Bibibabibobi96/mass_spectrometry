@@ -61,6 +61,7 @@ $frozenPythonRelativePaths = Get-FrozenPythonPackageRelativePaths -SourceRoot $r
     ) `
     -RelativePaths @(
         'src/msplatform/applications/resources/rf_simion_run_inputs.ps1',
+        'src/msplatform/adapters/simion/resources/simion_field_checkpoint_support.ps1',
         'src/msplatform/adapters/simion/resources/rf_run_config.ps1',
         'src\msplatform\contracts\particle_count_policy.json'
     )

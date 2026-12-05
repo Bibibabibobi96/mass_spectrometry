@@ -32,38 +32,17 @@ function New-RfSimionFieldIdentity {
         gem2pa_arguments=@($Gem2PaArguments);refine_arguments=@($RefineArguments)}
 }
 
-function Write-RfSimionFieldCheckpoint {
-    param([Parameter(Mandatory)][string]$RunDirectory,[Parameter(Mandatory)][string]$IdentityPath,
-          [Parameter(Mandatory)][string]$IobPath,[Parameter(Mandatory)]$NativeOperations,
-          [Parameter(Mandatory)][string]$Python,[Parameter(Mandatory)][string]$RepoRoot)
-    $result=Invoke-RunToolRootContext -RepoRoot $RepoRoot -Operation {
-        $OutputEncoding=[Text.UTF8Encoding]::new($false)
-        $output=(ConvertTo-Json -InputObject @($NativeOperations|ForEach-Object{$_}) -Depth 30 -Compress)|& $Python -m msplatform.applications.rf_field_reuse write --run $RunDirectory --identity $IdentityPath --iob $IobPath
-        if($LASTEXITCODE-ne0){throw 'RF field checkpoint native completion or inventory is invalid.'}
-        ($output-join"`n")|ConvertFrom-Json -Depth 50
-    }
+function Seal-RfSimionCheckpointMembers {
+    param([Parameter(Mandatory)]$Checkpoint)
     # Only the original producer changes attributes, after native construction
     # has exited. A child never changes original family/IOB bytes or attributes.
-    foreach($path in $result.output_paths|Where-Object{$_-ne$result.checkpoint_path}){
+    foreach($path in $Checkpoint.output_paths|Where-Object{$_-ne$Checkpoint.checkpoint_path}){
         $item=Get-Item -LiteralPath $path
         if(-not$item.IsReadOnly){
             $stream=[IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
             try{$stream.Flush($true)}finally{$stream.Dispose()}
             $item.IsReadOnly=$true
         }
-    }
-    return $result
-}
-
-function Read-RfSimionFieldCheckpoint {
-    param([Parameter(Mandatory)][string]$SourceRunPath,[Parameter(Mandatory)][string]$IdentityPath,
-          [Parameter(Mandatory)][string]$ProgramSourcePath,[Parameter(Mandatory)][string]$Python,
-          [Parameter(Mandatory)][string]$RepoRoot,[Parameter(Mandatory)][string]$TemplateIobPath,
-          [Parameter(Mandatory)][string]$TemplateConPath)
-    return Invoke-RunToolRootContext -RepoRoot $RepoRoot -Operation {
-        $output=& $Python -m msplatform.applications.rf_field_reuse read --run $SourceRunPath --identity $IdentityPath --program $ProgramSourcePath --template-iob $TemplateIobPath --template-con $TemplateConPath
-        if($LASTEXITCODE-ne0){throw 'RF field checkpoint source identity is invalid.'}
-        ($output-join"`n")|ConvertFrom-Json -Depth 50
     }
 }
 

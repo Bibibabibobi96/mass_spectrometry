@@ -103,6 +103,7 @@ $hostContext=@{workspace=$workspaceRoot;python_executable=$python;host_state_pat
 $simionResources=Join-Path $packageRoot 'adapters/simion/resources'
 . (Join-Path $simionResources 'simion_execution.ps1')
 . (Join-Path $simionResources 'simion_field_checkpoint_support.ps1')
+. (Join-Path $packageRoot 'applications/resources/rf_simion_run_inputs.ps1')
 $particleSourceInput=if($ParticleSourcePath){(Resolve-Path -LiteralPath $ParticleSourcePath).Path}else{$null}
 $engineeringBudgetInput=(Resolve-Path -LiteralPath $EngineeringBudgetPath).Path
 $engineeringBudgetAuthority=Get-Content -LiteralPath $engineeringBudgetInput -Raw -Encoding UTF8|ConvertFrom-Json
@@ -310,6 +311,7 @@ try{
   . (Join-Path $codeRoot 'src\msplatform\adapters\simion\resources\simion_layout_template_support.ps1')
   . (Join-Path $codeRoot 'src/msplatform/adapters/simion/resources/simion_execution.ps1')
   . (Join-Path $codeRoot 'src/msplatform/adapters/simion/resources/simion_field_checkpoint_support.ps1')
+  . (Join-Path $codeRoot 'src/msplatform/applications/resources/rf_simion_run_inputs.ps1')
 
   $templateDir=Join-Path $inputDir 'simion_layout_template'
   $template=Copy-RegisteredMultipoleSimionLayout -Python $python `
