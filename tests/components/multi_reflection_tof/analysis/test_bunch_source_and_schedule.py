@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import csv
 import json
 import subprocess
 import sys
@@ -8,7 +7,7 @@ import unittest
 import tempfile
 from pathlib import Path
 
-from msplatform.contracts.particle_count_policy import validate_prefix_particle_sources
+from msplatform.results.mr_bunch_source import read_bunch_source_state_table
 from msplatform.particle_release.cylinder import generate_center_axis_pair_halton_cylinder_phase_space
 from msplatform.components.multi_reflection_tof.bunch_timing import (
     derive_bunch_pulse_schedule,
@@ -68,9 +67,9 @@ class BunchSourceAndScheduleTest(unittest.TestCase):
             receipt = root / "receipt.json"
             materialize_bunch_source(controlled_focus_pair=_focus_pair(), states=_states(100), mother_particle_count=1000,
                 source_profile_id="installed-births", frame_id="mr-workbench",
-                state_table_path=root / "states.csv", fly2_path=root / "source.fly2",
+                state_table_path=root / "states.parquet", fly2_path=root / "source.fly2",
                 receipt_path=receipt)
-            frozen = {path: path.read_bytes() for path in (receipt, root / "states.csv", root / "source.fly2")}
+            frozen = {path: path.read_bytes() for path in (receipt, root / "states.parquet", root / "source.fly2")}
             output = root / "selected.fly2"
             code = "import runpy,sys;sys.path.insert(0,sys.argv.pop(1));runpy.run_module(sys.argv.pop(1),run_name='__main__')"
             def invoke(module, *arguments):
@@ -88,7 +87,7 @@ class BunchSourceAndScheduleTest(unittest.TestCase):
             provider = self._write_provider_receipt(root / "provider.json")
             created = invoke("msplatform.applications.mr_bunch_source", "materialize-source",
                 "--definition", CANDIDATE_DEFINITION, "--geometry-contract", GEOMETRY_CONTRACT,
-                "--accelerator-provider-receipt", provider, "--state-table", root / "created.csv",
+                "--accelerator-provider-receipt", provider, "--state-table", root / "created.parquet",
                 "--fly2", root / "created.fly2", "--receipt", root / "created.receipt.json")
             self.assertEqual(created.returncode, 0, created.stdout + created.stderr)
             self.assertIn("MRTOF_BUNCH_SOURCE_MATERIALIZE=PASS N=100", created.stdout)
@@ -119,9 +118,9 @@ class BunchSourceAndScheduleTest(unittest.TestCase):
             receipt_path = root / "receipt.json"
             materialize_bunch_source(controlled_focus_pair=_focus_pair(), states=_states(100), mother_particle_count=1000,
                 source_profile_id="held-births", frame_id="mr-workbench",
-                state_table_path=root / "states.csv", fly2_path=root / "source.fly2",
+                state_table_path=root / "states.parquet", fly2_path=root / "source.fly2",
                 receipt_path=receipt_path)
-            paths = [receipt_path, root / "states.csv", root / "source.fly2"]
+            paths = [receipt_path, root / "states.parquet", root / "source.fly2"]
             original = {path: path.read_bytes() for path in paths}
             with ExitStack() as held:
                 for path in paths:
@@ -188,18 +187,18 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
                     materialize_bunch_source_from_definition(definition_path=path,
                         geometry_contract_path=GEOMETRY_CONTRACT,
                         accelerator_provider_receipt_path=self._write_provider_receipt(root / "provider.json"),
-                        state_table_path=root / "states.csv", fly2_path=root / "source.fly2",
+                        state_table_path=root / "states.parquet", fly2_path=root / "source.fly2",
                         receipt_path=root / "receipt.json")
-                for name in ("states.csv", "source.fly2", "receipt.json"):
+                for name in ("states.parquet", "source.fly2", "receipt.json"):
                     self.assertFalse((root / name).exists())
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with self.assertRaisesRegex(ModelContractError, "explicit current sentinel metadata"):
                 materialize_bunch_source(states=_states(100), mother_particle_count=1000,
                     source_profile_id="undefined-mode", frame_id="mr-workbench",
-                    state_table_path=root / "states.csv", fly2_path=root / "source.fly2",
+                    state_table_path=root / "states.parquet", fly2_path=root / "source.fly2",
                     receipt_path=root / "receipt.json")
-            self.assertFalse((root / "states.csv").exists())
+            self.assertFalse((root / "states.parquet").exists())
 
     def test_original_legacy_source_bytes_remain_read_only(self) -> None:
         import hashlib
@@ -220,9 +219,9 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
                 receipt[key]["path"] = str(path)
             path = root / "receipt.json"
             path.write_text(json.dumps(receipt), encoding="utf-8", newline="\n")
-            verified = load_verified_bunch_source_receipt(path)
-            self.assertEqual(verified, receipt)
-            self.assertEqual(verified["particle_count"], 100)
+            with self.assertRaisesRegex(ModelContractError, "current bunch source state table must be Parquet"):
+                load_verified_bunch_source_receipt(path)
+            self.assertEqual(receipt["particle_count"], 100)
         self.assertEqual(fixture_path.read_bytes(), original_bytes)
 
     def test_controlled_slow_energy_list_publishes_seven_pure_probe_states(self) -> None:
@@ -234,7 +233,7 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
             path = root / "definition.json"
             path.write_text(json.dumps(definition), encoding="utf-8")
             receipt = materialize_bunch_source_from_definition(geometry_contract_path=GEOMETRY_CONTRACT, accelerator_provider_receipt_path=self._write_provider_receipt(root / "provider.json"),
-                definition_path=path, state_table_path=root / "states.csv",
+                definition_path=path, state_table_path=root / "states.parquet",
                 fly2_path=root / "source.fly2", receipt_path=root / "receipt.json",
             )
             verified = load_verified_bunch_source_receipt(root / "receipt.json")
@@ -247,8 +246,7 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
             self.assertNotIn("controlled_focus_pair", receipt)
             self.assertEqual([(p["negative_particle_id"], p["positive_particle_id"])
                               for p in receipt["controlled_slow_energy_pairs"]], [(2, 3), (4, 5), (6, 7)])
-            with (root / "states.csv").open(encoding="utf-8", newline="") as stream:
-                rows = list(csv.DictReader(stream))
+            rows = read_bunch_source_state_table(root / "states.parquet")
             self.assertEqual([float(r["kinetic_energy_ev"]) for r in rows],
                              [5.0, 4.9, 5.1, 4.8, 5.2, 4.7, 5.3])
             fixed = set(rows[0]) - {"particle_id", "kinetic_energy_ev"}
@@ -282,7 +280,7 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
                 path.write_text(json.dumps(definition), encoding="utf-8")
                 with self.assertRaises(ModelContractError):
                     materialize_bunch_source_from_definition(geometry_contract_path=GEOMETRY_CONTRACT, accelerator_provider_receipt_path=self._write_provider_receipt(root / "provider.json"),
-                        definition_path=path, state_table_path=root / "states.csv",
+                        definition_path=path, state_table_path=root / "states.parquet",
                         fly2_path=root / "source.fly2", receipt_path=root / "receipt.json",
                     )
 
@@ -366,7 +364,7 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
             self.assertEqual(call[1]["arguments"][:5], ["-I", "-B", "-m", "msplatform.applications.mr_bunch_source", "materialize-source"])
             self.assertEqual(call[1]["role"], "GATE")
             self.assertEqual(call[1]["stage"], "mr_native_condition")
-            outputs = [session.result_dir / name for name in ("bunch_source_states.csv", "bunch_source.fly2", "bunch_source_receipt.json")]
+            outputs = [session.result_dir / name for name in ("bunch_source_states.parquet", "bunch_source.fly2", "bunch_source_receipt.json")]
             expected = {path: path.read_bytes() for path in outputs}
             for path in outputs:
                 self.assertIn(path, result["required_output_paths"])
@@ -455,7 +453,7 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
                 receipt = materialize_bunch_source_from_definition(
                     definition_path=path, geometry_contract_path=GEOMETRY_CONTRACT,
                     accelerator_provider_receipt_path=provider,
-                    state_table_path=root / f"states_{sigma}.csv",
+                    state_table_path=root / f"states_{sigma}.parquet",
                     fly2_path=root / f"source_{sigma}.fly2", receipt_path=root / f"receipt_{sigma}.json",
                 )
                 load_verified_bunch_source_receipt(root / f"receipt_{sigma}.json")
@@ -463,8 +461,7 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
                 self.assertEqual(receipt["sampling_method"], "halton_volume_position_gaussian_release_ey_v1")
                 self.assertNotIn("center_particle_state", receipt)
                 receipts.append(receipt)
-                with Path(receipt["state_table"]["path"]).open(newline="") as stream:
-                    tables.append(list(csv.DictReader(stream)))
+                tables.append(read_bunch_source_state_table(Path(receipt["state_table"]["path"])))
             self.assertEqual(len({r["particle_states_sha256"] for r in receipts}), 3)
             self.assertEqual(receipts[0]["latent_mother_sequence"], receipts[1]["latent_mother_sequence"])
             self.assertEqual(receipts[0]["latent_mother_sequence"], receipts[2]["latent_mother_sequence"])
@@ -481,7 +478,7 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
                 materialize_bunch_source_from_definition(
                     definition_path=path, geometry_contract_path=GEOMETRY_CONTRACT,
                     accelerator_provider_receipt_path=provider,
-                    state_table_path=root / "invalid.csv", fly2_path=root / "invalid.fly2",
+                    state_table_path=root / "invalid.parquet", fly2_path=root / "invalid.fly2",
                     receipt_path=root / "invalid.json",
                 )
 
@@ -606,13 +603,13 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
         self.assertEqual(render_bunch_fly2(first).count("standard_beam {"), 100)
         self.assertNotIn("circle_distribution", render_bunch_fly2(first))
 
-    def test_materialized_n100_csv_is_exact_prefix_of_n1000(self) -> None:
+    def test_materialized_n100_parquet_is_exact_prefix_of_n1000(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             paths = {}
             for count in (100, 1000):
                 states = _states(count)
-                table = root / f"n{count}.csv"
+                table = root / f"n{count}.parquet"
                 receipt = materialize_bunch_source(controlled_focus_pair=_focus_pair(),
                     states=states, mother_particle_count=1000,
                     source_profile_id="full_mrtof_ideal_bunch_v1",
@@ -628,17 +625,29 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
                     load_verified_bunch_source_receipt(root / f"n{count}.json")["particle_count"],
                     count,
                 )
-            validate_prefix_particle_sources(paths[100], paths[1000])
+            self.assertEqual(
+                read_bunch_source_state_table(paths[100]),
+                read_bunch_source_state_table(paths[1000])[:100],
+            )
 
     def test_source_receipt_fails_closed_after_payload_change(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            table, fly2, receipt_path = root / "source.csv", root / "source.fly2", root / "source.json"
+            table, fly2, receipt_path = root / "source.parquet", root / "source.fly2", root / "source.json"
             materialize_bunch_source(controlled_focus_pair=_focus_pair(),
                 states=_states(100), mother_particle_count=1000,
                 source_profile_id="full_mrtof_ideal_bunch_v1", frame_id="mrtof_workbench_v2",
                 state_table_path=table, fly2_path=fly2, receipt_path=receipt_path,
             )
+            original = table.read_bytes()
+            table.unlink()
+            with self.assertRaisesRegex(ModelContractError, "state_table identity changed"):
+                load_verified_bunch_source_receipt(receipt_path)
+            table.write_bytes(original[:4] + bytes([original[4] ^ 1]) + original[5:])
+            with self.assertRaisesRegex(ModelContractError, "state_table identity changed"):
+                load_verified_bunch_source_receipt(receipt_path)
+            table.write_bytes(original)
+            self.assertEqual(load_verified_bunch_source_receipt(receipt_path)["particle_count"], 100)
             fly2.write_text(fly2.read_text(encoding="utf-8") + "-- changed\n", encoding="utf-8")
             with self.assertRaisesRegex(ModelContractError, "fly2 identity changed"):
                 load_verified_bunch_source_receipt(receipt_path)
@@ -652,7 +661,7 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
             )
             receipt = materialize_bunch_source_from_definition(geometry_contract_path=GEOMETRY_CONTRACT, accelerator_provider_receipt_path=self._write_provider_receipt(root / "provider.json"),
                 definition_path=definition_path,
-                state_table_path=root / "source.csv",
+                state_table_path=root / "source.parquet",
                 fly2_path=root / "source.fly2",
                 receipt_path=root / "source.json",
             )
@@ -666,7 +675,7 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
             with self.assertRaisesRegex(ModelContractError, "angular_full_width_deg"):
                 materialize_bunch_source_from_definition(geometry_contract_path=GEOMETRY_CONTRACT, accelerator_provider_receipt_path=self._write_provider_receipt(root / "provider.json"),
                     definition_path=definition_path,
-                    state_table_path=root / "bad.csv",
+                    state_table_path=root / "bad.parquet",
                     fly2_path=root / "bad.fly2",
                     receipt_path=root / "bad.json",
                 )
@@ -682,7 +691,7 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
             receipt_path = root / "source.json"
             receipt = materialize_bunch_source_from_definition(geometry_contract_path=GEOMETRY_CONTRACT, accelerator_provider_receipt_path=self._write_provider_receipt(root / "provider.json"),
                 definition_path=definition_path,
-                state_table_path=root / "source.csv",
+                state_table_path=root / "source.parquet",
                 fly2_path=root / "source.fly2",
                 receipt_path=receipt_path,
             )
@@ -690,10 +699,8 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
             self.assertEqual(
                 receipt["controlled_slow_energy_pair"]["coordinate_span_ev"], 0.2,
             )
-            rows = (root / "source.csv").read_text(encoding="utf-8").splitlines()
-            self.assertIn(",5,", rows[1])
-            self.assertIn(",4.9000000000000004,", rows[2])
-            self.assertIn(",5.0999999999999996,", rows[3])
+            rows = read_bunch_source_state_table(root / "source.parquet")
+            self.assertEqual([row["kinetic_energy_ev"] for row in rows[:3]], [5.0, 4.9, 5.1])
             load_verified_bunch_source_receipt(receipt_path)
 
     def test_current_candidate_definition_matches_resolved_accelerator_release(self) -> None:
@@ -704,7 +711,7 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
                 definition_path=CANDIDATE_DEFINITION,
                 geometry_contract_path=GEOMETRY_CONTRACT,
                 accelerator_provider_receipt_path=provider,
-                state_table_path=root / "source.csv",
+                state_table_path=root / "source.parquet",
                 fly2_path=root / "source.fly2",
                 receipt_path=root / "source.json",
             )
@@ -752,10 +759,7 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
                     ),
                 },
             )
-            with Path(receipt["state_table"]["path"]).open(
-                "r", encoding="utf-8", newline="",
-            ) as stream:
-                sentinel_rows = list(csv.DictReader(stream))[:13]
+            sentinel_rows = read_bunch_source_state_table(Path(receipt["state_table"]["path"]))[:13]
             self.assertEqual(
                 [float(row["z_mm"]) for row in sentinel_rows[:3]],
                 [32.0, 31.9, 32.1],
@@ -792,7 +796,7 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
             self.assertEqual(receipt["field_cache_dependency"], "none")
             self.assertEqual(receipt["common_time_of_birth_us"], 0.0)
             self.assertEqual(receipt["species"], {"mass_th": 524.0, "charge_e": 1})
-            self.assertEqual(Path(receipt["state_table"]["path"]).read_text().count("\n"), 101)
+            self.assertEqual(len(read_bunch_source_state_table(Path(receipt["state_table"]["path"]))), 100)
             self.assertEqual(Path(receipt["fly2"]["path"]).read_text().count("standard_beam {"), 100)
             load_verified_bunch_source_receipt(root / "source.json")
             frozen_definition = root / "definition.json"
@@ -801,7 +805,7 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
                 definition_path=frozen_definition,
                 geometry_contract_path=GEOMETRY_CONTRACT,
                 accelerator_provider_receipt_path=provider,
-                state_table_path=root / "bound.csv",
+                state_table_path=root / "bound.parquet",
                 fly2_path=root / "bound.fly2",
                 receipt_path=root / "bound.json",
             )
@@ -829,7 +833,7 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
                 definition_path=definition_path,
                 geometry_contract_path=GEOMETRY_CONTRACT,
                 accelerator_provider_receipt_path=provider,
-                state_table_path=root / "formal.csv",
+                state_table_path=root / "formal.parquet",
                 fly2_path=root / "formal.fly2",
                 receipt_path=root / "formal.json",
             )
@@ -842,8 +846,7 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
             self.assertNotIn("controlled_position_pairs", receipt)
             self.assertNotIn("volume_particle_id_min", receipt)
             nominal = receipt["nominal_center_state"]
-            with (root / "formal.csv").open("r", encoding="utf-8", newline="") as stream:
-                rows = list(csv.DictReader(stream))
+            rows = read_bunch_source_state_table(root / "formal.parquet")
             first_position = [float(rows[0][name]) for name in ("x_mm", "y_mm", "z_mm")]
             self.assertNotEqual(first_position, nominal["position_workbench_mm"])
             self.assertEqual([int(row["particle_id"]) for row in rows], list(range(1, 101)))
@@ -868,7 +871,7 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
                         definition_path=path,
                         geometry_contract_path=GEOMETRY_CONTRACT,
                         accelerator_provider_receipt_path=provider,
-                        state_table_path=root / "source.csv",
+                        state_table_path=root / "source.parquet",
                         fly2_path=root / "source.fly2",
                         receipt_path=root / "source.json",
                     )
@@ -881,7 +884,7 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
                 states=_states(100), mother_particle_count=1000,
                 source_profile_id="full_mrtof_ideal_bunch_v1",
                 frame_id="mrtof_workbench_v2",
-                state_table_path=root / "source.csv",
+                state_table_path=root / "source.parquet",
                 fly2_path=root / "source.fly2",
                 receipt_path=source_receipt_path,
             )
@@ -947,7 +950,7 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
                 states=_states(100), mother_particle_count=1000,
                 source_profile_id="interval_schedule_test",
                 frame_id="mrtof_workbench_v2",
-                state_table_path=root / "source.csv",
+                state_table_path=root / "source.parquet",
                 fly2_path=root / "source.fly2",
                 receipt_path=source_receipt_path,
             )
@@ -1003,7 +1006,7 @@ assert bunch_timing.solver_problem_identity_from_trial_receipt.__module__ == bun
                 states=_states(100), mother_particle_count=1000,
                 source_profile_id="complete_interval_schedule_test",
                 frame_id="mrtof_workbench_v2",
-                state_table_path=root / "source.csv",
+                state_table_path=root / "source.parquet",
                 fly2_path=root / "source.fly2",
                 receipt_path=source_receipt_path,
             )

@@ -372,7 +372,7 @@ class MrCalculationStoreTests(unittest.TestCase):
         suffix = "-invalid" if invalid else ""
         source_run = self.root / ("20261129_010000__analysis__python__bunch-source" + suffix)
         (source_run / "results").mkdir(parents=True)
-        table = source_run / "results/bunch_source_states.csv"
+        table = source_run / "results/bunch_source_states.parquet"
         fly2 = source_run / "results/bunch_source.fly2"
         receipt = source_run / "results/bunch_source_receipt.json"
         summary = source_run / "summary.json"

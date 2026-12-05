@@ -2,17 +2,19 @@
 from __future__ import annotations
 
 import argparse
-import csv
 import hashlib
 import json
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
+import pyarrow as pa
+import pyarrow.parquet as pq
+
 from msplatform.contracts.machine_contracts import ModelContractError
 from msplatform.contracts.source_phase_space import finite_source_value, source_vector3, normalize_source_direction
 from msplatform.io.file_identity import file_sha256
 from msplatform.results.mr_bunch_source import (
-    read_bunch_source_receipt, read_bunch_source_payload_rows, read_source_object,
+    bunch_source_state_schema, read_bunch_source_receipt, read_bunch_source_payload_rows, read_source_object,
     read_frozen_source_interval, frozen_source_interval_identity, source_cohort_identity,
 )
 from msplatform.components.multi_reflection_tof.bunch_source import (
@@ -58,7 +60,7 @@ def _source_action(session, *, definition: Path, geometry: Path, provider_receip
             solver_execution='none', source_authority='complete_frozen_definition_checked_against_resolved_accelerator_release')
         write_json_atomic(session.run_config, config)
         stage = 'materialize_source'
-        table = session.declare_file(session.result_dir / 'bunch_source_states.csv', 'required_evidence')
+        table = session.declare_file(session.result_dir / 'bunch_source_states.parquet', 'required_evidence')
         fly2 = session.declare_file(session.result_dir / 'bunch_source.fly2', 'required_evidence')
         receipt = session.declare_file(session.result_dir / 'bunch_source_receipt.json', 'required_evidence')
         session.run_process('source_action', executable=session.context.python_executable,
@@ -653,7 +655,7 @@ def materialize_bunch_source(
     cohort_role: str = _CONTROLLED_DIAGNOSTIC_COHORT_ROLE,
     nominal_center_state: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Write one explicit cohort as a prefix-comparable CSV and Fly2 pair."""
+    """Write one explicit cohort as a canonical Parquet table and SIMION Fly2 input."""
     if not source_profile_id or not frame_id:
         raise ModelContractError("source profile and frame identities are required")
     if not states:
@@ -696,26 +698,25 @@ def materialize_bunch_source(
         identity["sampling_method"] = _SLOW_ENERGY_SAMPLING_METHOD
     elif controlled_focus_pair is None:
         raise ModelContractError("controlled diagnostic source requires explicit current sentinel metadata")
-    columns = (
-        "particle_id", "tob_us", "mass_th", "charge_e", "kinetic_energy_ev",
-        "x_mm", "y_mm", "z_mm", "direction_x", "direction_y", "direction_z",
-    )
+    if state_table_path.suffix != ".parquet":
+        raise ModelContractError("current bunch source state table must be Parquet")
+    rows = []
+    schema = bunch_source_state_schema()
+    for state in states:
+        position = source_vector3(state["position_workbench_mm"], "state position")
+        direction = normalize_source_direction(source_vector3(state["direction_workbench"], "state direction"))
+        values = (
+            int(state["particle_id"]),
+            finite_source_value(state["tob_us"], "state tob"),
+            finite_source_value(state["mass_th"], "state mass"),
+            int(state["charge_e"]),
+            finite_source_value(state["kinetic_energy_ev"], "state energy"),
+            *position,
+            *direction,
+        )
+        rows.append(dict(zip(schema.names, values, strict=True)))
     state_table_path.parent.mkdir(parents=True, exist_ok=True)
-    with state_table_path.open("w", encoding="utf-8", newline="") as stream:
-        writer = csv.writer(stream, lineterminator="\n")
-        writer.writerow(columns)
-        for state in states:
-            position = source_vector3(state["position_workbench_mm"], "state position")
-            direction = normalize_source_direction(source_vector3(state["direction_workbench"], "state direction"))
-            writer.writerow((
-                int(state["particle_id"]),
-                f"{finite_source_value(state['tob_us'], 'state tob'):.17g}",
-                f"{finite_source_value(state['mass_th'], 'state mass'):.17g}",
-                int(state["charge_e"]),
-                f"{finite_source_value(state['kinetic_energy_ev'], 'state energy'):.17g}",
-                *(f"{value:.17g}" for value in position),
-                *(f"{value:.17g}" for value in direction),
-            ))
+    pq.write_table(pa.Table.from_pylist(rows, schema=schema), state_table_path)
     fly2_path.parent.mkdir(parents=True, exist_ok=True)
     fly2_path.write_text(render_bunch_fly2(states), encoding="utf-8", newline="\n")
     receipt = {

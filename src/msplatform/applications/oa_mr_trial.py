@@ -1,11 +1,11 @@
 """Admit, materialize and analyze one current OA-MR trial; private stage worker."""
 from __future__ import annotations
+from msplatform.results.mr_bunch_source import read_bunch_source_state_table
 from msplatform.components.multi_reflection_tof.accelerator_requirements import read_accelerator_geometry_authority
 from msplatform.analysis import mr_observations as _mrtof_observations
 import argparse
 import copy
 from msplatform.execution.retention import file_record
-import csv
 import hashlib
 import json
 import math
@@ -88,8 +88,8 @@ def _validate_center_view_source(bunch_source: dict[str, Any] | None,
         states = [(float(s["position_workbench_mm"][0]), float(s["direction_workbench"][0]))
                   for s in bunch_selection["states"]]
     elif bunch_source is not None:
-        with Path(bunch_source["state_table"]["path"]).open(encoding="utf-8", newline="") as stream:
-            states = [(float(s["x_mm"]), float(s["direction_x"])) for s in csv.DictReader(stream)]
+        rows = read_bunch_source_state_table(Path(bunch_source["state_table"]["path"]))
+        states = [(float(row["x_mm"]), float(row["direction_x"])) for row in rows]
     else:
         # The existing analytic centre source emits position x=0, direction x=0.
         states = [(0.0, 0.0)]
@@ -114,15 +114,12 @@ def _source_transverse_reference(
             ) / 1000.0
             rows.append((int(particle_id), float(state["position_workbench_mm"][0]), speed * float(direction[0])))
     elif bunch_source is not None:
-        with Path(bunch_source["state_table"]["path"]).open(
-            "r", encoding="utf-8", newline="",
-        ) as stream:
-            for row in csv.DictReader(stream):
-                speed = math.sqrt(
-                    2.0 * float(row["kinetic_energy_ev"]) * ELEMENTARY_CHARGE_C
-                    / (float(row["mass_th"]) * AMU_KG)
-                ) / 1000.0
-                rows.append((int(row["particle_id"]), float(row["x_mm"]), speed * float(row["direction_x"])))
+        for row in read_bunch_source_state_table(Path(bunch_source["state_table"]["path"])):
+            speed = math.sqrt(
+                2.0 * float(row["kinetic_energy_ev"]) * ELEMENTARY_CHARGE_C
+                / (float(row["mass_th"]) * AMU_KG)
+            ) / 1000.0
+            rows.append((int(row["particle_id"]), float(row["x_mm"]), speed * float(row["direction_x"])))
     else:
         speed = math.sqrt(
             2.0 * slow_energy_per_charge_v * abs(charge_state) * ELEMENTARY_CHARGE_C

@@ -89,7 +89,7 @@ def validate_bunch_receipt_identity(receipt: Any) -> None:
         raise ModelContractError("bunch source ordered-ID identity changed")
 
 
-def validate_bunch_source_rows(receipt: Mapping[str, Any], rows: Sequence[Mapping[str, str]]) -> None:
+def validate_bunch_source_rows(receipt: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]) -> None:
     """Check actual nominal and diagnostic sentinel states without regenerating births."""
     count = int(receipt["particle_count"])
     expected = receipt["expected_particle_ids"]

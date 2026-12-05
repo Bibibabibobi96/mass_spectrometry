@@ -1,4 +1,8 @@
 from __future__ import annotations
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+from msplatform.results.mr_bunch_source import bunch_source_state_schema
 from msplatform.components.multi_reflection_tof.dual_stripe_l0 import CONVERGING_PRISM_ENERGY_RESIDUAL, clean_phase_effective_slow_action
 from msplatform.components.multi_reflection_tof.prism_handoff import ProjectPhaseSpaceState
 import msplatform.assembly.models.oa_mr_observations as _oa_owner_analysis_oa_mr_trial
@@ -742,12 +746,13 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
 
     def test_formal_volume_transverse_reference_does_not_invent_a_center(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            table = Path(directory) / "source.csv"
-            table.write_text(
-                "particle_id,mass_th,kinetic_energy_ev,x_mm,direction_x\n"
-                "1,524,5,0.25,0\n2,524,5,-0.25,0\n",
-                encoding="utf-8",
-            )
+            table = Path(directory) / "source.parquet"
+            rows = [
+                dict(particle_id=ion, tob_us=0.0, mass_th=524.0, charge_e=1, kinetic_energy_ev=5.0,
+                    x_mm=x, y_mm=-55.0, z_mm=0.0, direction_x=0.0, direction_y=1.0, direction_z=0.0)
+                for ion, x in ((1, 0.25), (2, -0.25))
+            ]
+            pq.write_table(pa.Table.from_pylist(rows, schema=bunch_source_state_schema()), table)
             formal = _source_transverse_reference(
                 bunch_source={"state_table": {"path": str(table)}},
                 bunch_selection=None,
@@ -761,12 +766,13 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
 
     def test_transverse_reference_uses_declared_center_particle_identity(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            table = Path(directory) / "source.csv"
-            table.write_text(
-                "particle_id,mass_th,kinetic_energy_ev,x_mm,direction_x\n"
-                "1,524,5,0.25,0\n7,524,5,-0.1,0\n",
-                encoding="utf-8",
-            )
+            table = Path(directory) / "source.parquet"
+            rows = [
+                dict(particle_id=ion, tob_us=0.0, mass_th=524.0, charge_e=1, kinetic_energy_ev=5.0,
+                    x_mm=x, y_mm=-55.0, z_mm=0.0, direction_x=0.0, direction_y=1.0, direction_z=0.0)
+                for ion, x in ((1, 0.25), (7, -0.1))
+            ]
+            pq.write_table(pa.Table.from_pylist(rows, schema=bunch_source_state_schema()), table)
             controlled = _source_transverse_reference(
                 bunch_source={
                     "state_table": {"path": str(table)},
@@ -979,7 +985,7 @@ print('WORKBENCH_LOAD_PRELOAD_PASS')
             receipt = materialize_bunch_source(
                 states=states, mother_particle_count=100,
                 source_profile_id="test", frame_id="mrtof_workbench",
-                state_table_path=root / "states.csv", fly2_path=root / "source.fly2",
+                state_table_path=root / "states.parquet", fly2_path=root / "source.fly2",
                 receipt_path=receipt_path, cohort_role="formal_volume",
             )
             typed_selection = two_prism_simion_trial.resolve_bunch_source_interval(

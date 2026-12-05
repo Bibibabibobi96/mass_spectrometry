@@ -9,6 +9,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+from msplatform.results.mr_bunch_source import bunch_source_state_schema
 from msplatform.contracts.particle_state import write_component_particle_state_csv, load_component_particle_state_csv
 from msplatform.contracts.particle_physics import kinetic_energy_ev
 from msplatform.results.mr_interface_energy import compare_measured_exit_energy
@@ -45,8 +49,13 @@ class IonProcessorEnergyComparisonTests(unittest.TestCase):
         self._write(self.reference / "run_manifest.json", {"status": "synthetic_fixture"})
         self.provider = self.reference / "provider.json"
         self._write(self.provider, {"mrtof_projection": {"target_axial_energy_per_charge_v": 4372.010347796}})
-        self.states = self.reference / "states.csv"
-        self.states.write_text("particle_id,mass_th,charge_e,kinetic_energy_ev\n7,524,1,5.2\n64,524,1,5.5\n", encoding="utf-8")
+        self.states = self.reference / "states.parquet"
+        rows = [
+            dict(particle_id=ion, tob_us=0.0, mass_th=524.0, charge_e=1, kinetic_energy_ev=energy,
+                x_mm=0.0, y_mm=-55.0, z_mm=0.0, direction_x=0.0, direction_y=1.0, direction_z=0.0)
+            for ion, energy in ((7, 5.2), (64, 5.5))
+        ]
+        pq.write_table(pa.Table.from_pylist(rows, schema=bunch_source_state_schema()), self.states)
         self.reference_source = self.reference / "source.json"
         self._write(self.reference_source, {"expected_particle_ids": [7, 64], "particle_count": 2,
                                          "state_table": self._identity(self.states),

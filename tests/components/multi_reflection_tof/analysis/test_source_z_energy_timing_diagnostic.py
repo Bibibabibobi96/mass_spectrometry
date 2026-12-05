@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import csv
 import hashlib
 import json
 import math
@@ -12,6 +11,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+from msplatform.results.mr_bunch_source import bunch_source_state_schema
 from msplatform.analysis.peak_metrics import AnalysisSettings, peak_time_metrics
 from msplatform.contracts.machine_contracts import ModelContractError
 from msplatform.applications.mr_bunch_source import resolve_bunch_source_interval
@@ -149,29 +152,24 @@ def _fixture(
     (run / "logs").mkdir(parents=True)
     (run / "results").mkdir()
     (run / "simion").mkdir()
-    state = source / "bunch_source_states.csv"
-    fields = [
-        "particle_id", "tob_us", "mass_th", "charge_e", "kinetic_energy_ev",
-        "x_mm", "y_mm", "z_mm", "direction_x", "direction_y", "direction_z",
-    ]
-    with state.open("w", encoding="utf-8", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=fields)
-        writer.writeheader()
-        source_count = 100 if selected_parent_interval is not None else 4
-        for ion in range(1, source_count + 1):
-            z_mm = {1: 0.0, 2: -0.5, 3: 0.5}.get(ion, float(ion - 1)) if controlled_focus_pair else ion - 1
-            kinetic_energy_ev = (
-                {1: 5.0, 2: 4.95, 3: 5.05}.get(ion, 5.0)
-                if controlled_slow_energy_pair else 5.0
-            )
-            if controlled_slow_energy_pair and ion <= 3:
-                z_mm = 0.0
-            writer.writerow({
-                "particle_id": ion, "tob_us": 0, "mass_th": 524, "charge_e": 1,
-                "kinetic_energy_ev": kinetic_energy_ev,
-                "x_mm": 0, "y_mm": -55, "z_mm": z_mm,
-                "direction_x": 0, "direction_y": 1, "direction_z": 0,
-            })
+    state = source / "bunch_source_states.parquet"
+    rows = []
+    source_count = 100 if selected_parent_interval is not None else 4
+    for ion in range(1, source_count + 1):
+        z_mm = {1: 0.0, 2: -0.5, 3: 0.5}.get(ion, float(ion - 1)) if controlled_focus_pair else ion - 1
+        kinetic_energy_ev = (
+            {1: 5.0, 2: 4.95, 3: 5.05}.get(ion, 5.0)
+            if controlled_slow_energy_pair else 5.0
+        )
+        if controlled_slow_energy_pair and ion <= 3:
+            z_mm = 0.0
+        rows.append({
+            "particle_id": ion, "tob_us": 0, "mass_th": 524, "charge_e": 1,
+            "kinetic_energy_ev": kinetic_energy_ev,
+            "x_mm": 0, "y_mm": -55, "z_mm": z_mm,
+            "direction_x": 0, "direction_y": 1, "direction_z": 0,
+        })
+    pq.write_table(pa.Table.from_pylist(rows, schema=bunch_source_state_schema()), state)
     fly2 = source / "bunch_source.fly2"
     fly2.write_text(
         "\n".join("standard_beam {" for _ in range(source_count)), encoding="utf-8"
@@ -374,26 +372,21 @@ def _fixture(
 
 
 def _first_batch_fixture(root: Path) -> tuple[Path, Path]:
-    state = root / "bunch_source_states.csv"
-    fields = [
-        "particle_id", "tob_us", "mass_th", "charge_e", "kinetic_energy_ev",
-        "x_mm", "y_mm", "z_mm", "direction_x", "direction_y", "direction_z",
-    ]
+    state = root / "bunch_source_states.parquet"
     states: dict[int, dict[str, float]] = {}
-    with state.open("w", encoding="utf-8", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=fields)
-        writer.writeheader()
-        for ion in range(1, 14):
-            values = {
-                "particle_id": ion, "tob_us": 0.0, "mass_th": 524.0, "charge_e": 1,
-                "kinetic_energy_ev": {4: 4.95, 5: 5.05}.get(ion, 5.0),
-                "x_mm": {6: -0.1, 7: 0.1, 10: -0.5, 11: 0.5}.get(ion, 0.0),
-                "y_mm": {8: -51.5, 9: -50.5}.get(ion, -51.0),
-                "z_mm": {2: -0.1, 3: 0.1, 12: -0.5, 13: 0.5}.get(ion, 0.0),
-                "direction_x": 0.0, "direction_y": 1.0, "direction_z": 0.0,
-            }
-            writer.writerow(values)
-            states[ion] = values
+    rows = []
+    for ion in range(1, 14):
+        values = {
+            "particle_id": ion, "tob_us": 0.0, "mass_th": 524.0, "charge_e": 1,
+            "kinetic_energy_ev": {4: 4.95, 5: 5.05}.get(ion, 5.0),
+            "x_mm": {6: -0.1, 7: 0.1, 10: -0.5, 11: 0.5}.get(ion, 0.0),
+            "y_mm": {8: -51.5, 9: -50.5}.get(ion, -51.0),
+            "z_mm": {2: -0.1, 3: 0.1, 12: -0.5, 13: 0.5}.get(ion, 0.0),
+            "direction_x": 0.0, "direction_y": 1.0, "direction_z": 0.0,
+        }
+        rows.append(values)
+        states[ion] = values
+    pq.write_table(pa.Table.from_pylist(rows, schema=bunch_source_state_schema()), state)
     receipt = root / "bunch_source_receipt.json"
     _write_json(receipt, {
         "schema_version": 1,

@@ -350,13 +350,23 @@ if(@($pendingSpecs).Count-ne1-or$pendingSpecs[0].index-ne3){{throw 'observed or 
         from msplatform.contracts.trajectory_recording import resolve_trajectory_recording
         from msplatform.execution.retention import verify_record
         from msplatform.assembly.resolve_assembly import compile_assembly_layout, derive_assembly_scope
-        from tests.assembly.test_resolve_assembly import direct_fixture
-        recipe,components=direct_fixture()
+        from tests.assembly.test_assembly_identity_v5 import current_fixture
+        recipe,components=current_fixture()
+        components["oa"]["component_electrodes"] = [{"electrode_group_id": "repeller", "role": "repeller"}]
         parent_assembly=compile_assembly_layout(recipe,components)
         source = RUNNER.read_text(encoding="utf-8")
         start = source.index("    if(-not[string]::IsNullOrWhiteSpace($BatchContinuationRunPath)){")
         stages = "  if($isBunchFlight){\n" + source[start:source.index("  # Static component guards remain live", start)]
-        python_helper = source[source.index("function Format-InvariantNumber {"):source.index("function Invoke-SimionStage {")]
+        python_helper = r"""
+$tokens=$null;$errors=$null
+$ownerFunctions=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'src/msplatform/applications/resources/oa_mr_continuous_stage.ps1'),[ref]$tokens,[ref]$errors)
+if($errors.Count){throw ($errors|Out-String)}
+foreach($name in @('Format-InvariantNumber','Invoke-ProjectPython')){
+  $fn=$ownerFunctions.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq$name},$true)
+  if($null-eq$fn){throw "Required owner helper missing: $name"}
+  Invoke-Expression $fn.Extent.Text
+}
+"""
         path_import = next(line for line in source.splitlines()
                            if line.startswith(". ") and "workspace_paths.ps1" in line)
         pa_provenance = next(line for line in source.splitlines()
@@ -405,7 +415,33 @@ if(@($pendingSpecs).Count-ne1-or$pendingSpecs[0].index-ne3){{throw 'observed or 
                     assembly_path.write_text(json.dumps(parent_assembly),encoding='utf-8')
                     if local_scope is not None:
                         (run/'inputs/oa_mr_local_scope.json').write_text(json.dumps(local_scope),encoding='utf-8')
+                # Publish each inert completed predecessor through the current typed writer.
+                # Logs alone no longer qualify a batch for reuse.
+                typed_outputs = []
+                for index, count in ((1, 1), (2, 2)):
+                    if index == 2 and case in ("mixed", "mixed_missing"):
+                        continue
+                    batch = parent / "results" / "batches" / f"batch_{index:03d}"
+                    log = parent / "logs" / f"native_two_prism_flight__batch{index:02d}.log"
+                    wire = root / f"events_{index}.csv"
+                    wire.write_text("kind,ion,splat,t_us,turns,x_mm,y_mm,z_mm,vx_mm_us,vy_mm_us,vz_mm_us,central_crossings\n" +
+                        "".join(f"terminal,{ion},1,2,0,0,0,0,0,0,0,0\n" for ion in range(1, count+1)))
+                    events = batch / "events.parquet"
+                    declaration = root / f"declaration_{index}.json"
+                    subprocess.run([sys.executable, '-m', 'msplatform.applications.mr_batch_events', 'publish',
+                        '--log', str(log), '--wire', str(wire), '--output', str(events),
+                        '--declaration', str(declaration), '--offset', str(index-1), '--count', str(count)],
+                        check=True, cwd=REPO, timeout=30)
+                    owner_exit = batch / 'owner_exit.json'
+                    record = json.loads(owner_exit.read_text())
+                    record['scientific_event_output'] = json.loads(declaration.read_text())
+                    owner_exit.write_text(json.dumps(record))
+                    typed_outputs.append(events)
                 fixture._seal_oa_parent(parent)
+                manifest_path = parent / 'run_manifest.json'
+                manifest = json.loads(manifest_path.read_text())
+                manifest['outputs'].extend(file_record(path) for path in typed_outputs)
+                manifest_path.write_text(json.dumps(manifest) + '\n')
                 parent_before = {path: path.read_bytes() for path in parent.rglob("*") if path.is_file()}
                 config = json.loads(config_path.read_text())
                 config.update(run_id="20261025_170000__sim__simion__oa-recovery-fixture",
@@ -432,7 +468,7 @@ if(@($pendingSpecs).Count-ne1-or$pendingSpecs[0].index-ne3){{throw 'observed or 
                 source_receipt = root / "source.json"
                 materialize_bunch_source(controlled_focus_pair=_focus_pair(), states=_states(100), mother_particle_count=1000,
                     source_profile_id="recovery_fixture", frame_id="fixture",
-                    state_table_path=root / "states.csv", fly2_path=root / "source.fly2",
+                    state_table_path=root / "states.parquet", fly2_path=root / "source.fly2",
                     receipt_path=source_receipt)
                 solver = current / "inputs"
                 (solver / "4_instance_seed.iob").write_bytes(Path(config["inputs"]["iob_seed"]).read_bytes())

@@ -2,7 +2,6 @@
 from __future__ import annotations
 import argparse
 from collections import Counter
-import csv
 import hashlib
 import json
 import math
@@ -10,6 +9,7 @@ import sys
 from pathlib import Path
 from typing import Any, Iterable
 import numpy as np
+from msplatform.results.mr_bunch_source import read_bunch_source_state_table
 from msplatform.io.strict_json import load_json_object, parse_json_object
 from msplatform.io.file_identity import file_sha256
 from msplatform.io.manifest_records import record_path
@@ -789,8 +789,7 @@ def _load_source_rows_from_paths(
         raise ModelContractError("bunch-source receipt records failed verification") from error
     state_path = Path(str(receipt["state_table"]["path"])).resolve()
     _unique_output(source_manifest, state_path, "source state table")
-    with state_path.open("r", encoding="utf-8", newline="") as stream:
-        rows = list(csv.DictReader(stream))
+    rows = read_bunch_source_state_table(state_path)
     ids = [int(row["particle_id"]) for row in rows]
 
     run_config = _load_object(run_config_path, "flight run config")
@@ -1010,8 +1009,7 @@ def _source_rows_from_receipt(
         state_path = record_path(receipt["state_table"], base_dir=receipt_path.parent)
     except (AssertionError, KeyError, TypeError) as error:
         raise ModelContractError("source receipt lacks its state table") from error
-    with state_path.open("r", encoding="utf-8", newline="") as stream:
-        rows = {int(row["particle_id"]): row for row in csv.DictReader(stream)}
+    rows = {int(row["particle_id"]): row for row in read_bunch_source_state_table(state_path)}
     parsed: dict[int, dict[str, float]] = {}
     for ion in particle_ids:
         try:

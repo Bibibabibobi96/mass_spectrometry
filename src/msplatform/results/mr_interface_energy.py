@@ -8,6 +8,7 @@ import statistics
 from pathlib import Path
 from typing import Any
 
+from msplatform.results.mr_bunch_source import read_bunch_source_state_table
 from msplatform.analysis.mr_observations import parse_events
 from msplatform.analysis.particle_census import partition_cohort
 from msplatform.assembly.ip_mr_connection import validate_component_exit_binding
@@ -71,8 +72,7 @@ def _reference_exit(reference_mr_run: Path) -> tuple[float, dict[str, Any], dict
     log_path = verified_reference(reference_mr_run, "logs/native_two_prism_flight.log")
     provider, source = _read(provider_path), _read(source_path)
     state_path = _bound_file(source["state_table"], source_path.parent)
-    with state_path.open(encoding="utf-8-sig", newline="") as handle:
-        source_rows = list(csv.DictReader(handle))
+    source_rows = read_bunch_source_state_table(state_path)
     by_id = {int(row["particle_id"]): row for row in source_rows}
     expected = set(source["expected_particle_ids"])
     if len(by_id) != len(source_rows) or set(by_id) != expected or len(expected) != source["particle_count"]:
