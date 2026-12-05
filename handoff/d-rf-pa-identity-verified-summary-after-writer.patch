@@ -1,0 +1,42 @@
+--- a/src/msplatform/results/rf_numerical_convergence.py
++++ b/src/msplatform/results/rf_numerical_convergence.py
+@@ -364,8 +364,8 @@
+ 
+ 
+ def load_pa_core_inventory(manifest: dict[str, Any]) -> dict[str, dict[str, Any]]:
+-    path, _ = find_record(manifest.get("outputs", []), "summary.json")
+-    summary = load_json_object(path)
++    _, record = find_record(manifest.get("outputs", []), "summary.json")
++    summary = load_json_object(verify_record("RF transport summary", record))
+     if (type(summary.get("schema_version")) is not int or summary["schema_version"] != 2
+             or summary.get("role") != "rf_quadrupole_transport_summary"
+             or summary.get("status") != "success"
+--- a/tests/components/rf_multipole_ion_optics/analysis/test_same_solver_numerical_convergence.py
++++ b/tests/components/rf_multipole_ion_optics/analysis/test_same_solver_numerical_convergence.py
+@@ -922,6 +922,26 @@
+             with self.assertRaisesRegex(ValueError, "inventory is incomplete"):
+                 load_pa_core_inventory(manifest)
+ 
++    def test_reused_field_can_supply_proof_without_local_pa_or_csv(self):
++        with tempfile.TemporaryDirectory() as temporary:
++            run = Path(temporary)
++            summary = run / "summary.json"
++            identities = {
++                "quad_monolithic" + suffix: {"bytes": i, "sha256": str(i) * 64}
++                for i, suffix in enumerate((".pa#", ".pa0", ".pa1", ".pa-surf"), start=1)
++            }
++            document = {"schema_version": 2, "role": "rf_quadrupole_transport_summary",
++                "status": "success", "mode": "transport_interface_readiness",
++                "field_reused": True, "field_pa_core_inventory": identities}
++            summary.write_text(json.dumps(document), encoding="utf-8")
++            manifest = {"mode": document["mode"], "outputs": [record(summary)]}
++            self.assertEqual(list(run.iterdir()), [summary])
++            self.assertEqual(load_pa_core_inventory(manifest), identities)
++            identities["quad_monolithic.pa0"]["sha256"] = "F" * 64
++            summary.write_text(json.dumps(document), encoding="utf-8")
++            with self.assertRaisesRegex(ValueError, "sha256|SHA-256"):
++                load_pa_core_inventory(manifest)
++
+     def test_registered_simion_40_to_80_passes(self) -> None:
+         result, output, census = self.run_case(
+             solver="SIMION",
